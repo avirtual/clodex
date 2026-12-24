@@ -1907,6 +1907,7 @@ function initStores(userDataPath, {
     if (!r || typeof r !== 'object' || !idText(r.seat)) return null;
     return { seat: r.seat, team: idText(r.team), teamRoot: idText(r.teamRoot), born: Number.isFinite(r.born) ? r.born : null };
   }
+  const NOTE_AUTHORS = ['host', 'agent', 'peer', 'plugin', 'assistant'];
   function actorOf(by) {
     if (!by || typeof by !== 'object') return null;
     if (by.kind === 'operator') return { kind: 'operator' };
@@ -1970,7 +1971,7 @@ function initStores(userDataPath, {
       kept.sort((a, b) => (b.rec.createdAt - a.rec.createdAt) || (b.i - a.i));
       return { items: kept.slice(0, n).map((e) => e.rec), hasMore: kept.length > n };
     },
-    add({ from, workspaceId = null, body = '', sourceId = null, kind = null, ask = false, raisedBy = null }) {
+    add({ from, workspaceId = null, body = '', sourceId = null, kind = null, ask = false, raisedBy = null, author = null }) {
       const all = this._load();
       const src = typeof sourceId === 'string' && sourceId ? sourceId : null;
       if (src) {
@@ -1984,6 +1985,7 @@ function initStores(userDataPath, {
         body: String(body == null ? '' : body),
         createdAt: Date.now(),
         readAt: null,
+        ...(NOTE_AUTHORS.includes(author) ? { author } : {}),
         ...(src ? { sourceId: src } : {}),
         ...(typeof kind === 'string' && kind ? { kind } : {}),
         ...(ask === true ? { ask: true } : {}),
@@ -2581,6 +2583,7 @@ function initStores(userDataPath, {
         try {
           const rec = notifications.add({
             from: SEED_REPORT_FROM,
+            author: 'host',
             workspaceId: null,
             body: `A shipped update is being withheld from ${fresh.length} ${rootLabel} file(s) under ${destRoot}, because each differs from the shipped copy, and Clodex has no record of writing its current contents:\n\n${fresh.map((s) => s.rel).join('\n')}\n\n${advice(fresh.length)}`,
           });

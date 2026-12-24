@@ -70,11 +70,14 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
     return b;
   }
 
-  function rowHead({ kind, from, wsLabel, ago }) {
+  const AUTHOR_MARKS = { host: 'app', peer: 'peer', plugin: 'plugin', assistant: 'assistant' };
+
+  function rowHead({ kind, author, from, wsLabel, ago }) {
     const head = document.createElement('div');
     head.className = 'inbox-item-head';
     if (kind) head.appendChild(span('inbox-kind', kind));
     head.appendChild(span('inbox-from', from));
+    if (Object.hasOwn(AUTHOR_MARKS, author)) head.appendChild(span('inbox-author', AUTHOR_MARKS[author]));
     if (wsLabel) head.appendChild(span('inbox-ws', wsLabel));
     head.appendChild(span('inbox-ago', ago));
     return head;
@@ -272,6 +275,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
       : note.repliedAt ? `replied ${hhmm(note.repliedAt)}` : `read ${hhmm(note.readAt)}`;
     const head = rowHead({
       kind: note.kind === 'shout' ? 'shout' : '',
+      author: note.author,
       from: String(note.from),
       wsLabel: wsLabelOf(wsNames, note.workspaceId),
       ago: resolvedMeta ? `${fmtAgo(note.createdAt)} · ${resolvedMeta}` : fmtAgo(note.createdAt),

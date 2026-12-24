@@ -14790,7 +14790,7 @@ test('_handleShoutIntent: valid note is acknowledged passively with its id, stor
   m._handleShoutIntent(session, 'blocked on which API to use');
   assert.strictEqual(replies.length, 0);
   assert.deepStrictEqual(acks, ['[agent:shout] note nt01 raised']);
-  assert.deepStrictEqual(added, [{ from: 't1', workspaceId: 'ws-1', body: 'blocked on which API to use' }]);
+  assert.deepStrictEqual(added, [{ from: 't1', author: 'agent', workspaceId: 'ws-1', body: 'blocked on which API to use' }]);
   // OS notification fires unconditionally (title = sender, body = first line).
   assert.strictEqual(toasts.length, 1);
   assert.strictEqual(toasts[0].title, 't1');
@@ -14860,7 +14860,7 @@ test('_deliverClaimedInbox: a claimed box note is stored, toasted and broadcast 
   m._deliverClaimedInbox('team-clodex', [{ id: 'n1', from: 'lead', body: 'need a ruling' }]);
   // The origin is the HOST label, not the display label 'clodex team' — the
   // suffix has to be a dm-able address, and a label with a space is not one.
-  assert.deepStrictEqual(added, [{ from: 'lead@team-clodex', workspaceId: null, body: 'need a ruling', sourceId: 'team-clodex:n1' }]);
+  assert.deepStrictEqual(added, [{ from: 'lead@team-clodex', author: 'peer', workspaceId: null, body: 'need a ruling', sourceId: 'team-clodex:n1' }]);
   assert.strictEqual(toasts.length, 1);
   assert.strictEqual(toasts[0].title, 'lead@team-clodex');
   assert.strictEqual(toasts[0].body, 'need a ruling');
@@ -26437,7 +26437,7 @@ test('t1908 inbox: one note per permission dialog on a ticket seat, none on a se
   f.m._setAttention(solo, { kind: 'permission', ts: now, message: 'Bash: ls' });
   assert.ok(f.gated.length >= 1 && /waiting on a permission dialog/.test(f.gated[0].body), 'ENTER: the sweeps saw the dialog');
   assert.deepStrictEqual(added, [{
-    from: 'clodex', workspaceId: null, kind: 'permission',
+    from: 'Clodex (app)', author: 'host', workspaceId: null, kind: 'permission',
     body: 'Seat team-hand-1 (ticket t1) is waiting on a permission dialog: Bash: node scripts/x.js. Allow or deny it in the attention view; it holds the ticket until you do.',
   }]);
 });
@@ -26456,7 +26456,7 @@ test('t2349 inbox: a boot dialog seen on a ticket seat\'s screen is named with i
   f.m._setAttention(hand, null);
   f.m._setAttention(hand, { ...attn });
   assert.deepStrictEqual(added, [{
-    from: 'clodex', workspaceId: null, kind: 'permission',
+    from: 'Clodex (app)', author: 'host', workspaceId: null, kind: 'permission',
     body: 'Seat team-hand-1 (ticket t1) cannot start: a Claude Code boot dialog is up in its terminal: /home/bogdan/.clodex/messages. Answer it in that terminal; nothing is typed into it, and it holds the ticket until you do.',
   }]);
 });

@@ -456,6 +456,42 @@ test('permit note: two requests in the same millisecond each keep a note', (t) =
 const screenDialog = (extra = {}) => ({ kind: 'permission', source: 'screen', ts: 1, path: null, message: 'startup prompt', ...extra });
 const lastLines = (r) => r.notes().map((n) => [n.closedState || 'open', n.body.split('\n').pop()]);
 
+for (const [label, clear] of [
+  ['a keystroke clears the alert', (r) => r.m._setAttention(r.hand, null)],
+  ['another attention replaces it and then clears', (r) => { r.m._setAttention(r.hand, { kind: 'other', ts: 2, message: 'x' }); r.m._setAttention(r.hand, null); }],
+]) {
+  test(`permit note: ${label} while the boot dialog is still drawn leaves the note open until it leaves`, (t) => {
+    const r = noteRig(t);
+    r.hand._bootDialog = { kind: 'folder-trust', path: null };
+    r.m._setAttention(r.hand, screenDialog());
+    clear(r);
+    assert.deepStrictEqual(lastLines(r).map((l) => l[0]), ['open']);
+    r.m._scanBootScreen(r.hand);
+    assert.deepStrictEqual(lastLines(r), [['handled', 'Closed: its dialog alert cleared.']]);
+  });
+}
+
+test('permit note: a turn starting over a cleared boot alert closes the note', (t) => {
+  const r = noteRig(t);
+  r.hand._bootScreenWatch = true;
+  r.hand._bootDialog = { kind: 'folder-trust', path: null };
+  r.m._setAttention(r.hand, screenDialog());
+  r.m._setAttention(r.hand, null);
+  r.m._emitActivity('hand-9', 'thinking');
+  assert.deepStrictEqual(lastLines(r), [['handled', 'Closed: its dialog alert cleared.']]);
+});
+
+test('permit note: a Codex prompt that ends after its alert was cleared closes the note', (t) => {
+  const r = noteRig(t);
+  r.hand._codexPrompt = { id: 'trust' };
+  r.hand._bootDialog = { kind: 'codex-prompt', codex: 'trust' };
+  r.m._setAttention(r.hand, screenDialog({ codex: 'trust' }));
+  r.m._setAttention(r.hand, null);
+  assert.deepStrictEqual(lastLines(r).map((l) => l[0]), ['open']);
+  r.m._endCodexPrompt(r.hand, 'state=idle');
+  assert.deepStrictEqual(lastLines(r), [['handled', 'Closed: its dialog alert cleared.']]);
+});
+
 test('permit note: a seat that dies at a Codex startup prompt closes its note as seat gone', (t) => {
   const r = noteRig(t);
   r.hand._codexPrompt = { id: 'trust' };

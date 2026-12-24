@@ -5930,6 +5930,7 @@ input.env-locked {
   cursor: pointer;
 }
 .inbox-kind,
+.inbox-author,
 .inbox-pending {
   font-size: 10px;
   color: var(--text-dim);
@@ -30272,6 +30273,7 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
       var SYSTEM_SENDERS = /* @__PURE__ */ new Set([...Object.keys(SYSTEM_SENDER_GLYPHS), "clodex", "user"]);
       var RESERVED_SENDER_NAMES = /* @__PURE__ */ new Set([...SYSTEM_SENDERS, "relay", "ctl-admin", "peer", "ext"]);
       var RESERVED_SENDER_SUFFIX_RE = /-(loop|watchdog)$/;
+      var HOST_NOTE_FROM = "Clodex (app)";
       function isReservedSenderName(name) {
         const n = String(name).toLowerCase();
         return RESERVED_SENDER_NAMES.has(n) || RESERVED_SENDER_SUFFIX_RE.test(n);
@@ -30279,7 +30281,7 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
       function reservedSenderError(name) {
         return `"${name}" is reserved for a system sender`;
       }
-      module.exports = { SYSTEM_SENDER_GLYPHS, SYSTEM_SENDERS, RESERVED_SENDER_NAMES, RESERVED_SENDER_SUFFIX_RE, isReservedSenderName, reservedSenderError };
+      module.exports = { HOST_NOTE_FROM, SYSTEM_SENDER_GLYPHS, SYSTEM_SENDERS, RESERVED_SENDER_NAMES, RESERVED_SENDER_SUFFIX_RE, isReservedSenderName, reservedSenderError };
     }
   });
 
@@ -35051,7 +35053,10 @@ ${m[2].replace(/^\r?\n/, "")}`;
         return typeof from === "string" && AGENT_NAME_RE.test(from);
       }
       function annotate(note) {
-        return { ...note, kind: noteKind(note && note.from), replyable: isReplyable(note && note.from) };
+        const host = !!note && note.author === "host";
+        const stored = note && note.kind;
+        const kind = host ? stored && stored !== "shout" ? stored : "other" : stored || noteKind(note && note.from);
+        return { ...note, kind, replyable: !host && isReplyable(note && note.from) };
       }
       function newestFirst(a, b) {
         return (b.createdAt || 0) - (a.createdAt || 0);
@@ -35244,11 +35249,13 @@ ${m[2].replace(/^\r?\n/, "")}`;
           b.addEventListener("click", onClick);
           return b;
         }
-        function rowHead({ kind, from, wsLabel, ago }) {
+        const AUTHOR_MARKS = { host: "app", peer: "peer", plugin: "plugin", assistant: "assistant" };
+        function rowHead({ kind, author, from, wsLabel, ago }) {
           const head = document.createElement("div");
           head.className = "inbox-item-head";
           if (kind) head.appendChild(span("inbox-kind", kind));
           head.appendChild(span("inbox-from", from));
+          if (Object.hasOwn(AUTHOR_MARKS, author)) head.appendChild(span("inbox-author", AUTHOR_MARKS[author]));
           if (wsLabel) head.appendChild(span("inbox-ws", wsLabel));
           head.appendChild(span("inbox-ago", ago));
           return head;
@@ -35425,6 +35432,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           const resolvedMeta = note.readAt == null ? "" : note.repliedAt ? `replied ${hhmm(note.repliedAt)}` : `read ${hhmm(note.readAt)}`;
           const head = rowHead({
             kind: note.kind === "shout" ? "shout" : "",
+            author: note.author,
             from: String(note.from),
             wsLabel: wsLabelOf(wsNames, note.workspaceId),
             ago: resolvedMeta ? `${fmtAgo(note.createdAt)} \xB7 ${resolvedMeta}` : fmtAgo(note.createdAt)

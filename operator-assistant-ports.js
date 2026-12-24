@@ -61,12 +61,20 @@ function idleText(ts, nowMs) {
 
 const TICKET_NAMED_RE = /(?<![A-Za-z0-9_-])t\d{2,9}(?![A-Za-z0-9_-])/g;
 const BLOCKED_NOTE_RE = /^Seat ([A-Za-z0-9._-]{1,64})( \((?:ticket (t\d{2,9})|spawned by [^)]*)\))? (?:is waiting on a permission dialog|cannot start):/;
+const UNTRUSTED_DIR_RE = /^seat ([A-Za-z0-9._-]{1,64}): messages dir not trusted — /;
 const HOST_NOTE_RES = [
   BLOCKED_NOTE_RE,
   /^Claude plan \(account [^)\n]*\): [^\n]* (?:at \d+%|EXHAUSTED) — resets /,
-  /^seat [A-Za-z0-9._-]{1,64}: messages dir not trusted — /,
+  UNTRUSTED_DIR_RE,
 ];
-const hostRaised = (n) => (typeof n.kind === 'string' && n.kind !== '') || HOST_NOTE_RES.some((re) => re.test(String(n.body == null ? '' : n.body)));
+const hostRaised = (n) => n.author === 'host' || ((typeof n.author !== 'string' || n.author === 'peer')
+  && ((typeof n.kind === 'string' && n.kind !== '') || HOST_NOTE_RES.some((re) => re.test(String(n.body == null ? '' : n.body)))));
+const noteSeat = (n) => {
+  if (n.author !== 'host') return n.from;
+  const body = String(n.body == null ? '' : n.body);
+  const named = BLOCKED_NOTE_RE.exec(body) || UNTRUSTED_DIR_RE.exec(body);
+  return named ? named[1] : n.from;
+};
 const CLOSED_TICKET_STATES = ['done', 'cancelled'];
 const ASSISTANT_SENDER_RE = /^Assistant · (.+)$/;
 const SETTLING_KINDS = ['decision', 'outcome'];
@@ -459,7 +467,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     if (!notes) return malformed();
     const served = notes.length;
     notes = notes.filter((n) => n && typeof n.id === 'string');
-    if (members) notes = notes.filter((n) => typeof n.from === 'string' && members.has(n.from));
+    if (members) notes = notes.filter((n) => typeof noteSeat(n) === 'string' && members.has(noteSeat(n)));
     if (unread) notes = notes.filter((n) => n.readAt == null);
     const counted = unread && !members && Number.isFinite(r.value.unread);
     const total = counted ? r.value.unread : notes.length;
@@ -791,7 +799,7 @@ function createLocalPorts({
     let list = waiting === true ? store.filter((n) => n.ask !== true) : store;
     if (unread || waiting === true) list = list.filter((n) => n.readAt == null);
     const subjectOf = subjects(team, may);
-    if (team !== undefined) list = list.filter((n) => { const own = noteTeam(n.from); return own === team || (own === null && subjectOf.cites(n.id)); });
+    if (team !== undefined) list = list.filter((n) => { const own = noteTeam(noteSeat(n)); return own === team || (own === null && subjectOf.cites(n.id)); });
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
     const nowMs = now();
     const row = (n) => noteRow(n, { ...noteFacts(n, nowMs), ...subjectOf(n) });
@@ -858,7 +866,7 @@ function createLocalPorts({
     };
     const check = (n) => {
       const body = String(n.body == null ? '' : n.body);
-      const team = noteTeam(n.from);
+      const team = noteTeam(noteSeat(n));
       const rows = team ? boardOf(team) : null;
       let open = [];
       const closed = [];

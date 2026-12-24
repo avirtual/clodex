@@ -3806,6 +3806,7 @@ input.env-locked { opacity: 0.6; cursor: not-allowed; }
 .inbox-fold > summary { cursor: pointer; }
 
 .inbox-kind,
+.inbox-author,
 .inbox-pending {
   font-size: 10px;
   color: var(--text-dim);

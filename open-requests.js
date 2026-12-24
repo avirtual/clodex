@@ -17,7 +17,10 @@ function isReplyable(from) {
 }
 
 function annotate(note) {
-  return { ...note, kind: noteKind(note && note.from), replyable: isReplyable(note && note.from) };
+  const host = !!note && note.author === 'host';
+  const stored = note && note.kind;
+  const kind = host ? (stored && stored !== 'shout' ? stored : 'other') : (stored || noteKind(note && note.from));
+  return { ...note, kind, replyable: !host && isReplyable(note && note.from) };
 }
 
 function newestFirst(a, b) {

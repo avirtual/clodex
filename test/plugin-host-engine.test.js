@@ -1301,6 +1301,7 @@ test('host.notify.user writes the inbox record under plugin:<id> and returns its
   // assert would read around a workspaceId that arrived undefined.
   assert.deepStrictEqual(notes[0], {
     from: 'plugin:demo',
+    author: 'plugin',
     workspaceId: null,
     body: 'Deploy failed\n\nstaging: 3 pods crash-looping',
     id: 'n1',

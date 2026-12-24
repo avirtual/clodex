@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Inbox: a note written by the app itself is marked as such and signed `Clodex (app)`, so it can no longer be mistaken for a note from an agent that happens to be named clodex.
+
 ## 5.283.0 — 2026-12-24
 
 - Team sandbox: `sandbox up` and `status` now report the version the box really runs and say when its image is older than the requested ref; a leftover source folder no longer blocks a start.

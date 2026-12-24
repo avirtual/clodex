@@ -1943,6 +1943,7 @@ test('seed report: a newly stranded file reaches the operator inbox, naming the 
     const notes = inboxNotes(stores);
     assert.strictEqual(notes.length, 1, 'exactly one inbox note for the new withholding');
     assert.match(notes[0].body, /reviewer\.json/, 'the note names the stranded file');
+    assert.strictEqual(notes[0].author, 'host');
     assert.strictEqual(notes[0].readAt, null, 'unread, so it badges the inbox');
     assert.strictEqual(notes[0].workspaceId, null, 'not scoped to a workspace: this is box-wide');
   });

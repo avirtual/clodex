@@ -60,7 +60,7 @@ function rig(t, more = []) {
   const ports = createLocalPorts({
     ticketsStore: { read: () => board, withArchive: (r, rows) => rows },
     loadManifest: (n) => (n === 'clodex' ? { name: 'clodex', root: '/r/c', lead: 'clodex' } : null),
-    teamOfSeat: (s) => (['clodex', 'contrarian'].includes(s) ? 'clodex' : null),
+    teamOfSeat: (s) => (['clodex', 'contrarian', 'clodex-diag-9790'].includes(s) ? 'clodex' : null),
     sessions: () => [{ name: 'clodex', team: 'clodex' }, { name: 'contrarian', team: 'clodex' }, { name: 'clodex-diag-9790', team: 'clodex' }],
     notifications: { list: () => notes },
     archivedSeats: () => [['clodex-old-codex', NOW - DAY]],
@@ -367,4 +367,29 @@ test('the questions a seat closed in the last 7 days come back with state, actor
     'cw3 contrarian: withdrawn by contrarian, the seat that raised it, 1 h 0 min ago; the agent\'s claim: "found it in the docs"',
     'cw1 contrarian: superseded by clodex, on the operator\'s behalf as the team\'s lead, 2 days ago; the agent\'s claim: "t9900 covers it"',
   ]);
+});
+
+test('a note stored as the app\'s own is never guessed as waiting, whatever its body and sender say', async (t) => {
+  const more = [
+    { id: 'hostx', from: 'clodex', author: 'host', createdAt: NOW - HOUR / 10, readAt: null, body: 'Say which.' },
+    { id: 'agentx', from: 'clodex', author: 'agent', createdAt: NOW - HOUR / 9, readAt: null, body: 'Say which.' },
+  ];
+  const { ports } = rig(t, more);
+  const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
+  assert.deepStrictEqual(page.mayNeed.map((n) => n.id).filter((id) => id === 'hostx' || id === 'agentx'), ['agentx']);
+});
+
+test('the app\'s permission and messages dir notes join the team read of the seat they name, not another team\'s', async (t) => {
+  const { ports } = rig(t, [
+    { id: 'apperm', from: 'Clodex (app)', author: 'host', kind: 'permission', createdAt: NOW - HOUR / 8, readAt: null, body: PERMIT('clodex-diag-9790', 't9790') },
+    { id: 'appdir', from: 'Clodex (app)', author: 'host', kind: 'messages-dir', createdAt: NOW - HOUR / 9, readAt: null, body: 'seat contrarian: messages dir not trusted — owned by another user' },
+    { id: 'boxed', from: 'clodex', author: 'peer', createdAt: NOW - HOUR / 10, readAt: null, body: 'Claude plan (account default): the weekly window at 95% — resets 11:00.' },
+  ]);
+  const mine = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 30 });
+  const byId = new Map(mine.notes.map((n) => [n.id, n]));
+  assert.deepStrictEqual([byId.get('apperm').closed, byId.get('apperm').subjects], [false, ['t9790 open', 'seat clodex-diag-9790 live']]);
+  assert.ok(byId.has('appdir'));
+  assert.ok(!mine.mayNeed.some((n) => n.id === 'boxed'));
+  const other = await ports.inbox({ team: 'elsewhere', unread: true, waiting: true, limit: 30 });
+  assert.deepStrictEqual(other.notes.map((n) => n.id).filter((id) => id === 'apperm' || id === 'appdir'), []);
 });
