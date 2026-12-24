@@ -273,7 +273,7 @@ for (const [what, over] of [
   ['a ticket the lead reopened', { state: 'open' }],
   ['a ticket whose reviewed commit is not known', { rounds: [] }],
 ]) {
-  test(`t3038: _batchMate — ${what} is passed over for the next in the queue`, async () => {
+  test(`t3038: _batchMate, _mergeReady — ${what} is passed over for the next in the queue`, async () => {
     const c = pair(['green'], { more: [3], row2: over });
     c.queue();
     const mate = await c.f.m._batchMate({ team: c.f.team, ticket: c.row('t1'), ticketId: 't1', target: 'master' });

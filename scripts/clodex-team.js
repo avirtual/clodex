@@ -444,6 +444,8 @@ function doTickets(payload) {
   const mergeWaitingMark = (t) => {
     if (!t.mergeWaiting || t.mergeWaiting === 'trunk-held') return '';
     const { ticket: ahead, team: aheadTeam } = t.mergeWaitingHold || {};
+    const [withId] = ((t.mergeCandidate || {}).batch || {}).tickets || [];
+    if (t.mergeWaiting === 'testing-candidate' && withId && withId !== t.id) return ` (accepted: tested together with ${withId})`;
     if (t.mergeWaiting === 'testing-candidate') return ` (accepted: testing its merge${homeSuiteMark(t.mergeWaitingHome)})`;
     const behind = ahead ? ` behind ${ahead}${aheadTeam && t.team && aheadTeam !== t.team ? ` of team ${aheadTeam}` : ''}` : '';
     return ` (merge waiting: ${t.mergeWaiting}${behind}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome) : ''})`;
