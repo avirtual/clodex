@@ -101,7 +101,7 @@ function withRetry(what, attempt) {
 // protocol under test is the SHIPPED text rather than a paraphrase of it. If the
 // script's lock changes shape, this extraction fails loudly instead of silently
 // testing nothing.
-const holdFor = (dir, release) => `: > "${release}.held"\nwhile [ -d "${dir}" ] && [ ! -e "${release}" ]; do /bin/sleep 0.05; done`;
+const holdFor = (dir, release) => `: > "${release}.held"\nwhile [ -z "$CLX_NO_HOLD" ] && [ -d "${dir}" ] && [ ! -e "${release}" ]; do /bin/sleep 0.05; done`;
 const holding = (release) => until(() => fs.existsSync(`${release}.held`), 30000);
 
 function quickPolls(dir) {
@@ -147,7 +147,7 @@ test('lock: a second run does not start while the first holds the lock', async (
 
   // The second must WAIT, not run concurrently and not fail instantly.
   const t0 = Date.now();
-  const second = spawn('/bin/sh', [sh], { stdio: 'ignore', env: quickPolls(dir) });
+  const second = spawn('/bin/sh', [sh], { stdio: 'ignore', env: { ...quickPolls(dir), CLX_NO_HOLD: '1' } });
   setTimeout(release, 1200);
   const code = await new Promise((r) => second.on('exit', r));
   const waited = Date.now() - t0;
@@ -1723,8 +1723,8 @@ test('tree: a nonexistent path is refused the same way, not resolved to the root
 test('tree: two runs naming DIFFERENT trees still serialize on the root lock', async () => {
   const { base, root, wt } = mkRepo();
   // The first run holds inside the suite, i.e. while holding the lock, until the
-  // release file. The second measures only after that file exists, so its elapsed
-  // time is the lock wait alone.
+  // release file. The second does not hold, so its elapsed time is the lock wait
+  // alone.
   const release = path.join(base, 'release');
   const env = stubNode(base, { tap: GREEN_TAP, exit: 0, release });
   quickPolls(base);
@@ -1741,7 +1741,7 @@ test('tree: two runs naming DIFFERENT trees still serialize on the root lock', a
     const t0 = Date.now();
     // The second measures the ROOT: a different tree, and it must still wait.
     spawn('/bin/sh', ['-c', '/bin/sleep 1.7; : > "$0"', release], { stdio: 'ignore' });
-    const second = runWithPayload(root, '{}', env);
+    const second = runWithPayload(root, '{}', { ...env, CLX_NO_HOLD: '1' });
     const waited = Date.now() - t0;
     assert.strictEqual(second.code, 0, 'the second run eventually succeeds');
     assert.ok(waited > 1500,
