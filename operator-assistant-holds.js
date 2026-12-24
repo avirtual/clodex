@@ -26,8 +26,8 @@ const PHONE_KEEP = 500;
 const RES = Object.freeze({ allow: wordsRe(ANSWER_WORDS.allow), deny: wordsRe(ANSWER_WORDS.deny), negation: wordsRe(ANSWER_WORDS.negation) });
 const INSTRUCTION = Object.freeze({
   opener: Object.freeze(['yes', 'no', 'ok', 'okay', 'sure', 'fine', 'please']),
-  verb: Object.freeze(['allow', 'approve', 'go ahead with', 'go ahead', 'yes', 'deny', 'refuse', 'reject', 'no']),
-  object: Object.freeze(['it', 'this', 'that', 'this one', 'that one', 'the request']),
+  verb: Object.freeze([...ANSWER_WORDS.allow, 'go ahead with', ...ANSWER_WORDS.deny]),
+  object: Object.freeze(['it', 'this', 'that', 'this one', 'that one', 'the request', 'this request', 'that request']),
   closer: Object.freeze(['please', 'now', 'thanks']),
 });
 const NOT_INSTRUCTION = Object.freeze({
@@ -38,7 +38,7 @@ const alt = (list) => `(?:${[...list].sort((a, b) => b.length - a.length).map((w
 const REF = '(?:(?:request|number)\\s+)?#?\\d{1,9}';
 const REFS = `${REF}(?:\\s*(?:,|and|&)\\s*${REF})*`;
 const OPENERS = `(?:${alt(INSTRUCTION.opener)}[,:]?\\s+)*`;
-const CLOSER = `(?:\\s+${alt(INSTRUCTION.closer)})?`;
+const CLOSER = `(?:,?\\s+${alt(INSTRUCTION.closer)})?`;
 const SHAPES = Object.freeze([
   new RegExp(`^${OPENERS}${alt(INSTRUCTION.verb)}(?:\\s+(?<refs>${REFS})|\\s+${alt(INSTRUCTION.object)})?${CLOSER}$`, 'i'),
   new RegExp(`^(?<refs>${REFS})\\s*[:,-]?\\s*${OPENERS}${alt(INSTRUCTION.verb)}(?:\\s+${alt(INSTRUCTION.object)})?${CLOSER}$`, 'i'),
@@ -61,7 +61,7 @@ function directionsOf(text) {
 
 function instructionOf(text) {
   const raw = String(text == null ? '' : text).replace(/[\u2018\u2019\u02BC]/g, "'");
-  const t = raw.replace(/\s+/g, ' ').trim().replace(/^(?:@\S+ )+/, '').replace(/[.!]+$/, '').trim();
+  const t = raw.replace(/\s+/g, ' ').trim().replace(/^@[a-zA-Z0-9._-]+ /, '').replace(/[.!]$/, '').trim();
   const dir = directionsOf(raw);
   if (dir.negation) return { refusal: 'negation' };
   if (dir.allow && dir.deny) return { refusal: 'mixed' };

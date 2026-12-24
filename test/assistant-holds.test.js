@@ -311,6 +311,8 @@ test('only a plain instruction answers: questions, conditions, negations, quoted
     ['allow #1 and deny #1', 'allow', 'unclear', 'both allow and deny'],
     ['allow #1 but deny #2', 'allow', 'unclear', 'both allow and deny'],
     ['allow #1 it is fine', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['@alice: allow #1', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['allow #1...', 'allow', 'not asked', 'not a plain allow or deny instruction'],
   ];
   for (const [said, a, status, reason] of refused) {
     const r = rig();
@@ -324,7 +326,7 @@ test('only a plain instruction answers: questions, conditions, negations, quoted
   const accepted = [
     ['allow #1', 1, 'allow'], ['deny 2', 2, 'deny'], ['yes, approve request 1', 1, 'allow'], ['Request 1: reject it', 1, 'deny'],
     ['approve #1', 1, 'allow'], ['refuse #2', 2, 'deny'], ['ok, go ahead with #1', 1, 'allow'], ['Deny #2!', 2, 'deny'],
-    ['number 2: allow', 2, 'allow'], ['please allow #1 now', 1, 'allow'], ['allow #1 and #2', 1, 'allow'], ['@clodex allow #1', 1, 'allow'],
+    ['number 2: allow', 2, 'allow'], ['please allow #1 now', 1, 'allow'], ['allow #1 and #2', 1, 'allow'], ['@clodex allow #1', 1, 'allow'], ['allow #1, please', 1, 'allow'],
   ];
   for (const [said, handle, a] of accepted) {
     const r = rig();
@@ -334,7 +336,7 @@ test('only a plain instruction answers: questions, conditions, negations, quoted
     assert.strictEqual((await answer(r, job(said, e(4)), handle, a)).status, 'delivered', said);
     assert.deepStrictEqual(r.sent, [['alpha-hand', handle === 1 ? 'r1' : 'r2', handle === 1 ? FA : FB, a]], said);
   }
-  for (const [said, a] of [['yes', 'allow'], ['no', 'deny'], ['go ahead', 'allow'], ['allow it', 'allow'], ['refuse that one', 'deny']]) {
+  for (const [said, a] of [['yes', 'allow'], ['no', 'deny'], ['go ahead', 'allow'], ['allow it', 'allow'], ['refuse that one', 'deny'], ['approve this request', 'allow']]) {
     const r = rig();
     r.holds.sync(SRC, [row('r1', FA)]);
     r.holds.shown(1, e(2), 'mm');

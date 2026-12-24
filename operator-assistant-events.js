@@ -15,7 +15,7 @@ const TICKET_RE = /^t\d+$/;
 const VERDICTS = Object.freeze(['ACCEPT', 'REWORK']);
 const KINDS = Object.freeze(['ticket-opened', 'ticket-done', 'review-verdict', 'ticket-merged', 'ticket-escalated', 'ticket-held', 'ticket-blocked', 'ticket-unblocked', 'ticket-cancelled']);
 const HOLD_KIND = 'hold';
-const ESC_REF_RE = /^esc\.\d{1,15}$/;
+const HOST_REF_RE = /^(?:esc|hold)\.\d{1,15}$/;
 const holdText = (e) => (e.handle == null
   ? `[host] Waiting for permission on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}: it can only be answered at that machine.`
   : `[host] Waiting for permission: #${e.handle} on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}.`);
@@ -148,7 +148,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     const kind = ev && KINDS.includes(ev.kind) ? ev.kind : kindOf(ev);
     if (!kind || (kind === 'review-verdict' && !VERDICTS.includes(ev.verdict)) || typeof ev.source !== 'string' || !ev.source || !NAME_RE.test(String(ev.team)) || typeof ev.peer !== 'string' || !ev.peer || !TICKET_RE.test(String(ev.ticket))) return null;
     const ref = ev.ref == null ? null : ev.ref;
-    if (ref !== null && (typeof ref !== 'string' || !(patterns().CURSOR_RE.test(ref) || ESC_REF_RE.test(ref)))) { refused.peer += 1; return null; }
+    if (ref !== null && (typeof ref !== 'string' || !(patterns().CURSOR_RE.test(ref) || HOST_REF_RE.test(ref)))) { refused.peer += 1; return null; }
     const id = ref ? `${ev.source}:${ev.ticket}:${ref}` : `${ev.source}:${ev.ticket}:s${seq + 1}`;
     if (ids.has(id)) return null;
     const member = typeof ev.member === 'string' && ev.member ? ev.member : FRONT;

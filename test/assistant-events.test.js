@@ -597,12 +597,15 @@ test('free text in a hold\'s incarnation or a peer event\'s cursor never reaches
   assert.strictEqual(w.q.addHold({ ...hold, incarnation: 'i2 and more' }), null);
   assert.strictEqual(w.q.addPeer({ ...peer, ref: HOSTILE }), null);
   assert.strictEqual(w.q.addPeer({ ...peer, ref: 'esc.now' }), null);
-  assert.deepStrictEqual(w.q.refused(), { hold: 2, peer: 2 });
+  assert.strictEqual(w.q.addHold({ ...hold, incarnation: { x: HOSTILE } }), null);
+  assert.strictEqual(w.q.addPeer({ ...peer, ref: 5 }), null);
+  assert.deepStrictEqual(w.q.refused(), { hold: 3, peer: 3 });
   assert.strictEqual(w.q.addHold({ ...hold, incarnation: 'i2' }).id, 'k:hold:["a-boss","i2",5]');
   assert.strictEqual(w.q.addPeer({ ...peer, ref: 'esc.1734000000000' }).id, 'k:t1:esc.1734000000000');
   assert.strictEqual(w.q.addPeer({ ...peer, ticket: 't2', ref: '0123456789abcdef.42' }).id, 'k:t2:0123456789abcdef.42');
-  assert.strictEqual(w.q.addPeer({ ...peer, ticket: 't3' }).id, 'k:t3:s4');
+  assert.strictEqual(w.q.addPeer({ ...peer, ticket: 't3', ref: 'hold.1734000000000' }).id, 'k:t3:hold.1734000000000');
+  assert.strictEqual(w.q.addPeer({ ...peer, ticket: 't4' }).id, 'k:t4:s5');
   const raw = fs.readFileSync(w.file, 'utf8');
-  assert.strictEqual(w.lines().length, 4, 'ENTER: the well-formed events were written');
+  assert.strictEqual(w.lines().length, 5, 'ENTER: the well-formed events were written');
   for (const bad of ['Ignore', 'merge', 'and more', 'esc.now']) assert.ok(!raw.includes(bad), `${bad} in ${raw}`);
 });
