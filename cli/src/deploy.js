@@ -486,6 +486,10 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   let res;
   let stderrTail = '';
   let tmpDir = null;
+  let seededVolume = false;
+  const dropTokenVolume = async () => {
+    try { await runDocker({ args: ['volume', 'rm', `${CONTAINER_PREFIX + name}-tokens`], env: childEnv, spawnFn: io.spawnFn }); } catch {}
+  };
   const docker = (args, input = null) => runDocker({ args, input, env: childEnv, spawnFn: io.spawnFn, onStderr: (s) => { if (json) stderrTail = (stderrTail + s).slice(-2048); else writeErr(s); } });
   try {
     let finalArgs = runArgs;
@@ -494,6 +498,8 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
       if (there.code === 0) throw new CliError(EXIT.USAGE, `container "${CONTAINER_PREFIX + name}" already exists — undeploy node ${name} --keep-data first`);
       const input = [...split.tokens].map(([n, v]) => `${DOCKER_TOKEN_FILES[n]} ${v}\n`).join('');
       const seeded = await docker(dockerTokenSeedArgs({ name, image }), input);
+      seededVolume = seeded.code === 0;
+      if (!seededVolume) await dropTokenVolume();
       if (seeded.code === NO_TOKEN_FILES_EXIT) {
         writeErr(`warning: image ${image} cannot read token files, so the env-file is passed to docker as it is and the node keeps the tokens in its environment\n`);
         finalArgs = dockerRunArgs({ name, port, image, envFile, volumes, noWirescope });
@@ -507,6 +513,10 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
       }
     }
     res = await docker(finalArgs);
+    if (res.code !== 0 && seededVolume) {
+      const made = await runDocker({ args: ['inspect', '--type', 'container', CONTAINER_PREFIX + name], env: childEnv, spawnFn: io.spawnFn });
+      if (made.code !== 0) await dropTokenVolume();
+    }
   } catch (e) {
     if (e instanceof CliError) throw e;
     if (e && (e.code === 'ENOENT' || /ENOENT|not found/i.test(e.message || ''))) {

@@ -490,7 +490,7 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
 
   // 2. Preview.
   if (json) {
-    emit({ type: 'preview', container, image: inspected.image, state: inspected.state, volumes, otherVolumes, keepData: !!flags['keep-data'] });
+    emit({ type: 'preview', container, image: inspected.image, state: inspected.state, volumes, otherVolumes, ...(tokenVolumes.length ? { tokenVolumes } : {}), keepData: !!flags['keep-data'] });
   } else {
     log(`teardown preview for container "${container}":`);
     log(`  image ${inspected.image || '?'}, state ${inspected.state || '?'}`);
@@ -520,7 +520,11 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
 
   for (const v of tokenVolumes) {
     const vr = await run(dockerVolumeRmArgs({ volume: v }));
-    if (vr.code !== 0) log(`docker volume rm ${v} failed — it holds this node's tokens; remove it by hand: docker volume rm ${v}`);
+    if (vr.code !== 0) {
+      if (json) emit({ type: 'data', action: 'failed', volume: v, exit: vr.code == null ? '?' : vr.code });
+      else log(`docker volume rm ${v} failed — it holds this node's tokens; remove it by hand: docker volume rm ${v}`);
+    } else if (json) emit({ type: 'data', action: 'deleted', volume: v });
+    else log(`deleted volume "${v}"`);
   }
 
   if (flags['keep-data']) {

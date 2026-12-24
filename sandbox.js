@@ -1151,17 +1151,9 @@ function createSandbox(deps = {}) {
     return translatePath({ hostPath, workDir: config.workDir, mounts: config.mounts });
   }
 
-  // <userData>/<subdir>/auth.env (mode 0600), referenced by the generated compose
-  // via env_file — so CLAUDE_CODE_OAUTH_TOKEN and CLODEX_REMOTE_TOKEN reach the
-  // container's environment yet never enter the compose bytes, the config store,
-  // logs, or any IPC result. Multi-key on purpose: setting or clearing one token
-  // must not disturb the other. Writes are atomic; an empty set deletes the file.
   function readAuthEnv() { return readEnvFile(authEnvPath()); }
   function writeAuthEnv(env) { writeEnvFile(authEnvPath(), env); }
 
-  // hasAuthToken tracks the OAuth key SPECIFICALLY (not mere file existence) —
-  // the auth.env file may exist for the remote token alone, which must not read
-  // as an OAuth "configured" state in the dialog.
   function boxEnvPath() { return path.join(sandboxDir(), 'box.env'); }
   function tokensDirPath() { return path.join(sandboxDir(), 'tokens'); }
 
@@ -1171,10 +1163,6 @@ function createSandbox(deps = {}) {
     const env = text == null ? {} : readAuthEnv();
     const names = NODE_SECRETS.filter((n) => String(env[n] || '').trim());
     const dir = tokensDirPath();
-    const keep = names.map((n) => SECRET_FILE_NAMES[n]);
-    let stale = [];
-    try { stale = fs.readdirSync(dir).filter((f) => !keep.includes(f)); } catch {}
-    for (const f of stale) fs.rmSync(path.join(dir, f), { force: true });
     const secretLine = new RegExp(`^\\s*(?:export\\s+)?(?:${NODE_SECRETS.join('|')})\\s*(?:=|$)`);
     const rest = String(text || '').split('\n').filter((l) => l.trim() && !secretLine.test(l));
     if (rest.length) fs.writeFileSync(boxEnvPath(), `${rest.join('\n')}\n`, { mode: 0o600 });
@@ -1198,12 +1186,23 @@ function createSandbox(deps = {}) {
     return { envFile, tokenFiles: { dir, names, rev } };
   }
 
+  function pruneTokenFiles(names) {
+    const dir = tokensDirPath();
+    const keep = names.map((n) => SECRET_FILE_NAMES[n]);
+    let stale = [];
+    try { stale = fs.readdirSync(dir).filter((f) => !keep.includes(f)); } catch {}
+    for (const f of stale) fs.rmSync(path.join(dir, f), { force: true });
+  }
+
   function imageReadsTokenFiles(config, image) {
     if (config.image) return false;
     if (image.kind !== 'build') return true;
     return fs.existsSync(path.join(image.context, 'node-secrets.js'));
   }
 
+  // hasAuthToken tracks the OAuth key SPECIFICALLY (not mere file existence) —
+  // the auth.env file may exist for the remote token alone, which must not read
+  // as an OAuth "configured" state in the dialog.
   function hasAuthToken() {
     try { return !!readAuthEnv().CLAUDE_CODE_OAUTH_TOKEN; } catch { return false; }
   }
@@ -1339,7 +1338,7 @@ function createSandbox(deps = {}) {
     });
     fs.mkdirSync(sandboxDir(), { recursive: true });
     fs.writeFileSync(composePath(), yaml, { mode: 0o600 });
-    return { path: composePath(), ports, image };
+    return { path: composePath(), ports, image, tokenNames: secrets.tokenFiles ? secrets.tokenFiles.names : [] };
   }
 
   // -p pins the compose project to the box id (per-box volume namespace, M6b P2);
@@ -1448,6 +1447,7 @@ function createSandbox(deps = {}) {
         if (gone) { invalidateDetect(); return { ok: false, error: gone }; }
         return { ok: false, error: r.stderr.trim() || `docker compose ${label} exited ${r.code}` };
       }
+      try { pruneTokenFiles(gen.tokenNames); } catch (e) { log.warn('sandbox', `${id} ${label} — stale token files not removed: ${(e && e.message) || e}`); }
       try {
         registerPeer(gen.ports.wire);
       } catch (e) {

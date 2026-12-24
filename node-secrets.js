@@ -53,7 +53,7 @@ function takeNodeSecrets(env = process.env, { log, into = held, platform = proce
     if (file) {
       try {
         value = readSecretFile(file, { platform });
-        if (isEntrypointCopy(file, env)) consumed.push(file);
+        if (isEntrypointCopy(file, env)) consumed.push({ name, file });
       } catch (e) {
         const why = `${fileVar} (${file}) not used, ${e.code || e.message}`;
         if (GATE_SECRETS.includes(name)) refused.push(why);
@@ -66,7 +66,10 @@ function takeNodeSecrets(env = process.env, { log, into = held, platform = proce
     }
     if (value) into.set(name, value);
   }
-  for (const file of consumed) {
+  if (consumed.length) {
+    log.warn('startup', `${consumed.map((c) => c.name).join(', ')}: given to this container as plain variables, so still readable in process 1's environment for as long as it runs; recreate the container with token files and the ${FILE_SUFFIX} variables to keep them out`);
+  }
+  for (const { file } of consumed) {
     try { fs.rmSync(file, { force: true }); } catch (e) { log.error('startup', `${file} could not be deleted, ${e.code || e.message}`); }
   }
   if (refused.length) throw new Error(refused.join('; '));

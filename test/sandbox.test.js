@@ -1343,7 +1343,7 @@ test('writeComposeFile: mounts the token files once a token exists, never the va
   await sb.writeComposeFile();
   let yaml = fs.readFileSync(sb.composePath(), 'utf8');
   assert.doesNotMatch(yaml, /env_file/);
-    sb.setAuthToken('sk-secret-should-never-appear');
+  sb.setAuthToken('sk-secret-should-never-appear');
   await sb.writeComposeFile();
   yaml = fs.readFileSync(sb.composePath(), 'utf8');
   assert.ok(yaml.includes(`- "${path.join(ud, 'sandbox', 'tokens')}:/run/clodex-tokens:ro"`));

@@ -32,7 +32,7 @@ function box(extra = {}, config = {}) {
     await sb.writeComposeFile();
     return fs.readFileSync(sb.composePath(), 'utf8');
   };
-  return { dir, write };
+  return { dir, write, sb };
 }
 
 test('t3055: the sandbox compose names token files and carries no token value or plain token variable', async () => {
@@ -58,7 +58,35 @@ test('t3055: the sandbox compose names token files and carries no token value or
   const changed = await write('CLODEX_WEB_TOKEN=fake-web-2\n');
   assert.notStrictEqual(rev(changed), rev(same));
   assert.doesNotMatch(changed, /env_file|REMOTE_TOKEN/);
-  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'tokens')), ['web-token']);
+  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'tokens')).sort(), ['claude-token', 'remote-token', 'web-token'], 'writing the compose file removes nothing');
+});
+
+function okSpawn(failing) {
+  return (cmd, argv) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(() => child.emit('exit', argv.includes(failing.verb) ? 1 : 0));
+    return child;
+  };
+}
+
+test('t3055: token files outlive a failed rebuild and a port change, and are pruned after a successful up', async () => {
+  const failing = { verb: null };
+  const config = {};
+  const { dir, sb } = box({ spawn: okSpawn(failing) }, config);
+  const files = () => fs.readdirSync(path.join(dir, 'tokens')).sort();
+  assert.strictEqual((await sb.up()).ok, true);
+  assert.deepStrictEqual(files(), ['remote-token', 'web-token'], 'ENTER: a box with token files');
+  config.image = 'example/typo:1';
+  failing.verb = 'pull';
+  assert.strictEqual((await sb.rebuild()).ok, false);
+  assert.deepStrictEqual(files(), ['remote-token', 'web-token'], 'after a failed rebuild');
+  await sb.applyPorts();
+  assert.deepStrictEqual(files(), ['remote-token', 'web-token'], 'after a port change');
+  failing.verb = null;
+  assert.strictEqual((await sb.up()).ok, true);
+  assert.deepStrictEqual(files(), []);
 });
 
 test('t3055: an image override, or a Linux box with no uid remap, still gets the tokens the old way', async () => {
@@ -85,15 +113,22 @@ test('t3055: the node deletes the entrypoint\'s memory copy, keeps the value, le
   fs.writeFileSync(mounted, 'fake-remote\n', { mode: 0o600 });
   const script = `const s = require(${JSON.stringify(path.join(ROOT, 'node-secrets.js'))});
     const file = process.env.CLODEX_WEB_TOKEN_FILE;
-    s.takeNodeSecrets(process.env, { log: { info() {}, warn() {}, error() {} } });
-    process.stdout.write(JSON.stringify({ file, left: require('fs').existsSync(file), web: s.nodeSecret('CLODEX_WEB_TOKEN'), remote: s.nodeSecret('CLODEX_REMOTE_TOKEN') }));`;
+    const lines = [];
+    const at = (level) => (tag, message) => lines.push(level + ' ' + message);
+    s.takeNodeSecrets(process.env, { log: { info: at('info'), warn: at('warn'), error: at('error') } });
+    process.stdout.write(JSON.stringify({ lines, file, left: require('fs').existsSync(file), web: s.nodeSecret('CLODEX_WEB_TOKEN'), remote: s.nodeSecret('CLODEX_REMOTE_TOKEN') }));`;
   const start = () => JSON.parse(execFileSync('/bin/sh', [path.join(ROOT, 'docker', 'web', 'entrypoint.sh'), process.execPath, '-e', script], {
     encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL',
     env: scratchNodeEnv({ PATH: `${bin}:${process.env.PATH}`, CLODEX_SECRETS_DIR: dir, CLODEX_WEB_TOKEN: 'fake-web', CLODEX_REMOTE_TOKEN_FILE: mounted }),
   }));
   const want = { file: path.join(dir, 'clodex-secrets', 'CLODEX_WEB_TOKEN'), left: false, web: 'fake-web', remote: 'fake-remote' };
-  assert.deepStrictEqual(start(), want);
-  assert.deepStrictEqual(start(), want, 'the second start');
+  for (const which of ['first', 'second']) {
+    const { lines, ...got } = start();
+    assert.deepStrictEqual(got, want, `the ${which} start`);
+    assert.strictEqual(lines.length, 1);
+    assert.match(lines[0], /^warn CLODEX_WEB_TOKEN: given to this container as plain variables.*process 1's environment.*recreate/);
+    assert.ok(!lines[0].includes('fake-'), 'no value is logged');
+  }
   assert.strictEqual(fs.readFileSync(mounted, 'utf8'), 'fake-remote\n');
   takeNodeSecrets({ CLODEX_REMOTE_TOKEN_FILE: mounted }, { log: quiet, into: new Map() });
   assert.ok(fs.existsSync(mounted));
@@ -120,7 +155,7 @@ function fakeDocker(codes) {
 async function deploy(envText, codes, flags = {}) {
   const envFile = path.join(mkTmpRoot('clx-token-env-'), 'auth.env');
   fs.writeFileSync(envFile, envText, { mode: 0o600 });
-  const { calls, spawnFn } = fakeDocker({ inspect: 1, seed: 0, run: 0, ...codes });
+  const { calls, spawnFn } = fakeDocker({ inspect: 1, seed: 0, run: 0, volume: 0, ...codes });
   const out = [];
   const printer = { line: (s) => out.push(s), json: (o) => out.push(JSON.stringify(o)) };
   const io = { env: { CLAUDE_CODE_OAUTH_TOKEN: 'fake-inherited' }, spawnFn, stderr: (s) => out.push(s), pollHello: async () => ({ tokenGated: true }) };
@@ -153,7 +188,8 @@ test('t3055: deploy node --docker writes the tokens into a volume over stdin and
 test('t3055: an image that cannot read token files gets the env-file as before, and an existing node is left alone', async () => {
   const old = await deploy(ENV, { seed: 3 });
   assert.strictEqual(old.error, null);
-  const run = old.calls[2];
+  assert.deepStrictEqual(old.calls[2].argv, ['volume', 'rm', 'clodexctl-edge-tokens']);
+  const run = old.calls[3];
   assert.strictEqual(run.envFile, old.envFile);
   assert.doesNotMatch(run.argv.join(' '), /_FILE|clodex-tokens/);
   assert.match(old.out, /cannot read token files/);
@@ -162,7 +198,10 @@ test('t3055: an image that cannot read token files gets the env-file as before, 
   assert.strictEqual(there.calls.length, 1);
   const failed = await deploy(ENV, { seed: 1 });
   assert.match(failed.error, /could not write the token files/);
-  assert.strictEqual(failed.calls.length, 2);
+  assert.deepStrictEqual(failed.calls.slice(2).map((c) => c.argv.join(' ')), ['volume rm clodexctl-edge-tokens']);
+  const unrun = await deploy(ENV, { run: 1 });
+  assert.match(unrun.error, /docker run failed/);
+  assert.deepStrictEqual(unrun.calls.at(-1).argv, ['volume', 'rm', 'clodexctl-edge-tokens']);
 });
 
 test('t3055: the seed script writes one private file per token', () => {
@@ -194,4 +233,8 @@ test('t3055: undeploy node deletes the token volume even when the data volume is
   };
   await undeployVerb({ printer: { line() {}, json() {} }, args: ['edge'], flags: { docker: true, force: true, 'keep-data': true, 'keep-ctx': true }, io: { runDocker, contextsFile: path.join(mkTmpRoot('clx-token-ctx-'), 'contexts.json') } });
   assert.deepStrictEqual(calls, ['inspect clodexctl-edge', 'rm -f clodexctl-edge', 'volume rm clodexctl-edge-tokens']);
+  const events = [];
+  await undeployVerb({ printer: { line() {}, json: (o) => events.push(o) }, args: ['edge'], flags: { docker: true, force: true, 'keep-ctx': true, json: true }, io: { runDocker, contextsFile: path.join(mkTmpRoot('clx-token-ctx-'), 'contexts.json') } });
+  assert.deepStrictEqual(events[0].tokenVolumes, ['clodexctl-edge-tokens']);
+  assert.deepStrictEqual(events.filter((e) => e.type === 'data').map((e) => `${e.action} ${e.volume}`), ['deleted clodexctl-edge-tokens', 'deleted clodexctl-edge-data']);
 });

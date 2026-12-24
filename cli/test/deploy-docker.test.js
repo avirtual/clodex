@@ -217,7 +217,7 @@ test('deploy docker --host: DOCKER_HOST in child env, remote ssh ctx saved', asy
   });
 });
 
-test('deploy docker --env-file: passed to docker argv, never read (no fs access)', async () => {
+test('deploy docker --env-file: an unreadable file is left for docker to report', async () => {
   const rec = {};
   const { code } = await cli(['deploy', 'node', 'n', '--docker', '--env-file', '/nope/does/not/exist.env'], {
     spawnFn: fakeDocker(rec),
