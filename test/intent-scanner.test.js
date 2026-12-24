@@ -942,8 +942,6 @@ test('shadowIntentKey: two emissions differing only in an argument the key used 
   }
 });
 
-// --- fences behind list markers and intent heads (audit-dec24 finding 8) ---
-
 const FENCE_CASES = [
   { name: 'plain fence quotes, text after it fires',
     text: '```\n[agent:dm bob] quoted\n```\n[agent:who]',
@@ -1016,7 +1014,6 @@ test('openFenceAt: the opener index of a fence still open at the last line, else
   assert.strictEqual(openFenceAt([]), -1);
 });
 
-// --- shadowIntentKey covers the whole body (audit-dec24 finding 9) ---
 
 test('shadowIntentKey: two dms sharing 300 opening characters are two keys; an exact duplicate is one', () => {
   const shared = 'x'.repeat(300);
