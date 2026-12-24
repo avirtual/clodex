@@ -496,6 +496,9 @@ const verifyIsCurrent = (t, round) => !!t && t.loopStep === 'verify' && (Number(
 const BOX_RETRY_DELAY_MIN = Object.freeze([1, 2, 4, 8, 15, 15]);
 const BOX_RETRY_MAX = BOX_RETRY_DELAY_MIN.length;
 const BOX_RETRY_WINDOW_MS = 60 * 60 * 1000;
+const MERGE_ASK_DELAY_MIN = Object.freeze([1, 2, 4, 15, 15, 20]);
+const MERGE_ASK_MAX = MERGE_ASK_DELAY_MIN.length;
+const MERGE_ASK_WINDOW_MS = 75 * 60 * 1000;
 const RUNNER_UNUSABLE_NOTICE_MS = 24 * 60 * 60 * 1000;
 const RUNNER_BOX_FILE = 'runner-box.json';
 const STAGING_CHECK_FILE = 'staging-check.json';
@@ -2083,7 +2086,7 @@ function createTicketMethods(deps, shared) {
     _queueAutoMerge(team, ticketId, landedOn, verdictText, retry = null) {
       const candidate = this._stampMergeAhead(team, ticketId);
       return this._onMergeChain({ team: team.name, ticketId, of: team, landedOn, ...(candidate ? { candidate } : {}) }, `auto-merge for ${ticketId}`,
-        () => this._autoMergeTicket(team, ticketId, landedOn, verdictText, retry));
+        (seat) => this._autoMergeTicket(team, ticketId, landedOn, verdictText, retry, seat));
     },
 
     _willMerge(held) {
@@ -2093,7 +2096,7 @@ function createTicketMethods(deps, shared) {
     _restampMergesAhead() {
       const chain = Array.isArray(this._mergeHeld) ? this._mergeHeld : [];
       chain.forEach((h, i) => {
-        if (h.candidate && h.of && this._willMerge(h)) this._stampMergeAhead(h.of, h.ticketId, chain.slice(0, i));
+        if (h.candidate && h.of && !h.again && this._willMerge(h)) this._stampMergeAhead(h.of, h.ticketId, chain.slice(0, i));
       });
     },
 
@@ -2123,25 +2126,49 @@ function createTicketMethods(deps, shared) {
     },
 
     _onMergeChain(held, what, run) {
-      this._mergePending = (this._mergePending || 0) + 1;
-      if (!Array.isArray(this._mergeHeld)) this._mergeHeld = [];
-      this._mergeHeld.push(held);
-      if (this._mergePending > 1) {
-        log.info('ticket', `${what} QUEUED behind ${this._mergePending - 1} other merge(s) — one is in flight and the rest are waiting, since one merge runs at a time process-wide and each holds the chain through its whole post-merge suite`);
-      }
-      this._mergeChain = Promise.resolve(this._mergeChain)
-        .catch(() => {})
-        .then(run)
+      return this._takeMergeTurn(held, what)
+        .then(() => run(held))
         .catch((e) => {
           log.error('ticket', `${what} rejected: ${e && e.message ? e.message : String(e)}`);
         })
         // Decrement after the catch so it runs on both arms; a leaked counter reports a phantom queue.
         .then(() => {
-          this._mergePending -= 1;
-          const i = this._mergeHeld.indexOf(held);
-          if (i >= 0) this._mergeHeld.splice(i, 1);
+          this._endMergeTurn(held);
+          if (this._mergeAway) this._mergeAway.delete(held);
         });
-      return this._mergeChain;
+    },
+
+    _takeMergeTurn(held, what) {
+      this._mergePending = (this._mergePending || 0) + 1;
+      if (!Array.isArray(this._mergeHeld)) this._mergeHeld = [];
+      this._mergeHeld.push(held);
+      if (this._mergeAway) this._mergeAway.delete(held);
+      if (this._mergePending > 1) {
+        log.info('ticket', `${what} QUEUED behind ${this._mergePending - 1} other merge(s) — one is in flight and the rest are waiting, since one merge runs at a time process-wide and each holds the chain while its suite runs`);
+      }
+      if (!(this._mergeTurns instanceof Map)) this._mergeTurns = new Map();
+      const before = Promise.resolve(this._mergeChain).catch(() => {});
+      const over = new Promise((resolve) => { this._mergeTurns.set(held, resolve); });
+      this._mergeChain = before.then(() => over);
+      return before;
+    },
+
+    _endMergeTurn(held, away = false) {
+      const end = this._mergeTurns instanceof Map ? this._mergeTurns.get(held) : null;
+      if (!end) return;
+      this._mergeTurns.delete(held);
+      this._mergePending -= 1;
+      const i = this._mergeHeld.indexOf(held);
+      if (i >= 0) this._mergeHeld.splice(i, 1);
+      if (away) {
+        if (!(this._mergeAway instanceof Set)) this._mergeAway = new Set();
+        this._mergeAway.add(held);
+      }
+      end();
+    },
+
+    _mergesInHand() {
+      return [...(Array.isArray(this._mergeHeld) ? this._mergeHeld : []), ...(this._mergeAway instanceof Set ? this._mergeAway : [])];
     },
 
     _verdictRejectedSince(ticket, landedOn) {
@@ -2183,7 +2210,6 @@ function createTicketMethods(deps, shared) {
     },
 
     inFlightMerges() {
-      if (this._runnerRetryWaiting) return [];
       const held = Array.isArray(this._mergeHeld) ? this._mergeHeld : [];
       return held.map((h, i) => {
         const what = h.check ? `staging check of ${h.branch}` : `ticket ${h.ticketId} auto-merge`;
@@ -2416,7 +2442,7 @@ function createTicketMethods(deps, shared) {
       }
       const holder = bootTeams && first.sha ? this._heldTeam(first, bootTeams) : null;
       const retry = holder ? (this._loadTicket(holder, first.ticket) || {}).mergeRetry : null;
-      if (retry) detail = `${gone} while it ${retry.asking ? 'ran the suite on' : 'waited to ask'} the test runner again (retry ${retry.attempts + 1} of ${BOX_RETRY_MAX})`;
+      if (retry) detail = `${gone} while it ${retry.asking ? 'ran the suite on' : 'waited to ask'} the test runner again (retry ${retry.attempts + 1} of ${retry.of})`;
       const waited = !!retry && !retry.asking;
       const now = Date.now();
       const cause = { code: waited ? 'restart' : 'crash', at: now, route: 'none, the process ended first', elapsedMs: Math.max(0, now - record.since), runnerMs: null, homeMs: null, detail, ...(waited ? {} : { untold: true }), ...(by && forTicket ? { asker: { by, trigger, ticket: forTicket } } : {}) };
@@ -2549,6 +2575,7 @@ function createTicketMethods(deps, shared) {
     },
 
     _parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText }) {
+      this._stampMergeRetry(team, { id: ticketId }, null);
       const row = this._loadTicket(team, ticketId) || {};
       const was = (row.mergeWaitingHold || {}).parked || row.mergeWaitingHold;
       const m = (record.unreadable ? null : record.merges[0]) || {};
@@ -2698,13 +2725,13 @@ function createTicketMethods(deps, shared) {
       const chained = { ...(asked ? { team: asked.team.name, ticketId: asked.ticket.id } : { team: first.team || null, ticketId: first.ticket || null }), verify: true };
       this._holdVerifyQueued.add(key.file);
       if (this._mergePending && ack) ack(`ticket ${chained.ticketId}: the verify of ${target} starts after the ${this._mergePending} merge or verify run(s) before it`);
-      await this._onMergeChain(chained, `verify of the merge hold on ${key.ref}`, async () => {
+      await this._onMergeChain(chained, `verify of the merge hold on ${key.ref}`, async (seat) => {
         this._holdVerifyQueued.delete(key.file);
-        await this._runHoldVerify(key, { target, trigger, by, forceHome, reason, asked, refuse, ack });
+        await this._runHoldVerify(key, { target, trigger, by, forceHome, reason, asked, refuse, ack, seat });
       });
     },
 
-    async _runHoldVerify(key, { target, trigger, by, forceHome, reason, asked, refuse, ack }) {
+    async _runHoldVerify(key, { target, trigger, by, forceHome, reason, asked, refuse, ack, seat }) {
       if (deps.hostHold && deps.hostHold.active()) { refuse(HOLD_VERIFY_RESTART); return; }
       const running = (r) => this._holdRunning(key, r);
       const { record } = await this._normaliseDeadHold(key, mergeHold.read(key), running);
@@ -2742,7 +2769,7 @@ function createTicketMethods(deps, shared) {
         }
         const ownBase = m.sha ? await gitWorktree.mergeBase(team.root, `${m.sha}^1`, `${m.sha}^2`).catch(() => null) : null;
         await this._verifyLandedMerge({
-          team, ticket, key, merge: m, target, site, trigger, by, reason, forceHome, expect: tip, landedOn: { reviewRound: m.reviewRound }, ownBase, hold: upd.record, own, asked,
+          team, ticket, key, merge: m, target, site, trigger, by, reason, forceHome, expect: tip, landedOn: { reviewRound: m.reviewRound }, ownBase, hold: upd.record, own, asked, seat,
         });
       } finally {
         this._markHoldBusy(key.file, false);
@@ -2980,7 +3007,7 @@ function createTicketMethods(deps, shared) {
 
     // `retry` is a parameter, not manager state: two tickets can wait on one lock and would
     // share a field's attempt count and deadline.
-    async _autoMergeTicket(team, ticketId, landedOn, verdictText, retry = null) {
+    async _autoMergeTicket(team, ticketId, landedOn, verdictText, retry = null, seat = null) {
       let deferred = false;
       const abandonedWhy = () => this._mergeAbandonedWhy(team, ticketId, landedOn);
       const holdForRestart = () => {
@@ -3196,7 +3223,7 @@ function createTicketMethods(deps, shared) {
         const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
         if (mergeLaneOf(team) === 'candidate' && !ticket.staging) {
           const leave = () => { deferred = true; };
-          await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart, leave, rebuilds: candidateRebuildsOf(ticket) });
+          await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart, leave, rebuilds: candidateRebuildsOf(ticket), seat });
           return;
         }
 
@@ -3256,7 +3283,7 @@ function createTicketMethods(deps, shared) {
         this._stampMergeWaiting(team, ticketId, 'merging', merged.sha);
         mergeHold.update(key, (r) => (mergeHold.mine(r)
           ? { ...r, state: 'verifying', merges: [merge], owner: mergeHold.owner(this._postMergeCeilings(team).totalMs) } : null));
-        await this._verifyLandedMerge({ team, ticket, key, merge, target, site, trigger: 'merge', landedOn, merged, ownBase, mergeStartedAt });
+        await this._verifyLandedMerge({ team, ticket, key, merge, target, site, trigger: 'merge', landedOn, merged, ownBase, mergeStartedAt, seat });
       } catch (e) {
         fail('unexpected', `the auto-merge threw: ${e && e.message ? e.message : String(e)}`,
           merged && merged.ok && merged.sha
@@ -3287,6 +3314,11 @@ function createTicketMethods(deps, shared) {
         if (why) log.info('ticket', `auto-merge for ${ticketId} ABANDONED ${when}: the ticket is ${why} — nothing was merged`);
         return !!why;
       };
+      const movedWhileWaiting = (base, used) => {
+        const next = Math.min(used + ctx.runnerRetry.rebuild, MERGE_REBUILD_MAX);
+        log.info('ticket', `auto-merge for ${ticketId}: ${target} moved off ${sha12(base)} while the loop waited to ask the test runner again — ${next}/${MERGE_REBUILD_MAX} rebuilds used, built again on the new tip`);
+        return next;
+      };
       for (let { rebuilds } = ctx; ;) {
         if (abandoned('before its candidate was built')) return;
         const standing = mergeHold.read(key);
@@ -3302,6 +3334,7 @@ function createTicketMethods(deps, shared) {
         this._stampMergeWaiting(team, ticketId, 'testing-candidate');
         const run = await this._testMergeCandidate(ctx, base);
         if (run.outcome === 'restart') continue;
+        if (run.outcome === 'trunk-moved') { rebuilds = movedWhileWaiting(base, rebuilds); continue; }
         if (run.outcome === 'abandoned') {
           log.info('ticket', `auto-merge for ${ticketId} ABANDONED while its candidate was tested: the ticket is ${abandonedWhy()} — nothing was merged`);
           return;
@@ -3321,6 +3354,7 @@ function createTicketMethods(deps, shared) {
         if (run.outcome === 'red') {
           const trunk = await this._trunkUnderRed(ctx, run);
           if (trunk.restart) continue;
+          if (trunk.moved) { rebuilds = movedWhileWaiting(base, rebuilds); continue; }
           this._sendBackBySuite(ctx, run, trunk);
           return;
         }
@@ -3570,7 +3604,7 @@ function createTicketMethods(deps, shared) {
         const one = await this._runCandidateSuite(ctx, built);
         if (abandonedWhy()) return { outcome: 'abandoned' };
         if (one.verdict === 'green') return { outcome: 'green', built, suite: one.suite, first: null };
-        if (one.code === 'restart') return { outcome: 'restart' };
+        if (one.code === 'restart' || one.code === 'trunk-moved') return { outcome: one.code };
         one.kept = await this._keepCandidateOutput(ctx, one.suite);
         if (abandonedWhy()) return { outcome: 'abandoned' };
         if (one.verdict === 'undecided') return { outcome: 'undecided', built, first: null, ...one };
@@ -3580,7 +3614,7 @@ function createTicketMethods(deps, shared) {
         const two = await this._runCandidateSuite(ctx, built, { remeasure: true });
         if (abandonedWhy()) return { outcome: 'abandoned' };
         if (two.verdict === 'green') return { outcome: 'green', built, suite: two.suite, first: one.suite, firstKept: one.kept };
-        if (two.code === 'restart') return { outcome: 'restart' };
+        if (two.code === 'restart' || two.code === 'trunk-moved') return { outcome: two.code };
         two.kept = await this._keepCandidateOutput(ctx, two.suite);
         const seen = new Set(one.suite.failingNames || []);
         const common = one.verdict === 'red' && two.verdict === 'red' ? (two.suite.failingNames || []).filter((n) => seen.has(n)) : [];
@@ -3613,6 +3647,7 @@ function createTicketMethods(deps, shared) {
         return { known: null };
       }
       if (run.code === 'restart') return { restart: true };
+      if (run.code === 'trunk-moved') return { moved: true };
       if (abandonedWhy()) return { known: null };
       const { verdict, code, suite: on } = run;
       const failing = verdict === 'green' || verdict === 'slow' ? []
@@ -3639,13 +3674,18 @@ function createTicketMethods(deps, shared) {
         const { ownerFile } = await this._candidateScratch(team, ticket.id);
         const round = Number(ticket.reworkRound) || 0;
         ctx.runnerRetry = {
-          spent: false, resume: true,
+          spent: false, resume: true, seat: ctx.seat, rebuild: 0,
           extend: () => { if (ownerFile) this._claimCandidateDir(team, ownerFile); },
           current: () => { const row = this._loadTicket(team, ticket.id); return candidateUnderTest(row) && (Number(row.reworkRound) || 0) === round; },
         };
       }
+      ctx.runnerRetry.moved = async () => {
+        const tip = await gitWorktree.revParse(team.root, `refs/heads/${target}`).catch(() => null);
+        return !!tip && tip !== (built.base || built.sha);
+      };
       const suite = await this._runTicketSuite(team, ticket, built.dir, { merge: true, kind: 'candidate', site: team.root, runnerRetry: ctx.runnerRetry, ...how }, built.base ? { sha: built.sha, base: built.base } : null)
         .catch((e) => ({ ran: false, green: false, error: `the run threw: ${e && e.message ? e.message : String(e)}` }));
+      if (suite.cancelled === 'trunk-moved') return { suite, verdict: 'undecided', code: 'trunk-moved' };
       const at = await gitWorktree.headSha(built.dir);
       const d = await gitWorktree.isDirty(built.dir).catch(() => null);
       const named = (head) => ({ ok: true, branch: built.base ? `${branch} merged onto ${target} as` : target, head });
@@ -3765,7 +3805,7 @@ function createTicketMethods(deps, shared) {
       const { totalMs } = this._postMergeCeilings(team);
       if (trigger !== 'boot') this._stampMergeRetry(team, ticket, null);
       ctx.runnerRetry = {
-        spent: false, resume: trigger === 'boot',
+        spent: false, resume: trigger === 'boot', seat: ctx.seat,
         extend: (ms) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: mergeHold.owner(totalMs + ms).deadline } } : null)),
       };
       let suite = null;
@@ -4974,7 +5014,7 @@ function createTicketMethods(deps, shared) {
       const retire = async (old) => {
         if (!old || old === intent.branch) return '';
         const targetPath = await this._stagingTreeTarget(team, old);
-        const held = new Set((Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.team === team.name).map((h) => h.ticketId));
+        const held = new Set(this._mergesInHand().filter((h) => h.team === team.name).map((h) => h.ticketId));
         const busy = ticketsStore.load(team.root)
           .filter((t) => t.staging === old && (!t.team || t.team === team.name) && (held.has(t.id) || t.mergeWaiting))
           .map((t) => t.id);
@@ -5125,7 +5165,7 @@ function createTicketMethods(deps, shared) {
         return;
       }
       const boardNow = ticketsStore.load(team.root);
-      const busy = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.team === team.name)
+      const busy = this._mergesInHand().filter((h) => h.team === team.name)
         .map((h) => (h.check ? `the staging check of ${h.branch}` : (boardNow.find((t) => t.id === h.ticketId) || {}).staging ? `the staging merge of ${h.ticketId}` : null))
         .filter(Boolean);
       if (busy.length) {
@@ -10018,7 +10058,7 @@ function createTicketMethods(deps, shared) {
       if (r && r.asking) r = { ...r, asking: false };
       stamp(r);
       let delay = 0;
-      const due = (now) => (r ? r.attempts + 1 : 0) < BOX_RETRY_MAX && now + delay - (r ? r.since : now) < BOX_RETRY_WINDOW_MS;
+      const due = (now) => (r ? r.attempts + 1 : 0) < MERGE_ASK_MAX && now + delay - (r ? r.since : now) < MERGE_ASK_WINDOW_MS;
       rr.again = (code, why) => boxRetryAgain(code, why, r) && due(this._boxRetryNow());
       const silent = (code, why, more = {}) => ({ decided: false, out: null, client: null, wire: WIRE_PUSH, kind: 'post-merge', jobId: null, ...fallbackOf(code), why, ...more });
       const spend = (last, asked) => {
@@ -10030,19 +10070,26 @@ function createTicketMethods(deps, shared) {
       let box = null;
       for (;;) {
         let asks = team;
-        delay = this._boxRetryDelayMs((r ? r.attempts + 1 : 0) + 1);
+        delay = this._boxRetryDelayMs((r ? r.attempts + 1 : 0) + 1, MERGE_ASK_DELAY_MIN);
         if (r) {
           const ended = await this._waitRunnerRetry(team, rr, r.nextAt, halt);
+          if ((!ended || ended === 'gate-off') && rr.moved && await rr.moved()) {
+            rr.rebuild = r.moved || rr.rebuilt ? 0 : 1;
+            rr.rebuilt = true;
+            rr.resume = true;
+            stamp({ ...r, moved: true });
+            return { decided: false, cancelled: 'trunk-moved' };
+          }
           if (ended === 'gate-off') {
             stamp(null);
             return box || silent(r.code, 'the runner gate was turned off while the loop waited to ask the runner again');
           }
           if (ended) { stamp(null); return { decided: false, cancelled: ended }; }
-          if (this._boxRetryNow() - r.since >= BOX_RETRY_WINDOW_MS) {
-            return spend(box || silent(r.code, `the ${BOX_RETRY_WINDOW_MS / 60000} min for asking the runner again passed during the wait`), r.attempts);
+          if (this._boxRetryNow() - r.since >= MERGE_ASK_WINDOW_MS) {
+            return spend(box || silent(r.code, `the ${MERGE_ASK_WINDOW_MS / 60000} min for asking the runner again passed during the wait`), r.attempts);
           }
           stamp({ ...r, asking: true });
-          asks ={ ...team, testRunner: this._runnerGateNow(team) };
+          asks = {...team, testRunner: this._runnerGateNow(team) };
         }
         const u = r && r.unconfirmed;
         const client = u && typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;
@@ -10063,9 +10110,9 @@ function createTicketMethods(deps, shared) {
         if (!due(now)) return spend(box, r.attempts + 1);
         const attempts = r ? r.attempts + 1 : 0;
         const nextAt = now + delay;
-        r = { attempts, of: BOX_RETRY_MAX, since: r ? r.since : now, nextAt, code: box.fallbackCode, ...(box.unconfirmed ? { unconfirmed: box.unconfirmed } : {}) };
+        r = { attempts, of: MERGE_ASK_MAX, since: r ? r.since : now, nextAt, code: box.fallbackCode, ...(r && r.moved ? { moved: true } : {}), ...(box.unconfirmed ? { unconfirmed: box.unconfirmed } : {}) };
         stamp(r);
-        const said = `the runner did not decide the ${opts.kind === 'candidate' ? 'merge test' : 'post-merge suite'} (${box.fallback}); retry ${attempts + 1} of ${BOX_RETRY_MAX} at ${isoTime(nextAt)}`;
+        const said = `the runner did not decide the ${opts.kind === 'candidate' ? 'merge test' : 'post-merge suite'} (${box.fallback}); retry ${attempts + 1} of ${MERGE_ASK_MAX} at ${isoTime(nextAt)}`;
         log.info('ticket', `ticket ${ticket.id}: ${said}`);
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticket.id}: ${said}` });
       }
@@ -10077,24 +10124,38 @@ function createTicketMethods(deps, shared) {
     },
 
     async _waitRunnerRetry(team, rr, until, halt) {
-      this._runnerRetryWaiting = true;
-      try {
-        for (;;) {
-          if (halt && halt.cause) return halt.cause;
-          if (rr.current && !rr.current()) return 'not-current';
-          if (!this._runnerGateNow(team)) return 'gate-off';
-          const restarting = !!(deps.hostHold && deps.hostHold.active());
-          const left = Math.max(until - this._boxRetryNow(), restarting ? MERGE_RETRY_DELAY_MS : 0);
-          rr.extend(Math.max(0, left));
-          if (left <= 0) return null;
-          await new Promise((resolve) => {
-            if (halt) halt.onStop = resolve;
-            this._scheduleMergeRetry(resolve, Math.min(left, MERGE_RETRY_DELAY_MS));
-          });
-          if (halt) halt.onStop = null;
+      const { seat } = rr;
+      let turn = { mine: true };
+      for (;;) {
+        const stopped = halt && halt.cause ? halt.cause : rr.current && !rr.current() ? 'not-current' : null;
+        if (stopped) {
+          if (!turn || !turn.mine) this._endMergeTurn(seat);
+          return stopped;
         }
-      } finally {
-        this._runnerRetryWaiting = false;
+        const off = !this._runnerGateNow(team);
+        const restarting = !!(deps.hostHold && deps.hostHold.active());
+        const left = off ? 0 : Math.max(until - this._boxRetryNow(), restarting ? MERGE_RETRY_DELAY_MS : 0);
+        rr.extend(Math.max(0, left));
+        if (left <= 0 && turn && turn.mine) return off ? 'gate-off' : null;
+        let slice = Math.min(left, MERGE_RETRY_DELAY_MS);
+        if (left > 0 && seat) {
+          this._endMergeTurn(seat, true);
+          turn = null;
+        } else if (left <= 0) {
+          if (!turn) {
+            seat.again = true;
+            const next = { mine: false };
+            next.came = this._takeMergeTurn(seat, `the next ask of the test runner for ${seat.ticketId}`).then(() => { next.mine = true; });
+            turn = next;
+          }
+          slice = this._mergePending > 1 ? MERGE_RETRY_DELAY_MS : null;
+        }
+        await new Promise((resolve) => {
+          if (halt) halt.onStop = resolve;
+          if (turn && turn.came) turn.came.then(resolve);
+          if (slice !== null) this._scheduleMergeRetry(resolve, slice);
+        });
+        if (halt) halt.onStop = null;
       }
     },
 
@@ -11311,8 +11372,8 @@ function createTicketMethods(deps, shared) {
 
     _boxRetryRandom() { return Math.random(); },
 
-    _boxRetryDelayMs(attempt) {
-      const min = BOX_RETRY_DELAY_MIN[Math.min(Math.max(attempt, 1), BOX_RETRY_MAX) - 1];
+    _boxRetryDelayMs(attempt, delays = BOX_RETRY_DELAY_MIN) {
+      const min = delays[Math.min(Math.max(attempt, 1), delays.length) - 1];
       const r = Number(this._boxRetryRandom());
       const jitter = 0.8 + 0.4 * (Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0.5);
       return Math.round(min * 60000 * jitter);
@@ -12601,7 +12662,7 @@ function createTicketMethods(deps, shared) {
         return;
       }
       const underTest = candidateUnderTest(ticket);
-      if (!underTest && (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).some((h) => h.team === team.name && h.ticketId === ticket.id)) {
+      if (!underTest && this._mergesInHand().some((h) => h.team === team.name && h.ticketId === ticket.id)) {
         reply(`error: promotion ${ticket.id} is on the merge chain now — wait for its MERGED notice or its escalation${this._spillRejectedPayload(session, 'task cancel', reason)}`);
         return;
       }

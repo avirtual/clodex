@@ -66,7 +66,7 @@ function mergeStep(t, hold, step) {
   if (t.mergeWaiting === 'trunk-held' && (state === null || state === 'claimed')) {
     const { ref, ticket, team } = t.mergeWaitingHold || {};
     const other = ticket && team && t.team && team !== t.team ? ` of team ${team}` : '';
-    const on = ticket ? `${ticket}${other}'s unverified merge` : `an unverified merge on ${String(ref || 'the trunk').replace(/^refs\/heads\//, '')}`;
+    const on = ticket ? `${ticket}${other}'s ${(t.mergeWaitingHold || {}).live ? 'merge, which is being verified' : 'unverified merge'}` : `an unverified merge on ${String(ref || 'the trunk').replace(/^refs\/heads\//, '')}`;
     return step('merge-held', `accepted: waiting on ${on}`, t.lastActivityAt);
   }
   const r = t.mergeRetry;
