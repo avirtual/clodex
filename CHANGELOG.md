@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.282.0 — 2026-12-24
+
 - A team on `merge-lane candidate` or `review-first` can set `merge-batch 2`: two accepted tickets waiting for the same trunk are tested in one merge and the trunk moves once. If that run is not green, each merges on its own as before.
 - Tests: `scripts/run-tests.js` records how long each test file took and can list the slowest; `--shard i/n` runs one balanced part of the suite.
 - Assistant: sessions on an API key now go through the same proxy chain as every other session, so their traffic can be inspected the same way; a lost proxy is reported within seconds.
