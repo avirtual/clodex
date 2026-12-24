@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 
-const { git, holdOf, LANDED, ACCEPT, trunkBranch, addMergeTicket } = require('./lib/ticket-auto-merge-fixture');
+const { git, holdOf, LANDED, ACCEPT, trunkBranch, addMergeTicket, plantLock, clearLock, bootLoop } = require('./lib/ticket-auto-merge-fixture');
 const fixture = require('./lib/merge-candidate-fixture');
 const { testMergeHold } = require('./lib/merge-hold-fixture');
 const { ticketStep } = require('../ticket-step');
@@ -177,6 +177,71 @@ test('t3024: _stampMergeAhead — while a candidate is tested, each accepted tic
   assert.match(seen[3], /^t3 .*\(merge waiting: queued behind t2\)/m);
   assert.doesNotMatch(`${seen[3]}\n${seen[4]}`, /post-merge/);
   assert.deepStrictEqual([c.f.landed().length, c.f.tstore.load(c.f.team.root).filter((t) => t.mergeWaitingHold || t.mergeWaiting)], [3, []]);
+});
+
+const twoAccepted = (over = {}, row = {}) => {
+  const seen = [];
+  const c = candidateFixture(['green'], { ...over, ticketOver: { ...row }, during: (x, n) => {
+    if (n === 1) seen.push(stepOf(x, 't1'), stepOf(x, 't2'), x.f.m._taskListText(x.f.team, 'done', Date.now()).match(/^t2 .*$/m)[0]);
+  } });
+  trunkBranch(c.repo, 2);
+  addMergeTicket(c.f, c.repo, 't2', 'tl-2', row);
+  c.seen = seen;
+  c.rows = () => c.f.tstore.load(c.f.team.root);
+  c.waits = () => c.rows().map((t) => t.mergeWaiting);
+  c.accept = async () => { for (const id of ['t1', 't2']) c.f.m._queueAutoMerge(c.f.team, id, LANDED, ACCEPT); await c.f.m._mergeChain; };
+  return c;
+};
+const namesT1 = (c) => {
+  assert.deepStrictEqual(c.seen.slice(0, 2), ['accepted: testing its merge', "accepted: waiting on t1's merge"]);
+  assert.match(c.seen[2], /\(merge waiting: queued behind t1\)/);
+  assert.deepStrictEqual([c.f.landed().length, c.rows().filter((t) => t.mergeWaitingHold || t.mergeWaiting)], [2, []]);
+};
+
+test('t3024: _stampMergeAhead — two tickets deferred by a suite lock: the retry that queues behind the other names it, not the lock that is gone', async (t) => {
+  const c = twoAccepted();
+  plantLock(c.repo);
+  t.after(() => clearLock(c.repo));
+  await c.accept();
+  assert.deepStrictEqual(c.waits(), ['suite-in-flight', 'suite-in-flight'], 'ENTER: both wait for the lock');
+  clearLock(c.repo);
+  for (const { fn } of c.retries.scheduled.splice(0)) fn();
+  await c.f.m._mergeChain;
+  namesT1(c);
+});
+
+test('t3024: _stampMergeAhead — two tickets parked behind a hold that ended: the second names the first, not the merge that held the trunk', async () => {
+  const c = twoAccepted();
+  const other = testMergeHold();
+  const key = await other.keyFor(c.repo.dir, 'master');
+  assert.strictEqual(other.claim(key, { ticket: 't9', team: 'other' }, 60000).ok, true);
+  await c.accept();
+  assert.deepStrictEqual(c.waits(), ['trunk-held', 'trunk-held'], 'ENTER: both wait behind t9');
+  other.release(key, { how: 'override' });
+  await c.retries.drain();
+  namesT1(c);
+});
+
+test('t3024: _stampMergeAhead — two merge tests cut short by a restart: the one queued second no longer reads as being tested', async () => {
+  const c = twoAccepted({ bootTeams: true }, { mergeWaiting: 'testing-candidate' });
+  await bootLoop(c.f);
+  await c.f.m._mergeChain;
+  namesT1(c);
+});
+
+test('t3024: _parkHeldMerge — two tickets behind a hold that outlives a restart are not announced a second time', async () => {
+  const c = twoAccepted({ bootTeams: true });
+  const waiting = () => c.f.gated.filter((g) => g.body.includes('MERGE WAITING]')).length;
+  const other = testMergeHold();
+  const key = await other.keyFor(c.repo.dir, 'master');
+  assert.strictEqual(other.claim(key, { ticket: 't9', team: 'other' }, 60000).ok, true);
+  await c.accept();
+  assert.deepStrictEqual([c.waits(), waiting()], [['trunk-held', 'trunk-held'], 2], 'ENTER: the lead was told of both');
+  c.f.m._mergeTrunkHeld = undefined;
+  await bootLoop(c.f);
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual([c.waits(), waiting(), c.rows().map((t) => [t.mergeWaitingHold.ticket, 'parked' in t.mergeWaitingHold])], [['trunk-held', 'trunk-held'], 2, [['t9', false], ['t9', false]]]);
+  assert.strictEqual(c.f.m._mergeTrunkHeld.size, 1, 'ENTER: the boot parked them again');
 });
 
 test('t3024: a merge another team on the same root publishes during the run is not published over: trunk-moved, then tested again on top of it', async () => {

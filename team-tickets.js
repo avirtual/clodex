@@ -2090,13 +2090,16 @@ function createTicketMethods(deps, shared) {
         const tickets = ticketsStore.load(team.root);
         const row = tickets.find((t) => t.id === ticketId);
         if (!row || row.staging) return false;
-        if (row.mergeWaiting === 'queued') {
-          const ahead = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.ticketId && !(h.team === team.name && h.ticketId === ticketId)).pop();
-          if (ahead || row.mergeWaitingHold) {
-            if (ahead) row.mergeWaitingHold = { ref: null, ticket: ahead.ticketId, team: ahead.team };
-            else delete row.mergeWaitingHold;
-            ticketsStore.save(team.root, tickets);
-          }
+        const ahead = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.ticketId && !(h.team === team.name && h.ticketId === ticketId)).pop();
+        const was = row.mergeWaitingHold;
+        if (ahead && mergeIsWaiting(row) && row.mergeWaiting !== 'merging' && !testedMergeOf(row)) {
+          const parked = was && (was.ref ? was : was.parked);
+          row.mergeWaiting = 'queued';
+          row.mergeWaitingHold = { ref: null, ticket: ahead.ticketId, team: ahead.team, ...(parked ? { parked } : {}) };
+          ticketsStore.save(team.root, tickets);
+        } else if (!ahead && was && row.mergeWaiting === 'queued') {
+          delete row.mergeWaitingHold;
+          ticketsStore.save(team.root, tickets);
         }
         return true;
       } catch (e) {
@@ -2527,7 +2530,7 @@ function createTicketMethods(deps, shared) {
 
     _parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText }) {
       const row = this._loadTicket(team, ticketId) || {};
-      const was = row.mergeWaitingHold;
+      const was = (row.mergeWaitingHold || {}).parked || row.mergeWaitingHold;
       const m = (record.unreadable ? null : record.merges[0]) || {};
       const hold = { ref: key.ref, ticket: m.ticket || null, team: m.team || null, since: record.since || null };
       const live = mergeHold.ownerLive(record);

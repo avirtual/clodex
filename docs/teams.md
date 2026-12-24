@@ -621,7 +621,10 @@ What the lead does while the candidate is tested:
 
 One merge runs at a time. An accepted ticket behind another waits as `queued`, with
 the ticket ahead of it in `mergeWaitingHold` (`ticket`, `team`), and its row says
-`accepted: waiting on <ticket>'s merge`.
+`accepted: waiting on <ticket>'s merge`. That holds however it came back to the
+queue: after a suite lock, after a hold or after a restart. A ticket that waited
+behind a hold keeps that hold in `mergeWaitingHold.parked`, so the lead is not told
+again if the same hold still stands.
 
 A restart in the middle of a merge is settled at the next start from
 `mergeCandidate` and git alone, with no hold, no revert and never a second merge
