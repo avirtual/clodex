@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Ticket teardown: `task accept` keeps a worktree that holds untracked files even when git is set to hide them, and one whose checked-out commit is on no branch.
 
 ## Unreleased
 

@@ -989,6 +989,7 @@ On the merged arm, what goes depends on the seat and the tree:
 |---|---|---|---|
 | loop-minted seat, tree clean (or no tree recorded) | retired, record dropped (kept only if the seat had already exited and the removal then failed) | removed | deleted only if still at the commit judged merged — refused if that removal failed or the branch moved |
 | loop-minted seat, tree dirty after the seat exited | stopped, record kept as archived | kept | kept |
+| loop-minted seat, checked-out commit on no local branch and not in the merged commit | stopped, record kept as archived | kept | kept |
 | loop-minted seat, tree unreadable after the seat exited | stopped, record kept as archived | kept | delete attempted — usually refused |
 | standing assignee, or no record — tree never inspected | untouched | kept | delete attempted — usually refused |
 | loop-minted seat holding another open ticket | untouched | kept | kept |
