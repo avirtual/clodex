@@ -1672,8 +1672,9 @@ for (const [phase, extra, firstExec] of [
   assert.strictEqual((await f.runner.submit(f.body('job-b', 'hand', { ...NAMED(HASH_B), ...extra }))).state, 'queued');
   const b = await waitState(f.runner, 'job-b', 'done');
   assert.deepStrictEqual([b.reason, b.exit], [null, { code: 0, signal: null }]);
+  const deadline = Date.now() + 30000;
   let info = await f.runner.info();
-  for (let i = 0; i < 10000 && info.queue.running; i++) {
+  while (info.queue.running && Date.now() < deadline) {
     await new Promise((r) => setImmediate(r));
     info = await f.runner.info();
   }
@@ -2184,6 +2185,7 @@ test('a hold set while two box jobs run lets both finish with their own results,
   const fb = fakeBox({ reap: (job) => { if (job.id === 'b1') throw new Error('box cleanup not confirmed: c0ffee'); } });
   const f = await holdingFixture(t, { runnerOver: { box: fb.box, slots: 2 }, release: (c) => c.job === 'n1' || c.job === 'b3' });
   await f.upload(f.body('b1', 'hand', { isolation: 'container' }));
+  await f.spawned(['b1']);
   assert.strictEqual((await f.runner.submit(f.body('b2', 'hand', { isolation: 'container' }))).state, 'queued');
   await f.spawned(['b1', 'b2']);
   assert.strictEqual((await f.runner.submit(f.body('b3', 'hand', { isolation: 'container' }))).state, 'queued');
@@ -2274,6 +2276,7 @@ test('an isolation that cannot run two native jobs keeps them one at a time whil
     wrap: (base) => { const { parallel, ...serial } = base; return serial; },
   });
   await f.upload(f.body('n1'));
+  await f.spawned(['n1']);
   await f.runner.submit(f.body('n2'));
   await f.runner.submit(f.body('bx', 'hand', { isolation: 'container' }));
   await f.spawned(['n1', 'bx']);
