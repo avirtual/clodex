@@ -30,18 +30,18 @@ function globRegex(p) {
   let out = '';
   for (const ch of p) {
     if (ch === '*') out += '[^/]*';
-    else if (ch === '?') out += '[^/]';
+    else if (ch === '?' || ch === '"') out += ch === '?' ? '[^/]' : '.';
     else if (/[.+^${}()|[\]\\]/.test(ch)) out += `\\${ch}`;
     else out += ch;
   }
-  return `^${out}(/.*)?$`;
+  return `#"^${out}(/.*)?$"`;
 }
 
 function filtersFor(p, home, fsImpl) {
   const raw = expandHome(p, home);
   const out = [];
   for (const q of new Set([raw, realAnchor(raw, fsImpl)])) {
-    if (GLOB_RE.test(q)) out.push(`(regex #${quote(globRegex(q))})`);
+    if (GLOB_RE.test(q)) out.push(`(regex ${globRegex(q)})`);
     else out.push(`(literal ${quote(q)})`, `(subpath ${quote(q)})`);
   }
   return out;
