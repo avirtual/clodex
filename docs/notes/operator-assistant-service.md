@@ -16,7 +16,11 @@ Only an `operator` job of a member that covers at least one live local team gets
 
 ## secretIn
 
-`secretIn` is true when `redact` changes the value, so the acts gate and the entry redaction match on the same key read in `build`; before `build` reads the key it is false.
+`secretIn` is true when `redact` changes the value. `redact` re-reads the key file on every use (`loadSecret`: one small file read, so a key replaced while the app runs is matched from the next call) and keeps every key seen since the service started, so text produced under the old key stays masked and the acts gate and the entry redaction match on the same set.
+
+## answerCall
+
+Every tool reply passes `redact` here, the one place all replies to the CLI pass; `operator-assistant-tools.js` `handle` returns the reply raw.
 
 ## chanDir
 

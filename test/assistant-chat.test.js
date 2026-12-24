@@ -8,7 +8,7 @@ const { Readable, Writable } = require('node:stream');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
-const { createConversation, renderEntry, MODEL, EFFORT, CORE_FILE } = require('../operator-assistant-chat.js');
+const { createConversation, renderEntry, maskSecrets, MODEL, EFFORT, CORE_FILE } = require('../operator-assistant-chat.js');
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { checkClodent, readKey } = require('../operator-assistant-launch.js');
 const { main } = require('../scripts/assistant-chat.js');
@@ -474,4 +474,24 @@ test('a cold rebuild with no record change sends the seed byte for byte as befor
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8')).rebuilt.reason, 'cold');
   assert.strictEqual(sets[1][0].content, sets[0][0].content);
   assert.deepStrictEqual(sets[1][1], sets[0][1]);
+});
+
+test('a client token in the model reply is masked in the log and the thread file', async () => {
+  const OPC = `opc_${'ab12'.repeat(16)}`;
+  const { home, chat } = setup({ fake: { replies: [`The token is ${OPC}.\n\nclaims: 1 answered`] } });
+  await chat.handle('@avh which token is it');
+  await chat.close();
+  assert.deepStrictEqual(filesHolding(home, OPC), []);
+  assert.deepStrictEqual(filesHolding(home, 'The token is [token].'), [`log${path.sep}2026-12.jsonl`, `topics${path.sep}avh.json`]);
+});
+
+test('maskSecrets masks a token exactly as operator-clients mints it, every key given, and nothing else', () => {
+  const { createOperatorClients } = require('../operator-clients.js');
+  const crypto = require('node:crypto');
+  const dir = mkTmpRoot('assistant-chat-opc-');
+  const made = createOperatorClients({ dir, fs, crypto, now: () => 1000 }).create({ label: 'phone' });
+  assert.strictEqual(made.ok, true, 'ENTER: a token was minted');
+  assert.strictEqual(maskSecrets(`use ${made.token} now`, []), 'use [token] now');
+  assert.strictEqual(maskSecrets(`old ${KEY} new sk-ant-NEW-456 ${made.token}`, [KEY, 'sk-ant-NEW-456']), 'old [key] new [key] [token]');
+  assert.strictEqual(maskSecrets('opc_short and plain text', null), 'opc_short and plain text');
 });

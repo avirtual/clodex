@@ -16,6 +16,7 @@ const { createLedger, localDay } = require('./operator-assistant-ledger.js');
 const { createOplog } = require('./operator-assistant-oplog.js');
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { PROPOSE_VERB } = require('./operator-assistant-members.js');
+const { TOKEN_PREFIX } = require('./operator-clients.js');
 const { callName } = require('./operator-assistant-channel.js');
 const { REFUSED_TEXT } = require('./operator-assistant-proc.js');
 const { EXTEND_MS } = require('./operator-assistant-tools.js');
@@ -40,6 +41,13 @@ const NOTHING_RE = /^nothing$/i;
 const CHECK_NOTE = '[host] Automated: your scheduled check sent the operator the note that follows.';
 const ASKING_KINDS = ['operator', 'challenge'];
 const TAIL_MAX = 3;
+const TOKEN_IN_TEXT = new RegExp(`${TOKEN_PREFIX}[0-9a-f]{64}`, 'g');
+
+function maskSecrets(text, keys) {
+  let s = String(text);
+  for (const k of keys || []) if (k) s = s.split(k).join('[key]');
+  return s.replace(TOKEN_IN_TEXT, '[token]');
+}
 const TAIL_AGE_MS = 30 * 60 * 1000;
 const TAIL_ANSWER_BYTES = 600;
 const TAIL_BYTES = 3072;
@@ -243,7 +251,8 @@ function createConversation({
   const ledger = createLedger({ dir: p.cost });
   const basisOf = (turn) => (supervisor.basisOf ? supervisor.basisOf(turn) : 'api');
   const oplog = createOplog({ dir: p.log });
-  const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
+  const keysOf = () => (typeof secret === 'function' ? secret() : secret ? [secret] : []);
+  const redact = (s) => maskSecrets(s, keysOf());
   const scrub = (v) => JSON.parse(redact(JSON.stringify(v)));
   const emit = (entry) => {
     const line = oplog.append(JSON.parse(redact(JSON.stringify(entry))), now());
@@ -1027,4 +1036,4 @@ function createConversation({
   };
 }
 
-module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, TIMED_OUT_TEXT, MODEL, STRONG_MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };
+module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, maskSecrets, HELP, TIMED_OUT_TEXT, MODEL, STRONG_MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };

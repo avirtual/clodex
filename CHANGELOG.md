@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+- **Security:** Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
 
 ## 5.285.0 — 2026-12-24
 
