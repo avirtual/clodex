@@ -153,7 +153,7 @@ test('t3044: a template or last custom proxy stored without credentials stays wi
   let stores;
   const teamsDir = mkTmpRoot('clodex-url-credentials-teams-');
   fs.mkdirSync(path.join(teamsDir, 'red', 'templates'), { recursive: true });
-  const f = fixture({ teamsDir, listTeams: () => ['red'], listAllTemplates: () => [...stores.templates.list(), ...team] });
+  const f = fixture({ fs, path, teamsDir, listTeams: () => ['red'], listAllTemplates: () => [...stores.templates.list(), ...team] });
   ({ stores } = f);
   stores.templates.save({ id: 'tpl', name: 'tpl', type: 'claude', proxy: CUSTOM_SHOWN });
   for (const [given, kept] of [[CUSTOM_SHOWN, CUSTOM_SHOWN], [CUSTOM, CUSTOM], ['https://@custom.test', CUSTOM_SHOWN], [CUSTOM_SHOWN, CUSTOM_SHOWN]]) {
