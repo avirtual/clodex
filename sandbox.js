@@ -14,7 +14,7 @@ const { readEnvFile, writeEnvFile } = require('./env-file');
 const { defaultClodexHome } = require('./clodex-paths');
 const { createDetectCache } = require('./detect-cache');
 const { validOrigin } = require('./peer-outbox');
-const { repoToplevel, checkoutDetached, headSha, removeWorktree } = require('./git-worktree');
+const { repoToplevel, checkoutDetached, headSha, revParse, removeWorktree } = require('./git-worktree');
 
 const DEFAULT_PORTS = { web: 7810, wirescope: 7811, wire: 7820 };
 
@@ -1617,7 +1617,9 @@ function createSandbox(deps = {}) {
   async function boxReport() {
     const running = await containerId([]);
     const cid = running || await containerId(['--all']);
+    const config = getConfig();
     return {
+      refSha: config.ref && !config.image ? await revParse(repoRoot, config.ref) : null,
       image: cid ? await imageLabels(cid) : null,
       version: running ? await wireVersion() : null,
     };

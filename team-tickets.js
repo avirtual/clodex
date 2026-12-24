@@ -317,10 +317,11 @@ function sandboxDegradedClause(st) {
 }
 
 function sandboxImageNote(st, report) {
-  if (!st || !st.ref || !st.sha || !report || !report.image) return null;
+  if (!st || !st.ref || !report || !report.image) return null;
+  const refSha = report.refSha || st.sha;
   const from = report.image.sha;
-  if (from === st.sha) return null;
-  return { from, text: ` — image is from ${from ? sha8(from) : 'unknown'}, ref is at ${sha8(st.sha)}: run rebuild` };
+  if (!refSha || from === refSha) return null;
+  return { from, text: ` — image is from ${from ? sha8(from) : 'unknown'}, ref is at ${sha8(refSha)}: run rebuild` };
 }
 
 function sandboxVersionClause(peerStatus, report) {

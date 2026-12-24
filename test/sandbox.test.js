@@ -2562,7 +2562,8 @@ test('boxReport: a running box answers its own version on the wire, with the ima
   const { sb, requests } = reportSandbox();
   sb.setConfig({ ref: 'master' });
   assert.strictEqual((await sb.up()).ok, true);
-  assert.deepStrictEqual(await sb.boxReport(), { image: { sha: 'abc', version: '5.1.0' }, version: '5.2.0' });
+  const refSha = gitIn(sb.srcDir(), ['rev-parse', 'HEAD']);
+  assert.deepStrictEqual(await sb.boxReport(), { refSha, image: { sha: 'abc', version: '5.1.0' }, version: '5.2.0' });
   assert.deepStrictEqual(requests, [{ url: 'http://127.0.0.1:7820/api/peer/hello', auth: `Bearer ${sb.remoteToken()}` }]);
   await removeWorktree(sb.srcDir());
 });
@@ -2571,7 +2572,8 @@ test('boxReport: a stopped box is not asked on its port, and an unlabelled image
   const { sb, requests } = reportSandbox({ running: false, labels: 'null' });
   sb.setConfig({ ref: 'master' });
   assert.strictEqual((await sb.up()).ok, true);
-  assert.deepStrictEqual(await sb.boxReport(), { image: { sha: null, version: null }, version: null });
+  const refSha = gitIn(sb.srcDir(), ['rev-parse', 'HEAD']);
+  assert.deepStrictEqual(await sb.boxReport(), { refSha, image: { sha: null, version: null }, version: null });
   assert.strictEqual(requests.length, 0);
   await removeWorktree(sb.srcDir());
 });
@@ -2638,4 +2640,22 @@ test('rebuild: a failed rebuild removes no moved-aside folder', async () => {
   assert.strictEqual((await sb.rebuild()).ok, false);
   assert.strictEqual(staleNames(sb).length, 5);
   await removeWorktree(sb.srcDir());
+});
+
+test('boxReport: a commit on the ref after up is the ref sha reported', async () => {
+  const repo = tempRepo('one');
+  const { sb } = refSandbox(repo);
+  sb.setConfig({ ref: 'master' });
+  assert.strictEqual((await sb.up()).ok, true);
+  const second = commitOn(repo, 'master', 'two');
+  assert.strictEqual((await sb.boxReport()).refSha, second);
+  await removeWorktree(sb.srcDir());
+});
+
+test('boxReport: the ref sha is reported when the source folder pointer is dead', async () => {
+  const repo = tempRepo('one');
+  const { sb } = refSandbox(repo);
+  sb.setConfig({ ref: 'master' });
+  deadSrc(sb);
+  assert.strictEqual((await sb.boxReport()).refSha, gitIn(repo, ['rev-parse', 'HEAD']));
 });

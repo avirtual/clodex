@@ -1145,3 +1145,20 @@ test('status falls back to the image label and notes an image from another commi
   assert.ok(b.last().includes('(ref master) — image is from 11112222, ref is at abcdef12: run rebuild'), b.last());
   assert.ok(b.last().includes("· clodex 5.1.0 (from the image label; the box's wire is not answering)"), b.last());
 });
+
+test('status compares the image with the ref commit, not the source checkout', async () => {
+  const b = mkBox({ boxes: ['team-clodex'], config: { ref: 'master' },
+    boxReport: { refSha: '9999000011112222', image: { sha: REF_SHA, version: null }, version: null },
+  });
+  await fire(b, b.lead, { action: 'status' });
+  assert.ok(b.last().includes('image is from abcdef12, ref is at 99990000: run rebuild'), b.last());
+});
+
+test('status notes an old image when the source checkout has no sha', async () => {
+  const b = mkBox({ boxes: ['team-clodex'],
+    statusResult: { state: 'running', ref: 'master', sha: null, ports: {} },
+    boxReport: { refSha: REF_SHA, image: { sha: null, version: null }, version: null },
+  });
+  await fire(b, b.lead, { action: 'status' });
+  assert.ok(b.last().includes('image is from unknown, ref is at abcdef12: run rebuild'), b.last());
+});
