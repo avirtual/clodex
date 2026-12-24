@@ -12,7 +12,7 @@ const { initStores } = require('../stores');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { PeerManager } = require('../peer-client');
 const { collectCandidates } = require('../peer-import');
-const { mkTmpRoot } = require('./lib/tmp-roots');
+const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
 const PASS = 'FAKEpass';
 const PROXY = `http://bob:${PASS}@proxy.test:7800/base`;
@@ -257,4 +257,80 @@ test('t3044: every other place a proxy address leaves for a page or another node
     'warnings.push(`muse: wirescope at ${redactUrl(proxyBase)} does not report capabilities.muse — this seat talks to Meta directly, unrouted.`);',
   ]);
   assert.match(read('remote-wiring.js'), /typeof b\.proxy === 'string' \? restoreProxy\(b\.proxy\) : b\.proxy \?\? null,/);
+});
+
+test('t3074: the catalogs and saved options a peer is sent carry no proxy credentials', () => {
+  const { createRemoteWiring } = require('../remote-wiring');
+  const list = () => [];
+  let srv = null;
+  const deps = {
+    manager: { sessions: new Map() }, log: { info() {}, warn() {}, error() {} }, fs, path, os: tmpHomeOs(), homeRelativize: (p) => p,
+    REGISTRY_DIR: mkTmpRoot('clodex-url-credentials-remote-'),
+    getPromptLibrary: () => ({ list }), getAgentLibrary: () => ({ list }), getSkillLibrary: () => ({ list }),
+    getPersistence: () => ({ list, get: () => null }),
+    getUiSettings: () => ({ get: () => ({ remoteEnabled: true, remotePort: 0, proxyUrl: PROXY, proxyEnabled: true }) }),
+    getRemoteServer: () => srv, setRemoteServer: (v) => { srv = v; }, setRemoteError: () => {},
+    readSessionArgs: () => ({ ok: true, extraArgs: [] }), CLAUDE_TOOLS: [],
+    readRemoteEnvToken: () => null, resolveRemoteToken: () => null, appVersion: '0.0.0', isPackaged: () => false,
+  };
+  const remoteMod = require('../remote');
+  const orig = remoteMod.RemoteServer;
+  let opts = null;
+  remoteMod.RemoteServer = function (o) {
+    opts = o;
+    return { start: () => Promise.resolve(), stop() {}, port: 0, notifySessions() {}, setWtermCallbacks() {} };
+  };
+  try { createRemoteWiring(deps).syncRemoteServer(); } finally { remoteMod.RemoteServer = orig; }
+  for (const [name, catalogs] of [['getCatalogs', opts.getCatalogs()], ['argsProjection', opts.getSessionArgs('worker').catalogs]]) {
+    assert.deepStrictEqual([catalogs.proxyUrl, catalogs.proxyUrlHasCredentials], [PROXY_SHOWN, true], name);
+    assert.ok(!JSON.stringify(catalogs).includes(PASS), name);
+  }
+});
+
+test('t3074: a peer web window is titled with the label without its credentials', () => {
+  const { createPeerWiring } = require('../peer-wiring');
+  const store = { peers: [{ id: 'p1', label: PEER, url: 'http://plain.test:7900' }], peerWebOpen: {} };
+  const opened = [];
+  const wiring = createPeerWiring({
+    manager: { _broadcast() {} },
+    log: { info() {}, warn() {}, error() {} },
+    getUiSettings: () => ({ get: () => store, set: (p) => Object.assign(store, p) }),
+    getPeerManager: () => ({ get: () => ({ status: () => ({ webHost: { port: 7810, tokenGated: false } }) }) }),
+    openRemoteWindow: (key, url, o) => opened.push([key, o.title]),
+  });
+  assert.strictEqual(wiring.openPeerWeb('p1').ok, true);
+  assert.deepStrictEqual(opened, [['peer:p1', `${PEER_SHOWN} — Clodex`]]);
+});
+
+test('t3074: claimed dm rows name the peer without its credentials', () => {
+  const { mk } = require('./lib/session-fixtures');
+  const { AGENT_NAME_RE } = require('../catalogs');
+  const m = mk({
+    AGENT_NAME_RE,
+    getUiSettings: () => ({ get: () => ({ peers: [{ id: 'p1', label: PEER, url: PEER }] }) }),
+    getPeerManager: () => ({ statuses: () => [] }),
+    log: { info() {}, warn() {}, error() {}, debug() {} },
+  });
+  const rows = [];
+  m._gatedDeliver = () => ({ queued: true });
+  m._broadcast = (ch, row) => { if (ch === 'ipc-message') rows.push(row.body); };
+  m.sessions.set('alpha', { name: 'alpha', agentType: 'claude' });
+  m._deliverClaimedDms('p1', [{ from: 'lead', to: 'alpha', body: 'real' }, { from: 'lead', to: 'nobody', body: 'lost' }]);
+  assert.deepStrictEqual(rows, [`WIRE←${PEER_SHOWN}: real`, `WIRE←${PEER_SHOWN} DROPPED (no local agent "nobody"): lost`]);
+});
+
+test('t3074: a session args reply that arrives after a proxy save was sent is not kept once the save is answered', () => {
+  const pm = new PeerManager({ emit() {}, selfLabel: 'me' });
+  try {
+    pm.sync([{ id: 'p1', label: 'box', url: 'http://plain.test' }]);
+    const conn = pm.get('p1');
+    const calls = [];
+    conn._request = (method, p, body, cb) => { calls.push({ method, body, cb }); };
+    conn.sessionArgs('worker', () => {});
+    conn.setSessionArgs('worker', { proxy: CUSTOM }, () => {});
+    calls[0].cb(null, { ok: true, proxy: PROXY });
+    calls[1].cb(null, { ok: true });
+    conn.setSessionArgs('worker', { proxy: PROXY_SHOWN }, () => {});
+    assert.deepStrictEqual(calls.map((c) => c.method), ['GET', 'PATCH', 'GET']);
+  } finally { pm.stopAll(); }
 });

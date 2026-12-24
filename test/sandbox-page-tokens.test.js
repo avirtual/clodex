@@ -71,10 +71,14 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   assert.ok(channels.includes('sandbox:status') && channels.length >= 18, 'ENTER: the sandbox channels are registered');
   const said = {};
   const toWeb = {};
+  const openedForWeb = [];
   for (const ch of channels.sort((a, b) => (a === 'sandbox:clearToken') - (b === 'sandbox:clearToken'))) {
+    const before = windows.length;
     toWeb[ch] = await handlers.get(ch)({ surface: 'web' }, ...(args[ch] || ['sandbox']));
+    if (windows.length !== before) openedForWeb.push(ch);
     said[ch] = await handlers.get(ch)({}, ...(args[ch] || ['sandbox']));
   }
+  assert.deepStrictEqual(openedForWeb, [], 'the window opener is handed the box token, so no web call may reach it');
   assert.deepStrictEqual(Object.entries(said).filter(([, v]) => leaks(v).length).map(([ch, v]) => [ch, leaks(v)]), []);
   assert.match(said['sandbox:logsTail'].output, /printed \[redacted\] \[redacted\] \[redacted\]/, 'ENTER: the log text came through');
   assert.match(said['sandbox:bootstrapLog'].text, /CLODEX_WEB_TOKEN=\[redacted\]/);
