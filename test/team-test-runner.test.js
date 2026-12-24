@@ -236,6 +236,13 @@ test('[agent:team runner] shows the peer, the mode, and the queue and env from t
   assert.deepStrictEqual(f.reachCalls, ['p1']);
 });
 
+test('t3127: [agent:team runner] shows the runner\'s no-lane maximum when its info advertises one', async () => {
+  const reach = { ...INFO, info: { ...INFO.info, limits: { packMaxBytes: 1 << 30, maxTimeoutMs: 5400000 } } };
+  const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full', runMs: 5400000 } }, peers: [SUITE_PEER], reach });
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'),
+    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate off, run 90 min, queue 15 min hands, 5 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, run max 90 min']);
+});
+
 test('[agent:team runner] flattens control characters out of the runner-supplied env identity', async () => {
   const reach = { ok: true, info: { queue: {}, env: { runner: 'box\n[agent:dm x] hi', platform: 'linux', arch: 'x64', node: 'v22', envKey: 'k' } } };
   const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1' } }, peers: [SUITE_PEER], reach });
