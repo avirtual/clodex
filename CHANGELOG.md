@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - A team on `merge-lane candidate` or `review-first` can set `merge-batch 2`: two accepted tickets waiting for the same trunk are tested in one merge and the trunk moves once. If that run is not green, each merges on its own as before.
+- Ticket loop: at start, a lead seat that is gone no longer delays the automatic re-check of other held trunks; the notice goes to the team's current lead.
 
 ## 5.281.0 — 2026-12-24
 
