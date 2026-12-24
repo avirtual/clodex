@@ -938,7 +938,6 @@ test('cost: rows with requests on a model with no known price make the figures "
   const hit = await launch(home, { action: 'cost', agent: 'alead', target: 't910' }, 'proj');
   assert.strictEqual(hit.err, 't910: $2.00 hand (3 req) + $0.00 review r1 = at least $2.00 (at least: 3 requests on a model with no known price)');
 
-  // A ticket whose rows all priced is unchanged, so the qualifier means something.
   const priced = await launch(home, { action: 'cost', agent: 'alead', target: 't803' }, 'proj');
   assert.strictEqual(priced.err, 't803: $21.64 hand (218 req) + $3.10 review r1 = $24.74');
 });

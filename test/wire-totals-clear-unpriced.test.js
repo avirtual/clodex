@@ -1,20 +1,4 @@
 'use strict';
-// Run: node --test
-// audit-dec24 COST-ACCOUNTING findings 1 and 8.
-//
-// 1: a context clear changes a seat's session id. WireTelemetry.noteTurn used
-// to overwrite the agent's sessionId and totals in place, and _save rebuilt
-// the file from the loaded bases, _dropped and the live agents — the left
-// conversation was in none of them, so its lifetime row vanished (or fell
-// back to its value at the last app start). The seat's total and its
-// ticket's lost everything spent before the clear.
-//
-// 8: wire/billing.js bump counts a request on a model with no PRICES row in
-// unpriced_requests, and _lifetime dropped the count, so the saved row read
-// as a complete total while being a floor. The count now rides the row,
-// sumSessions, the COST.json record, the ledger rows and the team roll-up.
-//
-// Every usage record here is synthetic; no wire log or transcript is read.
 
 const { test } = require('node:test');
 const assert = require('node:assert');

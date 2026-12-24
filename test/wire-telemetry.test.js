@@ -47,9 +47,6 @@ test('subagent/side-call turns of this conversation update totals but never iden
     sideCall: true, sessionId: 'sid-title', model: 'title-model',
     sessionTotals: { requests: 10, est_usd: 0.14, turns: 2, refusals: 0 },
   }));
-  // Both rode in under another conversation's id: their ledger is that
-  // conversation's, and writing it under sid-1 is what lost a cleared
-  // seat's spend (audit-dec24 COST-ACCOUNTING finding 1).
   assert.strictEqual(wt.payload('alice').cost.requests, 8);
   wt.noteTurn(mainTurn({
     sideCall: true, model: 'title-model',
