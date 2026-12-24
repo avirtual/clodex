@@ -3346,12 +3346,12 @@ function createTicketMethods(deps, shared) {
             log.info('ticket', `auto-merge for ${ticketId} deferred: ${holds} — retry ${attempt + 1}/${MERGE_RETRY_MAX_ATTEMPTS} in ${Math.round(MERGE_RETRY_DELAY_MS / 1000)}s, ${Math.round(waited / 1000)}s waited so far`);
             const next = { attempt: attempt + 1, since, firstSince, lastHolderPid: holder.pid, holderPids };
             this._scheduleMergeRetry(() => {
-              try { this._queueAutoMerge(team, ticketId, landedOn, verdictText, next); }
+              try { this._queueAutoMerge(team, ticketId, landedOn, verdictText, next, (seat || {}).unsure); }
               catch (e) { log.error('ticket', `auto-merge retry for ${ticketId} failed to requeue: ${e && e.message ? e.message : String(e)}`); }
             }, MERGE_RETRY_DELAY_MS);
             if (!abandonedWhy()) {
               deferred = true;
-              this._stampMergeWaiting(team, ticketId, 'suite-in-flight');
+              this._stampMergeWaiting(team, ticketId, 'suite-in-flight', null, null, (seat || {}).unsure);
               this._writeMergeMarker(team, ticketId, now);
             }
             return;
