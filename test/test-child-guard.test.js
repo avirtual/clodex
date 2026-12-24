@@ -50,8 +50,10 @@ test('the scanner flags a blocking call without a timeout and passes one with it
     "execSync('ls', LIMIT);",
     "spawn('git', []);",
     "const { HOOK_SPAWN } = require('./lib/hook-run'); spawnSync('bash', [], { ...HOOK_SPAWN });",
+    "function r(spawn = spawnSync) { spawn('helm', []); }",
+    "const sh = cp.execFileSync; sh('git', []);",
   ].join('\n'));
-  assert.deepStrictEqual(lines(found.noTimeout), [1, 2, 3]);
+  assert.deepStrictEqual(lines(found.noTimeout), [1, 2, 3, 10, 11]);
 });
 
 test('the scanner flags a process.execPath child with a from-scratch env and passes inherited or helper envs', () => {
@@ -68,8 +70,14 @@ test('the scanner flags a process.execPath child with a from-scratch env and pas
     "const { X, ...rest } = process.env; spawn(process.execPath, [s], { env: rest });",
     "spawn(process.execPath, [s]);",
     "spawn('git', [], { env: { HOME: h } });",
+    "spawnText(process.execPath, [s], { env: { PATH: p } });",
+    "function run(args, opts) { spawnSync(process.execPath, args, { timeout: 5, ...opts }); }",
+    "spawn(process.execPath, [s], { ...(x ? { env: { PATH: p } } : {}) });",
+    "function g(opts) { spawn(process.execPath, [s], opts); }",
+    "function h(opts) { spawn(process.execPath, [s], { ...opts, env: process.env }); }",
+    "spawn(process.execPath, [s], { ...(x ? { cwd: d } : {}) });",
   ].join('\n'));
-  assert.deepStrictEqual(lines(found.bareEnv), [1, 3, 4, 5]);
+  assert.deepStrictEqual(lines(found.bareEnv), [1, 3, 4, 5, 13, 14, 15, 16]);
 });
 
 test('scratchNodeEnv carries the parent\'s run-as-node variable and nothing else of it', () => {

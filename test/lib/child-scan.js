@@ -3,7 +3,8 @@
 const acorn = require('acorn');
 
 const SYNC = new Set(['spawnSync', 'execFileSync', 'execSync']);
-const SPAWNERS = new Set([...SYNC, 'spawn', 'execFile', 'exec', 'fork']);
+const SPAWNERS = new Set([...SYNC, 'spawn', 'execFile', 'exec', 'fork', 'spawnText']);
+const SHELLS = new Set(['exec', 'execSync']);
 const HELPER = 'scratchNodeEnv';
 const IMPORTED_LIMITS = new Set(['HOOK_SPAWN']);
 
@@ -49,14 +50,20 @@ function scanChildren(source) {
   });
   const decls = [];
   const scopes = [ast];
-  const declare = (name, value, scope) => decls.push({ name, value, scope, at: value ? value.start : scope.start });
+  const declare = (name, value, scope, fallback) => decls.push({ name, value, scope, fallback, at: value ? value.start : scope.start });
   const collect = (n) => {
     if (!n || typeof n.type !== 'string') return;
     const isFunction = /Function/.test(n.type);
     if (n.type === 'FunctionDeclaration') declare(n.id.name, n, scopes[scopes.length - 1]);
     const opens = isFunction || n.type === 'BlockStatement' || n.type === 'ForStatement' || n.type === 'ForOfStatement';
     if (opens) scopes.push(n);
-    if (isFunction) for (const p of n.params) walk(p, (x) => { if (x.type === 'Identifier') declare(x.name, null, n); });
+    if (isFunction) {
+      for (const p of n.params) {
+        const bound = p.type === 'AssignmentPattern' ? p.left : p;
+        const fallback = p.type === 'AssignmentPattern' && bound.type === 'Identifier' ? p.right : undefined;
+        walk(bound, (x) => { if (x.type === 'Identifier') declare(x.name, null, n, fallback); });
+      }
+    }
     if (n.type === 'VariableDeclarator') {
       if (n.id.type === 'Identifier') declare(n.id.name, n.init, scopes[scopes.length - 1]);
       else {
@@ -124,6 +131,8 @@ function scanChildren(source) {
       const d = lookup(n);
       return d && d.value && !seen.has(d) ? envsOf(d.value, new Set([...seen, d])) : [];
     }
+    if (n.type === 'ConditionalExpression') return [...envsOf(n.consequent, seen), ...envsOf(n.alternate, seen)];
+    if (n.type === 'LogicalExpression') return [...envsOf(n.left, seen), ...envsOf(n.right, seen)];
     if (n.type !== 'ObjectExpression') return [];
     return n.properties.flatMap((p) => {
       if (p.type === 'SpreadElement') return envsOf(p.argument, seen);
@@ -131,17 +140,49 @@ function scanChildren(source) {
     });
   }
 
+  function opaque(n, seen = new Set()) {
+    if (n.type === 'ObjectExpression') {
+      return n.properties.reduce((hidden, p) => {
+        if (p.type === 'SpreadElement') return hidden || opaque(p.argument, seen);
+        return keyName(p) === 'env' ? false : hidden;
+      }, false);
+    }
+    if (n.type === 'ConditionalExpression') return opaque(n.consequent, seen) || opaque(n.alternate, seen);
+    if (n.type === 'LogicalExpression') return (n.operator !== '&&' && opaque(n.left, seen)) || opaque(n.right, seen);
+    if (n.type === 'Literal' || /Function/.test(n.type)) return false;
+    if (n.type !== 'Identifier') return true;
+    if (n.name === 'undefined' || IMPORTED_LIMITS.has(n.name)) return false;
+    const d = lookup(n);
+    if (d && d.value && /Function/.test(d.value.type)) return false;
+    return !follow(n, seen, (v, next) => !opaque(v, next));
+  }
+
+  const isList = (n, seen = new Set()) => n.type === 'ArrayExpression'
+    || (n.type === 'Identifier' && follow(n, seen, isList));
+
+  const optionsOf = (name, args) => args.slice(1).filter((a, i) => SHELLS.has(name)
+    || i > 0 || (args.length < 3 && !isList(a)));
+
+  const aliasesSync = (callee) => {
+    if (callee.type !== 'Identifier') return false;
+    const d = lookup(callee);
+    const target = d && (d.value || d.fallback);
+    return Boolean(target) && SYNC.has(calleeName(target));
+  };
+
   const noTimeout = [];
   const bareEnv = [];
   walk(ast, (n) => {
     if (n.type !== 'CallExpression') return;
     const name = calleeName(n.callee);
-    if (!SPAWNERS.has(name)) return;
+    const sync = SYNC.has(name) || aliasesSync(n.callee);
+    if (!sync && !SPAWNERS.has(name)) return;
     const rest = n.arguments.slice(1);
     const hit = { line: n.loc.start.line, call: n };
-    if (SYNC.has(name) && !rest.some((a) => hasTimeout(a))) noTimeout.push(hit);
+    if (sync && !rest.some((a) => hasTimeout(a))) noTimeout.push(hit);
     if (!n.arguments.some((a) => mentionsExecPath(a))) return;
-    if (rest.flatMap((a) => envsOf(a)).some((env) => !keepsNode(env))) bareEnv.push(hit);
+    const hidden = optionsOf(name, n.arguments).some((a) => opaque(a));
+    if (hidden || rest.flatMap((a) => envsOf(a)).some((env) => !keepsNode(env))) bareEnv.push(hit);
   });
   return { noTimeout, bareEnv };
 }
