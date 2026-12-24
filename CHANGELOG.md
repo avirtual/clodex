@@ -17,6 +17,7 @@ blocks a release.
 - Peers: after you save a session's proxy on another node, an earlier reply that arrives while the save is still in flight no longer brings the old proxy password back for the next save.
 - clodexctl: the import report no longer prints the password of a web address that changed since the last import.
 - Operator assistant: a peer that is no longer offered is not shown under a label made from its old web address.
+- Docs: the deploy guides now state that agents on a containerised node run as the node's own user and can read its tokens; the container is the trust boundary.
 
 ## 5.284.0 — 2026-12-24
 

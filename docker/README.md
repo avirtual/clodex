@@ -145,7 +145,8 @@ template for a real peer. Highlights (full detail in the [`Dockerfile`](Dockerfi
 header):
 
 **Hardened vs. the naive setup:**
-- **Not `--privileged`, and no `CAP_SYS_ADMIN`.** Runs with `--cap-drop ALL` and
+- **Not `--privileged`, and no `CAP_SYS_ADMIN`.** `run.sh` starts this test box
+  with `--cap-drop ALL` and
   adds back only CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID, SETPCAP,
   NET_BIND_SERVICE, SYS_CHROOT (`CapBnd=0x405eb`). `CAP_SYS_ADMIN` is deliberately
   NOT granted. Because it's absent from the *bounding* set — a hard ceiling — no
@@ -171,6 +172,25 @@ header):
 
 For a real deploy: separate non-privileged uid, drop `NOPASSWD`, default
 seccomp/AppArmor, default-deny egress, and don't share the host home into the VM.
+
+### Which containers drop capabilities
+
+The list above is about this test box only. The published node image
+(`docker/web/Dockerfile`) is run other ways, and most of them drop nothing.
+
+| Container | Capabilities |
+|---|---|
+| This test box (`docker/run.sh`) | all dropped, the nine above added back |
+| Sandbox box service | none dropped: the container runtime's default set |
+| Sandbox `<hostname>-ports` gateway (only with published app ports) | all dropped, read-only root filesystem |
+| `docker/web/compose.yaml` | none dropped: the runtime's default set |
+| `deploy node --docker`, the node and its short-lived token-writing container | none dropped: the runtime's default set |
+| Helm chart, both containers | none dropped: the cluster runtime's default set |
+| Fargate template | none dropped: Fargate's default set |
+| Suite job box (runner mode) | all dropped, `no-new-privileges`; the runner owner's box options come after and can add some back |
+
+The node image gives its user passwordless `sudo`, so on a row that drops
+nothing, an agent can become root with the whole default set.
 
 ---
 

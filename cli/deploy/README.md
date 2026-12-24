@@ -48,6 +48,10 @@ refused):
 The plain variables keep working for an existing deployment; the node logs one
 warning per variable at start-up, naming the `_FILE` form.
 
+Files do not hide a token from seats: on a containerised node every agent can read
+the node's tokens, and the container is the trust boundary (see the trust model in
+[`docs/peering.md`](../../docs/peering.md#1-trust-model-settled)).
+
 ## What lives elsewhere (and why)
 
 - **Container image build — `docker/web/Dockerfile`** (+ `docker/web/compose.yaml`).
