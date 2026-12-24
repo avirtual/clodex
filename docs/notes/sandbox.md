@@ -86,4 +86,4 @@ the row: the `restart: always` container would return unmanaged when Docker star
 
 ## wireVersion
 
-The peer manager polls hello on a fixed cadence and holds nothing until one succeeds, and its first poll fires at registration, before the box listens. `wireVersion` asks the box itself so a healthy box is not reported as unknown.
+The peer manager polls hello on a fixed cadence and holds nothing until one succeeds, and its first poll fires at registration, which can be before the box listens. `wireVersion` asks the box itself so a healthy box is not reported as unknown.
