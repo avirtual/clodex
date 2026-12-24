@@ -805,44 +805,41 @@ test('a session-exit clears that name\'s ring so a late joiner does not replay t
   } finally { host.close(); }
 });
 
-test('GET /exports with a NUL or a dot-dot name answers 400 and the host keeps answering', async () => {
+test('GET /exports with a NUL or a dot-dot name answers 400 and the host keeps answering', async (t) => {
   const { host, port } = await startHost();
-  try {
-    for (const p of ['/exports/%00', '/exports/a%00b', '/exports/%2E%2E%2F']) {
-      assert.strictEqual((await httpGet(port, p)).status, 400, p);
-    }
-    assert.strictEqual((await httpGet(port, '/healthz')).status, 200);
-  } finally { host.close(); }
+  t.after(() => { host.close(); host._server.closeAllConnections(); });
+  for (const p of ['/exports/%00', '/exports/a%00b', '/exports/%2E%2E%2F']) {
+    assert.strictEqual((await httpGet(port, p)).status, 400, p);
+  }
+  assert.strictEqual((await httpGet(port, '/healthz')).status, 200);
 });
 
 test('a request handler that throws answers 500 with no detail, logs once, and the host keeps answering', async (t) => {
   const errors = [];
   const { engine } = fakeEngine();
   const host = createWebHost({ engine, log: { ...silentLog, error: (...a) => errors.push(a) }, host: '127.0.0.1', port: 0, userDataPath: os.tmpdir(), registerHandlers: () => {} });
+  t.after(() => { host.close(); host._server.closeAllConnections(); });
   if (!host._server.listening) await new Promise((res) => host._server.once('listening', res));
   const port = host._server.address().port;
-  try {
-    const broken = t.mock.method(fs, 'readFile', () => { throw new Error('secret detail'); });
-    assert.deepStrictEqual(await httpGet(port, '/exports/x'), { status: 500, body: 'internal error' });
-    broken.mock.restore();
-    assert.deepStrictEqual(errors, [['web', 'request failed: secret detail']]);
-    assert.strictEqual((await httpGet(port, '/healthz')).status, 200);
-  } finally { host.close(); }
+  const broken = t.mock.method(fs, 'readFile', () => { throw new Error('secret detail'); });
+  assert.deepStrictEqual(await httpGet(port, '/exports/x'), { status: 500, body: 'internal error' });
+  broken.mock.restore();
+  assert.deepStrictEqual(errors, [['web', 'request failed: secret detail']]);
+  assert.strictEqual((await httpGet(port, '/healthz')).status, 200);
 });
 
 test('an upgrade handler that throws answers 500 and the host keeps answering', async (t) => {
   const { host, port } = await startHost();
-  try {
-    const broken = t.mock.method(WebSocket.Server.prototype, 'handleUpgrade', () => { throw new Error('boom'); });
-    const status = await new Promise((resolve, reject) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
-      ws.once('unexpected-response', (req, res) => { resolve(res.statusCode); req.destroy(); });
-      ws.once('error', reject);
-    });
-    assert.strictEqual(status, 500);
-    broken.mock.restore();
-    assert.strictEqual((await httpGet(port, '/healthz')).status, 200);
-  } finally { host.close(); }
+  t.after(() => { host.close(); host._server.closeAllConnections(); });
+  const broken = t.mock.method(WebSocket.Server.prototype, 'handleUpgrade', () => { throw new Error('boom'); });
+  const status = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws.once('unexpected-response', (req, res) => { resolve(res.statusCode); req.destroy(); });
+    ws.once('error', reject);
+  });
+  assert.strictEqual(status, 500);
+  broken.mock.restore();
+  assert.strictEqual((await httpGet(port, '/healthz')).status, 200);
 });
 
 test('a taken web port is logged with the port and reason, and the process stays up', async () => {
