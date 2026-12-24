@@ -128,7 +128,8 @@ test('a 128-character item, 16 items and a job at exactly the ceiling are accept
 test('a job without a lane at 91 minutes is refused, and at 90 its command is the plain one', async (t) => {
   const f = await fixture(t);
   assert.deepStrictEqual(await f.runner.submit(f.body('p91', { timeoutMs: 91 * MIN })), { ok: false, status: 400, error: 'bad timeoutMs' });
-  await f.upload(f.body('p90', { files: ['test/a.test.js'], timeoutMs: 90 * MIN }));
+  const up = await f.upload(f.body('p90', { files: ['test/a.test.js'], timeoutMs: 90 * MIN }));
+  assert.strictEqual(up.ok, true, `ENTER: the 90-minute job was accepted (${JSON.stringify(up)})`);
   await f.spawned(['p90']);
   const call = f.calls.find((c) => c.job === 'p90');
   assert.deepStrictEqual([call.cmd, ...call.args], [process.execPath, 'scripts/run-tests.js', '--reporter=dot', 'test/a.test.js']);
