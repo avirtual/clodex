@@ -111,7 +111,6 @@ class WireTelemetry {
       requests: add(b && b.requests, t.requests),
       turns: add(b && b.turns, t.turns),
       refusals: ((b && b.refusals) || 0) + (t.refusals || 0),
-      unpricedRequests: ((b && b.unpricedRequests) || 0) + (t.unpriced_requests || 0),
       // Token counts ride the same ledger snapshot as cost (wire/billing.js
       // newTotals) and are carried through so a per-ticket rollup can compute a
       // CACHED FRACTION, which cost alone cannot express. Unlike the four above
@@ -122,6 +121,7 @@ class WireTelemetry {
       outputTokens: add(b && b.outputTokens, t.output_tokens),
       cacheReadTokens: add(b && b.cacheReadTokens, t.cache_read_tokens),
       cacheWriteTokens: add(b && b.cacheWriteTokens, t.cache_write_tokens),
+      unpricedRequests: ((b && b.unpricedRequests) || 0) + (t.unpriced_requests || 0),
     };
   }
 
@@ -200,7 +200,6 @@ class WireTelemetry {
         if (a.totals) this._dropped.set(a.sessionId, { ...this._lifetime(a), ts: Date.now() });
         a.totals = null;
       }
-      // Totals snapshot: latest wins, whatever line it rode in on.
       if (t.sessionTotals) a.totals = t.sessionTotals;
       if (aside) return;
       if (t.sessionId) a.sessionId = t.sessionId;
