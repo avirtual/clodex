@@ -133,6 +133,11 @@ const SITES = [
     want: { kind: 'bounce', intent: 'unknown', sub: null, turnBytes: 20 },
   },
   {
+    name: 'unclosed fence hiding an intent',
+    run: ({ m }) => m._scanJsonlText('- ```\n[agent:dm bob] hi\n[agent:end]', 'seat', [], { interrupted: false }),
+    want: { kind: 'bounce', intent: 'unknown', sub: null, turnBytes: 35 },
+  },
+  {
     name: 'intent disabled for the seat',
     run: ({ m }) => m._handleIntent('seat', { type: 'shout', body: 'look' }),
     want: { kind: 'disabled', intent: 'shout', sub: null, turnBytes: null },
@@ -206,6 +211,20 @@ test('misfire ENTER: the unclosed-body row carries the nag the seat saw and the 
     assert.ok(hit, 'ENTER: unclosed-body row');
     assert.deepStrictEqual(hit.detail, '[agent:remind] not closed; first line applied, 2 following lines treated as prose');
     assert.strictEqual(hit.turnBytes, 26);
+  } finally { f.cleanup(); }
+});
+
+test('misfire ENTER: an unclosed fence tells the seat once which line opened it and what it hid, and nothing dispatches', () => {
+  const f = mkSite();
+  try {
+    const sent = [];
+    f.m._handleDmIntent = (...a) => sent.push(a);
+    f.m._scanJsonlText('prose\n- ```\n[agent:dm bob] hi\n[agent:end]\n[agent:dm al] two\n[agent:end]', 'seat', [], { interrupted: false });
+    assert.deepStrictEqual(sent, []);
+    assert.deepStrictEqual(f.rows.map((r) => [r.kind, r.detail]),
+      [['bounce', 'fence opened on line 2 never closed; hid [agent:dm bob] hi and 3 more [agent:…] lines']]);
+    assert.strictEqual(f.injected.length, 1);
+    assert.match(f.injected[0], /^\[agent:intent\] the code fence opened on line 2 of your reply was never closed, so `\[agent:dm bob\] hi` and 3 more \[agent:…\] lines below it read as quoted text — nothing was done\./);
   } finally { f.cleanup(); }
 });
 

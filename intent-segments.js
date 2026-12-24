@@ -37,6 +37,7 @@ function jsonPrefix(shape) {
 function scanIntentLines(lines, opts = {}) {
   const parseIntent = opts.parseIntent || scanner.parseIntent;
   const fencedLines = opts.fencedLines || scanner.fencedLines;
+  const openFenceAt = opts.openFenceAt || scanner.openFenceAt;
   const looksLikeIntent = opts.looksLikeIntent || scanner.looksLikeIntent;
   const bodyModeFor = opts.bodyModeFor || registry.bodyModeFor;
   const bodyRunsToTurnEnd = opts.bodyRunsToTurnEnd || registry.bodyRunsToTurnEnd;
@@ -129,6 +130,11 @@ function scanIntentLines(lines, opts = {}) {
     segs.push({ kind: 'intent', from: headAt, to: i, intent, closed });
   }
   flush(lines.length);
+  const openAt = fenced[lines.length - 1] ? openFenceAt(lines) : -1;
+  if (openAt >= 0) {
+    const hidden = lines.slice(openAt + 1).map((l) => looksLikeIntent(l)).filter(Boolean);
+    if (hidden.length) segs.push({ kind: 'unclosed-fence', at: openAt, text: hidden[0], hidden: hidden.length });
+  }
   return segs;
 }
 

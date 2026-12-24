@@ -5,7 +5,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const {
-  cleanLine, parseIntent, fencedLines, looksLikeIntent, shadowIntentKey, ANSI_RE, PREFIX_CHARS,
+  cleanLine, parseIntent, fencedLines, openFenceAt, looksLikeIntent, shadowIntentKey, ANSI_RE, PREFIX_CHARS,
 } = require('../intent-scanner');
 
 test('cleanLine: strips ANSI escapes', () => {
@@ -561,10 +561,10 @@ test('shadowIntentKey: identical intents hash identically (wire == jsonl)', () =
   assert.strictEqual(shadowIntentKey('x', a), shadowIntentKey('x', b));
 });
 
-test('shadowIntentKey: body is trimmed and capped at 200 chars', () => {
+test('shadowIntentKey: a body past 200 chars keeps its head and adds a hash of the whole', () => {
   const long = parseIntent('[agent:dm bob] ' + 'z'.repeat(500));
   const key = shadowIntentKey('a', long);
-  assert.strictEqual(key, 'a|dm|target=bob|' + 'z'.repeat(200));
+  assert.match(key, new RegExp(`^a\\|dm\\|target=bob\\|${'z'.repeat(200)}#[0-9a-f]{40}$`));
 });
 
 // ── t313: the head must not short-circuit on `sub` ──────────────────────────
@@ -940,4 +940,92 @@ test('shadowIntentKey: two emissions differing only in an argument the key used 
     assert.notStrictEqual(shadowIntentKey('me', a), shadowIntentKey('me', b), `${l1} and ${l2} are two emissions`);
     assert.strictEqual(shadowIntentKey('me', a), shadowIntentKey('me', parseIntent(l1)), `a double-pasted ${l1} still collapses`);
   }
+});
+
+// --- fences behind list markers and intent heads (audit-dec24 finding 8) ---
+
+const FENCE_CASES = [
+  { name: 'plain fence quotes, text after it fires',
+    text: '```\n[agent:dm bob] quoted\n```\n[agent:who]',
+    want: [{ type: 'who' }], notice: false },
+  { name: 'fence after `- `',
+    text: '- ```\n  [agent:dm bob] quoted\n  ```\n[agent:who]',
+    want: [{ type: 'who' }], notice: false },
+  { name: 'fence after `* `',
+    text: '* ```\n[agent:dm bob] quoted\n```\n[agent:who]',
+    want: [{ type: 'who' }], notice: false },
+  { name: 'fence after `1. `, closer indented under the item',
+    text: '1. ```bash\n   [agent:dm bob] quoted\n   ```\n[agent:dm al] real\n[agent:end]',
+    want: [{ type: 'dm', target: 'al', body: 'real' }], notice: false },
+  { name: 'indented fence',
+    text: '    ```\n    [agent:dm bob] quoted\n    ```\n[agent:who]',
+    want: [{ type: 'who' }], notice: false },
+  { name: 'nested list item fence, closer carries the marker',
+    text: '- item\n  - ```\n    [agent:dm bob] quoted\n  - ```\n[agent:who]',
+    want: [{ type: 'who' }], notice: false },
+  { name: 'bullet glyph the CLI renders before a fence',
+    text: '• ```\n[agent:dm bob] quoted\n• ```\n[agent:who]',
+    want: [{ type: 'who' }], notice: false },
+  { name: 'a list marker with no space is text, not a fence',
+    text: '-```\n[agent:who]',
+    want: [{ type: 'who' }], notice: false },
+  { name: 'an intent behind a list marker still never fires',
+    text: '- [agent:who]\n1. [agent:dm bob] hi\n[agent:end]',
+    want: [], notice: false },
+  { name: 'unclosed fence hides the real intents after it and raises one notice',
+    text: '```\nexample\n[agent:dm bob] real\n[agent:end]\n[agent:who]',
+    want: [], notice: { at: 0, text: '[agent:dm bob] real', hidden: 3 } },
+  { name: 'unclosed fence behind a list marker is noticed too',
+    text: '- ```\n[agent:dm bob] real\n[agent:end]',
+    want: [], notice: { at: 0, text: '[agent:dm bob] real', hidden: 2 } },
+  { name: 'unclosed fence hiding no intent line is silent',
+    text: '```\njust code\nmore',
+    want: [], notice: false },
+  { name: 'a body that opens with a fence on the head line',
+    text: '[agent:dm bob] ```js\n[agent:who]\n```\n[agent:end]\n[agent:dm al] second\n[agent:end]',
+    want: [{ type: 'dm', target: 'bob', body: '```js\n[agent:who]\n```' }, { type: 'dm', target: 'al', body: 'second' }], notice: false },
+  { name: 'a fence inside a dm body does not end the body',
+    text: '[agent:dm bob] see:\n```\n[agent:who]\n```\nafter\n[agent:end]\n[agent:who]',
+    want: [{ type: 'dm', target: 'bob', body: 'see:\n```\n[agent:who]\n```\nafter' }, { type: 'who' }], notice: false },
+  { name: 'the closer of a head-line fence needs the head-line opener length',
+    text: '[agent:dm bob] ````\n```\nstill body\n````\n[agent:end]\n[agent:who]',
+    want: [{ type: 'dm', target: 'bob', body: '````\n```\nstill body\n````' }, { type: 'who' }], notice: false },
+];
+
+for (const c of FENCE_CASES) {
+  test(`fences: ${c.name}`, () => {
+    const { scanIntentLines } = require('../intent-segments');
+    const segs = scanIntentLines(c.text.split('\n'));
+    const got = segs.filter((s) => s.kind === 'intent').map((s) => {
+      const o = { type: s.intent.type };
+      if (s.intent.target) o.target = s.intent.target;
+      if (s.intent.body) o.body = s.intent.body;
+      return o;
+    });
+    assert.deepStrictEqual(got, c.want, `intents for: ${JSON.stringify(c.text)}`);
+    const notices = segs.filter((s) => s.kind === 'unclosed-fence').map((s) => ({ at: s.at, text: s.text, hidden: s.hidden }));
+    assert.deepStrictEqual(notices, c.notice ? [c.notice] : []);
+    assert.deepStrictEqual(segs.filter((s) => s.kind === 'near-miss'), []);
+  });
+}
+
+test('openFenceAt: the opener index of a fence still open at the last line, else -1', () => {
+  assert.strictEqual(openFenceAt(['a', '- ```', 'b']), 1);
+  assert.strictEqual(openFenceAt(['```', 'b', '```']), -1);
+  assert.strictEqual(openFenceAt(['[agent:dm bob] ```', 'b']), 0);
+  assert.strictEqual(openFenceAt([]), -1);
+});
+
+// --- shadowIntentKey covers the whole body (audit-dec24 finding 9) ---
+
+test('shadowIntentKey: two dms sharing 300 opening characters are two keys; an exact duplicate is one', () => {
+  const shared = 'x'.repeat(300);
+  const a = { type: 'dm', target: 'bob', body: `${shared} part one` };
+  const b = { type: 'dm', target: 'bob', body: `${shared} part two` };
+  const a2 = { type: 'dm', target: 'bob', body: `${shared} part one` };
+  assert.notStrictEqual(shadowIntentKey('alice', a), shadowIntentKey('alice', b));
+  assert.strictEqual(shadowIntentKey('alice', a), shadowIntentKey('alice', a2));
+  assert.ok(shadowIntentKey('alice', a).length < 400, 'a long body does not land whole in the key');
+  const short = { type: 'dm', target: 'bob', body: 'y'.repeat(200) };
+  assert.strictEqual(shadowIntentKey('alice', short), `alice|dm|target=bob|${'y'.repeat(200)}`);
 });
