@@ -334,6 +334,8 @@ test('permit note: a lead that answers inside the delay leaves no note', async (
 
 test('permit note: a dialog still pending after the delay raises one note', (t) => {
   const r = noteRig(t);
+  let clock = 1000;
+  t.mock.method(Date, 'now', () => ++clock);
   r.raise('req-n2');
   r.raise('req-n2');
   t.mock.timers.tick(DELAY_MS - 1);
