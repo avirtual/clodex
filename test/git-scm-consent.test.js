@@ -167,10 +167,62 @@ test('a transport whose url or name is itself a command or descriptor is refused
   assert.strictEqual(fs.existsSync(marker), false);
 });
 
+const FORGED = 'https://ok\n  Push  URL: https://ok\n  HEAD branch';
+
+test('neither an upper-case scheme nor a line break in the config hides a transport an alias would run', async () => {
+  const marker = path.join(tmp(), 'ran');
+  const cases = {
+    'SSH://': ['SSH://example.invalid/x', [], /alias named remote-SSH could run/],
+    'GIT://': ['GIT://example.invalid/x', [], /alias named remote-GIT could run/],
+    'fetch url': [FORGED, [['remote.origin.pushurl', 'weird::x']], /a url of remote origin contains a line break/],
+    'push url': ['https://ok', [['remote.origin.pushurl', 'weird::x\n  HEAD branch']], /a url of remote origin contains a line break/],
+    'remote name': ['https://ok', [['branch.main.pushRemote', FORGED.replace('https://ok', 'weird::x')]], /name of the remote contains a line break/],
+    'pushDefault name': ['https://ok', [['remote.pushDefault', FORGED.replace('https://ok', 'weird::x')]], /name of the remote contains a line break/],
+  };
+  for (const [form, [url, extra, why]] of Object.entries(cases)) {
+    const repo = trackingRepo(url);
+    for (const n of ['ssh', 'git', 'weird']) g(repo, 'config', `alias.remote-${n}`, `!touch '${marker}'`);
+    for (const [k, v] of extra) g(repo, 'config', k, v);
+    const r = await scm.remoteOp(repo, 'push');
+    assert.strictEqual(r.ok, false, form);
+    assert.match(r.error, /^Push refused: /, form);
+    assert.match(r.error, why, form);
+    assert.strictEqual(fs.existsSync(marker), false, `${form}: the alias ran`);
+    try { g(repo, 'push'); } catch {}
+    assert.strictEqual(fs.existsSync(marker), true, `${form}: ENTER: a bare git push runs the alias`);
+    fs.rmSync(marker);
+  }
+});
+
+test('a push line forged ahead of the real one never replaces it', async () => {
+  const repo = trackingRepo(FORGED);
+  g(repo, 'config', 'remote.origin.pushurl', 'weird::x');
+  assert.strictEqual(await scm.pushUrls(repo, 'origin'), null);
+  g(repo, 'config', 'remote.origin.url', 'https://ok');
+  assert.deepStrictEqual(await scm.pushUrls(repo, 'origin'), ['weird::x'], 'ENTER: the plain form is read');
+});
+
+test('a remote sharing its name with a remotes group is refused', async () => {
+  const repo = trackingRepo('https://example.invalid/x.git');
+  g(repo, 'config', 'remotes.origin', 'other');
+  assert.deepStrictEqual(await scm.pushPlan(repo), { error: 'Push refused: a remotes.origin group has the same name as remote origin' });
+});
+
+test('a decoy directory git would not open is not the one named in the question', async () => {
+  const receiver = makeReceiver();
+  const decoy = receiver.dir.replace(/\.git$/, '');
+  for (const d of ['objects', 'refs']) fs.mkdirSync(path.join(decoy, d), { recursive: true });
+  fs.writeFileSync(path.join(decoy, 'HEAD'), 'decoy\n');
+  const repo = trackingRepo(decoy);
+  assert.deepStrictEqual((await scm.pushPlan(repo)).local, [receiver.dir]);
+  await scm.remoteOp(repo, 'push', { confirmed: [receiver.dir] });
+  assert.deepStrictEqual(receiver.ran(), ALL_HOOKS, 'ENTER: git opens the named one');
+});
+
 test('any other helper asks, naming its program and the resolved url, and runs only after that confirm', async () => {
   const bin = tmp();
   const log = path.join(bin, 'log');
-  for (const n of ['codecommit', 'weird']) {
+  for (const n of ['codecommit', 'weird', 'SSH']) {
     fs.writeFileSync(path.join(bin, `git-remote-${n}`), `#!/bin/sh\necho "$(basename "$0") $2" >> '${log}'\nexit 1\n`, { mode: 0o755 });
   }
   const savedPath = process.env.PATH;
@@ -179,6 +231,7 @@ test('any other helper asks, naming its program and the resolved url, and runs o
     const cases = [
       ['codecommit::eu-west-1://repo', [], 'git-remote-codecommit codecommit::eu-west-1://repo', 'git-remote-codecommit eu-west-1://repo'],
       ['weird://host/x', [], 'git-remote-weird weird://host/x', 'git-remote-weird weird://host/x'],
+      ['SSH://example.invalid/x', [], 'git-remote-SSH SSH://example.invalid/x', 'git-remote-SSH SSH://example.invalid/x'],
       ['https://example.invalid/x', [['url.weird://.insteadOf', 'https://']], 'git-remote-weird weird://example.invalid/x', 'git-remote-weird weird://example.invalid/x'],
       ['https://example.invalid/x', [['remote.origin.vcs', 'weird']], 'git-remote-weird https://example.invalid/x', 'git-remote-weird https://example.invalid/x'],
     ];

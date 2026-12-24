@@ -180,7 +180,7 @@ async function checkout(cwd, branch, { create = false } = {}) {
   return r.ok ? { ok: true } : { ok: false, error: (r.stderr || 'git checkout failed').trim() };
 }
 
-const NETWORK_URL_RE = /^(?:ssh|git|git\+ssh|ssh\+git|https?|ftps?):\/\//i;
+const NETWORK_URL_RE = /^(?:ssh|git|git\+ssh|ssh\+git|https?|ftps?):\/\//;
 const HELPER_URL_RE = /^([a-z0-9][a-z0-9+.-]*|)(?:::|:\/\/)/i;
 const HELPER_NAME_RE = /^(?!(?:ext|fd)$)[a-z0-9][a-z0-9+.-]*$/i;
 
@@ -208,11 +208,11 @@ function classifyPushUrl(url) {
   return colon === -1 || (slash !== -1 && slash < colon) ? { kind: 'local', path: url } : { kind: 'network' };
 }
 
-function receivingRepo(target) {
+async function receivingRepo(cwd, target) {
   for (const suffix of ['/.git', '', '.git/.git', '.git']) {
     const at = target + suffix;
     try {
-      if (!fs.statSync(at).isFile()) fs.lstatSync(`${at}/HEAD`);
+      if (!fs.statSync(at).isFile() && !(await git(cwd, ['rev-parse', '--resolve-git-dir', at])).ok) continue;
       return fs.realpathSync.native(suffix.endsWith('/.git') ? at.slice(0, -'/.git'.length) : at);
     } catch {}
   }
@@ -226,8 +226,8 @@ async function localTarget(cwd, p) {
     p = line(await git(cwd, ['-c', `clodex.path=${p}`, 'config', '--type=path', '--get', 'clodex.path']));
     if (!p) return null;
   }
-  if (path.isAbsolute(p)) return receivingRepo(p);
-  return receivingRepo(`${line(await git(cwd, ['rev-parse', '--show-toplevel'])) || cwd}/${p}`);
+  if (path.isAbsolute(p)) return receivingRepo(cwd, p);
+  return receivingRepo(cwd, `${line(await git(cwd, ['rev-parse', '--show-toplevel'])) || cwd}/${p}`);
 }
 
 async function pushRemoteName(cwd) {
@@ -247,15 +247,28 @@ async function pushUrls(cwd, name) {
   const lines = r.stdout.split('\n');
   const prefix = '  Push  URL: ';
   const start = lines.findIndex((l) => l.startsWith(prefix));
-  const end = lines.findIndex((l) => l.startsWith('  HEAD branch'));
+  const end = lines.findLastIndex((l) => l.startsWith('  HEAD branch'));
   const urls = lines.slice(start, end);
   if (!r.ok || start === -1 || end <= start || !urls.every((l) => l.startsWith(prefix))) return null;
   return urls.map((l) => l.slice(prefix.length));
 }
 
+async function newlineInUrls(cwd, name) {
+  const r = await git(cwd, ['config', '--null', '--get-regexp', '^remote\\..*\\.(push)?url$']);
+  if (!r.ok && r.code !== 1) return `git config lookup failed: ${r.stderr.trim()}`;
+  const keys = [`remote.${name}.url`, `remote.${name}.pushurl`];
+  return configEntries(r).some(([key, value]) => keys.includes(key) && value.includes('\n')) ? `a url of remote ${name} contains a line break` : null;
+}
+
 async function pushPlan(cwd) {
   const { name, byDefault } = await pushRemoteName(cwd);
   if (!name) return { error: 'Push refused: git did not say which remote this branch pushes to' };
+  if (name.includes('\n')) return { error: 'Push refused: the name of the remote contains a line break' };
+  const { groups, error: groupError } = await remoteGroups(cwd);
+  if (groupError) return { error: `Push refused: ${groupError}` };
+  if (groups.has(name.toLowerCase())) return { error: `Push refused: a remotes.${name} group has the same name as remote ${name}` };
+  const broken = await newlineInUrls(cwd, name);
+  if (broken) return { error: `Push refused: ${broken}` };
   const vcs = await git(cwd, ['config', '--get', `remote.${name}.vcs`]);
   if (!vcs.ok && vcs.code !== 1) return { error: `Push refused: git config lookup failed: ${vcs.stderr.trim()}` };
   const urls = await pushUrls(cwd, name);
@@ -333,5 +346,5 @@ async function fetchEachRemote(cwd) {
 
 module.exports = {
   isRepo, status, fileDiff, stage, unstage, discard, commit,
-  branches, checkout, remoteOp, parseStatus, pushPlan,
+  branches, checkout, remoteOp, parseStatus, pushPlan, pushUrls,
 };
