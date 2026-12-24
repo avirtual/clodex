@@ -10,7 +10,7 @@ const { git } = require('./git-worktree');
 const { resolveFs } = require('./resolve-fs');
 const { boxFingerprint } = require('./team-box');
 const { customName, BOX_ARGS_FAILED } = require('./box-args');
-const { restamp, dockerArchOf } = require('./suite-box');
+const { restamp, dockerArchOf, setupPathIn } = require('./suite-box');
 const { collectShots, readShot, SHOT_CHUNK_MAX, SHOT_LIMITS } = require('./suite-shots-store');
 
 const fs = resolveFs();
@@ -348,9 +348,8 @@ function noneIsolation({ user = os.userInfo().username, kill = process.kill.bind
     },
     async seal(jobDir, entry, rels) {
       const tree = path.join(jobDir, 'tree');
-      for (const rel of rels) {
-        const from = path.join(tree, rel);
-        const to = path.join(entry, rel);
+      const pairs = rels.map((rel) => [setupPathIn(tree, rel, io), setupPathIn(entry, rel, io)]);
+      for (const [from, to] of pairs) {
         if (!io.existsSync(from)) continue;
         io.mkdirSync(path.dirname(to), { recursive: true });
         io.renameSync(from, to);
@@ -1187,10 +1186,9 @@ function createSuiteRunner({
   }
 
   function linkDeps(deps, tree, rels) {
-    for (const rel of rels) {
-      const target = path.join(deps.entry, rel);
+    const pairs = rels.map((rel) => [setupPathIn(deps.entry, rel), setupPathIn(tree, rel)]);
+    for (const [target, at] of pairs) {
       if (!fs.existsSync(target)) continue;
-      const at = path.join(tree, rel);
       fs.mkdirSync(path.dirname(at), { recursive: true });
       forceRemove(at);
       fs.symlinkSync(target, at);
