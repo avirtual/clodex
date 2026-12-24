@@ -111,6 +111,7 @@ class WireTelemetry {
       requests: add(b && b.requests, t.requests),
       turns: add(b && b.turns, t.turns),
       refusals: ((b && b.refusals) || 0) + (t.refusals || 0),
+      unpricedRequests: ((b && b.unpricedRequests) || 0) + (t.unpriced_requests || 0),
       // Token counts ride the same ledger snapshot as cost (wire/billing.js
       // newTotals) and are carried through so a per-ticket rollup can compute a
       // CACHED FRACTION, which cost alone cannot express. Unlike the four above
@@ -192,9 +193,16 @@ class WireTelemetry {
         this._agents.set(t.agent, a);
       }
       a.ts = Date.now();
+      const aside = !!(t.sideCall || isSubagentRole(t.role));
+      const switching = !!(t.sessionId && a.sessionId && t.sessionId !== a.sessionId);
+      if (switching && aside) return;
+      if (switching) {
+        if (a.totals) this._dropped.set(a.sessionId, { ...this._lifetime(a), ts: Date.now() });
+        a.totals = null;
+      }
       // Totals snapshot: latest wins, whatever line it rode in on.
       if (t.sessionTotals) a.totals = t.sessionTotals;
-      if (t.sideCall || isSubagentRole(t.role)) return;
+      if (aside) return;
       if (t.sessionId) a.sessionId = t.sessionId;
       if (t.model) a.model = t.model;
       const tok = t.billing && t.billing.tokens;
@@ -264,7 +272,7 @@ class WireTelemetry {
         linked: true,
         sessionId: a.sessionId,
         model: a.model,
-        cost: { usd: lt.cost, requests: lt.requests },
+        cost: { usd: lt.cost, requests: lt.requests, unpriced: lt.unpricedRequests || 0 },
         turns: lt.turns,
         refusals: lt.refusals || 0,
         context: { inputTokens: a.inputTokens },
