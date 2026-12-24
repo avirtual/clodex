@@ -44,6 +44,10 @@ function trackingRepo(url, remote = 'origin') {
   return repo;
 }
 
+process.env.GIT_CONFIG_GLOBAL = path.join(tmp(), 'gitconfig');
+fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, '');
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+
 const ALL_HOOKS = ['post-receive', 'pre-receive', 'update'];
 
 test('a push to a local repository runs its hooks only after a confirm naming that repository', async () => {

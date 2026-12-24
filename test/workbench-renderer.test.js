@@ -462,7 +462,10 @@ for (const web of [false, true]) {
 
   test(`${where}: a push to a local repository names it and runs only after the confirm`, async () => {
     for (const confirmAnswer of [false, true]) {
-      const s = await openFilesSession({ web, confirmAnswer, answers: { 'scm.remote': askingAnswer('push-local', ['/srv/x\u202egit']) } });
+      const s = await openFilesSession({ web, confirmAnswer, answers: {
+        'scm.remote': askingAnswer('push-local', ['/srv/x\u202egit']),
+        'scm.branches': { ok: true, current: 'main', local: ['main'] },
+      } });
       try {
         await s.fire('wb-push');
         const sent = s.state.invokes.filter((i) => i.method === 'scm.remote').map((i) => i.args);
