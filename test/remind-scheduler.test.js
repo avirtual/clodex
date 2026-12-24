@@ -27,7 +27,7 @@ function fakeClock(startMs) {
     // Advance to cur+ms, firing every timer whose due time is reached, in order.
     advance(ms) {
       const target = cur + ms;
-      for (;;) {
+      for (let n = 0; n < 500; n++) {
         let next = null;
         for (const [h, t] of timers) {
           if (t.at <= target && (next === null || t.at < next.t.at)) next = { h, t };
