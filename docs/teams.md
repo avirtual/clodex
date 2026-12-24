@@ -615,7 +615,8 @@ full suite there. The row waits as `testing-candidate`. The outcomes:
   `merge: candidate-undecided` with the evidence. `task retry` runs it again. The
   exception is a ticket with no branch suite behind it (`review-first`) whose slow
   gate trips twice on a test in a file its branch changed: it goes back to its hand
-  with the `SLOW GATE` text, "sent back by the suite".
+  with the `SLOW GATE` text, "sent back by the suite"; a promotion is stopped
+  (cancelled) instead, not sent back.
 - **The trunk moved** during the run, or a suite now runs in the root checkout:
   the tested merge is discarded, built again on the new tip and tested from zero,
   at most three times; then the lead gets `merge: trunk-moved` or
@@ -687,7 +688,8 @@ of the same work:
 
 Candidate checkouts left by a run that stopped are removed at the same start,
 uncommitted changes included: only detached worktrees registered in this repository,
-named `merge-candidate-t<n>` as the loop names them, and whose owner record
+named `merge-candidate-t<n>` (or `merge-candidate-t<n>-t<m>`) as the loop names them,
+and whose owner record
 (`clodex/merge-candidates/` in the repository's git directory) names a Clodex that is
 no longer running. A checkout with no owner record is never removed, whatever its
 name; when it stands where the loop would build, the lead gets `merge: candidate`.
@@ -775,8 +777,8 @@ the failing tests and the path of the preserved output (under the project's
 a check runs, and a check that comes up while a restart is waiting is not run.
 A check, like a `task verify` of a landed merge, is written to `chain-asks.json`
 beside `team.json` while it waits its turn (a check until it ends): when the app
-stops first, the lead who asked is told at boot that it was dropped and how to ask
-again.
+stops first, the lead who asked (the team's lead when that seat is gone) is told at
+boot that it was dropped and how to ask again.
 The last result, `{ branch, sha, outcome, summary, at }` with outcome `green`,
 `red` or `could-not-run`, is kept in `staging-check.json` beside the team's
 `team.json`. Bare `[agent:team staging]` adds how many commits the branch is

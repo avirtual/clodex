@@ -1594,39 +1594,70 @@ async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [] } = {}) {
 
 const FULL_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-async function mergeInCandidate({ repo, dir, base, tip, message, unionPaths }) {
+const CANDIDATE_TIPS_MAX = 2;
+const MERGE_NOTE_JOINS = {
+  unioned: (a) => a,
+  unionedPaths: (a, b) => [...new Set([...a, ...b])],
+  rehomed: (a, b) => ({ ...a, lines: a.lines + b.lines }),
+  rehomeFailed: (a, b) => `${a}; ${b}`,
+};
+
+async function mergeTipInCandidate({ repo, dir, onto, tip, message, unionPaths }) {
   const no = (step, error, conflicts = []) => ({ ok: false, step, conflicts, error });
-  const co = await checkoutDetached({ repoTop: repo, dir, ref: base });
-  if (!co.ok) return no('checkout', co.error);
   const msgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-candidate-msg-'));
   let merged;
   try {
     const messageFile = path.join(msgDir, 'message');
-    fs.writeFileSync(messageFile, message);
+    fs.writeFileSync(messageFile, String(message));
     merged = await mergeNoFf(dir, tip, messageFile, { unionPaths });
   } finally {
     fs.rmSync(msgDir, { recursive: true, force: true });
   }
   if (!merged.ok) {
-    const check = await mergeCheck(repo, base, tip, { unionPaths });
+    const check = await mergeCheck(repo, onto, tip, { unionPaths });
     return no('merge', merged.error, check.conflicted || []);
   }
-  if (!merged.moved) return no('already-merged', `${tip} is already in ${base}`);
+  if (!merged.moved) return no('already-merged', `${tip} is already in ${onto}`);
   const at = await git(dir, ['rev-parse', 'HEAD', 'HEAD^{tree}', 'HEAD^1', 'HEAD^2']);
   const [sha, tree, first, second] = at.stdout.trim().split('\n');
-  if (!at.ok || first !== base || second !== tip) {
-    return no('confirm', (at.stderr || '').trim() || `the candidate's parents are ${first} and ${second}, not ${base} and ${tip}`);
+  if (!at.ok || first !== onto || second !== tip) {
+    return no('confirm', (at.stderr || '').trim() || `the candidate's parents are ${first} and ${second}, not ${onto} and ${tip}`);
   }
-  const notes = {};
-  for (const k of ['unioned', 'unionedPaths', 'rehomed', 'rehomeFailed']) if (merged[k]) notes[k] = merged[k];
-  return { ok: true, sha, tree, base, tip, dir, ...notes };
+  return { ok: true, sha, tree, merged };
 }
 
-async function buildMergeCandidate({ repoTop, base, tip, message, dir = null, unionPaths = [] } = {}) {
+async function mergeInCandidate({ repo, dir, base, tips, unionPaths }) {
+  const co = await checkoutDetached({ repoTop: repo, dir, ref: base });
+  if (!co.ok) return { ok: false, step: 'checkout', conflicts: [], error: co.error };
+  const merges = [];
+  const notes = {};
+  let last = { sha: base };
+  for (const { tip, message } of tips) {
+    last = await mergeTipInCandidate({ repo, dir, onto: last.sha, tip, message, unionPaths });
+    if (!last.ok) return { ...last, tip };
+    merges.push({ tip, sha: last.sha });
+    for (const [k, join] of Object.entries(MERGE_NOTE_JOINS)) {
+      const note = last.merged[k];
+      if (note) notes[k] = notes[k] ? join(notes[k], note) : note;
+    }
+  }
+  return { ok: true, sha: last.sha, tree: last.tree, base, tip: merges[merges.length - 1].tip, dir, ...notes, merges };
+}
+
+async function buildMergeCandidate({ tips = null, tip, message, ...how } = {}) {
+  if (tips) return buildCandidateOf(tips, how);
+  const { merges, tip: at, ...built } = await buildCandidateOf([{ tip, message }], how);
+  return built.ok ? { ...built, tip: at } : built;
+}
+
+async function buildCandidateOf(tips, { repoTop, base, dir = null, unionPaths = [] }) {
   const no = (step, error) => ({ ok: false, step, conflicts: [], error });
   if (!FULL_SHA_RE.test(String(base || ''))) return no('input', `the trunk sha must be a full commit id, got ${base}`);
-  if (!FULL_SHA_RE.test(String(tip || ''))) return no('input', `the branch tip must be a full commit id, got ${tip}`);
-  if (!String(message || '').trim()) return no('input', 'no merge message given');
+  if (!Array.isArray(tips) || !tips.length || tips.length > CANDIDATE_TIPS_MAX) return no('input', `a candidate takes 1 to ${CANDIDATE_TIPS_MAX} branch tips, got ${Array.isArray(tips) ? tips.length : typeof tips}`);
+  for (const { tip, message } of tips) {
+    if (!FULL_SHA_RE.test(String(tip || ''))) return no('input', `the branch tip must be a full commit id, got ${tip}`);
+    if (!String(message || '').trim()) return no('input', 'no merge message given');
+  }
   const repo = await repoToplevel(repoTop);
   if (!repo) return no('input', `Not inside a git repository: ${repoTop || '(none)'}`);
   let dest;
@@ -1641,7 +1672,7 @@ async function buildMergeCandidate({ repoTop, base, tip, message, dir = null, un
   } catch (e) {
     return no('scratch', e.message);
   }
-  const built = await mergeInCandidate({ repo, dir: dest, base, tip, message: String(message), unionPaths })
+  const built = await mergeInCandidate({ repo, dir: dest, base, tips, unionPaths })
     .catch((e) => no('merge', e && e.message ? e.message : String(e)));
   if (!built.ok) await removeMergeCandidate({ repoTop: repo, dir: dest });
   return built;
@@ -1678,7 +1709,7 @@ async function listMergeCandidates(root) {
   const tops = [...new Set([path.resolve(String(root)), ...list.worktrees.filter((w) => w.isMain).map((w) => w.path)])];
   const ours = (dir) => tops.some((top) => {
     const leaf = path.basename(dir);
-    const own = (name) => /^merge-candidate-t\d+$/.test(name);
+    const own = (name) => /^merge-candidate-t\d+(?:-t\d+)?$/.test(name);
     if (dir === settledPath(path.join(top, '.clodex-wt', leaf))) return own(leaf);
     const name = path.basename(top);
     return dir === settledPath(path.join(path.dirname(top), leaf)) && leaf.startsWith(`${name}-`) && own(leaf.slice(name.length + 1));

@@ -278,6 +278,28 @@ test('t3022: _sweepMergeCandidates, _candidateOwner — boot removes only a regi
   assert.deepStrictEqual(['t11', 't12'].map((id) => infos(c, new RegExp(`merge-candidate-${id} is named like .* left alone`)).length), [1, 1]);
 });
 
+test('t3036: _sweepMergeCandidates, _candidateScratch — a scratch checkout named for two tickets is removed at boot when its owner is dead, and kept as a single one is', async () => {
+  const c = await stopped('landed');
+  const { dir } = c.repo;
+  const { m, team } = c.f;
+  const add = (d) => { git(dir, ['worktree', 'add', '-q', '--detach', d, 'master']); return d; };
+  const named = await m._candidateScratch(team, 't7', 't8');
+  assert.strictEqual(named.dir, `${dir}-merge-candidate-t7-t8`);
+  const gone = [add(named.dir), add(path.join(dir, '.clodex-wt', 'merge-candidate-t9-t10'))];
+  const live = add(`${dir}-merge-candidate-t11-t12`);
+  const unowned = add(`${dir}-merge-candidate-t13-t14`);
+  const odd = [add(`${dir}-merge-candidate-t7-t8-t9`), add(`${dir}-merge-candidate-t7-mine`)];
+  const files = [];
+  for (const d of gone) files.push(await owned(c, d, DEAD));
+  for (const d of odd) await owned(c, d, DEAD);
+  await owned(c, live, LIVE);
+  assert.strictEqual(named.ownerFile, files[0]);
+  await c.boot();
+  assert.deepStrictEqual([...gone, ...files].map((p) => fs.existsSync(p)), [false, false, false, false]);
+  assert.deepStrictEqual([live, unowned, ...odd].map((d) => fs.existsSync(d)), [true, true, true, true]);
+  assert.deepStrictEqual([infos(c, /merge-candidate-t13-t14 is named like .* left alone/).length, infos(c, /merge-candidate-t11-t12 belongs to .* left alone/).length], [1, 1]);
+});
+
 test('t3022: _testMergeCandidate — a checkout in the way with no owner record is not removed, and the lead is told', async () => {
   const c = candidateFixture(['green']);
   const mine = `${c.repo.dir}-merge-candidate-t1`;
