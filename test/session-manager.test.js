@@ -26183,6 +26183,23 @@ test('t1493: seatSetModel sends set_model and resolves on the matching ack, ok o
   assert.deepStrictEqual(await badP, { ok: false, error: "Model 'claude-nope-1' not found", errorCode: 'catalog_unknown' });
 });
 
+test('t1493: an acknowledged seatSetModel decides the window of an unlisted model', async (t) => {
+  const h = mkStreamSeatManager();
+  t.after(() => h.stopAll());
+  await h.create('sm-win');
+  let tok = 0;
+  const switchAndRead = async (model) => {
+    const p = h.m.seatSetModel('sm-win', model);
+    h.line('sm-win', { type: 'control_response', response: { subtype: 'success', request_id: h.handles[0].sent.at(-1).request_id } });
+    assert.deepStrictEqual(await p, { ok: true });
+    tok += 1000;
+    h.line('sm-win', { type: 'assistant', message: { model: 'claude-haiku-5-5', content: [], usage: { input_tokens: tok } } });
+    return h.m.sessions.get('sm-win').ctxInfo.size;
+  };
+  assert.strictEqual(await switchAndRead('claude-haiku-5-5[1m]'), 1000000);
+  assert.strictEqual(await switchAndRead('claude-haiku-5-5'), null);
+});
+
 test('t1493: seatSetModel refuses a pty seat and an unknown seat without sending', async (t) => {
   const h = mkStreamSeatManager();
   t.after(() => h.stopAll());

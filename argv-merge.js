@@ -118,7 +118,7 @@ function launchModelId(args) {
 
 function windowSize(modelId, reported, launchModel = null) {
   const listed = effectiveWindowSize(modelId, 0);
-  const bare = (id) => String(id).replace(/^.*claude-/, 'claude-').replace(/\[1m\]$/, '');
+  const bare = (id) => String(id).replace(/^.*claude-/, 'claude-').replace(/\[1m\]$/, '').replace(/-\d{8}(-v\d+(:\d+)?)?$/, '');
   const launched1m = /\[1m\]$/.test(launchModel || '') && (!listed || bare(launchModel) === bare(modelId));
   const known = launched1m ? 1_000_000 : listed;
   if (known) return Math.max(known, reported || 0);

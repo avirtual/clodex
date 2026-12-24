@@ -3650,6 +3650,7 @@ function createSessionManager(deps) {
         timer.unref?.();
         s._controlAcks.set(obj.request_id, (rec) => {
           clearTimeout(timer);
+          if (rec.ok) s._launchModel = model;
           resolve(rec.ok ? { ok: true } : { ok: false, error: rec.error || 'set_model failed', ...(rec.errorCode ? { errorCode: rec.errorCode } : {}) });
         });
         this._streamSend(s, obj);
