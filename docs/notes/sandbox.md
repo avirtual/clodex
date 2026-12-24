@@ -83,3 +83,7 @@ A line matching `BOOTSTRAP_SECRET_RE` (an assignment to a `*PASSWORD*`/`*SECRET*
 
 A delete whose `down` fails because the daemon is unreachable is refused and keeps
 the row: the `restart: always` container would return unmanaged when Docker starts.
+
+## writeBoxSecretFiles
+
+The token directory is mounted, not each file, so a rename over a token reaches the box. Compose does not hash a mounted file's content, so `CLODEX_TOKENS_REV` is what makes `up -d` recreate the box after a token changes.

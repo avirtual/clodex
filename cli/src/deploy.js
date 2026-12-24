@@ -1926,6 +1926,7 @@ module.exports = {
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
   normalizeDockerHost, dockerHostToSshDest, dockerRunArgs, runDocker, pollHello, deployDockerVerb,
+  DOCKER_TOKEN_FILES, splitDockerEnvFile, dockerTokenSeedArgs,
   SSM_DEPLOY_TIMEOUT_MS, SSM_POLL_MS, SSM_PREPOLL_MS, SSM_SEND_RETRIES, SSM_SEND_RETRY_MS,
   buildSsmScript, awsBase, ssmDescribeArgs, ssmSendCommandArgs, ssmGetInvocationArgs,
   runAws, ssmPreflight, ssmSendCommand, ssmPoll, ssmMarkerLines, parseHelloMarker, ssmVerifyHello, deploySsmVerb,

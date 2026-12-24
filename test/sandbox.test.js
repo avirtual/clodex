@@ -1332,7 +1332,7 @@ test('clearAuthToken: deletes the file, idempotent when already absent', () => {
   assert.deepStrictEqual(sb.clearAuthToken(), { ok: true, hasToken: false }); // no-op, still ok
 });
 
-test('writeComposeFile: references the auth env_file once the token exists, never the value', async () => {
+test('writeComposeFile: mounts the token files once a token exists, never the value', async () => {
   const ud = freshUserData();
   const sb = createSandbox({ registryDir: TMP_REGISTRY,
     getUiSettings: () => fakeSettings(),
@@ -1343,17 +1343,13 @@ test('writeComposeFile: references the auth env_file once the token exists, neve
   await sb.writeComposeFile();
   let yaml = fs.readFileSync(sb.composePath(), 'utf8');
   assert.doesNotMatch(yaml, /env_file/);
-  // Seed the token → next regen references the file by path; the secret value
-  // (and the var name it's keyed under) never appear in the compose bytes.
-  sb.setAuthToken('sk-secret-should-never-appear');
+    sb.setAuthToken('sk-secret-should-never-appear');
   await sb.writeComposeFile();
   yaml = fs.readFileSync(sb.composePath(), 'utf8');
-  const authPath = path.join(ud, 'sandbox', 'auth.env');
-  assert.ok(yaml.includes('env_file:'));
-  // Quoted like the workDir bind — userData paths carry spaces on macOS.
-  assert.ok(yaml.includes(`- "${authPath}"`));
+  assert.ok(yaml.includes(`- "${path.join(ud, 'sandbox', 'tokens')}:/run/clodex-tokens:ro"`));
+  assert.doesNotMatch(yaml, /env_file/);
   assert.doesNotMatch(yaml, /sk-secret-should-never-appear/);
-  assert.doesNotMatch(yaml, /CLAUDE_CODE_OAUTH_TOKEN/);
+  assert.doesNotMatch(yaml, /CLAUDE_CODE_OAUTH_TOKEN(?!_FILE)/);
 });
 
 test('writeComposeFile: ensure-dirs the host library sources and binds them read-only', async () => {
