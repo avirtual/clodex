@@ -23534,7 +23534,7 @@ test('context status: the intent answers in the same call from the seat\'s last 
   });
   h.line('st-cs', { type: 'assistant', message: { model: 'some-unlisted-model', content: [], usage: { input_tokens: 30000 } } });
   assert.deepStrictEqual(await ask(), {
-    known: true, used_tokens: 30000, window: 200000, window_source: 'default', used_percentage: 15,
+    known: true, used_tokens: 30000, window: null, window_source: 'unknown', used_percentage: null,
     model: 'some-unlisted-model', measured_at: '2026-11-10T10:01:30.000Z', age_s: 0,
   });
   h.line('st-cs', { type: 'conversation_reset', new_conversation_id: 'c2' });

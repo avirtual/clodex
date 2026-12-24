@@ -353,21 +353,21 @@ for (const row of [
 }
 
 for (const row of [
-  { args: [], model: 'claude-haiku-4-5-20251001', size: 200000, pct: 25, source: 'cli', streamSource: 'table' },
-  { args: ['--model', 'claude-sonnet-4-5[1m]'], model: 'claude-sonnet-4-5', size: 1000000, pct: 5, source: 'table', streamSource: 'table' },
-  { args: [], model: 'claude-opus-5-5', size: 1000000, pct: 5, source: 'table', streamSource: 'table' },
-  { args: ['--model', 'claude-haiku-5-5[1m]'], model: 'claude-haiku-5-5', size: 1000000, pct: 5, source: 'table', streamSource: 'table' },
-  { args: ['--model=claude-haiku-5-5[1m]'], model: 'claude-haiku-5-5', size: 1000000, pct: 5, source: 'table', streamSource: 'table' },
+  { args: [], model: 'claude-haiku-4-5-20251001', size: 200000, pct: 50, source: 'cli', streamSource: 'table' },
+  { args: ['--model', 'claude-sonnet-4-5[1m]'], model: 'claude-sonnet-4-5', size: 1000000, pct: 10, source: 'table', streamSource: 'table' },
+  { args: [], model: 'claude-opus-5-5', size: 1000000, pct: 10, source: 'table', streamSource: 'table' },
+  { args: ['--model', 'claude-haiku-5-5[1m]'], model: 'claude-haiku-5-5', size: 1000000, pct: 10, source: 'table', streamSource: 'table' },
+  { args: ['--model=claude-haiku-5-5[1m]'], model: 'claude-haiku-5-5', size: 1000000, pct: 10, source: 'table', streamSource: 'table' },
   { args: ['--model', 'claude-haiku-5-5'], model: 'claude-haiku-5-5', size: null, pct: null, source: 'default', streamSource: 'default' },
 ]) {
   test(`window of ${row.model} launched with [${row.args.join(' ')}] is ${row.size} on a terminal and on a stream seat`, async (t) => {
     const h = harness(t);
-    h.writeCtx(50_000, row.model, 200000);
+    h.writeCtx(100_000, row.model, 200000);
     await h.spawn(row.args);
     const s = h.session();
     assert.deepStrictEqual([s.ctxInfo.size, s.ctxInfo.pct, s._ctxStatus.source], [row.size, row.pct, row.source]);
     s.ctxInfo = null;
-    h.m._noteStreamUsage(s, { tok: 50_000, model: row.model });
+    h.m._noteStreamUsage(s, { tok: 100_000, model: row.model });
     assert.deepStrictEqual([s.ctxInfo.size, s.ctxInfo.pct, s._ctxStatus.source], [row.size, row.pct, row.streamSource]);
   });
 }
