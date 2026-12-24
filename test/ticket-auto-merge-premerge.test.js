@@ -310,3 +310,21 @@ test('t3067: the post lane reads a test recorded red under the linked spelling o
   await c.run();
   assert.deepStrictEqual([c.seen, holdOf(repo).cause.code], [[], 'trunk-red']);
 });
+
+for (const [what, homes, known] of [
+  ['the post-merge run names the runner box and the trunk record this host', ['boxPath'], (repo) => `${repo.dir}/a.test.js`],
+  ['the post-merge run names this host and the trunk record the runner box', ['namesItsPath'], () => '/job/tree/a.test.js'],
+  ['the first post-merge run names the runner box, the second this host, the trunk record this host', ['boxPath', 'namesItsPath'], (repo) => `${repo.dir}/a.test.js`],
+  ['the first post-merge run names this host, the second the runner box, the trunk record the runner box', ['namesItsPath', 'boxPath'], () => '/job/tree/a.test.js'],
+]) {
+  test(`t3111: _checkoutNames — the post lane keeps the merge when ${what}`, async () => {
+    const c = undecidedMerge({ gate: homes.length === 1 ? 'off' : 'on' }, { homes });
+    const { f, repo } = c;
+    const holds = testMergeHold();
+    const key = await holds.keyFor(repo.dir, 'master');
+    fsReal.mkdirSync(`${repo.dir}/.git/clodex/merge-holds`, { recursive: true });
+    assert.strictEqual(holds.recordResult(key, { merge: { team: 'team', ticket: 't8' }, by: 'x', result: { sha: c.before, at: 1, failing: [known(repo)] } }).ok, true);
+    await c.run();
+    assert.deepStrictEqual([c.homeRuns.length, c.preRuns.length, holdOf(repo).cause.code, f.masterHead() === mergeShaOf(repo), f.one().mergeError], [homes.length, 0, 'trunk-red', true, 'unverified']);
+  });
+}
