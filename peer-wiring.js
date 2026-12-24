@@ -75,7 +75,16 @@ function createPeerWiring(deps) {
     persistWebWindows = false,
     getBoxOffer, getOfferFacts, offerDirectory,
     getSuiteEngine,
+    peerTokenStore,
   } = deps;
+
+  let knownPeerIds = null;
+
+  function forgetPeerToken(id) {
+    let done = false;
+    try { done = peerTokenStore.clearToken(id).ok === true; } catch { done = false; }
+    if (!done) log.warn('peer', `the Assistant's stored token for removed peer ${id} could not be removed`);
+  }
 
   // Last-logged online state per peer id — the ops log records online/offline
   // TRANSITIONS, not every (bursty) peer-state event.
@@ -253,6 +262,9 @@ function createPeerWiring(deps) {
       if (changed) patch[field] = next;
     }
     if (Object.keys(patch).length) getUiSettings().set(patch);
+    const removed = knownPeerIds ? [...knownPeerIds].filter((id) => !ids.has(id)) : [];
+    knownPeerIds = ids;
+    if (peerTokenStore) removed.forEach(forgetPeerToken);
     // Reflect add/edit/remove in the Window > Peers menu right away: a newly-added
     // OFFLINE peer never emits peer-state (its initial state is already offline),
     // so the emit-driven refresh wouldn't pick it up on its own.

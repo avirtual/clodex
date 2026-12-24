@@ -2164,6 +2164,7 @@ const {
   setWebTunnelManager: (v) => { webTunnelManager = v; },
   openRemoteWindow, closeRemoteWindow, onRemoteWindowClosed, onRemoteWindowBounds,
   persistWebWindows: !!seams.openRemoteWindow,
+  peerTokenStore: createOperatorClient({ home: path.join(REGISTRY_DIR, 'assistant'), fs }),
 });
 
 const { createSuiteClient } = require('./suite-client');
