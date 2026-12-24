@@ -123,7 +123,7 @@ test('t3110: poll, output, shot and cancel answer another origin as they answer 
   assert.deepStrictEqual([after.state, after.reason], ['done', 'cancelled']);
 });
 
-test('t3110: a caller with no origin keeps the whole view, and info lists only the caller\'s job ids with the queue depth intact', async (t) => {
+test('t3110: a caller with no origin keeps the whole view; info nulls other origins\' queued ids in place so the client\'s queued.length load estimate holds', async (t) => {
   const f = await fixture(t, { onSpawn: () => {} });
   assert.strictEqual((await f.upload(f.body('a-run'), 'alice')).state, 'queued');
   await waitState(f.runner, 'a-run', 'running', 'alice');
