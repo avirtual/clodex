@@ -1678,10 +1678,10 @@ async function listMergeCandidates(root) {
   const tops = [...new Set([path.resolve(String(root)), ...list.worktrees.filter((w) => w.isMain).map((w) => w.path)])];
   const ours = (dir) => tops.some((top) => {
     const leaf = path.basename(dir);
-    if (dir === settledPath(path.join(top, '.clodex-wt', leaf))) return leaf.startsWith('merge-candidate-');
+    const own = (name) => /^merge-candidate-t\d+$/.test(name);
+    if (dir === settledPath(path.join(top, '.clodex-wt', leaf))) return own(leaf);
     const name = path.basename(top);
-    return dir === settledPath(path.join(path.dirname(top), leaf)) && leaf.startsWith(`${name}-`)
-      && /^(?:merge-candidate-.+|candidate-[A-Za-z0-9]{6})$/.test(leaf.slice(name.length + 1));
+    return dir === settledPath(path.join(path.dirname(top), leaf)) && leaf.startsWith(`${name}-`) && own(leaf.slice(name.length + 1));
   });
   return { ok: true, dirs: list.worktrees.filter((w) => !w.isMain && w.detached && !w.locked).map((w) => settledPath(w.path)).filter(ours) };
 }

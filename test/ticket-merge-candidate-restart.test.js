@@ -25,7 +25,7 @@ async function stopped(at, over = {}) {
   let there = false;
   const stop = () => { there = true; return STOPPED; };
   let live = true;
-  const { suites = ['green'], during = () => {}, ...rest } = over;
+  const { suites = ['green'], during = () => {}, hooks = {}, ...rest } = over;
   const c = candidateFixture(suites, {
     bootTeams: true,
     ticketOver: { verdict: 'ACCEPT', mustFix: null, reviewRound: 1 },
@@ -37,6 +37,7 @@ async function stopped(at, over = {}) {
         const r = await realGit.publishMergeCandidate(o);
         return live && at === 'published' ? stop() : r;
       },
+      ...hooks,
     },
     ...rest,
   });
@@ -60,6 +61,17 @@ async function stopped(at, over = {}) {
   c.scratchDir = `${c.repo.dir}-merge-candidate-t1`;
   return c;
 }
+
+const ownerRecord = (deadline) => JSON.stringify({ owner: { host: 'another-mac', hostId: 'x', pid: 1, instance: 'y', deadline } });
+const LIVE = ownerRecord(Date.now() + 3_600_000);
+const DEAD = ownerRecord(Date.now() - 1);
+async function owned(c, dir, text) {
+  const file = await c.ownerFile(dir);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+}
+const infos = (c, re) => c.f.logs.filter((l) => re.test(l.msg));
 
 const noAlarm = (c) => {
   assert.strictEqual(holdOf(c.repo), null);
@@ -217,7 +229,7 @@ oddRecord('the trunk contains the commit with another tree', 'published', (c, pu
 oddRecord('missing fields', 'tested', (c, put) => put({ tree: undefined, suite: undefined }), /it lacks tree, a passing suite result/);
 oddRecord('published, then taken off the trunk', 'landed', (c) => git(c.repo.dir, ['reset', '-q', '--hard', c.before]), /master does not contain it/);
 
-for (const mergeWaiting of ['queued', 'testing-candidate']) test(`t3018: a candidate-lane ticket at ${mergeWaiting} with no record, whose branch is already on the trunk, is told as already merged: not unverified, not dropped`, async () => {
+for (const mergeWaiting of ['queued', 'testing-candidate', 'suite-in-flight', 'trunk-held']) test(`t3018: a candidate-lane ticket at ${mergeWaiting} with no record, whose branch is already on the trunk, is told as already merged: not unverified, not dropped`, async () => {
   const c = await stopped('suite');
   c.patch({ mergeWaiting });
   git(c.repo.dir, ['merge', '-q', '--no-ff', '-m', 'by hand', 'tl-1']);
@@ -228,30 +240,140 @@ for (const mergeWaiting of ['queued', 'testing-candidate']) test(`t3018: a candi
   assert.doesNotMatch(c.f.esc()[0].body, /unverified|revert/i);
 });
 
-test('t3018: _sweepMergeCandidates — boot removes leftover candidate checkouts of this repository, and leaves a live owner\'s, a branch worktree and look-alike directories alone', async () => {
+test('t3022: _sweepMergeCandidates — boot removes only a registered checkout with the loop\'s own name and an owner record that names no live process', async () => {
   const c = await stopped('landed');
   const { dir } = c.repo;
   const at = (leaf) => path.join(path.dirname(dir), `${path.basename(dir)}-${leaf}`);
-  const add = (leaf, ...how) => { git(dir, ['worktree', 'add', '-q', ...how, at(leaf), 'master']); return at(leaf); };
-  const gone = [add('merge-candidate-t7', '--detach'), add('candidate-Ab12Cd', '--detach'), path.join(dir, '.clodex-wt', 'merge-candidate-t8')];
-  git(dir, ['worktree', 'add', '-q', '--detach', gone[2], 'master']);
-  const owned = add('merge-candidate-t9', '--detach');
-  const owner = await c.ownerFile(owned);
-  fs.mkdirSync(path.dirname(owner), { recursive: true });
-  fs.writeFileSync(owner, JSON.stringify({ owner: { host: 'another-mac', hostId: 'x', pid: 1, instance: 'y', deadline: Date.now() + 3_600_000 } }));
-  const dead = add('merge-candidate-t10', '--detach');
-  gone.push(dead);
-  fs.writeFileSync(await c.ownerFile(dead), JSON.stringify({ owner: { host: 'another-mac', hostId: 'x', pid: 1, instance: 'y', deadline: Date.now() - 1 } }));
-  const kept = [owned, add('merge-candidate-branch', '-b', 'hand'), add('candidate-of-mine', '--detach'), at('merge-candidate-plain'), at('merge-candidate-other')];
-  fs.mkdirSync(kept[3]);
-  fs.writeFileSync(path.join(kept[3], 'notes.txt'), 'mine\n');
-  git(path.dirname(dir), ['init', '-q', kept[4]]);
+  const add = (where, ...how) => {
+    git(dir, ['worktree', 'add', '-q', ...(how.length ? how : ['--detach']), where, 'master']);
+    fs.writeFileSync(path.join(where, 'notes.txt'), 'not committed\n');
+    return where;
+  };
+  const gone = [add(at('merge-candidate-t7')), add(path.join(dir, '.clodex-wt', 'merge-candidate-t8'))];
+  const kept = {
+    'a review checkout': add(at('candidate-review')),
+    'six letters': add(at('candidate-Ab12Cd')),
+    'a name of his own': add(at('merge-candidate-mine')),
+    'the loop\'s name, no owner record': add(at('merge-candidate-t11')),
+    'a live owner': add(at('merge-candidate-t9')),
+    'an owner record that cannot be read': add(at('merge-candidate-t12')),
+    'a dead owner, another name': add(at('merge-candidate-t7b')),
+    'a dead owner, in the root, another name': add(path.join(dir, '.clodex-wt', 'merge-candidate-mine')),
+    'a dead owner, on a branch': add(at('merge-candidate-t13'), '-b', 'hand'),
+    'a dead owner, not a worktree': at('merge-candidate-t14'),
+    'a dead owner, another repository': at('merge-candidate-t15'),
+  };
+  git(path.dirname(dir), ['init', '-q', kept['a dead owner, another repository']]);
+  fs.mkdirSync(kept['a dead owner, not a worktree']);
+  for (const k of ['not a worktree', 'another repository']) fs.writeFileSync(path.join(kept[`a dead owner, ${k}`], 'notes.txt'), 'mine\n');
+  for (const d of [...gone, ...Object.keys(kept).filter((k) => k.startsWith('a dead owner')).map((k) => kept[k])]) await owned(c, d, DEAD);
+  await owned(c, kept['a live owner'], LIVE);
+  await owned(c, kept['an owner record that cannot be read'], '{"owner"');
   await c.boot();
-  assert.deepStrictEqual(gone.map((d) => fs.existsSync(d)), [false, false, false, false]);
-  assert.deepStrictEqual(kept.map((d) => fs.existsSync(d)), [true, true, true, true, true]);
-  assert.strictEqual(fs.existsSync(await c.ownerFile(dead)), false);
+  assert.deepStrictEqual(Object.keys(kept).filter((k) => !fs.existsSync(path.join(kept[k], 'notes.txt'))), []);
+  assert.deepStrictEqual(gone.map((d) => fs.existsSync(d)), [false, false]);
+  assert.deepStrictEqual(await Promise.all(gone.map(async (d) => fs.existsSync(await c.ownerFile(d)))), [false, false]);
   const listed = git(dir, ['worktree', 'list', '--porcelain']);
-  assert.ok(gone.every((d) => !listed.includes(`${path.basename(d)}\n`)) && listed.includes(path.basename(owned)), listed);
+  assert.ok(gone.every((d) => !listed.includes(`${path.basename(d)}\n`)) && listed.includes('merge-candidate-t11'), listed);
+  assert.deepStrictEqual(['t11', 't12'].map((id) => infos(c, new RegExp(`merge-candidate-${id} is named like .* left alone`)).length), [1, 1]);
+});
+
+test('t3022: _testMergeCandidate — a checkout in the way with no owner record is not removed, and the lead is told', async () => {
+  const c = candidateFixture(['green']);
+  const mine = `${c.repo.dir}-merge-candidate-t1`;
+  git(c.repo.dir, ['worktree', 'add', '-q', '--detach', mine, 'master']);
+  fs.writeFileSync(path.join(mine, 'notes.txt'), 'not committed\n');
+  await c.run();
+  assert.strictEqual(fs.readFileSync(path.join(mine, 'notes.txt'), 'utf8'), 'not committed\n');
+  assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().mergeError], [0, c.before, 'candidate']);
+  assert.match(c.f.esc()[0].body, /merge-candidate-t1 is in the way \(no owner record/);
+});
+
+for (const [what, step, ref, change] of [
+  ['record that matches nothing', 'candidate-record', null, { tree: 'f'.repeat(40) }],
+  ['branch that moved', 'moved', 'tl-1', {}],
+]) {
+  test(`t3022: _recoverMergeCandidate — a reject that lands while boot settles a ${what} gets no mergeError and no escalation`, async () => {
+    let live = false;
+    const reject = () => { if (live) c.patch({ state: 'open', reworkRound: 1, mergeCandidate: undefined }); live = false; };
+    const c = await stopped('tested', { hooks: {
+      isMerged: async (...a) => { const r = await realGit.isMerged(...a); if (!ref) reject(); return r; },
+      revParse: async (...a) => { const r = await realGit.revParse(...a); if (ref && a[1] === ref) reject(); return r; },
+    } });
+    c.patch({ mergeCandidate: { ...c.f.one().mergeCandidate, ...change } });
+    if (ref) commitOnBranch(c.repo.dir, ref, 'later.txt', 'later\n');
+    live = true;
+    await c.boot();
+    assert.strictEqual(infos(c, new RegExp(`recovery of the tested merge of t1 ABANDONED at ${step}: the ticket is open`)).length, 1, 'ENTER: the settle reached that stop after the reject');
+    assert.deepStrictEqual([c.f.one().state, c.f.one().mergeError, c.f.one().mergeWaiting, c.f.esc().length, c.f.masterHead()], ['open', undefined, undefined, 0, c.before]);
+  });
+}
+
+for (const at of ['published', 'landed']) {
+  test(`t3022: _settleCandidateAtBoot — a merge ${at} and then reverted on the trunk while the app was down is not announced: the lead gets the reverting commit and nothing is removed`, async () => {
+    const c = await stopped(at);
+    git(c.repo.dir, ['revert', '--no-edit', '-m', '1', c.built[0].sha]);
+    const revert = c.f.masterHead();
+    await c.boot();
+    assert.deepStrictEqual([c.f.masterHead(), c.again(), c.f.landed().length, holdOf(c.repo)], [revert, [0, 0], 0, null]);
+    assert.deepStrictEqual([c.f.one().mergeError, c.f.one().mergeWaiting, c.f.one().closedOut], ['candidate-record', undefined, undefined]);
+    assert.strictEqual(git(c.repo.dir, ['rev-parse', 'tl-1']), c.built[0].tip);
+    assert.strictEqual(c.f.esc().length, 1);
+    assert.ok(c.f.esc()[0].body.includes(`later reverted by ${revert.slice(0, 12)}`), c.f.esc()[0].body);
+  });
+}
+
+test('t3022: _settleCandidateAtBoot — a merge reverted and then restored by a revert of the revert is closed out', async () => {
+  const c = await stopped('published');
+  git(c.repo.dir, ['revert', '--no-edit', '-m', '1', c.built[0].sha]);
+  git(c.repo.dir, ['revert', '--no-edit', 'HEAD']);
+  await c.boot();
+  assert.deepStrictEqual([c.f.one().closedOut, c.f.one().mergeError, c.f.landed().length], [true, undefined, 1]);
+});
+
+test('t3022: _requeueOneWaiting — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
+  const c = await stopped('suite');
+  await owned(c, c.scratchDir, LIVE);
+  const row = c.f.one();
+  await c.boot();
+  assert.deepStrictEqual([c.f.one(), c.built.length, fs.existsSync(c.scratchDir)], [row, 1, true]);
+  assert.strictEqual(infos(c, /another-mac is testing its merge in .* left alone/).length, 1);
+  await c.retries.scheduled.shift().fn();
+  assert.deepStrictEqual([c.f.one(), c.built.length, c.retries.scheduled.length], [row, 1, 1], 'still owned: looked at again later');
+  await owned(c, c.scratchDir, DEAD);
+  await c.retries.scheduled.shift().fn();
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual([c.built.length, c.retries.scheduled.length], [2, 0]);
+  closedAt(c, c.built[1].sha);
+});
+
+test('t3022: _mergeThroughCandidate — a merge whose checkout another live process owns builds nothing and does not touch the row', async () => {
+  const c = candidateFixture(['green']);
+  const scratch = `${c.repo.dir}-merge-candidate-t1`;
+  c.ownerFile = async (dir) => realGit.candidateOwnerFile({ repoTop: c.repo.dir, dir });
+  await owned(c, scratch, LIVE);
+  c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), mergeWaiting: 'testing-candidate' }]);
+  const row = c.f.one();
+  await c.run();
+  assert.deepStrictEqual([c.f.one(), c.built.length, c.f.esc().length, c.retries.scheduled.length], [row, 0, 0, 1]);
+});
+
+test('t3022: _testMergeCandidate — a checkout another live process took over during the run is not removed at its end', async () => {
+  let file = null;
+  const c = candidateFixture(['green'], { during: () => fs.writeFileSync(file, LIVE) });
+  const scratch = `${c.repo.dir}-merge-candidate-t1`;
+  file = await realGit.candidateOwnerFile({ repoTop: c.repo.dir, dir: scratch });
+  await c.run();
+  assert.deepStrictEqual([fs.existsSync(scratch), fs.readFileSync(file, 'utf8')], [true, LIVE]);
+  assert.strictEqual(infos(c, /could not be removed: it belongs to Clodex process 1 on another-mac/).length, 1);
+});
+
+test('t3022: a restart while the suite of a rebuild runs keeps the rebuild count', async () => {
+  const c = await stopped('suite', { during: (x, n) => x.operatorCommit(`again-${n}.txt`) });
+  c.patch({ mergeCandidate: { rebuilds: 3 } });
+  await c.boot();
+  assert.deepStrictEqual([c.built.length, c.f.one().mergeError, 'mergeCandidate' in c.f.one()], [2, 'trunk-moved', false]);
+  assert.match(c.f.esc()[0].body, /built and tested 4 times/);
 });
 
 test('t3018: a candidate run records its owner before the build and clears it with the checkout', async () => {
