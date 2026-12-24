@@ -13,13 +13,15 @@ blocks a release.
 
 ## Unreleased
 
+- Merge lanes: the scratch checkout of the pre-merge measurement is also placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer loses that measurement.
+
 ## 5.283.0 — 2026-12-24
 
 - Team sandbox: `sandbox up` and `status` now report the version the box really runs and say when its image is older than the requested ref; a leftover source folder no longer blocks a start.
 - Security: a Docker-deployed node and a team's test box receive their tokens as files, so no process in a newly created container carries them in its environment. A container created by an earlier version keeps its tokens in its environment until it is recreated, and a team's test box needs one `sandbox rebuild` after the upgrade: `sandbox up` says so. Seats run as the node's user and can still read the token files.
 - Tests: the child-process scanner also catches forked children, a zero timeout and a child with no kill signal.
 - Inbox: a note about a seat waiting on a permission dialog is raised only if its lead has not answered within three minutes, and closes itself when the dialog is answered.
-- Merge lanes: the scratch checkouts of a tested merge and of the pre-merge measurement are placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer stops the lane.
+- Merge lanes: the scratch checkout of a tested merge is placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer stops the lane.
 
 ## 5.282.0 — 2026-12-24
 
