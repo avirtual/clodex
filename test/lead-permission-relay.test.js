@@ -369,7 +369,7 @@ for (const [label, end, line] of [
   ['the CLI cancels', (r) => r.m._cancelStreamPermission(r.hand, 'req-e'), 'Closed: cancelled.'],
   ['the turn ends', (r) => r.m._dropStreamPermissions(r.hand), 'Closed: cancelled.'],
   ['the CLI exits', (r) => r.m._dropStreamPermissions(r.hand, 'exit'), 'Closed: seat gone.'],
-  ['the seat is cleaned up', (r) => r.m._cleanup('hand-9'), 'Closed: seat gone.'],
+  ['the seat is cleaned up', (r) => { r.hand.agentType = null; r.m._cleanup('hand-9'); }, 'Closed: seat gone.'],
 ]) {
   test(`permit note: ${label} and the raised note is closed as handled`, async (t) => {
     const r = noteRig(t);
@@ -423,6 +423,8 @@ test('permit note: a throwing store leaves the answer working', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const calls = [];
   let failAdd = true;
+  let clock = 1000;
+  t.mock.method(Date, 'now', () => ++clock);
   const r = mkRig({ notifications: {
     add: () => { calls.push('add'); if (failAdd) throw new Error('disk full'); return { id: 'nt' }; },
     hostHandled: () => { calls.push('handled'); throw new Error('disk full'); },

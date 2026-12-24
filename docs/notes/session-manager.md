@@ -118,7 +118,3 @@ Every type's name goes into `_creating` before the first await and leaves it onl
 ## ctxWatcher
 
 The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanupSeat` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
-
-## _relayPermissionObserved
-
-`_relayPermissionToLead` returns nothing, so the dm's outcome is read by wrapping `_gatedDeliver` for that one synchronous call. It must run before `_setAttention`, which raises or delays the inbox note on the answer. A held or parked dm counts as not delivered.
