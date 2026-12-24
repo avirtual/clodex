@@ -79,3 +79,20 @@ the first ticket still has a merge to make: `_retakeMergeTurn` runs before it go
 
 A pair's rows are settled one by one. `batch.sha`, the tested commit, decides whether
 the pair landed; the row's own `sha` is only its merge, whose tree no suite ran on alone.
+
+## _requeueLockWaits
+
+Measured 2026-12-24 with `merge-batch 2` on: every merge test takes the root's
+suite lock, so each merge end found the whole queue off the chain on 30 s timers
+and the first one back ran alone (five merges, no pair; t3097 lost its turn 13
+times). The flush must run inside the turn that found the lock free, before
+`_mergeThroughCandidate`, or the requeued merges are not in the chain when
+`_batchMate` reads it. The timer-fired ticket stays the primary: the oldest
+deferral becomes its mate, not the other way round.
+
+## _requeueLockWait
+
+`heldMs` grows by deferral-to-requeue time only. The hour was once wall clock
+from the first deferral, and with the lock taken after every merge a queue of
+six reached it while mostly waiting its turn, escalated as `suite-in-flight`
+and could not be retried.
