@@ -50783,6 +50783,7 @@ ${m.body}`;
         stripState
       } = require_side_pane_tabs();
       var { fetchWhole } = require_file_fetch();
+      var BLOB_IMAGE_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
       function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFiles, focusTerminal, doc = document, win = window }) {
         const pane = doc.getElementById("side-pane");
         const strip = doc.getElementById("side-pane-tabs");
@@ -50968,7 +50969,7 @@ ${m.body}`;
             return;
           }
           if (isWeb) {
-            const url = win.URL.createObjectURL(new win.Blob([got.bytes], { type: got.image || "application/octet-stream" }));
+            const url = win.URL.createObjectURL(new win.Blob([got.bytes], { type: BLOB_IMAGE_TYPES.has(got.image) ? got.image : "application/octet-stream" }));
             const opened = mode === "open" && win.open(url, "_blank");
             if (!opened) {
               const a = doc.createElement("a");

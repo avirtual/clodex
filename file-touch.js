@@ -78,8 +78,9 @@ function noteFileTouches(ring, files, { cwd, ts, sub = false, resolve }) {
 //     `view` still works on those, it only ever renders bytes in our modal.
 // fs access (realpath/stat) is injected so the policy stays unit-testable.
 const FILE_INTENT_DENY_EXT = new Set([
-  'app', 'command', 'tool', 'terminal', 'workflow', 'action', 'scpt', 'scptd',
+  'app', 'command', 'tool', 'terminal', 'workflow', 'action', 'scpt', 'scptd', 'applescript',
   'jar', 'pkg', 'mpkg', 'dmg', 'osax', 'service',
+  'sh', 'zsh', 'bash', 'py', 'rb', 'pl', 'url', 'webloc', 'fileloc', 'inetloc',
 ]);
 
 function vetFileIntent({ sub, rawPath, cwd, resolve, extname, realpath, stat }) {
