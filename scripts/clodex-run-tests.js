@@ -489,6 +489,8 @@ const OWN_TREE_READERS = [
     'test/operator-web-parity.test.js',
     'test/plugin-core-innocence.test.js',
     'test/record-dropper-census.test.js',
+    'test/node-secrets.test.js',
+    'test/sandbox-page-tokens.test.js',
     'test/seat-env-host-credentials.test.js',
     'test/spill-resolve-intent.test.js',
   ]],

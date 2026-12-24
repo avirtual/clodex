@@ -504,6 +504,7 @@ test('getCatalogs: a SUPERSET of the edit block — adds skills, agents unscoped
     skills: [{ name: 'skillX' }],
     claudeTools: ['Bash', 'Read'],
     proxyUrl: 'http://127.0.0.1:8123',
+    proxyUrlHasCredentials: false,
     proxyEnabled: true,
   });
 });

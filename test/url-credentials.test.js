@@ -181,15 +181,15 @@ test('t3044: the contexts import preview names addresses without credentials and
 
 test('t3044: every other place a proxy address leaves for a page or another node sends it redacted', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-  const sent = (f) => read(f).split('\n').map((l) => l.trim()).filter((l) => /proxyUrl(?:HasCredentials)?:|proxyBase = s\.|wirescopePublicBase:|payload\.base = |boxWirescopeView\(p, |wirescope at \$\{/.test(l) && !/typeof raw/.test(l));
-  assert.deepStrictEqual(['remote-wiring.js', 'web-host.js', 'wirescope-proxy.js', 'engine.js', 'session-manager.js'].flatMap(sent), [
+  const sent = (f) => read(f).split('\n').map((l) => l.trim()).filter((l) => /proxyUrl(?:HasCredentials)?:|proxyBase = s\.|wirescopePublicBase:|payload\.base = |const base = redactUrl\(|wirescope at \$\{/.test(l) && !/typeof raw/.test(l));
+  assert.deepStrictEqual(['remote-wiring.js', 'web-host.js', 'wirescope-proxy.js', 'proxy-util.js', 'session-manager.js'].flatMap(sent), [
     'proxyUrl: redactUrl(getUiSettings().get().proxyUrl),', 'proxyUrlHasCredentials: hasUrlCredentials(getUiSettings().get().proxyUrl),',
     'proxyUrl: redactUrl(getUiSettings().get().proxyUrl),', 'proxyUrlHasCredentials: hasUrlCredentials(getUiSettings().get().proxyUrl),',
     "const proxyBase = s.proxyEnabled ? redactUrl(s.proxyUrl || '').trim().replace(/\\/+$/, '') : '';",
     "return { proxyBase, wirescopePublicBase: redactUrl(process.env.CLODEX_WIRESCOPE_PUBLIC_URL || '').trim().replace(/\\/+$/, '') };",
     'payload.base = redactUrl(base); // poller context, not record shape — for the session-page link',
-    'const box = boxWirescopeView(p, redactUrl(process.env.CLODEX_WIRESCOPE_PUBLIC_URL));',
+    "const base = redactUrl(publicUrl || '').trim().replace(/\\/+$/, '');",
     'warnings.push(`muse: wirescope at ${redactUrl(proxyBase)} does not report capabilities.muse — this seat talks to Meta directly, unrouted.`);',
   ]);
-  assert.match(read('remote-wiring.js'), /restoreProxy\(b\.proxy \?\? null\),/);
+  assert.match(read('remote-wiring.js'), /typeof b\.proxy === 'string' \? restoreProxy\(b\.proxy\) : b\.proxy \?\? null,/);
 });

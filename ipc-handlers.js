@@ -678,8 +678,9 @@ function registerIpcHandlers(deps) {
 
   const teamFileDeps = { fs, path, teamsDir, listTeams };
 
-  handle('templates:saveTeam', (_e, team, stem, body) => {
-    const res = teamTemplateSave(teamFileDeps, team, stem, keptTemplate(body, (t) => t.id === stem), { operator: true });
+  handle('templates:saveTeam', (_e, team, stem, shown) => {
+    const body = keptTemplate(shown, (t) => t.id === stem);
+    const res = teamTemplateSave(teamFileDeps, team, stem, body, { operator: true });
     if (!res.ok) return { ok: false, error: res.error, templates: pageTemplates(teamTemplateList()) };
     refreshAppMenu();
     return { ok: true, templates: pageTemplates(teamTemplateList()) };

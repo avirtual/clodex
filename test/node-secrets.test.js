@@ -127,7 +127,7 @@ test('t3044: headless-main takes the secrets before it starts any child or build
   const taken = src.indexOf('try { takeNodeSecrets(process.env, { log }); } catch (e) {');
   assert.ok(taken > 0, 'ENTER: headless-main takes the secrets');
   assert.match(src.slice(taken, taken + 260), /process\.exit\(1\);\n}/);
-  for (const later of ['const pathMergeFailed = fixPathFromLoginShell();', 'acquirePidLock();\n', 'const engine = createEngine(', 'createWebHost({\n']) {
+  for (const later of ['const pathMergeFailed = fixPathFromLoginShell();', 'acquirePidLock();\n', 'const engine = ', 'createWebHost({\n']) {
     assert.ok(src.indexOf(later) > taken, `after the secrets: ${later}`);
   }
   assert.match(src, /token: nodeSecret\('CLODEX_WEB_TOKEN'\),/);
