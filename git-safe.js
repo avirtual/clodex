@@ -14,7 +14,9 @@ const FILTER_KEY_RE = /^filter\.(.*)\.[^.]+$/s;
 const MERGE_DRIVER_RE = /^merge\.(.*)\.driver$/s;
 const HOOK_KEY_RE = /^hook\.(?:(.*)\.)?(?:command|event)$/s;
 const INCLUDE_KEY_RE = /^include(?:if)?\..*path$/s;
-const INCLUDE_IF_RE= /^includeif\..*\.path$/s;
+const INCLUDE_IF_RE = /^includeif\..*\.path$/s;
+const MERGE_OPTIONS_RE = /^branch\.(.*)\.mergeoptions$/s;
+const NO_CHILD_GIT_AFTER_MERGE = ['maintenance.auto=false', 'pull.twohead=ort', 'merge.autoStash=false', 'pull.autoStash=false', 'rebase.autoStash=false'];
 const MAX_CONDITIONAL_FILES = 64;
 const OPERATOR_SCOPES = new Set(['system', 'global', 'unknown']);
 
@@ -60,17 +62,19 @@ function safeGitArgs(args, { hooksPath = '/dev/null', sshCommand = 'ssh', askPas
 function driverOverrides(configNames) {
   const names = [];
   const blanks = [];
-  for (const raw of String(configNames || '').split('\0')) {
-    const key = raw.trim();
+  const keys = String(configNames || '').split('\0').map((raw) => raw.trim());
+  const included = keys.some((key) => INCLUDE_KEY_RE.test(key));
+  if (included) blanks.push(...NO_CHILD_GIT_AFTER_MERGE);
+  for (const key of keys) {
     let m;
     if ((m = FILTER_KEY_RE.exec(key))) blanks.push(`filter.${m[1]}.clean=`, `filter.${m[1]}.smudge=`, `filter.${m[1]}.process=`);
     else if ((m = MERGE_DRIVER_RE.exec(key))) blanks.push(`merge.${m[1]}.driver=`);
     else if ((m = HOOK_KEY_RE.exec(key))) blanks.push(`hook.${m[1] || ''}.enabled=false`);
-    else if (INCLUDE_KEY_RE.test(key)) blanks.push('maintenance.auto=false');
+    else if (included && (m = MERGE_OPTIONS_RE.exec(key))) blanks.push(`branch.${m[1]}.mergeoptions=`);
     if (m) names.push(m[1] || '');
   }
-  if (names.some((n) => n.includes('='))) throw new Error('git driver or hook name contains "="; refusing to run git here');
-  if (names.some((n) => n.includes('\ufffd'))) throw new Error('git driver or hook name is not valid UTF-8; refusing to run git here');
+  if (names.some((n) => n.includes('='))) throw new Error('git driver, hook or branch name contains "="; refusing to run git here');
+  if (names.some((n) => n.includes('\ufffd'))) throw new Error('git driver, hook or branch name is not valid UTF-8; refusing to run git here');
   return [...new Set(blanks)].flatMap((s) => ['-c', s]);
 }
 
@@ -118,7 +122,7 @@ async function repoFilterNames(cwd, run = execFile) {
   const files = [null];
   for (const file of files) {
     const source = file === null ? [] : ['--file', file, '--includes'];
-    const pairs = await scopedConfig(cwd, [...source, '--name-only', '--get-regexp', '^(filter|merge|hook|include|includeif)\\.'], run, 'git filter lookup');
+    const pairs = await scopedConfig(cwd, [...source, '--name-only', '--get-regexp', '^(filter|merge|hook|include|includeif|branch)\\.'], run, 'git filter lookup');
     const found = pairs.filter(([scope]) => !OPERATOR_SCOPES.has(scope)).map(([, name]) => name);
     names.push(...found);
     if (!found.some((name) => INCLUDE_IF_RE.test(name))) continue;

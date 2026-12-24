@@ -160,7 +160,7 @@ function lookupRecorder() {
   return { asked, run };
 }
 
-const LOOKUP_ARGV = ['-C', '/r', 'config', '--null', '--show-scope', '--name-only', '--get-regexp', '^(filter|merge|hook|include|includeif)\\.'];
+const LOOKUP_ARGV = ['-C', '/r', 'config', '--null', '--show-scope', '--name-only', '--get-regexp', '^(filter|merge|hook|include|includeif|branch)\\.'];
 
 test('every listed form skips the filter lookup and every other form of the same commands keeps it', async () => {
   for (const args of LISTED) {

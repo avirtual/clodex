@@ -156,6 +156,60 @@ test('an included file that a merge brings in cannot arm a hook for the automati
   });
 });
 
+const PULL = ['pull', '--ff-only'];
+const NO_FF = ['merge', '-q', '--no-ff', '--no-edit', 'next'];
+const MERGE_CHILDREN = [
+  ['merge, pull.twohead = resolve', '[pull]\n\ttwohead = resolve\n', NO_FF, { split: true }],
+  ['merge, branch.<name>.mergeOptions = -s resolve', '[branch "main"]\n\tmergeOptions = -s resolve\n', NO_FF, { split: true }],
+  ['merge, merge.autoStash with a dirty file', '[merge]\n\tautoStash = true\n', NO_FF, { split: true, before: dirty }],
+  ['merge --ff-only, merge.autoStash with a dirty file', '[merge]\n\tautoStash = true\n', ['merge', '-q', '--ff-only', 'next'], { before: dirty }],
+  ['pull, merge.autoStash with a dirty file', '[merge]\n\tautoStash = true\n', PULL, { before: dirty }],
+  ['pull, pull.autoStash with a dirty file', '[pull]\n\tautoStash = true\n', PULL, { before: dirty }],
+  ['pull, branch.<name>.mergeOptions = --autostash with a dirty file', '[branch "main"]\n\tmergeOptions = --autostash\n', PULL, { before: dirty }],
+  ['pull, rebase.autoStash with a dirty file', '[pull]\n\trebase = true\n[rebase]\n\tautoStash = true\n', PULL, { before: dirty, refused: /cannot pull with rebase: You have unstaged changes/ }],
+];
+
+for (const [label, config, args, { split = false, before = () => {}, refused = null }] of MERGE_CHILDREN) {
+  test(`an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: ${label}`, async (t) => {
+    const { PATH, skip } = hookGitPath();
+    if (skip) { t.skip(skip); return; }
+    await withEnv({ ...ENV, PATH }, async () => {
+      const armed = () => {
+        const r = repoWith();
+        r.write('both', '1\n2\n3\n4\n5\n6\n7\n8\n9\n');
+        r.write('.gitattributes', 'h filter=late\n');
+        r.raw('add', '.');
+        r.raw('commit', '-qm', 'both');
+        r.raw('checkout', '-q', '-b', 'next');
+        r.write('both', 'next\n2\n3\n4\n5\n6\n7\n8\n9\n');
+        r.write('h', 'next\n');
+        r.write('cfg', `${hookBlock(r.marks)}[filter "late"]\n\tclean = "touch '${r.marks}/filter'; cat"\n\tsmudge = "touch '${r.marks}/filter'; cat"\n`);
+        r.raw('add', '.');
+        r.raw('commit', '-qm', 'cfg');
+        r.raw('push', '-q', 'origin', 'next');
+        r.raw('checkout', '-q', 'main');
+        if (split) {
+          r.write('both', '1\n2\n3\n4\n5\n6\n7\n8\nmain\n');
+          r.raw('commit', '-qam', 'main three');
+        }
+        r.config('[include]\n\tpath = ../cfg\n[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/next\n');
+        r.config(config);
+        before(r);
+        return r;
+      };
+      const control = armed();
+      control.raw(...args);
+      for (const mark of ['filter', 'post-index-change']) assert.ok(control.ran().includes(mark), `ENTER: raw git runs the ${mark} from the merged file, ran ${control.ran()}`);
+      const r = armed();
+      const got = await git(r.repo, args);
+      assert.strictEqual(got.ok, !refused, got.stderr);
+      if (refused) assert.match(got.stderr, refused);
+      assert.strictEqual(fs.existsSync(path.join(r.repo, 'cfg')), !refused, 'ENTER: the merge brought the file in');
+      assert.deepStrictEqual(r.ran(), []);
+    });
+  });
+}
+
 test('a hook in the operator\'s global config still runs, and one whose name the repo reuses does not', async (t) => {
   const { PATH, skip } = hookGitPath();
   if (skip) { t.skip(skip); return; }
@@ -196,7 +250,12 @@ test('safeGitArgsFor in a repo with one planted hook: the whole argv', async (t)
 test('driverOverrides disables each hook once, whatever its name, and leaves a hook the repo only switches on or off alone', () => {
   assert.deepStrictEqual(driverOverrides('hook.a.command\0hook.a.event\0hook.a.b.event\0hook..command\0hook.event\0hook.c\u2028\r.command\0hook.d.enabled\0hook.jobs\0'),
     ['-c', 'hook.a.enabled=false', '-c', 'hook.a.b.enabled=false', '-c', 'hook..enabled=false', '-c', 'hook.c\u2028\r.enabled=false']);
-  assert.deepStrictEqual(driverOverrides('include.path\0includeif.onbranch:a=b.path\0'), ['-c', 'maintenance.auto=false']);
+  const pins = ['-c', 'maintenance.auto=false', '-c', 'pull.twohead=ort', '-c', 'merge.autoStash=false', '-c', 'pull.autoStash=false', '-c', 'rebase.autoStash=false'];
+  assert.deepStrictEqual(driverOverrides('include.path\0includeif.onbranch:a=b.path\0'), pins);
+  assert.deepStrictEqual(driverOverrides('branch.a.b.mergeoptions\0branch.a.b.remote\0include.path\0'), [...pins, '-c', 'branch.a.b.mergeoptions=']);
+  assert.deepStrictEqual(driverOverrides('branch.a.mergeoptions\0branch.a=b.mergeoptions\0'), []);
+  assert.throws(() => driverOverrides('branch.a=b.mergeoptions\0include.path\0'), /contains "="/);
+  assert.throws(() => driverOverrides('branch.a\ufffd.mergeoptions\0include.path\0'), /not valid UTF-8/);
   assert.deepStrictEqual(driverOverrides('filter..clean\0filter.a\u2028.clean\0merge..driver\0'), [
     '-c', 'filter..clean=', '-c', 'filter..smudge=', '-c', 'filter..process=',
     '-c', 'filter.a\u2028.clean=', '-c', 'filter.a\u2028.smudge=', '-c', 'filter.a\u2028.process=', '-c', 'merge..driver=',

@@ -22,7 +22,7 @@ git < 2.45: lazy fetch is not blocked, since no argv option stops it there; both
 
 ## driverOverrides
 Blanks repo-local `merge.<n>.driver` as well as filters; an empty driver makes `git merge` report "cannot run" and leave a conflict instead of running it.
-A driver name containing `=` cannot be blanked: git splits a `-c` argument at the first `=`, so `-c filter.a=b.clean=` sets the key `filter.a` instead; a call that makes the lookup is refused. So is a name with bytes that are not UTF-8: node decodes them to U+FFFD, and the override would name another key.
+A driver, hook or (next to an include) branch name containing `=` cannot be blanked: git splits a `-c` argument at the first `=`, so `-c filter.a=b.clean=` sets the key `filter.a` instead; a call that makes the lookup is refused. So is a name with bytes that are not UTF-8: node decodes them to U+FFFD, and the override would name another key.
 An empty name (`[filter ""]` with the attribute `filter=`) is a driver git runs, and a name may hold a carriage return or U+2028 (measured on 2.52 and 2.54), so the key patterns take both.
 An empty `filter.<name>.clean`/`smudge`/`process` makes git skip the driver instead of running it.
 
@@ -33,7 +33,7 @@ Measured on git 2.52: `git config --show-scope` reports a file pulled in by an `
 
 ## repoFilterNames
 `git config --local --get-regexp` skips `include.path` files unless `--includes` is given, and `--local` fails outside a repository (which would break `initRepo`'s `git init`), so the lookup reads every scope with `--show-scope` and keeps the names not in system or global scope.
-One process reads drivers, hooks and include keys together; `conditionalFiles` adds processes only in a repo whose own config has an `includeIf`.
+One process reads drivers, hooks, include keys and `branch.*` together; `conditionalFiles` adds processes only in a repo whose own config has an `includeIf`.
 
 ## HOOK_KEY_RE
 Git 2.54 also runs hooks from config (`hook.<name>.command` with `hook.<name>.event`), whatever `core.hooksPath` says. Measured on Apple git 2.54.0: a repo-local one ran through this module on ref writes, commit, checkout, merge, fetch, push, revert and worktree add, and `post-index-change` also on add, status and diff. Git 2.52 has no such feature and ignores the keys.
@@ -48,7 +48,12 @@ Origins are printed relative to the worktree top, not to `-C`, so the read passe
 `--type=path` is not used: it strips an `:(optional)` prefix that an include takes literally.
 
 ## INCLUDE_KEY_RE
-A merge can write a file that the repo's config includes, and the `git maintenance run --auto` child then reads it as new config: a hook in it ran on 2.54. `maintenance.auto=false` in a repo with a local include starts no such child; such a repo gets no automatic gc from Clodex's calls.
+A merge can write a file that the repo's config includes, and a git that starts after the write reads it as new config: a hook in it ran on 2.54, a filter in it on 2.52 and 2.54. In a repo with a local include, `NO_CHILD_GIT_AFTER_MERGE` and one blank `branch.<name>.mergeoptions=` per name stop the ones the repo's config can ask for (measured on both):
+- `git maintenance run --auto`: `maintenance.auto`. Such a repo gets no automatic gc from Clodex's calls.
+- `git merge-resolve` and the other script strategies: `pull.twohead`, or `-s` in `branch.<name>.mergeOptions`. A `-s ort` at the call site adds to that `-s` instead of replacing it.
+- `git stash apply`: `merge.autoStash`, `pull.autoStash`, `rebase.autoStash` (read by `pull` when `pull.rebase` or `branch.<name>.rebase` is on), or `--autostash` in `mergeOptions`. `pull.autoStash=false` alone wins over the other two on a pull (measured on 2.54); `rebase.autoStash` is pinned for a git that has no `pull.autoStash`. With autostash off, `pull --ff-only` on a dirty tree is refused when rebase is configured, and a merge over a dirty file is refused as git does by default. The operator's own autostash is off in such a repo too.
+
+`git revert` ran its built-in strategy with `pull.twohead = resolve` and started no child git, so it needs no pin; nor do `checkout`, `worktree add` and the workers of a parallel checkout, which ran neither hook nor filter from a file they had written.
 
 ## DRIVER_FREE_OPTIONS
 The commands and options for which `safeGitArgsFor` skips the `repoFilterNames` process; every other override still applies. An option not listed keeps the lookup, so an option a later git adds does too.
