@@ -66,7 +66,7 @@ test('without --ctx the environment still chooses the node and token', async (t)
   assert.doesNotMatch(r.stderr, /ignored/);
 });
 
-for (const verb of [['port-forward'], ['web']]) {
+for (const verb of [['port-forward', '18999:7900'], ['web']]) {
   test(`${verb[0]} --ctx: a tunnel context is not replaced by CLODEX_URL`, async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxenv-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
