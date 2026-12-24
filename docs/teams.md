@@ -1255,9 +1255,15 @@ a `ports` list, edited in the Sandboxes panel's Ports rows:
   `localhost:<host>`), `http` or `https` (shown as a link).
 - The app must bind `0.0.0.0` inside the box; a server bound to `127.0.0.1`
   there is unreachable from the gateway.
-- Saves are refused, never bumped, when a host port is listed twice, is one of
-  this box's Clodex host ports, or is published by another started box (the refusal
-  names that box and suggests the next free host port).
+- Saves are refused, never bumped, when a host port is under 1024, is listed
+  twice, is one of this box's Clodex host ports, is one of the app's own (the API
+  proxy's, the peer wire's, or the web page's `CLODEX_WEB_PORT`), or is published
+  by another started box (the refusal names that box and suggests the next free
+  host port).
+- A save that adds or changes an entry on a running box is stored only after
+  Docker accepted it. On a refusal the old list stays and is applied again, and
+  the reply carries Docker's reason. A stopped box stores the list unchecked
+  against Docker.
 - The ports are published by a separate gateway service, `<box>-ports`, in the
   box's compose file. Saving while the box runs recreates only that gateway
   (`docker compose up -d --no-deps <box>-ports`, or `rm -sf` when the list

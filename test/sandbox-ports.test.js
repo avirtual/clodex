@@ -374,3 +374,81 @@ test('applyPorts: a compose rewrite that throws after the gateway rm records no 
   assert.match(cfg.portsError, /^compose write failed: /);
   assert.deepStrictEqual(sb.portsState().applied, []);
 });
+
+const APP_SETTINGS = { wirescopePort: 17800, proxyUrl: 'http://localhost:17801', remotePort: 17900 };
+
+function appPortBox({ prior = [], spawn, serialize } = {}) {
+  const ud = mkTmpDirIn(TMP_USERDATA, 'ud-');
+  const settings = fakeSettings({ ports: prior });
+  settings.set(APP_SETTINGS);
+  const sb = createSandbox({
+    registryDir: mkTmpDirIn(TMP_REGISTRY, 'reg-'),
+    getUiSettings: () => settings,
+    getUserDataPath: () => ud,
+    env: { CLODEX_WEB_PORT: '17950' },
+    isPortInUse: () => Promise.resolve(false),
+    isPackaged: () => false,
+    repoRoot: '/repo',
+    platform: 'darwin',
+    spawn: spawn || recordingSpawn([]),
+    dockerIsLocal: async () => true,
+    ...(serialize ? { serialize } : {}),
+  });
+  return { sb, settings };
+}
+
+for (const [port, what] of [[17800, 'API proxy'], [17801, 'API proxy'], [17900, 'peer wire'], [17950, 'web page']]) {
+  test(`validatePortsForSave refuses the app's ${what} port ${port}`, () => {
+    const { sb } = appPortBox();
+    assert.deepStrictEqual(sb.validatePortsForSave([{ container: 3001, host: port }]),
+      { error: `Host port ${port} is the app's ${what} port; pick another host port.` });
+  });
+}
+
+test('validatePortsForSave: a free port is accepted beside the reserved ones, and a saved entry on a reserved port does not block a change', () => {
+  const { sb } = appPortBox();
+  assert.strictEqual(sb.validatePortsForSave([{ container: 3001, host: 17802 }]).error, undefined);
+  const held = { container: 3000, host: 17900, allInterfaces: false, proto: 'tcp', label: '' };
+  assert.strictEqual(sb.validatePortsForSave([held, { container: 3001 }], { prior: [held] }).error, undefined);
+});
+
+const OLD_ENTRY = { container: 3000, host: 3000, allInterfaces: false, proto: 'tcp', label: '' };
+const NEW_ENTRY = { container: 5432, host: 5432, allInterfaces: false, proto: 'tcp', label: '' };
+
+function dockerWithTakenPort(calls, port) {
+  const running = JSON.stringify({ Service: 'clodex', State: 'running' });
+  let box = null;
+  const spawn = (cmd, args) => {
+    calls.push(args);
+    if (args.includes('ps') && args.includes('--format') && args.includes('json')) return fakeChild({ code: 0, stdout: running });
+    const taken = args.includes('up') && fs.readFileSync(box.composePath(), 'utf8').includes(`127.0.0.1:${port}:${port}`);
+    return fakeChild(taken ? { code: 1, stderr: `Bind for 127.0.0.1:${port} failed: port is already allocated` } : { code: 0 });
+  };
+  return { spawn, use: (sb) => { box = sb; } };
+}
+
+test('a port Docker rejects leaves the old list saved and applied, and the next up works', async () => {
+  const calls = [];
+  const docker = dockerWithTakenPort(calls, 5432);
+  const { sb, settings } = appPortBox({ prior: [OLD_ENTRY], spawn: docker.spawn });
+  docker.use(sb);
+  const r = await sb.setConfig({ ports: [OLD_ENTRY, NEW_ENTRY] });
+  assert.deepStrictEqual(r, { ok: false, error: 'Bind for 127.0.0.1:5432 failed: port is already allocated' });
+  assert.deepStrictEqual(settings.get().sandbox.ports, [OLD_ENTRY]);
+  assert.deepStrictEqual(sb.portsState().applied.map((row) => [row.host, row.applied]), [[3000, true]]);
+  const yaml = fs.readFileSync(sb.composePath(), 'utf8');
+  assert.ok(yaml.includes('127.0.0.1:3000:3000') && !yaml.includes('5432'), yaml);
+  const up = await sb.up();
+  assert.strictEqual(up.ok, true, JSON.stringify(up));
+});
+
+test('two adds that each saw the same list both survive', async () => {
+  let chain = Promise.resolve();
+  const serialize = (fn) => { const run = chain.then(fn, fn); chain = run.then(() => {}, () => {}); return run; };
+  const docker = dockerWithTakenPort([], 1);
+  const { sb, settings } = appPortBox({ spawn: docker.spawn, serialize });
+  docker.use(sb);
+  await Promise.all([sb.setConfig({ ports: [OLD_ENTRY] }), sb.setConfig({ ports: [NEW_ENTRY] })]);
+  assert.deepStrictEqual(settings.get().sandbox.ports.map((p) => p.host).sort(), [3000, 5432]);
+});
+
