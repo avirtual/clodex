@@ -36,7 +36,7 @@ for (const [sub, body, state, over] of [
   ['cancel', 'not wanted', 'cancelled'],
   ['cancel', 'a promotion', 'cancelled', { ticketOver: { promotion: { staging: 'staging' } } }],
 ]) {
-  test(`t3024: _stopVerifySuite — task ${sub}${over ? ' of a promotion' : ''} during the candidate suite kills the run and leaves nothing merged, nothing behind and no escalation`, async () => {
+  test(`t3024: _stopVerifySuite, _respecUnderTest, _replaceSpec — task ${sub}${over ? ' of a promotion' : ''} during the candidate suite kills the run and leaves nothing merged, nothing behind and no escalation`, async () => {
     let said = null;
     const c = candidateFixture(['hang'], { ...over, extraDeps: { ticketSuiteTimeoutMs: 5000 }, during: (x) => setImmediate(() => { said = verb(x, sub, { body }); }) });
     const real = c.f.m._runCandidateSuite;
@@ -96,8 +96,9 @@ test('t3024: _autoMergeTicket — a stopped run does not clear the queue stamp o
     verb(x, 'reject', { body: 'again' });
     x.f.tstore.save(x.f.team.root, [{ ...x.f.one(), state: 'done', verdict: 'ACCEPT', reviewRound: 2, mergeWaiting: 'queued' }]);
   } });
-  await c.run();
+  await c.f.m._autoMergeTicket(c.f.team, 't1', { ...LANDED, reworkRound: 0 }, ACCEPT);
   assert.deepStrictEqual([c.f.masterHead(), c.f.one().mergeWaiting], [c.before, 'queued']);
+  assert.deepStrictEqual([c.f.esc().length, c.published.length, c.scratch()], [0, 0, [1, 0]]);
 });
 
 test('t3024: _retryMerge — at the rebuild cap the lead gets the cap, the base and the tip, and task retry starts the count again', async () => {

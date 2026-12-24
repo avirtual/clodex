@@ -335,7 +335,7 @@ test('t3022: _settleCandidateAtBoot — a merge reverted and then restored by a 
   assert.deepStrictEqual([c.f.one().closedOut, c.f.one().mergeError, c.f.landed().length], [true, undefined, 1]);
 });
 
-test('t3022: _candidateRunElsewhere — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
+test('t3022: _candidateRunElsewhere, _tellCandidateElsewhere — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
   const c = await stopped('suite');
   await owned(c, c.scratchDir, LIVE);
   const edited = path.join(c.repo.dir, 'base.txt');
