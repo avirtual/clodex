@@ -1222,6 +1222,8 @@ function mergeStep(t, hold, step) {
   }
   if (state === 'claimed') return step('merging', 'accepted: merging');
   if (t.mergeWaiting === 'testing-candidate') return step('merge-testing', 'accepted: testing its merge', t.lastActivityAt);
+  const ahead = t.mergeWaiting === 'queued' && t.mergeWaitingHold;
+  if (ahead && ahead.ticket) return step('merge-queued', `accepted: waiting on ${ahead.ticket}${ahead.team && t.team && ahead.team !== t.team ? ` of team ${ahead.team}` : ''}'s merge`);
   if (t.mergeWaiting) return step('merge-queued', 'accepted: merge queued');
   return t.mergeError === 'unverified' ? unverified : null;
 }

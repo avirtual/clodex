@@ -530,7 +530,7 @@ test('listing parity: the two implementations RENDER the same board (t100 — no
     `ENTER: a home post-merge suite reaches the reduced facts: ${mine.join(' / ')}`);
   assert.ok(mine.some((f) => /^t8\|.*closed\|.*\(merge waiting: queued\)$/.test(f)),
     `ENTER: a queued row with a leftover home mark reaches the reduced facts: ${mine.join(' / ')}`);
-  assert.ok(mine.some((f) => /^t9\|.*closed\|.*\(merge waiting: testing-candidate, suite at home \(3m of 41 min\)\)$/.test(f)),
+  assert.ok(mine.some((f) => /^t9\|.*closed\|.*\(accepted: testing its merge, suite at home \(3m of 41 min\)\)$/.test(f)),
     `ENTER: a candidate suite at home reaches the reduced facts: ${mine.join(' / ')}`);
   // t533: the merge-error mark, on both shapes — t1 for `row`, t6 for
   // `closedRow`, which is the shape a failed merge actually lands on.
