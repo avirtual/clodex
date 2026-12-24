@@ -353,7 +353,7 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     }
   }
 
-  function lastResult(key, sha) {
+  function lastResult(key, sha, { unusable = false } = {}) {
     let text;
     try {
       text = fs.readFileSync(path.join(path.dirname(key.file), 'history.jsonl'), 'utf8');
@@ -365,7 +365,9 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
       let line = null;
       try { line = JSON.parse(row); } catch {}
       const r = line && line.ref === key.ref && line.result;
-      if (r && r.sha === sha && Array.isArray(r.failing)) return { at: r.at, ticket: line.ticket, failing: r.failing };
+      if (!r || r.sha !== sha) continue;
+      if (Array.isArray(r.failing)) return { at: r.at, ticket: line.ticket, failing: r.failing };
+      if (unusable && r.why) return { at: r.at, ticket: line.ticket, failing: null, why: r.why };
     }
     return null;
   }
