@@ -4304,7 +4304,7 @@ function createTicketMethods(deps, shared) {
           await undecided('trunk-red', { bound, failing, before });
           return;
         }
-        const preNote = measured ? `\nNo suite result for ${target} at ${sha12(merge.headBefore)}, the commit it was merged onto, was on record, so the suite ran there before the revert${measured.where}: ${pre.summary}${before.failing.length ? `, FAILING: ${redNames(pre)}` : ''}.` : '';
+        const preNote = measured ? `\nNo suite result for ${target} at ${sha12(merge.headBefore)}, the commit it was merged onto, was on record, so the suite ran there before the revert${measured.where ? `,${measured.where}` : ''}: ${pre.summary}${before.failing.length ? `, FAILING: ${redNames(pre)}` : ''}.` : '';
 
         // The revert rewrites the shared checkout like the merge, so it takes the same lock gate.
         const holder = this._suiteLockHolder(team);
@@ -4360,7 +4360,7 @@ function createTicketMethods(deps, shared) {
       const drop = () => gitWorktree.removeWorktree(tree, { repo: key.repo }).catch((e) => ({ ok: false, error: e.message }));
       try {
         ({ dir: tree, passed } = await this._scratchPlace(team, leaf));
-        out.where = passed ? `, in scratch checkout ${tree}` : '';
+        out.where = passed ? ` in scratch checkout ${tree}` : '';
         const marked = mark({ sha, tree });
         if (!marked.ok) return no(`the merge hold could not be updated (${marked.error})`);
         const clear = await drop();
@@ -4375,8 +4375,9 @@ function createTicketMethods(deps, shared) {
         Object.assign(suite, { head: { branch: null, head: co.sha }, headEnd: { branch: null, head: at } });
         const { verdict, code } = mergeHold.postMergeVerdict(suite, { expect: sha, before: co.sha, after: at, now: at, branchOk: true, dirty: d && d.ok ? d.dirty : true });
         out.suite = suite;
+        const settled = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
         if (verdict === 'green' || (verdict === 'red' && suite.namesComplete)) {
-          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(suite.failingNames.map((n) => n.split(tree).join(site))) };
+          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(suite.failingNames.map((n) => n.split(settled(tree)).join(settled(site)))) };
           const kept = mergeHold.recordResult(key, { merge, by: ctx.by || 'ticket-loop', result });
           if (!kept.ok) no(`its result could not be recorded (${kept.error})`);
           out.before = { at: result.at, ticket: merge.ticket, failing: result.failing, where: out.where };

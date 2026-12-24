@@ -195,8 +195,8 @@ test('t2976: _normaliseDeadHold — a pre-merge checkout left by a process that 
 
 const asRoot = process.getuid && process.getuid() === 0 ? 'runs as root, which a read-only folder does not stop' : false;
 
-function preMergeRun(pre) {
-  const c = undecidedMerge({ gate: 'off' }, { homes: ['oldRed'], pre });
+function preMergeRun(pre, home = 'oldRed') {
+  const c = undecidedMerge({ gate: 'off' }, { homes: [home], pre });
   const seen = [];
   const real = c.f.m._runTicketSuite;
   c.f.m._runTicketSuite = async function (team, ticket, runIn, opts) {
@@ -206,6 +206,18 @@ function preMergeRun(pre) {
   c.seen = seen;
   c.leaf = () => `pre-merge-${git(c.repo.dir, ['log', '--merges', '-1', '--format=%H', '--grep=^Merge t1:', 'master']).slice(0, 12)}`;
   return c;
+}
+
+async function runFromLockedLink(c) {
+  const { f, repo } = c;
+  const real = fsReal.realpathSync(repo.dir);
+  const locked = mkTmpRoot('clodex-locked-');
+  const link = pathReal.join(locked, 'work');
+  fsReal.symlinkSync(real, link);
+  f.tstore.save(link, f.tstore.load(f.team.root));
+  f.team.root = link;
+  fsReal.chmodSync(locked, 0o500);
+  try { await c.run(); } finally { fsReal.chmodSync(locked, 0o700); }
 }
 
 async function lockedRealParent(c, fn) {
@@ -221,13 +233,7 @@ test('t3065: a team root that is a link inside a read-only folder has its pre-me
   const c = preMergeRun('oldRed');
   const { f, repo } = c;
   const real = fsReal.realpathSync(repo.dir);
-  const locked = mkTmpRoot('clodex-locked-');
-  const link = pathReal.join(locked, 'work');
-  fsReal.symlinkSync(real, link);
-  f.tstore.save(link, f.tstore.load(f.team.root));
-  f.team.root = link;
-  fsReal.chmodSync(locked, 0o500);
-  try { await c.run(); } finally { fsReal.chmodSync(locked, 0o700); }
+  await runFromLockedLink(c);
   const tree = `${real}-${c.leaf()}`;
   assert.deepStrictEqual(c.seen, [{ runIn: tree, recorded: tree }]);
   assert.deepStrictEqual([holdOf(repo).cause.code, fsReal.existsSync(tree)], ['trunk-red', false]);
@@ -246,7 +252,7 @@ test('t3065: the default layout places the pre-merge checkout beside the checkou
 
 for (const [pre, says] of [
   ['green', (spare) => `so the suite ran there before the revert, in scratch checkout ${spare}: `],
-  ['oldRed', (spare) => `That result is from a run, in scratch checkout ${spare}`],
+  ['oldRed', (spare) => `That result is from a run in scratch checkout ${spare}`],
   ['crash', (spare, usual) => `The scratch checkout was ${spare}, not ${usual}, whose folder is not writable`],
 ]) {
   test(`t3065: when the folder beside the checkout cannot be written the pre-merge run (${pre}) is in the app folder and the notice names it`, { skip: asRoot }, async () => {
@@ -274,3 +280,17 @@ test('t3065: a pre-merge checkout that can be made in neither folder keeps the m
     assert.ok(body.includes('no scratch checkout of it could be made') && body.includes(spare) && body.includes(`${real}-${c.leaf()}`), body);
   });
 });
+
+for (const [where, drive] of [
+  ['beside the real checkout', runFromLockedLink],
+  ['in the app folder', (c) => lockedRealParent(c, () => c.run())],
+]) {
+  test(`t3065: a failing name that holds the checkout path still matches on a linked root, pre-merge checkout ${where}`, { skip: asRoot }, async () => {
+    const c = preMergeRun('namesItsPath', 'namesItsPath');
+    const real = fsReal.realpathSync(c.repo.dir);
+    await drive(c);
+    assert.strictEqual(holdOf(c.repo).cause.code, 'trunk-red');
+    assert.strictEqual(c.f.masterHead(), git(c.repo.dir, ['log', '--merges', '-1', '--format=%H', '--grep=^Merge t1:', 'master']));
+    assert.deepStrictEqual(history(c.repo).filter((l) => l.how === 'pre-merge').map((l) => l.result.failing), [[`${real}/a.test.js`]]);
+  });
+}
