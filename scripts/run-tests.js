@@ -21,7 +21,7 @@
 // produced no summary, or a throw inside the escape analysis all exit non-zero
 // with the reason on stderr.
 
-const { spawnSync, execFileSync } = require('child_process');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -33,6 +33,10 @@ const LEDGER_PATH_MAX = 300;
 const IDENTITY_PS_TIMEOUT_MS = 2000;
 const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
 const UTC_PREFIX = 'utc:';
+const SUPERVISE = '--supervise-run';
+const KILL_GRACE_MS = 5000;
+const SUPERVISE_BACKSTOP_MS = 10000;
+const SUPERVISE_POLL_MS = 100;
 
 function parseStatStartTime(line) {
   const s = String(line || '');
@@ -83,6 +87,67 @@ function usableIdentity(recorded, platform = process.platform) {
 if (require.main !== module) {
   if (!require.main) require('events').defaultMaxListeners = 20;
   module.exports = Object.assign(fileTimesReporter, { parseJunit, durationRows, renderDurations, renderTimes, slowListedFiles, suiteFiles, assignShards, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock });
+  return;
+}
+
+function descendantPids(rootPid) {
+  const children = new Map();
+  try {
+    for (const line of runPs(['-A', '-o', 'pid=,ppid=']).split('\n')) {
+      const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid).push(pid);
+    }
+  } catch {}
+  const found = [...(children.get(rootPid) || [])];
+  for (let i = 0; i < found.length; i++) found.push(...(children.get(found[i]) || []));
+  return found;
+}
+
+function superviseRun([marker, limitMs, graceMs, ...args]) {
+  const child = spawn(process.execPath, args, { stdio: 'inherit' });
+  const tree = new Set([child.pid]);
+  const sweep = () => { for (const pid of descendantPids(process.pid)) tree.add(pid); };
+  const signalTree = (sig) => {
+    let alive = 0;
+    for (const pid of tree) {
+      if (!(pid > 0)) continue;
+      try { process.kill(pid, sig); alive++; } catch {}
+    }
+    return alive;
+  };
+  let timedOut = false;
+  const limit = setTimeout(() => {
+    timedOut = true;
+    fs.writeFileSync(marker, '');
+    sweep();
+    child.kill('SIGTERM');
+    const killAt = Date.now() + Number(graceMs);
+    setInterval(() => {
+      const ended = child.exitCode !== null || child.signalCode !== null;
+      if (Date.now() < killAt && !(ended && [...tree].every((pid) => pid === child.pid || !isAlive(pid)))) return;
+      sweep();
+      child.kill('SIGKILL');
+      if (ended) tree.delete(child.pid);
+      signalTree('SIGKILL');
+      process.exit(1);
+    }, SUPERVISE_POLL_MS);
+  }, Number(limitMs));
+  child.on('error', (e) => { console.error(`run-tests: could not start node --test: ${e.message}`); process.exit(1); });
+  child.on('exit', (code, signal) => {
+    if (timedOut) return;
+    clearTimeout(limit);
+    if (signal) process.kill(process.pid, signal);
+    else process.exit(code);
+  });
+}
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+if (process.argv[2] === SUPERVISE) {
+  superviseRun(process.argv.slice(3));
   return;
 }
 
@@ -886,8 +951,14 @@ const perTestMs = Number(process.env.CLODEX_TEST_PER_TEST_MS) > 0
   ? Number(process.env.CLODEX_TEST_PER_TEST_MS)
   : PER_TEST_MS;
 
+const killGraceMs = Number(process.env.CLODEX_TEST_KILL_GRACE_MS) > 0
+  ? Number(process.env.CLODEX_TEST_KILL_GRACE_MS)
+  : KILL_GRACE_MS;
+const timedOutMarker = path.join(tmpDir, 'timed-out');
+
 const runStart = Date.now();
 const run = spawnSync(process.execPath, [
+  __filename, SUPERVISE, timedOutMarker, String(runTimeoutMs), String(killGraceMs),
   '--test',
   `--test-timeout=${perTestMs}`,
   `--test-reporter=${reporter}`, '--test-reporter-destination=stdout',
@@ -895,10 +966,10 @@ const run = spawnSync(process.execPath, [
   '--test-reporter=junit', `--test-reporter-destination=${junitFile}`,
   `--test-reporter=${require('url').pathToFileURL(__filename).href}`, `--test-reporter-destination=${timesFile}`,
   ...passthrough, ...(shard ? shard.files : []),
-], { cwd: ROOT, stdio: 'inherit', env: childEnv, timeout: runTimeoutMs, killSignal: 'SIGTERM' });
+], { cwd: ROOT, stdio: 'inherit', env: childEnv, timeout: runTimeoutMs + killGraceMs + SUPERVISE_BACKSTOP_MS, killSignal: 'SIGKILL' });
 const runMs = Date.now() - runStart;
 
-if (run.error && run.error.code === 'ETIMEDOUT') {
+if (fs.existsSync(timedOutMarker) || (run.error && run.error.code === 'ETIMEDOUT')) {
   let partial = '';
   try { partial = fs.readFileSync(tapFile, 'utf8'); } catch {}
   const inFlight = [...partial.matchAll(/^# Interrupted while running: (.+?) at \S+:\d+:\d+$/gm)].map((m) => m[1]);
