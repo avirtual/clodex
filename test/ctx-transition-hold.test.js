@@ -898,3 +898,22 @@ test('the fail timer does not keep a process alive', () => {
   h.m._clearCtxHoldFailTimer('a');
   assert.strictEqual(held, false);
 });
+
+test('a respawned seat that dies before its hold is released frees the reserved name', async () => {
+  const h = gapRig();
+  h.m._promptDeltaPending = () => true;
+  h.m._handleContextIntent(h.s, 'clear', '');
+  h.open();
+  await ticks();
+  assert.ok(h.fresh, 'ENTER: the fresh seat joined');
+  assert.strictEqual(h.m._ctxHoldMap().get('a').respawn, true, 'ENTER: with the respawn hold still pending');
+  h.fresh._dead = true;
+  h.m._cleanup('a');
+  assert.strictEqual(h.m.sessions.has('a'), false, 'ENTER: and died');
+  assert.strictEqual(armedTimers(h), 0);
+  assert.strictEqual(h.m._ctxGapHold('a'), null);
+  assert.deepStrictEqual(h.m._gatedDeliver('a', 'bob', 'X', false), { error: 'no such agent "a"' });
+  const again = rig({ root: h.root });
+  again.m.sessions.delete('a');
+  assert.strictEqual(again.m._ctxGapHold('a'), null, 'nor after an app restart');
+});

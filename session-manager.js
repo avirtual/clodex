@@ -6854,6 +6854,8 @@ function createSessionManager(deps) {
       this._clearCtxHoldFailTimer(name);
       rec.state = 'restored';
       rec.typed = false;
+      rec.respawn = false;
+      this._saveCtxHolds();
       this._ctxHoldUntimed.add(name);
     }
 
