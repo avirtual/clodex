@@ -109,9 +109,7 @@ const pathMergeFailed = fixPathFromLoginShell();
 
 // ── Env self-decontamination ── strip inherited CLAUDE_* markers and an
 // agent-scoped ANTHROPIC_BASE_URL so PTY-spawned CLIs don't behave as nested
-// child sessions (which silently blinds transcript writes). The OAuth token
-// survives — in the sandbox it arrives via the seeded container env (M4) and
-// sessions must inherit it. Semantics live in claude-env.js.
+// child sessions (which silently blinds transcript writes). Semantics live in claude-env.js.
 require('./claude-env').scrubInheritedClaudeMarkers(process.env);
 
 // ── PTY-teardown crash net ── node-pty's native layer can throw a Napi error
