@@ -12,7 +12,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 
 function rig() {
-  const stores = initStores(mkTmpRoot('clodex-inbox-author-'), { log: quiet });
+  const stores = initStores(mkTmpRoot('clodex-inbox-author-'), { log: quiet, registryDir: mkTmpRoot('clodex-inbox-author-seed-') });
   const notifications = stores.notifications;
   const osNotes = [];
   const m = mk({

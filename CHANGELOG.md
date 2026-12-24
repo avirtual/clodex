@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Inbox: a note written by the app itself is marked as such and signed `Clodex (app)`, so it can no longer be mistaken for a note from an agent that happens to be named clodex.
 
 ## Unreleased
 
@@ -18,6 +17,7 @@ blocks a release.
 - Security: a Docker-deployed node and a team's test box receive their tokens as files, so no process in the container carries them in its environment.
 - Tests: the child-process scanner also catches forked children, a zero timeout and a child with no kill signal.
 - Inbox: a note about a seat waiting on a permission dialog is raised only if its lead has not answered within three minutes, and closes itself when the dialog is answered.
+- Inbox: a note written by the app itself is marked as such and signed `Clodex (app)`, so it can no longer be mistaken for a note from an agent that happens to be named clodex.
 
 ## 5.282.0 — 2026-12-24
 
