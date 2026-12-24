@@ -282,6 +282,26 @@ for (const [lane, step, text] of [['post', post, 'merged: runner restarting, ret
   });
 }
 
+test('t3032: _mergesInHand — a merge that waits for its runner still counts as going on for a promotion and for its cancel', async () => {
+  const { c, s } = post(['refuse', 'green']);
+  s.pauseAt = 1;
+  const ran = c.run();
+  await until(() => s.paused.length);
+  assert.deepStrictEqual([inChain(c), c.f.m._mergesInHand().map((h) => h.ticketId)], [[], ['t1']]);
+  const said = [];
+  const row = { ...c.f.one(), staging: 'stage-1', promotion: { staging: 'stage-1' } };
+  c.f.tstore.save(c.f.team.root, [row]);
+  await c.f.m._cancelPromotion(c.f.m.sessions.get('lead'), c.f.team, [row], row, 'not now', (m) => said.push(m), () => {});
+  await c.f.m._promoteStaging({ ...c.f.team, staging: 'stage-1' }, (m) => said.push(m));
+  assert.match(said[0], /^error: promotion t1 is on the merge chain now/);
+  assert.match(said[1], /^error: the staging merge of t1 is in flight on the merge chain/);
+  const { staging, promotion, ...back } = c.f.one();
+  c.f.tstore.save(c.f.team.root, [back]);
+  resume(s);
+  await ran;
+  assert.strictEqual(c.f.landed().length, 1);
+});
+
 test('t3032: _parkHeldMerge — a second ticket on the same trunk waits behind a merge that waits for its runner, and merges once that one settles', async () => {
   const { c, s } = post(['refuse', 'green']);
   trunkBranch(c.repo, 2);
