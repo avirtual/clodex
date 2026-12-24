@@ -1,7 +1,4 @@
 'use strict';
-// A token file that exists but cannot be read is a failure its caller must see,
-// never "no token": the wire does not start open, the box does not re-mint.
-// Every token value here is fake.
 
 const { test, mock } = require('node:test');
 const assert = require('node:assert');
