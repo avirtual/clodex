@@ -57,6 +57,11 @@ strips the rest and names each one; holding a grant implies being able to grant 
 Ticket and review seats the lead dispatches get the same clamp at spawn, so a revoked grant or a hand-edited
 template file never reaches them; flags that only narrow a seat (`--disallowedTools`, `--permission-mode plan|default|dontAsk`, the seat's read-only cap) are always kept, a posture flag also when the lead holds the bypass flag, and the dispatch ack
 names every drop. A `role-set lead` onto a template granting more than the lead's seat holds is refused.
+`protectCredentials` and `disabledTools` are never removed or shortened by a seat's save: where the
+template of that stem (the team's copy, else the library one it shadows) carries one, a save that
+does not name it keeps it and the reply says so, and a save naming a value that is not a list or
+drops an entry is refused. Adding entries is accepted. Only the operator loosens them, in the app or
+by editing the file. A `model:` or `effort:` derive follows the same rule.
 Any other saver's `template-save` strips them all and keeps the stored values; a `model:` or
 `effort:` derive copies the base template's exec grants and flags but not its
 `mcpServers`. Reviewer seats load no `mcpServers`. An `[agent:spawn]` child gets

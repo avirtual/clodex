@@ -18,6 +18,7 @@ blocks a release.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- **Security:** a lead's `team template-save` keeps the credential sandbox and the disabled tools of the template it replaces and refuses a save that would loosen them; before, a bare save removed both without a word and the next hand started unsandboxed.
 
 ## 5.285.0 — 2026-12-24
 
