@@ -1372,7 +1372,7 @@ function createSessionManager(deps) {
         this._shadowLog({ type: kind, ...ev });
         if (ev.relay) {
           const lost = this._relayLost.get(ev.agent);
-          if (lost) lost();
+          if (lost) { try { lost(); } catch (e) { log.warn('intent', `relay-lost callback for ${ev.agent} failed: ${e.message}`); } }
           return;
         }
         try {
@@ -6293,6 +6293,7 @@ function createSessionManager(deps) {
       clearTimeout(s._costFoldTimer);
       clearTimeout(s._compactValveTimer);
       this._onCompactEnd(s, 'exit');
+      if (!s._reloadInFlight) this._suspendCtxHold(name);
       clearTimeout(s._postClearValveTimer);
       clearTimeout(s._parkCapTimer);
       clearTimeout(s._bootSettleTimer);
@@ -6839,10 +6840,23 @@ function createSessionManager(deps) {
       if (!Number.isFinite(COMPACT_INFLIGHT_TIMEOUT)) return;
       if (!this._ctxHoldTimers) this._ctxHoldTimers = new Map();
       clearTimeout(this._ctxHoldTimers.get(name));
-      this._ctxHoldTimers.set(name, setTimeout(() => {
+      const timer = setTimeout(() => {
         this._ctxHoldTimers.delete(name);
         this._failCtxHold(name, gen, 'the new conversation never started');
-      }, COMPACT_INFLIGHT_TIMEOUT));
+      }, COMPACT_INFLIGHT_TIMEOUT);
+      timer.unref?.();
+      this._ctxHoldTimers.set(name, timer);
+    }
+
+    _suspendCtxHold(name) {
+      const rec = this._ctxHolds && this._ctxHolds.get(name);
+      if (!rec || rec.state === 'failed') return;
+      this._clearCtxHoldFailTimer(name);
+      rec.state = 'restored';
+      rec.typed = false;
+      rec.respawn = false;
+      this._saveCtxHolds();
+      this._ctxHoldUntimed.add(name);
     }
 
     _armRestoredCtxHoldTimer(name) {

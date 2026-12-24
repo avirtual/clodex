@@ -20,6 +20,7 @@ blocks a release.
 - Web: a node's web page shows when a newer Clodex release is available, as the desktop app does, with Check for Updates… in its File menu.
 - Web: a session can be exported as markdown from a node's web page as a browser download, without the save dialog.
 - Web: the menu bar of a node's web page has an Edit menu (Undo, Redo, Cut, Copy, Select All) and View ▸ Reload; Paste stays on the keyboard.
+- A seat that exits in the middle of a context clear no longer raises a "did not complete" notice five minutes later; the hold is settled when the seat is started again.
 
 ## 5.281.0 — 2026-12-24
 

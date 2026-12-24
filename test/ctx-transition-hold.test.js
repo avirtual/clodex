@@ -33,6 +33,9 @@ function rig({ root = mkTmpRoot('clx-ctxhold-'), session = {}, deps = {} } = {})
     execBodyCap: 64 * 1024,
     isInjectInFlight: require('../inject-queue').isInjectInFlight,
     stripLevelOf: () => 0,
+    registry: { register: () => {}, unregister: () => {} },
+    cleanupClaudeHook: () => {}, cleanupAgentPlugin: () => {},
+    cleanupSkills: () => {},
     getPersistence: () => ({
       list: () => [...persisted.values()],
       get: (n) => persisted.get(n) || null,
@@ -827,4 +830,90 @@ test('a compact that ends during a clear leaves the clearing badge on the row', 
     h.m._onCompactEnd(h.s, 'done');
     assert.deepStrictEqual(rows, ['clearing', null, 'clearing']);
   } finally { mock.timers.reset(); }
+});
+
+const armedTimers = (h) => (h.m._ctxHoldTimers ? h.m._ctxHoldTimers.size : 0);
+const stuck = (h) => h.casts.filter((c) => c.p && c.p.kind === 'context-stuck').length;
+
+test('a seat that exits mid-clear leaves no fail timer and raises no notice against the dead seat', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const h = rig();
+    h.m._handleContextIntent(h.s, 'clear', 'cont');
+    assert.strictEqual(armedTimers(h), 1, 'ENTER: armed');
+    h.s._dead = true;
+    h.m._cleanup('a');
+    assert.strictEqual(h.m.sessions.has('a'), false, 'ENTER: the seat is gone');
+    assert.strictEqual(armedTimers(h), 0);
+    mock.timers.tick(300_000);
+    assert.strictEqual(stuck(h), 0);
+    assert.strictEqual(h.m._ctxHoldMap().get('a').state, 'restored', 'the hold outlives the seat');
+
+    const next = { ...h.s, _dead: false };
+    h.m.sessions.set('a', next);
+    h.m._armRestoredCtxHoldTimer('a');
+    assert.strictEqual(armedTimers(h), 1, 'the next seat of that name is timed again');
+    h.m._ctxHoldOnBootReady(next);
+    assert.strictEqual(h.m._ctxHoldMap().has('a'), false, 'and its boot releases the hold');
+    assert.strictEqual(armedTimers(h), 0);
+  } finally { mock.timers.reset(); }
+});
+
+test('the kill inside a cold respawn keeps the fail timer armed', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const h = rig();
+    h.m._handleContextIntent(h.s, 'clear', 'cont');
+    h.s._reloadInFlight = true;
+    h.s._dead = true;
+    h.m._cleanup('a');
+    assert.strictEqual(h.m.sessions.has('a'), false, 'ENTER: the old seat is gone');
+    assert.strictEqual(armedTimers(h), 1);
+    mock.timers.tick(300_000);
+    assert.strictEqual(h.m._ctxHoldMap().get('a').state, 'failed');
+  } finally { mock.timers.reset(); }
+});
+
+test('dropping or releasing a hold leaves no fail timer', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    for (const [label, end] of [
+      ['drop', (h) => h.m._dropCtxHold('a')],
+      ['release', (h) => h.m._releaseCtxHold('a', null, 'test')],
+    ]) {
+      const h = rig();
+      h.m._handleContextIntent(h.s, 'clear', '');
+      assert.strictEqual(armedTimers(h), 1, `ENTER: ${label} armed`);
+      end(h);
+      assert.strictEqual(armedTimers(h), 0, label);
+    }
+  } finally { mock.timers.reset(); }
+});
+
+test('the fail timer does not keep a process alive', () => {
+  const h = rig();
+  h.m._handleContextIntent(h.s, 'clear', '');
+  const timer = h.m._ctxHoldTimers.get('a');
+  const held = timer.hasRef();
+  h.m._clearCtxHoldFailTimer('a');
+  assert.strictEqual(held, false);
+});
+
+test('a respawned seat that dies before its hold is released frees the reserved name', async () => {
+  const h = gapRig();
+  h.m._promptDeltaPending = () => true;
+  h.m._handleContextIntent(h.s, 'clear', '');
+  h.open();
+  await ticks();
+  assert.ok(h.fresh, 'ENTER: the fresh seat joined');
+  assert.strictEqual(h.m._ctxHoldMap().get('a').respawn, true, 'ENTER: with the respawn hold still pending');
+  h.fresh._dead = true;
+  h.m._cleanup('a');
+  assert.strictEqual(h.m.sessions.has('a'), false, 'ENTER: and died');
+  assert.strictEqual(armedTimers(h), 0);
+  assert.strictEqual(h.m._ctxGapHold('a'), null);
+  assert.deepStrictEqual(h.m._gatedDeliver('a', 'bob', 'X', false), { error: 'no such agent "a"' });
+  const again = rig({ root: h.root });
+  again.m.sessions.delete('a');
+  assert.strictEqual(again.m._ctxGapHold('a'), null, 'nor after an app restart');
 });
