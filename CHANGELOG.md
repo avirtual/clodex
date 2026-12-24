@@ -17,6 +17,7 @@ blocks a release.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
+- **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
 
 ## 5.285.0 — 2026-12-24
 
