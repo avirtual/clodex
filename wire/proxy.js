@@ -179,6 +179,7 @@ class WireProxy extends EventEmitter {
     this.now = typeof opts.now === 'function' ? opts.now : Date.now;
     this._roles = new RoleClassifier();
     this.billing = new Ledger(); // global + per-session running totals
+    if (this.hold && typeof this.hold.on === 'function') this.hold.on('pinged', (p) => this._bookPing(p));
     this.stats = {
       startedAt: Date.now(),
       requestsTotal: 0,
@@ -701,6 +702,14 @@ class WireProxy extends EventEmitter {
     else upReq.end();
   }
 
+  _bookPing({ session, model, usage }) {
+    const bill = billing('messages', {
+      modelResolved: model, usageFinal: usage, usageStart: usage, partial: !usage,
+    });
+    this.billing.accumulate(bill, session, null);
+    this.emit('ping.billed', { sessionId: session, billing: bill, sessionTotals: { ...this.billing.session(session) } });
+  }
+
   // Emission order on close: 'usage' → 'turn.completed' → 'stream-end', all
   // strictly after the client's final byte.
   _buildTee(turnCtx, contentEncoding) {
@@ -772,6 +781,7 @@ class WireProxy extends EventEmitter {
                   modelResolved: usage.resolvedModel || model,
                   usageFinal: usage.usageFinal,
                   usageStart: usage.usageStart,
+                  partial: status === 200 && usage.stopReason == null,
                 });
                 stop = {
                   stop_reason: usage.stopReason,
@@ -892,9 +902,12 @@ class WireProxy extends EventEmitter {
               });
               this.billing.accumulate(bill, sessionKey, null);
             } else {
+              const used = (parsed && parsed.usage) || null;
               const bill = billing('messages', {
-                modelResolved: model,
-                serverToolUse: (parsed && parsed.usage && parsed.usage.server_tool_use) || null,
+                modelResolved: (parsed && parsed.model) || model,
+                usageFinal: used,
+                usageStart: used,
+                partial: status === 200 && !used,
               });
               const stop = { stop_reason: null, stop_details: null,
                 request_id: requestId, is_turn: false };

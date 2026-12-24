@@ -121,6 +121,8 @@ class WireTelemetry {
       outputTokens: add(b && b.outputTokens, t.output_tokens),
       cacheReadTokens: add(b && b.cacheReadTokens, t.cache_read_tokens),
       cacheWriteTokens: add(b && b.cacheWriteTokens, t.cache_write_tokens),
+      ...((b && b.partialRequests) || t.partial_requests
+        ? { partialRequests: ((b && b.partialRequests) || 0) + (t.partial_requests || 0) } : {}),
     };
   }
 
@@ -180,6 +182,19 @@ class WireTelemetry {
       } catch { /* hold degrades alone */ }
     }
     return { hold, pingable };
+  }
+
+  notePing({ sessionId, sessionTotals }) {
+    try {
+      let held = false;
+      for (const a of this._agents.values()) {
+        if (a.sessionId !== sessionId) continue;
+        a.totals = sessionTotals;
+        held = true;
+      }
+      if (!held) this._dropped.set(sessionId, { ...this._lifetime({ sessionId, totals: sessionTotals }), ts: Date.now() });
+      this._scheduleSave();
+    } catch {}
   }
 
   // Wire listener body. Never throws.

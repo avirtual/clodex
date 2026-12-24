@@ -1367,6 +1367,7 @@ function createSessionManager(deps) {
         const persistTotals = this._wireTotalsPersist(path.join(getUserDataPath(), 'wire-totals.json'));
         this._wireTelemetry = new WireTelemetry({ warmth, hold, log: (rec) => this._shadowLog(rec), persist: persistTotals });
         wire.on('turn.completed', (t) => this._wireTelemetry.noteTurn(t));
+        wire.on('ping.billed', (p) => this._wireTelemetry.notePing(p));
         if (hold) this._bindHeldSessions(hold);
       } catch (e) {
         this._shadowLog({ type: 'wire-telemetry-unavailable', error: e.message });
