@@ -101,6 +101,13 @@ const SUITE_STUBS = {
   // to preserve, which is what separates "there was nothing to keep" from "the
   // preservation failed". Same shape as ticket-loop-verify's `silent`.
   silent: 'process.exit(0);\n',
+  slowgateOther: `console.log("SLOW: 6100ms ${MERGE_SLOW_OTHER}");\n`
+    + 'console.log("TOTALS: 8050 pass, 0 fail, 8050 tests");\n'
+    + `console.error(" \\u2716 ${MERGE_SLOW_OTHER} (6100ms)");\n`
+    + 'process.exit(1);\n',
+  lockRefused: 'console.error("run-tests: queued behind pid 41 (running 21 min)");\n'
+    + 'console.error("run-tests: another suite run is already going (pid 41, running 22 min) - waited 22 min; same pid all that time; re-emit the command, it queues again.");\n'
+    + 'process.exit(1);\n',
   greenMoves: 'require("child_process").execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "a commit on top"]);\n'
     + 'console.log("TOTALS: 5 pass, 0 fail, 5 tests");\nprocess.exit(0);\n',
   redMoves: 'require("child_process").execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "a commit on top"]);\n'

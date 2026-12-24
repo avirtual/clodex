@@ -90,7 +90,7 @@ test('t3024: candidatePublishing — cancel, respec and reject are refused while
     return realGit.publishMergeCandidate(o);
   } } });
   await c.run();
-  assert.deepStrictEqual(said.map((s) => /is being published now/.test(s)), [true, true, true], said.join('\n'));
+  assert.deepStrictEqual(said.map((s) => /is being published, or will be settled after the restart;/.test(s)), [true, true, true], said.join('\n'));
   assert.deepStrictEqual([c.f.masterHead(), c.f.one().closedOut, c.f.one().respecs, c.f.one().reworkRound], [c.built[0].sha, true, undefined, undefined]);
 });
 
@@ -381,13 +381,27 @@ test('t3027: holdForRestart — a second restart right after the first does not 
   assert.deepStrictEqual([c.waits(), waitings(c.f).length], [['trunk-held', 'trunk-held'], 2]);
 });
 
-test('t3027: _stampMergeAhead — a ticket whose place behind another ended with a restart does not announce the standing hold again', async () => {
+test('t3034: _stampMergeAhead — a ticket whose place behind another ended reads as queued, not as waiting on a hold it was parked behind before, and a restart does not announce the standing hold again', async () => {
   const c = await heldByT9();
   c.f.tstore.save(c.f.team.root, c.rows().map(({ mergeWaiting, mergeWaitingHold, ...t }) => (t.id === 't1' ? { ...t, state: 'cancelled' }
     : { ...t, mergeWaiting: 'queued', mergeWaitingHold: { ref: null, ticket: 't1', team: 'team', parked: mergeWaitingHold } })));
   c.f.m._mergeHeld = [];
   assert.strictEqual(c.f.m._stampMergeAhead(c.f.team, 't2'), true);
-  assert.match(stepOf(c, 't2'), /^accepted: waiting on t9( of team other)?'s unverified merge$/);
+  assert.deepStrictEqual([c.f.one('t2').mergeWaiting, stepOf(c, 't2')], ['queued', 'accepted: merge queued']);
   await c.relaunch();
   assert.deepStrictEqual([c.f.one('t2').mergeWaiting, 'parked' in c.f.one('t2').mergeWaitingHold, waitings(c.f).length], ['trunk-held', false, 2]);
+});
+
+test('t3034: _finishAccept — a queued ticket its lead merges by hand and accepts is no longer named by the ticket behind it', async () => {
+  const c = candidateFixture(['green']);
+  const { f } = c;
+  for (const n of [2, 3]) { trunkBranch(c.repo, n); addMergeTicket(f, c.repo, `t${n}`, `tl-${n}`, { mergeWaiting: 'queued' }); }
+  git(c.repo.dir, ['merge', '-q', '--no-ff', '-m', 'by hand', 'tl-2']);
+  f.m._mergeHeld = ['t1', 't2', 't3'].map((ticketId) => ({ team: f.team.name, ticketId, of: f.team, candidate: true, landedOn: LANDED }));
+  f.m._restampMergesAhead();
+  const behind = () => ['t2', 't3'].map((id) => (f.one(id).mergeWaitingHold || {}).ticket);
+  assert.deepStrictEqual(behind(), ['t1', 't2'], 'ENTER');
+  await f.m._taskAccept(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'accept', id: 't2', body: '' }, (m) => assert.fail(m), () => {});
+  assert.strictEqual(f.one('t2').closedOut, true);
+  assert.deepStrictEqual(behind(), [undefined, 't1']);
 });

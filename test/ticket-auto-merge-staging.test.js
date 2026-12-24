@@ -194,7 +194,7 @@ test('t2631: a commit landing after the diff but before the own-scope run starte
 
 const CHECK_NOW = Date.parse('2026-12-07T10:00:00.000Z');
 
-async function checkFixture({ suite = 'green', rootSuite = 'green', premint = true, onSpawn = null } = {}) {
+async function checkFixture({ suite = 'green', rootSuite = 'green', premint = true, onSpawn = null, bootTeams = false } = {}) {
   const repo = mkRepo();
   git(repo.dir, ['branch', 'stage-1']);
   git(repo.dir, ['branch', 'tl-2']);
@@ -218,7 +218,7 @@ async function checkFixture({ suite = 'green', rootSuite = 'green', premint = tr
   const f = mkMerge({
     repo, suite: rootSuite, ticketOver: { staging: 'stage-1', unreviewed: true },
     gitOver: { revertCommit: (dir, sha) => { reverts.push(sha); return realGit.revertCommit(dir, sha); } },
-    extraDeps: { teamsDir, childProcess },
+    bootTeams, extraDeps: { teamsDir, childProcess },
   });
   f.team.trunk = 'master';
   f.team.staging = 'stage-1';
@@ -683,3 +683,30 @@ test('t2750: a merge failure writes merge-failed and escalated, and the Assistan
   assert.deepStrictEqual(tap.kinds('t1'), ['ticket-escalated']);
   tap.dispose();
 });
+
+for (const running of [false, true]) {
+  test(`t3034: _tellDroppedAsk — a staging check ${running ? 'running' : 'queued'} when the app stops is reported to the lead at boot, once`, async () => {
+    const seen = [];
+    const c = await checkFixture({ bootTeams: true, onSpawn: () => seen.push(asks()) });
+    const file = pathReal.join(c.teamsDir, 'team', 'chain-asks.json');
+    const asks = () => JSON.parse(fsReal.readFileSync(file, 'utf8'));
+    let open = null;
+    if (!running) c.f.m._onMergeChain({ team: 'gamma', ticketId: 't8' }, 'another merge', () => new Promise((r) => { open = r; }));
+    await c.ask();
+    if (running) await c.f.m._mergeChain;
+    const left = running ? seen[0] : asks();
+    assert.deepStrictEqual(left.map((a) => [a.kind, a.by, a.branch]), [['check', 'lead', 'stage-1']]);
+    if (running) assert.deepStrictEqual(asks(), [], 'a check that ended is not reported');
+    const before = c.told().length;
+    fsReal.writeFileSync(file, JSON.stringify(left.map((a) => ({ ...a, owner: { ...a.owner, instance: 'stopped' } }))));
+    Object.assign(c.f.m, { _mergeChain: undefined, _mergePending: 0, _mergeHeld: [], _mergeTurns: undefined });
+    for (const boot of [1, 2]) {
+      await bootLoop(c.f);
+      const told = c.told().slice(before);
+      assert.strictEqual(told.length, 1, `boot ${boot}`);
+      assert.match(told[0], /^\[staging check\] stage-1: the check you asked for at \d{4}-\S+Z was queued or running when the app stopped, and has no result\. \[agent:team staging check\] asks for it again\.$/);
+    }
+    assert.deepStrictEqual([asks(), c.spawned.length], [[], running ? 1 : 0]);
+    if (open) open();
+  });
+}

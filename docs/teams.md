@@ -612,7 +612,10 @@ full suite there. The row waits as `testing-candidate`. The outcomes:
   the file of the failing output. The trunk did not move, so nothing is reverted.
 - **Undecided** (two reds with no test in common, no `TOTALS` line, zero tests, a
   timeout, a slow gate that trips twice): nothing is merged and the lead gets
-  `merge: candidate-undecided` with the evidence. `task retry` runs it again.
+  `merge: candidate-undecided` with the evidence. `task retry` runs it again. The
+  exception is a ticket with no branch suite behind it (`review-first`) whose slow
+  gate trips twice on a test in a file its branch changed: it goes back to its hand
+  with the `SLOW GATE` text, "sent back by the suite".
 - **The trunk moved** during the run, or a suite now runs in the root checkout:
   the tested merge is discarded, built again on the new tip and tested from zero,
   at most three times; then the lead gets `merge: trunk-moved` or
@@ -624,7 +627,8 @@ full suite there. The row waits as `testing-candidate`. The outcomes:
   record as failing on the commit the merge was built on, the ticket is not sent
   back; the lead gets `merge: trunk-red` and can `task retry` once it is fixed.
   With no result on record for that commit, the loop first runs the suite once on
-  it, in the same scratch checkout, and records what it found; a run that ended is
+  it, in the same scratch checkout, and records what it found; unless that run never
+  started (a failed spawn, a refused suite lock), it is
   not repeated for that commit, whatever it gave. This needs the complete list of failing
   names from both runs: when either list may be cut short, the ticket goes back to
   its hand.
@@ -650,7 +654,8 @@ What the lead does while the candidate is tested:
   on a runner, remove the scratch checkout and its owner file, and merge nothing;
   nothing is escalated. A respec here also reopens the ticket as a rework round on
   the same branch, with the new spec as the rework text. In the moment the tested
-  merge is being published, all three are refused. A cancelled ticket's hand is sent
+  merge is being published, and after a restart until that merge is settled, all
+  three are refused. A cancelled ticket's hand is sent
   nothing: it closed that ticket when it reported it done.
 - `task accept` is refused, saying that the merge is being tested.
 
@@ -768,6 +773,10 @@ message, `[staging check] <branch> at <sha12>: <outcome> — <summary>`, plus
 the failing tests and the path of the preserved output (under the project's
 `tasks/staging-<branch>/`) when it is not green. A pending restart holds while
 a check runs, and a check that comes up while a restart is waiting is not run.
+A check, like a `task verify` of a landed merge, is written to `chain-asks.json`
+beside `team.json` while it waits its turn (a check until it ends): when the app
+stops first, the lead who asked is told at boot that it was dropped and how to ask
+again.
 The last result, `{ branch, sha, outcome, summary, at }` with outcome `green`,
 `red` or `could-not-run`, is kept in `staging-check.json` beside the team's
 `team.json`. Bare `[agent:team staging]` adds how many commits the branch is

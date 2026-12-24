@@ -168,8 +168,8 @@ lives in a worktree: `[agent:spawn name:<seat> cwd:<repo> worktree:<branch>]`.
 - A worktree hand commits to its own branch; an uncommitted worktree is
   invisible to you and the reviewer.
 - An ACCEPT verdict triggers the merge and the loop performs it: into the
-  team's trunk, with a post-merge suite behind
-  it. A hand never merges; only the operator pushes. Merging by hand ahead of
+  team's trunk, running the full suite before or after the merge, by merge
+  lane. A hand never merges; only the operator pushes. Merging by hand ahead of
   the loop skips that suite and escalates. You merge yourself only when no
   ticket carries the verdict (`[agent:team-review]`), or the loop escalated at
   the merge step and is waiting on you.

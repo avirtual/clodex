@@ -473,3 +473,74 @@ test('t3032: a mergeRetry the board cannot mean is dropped on load, and a sound 
   assert.deepStrictEqual(kept.map(read), kept);
   assert.deepStrictEqual(bad.map(read), [undefined, undefined, undefined, undefined, undefined]);
 });
+
+test('t3034: _boxDecideMerge — once the gate is turned off during a wait, a second run of the same merge is not sent to that runner', async () => {
+  const c = chained(undecidedMerge({}, { homes: ['red', 'green'] }));
+  const s = scripted(c, ['refuse', 'green'], { fallback: 'home' });
+  s.onWait = () => { s.off = true; };
+  c.f.m._teamByName = (name) => (s.off && name === c.f.team.name ? { ...c.f.team, testRunner: { ...c.f.team.testRunner, gate: 'off' } } : c.f.team);
+  await c.run();
+  assert.deepStrictEqual([s.asked, c.homeRuns.length, c.f.landed().length], [1, 2, 1]);
+});
+
+test('t3034: _boxDecideMerge — a gate turned off while the trunk is looked at after a candidate wait ends in the run here', async () => {
+  const { c, s } = candidate(['refuse', 'green'], { fallback: 'home' });
+  const { gitWorktree } = c.f.deps;
+  const real = gitWorktree.revParse;
+  let looked = 0;
+  gitWorktree.revParse = async (...a) => {
+    const at = await real(...a);
+    if (c.f.one().mergeRetry && s.waits.length && a[1] === 'refs/heads/master') { looked += 1; c.f.team.testRunner = { ...c.f.team.testRunner, gate: 'off' }; }
+    return at;
+  };
+  await c.run();
+  assert.ok(looked > 0, 'ENTER: the gate went off after the wait');
+  assert.deepStrictEqual([s.asked, c.candidateRuns().length, c.f.esc().length, c.f.landed().length, c.f.one().mergeRetry], [1, 1, 0, 1, undefined]);
+});
+
+test('t3034: _runTicketSuiteOnce — a wait taken up at boot with the gate off runs here, and the row no longer shows a retry', async () => {
+  const { c, s } = candidate(['refuse']);
+  s.pauseAt = 1;
+  c.run();
+  await until(() => s.paused.length);
+  assert.strictEqual(c.f.one().mergeRetry.attempts, 0, 'ENTER: it waits');
+  c.f.team.testRunner = { ...c.f.team.testRunner, gate: 'off' };
+  const seen = [];
+  const { childProcess } = c.f.deps;
+  const { spawn } = childProcess;
+  childProcess.spawn = (...a) => { if (String((a[1] || [])[0]).endsWith('run-tests.js')) seen.push(c.f.one().mergeRetry); return spawn(...a); };
+  await bootLoop(c.f);
+  await until(() => c.f.landed().length > 0);
+  assert.deepStrictEqual([seen, s.asked], [[undefined], 1]);
+});
+
+test('t3034: _autoMergeTicket — a rebuild that conflicts after the trunk moved during a wait leaves no retry on the row', async () => {
+  const { c, s } = candidate(['refuse']);
+  s.onWait = () => { if (s.waits.length === 1) commitOnBranch(c.repo.dir, 'master', 'work.txt', 'something else\n'); };
+  await c.run();
+  assert.deepStrictEqual([c.f.one().mergeError, c.f.one().mergeRetry, s.asked], ['merge', undefined, 1]);
+});
+
+test('t3034: _endMergeTurn — a candidate that leaves the chain to wait is no longer named by the ticket behind it', async () => {
+  const { c, s } = candidate(['refuse', 'green']);
+  trunkBranch(c.repo, 2);
+  addMergeTicket(c.f, c.repo, 't2', 'tl-2', { mergeWaiting: 'queued' });
+  const behind = () => (c.f.one('t2').mergeWaitingHold || {}).ticket;
+  const seen = [];
+  let open = null;
+  s.onAsk = () => {
+    if (s.asked > 1) return;
+    c.f.m._onMergeChain({ team: 'gamma', ticketId: 't8', verify: true }, 'a verify', () => new Promise((r) => { open = r; }));
+    c.f.m._queueAutoMerge(c.f.team, 't2', LANDED, ACCEPT);
+    seen.push(behind());
+  };
+  s.pauseAt = 1;
+  const ran = c.run();
+  await until(() => s.paused.length);
+  seen.push(behind());
+  assert.deepStrictEqual(seen, ['t1', undefined]);
+  open();
+  resume(s);
+  await ran;
+  await c.f.m._mergeChain;
+});

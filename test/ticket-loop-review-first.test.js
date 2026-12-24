@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { ACCEPT, SUITE_STUBS, git, commitOnBranch, leadVerb } = require('./lib/ticket-auto-merge-fixture');
+const { ACCEPT, MERGE_SLOW, SUITE_STUBS, git, commitOnBranch, leadVerb } = require('./lib/ticket-auto-merge-fixture');
 const { candidateFixture } = require('./lib/merge-candidate-fixture');
 const { heldLoop } = require('./helpers/ticket-loop-verify-fixture');
 const { ownRunTotals, buildReviewScope } = require('../ticket-review-scope');
@@ -93,7 +93,7 @@ test('t3033: a REWORK verdict costs no suite', async () => {
   assert.deepStrictEqual([c.f.one().verdict, c.f.one().state, c.f.one().reworkRound, c.runs.length], ['REWORK', 'open', 1, 0]);
 });
 
-test('t3033: a commit after the ACCEPT voids it: no suite and no merge', async () => {
+test('t3033: a commit made after the review diff voids its ACCEPT: no suite and no merge', async () => {
   const c = loop();
   const r = await c.done(DIGEST);
   commitOnBranch(c.repo.dir, 'tl-1', 'late.txt', 'unreviewed\n');
@@ -226,4 +226,57 @@ test('t3033: a review asked for by hand during the checks is refused without nam
   const said = [];
   f.m._taskRetry(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'retry', id: 't1' }, (m) => said.push(m));
   assert.deepStrictEqual(said, ['ticket t1: no review diff is recorded for round 1, so its git checks and its review diff run again before the review']);
+});
+
+const slowTest = (c) => commitOnBranch(c.repo.dir, 'tl-1', 'test/slow.test.js', `test('${MERGE_SLOW}', () => {});\n`);
+
+test('t3034: _sendBackBySlowGate — a slow test of the branch goes back to its hand by the suite, with the slow-gate text, and round 2 says so', async () => {
+  const c = loop({ suites: ['slowgateTwo', 'slowgate', 'green'] });
+  slowTest(c);
+  await c.verdict(await c.done(DIGEST), ACCEPT);
+  const back = c.f.one();
+  assert.deepStrictEqual([back.state, back.reworkRound, back.sentBackBy, back.mergeError, c.f.masterHead(), c.candidateRuns().length, c.f.esc().length], ['open', 1, 'suite', undefined, c.before, 2, 0]);
+  const { body } = c.f.gated.filter((g) => g.target === 'team-hand').pop();
+  assert.ok(body.includes(`SLOW GATE: ${MERGE_SLOW}\n`), body);
+  assert.match(body, /These are tests a file your branch changed contains, and each ran past the six-second bar\. Nothing asserted wrong: .*test\/slow-tests\.json/);
+  assert.match(body, /master did not move\. Close this ticket again once they are fixed\./);
+  assert.doesNotMatch(body, /No reviewer was spawned/);
+
+  commitOnBranch(c.repo.dir, 'tl-1', 'fix.txt', 'listed\n');
+  const r = await c.done(DIGEST);
+  assert.match(r.systemPrompt, /Round 1 returned ACCEPT, and it was then sent back by the suite/);
+  await c.verdict(r, ACCEPT);
+  assert.deepStrictEqual([c.f.one().closedOut, c.f.landed().length], [true, 1]);
+});
+
+for (const [what, over, own] of [
+  ['a slow test the branch does not contain', { suites: ['slowgate'] }, false],
+  ['two runs with no slow test in common', { suites: ['slowgate', 'slowgateOther'] }, true],
+  ['a slow run and then no result', { suites: ['slowgate', 'crash'] }, true],
+  ['a ticket whose branch suite ran', { suites: ['slowgate'], lane: 'candidate' }, true],
+]) {
+  test(`t3034: ${what} still stops at the lead as undecided`, async () => {
+    const c = loop(over);
+    if (own) slowTest(c);
+    await c.verdict(await c.done(DIGEST), ACCEPT);
+    const row = c.f.one();
+    assert.deepStrictEqual([row.state, row.mergeError, row.sentBackBy, c.f.masterHead(), c.candidateRuns().length, c.f.esc().length], ['done', 'candidate-undecided', undefined, c.before, 2, 1]);
+  });
+}
+
+test('t3034: a slow test of the branch whose rework cannot be sent stops at the lead as merge: suite', async () => {
+  const c = loop({ suites: ['slowgate'] });
+  slowTest(c);
+  const r = await c.done(DIGEST);
+  c.f.m._rejectTicketFromLoop = () => ({ ok: false, error: 'no seat' });
+  await c.verdict(r, ACCEPT);
+  assert.strictEqual(c.f.one().mergeError, 'suite');
+  assert.match(c.f.esc()[0].body, /stopped at: merge: suite[\s\S]*slow gate tripped on the would-be merge of tl-1 onto master[\s\S]*could not be sent back: no seat\nSLOW GATE: /);
+});
+
+test('t3034: a commit made while the would-be merge is tested voids the ACCEPT: the tested merge is not published', async () => {
+  const c = loop({ during: (x) => commitOnBranch(x.repo.dir, 'tl-1', 'late.txt', 'unreviewed\n') });
+  await c.verdict(await c.done(DIGEST), ACCEPT);
+  assert.deepStrictEqual([c.f.one().mergeError, c.f.masterHead(), c.candidateRuns().length, c.published.length], ['moved', c.before, 1, 0]);
+  assert.match(c.f.esc()[0].body, /A commit landed on the branch after the review\./);
 });
