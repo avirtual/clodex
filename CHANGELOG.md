@@ -23,7 +23,7 @@ blocks a release.
 - Agents started by a node no longer inherit that node's own web and peer tokens from its environment.
 - On a suite runner, a job that has waited 30 minutes takes its turn in arrival order, so a team's own test runs are no longer starved by a stream of ticket checks.
 - On a node's web page you can now close and reopen notes, answer questions in the inbox, see requests from every workspace and jump to their seats, read the sandbox setup log, set lead exec grants, toggle the raw screen, discover sessions, delete a workspace, and get a notice when a session finishes.
-- With `merge-lane candidate`, a restart in the middle of a merge finishes or redoes it safely; nothing is left unverified.
+- With `merge-lane candidate`, a restart in the middle of a merge finishes or redoes it safely; nothing is left unverified, a merge reverted meanwhile is not announced, and only test checkouts the loop itself made are cleaned up.
 - Merge checks tell the team's test runner which merge they are testing (`CLODEX_MERGE_SHA`, `CLODEX_MERGE_BASE`), on this machine and on a suite runner.
 
 ## 5.278.0 — 2026-12-23
