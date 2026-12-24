@@ -33,6 +33,9 @@ function rig({ root = mkTmpRoot('clx-ctxhold-'), session = {}, deps = {} } = {})
     execBodyCap: 64 * 1024,
     isInjectInFlight: require('../inject-queue').isInjectInFlight,
     stripLevelOf: () => 0,
+    registry: { register: () => {}, unregister: () => {} },
+    cleanupClaudeHook: () => {}, cleanupAgentPlugin: () => {},
+    cleanupSkills: () => {},
     getPersistence: () => ({
       list: () => [...persisted.values()],
       get: (n) => persisted.get(n) || null,
