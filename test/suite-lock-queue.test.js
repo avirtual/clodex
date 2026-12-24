@@ -166,7 +166,7 @@ test('suite queue: one holder that never finishes is refused at the per-holder l
     assert.strictEqual(w.step(), false, 'ENTER: the limit runs from the holder change, not from the start of the wait');
     box.at += 1;
     const text = w.refusal();
-    assert.ok(text.startsWith('another suite run is already going (pid 23456, running 22:00 of a ~14 min suite) - waited 1920s; '
+    assert.ok(text.startsWith('another suite run is already going (pid 23456, running 22:00 of a ~14 min suite) - waited 32 min; '
       + 'looks wedged (same pid, over its expected time); re-emit the command, it queues again. '), text);
     assert.ok(text.includes(`kill 23456 && rm -rf ${box.lock}`), text);
     assert.ok(`run-tests: ${text}`.indexOf('it queues again.') + 'it queues again.'.length <= 200, 'the re-emit survives the 200 character cut');
@@ -181,7 +181,7 @@ test('suite queue: a holder inside its expected time is not called wedged when a
     const w = box.run(201, { waitMs: 5 * MIN });
     w.step();
     box.at += 5 * MIN;
-    assert.match(w.refusal(), /- waited 300s; same pid all that time; re-emit the command, it queues again\./);
+    assert.match(w.refusal(), /- waited 5 min; same pid all that time; re-emit the command, it queues again\./);
   } finally { box.done(); }
 });
 
@@ -198,7 +198,7 @@ test('suite queue: a queue that keeps moving past the ceiling is refused, and th
     }
     box.at += 6 * MIN;
     const text = w.refusal();
-    assert.ok(text.startsWith('another suite run is already going (pid 11116, running 6:00 of a ~14 min suite) - waited 5400s; '
+    assert.ok(text.startsWith('another suite run is already going (pid 11116, running 6:00 of a ~14 min suite) - waited 90 min; '
       + 'limit reached in a moving queue (6 runs served ahead); re-emit the command, it queues again. '), text);
     assert.ok(`run-tests: ${text}`.indexOf('it queues again.') + 'it queues again.'.length <= 200, 'the re-emit survives the 200 character cut');
   } finally { box.done(); }
@@ -279,10 +279,10 @@ test('suite queue: the runner itself refuses a wedged holder at its own per-hold
     const env = { ...process.env, CLODEX_TEST_LOCK_WAIT_MS: '1000000000' };
     for (const k of ['NODE_TEST_CONTEXT', 'CLODEX_TEST_LOCK_DIR', 'CLODEX_TEST_LOCK_NOTE_FD', 'CLODEX_TEST_LOCK_MERGE']) delete env[k];
     const res = spawnSync(process.execPath, ['-r', hook, path.join(box.root, 'scripts', 'run-tests.js')], { encoding: 'utf8', cwd: box.root, env, timeout: 60000 });
-    const m = /\(pid (\d+), running [\d:]+ of a ~1 min suite\) - waited (\d+)s; looks wedged \(same pid, over its expected time\)/.exec(res.stderr);
+    const m = /\(pid (\d+), running [\d:]+ of a ~1 min suite\) - waited (\d+) min; looks wedged \(same pid, over its expected time\)/.exec(res.stderr);
     assert.ok(m, res.stderr);
     assert.strictEqual(Number(m[1]), process.pid);
-    assert.ok(Number(m[2]) >= 22 * 60 && Number(m[2]) < 1000000, `waited ${m[2]}s`);
+    assert.ok(Number(m[2]) >= 22 && Number(m[2]) < 16000, `waited ${m[2]} min`);
     assert.strictEqual(res.status, 1);
   } finally { box.done(); }
 });

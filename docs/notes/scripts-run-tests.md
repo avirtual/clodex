@@ -111,8 +111,8 @@ That reporter writes both `"` and a literal `&quot;` as `&amp;quot;`: `quotAsJun
 
 ## RUN_TIMEOUT_MS
 
-20 minutes. The `clodex-run-tests` exec ceiling (36 minutes) exceeds the
-wrapper's 15-minute lock wait plus these 20, pinned in
+20 minutes. The `clodex-run-tests` exec ceiling (111 minutes) exceeds the
+wrapper's 90-minute lock wait plus these 20, pinned in
 test/test-digest-lock.test.js, so a wedged run ends in this runner's own
 `TIMEOUT after <m>m in <file>` line rather than be killed from outside with no
 file named. The file is from node's SIGTERM `# Interrupted while running:` tap
