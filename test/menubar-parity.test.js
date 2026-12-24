@@ -7,8 +7,8 @@
 // problem solved by a parity test; the menus did not.
 //
 // SCOPE, deliberately narrow: Window-menu section ORDER and manage-row PRESENCE
-// only. The two trees legitimately differ elsewhere — `Open Log File` and
-// `Check for Updates…` are main-process-only and would be WRONG to mirror — so
+// only. The two trees legitimately differ elsewhere — `Open Log File` is
+// main-process-only and would be WRONG to mirror — so
 // this file must never assert top-level-menu-set equality.
 //
 // THE TRAP THIS FILE AVOIDS: the expected sequence is a LITERAL written below,

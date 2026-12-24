@@ -2,8 +2,8 @@
 // menubar.js — the browser frontend's top menu bar (web-frontend Phase 5). It
 // replaces the earlier floating "☰" corner button with a real horizontal menu
 // bar that mirrors the Electron application menu (app-menus.js): File / Library /
-// View / Teams / Window / Help. The Edit/View native roles the browser already
-// supplies (undo/copy/reload/full-screen/…) are deliberately omitted.
+// Edit / View / Teams / Window / Help. A native role is offered only where script
+// can perform it (docs/notes/renderer-web-menubar.md, "editCommand").
 //
 // Layout: the bar lives in its own strip at the top of #main. mount() adds
 // `.has-web-menubar` to #main, which (via styles.css, web-gated) pushes
@@ -73,6 +73,10 @@ function openExternal(url) {
   if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(url, '_blank', 'noopener');
 }
 
+function editCommand(command) {
+  if (typeof document !== 'undefined' && typeof document.execCommand === 'function') document.execCommand(command);
+}
+
 function confirmRestart(invoke) {
   const ok = (typeof window !== 'undefined' && typeof window.confirm === 'function')
     ? window.confirm('Restart Clodex?\n\nRunning sessions will be interrupted and resumed after the restart.')
@@ -93,12 +97,12 @@ async function deleteWorkspace(api, id) {
 
 // Build the declarative menu tree from an injected side-effect context so the
 // whole structure is unit-testable without a DOM: ctx = { emit, invoke, nav,
-// newWorkspace, api, getTheme }. Each top menu is { label, items } where items()
+// newWorkspace, api, getTheme, edit, reload }. Each top menu is { label, items } where items()
 // returns rows (or a promise of rows). A row is a separator ({sep}), a header
 // ({head}), an action ({label, accel?, disabled?, run}) or a submenu
 // ({label, submenu:()=>rows}).
 function buildMenus(ctx) {
-  const { emit, invoke, nav, newWorkspace, api, getTheme } = ctx;
+  const { emit, invoke, nav, newWorkspace, api, getTheme, edit, reload } = ctx;
   return [
     {
       label: 'File',
@@ -112,15 +116,29 @@ function buildMenus(ctx) {
         { label: 'Preferences…', run: () => emit('request-open-preferences') },
         ...((await pluginsTopMenu(ctx)) ? [] : [{ label: 'Plugins…', run: () => emit('request-open-plugins-dialog') }]),
         { sep: true },
+        ...(await updateRows(api)),
+        { label: 'Check for Updates…', run: () => api.checkForUpdate() },
         { label: 'Restart Clodex…', run: () => confirmRestart(invoke) },
       ],
     },
     buildLibraryMenu(ctx),
     {
+      label: 'Edit',
+      items: () => [
+        { label: 'Undo', run: () => edit('undo') },
+        { label: 'Redo', run: () => edit('redo') },
+        { sep: true },
+        { label: 'Cut', run: () => edit('cut') },
+        { label: 'Copy', run: () => edit('copy') },
+        { label: 'Select All', run: () => edit('selectAll') },
+      ],
+    },
+    {
       label: 'View',
       items: () => {
         const cur = getTheme ? getTheme() : null;
         return [
+          { label: 'Reload', run: () => reload() },
           { label: 'Show IPC Traffic…', run: () => emit('request-open-ipc-log') },
           { label: 'Screen', run: () => emit('request-toggle-raw-terminal') },
           { sep: true },
@@ -231,6 +249,11 @@ function buildMenus(ctx) {
       },
     },
   ];
+}
+
+async function updateRows(api) {
+  const info = await Promise.resolve(api.getUpdateInfo ? api.getUpdateInfo() : null).catch(() => null);
+  return info && info.version ? [{ label: `Update to v${info.version}`, run: () => api.openUpdate() }] : [];
 }
 
 function categoryRows(categories, { empty, foldAt = FOLD_AT } = {}) {
@@ -508,6 +531,8 @@ function submenuLeft({ parentLeft, parentRight, width, viewportWidth }) {
   return Math.max(4, viewportWidth - width - 4);
 }
 
+const keepFocus = (e) => { e.preventDefault(); };
+
 function injectStyle() {
   const el = document.createElement('style');
   el.textContent = STYLE;
@@ -535,6 +560,8 @@ function mount(shim) {
     nav,
     newWorkspace,
     api,
+    edit: editCommand,
+    reload: () => location.reload(),
     getTheme: () => { try { return localStorage.getItem('clodex-theme'); } catch { return null; } },
     // Plugin state rides the frozen five-row transport (api-contract.js:284-287),
     // which the browser inherits free — no new wire surface for this menu.
@@ -604,6 +631,7 @@ function mount(shim) {
     clearSubsFrom(depth);
     const drop = document.createElement('div');
     drop.className = 'clx-mb-drop';
+    drop.addEventListener('mousedown', keepFocus);
     const r = anchor.getBoundingClientRect();
     drop.style.left = `${Math.round(r.right - 3)}px`;
     drop.style.top = `${Math.round(r.top - 5)}px`;
@@ -649,6 +677,7 @@ function mount(shim) {
     if (topEl.classList) topEl.classList.add('open');
     const drop = document.createElement('div');
     drop.className = 'clx-mb-drop';
+    drop.addEventListener('mousedown', keepFocus);
     const r = topEl.getBoundingClientRect();
     drop.style.left = `${Math.round(r.left)}px`;
     drop.style.top = `${Math.round(r.bottom + 2)}px`;

@@ -7,7 +7,7 @@
 // actions fire, and feed the async library/workspace/peer builders stub data so
 // the dynamic rows exist.
 function recordingCtx() {
-  const rec = { emits: [], invokes: [], navs: [], newWorkspaces: 0 };
+  const rec = { emits: [], invokes: [], navs: [], newWorkspaces: 0, edits: [], reloads: 0, updateChecks: 0, updateOpens: 0 };
   const api = {
     listAgents: async () => [{ name: 'agent-one', description: 'first' }],
     listSkillLib: async () => [{ name: 'skill-one', description: 'a skill' }],
@@ -35,6 +35,9 @@ function recordingCtx() {
     }],
     listWorkspaces: async () => [{ id: 'w1', name: 'Alpha' }, { id: 'w2', name: 'Beta' }],
     currentWorkspace: async () => 'w1',
+    getUpdateInfo: async () => null,
+    checkForUpdate: async () => { rec.updateChecks++; },
+    openUpdate: async () => { rec.updateOpens++; },
     peerList: async () => [
       { id: 'p1', label: 'Peer One', online: true, sessions: [{ name: 'psess' }] },
       { id: 'p2', label: 'Peer Two', online: false },
@@ -47,6 +50,8 @@ function recordingCtx() {
     newWorkspace: () => { rec.newWorkspaces++; },
     api,
     getTheme: () => 'claude',
+    edit: (command) => rec.edits.push(command),
+    reload: () => { rec.reloads++; },
   };
   return { ctx, rec };
 }

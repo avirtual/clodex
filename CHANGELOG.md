@@ -17,6 +17,9 @@ blocks a release.
 - Tests: `scripts/run-tests.js` records how long each test file took and can list the slowest; `--shard i/n` runs one balanced part of the suite.
 - Assistant: sessions on an API key now go through the same proxy chain as every other session, so their traffic can be inspected the same way; a lost proxy is reported within seconds.
 - Ticket loop: at start, a lead seat that is gone no longer delays the automatic re-check of other held trunks; the notice goes to the team's current lead.
+- Web: a node's web page shows when a newer Clodex release is available, as the desktop app does, with Check for Updates… in its File menu.
+- Web: a session can be exported as markdown from a node's web page as a browser download, without the save dialog.
+- Web: the menu bar of a node's web page has an Edit menu (Undo, Redo, Cut, Copy, Select All) and View ▸ Reload; Paste stays on the keyboard.
 
 ## 5.281.0 — 2026-12-24
 

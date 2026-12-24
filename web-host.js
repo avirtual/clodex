@@ -24,7 +24,8 @@ function secureTransport(req) {
   if (viewerOnHost(req && req.socket && req.socket.remoteAddress)) return true;
   return /^https:\/\//i.test(String((req && req.headers && req.headers.origin) || ''));
 }
-const UPDATE_REPO = 'avirtual/clodex'; // mirrors main.js — the deploy-briefing URL fallback
+const UPDATE_REPO = 'avirtual/clodex'; // mirrors main.js
+const UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const MAX_SCROLLBACK = 2 * 1024 * 1024; // per-session ring; matches the engine's 2MB pendingOutput cap
 const DEFAULT_WORKSPACE_ID = 'default';
 
@@ -56,7 +57,7 @@ function contentDisposition(base) {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(base).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`;
 }
 
-function createWebHost({ engine, log, port, host, token, insecure = false, trustedTransport = false, userDataPath, registerHandlers } = {}) {
+function createWebHost({ engine, log, port, host, token, insecure = false, trustedTransport = false, userDataPath, registerHandlers, updateCheck = null } = {}) {
   const manager = engine.manager;
   const exportsDir = path.join(userDataPath || os.homedir(), 'exports');
   const webDist = path.join(__dirname, 'web-dist'); // P3b esbuild output (may not exist yet)
@@ -64,7 +65,10 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   const als = new AsyncLocalStorage();
   const handlers = new Map();                 // channel → fn (handle + on share it)
   const conns = new Set();                    // all live connections
-  let finishSeq = Date.now();
+  let noticeSeq = Date.now();
+  let updateInfo = null;
+  let releasesCache = [];
+  let updateRun = null;
   const workspaceConns = new Map();           // workspaceId → Set<conn>
   const workspaceHandles = new Map();         // workspaceId → the 5-method handle
   const scrollback = new Map();               // sessionName → attached-period pty-data ring
@@ -244,6 +248,38 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   const openInTerminal = (cwd) => toConn('open-in-terminal', cwd);
   const getAppVersion = () => APP_VERSION;
   const getDesktopPath = () => exportsDir;
+  const browserDownload = {
+    prepare: (name) => {
+      try { fs.mkdirSync(exportsDir, { recursive: true }); } catch {}
+      return path.join(exportsDir, sanitizeBasename(name));
+    },
+    deliver: (e, filePath) => e.sender.send('browser-download', path.basename(filePath)),
+  };
+
+  const pushToPages = (channel, args) => { for (const c of conns) if (canWriteTerminals(c)) c.pushEvent(channel, args); };
+  const runUpdateCheck = async () => {
+    updateCheck.refreshReleases(UPDATE_REPO).then((rels) => { if (rels) releasesCache = rels; });
+    const { updateInfo: latest, current } = await updateCheck.fetchLatestUpdate(UPDATE_REPO, getAppVersion);
+    if (latest) {
+      updateInfo = latest;
+      pushToPages('update-available', [updateInfo]);
+    }
+    return { latest, current };
+  };
+  async function checkForUpdate(silent = true) {
+    if (!updateCheck) return;
+    try {
+      if (!updateRun) updateRun = runUpdateCheck().finally(() => { updateRun = null; });
+      const { latest, current } = await updateRun;
+      if (silent && latest) {
+        pushToPages('update-notice', [{ title: `Clodex ${latest.version} is available`, body: `You have ${current}. Click to view the release.`, url: latest.url }, ++noticeSeq]);
+      } else if (!silent && !latest) {
+        toConn('update-notice', { title: 'Clodex is up to date', body: `You're on the latest version (${current}).` }, ++noticeSeq);
+      }
+    } catch (err) {
+      if (!silent) log.error('web', `update check failed: ${err.message}`);
+    }
+  }
 
   const deps = {
     ...engine,
@@ -251,11 +287,11 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     handle: (channel, fn) => handlers.set(channel, fn),
     on: (channel, fn) => handlers.set(channel, fn),
     popupMenu, showMessageBox, showSaveDialog, showOpenDialog,
-    openExternal, openPath, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath,
+    openExternal, openPath, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath, browserDownload,
     fs, https, os, path, log,
     UPDATE_REPO,
-    checkForUpdate: () => {},                 // update-available is designated desktop-only
-    getUpdateInfo: () => null, getReleasesCache: () => null,
+    checkForUpdate,
+    getUpdateInfo: () => updateInfo, getReleasesCache: () => releasesCache,
     createWindow: () => {},                   // browser tabs self-navigate; workspace:new persists the record before calling this
     closeWorkspaceWindow, revealSession,
     openWirescopeWindow: (url) => openExternal(url),
@@ -441,16 +477,22 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     ws.on('error', (err) => log.error('web', `socket: ${err.message}`));
   });
 
+  let updateTimer = null;
+  if (updateCheck) {
+    checkForUpdate(true);
+    updateTimer = setInterval(() => checkForUpdate(true), UPDATE_CHECK_INTERVAL);
+  }
+
   const listenArgs = host ? [port, host] : [port];
   server.listen(...listenArgs, () => log.info('web', `web host listening on ${host || '*'}:${port}${token ? ' (token required)' : refusing ? ' (REFUSING: no token on a non-loopback bind)' : !isLoopbackHost(host) ? ' (INSECURE: no token on a non-loopback bind)' : ' (localhost-trust)'}`));
 
   return {
     notify(opts) {
       if (!opts || !opts.finished) return;
-      const id = ++finishSeq;
-      for (const c of conns) if (canWriteTerminals(c)) c.pushEvent('session-finished', [opts.finished, id]);
+      pushToPages('session-finished', [opts.finished, ++noticeSeq]);
     },
     close() {
+      clearInterval(updateTimer);
       try { for (const c of conns) c.ws.close(); } catch {}
       try { wss.close(); } catch {}
       try { server.close(); } catch {}

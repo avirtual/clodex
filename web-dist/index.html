@@ -13478,6 +13478,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       function openExternal(url) {
         if (typeof window !== "undefined" && typeof window.open === "function") window.open(url, "_blank", "noopener");
       }
+      function editCommand(command) {
+        if (typeof document !== "undefined" && typeof document.execCommand === "function") document.execCommand(command);
+      }
       function confirmRestart(invoke) {
         const ok = typeof window !== "undefined" && typeof window.confirm === "function" ? window.confirm("Restart Clodex?\n\nRunning sessions will be interrupted and resumed after the restart.") : true;
         if (ok) {
@@ -13492,7 +13495,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (res && res.ok === false && res.error && typeof window !== "undefined" && typeof window.alert === "function") window.alert(res.error);
       }
       function buildMenus(ctx) {
-        const { emit, invoke, nav, newWorkspace, api, getTheme } = ctx;
+        const { emit, invoke, nav, newWorkspace, api, getTheme, edit, reload } = ctx;
         return [
           {
             label: "File",
@@ -13506,15 +13509,29 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               { label: "Preferences\u2026", run: () => emit("request-open-preferences") },
               ...await pluginsTopMenu(ctx) ? [] : [{ label: "Plugins\u2026", run: () => emit("request-open-plugins-dialog") }],
               { sep: true },
+              ...await updateRows(api),
+              { label: "Check for Updates\u2026", run: () => api.checkForUpdate() },
               { label: "Restart Clodex\u2026", run: () => confirmRestart(invoke) }
             ]
           },
           buildLibraryMenu(ctx),
           {
+            label: "Edit",
+            items: () => [
+              { label: "Undo", run: () => edit("undo") },
+              { label: "Redo", run: () => edit("redo") },
+              { sep: true },
+              { label: "Cut", run: () => edit("cut") },
+              { label: "Copy", run: () => edit("copy") },
+              { label: "Select All", run: () => edit("selectAll") }
+            ]
+          },
+          {
             label: "View",
             items: () => {
               const cur = getTheme ? getTheme() : null;
               return [
+                { label: "Reload", run: () => reload() },
                 { label: "Show IPC Traffic\u2026", run: () => emit("request-open-ipc-log") },
                 { label: "Screen", run: () => emit("request-toggle-raw-terminal") },
                 { sep: true },
@@ -13623,6 +13640,10 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             }
           }
         ];
+      }
+      async function updateRows(api) {
+        const info = await Promise.resolve(api.getUpdateInfo ? api.getUpdateInfo() : null).catch(() => null);
+        return info && info.version ? [{ label: `Update to v${info.version}`, run: () => api.openUpdate() }] : [];
       }
       function categoryRows(categories, { empty, foldAt = FOLD_AT } = {}) {
         const all = (Array.isArray(categories) ? categories : []).filter(Boolean);
@@ -13859,6 +13880,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (flipped >= 4) return flipped;
         return Math.max(4, viewportWidth - width - 4);
       }
+      var keepFocus = (e) => {
+        e.preventDefault();
+      };
       function injectStyle() {
         const el = document.createElement("style");
         el.textContent = STYLE;
@@ -13885,6 +13909,8 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           nav,
           newWorkspace,
           api,
+          edit: editCommand,
+          reload: () => location.reload(),
           getTheme: () => {
             try {
               return localStorage.getItem("clodex-theme");
@@ -13969,6 +13995,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           clearSubsFrom(depth);
           const drop = document.createElement("div");
           drop.className = "clx-mb-drop";
+          drop.addEventListener("mousedown", keepFocus);
           const r = anchor.getBoundingClientRect();
           drop.style.left = `${Math.round(r.right - 3)}px`;
           drop.style.top = `${Math.round(r.top - 5)}px`;
@@ -14035,6 +14062,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           if (topEl.classList) topEl.classList.add("open");
           const drop = document.createElement("div");
           drop.className = "clx-mb-drop";
+          drop.addEventListener("mousedown", keepFocus);
           const r = topEl.getBoundingClientRect();
           drop.style.left = `${Math.round(r.left)}px`;
           drop.style.top = `${Math.round(r.bottom + 2)}px`;
@@ -14100,12 +14128,74 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
     }
   });
 
+  // renderer/lib/web-notify.js
+  var require_web_notify = __commonJS({
+    "renderer/lib/web-notify.js"(exports, module) {
+      "use strict";
+      function attentionNotice(name, attn) {
+        const permission = !!attn && attn.kind === "permission";
+        return {
+          title: permission ? `${name} needs permission` : `${name} needs you`,
+          body: attn && attn.message || (permission ? "Blocked on a permission dialog." : "Wants your attention."),
+          // One live notice per session — a re-fire coalesces onto the same tag
+          // rather than stacking duplicates.
+          tag: `clx-attn-${name}`
+        };
+      }
+      function mentionNotice(name, mtype) {
+        return {
+          title: name,
+          body: mtype === "dm" ? "sent you a direct message" : "mentioned you",
+          tag: `clx-mention-${name}`
+        };
+      }
+      function finishedNotice(name, id) {
+        return { title: `${name} finished`, body: "Agent completed a turn.", tag: `clx-finished-${name}-${id}` };
+      }
+      function updateNotice(notice, id) {
+        return { title: notice.title, body: notice.body, tag: `clx-update-${id}` };
+      }
+      function badgeTitle(base, count) {
+        const b = base || "Clodex";
+        return count > 0 ? `(${count}) ${b}` : b;
+      }
+      function createWebNotifier(deps = {}) {
+        const N = deps.Notification || (typeof Notification !== "undefined" ? Notification : null);
+        let asked = false;
+        const ensurePermission = () => {
+          if (!N || asked) return;
+          asked = true;
+          try {
+            if (N.permission === "default" && typeof N.requestPermission === "function") {
+              Promise.resolve(N.requestPermission()).catch(() => {
+              });
+            }
+          } catch {
+          }
+        };
+        const raise = (notice, onClick = null) => {
+          if (!N || N.permission !== "granted" || !notice) return null;
+          try {
+            const n = new N(notice.title, { body: notice.body, tag: notice.tag });
+            if (onClick) n.onclick = onClick;
+            return n;
+          } catch {
+            return null;
+          }
+        };
+        return { ensurePermission, raise };
+      }
+      module.exports = { attentionNotice, mentionNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };
+    }
+  });
+
   // renderer/web/api-shim.js
   var require_api_shim = __commonJS({
     "renderer/web/api-shim.js"(exports, module) {
       "use strict";
       var { API_CONTRACT } = require_api_contract();
       var { navQuery } = require_menubar();
+      var { updateNotice, createWebNotifier } = require_web_notify();
       var PARAMS = new URLSearchParams(location.search);
       var TOKEN = PARAMS.get("token") || null;
       var WORKSPACE = PARAMS.get("workspace") || "default";
@@ -14211,6 +14301,19 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (u.protocol !== "http:" && u.protocol !== "https:") return true;
         return isLoopbackHost(u.hostname) && !onEngineHost;
       }
+      var exportHref = (filename) => `/exports/${encodeURIComponent(filename)}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ""}`;
+      function browserDownload(filename) {
+        const a = document.createElement("a");
+        a.href = exportHref(filename);
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      function showUpdateNotice(notice, id) {
+        const open = notice.url ? () => dispatchEvent("open-external", [notice.url]) : null;
+        if (!createWebNotifier().raise(updateNotice(notice, id), open) && !open) toast(`${notice.title}. ${notice.body}`);
+      }
       function dispatchEvent(channel, args) {
         if (channel === "open-external") {
           const proxyBase = welcomeInfo && welcomeInfo.proxyBase;
@@ -14248,6 +14351,14 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             window.focus();
           } catch {
           }
+          return;
+        }
+        if (channel === "browser-download") {
+          browserDownload(args[0]);
+          return;
+        }
+        if (channel === "update-notice") {
+          showUpdateNotice(args[0], args[1]);
           return;
         }
         if (channel === "open-workspace") {
@@ -14548,8 +14659,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           btnRow.save.addEventListener("click", () => {
             const filename = (input.value || "").trim() || suggested;
             reply({ filename });
-            const href = `/exports/${encodeURIComponent(filename)}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ""}`;
-            toast("", { html: `Saved on server. <a href="${href}" download>Download ${escapeHtml(filename)}</a>`, sticky: true });
+            toast("", { html: `Saved on server. <a href="${exportHref(filename)}" download>Download ${escapeHtml(filename)}</a>`, sticky: true });
           });
           btnRow.cancel.addEventListener("click", () => reply(null));
           setTimeout(() => {
@@ -30644,64 +30754,6 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
     }
   });
 
-  // renderer/lib/web-notify.js
-  var require_web_notify = __commonJS({
-    "renderer/lib/web-notify.js"(exports, module) {
-      "use strict";
-      function attentionNotice(name, attn) {
-        const permission = !!attn && attn.kind === "permission";
-        return {
-          title: permission ? `${name} needs permission` : `${name} needs you`,
-          body: attn && attn.message || (permission ? "Blocked on a permission dialog." : "Wants your attention."),
-          // One live notice per session — a re-fire coalesces onto the same tag
-          // rather than stacking duplicates.
-          tag: `clx-attn-${name}`
-        };
-      }
-      function mentionNotice(name, mtype) {
-        return {
-          title: name,
-          body: mtype === "dm" ? "sent you a direct message" : "mentioned you",
-          tag: `clx-mention-${name}`
-        };
-      }
-      function finishedNotice(name, id) {
-        return { title: `${name} finished`, body: "Agent completed a turn.", tag: `clx-finished-${name}-${id}` };
-      }
-      function badgeTitle(base, count) {
-        const b = base || "Clodex";
-        return count > 0 ? `(${count}) ${b}` : b;
-      }
-      function createWebNotifier(deps = {}) {
-        const N = deps.Notification || (typeof Notification !== "undefined" ? Notification : null);
-        let asked = false;
-        const ensurePermission = () => {
-          if (!N || asked) return;
-          asked = true;
-          try {
-            if (N.permission === "default" && typeof N.requestPermission === "function") {
-              Promise.resolve(N.requestPermission()).catch(() => {
-              });
-            }
-          } catch {
-          }
-        };
-        const raise = (notice, onClick = null) => {
-          if (!N || N.permission !== "granted" || !notice) return null;
-          try {
-            const n = new N(notice.title, { body: notice.body, tag: notice.tag });
-            if (onClick) n.onclick = onClick;
-            return n;
-          } catch {
-            return null;
-          }
-        };
-        return { ensurePermission, raise };
-      }
-      module.exports = { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier };
-    }
-  });
-
   // renderer/lib/sandbox-view.js
   var require_sandbox_view = __commonJS({
     "renderer/lib/sandbox-view.js"(exports, module) {
@@ -41463,16 +41515,15 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const updateBanner = document.getElementById("update-banner");
         const updateText = document.getElementById("update-text");
         function showUpdateBanner(info) {
+          if (!info || !info.version) return;
           updateText.textContent = `Update available: v${info.version}`;
           updateBanner.classList.remove("hidden");
         }
         updateBanner.addEventListener("click", () => {
           window.api.openUpdate();
         });
-        window.api.getUpdateInfo().then((info) => {
-          if (info) showUpdateBanner(info);
-        });
-        window.api.onUpdateAvailable((info) => showUpdateBanner(info));
+        window.api.getUpdateInfo().then(showUpdateBanner);
+        window.api.onUpdateAvailable(showUpdateBanner);
         const diagBanner = document.getElementById("diag-banner");
         const diagText = document.getElementById("diag-text");
         const diagActions = document.getElementById("diag-actions");

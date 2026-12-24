@@ -285,7 +285,8 @@ popovers the owner will answer.
   100k), and it reaches ephemeral seats, which the compact nudges do not.
 - **Update checker** (update-checker.js, data layer only): startup + 6h;
   `updateInfo` drives the banner/tray/notification (side effects stay in
-  main.js); `releasesCache` feeds the peer ⓘ popover's version-severity
+  main.js, and in web-host.js for a node's web page, whose node checks against
+  its own version); `releasesCache` feeds the peer ⓘ popover's version-severity
   and "N releases behind" line (severity helpers live in proxy-util.js).
 - **Ops log**: `initLog`/`log.{info,warn,error}` in main.js, injected into
   every factory. `~/.clodex/clodex.log`, one-generation 5MB rotation at

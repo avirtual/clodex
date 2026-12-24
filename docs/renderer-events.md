@@ -210,8 +210,13 @@ them.
   theme in-page).
 - **`zoom-nudge`** — Electron `zoomFactor` refit (app-menus + main.js
   `did-finish-load`); the browser uses native zoom, no nudge.
-- **`update-available`** (`info`) — main.js desktop update banner; the container
-  image has its own update story (out of scope, Phase 4).
+
+`update-available` (`info`) is not desktop-only: main.js sends it to every window
+and web-host.js sends it to every authenticated page, each from its own host's
+release check. The web host adds two synthetic channels the shim handles itself,
+outside `api-contract.js`: `update-notice` (`{ title, body, url? }, id` — the OS
+notice main.js raises, as a browser notification) and `browser-download`
+(`fileName` — a finished session export to fetch from `/exports/`).
 
 ## Composer attach (renderer-only, no channel)
 

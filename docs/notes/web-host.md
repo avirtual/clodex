@@ -25,8 +25,13 @@ Answers from the page's `visible` frame, which means shown and focused, as a
 BrowserWindow's does: a page showing behind another app must still get the
 finished notice.
 
-## finishSeq
+## updateCheck
+
+Absent, the host makes no release check, which is what keeps every test that
+builds a host off the network; headless-main.js passes the real fetchers.
+
+## noticeSeq
 
 A browser replaces a notice with the same `tag` silently, with no banner, so
-each finish needs its own id. It starts from the clock because a host restart
+each finish and each update notice needs its own id. It starts from the clock because a host restart
 must not reuse the id of a notice still in the notification centre.

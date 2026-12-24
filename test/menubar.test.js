@@ -29,10 +29,10 @@ async function walkRows(rows) {
   }
 }
 
-test('menu tree mirrors the Electron app menu: File / Library / View / Teams / Window / Help', () => {
+test('menu tree mirrors the Electron app menu: File / Library / Edit / View / Teams / Window / Help', () => {
   const { ctx } = recordingCtx();
   const menus = buildMenus(ctx);
-  assert.deepEqual(menus.map((m) => m.label), ['File', 'Library', 'View', 'Teams', 'Window', 'Help']);
+  assert.deepEqual(menus.map((m) => m.label), ['File', 'Library', 'Edit', 'View', 'Teams', 'Window', 'Help']);
 });
 
 test('every menu action targets a real channel (request-*/set-theme are on-channels)', async () => {
@@ -71,6 +71,34 @@ test('File ▸ Discover Sessions…, View ▸ Screen and Window ▸ Delete Works
   }
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(deleted, ['w1', 'w2'], 'each row deletes its own workspace');
+});
+
+test('Edit carries the commands script can perform, Paste is absent, and View ▸ Reload reloads', async () => {
+  const { ctx, rec } = recordingCtx();
+  const rowsOf = async (label) => Promise.resolve(buildMenus(ctx).find((m) => m.label === label).items());
+  const edit = await rowsOf('Edit');
+  assert.deepEqual(edit.map((r) => (r.sep ? '—' : r.label)), ['Undo', 'Redo', '—', 'Cut', 'Copy', 'Select All']);
+  for (const row of edit) if (row.run) row.run();
+  assert.deepEqual(rec.edits, ['undo', 'redo', 'cut', 'copy', 'selectAll']);
+  (await rowsOf('View')).find((r) => r.label === 'Reload').run();
+  assert.equal(rec.reloads, 1);
+});
+
+test('File ▸ Check for Updates… asks the node; Update to v… appears only for an update that names a version', async () => {
+  const { ctx, rec } = recordingCtx();
+  const fileRows = async (info) => {
+    ctx.api.getUpdateInfo = async () => info;
+    return Promise.resolve(buildMenus(ctx).find((m) => m.label === 'File').items());
+  };
+  const updateLabels = (rows) => rows.map((r) => r.label || '').filter((l) => /^Update to|Updates…$/.test(l));
+  for (const info of [null, {}, { url: 'https://x.test' }]) {
+    assert.deepEqual(updateLabels(await fileRows(info)), ['Check for Updates…'], JSON.stringify(info));
+  }
+  const rows = await fileRows({ version: '9.9.9', url: 'https://x.test' });
+  assert.deepEqual(updateLabels(rows), ['Update to v9.9.9', 'Check for Updates…']);
+  rows.find((r) => r.label === 'Update to v9.9.9').run();
+  rows.find((r) => r.label === 'Check for Updates…').run();
+  assert.deepEqual([rec.updateOpens, rec.updateChecks], [1, 1]);
 });
 
 test('Delete Workspace… shows a refusal and stays silent on a cancel', async () => {
@@ -389,8 +417,8 @@ test('mount builds #clx-menubar under #main and tags it .has-web-menubar', () =>
     const bar = main.children.find((c) => c.id === 'clx-menubar');
     assert.ok(bar, 'the menu bar mounts inside #main');
     const tops = bar.children.filter((c) => c.className === 'clx-top');
-    assert.deepEqual(tops.map((t) => t.textContent), ['File', 'Library', 'View', 'Teams', 'Window', 'Help'],
-      'five themed top-level menu titles, in order');
+    assert.deepEqual(tops.map((t) => t.textContent), ['File', 'Library', 'Edit', 'View', 'Teams', 'Window', 'Help'],
+      'themed top-level menu titles, in order');
     // A <style> is injected for the bar's look.
     assert.ok(head.children.some((c) => c.tag === 'style'), 'bar styles are injected');
   } finally {
@@ -506,9 +534,9 @@ function mountWithPlugins(status) {
 test('mount inserts Plugins between View and Window when there is something to show', async () => {
   const m = mountWithPlugins(STATUS_ONE);
   try {
-    assert.deepEqual(m.labels(), ['File', 'Library', 'View', 'Teams', 'Window', 'Help'], 'not there synchronously');
+    assert.deepEqual(m.labels(), ['File', 'Library', 'Edit', 'View', 'Teams', 'Window', 'Help'], 'not there synchronously');
     await m.settle();
-    assert.deepEqual(m.labels(), ['File', 'Library', 'View', 'Plugins', 'Teams', 'Window', 'Help'],
+    assert.deepEqual(m.labels(), ['File', 'Library', 'Edit', 'View', 'Plugins', 'Teams', 'Window', 'Help'],
       'inserted at the desktop position (app-menus.js:609), not appended at the end');
   } finally { m.restore(); }
 });
@@ -517,7 +545,7 @@ test('mount inserts NO Plugins element when there is nothing to show', async () 
   const m = mountWithPlugins({ ok: true, plugins: [], problems: [] });
   try {
     await m.settle();
-    assert.deepEqual(m.labels(), ['File', 'Library', 'View', 'Teams', 'Window', 'Help'],
+    assert.deepEqual(m.labels(), ['File', 'Library', 'Edit', 'View', 'Teams', 'Window', 'Help'],
       'absent, not empty — an empty menu reads as a broken feature');
   } finally { m.restore(); }
 });
@@ -535,7 +563,7 @@ test('mount REMOVES the Plugins element when the last plugin goes', async () => 
     assert.equal(m.listeners.length, 1, 'mount subscribes to the plugin-state broadcast');
     m.listeners[0]('_host', 'plugin-state', { id: 'demo', enabled: false });
     await m.settle();
-    assert.deepEqual(m.labels(), ['File', 'Library', 'View', 'Teams', 'Window', 'Help'], 'gone again');
+    assert.deepEqual(m.labels(), ['File', 'Library', 'Edit', 'View', 'Teams', 'Window', 'Help'], 'gone again');
   } finally { m.restore(); }
 });
 
@@ -715,6 +743,22 @@ test('t885: Library ▸ Prompts ▸ New Prompt… is still clickable after the p
     assert.ok(tail, 'the tail row below System/Append/Teams is still in the document');
     tail.fire('mouseup');
     assert.deepEqual(m.emits, [['request-open-prompts-drawer', ':new']], 'and reaching it fires its action');
+  } finally { m.restore(); }
+});
+
+test('an Edit row acts on the field that had focus: the press keeps it and the release runs the browser command', async () => {
+  const m = mountBar();
+  try {
+    const ran = [];
+    global.document.execCommand = (command) => ran.push(command);
+    m.bar.children.find((c) => c.textContent === 'Edit').fire('mousedown');
+    await m.settle();
+    const [panel] = m.panels();
+    let prevented = 0;
+    panel.fire('mousedown', { preventDefault: () => { prevented++; } });
+    assert.equal(prevented, 1);
+    itemNamed(panel, 'Copy').fire('mouseup');
+    assert.deepEqual(ran, ['copy']);
   } finally { m.restore(); }
 });
 

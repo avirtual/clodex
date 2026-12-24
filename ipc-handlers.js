@@ -101,7 +101,7 @@ const PEER_FLAG_KEYS = ['relayAllowed', 'shareAgents', 'disabled', 'inbox'];
 function registerIpcHandlers(deps) {
   const {
     handle: bindHandle, on: bindOn,
-    popupMenu, showMessageBox, showSaveDialog, showOpenDialog,
+    popupMenu, showMessageBox, showSaveDialog, showOpenDialog, browserDownload,
     openExternal, openPath, openInBrowser, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath,
     CLAUDE_SL_COMPONENTS, CLAUDE_TOOLS, CODEX_SL_COMPONENTS,
     DEPLOY_FIX_INJECT_DELAY_MS, ProxyClient, REGISTRY_DIR,
@@ -2279,7 +2279,7 @@ function registerIpcHandlers(deps) {
     return mgr.remove(id);
   });
 
-  handle('session:exportMarkdown', async (_e, name) => {
+  handle('session:exportMarkdown', async (e, name) => {
     const s = manager.sessions.get(name);
     if (!s) return { ok: false, error: 'Session not found' };
     if (!s.agentType) return { ok: false, error: 'Export only works for agent sessions' };
@@ -2292,12 +2292,9 @@ function registerIpcHandlers(deps) {
       return { ok: false, error: 'No transcript found yet — wait until the agent has responded at least once.' };
     }
 
-    const defaultPath = path.join(
-      getDesktopPath(),
-      `${name}-${new Date().toISOString().slice(0, 10)}.md`,
-    );
-    const result = await showSaveDialog({
-      defaultPath,
+    const defaultName = `${name}-${new Date().toISOString().slice(0, 10)}.md`;
+    const result = browserDownload ? { filePath: browserDownload.prepare(defaultName) } : await showSaveDialog({
+      defaultPath: path.join(getDesktopPath(), defaultName),
       filters: [{ name: 'Markdown', extensions: ['md'] }],
     });
     if (result.canceled || !result.filePath) return { ok: false, error: 'cancelled' };
@@ -2305,6 +2302,10 @@ function registerIpcHandlers(deps) {
     try {
       const out = await exportMarkdown(jsonlPath, result.filePath, { agentType: s.agentType, sessionName: name });
       if (!out.ok) return { ok: false, error: `transcript ${out.reason}${out.code ? ` (${out.code})` : ''}`, reason: out.reason };
+      if (browserDownload) {
+        browserDownload.deliver(e, result.filePath);
+        return { ok: true, skipped: out.skipped };
+      }
       return { ok: true, path: result.filePath, skipped: out.skipped };
     } catch (err) {
       return { ok: false, error: err.message };

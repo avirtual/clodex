@@ -205,7 +205,8 @@ bundle), whose packaged form is the Docker image under
   human `restartHost` control is ungated and stays immediate.
   See [notes/headless-restart.md](notes/headless-restart.md).
 - **update-checker.js** — GitHub release poller (data layer only; main.js
-  keeps the notify/banner side effects).
+  and web-host.js each keep their notify/banner side effects; headless-main.js
+  hands web-host.js the fetchers as `updateCheck`).
 - **bin-materialize.js** — stamps the exec helper scripts into `~/.clodex/bin/`
   at every launch. Overwrite-always: the packaged sources live sealed inside
   `app.asar`, which an external `node` cannot require across, so the bin copy
