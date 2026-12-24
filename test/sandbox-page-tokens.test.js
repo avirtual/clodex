@@ -54,7 +54,10 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
     manager: {}, persistence: {}, uiSettings: store, surfaceOfSender: () => 'desktop',
-    getSandboxManager: () => mgr, getSandbox: (id) => mgr.get(id || 'sandbox'),
+    getSandboxManager: () => mgr, getSandbox: (id) => {
+      const b = mgr.get(id || 'sandbox');
+      return b && { ...b, status: async (o) => ({ ...await b.status(o), ports: { web: 7810 } }) };
+    },
     openRemoteWindow: (key, url) => windows.push([key, url]),
     log: { info() {}, warn() {}, error() {} },
   });
@@ -72,7 +75,7 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   assert.deepStrictEqual(Object.entries(said).filter(([, v]) => leaks(v).length).map(([ch, v]) => [ch, leaks(v)]), []);
   assert.match(said['sandbox:logsTail'].output, /printed \[redacted\] \[redacted\] \[redacted\]/, 'ENTER: the log text came through');
   assert.match(said['sandbox:bootstrapLog'].text, /CLODEX_WEB_TOKEN=\[redacted\]/);
-  assert.deepStrictEqual(leaks(windows), []);
+  assert.deepStrictEqual(windows, [['sandbox:sandbox', 'http://localhost:7810']]);
   assert.deepStrictEqual(leaks(settings.boxes), []);
 });
 

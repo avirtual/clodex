@@ -70,6 +70,7 @@ function makeDeps(overrides = {}) {
       || ((n) => { throw new Error(`no such team "${n}"`); }),
     restartClodex: () => {}, restartSession: () => {}, peerProxyView: () => null,
     readSessionArgs: () => ({ ok: false }),
+    restoreProxy: (p) => p.replace('//', '//FAKEuser@'),
     applySessionArgs: (n, p, w) => { argsCalls.push([n, p, w]); return overrides.argsResult || { ok: true }; },
     readSkillCatalog: () => ({ ok: false }), applySessionSkills: () => ({ ok: false }),
     fetchProxyContext: () => {}, fetchProxyReport: () => {}, fetchProxyBust: () => {},
@@ -153,7 +154,7 @@ test('createSession: every wire key lands in the right create() position', async
   assert.strictEqual(c[IDX.workspaceId], 'default');
   assert.strictEqual(c[IDX.systemPromptBody], null, 'a body with no systemPromptBody still gets null');
   assert.strictEqual(c[IDX.fork], true);
-  assert.strictEqual(c[IDX.proxy], 'http://p');
+  assert.strictEqual(c[IDX.proxy], 'http://FAKEuser@p');
   assert.deepStrictEqual(c[IDX.agents], ['a1']);
   assert.deepStrictEqual(c[IDX.denyBuiltins], ['Explore']);
   assert.deepStrictEqual(c[IDX.disabledTools], ['Bash']);
