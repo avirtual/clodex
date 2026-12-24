@@ -1,6 +1,6 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 
@@ -119,15 +119,26 @@ test('t3024: _retryMerge — at the rebuild cap the lead gets the cap, the base 
   assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().closedOut, c.f.one().mergeError, c.f.esc().length], [6, (c.built[5] || {}).sha, true, undefined, 1]);
 }));
 
-for (const [what, suite, over] of [['no totals line', 'crash'], ['zero tests', 'zero'], ['a timeout', 'hang', { extraDeps: { ticketSuiteTimeoutMs: 1500 } }]]) {
-  test(`t3024: _retryMerge — a candidate run with ${what} is escalated once and never published, and task retry runs it again`, (suite === 'hang' ? ahead.alone : ahead)(async () => {
+const LIMIT = 987654;
+for (const [what, suite, over] of [['no totals line', 'crash'], ['zero tests', 'zero'], ['a timeout', 'hang', { extraDeps: { ticketSuiteTimeoutMs: LIMIT } }]]) {
+  test(`t3024: _retryMerge — a candidate run with ${what} is escalated once and never published, and task retry runs it again`, (suite === 'hang' ? ahead.alone : ahead)(async (t) => {
     const c = candidateFixture([suite, 'green'], over);
+    const real = setTimeout;
+    let armed = 0;
+    if (over) {
+      const timer = mock.method(global, 'setTimeout', (fn, ms, ...a) => {
+        if (ms === LIMIT) armed += 1;
+        return real(fn, ms === LIMIT && armed === 1 ? 0 : ms, ...a);
+      });
+      t.after(() => timer.mock.restore());
+    }
     await c.run();
     assert.deepStrictEqual([c.published.length, c.f.masterHead(), c.f.esc().length, c.f.one().mergeError], [0, c.before, 1, 'candidate-undecided']);
     assert.ok(c.f.esc()[0].body.includes('To run this step again: [agent:task retry t1]'));
     await verb(c, 'retry');
     await c.f.m._mergeChain;
     assert.deepStrictEqual([c.candidateRuns().length, c.f.masterHead(), c.f.one().closedOut, c.f.esc().length], [2, c.built[1].sha, true, 1]);
+    assert.strictEqual(armed, over ? 2 : 0, 'each timed run has its own limit, and only that of the first is up');
   }));
 }
 
