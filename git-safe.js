@@ -10,8 +10,12 @@ const SUBCOMMAND_FLAGS = new Map([
   ['push', ['--receive-pack=git-receive-pack']],
 ]);
 const VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
-const FILTER_KEY_RE = /^filter\.(.+)\.[^.]+$/;
-const MERGE_DRIVER_RE = /^merge\.(.+)\.driver$/;
+const FILTER_KEY_RE = /^filter\.(.*)\.[^.]+$/s;
+const MERGE_DRIVER_RE = /^merge\.(.*)\.driver$/s;
+const HOOK_KEY_RE = /^hook\.(?:(.*)\.)?(?:command|event)$/s;
+const INCLUDE_KEY_RE = /^include(?:if)?\..*path$/s;
+const INCLUDE_IF_RE= /^includeif\..*\.path$/s;
+const MAX_CONDITIONAL_FILES = 64;
 const OPERATOR_SCOPES = new Set(['system', 'global', 'unknown']);
 
 const VERSION_ARGV = ['--version'];
@@ -61,25 +65,30 @@ function driverOverrides(configNames) {
     let m;
     if ((m = FILTER_KEY_RE.exec(key))) blanks.push(`filter.${m[1]}.clean=`, `filter.${m[1]}.smudge=`, `filter.${m[1]}.process=`);
     else if ((m = MERGE_DRIVER_RE.exec(key))) blanks.push(`merge.${m[1]}.driver=`);
-    if (m) names.push(m[1]);
+    else if ((m = HOOK_KEY_RE.exec(key))) blanks.push(`hook.${m[1] || ''}.enabled=false`);
+    else if (INCLUDE_KEY_RE.test(key)) blanks.push('maintenance.auto=false');
+    if (m) names.push(m[1] || '');
   }
-  if (names.some((n) => n.includes('='))) throw new Error('git driver name contains "="; refusing to run git here');
+  if (names.some((n) => n.includes('='))) throw new Error('git driver or hook name contains "="; refusing to run git here');
+  if (names.some((n) => n.includes('\ufffd'))) throw new Error('git driver or hook name is not valid UTF-8; refusing to run git here');
   return [...new Set(blanks)].flatMap((s) => ['-c', s]);
 }
 
-function scopedConfig(cwd, argv, run, what) {
+function lookup(cwd, argv, run, what) {
   return new Promise((resolve, reject) => {
-    run('git', safeGitArgs(['-C', cwd, 'config', '--null', '--show-scope', ...argv]),
-      { timeout: 5000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
-        const out = String(stdout || '');
-        const pairs = [];
-        const fields = out.split('\0');
-        for (let i = 0; i + 1 < fields.length; i += 2) pairs.push([fields[i], fields[i + 1]]);
-        if (!err) return resolve(pairs);
-        if (err.code === 1 && !err.killed && !out) return resolve([]);
-        reject(new Error(`${what} failed: ${err.message}`));
-      });
+    run('git', safeGitArgs(['-C', cwd, ...argv]), { timeout: 5000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+      const out = String(stdout || '');
+      if (!err || (err.code === 1 && !err.killed && !out)) return resolve(out);
+      reject(new Error(`${what} failed: ${err.message}`));
+    });
   });
+}
+
+async function scopedConfig(cwd, argv, run, what, { before = [], width = 2 } = {}) {
+  const fields = (await lookup(cwd, [...before, 'config', '--null', '--show-scope', ...argv], run, what)).split('\0');
+  const rows = [];
+  for (let i = 0; i + width <= fields.length; i += width) rows.push(fields.slice(i, i + width));
+  return rows;
 }
 
 async function readOperatorGitConfig(cwd, run = execFile) {
@@ -105,8 +114,31 @@ function operatorGitConfigFor(cwd) {
 }
 
 async function repoFilterNames(cwd, run = execFile) {
-  const pairs = await scopedConfig(cwd, ['--name-only', '--get-regexp', '^(filter|merge)\\.'], run, 'git filter lookup');
-  return pairs.filter(([scope]) => !OPERATOR_SCOPES.has(scope)).map(([, name]) => name).join('\0');
+  const names = [];
+  const files = [null];
+  for (const file of files) {
+    const source = file === null ? [] : ['--file', file, '--includes'];
+    const pairs = await scopedConfig(cwd, [...source, '--name-only', '--get-regexp', '^(filter|merge|hook|include|includeif)\\.'], run, 'git filter lookup');
+    const found = pairs.filter(([scope]) => !OPERATOR_SCOPES.has(scope)).map(([, name]) => name);
+    names.push(...found);
+    if (!found.some((name) => INCLUDE_IF_RE.test(name))) continue;
+    for (const next of await conditionalFiles(cwd, source, run)) if (!files.includes(next)) files.push(next);
+    if (files.length > MAX_CONDITIONAL_FILES) throw new Error('too many conditional includes in the git config; refusing to run git here');
+  }
+  return names.join('\0');
+}
+
+async function conditionalFiles(cwd, source, run) {
+  const gitDir = (await lookup(cwd, ['rev-parse', '--absolute-git-dir'], run, 'git dir lookup')).replace(/\n$/, '');
+  const rows = await scopedConfig(cwd, [...source, '--show-origin', '--get-regexp', '^includeif\\.'], run, 'git include lookup',
+    { before: [`--git-dir=${gitDir}`], width: 3 });
+  return rows.filter(([scope, , entry]) => !OPERATOR_SCOPES.has(scope) && /^includeif\..*\.path\n/s.test(entry)).map(([, origin, entry]) => {
+    const value = entry.slice(entry.indexOf('\n') + 1).replace(/^~(?=\/|$)/, () => process.env.HOME || '~');
+    const from = origin.startsWith('file:') ? origin.slice(5, origin.lastIndexOf('/') + 1) : '';
+    const file = path.isAbsolute(value) ? value : from + value;
+    if (!path.isAbsolute(file) || /^~|^%\(/.test(value) || file.includes('\ufffd')) throw new Error('cannot resolve a conditional include in the git config; refusing to run git here');
+    return file;
+  });
 }
 
 const DRIVER_FREE_OPTIONS = new Map([

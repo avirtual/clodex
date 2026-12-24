@@ -8,6 +8,7 @@ const { execFileSync } = require('node:child_process');
 const { safeGitArgsFor, lazyFetchPrefix } = require('../git-safe');
 const { git } = require('../git-worktree');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { hookBlock, hookGitPath } = require('./lib/git-config-hooks');
 
 const ALT_REFS = `core.alternateRefsCommand=git --git-dir="$1" for-each-ref --format='%(objectname)' #`;
 const IDENT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t.co', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t.co' };
@@ -143,7 +144,7 @@ function lookupRecorder() {
   return { asked, run };
 }
 
-const LOOKUP_ARGV = ['-C', '/r', 'config', '--null', '--show-scope', '--name-only', '--get-regexp', '^(filter|merge)\\.'];
+const LOOKUP_ARGV = ['-C', '/r', 'config', '--null', '--show-scope', '--name-only', '--get-regexp', '^(filter|merge|hook|include|includeif)\\.'];
 
 test('every listed form skips the filter lookup and every other form of the same commands keeps it', async () => {
   for (const args of LISTED) {
@@ -199,6 +200,25 @@ test('no listed command runs a planted filter, textconv or merge driver, and raw
   reset();
   run('merge', '-q', '-m', 'm', 'main');
   assert.ok(ran().includes('merge'), 'control: a raw merge runs the planted merge driver');
+});
+
+test('no listed command, and no log or version read made without a lookup, fires any hook event even in raw git', async (t) => {
+  const { PATH, skip } = hookGitPath();
+  if (skip) { t.skip(skip); return; }
+  const { repo } = baseRepo();
+  const marks = mkTmpRoot('clx-gitfree-hooks-');
+  fs.appendFileSync(path.join(repo, '.git', 'config'), hookBlock(marks));
+  await withEnv({ ...IDENT, PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, async () => {
+    const raw = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+    for (const args of [...LISTED, ['log', '-1', '--format=%h %s'], ['--version']]) {
+      raw(...args);
+      assert.deepStrictEqual(fs.readdirSync(marks), [], args.join(' '));
+    }
+    assert.strictEqual((await git(repo, ['rev-parse', 'HEAD'])).ok, true);
+    assert.deepStrictEqual(fs.readdirSync(marks), []);
+    raw('update-ref', 'refs/heads/x', 'side');
+    assert.deepStrictEqual(fs.readdirSync(marks), ['reference-transaction'], 'control: a ref write fires the planted hook');
+  });
 });
 
 test('diff and checkout still look up and blank the planted drivers', async (t) => {
