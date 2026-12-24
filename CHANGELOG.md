@@ -15,6 +15,9 @@ blocks a release.
 
 - A team on `merge-lane candidate` or `review-first` can set `merge-batch 2`: two accepted tickets waiting for the same trunk are tested in one merge and the trunk moves once. If that run is not green, each merges on its own as before.
 - Tests: `scripts/run-tests.js` records how long each test file took and can list the slowest; `--shard i/n` runs one balanced part of the suite.
+- Web: a node's web page shows when a newer Clodex release is available, as the desktop app does, with Check for Updates… in its File menu.
+- Web: a session can be exported as markdown from a node's web page as a browser download, without the save dialog.
+- Web: the menu bar of a node's web page has an Edit menu (Undo, Redo, Cut, Copy, Select All) and View ▸ Reload; Paste stays on the keyboard.
 
 ## 5.281.0 — 2026-12-24
 

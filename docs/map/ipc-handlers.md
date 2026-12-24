@@ -107,10 +107,10 @@
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
 | `handle:dialog:selectDirectory` | the directory the operator picked in a native open dialog, or null on cancel | none | showOpenDialog | unpinned |
-| `handle:update:check` | runs an update check now and returns its result | update info cache | checkForUpdate | unpinned |
-| `handle:update:info` | the cached update info (latest version, url) | update info cache (read) | getUpdateInfo | unpinned |
-| `handle:update:releases` | the cached releases list | releases cache (read) | getReleasesCache | unpinned |
-| `handle:update:open` | opens the cached update's release url in the external browser | none | openExternal | unpinned |
+| `handle:update:check` | runs an update check now; the answer arrives as events or notices, not as the reply | update info cache | checkForUpdate | web-update-export.test.js |
+| `handle:update:info` | the cached update info (latest version, url) | update info cache (read) | getUpdateInfo | web-update-export.test.js |
+| `handle:update:releases` | the cached releases list | releases cache (read) | getReleasesCache | web-update-export.test.js |
+| `handle:update:open` | opens the cached update's release url in the external browser (on the web host, a new tab of the page that asked) | none | openExternal | web-update-export.test.js |
 | `handle:app:getVersion` | the app version string | none | getAppVersion | unpinned |
 | `handle:diagnostics:get` | system diagnostics plus warning, summary and whether a missing CLI is the cause | none | collectSystemDiagnostics, diagWarning, diagSummary | unpinned |
 | `handle:tools:check` | which external tools are installed, empty on failure | tool cache | checkTools | tool-gate.test.js |
@@ -122,7 +122,6 @@
 
 ### Hazards
 - `handle:dialog:selectDirectory` rides the injected showOpenDialog seam: on the web host that is a browser prompt whose answer counts only if it names a directory on the host.
-- `handle:update:check`, `handle:update:info` and `handle:update:releases` are desktop-only in effect: web-host stubs checkForUpdate and answers null for the caches.
 - `handle:tools:check` swallows a probe failure into an empty result, so an empty list does not prove no tools are installed.
 
 ## Libraries: templates, prompts, agents, skills, exec defs, notifications — handle:templates:list … handle:session:reveal
@@ -475,7 +474,7 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `handle:session:exportMarkdown` | writes an agent seat's transcript as markdown to a path chosen in a save dialog | file on disk | showSaveDialog, jsonlToMarkdown | unpinned |
+| `handle:session:exportMarkdown` | writes an agent seat's transcript as markdown to a path chosen in a save dialog, or on the web host hands it to the page as a download | file on disk | showSaveDialog, browserDownload, exportMarkdown | web-update-export.test.js |
 | `on:session:context-menu` | pops the session row menu (a scratch clone's row gets only Cancel clone); items answer on session:context-action or edit prompt refs in place | sessions.json prompt refs | popupMenu, persistence.setPromptRefs, movePeerItem, moveWorkspaceItem | session-move.test.js api-shim.test.js ipc-scratch-cancel.test.js ipc-workspace-trio.test.js |
 | `on:peer:context-menu` | pops a far seat's menu; each item answers on peer:context-action | none | popupMenu | session-move.test.js |
 | `deployTargetFor` | the ssh host, port and deploy folder for a peer, or null without an ssh host | ui-settings peers (read) | resolveDeployFolder, getPeerManager | unpinned |
@@ -489,7 +488,7 @@
 
 ### Hazards
 - A desktop `openInTerminal` behind `on:session:context-menu` that uses exec instead of execFile with an argv routes an agent-supplied cwd through /bin/sh, where $(...) runs.
-- `handle:session:exportMarkdown` writes wherever the save dialog answers; on the web host that is the exports dir, not the operator's desktop.
+- `handle:session:exportMarkdown` on the web host writes the node's exports dir and leaves the file there after the page has downloaded it; its reply must not carry that path.
 
 ## Confirm dialogs — handle:dialog:confirmPeerRestart … handle:dialog:confirmKill
 
