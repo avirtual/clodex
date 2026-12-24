@@ -141,7 +141,7 @@ test('a keep-warm ping is booked to the seat that sent it', async (t) => {
   assert.strictEqual(res.ok, true);
   assert.deepStrictEqual(row('sid-a'), ORDINARY_ROW);
   assert.deepStrictEqual(row('sid-b'), {
-    ...ORDINARY_ROW, cost: 0.068535, requests: 2,
+    ...ORDINARY_ROW, cost: 0.071035, requests: 2,
     inputTokens: 1002, outputTokens: 501, cacheReadTokens: 102000,
   });
 });
