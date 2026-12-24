@@ -489,7 +489,7 @@ function createSuiteClient({
       team: ctx.team, ticket: ctx.ticket, seat: ctx.seat,
       snap: snap.snap, treeHash: snap.treeHash, indexTree: snap.indexTree, sha: snap.head,
       branch: snap.branch, trunk: snap.trunk, refs: snap.refs, candidates: snap.candidates,
-      files, flags, env, setup, timeoutMs: ctx.timeoutMs, full,
+      files, flags, env: takenEnv(env, info.body.jobEnv), setup, timeoutMs: ctx.timeoutMs, full,
       ...(ctx.box ? { isolation: 'container' } : {}),
       ...(ctx.boxDef ? { box: ctx.boxDef } : {}),
       ...(ctx.shares.length ? { shares: ctx.shares } : {}),
@@ -1580,6 +1580,7 @@ const HAND_KILL_MS = 2 * 60 * 1000;
 const handSlackMs = (tr) => Math.max((tr && tr.setup && tr.setup.timeoutMs) || 0, HAND_SETUP_MS) + HAND_KILL_MS;
 const handExecSlackMs = (tr) => handSlackMs(tr) + HAND_KILL_MS;
 const FLAG_KEYS = ['CLODEX_TEST_LOCK', 'CLODEX_TEST_SLOW_ADVISORY'];
+const MERGE_ENV_KEYS = ['CLODEX_MERGE_SHA', 'CLODEX_MERGE_BASE'];
 const JOB_ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
 const JOB_ENV_BASE_KEYS = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'ELECTRON_RUN_AS_NODE', 'GIT_CEILING_DIRECTORIES'];
 const PHASE_ENV_KEYS = { hand: 'handEnv', verify: 'verifyEnv', 'post-merge': 'mergeEnv' };
@@ -1588,6 +1589,16 @@ function jobEnvRefusal(k, v) {
   if (!JOB_ENV_NAME_RE.test(k) || JOB_ENV_BASE_KEYS.includes(k) || k.startsWith('CLODEX_')) return `env key not allowed: ${k}`;
   if (typeof v !== 'string' || v.length > 1000 || v.includes('\0')) return `bad env value: ${k}`;
   return null;
+}
+
+function takenEnv(env, offered) {
+  const taken = Array.isArray(offered) ? offered : [];
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !MERGE_ENV_KEYS.includes(k) || taken.includes(k)));
+}
+
+function mergeRunEnv(tested) {
+  const shas = [tested && tested.sha, tested && tested.base];
+  return shas.every((s) => /^[0-9a-f]{40}$/.test(String(s))) ? Object.fromEntries(MERGE_ENV_KEYS.map((k, i) => [k, shas[i]])) : {};
 }
 
 function phaseEnv(tr, kind) {
@@ -1844,4 +1855,4 @@ function createChannelHost({
   };
 }
 
-module.exports = { createSuiteClient, createChannelHost, laneOf, LANE_BUSY, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };
+module.exports = { createSuiteClient, createChannelHost, laneOf, LANE_BUSY, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, MERGE_ENV_KEYS, mergeRunEnv, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };

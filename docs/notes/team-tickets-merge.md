@@ -47,3 +47,13 @@ Everything it needs comes from the row's `mergeCandidate`, so a restart between 
 green run and the publish, or before the close-out, can call it with the ids alone.
 A refused publish is still checked for the tested sha on the target: a commit made
 right after the fast-forward answers `head-mismatch` with the merge landed.
+
+## _requeueOneWaiting
+
+A `testing-candidate` row never reaches the arms below it: they read "the branch is
+on the target" as a merge with no result, and offer a revert of one that passed.
+
+## _sweepMergeCandidates
+
+The suite lock is no sign of life here: a candidate suite is its own process group
+and outlives the Clodex that started it. The owner file names the Clodex process.

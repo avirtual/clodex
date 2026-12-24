@@ -14,3 +14,8 @@ Recency (`staler`) ranks above most free slots because an `exclusive` job takes 
 
 ## PROBE_SETTLE_MS
 Equals suite-runner.js `NAMED_BOX_WAIT_MS`: a runner answers `probing` after that wait while its probe keeps running and caches, so a re-ask this much later finds the settled state.
+
+## takenEnv
+
+A runner from before `jobEnv` refuses the whole job over a `CLODEX_` name, which
+would send every merge suite home until that runner is updated.
