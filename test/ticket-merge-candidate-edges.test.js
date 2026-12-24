@@ -1,0 +1,190 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+
+const { git, holdOf, LANDED, ACCEPT, trunkBranch, addMergeTicket } = require('./lib/ticket-auto-merge-fixture');
+const fixture = require('./lib/merge-candidate-fixture');
+const { testMergeHold } = require('./lib/merge-hold-fixture');
+const { ticketStep } = require('../ticket-step');
+const realGit = require('../git-worktree');
+
+const candidateFixture = (suites, over = {}) => fixture.candidateFixture(suites, { ...over, ticketOver: { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined, ...over.ticketOver } });
+
+const verb = async (c, sub, { id = 't1', body = '' } = {}) => {
+  const { m, team } = c.f;
+  const said = [];
+  const say = (t) => said.push(t);
+  const fn = { reject: '_taskReject', respec: '_taskRespec', cancel: '_taskCancel', accept: '_taskAccept', retry: '_taskRetry' }[sub];
+  await m[fn](m.sessions.get('lead'), team, { type: 'task', sub, id, body }, say, say);
+  return said.join('\n');
+};
+const stepOf = (c, id = 't1') => ticketStep(c.f.tstore.load(c.f.team.root).find((t) => t.id === id), null, null, Date.now()).text.replace(/ \([^()]*\)$/, '');
+const ownerFiles = (c) => { const d = `${c.repo.dir}/.git/clodex/merge-candidates`; return fs.existsSync(d) ? fs.readdirSync(d) : []; };
+const nothingLeft = (c) => {
+  const row = c.f.one();
+  assert.deepStrictEqual([c.f.masterHead(), c.published.length, holdOf(c.repo), c.f.landed().length, c.f.esc().length], [c.before, 0, null, 0, 0]);
+  assert.deepStrictEqual([row.mergeWaiting, row.mergeCandidate, row.mergeError, row.closedOut], [undefined, undefined, undefined, undefined]);
+  assert.deepStrictEqual([c.scratch(), ownerFiles(c)], [[1, 0], []]);
+};
+const REDS = ['the merge broke this', 'and this one too'];
+
+for (const [sub, body, state, over] of [
+  ['reject', 'not yet', 'open'],
+  ['respec', 'Do the other thing\nwith care', 'open'],
+  ['cancel', 'not wanted', 'cancelled'],
+  ['cancel', 'a promotion', 'cancelled', { ticketOver: { promotion: { staging: 'staging' } } }],
+]) {
+  test(`t3024: _stopVerifySuite — task ${sub}${over ? ' of a promotion' : ''} during the candidate suite kills the run and leaves nothing merged, nothing behind and no escalation`, async () => {
+    let said = null;
+    const c = candidateFixture(['hang'], { ...over, extraDeps: { ticketSuiteTimeoutMs: 5000 }, during: (x) => setImmediate(() => { said = verb(x, sub, { body }); }) });
+    const real = c.f.m._runCandidateSuite;
+    let suite = null;
+    c.f.m._runCandidateSuite = async function run(...a) { const r = await real.apply(this, a); suite = r.suite; return r; };
+    await c.run();
+    assert.strictEqual(suite.cancelled, sub === 'cancel' ? 'cancelled' : 'rejected', 'the run was stopped, it did not end by itself');
+    assert.match(await said, /the test of its merge was stopped and nothing was merged/);
+    assert.deepStrictEqual([c.f.one().state, c.candidateRuns().length], [state, 1]);
+    nothingLeft(c);
+    if (sub === 'respec') {
+      assert.deepStrictEqual([c.f.one().spec, c.f.one().title, c.f.one().respecs.length, c.f.one().reworkRound], [body, 'Do the other thing', 1, 1]);
+      assert.ok(c.f.gated.some((g) => g.target === 'team-hand' && g.body.includes(body)), 'the hand got the new spec');
+    }
+  });
+}
+
+test('t3024: _testMergeCandidate — a reject while the would-be merge is built starts no suite', async () => {
+  let c = null;
+  c = candidateFixture(['green'], { gitOver: { buildMergeCandidate: async (o) => { const r = await realGit.buildMergeCandidate(o); await verb(c, 'reject', { body: 'no' }); return r; } } });
+  await c.run();
+  assert.deepStrictEqual([c.runs.length, c.f.one().state], [0, 'open']);
+  nothingLeft(c);
+});
+
+test('t3024: _mergeThroughCandidate — a reject before the build leaves an open row unstamped', async () => {
+  let c = null;
+  c = candidateFixture(['green']);
+  c.f.m._candidateRunElsewhere = async () => { await verb(c, 'reject', { body: 'no' }); return false; };
+  await c.run();
+  assert.deepStrictEqual([c.built.length, c.f.one().state], [0, 'open']);
+  nothingLeft(c);
+});
+
+test('t3024: _suiteVeto — task accept during the candidate suite is refused, and the merge goes on to land', async () => {
+  let said = null;
+  const c = candidateFixture(['green'], { during: (x) => { said = verb(x, 'accept'); } });
+  await c.run();
+  assert.match(await said, /ticket t1 NOT accepted — its merge is being tested/);
+  assert.deepStrictEqual([c.f.masterHead(), c.f.one().closedOut, c.f.one().acceptedBy], [c.built[0].sha, true, 'ticket-loop']);
+});
+
+test('t3024: candidatePublishing — cancel and respec are refused while the tested merge is published', async () => {
+  const said = [];
+  let c = null;
+  c = candidateFixture(['green'], { gitOver: { publishMergeCandidate: async (o) => {
+    for (const sub of ['cancel', 'respec']) said.push(await verb(c, sub, { body: 'too late' }));
+    return realGit.publishMergeCandidate(o);
+  } } });
+  await c.run();
+  assert.deepStrictEqual(said.map((s) => /is being published now/.test(s)), [true, true], said.join('\n'));
+  assert.deepStrictEqual([c.f.masterHead(), c.f.one().closedOut, c.f.one().respecs], [c.built[0].sha, true, undefined]);
+});
+
+test('t3024: _autoMergeTicket — a stopped run does not clear the queue stamp of a later accepted round', async () => {
+  const c = candidateFixture(['green'], { during: async (x) => {
+    verb(x, 'reject', { body: 'again' });
+    x.f.tstore.save(x.f.team.root, [{ ...x.f.one(), state: 'done', verdict: 'ACCEPT', reviewRound: 2, mergeWaiting: 'queued' }]);
+  } });
+  await c.run();
+  assert.deepStrictEqual([c.f.masterHead(), c.f.one().mergeWaiting], [c.before, 'queued']);
+});
+
+test('t3024: _retryMerge — at the rebuild cap the lead gets the cap, the base and the tip, and task retry starts the count again', async () => {
+  const c = candidateFixture(['green'], { during: (x, n) => { if (n < 8) x.operatorCommit(`hotfix-${n}.txt`); } });
+  await c.run();
+  const { body } = c.f.esc()[0];
+  const last = c.built[3];
+  for (const part of ['3 rebuilds is its limit', last.base.slice(0, 12), last.tip.slice(0, 12), 'The ACCEPT stands', '[agent:task retry t1]']) assert.ok(body.includes(part), `${part}\n${body}`);
+  assert.deepStrictEqual([c.built.length, c.f.esc().length, c.f.one().state, c.f.one().verdict, stepOf(c)], [4, 1, 'done', 'ACCEPT', 'stopped: needs the lead']);
+  assert.match(await verb(c, 'retry'), /the merge of tl-1 is queued again/);
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().closedOut, c.f.one().mergeError, c.f.esc().length], [8, (c.built[7] || {}).sha, true, undefined, 1]);
+});
+
+for (const [what, suite, over] of [['no totals line', 'crash'], ['zero tests', 'zero'], ['a timeout', 'hang', { extraDeps: { ticketSuiteTimeoutMs: 1500 } }]]) {
+  test(`t3024: _retryMerge — a candidate run with ${what} is escalated once and never published, and task retry runs it again`, async () => {
+    const c = candidateFixture([suite, 'green'], over);
+    await c.run();
+    assert.deepStrictEqual([c.published.length, c.f.masterHead(), c.f.esc().length, c.f.one().mergeError], [0, c.before, 1, 'candidate-undecided']);
+    assert.ok(c.f.esc()[0].body.includes('To run this step again: [agent:task retry t1]'));
+    await verb(c, 'retry');
+    await c.f.m._mergeChain;
+    assert.deepStrictEqual([c.candidateRuns().length, c.f.masterHead(), c.f.one().closedOut, c.f.esc().length], [2, c.built[1].sha, true, 1]);
+  });
+}
+
+test('t3024: _taskRetry — a merge step the candidate lane does not offer for retry is still refused', async () => {
+  const c = candidateFixture(['green'], { during: (x) => fs.writeFileSync(`${x.repo.dir}/base.txt`, 'edited\n') });
+  await c.run();
+  assert.strictEqual(c.f.one().mergeError, 'dirty', 'ENTER: stopped at another step');
+  assert.match(await verb(c, 'retry'), /a step task retry does not re-run/);
+  assert.deepStrictEqual([c.built.length, c.f.one().mergeWaiting], [1, undefined]);
+});
+
+test('t3024: a trunk under a merge hold is neither built on nor tested; the ticket says whose merge it waits on and merges once the hold ends', async () => {
+  const other = testMergeHold();
+  const c = candidateFixture(['green']);
+  const key = await other.keyFor(c.repo.dir, 'master');
+  assert.strictEqual(other.claim(key, { ticket: 't9', team: 'other' }, 60000).ok, true);
+  await c.run();
+  assert.deepStrictEqual([c.built.length, c.runs.length, c.f.one().mergeWaiting], [0, 0, 'trunk-held']);
+  assert.match(stepOf(c), /^accepted: waiting on t9( of team other)?'s unverified merge$/);
+  other.release(key, { how: 'override' });
+  await c.retries.drain();
+  assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().closedOut], [1, (c.built[0] || {}).sha, true]);
+});
+
+for (const [known, hand] of [[REDS, false], [REDS.slice(0, 1), true]]) {
+  test(`t3024: _sendBackBySuite — a red whose tests ${hand ? 'include one new to' : 'all failed before on'} the trunk goes ${hand ? 'back to the hand' : 'to the lead as trunk-red, not to the hand'}, and holds nothing`, async () => {
+    const c = candidateFixture(['red']);
+    const holds = testMergeHold();
+    const key = await holds.keyFor(c.repo.dir, 'master');
+    fs.mkdirSync(`${c.repo.dir}/.git/clodex/merge-holds`, { recursive: true });
+    assert.strictEqual(holds.recordResult(key, { merge: { team: 'team', ticket: 't8' }, by: 'x', result: { sha: c.before, at: 1, failing: known } }).ok, true);
+    await c.run();
+    const row = c.f.one();
+    assert.deepStrictEqual([c.candidateRuns().length, c.f.masterHead(), holdOf(c.repo), row.state, row.sentBackBy, row.mergeError, c.f.esc().length],
+      hand ? [2, c.before, null, 'open', 'suite', undefined, 0] : [2, c.before, null, 'done', undefined, 'trunk-red', 1]);
+    if (!hand) assert.ok(REDS.every((n) => c.f.esc()[0].body.includes(n)) && c.f.esc()[0].body.includes('[agent:task retry t1]'), c.f.esc()[0].body);
+  });
+}
+
+test('t3024: _stampMergeAhead — while a candidate is tested, each accepted ticket behind it names the one ahead of it', async () => {
+  const seen = [];
+  const c = candidateFixture(['green'], { during: (x, n) => {
+    if (n === 1) seen.push(stepOf(x, 't1'), stepOf(x, 't2'), stepOf(x, 't3'), x.f.m._taskListText(x.f.team, 'done', Date.now()), x.f.m.inFlightMerges().join('\n'));
+  } });
+  for (const n of [2, 3]) { trunkBranch(c.repo, n); addMergeTicket(c.f, c.repo, `t${n}`, `tl-${n}`, { mergeWaiting: 'queued' }); }
+  for (const id of ['t1', 't2']) c.f.m._queueAutoMerge(c.f.team, id, LANDED, ACCEPT);
+  await c.f.m._queueAutoMerge(c.f.team, 't3', LANDED, ACCEPT);
+  assert.deepStrictEqual(seen.slice(0, 3), ['accepted: testing its merge', "accepted: waiting on t1's merge", "accepted: waiting on t2's merge"]);
+  assert.match(seen[3], /^t2 .*\(merge waiting: queued behind t1\)/m);
+  assert.match(seen[3], /^t3 .*\(merge waiting: queued behind t2\)/m);
+  assert.doesNotMatch(`${seen[3]}\n${seen[4]}`, /post-merge/);
+  assert.deepStrictEqual([c.f.landed().length, c.f.tstore.load(c.f.team.root).filter((t) => t.mergeWaitingHold || t.mergeWaiting)], [3, []]);
+});
+
+test('t3024: a merge another team on the same root publishes during the run is not published over: trunk-moved, then tested again on top of it', async () => {
+  let theirs = null;
+  const c = candidateFixture(['green'], { during: (x, n) => {
+    if (n !== 1) return;
+    git(x.repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t7: of another team', 'tl-2']);
+    theirs = x.f.masterHead();
+  } });
+  trunkBranch(c.repo, 2);
+  await c.run();
+  assert.deepStrictEqual(c.built.map((b) => b.base), [c.before, theirs]);
+  assert.deepStrictEqual(c.published.map((p) => [p.base, p.trunk]), [[c.before, theirs], [theirs, theirs]], 'the first publish found the other merge');
+  assert.deepStrictEqual(git(c.repo.dir, ['log', '--first-parent', '--format=%H', '-2', 'master']).split('\n'), [c.built[1].sha, theirs]);
+});
