@@ -1217,9 +1217,11 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   TTL). `route` is an opaque handle, `provenance` is `announce` (a dialer's
   POST) or `hello` (a peer this node dials). Two routes to one installation
   stay two rows; box counts are never summed.
-- **Not an access boundary.** The per-peer list decides who is shown the
-  offer. A dialer's `origin` and `from` are self-asserted, so the list is a
-  display filter, not authorisation. Both routes ride the operator token; a
+- **Not an access boundary for a node that dials in.** The per-peer list decides
+  who is shown the offer. A dialer's `origin` and `from` are self-asserted, so
+  for a dialer the list is a display filter, not authorisation. Under scope
+  `run` the same list is a grant for the peers this node dials, matched by row
+  label (**Run scope**, below). Both routes ride the operator token; a
   suite-scoped token gets the scoped 403 on both and its hello never carries
   `offers`.
 - **Run scope.** `runGrant(offer, peerName, now)` (box-offer.js) answers

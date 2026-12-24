@@ -168,7 +168,7 @@ copies. Create and role-add copy the role's stock template to
 `templates/<role>.json` in the team dir and point the role at it, so a team edits
 its own file; the library copy is what the NEXT team starts from. The role's
 stock system prompt is copied the same way, to `prompts/system/<role>.md`. Both
-copies are the team's fork and stop receiving upstream fixes; A team that wants
+copies are the team's fork and stop receiving upstream fixes. A team that wants
 the library's current version first repoints the role at a stem the library
 holds, then deletes its copy (from the Prompts drawer's Team group for a
 prompt). Without the repoint the role still names its own stem (`hand`), which
@@ -2187,8 +2187,7 @@ on an unknown option but ignores an unknown settings key.
 except a `role-set` carrying only `account:` (or, for the reviewer, `effort:`
 and `account:`), so a team you meant to run solo still
 carries a reviewer definition — harmless, and the roster renders it as not
-addressable until a seat exists. The account is the one carve-out because the
-reviewer's seats are the ephemeral ones the field exists for: a patch that names
+addressable until a seat exists. Those are the only carve-outs: a patch naming
 any other key still bounces, and so does an `account:` that rides in beside a
 brief. `cwd:` names a
 directory that must already exist under the root; Clodex never creates it.

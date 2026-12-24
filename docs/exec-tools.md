@@ -446,7 +446,7 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
 
 ## Known v1 limitations / growth path
 
-- **Invoker identity is self-supplied for monitor and team.** Those tools take
+- **Invoker identity is self-supplied for the team tool's read actions.** Those tools take
   the agent's own `agent` name. The runner passes the invoking seat as
   `CLODEX_SEAT` to every argv exec child: `clodex-monitor` and
   `clodex-team`'s `retire` refuse an `agent` that differs from it, the team
