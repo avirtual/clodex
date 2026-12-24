@@ -148,12 +148,8 @@ is minted lazily, so the edge can arrive well after the keystroke.
   scanner): a line inside a ```/~~~ fence is literal text at every level of
   `_extractIntents` — no intent parse, no body boundary, no near-miss
   bounce. Line-anchored fences only (inline backticks were already safe —
-  mid-line never fires; a backtick run whose info string holds a backtick, such as ```` ```bash``` is ````, is an inline span and opens nothing). A fence may follow
-  the decorators cleanLine strips, a list marker (`- `, `1. `) or an intent
-  head (`[agent:dm bob] ```js` fires the dm with the fence as its body); the
-  closer must match the opener's char and length. Unclosed fences run to end
-  of turn and, when they hid an intent-shaped line, the seat gets one
-  `[agent:intent]` notice naming the opener. The PTY scan path (`_scanPtyOutput`,
+  mid-line never fires; a backtick run whose info string holds a backtick, such as ```` ```bash``` is ````, is an inline span and opens nothing). A fence may follow the decorators cleanLine strips, a list marker (`- `, `1. `) or an intent head (`[agent:dm bob] ```js` fires the dm with the fence as its body); the closer must match the opener's char and length.
+  Unclosed fences run to end of turn and, when they hid an intent-shaped line, the seat gets one `[agent:intent]` notice naming the opener. The PTY scan path (`_scanPtyOutput`,
   bash panes) is deliberately fence-BLIND: fence state over an unbounded
   terminal stream would let one `cat`ed markdown file disable intent
   scanning for the pane's life.
