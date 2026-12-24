@@ -6,15 +6,17 @@ const fsReal = require('node:fs');
 const pathReal = require('node:path');
 
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { aheadTests } = require('./lib/run-ahead');
 const {
   git, mkRepo, commitOnBranch, mkMerge, ACCEPT, LANDED, holdFile, holdOf, leadAccept, WAITING, bootLoop,
   stepRetry, addMergeTicket, boxMergeClient, hostHoldFor, waitings, plantRunner, mergeSubjects, trunkBranch,
   heldFixture, deadHoldBoot, leadVerb, history, holdNotes, twoTeams,
 } = require('./lib/ticket-auto-merge-fixture');
 
+const ahead = aheadTests(3);
 const branchList = (repo) => git(repo.dir, ['branch', '--format=%(refname:short)']).split('\n').sort();
 
-test('t2944: _taskVerifyLanded, _reverifyHold, _runHoldVerify — task verify on a held landed merge runs the suite on master as it stands, merges nothing, and a green ends the hold, closes the ticket and starts the waiting merge', async () => {
+test('t2944: _taskVerifyLanded, _reverifyHold, _runHoldVerify — task verify on a held landed merge runs the suite on master as it stands, merges nothing, and a green ends the hold, closes the ticket and starts the waiting merge', ahead(async () => {
   const { repo, f, r, sha, park } = await heldFixture();
   await park();
   plantRunner(repo, 'green');
@@ -33,9 +35,9 @@ test('t2944: _taskVerifyLanded, _reverifyHold, _runHoldVerify — task verify on
   const [line] = history(repo);
   assert.deepStrictEqual([line.how, line.by, line.ticket, line.tip, line.reason, line.merges], ['green', 'lead', 't1', sha, null, [sha]]);
   assert.deepStrictEqual([f.esc().length, holdOf(repo), r.scheduled.length], [1, null, 1]);
-});
+}));
 
-test('t2944: task verify home runs the suite on this host though the team has a runner, and records the reason', async () => {
+test('t2944: task verify home runs the suite on this host though the team has a runner, and records the reason', ahead(async () => {
   const { repo, f, sha } = await heldFixture({}, []);
   plantRunner(repo, 'green');
   const posts = [];
@@ -63,9 +65,9 @@ test('t2944: task verify home runs the suite on this host though the team has a 
   routed.f.team.dir = f.team.dir;
   assert.match((await leadVerb(routed.f, 'verify'))[0], /\(routed\); nothing is merged again/);
   assert.deepStrictEqual([posts.length, holdOf(routed.repo)], [1, null], 'and without home the runner decides');
-});
+}));
 
-test('t2944: a home verify that does not decide keeps its reason in the record\'s runs', async () => {
+test('t2944: a home verify that does not decide keeps its reason in the record\'s runs', ahead(async () => {
   const { repo, f, sha } = await heldFixture({}, []);
   await leadVerb(f, 'verify', { home: true, body: 'the runner is down' });
   assert.deepStrictEqual(holdOf(repo).runs.map((r) => [r.trigger, r.by, r.tested, r.code, r.reason]), [
@@ -73,10 +75,10 @@ test('t2944: a home verify that does not decide keeps its reason in the record\'
   ]);
   assert.deepStrictEqual([f.masterHead(), holdOf(repo).state, f.one().mergeError, f.esc().length], [sha, 'unverified', 'unverified', 2]);
   assert.match(f.esc()[1].body, /ran the suite \(merge, home\): undecided, no-totals; ran the suite \(verify-home, home\): undecided, no-totals\. Nothing was reverted/);
-});
+}));
 
 for (const [verb, body] of [['verify', ''], ['unhold', 'I reverted it']]) {
-  test(`t2944: _settleHeldMerge, _mergeFate — after a manual revert the hold stays; task ${verb} ends it, says the merge is gone, and closes nothing out`, async () => {
+  test(`t2944: _settleHeldMerge, _mergeFate — after a manual revert the hold stays; task ${verb} ends it, says the merge is gone, and closes nothing out`, ahead(async () => {
     const { repo, f, sha } = await heldFixture({}, []);
     git(repo.dir, ['revert', '--no-edit', '-m', '1', sha]);
     const revert = f.masterHead();
@@ -97,10 +99,10 @@ for (const [verb, body] of [['verify', ''], ['unhold', 'I reverted it']]) {
     const reply = await leadAccept(f);
     assert.match(reply, /MERGE FAILED at "reverted", and an ancestor test cannot tell a merge that still stands from one that was reverted/);
     assert.deepStrictEqual(branchList(repo), ['master', 'tl-1']);
-  });
+  }));
 }
 
-test('t2944: a green over an older tip does not end the hold: a commit that lands during the verify leaves it unverified, closes nothing and starts nothing', async () => {
+test('t2944: a green over an older tip does not end the hold: a commit that lands during the verify leaves it unverified, closes nothing and starts nothing', ahead(async () => {
   const { repo, f, sha, park } = await heldFixture();
   await park();
   plantRunner(repo, 'greenMoves');
@@ -111,9 +113,9 @@ test('t2944: a green over an older tip does not end the hold: a commit that land
   assert.deepStrictEqual([state, cause.code, cause.headWas, cause.headIs, runs[1].outcome], ['unverified', 'head-moved', sha, top, 'green']);
   assert.deepStrictEqual([f.landed().length, f.one().closedOut, f.one('t2').mergeWaiting, mergeSubjects(repo)], [0, undefined, 'trunk-held', ['Merge t1']]);
   assert.match(f.esc()[1].body, /so the green result describes a tree that is not this merge and was discarded/);
-});
+}));
 
-test('t2944: a red verify reverts only when master is that one merge; a commit on top keeps it', async () => {
+test('t2944: a red verify reverts only when master is that one merge; a commit on top keeps it', ahead(async () => {
   const one = await heldFixture({}, []);
   plantRunner(one.repo, 'red');
   await leadVerb(one.f, 'verify');
@@ -125,9 +127,9 @@ test('t2944: a red verify reverts only when master is that one merge; a commit o
   plantRunner(two.repo, 'red');
   await leadVerb(two.f, 'verify');
   assert.deepStrictEqual([two.f.masterHead(), holdOf(two.repo).state, holdOf(two.repo).cause.code], [top, 'unverified', 'red-reverify']);
-});
+}));
 
-test('t2944: _suiteVeto, _acceptHold — accept is refused while the record names the ticket, and takes the ordinary merged path once the hold is gone', async () => {
+test('t2944: _suiteVeto, _acceptHold — accept is refused while the record names the ticket, and takes the ordinary merged path once the hold is gone', ahead(async () => {
   const { repo, f, sha, file } = await heldFixture({}, []);
   const bytes = fsReal.readFileSync(file, 'utf8');
   assert.strictEqual(await leadAccept(f), `ticket t1 NOT accepted — its merge ${sha.slice(0, 12)} is on master and unverified, and master is held. `
@@ -145,9 +147,9 @@ test('t2944: _suiteVeto, _acceptHold — accept is refused while the record name
   fsReal.unlinkSync(gone.file);
   assert.match(await leadAccept(gone.f), /MERGE FAILED at "reverted"/);
   assert.deepStrictEqual(branchList(gone.repo), ['master', 'tl-1'], 'a merge that was reverted by hand is not torn down as landed');
-});
+}));
 
-test('t2944: _taskUnhold, _heldWaiters — ends the hold without a run: who, when, the tip and the reason are recorded, the ticket closes as not verified, and the waiting merge starts', async () => {
+test('t2944: _taskUnhold, _heldWaiters — ends the hold without a run: who, when, the tip and the reason are recorded, the ticket closes as not verified, and the waiting merge starts', ahead(async () => {
   const { repo, f, sha, park } = await heldFixture();
   await park();
   plantRunner(repo, 'green');
@@ -167,9 +169,9 @@ test('t2944: _taskUnhold, _heldWaiters — ends the hold without a run: who, whe
   assert.ok(first.body.includes(`NOT verified: lead ended the hold at ${sha.slice(0, 12)} — "ran it by hand: `), first.body);
   assert.match(first.body, /\nReview rounds: 1\.\n/);
   assert.doesNotMatch(first.body, /Suite on master after the merge|\n\[agent:task cancel/);
-});
+}));
 
-test('t2944: _heldTrunkOf — verify and unhold refuse what they may not do, and leave the record as it is', async () => {
+test('t2944: _heldTrunkOf — verify and unhold refuse what they may not do, and leave the record as it is', ahead(async () => {
   const { repo, f, file } = await heldFixture();
   const bytes = fsReal.readFileSync(file, 'utf8');
   trunkBranch(repo, 9);
@@ -192,9 +194,9 @@ test('t2944: _heldTrunkOf — verify and unhold refuse what they may not do, and
   fsReal.unlinkSync(file);
   assert.deepStrictEqual(await leadVerb(f, 'unhold', { body: 'why' }), ['error: master is not held — nothing to end']);
   assert.match((await leadVerb(f, 'verify'))[0], /^error: ticket t1 is done — only a ticket held at "verify: box" can be re-verified; master is not held, so there is no landed merge to verify either$/);
-});
+}));
 
-test('t2944: _holdRunning — while a verify runs, a second verify, an unhold and an accept are refused and the run goes on', async () => {
+test('t2944: _holdRunning — while a verify runs, a second verify, an unhold and an accept are refused and the run goes on', ahead(async () => {
   const { repo, f } = await heldFixture({}, []);
   plantRunner(repo, 'green');
   const real = f.m._runTicketSuite.bind(f.m);
@@ -220,9 +222,9 @@ test('t2944: _holdRunning — while a verify runs, a second verify, an unhold an
   assert.match(during[2], /being verified right now/, 'also when the wall clock has passed the deadline, as after a sleep');
   assert.match(during[3], /^ticket t1 NOT accepted/);
   assert.deepStrictEqual([holdOf(repo), f.landed().length], [null, 1]);
-});
+}));
 
-test('t2944: a second verify while the first waits its turn, one under a waiting restart, and one on a checkout that is not a clean master start nothing', async () => {
+test('t2944: a second verify while the first waits its turn, one under a waiting restart, and one on a checkout that is not a clean master start nothing', ahead(async () => {
   const { repo, f, sha } = await heldFixture({}, []);
   let open = null;
   f.m._onMergeChain({ team: 'team', ticketId: 't8' }, 'another merge', () => new Promise((res) => { open = res; }));
@@ -247,9 +249,9 @@ test('t2944: a second verify while the first waits its turn, one under a waiting
   assert.deepStrictEqual(await leadVerb(f, 'verify'), ['error: a restart is waiting on this host, so ask again after it; nothing was started']);
   hold.onWaitEvent({ phase: 'dropped' });
   assert.deepStrictEqual([holdOf(repo).state, holdOf(repo).runs.length], ['unverified', 1]);
-});
+}));
 
-test('t2944: a record that cannot be read is not verified away; unhold by the lead of a ticket bound for that branch ends it, recorded', async () => {
+test('t2944: a record that cannot be read is not verified away; unhold by the lead of a ticket bound for that branch ends it, recorded', ahead(async () => {
   const { repo, f, r } = deadHoldBoot();
   fsReal.mkdirSync(pathReal.dirname(holdFile(repo)), { recursive: true });
   fsReal.writeFileSync(holdFile(repo), '{"v":1,"sta');
@@ -270,9 +272,9 @@ test('t2944: a record that cannot be read is not verified away; unhold by the le
   assert.deepStrictEqual([holdOf(torn.repo), torn.f.one().mergeError], [null, 'unverified']);
   await leadAccept(torn.f);
   assert.deepStrictEqual([torn.f.one().closedOut, branchList(torn.repo)], [true, ['master']]);
-});
+}));
 
-test('t2944: a hold another host owns is never ended by verify, and by unhold only after its deadline', async () => {
+test('t2944: a hold another host owns is never ended by verify, and by unhold only after its deadline', ahead(async () => {
   const { repo, f, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting: 'merging' }, over: { hostId: 'box-id' } });
   const key = await plant();
   const { deadline } = holdOf(repo).owner;
@@ -287,9 +289,9 @@ test('t2944: a hold another host owns is never ended by verify, and by unhold on
   assert.strictEqual(holdOf(repo).state, 'verifying');
   assert.match((await leadVerb(f, 'unhold', { body: 'the box is gone' }))[0], /^master is no longer held \(was: crash, .*Settled: t1 closed out\./);
   assert.deepStrictEqual([holdOf(repo), f.one().closedOut, 'mergeWaiting' in f.one()], [null, true, false]);
-});
+}));
 
-test('t2944: a hold left by a stopped process of this host is verified without a relaunch, and a claim that never landed settles nothing: its own merge starts', async () => {
+test('t2944: a hold left by a stopped process of this host is verified without a relaunch, and a claim that never landed settles nothing: its own merge starts', ahead(async () => {
   const cut = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting: 'merging' } });
   await cut.plant();
   assert.match((await leadVerb(cut.f, 'verify'))[0], /re-running the post-merge suite on master/);
@@ -303,9 +305,9 @@ test('t2944: a hold left by a stopped process of this host is verified without a
   await f.m._mergeChain;
   assert.deepStrictEqual([history(repo).map((l) => [l.how, l.tip]), mergeSubjects(repo), f.landed().length, f.esc().length],
     [[['green', repo.baseSha], ['green', f.masterHead()]], ['Merge t1'], 1, 0]);
-});
+}));
 
-test('t2944: _settleHold, _tellHoldRun — the lead of a waiting team verifies the hold of another team: an undecided run tells both leads, a green settles the other ticket and starts the waiting merge', async () => {
+test('t2944: _settleHold, _tellHoldRun — the lead of a waiting team verifies the hold of another team: an undecided run tells both leads, a green settles the other ticket and starts the waiting merge', ahead(async () => {
   const teams = {};
   const { repo, f, sha } = await heldFixture({ extraDeps: { loadManifest: (n) => teams[n] } });
   const beta = { ...f.team, name: 'beta', lead: 'b-lead' };
@@ -323,9 +325,9 @@ test('t2944: _settleHold, _tellHoldRun — the lead of a waiting team verifies t
   assert.deepStrictEqual(f.landed().map((l) => [l.target, /^\[ticket (\S+)/.exec(l.body)[1]]), [['lead', 't1'], ['b-lead', 't2']]);
   assert.strictEqual(holdNotes(f)[1].body, `[merge hold] master is no longer held: green at ${sha.slice(0, 12)}. Waiting merges start now.`);
   assert.deepStrictEqual([holdNotes(f)[1].target, history(repo)[0].by], ['b-lead', 'b-lead']);
-});
+}));
 
-test('t2944: a hold whose team this Clodex does not run is verified for the lead who waits, and never touches a row with the same id', async () => {
+test('t2944: a hold whose team this Clodex does not run is verified for the lead who waits, and never touches a row with the same id', ahead(async () => {
   const { repo, f, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { state: 'open', mergeWaiting: undefined }, entry: { teamRoot: '/elsewhere' } });
   await plant();
   trunkBranch(repo, 2);
@@ -341,9 +343,9 @@ test('t2944: a hold whose team this Clodex does not run is verified for the lead
   assert.deepStrictEqual(f.one(), before, 'the row t1 of the team here is not the t1 of the hold');
   assert.deepStrictEqual([mergeSubjects(repo), f.landed().length], [['Merge t2', 'Merge t1'], 1]);
   assert.ok(f.logs.some((l) => /named t1 of team team, which this Clodex does not run/.test(l.msg)));
-});
+}));
 
-test('t2944: _leftUnverified — a ticket sent back after its merge can still end the hold, and its row is left to the rework', async () => {
+test('t2944: _leftUnverified — a ticket sent back after its merge can still end the hold, and its row is left to the rework', ahead(async () => {
   const { repo, f, sha } = await heldFixture({}, []);
   const reopen = (over) => f.tstore.save(f.team.root, f.tstore.load(f.team.root).map((t) => {
     const { mergeError, mergeHold, ...rest } = t;
@@ -357,9 +359,9 @@ test('t2944: _leftUnverified — a ticket sent back after its merge can still en
   await leadVerb(f, 'verify');
   assert.deepStrictEqual([f.one(), f.landed().length, holdOf(repo), f.masterHead(), branchList(repo)], [row, 0, null, sha, ['master', 'tl-1']]);
 
-});
+}));
 
-test('t2944: a later round of the ticket the record names, parked behind its own first merge, is not closed out when the hold ends: it merges', async () => {
+test('t2944: a later round of the ticket the record names, parked behind its own first merge, is not closed out when the hold ends: it merges', ahead(async () => {
   const again = await heldFixture({}, []);
   const tip = commitOnBranch(again.repo.dir, 'tl-1', 'rework.txt', 'round 2\n');
   again.f.tstore.save(again.f.team.root, again.f.tstore.load(again.f.team.root).map(({ mergeError, mergeHold, ...t }) => ({
@@ -372,9 +374,9 @@ test('t2944: a later round of the ticket the record names, parked behind its own
   await again.f.m._mergeChain;
   assert.deepStrictEqual([mergeSubjects(again.repo), again.f.landed().length], [['Merge t1', 'Merge t1'], 1], 'round 2 merged; the end of the hold did not close it out');
   assert.strictEqual(git(again.repo.dir, ['show', 'master:rework.txt']), 'round 2');
-});
+}));
 
-test('t2944: retry and done on a ticket whose merge is held name the verbs that apply', async () => {
+test('t2944: retry and done on a ticket whose merge is held name the verbs that apply', ahead(async () => {
   const { f, park } = await heldFixture();
   await park();
   const said = [];
@@ -385,9 +387,9 @@ test('t2944: retry and done on a ticket whose merge is held name the verbs that 
   assert.match(said[0], /This step is re-run by \[agent:task verify t1\], not by retry; \[agent:task unhold t1\] <reason> ends the hold without a run\.$/);
   assert.match(said[1], /ticket t2 is not escalated .*Its merge waits behind an unverified one: the lead's \[agent:task verify t2\] runs the suite on the trunk again, and \[agent:task unhold t2\] <reason> ends the hold without a run\./);
   assert.match(said[2], /^error: ticket t1 is done, not open\. Its merge landed and is unverified: the lead's \[agent:task verify t1\]/);
-});
+}));
 
-test('t2944: task verify on a ticket held at verify: box keeps re-entering verify, whatever holds the trunk', async () => {
+test('t2944: task verify on a ticket held at verify: box keeps re-entering verify, whatever holds the trunk', ahead(async () => {
   const { repo, f, file } = await heldFixture();
   const bytes = fsReal.readFileSync(file, 'utf8');
   f.tstore.save(f.team.root, f.tstore.load(f.team.root).map((t) => (t.id === 't2' ? { ...t, state: 'done', loopStep: 'verify', reviewRound: 1, verifyHold: { step: 'verify: box', at: 1, recovery: 'box' } } : t)));
@@ -397,9 +399,9 @@ test('t2944: task verify on a ticket held at verify: box keeps re-entering verif
   f.m._taskVerify(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'verify', id: 't2', who: null, body: '' }, (m) => said.push(m));
   assert.deepStrictEqual([said, loops, 'verifyHold' in f.one('t2')], [['ticket t2 re-verifying (was held at "verify: box")'], ['t2'], false]);
   assert.deepStrictEqual([fsReal.readFileSync(file, 'utf8') === bytes, mergeSubjects(repo)], [true, ['Merge t1']]);
-});
+}));
 
-test('t2944: boot escalates a landed merge of a row still marked waiting when an earlier boot already marked its record, and does not take it for one landed by hand', async () => {
+test('t2944: boot escalates a landed merge of a row still marked waiting when an earlier boot already marked its record, and does not take it for one landed by hand', ahead(async () => {
   for (const mergeWaiting of ['trunk-held', 'suite-in-flight']) {
     const { repo, f, plant, past } = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting } });
     const key = await plant();
@@ -407,9 +409,9 @@ test('t2944: boot escalates a landed merge of a row still marked waiting when an
     await bootLoop(f);
     assert.deepStrictEqual([f.esc().length, f.one().mergeError, 'mergeWaiting' in f.one(), holdOf(repo).state], [1, 'unverified', false, 'unverified'], mergeWaiting);
   }
-});
+}));
 
-test('t2944: _tellStaleHold — a notice that did not reach the lead is owed over the next boot, then not again', async () => {
+test('t2944: _tellStaleHold — a notice that did not reach the lead is owed over the next boot, then not again', ahead(async () => {
   const { repo, f, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { state: 'open', mergeWaiting: undefined } });
   await plant();
   const real = f.m._gatedDeliver;
@@ -420,7 +422,7 @@ test('t2944: _tellStaleHold — a notice that did not reach the lead is owed ove
   await bootLoop(f);
   await bootLoop(f);
   assert.deepStrictEqual([holdNotes(f).length, 'untold' in holdOf(repo).cause], [1, false]);
-});
+}));
 
 async function cutVerify(f, repo, ask) {
   f.m._reverifyAtBoot = async () => {};
@@ -433,7 +435,7 @@ async function cutVerify(f, repo, ask) {
   fsReal.writeFileSync(holdFile(repo), JSON.stringify({ ...record, owner: { ...record.owner, instance: 'stopped' } }));
 }
 
-test('t2944: _tellStaleHold — a re-verify cut short by an app stop is told once at boot though its row was already unverified, and the next boot says nothing', async () => {
+test('t2944: _tellStaleHold — a re-verify cut short by an app stop is told once at boot though its row was already unverified, and the next boot says nothing', ahead(async () => {
   const { repo, f, sha } = await heldFixture({ bootTeams: true }, []);
   await cutVerify(f, repo);
   assert.deepStrictEqual([f.one().mergeError, f.one().state, f.gated.length], ['unverified', 'done', 1], 'ENTER: the row still carries the first escalation');
@@ -444,9 +446,9 @@ test('t2944: _tellStaleHold — a re-verify cut short by an app stop is told onc
   assert.deepStrictEqual([record.state, record.cause.code, 'untold' in record.cause, 'asker' in record.cause], ['unverified', 'crash', false, false]);
   await bootLoop(f);
   assert.deepStrictEqual([f.gated.length, holdOf(repo), f.masterHead()], [2, record, sha]);
-});
+}));
 
-test('t2944: _tellStaleAsker — a re-verify asked by the lead of another team and cut short is told to that lead too, once it can be delivered', async () => {
+test('t2944: _tellStaleAsker — a re-verify asked by the lead of another team and cut short is told to that lead too, once it can be delivered', ahead(async () => {
   const two = twoTeams();
   const { repo, f } = await heldFixture({ extraDeps: two.extraDeps });
   const beta = two.fill(f);
@@ -468,9 +470,9 @@ test('t2944: _tellStaleAsker — a re-verify asked by the lead of another team a
   await f.m._mergeChain;
   assert.deepStrictEqual([f.gated.slice(before).map((g) => g.target), f.esc().length, 'asker' in holdOf(repo).cause], [['lead', 'b-lead'], 2, false]);
   assert.match(holdNotes(f)[0].body, /^\[ticket t2 MERGE HOLD\] the suite run you asked for on master did not end its hold: Clodex process .* \(verify, by b-lead\), so there is none\. The loop now runs the suite on master again by itself, once, and reports the result to the lead of t1; .*\. \[agent:task verify t2\] runs the suite on master as it stands/);
-});
+}));
 
-test('t2944: _currentHold — a merge that meets a re-verify cut short tells the lead of the ticket and the lead who asked, without a relaunch', async () => {
+test('t2944: _currentHold — a merge that meets a re-verify cut short tells the lead of the ticket and the lead who asked, without a relaunch', ahead(async () => {
   const two = twoTeams();
   const { repo, f } = await heldFixture({ extraDeps: two.extraDeps });
   const beta = two.fill(f);
@@ -480,9 +482,9 @@ test('t2944: _currentHold — a merge that meets a re-verify cut short tells the
   fsReal.writeFileSync(holdFile(repo), JSON.stringify({ ...cut, owner: { ...cut.owner, by: 'b-lead', forTicket: 't2' } }));
   await f.m._queueAutoMerge(beta, 't2', LANDED, ACCEPT);
   assert.deepStrictEqual([holdNotes(f).map((g) => g.target), f.esc().length, f.one('t2').mergeWaiting], [['b-lead'], 2, 'trunk-held']);
-});
+}));
 
-test('t2944: _keepUnverifiedMerge — a ticket sent back while its verify runs still gets the undecided result to its lead, and its row is left alone', async () => {
+test('t2944: _keepUnverifiedMerge — a ticket sent back while its verify runs still gets the undecided result to its lead, and its row is left alone', ahead(async () => {
   const { repo, f } = await heldFixture({}, []);
   const real = f.m._runTicketSuite.bind(f.m);
   f.m._runTicketSuite = async (...a) => {
@@ -493,17 +495,17 @@ test('t2944: _keepUnverifiedMerge — a ticket sent back while its verify runs s
   await leadVerb(f, 'verify');
   assert.deepStrictEqual([f.one().state, holdOf(repo).state, f.esc().length, holdNotes(f).map((g) => g.target)], ['open', 'unverified', 1, ['lead']]);
   assert.match(holdNotes(f)[0].body, /^\[ticket t1 MERGE HOLD\] the suite run on master did not end its hold: /);
-});
+}));
 
-test('t2944: a red verify of a merge left by a stopped process reverts it and clears the row\'s merging stamp', async () => {
+test('t2944: a red verify of a merge left by a stopped process reverts it and clears the row\'s merging stamp', ahead(async () => {
   const { repo, f, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting: 'merging' } });
   await plant();
   plantRunner(repo, 'red');
   await leadVerb(f, 'verify');
   assert.deepStrictEqual([holdOf(repo), f.one().mergeError, 'mergeWaiting' in f.one()], [null, 'suite', false]);
-});
+}));
 
-test('t2944: _runHoldVerify — a verify that waited its turn does not start under a restart armed meanwhile', async () => {
+test('t2944: _runHoldVerify — a verify that waited its turn does not start under a restart armed meanwhile', ahead(async () => {
   const { repo, f } = await heldFixture({}, []);
   let open = null;
   f.m._onMergeChain({ team: 'team', ticketId: 't8' }, 'another merge', () => new Promise((res) => { open = res; }));
@@ -517,9 +519,9 @@ test('t2944: _runHoldVerify — a verify that waited its turn does not start und
   await f.m._mergeChain;
   assert.deepStrictEqual(said.slice(1), ['error: a restart is waiting on this host, so ask again after it; nothing was started']);
   assert.deepStrictEqual([holdOf(repo).state, holdOf(repo).runs.length], ['unverified', 1]);
-});
+}));
 
-test('t2944: _takeHeldMerges — the timed check that fires while an unhold settles starts no waiting merge before the settlement is done', async () => {
+test('t2944: _takeHeldMerges — the timed check that fires while an unhold settles starts no waiting merge before the settlement is done', ahead.alone(async () => {
   const { repo, f, r, park } = await heldFixture();
   await park();
   plantRunner(repo, 'green');
@@ -537,9 +539,9 @@ test('t2944: _takeHeldMerges — the timed check that fires while an unhold sett
   await leadVerb(f, 'unhold', { body: 'ran it by hand' });
   await f.m._mergeChain;
   assert.deepStrictEqual([order, mergeSubjects(repo)], [['settled', 't2'], ['Merge t2', 'Merge t1']]);
-});
+}));
 
-test('t2944: homeRunNext, _announceHomeRun — a routed verify that falls back to this host says what each result does, to the lead of the ticket and to the lead who asked', async () => {
+test('t2944: homeRunNext, _announceHomeRun — a routed verify that falls back to this host says what each result does, to the lead of the ticket and to the lead who asked', ahead(async () => {
   const two = twoTeams();
   const { repo, f } = await heldFixture({ extraDeps: two.extraDeps });
   const beta = two.fill(f);
@@ -557,18 +559,18 @@ test('t2944: homeRunNext, _announceHomeRun — a routed verify that falls back t
     assert.ok(body.endsWith(`The full suite now runs on this host in ${repo.dir}, limit 111 min. A pass ends the hold on that branch; a failure on the merge commit itself is measured once more before a revert; `
       + `anything else, a kill at the 111 min limit included, leaves it held and comes back to you.\nDo not commit or merge anything in ${repo.dir} until the result arrives.`), body);
   }
-});
+}));
 
-test('t2944: a result discarded because HEAD moved off a commit that was not the merge does not call that commit the merge', async () => {
+test('t2944: a result discarded because HEAD moved off a commit that was not the merge does not call that commit the merge', ahead(async () => {
   const { repo, f } = await heldFixture({}, []);
   git(repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on top']);
   plantRunner(repo, 'greenMoves');
   await leadVerb(f, 'verify');
   assert.strictEqual(holdOf(repo).cause.code, 'head-moved');
   assert.match(f.esc()[1].body, /so the green result describes a tree that is not the commit the run was for and was discarded/);
-});
+}));
 
-test('t2944: a merge parked behind a live run is told once more when that run leaves the hold unverified, and one waiter that throws does not stop the check', async () => {
+test('t2944: a merge parked behind a live run is told once more when that run leaves the hold unverified, and one waiter that throws does not stop the check', ahead(async () => {
   const { repo, f, r } = await heldFixture({}, [2]);
   const { testMergeHold } = require('./lib/merge-hold-fixture');
   const other = testMergeHold({ pid: process.ppid });
@@ -586,9 +588,9 @@ test('t2944: a merge parked behind a live run is told once more when that run le
   assert.deepStrictEqual([waitings(f).length, r.scheduled.length], [2, 1]);
   assert.match(waitings(f)[1].body, /\[agent:task verify t2\] runs the suite on master as it stands, and a green run ends the hold/);
   assert.ok(f.logs.some((l) => /\(t5\) threw: boom/.test(l.msg)), 'ENTER: the other waiter threw');
-});
+}));
 
-test('t2944: _claimLanding — a dead claim is matched to the commit that was reviewed, not to a later branch tip', async () => {
+test('t2944: _claimLanding — a dead claim is matched to the commit that was reviewed, not to a later branch tip', ahead(async () => {
   const { repo, f, plant } = deadHoldBoot({ landed: true, row: { mergeWaiting: 'queued' } });
   const sha = f.masterHead();
   const tip = git(repo.dir, ['rev-parse', 'tl-1']);
@@ -598,9 +600,9 @@ test('t2944: _claimLanding — a dead claim is matched to the commit that was re
   commitOnBranch(repo.dir, 'tl-1', 'later.txt', 'later\n');
   await bootLoop(f);
   assert.deepStrictEqual([holdOf(repo).state, holdOf(repo).merges[0].sha], ['unverified', sha]);
-});
+}));
 
-test('t2944: a hold another process takes while the verify gets ready is not taken over', async () => {
+test('t2944: a hold another process takes while the verify gets ready is not taken over', ahead(async () => {
   const { testMergeHold } = require('./lib/merge-hold-fixture');
   const real = require('../git-worktree');
   const other = testMergeHold({ pid: process.ppid });
@@ -619,12 +621,11 @@ test('t2944: a hold another process takes while the verify gets ready is not tak
   assert.strictEqual(taken.ok, true, 'ENTER');
   assert.deepStrictEqual(said, ['error: the merge hold on master could not be taken for a run (the update was declined); nothing was started']);
   assert.deepStrictEqual(holdOf(repo), taken.record);
-});
+}));
 
-test('t2944: verify on a held staging merge runs the suite there, and an undecided run keeps the hold', async () => {
-  const repo = mkRepo();
+test('t2944: verify on a held staging merge runs the suite there, and an undecided run keeps the hold', ahead(async () => {
+  const repo = mkRepo({ work: [[1, 'work.txt', 'the work\n']] });
   git(repo.dir, ['checkout', '-q', '-b', 'stage-1']);
-  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1: the work', 'tl-1']);
   const sha = git(repo.dir, ['rev-parse', 'HEAD']);
   const f = mkMerge({ repo, suite: 'crash', ticketOver: { ...WAITING, staging: 'stage-1', mergeWaiting: 'merging' }, bootTeams: true });
@@ -639,4 +640,4 @@ test('t2944: verify on a held staging merge runs the suite there, and an undecid
   await leadVerb(f, 'verify');
   assert.deepStrictEqual([holdOf(repo, 'stage-1'), f.landed().length], [null, 1]);
   assert.match(f.landed()[0].body, /Suite on stage-1 after the merge: 5\/5 passing/);
-});
+}));
