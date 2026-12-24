@@ -8,6 +8,7 @@ const path = require('node:path');
 const { bootLoop, holdFile, holdNotes, holdOf, hostHoldFor, leadVerb, undecidedMerge } = require('./lib/ticket-auto-merge-fixture');
 const { testMergeHold } = require('./lib/merge-hold-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const realGit = require('../git-worktree');
 
 async function queuedVerify(verb = {}) {
   const teamsDir = mkTmpRoot('clodex-chain-asks-');
@@ -87,4 +88,64 @@ test('t3034: a queued verify of an app that still runs is not reported by anothe
   assert.deepStrictEqual([c.told(), c.asks().length], [[], 1]);
   c.open();
   await c.verified;
+});
+
+const askOver = (c, over) => fs.writeFileSync(c.file, JSON.stringify(c.asks().map((a) => ({ ...a, ...over(a) }))));
+function bootClock(c, { run }) {
+  const clock = { now: 0, waits: [] };
+  clock.step = () => { const { fn, ms } = clock.waits.shift(); clock.now += ms; fn(); };
+  c.f.m._mergeRetryNow = () => clock.now;
+  c.f.m._scheduleMergeRetry = (fn, ms) => { clock.waits.push({ fn, ms }); if (run) setImmediate(clock.step); return null; };
+  return clock;
+}
+
+test('t3036: _requeueWaitingMerges — a dropped ask that carries another host name is told at the first boot after its deadline', async () => {
+  const c = await queuedVerify();
+  c.stopApp();
+  askOver(c, (a) => ({ owner: { ...a.owner, host: 'renamed-by-the-network' } }));
+  await bootLoop(c.f);
+  assert.deepStrictEqual([c.told(), c.asks().length], [[], 1], 'ENTER: before its deadline it may be another host\'s');
+  askOver(c, (a) => ({ owner: { ...a.owner, deadline: Date.now() - 1 } }));
+  await bootLoop(c.f);
+  assert.deepStrictEqual([c.told().map((g) => [g.target, DROPPED.test(g.body)]), c.asks()], [[['lead', true]], []]);
+});
+
+for (const [what, ask, said] of [
+  ['verify', {}, /^\[ticket t1 MERGE HOLD\] the verify of master old-lead \(not running now\) asked for at \d{4}-\S+Z had not started .*\[agent:task verify t1\] asks for it again\.$/],
+  ['staging check', { kind: 'check', branch: 'stage-1' }, /^\[staging check\] stage-1: the check old-lead \(not running now\) asked for at \d{4}-\S+Z was queued or running .*\[agent:team staging check\] asks for it again\.$/],
+]) {
+  test(`t3036: _tellDroppedAsk — a dropped ${what} whose asker is gone is told to the team's lead, once, and the next boot waits on nothing`, async () => {
+    const c = await queuedVerify();
+    c.stopApp();
+    askOver(c, () => ({ ...ask, by: 'old-lead' }));
+    const clock = bootClock(c, { run: true });
+    const from = c.f.gated.length;
+    await bootLoop(c.f);
+    const waited = clock.now;
+    assert.ok(waited > 0, 'ENTER: the boot gave the asker time to come back');
+    const told = () => c.f.gated.slice(from).filter((g) => /asked for at/.test(g.body));
+    assert.deepStrictEqual(told().map((g) => [g.target, said.test(g.body)]), [['lead', true]], JSON.stringify(told()));
+    assert.deepStrictEqual(c.asks(), []);
+    await bootLoop(c.f);
+    assert.deepStrictEqual([told().length, clock.now], [1, waited]);
+  });
+}
+
+test('t3036: _requeueWaitingMerges — a held trunk is verified again while a dropped ask still waits for its asker, and the later notice does not say that verify is about to run', async () => {
+  const c = await queuedVerify();
+  c.stopApp();
+  askOver(c, () => ({ by: 'old-lead' }));
+  const record = holdOf(c.repo);
+  fs.writeFileSync(holdFile(c.repo), JSON.stringify({ ...record, cause: { ...record.cause, code: 'restart' } }));
+  const asked = c.asked();
+  const clock = bootClock(c, { run: false });
+  const booted = bootLoop(c.f);
+  const ended = () => c.asked() > asked && holdOf(c.repo).state === 'unverified';
+  for (let i = 0; i < 400 && !ended(); i += 1) await realGit.git(process.cwd(), ['--version']);
+  assert.deepStrictEqual([c.asked(), holdOf(c.repo).cause.code, clock.waits.length, c.asks().length], [asked + 1, 'runner-undecided', 1, 1]);
+  clock.now += 24 * 60 * 60 * 1000;
+  clock.step();
+  await booted;
+  const told = holdNotes(c.f).slice(c.before).filter((g) => /old-lead \(not running now\) asked for/.test(g.body));
+  assert.deepStrictEqual(told.map((g) => [g.target, /The loop now runs/.test(g.body)]), [['lead', false]]);
 });

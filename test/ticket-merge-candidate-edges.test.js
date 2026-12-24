@@ -405,3 +405,40 @@ test('t3034: _finishAccept — a queued ticket its lead merges by hand and accep
   assert.strictEqual(f.one('t2').closedOut, true);
   assert.deepStrictEqual(behind(), [undefined, 't1']);
 });
+
+test('t3036: _mergesWaiting — the auto-merge turns of one team and target that have not started, in turn order, and nothing else on the chain', async () => {
+  const c = candidateFixture(['green']);
+  const { m, team } = c.f;
+  for (const n of [2, 3, 4]) { trunkBranch(c.repo, n); addMergeTicket(c.f, c.repo, `t${n}`, `tl-${n}`, n === 4 ? { staging: 'stage-1' } : {}); }
+  let seat = null;
+  let endMerge = null;
+  let endCheck = null;
+  m._autoMergeTicket = (...a) => { seat = a[5]; return new Promise((r) => { endMerge = r; }); };
+  const on = (round) => ({ ...LANDED, reviewRound: round, reworkRound: 0 });
+  const waiting = async (target = 'master', of = team) => (await m._mergesWaiting(of, target)).map((w) => [w.ticketId, w.landedOn.reviewRound, Object.keys(w).length]);
+  assert.deepStrictEqual(await waiting(), [], 'nothing was ever queued');
+  const beta = { ...team, name: 'beta' };
+  const turns = [
+    m._queueAutoMerge(team, 't1', on(1), ACCEPT),
+    m._onMergeChain({ team: team.name, check: true, branch: 'master', sha: null }, 'staging check', () => new Promise((r) => { endCheck = r; })),
+    m._queueAutoMerge(team, 't3', on(3), ACCEPT),
+    m._onMergeChain({ team: team.name, ticketId: 't2', verify: true }, 'verify', () => {}),
+    m._onMergeChain({ team: team.name, ticketId: 't2' }, 'merge hold check', () => {}),
+    m._queueAutoMerge(team, 't4', on(4), ACCEPT),
+    m._queueAutoMerge(beta, 't2', on(5), ACCEPT),
+    m._queueAutoMerge(team, 't2', on(2), ACCEPT),
+  ];
+  while (!endMerge) await new Promise(setImmediate);
+  const rest = [['t3', 3, 2], ['t2', 2, 2]];
+  assert.deepStrictEqual([await waiting(), await waiting('stage-1'), await waiting('master', beta)], [rest, [['t4', 4, 2]], [['t2', 5, 2]]]);
+  assert.deepStrictEqual([m._mergeHeld[0].ticketId, m._mergeHeld.length], ['t1', 8], 'ENTER: the running merge is on the chain and not listed');
+  m._endMergeTurn(seat, true);
+  m._takeMergeTurn(seat, 'the next ask of the test runner for t1');
+  while (!endCheck) await new Promise(setImmediate);
+  assert.deepStrictEqual([m._mergeHeld.at(-1).ticketId, await waiting()], ['t1', rest], 'a merge that comes back to the chain has started');
+  m._autoMergeTicket = async () => {};
+  endMerge();
+  endCheck();
+  await Promise.all(turns);
+  assert.deepStrictEqual(await waiting(), []);
+});

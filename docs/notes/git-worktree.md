@@ -101,9 +101,14 @@ A blank line a side dropped is put back at its base position before `git merge-f
 a line of its own, which the single-absolute-path check refuses. git 2.31+ already
 resolves symlinks in this form; `realpathSync` adds only the existence check.
 
-## mergeInCandidate
+## mergeTipInCandidate
 
 `mergeNoFf` aborts a conflicted merge before it returns, so the conflicted names are re-read with `mergeCheck` on the same two commits.
+
+## buildMergeCandidate
+
+With `tips` the result also carries `merges`, and a refused merge names its `tip`; the `tip`/`message` form returns neither.
+After two merges the union and rehome notes are those of both together.
 
 ## publishMergeCandidate
 

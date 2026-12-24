@@ -315,3 +315,84 @@ for (const row of REFUSALS) {
     assert.deepStrictEqual(snapshot(f.repo), before);
   });
 }
+
+const NEXT_MESSAGE = 'Merge t2: the second subject\n\nsecond body\n';
+
+function withSecond(f, files) {
+  out(f.repo, 'branch', 't2', `${f.base}^`);
+  const tip2 = commitOn(f.repo, 't2', files, 'the second branch');
+  return { ...f, tip2, tips: [{ tip: f.tip, message: MESSAGE }, { tip: tip2, message: NEXT_MESSAGE }] };
+}
+const pair = (f, over = {}) => wt.buildMergeCandidate({ repoTop: f.repo, base: f.base, tips: f.tips, ...over });
+const nothingBuilt = (f) => assert.deepStrictEqual([fs.readdirSync(f.home), worktrees(f.repo)], [['repo'], 1]);
+
+test('t3036: buildMergeCandidate — two tips make two merges in a row, each on the one before with its own message, and the result is the last one', async () => {
+  const f = withSecond(mkRepo(), { 'second.txt': 'second\n' });
+  const before = snapshot(f.repo);
+  const c = await pair(f);
+  assert.strictEqual(c.ok, true, c.error);
+  assert.deepStrictEqual(c, {
+    ok: true, sha: c.sha, tree: out(f.repo, 'rev-parse', `${c.sha}^{tree}`), base: f.base, tip: f.tip2, dir: c.dir,
+    merges: [{ tip: f.tip, sha: out(f.repo, 'rev-parse', `${c.sha}^1`) }, { tip: f.tip2, sha: c.sha }],
+  });
+  const [one, two] = c.merges;
+  const log = (sha) => [out(f.repo, 'log', '-1', '--format=%P', sha), out(f.repo, 'log', '-1', '--format=%B', sha)];
+  assert.deepStrictEqual([log(one.sha), log(two.sha)], [[`${f.base} ${f.tip}`, MESSAGE.trim()], [`${one.sha} ${f.tip2}`, NEXT_MESSAGE.trim()]]);
+  assert.deepStrictEqual(['work.txt', 'second.txt', 'trunk.txt'].filter((n) => !fs.existsSync(path.join(c.dir, n))), []);
+  assert.strictEqual(out(c.dir, 'rev-parse', 'HEAD'), c.sha);
+  assert.deepStrictEqual(snapshot(f.repo), before);
+  assert.strictEqual((await publish(f, c.sha)).ok, true, 'one fast-forward lands both');
+});
+
+test('t3036: buildMergeCandidate — one entry in tips gives what tip and message give, plus merges', async () => {
+  const f = mkRepo();
+  const c = await wt.buildMergeCandidate({ repoTop: f.repo, base: f.base, tips: [{ tip: f.tip, message: MESSAGE }] });
+  const single = await build(f);
+  assert.deepStrictEqual(c, { ...single, sha: c.sha, dir: c.dir, merges: [{ tip: f.tip, sha: c.sha }] });
+});
+
+for (const [which, second, files] of [
+  ['second', { 'work.txt': 'other\n', 'b.txt': 'other\n' }, ['work.txt']],
+  ['first', { 'second.txt': 'second\n' }, ['a.txt']],
+]) {
+  test(`t3036: buildMergeCandidate — a conflict on the ${which} of two merges names that tip and its files, and leaves no scratch checkout`, async () => {
+    const f = withSecond(mkRepo({ branch: { 'work.txt': 'w\n', ...(which === 'first' ? { 'a.txt': 'branch\n' } : {}) }, trunk: { 'a.txt': 'trunk\n' } }), second);
+    const c = await pair(f);
+    assert.match(c.error, /CONFLICT/);
+    assert.deepStrictEqual(c, { ok: false, step: 'merge', conflicts: files, error: c.error, tip: which === 'first' ? f.tip : f.tip2 });
+    nothingBuilt(f);
+  });
+}
+
+test('t3036: buildMergeCandidate — a second tip that is already in the first merge is refused by name', async () => {
+  const f = mkRepo();
+  const c = await pair({ ...f, tips: [{ tip: f.tip, message: MESSAGE }, { tip: f.tip, message: NEXT_MESSAGE }] });
+  assert.deepStrictEqual(c, { ok: false, step: 'already-merged', conflicts: [], error: c.error, tip: f.tip });
+  nothingBuilt(f);
+});
+
+test('t3036: buildMergeCandidate — union paths and the CHANGELOG union reach both merges, and the notes are those of both', async () => {
+  const f = withSecond(mkRepo({ branch: { 'b.txt': 'b\nbranch\n' }, trunk: { 'b.txt': 'b\ntrunk\n', 'CHANGELOG.md': underUnreleased(BASE_LOG, '- **A.** trunk') } }),
+    { 'b.txt': 'b\nsecond\n', 'CHANGELOG.md': underUnreleased(BASE_LOG, '- **C.** second') });
+  const listed = { unionPaths: ['b.txt'] };
+  const c = await pair(f, listed);
+  assert.deepStrictEqual([c.ok, c.unionedPaths, c.unioned], [true, ['b.txt'], 'CHANGELOG.md'], c.error);
+  assert.strictEqual(fs.readFileSync(path.join(c.dir, 'b.txt'), 'utf8'), 'b\ntrunk\nbranch\nsecond\n');
+  assert.match(fs.readFileSync(path.join(c.dir, 'CHANGELOG.md'), 'utf8'), /- \*\*A\.\*\* trunk\n- \*\*C\.\*\* second\n/);
+  const swapped = await pair({ ...f, tips: [f.tips[1], f.tips[0]] }, listed);
+  assert.deepStrictEqual([swapped.unionedPaths, swapped.unioned], [['b.txt'], 'CHANGELOG.md'], 'a note of the first merge is kept');
+});
+
+for (const [name, tips] of [
+  ['no tip', () => []],
+  ['three tips', (f) => [f.tips[0], f.tips[1], f.tips[0]]],
+  ['a branch name as the second tip', (f) => [f.tips[0], { tip: 't2', message: NEXT_MESSAGE }]],
+  ['a blank second message', (f) => [f.tips[0], { tip: f.tip2, message: ' ' }]],
+]) {
+  test(`t3036: buildMergeCandidate — tips refused at input, with nothing left behind: ${name}`, async () => {
+    const f = withSecond(mkRepo(), { 'second.txt': 'second\n' });
+    const c = await pair(f, { tips: tips(f) });
+    assert.deepStrictEqual(c, { ok: false, step: 'input', conflicts: [], error: c.error });
+    nothingBuilt(f);
+  });
+}

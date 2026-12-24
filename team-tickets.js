@@ -2135,7 +2135,10 @@ function createTicketMethods(deps, shared) {
 
     _onMergeChain(held, what, run) {
       return this._takeMergeTurn(held, what)
-        .then(() => run(held))
+        .then(() => {
+          held.begun = true;
+          return run(held);
+        })
         .catch((e) => {
           log.error('ticket', `${what} rejected: ${e && e.message ? e.message : String(e)}`);
         })
@@ -2178,6 +2181,14 @@ function createTicketMethods(deps, shared) {
 
     _mergesInHand() {
       return [...(Array.isArray(this._mergeHeld) ? this._mergeHeld : []), ...(this._mergeAway instanceof Set ? this._mergeAway : [])];
+    },
+
+    async _mergesWaiting(team, target) {
+      const turns = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.of && h.team === team.name);
+      const targets = await Promise.all(turns.map((h) => gitWorktree.mergeTargetFor(team, this._loadTicket(team, h.ticketId))));
+      return turns
+        .filter((h, i) => targets[i] === target && !h.begun && this._mergeHeld.includes(h))
+        .map(({ ticketId, landedOn }) => ({ ticketId, landedOn }));
     },
 
     _verdictRejectedSince(ticket, landedOn) {
@@ -2312,6 +2323,9 @@ function createTicketMethods(deps, shared) {
         }
       }
       const queued = [];
+      const asks = Promise.all(teams.flatMap((team) => this._readChainAsks(team)
+        .filter((ask) => !mergeHold.ownerLive(ask))
+        .map((ask) => this._tellDroppedAsk(team, ask, due).catch((e) => log.error('ticket', `boot: the lead of ${team.name} was not told of a dropped ${ask.kind}: ${e && e.message ? e.message : String(e)}`)))));
       await Promise.all([...byTeam].map(async ([team, { ids, stale }]) => {
         await this._awaitBootLeads(team.lead ? [team.lead] : []);
         for (const { key, entry, again } of stale) this._tellStaleHold(team, key, entry, again);
@@ -2319,10 +2333,9 @@ function createTicketMethods(deps, shared) {
       }).concat(askers.map(async ({ key, by, again }) => {
         await this._awaitBootLeads([by]);
         this._tellStaleAsker(key, teams, again);
-      }), teams.flatMap((team) => this._readChainAsks(team)
-        .filter((ask) => !mergeHold.ownerLive(ask) && !mergeHold.elsewhere(ask))
-        .map((ask) => this._tellDroppedAsk(team, ask, due).catch((e) => log.error('ticket', `boot: the lead of ${team.name} was not told of a dropped ${ask.kind}: ${e && e.message ? e.message : String(e)}`))))));
+      })));
       for (const key of due) this._reverifyAtBoot(key, teams).catch((e) => log.error('ticket', `boot: the merge hold on ${key.ref} was not verified again: ${e && e.message ? e.message : String(e)}`));
+      await asks;
       return queued;
     },
 
@@ -2782,24 +2795,28 @@ function createTicketMethods(deps, shared) {
 
     async _tellDroppedAsk(team, ask, due) {
       await this._awaitBootLeads([ask.by]);
+      const seat = this.sessions.get(ask.by);
+      const gone = ask.by !== team.lead && !(seat && seat.agentType);
+      const to = gone ? team.lead : ask.by;
+      const who = gone ? `${ask.by} (not running now)` : 'you';
       const r = ask.kind === 'check'
-        ? this._gatedDeliver(ask.by, 'ticket-loop', `[staging check] ${ask.branch}: the check you asked for at ${isoTime(ask.at)} was queued or running when the app stopped, and has no result. [agent:team staging check] asks for it again.`, true, '[staging check]')
-        : await this._tellDroppedVerify(team, ask, due);
+        ? this._gatedDeliver(to, 'ticket-loop', `[staging check] ${ask.branch}: the check ${who} asked for at ${isoTime(ask.at)} was queued or running when the app stopped, and has no result. [agent:team staging check] asks for it again.`, true, '[staging check]')
+        : await this._tellDroppedVerify(team, ask, due, { to, who });
       if (r && (r.queued || r.parked)) this._dropChainAsk(team, ask.id);
-      else log.error('ticket', `the ${ask.kind === 'check' ? `staging check of ${ask.branch}` : `verify of ${ask.target}`} was dropped by a restart and ${ask.by}, who asked for it, was NOT told (${(r && (r.error || r.held)) || 'unknown delivery failure'})`);
+      else log.error('ticket', `the ${ask.kind === 'check' ? `staging check of ${ask.branch}` : `verify of ${ask.target}`} was dropped by a restart and ${gone ? `${to}, the lead (${ask.by}, who asked for it, is not running),` : `${to}, who asked for it,`} was NOT told (${(r && (r.error || r.held)) || 'unknown delivery failure'})`);
     },
 
-    async _tellDroppedVerify(team, { by, ticket, target, home, at }, due) {
+    async _tellDroppedVerify(team, { ticket, target, home, at }, due, { to, who }) {
       const key = await mergeHold.keyFor(team.root, target);
       const record = key.ok ? mergeHold.read(key) : null;
-      const again = !!record && due.some((k) => k.file === key.file);
+      const again = !!record && (record.state === 'verifying' || holdAutoDue(record)) && due.some((k) => k.file === key.file);
       const next = key.ok && !record ? `${target} is not held any more, so there is nothing to verify.`
         : `${again ? holdAutoLine(target) : ''}[agent:task verify ${ticket}${home ? ' home] <reason>' : ']'} asks for it again.`;
       const tag = `[ticket ${ticket} MERGE HOLD]`;
-      return this._gatedDeliver(by, 'ticket-loop', `${tag} the verify of ${target} you asked for at ${isoTime(at)} had not started when the app stopped, so it was dropped and nothing was run. ${next}`, true, tag);
+      return this._gatedDeliver(to, 'ticket-loop', `${tag} the verify of ${target} ${who} asked for at ${isoTime(at)} had not started when the app stopped, so it was dropped and nothing was run. ${next}`, true, tag);
     },
 
-    async _runHoldVerify(key, { target, trigger, by, forceHome, reason, asked, refuse, ack, seat, started = () => {} }) {
+    async _runHoldVerify(key, { target, trigger, by, forceHome, reason, asked, refuse, ack, seat, started }) {
       if (deps.hostHold && deps.hostHold.active()) { refuse(HOLD_VERIFY_RESTART); return; }
       const running = (r) => this._holdRunning(key, r);
       const { record } = await this._normaliseDeadHold(key, mergeHold.read(key), running);
@@ -3594,8 +3611,8 @@ function createTicketMethods(deps, shared) {
       return { state: mergeHold.mine(record) ? 'mine' : 'elsewhere', record };
     },
 
-    async _candidateScratch(team, ticketId) {
-      const leaf = `merge-candidate-${ticketId}`;
+    async _candidateScratch(team, ticketId, secondId = null) {
+      const leaf = `merge-candidate-${ticketId}${secondId ? `-${secondId}` : ''}`;
       const dir = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
       return { dir, ownerFile: await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir }) };
     },
@@ -10150,7 +10167,7 @@ function createTicketMethods(deps, shared) {
       const silent = (code, why, more = {}) => ({ decided: false, out: null, client: null, wire: WIRE_PUSH, kind: 'post-merge', jobId: null, ...fallbackOf(code), why, ...more });
       if (rr && rr.gateOff && !this._runnerGateNow(team)) return silent(rr.gateOff, 'the runner gate was turned off while the loop waited to ask the runner again');
       if (!rr || rr.spent) return this._boxDecide(team, ticket, cwd, opts, tested);
-      let r =rr.resume ? (this._loadTicket(team, ticket.id) || {}).mergeRetry || null : null;
+      let r = rr.resume ? (this._loadTicket(team, ticket.id) || {}).mergeRetry || null : null;
       rr.resume = false;
       const stamp = (next) => this._stampMergeRetry(team, ticket, next);
       if (r && r.asking) r = { ...r, asking: false };
