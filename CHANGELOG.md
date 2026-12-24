@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.279.0 — 2026-12-24
+
 - A ticket's hand is retired once its work is accepted, or when it has sat idle through review; rework starts a fresh hand on the same branch, so finished hands no longer hold slots.
 - The Messages view (File ▸ Messages and the sidebar footer) is available on a node's web page, so dms on a headless node can be read there exactly as on the desktop, by whoever can already type into that node's seats from the page. The web page's IPC traffic log follows the desktop's too: stored dms are not drawn twice. The phone page is unchanged.
 - Transcript file watches are released when a session ends, so a long-running app no longer accumulates open files.
@@ -23,7 +25,7 @@ blocks a release.
 - Agents started by a node no longer inherit that node's own web and peer tokens from its environment.
 - On a suite runner, a job that has waited 30 minutes takes its turn in arrival order, so a team's own test runs are no longer starved by a stream of ticket checks.
 - On a node's web page you can now close and reopen notes, answer questions in the inbox, see requests from every workspace and jump to their seats, read the sandbox setup log, set lead exec grants, toggle the raw screen, discover sessions, delete a workspace, and get a notice when a session finishes.
-- With `merge-lane candidate`, a restart in the middle of a merge finishes or redoes it safely; nothing is left unverified.
+- With `merge-lane candidate`, a restart in the middle of a merge finishes or redoes it safely; nothing is left unverified, a merge reverted meanwhile is not announced, and only test checkouts the loop itself made are cleaned up.
 - Merge checks tell the team's test runner which merge they are testing (`CLODEX_MERGE_SHA`, `CLODEX_MERGE_BASE`), on this machine and on a suite runner.
 - The Assistant's sessions on the Claude plan now go through the same proxy as every seat, so they show up in wirescope under the Assistant's name.
 

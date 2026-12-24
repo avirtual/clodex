@@ -175,6 +175,8 @@ const mergeIsWaiting = (t) => !!t && MERGE_WAITS.includes(t.mergeWaiting) && t.s
 const isoTime = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : 'an unrecorded time');
 const candidateIsStale = (t) => !t.closedOut && (t.state !== 'done' || t.verdict !== 'ACCEPT')
   && (t.mergeWaiting === 'testing-candidate' || !!(t.mergeCandidate && !t.mergeCandidate.landedAt));
+const testedMergeOf = (t) => (t && t.mergeCandidate && Object.keys(t.mergeCandidate).some((k) => k !== 'rebuilds') ? t.mergeCandidate : null);
+const candidateRebuildsOf = (t) => Number(t && t.mergeCandidate && t.mergeCandidate.rebuilds) || 0;
 const candidateRecordLacks = (c) => [
   ...['base', 'tip', 'sha', 'tree'].filter((k) => !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(String(c[k] || ''))),
   ...['target', 'branch'].filter((k) => !c[k] || typeof c[k] !== 'string'),
@@ -2180,7 +2182,7 @@ function createTicketMethods(deps, shared) {
     _discardStaleCandidate(team, id) {
       const t = this._loadTicket(team, id);
       if (!t || !candidateIsStale(t)) return;
-      log.info('ticket', `boot: ${id} is ${t.state}, so its merge candidate${t.mergeCandidate ? ` ${sha12(t.mergeCandidate.sha)}` : ''} was discarded — nothing was merged`);
+      log.info('ticket', `boot: ${id} is ${t.state}, so its merge candidate${testedMergeOf(t) ? ` ${sha12(t.mergeCandidate.sha)}` : ''} was discarded — nothing was merged`);
       this._stampMergeCandidate(team, id, null);
       if (t.mergeWaiting === 'testing-candidate') this._stampMergeWaiting(team, id, null);
     },
@@ -2269,9 +2271,14 @@ function createTicketMethods(deps, shared) {
     async _requeueOneWaiting(team, id, isWaiting, queued) {
       let t = this._loadTicket(team, id);
       if (!isWaiting(t)) return;
-      const recorded = !!t.mergeCandidate && (t.mergeWaiting === 'testing-candidate' || !!t.mergeCandidate.landedAt);
+      const recorded = !!testedMergeOf(t) && (t.mergeWaiting === 'testing-candidate' || !!t.mergeCandidate.landedAt);
       if (recorded && t.mergeWaiting !== 'merging') { this._recoverMergeCandidate(team, id); return; }
-      if (t.mergeWaiting === 'testing-candidate') { this._requeueMergeAtBoot(team, t, { queued }); return; }
+      if (t.mergeWaiting === 'testing-candidate') {
+        if (await this._candidateRunElsewhere(team, id)) return;
+        t = this._loadTicket(team, id);
+        if (isWaiting(t) && t.mergeWaiting === 'testing-candidate' && !testedMergeOf(t)) this._requeueMergeAtBoot(team, t, { queued });
+        return;
+      }
       const branch = t.worktree.branch;
       const target = await gitWorktree.mergeTargetFor(team, t).catch(() => null);
       let onTarget = false;
@@ -2284,7 +2291,7 @@ function createTicketMethods(deps, shared) {
       t = this._loadTicket(team, id);
       if (!isWaiting(t)) return;
       const entry = heldEntryOf(record, team, t.id);
-      if (t.mergeWaiting === 'queued' && !entry && mergeLaneOf(team) === 'candidate' && !t.staging) onTarget = false;
+      if (t.mergeWaiting !== 'merging' && !entry && mergeLaneOf(team) === 'candidate' && !t.staging) onTarget = false;
       if (t.mergeWaiting === 'merging' || (onTarget && (entry || t.mergeWaiting === 'queued'))) {
         if (entry && mergeHold.ownerLive(record)) {
           log.warn('ticket', `boot: ${t.id} is stamped merge waiting (${t.mergeWaiting}) and its merge hold on ${key.ref} belongs to Clodex process ${record.owner.pid} on ${record.owner.host || 'an unnamed host'} until ${isoTime(record.owner.deadline)} — left alone until then`);
@@ -2305,7 +2312,7 @@ function createTicketMethods(deps, shared) {
       this._requeueMergeAtBoot(team, t, { queued });
     },
 
-    _requeueMergeAtBoot(team, t, { rebuilds = 0, queued = [] } = {}) {
+    _requeueMergeAtBoot(team, t, { queued = [] } = {}) {
       const landedOn = { verdict: t.verdict, mustFix: t.mustFix == null ? null : t.mustFix, mustFixHeader: !!t.mustFixHeader, reviewRound: Number(t.reviewRound) || 1, reworkRound: Number(t.reworkRound) || 0 };
       let verdictText = null;
       const round = Array.isArray(t.rounds) ? t.rounds.find((r) => r && Number(r.round) === landedOn.reviewRound) : null;
@@ -2319,7 +2326,7 @@ function createTicketMethods(deps, shared) {
       if (t.unreviewed) verdictText = UNREVIEWED_VERDICT;
       else if (verdictText == null) verdictText = `VERDICT: ${t.verdict}\n\nMUST-FIX\n${t.mustFix || '(none)'}\n`;
       log.info('ticket', `boot: requeued the auto-merge for ${t.id} (${team.name}) — it was waiting (${t.mergeWaiting}) when the relaunch dropped its retry timer; attempt 0, the wait cap restarts now, verdict ${from}`);
-      this._queueAutoMerge(team, t.id, landedOn, verdictText, { attempt: 0, since: this._mergeRetryNow(), ...(rebuilds ? { rebuilds } : {}) });
+      this._queueAutoMerge(team, t.id, landedOn, verdictText, { attempt: 0, since: this._mergeRetryNow() });
       queued.push(t.id);
     },
 
@@ -3105,7 +3112,7 @@ function createTicketMethods(deps, shared) {
               ? `a suite running in ${holder.tree} holds ${team.root}'s lock (pid ${holder.pid})`
               : `a suite holds ${team.root}'s lock (pid ${holder.pid})`;
             log.info('ticket', `auto-merge for ${ticketId} deferred: ${holds} — retry ${attempt + 1}/${MERGE_RETRY_MAX_ATTEMPTS} in ${Math.round(MERGE_RETRY_DELAY_MS / 1000)}s, ${Math.round(waited / 1000)}s waited so far`);
-            const next = { attempt: attempt + 1, since, firstSince, lastHolderPid: holder.pid, holderPids, ...(retry && retry.rebuilds ? { rebuilds: retry.rebuilds } : {}) };
+            const next = { attempt: attempt + 1, since, firstSince, lastHolderPid: holder.pid, holderPids };
             this._scheduleMergeRetry(() => {
               try { this._queueAutoMerge(team, ticketId, landedOn, verdictText, next); }
               catch (e) { log.error('ticket', `auto-merge retry for ${ticketId} failed to requeue: ${e && e.message ? e.message : String(e)}`); }
@@ -3134,7 +3141,8 @@ function createTicketMethods(deps, shared) {
         const ownBase = await gitWorktree.mergeBase(team.root, target, branch).catch(() => ({ ok: false }));
         const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
         if (mergeLaneOf(team) === 'candidate' && !ticket.staging) {
-          await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart, rebuilds: (retry && retry.rebuilds) || 0 });
+          const leave = () => { deferred = true; };
+          await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart, leave, rebuilds: candidateRebuildsOf(ticket) });
           return;
         }
 
@@ -3206,16 +3214,18 @@ function createTicketMethods(deps, shared) {
         if (!deferred) {
           this._stampMergeWaiting(team, ticketId, null);
           this._clearMergeMarker(team, ticketId);
+          const left = this._loadTicket(team, ticketId);
+          if (left && left.mergeCandidate && !testedMergeOf(left)) this._stampMergeCandidate(team, ticketId, null);
         }
       }
     },
 
     async _mergeThroughCandidate(ctx) {
-      const { team, ticketId, target, key, branch, tip, landedOn, abandonedWhy, fail, park, holdForRestart } = ctx;
+      const { team, ticketId, target, key, branch, tip, landedOn, abandonedWhy, fail, park, holdForRestart, leave } = ctx;
       const byHand = this._mergeByHand(ctx);
       const held = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).find((h) => h.team === team.name && h.ticketId === ticketId);
       if (held) held.candidate = true;
-      for (let rebuilds = ctx.rebuilds; ; rebuilds += 1) {
+      for (let { rebuilds } = ctx; ;) {
         const standing = mergeHold.read(key);
         if (standing) { park((await this._currentHold(key, team, standing)) || standing); return; }
         if (deps.hostHold && deps.hostHold.active()) { holdForRestart(); return; }
@@ -3226,8 +3236,9 @@ function createTicketMethods(deps, shared) {
         }
         const base = await gitWorktree.revParse(team.root, `refs/heads/${target}`).catch(() => null);
         if (!base) { fail('candidate', `git could not name the tip of ${target}`, 'nothing was merged'); return; }
+        if (await this._candidateRunElsewhere(team, ticketId)) { leave(); return; }
         const startedAt = Date.now();
-        this._stampMergeCandidate(team, ticketId, null);
+        this._stampMergeCandidate(team, ticketId, rebuilds ? { rebuilds } : null);
         this._stampMergeWaiting(team, ticketId, 'testing-candidate');
         const run = await this._testMergeCandidate(ctx, base);
         if (run.outcome === 'restart') continue;
@@ -3262,7 +3273,8 @@ function createTicketMethods(deps, shared) {
         this._stampFlakyFirstRun(team, ticketId, run.first);
         const landed = await this._landMergeCandidate(team, ticketId);
         if (landed.ok) return;
-        if (!this._candidateNotPublished(ctx, record, landed, rebuilds)) return;
+        rebuilds = this._candidateNotPublished(ctx, record, landed, rebuilds);
+        if (rebuilds === null) return;
       }
     },
 
@@ -3275,42 +3287,49 @@ function createTicketMethods(deps, shared) {
       this._stampMergeCandidate(team, ticketId, null);
       if (landed.code === 'abandoned') {
         log.info('ticket', `auto-merge for ${ticketId} ABANDONED before the publish: the ticket is ${landed.error} — the tested merge ${sha12(sha)} was discarded`);
-        return false;
+        return null;
       }
       if (['trunk-moved', 'root-suite', 'held'].includes(landed.code)) {
-        if (landed.code === 'held' || rebuilds < MERGE_REBUILD_MAX) {
-          log.info('ticket', `auto-merge for ${ticketId}: the tested merge ${sha12(sha)} was discarded (${landed.code}: ${landed.error}) — rebuild ${rebuilds + 1}/${MERGE_REBUILD_MAX}, tested again from zero`);
-          return true;
+        const next = landed.code === 'held' ? rebuilds : rebuilds + 1;
+        if (next <= MERGE_REBUILD_MAX) {
+          if (next) this._stampMergeCandidate(team, ticketId, { rebuilds: next });
+          log.info('ticket', `auto-merge for ${ticketId}: the tested merge ${sha12(sha)} was discarded (${landed.code}: ${landed.error}) — ${next}/${MERGE_REBUILD_MAX} rebuilds used, tested again from zero`);
+          return next;
         }
         fail(landed.code, `the merge of ${branch} was built and tested ${rebuilds + 1} times and could not be published after any of them. The last time: ${landed.error}`,
           `nothing was merged, and the loop will NOT retry: ${MERGE_REBUILD_MAX} rebuilds is its limit. ${this._mergeByHand({ team, tip })}`);
-        return false;
+        return null;
       }
       const exact = `\`git -C ${team.root} merge --ff-only ${sha}\` lands exactly the tested merge while ${target} is still at ${sha12(base)}`;
       fail(landed.code, `the merge of ${branch} passed its suite as ${sha12(sha)} but was not published (${landed.code}): ${landed.error}`,
         landed.unknown
           ? `ran the fast-forward of ${target} in ${team.root}, and git could not say whether it landed: look at \`git -C ${team.root} log -1 ${target}\` first. If it did not, ${exact}`
           : `nothing was merged.${landed.code === 'moved' ? ' A commit landed on the branch after the review.' : ` Once that is cleared, ${exact}`}`);
-      return false;
+      return null;
     },
 
     _recoverMergeCandidate(team, ticketId) {
       return this._onMergeChain({ team: team.name, ticketId, candidate: true }, `recovery of the tested merge of ${ticketId}`, async () => {
         const t = this._loadTicket(team, ticketId);
-        if (!mergeIsWaiting(t) || !t.mergeCandidate) return;
+        if (!mergeIsWaiting(t) || !testedMergeOf(t)) return;
         const fail = (step, evidence, tried) => {
+          const why = this._mergeAbandonedWhy(team, ticketId, { reworkRound: Number(t.reworkRound) || 0 });
+          if (why) {
+            log.info('ticket', `boot: recovery of the tested merge of ${ticketId} ABANDONED at ${step}: the ticket is ${why} — no MERGE FAILED stamped`);
+            return;
+          }
           this._stampMergeError(team, ticketId, step);
           this._escalateTicket(team, ticketId, `merge: ${step}`, evidence, tried);
         };
-        let rebuilds = null;
+        let again = false;
         try {
-          rebuilds = await this._settleCandidateAtBoot(team, t, fail);
+          again = await this._settleCandidateAtBoot(team, t, fail);
         } catch (e) {
           fail('unexpected', `the recovery of its tested merge after a restart threw: ${e && e.message ? e.message : String(e)}`,
             `look at \`git -C ${team.root} log -3 ${t.mergeCandidate.target}\` for ${sha12(t.mergeCandidate.sha)} first; the loop will not try again`);
         }
         const row = this._loadTicket(team, ticketId);
-        if (rebuilds !== null && mergeIsWaiting(row)) { this._requeueMergeAtBoot(team, row, { rebuilds }); return; }
+        if (again && mergeIsWaiting(row)) { this._requeueMergeAtBoot(team, row); return; }
         this._stampMergeWaiting(team, ticketId, null);
         this._clearMergeMarker(team, ticketId);
       });
@@ -3318,11 +3337,11 @@ function createTicketMethods(deps, shared) {
 
     async _settleCandidateAtBoot(team, t, fail) {
       const c = t.mergeCandidate;
-      const odd = (why) => {
+      const odd = (why, tried = null) => {
         const { suite, merged, landedOn, ...fields } = c;
         fail('candidate-record', `a restart cut the merge of ${t.id} short, and the record of its tested merge does not match the repository: ${why}.\nRecord: ${oneLineOf(JSON.stringify({ ...fields, landedOn, suite: suite && suite.summary }))}`,
-          `merged nothing and reverted nothing. Look at \`git -C ${team.root} log --merges -3 ${oneLineOf(c.target || '')}\`: if the merge is there, [agent:task accept ${t.id}] closes the ticket out; if not, ${this._mergeByHand({ team, tip: oneLineOf(c.tip || t.worktree.branch) })}`);
-        return null;
+          tried || `merged nothing and reverted nothing. Look at \`git -C ${team.root} log --merges -3 ${oneLineOf(c.target || '')}\`: if the merge is there, [agent:task accept ${t.id}] closes the ticket out; if not, ${this._mergeByHand({ team, tip: oneLineOf(c.tip || t.worktree.branch) })}`);
+        return false;
       };
       const lacks = candidateRecordLacks(c);
       if (lacks.length) return odd(`it lacks ${lacks.join(', ')}`);
@@ -3332,20 +3351,30 @@ function createTicketMethods(deps, shared) {
       const tree = got.ok ? got.stdout.trim() : null;
       if (tree !== c.tree) return odd(`${sha12(c.sha)} has tree ${tree}, not the tested ${c.tree}${on.merged ? `, and it is on ${c.target}` : ''}`);
       if (on.merged) {
+        const fate = await this._mergeFate(team, c, c.target);
+        const kept = `merged nothing, reverted nothing and removed nothing: the ticket is not closed out and ${c.branch} is untouched. `;
+        const back = `[agent:task reject ${t.id}] <must-fixes> sends it back`;
+        if (fate.revertedBy) {
+          return odd(`${sha12(c.sha)} was published on ${c.target} and later reverted by ${sha12(fate.revertedBy)}`,
+            `${kept}${back}; to land it after all, revert ${sha12(fate.revertedBy)} on ${c.target}, then [agent:task accept ${t.id}]`);
+        }
+        if (!fate.standing) {
+          return odd(`git could not show whether ${sha12(c.sha)}, which is on ${c.target}, still stands there`,
+            `${kept}Check ${c.target}, then [agent:task accept ${t.id}], or ${back}`);
+        }
         log.info('ticket', `boot: the tested merge ${sha12(c.sha)} of ${t.id} is on ${c.target} and was not closed out — finishing the close-out`);
         await this._landMergeCandidate(team, t.id, { landed: true, restarted: true });
-        return null;
+        return false;
       }
       if (c.landedAt) return odd(`it says ${sha12(c.sha)} was published at ${isoTime(c.landedAt)}, and ${c.target} does not contain it`);
       if (this._mergeAbandonedWhy(team, t.id, c.landedOn)) {
         log.info('ticket', `boot: the tested merge ${sha12(c.sha)} of ${t.id} belongs to an earlier round — discarded, nothing was merged`);
         this._stampMergeCandidate(team, t.id, null);
-        return 0;
+        return true;
       }
       const landed = await this._landMergeCandidate(team, t.id, { restarted: true });
-      if (landed.ok) return null;
-      const rebuilds = Number(c.rebuilds) || 0;
-      return this._candidateNotPublished({ team, ticketId: t.id, fail }, c, landed, rebuilds) ? rebuilds + 1 : null;
+      if (landed.ok) return false;
+      return this._candidateNotPublished({ team, ticketId: t.id, fail }, c, landed, candidateRebuildsOf(t)) !== null;
     },
 
     async _sweepMergeCandidates(teams) {
@@ -3356,14 +3385,17 @@ function createTicketMethods(deps, shared) {
             if (seen.has(dir)) continue;
             seen.add(dir);
             const file = await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir });
-            let record = null;
-            try { record = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { record = null; }
-            if (mergeHold.ownerLive(record)) {
+            const { state, record } = this._candidateOwner(file);
+            if (state === 'none') {
+              log.info('ticket', `boot: ${dir} is named like a merge candidate checkout, but no owner record says the loop made it — left alone`);
+              continue;
+            }
+            if (state !== 'dead') {
               log.info('ticket', `boot: the merge candidate checkout ${dir} belongs to ${holdOwnerOf(record)}, which is running — left alone`);
               continue;
             }
             const rm = await gitWorktree.removeMergeCandidate({ repoTop: team.root, dir });
-            if (rm.ok && file) fs.rmSync(file, { force: true });
+            if (rm.ok) fs.rmSync(file, { force: true });
             if (rm.ok) log.info('ticket', `boot: removed the merge candidate checkout ${dir}, left by a run that stopped`);
             else log.warn('ticket', `boot: the leftover merge candidate checkout ${dir} could not be removed: ${rm.error}`);
           }
@@ -3378,21 +3410,62 @@ function createTicketMethods(deps, shared) {
         ensureDir(path.dirname(file));
         fs.writeFileSync(file, JSON.stringify({ owner: mergeHold.owner(2 * this._postMergeCeilings(team).totalMs + MERGE_STEP_CEILING_MS) }));
       } catch (e) {
-        log.warn('ticket', `the owner of a merge candidate checkout could not be recorded, so another Clodex that starts now may remove it: ${e.message}`);
+        log.warn('ticket', `the owner of a merge candidate checkout could not be recorded, so if this run is cut short nothing removes that checkout: ${e.message}`);
       }
+    },
+
+    _candidateOwner(file) {
+      let record = null;
+      try { record = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { record = null; }
+      if (!record || !record.owner || !Number.isInteger(record.owner.pid)) return { state: 'none', record: null };
+      if (!mergeHold.ownerLive(record)) return { state: 'dead', record };
+      return { state: mergeHold.mine(record) ? 'mine' : 'elsewhere', record };
+    },
+
+    async _candidateScratch(team, ticketId) {
+      const leaf = `merge-candidate-${ticketId}`;
+      const dir = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
+      return { dir, ownerFile: await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir }) };
+    },
+
+    async _candidateRunElsewhere(team, ticketId) {
+      const { dir, ownerFile } = await this._candidateScratch(team, ticketId);
+      const { state, record } = this._candidateOwner(ownerFile);
+      if (state !== 'elsewhere') return false;
+      if (!(this._candidatesElsewhere instanceof Set)) this._candidatesElsewhere = new Set();
+      const id = `${team.root}\n${ticketId}`;
+      if (this._candidatesElsewhere.has(id)) return true;
+      this._candidatesElsewhere.add(id);
+      log.info('ticket', `${ticketId}: ${holdOwnerOf(record)} is testing its merge in ${dir} — the checkout and the ticket are left alone while that owner lives`);
+      const waits = (t) => mergeIsWaiting(t) && !testedMergeOf(t);
+      const again = async () => {
+        try {
+          if (waits(this._loadTicket(team, ticketId)) && this._candidateOwner(ownerFile).state === 'elsewhere') {
+            this._scheduleMergeRetry(again, MERGE_RETRY_DELAY_MS);
+            return;
+          }
+          this._candidatesElsewhere.delete(id);
+          await this._requeueOneWaiting(team, ticketId, waits, []);
+        } catch (e) {
+          log.error('ticket', `the check of the merge of ${ticketId} tested by another Clodex threw: ${e && e.message ? e.message : String(e)}`);
+        }
+      };
+      this._scheduleMergeRetry(again, MERGE_RETRY_DELAY_MS);
+      return true;
     },
 
     async _testMergeCandidate(ctx, base) {
       const { team, ticket, ticketId, target, branch, tip, rounds, abandonedWhy } = ctx;
-      const leaf = `merge-candidate-${ticketId}`;
-      const dir = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
-      const ownerFile = await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir });
+      const { dir, ownerFile } = await this._candidateScratch(team, ticketId);
       const drop = async () => {
+        const { state, record } = this._candidateOwner(ownerFile);
+        if (state === 'elsewhere') return { ok: false, error: `it belongs to ${holdOwnerOf(record)}, which is running` };
         const rm = await gitWorktree.removeMergeCandidate({ repoTop: team.root, dir }).catch((e) => ({ ok: false, error: e.message }));
         if (rm.ok && ownerFile) fs.rmSync(ownerFile, { force: true });
         return rm;
       };
-      const clear = await drop();
+      const foreign = this._candidateOwner(ownerFile).state === 'none' && fs.existsSync(dir);
+      const clear = foreign ? { ok: false, error: 'no owner record says the loop made it, so it was not removed: move it away' } : await drop();
       if (!clear.ok) return { outcome: 'unbuilt', step: 'scratch', error: `${dir} is in the way (${clear.error})` };
       if (ownerFile) this._claimCandidateDir(team, ownerFile);
       const restarting = () => !!(deps.hostHold && deps.hostHold.active());

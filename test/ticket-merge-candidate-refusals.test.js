@@ -235,3 +235,30 @@ test('t3016: a restart hold that ends while the scratch checkout is being remove
   assert.strictEqual((c.f.m._mergeHostHeld || new Map()).size, 0);
   assert.deepStrictEqual(c.scratch(), [1, 0]);
 });
+
+test('t3022: the rebuild count is on the ticket while a rebuild is tested, and a wait behind a merge hold neither spends nor resets it', async () => {
+  const other = testMergeHold();
+  const seen = [];
+  let key = null;
+  const c = candidateFixture(['green'], { during: (x, n) => {
+    seen.push(x.f.one().mergeCandidate);
+    if (n !== 2) x.operatorCommit(`hotfix-${n}.txt`);
+    else assert.strictEqual(other.claim(key, { ticket: 't9', team: 'other' }, 60000).ok, true);
+  } });
+  key = await other.keyFor(c.repo.dir, 'master');
+  await c.run();
+  assert.deepStrictEqual([c.f.one().mergeWaiting, c.f.one().mergeCandidate, c.built.length], ['trunk-held', { rebuilds: 1 }, 2], 'ENTER: parked behind the hold');
+  other.release(key, { how: 'override' });
+  await c.retries.drain();
+  assert.deepStrictEqual(seen, [undefined, { rebuilds: 1 }, { rebuilds: 1 }, { rebuilds: 2 }, { rebuilds: 3 }]);
+  assert.match(escalated(c, 'trunk-moved'), /built and tested 4 times/);
+  assert.strictEqual('mergeCandidate' in c.f.one(), false);
+});
+
+test('t3022: a rebuild whose suite does not decide leaves no rebuild count on the ticket', async () => {
+  const c = candidateFixture(['green', 'crash'], { during: (x, n) => { if (n === 1) x.operatorCommit('hotfix.txt'); } });
+  await c.run();
+  assert.strictEqual(c.built.length, 2, 'ENTER: it was rebuilt');
+  escalated(c, 'candidate-undecided');
+  assert.strictEqual('mergeCandidate' in c.f.one(), false);
+});
