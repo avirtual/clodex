@@ -1693,6 +1693,7 @@ function createTicketMethods(deps, shared) {
       getPersistence().upsert({
         name, ephemeral: true, reviewFor: session.name,
         ...(reviewTicket ? { reviewTicket } : {}),
+        ...(roundTicket ? this._reviewBindingOf(team, roundTicket, ticketRound) : {}),
         ...(reviewLabel ? { wireLabel: reviewLabel } : {}),
         reviewerTemplate: shape.tpl ? shape.tpl.name : DEFAULT_REVIEWER_TEMPLATE,
       });
@@ -1775,6 +1776,77 @@ function createTicketMethods(deps, shared) {
       if (!team) return null;
       return this._saveRoundVerdict(team, ticketId, session.name,
         { verdict: scanned.verdict, mustFix: extractMustFix(verdict), mustFixHeader: scanned.mustFixHeaders.length > 0 });
+    },
+
+    _reviewBindingOf(team, ticket, round) {
+      const rounds = Array.isArray(ticket.rounds) ? ticket.rounds : [];
+      const entry = rounds.find((r) => r && Number(r.round) === round) || null;
+      const stamped = entry && typeof entry.headSha === 'string' && entry.headSha ? entry.headSha : null;
+      const head = stamped || (ticket.done === 'report' ? null : this._retryHead(team, ticket.worktree || {}));
+      return { reviewRound: round, reviewReworkRound: Number(ticket.reworkRound) || 0, reviewHead: head || null };
+    },
+
+    _staleVerdictOf(team, ticket, rec) {
+      const round = Number(rec && rec.reviewRound);
+      if (!ticket || !Number.isFinite(round) || round < 1) return null;
+      const nowRound = (Number(ticket.reviewRound) || 0) + 1;
+      const nowRework = Number(ticket.reworkRound) || 0;
+      const rework = Number(rec.reviewReworkRound) || 0;
+      const head = typeof rec.reviewHead === 'string' && rec.reviewHead ? rec.reviewHead : null;
+      const tip = head ? this._verdictTipOf(team, ticket, nowRound) : null;
+      const roundMoved = nowRound !== round || nowRework !== rework;
+      const tipMoved = !!(head && tip && tip !== head);
+      if (!roundMoved && !tipMoved) return null;
+      return { round, rework, head, nowRound, nowRework, tip, branch: (ticket.worktree && ticket.worktree.branch) || null };
+    },
+
+    _verdictTipOf(team, ticket, round) {
+      const live = this._retryHead(team, ticket.worktree || {});
+      if (live) return live;
+      const rounds = Array.isArray(ticket.rounds) ? ticket.rounds : [];
+      const entry = rounds.find((r) => r && Number(r.round) === round) || null;
+      return entry && typeof entry.headSha === 'string' && entry.headSha ? entry.headSha : null;
+    },
+
+    _discardStaleVerdict(session, rec, stale, verdict) {
+      const team = this._teamOfOrNull(session);
+      const ticketId = rec.reviewTicket;
+      const tickets = team ? ticketsStore.load(team.root) : [];
+      const ticket = tickets.find((t) => t.id === ticketId) || null;
+      const said = scanVerdict(verdict).verdict || 'verdict';
+      const at = (sha) => (sha ? sha8(sha) : 'no recorded commit');
+      const where = stale.branch || 'the branch';
+      let next;
+      if (!ticket) {
+        next = `the ticket is no longer on the board.`;
+      } else if (ticket.state === 'open') {
+        next = `The ticket is with ${ticket.assignee || 'its hand'} in rework round ${stale.nowRework}; nothing else is owed.`;
+      } else if (ticket.state === 'done' && ticket.loopStep === 'review') {
+        const other = team
+          ? [...this._liveReviewSeatsFor(team, ticketId).map((s) => s.name), this._liveReviewerSeat(team, ticket)].find((n) => n && n !== session.name)
+          : null;
+        if (other) {
+          next = `${other} is reviewing ${at(stale.tip)}.`;
+        } else if (team) {
+          this._retryFromVerify(team, tickets, ticket, 'ticket-loop', 'review: stale verdict');
+          next = `A reviewer for ${at(stale.tip)} is being spawned; verify runs first.`;
+        } else {
+          next = 'The ticket stays in review.';
+        }
+      } else {
+        next = `The loop continues at ${ticket.loopStep || ticket.state}.`;
+      }
+      const body = [
+        `[ticket ${ticketId} ${said} DISCARDED] ${session.name} read ${at(stale.head)} (review round ${stale.round}, rework round ${stale.rework}), but ${where} is at ${at(stale.tip)} (review round ${stale.nowRound}, rework round ${stale.nowRework}).`,
+        `Its ${said} counts for nothing and was not saved. ${next}`,
+      ].join('\n');
+      const lead = (team && team.lead) || rec.reviewFor;
+      const r = this._gatedDeliver(lead, 'ticket-loop', body, false, `[ticket ${ticketId} ${said} DISCARDED]`);
+      if (r && r.error) log.warn('intent', `ticket ${ticketId}: stale verdict discarded but lead ${lead} not notified — ${r.error}`);
+      log.warn('intent', `review-done ${session.name} → ticket ${ticketId}: ${said} for ${at(stale.head)} discarded, ${where} is at ${at(stale.tip)}; retiring (discard)`);
+      this._broadcast('ipc-message', {
+        type: 'review-done', from: session.name, to: ticketId, body: `stale ${said} discarded → ticket ${ticketId}`,
+      });
     },
 
     _landUnreviewedAccept(team, ticketId, headSha) {
@@ -4683,7 +4755,12 @@ function createTicketMethods(deps, shared) {
       }
       const lead = rec.reviewFor;
       let landedOn = null;
-      if (rec.reviewTicket) landedOn = this._landVerdictOnTicket(session, rec.reviewTicket, verdict);
+      let stale = null;
+      if (rec.reviewTicket) {
+        const team = this._teamOfOrNull(session);
+        stale = team ? this._staleVerdictOf(team, this._loadTicket(team, rec.reviewTicket), rec) : null;
+        if (!stale) landedOn = this._landVerdictOnTicket(session, rec.reviewTicket, verdict);
+      }
 
       // Booked on the unparsed-verdict arm too (that seat spent money and is reaped), one round past
       // the stamped one since nothing landed to bump the counter.
@@ -4696,7 +4773,7 @@ function createTicketMethods(deps, shared) {
           const ticket = team ? this._loadTicket(team, rec.reviewTicket) : null;
           const round = landedOn
             ? Number(landedOn.reviewRound)
-            : (Number(ticket && ticket.reviewRound) || 0) + 1;
+            : stale ? stale.round : (Number(ticket && ticket.reviewRound) || 0) + 1;
           const w = this._writeReviewCost(
             session.name, team, ticket, rec, round, landedOn ? landedOn.verdict : null,
             landedOn ? countMustFix(landedOn.mustFix) : null,
@@ -4709,6 +4786,15 @@ function createTicketMethods(deps, shared) {
         }
       };
 
+      if (stale) {
+        this._discardStaleVerdict(session, rec, stale, verdict);
+        this._sendToSession(session.name, 'session:context-action', {
+          action: 'retired', name: session.name, disposition: 'discard',
+        });
+        bookReview();
+        this.kill(session.name);
+        return;
+      }
       if (landedOn) {
         const rework = landedOn.verdict === 'REWORK';
         let written;
