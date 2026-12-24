@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 
-const { git, holdOf, LANDED, ACCEPT, trunkBranch, addMergeTicket, plantLock, clearLock, bootLoop } = require('./lib/ticket-auto-merge-fixture');
+const { git, holdOf, LANDED, ACCEPT, trunkBranch, addMergeTicket, plantLock, clearLock, bootLoop, hostHoldFor, waitings } = require('./lib/ticket-auto-merge-fixture');
 const fixture = require('./lib/merge-candidate-fixture');
 const { testMergeHold } = require('./lib/merge-hold-fixture');
 const { ticketStep } = require('../ticket-step');
@@ -82,16 +82,16 @@ test('t3024: _suiteVeto — task accept during the candidate suite is refused, a
   assert.deepStrictEqual([c.f.masterHead(), c.f.one().closedOut, c.f.one().acceptedBy], [c.built[0].sha, true, 'ticket-loop']);
 });
 
-test('t3024: candidatePublishing — cancel and respec are refused while the tested merge is published', async () => {
+test('t3024: candidatePublishing — cancel, respec and reject are refused while the tested merge is published', async () => {
   const said = [];
   let c = null;
   c = candidateFixture(['green'], { gitOver: { publishMergeCandidate: async (o) => {
-    for (const sub of ['cancel', 'respec']) said.push(await verb(c, sub, { body: 'too late' }));
+    for (const sub of ['cancel', 'respec', 'reject']) said.push(await verb(c, sub, { body: 'too late' }));
     return realGit.publishMergeCandidate(o);
   } } });
   await c.run();
-  assert.deepStrictEqual(said.map((s) => /is being published now/.test(s)), [true, true], said.join('\n'));
-  assert.deepStrictEqual([c.f.masterHead(), c.f.one().closedOut, c.f.one().respecs], [c.built[0].sha, true, undefined]);
+  assert.deepStrictEqual(said.map((s) => /is being published now/.test(s)), [true, true, true], said.join('\n'));
+  assert.deepStrictEqual([c.f.masterHead(), c.f.one().closedOut, c.f.one().respecs, c.f.one().reworkRound], [c.built[0].sha, true, undefined, undefined]);
 });
 
 test('t3024: _autoMergeTicket — a stopped run does not clear the queue stamp of a later accepted round', async () => {
@@ -271,4 +271,123 @@ test('t3024: _stampMergeAhead — a merge already on the trunk, or tested and re
     after({ mergeWaiting: 'testing-candidate', mergeCandidate: { sha: 'a'.repeat(40) } }),
     after({ mergeWaiting: 'testing-candidate', mergeCandidate: { rebuilds: 1 } }),
   ], [['merging', undefined], ['testing-candidate', undefined], ['queued', 't9']]);
+});
+
+test('t3027: _taskCancel — a cancel while the merge is tested sends nothing to a standing hand that has moved on, and the ack claims no delivery', async () => {
+  let said = null;
+  const c = candidateFixture(['hang'], { extraDeps: { ticketSuiteTimeoutMs: 5000 }, during: (x) => setImmediate(() => { said = verb(x, 'cancel', { body: 'not wanted' }); }) });
+  const { f } = c;
+  f.tstore.save(f.team.root, [f.one(), { id: 't5', state: 'open', spec: 'the next job', assignee: 'team-hand', role: 'hand', openedAt: 1, startedAt: 1, lastActivityAt: 1 }]);
+  assert.strictEqual(f.m._ticketAssigneeSeat(f.team, f.one('t5')), 'team-hand', 'ENTER: the hand holds t5');
+  await f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT);
+  const ack = await said;
+  assert.match(ack, /ticket t1 cancelled — the test of its merge was stopped and nothing was merged/);
+  assert.doesNotMatch(ack, /next:|t5|delivered/);
+  assert.deepStrictEqual([f.gated.filter((g) => g.target === 'team-hand'), f.one().state, f.one('t5').state], [[], 'cancelled', 'open']);
+});
+
+const threeQueued = (during) => {
+  const c = candidateFixture(['green'], { during: (x, n) => { if (n === 1) during(x); } });
+  for (const n of [2, 3]) { trunkBranch(c.repo, n); addMergeTicket(c.f, c.repo, `t${n}`, `tl-${n}`, { mergeWaiting: 'queued' }); }
+  c.queue = (id, round = 0) => c.f.m._queueAutoMerge(c.f.team, id, { ...LANDED, reworkRound: round }, ACCEPT);
+  c.behind = (id) => (c.f.one(id).mergeWaitingHold || {}).ticket;
+  return c;
+};
+
+test('t3027: _restampMergesAhead — a reject of a queued ticket moves the one behind it to the merge that will run before it, also once that ticket is queued again', async () => {
+  const seen = [];
+  const c = threeQueued((x) => {
+    seen.push(x.behind('t3'));
+    verb(x, 'reject', { id: 't2', body: 'again' });
+    seen.push(x.behind('t3'), stepOf(x, 't3'));
+    x.f.tstore.save(x.f.team.root, x.rows().map((t) => (t.id === 't2' ? { ...t, state: 'done', verdict: 'ACCEPT', mergeWaiting: 'queued' } : t)));
+    x.queue('t2', 1);
+    x.f.m._restampMergesAhead();
+    seen.push(x.behind('t2'), x.behind('t3'));
+  });
+  c.rows = () => c.f.tstore.load(c.f.team.root);
+  for (const id of ['t1', 't2', 't3']) c.queue(id);
+  for (let last = null; last !== c.f.m._mergeChain;) { last = c.f.m._mergeChain; await last; }
+  assert.deepStrictEqual(seen, ['t2', 't1', "accepted: waiting on t1's merge", 't3', 't1']);
+  assert.deepStrictEqual([c.f.landed().length, c.rows().filter((t) => t.mergeWaitingHold || t.mergeWaiting)], [3, []]);
+});
+
+test('t3027: _willMerge — a ticket queued behind a rejected one names the merge before that one', async () => {
+  let named = null;
+  const c = threeQueued((x) => {
+    verb(x, 'reject', { id: 't2', body: 'no' });
+    x.queue('t3');
+    named = x.behind('t3');
+  });
+  for (const id of ['t1', 't2']) c.queue(id);
+  for (let last = null; last !== c.f.m._mergeChain;) { last = c.f.m._mergeChain; await last; }
+  assert.deepStrictEqual([named, c.f.landed().length, c.f.one('t2').state], ['t1', 2, 'open']);
+});
+
+for (const [what, over] of [['ticket'], ['promotion', { promotion: { staging: 'staging' } }]]) {
+  test(`t3027: _restampMergesAhead — a cancelled ${what} under test is no longer named by the ticket behind it`, async () => {
+    const seen = [];
+    const c = threeQueued((x) => {
+      seen.push(x.behind('t2'));
+      x.said = verb(x, 'cancel', { body: 'no' });
+      seen.push(stepOf(x, 't2'), x.behind('t3'));
+    });
+    if (over) c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t) => (t.id === 't1' ? { ...t, ...over } : t)));
+    for (const id of ['t1', 't2', 't3']) c.queue(id);
+    await c.f.m._mergeChain;
+    await c.said;
+    assert.deepStrictEqual(seen, ['t1', 'accepted: merge queued', 't2']);
+    assert.deepStrictEqual([c.f.landed().length, c.f.one().state], [2, 'cancelled']);
+  });
+}
+
+test('t3027: _reverifyHold, _willMerge — a verify of a merge already made is not named as a merge to wait for', async () => {
+  const c = candidateFixture(['green']);
+  const chained = [];
+  const real = c.f.m._onMergeChain;
+  c.f.m._onMergeChain = async (held) => { chained.push(held); };
+  await c.f.m._reverifyHold(await testMergeHold().keyFor(c.repo.dir, 'master'), { trigger: 'verify', asked: { team: c.f.team, ticket: { id: 't9' } } });
+  c.f.m._onMergeChain = real;
+  assert.deepStrictEqual(chained.map((h) => [h.team, h.ticketId]), [['team', 't9']], 'ENTER: the verify went on the chain');
+  c.f.m._mergeHeld = chained;
+  c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), mergeWaiting: 'queued' }]);
+  assert.strictEqual(c.f.m._stampMergeAhead(c.f.team, 't1'), true);
+  assert.deepStrictEqual([c.f.one().mergeWaiting, c.f.one().mergeWaitingHold], ['queued', undefined]);
+});
+
+const heldByT9 = async () => {
+  const c = twoAccepted({ bootTeams: true });
+  const other = testMergeHold();
+  assert.strictEqual(other.claim(await other.keyFor(c.repo.dir, 'master'), { ticket: 't9', team: 'other' }, 60000).ok, true);
+  await c.accept();
+  assert.deepStrictEqual([c.waits(), waitings(c.f).length], [['trunk-held', 'trunk-held'], 2], 'ENTER: the lead was told of both');
+  c.relaunch = async () => {
+    c.f.m._mergeTrunkHeld = undefined;
+    c.f.m._mergeHostHeld = undefined;
+    await bootLoop(c.f);
+    await c.f.m._mergeChain;
+  };
+  return c;
+};
+
+test('t3027: holdForRestart — a second restart right after the first does not announce a standing hold again', async () => {
+  const c = await heldByT9();
+  hostHoldFor(c.f).onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+  await c.accept();
+  assert.deepStrictEqual([c.waits(), c.f.m._mergeHostHeld.size, stepOf(c, 't2')], [['trunk-held', 'queued'], 2, 'accepted: merge queued'], 'ENTER: both kept for after the restart');
+  assert.strictEqual(c.f.one('t2').mergeWaitingHold.parked.ticket, 't9');
+  delete c.f.deps.hostHold;
+  await c.relaunch();
+  assert.deepStrictEqual([c.waits(), waitings(c.f).length], [['trunk-held', 'trunk-held'], 2]);
+});
+
+test('t3027: _stampMergeAhead — a ticket whose place behind another ended with a restart does not announce the standing hold again', async () => {
+  const c = await heldByT9();
+  c.f.tstore.save(c.f.team.root, c.rows().map(({ mergeWaiting, mergeWaitingHold, ...t }) => (t.id === 't1' ? { ...t, state: 'cancelled' }
+    : { ...t, mergeWaiting: 'queued', mergeWaitingHold: { ref: null, ticket: 't1', team: 'team', parked: mergeWaitingHold } })));
+  c.f.m._mergeHeld = [];
+  assert.strictEqual(c.f.m._stampMergeAhead(c.f.team, 't2'), true);
+  assert.match(stepOf(c, 't2'), /^accepted: waiting on t9( of team other)?'s unverified merge$/);
+  await c.relaunch();
+  assert.deepStrictEqual([c.f.one('t2').mergeWaiting, 'parked' in c.f.one('t2').mergeWaitingHold, waitings(c.f).length], ['trunk-held', false, 2]);
 });

@@ -576,7 +576,7 @@ test('t2821: task retry (_taskRetry) re-runs a verify check that could not run',
 
 const RETRY_REFUSALS = [
   ['a ticket that is not escalated', (r) => { r.save({ events: [] }); },
-    /^\[agent:task\] error: ticket t1 is not escalated \(done\) — task retry re-runs only a step the loop escalated before a verdict; nothing was re-run$/],
+    /^\[agent:task\] error: ticket t1 is not escalated \(done\) — task retry re-runs only a step the loop escalated; nothing was re-run$/],
   ['a step the verb does not cover', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: conflict' }] }); },
     /^\[agent:task\] error: ticket t1 escalated at "merge: conflict", a step task retry does not re-run — it covers "review: spawn", a verify that could not start and a merge whose test did not decide or could not be published\. A merge failure is not re-run by this verb: merge the branch yourself and then \[agent:task accept t1\]/],
   ['a merge the loop kept unverified', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: unverified' }] }); },

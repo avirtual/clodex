@@ -104,6 +104,7 @@ Written while the hold stands: a stop before the decision must not cost a second
 
 The newest `result` of that ref at exactly that sha. A list cut by `keptNames`
 is safe to compare with: a name missing from it reads as new, which reverts.
+A line whose `failing` is null marks a run that decided nothing; only `unusable` reads it.
 
 ## postMergeVerdict
 
