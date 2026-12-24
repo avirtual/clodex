@@ -81,6 +81,7 @@ const SUITE_STUBS = {
     + 'console.log("\\u2716 and this one too (0.42ms)");\n'
     + 'console.log("TOTALS: 3 pass, 2 fail, 5 tests");\nprocess.exit(1);\n',
   redother: 'console.log("\\u2716 something else (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  redTruncated: 'console.log("\\u2716 the merge broke this (1.15ms)");\nconsole.log("TOTALS: 3 pass, 2 fail, 5 tests");\nprocess.exit(1);\n',
   redpart: 'console.log("\\u2716 and this one too (0.42ms)");\nconsole.log("\\u2716 something else (1.15ms)");\nconsole.log("TOTALS: 3 pass, 2 fail, 5 tests");\nprocess.exit(1);\n',
   // The `red` shape, counting its own invocations in a file the test reads back.
   // t697 made a RED VERIFY run re-measure itself once; the post-merge run

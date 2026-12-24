@@ -14,17 +14,20 @@ function plant(dir, suite) {
   fs.writeFileSync(path.join(dir, 'scripts', 'run-tests.js'), SUITE_STUBS[suite]);
 }
 
-function candidateFixture(suites, { lane = 'candidate', root = 'green', during = () => {}, gitOver = {}, ...over } = {}) {
+function candidateFixture(suites, { lane = 'candidate', root = 'green', during = () => {}, onTrunk = () => {}, gitOver = {}, ...over } = {}) {
   const built = [];
   const published = [];
   const runs = [];
-  const candidateRuns = () => runs.filter((r) => isCandidate(r.cwd));
+  const candidateRuns = () => runs.filter((r) => isCandidate(r.cwd) && !r.trunk);
+  const trunkRuns = () => runs.filter((r) => r.trunk);
   const spawn = (...a) => {
     if (String((a[1] || [])[0]).endsWith('run-tests.js')) {
       const { cwd, env } = a[2];
       const run = { cwd, head: git(cwd, ['rev-parse', 'HEAD']), sha: env.CLODEX_MERGE_SHA, base: env.CLODEX_MERGE_BASE, kind: env.CLODEX_SUITE_KIND, waiting: c.f.one().mergeWaiting };
+      if (isCandidate(cwd) && !built.some((b) => b.sha === run.head)) run.trunk = true;
       runs.push(run);
-      if (isCandidate(cwd)) {
+      if (run.trunk) onTrunk(c);
+      else if (isCandidate(cwd)) {
         const n = candidateRuns().length;
         plant(cwd, suites[Math.min(n, suites.length) - 1]);
         during(c, n);
@@ -32,7 +35,7 @@ function candidateFixture(suites, { lane = 'candidate', root = 'green', during =
     }
     return cp.spawn(...a);
   };
-  const c = { built, published, runs, candidateRuns };
+  const c = { built, published, runs, candidateRuns, trunkRuns };
   Object.assign(c, landingFixture(root, {
     ...over,
     extraDeps: { ...over.extraDeps, childProcess: { ...cp, spawn } },

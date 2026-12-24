@@ -139,6 +139,17 @@ test('lastResult reads the newest result of that ref at that sha from the histor
   assert.deepStrictEqual(hold.lastResult(key, A), { at: 9, ticket: 't1', failing: [] });
 });
 
+test('lastResult gives a run that decided nothing only when asked for one, and never in place of a newer result', () => {
+  const key = mkKey();
+  const { hold } = mk();
+  hold.claim(key, MERGE, HOUR);
+  const put = (result) => assert.strictEqual(hold.recordResult(key, { merge: MERGE, by: 'ticket-loop', result }).ok, true);
+  put({ sha: A, at: 5, failing: null, why: 'no totals' });
+  assert.deepStrictEqual([hold.lastResult(key, A), hold.lastResult(key, A, { unusable: true })], [null, { at: 5, ticket: 't1', failing: null, why: 'no totals' }]);
+  put({ sha: A, at: 6, failing: ['old'] });
+  assert.deepStrictEqual(hold.lastResult(key, A, { unusable: true }), { at: 6, ticket: 't1', failing: ['old'] });
+});
+
 test('recordResult adds a result to the history while the hold stands, and says when it could not', () => {
   const key = mkKey();
   const { hold } = mk();
