@@ -96,3 +96,25 @@ test('spawnText: a child past its timeout is killed and answered as ETIMEDOUT', 
   assert.strictEqual(res.signal, 'SIGKILL');
   assert.strictEqual(res.error.code, 'ETIMEDOUT');
 });
+
+test('run-ahead: a slow-tests key written TAP-escaped names its test', async (t) => {
+  const root = fs.realpathSync(mkTmpRoot('clx-run-ahead-key-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'test', 'lib'), { recursive: true });
+  const lib = path.join(root, 'test', 'lib', 'run-ahead.js');
+  fs.copyFileSync(path.join(ROOT, 'test', 'lib', 'run-ahead.js'), lib);
+  fs.writeFileSync(path.join(root, 'test', 'slow-tests.json'), JSON.stringify({ 'a \\# b': 'why' }));
+  const clock = [];
+  const waits = [];
+  t.mock.method(performance, 'now', () => clock.shift());
+  t.mock.method(global, 'setTimeout', (fn, ms) => { waits.push(ms); fn(); });
+  const run = async (name) => {
+    clock.push(10000, 0, 7000, 10000, 17000);
+    await require(lib).aheadTests(1)(async () => {})({ name });
+    clock.length = 0;
+  };
+  await run('other');
+  assert.deepStrictEqual(waits, [7000], 'ENTER: an unlisted slow body is padded');
+  await run('a # b');
+  assert.deepStrictEqual(waits, [7000]);
+});

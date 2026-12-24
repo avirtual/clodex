@@ -422,3 +422,14 @@ test('bindPeer stamps a peer source that has no identity once and never replaces
   assert.strictEqual(m.bindPeer('p1:1:other@0', 'tm-b'), null);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, 'members.json'), 'utf8')), { rev: 4, members: { mm: { label: 'mm', sources: [{ ...src, teamId: 'tm-a' }] } } });
 });
+
+test('a peer that is no longer offered is not labelled by its flattened url', () => {
+  const home = mkTmpRoot('amem-gone-');
+  fs.writeFileSync(path.join(home, 'node.json'), JSON.stringify({ id: NODE, gen: 1 }));
+  const gone = (label) => ({ gen: 1, fp: 'x', label, present: false });
+  fs.writeFileSync(path.join(home, 'peers.json'), JSON.stringify({ v: 1, peers: { p1: gone('http---u-secret-host-7900'), p2: gone('laptop') } }));
+  const source = (node) => ({ node, nodeGen: 1, team: 'alpha@0', peer: true });
+  fs.writeFileSync(path.join(home, 'members.json'), JSON.stringify({ rev: 1, members: { mm: { label: 'mm', sources: [source('p1'), source('p2')] } } }));
+  const view = createMembers({ home, peers: () => [] }).view();
+  assert.deepStrictEqual(view.members.mm.sources.map((s) => s.peerLabel), ['p1', 'laptop']);
+});

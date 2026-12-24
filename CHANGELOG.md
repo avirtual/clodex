@@ -15,6 +15,8 @@ blocks a release.
 
 - Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start, and a session store that cannot be read clears nothing.
 - Peers: after you save a session's proxy on another node, an earlier reply that arrives while the save is still in flight no longer brings the old proxy password back for the next save.
+- clodexctl: the import report no longer prints the password of a web address that changed since the last import.
+- Operator assistant: a peer that is no longer offered is not shown under a label made from its old web address.
 
 ## 5.284.0 — 2026-12-24
 

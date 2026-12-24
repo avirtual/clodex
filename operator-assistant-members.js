@@ -244,7 +244,7 @@ function createMembers({
         return {
           ...s, key, name: nameOf(s.team), live: peerLive.has(key), stale: !g || g.gen !== s.nodeGen,
           replaced: typeof s.teamId === 'string' && !!now && !!now.reported && now.reported !== s.teamId,
-          peerLabel: p ? p.label : (g && g.label) || s.node, online: !!p && p.online, configured: !!p,
+          peerLabel: p ? p.label : (g && !/^-*https?--/i.test(g.label) && g.label) || s.node, online: !!p && p.online, configured: !!p,
         };
       });
       members[id] = { id, label: m.label, ...(m.scope ? { scope: m.scope } : {}), stored: has || !t.file, sources };

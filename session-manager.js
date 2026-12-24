@@ -1376,7 +1376,7 @@ function createSessionManager(deps) {
         this._shadowLog({ type: kind, ...ev });
         if (ev.relay) {
           const lost = this._relayLost.get(ev.agent);
-          if (lost) { try { lost(); } catch (e) { log.warn('intent', `relay-lost callback for ${ev.agent} failed: ${e.message}`); } }
+          if (lost) { try { lost(); } catch (e) { log.warn('intent', `relay-lost callback for ${ev.agent} failed: ${e && e.message}`); } }
           return;
         }
         try {
@@ -6326,7 +6326,7 @@ function createSessionManager(deps) {
       clearTimeout(s._costFoldTimer);
       clearTimeout(s._compactValveTimer);
       this._onCompactEnd(s, 'exit');
-      if (!s._reloadInFlight) this._suspendCtxHold(name);
+      if (!(s._reloadInFlight && this._ctxHolds?.get(name)?.respawn)) this._suspendCtxHold(name);
       clearTimeout(s._postClearValveTimer);
       clearTimeout(s._parkCapTimer);
       clearTimeout(s._bootSettleTimer);

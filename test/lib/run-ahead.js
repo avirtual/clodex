@@ -8,13 +8,16 @@ const SLOW_MS = Number(process.env.CLODEX_TEST_SLOW_MS) || 6000;
 const SPAWN_MS = 120000;
 const FILTERED = process.execArgv.some((a) => /^--test-(name-pattern|skip-pattern|only)(=|$)/.test(a));
 
+const tapUnescape = (s) => s.replace(/\\(.)/g, (_, c) => ({ n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v' }[c] || c));
+
 let listed = null;
 function slowListed(name) {
   if (!listed) {
     const file = path.join(__dirname, '..', 'slow-tests.json');
-    listed = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    const keys = fs.existsSync(file) ? Object.keys(JSON.parse(fs.readFileSync(file, 'utf8'))) : [];
+    listed = new Set(keys.map(tapUnescape));
   }
-  return Object.hasOwn(listed, name);
+  return listed.has(name);
 }
 
 async function runBody(body) {

@@ -323,6 +323,9 @@ test('openRelay with quota off files none of its answers, and it tells its owner
     wire.emit('response', event);
     await tick();
     assert.deepStrictEqual(m.quotaStore().snapshotAll().map((r) => r.account), ['default'], 'ENTER: the same answer is filed for a plan entry');
+    const [first] = m._relayLost.keys();
+    m._relayLost.set(first, () => { throw null; });
+    assert.doesNotThrow(() => wire.emit('proxy-error', { agent: first, relay: true }), 'a callback that throws nothing is still caught');
     keyed.release();
     assert.strictEqual(m._relayLost.size, 1);
     planned.release();

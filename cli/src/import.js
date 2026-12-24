@@ -161,7 +161,7 @@ function collectCandidates(dataDir, { env = process.env } = {}) {
       if (!safeTransport(shown)) {
         out.push({ name: '(unnamed peer)', action: 'skip', reason: 'no usable name/transport (refused)', tokenState: 'none' });
       } else {
-        out.push({ name: String(shown).replace(/^(\s*https?:[\\/]+)[^\\/?#]*@/i, '$1'), action: 'skip', reason: 'label is not a valid node name', tokenState: 'none' });
+        out.push({ name: withoutUserinfo(String(shown)), action: 'skip', reason: 'label is not a valid node name', tokenState: 'none' });
       }
       continue;
     }
@@ -232,9 +232,11 @@ function transportKind(e) {
   return TRANSPORT_KINDS.find((k) => e[k] !== undefined) || null;
 }
 
+const withoutUserinfo = (s) => s.replace(/^(\s*https?:[\\/]+)[^\\/?#]*@/i, '$1');
+
 function shown(v) {
   if (v === undefined) return '(unset)';
-  return typeof v === 'string' ? v : JSON.stringify(v);
+  return typeof v === 'string' ? withoutUserinfo(v) : JSON.stringify(v);
 }
 
 function sameTransportValue(k, a, b) {
