@@ -54,6 +54,42 @@ test('t3051: _requeueMergeAtBoot — a parked merge still names the unclear publ
   carried(c);
 });
 
+function busyOnce(c) {
+  let pids = [4242];
+  c.f.m._suiteLockHolder = () => (pids.length ? { pid: pids.shift() } : null);
+}
+
+test('t3071: _autoMergeTicket — a merge deferred on a busy suite lock keeps the unclear publish on the row', async () => {
+  const c = candidateFixture(['green']);
+  busyOnce(c);
+  await queueUnsure(c);
+  assert.deepStrictEqual([c.f.one().mergeWaiting, c.f.one().mergeUnsure], ['suite-in-flight', UNSURE]);
+});
+
+test('t3071: _autoMergeTicket — the retry after a busy suite lock still names the unclear publish', async () => {
+  const c = candidateFixture(['green']);
+  busyOnce(c);
+  await queueUnsure(c);
+  assert.strictEqual(c.f.one().mergeWaiting, 'suite-in-flight', 'ENTER: deferred on the lock');
+  land(c);
+  await c.retries.drain();
+  carried(c);
+});
+
+test('t3071: _autoMergeTicket — a deferred merge with no unclear publish gains none', async () => {
+  const c = candidateFixture(['green']);
+  busyOnce(c);
+  c.f.m._queueAutoMerge(c.f.team, 't1', { ...LANDED, reworkRound: 0 }, ACCEPT);
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual([c.f.one().mergeWaiting, 'mergeUnsure' in c.f.one()], ['suite-in-flight', false], 'ENTER: deferred on the lock');
+  land(c);
+  await c.retries.drain();
+  const bodies = c.f.esc().map((g) => g.body);
+  assert.strictEqual(bodies.length, 1, JSON.stringify(bodies));
+  assert.match(bodies[0], /could not be built \(already-merged\)/);
+  assert.doesNotMatch(bodies[0], /in one run passed its suite/);
+});
+
 test('t3051: holdForRestart — a merge held for a restart still names the unclear publish when the hold ends', async () => {
   const c = candidateFixture(['green']);
   const hold = hostHoldFor(c.f);

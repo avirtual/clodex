@@ -1850,7 +1850,7 @@ function modelOnlyChange(prev, patch, base = prev) {
 
 async function applySessionArgs(name, given = {}, wsId = DEFAULT_WORKSPACE_ID) {
   const beforeKill = persistence.get(name);
-  const patch = 'proxy' in given ? { ...given, proxy: restoreProxy(given.proxy, [beforeKill && beforeKill.proxy]) } : given;
+  const patch = { ...given, proxy: given.proxy === undefined ? (beforeKill && beforeKill.proxy) ?? null : restoreProxy(given.proxy, [beforeKill && beforeKill.proxy]) };
   const { extraArgs, restart, proxy } = patch;
   const {
     agents: nextAgents, denyBuiltins: nextDeny, disabledTools: nextTools,
