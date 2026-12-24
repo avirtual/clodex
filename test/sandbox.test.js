@@ -1612,13 +1612,11 @@ test('up: auto-provisions CLODEX_REMOTE_TOKEN and CLODEX_WEB_TOKEN into auth.env
   assert.strictEqual(sb.webToken(), web);
   assert.strictEqual(sb.remoteToken(), token);
 
-  // The compose bytes reference only the env_file — never the key name or value
-  // (env_file injects it into the container env, so no compose `environment:` line
-  // is needed). This is the chunk-4 leak-guard.
   const yaml = fs.readFileSync(sb.composePath(), 'utf8');
-  assert.ok(yaml.includes('env_file:'));
-  assert.doesNotMatch(yaml, /CLODEX_REMOTE_TOKEN/);
-  assert.doesNotMatch(yaml, /CLODEX_WEB_TOKEN/);
+  assert.ok(yaml.includes('      CLODEX_WEB_TOKEN_FILE: /run/clodex-tokens/web-token\n'));
+  assert.doesNotMatch(yaml, /env_file:/);
+  assert.doesNotMatch(yaml, /CLODEX_REMOTE_TOKEN(?!_FILE)/);
+  assert.doesNotMatch(yaml, /CLODEX_WEB_TOKEN(?!_FILE)/);
   assert.ok(!yaml.includes(token), 'the secret value never appears in the compose bytes');
   assert.ok(!yaml.includes(web), 'nor the web token value');
 
