@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+- Security: Seats: a seat with protected credentials can no longer read a node's token files or the service files that name them.
 
 ## 5.285.0 — 2026-12-24
 
