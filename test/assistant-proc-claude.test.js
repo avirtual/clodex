@@ -10,7 +10,7 @@ const { PassThrough, Writable } = require('node:stream');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { request } = require('../cli/bin/clodex.js');
 const records = require('../scripts/clodex-records.js');
-const { createSupervisor } = require('../operator-assistant-supervisor.js');
+const { createSupervisor, ROUTE_LOST_TEXT } = require('../operator-assistant-supervisor.js');
 const { createPool } = require('../operator-assistant-pool.js');
 const { createConversation } = require('../operator-assistant-chat.js');
 const { createService } = require('../operator-assistant-service.js');
@@ -668,4 +668,36 @@ test('a plan turn that loses the proxy is retried once on a new process with the
     assert.deepStrictEqual([lost.isError, lost.text], [true, 'desk lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted'], shape);
     assert.deepStrictEqual(acted.children.map((c) => c.lines.filter((l) => l.shouldQuery !== false).length), [1], shape);
   }
+});
+
+test('a plan turn whose route is lost ends in one error without waiting out the retries of the CLI, is no stop of the account, and the next message is answered', async () => {
+  const links = [];
+  const timers = [];
+  const live = ['http://127.0.0.1:7800', null, 'http://127.0.0.1:7800'];
+  let hang = true;
+  const cli = fakeCli({ answers: [[], ANSWER], onTurn: () => (hang ? new Promise(() => {}) : undefined) });
+  const w = plan(cli, {
+    over: {
+      proxyBase: async () => (live.length > 1 ? live.shift() : live[0]), routeLostMs: 700, interruptWaitMs: 800,
+      setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, clearTimer: (t) => { if (timers.includes(t)) timers.splice(timers.indexOf(t), 1); },
+      openRelay: async (upstream, link) => { links.push({ upstream, ...link }); return { url: LOOPBACK, release: () => {} }; },
+    },
+  });
+  const fire = (ms) => { for (const t of timers.filter((x) => x.ms === ms)) { timers.splice(timers.indexOf(t), 1); t.fn(); } };
+  await w.desk.setMessages([]);
+  assert.deepStrictEqual(links.map((l) => [l.upstream, l.quota]), [[ROUTE, true]]);
+  const failed = w.desk.turn('hi', 'ctx', { retry: () => true }).catch((e) => e);
+  await until(() => cli.children[0].lines.some((l) => l.type === 'user' && l.shouldQuery !== false));
+  links[0].onLost();
+  fire(700);
+  await until(() => timers.some((t) => t.ms === 800));
+  fire(800);
+  const err = await failed;
+  assert.deepStrictEqual([err.code, err.message], ['route-lost', ROUTE_LOST_TEXT]);
+  assert.deepStrictEqual(cli.kills, [[7000, 'SIGTERM']]);
+  assert.deepStrictEqual(w.backend.health.state(), { failed: null, credits: null });
+  hang = false;
+  await w.desk.setMessages([]);
+  assert.strictEqual((await w.desk.turn('again', 'ctx')).text, 'done');
+  assert.deepStrictEqual(w.logs.filter((e) => e.kind === 'route').slice(0, 3).map((e) => [e.via, e.retried]), [['wirescope', undefined], ['restart', false], ['wirescope', undefined]]);
 });

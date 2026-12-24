@@ -1080,6 +1080,7 @@ function createSessionManager(deps) {
       this._stallProbing = new Set();
       this._movingNames = new Set();
       this._wire = null;
+      this._relayLost = new Map();
       this._voiceEngine = null;
       this._voiceEnginePending = null;
       this._voiceOp = Promise.resolve();
@@ -1116,12 +1117,17 @@ function createSessionManager(deps) {
       return pending;
     }
 
-    async openRelay(upstream) {
+    async openRelay(upstream, { quota = true, onLost = null } = {}) {
       if (!WIRE_SHADOW) return null;
       const wire = await this._ensureWire();
       const agent = `assistant-${nodeCrypto.randomBytes(8).toString('hex')}`;
-      const base = wire.registerAgent(agent, { upstreams: { anthropic: upstream }, relay: true });
-      return { url: `${base}/anthropic`, release: () => wire.unregisterAgent(agent) };
+      const base = wire.registerAgent(agent, { upstreams: { anthropic: upstream }, relay: true, quota });
+      if (onLost) this._relayLost.set(agent, onLost);
+      const release = () => {
+        this._relayLost.delete(agent);
+        wire.unregisterAgent(agent);
+      };
+      return { url: `${base}/anthropic`, release };
     }
 
     async _buildWire() {
@@ -1364,7 +1370,11 @@ function createSessionManager(deps) {
       wire.on('session', (ev) => this._shadowLog({ type: 'wire-session', ...ev }));
       const onWireFailure = (ev, kind) => {
         this._shadowLog({ type: kind, ...ev });
-        if (ev.relay) return;
+        if (ev.relay) {
+          const lost = this._relayLost.get(ev.agent);
+          if (lost) lost();
+          return;
+        }
         try {
           this._activity.requestFailed(ev.agent, ev.reqId);
           const s = this.sessions.get(ev.agent);
@@ -1684,7 +1694,7 @@ function createSessionManager(deps) {
 
     _noteQuotaResponse(store, ev) {
       const seat = this.sessions.get(ev.agent);
-      if (seat && seat.agentType === 'clodent') return;
+      if (ev.quota === false || (seat && seat.agentType === 'clodent')) return;
       try {
         const account = ev.relay ? 'default' : this._accountForWireAgent(ev.agent);
         const snap = store.note(ev.headers, { status: ev.status, account });

@@ -12,6 +12,7 @@ const INIT_TIMEOUT_MS = 60000;
 const TURN_TIMEOUT_MS = 600000;
 const PROGRESS_TYPES = Object.freeze(['assistant', 'user']);
 const STOP_TIMEOUT_MS = 5000;
+const RELAY_LOST_RE = /^\{"error":"upstream error: /;
 const REFUSED_STOP = 5;
 const REFUSED_TEXT = 'I could not answer this: my tools were refused.';
 const USAGE_KEYS = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
@@ -157,7 +158,7 @@ function createProc({
         text, isError, ...(refused ? { refused: true } : {}), stopReason: o.stop_reason || null, usage, costUsd, model: answeredModel(),
         ...(Array.isArray(o.unpriced_models) && o.unpriced_models.length ? { unpriced: o.unpriced_models.map(String) } : {}),
         numRequests: requests, ms: Date.now() - pending.t0, budgetStop: isError && text.startsWith('[clodent:budget]'),
-        network: isError && !!o.api_error && o.api_error.type === 'network_error',
+        network: isError && !!o.api_error && (o.api_error.type === 'network_error' || (o.api_error.status === 502 && RELAY_LOST_RE.test(final))),
       });
     }
   }
