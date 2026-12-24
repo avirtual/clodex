@@ -212,7 +212,7 @@ test('t3033: a ticket cancelled while its review diff is written gets no reviewe
   assert.deepStrictEqual([f.created.length, f.one().state, f.one().loopStep, f.esc().length], [0, 'cancelled', undefined, 0]);
 });
 
-test('t3033: a review asked for by hand during the checks is refused without naming a suite, and a moved head re-runs the diff', () => {
+test('t3033: a review asked for by hand during the checks is refused without naming a suite, and a retry with no diff on record says what runs again', () => {
   const { f, repo } = loop();
   const row = { ...f.one(), state: 'done', loopStep: 'verify', suiteAfterAccept: true };
   const ask = () => { let said = null; f.m._handleTeamReview(f.m.sessions.get('lead'), 'look at it', { onReply: (m) => { said = m; } }); return said; };
