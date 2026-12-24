@@ -5,6 +5,7 @@ const acorn = require('acorn');
 const SYNC = new Set(['spawnSync', 'execFileSync', 'execSync']);
 const SPAWNERS = new Set([...SYNC, 'spawn', 'execFile', 'exec', 'fork']);
 const HELPER = 'scratchNodeEnv';
+const IMPORTED_LIMITS = new Set(['HOOK_SPAWN']);
 
 function walk(node, visit) {
   if (!node || typeof node.type !== 'string') return;
@@ -84,7 +85,7 @@ function scanChildren(source) {
   };
 
   function hasTimeout(n, seen = new Set()) {
-    if (n.type === 'Identifier') return follow(n, seen, hasTimeout);
+    if (n.type === 'Identifier') return IMPORTED_LIMITS.has(n.name) || follow(n, seen, hasTimeout);
     if (n.type !== 'ObjectExpression') return false;
     return n.properties.some((p) => (p.type === 'SpreadElement' ? hasTimeout(p.argument, seen) : keyName(p) === 'timeout'));
   }

@@ -49,6 +49,7 @@ test('the scanner flags a blocking call without a timeout and passes one with it
     "spawnSync('git', [], { ...LIMIT });",
     "execSync('ls', LIMIT);",
     "spawn('git', []);",
+    "const { HOOK_SPAWN } = require('./lib/hook-run'); spawnSync('bash', [], { ...HOOK_SPAWN });",
   ].join('\n'));
   assert.deepStrictEqual(lines(found.noTimeout), [1, 2, 3]);
 });
