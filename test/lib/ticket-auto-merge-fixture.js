@@ -190,6 +190,7 @@ function mkRepo({ trunk = 'master', work = [] } = {}) {
 }
 const WORK = [1, 'work.txt', 'the work\n'];
 const roundsAt = (headSha) => [1, 2, 3].map((round) => ({ round, headSha }));
+const trunkWork = (n) => [n, `file-${n}.txt`, `${n}\n`];
 
 function plantedCheckout(stub) {
   const real = require('../../git-worktree').checkoutDetached;
@@ -495,7 +496,7 @@ function stepRetry(r, f) {
 function addMergeTicket(f, repo, id, branch, over = {}) {
   const all = f.tstore.load(f.team.root);
   const { staging, ...first } = all[0];
-  const rounds = over.rounds || roundsAt(git(repo.dir, ['rev-parse', branch]));
+  const rounds = over.rounds || roundsAt(shaAt(repo.dir, `refs/heads/${branch}`));
   all.push({ ...first, id, worktree: { path: pathReal.join(repo.dir, 'wt2'), branch, baseSha: repo.baseSha }, ...over, rounds });
   f.tstore.save(f.team.root, all);
 }
@@ -568,12 +569,12 @@ function trunkBranch(repo, n) {
 }
 
 async function heldFixture(over = {}, tickets = [2]) {
-  const { repo, f, run } = landingFixture('crash', over);
+  const { repo, f, run } = landingFixture('crash', { more: tickets.map(trunkWork), ...over });
   const r = captureRetries(f);
   await run();
   assert.strictEqual(holdOf(repo).state, 'unverified', 'ENTER: t1 is on master and holds it');
   const sha = f.masterHead();
-  for (const n of tickets) { trunkBranch(repo, n); addMergeTicket(f, repo, `t${n}`, `tl-${n}`, { mergeError: undefined, mergeHold: undefined, events: [] }); }
+  for (const n of tickets) addMergeTicket(f, repo, `t${n}`, `tl-${n}`, { mergeError: undefined, mergeHold: undefined, events: [] });
   return { repo, f, r, sha, file: fsReal.realpathSync(holdFile(repo)), park: (id = 't2') => f.m._queueAutoMerge(f.team, id, LANDED, ACCEPT) };
 }
 
@@ -694,7 +695,7 @@ Object.assign(SUITE_STUBS, {
 });
 
 module.exports = {
-  git, shaAt, roundsAt, MERGE_SLOW, MERGE_SLOW_OTHER, SUITE_STUBS, mkRepo, commitOnBranch, mkMerge, ACCEPT, LANDED, holdFile,
+  git, shaAt, roundsAt, trunkWork, MERGE_SLOW, MERGE_SLOW_OTHER, SUITE_STUBS, mkRepo, commitOnBranch, mkMerge, ACCEPT, LANDED, holdFile,
   holdOf, releases, leadAccept, mkRepoWithChangelog, plantLock, clearLock, captureRetries, WAITING, spyQueue,
   bootLoop, stepRetry, addMergeTicket, worktreeCount, topoSubjects, mergeMarker, earlierResult,
   boxMergeClient, hostHoldFor, landingFixture, mergeShaOf, waitings, plantRunner, mergeSubjects, trunkBranch,
