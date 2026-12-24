@@ -95,10 +95,14 @@ let shardTimesArg = null;
 const argv = process.argv.slice(2);
 while (argv.length) {
   const arg = argv.shift();
-  const m = /^--(reporter|shard|shard-times)=(.*)$/.exec(arg);
+  const m = /^--(reporter|shard|shard-times|times)=(.*)$/.exec(arg);
   if (m && m[1] === 'reporter' && m[2]) reporter = m[2];
   else if (m && m[1] === 'shard') shardArg = m[2];
   else if (m && m[1] === 'shard-times') shardTimesArg = m[2];
+  else if (m && m[1] === 'times') {
+    if (!/^[1-9]\d*$/.test(m[2])) die(`--times takes a count of files, got "${m[2]}"`);
+    showTimes = Number(m[2]);
+  }
   else if (arg === '--shard') shardArg = argv.shift() || '';
   else if (arg === '--shard-times') shardTimesArg = argv.shift() || '';
   else if (arg === '--durations') showDurations = true;
@@ -884,7 +888,7 @@ const run = spawnSync(process.execPath, [
   `--test-reporter=${reporter}`, '--test-reporter-destination=stdout',
   '--test-reporter=tap', `--test-reporter-destination=${tapFile}`,
   '--test-reporter=junit', `--test-reporter-destination=${junitFile}`,
-  `--test-reporter=${__filename}`, `--test-reporter-destination=${timesFile}`,
+  `--test-reporter=${require('url').pathToFileURL(__filename).href}`, `--test-reporter-destination=${timesFile}`,
   ...passthrough, ...(shard ? shard.files : []),
 ], { cwd: ROOT, stdio: 'inherit', env: childEnv, timeout: runTimeoutMs, killSignal: 'SIGTERM' });
 const runMs = Date.now() - runStart;

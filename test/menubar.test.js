@@ -762,6 +762,18 @@ test('an Edit row acts on the field that had focus: the press keeps it and the r
   } finally { m.restore(); }
 });
 
+test('View ▸ Reload on the mounted bar reloads the page', async () => {
+  const m = mountBar();
+  try {
+    let reloads = 0;
+    global.location.reload = () => { reloads++; };
+    m.bar.children.find((c) => c.textContent === 'View').fire('mousedown');
+    await m.settle();
+    itemNamed(m.panels()[0], 'Reload').fire('mouseup');
+    assert.equal(reloads, 1);
+  } finally { m.restore(); }
+});
+
 test('t885: mount places an overflowing submenu beside its parent, not at the window edge', async () => {
   const overflowing = (node) => {
     if (node.className === 'clx-mb-drop') {

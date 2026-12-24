@@ -385,7 +385,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 - `drawerPtyCwd` is the last recorded name before the unnamed tail, which runs in this order: tool cache, `initStores` and the stores destructure, accounts, exec-script materialize, proxy poller start, pending poll, ticket watchdog, reminder scheduler, startup log, wirescope autostart, `syncRemoteServer`, `syncPeerManager`, sandbox autostart, the wirescope watchdog interval, message cleanup and its timer, registry cleanup, legacy sweep and seat-layout migration, tickets migration, reviewer-graveyard sweep, then the plugin host.
 - `checkTools` sits before `initStores`, and every function defined earlier in `createEngine` that reads `persistence`, `uiSettings` or another store is safe only because nothing calls it before that line.
 - `getPluginHost` returns a host constructed at the tail, after stores, manager and wiring exist and before the handle returns, so a plugin's activate runs before the host's renderer-driven restore can create a session.
-- `refreshPluginUpdates` and `getPluginUpdates` read the plugin update watch, the only update checker engine.js constructs; the app-release update-checker.js is constructed by main.js, not here.
+- `refreshPluginUpdates` and `getPluginUpdates` read the plugin update watch, the only update checker engine.js constructs; the app-release update-checker.js is constructed by main.js and headless-main.js, not here.
 - `drawerPtyCwd` is followed by migration and sweep blocks that each catch and log, so an unreadable board or legacy dir never becomes a refusal to start.
 
 ### Hazards

@@ -26,8 +26,8 @@ const MIXED = {
     + "test('exits', () => new Promise(() => { setImmediate(() => process.exit(3)); }));\n",
 };
 
-function mkRoot(files) {
-  const root = fs.realpathSync(mkTmpRoot('clx-times-'));
+function mkRoot(files, prefix = 'clx-times-') {
+  const root = fs.realpathSync(mkTmpRoot(prefix));
   fs.mkdirSync(path.join(root, 'scripts'));
   for (const f of ['run-tests.js', 'test-escapes.js']) {
     fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(root, 'scripts', f));
@@ -39,10 +39,11 @@ function mkRoot(files) {
   return root;
 }
 
-function run(root, args = []) {
+function run(root, args = [], extra = {}) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^CLODEX_(TEST|SUITE)_/.test(k)) delete env[k];
   delete env.NODE_TEST_CONTEXT;
+  Object.assign(env, extra);
   const res = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), ...args],
     { encoding: 'utf8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env });
   return { code: res.status, out: res.stdout, err: res.stderr };
@@ -103,13 +104,21 @@ test('times: a run of named files leaves the full record alone and names its com
 
 test('times: a record that cannot be written is one stderr line and changes nothing else', () => {
   const root = mkRoot({ 'a.test.js': STUB, [`${FULL}/in-the-way`]: '' });
-  const r = run(root);
+  const tmp = mkTmpRoot('clx-times-tmp-');
+  const r = run(root, [], { TMPDIR: tmp, TMP: tmp, TEMP: tmp });
   assert.strictEqual(r.code, 0);
   assert.match(r.out, /^TOTALS: 2 pass, 0 fail, 2 tests$/m);
   const lines = r.err.split('\n').filter(Boolean);
   assert.strictEqual(lines.length, 1, r.err);
   assert.match(lines[0], /^run-tests: the per-file times were not recorded: /);
   assert.deepStrictEqual(fs.readdirSync(root).filter((n) => n.includes('.tmp-')), []);
+});
+
+test('times: the reporter loads from a checkout whose path holds URL characters', () => {
+  const root = mkRoot({ 'a.test.js': STUB }, 'clx-times-#%41-');
+  const r = run(root);
+  assert.strictEqual(r.code, 0, r.err);
+  assert.deepStrictEqual(read(root, FULL).files.map((f) => f.file), ['a.test.js', 'scripts/test-escapes.js']);
 });
 
 test('times: a slow-list name is matched as the TAP stream spells it', () => {
@@ -143,6 +152,8 @@ test('times: --times prints the newest record, slowest first with shares, and ru
   fs.writeFileSync(path.join(root, PART), JSON.stringify({ ...DOC, at: '2026-12-24T11:00:00.000Z', scope: 'part', shard: '1/2', files: [] }));
   assert.match(run(root, ['--times']).out, /^0 files, sum 0 ms, .* shard 1\/2 at 012345678/);
   assert.strictEqual(run(mkRoot({}), ['--times']).out, 'no recorded run\n');
+  assert.strictEqual(run(root, ['--times=1']).out, run(root, ['--times', '1']).out);
+  assert.strictEqual(fs.existsSync(path.join(root, 'ran')), false);
 });
 
 test('times: both records and their temp names are git-ignored', () => {
@@ -254,6 +265,12 @@ test('shard: bad arguments are refused by name and run nothing', () => {
     [['--shard', '1/2', '--shard-times', 'gone.json'], '--shard-times gone.json is not readable: ENOENT'],
     [['--shard', '1/2', '--shard-times', 'bad.json'], '--shard-times bad.json holds no "files" list'],
     [['--shard', '3/3'], 'shard 3/3 holds no files: the suite has 2'],
+    [['--shard='], '--shard takes <i>/<n> with i from 1 to n, got ""'],
+    [['--shard-times='], '--shard-times needs --shard <i>/<n>'],
+    [['--shard', '1/2', '--shard-times='], '--shard-times  is not readable: EISDIR'],
+    [['--times='], '--times takes a count of files, got ""'],
+    [['--times=0'], '--times takes a count of files, got "0"'],
+    [['--times=all'], '--times takes a count of files, got "all"'],
   ];
   for (const [args, said] of rows) {
     const r = run(root, args);
