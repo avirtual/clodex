@@ -2692,7 +2692,7 @@ class RemoteServer {
     try { fn(); } catch (e) {
       let route = '';
       try { route = new URL(req.url, 'http://localhost').pathname; } catch { route = ''; }
-      const frame = String((e && e.stack) || '').split('\n').find((l) => /^\s+at /.test(l));
+      const frame = String((e && e.stack) || '').split('\n').find((l) => /^\s+at .*:\d+:\d+\)?$/.test(l));
       const at = frame ? ` at ${frame.trim().replace(/^at /, '').replace(/^.*\(([^()]*)\)$/, '$1')}` : '';
       if (this._warn) this._warn(`${req.method} ${route}: body handler threw ${e && e.name ? e.name : 'Error'}${at}`);
       if (res.headersSent) { try { res.end(); } catch {} return; }
