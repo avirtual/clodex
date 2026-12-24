@@ -796,6 +796,7 @@ function createTicketMethods(deps, shared) {
     ticketsStore,
     // Passed in rather than required, so its export keeps its home and no require cycle forms.
     nameConflict,
+    caseConflictError,
     // Derived core-side; re-deriving it here would put the same default in two files.
     SPEC_CONFIRM_MS,
     findPeerByOrigin,
@@ -845,6 +846,8 @@ function createTicketMethods(deps, shared) {
         }
         return { ok: false, error: `name taken "${name}"` };
       }
+      const folded = nameConflict(name, { live: this.sessions.keys(), saved: getPersistence().list() || [] });
+      if (folded) return { ok: false, error: caseConflictError(name, folded.name) };
       return { ok: true };
     },
 

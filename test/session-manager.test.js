@@ -209,10 +209,39 @@ test('create: a persisted-but-not-live name is NOT rejected at the create layer 
 // The pure mint-collision decision (Task 15, GH#9) — the truth table the
 // spawnFromParams guard consumes. live wins over persisted (distinct error copy).
 test('nameConflict: live | persisted | free truth table', () => {
-  assert.strictEqual(nameConflict({ liveHas: true, persistedHas: false }), 'live');
-  assert.strictEqual(nameConflict({ liveHas: false, persistedHas: true }), 'persisted', 'archived/saved record blocks a mint');
-  assert.strictEqual(nameConflict({ liveHas: true, persistedHas: true }), 'live', 'live wins (error says "already exists")');
-  assert.strictEqual(nameConflict({ liveHas: false, persistedHas: false }), null, 'free name mints');
+  assert.deepStrictEqual(nameConflict('a', { live: ['a'], saved: [] }), { kind: 'live', name: 'a' });
+  assert.deepStrictEqual(nameConflict('a', { live: [], saved: [{ name: 'a' }] }), { kind: 'persisted', name: 'a' }, 'archived/saved record blocks a mint');
+  assert.deepStrictEqual(nameConflict('a', { live: ['a'], saved: [{ name: 'a' }] }), { kind: 'live', name: 'a' }, 'live wins (error says "already exists")');
+  assert.strictEqual(nameConflict('a', { live: [], saved: [] }), null, 'free name mints');
+});
+
+test('nameConflict: a name differing only in case from a live or saved seat is taken, reported in the existing spelling', () => {
+  assert.deepStrictEqual(nameConflict('Alice', { live: ['alice'], saved: [] }), { kind: 'live', name: 'alice' });
+  assert.deepStrictEqual(nameConflict('Alice', { live: [], saved: [{ name: 'alice', archivedAt: 1 }] }), { kind: 'persisted', name: 'alice' });
+  assert.deepStrictEqual(nameConflict('ALICE', { live: [], saved: [{ name: 'bob' }, { name: 'Alice' }] }), { kind: 'persisted', name: 'Alice' });
+  assert.deepStrictEqual(nameConflict('Alice', { live: ['alice'], saved: [{ name: 'Alice' }] }), { kind: 'persisted', name: 'Alice' },
+    'an exact match outranks a case-only one, so the exact-name error copy is kept');
+  assert.strictEqual(nameConflict('alice2', { live: ['alice'], saved: [{ name: 'Alice' }] }), null);
+});
+
+test('create: a NEW name differing only in case from a saved seat is refused, naming that seat; from a live or starting seat too', async () => {
+  const m = mk({ getPersistence: () => ({ list: () => [{ name: 'alice', archivedAt: 1 }], get: (n) => (n === 'alice' ? { name: 'alice', archivedAt: 1 } : null) }) });
+  await assert.rejects(() => m.create('Alice', 'claude', '/no/such/dir/anywhere'),
+    /"Alice" differs from the existing seat "alice" only in upper and lower case/);
+  const m2 = mk();
+  m2.sessions.set('bob', { name: 'bob' });
+  await assert.rejects(() => m2.create('BOB', 'claude', '/no/such/dir/anywhere'),
+    /"BOB" differs from the existing seat "bob" only in upper and lower case/);
+  m2._creating.add('carol');
+  await assert.rejects(() => m2.create('Carol', 'claude', '/no/such/dir/anywhere'),
+    /"Carol" differs from the existing seat "carol" only in upper and lower case/);
+});
+
+test('create: two EXISTING records that differ only in case both pass the guard — a restore is never refused', async () => {
+  const recs = [{ name: 'alice' }, { name: 'Alice' }];
+  const m = mk({ getPersistence: () => ({ list: () => recs, get: (n) => recs.find((r) => r.name === n) || null }) });
+  await assert.rejects(() => m.create('alice', 'claude', '/no/such/dir/anywhere'), /does not exist/);
+  await assert.rejects(() => m.create('Alice', 'claude', '/no/such/dir/anywhere'), /does not exist/);
 });
 
 test('create: rejects a nonexistent or non-directory cwd before any spawn', async () => {
@@ -3214,6 +3243,19 @@ test('t782 _validateSeatName: the five verdicts, with the error strings the spaw
   assert.deepStrictEqual(m2._validateSeatName('archived'), { ok: false, error: 'name taken "archived"' },
     'a PERSISTED (archived) name is taken too — the map alone would wave it through');
   assert.deepStrictEqual(m2._validateSeatName('shop-lead'), { ok: true });
+});
+
+test('_validateSeatName: a name differing only in case from a saved or live seat is taken, in that seat\'s spelling', () => {
+  const m2 = mk({
+    AGENT_NAME_RE: AGENT_NAME_RE_T,
+    getPersistence: () => ({ list: () => [{ name: 'alice', archivedAt: 1 }], get: (n) => (n === 'alice' ? { name: n, archivedAt: 1 } : null) }),
+  });
+  m2.sessions.set('bob', { name: 'bob', type: 'claude', agentType: 'claude' });
+  assert.deepStrictEqual(m2._validateSeatName('Alice'),
+    { ok: false, error: '"Alice" differs from the existing seat "alice" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name' });
+  assert.deepStrictEqual(m2._validateSeatName('Bob'),
+    { ok: false, error: '"Bob" differs from the existing seat "bob" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name' });
+  assert.deepStrictEqual(m2._validateSeatName('alice2'), { ok: true });
 });
 
 test('_validateSeatName: a stopped agent\'s record names who holds the name, when it stopped and what frees it', () => {
