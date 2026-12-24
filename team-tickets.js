@@ -1782,7 +1782,7 @@ function createTicketMethods(deps, shared) {
       const rounds = Array.isArray(ticket.rounds) ? ticket.rounds : [];
       const entry = rounds.find((r) => r && Number(r.round) === round) || null;
       const stamped = entry && typeof entry.headSha === 'string' && entry.headSha ? entry.headSha : null;
-      const head = stamped || (ticket.done === 'report' ? null : this._retryHead(team, ticket.worktree || {}));
+      const head = stamped || (ticket.done === 'report' ? null : this._branchTipOf(team, ticket));
       return { reviewRound: round, reviewReworkRound: Number(ticket.reworkRound) || 0, reviewHead: head || null };
     },
 
@@ -1800,8 +1800,14 @@ function createTicketMethods(deps, shared) {
       return { round, rework, head, nowRound, nowRework, tip, branch: (ticket.worktree && ticket.worktree.branch) || null };
     },
 
+    _branchTipOf(team, ticket) {
+      const branch = ticket && ticket.worktree && typeof ticket.worktree.branch === 'string' ? ticket.worktree.branch : null;
+      if (!branch) return null;
+      try { return gitWorktree.revParseSync(team.root, branch) || null; } catch { return null; }
+    },
+
     _verdictTipOf(team, ticket, round) {
-      const live = this._retryHead(team, ticket.worktree || {});
+      const live = this._branchTipOf(team, ticket);
       if (live) return live;
       const rounds = Array.isArray(ticket.rounds) ? ticket.rounds : [];
       const entry = rounds.find((r) => r && Number(r.round) === round) || null;

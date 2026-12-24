@@ -162,7 +162,7 @@ test('a verdict from a reviewer of an earlier round is discarded even when the t
   const d = discards(f);
   assert.strictEqual(d.length, 1);
   assert.match(d[0].body, /\(review round 1, rework round 0\), but tl-1 is at \S+ \(review round 2, rework round 0\)/);
-  assert.strictEqual((d[0].body.match(new RegExp(reviewed.slice(0, 8), 'g')) || []).length, 2, 'the same commit is named on both sides');
+  assert.match(d[0].body.split('\n')[0], new RegExp(`read ${reviewed.slice(0, 8)} .* is at ${reviewed.slice(0, 8)} `), 'the same commit is named on both sides');
 });
 
 test('a reviewer record with no binding (spawned before this change) lands its verdict as before', async () => {
