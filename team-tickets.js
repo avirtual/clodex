@@ -822,6 +822,7 @@ function createTicketMethods(deps, shared) {
       for (const name of corpses) {
         this.clearHintForRecord(name);
         getPersistence().remove(name);
+        this._dropSeatTmp(name);
         swept.push(name);
       }
       if (swept.length) {

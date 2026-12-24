@@ -4487,6 +4487,7 @@ function createSessionManager(deps) {
       };
       const injectQueue = wasLive ? this.sessions.get(name)._injectPtyQueue || null : null;
       if (!worktree) this._markDropHeld(name);
+      else if (wasLive) this.sessions.get(name)._keepSeatTmp = true;
       await this.kill(name);
       this._disarmHoldFor(name, holdSid);
       if (!worktree && injectQueue && injectQueue.length) {
@@ -6373,7 +6374,7 @@ function createSessionManager(deps) {
       this._settlePermNotes(s, 'seat gone');
       if (s.needsAttention) this._setAttention(s, null);
       this.sessions.delete(name);
-      if (s.agentType && !getPersistence().get(name)) this._dropSeatTmp(name);
+      if (s.agentType && !s._keepSeatTmp && !getPersistence().get(name)) this._dropSeatTmp(name);
       const live = new Set(this.sessions.keys());
       try { this._intentDeduper.prune(live); this._activity.prune(live); } catch {}
       if (this._reportCache) { try { this._reportCache.delete(name); } catch {} }

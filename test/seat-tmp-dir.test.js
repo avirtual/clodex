@@ -129,7 +129,7 @@ function seedSeatTmp(t, ...names) {
   return { root, dirs };
 }
 
-function exitHarness(root, records) {
+function exitHarness(root, records, deps = {}) {
   const warnings = [];
   const log = { info() {}, debug() {}, error() {}, warn: (...a) => warnings.push(a) };
   const persistence = {
@@ -146,6 +146,7 @@ function exitHarness(root, records) {
     DEFAULT_WORKSPACE_ID: 'default', resolveTeam: () => null, findProjectRoot: () => null,
     loadManifest: () => null, enqueueNotice: noop, registry: { unregister: noop },
     cleanupClaudeHook: noop, cleanupAgentPlugin: noop, cleanupSkills: noop,
+    ...deps,
   });
   return { m, warnings };
 }
@@ -194,4 +195,59 @@ test('seat temp folder: the start sweep removes only unrecorded seat folders of 
     assert.ok(fs.existsSync(other));
     assert.ok(fs.existsSync(path.join(target, 'precious')));
   }
+});
+
+test('seat temp folder: a start sweep with no names removes nothing', { skip }, (t) => {
+  const { root, dirs } = seedSeatTmp(t, 'ana', 'bea');
+  assert.deepStrictEqual(sweepSeatTmp({ root, names: [] }), []);
+  assert.deepStrictEqual(dirs.map((d) => fs.existsSync(d)), [true, true]);
+});
+
+test('seat temp folder: the start sweep logs what it removed, what it could not, and nothing otherwise', { skip }, (t) => {
+  const { root, dirs: [kept, gone] } = seedSeatTmp(t, 'ana', 'old');
+  const lines = [];
+  const log = { info: (...a) => lines.push(a) };
+  migrateSeatLayout({ root, names: ['ana'] });
+  migrateSeatLayout({ root, names: ['ana'], log });
+  assert.deepStrictEqual(lines.filter((l) => /temp folder/.test(l[1])), []);
+  fs.mkdirSync(gone, { recursive: true });
+  const stuck = { ...fs, rmSync: () => { throw new Error('EPERM here'); } };
+  migrateSeatLayout({ root, names: ['ana'], log, fs: stuck });
+  assert.deepStrictEqual(lines.filter((l) => /temp folder/.test(l[1])), [['seat-layout', `seat temp folders not removed: ${gone} (EPERM here)`]]);
+  lines.length = 0;
+  migrateSeatLayout({ root, names: ['ana'], log });
+  assert.deepStrictEqual(lines.filter((l) => /temp folder/.test(l[1])), [['seat-layout', `removed leftover seat temp folders: ${gone}`]]);
+  assert.strictEqual(fs.existsSync(kept), true);
+});
+
+test('seat temp folder: destroy of a worktree seat keeps it unless the tree goes', { skip }, async (t) => {
+  const cases = [
+    { name: 'ana', remove: { ok: false, error: 'dirty' }, exits: true, survives: true },
+    { name: 'bea', remove: { ok: true }, exits: true, survives: false },
+    { name: 'cyd', remove: { ok: true }, exits: false, survives: true },
+  ];
+  const { root, dirs } = seedSeatTmp(t, ...cases.map((c) => c.name));
+  for (const [i, c] of cases.entries()) {
+    const records = new Map([[c.name, { name: c.name, type: 'claude', worktree: { path: path.join(root, 'wt'), branch: 'b' } }]]);
+    const { m } = exitHarness(root, records, { gitWorktree: { removeWorktree: async () => c.remove } });
+    m.sessions.set(c.name, { name: c.name, agentType: 'claude', stream: { kill: () => { if (c.exits) m._cleanup(c.name); } } });
+    if (!c.exits) m._waitForExit = async () => false;
+    const out = await m.destroy(c.name);
+    assert.strictEqual(out.worktreeRemoved, c.name === 'bea', JSON.stringify(out));
+    if (!c.exits) m._cleanup(c.name);
+    assert.deepStrictEqual([...m.sessions.keys()], []);
+    assert.strictEqual(fs.existsSync(dirs[i]), c.survives, c.name);
+  }
+});
+
+test('seat temp folder: the reviewer-graveyard sweep removes it with the record', { skip }, (t) => {
+  const { root, dirs: [gone, kept] } = seedSeatTmp(t, 'rev', 'ana');
+  const records = new Map([
+    ['rev', { name: 'rev', ephemeral: true, reviewFor: 'lead', archivedAt: 1 }],
+    ['ana', { name: 'ana' }],
+  ]);
+  const { m } = exitHarness(root, records);
+  assert.deepStrictEqual(m.sweepReviewerGraveyard(), ['rev']);
+  assert.strictEqual(fs.existsSync(gone), false);
+  assert.strictEqual(fs.existsSync(kept), true);
 });

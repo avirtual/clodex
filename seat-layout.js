@@ -167,25 +167,34 @@ function removeSeat({ root, name, fs = require('fs') } = {}) {
   return { removed, failed };
 }
 
-function sweepSeatTmp({ root, names, fs = require('fs'), uid = process.getuid ? process.getuid() : null, base }) {
+function sweepSeatTmp({ root, names, fs = require('fs'), uid = process.getuid ? process.getuid() : null, base, failed = [] }) {
+  if (!names.length) return [];
   const probe = seatTmpDir({ root, name: 'x', uid, base, fsImpl: fs });
   if (!probe) return [];
   const keep = new Set(names);
   let entries = [];
-  try { entries = fs.readdirSync(path.dirname(probe), { withFileTypes: true }); } catch { return []; }
+  try { entries = fs.readdirSync(path.dirname(probe), { withFileTypes: true }); } catch (e) {
+    if (e.code !== 'ENOENT') failed.push(`${path.dirname(probe)} (${e.message})`);
+    return [];
+  }
   const removed = [];
   for (const e of entries) {
     if (!e.isDirectory() || keep.has(e.name)) continue;
     try {
       const dir = removeSeatTmp({ root, name: e.name, uid, base, fsImpl: fs });
       if (dir) removed.push(dir);
-    } catch {}
+    } catch (err) {
+      failed.push(`${path.join(path.dirname(probe), e.name)} (${err.message})`);
+    }
   }
   return removed;
 }
 
 function migrateSeatLayout({ root, names = [], fs = require('fs'), log = null, seatTmpBase } = {}) {
-  sweepSeatTmp({ root, names, fs, base: seatTmpBase });
+  const failed = [];
+  const swept = sweepSeatTmp({ root, names, fs, base: seatTmpBase, failed });
+  if (log && swept.length) log.info('seat-layout', `removed leftover seat temp folders: ${swept.join(', ')}`);
+  if (log && failed.length) log.info('seat-layout', `seat temp folders not removed: ${failed.join(', ')}`);
   const record = readMarker(root, fs);
   const kinds = pendingKinds(record);
   if (!kinds.length) return { migrated: 0, skipped: true };

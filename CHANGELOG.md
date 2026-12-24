@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start.
+- Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start, and a session store that cannot be read clears nothing.
 
 ## 5.284.0 — 2026-12-24
 
