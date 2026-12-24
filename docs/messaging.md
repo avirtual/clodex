@@ -437,7 +437,9 @@ releases it. While in flight the row's badge reads "clearing" / "reloading"
 (`ctxHoldBadge` on the `session-compacting` channel). A restart loads an
 unfinished hold as `restored`: held, no notice, released at boot-ready; its
 fail timer starts when its live seat first appears
-(`_armRestoredCtxHoldTimer`), so a seat that never reaches boot-ready fails
+(`_armRestoredCtxHoldTimer`). A seat that exits mid-transition (other than
+for its own cold respawn) also suspends its hold as `restored`, untimed until
+the next seat of that name. So a seat that never reaches boot-ready fails
 the hold. A
 removed seat drops its record (`_dropCtxHold`).
 

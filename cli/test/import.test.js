@@ -554,3 +554,12 @@ test('create node --import: no userData found → exit 5', async () => {
   assert.strictEqual(r.code, 5);
   assert.match(r.stderr, /not found/);
 });
+
+test('applyImport: a drifted url is reported without its credentials and stored with them', () => {
+  const store = { current: 'local', contexts: { box: { url: 'http://u:secret@127.0.0.1:7820', token: 'T' } } };
+  const out = imp.applyImport(store, [
+    { name: 'box', entry: { url: 'http://u:secret@127.0.0.1:7821', token: 'T' }, action: 'add', tokenState: 'set' },
+  ], { force: false });
+  assert.strictEqual(out.results[0].reason, 'url drifted http://127.0.0.1:7820 → http://127.0.0.1:7821');
+  assert.strictEqual(out.store.contexts.box.url, 'http://u:secret@127.0.0.1:7821');
+});

@@ -2338,12 +2338,11 @@ function createTicketMethods(deps, shared) {
       for (const [team, id] of stranded) this._discardStaleCandidate(team, id);
       await this._sweepMergeCandidates(teams);
       const askers = [];
-      const due = [];
       const holderOf = new Map();
       for (const { key, record } of await this._normaliseStaleHolds(teams)) {
         const holder = holdAutoDue(record) ? this._heldTeam(record.merges[0], teams) : null;
         const again = !!holder;
-        if (again) { due.push(key); holderOf.set(key, holder); }
+        if (again) holderOf.set(key, holder);
         const asker = holdAskerOwed(record);
         if (asker) askers.push({ key, by: asker.by, again });
         for (const m of holdUntold(record) ? record.merges.filter(Boolean) : []) {
@@ -2355,7 +2354,7 @@ function createTicketMethods(deps, shared) {
       const queued = [];
       const asks = Promise.all(teams.flatMap((team) => this._readChainAsks(team)
         .filter((ask) => !mergeHold.ownerLive(ask))
-        .map((ask) => this._tellDroppedAsk(team, ask, due).catch((e) => log.error('ticket', `boot: the lead of ${team.name} was not told of a dropped ${ask.kind}: ${e && e.message ? e.message : String(e)}`)))));
+        .map((ask) => this._tellDroppedAsk(team, ask, [...holderOf.keys()]).catch((e) => log.error('ticket', `boot: the lead of ${team.name} was not told of a dropped ${ask.kind}: ${e && e.message ? e.message : String(e)}`)))));
       const settled = new Map([...byTeam].map(([team, { ids, stale }]) => [team, (async () => {
         await this._awaitBootLeads(team.lead ? [team.lead] : []);
         for (const { key, entry, again } of stale) this._tellStaleHold(team, key, entry, again);
@@ -2367,8 +2366,8 @@ function createTicketMethods(deps, shared) {
         this._tellStaleAsker(key, teams, again, !(this.sessions.get(by) || {}).agentType);
       };
       const owed = new Map(askers.map((ask) => [ask.key.file, tellAsker(ask).catch((e) => log.error('ticket', `boot: ${ask.by} was not told of the verify of ${ask.key.ref} that was cut short: ${e && e.message ? e.message : String(e)}`))]));
-      for (const key of due) {
-        Promise.all([settled.get(holderOf.get(key)), owed.get(key.file)])
+      for (const [key, holder] of holderOf) {
+        Promise.all([settled.get(holder), owed.get(key.file)])
           .then(() => this._reverifyAtBoot(key, teams))
           .catch((e) => log.error('ticket', `boot: the merge hold on ${key.ref} was not verified again: ${e && e.message ? e.message : String(e)}`));
       }

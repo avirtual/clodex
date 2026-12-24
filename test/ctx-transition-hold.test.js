@@ -863,7 +863,7 @@ test('the kill inside a cold respawn keeps the fail timer armed', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     const h = rig();
-    h.m._handleContextIntent(h.s, 'clear', 'cont');
+    h.m._armCtxHold(h.s, 'clear', { cont: true, respawn: true });
     h.s._reloadInFlight = true;
     h.s._dead = true;
     h.m._cleanup('a');
@@ -871,6 +871,20 @@ test('the kill inside a cold respawn keeps the fail timer armed', () => {
     assert.strictEqual(armedTimers(h), 1);
     mock.timers.tick(300_000);
     assert.strictEqual(h.m._ctxHoldMap().get('a').state, 'failed');
+  } finally { mock.timers.reset(); }
+});
+
+test('a reload in flight does not keep the timer of a hold that is not its respawn', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const h = rig();
+    h.m._handleContextIntent(h.s, 'clear', 'cont');
+    assert.strictEqual(h.m._ctxHoldMap().get('a').respawn, false, 'ENTER: an in-place clear hold');
+    h.s._reloadInFlight = true;
+    h.s._dead = true;
+    h.m._cleanup('a');
+    assert.strictEqual(h.m._ctxHoldMap().get('a').state, 'restored');
+    assert.strictEqual(armedTimers(h), 0);
   } finally { mock.timers.reset(); }
 });
 
