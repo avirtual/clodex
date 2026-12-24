@@ -10127,11 +10127,8 @@ function createTicketMethods(deps, shared) {
       const { seat } = rr;
       let turn = { mine: true };
       for (;;) {
-        const stopped = halt && halt.cause ? halt.cause : rr.current && !rr.current() ? 'not-current' : null;
-        if (stopped) {
-          if (!turn || !turn.mine) this._endMergeTurn(seat);
-          return stopped;
-        }
+        if (halt && halt.cause) return halt.cause;
+        if (rr.current && !rr.current()) return 'not-current';
         const off = !this._runnerGateNow(team);
         const restarting = !!(deps.hostHold && deps.hostHold.active());
         const left = off ? 0 : Math.max(until - this._boxRetryNow(), restarting ? MERGE_RETRY_DELAY_MS : 0);
