@@ -1830,7 +1830,7 @@ function createSessionManager(deps) {
       if (this.sessions.has(name) || this._creating.has(name)) {
         throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
       }
-      if (!getPersistence().get(name)) {
+      if (mint || !getPersistence().get(name)) {
         const taken = this._nameConflict(name);
         if (taken) throw new Error(caseConflictError(name, taken.name));
       }
@@ -1847,7 +1847,7 @@ function createSessionManager(deps) {
     }
 
     _nameConflict(name) {
-      return nameConflict(name, { live: [...this.sessions.keys(), ...this._creating], saved: getPersistence().list() || [] });
+      return nameConflict(name, { live: [...this.sessions.keys(), ...this._creating], saved: (getPersistence().list() || []).filter((r) => r && r.name !== name) });
     }
 
     _requireClodentVersion() {

@@ -18565,6 +18565,7 @@ test('t823: the cross-path claim drop stays silent — only the intra-turn Set e
 
 // git runs as a child process; the spawn path is async past it, so tests wait on
 // the observable effect rather than a fixed number of microtask ticks.
+const SessionManagerProto = Object.getPrototypeOf(mk());
 async function until(cond, ms = 5000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
@@ -27183,4 +27184,36 @@ test('t2217: a clodent stream seat sends /clear as a user turn; conversation_res
 test('caseConflictError: names both spellings, the existing seat in its own', () => {
   assert.strictEqual(caseConflictError('Alice', 'alice'),
     '"Alice" differs from the existing seat "alice" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name');
+});
+
+test('task start: a ticket-seat mint whose name differs from a saved seat only in case is refused through create, naming the sibling; the stub record is dropped and nothing is live', async () => {
+  const { root, repo } = mkGitRepo();
+  const f = mkTicketWt(repo);
+  const said = [];
+  f.m._injectText = (s, t) => { said.push(t); };
+  f.seat('lead');
+  f.persistence.upsert({ name: 'Team-hand-1' });
+  f.m.create = SessionManagerProto.create;
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
+  await until(() => said.some((t) => /failed to spawn/.test(t)));
+  const refusal = said.find((t) => /failed to spawn/.test(t));
+  assert.match(refusal, /"team-hand-1" differs from the existing seat "Team-hand-1" only in upper and lower case/);
+  assert.ok(!f.upserted.includes('team-hand-1'), 'the stub record written before create is gone');
+  assert.ok(f.upserted.includes('Team-hand-1'), 'the sibling record is untouched');
+  assert.ok(!f.m.sessions.has('team-hand-1') && !f.m.sessions.has('Team-hand-1'), 'no seat is live');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('team-review: a reviewer mint whose name differs from a saved seat only in case is refused through create, naming the sibling; the stub record is dropped and nothing is live', async () => {
+  const { m, injected, persistence } = mkReview();
+  m.create = SessionManagerProto.create;
+  m.sessions.set('lead', { name: 'lead', agentType: 'claude', cwd: '/proj', workspaceId: 'default' });
+  persistence.upsert({ name: 'Team-reviewer-1', archivedAt: 1 });
+  m._handleTeamReview(m.sessions.get('lead'), 'check the boot-race fix');
+  await until(() => injected.some((x) => /\[agent:team-review\] error:/.test(x)));
+  const err = injected.find((x) => /\[agent:team-review\] error:/.test(x));
+  assert.match(err, /"team-reviewer-1" differs from the existing seat "Team-reviewer-1" only in upper and lower case/);
+  assert.deepStrictEqual(persistence.list().map((r) => r.name), ['Team-reviewer-1'], 'the stub record is gone, the sibling stays');
+  assert.ok(!m.sessions.has('team-reviewer-1'), 'no reviewer is live');
 });

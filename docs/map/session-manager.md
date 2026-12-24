@@ -51,7 +51,7 @@
 - `exitDisposition` folds `_userKilled`, `_shuttingDown`, `_archived` and `_moving` into `expected`, and its `dropRecord === !agentType && !expected` is the natural-exit record gate, so only a bash shell that exits on its own loses its record.
 - `sigkillPid` exists for its `> 0` guard alone, because -1 signals the whole desktop and 0 the app's own process group.
 - `reapFromSnapshot` refuses any pty that is not a direct child of the owner pid, so a stale or stubbed pid (or pid 1) never reaps someone else's tree.
-- `nameConflict` runs at every mint door (`create`, `spawnFromParams`, `_validateSeatName`) and in `rename`; `create` skips it for a name already in persistence, so the resume paths (restore, unarchive, restart, move) re-create their own records unrefused, and two records differing only in case both restore.
+- `nameConflict` runs at every mint door (`create` with `mint` true, `spawnFromParams`, `_validateSeatName`) and in `rename`; `_nameConflict` drops the name's own record, since the loop mints write a stub before `create`. With `mint` false `create` runs it only for a name not in persistence, so the resume paths (restore, unarchive, restart, move) re-create their own records unrefused, and two records differing only in case both restore.
 - `deniedBodyDisposition` defaults to note, so a verb nobody classified reports its destroyed body instead of dropping it silently.
 
 ### Hazards
@@ -131,7 +131,7 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `create` | public spawn entry: rejects a live or reserved duplicate name and, for a name not in persistence, one differing from any seat only in case, reserves xdg-overlay names in `_creating`, and delegates to `_createReserved` | `this._creating` | _nameConflict, _createReserved, cli-adapters.adapterFor | session-manager.test.js create-mint-census.test.js createdat-restart.test.js session-move.test.js |
+| `create` | public spawn entry: rejects a live or reserved duplicate name and, for a mint or a name not in persistence, one differing from any other seat only in case, reserves xdg-overlay names in `_creating`, and delegates to `_createReserved` | `this._creating` | _nameConflict, _createReserved, cli-adapters.adapterFor | session-manager.test.js create-mint-census.test.js createdat-restart.test.js session-move.test.js |
 | `_createReserved` | the one spawn body: builds argv and env per agent type, spawns the pty or stream seat, registers the socket, records the live session and persistence, wires watchers and exit | `this.sessions`, `sessions.json`, run/<name>/ agent.json, `s.pendingOutput` | _sendToSession, _parkStreamOutbox (in onProcExit, before _cleanup), _cleanup, exitDisposition, _ensureWire | unpinned |
 
 ### Invariants

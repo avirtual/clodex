@@ -48,13 +48,16 @@ and macOS and Windows volumes fold case, so `Alice` beside `alice` shares one
 the saved records it returns the holder of a name — an exact match first, else
 one that differs only in case — in that holder's own spelling, and
 `caseConflictError` is the one refusal sentence. Every path that mints a NEW
-name runs it: `create` (which every spawn funnels through — the ticket loop's
-seat and reviewer mints, template spawns, forks), `spawnFromParams`,
-`[agent:spawn]` (`_validateSeatName`) and `rename` (to). `create` skips it for a
-name already in persistence, so a restore, unarchive, restart or move is never
-refused, and two records that already differ only in case both restore
-(`test/session-manager.test.js`). A case-only rename of a seat's own name is
-refused like a same-name rename.
+name runs it: `create` on every call with `mint` true (the ticket loop's seat
+and reviewer mints, `[agent:spawn]`, deploy-fix, the peer front door — see
+`test/create-mint-census.test.js`), `spawnFromParams`, `[agent:spawn]`
+(`_validateSeatName`) and `rename` (to). The loop mints write a stub record
+under the new name before `create`, so the check drops the name's own record
+and is keyed on `mint`, not on the record's absence; with `mint` false `create`
+runs it only for a name not yet in persistence, so a restore, unarchive, restart
+or move is never refused, and two records that already differ only in case both
+restore (`test/session-manager.test.js`). A case-only rename of a seat's own
+name is refused like a same-name rename.
 
 `create()` builds argv per type:
 
