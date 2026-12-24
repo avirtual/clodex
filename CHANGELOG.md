@@ -10,11 +10,11 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Merge lanes: the scratch checkout of a tested merge is placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer stops the lane.
 
 ## Unreleased
 
 - Security: a Docker-deployed node and a team's test box receive their tokens as files, so no process in the container carries them in its environment.
+- Merge lanes: the scratch checkout of a tested merge is placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer stops the lane.
 
 ## 5.282.0 — 2026-12-24
 
