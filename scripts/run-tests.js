@@ -81,6 +81,7 @@ function usableIdentity(recorded, platform = process.platform) {
 }
 
 if (require.main !== module) {
+  if (!require.main) require('events').defaultMaxListeners = 20;
   module.exports = Object.assign(fileTimesReporter, { parseJunit, durationRows, renderDurations, renderTimes, slowListedFiles, suiteFiles, assignShards, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock });
   return;
 }

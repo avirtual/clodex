@@ -151,6 +151,18 @@ Runs that wait for the lock (`CLODEX_TEST_LOCK_WAIT_MS` above 0) queue in `<lock
 
 A full `scripts/run-tests.js` run writes `.test-durations.last.json` beside `.test-digest.last` (the repo root, or `CLODEX_TEST_LOCK_DIR`'s parent). `node scripts/run-tests.js --durations` prints the 25 slowest files from it without running tests.
 
+## Process time per test file
+
+Every `scripts/run-tests.js` run that reaches its totals writes one JSON record: `{at, commit, scope, shard?, wallMs, concurrency, files: [{file, ms, pass, fail, tests, slowListed}]}`, slowest file first. `ms` is the wall time of the file's own process, start-up and exit included; the durations above only add up the time inside its tests. A file whose process crashed keeps its row, and the counts add up to the `TOTALS:` line. `slowListed` says the file ran a test that `test/slow-tests.json` names. A run stopped at its time limit, or one with no summary, leaves the previous record.
+
+A full run writes `.test-times.full.json` beside `.test-digest.last`. A run of named files, a filtered run and a shard write `.test-times.part.json` in the measured tree, so a hand's own run does not replace the record of the full suite. `node scripts/run-tests.js --times [n]` prints the n slowest files (10 by default) of the newer of the two, each with its share of the summed process time, then one line about the run; it runs no test.
+
+## One part of the suite
+
+`node scripts/run-tests.js --shard <i>/<n>` runs part i of n, to split a full run over several machines or containers. Each test file is in exactly one part. The repo-wide shape checks (`OWN_SCANNERS` in `scripts/clodex-run-tests.js`) are all in part 1. Files are dealt out by count, or by recorded process time with `--shard-times <path>`, which takes a copy of `.test-times.full.json`. Every machine must have the same commit and pass the same times file, or a file can run twice or not at all; for that reason a recorded file is never read unless it is named, and a named one that cannot be read stops the run.
+
+A shard prints `SHARD: <i>/<n>, <count> files` and then its own `TOTALS:` line. A green shard is not a green suite: only n green shards of one commit are, and a stale `test/slow-tests.json` entry is reported by a full run only. The merge gate and the ticket loop do not use it. A shard takes the suite lock, so two shards on one checkout run one after the other.
+
 ## Screenshots from a runner
 
 A `clodex-run-tests` run with `shots` and `files` that goes to a test runner gives the tests env `CLODEX_SUITE_SHOTS`, an empty directory; png and jpg files the tests write there come back into the `shots` directory on the hand's node (docs/exec-tools.md). A run with `shots` that stays local gives the tests the `shots` directory itself as `CLODEX_SUITE_SHOTS`, and the digest counts the png and jpg files the run wrote there. The variable is absent when the run did not ask for shots, so a test checks for it before writing.
