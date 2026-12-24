@@ -157,8 +157,6 @@ function redactField(row, field) {
   return { ...row, [field]: redactUrl(row[field]), [`${field}HasCredentials`]: true };
 }
 
-const rawCredentialUrl = (url) => (hasUrlCredentials(url) ? url : null);
-
 class PeerConnection {
   constructor({ id, label, url, token, emit, selfLabel, helloIntervalMs, computeRoster, computeOffers, onOffers, staleMs, timers, sseMaxBufferBytes, claimInbox, direct, suiteClaimer, log, clock }) {
     this.id = id;
@@ -566,7 +564,7 @@ class PeerConnection {
             this._emit('peer-ui', this.id, name, { kind: data.kind, args: data.args || {} });
           }
         } else if (event === 'telemetry') {
-          this._emit('peer-telemetry', this.id, name, data);
+          this._emit('peer-telemetry', this.id, name, data && data.proxy ? { ...data, proxy: redactField(data.proxy, 'base') } : data);
         } else if (event === 'control') {
           if (!data.holder || data.holder !== this.clientLabel()) att.token = null;
           this._emit('peer-control', this.id, name, data.holder || null);
@@ -1080,20 +1078,19 @@ class PeerConnection {
     const send = (body) => this._request('POST', '/api/sessions', body, (err, res) => {
       cb(err ? { ok: false, error: err.message } : res || { ok: false });
     });
-    this._sendKeptProxy(withoutExecGrants(spec || {}), () => this._catalogProxy, (done) => this.getCatalogs(done), send, cb);
+    this._sendKeptProxy(withoutExecGrants(spec || {}), () => this._kept.catalog, (done) => this.getCatalogs(done), send, cb);
   }
 
   _forgetProxies() {
-    this._sessionProxies = new Map();
-    this._catalogProxy = undefined;
+    this._kept = { sessions: new Map(), catalog: undefined };
   }
 
   _sendKeptProxy(body, kept, reread, send, cb) {
     const shown = body.proxy;
     if (!shown || typeof shown !== 'string' || redactUrl(shown) !== shown) return send(body);
     const apply = () => {
-      const raw = kept();
-      send(raw && redactUrl(raw) === shown ? { ...body, proxy: raw } : body);
+      const hit = kept().find((url) => typeof url === 'string' && redactUrl(url) === shown);
+      send(hit ? { ...body, proxy: hit } : body);
     };
     if (kept() !== undefined) return apply();
     reread((r) => {
@@ -1103,11 +1100,11 @@ class PeerConnection {
   }
 
   getCatalogs(cb) {
-    const from = this.url;
+    const kept = this._kept;
     this._request('GET', '/api/catalogs', null, (err, body) => {
       if (err || !body) return cb({ ok: false, error: err ? err.message : 'no response' });
       if (!body.ok || !body.catalogs) return cb(body);
-      if (from === this.url) this._catalogProxy = rawCredentialUrl(body.catalogs.proxyUrl);
+      kept.catalog = [body.catalogs.proxyUrl];
       cb({ ...body, catalogs: redactField(body.catalogs, 'proxyUrl') });
     });
   }
@@ -1125,21 +1122,24 @@ class PeerConnection {
   }
 
   sessionArgs(name, cb) {
-    const from = this.url;
+    const kept = this._kept;
     this._request('GET', `/api/sessions/${encodeURIComponent(name)}/args`, null, (err, body) => {
       if (err || !body) return cb({ ok: false, error: err ? err.message : 'no response' });
       if (!body.ok) return cb(body);
-      if (from === this.url) this._sessionProxies.set(name, rawCredentialUrl(body.proxy));
+      kept.sessions.set(name, [body.proxy, body.catalogs && body.catalogs.proxyUrl]);
       const shown = redactField(body, 'proxy');
       cb(shown.catalogs ? { ...shown, catalogs: redactField(shown.catalogs, 'proxyUrl') } : shown);
     });
   }
 
   setSessionArgs(name, patch, cb) {
-    const send = (body) => this._request('PATCH', `/api/sessions/${encodeURIComponent(name)}/args`, body, (err, res) => {
-      cb(err ? { ok: false, error: err.message } : res || { ok: false, error: 'no response' });
-    });
-    this._sendKeptProxy(patch || {}, () => this._sessionProxies.get(name), (done) => this.sessionArgs(name, done), send, cb);
+    const send = (body) => {
+      if ('proxy' in body) this._kept.sessions.delete(name);
+      this._request('PATCH', `/api/sessions/${encodeURIComponent(name)}/args`, body, (err, res) => {
+        cb(err ? { ok: false, error: err.message } : res || { ok: false, error: 'no response' });
+      });
+    };
+    this._sendKeptProxy(patch || {}, () => this._kept.sessions.get(name), (done) => this.sessionArgs(name, done), send, cb);
   }
 
   skillCatalog(name, cb) {

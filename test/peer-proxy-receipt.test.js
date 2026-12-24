@@ -113,16 +113,14 @@ test('after a change of address the old password is not sent to the new one', as
   assert.deepStrictEqual(b.got.map((p) => p.proxy), [HOST, HOST]);
 });
 
-test('a reply from the previous address is not kept', async (t) => {
-  const a = await box(t, oldPeer(RAW_A));
-  const b = await box(t, oldPeer(HOST));
-  const conn = connect(t, a.url);
+test('a reply that lands after the values were dropped is not kept', async (t) => {
+  const peer = await box(t, oldPeer(RAW_A));
+  const conn = connect(t, peer.url);
   const request = conn._request.bind(conn);
-  conn._request = (method, path, body, cb) => request(method, path, body, (...out) => { conn.url = b.url; cb(...out); });
+  conn._request = (method, path, body, cb) => request(method, path, body, (...out) => { conn.online = true; conn._setOnline(false); cb(...out); });
   await read(conn);
-  conn.url = a.url;
   await catalogs(conn);
-  assert.deepStrictEqual([conn._sessionProxies.size, conn._catalogProxy], [0, undefined]);
+  assert.deepStrictEqual([conn._kept.sessions.size, conn._kept.catalog], [0, undefined]);
 });
 
 test('stop and going offline each drop the kept values', async (t) => {
@@ -131,9 +129,9 @@ test('stop and going offline each drop the kept values', async (t) => {
     const conn = connect(t, peer.url);
     await read(conn);
     await catalogs(conn);
-    assert.strictEqual(conn._catalogProxy, RAW_A, 'ENTER: kept');
+    assert.deepStrictEqual(conn._kept.catalog, [RAW_A], 'ENTER: kept');
     close(conn);
-    assert.deepStrictEqual([conn._sessionProxies.size, conn._catalogProxy], [0, undefined]);
+    assert.deepStrictEqual([conn._kept.sessions.size, conn._kept.catalog], [0, undefined]);
   }
 });
 
@@ -160,4 +158,47 @@ test('create: the shown catalog address goes back with the peer password', async
   await create(conn, HOST);
   await create(conn, 'http://other.example:7800');
   assert.deepStrictEqual(peer.got.map((p) => p.proxy), [RAW_A, 'http://other.example:7800']);
+});
+
+test('the shown default address goes back with the peer password on a session without its own proxy', async (t) => {
+  const peer = await box(t, { args: { ok: true, proxy: null, catalogs: { proxyUrl: RAW_A } } });
+  const conn = connect(t, peer.url);
+  await read(conn);
+  await save(conn, HOST);
+  assert.strictEqual(peer.got[0].proxy, RAW_A);
+});
+
+test('a session value without credentials wins over the peer default', async (t) => {
+  const peer = await box(t, { args: { ok: true, proxy: HOST, catalogs: { proxyUrl: RAW_A } } });
+  const conn = connect(t, peer.url);
+  await read(conn);
+  await save(conn, HOST);
+  assert.strictEqual(peer.got[0].proxy, HOST);
+});
+
+test('a save drops the kept value, so a later stale save carries the new password', async (t) => {
+  const state = oldPeer(RAW_A);
+  const peer = await box(t, state);
+  const conn = connect(t, peer.url);
+  await read(conn);
+  await save(conn, RAW_B);
+  state.args = oldPeer(RAW_B).args;
+  await save(conn, HOST);
+  assert.deepStrictEqual(peer.got.map((p) => p.proxy), [RAW_B, RAW_B]);
+});
+
+test('telemetry: an old peer base password never reaches the event, a clean frame is unchanged', (t) => {
+  const events = [];
+  const conn = new PeerConnection({ id: 'p', label: 'box', url: 'http://127.0.0.1:1', emit: (...e) => events.push(e) });
+  t.after(() => conn.stop());
+  let onEvent;
+  conn._sse = (path, handlers) => { onEvent = handlers.onEvent; };
+  conn.online = true;
+  conn.attach('alpha');
+  const clean = { proxy: { base: HOST, linked: true }, ctx: null };
+  onEvent('telemetry', { proxy: { base: RAW_A, linked: true }, ctx: null });
+  onEvent('telemetry', clean);
+  const sent = events.filter((e) => e[0] === 'peer-telemetry').map((e) => e[3]);
+  assert.deepStrictEqual(sent[0], { proxy: { base: HOST, linked: true, baseHasCredentials: true }, ctx: null });
+  assert.strictEqual(JSON.stringify(sent[1]), JSON.stringify(clean));
 });
