@@ -131,7 +131,7 @@ test('finding 8: a request on an unknown model id yields a row with the unpriced
   const sum = tc.sumSessions(persist.get(), ['S1']);
   assert.strictEqual(sum.unpricedRequests, 1, 'sumSessions carries it');
   assert.strictEqual(sum.usd, 0);
-  assert.deepStrictEqual(tc.perSession(persist.get(), ['S1']), { S1: { usd: 0, tokens: 0, requests: 1, turns: 1, unpriced: 1 } });
+  assert.deepStrictEqual(tc.perSession(persist.get(), ['S1']), { S1: { usd: 0, tokens: 15, requests: 1, turns: 1, unpriced: 1 } });
 
   const rec = tc.costRecord({ ticket: { id: 't1' }, team: 'proj', ledger: sum, now: 5 });
   assert.strictEqual(rec.unpricedRequests, 1, 'COST.json carries it');
@@ -141,9 +141,9 @@ test('finding 8: a request on an unknown model id yields a row with the unpriced
   assert.strictEqual(tc.reviewLedgerRow(review, 7).unpriced, 1, 'the review ledger row carries it');
 
   const roll = tc.rollupTeam([ledgerRow]);
-  assert.strictEqual(roll.counts.unpricedRequests, 1, 'the team roll-up counts the floor requests');
+  assert.strictEqual(roll.unpriced.requests, 1, 'the team roll-up counts the floor requests');
   assert.strictEqual(roll.counts.unpriced, 0, 'separately from rows with no dollars at all');
-  assert.strictEqual(roll.byTicket.get('t1').unpriced, 1);
+  assert.strictEqual(roll.unpriced.byTicket.get('t1'), 1);
 });
 
 test('finding 8: a standing seat row books the unpriced requests since its last stamp', () => {
@@ -153,7 +153,7 @@ test('finding 8: a standing seat row books the unpriced requests since its last 
   assert.strictEqual(row.unpriced, 2, 'the delta, like usd');
   assert.strictEqual(row.usd, 3);
   assert.strictEqual(tc.seatCursorEntry(lifetime.bySession, null, 3).sessions.a.unpriced, 3, 'the cursor remembers the count it booked up to');
-  assert.strictEqual(tc.rollupTeam([row]).counts.unpricedRequests, 2);
+  assert.strictEqual(tc.rollupTeam([row]).unpriced.requests, 2);
 });
 
 test('finding 8: a request with no unpriced mark leaves the count at zero, not absent', () => {

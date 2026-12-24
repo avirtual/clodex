@@ -101,7 +101,7 @@ test('sumSessions totals the whole ledger object across a seat history', () => {
   // `undefined + 0` is NaN, which a per-field strictEqual on the fields that
   // DID wire would read straight past.
   assert.deepStrictEqual(tc.sumSessions(totals, ['s1', 's2']), {
-    usd: 1.75, requests: 14, turns: 4, refusals: 1,
+    usd: 1.75, requests: 14, turns: 4, refusals: 1, unpricedRequests: 0,
     inputTokens: 110, outputTokens: 25, cacheReadTokens: 1000, cacheWriteTokens: 50,
     known: 2, total: 2, tokensKnown: 2,
   });
@@ -133,7 +133,7 @@ test('sumSessions reports a shortfall rather than hiding it', () => {
   assert.strictEqual(got.total, 2);
   // A totally absent ledger is 0/0-of-N, never a throw.
   assert.deepStrictEqual(tc.sumSessions(null, ['a']), {
-    usd: 0, requests: 0, turns: 0, refusals: 0,
+    usd: 0, requests: 0, turns: 0, refusals: 0, unpricedRequests: 0,
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
     known: 0, total: 1, tokensKnown: 0,
   });
@@ -175,7 +175,7 @@ test('costRecord: the whole artifact shape, for a ticket that did work', () => {
     openedAt: 1000, closedAt: 61000, wallMs: 60000,
     sessions: { ids: ['s1'], known: 1, total: 1, tokensKnown: 1, seatResolved: true, attribution: 'seat' },
     tokens: { input: 1000, output: 300, cacheRead: 9000, cacheWrite: 0, cachedFraction: 0.9 },
-    usd: 2.5, requests: 20, turns: 6, refusals: 0,
+    usd: 2.5, requests: 20, turns: 6, refusals: 0, unpricedRequests: 0,
     waste: {
       worktreeMinted: true, commits: 3, zeroCommit: false, commitsBase: 'abc1234',
       orphanedCheckouts: 0, unclaimedNonMain: 2, claimedByArchived: 1,
@@ -745,7 +745,7 @@ test('a lifetime BELOW the cursor books nothing rather than a negative row', () 
   }), null);
 });
 
-const sess = (usd) => ({ usd, tokens: usd * 10, requests: usd, turns: 1 });
+const sess = (usd) => ({ usd, tokens: usd * 10, requests: usd, turns: 1, unpriced: 0 });
 
 test('a seat re-spawned under the same name books its new spend, not the old seat\'s cursor', () => {
   const row = tc.seatLedgerRow({
@@ -788,7 +788,7 @@ test('a per-session cursor equal to the lifetime books nothing', () => {
 
 test('seatCursorEntry keeps only the ids it is given', () => {
   assert.deepStrictEqual(tc.seatCursorEntry({ b: sess(5) }, 3, 7),
-    { createdAt: 3, sessions: { b: { usd: 5, tokens: 50, requests: 5, turns: 1 } }, at: 7 });
+    { createdAt: 3, sessions: { b: { usd: 5, tokens: 50, requests: 5, turns: 1, unpriced: 0 } }, at: 7 });
 });
 
 test('perSession projects each known id and skips the unknown ones', () => {

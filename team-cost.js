@@ -572,7 +572,8 @@ function readTeamLedger(teamDir, { readFile = null } = {}) {
 
 function rollupTeam(rows) {
   const usd = { tickets: 0, reviews: 0, standing: 0, total: 0 };
-  const counts = { tickets: 0, reviews: 0, standing: 0, unattributed: 0, unpriced: 0, unpricedRequests: 0 };
+  const counts = { tickets: 0, reviews: 0, standing: 0, unattributed: 0, unpriced: 0 };
+  const unpriced = { requests: 0, byTicket: new Map() };
   const byTicket = new Map();
   const byRole = new Map();
   let since = null;
@@ -582,7 +583,7 @@ function rollupTeam(rows) {
   };
   const entryFor = (id) => {
     if (!id) return null;
-    if (!byTicket.has(id)) byTicket.set(id, { hand: null, attribution: null, reviews: [], total: null, unpriced: 0 });
+    if (!byTicket.has(id)) byTicket.set(id, { hand: null, attribution: null, reviews: [], total: null });
     return byTicket.get(id);
   };
   const atOf = (r) => { const v = finite(r.at); return v === null ? -Infinity : v; };
@@ -600,7 +601,7 @@ function rollupTeam(rows) {
     const floor = finite(r.unpriced) || 0;
     if (r.kind === 'ticket') {
       if (r.ticket && newest.get(r.ticket) !== r) continue;
-      counts.unpricedRequests += floor;
+      unpriced.requests += floor;
       counts.tickets++;
       const exact = amount !== null && r.attribution !== 'seat-lifetime';
       if (exact) { usd.tickets = round6(usd.tickets + amount); bump(r.role, amount); }
@@ -610,19 +611,19 @@ function rollupTeam(rows) {
         e.hand = exact ? amount : null;
         e.attribution = r.attribution || 'unknown';
         e.requests = finite(r.requests);
-        e.unpriced += floor;
+        unpriced.byTicket.set(r.ticket, (unpriced.byTicket.get(r.ticket) || 0) + floor);
         e.seat = r.seat || null;
       }
     } else if (r.kind === 'review') {
       counts.reviews++;
-      counts.unpricedRequests += floor;
+      unpriced.requests += floor;
       if (amount !== null) { usd.reviews = round6(usd.reviews + amount); bump('review', amount); }
       else counts.unpriced++;
       const e = entryFor(r.ticket);
-      if (e) { e.reviews.push({ round: finite(r.round), usd: amount, verdict: r.verdict || null }); e.unpriced += floor; }
+      if (e) { e.reviews.push({ round: finite(r.round), usd: amount, verdict: r.verdict || null }); unpriced.byTicket.set(r.ticket, (unpriced.byTicket.get(r.ticket) || 0) + floor); }
     } else if (r.kind === 'seat') {
       counts.standing++;
-      counts.unpricedRequests += floor;
+      unpriced.requests += floor;
       if (amount !== null) { usd.standing = round6(usd.standing + amount); bump(r.role, amount); }
       else counts.unpriced++;
     }
@@ -633,7 +634,7 @@ function rollupTeam(rows) {
     if (e.hand === null && !priced.length) { e.total = null; continue; }
     e.total = round6(num(e.hand) + priced.reduce((a, x) => a + x.usd, 0));
   }
-  return { usd, counts, byTicket, byRole, since };
+  return { usd, counts, byTicket, byRole, since, unpriced };
 }
 
 module.exports = {
