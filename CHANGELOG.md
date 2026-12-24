@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A hand's own test run now waits for the suite lock as long as the ticket loop does (90 minutes) instead of being refused after 15.
+
 ## 5.279.0 — 2026-12-24
 
 - A ticket's hand is retired once its work is accepted, or when it has sat idle through review; rework starts a fresh hand on the same branch, so finished hands no longer hold slots.

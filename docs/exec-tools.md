@@ -469,7 +469,7 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   not one per interval. A delivered line is untouched, the started ack is not a
   status line, and the operator's message log keeps every line as sent.
   A `clodex-run-tests` run that finds the suite lock held queues behind the
-  holder (up to 15 min) and its status pings say so; the agent never re-emits
+  holder (up to 90 min, 22 behind one run) and its status pings say so; the agent never re-emits
   or schedules a reminder for it.
 - **`clodex-run-tests` gets a Node IPC channel; no other exec child does.**
   `_handleExecIntent` spawns a bin named in `SUITE_CHANNEL_BINS` with an `ipc`
