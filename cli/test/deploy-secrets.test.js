@@ -44,7 +44,7 @@ test('preamble + installer: children do not see the login, the service step stil
       block[0],
       'echo "after=${CLODEX_CLAUDE_TOKEN:-none}"',
     ].join('\n') + '\n';
-  const out = execFileSync('bash', ['-s'], { input: script, env: { PATH: process.env.PATH, HOME: dir, CLODEX_CLAUDE_TOKEN: 'inherited' } }).toString();
+  const out = execFileSync('bash', ['-s'], { input: script, env: { PATH: process.env.PATH, HOME: dir, CLODEX_CLAUDE_TOKEN: 'inherited', ELECTRON_RUN_AS_NODE: '1' }, timeout: 10000 }).toString();
   assert.strictEqual(out, 'child=none\nafter=none\n');
   assert.strictEqual(fs.readFileSync(path.join(dir, '.config/clodex/tokens/claude-token'), 'utf8'), `${FAKE}\n`);
 });
@@ -52,7 +52,7 @@ test('preamble + installer: children do not see the login, the service step stil
 function stubExec(t, body) {
   const stub = path.join(tmp(t), 'aws');
   fs.writeFileSync(stub, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-  return (cmd, args) => execFileP(stub, args);
+  return (cmd, args) => execFileP(stub, args, { timeout: 10000 });
 }
 
 for (const [label, body, detail] of [
