@@ -1072,7 +1072,8 @@ function createSandbox(deps = {}) {
         return { ok: false, error: applied.error };
       }
     }
-    const saved = { ...getConfig(), ports: checked.ports };
+    const latest = normalizePorts(getConfig().ports).ports || [];
+    const saved = { ...getConfig(), ports: checked.ports.filter((p) => has(latest, p) || !has(current, p)) };
     delete saved.hasToken;
     if (writeBoxConfig(saved) === false) return { ok: false, error: 'no such sandbox' };
     return getConfig();

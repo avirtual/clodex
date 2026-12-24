@@ -452,3 +452,29 @@ test('two adds that each saw the same list both survive', async () => {
   assert.deepStrictEqual(settings.get().sandbox.ports.map((p) => p.host).sort(), [3000, 5432]);
 });
 
+test('a removal made while an add waits on Docker stays removed', async () => {
+  let chain = Promise.resolve();
+  const serialize = (fn) => { const run = chain.then(fn, fn); chain = run.then(() => {}, () => {}); return run; };
+  const running = JSON.stringify({ Service: 'clodex', State: 'running' });
+  let reached;
+  const waiting = new Promise((resolve) => { reached = resolve; });
+  let release = null;
+  const spawn = (cmd, args) => {
+    if (args.includes('ps') && args.includes('json')) return fakeChild({ code: 0, stdout: running });
+    if (args.includes('up') && !release) {
+      const child = new EventEmitter();
+      release = () => child.emit('exit', 0);
+      reached();
+      return child;
+    }
+    return fakeChild({ code: 0 });
+  };
+  const { sb, settings } = appPortBox({ prior: [OLD_ENTRY], spawn, serialize });
+  const add = sb.setConfig({ ports: [OLD_ENTRY, NEW_ENTRY] });
+  await waiting;
+  const removal = sb.setConfig({ ports: [] });
+  release();
+  await Promise.all([add, removal]);
+  assert.deepStrictEqual(settings.get().sandbox.ports, [NEW_ENTRY]);
+});
+
