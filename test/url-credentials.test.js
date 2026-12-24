@@ -12,7 +12,7 @@ const { initStores } = require('../stores');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { PeerManager } = require('../peer-client');
 const { collectCandidates } = require('../peer-import');
-const { mkTmpRoot } = require('./lib/tmp-roots');
+const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
 const PASS = 'FAKEpass';
 const PROXY = `http://bob:${PASS}@proxy.test:7800/base`;
@@ -264,7 +264,7 @@ test('t3074: the catalogs and saved options a peer is sent carry no proxy creden
   const list = () => [];
   let srv = null;
   const deps = {
-    manager: { sessions: new Map() }, log: { info() {}, warn() {}, error() {} }, fs, path, os: require('node:os'), homeRelativize: (p) => p,
+    manager: { sessions: new Map() }, log: { info() {}, warn() {}, error() {} }, fs, path, os: tmpHomeOs(), homeRelativize: (p) => p,
     REGISTRY_DIR: mkTmpRoot('clodex-url-credentials-remote-'),
     getPromptLibrary: () => ({ list }), getAgentLibrary: () => ({ list }), getSkillLibrary: () => ({ list }),
     getPersistence: () => ({ list, get: () => null }),
