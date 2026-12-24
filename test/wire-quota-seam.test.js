@@ -285,6 +285,16 @@ test('openRelay gives a private entry on the port, files its quota under the def
   }, { WIRE_SHADOW: true });
 });
 
+test('a relay owner whose onLost throws still gets the 502 to its caller', async () => {
+  await onWire(async ({ m }) => {
+    let called = 0;
+    const link = await m.openRelay('http://127.0.0.1:1/agent/assistant-front/anthropic', { onLost: () => { called += 1; throw new Error('owner failed'); } });
+    const status = await fetch(`${link.url}/v1/messages`, { method: 'POST', body: '{}', signal: AbortSignal.timeout(4000) }).then((r) => r.status);
+    link.release();
+    assert.deepStrictEqual([called, status], [1, 502]);
+  }, { WIRE_SHADOW: true });
+});
+
 test('openRelay is null and opens no port when the wire is switched off', async () => {
   const { m, root } = mkManager({ WIRE_SHADOW: false });
   assert.strictEqual(await m.openRelay('http://127.0.0.1:1'), null);
