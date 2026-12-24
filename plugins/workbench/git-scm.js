@@ -5,14 +5,16 @@
 // The pane is a thin view over these; each function returns a plain
 // { ok, ... } | { ok:false, error } object so the renderer can render or toast.
 
+const fs = require('fs');
+const path = require('path');
 const { execFile } = require('child_process');
 const { safeGitArgsFor } = require('./git-safe');
 
-async function git(cwd, args, { maxBuffer = 8 * 1024 * 1024, timeout = 20000 } = {}) {
+async function git(cwd, args, { maxBuffer = 8 * 1024 * 1024, timeout = 20000, env } = {}) {
   let argv;
   try { argv = await safeGitArgsFor(cwd, args); } catch (e) { return { ok: false, code: null, stdout: '', stderr: e.message }; }
   return new Promise((resolve) => {
-    execFile('git', argv, { maxBuffer, timeout }, (err, stdout, stderr) => {
+    execFile('git', argv, { maxBuffer, timeout, env }, (err, stdout, stderr) => {
       resolve({ ok: !err, code: err && err.code, stdout: stdout || '', stderr: stderr || (err && err.message) || '' });
     });
   });
@@ -84,9 +86,37 @@ async function fileDiff(cwd, filePath, { staged = false } = {}) {
   return { ok: true, diff: r.stdout };
 }
 
-async function stage(cwd, paths) {
+function needsConfirm(kind, paths, confirmed, error) {
+  const agreed = Array.isArray(confirmed) ? confirmed : [];
+  return paths.every((p) => agreed.includes(p)) ? null : { ok: false, error, confirm: { kind, paths } };
+}
+
+function isNestedRepo(cwd, p) {
+  const dir = path.resolve(cwd, p);
+  if (`${path.resolve(cwd)}/`.startsWith(`${dir}/`)) return false;
+  try { fs.lstatSync(path.join(dir, '.git')); return true; } catch { return false; }
+}
+
+async function nestedRepos(cwd, list) {
+  const opts = { maxBuffer: 64 * 1024 * 1024 };
+  const tracked = await git(cwd, ['ls-files', '-s', '-z', '--', ...list], opts);
+  const untracked = tracked.ok ? await git(cwd, ['ls-files', '-o', '--exclude-standard', '-z', '--', ...list], opts) : tracked;
+  if (!untracked.ok) return { error: `nested repository lookup failed: ${untracked.stderr.trim()}` };
+  const found = [
+    ...tracked.stdout.split('\0').filter((e) => e.startsWith('160000 ')).map((e) => e.slice(e.indexOf('\t') + 1)),
+    ...untracked.stdout.split('\0').filter((e) => e.endsWith('/')),
+    ...list,
+  ].map((p) => p.replace(/\/+$/, ''));
+  return { nested: [...new Set(found)].filter((p) => p.includes('\ufffd') || isNestedRepo(cwd, p)) };
+}
+
+async function stage(cwd, paths, { confirmed } = {}) {
   const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
   if (!list.length) return { ok: false, error: 'No paths' };
+  const { nested, error } = await nestedRepos(cwd, list);
+  if (error) return { ok: false, error };
+  const ask = needsConfirm('stage-nested', nested, confirmed, `Not staged: nested repository ${nested.join(', ')} needs a confirmation`);
+  if (ask) return ask;
   const r = await git(cwd, ['add', '--', ...list]);
   return r.ok ? { ok: true } : { ok: false, error: (r.stderr || 'git add failed').trim() };
 }
@@ -150,11 +180,100 @@ async function checkout(cwd, branch, { create = false } = {}) {
   return r.ok ? { ok: true } : { ok: false, error: (r.stderr || 'git checkout failed').trim() };
 }
 
+const NETWORK_URL_RE = /^(?:ssh|git|git\+ssh|ssh\+git|https?|ftps?):\/\//i;
+const HELPER_URL_RE = /^(?:[a-z0-9][a-z0-9+.-]*)?::/i;
+const SCHEME_URL_RE = /^[a-z0-9][a-z0-9+.-]*:\/\//i;
+
+function classifyPushUrl(url) {
+  if (NETWORK_URL_RE.test(url)) return { kind: 'network' };
+  if (url.startsWith('file://')) {
+    const rest = url.slice('file://'.length).replace(/(?:%[0-9a-f]{2})+/gi, (m) => Buffer.from(m.replace(/%/g, ''), 'hex').toString());
+    return rest.includes('/') ? { kind: 'local', path: rest.slice(rest.indexOf('/')) } : { kind: 'refused' };
+  }
+  if (HELPER_URL_RE.test(url) || SCHEME_URL_RE.test(url)) return { kind: 'refused' };
+  const colon = url.indexOf(':');
+  const slash = url.indexOf('/');
+  return colon === -1 || (slash !== -1 && slash < colon) ? { kind: 'local', path: url } : { kind: 'network' };
+}
+
+function receivingRepo(target) {
+  for (const suffix of ['/.git', '', '.git/.git', '.git']) {
+    const at = target + suffix;
+    try {
+      if (!fs.statSync(at).isFile()) fs.lstatSync(`${at}/HEAD`);
+      return fs.realpathSync.native(suffix.endsWith('/.git') ? at.slice(0, -'/.git'.length) : at);
+    } catch {}
+  }
+  return null;
+}
+
+const line = (r) => (r.ok ? r.stdout.replace(/\n$/, '') : '');
+
+async function localTarget(cwd, p) {
+  if (p.startsWith('~')) {
+    p = line(await git(cwd, ['-c', `clodex.path=${p}`, 'config', '--type=path', '--get', 'clodex.path']));
+    if (!p) return null;
+  }
+  if (path.isAbsolute(p)) return receivingRepo(p);
+  return receivingRepo(`${line(await git(cwd, ['rev-parse', '--show-toplevel'])) || cwd}/${p}`);
+}
+
+async function pushRemoteName(cwd) {
+  const branch = line(await git(cwd, ['symbolic-ref', '-q', 'HEAD']));
+  if (branch) {
+    const r = await git(cwd, ['for-each-ref', '--format=%(push:remotename)', branch]);
+    if (!r.ok || line(r)) return line(r) || null;
+  }
+  const pushDefault = await git(cwd, ['config', '--get', 'remote.pushDefault']);
+  if (pushDefault.code !== 1 || line(pushDefault)) return line(pushDefault) || null;
+  const names = line(await git(cwd, ['remote'])).split('\n').filter(Boolean);
+  if (names.length === 1) return names[0];
+  return names.includes('origin') ? 'origin' : null;
+}
+
+async function pushUrls(cwd, name) {
+  const r = await git(cwd, ['remote', 'show', '-n', '--', name], { env: { ...process.env, LC_ALL: 'C' } });
+  const lines = r.stdout.split('\n');
+  const prefix = '  Push  URL: ';
+  const start = lines.findIndex((l) => l.startsWith(prefix));
+  const end = lines.findIndex((l) => l.startsWith('  HEAD branch'));
+  const urls = lines.slice(start, end);
+  if (!r.ok || start === -1 || end <= start || !urls.every((l) => l.startsWith(prefix))) return null;
+  return urls.map((l) => l.slice(prefix.length));
+}
+
+async function pushPlan(cwd) {
+  const networkOnly = ['-c', 'protocol.file.allow=never', 'push'];
+  const name = await pushRemoteName(cwd);
+  if (!name) return { local: [], args: networkOnly };
+  const vcs = await git(cwd, ['config', '--get', `remote.${name}.vcs`]);
+  if (vcs.ok || vcs.code !== 1) return { error: `Push refused: remote ${name} names a transport program in remote.${name}.vcs` };
+  const urls = await pushUrls(cwd, name);
+  if (!urls) return { error: `Push refused: git did not say where remote ${name} pushes to` };
+  const local = [];
+  for (const url of urls) {
+    const target = classifyPushUrl(url);
+    if (target.kind === 'refused') return { error: `Push refused: ${url} uses a transport that runs a program on this machine` };
+    if (target.kind !== 'local') continue;
+    const repo = await localTarget(cwd, target.path);
+    if (!repo) return { error: `Push refused: ${url} is a local path with no git repository there` };
+    local.push(repo);
+  }
+  return { local: [...new Set(local)], args: [...(local.length ? ['push'] : networkOnly), '--', name] };
+}
+
 // push / pull / fetch. These are network ops — longer timeout, and their combined
 // stdout+stderr is returned as `output` so the pane can surface progress/errors.
-async function remoteOp(cwd, op) {
+async function remoteOp(cwd, op, { confirmed } = {}) {
   if (op !== 'push' && op !== 'pull') return fetchEachRemote(cwd);
-  const args = op === 'push' ? ['push'] : ['pull', '--ff-only'];
+  let args = ['pull', '--ff-only'];
+  if (op === 'push') {
+    const plan = await pushPlan(cwd);
+    if (plan.error) return { ok: false, error: plan.error };
+    const ask = needsConfirm('push-local', plan.local, confirmed, `Not pushed: the local repository ${plan.local.join(', ')} needs a confirmation`);
+    if (ask) return ask;
+    args = plan.args;
+  }
   const r = await git(cwd, args, { timeout: 120000 });
   const output = `${r.stdout}\n${r.stderr}`.trim();
   return r.ok ? { ok: true, output } : { ok: false, error: output || `git ${op} failed` };
@@ -196,5 +315,5 @@ async function fetchEachRemote(cwd) {
 
 module.exports = {
   isRepo, status, fileDiff, stage, unstage, discard, commit,
-  branches, checkout, remoteOp, parseStatus,
+  branches, checkout, remoteOp, parseStatus, pushPlan,
 };

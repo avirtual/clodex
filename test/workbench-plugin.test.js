@@ -204,6 +204,17 @@ test('the other two fsScope refusals reach the caller unchanged', async () => {
   cleanup();
 });
 
+test('scm.stage and scm.remote hand the operator\'s confirm through to git-scm', async () => {
+  const { engine, calls, cleanup } = boot();
+  await engine.dispatch('workbench', 'scm.stage', ['seat', ['sub'], { confirmed: ['sub'] }], 'desktop');
+  await engine.dispatch('workbench', 'scm.remote', ['seat', 'push', { confirmed: ['/r'] }], 'desktop');
+  assert.deepStrictEqual(calls.map((c) => [c.method, c.args.slice(1)]), [
+    ['stage', [['sub'], { confirmed: ['sub'] }]],
+    ['remoteOp', ['push', { confirmed: ['/r'] }]],
+  ]);
+  cleanup();
+});
+
 test('scm.remote keeps the op allowlist on the ENGINE side', async () => {
   const { engine, calls, cleanup } = boot();
   for (const op of ['push', 'pull', 'fetch']) {

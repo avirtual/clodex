@@ -87,7 +87,7 @@ function makeDom() {
 // `mount` is captured rather than called: the host calls it at first open, and
 // the test drives that moment itself.
 function makeRhost({ answers = {}, sessions = [], confirmAnswer = true, pickAnswer = null } = {}) {
-  const state = { mount: null, onOpen: null, toasts: [], invokes: [], confirms: 0, picks: 0 };
+  const state = { mount: null, onOpen: null, toasts: [], invokes: [], confirms: 0, confirmTexts: [], picks: 0 };
   const rhost = {
     workspaceId: 'default',
     setTimeout(fn) { return 0; },
@@ -110,7 +110,7 @@ availability: () => ({}),
     ui: {
       showToast(msg) { state.toasts.push(msg); },
       pickDirectory: () => { state.picks++; return Promise.resolve(pickAnswer); },
-      confirm: () => { state.confirms++; return confirmAnswer; },
+      confirm: (text) => { state.confirms++; state.confirmTexts.push(text); return confirmAnswer; },
       surfaces: {
         overlay(spec) {
           state.mount = spec.mount;
@@ -179,7 +179,7 @@ const drain = async () => { for (let i = 0; i < 10; i++) await Promise.resolve()
 // The globals must stay installed across the open (it creates the tree rows) and
 // across any click a test drives afterwards, so the caller owns `restore()`.
 async function openFilesSession({
-  entries = [], cwd = '/tmp/seat', answers = {}, confirmAnswer, pickAnswer, seed,
+  entries = [], cwd = '/tmp/seat', answers = {}, confirmAnswer, pickAnswer, seed, web = false,
 } = {}) {
   const saved = { window: global.window, document: global.document, confirm: global.confirm };
   const restore = () => {
@@ -200,7 +200,7 @@ async function openFilesSession({
     },
   });
 
-  installGlobals({ web: false, dom, created, rhost });
+  installGlobals({ web, dom, created, rhost });
   try {
     if (seed) seed(dom);
     delete require.cache[require.resolve(PLUGIN)];
@@ -216,7 +216,7 @@ async function openFilesSession({
     await Promise.all(dom.listeners.filter((l) => l.id === id && l.type === type).map((l) => l.fn({})));
     await drain();
   };
-  return { dom, rows, state, fire, restore };
+  return { dom, rows, state, fire, restore, created };
 }
 
 async function openFilesTab(entries) {
@@ -449,3 +449,57 @@ test('an Up click with unsaved edits asks exactly once and moves to the parent',
     assert.deepStrictEqual(setRoots(s.state), [['seat', '/tmp']], 'the root moved to the parent');
   } finally { s.restore(); }
 });
+
+function askingAnswer(kind, paths) {
+  return (...args) => {
+    const opts = args[args.length - 1];
+    return opts && opts.confirmed ? { ok: true, output: 'pushed' } : { ok: false, error: 'needs a confirmation', confirm: { kind, paths } };
+  };
+}
+
+for (const web of [false, true]) {
+  const where = web ? 'web' : 'desktop';
+
+  test(`${where}: a push to a local repository names it and runs only after the confirm`, async () => {
+    for (const confirmAnswer of [false, true]) {
+      const s = await openFilesSession({ web, confirmAnswer, answers: { 'scm.remote': askingAnswer('push-local', ['/srv/x\u202egit']) } });
+      try {
+        await s.fire('wb-push');
+        const sent = s.state.invokes.filter((i) => i.method === 'scm.remote').map((i) => i.args);
+        assert.deepStrictEqual(sent, confirmAnswer
+          ? [['seat', 'push'], ['seat', 'push', { confirmed: ['/srv/x\u202egit'] }]]
+          : [['seat', 'push']]);
+        assert.deepStrictEqual(s.state.confirmTexts, [
+          'This push writes to a git repository on this machine:\n\n/srv/x\\u{202e}git\n\nPushing runs that repository\'s own hooks. Push anyway?']);
+        assert.deepStrictEqual(s.state.toasts, confirmAnswer ? ['git push: pushed'] : []);
+      } finally { s.restore(); }
+    }
+  });
+
+  test(`${where}: staging nested repositories asks once for the whole list, from Stage all and from one row`, async () => {
+    for (const [label, sentPaths] of [['Stage all', ['a.txt', 'sub/']], ['+', 'a.txt']]) {
+      for (const confirmAnswer of [false, true]) {
+        const files = ['a.txt', 'sub/'].map((p) => ({ path: p, x: '?', y: '?', untracked: true, staged: false }));
+        const s = await openFilesSession({ web, confirmAnswer, answers: {
+          'scm.status': { ok: true, branch: 'main', files },
+          'scm.branches': { ok: true, current: 'main', local: ['main'] },
+          'scm.stage': askingAnswer('stage-nested', ['sub', 'dir/deep']),
+        } });
+        try {
+          await s.fire('wb-scm-refresh');
+          const button = s.created.find((el) => el.textContent === label);
+          assert.ok(button, `ENTER: the ${label} button was painted`);
+          button.listeners[0].fn({ stopPropagation() {} });
+          await drain();
+          const sent = s.state.invokes.filter((i) => i.method === 'scm.stage').map((i) => i.args);
+          assert.deepStrictEqual(sent, confirmAnswer
+            ? [['seat', sentPaths], ['seat', sentPaths, { confirmed: ['sub', 'dir/deep'] }]]
+            : [['seat', sentPaths]]);
+          assert.deepStrictEqual(s.state.confirmTexts, [
+            'These paths are separate git repositories inside this one:\n\nsub\ndir/deep\n\nStaging them can run their own hooks and filters. Stage anyway?']);
+          assert.deepStrictEqual(s.state.toasts, []);
+        } finally { s.restore(); }
+      }
+    }
+  });
+}
