@@ -18,6 +18,7 @@ blocks a release.
 - Git operations that only read refs and commits no longer start an extra git process each.
 - With `merge-lane candidate`, a red trunk is measured once so tickets are not sent back to their hands for failures they did not cause.
 - Workbench asks before pushing to a remote that is a local folder, and before staging a nested repository, because either runs that repository's own hooks.
+- Security: hooks that a repository defines in its own git config are no longer run by Clodex's git operations.
 
 ## 5.279.0 — 2026-12-24
 
