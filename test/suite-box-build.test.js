@@ -291,10 +291,9 @@ test('t2364: a failed build ends every waiter box-failed with the tail, cools of
   assert.strictEqual(probes(), calls, 'a cooled-off submit probes nothing; the retention listing after maintenance is not a probe');
   assert.strictEqual(f.builds().length, 1);
   f.tick(10 * 60 * 1000 + 1);
-  const again = heldBuild(f);
   assert.strictEqual((await f.upload(f.body('j5', BUILD()))).ok, true);
-  assert.strictEqual(iidOf(await again), path.join(jobPaths(f.work, 'j5').dir, 'build', 'iid'));
-  assert.strictEqual(f.builds().length, 2);
+  await until(() => f.builds().length === 2);
+  assert.strictEqual(iidOf(f.builds()[1]), path.join(jobPaths(f.work, 'j5').dir, 'build', 'iid'));
 });
 
 for (const [when, answer] of [['before', 'build'], ['after', 'queued']]) {
@@ -312,15 +311,14 @@ for (const [when, answer] of [['before', 'build'], ['after', 'queued']]) {
     assert.strictEqual((await waitState(f.runner, 'j1', 'done')).reason, 'box-failed');
     assert.strictEqual((await f.runner.info()).slots.inUse, 1, 'ENTER: the failed build still holds its slot');
     f.tick(10 * 60 * 1000 + 1);
-    const again = heldBuild(f);
     if (when === 'after') {
       release();
       await until(async () => (await f.runner.info()).slots.inUse === 0);
     }
     assert.strictEqual((await f.upload(f.body('j2', BUILD()))).state, answer);
     release();
-    assert.strictEqual(iidOf(await again), path.join(jobPaths(f.work, 'j2').dir, 'build', 'iid'));
-    assert.strictEqual(f.builds().length, 2);
+    await until(() => f.builds().length === 2);
+    assert.strictEqual(iidOf(f.builds()[1]), path.join(jobPaths(f.work, 'j2').dir, 'build', 'iid'));
   });
 }
 
