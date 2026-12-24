@@ -1,6 +1,6 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -194,10 +194,11 @@ test('t3039: _testMergeBatch — a pair run that exceeds its time is not measure
   const c = pair(['hang', 'green', 'green'], { extraDeps: { ticketSuiteTimeoutMs: LIMIT } });
   const real = setTimeout;
   let armed = 0;
-  t.mock.method(global, 'setTimeout', (fn, ms, ...a) => {
+  const timer = mock.method(global, 'setTimeout', (fn, ms, ...a) => {
     if (ms === LIMIT) armed += 1;
     return real(fn, ms === LIMIT && armed === 1 ? 0 : ms, ...a);
   });
+  t.after(() => timer.mock.restore());
   await c.go();
   eachAlone(c, 3);
   assert.strictEqual(armed, 3, 'each run has its own limit, and only that of the first is up');
