@@ -17,6 +17,7 @@ blocks a release.
 - A team can set `merge-lane review-first`: a finished ticket goes straight to review, and the full suite runs once, on the accepted merge, before the trunk moves.
 - With `merge-lane review-first`, a branch that adds a slow test is sent back to its hand instead of stopping at the lead.
 - Ticket loop: a lead's manual trunk check that a restart dropped is now always reported, also when the machine's host name changed or the lead seat that asked is gone, and a missing asker no longer delays the automatic re-check of a held trunk by five minutes at every start.
+- A team on `merge-lane candidate` or `review-first` can set `merge-batch 2`: two accepted tickets waiting for the same trunk are tested in one merge and the trunk moves once. If that run is not green, each merges on its own as before.
 
 ## 5.280.0 — 2026-12-24
 

@@ -63,3 +63,16 @@ and outlives the Clodex that started it. The owner file names the Clodex process
 `inFlightMerges` does not list these: a run that waits for its runner asks nothing
 while a restart waits, so listing it would make each wait for the other. The guards
 that ask whether a team still has a merge going read `_mergesInHand` instead.
+
+## _mergeBatch
+
+While a pair is tested both rows carry only `mergeCandidate.batch.tickets`, which
+`testedMergeOf` does not count as a tested merge: reject, respec and cancel then act on
+either ticket as on one under test. The first ticket can leave the merge chain to wait
+for its runner, so the second one's turn may come up in the middle of the run;
+waiting there would deadlock the first one's return.
+
+## _settleCandidateAtBoot
+
+A pair's rows are settled one by one. `batch.sha`, the tested commit, decides whether
+the pair landed; the row's own `sha` is only its merge, whose tree no suite ran on alone.

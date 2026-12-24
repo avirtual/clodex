@@ -108,7 +108,7 @@ resolves symlinks in this form; `realpathSync` adds only the existence check.
 ## buildMergeCandidate
 
 With `tips` the result also carries `merges`, and a refused merge names its `tip`; the `tip`/`message` form returns neither.
-After two merges the union and rehome notes are those of both together.
+After two merges the union and rehome notes of the result are those of both together; each entry of `merges` carries its own.
 
 ## publishMergeCandidate
 
