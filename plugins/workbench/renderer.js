@@ -639,6 +639,31 @@ module.exports.activate = (rhost) => {
     const scmCommitBtn = $('wb-commit-btn');
     let scmSelectedFile = null;
 
+    const visiblePath = (p) => String(p).replace(/[\p{Cc}\p{Cf}\u2028\u2029\ufffd]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+    const CONFIRM_TEXT = {
+      'push-local': (list) => `This push writes to a git repository on this machine:\n\n${list}\n\nPushing runs that repository's own hooks. Push anyway?`,
+      'push-helper': (list) => `This push runs a helper program on this machine:\n\n${list}\n\nGit's settings here chose the program and the address. Push anyway?`,
+      'stage-nested': (list) => `These paths are separate git repositories inside this one:\n\n${list}\n\nStaging them can run their own hooks and filters. Stage anyway?`,
+    };
+
+    async function invokeAsking(method, ...args) {
+      let r = await h.invoke(method, ...args);
+      const confirmed = [];
+      while (r && r.confirm) {
+        const text = CONFIRM_TEXT[r.confirm.kind](r.confirm.paths.map(visiblePath).join('\n'));
+        if (!confirm(text)) return { ok: false, cancelled: true };
+        confirmed.push(...r.confirm.paths);
+        r = await h.invoke(method, ...args, { confirmed: [...confirmed] });
+      }
+      return r;
+    }
+
+    async function stagePaths(name, paths) {
+      const r = await invokeAsking('scm.stage', name, paths);
+      if (!(r && (r.ok || r.cancelled))) toast(`Stage failed: ${(r && r.error) || 'unknown'}`);
+      renderScm();
+    }
+
     const STATUS_CLASS = { M: 'modified', A: 'added', D: 'deleted', R: 'modified', C: 'modified', '?': 'untracked' };
     const statusChar = (f) => f.untracked ? '?' : (f.staged ? f.x : f.y);
 
@@ -689,8 +714,9 @@ module.exports.activate = (rhost) => {
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
           const paths = list.map((f) => f.path);
-          const r = isStaged ? await h.invoke('scm.unstage', name, paths) : await h.invoke('scm.stage', name, paths);
-          if (!r || !r.ok) toast(`${isStaged ? 'Unstage' : 'Stage'} failed: ${(r && r.error) || 'unknown'}`);
+          if (!isStaged) { await stagePaths(name, paths); return; }
+          const r = await h.invoke('scm.unstage', name, paths);
+          if (!r || !r.ok) toast(`Unstage failed: ${(r && r.error) || 'unknown'}`);
           renderScm();
         });
         head.appendChild(btn);
@@ -717,7 +743,7 @@ module.exports.activate = (rhost) => {
       if (isStaged) {
         mkBtn('−', 'Unstage', async () => { await h.invoke('scm.unstage', name, f.path); renderScm(); });
       } else {
-        mkBtn('+', 'Stage', async () => { await h.invoke('scm.stage', name, f.path); renderScm(); });
+        mkBtn('+', 'Stage', () => stagePaths(name, f.path));
         mkBtn('⨯', 'Discard changes', async () => {
           if (!confirm(`Discard changes to ${f.path}? This can't be undone.`)) return;
           await h.invoke('scm.discard', name, f.path, { untracked: f.untracked }); renderScm();
@@ -757,9 +783,9 @@ module.exports.activate = (rhost) => {
     });
     const remoteBtn = (id, op) => $(id).addEventListener('click', async () => {
       const name = activeName(); if (!name) return;
-      const r = await h.invoke('scm.remote', name, op);
+      const r = await invokeAsking('scm.remote', name, op);
       if (r && r.error) toast(`git ${op} failed: ${r.error}`);
-      else h.ui.showToast(`git ${op}: ${(r && r.output) || 'done'}`, { kind: 'info' });
+      else if (!(r && r.cancelled)) h.ui.showToast(`git ${op}: ${(r && r.output) || 'done'}`, { kind: 'info' });
       renderScm();
     });
     remoteBtn('wb-fetch', 'fetch');

@@ -108,16 +108,16 @@ module.exports.activate = (host) => {
   // ── Source control (./git-scm). ──
   host.ipc.handle('scm.status', scoped((cwd) => gitScm.status(cwd)));
   host.ipc.handle('scm.diff', scoped((cwd, filePath, opts) => gitScm.fileDiff(cwd, filePath, opts || {})));
-  host.ipc.handle('scm.stage', scoped((cwd, paths) => gitScm.stage(cwd, paths)));
+  host.ipc.handle('scm.stage', scoped((cwd, paths, opts) => gitScm.stage(cwd, paths, opts || {})));
   host.ipc.handle('scm.unstage', scoped((cwd, paths) => gitScm.unstage(cwd, paths)));
   host.ipc.handle('scm.discard', scoped((cwd, filePath, opts) => gitScm.discard(cwd, filePath, opts || {})));
   host.ipc.handle('scm.commit', scoped((cwd, message, opts) => gitScm.commit(cwd, message, opts || {})));
   host.ipc.handle('scm.branches', scoped((cwd) => gitScm.branches(cwd)));
   host.ipc.handle('scm.checkout', scoped((cwd, branch, opts) => gitScm.checkout(cwd, branch, opts || {})));
-  host.ipc.handle('scm.remote', scoped((cwd, op) => {
+  host.ipc.handle('scm.remote', scoped((cwd, op, opts) => {
     // The op allowlist stays where it was — in the row, not in the renderer.
     if (!['push', 'pull', 'fetch'].includes(op)) return { ok: false, error: 'Bad op' };
-    return gitScm.remoteOp(cwd, op);
+    return gitScm.remoteOp(cwd, op, opts || {});
   }));
 
   // ── Worktrees (host.lib.gitWorktree — core's leaf, permanently). ──

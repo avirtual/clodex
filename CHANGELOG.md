@@ -17,6 +17,7 @@ blocks a release.
 - A hand's own test run now waits for the suite lock as long as the ticket loop does (90 minutes) instead of being refused after 15.
 - Git operations that only read refs and commits no longer start an extra git process each.
 - With `merge-lane candidate`, a red trunk is measured once so tickets are not sent back to their hands for failures they did not cause.
+- Workbench asks before pushing to a remote that is a local folder, and before staging a nested repository, because either runs that repository's own hooks.
 
 ## 5.279.0 — 2026-12-24
 
