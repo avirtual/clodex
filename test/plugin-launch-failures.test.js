@@ -122,13 +122,13 @@ test('a healthy plugin loads on every launch and leaves neither a mark nor a str
 
 // ── The late-failure rule, in process ───────────────────────────────────────
 
-function mkInProcess() {
+function mkInProcess(priorFailures = {}) {
   const root = mkTmpRoot('clodex-plugin-late-');
   const dir = path.join(root, 'alpha');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'manifest.json'), manifest('alpha'));
   fs.writeFileSync(path.join(dir, 'engine.js'), HEALTHY);
-  let state = { plugins: { enabled: ['alpha'] } };
+  let state = { plugins: { enabled: ['alpha'], _failures: priorFailures } };
   const processApi = new EventEmitter();
   const loader = createPluginLoader({
     fs, path, pluginsDir: root,
@@ -161,4 +161,12 @@ test('an uncaught error from under a loaded plugin folder is one strike, however
   processApi.emit('uncaughtExceptionMonitor', err);
   assert.strictEqual(failures().alpha.count, 1);
   assert.match(failures().alpha.error, /engine threw after load: boom/);
+});
+
+test('a late throw undoes the clear its own successful load just made: strike 1 then a late throw is count 2, not 1', () => {
+  const { dir, processApi, failures } = mkInProcess({ alpha: { count: 1, engine: 1, renderer: 0, error: 'engine threw after load: boom', at: 0 } });
+  assert.deepStrictEqual(failures(), {}, 'the load itself cleared the strike, as a clean launch does');
+  processApi.emit('uncaughtExceptionMonitor', errWithFrames(path.join(dir, 'engine.js')));
+  assert.strictEqual(failures().alpha.count, 2);
+  assert.strictEqual(failures().alpha.engine, 2);
 });

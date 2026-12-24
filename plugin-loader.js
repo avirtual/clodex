@@ -425,6 +425,13 @@ function createPluginLoader(deps) {
     lateFailuresSeen.add(err);
     const id = pluginOfStack(err.stack);
     if (!id) return null;
+    const info = loadedAt.get(id);
+    if (info.cleared) {
+      const rec = failureRecord();
+      const renderer = strikesOf(rec[id], 'renderer');
+      writeFailureRecord({ ...rec, [id]: { count: Math.max(info.cleared, renderer), engine: info.cleared, renderer, at: Date.now() } });
+      info.cleared = 0;
+    }
     recordFailure(id, `engine threw after load: ${String(err.message || err)}`);
     return id;
   }
@@ -658,7 +665,7 @@ function createPluginLoader(deps) {
       logIt(`loaded ${rec.id} v${rec.manifest.version || '?'}`);
       verbConflicts.delete(rec.id);
       loadedFrom.set(rec.id, { dir: rec.dir, version: rec.manifest.version || null, enginePath: rec.enginePath || null });
-      loadedAt.set(rec.id, { at: Date.now(), dir: resolveDir(rec.dir, true) });
+      loadedAt.set(rec.id, { at: Date.now(), dir: resolveDir(rec.dir, true), cleared: count ? strikesOf(failureFor(rec.id), 'engine') : 0 });
       if (count) clearFailures(rec.id, 'engine');
       return { ok: true };
     } catch (e) {
