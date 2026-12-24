@@ -103,7 +103,6 @@ function runnerFollowsSite(f, repo) {
 }
 
 const rootHeadFile = (repo) => fsReal.readFileSync(pathReal.join(repo.dir, '.git', 'HEAD'), 'utf8');
-const subjects = (repo, ref) => git(repo.dir, ['log', '--format=%s', ref]).split('\n');
 
 test('staging: a ticket stamped for stage-1 merges into stage-1, master does not move, and the MERGED notice names stage-1', async () => {
   const repo = mkRepo();
@@ -141,7 +140,7 @@ test('staging: with the root on master, a stage-1 ticket merges in the loop chec
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
 
   assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
-  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.deepStrictEqual(topoSubjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
   assert.strictEqual(git(repo.dir, ['rev-parse', '--abbrev-ref', 'HEAD']), 'master', 'the root is still on master');
   assert.strictEqual(rootHeadFile(repo), 'ref: refs/heads/master\n', 'the root HEAD file is untouched');
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
@@ -152,8 +151,8 @@ test('staging: with the root on master, a stage-1 ticket merges in the loop chec
   await f.m._autoMergeTicket(f.team, 't2', LANDED, ACCEPT);
 
   assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
-  assert.deepStrictEqual(subjects(repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
-  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base'], 'the trunk merge left stage-1 alone');
+  assert.deepStrictEqual(topoSubjects(repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
+  assert.deepStrictEqual(topoSubjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base'], 'the trunk merge left stage-1 alone');
   assert.deepStrictEqual(sites, [repo.dir], 'only the trunk merge ran a post-merge suite');
   assert.deepStrictEqual(f.landed().map((n) => n.body.split(' as ')[0]), ['[ticket t1 MERGED] tl-1 → stage-1', '[ticket t2 MERGED] tl-2 → master']);
 });
@@ -179,7 +178,7 @@ test('staging: a second stage-1 merge reuses the loop checkout, adding the workt
   assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
   assert.deepStrictEqual(adds, [[repo.dir, stagingTree, 'stage-1']], 'one worktree add');
   assert.strictEqual(worktreeCount(repo), 2, 'the root and one staging checkout');
-  assert.deepStrictEqual(subjects(repo, 'stage-1').filter((s) => s.startsWith('Merge ')), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'Merge t1: make the widget reentrant — tasks/merge-fixture']);
+  assert.deepStrictEqual(topoSubjects(repo, 'stage-1').filter((s) => s.startsWith('Merge ')), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'Merge t1: make the widget reentrant — tasks/merge-fixture']);
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
 });
 
@@ -235,7 +234,7 @@ test('staging: a team root that is a symlink in a read-only parent lands its fir
   }
 
   assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
-  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.deepStrictEqual(topoSubjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
   assert.strictEqual(git(tree, ['rev-parse', '--abbrev-ref', 'HEAD']), 'stage-1', 'the checkout sits beside the real repo');
   assert.deepStrictEqual(fsReal.readdirSync(linkParent), ['work'], 'nothing was created beside the link');
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
