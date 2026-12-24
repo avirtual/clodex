@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { git, roundsAt, holdOf, LANDED, ACCEPT, commitOnBranch, addMergeTicket, bootLoop, boxMergeClient } = require('./lib/ticket-auto-merge-fixture');
+const { git, roundsAt, holdOf, LANDED, ACCEPT, commitOnBranch, addMergeTicket, bootLoop, boxMergeClient, plantLock, clearLock } = require('./lib/ticket-auto-merge-fixture');
 const fixture = require('./lib/merge-candidate-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { aheadTests } = require('./lib/run-ahead');
@@ -601,3 +601,54 @@ for (const [what, unconfirmed, left] of [
     if (r) assert.deepStrictEqual([r.since, r.nextAt], [5000, 5000]);
   }));
 }
+
+const lockWaits = (c) => {
+  let clock = 1_000_000;
+  c.f.m._mergeRetryNow = () => clock;
+  c.tick = (ms = 1000) => { clock += ms; };
+  c.defer = async (ids) => {
+    plantLock(c.repo);
+    for (const id of ids) { await c.go([id]); c.tick(); }
+    assert.deepStrictEqual(ids.map((id) => c.row(id).mergeWaiting), ids.map(() => 'suite-in-flight'), 'ENTER: every one of them waits for the lock');
+    assert.deepStrictEqual(c.retries.scheduled.length, ids.length, 'ENTER: one timer each');
+  };
+  c.fire = async (timers = c.retries.scheduled.splice(0)) => { for (const { fn } of timers) { fn(); await c.settle(); } };
+  c.requeued = () => c.f.logs.filter((l) => /lock free: .* requeued, oldest first/.test(l.msg)).map((l) => /oldest first \((.*)\)$/.exec(l.msg)[1]);
+  return c;
+};
+const FIVE = ['Merge t5', 'Merge t4', 'Merge t3', 'Merge t2', 'Merge t1'];
+
+test('t3144: _requeueLockWaits — four tickets on lock timers come back with the newly accepted one that finds the lock free, so the runs are t1+t2, t3+t4, t5', ahead(async () => {
+  const c = lockWaits(pair(['green'], { more: [3, 4, 5] }));
+  await c.defer(['t2', 't3', 't4', 't5']);
+  clearLock(c.repo);
+  await c.go(['t1']);
+  assert.deepStrictEqual([c.asks(), c.requeued()], [['t1+t2', 't3+t4', 't5'], ['t2, t3, t4, t5']]);
+  await c.fire();
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.f.esc().length, c.waits(), c.f.landed().length], [['t1+t2', 't3+t4', 't5'], FIVE, 0, [], 5], 'the timers that fire later requeue nothing');
+  nobodyBlamed(c);
+}));
+
+test('t3144: _requeueLockWait — the ticket deferred first goes in the first run after the lock frees, also when another ticket\'s timer fires first', ahead(async () => {
+  const c = lockWaits(pair(['green'], { more: [3, 4, 5] }));
+  await c.defer(['t1', 't2', 't3', 't4', 't5']);
+  clearLock(c.repo);
+  const [first, second, ...rest] = c.retries.scheduled.splice(0);
+  await c.fire([second]);
+  assert.deepStrictEqual([c.asks(), c.requeued()], [['t2+t1', 't3+t4', 't5'], ['t1, t3, t4, t5']]);
+  await c.fire([first, ...rest]);
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.f.esc().length, c.waits()], [['t2+t1', 't3+t4', 't5'], ['Merge t5', 'Merge t4', 'Merge t3', 'Merge t1', 'Merge t2'], 0, []]);
+  nobodyBlamed(c);
+}));
+
+test('t3144: _requeueLockWaits — with merge-batch off the order is still the first deferral, one ticket per run', ahead(async () => {
+  const c = lockWaits(pair(['green'], { batch: null, more: [3] }));
+  await c.defer(['t2', 't3']);
+  await c.fire([c.retries.scheduled.shift()]);
+  assert.deepStrictEqual([c.row('t2').mergeWaiting, c.retries.scheduled.length], ['suite-in-flight', 2], 'ENTER: t2 met the lock again and is now listed after t3');
+  clearLock(c.repo);
+  await c.go(['t1']);
+  await c.fire();
+  assert.deepStrictEqual([c.asks(), c.requeued(), c.trunkMerges(), c.f.esc().length, c.waits()], [['t1', 't2', 't3'], ['t2, t3'], ['Merge t3', 'Merge t2', 'Merge t1'], 0, []]);
+  nobodyBlamed(c);
+}));

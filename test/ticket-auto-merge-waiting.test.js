@@ -1658,3 +1658,77 @@ test('the revert of a merge passes a mainline, or the undo is not possible at al
     assert.ok(!fsReal.existsSync(pathReal.join(dir, 'b.txt')), 'and the merged content is gone');
   });
 });
+
+// ── t3144: the hour counts only time deferred behind a lock holder ─────────
+
+const MIN = 60 * 1000;
+
+test('t3144: _requeueLockWait — a ticket first deferred 64 minutes ago that spent 50 of them queued behind another merge finds the lock held: deferred again, not escalated', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo });
+  const r = captureRetries(f);
+  let now = 1_000_000;
+  f.m._mergeRetryNow = () => now;
+  plantLock(repo);
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+  assert.strictEqual(r.scheduled.length, 1, 'ENTER: the first pass deferred');
+  now += 14 * MIN;
+  const blocker = { team: 'team', ticketId: 't0' };
+  f.m._takeMergeTurn(blocker, 'the merge ahead');
+  r.scheduled.shift().fn();
+  assert.deepStrictEqual(f.m._mergeHeld.map((h) => h.ticketId), ['t0', 't1'], 'ENTER: t1 is queued behind the merge ahead');
+  now += 50 * MIN;
+  f.m._endMergeTurn(blocker);
+  await f.m._mergeChain;
+
+  assert.deepStrictEqual([f.esc(), r.scheduled.length, f.one().mergeWaiting, f.one().mergeError], [[], 1, 'suite-in-flight', undefined]);
+  assert.strictEqual(f.logs.filter((l) => /deferred:/.test(l.msg)).length, 2, 'both passes deferred: 64 minutes since the first, 14 of them behind the holder');
+});
+
+test('t3144: MERGE_RETRY_HARD_CAP_MS — one that spent 61 minutes behind lock holders is escalated naming task retry, and task retry queues it again', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo, ticketOver: { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined } });
+  const r = captureRetries(f);
+  let now = 1_000_000;
+  f.m._mergeRetryNow = () => now;
+  plantLock(repo);
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+  now += 61 * MIN;
+  assert.strictEqual(await r.drain(), 1, 'ENTER: the one retry ran and nothing re-armed');
+  const esc = f.esc();
+  assert.strictEqual(esc.length, 1, 'ENTER: escalated');
+  assert.ok(esc[0].body.includes('it waited 3660s, past the one-hour cap'), esc[0].body);
+  assert.ok(esc[0].body.includes('To run this step again: [agent:task retry t1]'), esc[0].body);
+  assert.strictEqual(f.one().mergeError, 'suite-in-flight');
+
+  clearLock(repo);
+  const said = [];
+  await f.m._taskRetry(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'retry', id: 't1', body: '' }, (t) => said.push(t), (t) => said.push(t));
+  assert.match(said.join('\n'), /^ticket t1: the merge of tl-1 is queued again and its suite runs from zero.*\(was escalated at "merge: suite-in-flight"\)$/);
+  await f.m._mergeChain;
+  assert.deepStrictEqual([f.one().mergeError, f.one().closedOut, f.esc().length], [undefined, true, 1]);
+  assert.match(f.masterLog(), /Merge t1:/);
+});
+
+test('t3144: _requeueLockWaits — one team\'s free lock requeues its own deferred merges and never the other team\'s', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo });
+  let now = 1_000_000;
+  f.m._mergeRetryNow = () => now;
+  const other = { name: 'other', root: mkTmpRoot('clodex-merge-other-') };
+  const waitOf = (team, ticketId) => ({ team, ticketId, landedOn: LANDED, verdictText: ACCEPT, retry: { attempt: 1, since: 1, firstSince: 1, heldMs: 2 * MIN }, unsure: null, firstSince: 1, deferredAt: now - 5000 });
+  f.m._lockWaitsOf(other).push(waitOf(other, 't9'));
+  f.m._lockWaitsOf(f.team).push(waitOf(f.team, 't2'));
+  const calls = spyQueue(f);
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+
+  assert.deepStrictEqual(calls, [{ team: 'team', ticketId: 't2', landedOn: LANDED, verdictText: ACCEPT, retry: { attempt: 1, since: 1, firstSince: 1, heldMs: 2 * MIN + 5000 } }]);
+  assert.deepStrictEqual([f.m._lockWaitsOf(f.team).length, f.m._lockWaitsOf(other).map((w) => w.ticketId)], [0, ['t9']]);
+  assert.match(f.masterLog(), /Merge t1:/, 'ENTER: the lock really was free');
+});

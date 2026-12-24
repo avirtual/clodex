@@ -182,7 +182,7 @@ const candidateUnderTest = (t) => !!t && t.state === 'done' && !t.closedOut && t
 const candidatePublishing = (t) => !!t && t.state === 'done' && !t.closedOut && t.mergeWaiting === 'testing-candidate' && !!testedMergeOf(t);
 const candidateStoppedText = 'the test of its merge was stopped and nothing was merged';
 const publishingRefusal = (verb, id) => `error: ${verb} ${id} refused — its merge passed its suite and is being published, or will be settled after the restart; act on the MERGED notice or the escalation that follows`;
-const CANDIDATE_RETRY_STEPS = Object.freeze(['trunk-moved', 'root-suite', 'trunk-red', 'candidate-undecided']);
+const CANDIDATE_RETRY_STEPS = Object.freeze(['trunk-moved', 'root-suite', 'trunk-red', 'candidate-undecided', 'suite-in-flight']);
 const candidateRebuildsOf = (t) => Number(t && t.mergeCandidate && t.mergeCandidate.rebuilds) || 0;
 const candidateRecordLacks = (c) => [
   ...['base', 'tip', 'sha', 'tree'].filter((k) => !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(String(c[k] || ''))),
@@ -3027,6 +3027,37 @@ function createTicketMethods(deps, shared) {
       return t;
     },
 
+    _lockWaitsOf(team) {
+      if (!(this._mergeLockWaits instanceof Map)) this._mergeLockWaits = new Map();
+      let list = this._mergeLockWaits.get(team.root);
+      if (!list) { list = []; this._mergeLockWaits.set(team.root, list); }
+      return list;
+    },
+
+    _deferMergeForLock(wait) {
+      this._lockWaitsOf(wait.team).push(wait);
+      this._scheduleMergeRetry(() => this._requeueLockWait(wait), MERGE_RETRY_DELAY_MS);
+    },
+
+    _requeueLockWait(wait) {
+      const list = this._lockWaitsOf(wait.team);
+      const i = list.indexOf(wait);
+      if (i < 0) return false;
+      list.splice(i, 1);
+      const heldMs = (wait.retry.heldMs || 0) + Math.max(0, this._mergeRetryNow() - wait.deferredAt);
+      try { this._queueAutoMerge(wait.team, wait.ticketId, wait.landedOn, wait.verdictText, { ...wait.retry, heldMs }, wait.unsure); }
+      catch (e) { log.error('ticket', `auto-merge retry for ${wait.ticketId} failed to requeue: ${e && e.message ? e.message : String(e)}`); }
+      return true;
+    },
+
+    _requeueLockWaits(team, ticketId) {
+      const waits = this._lockWaitsOf(team).slice().sort((a, b) => a.firstSince - b.firstSince);
+      if (!waits.length) return 0;
+      log.info('ticket', `auto-merge for ${ticketId} found ${team.root}'s lock free: ${waits.length} merge(s) deferred behind it requeued, oldest first (${waits.map((w) => w.ticketId).join(', ')})`);
+      for (const w of waits) this._requeueLockWait(w);
+      return waits.length;
+    },
+
     _suiteLockHolder(team) {
       let pid = null;
       try {
@@ -3328,27 +3359,24 @@ function createTicketMethods(deps, shared) {
           const now = this._mergeRetryNow();
           const inTree = holder.tree ? ` in ${holder.tree}` : '';
           let attempt = (retry && retry.attempt) || 0;
-          let since = (retry && retry.since) || now;
+          const total = (retry && retry.heldMs) || 0;
+          let heldBase = (retry && retry.heldBase) || 0;
           const firstSince = (retry && (retry.firstSince || retry.since)) || now;
           const holderPids = [...new Set([...((retry && retry.holderPids) || []), holder.pid])];
           const lastHolderPid = retry && retry.lastHolderPid;
           if (lastHolderPid && lastHolderPid !== holder.pid) {
             log.info('ticket', `auto-merge for ${ticketId}: holder changed (pid ${lastHolderPid} → pid ${holder.pid}${inTree}) — budget reset`);
             attempt = 0;
-            since = now;
+            heldBase = total;
           }
-          const waited = now - since;
-          const total = now - firstSince;
+          const waited = total - heldBase;
           if (total < MERGE_RETRY_HARD_CAP_MS && attempt < MERGE_RETRY_MAX_ATTEMPTS && waited < MERGE_RETRY_MAX_WAIT_MS) {
             const holds = holder.tree
               ? `a suite running in ${holder.tree} holds ${team.root}'s lock (pid ${holder.pid})`
               : `a suite holds ${team.root}'s lock (pid ${holder.pid})`;
             log.info('ticket', `auto-merge for ${ticketId} deferred: ${holds} — retry ${attempt + 1}/${MERGE_RETRY_MAX_ATTEMPTS} in ${Math.round(MERGE_RETRY_DELAY_MS / 1000)}s, ${Math.round(waited / 1000)}s waited so far`);
-            const next = { attempt: attempt + 1, since, firstSince, lastHolderPid: holder.pid, holderPids };
-            this._scheduleMergeRetry(() => {
-              try { this._queueAutoMerge(team, ticketId, landedOn, verdictText, next, (seat || {}).unsure); }
-              catch (e) { log.error('ticket', `auto-merge retry for ${ticketId} failed to requeue: ${e && e.message ? e.message : String(e)}`); }
-            }, MERGE_RETRY_DELAY_MS);
+            const next = { attempt: attempt + 1, firstSince, heldMs: total, heldBase, lastHolderPid: holder.pid, holderPids };
+            this._deferMergeForLock({ team, ticketId, landedOn, verdictText, retry: next, unsure: (seat || {}).unsure, firstSince, deferredAt: now });
             if (!abandonedWhy()) {
               deferred = true;
               this._stampMergeWaiting(team, ticketId, 'suite-in-flight', null, null, (seat || {}).unsure);
@@ -3366,9 +3394,11 @@ function createTicketMethods(deps, shared) {
             ? `it waited ${Math.round(total / 1000)}s, past the one-hour cap, and the lock was held on every sample by ${n} distinct suite${n === 1 ? '' : 's'}`
             : `it already retried ${attempt} time${attempt === 1 ? '' : 's'} over ${Math.round(waited / 1000)}s and the lock was held on every sample`;
           fail('suite-in-flight', `${what} — merging now would rewrite the files under it`,
-            `nothing was merged, and the loop will NOT retry — ${tried}. That can be one wedged run or several legitimate ones back to back, so check \`ps\` for a live \`node --test\` before concluding anything, and do not clear the lock by hand. To land it by hand: \`git -C ${site} merge --no-ff ${reviewedSha}\`, then run the suite in ${site}. Otherwise re-review the ticket.`);
+            `nothing was merged, and the loop will NOT retry by itself — ${tried}. That can be one wedged run or several legitimate ones back to back, so check \`ps\` for a live \`node --test\` before concluding anything, and do not clear the lock by hand. To land it by hand: \`git -C ${site} merge --no-ff ${reviewedSha}\`, then run the suite in ${site}. Otherwise re-review the ticket.`,
+            { retry: true });
           return;
         }
+        this._requeueLockWaits(team, ticketId);
 
         const ownBase = await gitWorktree.mergeBase(team.root, target, branch).catch(() => ({ ok: false }));
         const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
@@ -11725,7 +11755,7 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (step !== RETRY_REVIEW_STEP && !verifyStep) {
-        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}", a verify that could not start and a merge whose test did not decide or could not be published. ${this._retryElsewhere(ticket, step, hold)}`);
+        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}", a verify that could not start, a merge whose test did not decide or could not be published, and a merge that gave up waiting for the test lock. ${this._retryElsewhere(ticket, step, hold)}`);
         return;
       }
       const report = ticket.done === 'report';
