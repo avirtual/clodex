@@ -437,10 +437,24 @@ run that SUCCEEDED loses its report and keeps holding whatever lock it took.
 ### 3. The merge gate wants `scripts/run-tests.js`
 
 A merge precheck comes first: `git merge-tree` against the trunk, and a branch that does not merge cleanly is rejected to its hand with the conflicting paths before any suite runs (a CHANGELOG-only conflict passes, since the merge unions it, as does one confined to CHANGELOG.md and the team's union paths); the traffic rows are `verify: merge check against <trunk>` and, on a conflict, `verify: merge conflict — rejected`.
-Before a closed ticket reaches a reviewer, the loop runs the branch's own test
-suite — a full run, in the ticket's worktree. Order is deliberate: a cold
-review is expensive, and paying it for a branch that fails its own suite is the
-most costly mistake the loop can make. The reviewer that follows carries its
+The team's merge lane (below) decides whether a full suite comes before the
+review. Each order is deliberate:
+
+- `post` and `candidate`: before a closed ticket reaches a reviewer, the loop runs
+  the branch's test suite, a full run in the ticket's worktree. A cold review is
+  expensive, and this never pays one for a branch that fails its own suite. A
+  clean ticket costs two full runs, this one and the one for its merge.
+- `review-first`: the git checks, the merge precheck and the review diff come
+  first as in the other lanes, then the reviewer, with no suite on the branch. A
+  clean ticket costs one full run, on the accepted would-be merge. This is for a
+  team whose REWORK verdicts mostly follow a green suite, so that the run before
+  the review measured a version that was then changed; a REWORK costs no suite
+  here. The hand's own-scope run is what stands behind the branch, so the scope
+  tells the reviewer that the full suite has not run and quotes the last `own:`
+  result line of the report; when there is none, or it is not green, it says that
+  instead, and the review goes on.
+
+The reviewer carries its
 scope in its system prompt, and the branch's diff (with the round's delta, when
 there is one) rides its first turn as an attachment rather than as a path it
 has to spend a read on.
@@ -541,7 +555,7 @@ A hold left by an app that stopped is never dropped: boot, or the next merge tha
 When either verb ends a hold, each ticket it names is settled: a merge still standing closes the ticket out with a MERGED notice that says how it was verified, or `NOT verified` with the reason; a merge undone by hand is stamped `mergeError: reverted`, nothing is torn down and the lead is told what to do; a ticket sent back meanwhile is left alone. The waiting merges then start. `task accept` is refused while the hold names the ticket, and `task retry` and `task done` on such a ticket name these verbs.
 The boards show all of this. `task list` and `clodex-team tickets` put a mark after the state of the row: `merge verifying` while a suite runs on the landed merge, `merge unverified: <cause>` (`run cut short`, `no result`, `trunk already red`, `pre-merge tree not measured`, `a restart was waiting`, `the app stopped before a result`, `another host gave no result` and so on) when it waits for the lead, `merge waiting on <id>` for a merge parked behind a held branch. `merge unverified` replaces `!! MERGE FAILED: unverified`, because that merge landed. The marks come from the hold record, and from the row's own stamp when no record names the ticket. Below the open board there is one line per held branch of the repository, whichever team holds it: the branch, the ticket, the state, since when, and who can end the hold: the two verbs with the id of the held ticket when it is on this board, else with the id of a ticket here that waits for that branch, else the lead of the team that holds it. The tickets viewer shows the same marks on an opened ticket, not those lines; on its rows the step below replaces the mark. A merge that passed on a second run after a first red gets no mark on the open board; `task list done` and the viewer's closed list show `flaky first run: <names>`, three at most, from the ticket's `flakyFirstRun`.
 
-What the loop is doing with a ticket is also one line on the row of its seat in the sidebar and on the rows of the tickets viewer: `working`, `checking: suite running (4m)`, `checking: waiting for the suite, 2 runs ahead (11m)`, `in review, round 2 (3m)`, `rework, round 2`, `accepted: merge queued`, `accepted: testing its merge (4m)`, `accepted: merging`, `accepted: waiting on t123's unverified merge (48m)`, `accepted: waiting on t123's merge, which is being verified (3m)`, `merged: verifying on master (6m)`, `merge not verified: <cause>`, `stopped: needs the lead (<step>)`. A seat that waits on the loop has its own colour, and a stopped one an orange edge. A ticket whose spec or rework never started a turn on its seat is stopped too, until it is assigned again, sent back or closed.
+What the loop is doing with a ticket is also one line on the row of its seat in the sidebar and on the rows of the tickets viewer: `working`, `checking: suite running (4m)`, `checking: waiting for the suite, 2 runs ahead (11m)`, `in review, round 2 (3m)`, `in review, round 2, suite after ACCEPT (3m)`, `rework, round 2`, `accepted: merge queued`, `accepted: testing its merge (4m)`, `accepted: merging`, `accepted: waiting on t123's unverified merge (48m)`, `accepted: waiting on t123's merge, which is being verified (3m)`, `merged: verifying on master (6m)`, `merge not verified: <cause>`, `stopped: needs the lead (<step>)`. A seat that waits on the loop has its own colour, and a stopped one an orange edge. A ticket whose spec or rework never started a turn on its seat is stopped too, until it is assigned again, sent back or closed.
 A release stops in its preflight while the branch it ships is held: `scripts/release.sh` runs `scripts/merge-hold-check.js [--ref <branch>] [--json]`, which reads the record and writes nothing. It exits 0 with `clear`, 1 with the hold (state, cause, ticket, merge, since when, the owner when it is another host, and the two verbs above; a record that cannot be read is a hold too), or 2 when there is no answer, such as outside a git repository or for a branch that does not exist. Any exit but 0 stops the release and no setting goes past it: a hold is ended first, with one of the two verbs. The check runs again after the smoke tests, before the version bump. A release resumed at its own tagged commit is not checked again.
 The wait and its escalation name the tree whose suite holds the lock, read from the `tree` file the runner writes beside `pid`.
 A change of holder pid between samples resets the twenty-minute budget, since a succession of suites is not one stall; a one-hour cap from the first deferral still escalates and says how many distinct holders it saw.
@@ -572,15 +586,17 @@ the root has since moved to another branch.
 
 **Merge lane.** `mergeLane` in `team.json` selects the order of an accepted
 ticket's merge and its suite: `post` (merge, then run the suite on the trunk; the
-default when the key is absent) or `candidate` (test the would-be merge commit,
-then fast-forward the trunk to it). Set it with `[agent:team merge-lane post|candidate]` (lead only, own team; a
-change applies to merges that start after it); bare `[agent:team merge-lane]`
+default when the key is absent), `candidate` (test the would-be merge commit,
+then fast-forward the trunk to it) or `review-first` (as `candidate`, and no suite
+runs before the review). Set it with `[agent:team merge-lane post|candidate|review-first]` (lead only, own team; a
+change applies to merges that start after it, and to the suite before the review of
+tickets closed after it); bare `[agent:team merge-lane]`
 shows the effective value and whether it is set or the default. Any other value
 is refused by the verb, and one written into the file by hand is dropped with a
 warning (`{ field: 'mergeLane', status: 'invalid' }` on the loaded team) and
 reads as `post`.
 
-In the `candidate` lane a merge passes the same gates as in `post`, then the
+In the `candidate` and `review-first` lanes a merge passes the same gates as in `post`, then the
 loop merges the reviewed commit onto the trunk's current tip in a scratch
 checkout (`<root>-merge-candidate-<id>`, removed whatever happens) and runs the
 full suite there. The row waits as `testing-candidate`. The outcomes:
@@ -614,6 +630,19 @@ full suite there. The row waits as `testing-candidate`. The outcomes:
   its hand.
 - **The root checkout is dirty or on another branch** at the publish: nothing is
   merged and the lead gets `merge: dirty` or `merge: not-on-trunk`.
+
+In the `review-first` lane the candidate run is also the ticket's first full suite,
+so a red there usually means the branch itself. The ACCEPT is void, the rework goes
+to the ticket's hand (a fresh seat when the first one was retired), and the next
+close is reviewed as the next round, whose scope says the suite sent the earlier
+ACCEPT back. Nothing that belongs to a branch suite is entered: no `verify: box`
+hold, no home bypass and no wait for the suite; `task verify <id>` answers that the
+ticket has no branch suite and names what it waits for. The git checks before the
+diff keep the `verify` step and its holds (`verify: commits-on-branch` and the like)
+for the seconds they take. A staging ticket keeps its own order, a `report` ticket
+has no suite in any lane, and a promotion follows the lane. The lane is read when
+the ticket closes and again when its merge starts: a ticket reviewed with no suite
+whose team has gone back to `post` gets its full run on the trunk after the merge.
 
 What the lead does while the candidate is tested:
 
@@ -757,7 +786,7 @@ merges (<ids>)`, stamped `promotion: { staging, tip, base }` where `base` is
 the single merge base of the trunk and `T` (after a green promotion, the
 previous `T`). It carries no `staging` stamp, so it enters verify as if
 closed by hand and takes the normal path: the full suite in its worktree, a
-cold review of `base..HEAD`, and the merge into the trunk with the post-merge
+cold review of `base..HEAD` (review first under `merge-lane review-first`), and the merge into the trunk with the post-merge
 suite and revert-on-red; on a green merge its worktree and branch are removed
 and the staging branch is left as it is. Staging keeps taking tickets
 meanwhile; what lands after `T` waits for the next promotion. Refused with no
@@ -1938,7 +1967,7 @@ Every escalation the loop sends the lead also writes one `escalated` event on th
 
 A seat or reviewer spawn the loop makes for a ticket (first dispatch, `task assign`, a rework replacement, the cold reviewer) that fails because the CLI did not resolve on PATH (`resolved=NOT FOUND on PATH` in the spawn error, as during a CLI self-update) is tried again up to 3 more times, 2 s, 5 s and 10 s apart, with the same seat name, branch and tree; any other spawn failure is not retried. A success after a retry logs `started on attempt <n>`; once the retries run out the existing failure path runs and its text adds `— <n> attempts made`.
 
-`[agent:task retry <id>]` (lead only, no body) re-runs the step a ticket escalated at before any verdict for its round: `review: spawn` spawns the reviewer again on the recorded branch, head and diff, and a verify hold whose check could not run (recovery `infra`) re-enters verify; after an ACCEPT in the `candidate` lane, `merge: trunk-moved`, `merge: root-suite`, `merge: trunk-red` and `merge: candidate-undecided` queue the merge again with no rebuild used, on the same ACCEPT; the loop then carries on by itself (verdict, merge, post-merge suite). Those escalation notices end with `To run this step again: [agent:task retry <id>]`. A branch head that moved since the review diff was written, or a round with no diff recorded, re-runs from verify instead, and the ack says so. It refuses a ticket that is not escalated, a step it does not cover (naming the verb that applies: `task verify` or `task unhold` for `merge: unverified`, `task accept`/`task reject` for a merge failure other than those four, `task verify` for `verify: box`, the hold's own recovery for other verify holds), a branch or tree that is gone, and a ticket whose reviewer or verify is already running. It records a `retry` event (`by`, `step`, and `from: 'verify'` when it re-ran verify) and tears nothing down.
+`[agent:task retry <id>]` (lead only, no body) re-runs the step a ticket escalated at before any verdict for its round: `review: spawn` spawns the reviewer again on the recorded branch, head and diff, and a verify hold whose check could not run (recovery `infra`) re-enters verify; after an ACCEPT in the `candidate` or `review-first` lane, `merge: trunk-moved`, `merge: root-suite`, `merge: trunk-red` and `merge: candidate-undecided` queue the merge again with no rebuild used, on the same ACCEPT; the loop then carries on by itself (verdict, merge, post-merge suite). Those escalation notices end with `To run this step again: [agent:task retry <id>]`. A branch head that moved since the review diff was written, or a round with no diff recorded, re-runs from verify instead, and the ack says so. It refuses a ticket that is not escalated, a step it does not cover (naming the verb that applies: `task verify` or `task unhold` for `merge: unverified`, `task accept`/`task reject` for a merge failure other than those four, `task verify` for `verify: box`, the hold's own recovery for other verify holds), a branch or tree that is gone, and a ticket whose reviewer or verify is already running. It records a `retry` event (`by`, `step`, and `from: 'verify'` when it re-ran verify) and tears nothing down.
 
 The ticket watch is separate from that watchdog: `watchdogMs` measures how long a seat has been quiet, while `watchMs` (team.json, default 60 min) is wall-clock time since the step. On every `task start`, `task assign` and lead rework round (a reject or a follow-up reject), the loop drops any earlier watch it set for that ticket and arms one `for <id> in <N>m` reminder on the lead, stored with `by: 'ticket-loop'`, so a seat that stays busy without closing still reaches the lead. `task done` drops that watch and leaves the lead's own `for <id>` reminders alone; accept and cancel drop every reminder bound to the ticket. The watch is re-armed on every re-delivery of the work, the lead's or the loop's own (a review REWORK, a suite-red or slow-gate reopen).
 

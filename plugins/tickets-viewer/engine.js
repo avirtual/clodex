@@ -1272,7 +1272,8 @@ function ticketStep(t, hold, lock, now) {
   const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
   if (t.loopStep === 'verify' || t.loopStep === 'review') {
     if (vp && vp.phase === 'suite') return suiteStep(t, vp, lock, step);
-    if (t.loopStep === 'review' || vp) return step('review', `in review, round ${(Number(t.reviewRound) || 0) + 1}`, (vp && vp.since) || t.lastActivityAt);
+    if (t.loopStep === 'review' || vp) return step('review', `in review, round ${(Number(t.reviewRound) || 0) + 1}${t.suiteAfterAccept ? ', suite after ACCEPT' : ''}`, (vp && vp.since) || t.lastActivityAt);
+    if (t.suiteAfterAccept) return step('review', 'checking: its review comes next', t.lastActivityAt);
     return step('suite-wait', 'checking: waiting for the suite', t.lastActivityAt);
   }
   return step('done', 'done');
