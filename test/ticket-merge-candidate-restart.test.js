@@ -240,7 +240,7 @@ for (const mergeWaiting of ['queued', 'testing-candidate', 'suite-in-flight', 't
   assert.doesNotMatch(c.f.esc()[0].body, /unverified|revert/i);
 });
 
-test('t3022: _sweepMergeCandidates — boot removes only a registered checkout with the loop\'s own name and an owner record that names no live process', async () => {
+test('t3022: _sweepMergeCandidates, _candidateOwner — boot removes only a registered checkout with the loop\'s own name and an owner record that names no live process', async () => {
   const c = await stopped('landed');
   const { dir } = c.repo;
   const at = (leaf) => path.join(path.dirname(dir), `${path.basename(dir)}-${leaf}`);
@@ -331,7 +331,7 @@ test('t3022: _settleCandidateAtBoot — a merge reverted and then restored by a 
   assert.deepStrictEqual([c.f.one().closedOut, c.f.one().mergeError, c.f.landed().length], [true, undefined, 1]);
 });
 
-test('t3022: _requeueOneWaiting — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
+test('t3022: _candidateRunElsewhere — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
   const c = await stopped('suite');
   await owned(c, c.scratchDir, LIVE);
   const row = c.f.one();
