@@ -18565,7 +18565,6 @@ test('t823: the cross-path claim drop stays silent — only the intra-turn Set e
 
 // git runs as a child process; the spawn path is async past it, so tests wait on
 // the observable effect rather than a fixed number of microtask ticks.
-const SessionManagerProto = Object.getPrototypeOf(mk());
 async function until(cond, ms = 5000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
@@ -27193,7 +27192,7 @@ test('task start: a ticket-seat mint whose name differs from a saved seat only i
   f.m._injectText = (s, t) => { said.push(t); };
   f.seat('lead');
   f.persistence.upsert({ name: 'Team-hand-1' });
-  f.m.create = SessionManagerProto.create;
+  delete f.m.create;
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
   await until(() => said.some((t) => /failed to spawn/.test(t)));
@@ -27207,7 +27206,7 @@ test('task start: a ticket-seat mint whose name differs from a saved seat only i
 
 test('team-review: a reviewer mint whose name differs from a saved seat only in case is refused through create, naming the sibling; the stub record is dropped and nothing is live', async () => {
   const { m, injected, persistence } = mkReview();
-  m.create = SessionManagerProto.create;
+  delete m.create;
   m.sessions.set('lead', { name: 'lead', agentType: 'claude', cwd: '/proj', workspaceId: 'default' });
   persistence.upsert({ name: 'Team-reviewer-1', archivedAt: 1 });
   m._handleTeamReview(m.sessions.get('lead'), 'check the boot-race fix');
