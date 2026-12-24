@@ -66284,7 +66284,7 @@ ${res.stderr}` : "");
             }
           } else {
             try {
-              r = await window.api.pluginInvoke("_host", "plugins.installFromSource", [resolved.spec]);
+              r = await window.api.pluginInvoke("_host", "plugins.installFromSource", [resolved.spec, resolved.commit]);
             } catch {
             }
           }
