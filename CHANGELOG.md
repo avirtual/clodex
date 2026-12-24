@@ -14,6 +14,8 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+- Operator assistant: reading the board of a team with a long ticket history on another machine no longer fails as unreadable; the board answer now carries the open tickets and the most recent closed ones.
+- Peers: a request with a wrong-typed body can no longer crash the app.
 
 ## 5.285.0 — 2026-12-24
 
