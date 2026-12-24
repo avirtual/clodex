@@ -38,3 +38,7 @@ a result with `is_error: true` and `api_error.type: "network_error"` (message su
 ## dropRow
 
 A backend switch starts the next supervisor on the same `proc.json` while the old one's processes are still closing, so a supervisor that is `over` removes its own row by pid and never writes the whole file.
+
+## openRelay
+
+The route written to the log is the wirescope one, never the relay's `url`: that holds the port's token. A backend asks for the relay with `relayed`; the API backend does not and talks to wirescope itself.

@@ -33,6 +33,7 @@ const FIXED_ENV = Object.freeze({
 });
 const KEY_NAME_RE = /API_KEY|AUTH_TOKEN|OAUTH_TOKEN|^ANTHROPIC_/;
 const QUIET_LINE = Object.freeze({ type: 'user', message: { role: 'user', content: [] }, shouldQuery: false });
+const RELAY_LOST_RE = /^API Error: 502 \{"error":"upstream error: /;
 const LOGIN_TEXT = 'The Assistant needs a Claude login: run `claude` in a terminal and sign in, then send your message again.';
 const BUSY_TEXT = 'Claude is busy; try again in a minute.';
 const CACHE_MARK = Object.freeze({ type: 'ephemeral', ttl: '1h' });
@@ -212,7 +213,7 @@ function createProc({
     settle('resolve', {
       text, isError, stopReason: o.stop_reason || null, usage: o.usage || {}, costUsd: Number.isFinite(o.total_cost_usd) ? o.total_cost_usd : 0, costBasis: 'list',
       model: seen.model || (state.init && state.init.model) || null, numRequests: seen.byMessage.size, ms: now() - t0,
-      budgetStop: o.subtype === 'error_max_budget_usd', network: false, plan: seen.plan,
+      budgetStop: o.subtype === 'error_max_budget_usd', network: isError && (o.api_error === 'connection_failed' || (o.api_error_status === 502 && RELAY_LOST_RE.test(raw))), plan: seen.plan,
       ...(fault ? { fault: fault.fault, raw } : {}), ...(fault && fault.resetsAt ? { resetsAt: fault.resetsAt } : {}),
     });
   }

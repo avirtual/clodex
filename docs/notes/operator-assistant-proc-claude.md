@@ -29,3 +29,11 @@ The probe scenario `cache-ttl` shows the CLI's marks in each state. With the pla
 ## onProgress
 
 Each `api_retry` line counts as progress. The waits between the 10 retries carry jitter, so the period can pass the 180 s turn stop although it was measured at 176 to 177 s; the CLI's own retry count bounds it.
+
+## RELAY_LOST_RE
+
+Seen on Claude Code 2.1.357 (`e12-connection-lost.json`). A refused or reset connection ends, after the CLI's own 10 retries (170 to 183 s), as a result with `api_error: "connection_failed"` and no status. When Clodex's port stands in between and only wirescope is gone, the port answers and the CLI reports a plain 502 whose text carries the `upstream error:` body `WireProxy` writes; that text is the only thing that tells it from a 502 sent by the API.
+
+## initMisses
+
+With a base URL set and the operator's normal login, the CLI still reports `apiKeySource: "none"`, and the start makes no request (2.1.357, quiet line only).

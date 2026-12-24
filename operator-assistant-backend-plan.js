@@ -68,11 +68,11 @@ function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync 
     return v;
   }
 
-  function env({ kept, chan = {} }) {
+  function env({ kept, chan = {}, route = null }) {
     const out = envOf({ base: kept, configDir, channel: chan.env || {} });
     const bad = keyNames(out);
     if (bad.length) throw Object.assign(new Error(`The Assistant refused to run, because the environment for the Claude CLI holds an API key variable (${bad.join(', ')}).`), { fault: 'key-source' });
-    return out;
+    return route ? { ...out, ANTHROPIC_BASE_URL: route } : out;
   }
 
   function check(kept) {
@@ -104,7 +104,7 @@ function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync 
     health.fail({ cause: fault, text: message });
   }
 
-  return { name: 'plan', prespawn: true, routed: false, gated: true, replays: true, basisOf, preflight, env, files, createProc, refuse, health };
+  return { name: 'plan', prespawn: true, routed: true, relayed: true, gated: true, replays: true, basisOf, preflight, env, files, createProc, refuse, health };
 }
 
 module.exports = { createPlanBackend, createHealth, CONFIG_HOME, MCP_FILE };

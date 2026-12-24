@@ -83,7 +83,7 @@ function createSupervisor({
   procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,
   idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, turnCeilingMs = TURN_CEILING_MS, interruptWaitMs = INTERRUPT_WAIT_MS,
   killGraceMs = streamSeat.KILL_GRACE_MS, setTimer = setTimeout, clearTimer = clearTimeout, procOptions = {},
-  proxyBase = null, backend = createApiBackend({ fs, path, home, accountDir, bin, spawnSync }),
+  proxyBase = null, openRelay = null, backend = createApiBackend({ fs, path, home, accountDir, bin, spawnSync }),
 }) {
   const file = path.join(home, 'proc.json');
   const workDir = path.join(home, 'work');
@@ -164,6 +164,7 @@ function createSupervisor({
     let disposed = over;
     let restarting = false;
     let lastMessages = null;
+    let lastOpts;
     let wantModel = procModel;
     let runModel = null;
     let faulted = null;
@@ -251,10 +252,18 @@ function createSupervisor({
       if (proxyBase && backend.routed) { try { base = await proxyBase(); } catch { base = null; } }
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
       const route = typeof base === 'string' && base ? `${base}/agent/${routeName}/anthropic` : null;
+      let relay = null;
+      if (route && backend.relayed && openRelay) { try { relay = await openRelay(route); } catch { relay = null; } }
+      const closeRelay = () => { if (relay) relay.release(); };
+      if (disposed) {
+        closeRelay();
+        throw coded(`${name} is disposed`, 'disposed');
+      }
       let childEnv;
       try {
-        childEnv = backend.env({ kept: baseEnv, chan, route, pre });
+        childEnv = backend.env({ kept: baseEnv, chan, route: relay ? relay.url : route, pre });
       } catch (err) {
+        closeRelay();
         if (err && err.fault) throw refused(err.fault, err.message, null);
         throw err;
       }
@@ -271,6 +280,7 @@ function createSupervisor({
         writeRows();
       }
       next.onExit((code, signal) => {
+        closeRelay();
         if (live[name] && live[name].pid === pid) {
           delete live[name];
           if (over) dropRow(name, pid);
@@ -288,6 +298,7 @@ function createSupervisor({
         const init = await started;
         if (init && init.version) version = init.version;
       } catch (err) {
+        closeRelay();
         if (proc === next) { proc = null; incarnation = null; }
         const message = redact(err && err.message ? err.message : err);
         if (err && err.fault) throw refused(err.fault, message, pid);
@@ -328,6 +339,7 @@ function createSupervisor({
       try {
         const r = await p.setMessages(messages, opts);
         lastMessages = messages;
+        lastOpts = opts;
         return r;
       } catch (err) {
         throw coded(redact(err && err.message ? err.message : err), 'set-messages');
@@ -388,7 +400,7 @@ function createSupervisor({
         if (rebind) rebind(incarnation);
         clearIdle();
         try {
-          if (lastMessages) await p2.setMessages(lastMessages);
+          if (lastMessages) await p2.setMessages(lastMessages, lastOpts);
         } catch (err) {
           throw coded(redact(err && err.message ? err.message : err), 'set-messages');
         }
@@ -398,6 +410,7 @@ function createSupervisor({
         scheduleIdle();
       }
       const second = await runTurn(p2, text, context, mine);
+      standBy(second);
       return { ...second, costUsd: Math.round((first.costUsd + second.costUsd) * 1e6) / 1e6, numRequests: first.numRequests + second.numRequests };
     }
 

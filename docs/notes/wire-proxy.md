@@ -7,3 +7,7 @@ Read once per request from `spillEnabled()`, which returns three flags: `tickets
 ## requestClass
 
 `turn.started` and `turn.completed` carry `requestClass`, the `x-claude-code-request-class` header verbatim (CLI 2.1.286+), only when the header is present; `auxiliary` alone marks a side-call, with `sideKind` falling back to `auxiliary` when no body detector names it.
+
+## _relays
+
+A `relay` agent is not a session. Each Assistant process has its own session id and answers one turn, so observing it as a seat would keep one whole request body per turn in the hold keeper and publish its text to the plugin feed. It is forwarded untouched and emits only `request`, `response` and `proxy-error`.

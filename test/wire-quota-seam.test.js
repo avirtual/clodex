@@ -265,3 +265,29 @@ test('wire:quota serves the stored reading, so a window opened before any turn i
     rmTree(root);
   }
 });
+
+test('openRelay gives a private entry on the port, files its quota under the default login, and makes no activity for it', async () => {
+  await onWire(async ({ wire, m }) => {
+    const entries = [await m.openRelay('http://127.0.0.1:1/agent/assistant-front/anthropic'), await m.openRelay('http://127.0.0.1:1/agent/assistant-front/anthropic')];
+    const names = entries.map((e) => new RegExp(`^http://127\\.0\\.0\\.1:${wire.port}/agent/(assistant-[0-9a-f]{16})/[0-9a-f]{32}/anthropic$`).exec(e.url)[1]);
+    assert.notStrictEqual(names[0], names[1]);
+    const failed = [];
+    m._activity.requestFailed = (agent) => failed.push(agent);
+    const res = await fetch(`${entries[0].url}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"messages":[]}' });
+    assert.strictEqual(res.status, 502, 'ENTER: the entry reached its dead upstream');
+    assert.deepStrictEqual(failed, []);
+    wire.emit('response', { agent: names[0], provider: 'anthropic', reqId: 'r1', status: 200, headers: CLAUDE_HEADERS, relay: true });
+    await tick();
+    assert.deepStrictEqual(m.quotaStore().snapshotAll().map((r) => r.account), ['default']);
+    entries[0].release();
+    assert.strictEqual((await fetch(`${entries[0].url}/v1/messages`, { method: 'POST', body: '{}' })).status, 401);
+    assert.strictEqual((await fetch(`${entries[1].url}/v1/messages`, { method: 'POST', body: '{}' })).status, 502);
+  }, { WIRE_SHADOW: true });
+});
+
+test('openRelay is null and opens no port when the wire is switched off', async () => {
+  const { m, root } = mkManager({ WIRE_SHADOW: false });
+  assert.strictEqual(await m.openRelay('http://127.0.0.1:1'), null);
+  assert.strictEqual(m._wire, null);
+  rmTree(root);
+});
