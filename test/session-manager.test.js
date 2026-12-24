@@ -14594,10 +14594,10 @@ test('fence: inside a dm body, a fenced example is body text, not a boundary', (
     'fence delimiters and quoted intent all delivered as body text');
 });
 
-test('fence: unclosed fence quotes the rest of the turn (markdown semantics)', () => {
+test('fence: unclosed fence quotes the rest of the turn (markdown semantics) and surfaces what it hid, once', () => {
   const m = mkExtract();
-  const out = m._extractIntents('```\n[agent:dm clodex] never fires');
-  assert.deepStrictEqual(out, []);
+  const out = m._extractIntents('```\n[agent:dm clodex] never fires\n[agent:dm bob] nor this');
+  assert.deepStrictEqual(out, [{ type: 'unknown', text: '[agent:dm clodex] never fires', more: 1, fenceAt: 0 }]);
 });
 
 test('remind: multi-line reminder text is captured greedily (allow-set), stops at next intent', () => {

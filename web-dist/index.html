@@ -37071,6 +37071,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
   // intent-scanner.js
   var require_intent_scanner = __commonJS({
     "intent-scanner.js"(exports, module) {
+      var { createHash } = require_crypto_shim();
       var { parseWithRegistry } = require_intent_registry();
       var ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
       var PREFIX_CHARS = new Set(" 	\u23FA\u2B24\u25CF\u2022\u25B6\u25B7\u25BA\u25B9\u25CB\u25CF\u25C9\u25CE\u25C6\u25C7\u25A0\u25A1\u25AA\u25AB\u2605\u2606\u2192\u27F6\u2500\u2501\xB7\u2023\u2219\u226B\xBB");
@@ -37104,27 +37105,48 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if (/^\[agent:end\]\s*$/.test(cleaned)) return { type: "end" };
         return parseWithRegistry(cleaned, stripEmphasis(stripDecorators(rawLine)).trim());
       }
-      function fencedLines(lines) {
+      var FENCE_LEAD = `^[${[...PREFIX_CHARS].join("")}]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*`;
+      var FENCE_RE = new RegExp(`${FENCE_LEAD}(\`{3,}|~{3,})(.*)$`);
+      var HEAD_FENCE_RE = new RegExp(`${FENCE_LEAD}\\[agent:[^\\]]*\\][ \\t]+(\`{3,}|~{3,})(.*)$`);
+      function fenceOf(m) {
+        if (!m || m[1][0] === "`" && m[2].includes("`")) return null;
+        return { ch: m[1][0], len: m[1].length, rest: m[2] };
+      }
+      function scanFences(lines) {
         const fenced = new Array(lines.length).fill(false);
         let open = null;
+        let openAt = -1;
         for (let k = 0; k < lines.length; k++) {
-          const m = lines[k].match(/^\s*(`{3,}|~{3,})(.*)$/);
-          if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
-            const ch = m[1][0];
+          const f = fenceOf(lines[k].match(FENCE_RE));
+          if (f) {
             if (!open) {
-              open = { ch, len: m[1].length };
+              open = f;
+              openAt = k;
               fenced[k] = true;
               continue;
             }
-            if (ch === open.ch && m[1].length >= open.len && !m[2].trim()) {
+            if (f.ch === open.ch && f.len >= open.len && !f.rest.trim()) {
               open = null;
               fenced[k] = true;
+              continue;
+            }
+          } else if (!open) {
+            const h = fenceOf(lines[k].match(HEAD_FENCE_RE));
+            if (h) {
+              open = h;
+              openAt = k;
               continue;
             }
           }
           if (open) fenced[k] = true;
         }
-        return fenced;
+        return { fenced, openAt: open ? openAt : -1 };
+      }
+      function fencedLines(lines) {
+        return scanFences(lines).fenced;
+      }
+      function openFenceAt(lines) {
+        return scanFences(lines).openAt;
       }
       function looksLikeIntent(rawLine) {
         const cleaned = cleanLine(rawLine).trim();
@@ -37195,10 +37217,11 @@ ${m[2].replace(/^\r?\n/, "")}`;
           if (s) parts.push(`${f}=${s}`);
         }
         const head = parts.join("/") + (intent.urgent ? "+urgent" : "");
-        const body = (intent.body || intent.path || intent.text || "").trim().slice(0, 200);
+        const full = (intent.body || intent.path || intent.text || "").trim();
+        const body = full.length <= 200 ? full : `${full.slice(0, 200)}#${createHash("sha1").update(full).digest("hex")}`;
         return `${agent}|${intent.type}|${head}|${body}`;
       }
-      module.exports = { ANSI_RE, PREFIX_CHARS, cleanLine, parseIntent, fencedLines, looksLikeIntent, shadowIntentKey };
+      module.exports = { ANSI_RE, PREFIX_CHARS, cleanLine, parseIntent, fencedLines, openFenceAt, looksLikeIntent, shadowIntentKey };
     }
   });
 
