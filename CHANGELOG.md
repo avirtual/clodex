@@ -18,6 +18,7 @@ blocks a release.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 
+- Cost: a seat's total, and its ticket's, no longer lose everything spent before a context clear; requests on a model with no known price are counted and shown as "at least" instead of adding $0 unnoticed.
 ## 5.285.0 — 2026-12-24
 
 - Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start, and a session store that cannot be read clears nothing.
