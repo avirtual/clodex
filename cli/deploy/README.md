@@ -21,6 +21,33 @@ SDK, never a shell. What you review here is exactly what runs.
 | `helm/clodex/` | A Kubernetes node — a StatefulSet with a persistent volume, a Service, a ServiceAccount, a NetworkPolicy, and the chart-managed Secret — reachable only via `kubectl port-forward`. | `clodexctl deploy node <name> --helm` (`helm upgrade --install`) | A standard Helm chart. No Ingress, no LoadBalancer: the reviewable surface is the chart, the access path is the operator's own kubectl credentials. The pod sets `shareProcessNamespace: true` so the pause container is PID 1 and reaps finished background processes, which `headless-main.js` as PID 1 would not; an installed release gets it at its next `clodexctl upgrade node` or `deploy node --helm`, which rolls the pod. Defaults in `values.yaml`; the wirescope proxy is opt-out via `wirescope.enabled`. The web GUI binds loopback and is reached only through `clodexctl web`. |
 | `clodex-deploy.sh` | A headless Clodex on any ssh-reachable Linux box — a dedicated `clodex` user running a `systemd --user` service on loopback. Idempotent: a re-run **is** the update path. Best-effort installs the claude, codex, muse and clodent agent CLIs (clodent via `npm i -g --prefix ~/.local clodent`; its API key goes in the host's own `~/.clodent/settings.json`). | `clodexctl deploy node <name> --ssh user@host` and `clodexctl deploy node <name> --ssm i-INSTANCE` (over ssh / AWS SSM RunCommand) | A single, auditable bash installer. Every step checks before it acts; progress is machine-readable `::step`/`::ok`/`::fail` markers on stdout. This is a **byte-for-byte copy** of `peering/clodex-deploy.sh` (the source of truth in the repo); a drift test pins the two equal. |
 
+## Tokens: files, not environment variables
+
+A process's environment is readable by every process of the same user for as long
+as it runs, so these assets hand the node a path instead of a token. Each variable
+names a file with the one value, mode `0600` (a file group or others can read is
+refused):
+
+| Variable | Token | Missing or refused file |
+|---|---|---|
+| `CLODEX_REMOTE_TOKEN_FILE` | peer wire | the node does not start |
+| `CLODEX_WEB_TOKEN_FILE` | web page | the node does not start |
+| `CLODEX_SUITE_TOKEN_FILE` | suite runner | the node does not start |
+| `CLAUDE_CODE_OAUTH_TOKEN_FILE` | Claude login for the seats | the node starts without it |
+
+- **Helm:** an init container copies the Secret into a memory-backed volume with
+  mode `0600`; the pod's containers carry no token variable. The chart needs an
+  image that knows the `_FILE` form: with an older `image.tag` the wire answers 503.
+- **ssh and SSM:** the token goes to `~/.config/clodex/tokens/` and the unit drop-in
+  names the path. A checkout too old to read it gets the plain drop-in.
+- **Fargate:** ECS can only inject a secret as a variable. The image's entrypoint
+  moves it to a private file under `/dev/shm` and starts again without it, so the
+  node, the setup and start hooks and every session are clean. The task's init
+  process (PID 1) and each health-check process still carry the variables.
+
+The plain variables keep working for an existing deployment; the node logs one
+warning per variable at start-up, naming the `_FILE` form.
+
 ## What lives elsewhere (and why)
 
 - **Container image build — `docker/web/Dockerfile`** (+ `docker/web/compose.yaml`).

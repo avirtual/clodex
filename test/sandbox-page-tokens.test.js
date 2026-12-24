@@ -33,7 +33,7 @@ function dockerStub() {
 
 test('t3044: no sandbox channel answers a page with a box\'s tokens', async () => {
   const ud = mkTmpRoot('clodex-box-page-');
-  let settings = { peers: [], sandbox: null };
+  let settings = { peers: [], boxes: [{ id: 'sandbox', label: 'sandbox', config: {} }] };
   const store = { get: () => settings, set: (patch) => { settings = { ...settings, ...patch }; return settings; } };
   const mgr = createSandboxManager({
     registryDir: path.join(ud, 'registry'), spawn: dockerStub(), getUiSettings: () => store, getUserDataPath: () => ud,
@@ -73,7 +73,7 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   assert.match(said['sandbox:logsTail'].output, /printed \[redacted\] \[redacted\] \[redacted\]/, 'ENTER: the log text came through');
   assert.match(said['sandbox:bootstrapLog'].text, /CLODEX_WEB_TOKEN=\[redacted\]/);
   assert.deepStrictEqual(leaks(windows), []);
-  assert.deepStrictEqual(leaks(settings.sandbox), []);
+  assert.deepStrictEqual(leaks(settings.boxes), []);
 });
 
 test('t3044: a browser page is sent a box address with no token, the desktop window alone composes it', () => {

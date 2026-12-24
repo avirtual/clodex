@@ -207,6 +207,9 @@ The base is `withoutHostCredentials(process.env)`: the variables in `HOST_CREDEN
 node's own web, peer-wire and suite tokens and the switches that lift those gates) never reach a
 seat, a terminal tab, an exec command or a home suite run from the host environment, but an env scope
 that names one deliberately still wins for its seats, except `CLODEX_REMOTE_TOKEN` and `CLODEX_SUITE_TOKEN`, which stay deny-listed.
+On a headless node those tokens and `CLAUDE_CODE_OAUTH_TOKEN` are not in `process.env` at all: `takeNodeSecrets`
+(node-secrets.js) removes them at start, and `withSeatLogin` adds the Claude login back for seats, terminal tabs
+and the voice engine. An exec command, a suite run, a plugin or git no longer sees it.
 With no scope vars set anywhere the merge reduces to exactly `{ ...base,
 TERM }`. GUI: Preferences ▸
 Environment variables (global/workspace editor) + a per-session section in the

@@ -32,6 +32,26 @@ built in remote-wiring.js · **consumer protocol** → peer-client.js ·
   refuses a non-loopback bind with no token (503) unless
   `CLODEX_REMOTE_INSECURE=1`. Every endpoint that reads a JSON body answers
   415 unless the body is `application/json`.
+- **A headless node should read its tokens from files.** On Linux
+  `/proc/<pid>/environ` keeps the environment a process was started with for its
+  whole life, readable by every process of the same user, seats included.
+  `CLODEX_REMOTE_TOKEN_FILE`, `CLODEX_WEB_TOKEN_FILE`, `CLODEX_SUITE_TOKEN_FILE` and
+  `CLAUDE_CODE_OAUTH_TOKEN_FILE` each name a file holding the one value. The file
+  wins over the plain variable and is refused when its mode lets group or others
+  in (use `0600`). For the first three a refused or missing file stops the node
+  with exit 1, because running on would mean running with no token; for the
+  Claude login the node starts without it. The plain variables still work, with
+  one warning per variable at start-up. Either way `node-secrets.js` removes them
+  from `process.env` before the first child starts: the three gate tokens reach
+  no child, the Claude login reaches seats, terminal tabs and the voice engine
+  only. A seat running as the node's user can still read a `0600` file of that
+  user; the file keeps the token out of the environment, not out of its reach.
+- **A web address is shown without its credentials.** A proxy or peer url saved as
+  `http://user:pass@host` is stored and dialled as saved; pages, other nodes and
+  the log get it without the `user:pass@` part, plus a boolean
+  (`urlHasCredentials`, `proxyUrlHasCredentials`, `proxyHasCredentials`). Saving the
+  shown address back keeps the stored credentials; save `http://@host` to remove
+  them (`url-credentials.js`).
 - **Only input and resize are token-gated** (single-holder control token) —
   that stops a read-only viewer typing by accident, not an attacker.
   Control *acquisition* is un-gated, last-wins ("both laptops are the same

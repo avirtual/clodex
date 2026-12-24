@@ -51,6 +51,10 @@ and remote.js's `readLogTail` masks again on the way out. The read-side pass is
 not redundant — a clodex.log on disk predating this, or written by an older
 generation of the app, still reaches the wire through that route.
 
+## URL_USERINFO_RE
+
+Takes the whole authority up to its last `@` in one class, with no split at `:` inside the regex: a `[^:]*:?[^@]*@` form backtracks quadratically on a long run without an `@`. A user part with no password is masked for http(s) only, so `ssh://git@host` stays readable.
+
 ## maskUrls
 
 No rule may start a match at every position of a separator-less run: a

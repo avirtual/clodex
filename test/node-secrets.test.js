@@ -43,8 +43,8 @@ test('t3044: the secrets a headless node or one of its launchers reads are exact
   for (const f of files) {
     for (const [name] of read(f).matchAll(/\b(?:CLODEX|CLAUDE|ANTHROPIC|OPENAI)_[A-Z_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIALS?)(?:_FILE)?\b/g)) seen.add(name.replace(/_FILE$/, ''));
   }
-  assert.deepStrictEqual([...seen].sort(), [...NAMES, 'CLODEX_CLAUDE_TOKEN'].sort(),
-    'CLODEX_CLAUDE_TOKEN is the installer\'s own input, unset before the node starts; any other new name belongs in NODE_SECRETS');
+  assert.deepStrictEqual([...seen].sort(), [...NAMES, 'ANTHROPIC_API_KEY', 'CLODEX_CLAUDE_TOKEN'].sort(),
+    'CLODEX_CLAUDE_TOKEN is the installer\'s own input, unset before the node starts, and ANTHROPIC_API_KEY is only named in its advice about clodent\'s settings file; any other new name belongs in NODE_SECRETS');
 });
 
 test('t3044: a plain variable still works, leaves the environment, and is named once in the log without its value', () => {
@@ -162,7 +162,7 @@ const SPAWNERS = [
 
 test('t3044: no root module takes a node secret from process.env itself, and the login reaches only seats, terminals and the voice engine', () => {
   const files = fs.readdirSync(ROOT).filter((f) => f.endsWith('.js'));
-  const direct = files.filter((f) => new RegExp(`process\\.env(?:\\.|\\[')(?:${NAMES.join('|')})\\b`).test(read(f)));
+  const direct = files.filter((f) => new RegExp(`process\\.env(?:\\.|\\[')(?:${NAMES.join('|')})\\b`).test(read(f).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')));
   assert.deepStrictEqual(direct, []);
   const login = files.flatMap((f) => read(f).split('\n').filter((l) => /withSeatLogin\(/.test(l) && !/^function /.test(l)).map((l) => `${f}: ${l.trim()}`));
   assert.deepStrictEqual(login, [
