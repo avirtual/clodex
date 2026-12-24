@@ -15,6 +15,7 @@ function fixture(boxes, surface = 'desktop') {
     manager: {},
     persistence: {},
     surfaceOfSender: () => surface,
+    terminalWriteOfSender: () => surface === 'web',
     openExternal: () => { throw new Error('a box web UI must not open in the system browser'); },
     openRemoteWindow: (key, url, opts) => { opened.push(url); windows.push({ key, opts }); },
     getSandbox: (id) => boxes[id] || null,

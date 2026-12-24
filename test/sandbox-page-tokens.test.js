@@ -54,6 +54,7 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
     manager: {}, persistence: {}, uiSettings: store, surfaceOfSender: (e) => e.surface || 'desktop',
+    terminalWriteOfSender: (e) => e.surface === 'web',
     getSandboxManager: () => mgr, getSandbox: (id) => {
       const b = mgr.get(id || 'sandbox');
       return b && { ...b, status: async (o) => ({ ...await b.status(o), ports: { web: 7810 } }) };
@@ -83,6 +84,7 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   assert.ok(toWeb['sandbox:status'].state, 'ENTER: a web connection was sent the box state');
   assert.deepStrictEqual(Object.entries(toWeb).filter(([, v]) => leaks(v).length).map(([ch, v]) => [ch, leaks(v)]), []);
   assert.strictEqual(toWeb['sandbox:openWeb'].ok, false);
+  assert.match(toWeb['sandbox:bootstrapLog'].text, /CLODEX_WEB_TOKEN=\[redacted\]/);
 });
 
 test('t3044: a browser page is sent a box address with no token, the desktop window alone composes it', () => {

@@ -447,7 +447,7 @@
 | `handle:sandbox:status` | one box's status | box container (read) | withBox | unpinned |
 | `handle:sandbox:figures` | the Docker VM's cpu count and memory total, host-wide, for the limits bounds | none | sandbox manager figures | unpinned |
 | `handle:sandbox:bootstrapLog` | the last 64 KB of the box's setup log; refused unless `isOperator` | box state dir (read) | withBox | sandbox-bootstrap-ipc.test.js |
-| `handle:sandbox:openWeb` | opens a box's web UI, passing its token beside the address | none | withBox, openRemoteWindow | sandbox-open-web.test.js |
+| `handle:sandbox:openWeb` | opens a box's web UI, passing its token beside the address; refused off the desktop | none | withBox, openRemoteWindow | sandbox-open-web.test.js |
 | `handle:sandbox:getConfig` | one box's config | box config (read) | withBox | unpinned |
 | `handle:sandbox:setConfig` | patches one box's config | box config | withBox | unpinned |
 | `handle:sandbox:ports` | one box's published-ports config and applied record | box config + sandbox-ports.json (read) | withBox | unpinned |

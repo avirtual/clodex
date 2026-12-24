@@ -2271,7 +2271,7 @@ function registerIpcHandlers(deps) {
     if (!isOperator(e)) return { ok: false, error: 'the setup log is not readable from this connection' };
     return withBox(boxId, (s) => s.bootstrapLog());
   });
-  handle('sandbox:openWeb', (e, boxId) => (!isOperator(e) ? errorEnvelope(NOT_ON_THIS_SURFACE) : withBox(boxId, async (s) => {
+  handle('sandbox:openWeb', (e, boxId) => (!fromDesktop(e) ? errorEnvelope(NOT_ON_THIS_SURFACE) : withBox(boxId, async (s) => {
     const st = await s.status();
     const port = st && st.ports && st.ports.web;
     if (!port) return { ok: false, error: 'box is not serving a web UI' };
