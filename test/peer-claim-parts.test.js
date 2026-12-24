@@ -3,19 +3,19 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
 const { enqueueOutbox, claimOutbox, listOutboxOrigins } = require('../peer-outbox');
 const { RemoteServer } = require('../remote');
 const { PeerConnection } = require('../peer-client');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const READER_LIMIT = 1024 * 1024;
 const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
 
 function mailbox(count, size) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'claim-parts-'));
+  const root = mkTmpRoot('claim-parts-');
   for (let i = 0; i < count; i++) {
     const body = `${String(i).padStart(3, '0')}:${'é'.repeat(size / 2)}`;
     assert.ok(enqueueOutbox(root, 'desk', { from: 'a', to: 'b', body, ts: i }, String(i).padStart(6, '0')).ok);
