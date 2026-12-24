@@ -63,8 +63,8 @@ const toLead = (over = {}) => ({ job: job(), generation: 1, verb: 'message_lead'
 const states = (r) => r.journal.filter((j) => j[0] === 'append').map((j) => [j[1].state, j[1].code || null]);
 const kinds = (r) => r.journal.map((j) => j[0]);
 
-test('the send verbs are the lead and the seat verb, and both are acts', () => {
-  assert.deepStrictEqual([...SEND_VERBS], ['message_lead', 'message_seat']);
+test('the send verbs are the status request, the lead and the seat verb, and all three are acts', () => {
+  assert.deepStrictEqual([...SEND_VERBS], ['request_status', 'message_lead', 'message_seat']);
   assert.deepStrictEqual([...ACT_VERBS], ['request_status', 'message_lead', 'message_seat', 'answer_permission']);
 });
 
