@@ -1659,8 +1659,6 @@ test('the revert of a merge passes a mainline, or the undo is not possible at al
   });
 });
 
-// ── t3144: the hour counts only time deferred behind a lock holder ─────────
-
 const MIN = 60 * 1000;
 
 test('t3144: _requeueLockWait — a ticket first deferred 64 minutes ago that spent 50 of them queued behind another merge finds the lock held: deferred again, not escalated', async () => {
