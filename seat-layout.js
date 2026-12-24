@@ -1,7 +1,7 @@
 const path = require('path');
 const { seatDirFor, seatPathFor, legacySeatPathFor, runDirFor, SEAT_KINDS } = require('./clodex-paths');
 const { isSeatMessageFileName } = require('./seat-message-names');
-const { removeSeatTmp } = require('./credential-sandbox');
+const { removeSeatTmp, seatTmpDir } = require('./credential-sandbox');
 
 const MARKER = '.migrated';
 
@@ -167,7 +167,25 @@ function removeSeat({ root, name, fs = require('fs') } = {}) {
   return { removed, failed };
 }
 
-function migrateSeatLayout({ root, names = [], fs = require('fs'), log = null } = {}) {
+function sweepSeatTmp({ root, names, fs = require('fs'), uid = process.getuid ? process.getuid() : null, base }) {
+  const probe = seatTmpDir({ root, name: 'x', uid, base, fsImpl: fs });
+  if (!probe) return [];
+  const keep = new Set(names);
+  let entries = [];
+  try { entries = fs.readdirSync(path.dirname(probe), { withFileTypes: true }); } catch { return []; }
+  const removed = [];
+  for (const e of entries) {
+    if (!e.isDirectory() || keep.has(e.name)) continue;
+    try {
+      const dir = removeSeatTmp({ root, name: e.name, uid, base, fsImpl: fs });
+      if (dir) removed.push(dir);
+    } catch {}
+  }
+  return removed;
+}
+
+function migrateSeatLayout({ root, names = [], fs = require('fs'), log = null, seatTmpBase } = {}) {
+  sweepSeatTmp({ root, names, fs, base: seatTmpBase });
   const record = readMarker(root, fs);
   const kinds = pendingKinds(record);
   if (!kinds.length) return { migrated: 0, skipped: true };
@@ -280,7 +298,7 @@ function pathInUse(fs, p) {
 }
 
 module.exports = {
-  migrateSeatLayout, ensureSeatLink, seatLayoutActive, readMarker,
+  migrateSeatLayout, sweepSeatTmp, ensureSeatLink, seatLayoutActive, readMarker,
   renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal,
   MARKER, DEFERRED_KINDS, LEGACY_MARKER_KINDS,
 };

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start.
+
 ## 5.284.0 — 2026-12-24
 
 - Inbox: a note written by the app itself is marked as such and signed `Clodex (app)`, so it can no longer be mistaken for a note from an agent that happens to be named clodex.
