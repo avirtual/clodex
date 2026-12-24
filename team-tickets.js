@@ -2208,7 +2208,7 @@ function createTicketMethods(deps, shared) {
       this._mergeHostHeld = new Map();
       for (const h of held) {
         log.info('ticket', `restart hold ended: starting the held auto-merge for ${h.ticketId} (${h.team.name})`);
-        this._queueAutoMerge(h.team, h.ticketId, h.landedOn, h.verdictText, h.retry ? { attempt: 0, since: this._mergeRetryNow() } : h.retry);
+        this._queueAutoMerge(h.team, h.ticketId, h.landedOn, h.verdictText, h.retry ? { attempt: 0, since: this._mergeRetryNow() } : h.retry, h.unsure);
       }
     },
 
@@ -2319,9 +2319,11 @@ function createTicketMethods(deps, shared) {
       await this._sweepMergeCandidates(teams);
       const askers = [];
       const due = [];
+      const holderOf = new Map();
       for (const { key, record } of await this._normaliseStaleHolds(teams)) {
-        const again = holdAutoDue(record) && !!this._heldTeam(record.merges[0], teams);
-        if (again) due.push(key);
+        const holder = holdAutoDue(record) ? this._heldTeam(record.merges[0], teams) : null;
+        const again = !!holder;
+        if (again) { due.push(key); holderOf.set(key, holder); }
         const asker = holdAskerOwed(record);
         if (asker) askers.push({ key, by: asker.by, again });
         for (const m of holdUntold(record) ? record.merges.filter(Boolean) : []) {
@@ -2334,22 +2336,23 @@ function createTicketMethods(deps, shared) {
       const asks = Promise.all(teams.flatMap((team) => this._readChainAsks(team)
         .filter((ask) => !mergeHold.ownerLive(ask))
         .map((ask) => this._tellDroppedAsk(team, ask, due).catch((e) => log.error('ticket', `boot: the lead of ${team.name} was not told of a dropped ${ask.kind}: ${e && e.message ? e.message : String(e)}`)))));
-      const settled = Promise.all([...byTeam].map(async ([team, { ids, stale }]) => {
+      const settled = new Map([...byTeam].map(([team, { ids, stale }]) => [team, (async () => {
         await this._awaitBootLeads(team.lead ? [team.lead] : []);
         for (const { key, entry, again } of stale) this._tellStaleHold(team, key, entry, again);
         for (const id of ids) await this._requeueOneWaiting(team, id, mergeIsWaiting, queued);
-      }));
+      })()]));
+      const everyTeam = Promise.all(settled.values());
       const tellAsker = async ({ key, by, again }) => {
         await this._awaitBootLeads([by]);
         this._tellStaleAsker(key, teams, again, !(this.sessions.get(by) || {}).agentType);
       };
       const owed = new Map(askers.map((ask) => [ask.key.file, tellAsker(ask).catch((e) => log.error('ticket', `boot: ${ask.by} was not told of the verify of ${ask.key.ref} that was cut short: ${e && e.message ? e.message : String(e)}`))]));
-      await settled;
       for (const key of due) {
-        const told = owed.get(key.file);
-        (told ? told.then(() => this._reverifyAtBoot(key, teams)) : this._reverifyAtBoot(key, teams))
+        Promise.all([settled.get(holderOf.get(key)), owed.get(key.file)])
+          .then(() => this._reverifyAtBoot(key, teams))
           .catch((e) => log.error('ticket', `boot: the merge hold on ${key.ref} was not verified again: ${e && e.message ? e.message : String(e)}`));
       }
+      await everyTeam;
       await asks;
       await Promise.all(owed.values());
       return queued;
@@ -2459,7 +2462,7 @@ function createTicketMethods(deps, shared) {
       log.info('ticket', note
         ? `requeued the auto-merge for ${t.id} (${team.name}) — ${note}; attempt 0, no rebuild used, verdict ${from}`
         : `boot: requeued the auto-merge for ${t.id} (${team.name}) — it was waiting (${t.mergeWaiting}) when the relaunch dropped its retry timer; attempt 0, the wait cap restarts now, verdict ${from}`);
-      this._queueAutoMerge(team, t.id, landedOn, verdictText, { attempt: 0, since: this._mergeRetryNow() });
+      this._queueAutoMerge(team, t.id, landedOn, verdictText, { attempt: 0, since: this._mergeRetryNow() }, t.mergeUnsure);
       queued.push(t.id);
     },
 
@@ -2635,7 +2638,7 @@ function createTicketMethods(deps, shared) {
         `nothing was re-run and nothing was reverted. Run the suite in ${site}; if it is red, \`git -C ${site} revert -m 1 ${shown}\` undoes the merge.${torn}`);
     },
 
-    _parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText }) {
+    _parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText, unsure }) {
       this._stampMergeRetry(team, { id: ticketId }, null);
       const row = this._loadTicket(team, ticketId) || {};
       const was = (row.mergeWaitingHold || {}).parked || row.mergeWaitingHold;
@@ -2643,7 +2646,7 @@ function createTicketMethods(deps, shared) {
       const hold = { ref: key.ref, ticket: m.ticket || null, team: m.team || null, since: record.since || null };
       const live = mergeHold.ownerLive(record);
       const told = !!was && !was.untold && was.ref === hold.ref && was.since === hold.since && !(was.live && !live);
-      const stamp = (untold, alive) => this._stampMergeWaiting(team, ticketId, 'trunk-held', null, { ...hold, ...(alive ? { live: true } : {}), ...(untold ? { untold: true } : {}) });
+      const stamp = (untold, alive) => this._stampMergeWaiting(team, ticketId, 'trunk-held', null, { ...hold, ...(alive ? { live: true } : {}), ...(untold ? { untold: true } : {}) }, unsure);
       stamp(!told, live);
       const tell = (now, alive) => {
         if ((this._loadTicket(team, ticketId) || {}).mergeWaiting !== 'trunk-held') return true;
@@ -2655,7 +2658,7 @@ function createTicketMethods(deps, shared) {
       this._watchHeldTrunk(key, `${team.root}\n${ticketId}`, {
         lead: team.lead, ticketId, since: record.since, live, tell, told: told || tell(record, live),
         stay: (r, alive) => alive || r.unreadable || r.state === 'unverified',
-        run: () => this._queueAutoMerge(team, ticketId, landedOn, verdictText),
+        run: () => this._queueAutoMerge(team, ticketId, landedOn, verdictText, null, unsure),
       });
     },
 
@@ -3069,13 +3072,14 @@ function createTicketMethods(deps, shared) {
     },
 
     // Kept apart from mergeError, which reads as needs a human; a ticket waiting its turn needs none.
-    _stampMergeWaiting(team, ticketId, why, sha = null, hold = null) {
+    _stampMergeWaiting(team, ticketId, why, sha = null, hold = null, unsure = null) {
       try {
         const tickets = ticketsStore.load(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!why) {
-          if (!['mergeWaiting', 'mergeWaitingSha', 'mergeWaitingHome', 'mergeWaitingHold'].some((k) => k in rec)) return;
+          if (!['mergeWaiting', 'mergeWaitingSha', 'mergeWaitingHome', 'mergeWaitingHold', 'mergeUnsure'].some((k) => k in rec)) return;
+          delete rec.mergeUnsure;
           delete rec.mergeWaiting;
           delete rec.mergeWaitingSha;
         } else {
@@ -3086,6 +3090,7 @@ function createTicketMethods(deps, shared) {
         delete rec.mergeWaitingHome;
         if (hold) rec.mergeWaitingHold = hold;
         else delete rec.mergeWaitingHold;
+        if (unsure) rec.mergeUnsure = unsure;
         rec.lastActivityAt = Date.now();
         ticketsStore.save(team.root, tickets);
       } catch (e) {
@@ -3185,10 +3190,11 @@ function createTicketMethods(deps, shared) {
       const holdForRestart = () => {
         deferred = true;
         if (!(this._mergeHostHeld instanceof Map)) this._mergeHostHeld = new Map();
-        this._mergeHostHeld.set(`${team.root}\n${ticketId}`, { team, ticketId, landedOn, verdictText, retry });
+        const { unsure } = seat || {};
+        this._mergeHostHeld.set(`${team.root}\n${ticketId}`, { team, ticketId, landedOn, verdictText, retry, unsure });
         const { mergeWaiting, mergeWaitingHold } = this._loadTicket(team, ticketId) || {};
         const { parked } = mergeWaitingHold || {};
-        if (mergeWaiting !== 'trunk-held') this._stampMergeWaiting(team, ticketId, 'queued', null, parked ? { ref: null, ticket: null, team: null, parked } : null);
+        if (mergeWaiting !== 'trunk-held') this._stampMergeWaiting(team, ticketId, 'queued', null, parked ? { ref: null, ticket: null, team: null, parked } : null, unsure);
         log.info('ticket', `auto-merge for ${ticketId} held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch`);
       };
       const fail = (step, evidence, tried, opts = {}) => {
@@ -3256,7 +3262,7 @@ function createTicketMethods(deps, shared) {
           }
           deferred = true;
           this._clearMergeMarker(team, ticketId);
-          this._parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText });
+          this._parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText, unsure: (seat || {}).unsure });
         };
         const standing = mergeHold.read(key);
         if (standing) { park((await this._currentHold(key, team, standing)) || standing); return; }
@@ -5589,7 +5595,7 @@ function createTicketMethods(deps, shared) {
       recordEvent(ticket, { at: now, kind: 'cancel', by: 'ticket-loop', reason: String(what).split('\n')[0] });
       delete ticket.loopStep;
       delete ticket.verifyPhase;
-      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate; delete ticket.mergeRetry;
+      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate; delete ticket.mergeRetry; delete ticket.mergeUnsure;
       ticketsStore.save(team.root, tickets);
       this._reconcileTickets(team);
       this._retireReviewSeatsFor(team, ticketId, 'promotion stopped');
@@ -12905,7 +12911,7 @@ function createTicketMethods(deps, shared) {
       delete ticket.mergeError; delete ticket.mergeHold;
       const cancelsMerge = ticket.verdict === 'ACCEPT';
       delete ticket.sentBackBy;
-      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate; delete ticket.mergeRetry;
+      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate; delete ticket.mergeRetry; delete ticket.mergeUnsure;
       const seat = this._reworkHolder(team, ticket);
       const rework = seat !== team.lead
         ? this._reworkSeatFor(team, ticket, seat, this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }))
@@ -13031,7 +13037,7 @@ function createTicketMethods(deps, shared) {
       const underTest = candidateUnderTest(ticket);
       if (ticket.state !== 'open' && !underTest) { reply(`error: ticket ${intent.id} is ${ticket.state}, not open — cannot cancel${this._spillRejectedPayload(session, 'task cancel', reason)}`); return; }
       ticket.state = 'cancelled'; delete ticket.boxRetry; delete ticket.homeBypass;
-      if (underTest) { delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate; delete ticket.mergeRetry; }
+      if (underTest) { delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate; delete ticket.mergeRetry; delete ticket.mergeUnsure; }
       ticket.closedAt = Date.now();
       ticket.closedBy = session.name;
       ticket.lastActivityAt = ticket.closedAt;
@@ -13082,7 +13088,7 @@ function createTicketMethods(deps, shared) {
       ticket.closedBy = session.name;
       ticket.lastActivityAt = now;
       recordEvent(ticket, { at: now, kind: 'cancel', by: session.name, reason: reason.split('\n')[0] });
-      for (const k of ['loopStep', 'verifyPhase', 'verifyHold', 'mergeWaiting', 'mergeWaitingHold', 'mergeCandidate', 'mergeRetry', 'runnerPid', 'runnerOwner', 'runnerRunId', 'boxRetry', 'homeBypass']) delete ticket[k];
+      for (const k of ['loopStep', 'verifyPhase', 'verifyHold', 'mergeWaiting', 'mergeWaitingHold', 'mergeCandidate', 'mergeRetry', 'mergeUnsure', 'runnerPid', 'runnerOwner', 'runnerRunId', 'boxRetry', 'homeBypass']) delete ticket[k];
       ticketsStore.save(team.root, tickets);
       if (underTest) this._stopVerifySuite(team, ticket.id, 'cancelled');
       this._restampMergesAhead();
@@ -13259,7 +13265,7 @@ function createTicketMethods(deps, shared) {
       if (closedOut && ticket.mergeError && String(ticket.mergeError) === actedStamp) { delete ticket.mergeError; delete ticket.mergeHold; }
       // mergeWaiting is cleared here too because `_autoMergeTicket`'s finally declines to on a deferring pass, and a crash then freezes it onto an accepted row.
       // Unconditional, unlike mergeError: it has one writer and one value, so a compare cannot tell a stamp this accept never saw.
-      if (closedOut) { delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; }
+      if (closedOut) { delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeUnsure; }
       // Re-read: the teardown stamped revival onto its own copy.
       const fresh = ticketsStore.load(team.root);
       const row = fresh.find((t) => t.id === ticket.id);
@@ -13276,7 +13282,7 @@ function createTicketMethods(deps, shared) {
         delete row.verifyHold; delete row.boxHoldReason; delete row.boxRetry; delete row.homeBypass;
         if (closedOut && row.mergeError && String(row.mergeError) === actedStamp) { delete row.mergeError; delete row.mergeHold; }
         // Clear on both copies: `fresh` saves on this path, the `ticket` snapshot on the else branch.
-        if (closedOut) { delete row.mergeWaiting; delete row.mergeWaitingHold; }
+        if (closedOut) { delete row.mergeWaiting; delete row.mergeWaitingHold; delete row.mergeUnsure; }
         ticketsStore.save(team.root, fresh);
       } else {
         ticketsStore.save(team.root, tickets);

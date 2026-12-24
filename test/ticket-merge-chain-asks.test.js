@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { bootLoop, holdFile, holdNotes, holdOf, hostHoldFor, leadVerb, undecidedMerge } = require('./lib/ticket-auto-merge-fixture');
+const { addMergeTicket, bootLoop, holdFile, holdNotes, holdOf, hostHoldFor, leadVerb, trunkBranch, twoTeams, undecidedMerge, ACCEPT, LANDED } = require('./lib/ticket-auto-merge-fixture');
 const { testMergeHold } = require('./lib/merge-hold-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const realGit = require('../git-worktree');
@@ -235,4 +235,31 @@ test('t3039: _normaliseDeadHold — a notice still owed when the loop\'s own re-
   assert.deepStrictEqual([c.begun, holdOf(c.repo).cause.code], [[], 'crash'], 'ENTER: the run that was cut short is over');
   assert.deepStrictEqual(c.told().map((g) => [g.target, /the suite run you asked for on master/.test(g.body)]), [['old-lead', true]]);
   assert.strictEqual('asker' in holdOf(c.repo).cause, false);
+});
+
+test('t3051: _requeueWaitingMerges — a gone lead of another team with a waiting merge delays only the re-check of its own trunk', async () => {
+  const two = twoTeams();
+  const c = undecidedMerge({ fallback: 'hold' }, { extraDeps: two.extraDeps });
+  await c.run();
+  const { f, repo } = c;
+  trunkBranch(repo, 2);
+  addMergeTicket(f, repo, 't2', 'tl-2', { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined });
+  const beta = two.fill(f);
+  await f.m._queueAutoMerge(beta, 't2', LANDED, ACCEPT);
+  assert.strictEqual(f.one('t2').mergeWaiting, 'trunk-held', 'ENTER: t2 of the other team waits');
+  f.m.sessions.delete('b-lead');
+  const record = holdOf(repo);
+  const due = { ...record, cause: { ...record.cause, code: 'restart' } };
+  fs.writeFileSync(holdFile(repo, 'zeta'), JSON.stringify(due));
+  fs.writeFileSync(holdFile(repo, 'eta'), JSON.stringify({ ...due, merges: [{ ...due.merges[0], ticket: 't2', team: 'beta' }] }));
+  const begun = [];
+  f.m._reverifyAtBoot = async (key) => { begun.push(path.basename(key.ref)); };
+  const clock = bootClock(c, { run: false });
+  const booted = bootLoop(f);
+  for (let i = 0; i < 400 && !begun.length; i += 1) await realGit.git(process.cwd(), ['--version']);
+  assert.deepStrictEqual([begun, clock.now, clock.waits.length], [['zeta'], 0, 1]);
+  clock.now += 24 * 60 * 60 * 1000;
+  clock.step();
+  await booted;
+  assert.deepStrictEqual(begun, ['zeta', 'eta']);
 });
