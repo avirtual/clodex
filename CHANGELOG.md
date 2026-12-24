@@ -10,12 +10,12 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Merge lanes: a test already failing on the trunk is recognised as such by a tested merge when the team root is reached through a link.
 
 ## Unreleased
 
 - Inbox: a note written by the app itself is marked as such and signed `Clodex (app)`, so it can no longer be mistaken for a note from an agent that happens to be named clodex.
 - Merge lanes: the scratch checkout of the pre-merge measurement is also placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer loses that measurement.
+- Merge lanes: a test already failing on the trunk is recognised as such by a tested merge when the team root is reached through a link.
 
 ## 5.283.0 — 2026-12-24
 
