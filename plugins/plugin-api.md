@@ -47,9 +47,11 @@ plugins/<id>/
 At least one half is required, unless the directory carries a content bundle
 (`skills/`, `agents/`, `prompts/` or `templates/` — §2). A plugin with only an engine half is a pure data
 or automation plugin (it can register intent verbs and session hooks, and has no
-UI). A plugin with only a renderer half is pure UI with no privileged access.
-Most useful plugins have both, because the renderer half cannot touch the
-filesystem or the session manager — it asks its engine half to.
+UI). A plugin with only a renderer half is pure UI.
+Clodex's own plugin API hands a plugin no key, and a plugin is still trusted code that runs
+with the app's full access, so install only plugins whose source you trust.
+Most useful plugins have both, because the plugin API gives the renderer half no
+filesystem or session-manager access — it asks its engine half to.
 
 The directory name **is** the plugin id. They may not differ.
 
@@ -2264,10 +2266,13 @@ it is a plugin that breaks on the next refactor and takes the blame with it.
 
 Each of these is a decision, not an oversight. If you have a real use case for
 one, it is a conversation about extending the host, not a gap to route around.
+This section describes what the plugin API hands you, not a containment boundary.
+Clodex's own plugin API hands a plugin no key, and a plugin is still trusted code that runs
+with the app's full access, so install only plugins whose source you trust.
 
 - **Clodex's persistence stores.** Sessions, workspaces, peers, teams — none of
   it. You get `storage` (your own file) and `settings` (your own key). A plugin
-  cannot corrupt `sessions.json` because it cannot reach it. Two stores are
+  gets no handle on `sessions.json` from the plugin API. Two stores are
   reachable, both through a narrow verb rather than as a store: `host.library.remove`
   (§4) is deletion only, for registered kinds only, and every kind's side effects
   are core's to perform — there is still no read, no write and no create against
@@ -2303,7 +2308,8 @@ one, it is a conversation about extending the host, not a gap to route around.
   id; there is no plugin-to-plugin API and no directory of loaded plugins with
   callable methods.
 - **The `_host` pseudo-plugin.** Its methods take a plugin id as an *argument* —
-  which is precisely why plugins cannot reach it. An openable `_host` would let
+  which is precisely why the plugin API gives plugins no way to
+  call it. An openable `_host` would let
   plugin A write plugin B's settings. The `_host` methods that install, enable,
   update, re-scan or remove a plugin are desktop only, but the
   browser client's plugin UI cannot function without the rest, so those answer on

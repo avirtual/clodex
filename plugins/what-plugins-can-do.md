@@ -81,10 +81,12 @@ would run its code (see `plugin-api.md` §12).
 **What a session receives as input.** A plugin can type into a running agent
 (§3.3 below). That is the sharpest thing in the API.
 
-**What it cannot alter:** it cannot spawn a session, change a session's command
-line, touch another plugin, register its own IPC channel, add an item to the
-macOS menu bar, or reach the peer/remote wire. Each of those is a decision with
-a reason attached in §13.
+**What the plugin API does not let it alter:** through the API it cannot spawn a
+session, change a session's command line, touch another plugin, register its own
+IPC channel, add an item to the macOS menu bar, or reach the peer/remote wire.
+Each of those is a decision with a reason attached in §13.
+Clodex's own plugin API hands a plugin no key, and a plugin is still trusted code that runs
+with the app's full access, so install only plugins whose source you trust.
 
 ---
 
