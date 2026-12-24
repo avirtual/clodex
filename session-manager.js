@@ -6607,6 +6607,7 @@ function createSessionManager(deps) {
     }
 
     _setAttention(session, attn) {
+      const previous = session.needsAttention;
       session.needsAttention = attn;
       this._sendToSession(session.name, 'session-attention', session.name, attn);
       const workspaceId = session.workspaceId || null;
@@ -6615,8 +6616,9 @@ function createSessionManager(deps) {
       if (typeof scheduleTrayRefresh === 'function') scheduleTrayRefresh();
       if (!attn) this._maybeFlushInjectQueue(session);
       if (attn && attn.kind === 'permission') this._notePermissionInbox(session, attn);
-      else {
-        this._settlePermNotes(session, 'answered by the operator in its terminal',
+      else if (!attn) {
+        const how = session._dead ? 'seat gone' : (previous && previous.codexWait ? 'Codex reached its prompt' : 'its dialog alert cleared');
+        this._settlePermNotes(session, how,
           (key, note) => !(note.stream && session.streamPermissions && session.streamPermissions.has(key)));
       }
       if (typeof onAttention === 'function') { try { onAttention(session.name, attn); } catch {} }
@@ -6638,7 +6640,8 @@ function createSessionManager(deps) {
 
     _notePermissionInbox(session, attn) {
       try {
-        if (session._permInboxTs === attn.ts) return;
+        const request = session.streamPermissions ? [...session.streamPermissions.values()].filter((p) => p.ts === attn.ts).pop() : null;
+        if (!request && session._permInboxTs === attn.ts) return;
         const rec = getPersistence && getPersistence().get(session.name);
         const ticketId = rec && rec.ticketId;
         const owner = this._seatTicketLead(session);
@@ -6646,7 +6649,6 @@ function createSessionManager(deps) {
         const store = getNotifications && getNotifications();
         if (!store) return;
         session._permInboxTs = attn.ts;
-        const request = session.streamPermissions ? [...session.streamPermissions.values()].filter((p) => p.ts === attn.ts).pop() : null;
         const key = request ? request.id : `screen:${attn.ts}`;
         const notes = session._permNotes || (session._permNotes = new Map());
         if (notes.has(key)) return;

@@ -418,7 +418,7 @@ test('permit note: a screen dialog leaving the terminal closes its note', (t) =>
   r.m._setAttention(r.hand, { kind: 'permission', ts: 1, message: 'Bash: ls' });
   assert.strictEqual(r.notes().length, 1, 'ENTER: raised at once');
   r.m._setAttention(r.hand, null);
-  assert.deepStrictEqual(r.notes().map(closing), [['handled', { kind: 'host' }, 'Closed: answered by the operator in its terminal.', 'number']]);
+  assert.deepStrictEqual(r.notes().map(closing), [['handled', { kind: 'host' }, 'Closed: its dialog alert cleared.', 'number']]);
 });
 
 test('permit note: a throwing store leaves the answer working', (t) => {
@@ -441,4 +441,45 @@ test('permit note: a throwing store leaves the answer working', (t) => {
   assert.deepStrictEqual(calls, ['add', 'add', 'handled']);
   assert.strictEqual(r.hand.needsAttention, null);
   assert.deepStrictEqual(r.shadow.filter((x) => x.type === 'permission-inbox-error').map((x) => x.error), ['disk full', 'disk full']);
+});
+
+test('permit note: two requests in the same millisecond each keep a note', (t) => {
+  const r = noteRig(t);
+  t.mock.method(Date, 'now', () => 5000);
+  r.raise('req-s1');
+  r.raise('req-s2');
+  r.m.seatPermission('hand-9', 'req-s1', 'allow', 'desktop');
+  t.mock.timers.tick(DELAY_MS);
+  assert.deepStrictEqual(r.notes().map((n) => [/permit hand-9 (req-s\d) allow/.exec(n.body)[1], n.closedAt]), [['req-s2', undefined]]);
+});
+
+const screenDialog = (extra = {}) => ({ kind: 'permission', source: 'screen', ts: 1, path: null, message: 'startup prompt', ...extra });
+const lastLines = (r) => r.notes().map((n) => [n.closedState || 'open', n.body.split('\n').pop()]);
+
+test('permit note: a seat that dies at a Codex startup prompt closes its note as seat gone', (t) => {
+  const r = noteRig(t);
+  r.hand._codexPrompt = { id: 'trust' };
+  r.m._setAttention(r.hand, screenDialog({ codex: true }));
+  assert.strictEqual(r.notes().length, 1, 'ENTER: raised');
+  r.hand._dead = true;
+  r.m._endCodexPrompt(r.hand, 'process exit');
+  assert.deepStrictEqual(lastLines(r), [['handled', 'Closed: seat gone.']]);
+});
+
+test('permit note: a stalled Codex that reaches its prompt by itself is not reported as answered', (t) => {
+  const r = noteRig(t);
+  r.hand._codexWait = { stalled: true };
+  r.m._setAttention(r.hand, screenDialog({ codexWait: true }));
+  assert.strictEqual(r.notes().length, 1, 'ENTER: raised');
+  r.m._codexReady(r.hand, 'state=idle');
+  assert.deepStrictEqual(lastLines(r), [['handled', 'Closed: Codex reached its prompt.']]);
+});
+
+test('permit note: another attention replacing the dialog leaves its note open', (t) => {
+  const r = noteRig(t);
+  r.m._setAttention(r.hand, screenDialog());
+  r.m._setAttention(r.hand, { kind: 'other', ts: 2, message: 'unclassified' });
+  assert.deepStrictEqual(r.notes().map((n) => n.closedAt), [undefined]);
+  r.m._setAttention(r.hand, null);
+  assert.deepStrictEqual(lastLines(r), [['handled', 'Closed: its dialog alert cleared.']]);
 });
