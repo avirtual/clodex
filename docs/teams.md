@@ -37,13 +37,6 @@ From the Teams menu, `Create Team…` writes
 }
 ```
 
-The dialog also has **Run this team in a sandbox box** (see *Team sandbox*).
-In the New Session dialog, the **Team** box does one of two things. With no team at
-the working directory, it creates one and the session is its lead. With one there,
-it joins it as `hand` or a custom role (with an append prompt from your library);
-a role that runs per ticket is refused. Neither dialog offers a kit choice; both
-seed `default`.
-
 That is the whole team (each role's `brief` elided). `root` must be absolute — a relative root would resolve
 against whatever directory the app happens to be in. A role carries at most
 `prompt` (which system prompt briefs the seat — or, when the template names one
@@ -78,6 +71,14 @@ spawner's `protectCredentials` (a Codex or Muse child that would inherit a non-e
 `~/.clodex/library/templates/` or the team's `templates/` dir. A clodent template that wants plan mode spells it
 `--read-only`: `--permission-mode` is a privileged flag, refused when the spawner's args lack it.
 A seat-spawned child also inherits its spawner's `disabledTools`, `denyBuiltins` and `shellDeny` on top of the template's, and the spawn reply names the tools and agents added beyond the template (shell rules by count only); the operator door inherits none.
+
+The dialog also has **Run this team in a sandbox box** (see *Team sandbox*).
+In the New Session dialog, ticking the **Team** box with no team at the working
+directory creates one, with the session as its lead. With one there, it joins as a
+custom role (an append prompt from your library), or creates a second team sharing
+the root. Joining as `hand` works only when that role's `dispatch` is `standing`;
+the default `worktree` hand is refused, because tickets mint its seats. Neither
+dialog offers a kit choice; both seed `default`.
 
 `[agent:spawn name:<name>-lead cwd:<root>]` with no `template:` boots the lead
 on the lead role's template, which the kit picks (`clodex-team-lead` in the
@@ -1537,7 +1538,7 @@ give it a `template` and a `brief`, and the lead can dispatch tickets to it by
 name.
 From the lead, `[agent:team role-rm <role>]` and `[agent:team role-rename <from> <to>]`
 remove or rename a role; both are refused while a seat or an in-flight ticket uses
-it, and for `lead` and `reviewer`.
+it, and for `lead` and `reviewer` (the app can remove `reviewer`).
 Two seats can hold the same role; a ticket assigned to a role that has a
 worktree `dispatch` mints a fresh branch and a fresh seat per ticket, which is
 what keeps parallel work from colliding in one checkout.
@@ -2224,7 +2225,8 @@ afterwards; `task list` marks report rows `[report]`. A report ticket mints no t
 one-shot spawn in the shared checkout. Give each report ticket its own task dir — another ticket's file landing in a
 shared one during review reads as a change and holds the ACCEPT.
 
-`[agent:team watchdog <ms>]` (lead only) sets that interval, held between 5 minutes and 7 days.
+`[agent:team watchdog <ms>]` (lead only) sets the team's watchdog interval
+(`watchdogMs`), held between 5 minutes and 7 days.
 
 A ticket whose seat stays quiet past the team's watchdog interval alarms the lead as `stalled: <who> quiet <age>` with the seat's evidence; a seat held by a permission dialog is reported instead as `waiting on a permission dialog since <age> — <message>`, saying where it is answered (the seat terminal, or the Requests list for a stream request, with the `[agent:permit …]` line when that request was relayed to the lead), and the operator inbox gets one note per dialog on a ticket seat (when the dm below reached the lead, the note is raised only if the dialog is still pending 3 minutes later; with no lead dm, or one refused or held, at once), and a note is closed as handled by the host when its dialog ends, with a `Closed:` line saying how; a stream seat's dialog also reaches the lead at once as one dm from `permission` carrying the request id and command, answerable with `[agent:permit <seat> <id> allow|deny]` (lead only); a pending call on a seat that is compacting or running a harness subagent is named as that class instead of `wedged mid-call, or a legitimately slow one`; a ticket parked by the hand cap past the interval alarms the lead once as `parked by the hand cap for <age>`. Each stall alarm, first or `STILL stalled (repeat N)`, carries the supersede key `ticket-stall.<id>`, so an undelivered earlier alarm for the same ticket is replaced by the newer one; alarms for other tickets and alarms already delivered are untouched.
 
