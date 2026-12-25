@@ -47,6 +47,13 @@ npm_config_build_from_source=true npm install   # builds node-pty from source fo
 node headless-main.js
 ```
 
+`node headless-main.js --background` starts the node detached from the terminal:
+the command waits until startup is complete, prints the pid and what the node
+listens on, and exits 0; or it says why the node did not come up, exits non-zero
+and stops the node it started. Stop a background node with SIGTERM to the pid. It
+is not supervised: nothing restarts it after a crash or a reboot, and a machine
+policy that ends every process of a login session at logout still ends it.
+
 Configuration is by environment:
 
 - **`CLODEX_DATA_DIR`** — the persistence dir (`sessions.json` + the stores).
@@ -110,6 +117,7 @@ variable in one table, is `docs/recipes/two-instances.md`.
   cannot be read, a live pid still refuses. A bare-pid file, or one whose
   identity line is in the other platform's form, is taken over only when that
   pid's command line is readable and does not name `headless-main`.
+- **2** — an option other than `--background`; nothing was started.
 - **64** — restart requested: the phone/menu restart over the peer wire, or an
   agent emitting `[agent:reboot]` (which waits for every session to go idle
   first, so no seat is killed mid-turn). The process shuts down cleanly and

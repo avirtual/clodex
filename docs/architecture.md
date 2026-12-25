@@ -199,6 +199,15 @@ bundle), whose packaged form is the Docker image under
   `parseInt` still reads the pid), so a pid reused
   by another process after a reboot is taken over rather than refusing.
   fs, the signal-0 probe and the identity / command-line readers are injected.
+- **headless-background.js** — `node headless-main.js --background`: the
+  launcher half (`launchBackground` starts the same script detached and exits
+  with the outcome) and the node's half of the handshake (`joinLaunch`). They
+  talk only over the spawn's IPC channel, each message carrying the launch nonce
+  that `takeLaunchNonce` removes from the node's environment first thing: the
+  node sends `ready` with the startup report, the launcher answers `ack`, the
+  node confirms and drops the channel. Without an ack the node stops itself. In
+  a background node the log is not mirrored to the console, and stray output
+  goes to the capped `clodex-background.out`.
 - **headless-startup-report.js** — what `headless-main.js` reports once restore
   is done and every asked-for listener has settled or run out its bound: one
   plain object (engine, signal handlers, listeners, web page, restore per

@@ -198,6 +198,7 @@ const REVIEWED = [
   ['node --check parses the file, never runs it', 'git-worktree.js', `execFile(process.execPath, ['--check', file], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000 }, (err, _stdout, stderr) => {`],
   ['stripped', 'git-worktree.js', `child = spawn('npm', ['run', script], { cwd: dir, env: env || withoutHostCredentials(process.env), stdio: ['ignore', 'ignore', 'pipe'], detached: true });`],
   ['ps', 'headless-lock.js', `return { ...process.env, LC_ALL: 'C', TZ: 'UTC' };`],
+  ['the node itself, started again by its own command', 'headless-main.js', 'launchBackground({ script: __filename, home: defaultClodexHome(), userDataPath, env: process.env })'],
   ['restart policy reads it, no spawn', 'headless-main.js', 'env: process.env,'],
   ['electron helper child of the desktop app', 'main.js', 'script, extraArgs, env: process.env,'],
   ['allowlisted by ENV_KEEP before the spawn', 'operator-assistant-service.js', 'plan.preflight({ env: supervisorOptions.env || process.env });'],

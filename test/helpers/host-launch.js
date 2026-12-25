@@ -7,7 +7,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { mkTmpRoot, mkTmpDirIn } = require('../lib/tmp-roots');
 const { until } = require('../lib/poll');
+const { killPid } = require('../lib/kill-pid');
 const { childSpawnSpec } = require('../../electron-child');
+const { readOwner } = require('../../host-folder-lock');
 
 const REPO = path.join(__dirname, '..', '..');
 const HEADLESS = path.join(REPO, 'headless-main.js');
@@ -94,15 +96,24 @@ function shellStub(root) {
   return file;
 }
 
-function launchHeadless(t, root, { data, home, waitMs = 400, extra = {} }) {
+function launchHeadless(t, root, { data, home, waitMs = 400, extra = {}, args = [] }) {
   return launch(t, {
-    command: process.execPath, args: [HEADLESS],
+    command: process.execPath, args: [HEADLESS, ...args],
     env: {
       PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR || '/tmp', ELECTRON_RUN_AS_NODE: '1',
       CLODEX_HOME: home, CLODEX_DATA_DIR: data, SHELL: shellStub(root), CLODEX_HOST_LOCK_WAIT_MS: String(waitMs),
       ...extra,
     },
   });
+}
+
+function launchHeadlessBackground(t, root, opts) {
+  const host = launchHeadless(t, root, { ...opts, args: ['--background'] });
+  t.after(() => {
+    const owner = readOwner(opts.data, 'data');
+    if (owner) { try { killPid(owner.pid, 'SIGKILL'); } catch {} }
+  });
+  return host;
 }
 
 function launchScript(t, root, { data, home, script, args = [], extra = {} }) {
@@ -132,5 +143,5 @@ function launchElectronChild(t, { data, home, script, appPath = REPO, extra = {}
 
 module.exports = {
   REPO, HEADLESS, KILL_AFTER_MS, ELECTRON_SKIP,
-  assertScratchRoots, realFolders, hostRoots, launch, launchHeadless, launchScript, launchElectronChild,
+  assertScratchRoots, realFolders, hostRoots, launch, launchHeadless, launchHeadlessBackground, launchScript, launchElectronChild,
 };
