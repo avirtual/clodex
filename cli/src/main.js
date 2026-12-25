@@ -30,6 +30,11 @@ const PARSE_OPTS = {
   aliases: { h: 'help', V: 'version', f: 'follow', o: 'output', n: 'workspace', A: 'all-workspaces', q: 'query', 'remote-port': 'remotePort' },
 };
 
+const NONBLANK_FLAGS = [
+  'ctx', 'namespace', 'kube-context', 'chart', 'src', 'region', 'profile', 'cluster', 'host',
+  'env-file', 'claude-token-file', 'token-file', 'subnets', 'security-group', 'assign-public-ip', 'target',
+];
+
 const PATCH_PARSE_OPTS = { ...PARSE_OPTS, aliases: { ...PARSE_OPTS.aliases, f: 'filename' } };
 
 // Wire verbs and their handler.
@@ -165,6 +170,11 @@ function applyOutput(flags, verb, rest) {
 const SPECIAL_VERBS = ['use', 'deploy', 'undeploy', 'upgrade', 'port-forward', 'web'];
 const TOP_VERBS = [...Object.keys(WIRE_VERBS), ...SPECIAL_VERBS];
 
+function refuseBlankFlags(flags) {
+  const blank = NONBLANK_FLAGS.find((f) => flags[f] != null && !String(flags[f]).trim());
+  if (blank) throw new CliError(EXIT.USAGE, `--${blank} needs a value — "${flags[blank]}" is empty`);
+}
+
 async function run(argv, io = {}) {
   const printer = makePrinter(io.stdout || ((s) => process.stdout.write(s)));
   const writeErr = io.stderr || ((s) => process.stderr.write(s));
@@ -176,6 +186,7 @@ async function run(argv, io = {}) {
   try {
     flags = parse(argv, PARSE_OPTS);
     if (flags._[0] === 'patch') flags = parse(argv, PATCH_PARSE_OPTS);
+    refuseBlankFlags(flags);
   } catch (e) {
     writeErr(`clodexctl: ${e.message}\n`);
     return e instanceof CliError ? e.exitCode : EXIT.USAGE;
@@ -433,4 +444,4 @@ async function withWire(flags, io, fn) {
 // the same lines this dispatcher does. A second copy of the flag table there
 // would drift silently, and the failure mode is invisible: a flag the terminal
 // CLI honours parsed as a positional in the REPL.
-module.exports = { run, TOP_VERBS, SPECIAL_VERBS, PARSE_OPTS, tokenlessLocalEngineError, RENAMED_VERBS, RENAMED_SECOND, renamedLine, renamedSecondLine, renamedPointer, findDeletedJsonFlag, applyOutput, OUTPUT_FORMATS, dispatchNode, preflightResourceWord, DELETED_FAMILIES };
+module.exports = { run, TOP_VERBS, SPECIAL_VERBS, PARSE_OPTS, tokenlessLocalEngineError, RENAMED_VERBS, RENAMED_SECOND, renamedLine, renamedSecondLine, renamedPointer, findDeletedJsonFlag, applyOutput, OUTPUT_FORMATS, dispatchNode, preflightResourceWord, DELETED_FAMILIES, refuseBlankFlags };

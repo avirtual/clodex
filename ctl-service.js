@@ -400,7 +400,10 @@ function createCtlService({ contextsFile = null, env = process.env, openTranspor
     }
 
     let flags;
-    try { flags = A.parse(argv, main.PARSE_OPTS); }
+    try {
+      flags = A.parse(argv, main.PARSE_OPTS);
+      main.refuseBlankFlags(flags);
+    }
     catch (e) {
       return done(`clodexctl: ${e.message}\n`, e instanceof CliError ? e.exitCode : EXIT.USAGE, currentName());
     }

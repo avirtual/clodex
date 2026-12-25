@@ -1825,6 +1825,7 @@ function run(electron, ctx) {
   const parentPid = process.ppid;
   setInterval(() => { if (process.ppid !== parentPid) shutdown(); }, PARENT_POLL_MS).unref();
   process.on('SIGTERM', () => shutdown());
+  process.on('SIGHUP', () => shutdown());
 
   app.on('before-quit', (e) => {
     if (shuttingDown) return;

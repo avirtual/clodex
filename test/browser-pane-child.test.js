@@ -2282,9 +2282,9 @@ test('child: a tab is stamped with its first opener; a close of chain x does not
   assert.ok(CHILD_SRC.includes('opened.add(name);\n    shut.delete(name);'));
 });
 
-test('child: exits when reparented away from its host or sent SIGTERM', () => {
+test('child: exits when reparented away from its host or sent SIGTERM or SIGHUP', () => {
   assert.match(CHILD_SRC, /const PARENT_POLL_MS = 5000;/);
-  assert.ok(CHILD_SRC.includes("const parentPid = process.ppid;\n  setInterval(() => { if (process.ppid !== parentPid) shutdown(); }, PARENT_POLL_MS).unref();\n  process.on('SIGTERM', () => shutdown());"));
+  assert.ok(CHILD_SRC.includes("const parentPid = process.ppid;\n  setInterval(() => { if (process.ppid !== parentPid) shutdown(); }, PARENT_POLL_MS).unref();\n  process.on('SIGTERM', () => shutdown());\n  process.on('SIGHUP', () => shutdown());"));
 });
 
 test('child: a click with no change probes VALUE_CHOICE for the clicked element', () => {

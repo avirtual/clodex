@@ -803,3 +803,5 @@ clodexctl deploy node mynode --helm --set persistence.enabled=false --dry-run
 | 3 | connect failure — couldn't reach the wire (DNS / refused / dead tunnel) |
 | 4 | auth — 401/403 (missing/wrong token, or not the control holder) |
 | 5 | not found — 404 (unknown session/route) |
+
+An empty or blank value for `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip` or `--target` is a usage error, raised before the command runs.
