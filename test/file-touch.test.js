@@ -422,7 +422,7 @@ test('vetFileIntent: unknown sub, missing path, missing file all refuse', () => 
 test('vetFileIntent: symlink is followed BEFORE the checks (no bait-and-switch)', () => {
   // innocent.md is a symlink to a script with the exec bit: the vet must judge
   // the TARGET, not the name the agent handed us.
-  const fs2 = fakeFs({ '/proj/innocent.md': { real: '/proj/run.sh', mode: 0o755 } });
+  const fs2 = fakeFs({ '/proj/innocent.md': { real: '/proj/run', mode: 0o755 } });
   const r = vetFileIntent({ sub: 'open', rawPath: 'innocent.md', cwd: '/proj', ...fs2 });
   assert.strictEqual(r.ok, false);
   assert.match(r.error, /executable/);

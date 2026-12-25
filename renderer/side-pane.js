@@ -6,6 +6,8 @@ const {
 } = require('./lib/side-pane-tabs');
 const { fetchWhole } = require('./lib/file-fetch');
 
+const BLOB_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
 function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFiles, focusTerminal, doc = document, win = window }) {
   const pane = doc.getElementById('side-pane');
   const strip = doc.getElementById('side-pane-tabs');
@@ -190,7 +192,7 @@ function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFile
       return;
     }
     if (isWeb) {
-      const url = win.URL.createObjectURL(new win.Blob([got.bytes], { type: got.image || 'application/octet-stream' }));
+      const url = win.URL.createObjectURL(new win.Blob([got.bytes], { type: BLOB_IMAGE_TYPES.has(got.image) ? got.image : 'application/octet-stream' }));
       const opened = mode === 'open' && win.open(url, '_blank');
       if (!opened) {
         const a = doc.createElement('a');

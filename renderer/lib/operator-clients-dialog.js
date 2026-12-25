@@ -173,8 +173,28 @@ function createOperatorClientsDialog({ api, doc, clipboard, fmtTime = (ms) => ne
         el('strong', { textContent: c.label }),
         el('span', { className: 'hint-text', textContent: meta }));
       const row = el('div', { className: `opclients-row${c.revoked != null ? ' revoked' : ''}`, data: { id: c.id } }, head);
-      if (c.revoked != null) return row;
       const slot = el('div', { className: 'opclients-slot' });
+      if (c.revoked != null) {
+        const removeBtn = button('Remove…', 'remove', 'secondary');
+        removeBtn.addEventListener('click', () => {
+          const yes = button('Remove', 'remove-confirm', 'danger');
+          const no = button('Keep', 'remove-cancel', 'secondary');
+          no.addEventListener('click', () => slot.replaceChildren());
+          yes.addEventListener('click', async () => {
+            yes.disabled = true;
+            let r;
+            try { r = await api.opClientsRemove(c.id); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+            if (!closeFn) return;
+            setStatus(r && r.ok ? `${c.label} is removed.` : ((r && r.error) || 'Could not remove.'));
+            await refresh();
+          });
+          slot.replaceChildren(el('div', { className: 'opclients-confirm' },
+            el('span', { textContent: `Remove ${c.label} from the list? Its record and permissions are deleted.` }), yes, no));
+        });
+        head.append(removeBtn);
+        row.append(slot);
+        return row;
+      }
       const permsBtn = button('Permissions…', 'perms', 'secondary');
       const revokeBtn = button('Revoke…', 'revoke', 'secondary');
       permsBtn.addEventListener('click', () => {

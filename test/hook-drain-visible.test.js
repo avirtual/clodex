@@ -221,7 +221,7 @@ test('status files, real watch: files absent at spawn are created empty and each
   await turns(10);
   assert.deepStrictEqual([ctxSent, attn, ofChannel(h.sent, 'ipc-message')], [[], [], []], 'an empty file says nothing');
 
-  fs.writeFileSync(pathFor(h.root, 'seat', 'ctx'), '50\t100000\t200000\tm\t1.5\tM');
+  fs.writeFileSync(pathFor(h.root, 'seat', 'ctx'), '50\t100000\t200000\tclaude-haiku-4-5\t1.5\tM');
   fs.appendFileSync(pathFor(h.root, 'seat', 'attn'), '{"hook_event_name":"Notification"}\n');
   h.append({ ts: 7, ev: 'PostToolUse', file: '0001.json', head: 'hi' });
 
@@ -262,7 +262,7 @@ test('ctx: an empty read between two identical statuslines is not a change', asy
   h.m._sendToSession = (...a) => { if (a[1] === 'session-ctx') ctxSent.push(a[3]); };
   await h.spawn();
   t.after(() => { try { h.m._cleanup('seat'); } catch {} });
-  for (const body of ['50\t100000\t200000\tm', '', '50\t100000\t200000\tm', '51\t102000\t200000\tm']) {
+  for (const body of ['50\t100000\t200000\tclaude-haiku-4-5', '', '50\t100000\t200000\tclaude-haiku-4-5', '51\t102000\t200000\tclaude-haiku-4-5']) {
     fs.writeFileSync(pathFor(h.root, 'seat', 'ctx'), body);
     h.fire('ctx');
   }

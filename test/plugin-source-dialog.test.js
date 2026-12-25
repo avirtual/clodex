@@ -416,7 +416,7 @@ test('the install invoke is guarded by installState and carries the RESOLVED spe
   const src = sourceSectionSrc();
   assert.ok(src.includes('if (!paintPluginsSourceInstall().enabled) return;'),
     'a disabled button is not a guard: Enter and a stale paint both reach the handler');
-  assert.match(src, /plugins\.installFromSource', \[resolved\.spec\]/,
+  assert.match(src, /plugins\.installFromSource', \[resolved\.spec, resolved\.commit\]/,
     'installing the LIVE field value would fetch a repo the warning never named');
   assert.strictEqual((src.match(/installFromSource', \[pluginsSourceSpec\.value/g) || []).length, 0);
   assert.match(src, /paintPluginsSourceInstall\(\)/, 'the button state comes from the leaf, not from a local flag');
