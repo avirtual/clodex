@@ -412,7 +412,7 @@ const VERB_REGISTRY = [
     examples: [
       'clodexctl deploy node box --ssh user@box --claude-token-file ./token',
       'clodexctl deploy node mybox --ssm i-0123456789abcdef0 --region us-west-2',
-      'clodexctl deploy node edge --docker --host user@box --tag v3.5.2 --env-file ./auth.env',
+      'clodexctl deploy node edge --docker --host user@box --tag 3.5.2 --env-file ./auth.env',
       'clodexctl deploy node mynode --helm --namespace clodex --claude-token-file ./token',
       'clodexctl deploy node clodex-node --fargate --subnets subnet-a,subnet-b --security-group sg-x --token-file ./token',
     ],

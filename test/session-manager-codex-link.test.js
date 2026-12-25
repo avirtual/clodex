@@ -13,7 +13,7 @@ const { isHumanPtyInput, draftChunkSignal } = require('../proxy-util');
 
 const RESUME_ID = '01a0da2a-6469-7632-88a4-67b6ba1a041a';
 
-function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000, rootPrefix = 'clx-codex-link-', realHooks = false } = {}) {
+function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000, rootPrefix = 'clx-codex-link-', realHooks = false, proxyBase = null } = {}) {
   const root = mkTmpRoot(rootPrefix);
   const userData = mkTmpRoot('clx-codex-link-ud-');
   const home = path.join(root, 'codex-home');
@@ -33,7 +33,8 @@ function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000, rootPrefix
     getUiSettings: () => ({ get: () => ({}) }),
     getEnvScopes: () => ({ all: () => ({ global: {}, workspaces: {} }) }),
     getUserDataPath: () => userData,
-    resolveProxyBase: () => null,
+    resolveProxyBase: () => proxyBase,
+    ProxyClient: { probe: async () => null, spawnerHint: async () => ({ status: 200 }), registerAccount: async () => ({ status: 200 }) },
     lastTranscriptWrite: () => null,
     memoryStore: { list: () => [] },
     composeDigest: () => null,
@@ -296,4 +297,32 @@ test('t2773: a registry path with a space and both quotes round-trips through th
     assert.ok(fs.existsSync(path.join(f.root, 'codex-session-hook.sh')));
     assert.deepStrictEqual(fs.readdirSync(f.work), []);
   } finally { f.stop('cx'); }
+});
+
+test('t3145: a routed codex seat is pointed at the proxy without /v1, so a proxy holding no Codex login forwards /responses unchanged', async () => {
+  const f = mkCodex({ proxyBase: 'http://127.0.0.1:65530' });
+  await f.create('cx');
+  try {
+    const urls = f.spawns[0].args.filter((a) => a.startsWith('openai_base_url='));
+    assert.deepStrictEqual(urls, ['openai_base_url=http://127.0.0.1:65530/agent/cx/openai']);
+    assert.ok(!f.spawns[0].args.some((a) => /openai\/v1/.test(a)), 'the proxy strips /v1 only when it attaches a login, and it no longer has one');
+  } finally { f.stop('cx'); }
+});
+
+test('t3145: the proxy control-page token armed in this process reaches no seat — not its argv, not its env', async () => {
+  const { ProxyClient: realClient } = require('../wirescope-proxy');
+  const TOKEN = 'f'.repeat(64);
+  realClient.setEndpointToken('http://127.0.0.1:65530', TOKEN);
+  const f = mkCodex({ proxyBase: 'http://127.0.0.1:65530' });
+  try {
+    await f.create('cx');
+    assert.strictEqual(realClient.endpointAuth('http://127.0.0.1:65530/_status'), `Bearer ${TOKEN}`, 'ENTER: the token was armed while the seat was built');
+    const { args, opts } = f.spawns[0];
+    assert.ok(!JSON.stringify(args).includes(TOKEN), 'argv');
+    assert.ok(!JSON.stringify(opts.env).includes(TOKEN), 'env values');
+    assert.deepStrictEqual(Object.keys(opts.env).filter((k) => /ENDPOINT_TOKEN/.test(k)), [], 'env keys');
+  } finally {
+    realClient.setEndpointToken(null, null);
+    f.stop('cx');
+  }
 });

@@ -339,3 +339,61 @@ test('templates:saveTeam and template-save produce byte-identical files', () => 
     `${JSON.stringify(JSON.parse(bodyText), null, 2)}\n`,
     'and both carry the pretty-printed form with the trailing newline the library uses');
 });
+
+const LOCKED = { type: 'claude', protectCredentials: ['~/.ssh', '~/.aws'], disabledTools: ['WebFetch', 'WebSearch'] };
+
+function lockedBox() {
+  const b = mkBox();
+  fs.mkdirSync(path.dirname(b.tplFile('runner')), { recursive: true });
+  fs.writeFileSync(b.tplFile('runner'), JSON.stringify(LOCKED));
+  b.save = (body, stem = 'runner') => b.m._handleTeam(b.lead, { type: 'team', sub: 'template-save', stem, body: JSON.stringify(body) });
+  b.read = (stem = 'runner') => JSON.parse(fs.readFileSync(b.tplFile(stem), 'utf-8'));
+  return b;
+}
+
+test('a bare template-save keeps both restrictions and the reply names them', () => {
+  const b = lockedBox();
+  b.save({ type: 'claude' });
+  assert.deepStrictEqual(b.read(), { type: 'claude', protectCredentials: ['~/.ssh', '~/.aws'], disabledTools: ['WebFetch', 'WebSearch'] });
+  assert.match(b.last(), /; kept protectCredentials, disabledTools from the template it replaces/);
+});
+
+for (const [label, body, why] of [
+  ['protectCredentials false', { type: 'claude', protectCredentials: false }, /protectCredentials is not a list/],
+  ['protectCredentials null', { type: 'claude', protectCredentials: null }, /protectCredentials is not a list/],
+  ['protectCredentials shortened', { type: 'claude', protectCredentials: ['~/.ssh'] }, /protectCredentials drops ~\/\.aws/],
+  ['disabledTools shortened', { type: 'claude', disabledTools: ['WebFetch'] }, /disabledTools drops WebSearch/],
+  ['disabledTools null', { type: 'claude', disabledTools: null }, /disabledTools is not a list/],
+]) {
+  test(`template-save refuses ${label} and leaves the file alone`, () => {
+    const b = lockedBox();
+    b.save(body);
+    assert.deepStrictEqual(b.read(), LOCKED);
+    assert.match(b.last(), why);
+    assert.match(b.last(), /only the operator loosens these/);
+  });
+}
+
+test('template-save accepts stronger restrictions and reports nothing kept', () => {
+  const b = lockedBox();
+  const stronger = { type: 'claude', protectCredentials: ['~/.ssh', '~/.aws', '~/.kube'], disabledTools: ['WebFetch', 'WebSearch', 'Bash'] };
+  b.save(stronger);
+  assert.deepStrictEqual(b.read(), stronger);
+  assert.doesNotMatch(b.last(), /; kept /);
+});
+
+test('template-save over a stem with no existing template writes the body as sent', () => {
+  const b = lockedBox();
+  b.save({ type: 'claude', protectCredentials: null }, 'fresh');
+  assert.deepStrictEqual(b.read('fresh'), { type: 'claude', protectCredentials: null });
+  assert.doesNotMatch(b.last(), /; kept /);
+});
+
+test('template-save keeps the restrictions of the library template it shadows', () => {
+  const b = mkBox();
+  const lib = path.join(path.dirname(b.teamsDir), 'library', 'templates');
+  fs.mkdirSync(lib, { recursive: true });
+  fs.writeFileSync(path.join(lib, 'runner.json'), JSON.stringify(LOCKED));
+  b.m._handleTeam(b.lead, { type: 'team', sub: 'template-save', stem: 'runner', body: '{"type":"claude"}' });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(b.tplFile('runner'), 'utf-8')), LOCKED);
+});

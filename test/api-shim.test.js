@@ -962,7 +962,8 @@ test('t655: every plugin-axis invoke crosses the web shim at full arity', async 
       await tick();
       const inv = ws.frames().find((f) => f.t === 'invoke' && f.channel === c.channel);
       assert.ok(inv, `${c.name} sent an invoke on ${c.channel}`);
-      assert.deepEqual(inv.args, c.args,
+      const onWire = JSON.parse(JSON.stringify(c.args, (_k, v) => (v === undefined ? { $type: 'undefined' } : v)));
+      assert.deepStrictEqual(inv.args, onWire,
         `${c.name} forwards all ${c.args.length} arguments — an argmap here would drop the trailing positional`);
     }
     // The last positional is the one at risk, so assert it survived by VALUE and

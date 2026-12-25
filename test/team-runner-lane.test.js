@@ -102,8 +102,8 @@ test('t2888: the manifest keeps each valid lane and drops each invalid one alone
     assert.strictEqual(name in got.lanes, false, `${label}: never half-kept`);
   }
   assert.strictEqual(Object.keys(normalizeRunnerLanes(nine).lanes).length, 8);
-  assert.deepStrictEqual(normalizeTestRunner({ peer: 'runner-1', runMs: 36 * MIN, lanes: { bad: { argv: [], runMs: 0 } } }), { peer: 'runner-1', hands: 'off', gate: 'off', runMs: 36 * MIN });
-  assert.strictEqual(normalizeTestRunner({ peer: 'runner-1', runMs: 37 * MIN }).runMs, undefined, 'the ordinary run: maximum stays 36');
+  assert.deepStrictEqual(normalizeTestRunner({ peer: 'runner-1', runMs: 90 * MIN, lanes: { bad: { argv: [], runMs: 0 } } }), { peer: 'runner-1', hands: 'off', gate: 'off', runMs: 90 * MIN });
+  assert.strictEqual(normalizeTestRunner({ peer: 'runner-1', runMs: 91 * MIN }).runMs, undefined, 'the ordinary run: maximum is 90');
 });
 
 const HOST_REFUSALS = [
