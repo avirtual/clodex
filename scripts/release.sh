@@ -116,7 +116,7 @@ run node scripts/electron-smoke.js || die "electron smoke failed — wire/ uses 
 # so shipped v5.5.0 with a renderer that threw on load and drew nothing. This
 # step is the only one that opens a window.
 step "Renderer smoke (index.html startup and menu dialogs)"
-run node scripts/renderer-smoke.js || die "renderer smoke failed — the renderer throws on startup, never renders the sidebar, or a menu dialog fails on open, or a dated time does not fit its row"
+run node scripts/renderer-smoke.js || die "renderer smoke failed — the renderer throws on startup, never renders the sidebar, or a menu dialog fails on open, or a dated time or a head row's last control does not fit its row"
 
 step "Inspector probe (SIGUSR1 and --inspect against main.js)"
 run node scripts/inspector-probe.js || die "inspector probe failed — another local process can open a debugger in the app's main process"

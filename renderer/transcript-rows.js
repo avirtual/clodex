@@ -776,6 +776,7 @@ function ticketBox(doc, rec, row, opened, att, ctx, lead) {
   const opens = ticketOpens(rec, message);
   const preview = opens ? previewSpan(doc, message.trim()) : el(doc, 'span', 'tr-box-preview');
   if (!opens) appendLinked(doc, preview, message.trim(), '', ctx);
+  if (!preview.title) preview.title = preview.textContent;
   head.appendChild(preview);
   box.appendChild(head);
   if (opens) {

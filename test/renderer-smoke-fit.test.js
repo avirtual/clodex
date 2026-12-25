@@ -113,7 +113,91 @@ test('a target that needs a cut title reports a title that is not cut', () => {
     return [name, scrollWidth, clientWidth, m.cut, fit.fitProblems(cutting, m, NOW)];
   });
   assert.deepStrictEqual(got, rows);
-  assert.deepStrictEqual(fit.fitCases(NOW).cases.flatMap((c) => c.targets).filter((x) => x.cuts).map((x) => [x.label, x.cuts]), [['ticket 4d', '.tr-box-preview'], ['ticket 400d', '.tr-box-preview']]);
+  assert.deepStrictEqual(fit.fitCases(NOW).cases.flatMap((c) => c.targets).filter((x) => x.cuts && x.time).map((x) => [x.label, x.cuts]), [['ticket 4d', '.tr-box-preview'], ['ticket 400d', '.tr-box-preview']]);
+});
+
+const held = { label: 'head', marker: 'x', row: '.row', control: '.close', cuts: '.name' };
+const holds = { found: true, text: '×', time: box(270, 290, 2, 22), row: box(0, 300, 0, 24), surface: box(0, 320, 0, 200), near: { name: 'name', box: box(100, 264, 4, 18) }, lineHeight: 15, lineTops: [4], overflow: 0, clamped: null, cut: true };
+
+test('fitProblems holds a last control to its row and its pane, and asks it for no date', () => {
+  const rows = [
+    ['inside both', {}, []],
+    ['past the row, inside the pane', { time: box(290, 310, 2, 22) }, ['runs 10px past the right edge of its row']],
+    ['inside the row, past the pane', { surface: box(0, 280, 0, 200) }, ['runs 10px past the right edge of its pane']],
+    ['wholly outside both', { time: box(400, 420, 2, 22), cut: false }, ['runs 120px past the right edge of its row', 'runs 100px past the right edge of its pane']],
+    ['left of both', { time: box(-12, 8, 2, 22), near: null }, ['starts 12px left of its row', 'starts 12px left of its pane']],
+    ['below the pane', { surface: box(0, 320, 0, 15) }, ['runs 7px below its pane']],
+    ['above the pane', { surface: box(0, 320, 6, 200) }, ['starts 4px above its pane']],
+    ['inside the tolerance', { time: box(280.4, 300.4, 2, 22) }, []],
+    ['under its neighbour', { near: { name: 'name', box: box(100, 275, 4, 18) } }, ['overlaps its neighbour name by 5x14px']],
+    ['the name is short', { cut: false }, ['its row does not cut .name, so the case does not test a cut title']],
+    ['zero box', { time: box(0, 0, 0, 0) }, ['has a zero-size box (x 0..0 y 0..0), text "×"']],
+  ];
+  assert.deepStrictEqual(rows.map(([name, m]) => [name, fit.fitProblems(held, { ...holds, ...m }, NOW)]), rows.map(([name, , want]) => [name, want]));
+  assert.deepStrictEqual(fit.fitProblems(held, { found: false, rowFound: true }, NOW), ['not found (its row has no .close)']);
+  assert.deepStrictEqual([fit.targetNoun(held), fit.targetNoun(target)], ['last control .close', 'time']);
+  assert.strictEqual(fit.fitDetail(holds, fit.targetNoun(held)), 'text "×"; last control .close x 270..290 y 2..22; row x 0..300 y 0..24; pane x 0..320 y 0..200; neighbour name x 100..264 y 4..18; last control .close 20px high; text line tops 4; line height 15px');
+});
+
+test('measureFit measures the control, its row and its pane as three nodes', () => {
+  const control = { textContent: '×', className: 'close', scrollWidth: 20, clientWidth: 20, getBoundingClientRect: () => box(400, 420, 2, 22) };
+  const name = { className: 'name', scrollWidth: 380, clientWidth: 380, getBoundingClientRect: () => box(14, 394, 4, 18) };
+  control.previousElementSibling = name;
+  const row = { textContent: 'x×', querySelector: (s) => ({ '.close': control, '.name': name })[s] || null, getBoundingClientRect: () => box(0, 300, 0, 24) };
+  const pane = { getBoundingClientRect: () => box(0, 320, 0, 200) };
+  const doc = {
+    querySelector: (s) => ({ '.pane': pane })[s] || null,
+    querySelectorAll: (s) => ({ '.row': [row] })[s] || [],
+    createRange: () => ({ selectNodeContents() {}, getClientRects: () => [box(405, 415, 4, 19)] }),
+  };
+  const m = fit.measureFit(doc, () => ({ lineHeight: '15px', fontSize: '15px' }), '.pane', [held]);
+  assert.deepStrictEqual(m, {
+    width: 320,
+    targets: [{
+      found: true, text: '×', time: box(400, 420, 2, 22), row: box(0, 300, 0, 24), surface: box(0, 320, 0, 200),
+      near: { name: 'name', box: box(14, 394, 4, 18) }, lineHeight: 15, lineTops: [4], overflow: 0, clamped: null, cut: false,
+    }],
+  });
+  assert.deepStrictEqual(fit.fitProblems(held, m.targets[0], NOW), ['runs 120px past the right edge of its row', 'runs 100px past the right edge of its pane']);
+});
+
+test('the side pane case names the real head, whose last child is its control', () => {
+  const c = fit.fitCases(NOW).cases.find((x) => x.open === 'sidePane');
+  assert.deepStrictEqual([c.surface, c.resize, c.narrow, c.targets.length], ['#side-pane', '#dock', '320px', 1]);
+  const [t] = c.targets;
+  assert.deepStrictEqual([t.row, t.control, t.cuts, t.marker], ['#side-pane-head', '#side-pane-close', '#side-pane-seat', c.seat]);
+  assert.strictEqual(c.seat.length, 64);
+  assert.match(c.seat, /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/);
+  const head = /<div id="side-pane-head">([\s\S]*?)\n {10}<\/div>/.exec(read('renderer/index.html'));
+  assert.deepStrictEqual([...head[1].matchAll(/ id="([^"]+)"/g)].map((m) => m[1]), ['side-pane-tabs', 'side-pane-seat', 'side-pane-close']);
+});
+
+test('the selection case finds its head in the rows the real popover makes', async (t) => {
+  const f = fit.fitCases(NOW);
+  const c = f.cases.find((x) => x.open === 'selection');
+  const el = () => ({
+    dataset: {}, style: {}, textContent: '', innerHTML: '', offsetWidth: 460, offsetHeight: 90,
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    getBoundingClientRect: () => box(0, 20), addEventListener() {}, contains: () => false,
+  });
+  const ids = Object.fromEntries(['selection-popover', 'selection-popover-name', 'selection-popover-body', 'drawer-clipboard', 'drawer-clipboard-count', 'selection-popover-close'].map((id) => [id, el()]));
+  const saved = { document: globalThis.document, window: globalThis.window };
+  t.after(() => Object.assign(globalThis, saved));
+  globalThis.document = { getElementById: (id) => ids[id], addEventListener() {}, createElement: () => ({ set textContent(v) { this.innerHTML = String(v); } }) };
+  globalThis.window = { innerWidth: 1400, api: { drawerInspectSelection: async () => f.selection } };
+  await require('../renderer/popovers/selection-popover').initSelectionPopover({ getActiveSession: () => 'smoke-seat' }).openSelectionPopover();
+  const heads = [...ids['selection-popover-body'].innerHTML.matchAll(/<div class="sel-head"><span class="sel-title"[^>]*>([^<]*)<\/span><span class="sel-meta">([^<]*)<\/span><\/div>/g)].map((m) => [m[1], m[2]]);
+  assert.deepStrictEqual(heads, [[c.targets[0].marker, '2m left · turn start']]);
+  assert.match(c.targets[0].marker, /^[a-z0-9]{64}$/);
+  assert.deepStrictEqual([c.surface, c.targets[0].row, c.targets[0].control, c.targets[0].cuts], ['#selection-popover', '#selection-popover .sel-head', '.sel-meta', '.sel-title']);
+});
+
+test('the smoke has an opener for every case', () => {
+  const smoke = read('scripts/renderer-smoke.js');
+  const start = smoke.indexOf('const FIT_OPENERS = {');
+  const openers = [...smoke.slice(start, smoke.indexOf('\n};', start)).matchAll(/^ {2}(\w+): \{$/gm)].map((m) => m[1]);
+  assert.deepStrictEqual(openers, ['inbox', 'transcript', 'sidePane', 'selection', 'assistant']);
+  assert.deepStrictEqual([...new Set(fit.fitCases(NOW).cases.map((c) => c.open))], openers);
 });
 
 function select(root, selector) {
@@ -243,7 +327,7 @@ test('every surface and case has its own safe file name', () => {
   const { SURFACES } = require('../scripts/renderer-smoke.js');
   const names = [...SURFACES.map((s) => s.name), ...fit.fitCases(NOW).cases.flatMap((c) => [`${c.name} default`, `${c.name} narrow`])];
   const files = names.map(fit.shotFile);
-  assert.strictEqual(files.length, 23);
+  assert.strictEqual(files.length, 27);
   assert.strictEqual(new Set(files).size, files.length);
   for (const f of files) assert.match(f, /^[a-z0-9-]+\.png$/);
   assert.strictEqual(fit.shotFile('../../Etc/x y'), 'etc-x-y.png');
@@ -262,4 +346,10 @@ test('writeShot overwrites a file, never writes through a link out of the direct
   assert.strictEqual(fs.readFileSync(path.join(base, 'outside'), 'utf8'), 'keep');
   assert.throws(() => fit.writeShot(dir, 'Peers', Buffer.alloc(0)), /capture is empty/);
   assert.deepStrictEqual(fs.readdirSync(dir), ['help.png']);
+});
+
+test('the two names that give way in a head row are cut, not painted over its last control', () => {
+  const css = read('renderer/styles.css');
+  assert.match(css, /^#side-pane-seat \{ flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; .*white-space: nowrap; \}$/m);
+  assert.match(css, /^\.sel-title \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; /m);
 });

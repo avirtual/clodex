@@ -327,3 +327,13 @@ for (const [sent, blobType] of [
     assert.deepStrictEqual(blobs.map((b) => b.type), [blobType]);
   });
 }
+
+test('side pane head: another seat\'s name is shown with the full name as its title', async () => {
+  const t = setup();
+  t.switchTo('A');
+  const seat = 'B'.repeat(64);
+  t.sp.open(seat, { kind: 'file', path: '/w/a.js' });
+  await flush();
+  const seatEl = t.ids['side-pane-seat'];
+  assert.deepStrictEqual([seatEl.hidden, seatEl.textContent, seatEl.title], [false, seat, seat]);
+});

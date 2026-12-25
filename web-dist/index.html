@@ -3430,7 +3430,11 @@ body.drawer-dragging #work-row {
   overflow-x: auto;
 }
 #side-pane-seat {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 10px;
   color: var(--text-dim);
   white-space: nowrap;
@@ -6684,6 +6688,10 @@ body.drawer-dragging {
   font-size: 11px;
 }
 .sel-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text);
   font-weight: 600;
 }
@@ -40031,6 +40039,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const opens = ticketOpens(rec, message);
         const preview = opens ? previewSpan(doc, message.trim()) : el(doc, "span", "tr-box-preview");
         if (!opens) appendLinked(doc, preview, message.trim(), "", ctx);
+        if (!preview.title) preview.title = preview.textContent;
         head.appendChild(preview);
         box.appendChild(head);
         if (opens) {
@@ -50942,6 +50951,7 @@ ${m.body}`;
           const view = stripState(set);
           strip.dataset.count = String(view.count);
           seatEl.textContent = shownSeat;
+          seatEl.title = shownSeat;
           seatEl.hidden = shownSeat === getActiveSession();
           const nodes = set.tabs.map((t, i) => {
             const tabEl = doc.createElement("div");
@@ -51870,7 +51880,7 @@ ${m.body}`;
           const { rows, note } = buildRows(data);
           if (!rows.length) return `<div class="sel-empty">${esc(note)}</div>`;
           return rows.map((r) => {
-            const head = r.title || r.meta ? `<div class="sel-head"><span class="sel-title">${esc(r.title)}</span><span class="sel-meta">${esc(r.meta)}</span></div>` : "";
+            const head = r.title || r.meta ? `<div class="sel-head"><span class="sel-title" title="${esc(r.title)}">${esc(r.title)}</span><span class="sel-meta">${esc(r.meta)}</span></div>` : "";
             const text = r.text ? `<div class="sel-text">${esc(r.text)}</div>` : "";
             const n = r.note ? `<div class="sel-note${r.warn ? " warn" : ""}">${esc(r.note)}</div>` : "";
             return `<div class="sel-row sel-kind-${esc(r.kind)}">${head}${text}${n}</div>`;

@@ -58,6 +58,7 @@ function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFile
     const view = stripState(set);
     strip.dataset.count = String(view.count);
     seatEl.textContent = shownSeat;
+    seatEl.title = shownSeat;
     seatEl.hidden = shownSeat === getActiveSession();
     const nodes = set.tabs.map((t, i) => {
       const tabEl = doc.createElement('div');

@@ -1115,7 +1115,18 @@ test('a clipped head preview carries the full first line as its title; an unclip
   assert.deepStrictEqual(['i1', 'r1', 'r2'].map(title), ['x'.repeat(300), 'z'.repeat(130), '']);
 });
 
-test('a hidden ticket row stays hidden: the ticket layout applies display only when the row is not tr-hidden', () => {
+test('a ticket row always carries its title line in full, whether or not it opens', () => {
+  const m = mount();
+  const ticketRec = (id, text) => ({ id, kind: 'inbound', ts: null, turn: 1, from: 'clodex-team', ticket: { id: 't7', tag: null }, text: `[ticket t7] ${text}` });
+  m.render([ticketRec('one', 'a single line'), ticketRec('more', 'the first line\nthe rest'), ticketRec('long', 'y'.repeat(130))]);
+  const got = ['one', 'more', 'long'].map((id) => {
+    const kids = boxHeadOf(boxOf(m, id)).childNodes;
+    return [kids.find((n) => n.className === 'tr-box-preview').title, kids.some((n) => n.className === 'tr-box-chevron')];
+  });
+  assert.deepStrictEqual(got, [['a single line', false], ['the first line', true], ['y'.repeat(130), true]]);
+});
+
+test('a hidden ticket row stays hidden:the ticket layout applies display only when the row is not tr-hidden', () => {
   const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'styles.css'), 'utf8');
   assert.match(css, /^\.tr-ticket:not\(\.tr-hidden\) \{[^}]*display: flex/m);
   assert.doesNotMatch(css, /^\.tr-ticket \{[^}]*display:/m);

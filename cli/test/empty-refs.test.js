@@ -56,9 +56,9 @@ const BRANCH = (v) => `--branch needs a branch name — "${v}" is empty`;
 const SET_REPO = (v) => `--set image.repository needs a repository — "${v}" is empty`;
 
 const DIGEST = `sha256:${'a'.repeat(64)}`;
-const BARE_DIGEST = `--image is missing its repository on the helm flavor (repo@sha256:…) — "@sha256:${'a'.repeat(64)}" names no repository`;
-const TAG_ONLY = `--image is missing its repository on the helm flavor (repo@sha256:…) — ":1.2.3" names no repository`;
-const BLANK_DIGEST = `--image is missing its repository on the helm flavor (repo@sha256:…) — " @sha256:${'a'.repeat(64)}" names no repository`;
+const BARE_DIGEST = `--image is missing its repository on the helm flavor (repo:tag or repo@sha256:…) — "@sha256:${'a'.repeat(64)}" names no repository`;
+const TAG_ONLY = `--image is missing its repository on the helm flavor (repo:tag or repo@sha256:…) — ":1.2.3" names no repository`;
+const BLANK_DIGEST = `--image is missing its repository on the helm flavor (repo:tag or repo@sha256:…) — " @sha256:${'a'.repeat(64)}" names no repository`;
 
 const ROWS = [
   [DOCKER, ['--tag', ''], TAG('')],

@@ -31,7 +31,7 @@ function initSelectionPopover({ getActiveSession }) {
     if (!rows.length) return `<div class="sel-empty">${esc(note)}</div>`;
     return rows.map((r) => {
       const head = (r.title || r.meta)
-        ? `<div class="sel-head"><span class="sel-title">${esc(r.title)}</span><span class="sel-meta">${esc(r.meta)}</span></div>`
+        ? `<div class="sel-head"><span class="sel-title" title="${esc(r.title)}">${esc(r.title)}</span><span class="sel-meta">${esc(r.meta)}</span></div>`
         : '';
       const text = r.text ? `<div class="sel-text">${esc(r.text)}</div>` : '';
       const n = r.note ? `<div class="sel-note${r.warn ? ' warn' : ''}">${esc(r.note)}</div>` : '';
