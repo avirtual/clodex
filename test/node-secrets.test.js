@@ -143,6 +143,7 @@ const SPAWNERS = [
   'git-worktree.js',
   'headless-lock.js',
   'headless-main.js',
+  'host-folder-lock.js',
   'main.js',
   'operator-assistant-backend-plan.js',
   'operator-assistant-proc-claude.js',

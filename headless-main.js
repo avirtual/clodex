@@ -8,8 +8,8 @@ require('./inspector-guard').installInspectorGuard();
 // deliberately NO app-menus/tray and NO windows
 // — those are Electron-frontend concerns the engine does not need to run.
 //
-// Exit codes: 0 = clean SIGTERM/SIGINT teardown · 1 = another headless instance
-// already holds the pidfile · 64 = restart requested — a supervisor does the
+// Exit codes: 0 = clean SIGTERM/SIGINT teardown · 1 = refused (pidfile held, a folder
+// another Clodex holds or whose ownership cannot be established, or ownership lost) · 64 = restart requested — a supervisor does the
 // relaunch; see docs/notes/headless-restart.md for who may ask for one.
 //
 // node-pty ABI caveat: the dev checkout's node-pty is built against Electron's
@@ -82,6 +82,22 @@ try { takeNodeSecrets(process.env, { log }); } catch (e) {
   log.error('startup', `refusing to start without a token this node was told to use: ${e.message}`);
   process.exit(1);
 }
+
+const { takeHostFolders, refusalLine, heldLine, UNKNOWN_ADVICE } = require('./host-folder-lock');
+const hostFolders = takeHostFolders({
+  userDataPath, home: REGISTRY_DIR, kind: 'headless', version: require('./package.json').version, log,
+  timeoutMs: parseInt(process.env.CLODEX_HOST_LOCK_WAIT_MS || '', 10) || undefined,
+  onLost: (answer) => {
+    log.error('startup', `folder ownership lost: ${refusalLine(answer)}`);
+    process.exit(1);
+  },
+});
+if (!hostFolders.ok) {
+  log.error('startup', refusalLine(hostFolders));
+  if (hostFolders.why === 'unknown') log.error('startup', UNKNOWN_ADVICE);
+  process.exit(1);
+}
+if (!hostFolders.degraded) log.info('startup', heldLine({ userDataPath, home: REGISTRY_DIR }));
 
 // ── Login-shell PATH ── a service launcher (systemd, docker) inherits a minimal
 // PATH, so `claude`/`codex` from ~/.local/bin aren't resolvable. Always run
