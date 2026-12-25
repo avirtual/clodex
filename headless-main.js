@@ -4,11 +4,11 @@ require('./inspector-guard').installInspectorGuard();
 // second host of engine.js (main.js being the Electron one). No Electron, no
 // Xvfb: for the Linux spokes / future k8s. It resolves userDataPath + the
 // electron seams (as log-only / real closures), stands the engine up, restores
-// the persisted sessions, and wires SIGTERM/SIGINT to a clean shutdown. There is
+// the persisted sessions, and wires SIGTERM/SIGINT/SIGHUP to a clean shutdown. There is
 // deliberately NO app-menus/tray and NO windows
 // — those are Electron-frontend concerns the engine does not need to run.
 //
-// Exit codes: 0 = clean SIGTERM/SIGINT teardown · 1 = refused (pidfile held, a folder
+// Exit codes: 0 = clean SIGTERM/SIGINT/SIGHUP teardown · 1 = refused (pidfile held, a folder
 // another Clodex holds or whose ownership cannot be established, or ownership lost) · 64 = restart requested — a supervisor does the
 // relaunch; see docs/notes/headless-restart.md for who may ask for one.
 //
@@ -285,7 +285,7 @@ if (Number.isInteger(webPort) && webPort > 0) {
   } catch (e) { log.error('app', `web host failed to start: ${e && e.message}`); }
 }
 
-// ── Signals ── SIGTERM/SIGINT → engine.shutdown() (kills PTYs, stops
+// ── Signals ── SIGTERM/SIGINT/SIGHUP → engine.shutdown() (kills PTYs, stops
 // remote/peer/tunnel + timers) → exit 0. Replaces the Electron before-quit.
 let terminating = false;
 function terminate(sig) {
@@ -303,3 +303,4 @@ function terminate(sig) {
 }
 process.on('SIGTERM', () => terminate('SIGTERM'));
 process.on('SIGINT', () => terminate('SIGINT'));
+process.on('SIGHUP', () => terminate('SIGHUP'));
