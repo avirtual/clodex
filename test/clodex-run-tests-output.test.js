@@ -8,7 +8,8 @@ const { spawn, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
-const { reducedWorkers } = require(SCRIPT);
+const { reducedWorkers, runtimeFor } = require(SCRIPT);
+const LABEL = runtimeFor({}).label;
 const GREEN = 'TOTALS: 1 pass, 0 fail, 1 tests\n';
 const WALL = /\(\d+m \d{2}s(?:, [^)]+)?\)/;
 
@@ -264,7 +265,7 @@ test('an unlocked run beside a live lock holder passes the flag and says so; no 
       return { argv, line: r.raw.replace(/\(\dm \d{2}s/, '(<WALL>') };
     };
     const leaf = path.basename(root);
-    const plain = { argv: ['--reporter=dot', 'test/x.test.js'], line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, node)` };
+    const plain = { argv: ['--reporter=dot', 'test/x.test.js'], line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, ${LABEL})` };
 
     assert.deepStrictEqual(run('test/x.test.js'), plain, 'no lock');
     lockPid(root, String(spawnSync(process.execPath, ['-e', ''], { timeout: 30000, killSignal: 'SIGKILL' }).pid));
@@ -272,11 +273,11 @@ test('an unlocked run beside a live lock holder passes the flag and says so; no 
     lockPid(root, String(process.pid));
     assert.deepStrictEqual(run('test/x.test.js'), {
       argv: ['--reporter=dot', '--test-concurrency=4', 'test/x.test.js'],
-      line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, node, 4 workers: suite lock held)`,
+      line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, ${LABEL}, 4 workers: suite lock held)`,
     });
     assert.deepStrictEqual(run('test/wirescope-env-gate.test.js'), {
       argv: ['--reporter=dot', 'test/wirescope-env-gate.test.js'],
-      line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, node)`,
+      line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, ${LABEL})`,
     }, 'locked run');
     const slow = runLocal(root, '{"files":["test/x.test.js"]}', { NODE_OPTIONS: `--require=${preload}`, STUB_SLOW: '1' });
     assert.ok(slow.digest.startsWith(`[${leaf}] named: 1 file: 1/1 green, 0 failing (4 workers: suite lock held) (<KEEP>) — SLOW GATE`), slow.digest);
