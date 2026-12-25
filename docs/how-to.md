@@ -354,6 +354,46 @@ clodexctl get sessions -o name | cut -d/ -f2 | xargs -n1 clodexctl logs
 
 Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 
+## Everyday jobs
+
+### Delete a team
+
+1. **Teams** menu ▸ **Delete Team…** ▸ the team (desktop and web page).
+2. Read the dialog `Delete team "<name>"?`: it names the folder being removed, the project that stays and any saved seats.
+3. Press **Delete**, or **Cancel** to keep the team.
+4. Deleted: the team's manifest, prompts and templates. Saved seats on the team become plain sessions.
+5. Kept: the project, ticket history, task artifacts and every seat's session record.
+6. A sandboxed team also loses its box, the box state and its peer entry.
+7. A team with live seats or tickets in flight is refused (`Team "<name>" is in use`): retire the seats, accept or cancel the tickets, then delete.
+8. A manifest that does not load: seats and tickets are not checked, and the dialog says what goes.
+
+### The Assistant (desktop only)
+
+1. Click **Assistant** above the session list, then **Enable**. It starts with **Acting** on **Dry**.
+2. Choose who pays: **Settings** ▸ **Backend** ▸ **API account** or **Claude plan** (scheduled checks are off on the plan).
+3. Add a member: **Members** tab ▸ type a **new member id** ▸ **Add member**.
+4. Give it a team: in that member's block, pick the team ▸ **Add team**.
+5. Turn it off: **Settings** ▸ **Turn off the Assistant** ▸ **Turn off**. Conversations and settings are kept.
+
+More: [operator-assistant.md](operator-assistant.md).
+
+### Put a seat back on an earlier conversation
+
+1. Select the seat, then **⚙ session ▾** ▸ **🕘 History…** (desktop and web page).
+2. Click a conversation and confirm. The seat restarts on it; the current one stays in the list.
+3. By session id instead: **+** (New Session) ▸ **Resume from session ID** (**Find…** helps pick one) ▸ **Create**.
+4. To branch and leave the original untouched, also tick **Fork instead of resume**.
+
+### Memories and reminders
+
+1. Turn the plugins on: **Plugins** menu ▸ **Manage Plugins…** ▸ tick **Memory Viewer** and **Reminders**.
+2. Memories: **◈ Memories** at the foot of the sidebar, then pick the agent.
+3. Edit: **✎** ▸ **Save**. Delete: **✕** and confirm (desktop only).
+4. Pin a directive: **+ directive**, tick **operator-pinned**, **Save**. **📌** pins or unpins an existing memory.
+5. Reminders: **⏲ Reminders** at the foot of the sidebar; **All Seats** shows every seat's.
+6. Add: choose the seat, type when and the text, then **+ reminder**.
+7. On a row, **Fire** delivers it now and **Cancel** removes it.
+
 ## Where next
 
 - [`docs/architecture.md`](architecture.md) — how the engine, the frontends and the wire fit together.
