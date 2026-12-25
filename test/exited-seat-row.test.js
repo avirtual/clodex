@@ -558,7 +558,7 @@ const OUTPUT_ROWS = [
   ['a 500-character line is cut', { text: 'x'.repeat(500) }, 'x'.repeat(200)],
   ['400 characters in all', { text: `${'a'.repeat(200)}\n${'b'.repeat(200)}\n${'c'.repeat(200)}` }, `${'b'.repeat(199)}\n${'c'.repeat(200)}`],
   ['carriage-return progress and a bell', { text: 'load 10%\rload 90%\rbad model\x07\r\n' }, 'bad model'],
-  ['other control characters', { text: 'a\x00b\x7fc\td\x9be' }, 'abc d'],
+  ['other control characters', { text: 'a\x00b\x7fc\td\x85e' }, 'abc de'],
   ['a signal with code 0', { exitCode: 0, signal: 9, text: 'boom' }, 'boom'],
   ['elapsed 9999', { elapsedMs: 9999, text: 'boom' }, 'boom'],
   ['elapsed 10000', { elapsedMs: 10000, text: 'boom' }, null],
