@@ -158,6 +158,7 @@ const QUESTION_ROWS = [
   ['added folder trust', ADDED_SCREEN, { kind: 'added-folder-trust', path: '/home/bogdan/msgs' }],
   ['the bypass question painted after an answered folder trust', TRUST_SCREEN + BYPASS_SCREEN, BYPASS],
   ['folder trust painted after an answered API key question', API_KEY_SCREEN + TRUST_SCREEN, { kind: 'folder-trust', path: '/home/bogdan/proj' }],
+  ['folder trust painted after an answered imports question', IMPORTS_SCREEN + TRUST_SCREEN, { kind: 'folder-trust', path: '/home/bogdan/proj' }],
   ['the imports question painted after an answered API key question', API_KEY_SCREEN + IMPORTS_SCREEN, IMPORTS],
   ['a normal composer', `▗ ▗   ▖ ▖  Claude Code v2.1.358${COMPOSER}`, null],
   ['the bypass question answered, composer below', BYPASS_SCREEN + COMPOSER, null],
