@@ -436,7 +436,7 @@ async function checkDatedTimes(win) {
     await opener.close(win);
     openSurface = null;
   }
-  if (failures.length === before) console.log(`ok   dated times checked in ${Date.now() - startedAt}ms`);
+  console.log(`${failures.length === before ? 'ok  ' : 'info'} dated times checked in ${Date.now() - startedAt}ms`);
 }
 
 async function openSurfaces(win) {

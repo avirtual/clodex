@@ -17,7 +17,7 @@ const NOW = new Date(2026, 11, 25, 14, 5).getTime();
 const box = (left, right, top = 0, bottom = 14) => ({ left, right, top, bottom, width: right - left, height: bottom - top });
 
 const target = { label: 'x', marker: 'x', ts: NOW - 4 * 86400000, row: '.row', time: '.time', part: '^(.*)$' };
-const fits = { found: true, text: '21 Dec 14:05', time: box(200, 260), row: box(0, 300), near: { name: 'near', box: box(0, 200) }, lineHeight: 14, clamped: null };
+const fits = { found: true, text: '21 Dec 14:05', time: box(200, 260), row: box(0, 300), near: { name: 'near', box: box(0, 200) }, lineHeight: 14, lineTops: [0], clamped: null };
 
 test('fitProblems passes a time that fits and names each way it does not', () => {
   assert.deepStrictEqual(fit.fitProblems(target, fits, NOW), []);
@@ -27,7 +27,10 @@ test('fitProblems passes a time that fits and names each way it does not', () =>
     ['past the right edge', { row: box(0, 250) }, ['runs 10px past the right edge of its row']],
     ['inside the tolerance', { row: box(0, 259.6) }, []],
     ['left of the row', { row: box(210, 300) }, ['starts 10px left of its row']],
-    ['two lines', { time: box(200, 260, 0, 28) }, ['is 28px high, more than one line of 14px']],
+    ['a 30.8px box, one text line', { time: { left: 200, right: 260, top: 82, bottom: 112.8, width: 60, height: 30.8 }, lineHeight: 15.4, lineTops: [82] }, []],
+    ['a 30.8px box, two text lines', { time: { left: 200, right: 260, top: 82, bottom: 112.8, width: 60, height: 30.8 }, lineHeight: 15.4, lineTops: [82, 97.4] }, ['is not on one line: its text wraps onto 2 lines']],
+    ['a 15.4px box, one text line', { time: { left: 200, right: 260, top: 82, bottom: 97.4, width: 60, height: 15.4 }, lineHeight: 15.4, lineTops: [82] }, []],
+    ['no text rectangle', { lineTops: [] }, ['has no text on screen: no text rectangle in its box (x 200..260 y 0..14), text "21 Dec 14:05"']],
     ['over its neighbour', { near: { name: 'tr-head-text', box: box(0, 230) } }, ['overlaps its neighbour tr-head-text by 30x14px']],
     ['neighbour on the line above', { near: { name: 'from', box: box(0, 230, -14, 0) } }, []],
     ['first in its row', { near: null }, []],
@@ -50,7 +53,31 @@ test('the expected form follows the two dates: four days ago is in another year 
 });
 
 test('fitDetail carries the text and every measured box', () => {
-  assert.strictEqual(fit.fitDetail(fits), 'text "21 Dec 14:05"; time x 200..260 y 0..14; row x 0..300 y 0..14; neighbour near x 0..200 y 0..14; line height 14px');
+  assert.strictEqual(fit.fitDetail(fits), 'text "21 Dec 14:05"; time x 200..260 y 0..14; row x 0..300 y 0..14; neighbour near x 0..200 y 0..14; time 14px high; text line tops 0; line height 14px');
+  assert.match(fit.fitDetail({ ...fits, lineTops: [82, 97.4] }), /; text line tops 82, 97\.4; /);
+});
+
+test('measureFit counts the lines of the text, not the height of its box', () => {
+  const at = (top, left = 0, width = 30, height = 13) => ({ left, top, width, height });
+  const rows = [
+    ['one rectangle', [at(82)], [82], true],
+    ['two pieces on one line', [at(82), at(84, 30)], [82], true],
+    ['two lines', [at(82), at(97.4)], [82, 97.4], true],
+    ['two lines, the last first', [at(97.4), at(82)], [82, 97.4], true],
+    ['three lines', [at(82), at(97.4), at(112.8)], [82, 97.4, 112.8], true],
+    ['an empty rectangle', [at(82), at(97.4, 0, 0)], [82], true],
+    ['none', [], [], false],
+  ];
+  const got = rows.map(([name, rects]) => {
+    const time = { textContent: '21 Dec 15:19', className: 'time', getBoundingClientRect: () => box(242, 308.4, 82, 112.8) };
+    const row = { textContent: 'x 21 Dec 15:19', querySelector: () => time, getBoundingClientRect: () => box(242, 578, 82, 112.8) };
+    let picked = null;
+    const createRange = () => ({ selectNodeContents: (n) => { picked = n; }, getClientRects: () => (picked === time ? rects : []) });
+    const doc = { querySelector: () => row, querySelectorAll: () => [row], createRange };
+    const m = fit.measureFit(doc, () => ({ lineHeight: '15.4px', fontSize: '11px' }), '.surface', [target]);
+    return [name, rects, m.targets[0].lineTops, fit.measuredAll(m)];
+  });
+  assert.deepStrictEqual(got, rows);
 });
 
 function select(root, selector) {
@@ -75,7 +102,7 @@ function measure(root, c) {
     kids.forEach((k, i) => { k.previousElementSibling = kids[i - 1] || null; k.nextElementSibling = kids[i + 1] || null; arm(k); });
   };
   arm(root);
-  const doc = { querySelector: (s) => select(root, s)[0] || null, querySelectorAll: (s) => select(root, s) };
+  const doc = { querySelector: (s) => select(root, s)[0] || null, querySelectorAll: (s) => select(root, s), createRange: () => ({ selectNodeContents() {}, getClientRects: () => [box(0, 10)] }) };
   return fit.measureFit(doc, () => ({ lineHeight: 'normal', fontSize: '10px' }), c.surface, c.targets);
 }
 

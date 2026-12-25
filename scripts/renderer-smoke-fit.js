@@ -10,7 +10,6 @@ const AGES = [['4d', 4], ['400d', 400]];
 const WINDOW_MIN_PX = 600;
 const NARROW_PX = WINDOW_MIN_PX - SIDEBAR_WIDTH_DEFAULT;
 const TOLERANCE_PX = 0.5;
-const ONE_LINE_RATIO = 1.6;
 const TIME_FORMS = {
   day: /^\d{1,2} [A-Z][a-z]{2} \d{2}:\d{2}$/,
   year: /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}$/,
@@ -75,6 +74,12 @@ function measureFit(doc, styleOf, surface, targets) {
     const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
     return { left, right, top, bottom, width, height };
   };
+  const textLineTops = (node, lineHeight) => {
+    const range = doc.createRange();
+    range.selectNodeContents(node);
+    const tops = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0).map((r) => r.top).sort((a, b) => a - b);
+    return tops.reduce((lines, top) => (lines.length && top - lines[lines.length - 1] <= lineHeight / 2 ? lines : [...lines, top]), []);
+  };
   const root = doc.querySelector(surface);
   return {
     width: root ? boxOf(root).width : 0,
@@ -84,6 +89,7 @@ function measureFit(doc, styleOf, surface, targets) {
       if (!time) return { found: false, rowFound: Boolean(row) };
       const near = time.previousElementSibling || time.nextElementSibling;
       const style = styleOf(time);
+      const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
       const clamp = t.clamps ? row.querySelector(t.clamps) : null;
       return {
         found: true,
@@ -91,7 +97,8 @@ function measureFit(doc, styleOf, surface, targets) {
         time: boxOf(time),
         row: boxOf(row),
         near: near ? { name: near.className || near.tagName, box: boxOf(near) } : null,
-        lineHeight: parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2,
+        lineHeight,
+        lineTops: textLineTops(time, lineHeight),
         clamped: clamp ? clamp.scrollHeight > clamp.clientHeight : null,
       };
     }),
@@ -99,7 +106,7 @@ function measureFit(doc, styleOf, surface, targets) {
 }
 
 function measuredAll(m) {
-  return m.width > 0 && m.targets.length > 0 && m.targets.every((t) => t.found && t.time.width > 0 && t.time.height > 0);
+  return m.width > 0 && m.targets.length > 0 && m.targets.every((t) => t.found && t.time.width > 0 && t.time.height > 0 && t.lineTops.length > 0);
 }
 
 const px = (n) => String(Math.round(n * 10) / 10);
@@ -108,13 +115,14 @@ const boxText = (b) => `x ${px(b.left)}..${px(b.right)} y ${px(b.top)}..${px(b.b
 function fitProblems(target, m, now) {
   if (!m.found) return [`not found (${m.rowFound ? `its row has no ${target.time}` : `no ${target.row} holds "${target.marker}"`})`];
   if (!(m.time.width > 0 && m.time.height > 0)) return [`has a zero-size box (${boxText(m.time)}), text "${m.text}"`];
+  if (!m.lineTops.length) return [`has no text on screen: no text rectangle in its box (${boxText(m.time)}), text "${m.text}"`];
   const out = [];
   const form = timeForm(target.ts, now);
   const dated = new RegExp(target.part).exec(m.text);
   if (!dated || !TIME_FORMS[form].test(dated[1])) out.push(`text "${m.text}" does not carry the ${form === 'year' ? 'D Mon YYYY HH:MM' : 'D Mon HH:MM'} form`);
   if (m.time.right > m.row.right + TOLERANCE_PX) out.push(`runs ${px(m.time.right - m.row.right)}px past the right edge of its row`);
   if (m.time.left < m.row.left - TOLERANCE_PX) out.push(`starts ${px(m.row.left - m.time.left)}px left of its row`);
-  if (!(m.time.height < m.lineHeight * ONE_LINE_RATIO)) out.push(`is ${px(m.time.height)}px high, more than one line of ${px(m.lineHeight)}px`);
+  if (m.lineTops.length !== 1) out.push(`is not on one line: its text wraps onto ${m.lineTops.length} lines`);
   if (m.near) {
     const over = Math.min(m.time.right, m.near.box.right) - Math.max(m.time.left, m.near.box.left);
     const down = Math.min(m.time.bottom, m.near.box.bottom) - Math.max(m.time.top, m.near.box.top);
@@ -126,7 +134,7 @@ function fitProblems(target, m, now) {
 
 function fitDetail(m) {
   if (!m.found) return '';
-  return `text "${m.text}"; time ${boxText(m.time)}; row ${boxText(m.row)}; ${m.near ? `neighbour ${m.near.name} ${boxText(m.near.box)}` : 'no neighbour'}; line height ${px(m.lineHeight)}px`;
+  return `text "${m.text}"; time ${boxText(m.time)}; row ${boxText(m.row)}; ${m.near ? `neighbour ${m.near.name} ${boxText(m.near.box)}` : 'no neighbour'}; time ${px(m.time.height)}px high; text line tops ${m.lineTops.map(px).join(', ') || 'none'}; line height ${px(m.lineHeight)}px`;
 }
 
 function shotsArg(argv) {
