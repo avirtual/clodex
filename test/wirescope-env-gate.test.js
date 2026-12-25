@@ -267,7 +267,7 @@ test('pidfile: an ABSENT pid is neither warned about nor discarded', () => {
     'an absent pid is not corruption — the record must be left alone');
 });
 
-const PROXY_ARGS = '/venv/bin/python -m uvicorn logproxy:app --host 127.0.0.1 --port 7800';
+const PROXY_ARGS = '/venv/bin/python -m uvicorn logproxy:app --host 127.0.0.1 --port 7800 --no-access-log';
 
 function identitySup(t, rec, { identity, cmdline, usable }) {
   const { sup, logs } = makeSup(ROUTED, { processIdentity: identity, processCmdline: cmdline, usableIdentity: usable });

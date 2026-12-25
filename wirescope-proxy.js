@@ -41,19 +41,34 @@ function authRefreshView(proxyBlock, { env = process.env } = {}) {
 }
 
 let endpointToken = null;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+function endpointKey(url) {
+  const u = new URL(url);
+  const port = u.port || (u.protocol === 'https:' ? '443' : '80');
+  const host = LOOPBACK_HOSTS.has(u.hostname) ? 'loopback' : u.hostname;
+  return `${u.protocol}//${host}:${port}`;
+}
 
 function endpointAuthFor(url) {
   if (!endpointToken) return null;
-  let origin;
-  try { origin = new URL(url).origin; } catch { return null; }
-  return origin === endpointToken.origin ? `Bearer ${endpointToken.token}` : null;
+  let key;
+  try { key = endpointKey(url); } catch { return null; }
+  return key === endpointToken.key ? `Bearer ${endpointToken.token}` : null;
+}
+
+function wirescopeHeaderAllowed(topUrl, requestUrl) {
+  if (!endpointAuthFor(requestUrl)) return false;
+  if (typeof topUrl !== 'string') return false;
+  return topUrl === '' || topUrl === 'about:blank' || !!endpointAuthFor(topUrl);
 }
 
 const ProxyClient = {
   setEndpointToken(base, token) {
-    endpointToken = (base && token) ? { origin: new URL(base).origin, token } : null;
+    endpointToken = (base && token) ? { key: endpointKey(base), token } : null;
   },
   endpointAuth(url) { return endpointAuthFor(url); },
+  headerAllowed(topUrl, requestUrl) { return wirescopeHeaderAllowed(topUrl, requestUrl); },
   endpointTokenUrl(url) {
     if (!endpointAuthFor(url)) return url;
     const u = new URL(url);

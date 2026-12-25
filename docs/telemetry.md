@@ -78,8 +78,8 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 - **Detect-first adoption**: if a wirescope already answers on the port,
   adopt it — never spawn a second (keeps a shared :7800 a single warmth
   ledger). Ours-vs-external is decided by pidfile.
-- The managed instance is spawned **detached + unref'd** — it deliberately
-  outlives the GUI so warmth/prefix caches survive app restarts. `killAll`
+- The managed instance is spawned **detached + unref'd** — it outlives the GUI
+  and is replaced once at the next launch (control-page token). `killAll`
   never touches it.
 - Source: explicit `wirescopeDir` wins (set-but-invalid is an error, not a
   silent fallback); otherwise the vendored snapshot (packaged outside asar
@@ -97,7 +97,11 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
   (`openWirescopeWindow`, main.js) adds the same header through its own
   session partition, a ⌘-click on a dashboard link to that origin opens the
   Clodex window instead of the browser, and the web view receives the link
-  with `?token=` (web-host `openWirescopeWindow`, authed connections only).
+  with `?token=` (web-host `openWirescopeWindow`, authed connections only);
+  uvicorn runs with `--no-access-log` so that query never reaches `uvicorn.log`.
+  The window attaches the header only when the page that made the request is
+  itself on the proxy's origin (`ProxyClient.headerAllowed`), so a foreign page
+  shown in that window cannot spend the token.
   A surviving managed instance from an earlier launch cannot know the new
   token, so it is restarted once at app start (the same latch); an external
   instance is left alone and gets no token.
@@ -115,7 +119,10 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 `proxyState`/`ctxPct`/`ctxTokens`/`filesState`/`filesUnseen` maps in
 renderer.js; peer telemetry merges **partial frames** (`{proxy}` on the
 poll, `{ctx}` on the side-channel, `{files:{count}}` for the badge) into
-the same maps under the peer key (peers-ui.js `onPeerTelemetry`).
+the same maps under the peer key (peers-ui.js `onPeerTelemetry`). `peerProxyView`
+passes a box's public dashboard base to viewers only while the local proxy is
+not token-armed; with the token a viewer cannot open those pages, so the link
+degrades to plain text.
 
 `renderProxyBar` renders model · ctx · turn/req · warmth · cost ·
 refusals · busts · wirescope-link segments, with staleness derived from
@@ -433,7 +440,7 @@ answer, not that the network dropped it.
 - Strip cap never retracts; strip intent reconciles every tick.
 - Autocompact requires wire-stamped `atPrompt`; the headroom band must stay
   TTL-relative.
-- The managed wirescope outlives the GUI; adopt, never double-spawn;
+- The managed wirescope outlives the GUI; adopt (ours: replace once at launch), never double-spawn;
   vendor-bump restart at most once per launch.
 - Nothing that reaches a peer carries capabilities, nor base/sessionId unless
   `CLODEX_WIRESCOPE_PUBLIC_URL` is set.

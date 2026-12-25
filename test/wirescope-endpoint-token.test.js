@@ -20,7 +20,7 @@ cp.spawn = (cmd, args, opts) => {
   return child;
 };
 
-const { createWirescopeSupervisor, CODEX_AUTH_FILE_ABSENT, ENDPOINT_TOKEN_BYTES } = require('../wirescope-supervisor');
+const { createWirescopeSupervisor, uvicornArgs, CODEX_AUTH_FILE_ABSENT, ENDPOINT_TOKEN_BYTES } = require('../wirescope-supervisor');
 const { ProxyClient } = require('../wirescope-proxy');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createMemoryStore } = require('../memory-store');
@@ -253,8 +253,73 @@ test('source: the web view gets a tokened dashboard url; an armed-origin ⌘-cli
   assert.ok(read('ipc-handlers.js').includes('if (ProxyClient.endpointAuth(url)) openWirescopeWindow(url);\n    else openExternal(url);'));
   const main = read('main.js');
   assert.ok(main.includes('session.fromPartition(WIRESCOPE_PARTITION).webRequest.onBeforeSendHeaders('));
-  assert.ok(main.includes('engine.ProxyClient.endpointAuth(details.url)'));
-  assert.ok(main.includes("openRemoteWindow('wirescope', url, { title: 'wirescope', backgroundColor, lockTitle: false, partition: WIRESCOPE_PARTITION });"));
+  assert.ok(main.includes('engine.ProxyClient.headerAllowed(top, details.url) ? engine.ProxyClient.endpointAuth(details.url) : null'));
+  assert.ok(main.includes("if (!(engine && engine.ProxyClient.endpointAuth(url))) { openRemoteWindow('wirescope:ext', url, opts); return; }"));
+  assert.ok(main.includes("openRemoteWindow('wirescope', url, { ...opts, partition: WIRESCOPE_PARTITION });"));
+});
+
+test('a localhost proxyUrl is the same managed proxy: the token armed at 127.0.0.1 is sent to it', async () => {
+  const p = await fakeProxy(TOKEN);
+  const port = new URL(p.base).port;
+  try {
+    ProxyClient.setEndpointToken(`http://127.0.0.1:${port}`, TOKEN);
+    assert.deepStrictEqual(await ProxyClient.status(`http://localhost:${port}`), { sessions: [], quota: null, authRefresh: null });
+    assert.deepStrictEqual(p.seen.at(-1), { method: 'GET', path: '/_status', auth: 'bearer' });
+    assert.strictEqual(await getStatus(ProxyClient.endpointTokenUrl(`http://localhost:${port}/_session?session=s1`)), 200);
+    assert.deepStrictEqual(p.seen.at(-1), { method: 'GET', path: '/_session', auth: 'query' });
+    assert.strictEqual(ProxyClient.endpointAuth(`http://[::1]:${port}/_status`), `Bearer ${TOKEN}`);
+    assert.strictEqual(ProxyClient.endpointAuth(`http://127.0.0.1:${Number(port) + 1}/_status`), null, 'another port is another proxy');
+    assert.strictEqual(ProxyClient.endpointAuth(`https://127.0.0.1:${port}/_status`), null, 'another protocol is another proxy');
+    assert.strictEqual(ProxyClient.endpointAuth(`http://host.docker.internal:${port}/_status`), null);
+  } finally {
+    ProxyClient.setEndpointToken(null, null);
+    await p.close();
+  }
+});
+
+const HEADER_ROWS = [
+  { what: 'first load (empty top) → armed url', top: '', url: 'http://127.0.0.1:7800/_session?session=s', allowed: true },
+  { what: 'about:blank top → armed url', top: 'about:blank', url: 'http://127.0.0.1:7800/_status', allowed: true },
+  { what: 'armed top → armed subresource', top: 'http://localhost:7800/_admin', url: 'http://127.0.0.1:7800/_ping?session=s&force=1', allowed: true },
+  { what: 'foreign top → armed url', top: 'http://localhost:7811/_session?session=s', url: 'http://127.0.0.1:7800/_ping?session=s&force=1', allowed: false },
+  { what: 'armed top → foreign url', top: 'http://127.0.0.1:7800/_admin', url: 'http://localhost:7811/_status', allowed: false },
+  { what: 'no webContents (null top) → armed url', top: null, url: 'http://127.0.0.1:7800/_status', allowed: false },
+  { what: 'first load → foreign url', top: '', url: 'https://example.com/x', allowed: false },
+];
+
+test('the wirescope window attaches the header only to an armed-origin request made from an armed-origin page', () => {
+  ProxyClient.setEndpointToken('http://127.0.0.1:7800', TOKEN);
+  try {
+    for (const row of HEADER_ROWS) {
+      assert.strictEqual(ProxyClient.headerAllowed(row.top, row.url), row.allowed, row.what);
+    }
+  } finally {
+    ProxyClient.setEndpointToken(null, null);
+  }
+  assert.strictEqual(ProxyClient.headerAllowed('', 'http://127.0.0.1:7800/_status'), false, 'nothing armed → never');
+});
+
+test('stop() and an external adoption disarm the token; an external tokened proxy is explained', async () => {
+  const { sup } = makeSup();
+  spawnOne(sup, 7802);
+  assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7802/_status'), `Bearer ${sup._endpointToken}`, 'ENTER: armed by the spawn');
+  sup.stop();
+  assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7802/_status'), null, 'stop() must disarm');
+
+  const probe = async () => ({ product: 'wirescope', version: 'v9', capabilities: { endpoint_token: true } });
+  const ext = makeSup({ probe }).sup;
+  ProxyClient.setEndpointToken('http://127.0.0.1:7800', TOKEN);
+  assert.deepStrictEqual(await ext.start(), { ok: true, state: 'external', adopted: true });
+  assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7800/_status'), null, 'an external proxy is never sent the token');
+  assert.strictEqual(ext.lastError, 'proxy on port 7800 needs a control-page token this Clodex does not hold — started by another Clodex or by hand');
+
+  const open = makeSup({ probe: async () => ({ product: 'wirescope', version: 'v9', capabilities: {} }) }).sup;
+  assert.deepStrictEqual(await open.start(), { ok: true, state: 'external', adopted: true });
+  assert.strictEqual(open.lastError, null, 'an open external proxy needs no explanation');
+});
+
+test('uvicorn runs without an access log, so a ?token= page open never lands in uvicorn.log', () => {
+  assert.deepStrictEqual(uvicornArgs(7800, {}), ['-m', 'uvicorn', 'logproxy:app', '--host', '127.0.0.1', '--port', '7800', '--no-access-log']);
 });
 
 test.after(() => { cp.spawn = realSpawn; });

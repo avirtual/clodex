@@ -1717,7 +1717,7 @@ function peerProxyView(p) {
     stripLevel: typeof p.stripLevel === 'number' ? p.stripLevel : 0,
     queries,
   };
-  const box = boxWirescopeView(p, process.env.CLODEX_WIRESCOPE_PUBLIC_URL);
+  const box = p.base && ProxyClient.endpointAuth(p.base) ? null : boxWirescopeView(p, process.env.CLODEX_WIRESCOPE_PUBLIC_URL);
   if (box) { view.base = box.base; view.sessionId = box.sessionId; }
   return view;
 }

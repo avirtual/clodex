@@ -308,3 +308,21 @@ test('t3145: a routed codex seat is pointed at the proxy without /v1, so a proxy
     assert.ok(!f.spawns[0].args.some((a) => /openai\/v1/.test(a)), 'the proxy strips /v1 only when it attaches a login, and it no longer has one');
   } finally { f.stop('cx'); }
 });
+
+test('t3145: the proxy control-page token armed in this process reaches no seat — not its argv, not its env', async () => {
+  const { ProxyClient: realClient } = require('../wirescope-proxy');
+  const TOKEN = 'f'.repeat(64);
+  realClient.setEndpointToken('http://127.0.0.1:65530', TOKEN);
+  const f = mkCodex({ proxyBase: 'http://127.0.0.1:65530' });
+  try {
+    await f.create('cx');
+    assert.strictEqual(realClient.endpointAuth('http://127.0.0.1:65530/_status'), `Bearer ${TOKEN}`, 'ENTER: the token was armed while the seat was built');
+    const { args, opts } = f.spawns[0];
+    assert.ok(!JSON.stringify(args).includes(TOKEN), 'argv');
+    assert.ok(!JSON.stringify(opts.env).includes(TOKEN), 'env values');
+    assert.deepStrictEqual(Object.keys(opts.env).filter((k) => /ENDPOINT_TOKEN/.test(k)), [], 'env keys');
+  } finally {
+    realClient.setEndpointToken(null, null);
+    f.stop('cx');
+  }
+});

@@ -185,14 +185,14 @@
 | `handle:proxy:report` | the proxy's report for a session | none | fetchProxyReport | unpinned |
 | `handle:proxy:bust` | asks the proxy to bust the session's cache | proxy session | fetchProxyBust | unpinned |
 | `handle:proxy:subagentFeed` | rows of one subagent's wire feed after the caller's seq, cursor advancing to the store head | seat subagentStore (read) | subagent-ring.feedSince | unpinned |
-| `handle:app:openExternal` | opens an http(s) url in the external browser; any other scheme is dropped | none | openExternal | unpinned |
+| `handle:app:openExternal` | opens an http(s) url in the external browser, except a url on the managed proxy's origin (`ProxyClient.endpointAuth`), which opens in the wirescope window so the control-page token never enters a browser url; any other scheme is dropped | none | openExternal, openWirescopeWindow, ProxyClient | test/wirescope-endpoint-token.test.js (source) |
 | `handle:app:openWirescope` | opens the wirescope window on a url | none | openWirescopeWindow | unpinned |
 | `handle:proxy:hold` | arms a proxy-side keep-warm hold, reporting armed vs skipped | proxy session | ProxyClient.hold, proxyPoller.snapshot | unpinned |
 | `handle:wire:hold` | arms, arms perpetually or disarms in-process keep-warm and persists the deadline or always flag | sessions.json holdUntil and keepWarmAlways | manager._holdKeeper.arm, persistence.setHoldUntil, persistence.setKeepWarmAlways | wire-hold-ipc.test.js keepwarm-restart-preserve.test.js preserve-census.test.js |
 | `handle:proxy:setStripLevel` | sets strip-thinking level 0-2 on the proxy after checking its capability, persisting it first | sessions.json stripLevel, agent defaults | ProxyClient.stripThinking, proxyPoller.noteStripAsserted | unpinned |
 
 ### Invariants
-- `handle:app:openExternal` opens only http or https urls, so a renderer cannot launch a file or custom-scheme handler through it.
+- `handle:app:openExternal` opens only http or https urls, so a renderer cannot launch a file or custom-scheme handler through it; a proxy-origin url is routed to the wirescope window for every caller (proxy bar, terminal and inbox links alike).
 - `handle:wire:hold` keeps holdUntil and keepWarmAlways mutually exclusive, clearing one whenever it writes the other.
 - `handle:proxy:hold` returns skipped separately from armed, so a declining 200 never reads as success.
 - `handle:session:draftOpen` answers false for an unknown name rather than erroring, since the focus decision must not turn a miss into a refusal.

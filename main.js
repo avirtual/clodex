@@ -577,14 +577,17 @@ function hookWirescopeAuth() {
   if (wirescopeAuthHooked) return;
   wirescopeAuthHooked = true;
   session.fromPartition(WIRESCOPE_PARTITION).webRequest.onBeforeSendHeaders((details, callback) => {
-    const auth = engine ? engine.ProxyClient.endpointAuth(details.url) : null;
+    const top = details.webContents && !details.webContents.isDestroyed() ? details.webContents.getURL() : null;
+    const auth = engine && engine.ProxyClient.headerAllowed(top, details.url) ? engine.ProxyClient.endpointAuth(details.url) : null;
     callback({ requestHeaders: auth ? { ...details.requestHeaders, Authorization: auth } : details.requestHeaders });
   });
 }
 
 function openWirescopeWindow(url, backgroundColor) {
+  const opts = { title: 'wirescope', backgroundColor, lockTitle: false };
+  if (!(engine && engine.ProxyClient.endpointAuth(url))) { openRemoteWindow('wirescope:ext', url, opts); return; }
   hookWirescopeAuth();
-  openRemoteWindow('wirescope', url, { title: 'wirescope', backgroundColor, lockTitle: false, partition: WIRESCOPE_PARTITION });
+  openRemoteWindow('wirescope', url, { ...opts, partition: WIRESCOPE_PARTITION });
 }
 
 function workspaceOfSender(e) {

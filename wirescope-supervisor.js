@@ -16,7 +16,7 @@ function wirescopeBindHost(env = process.env) {
   return env.CLODEX_WIRESCOPE_HOST || '127.0.0.1';
 }
 function uvicornArgs(port, env = process.env) {
-  return ['-m', 'uvicorn', 'logproxy:app', '--host', wirescopeBindHost(env), '--port', String(port)];
+  return ['-m', 'uvicorn', 'logproxy:app', '--host', wirescopeBindHost(env), '--port', String(port), '--no-access-log'];
 }
 
 // A truthy CLODEX_WIRESCOPE does NOT override the tee-blind gate — Bedrock/Vertex
@@ -269,6 +269,10 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
             return this.restart();
           }
         }
+        if (!ours) {
+          ProxyClient.setEndpointToken(null, null);
+          if (probe.capabilities && probe.capabilities.endpoint_token) this.lastError = `proxy on port ${port} needs a control-page token this Clodex does not hold — started by another Clodex or by hand`;
+        }
         return { ok: true, state: ours ? 'managed' : 'external', adopted: !ours };
       }
       if (this.child && this.child.exitCode === null) {
@@ -474,9 +478,8 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
     }
 
     // Spawn uvicorn from the resolved source with the venv's python.
-    // DETACHED + stderr-to-logfile + pidfile: the managed instance deliberately
-    // OUTLIVES the GUI, so the warmth ledger keeps continuity
-    // across app restarts; the next launch re-recognizes it via the pidfile and
+    // DETACHED + stderr-to-logfile + pidfile: the managed instance OUTLIVES the
+    // GUI; the next launch re-recognizes it via the pidfile and
     // the Traffic optimization toggle can still stop it. Nothing may tie its
     // stdio to the Electron process — parent exit would break the pipe under it.
     // PYTHONDONTWRITEBYTECODE: a packaged vendored copy lives inside the signed
@@ -563,6 +566,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
       }
       this.child = null;
       this.startedPort = null;
+      ProxyClient.setEndpointToken(null, null);
       return { ok: true };
     }
 

@@ -17,12 +17,12 @@ test('bind host defaults to loopback and honors CLODEX_WIRESCOPE_HOST', () => {
 test('uvicorn args carry the resolved --host and the port as a string', () => {
   assert.deepEqual(
     uvicornArgs(7800, {}),
-    ['-m', 'uvicorn', 'logproxy:app', '--host', '127.0.0.1', '--port', '7800'],
+    ['-m', 'uvicorn', 'logproxy:app', '--host', '127.0.0.1', '--port', '7800', '--no-access-log'],
     'default loopback bind',
   );
   assert.deepEqual(
     uvicornArgs(7800, { CLODEX_WIRESCOPE_HOST: '0.0.0.0' }),
-    ['-m', 'uvicorn', 'logproxy:app', '--host', '0.0.0.0', '--port', '7800'],
+    ['-m', 'uvicorn', 'logproxy:app', '--host', '0.0.0.0', '--port', '7800', '--no-access-log'],
     'container bind widened to 0.0.0.0',
   );
 });
