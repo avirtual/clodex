@@ -1077,39 +1077,46 @@ test("digest: the tree named is the script's own checkout, not the caller's cwd"
 function captureRealTap({ fillers = 0, bigDiff = false, escape = false } = {}) {
   const dir = mkTmpRoot('clx-t363-cap-');
   try {
-    const src = [
+    const half = Math.floor(fillers / 2);
+    const open = [
       "const { test } = require('node:test');",
       "const assert = require('node:assert');",
-      // Each filler is one more `# Subtest:` diagnostic line, which is how the
-      // real suite drowns the diagnostics buffer.
-      // The mid-stream marker is printed from a filler in the MIDDLE of the run,
-      // so it lands in the window a middle-drop discards. A marker printed at
-      // module load sits at the HEAD of the stream and survives that drop, which
-      // would demonstrate nothing about eviction.
-      //
-      // The filler must be ASYNC and must actually yield: node hoists the stdout
-      // of SYNCHRONOUS tests to the head of the stream regardless of when it was
-      // printed (measured — a marker from filler 300 of 600 landed at line 2),
-      // and `await Promise.resolve()` does not yield far enough to change that.
-      // `setImmediate` does, and costs nothing measurable.
-      `for (let i = 1; i <= ${fillers}; i++) test('filler ' + i, async () => {`,
-      '  await new Promise((r) => setImmediate(r));',
-      `  if (i === Math.floor(${fillers} / 2)) console.log('MID STREAM STDOUT MARKER');`,
-      '});',
-      "console.log('TOP LEVEL STDOUT MARKER');",
-      escape ? "test('an escaping test', () => { setTimeout(() => { throw new Error('BOOM ESCAPED'); }, 5); });" : '',
-      "test('outer suite', async (t) => {",
-      "  await t.test('the failing subtest', () => {",
-      "    console.log('NESTED STDOUT MARKER');",
-      bigDiff
-        ? "    const a = {}, b = {}; for (let i = 0; i < 60; i++) { a['k'+i] = i; b['k'+i] = i; } a.zz = 1; b.zz = 2;"
-          + '    assert.deepStrictEqual(a, b);'
-        : "    assert.deepStrictEqual({ a: 1, b: 2 }, { a: 1, b: 3 });",
-      '  });',
-      "  await t.test('a passing sibling', () => {});",
-      '});',
-    ].join('\n');
-    fs.writeFileSync(path.join(dir, 'cap.test.js'), src);
+    ];
+    // Each filler is one more `# Subtest:` diagnostic line, which is how the
+    // real suite drowns the diagnostics buffer.
+    const fill = (from, to) => `for (let i = ${from}; i <= ${to}; i++) test('filler ' + i, () => {});`;
+    // The mid-stream marker needs half the fillers before it and half after, so
+    // that it lands in the window a middle-drop discards: a marker at the head
+    // of the stream survives that drop and would demonstrate nothing about
+    // eviction.
+    //
+    // Two files, because inside one file the place of a print is a race: the
+    // child writes `console.log` straight to its stdout, while its test events
+    // wait upstream of that stream whenever the parent is slow to read it, so a
+    // print overtakes them (measured — with the parent stopped for 300ms the
+    // marker of filler 300 came after 29 `# Subtest:` lines). Between files node
+    // holds everything the second one prints until the first has reported, in
+    // name order, and a print at module load precedes every test of its file.
+    const files = {
+      'b-tail.test.js': [
+        ...open,
+        fillers ? "console.log('MID STREAM STDOUT MARKER');" : "console.log('TOP LEVEL STDOUT MARKER');",
+        fill(half + 1, fillers),
+        escape ? "test('an escaping test', () => { setTimeout(() => { throw new Error('BOOM ESCAPED'); }, 5); });" : '',
+        "test('outer suite', async (t) => {",
+        "  await t.test('the failing subtest', () => {",
+        "    console.log('NESTED STDOUT MARKER');",
+        bigDiff
+          ? "    const a = {}, b = {}; for (let i = 0; i < 60; i++) { a['k'+i] = i; b['k'+i] = i; } a.zz = 1; b.zz = 2;"
+            + '    assert.deepStrictEqual(a, b);'
+          : "    assert.deepStrictEqual({ a: 1, b: 2 }, { a: 1, b: 3 });",
+        '  });',
+        "  await t.test('a passing sibling', () => {});",
+        '});',
+      ],
+    };
+    if (fillers) files['a-head.test.js'] = [...open, "console.log('TOP LEVEL STDOUT MARKER');", fill(1, half)];
+    for (const [name, src] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), src.join('\n'));
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     const res = withRetry('the real-TAP capture', () => spawnSync(
@@ -1464,14 +1471,13 @@ test('keep: at real suite scale the diagnostics are stdout, not a wall of test n
   const diag = kept.slice(kept.indexOf('## top-level diagnostics'));
   assert.ok(diag.length > 0, 'ENTER: there is no diagnostics section to judge');
 
-  // The marker printed from the MIDDLE filler, i.e. the window a middle-drop
-  // discards. A head-of-stream marker survives that drop and would certify the
+  // The marker printed between the two halves of the fillers, i.e. the window a
+  // middle-drop discards. A head-of-stream marker survives that drop and would certify the
   // stdout claim without measuring it.
   // ENTER, and the position is the point: the marker must sit AFTER a large
   // number of `# Subtest:` lines, i.e. inside the window the middle-drop
-  // discards. Node hoists synchronous test stdout to the head of the stream,
-  // where it survives that drop — a marker at the head would satisfy a mere
-  // presence check while measuring nothing about eviction.
+  // discards. At the head of the stream it would survive that drop, and satisfy
+  // a mere presence check while measuring nothing about eviction.
   const tapLines = tap.split('\n');
   const mid = tapLines.indexOf('# MID STREAM STDOUT MARKER');
   assert.ok(mid > 0, 'ENTER: the mid-stream marker is not in the capture at all');

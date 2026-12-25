@@ -254,11 +254,21 @@ test('slow gate: test/slow-tests.json carries the instance-label engine entry ve
     'the value is the mechanism the test genuinely waits on, which is what the next reader judges');
 });
 
-const firstRunOnly = (name, ms, marker) => `require('node:test').test(${JSON.stringify(name)}, () => {\n`
+// The durations of these fixtures are set, not slept: node's test runner reads
+// its clock from `process.hrtime.bigint`, once, when `node:test` is loaded. So a
+// re-run measures 0ms however loaded the machine is. CLOCK must precede the
+// first `require('node:test')` of its file; after it, the file's real sleeps
+// count for nothing, so a `sleeper` cannot share a file with these.
+const CLOCK = "if (!global.tick) {\n  let now = 0n;\n  process.hrtime.bigint = () => now;\n"
+  + '  global.tick = (ms) => { now += BigInt(ms) * 1000000n; };\n}\n';
+
+const everyRun = (name, ms) => `${CLOCK}require('node:test').test(${JSON.stringify(name)}, () => { tick(${ms}); });\n`;
+
+const firstRunOnly = (name, ms, marker) => `${CLOCK}require('node:test').test(${JSON.stringify(name)}, () => {\n`
   + `  const m = require('node:path').join(__dirname, ${JSON.stringify(marker)});\n`
   + '  if (require(\'node:fs\').existsSync(m)) return;\n'
   + '  require(\'node:fs\').writeFileSync(m, \'\');\n'
-  + `  ${block(ms)}});\n`;
+  + `  tick(${ms});\n});\n`;
 
 const stdoutOf = (r) => r.out.slice(0, r.out.length - r.stderr.length);
 
@@ -380,7 +390,7 @@ test('slow gate: CLODEX_TEST_SLOW_RETIME=0 enforces a first-run-only slow test',
 test('slow gate: offenders in two files are each re-timed against their own file', ahead(async () => {
   const r = await runRunner({
     files: {
-      'test/one.test.js': `${FAST}${firstRunOnly('subject in one', 400, '.one')}`,
+      'test/one.test.js': `${firstRunOnly('subject in one', 400, '.one')}${FAST}`,
       'test/two.test.js': firstRunOnly('subject in two', 400, '.two'),
     },
     slowMs: 150,
@@ -426,7 +436,7 @@ test('slow gate: past the cap, the slowest clear alone and the run passes', ahea
   const stdout = stdoutOf(r);
   assert.match(stdout, /TOTALS: 4 pass, 0 fail/, 'ENTER: the run itself must be green');
   assert.strictEqual(r.code, 0, stdout.slice(-1200));
-  assert.match(stdout, /^SLOW \(load, not re-timed\): \d+ms crowd m$/m,
+  assert.match(stdout, /^SLOW \(load, not re-timed\): 250ms crowd m$/m,
     'the one offender outside the sample is named as not re-timed');
   assert.strictEqual((stdout.match(/^SLOW \(load, not re-timed\)/gm) || []).length, 1);
   assert.strictEqual((stdout.match(/^SLOW \(load, re-timed alone\)/gm) || []).length, 2);
@@ -435,23 +445,23 @@ test('slow gate: past the cap, the slowest clear alone and the run passes', ahea
 }));
 
 test('slow gate: past the cap, one sampled offender slow alone is enforced alone, the unsampled stay on the load line', ahead(async () => {
-  const rows = [['crowd a', 200], ['crowd m', 40]];
+  const rows = [['crowd a', 600], ['crowd m', 250]];
   const r = await runRunner({
     files: {
       'test/crowd.test.js': rows.map(([n, ms], i) => firstRunOnly(n, ms, `.crowd${i}`)).join('')
-        + sleeper('crowd always slow', 250),
+        + everyRun('crowd always slow', 700),
     },
-    slowMs: 30,
+    slowMs: 200,
     extraEnv: SMALL_CAP,
   });
   const stdout = stdoutOf(r);
   assert.match(stdout, /TOTALS: 4 pass, 0 fail/, 'ENTER: the run itself must be green');
   assert.notStrictEqual(r.code, 0, 'a sampled test slow on its own fails the run');
-  assert.match(stdout, /^SLOW: \d+ms crowd always slow$/m);
+  assert.match(stdout, /^SLOW: 700ms crowd always slow$/m);
   assert.strictEqual((stdout.match(/^SLOW: \d+ms /gm) || []).length, 1, 'only the failed sample is enforced');
-  assert.match(stdout, /^SLOW \(load, not re-timed\): \d+ms crowd m$/m, 'the unsampled offender is not enforced');
+  assert.match(stdout, /^SLOW \(load, not re-timed\): 250ms crowd m$/m, 'the unsampled offender is not enforced');
   assert.match(stdout, /^SLOW \(load\): 3 offenders over the cap of 2; re-timed the 2 slowest alone and 1 of 2 cleared; the rest are not re-timed \(over cap\)/m);
-  assert.match(stdout, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms crowd a$/m,
+  assert.match(stdout, /^SLOW \(load, re-timed alone\): 600ms → 0ms crowd a$/m,
     'ENTER: the sampled first-run-only offender still cleared');
 }));
 
@@ -459,19 +469,19 @@ test('slow gate: past the cap, the sample is the slowest offenders, not the firs
   const rows = [['crowd k', 600], ['crowd l', 700]];
   const r = await runRunner({
     files: {
-      'test/crowd.test.js': sleeper('crowd first and least slow', 40)
+      'test/crowd.test.js': everyRun('crowd first and least slow', 250)
         + rows.map(([n, ms], i) => firstRunOnly(n, ms, `.crowd${i}`)).join(''),
     },
-    slowMs: 30,
+    slowMs: 200,
     extraEnv: SMALL_CAP,
   });
   const stdout = stdoutOf(r);
   assert.match(stdout, /TOTALS: 4 pass, 0 fail/, 'ENTER: the run itself must be green');
   assert.strictEqual(r.code, 0, stdout.slice(-1200));
-  assert.match(stdout, /^SLOW \(load, not re-timed\): \d+ms crowd first and least slow$/m,
+  assert.match(stdout, /^SLOW \(load, not re-timed\): 250ms crowd first and least slow$/m,
     'the first test in the file is the least slow, so it is the one left out of the sample');
-  assert.match(stdout, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms crowd l$/m);
-  assert.match(stdout, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms crowd k$/m);
+  assert.match(stdout, /^SLOW \(load, re-timed alone\): 700ms → 0ms crowd l$/m);
+  assert.match(stdout, /^SLOW \(load, re-timed alone\): 600ms → 0ms crowd k$/m);
 }));
 
 test('slow gate: a re-run that hangs is cut at the run deadline, prints TOTALS and stays enforced', ahead(async () => {
