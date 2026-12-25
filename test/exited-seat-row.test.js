@@ -18,6 +18,10 @@ const STORE_ROOT = mkTmpRoot('clodex-exited-store-');
 const { persistence } = initStores(pathReal.join(STORE_ROOT, 'ud'), { registryDir: pathReal.join(STORE_ROOT, 'reg') });
 
 function mkProbe() {
+  const dataFns = [];
+  const broadcast = [];
+  const logged = [];
+  const io = { stderr: '' };
   const root = mkTmpRoot('clodex-exited-');
   const sent = [];
   let onExit = null;
@@ -73,7 +77,7 @@ function mkProbe() {
     pty: {
       spawn: () => ({
         pid: 4242,
-        onData() {},
+        onData(fn) { dataFns.push(fn); },
         onExit(fn) { onExit = fn; },
         kill() {},
         write() {}, resize() {},
@@ -81,7 +85,7 @@ function mkProbe() {
     },
     spawnStreamSeat: (opts) => {
       onExit = ({ exitCode, signal }) => opts.onClose(exitCode, signal);
-      return { pid: 7001, startedAt: 1, startTime: 1, stderrTail: '', send: () => Promise.resolve(), close() {}, kill() {} };
+      return { pid: 7001, startedAt: 1, startTime: 1, get stderrTail() { return io.stderr; }, send: () => Promise.resolve(), close() {}, kill() {} };
     },
     notifyOS: () => {},
     collectSystemDiagnostics: () => ({}),
@@ -92,12 +96,12 @@ function mkProbe() {
     cleanupCodexHook: () => {},
     cleanupSkills: () => {},
     cleanupAgentPlugin: () => {},
-    log: { info() {}, warn() {}, error() {}, debug() {} },
+    log: { info: (...a) => logged.push(a.join(' ')), warn() {}, error() {}, debug() {} },
     DEFAULT_WORKSPACE_ID: 'default',
   });
   const m = new SessionManager();
   m._sendToSession = (...args) => sent.push(args);
-  m._broadcast = () => {};
+  m._broadcast = (...args) => broadcast.push(args);
   const spawn = async (name, type = 'claude', io = 'pty') => {
     await m.create(name, type, osReal.tmpdir(), [], null, 'ws', null, false, null, [], [], [], [], [], null, [], [], null, null, false, false, null, null, null, io);
     const s = m.sessions.get(name);
@@ -108,7 +112,10 @@ function mkProbe() {
     clearTimeout(s._streamInitWatchdog);
     return s;
   };
-  return { m, persistence, spawn, sent, fire: (payload) => onExit(payload) };
+  return {
+    m, persistence, spawn, sent, broadcast, logged, io, fire: (payload) => onExit(payload),
+    output: (data) => { for (const fn of dataFns) fn(data); },
+  };
 }
 
 const EXIT_ROWS = [
@@ -540,4 +547,89 @@ test('a restartFailed stash older than its TTL is ignored at the exit', async (t
   h.env.exitHandler('s', 1, { expected: false, signal: null, agentType: 'claude' });
   assert.strictEqual(callsOf(h, 'addFailedSessionToSidebar').length, 0);
   assert.strictEqual(exitedLabelOf(h.rows[0]), 'exited (code 1) — click to resume');
+});
+
+const { exitLastOutput } = require('../session-manager');
+
+const DIED = { expected: false, exitCode: 2, signal: null, elapsedMs: 100 };
+const OUTPUT_ROWS = [
+  ['refused flag with colour codes', { text: "\x1b[31merror:\x1b[0m unknown option '--nope'\r\n\r\n\x1b[2mtry --help\x1b[22m\r\n" }, "error: unknown option '--nope'\ntry --help"],
+  ['more than 3 lines keeps the last 3', { text: 'one\ntwo\nthree\nfour\nfive\n' }, 'three\nfour\nfive'],
+  ['a 500-character line is cut', { text: 'x'.repeat(500) }, 'x'.repeat(200)],
+  ['400 characters in all', { text: `${'a'.repeat(200)}\n${'b'.repeat(200)}\n${'c'.repeat(200)}` }, `${'b'.repeat(199)}\n${'c'.repeat(200)}`],
+  ['carriage-return progress and a bell', { text: 'load 10%\rload 90%\rbad model\x07\r\n' }, 'bad model'],
+  ['other control characters', { text: 'a\x00b\x7fc\td\x9be' }, 'abc d'],
+  ['a signal with code 0', { exitCode: 0, signal: 9, text: 'boom' }, 'boom'],
+  ['elapsed 9999', { elapsedMs: 9999, text: 'boom' }, 'boom'],
+  ['elapsed 10000', { elapsedMs: 10000, text: 'boom' }, null],
+  ['expected', { expected: true, text: 'boom' }, null],
+  ['code 0 with no signal', { exitCode: 0, text: 'boom' }, null],
+  ['empty text', { text: '' }, null],
+  ['whitespace only', { text: '  \r\n\t\n ' }, null],
+];
+
+for (const [what, over, want] of OUTPUT_ROWS) {
+  test(`exitLastOutput: ${what}`, () => {
+    assert.strictEqual(exitLastOutput({ ...DIED, ...over }), want);
+  });
+}
+
+const MARKER = 'ZEBRAMARKER';
+for (const io of ['pty', 'stream']) {
+  test(`onProcExit: a ${io} seat dying at once sends its last output in the session-exit meta only`, async () => {
+    const h = mkProbe();
+    await h.spawn(`die-${io}`, 'claude', io);
+    if (io === 'pty') h.output(`\x1b[31munknown option ${MARKER}\x1b[0m\r\n`);
+    else h.io.stderr = `unknown option ${MARKER}\n`;
+    h.fire({ exitCode: 2 });
+    const meta = h.sent.find((a) => a[1] === 'session-exit')[4];
+    assert.strictEqual(meta.lastOutput, `unknown option ${MARKER}`);
+    const row = h.broadcast.find((a) => a[0] === 'ipc-message' && a[1].type === 'exit');
+    assert.strictEqual(row[1].body, 'code=2 unexpected');
+    const line = h.logged.filter((l) => l.startsWith(`session exit die-${io} `));
+    assert.strictEqual(line.length, 1, 'ENTER: the exit log line was written');
+    assert.ok(!JSON.stringify([h.broadcast, line]).includes(MARKER));
+  });
+}
+
+test('onProcExit: a deliberate kill sends no last output', async () => {
+  const h = mkProbe();
+  const s = await h.spawn('killed');
+  h.output(`${MARKER}\r\n`);
+  s._userKilled = true;
+  h.fire({ exitCode: 2 });
+  assert.strictEqual(h.sent.find((a) => a[1] === 'session-exit')[4].lastOutput, null);
+});
+
+function toastFor(meta, showToast) {
+  const block = slice('if (meta && meta.agentType && !meta.expected && (code', '\n  }\n');
+  new Function('meta', 'code', 'name', 'showToast', block)(meta, 2, 'w', showToast);
+}
+
+const TOAST_ROWS = [
+  ['with lastOutput', 'unknown option\ntry --help', 'w exited unexpectedly (code 2). Last output: unknown option / try --help'],
+  ['without lastOutput', null, 'w exited unexpectedly (code 2).'],
+];
+
+for (const [what, lastOutput, want] of TOAST_ROWS) {
+  test(`session-exit toast ${what}`, () => {
+    const shown = [];
+    toastFor({ agentType: 'claude', expected: false, lastOutput }, (msg) => shown.push(msg));
+    assert.deepStrictEqual(shown, [want]);
+  });
+}
+
+test('session-exit toast sets CLI output as text, never as HTML', () => {
+  const made = [];
+  const node = () => {
+    const el = { classList: { add() {}, remove() {} }, appendChild() {}, addEventListener() {} };
+    made.push(el);
+    return el;
+  };
+  const document = { getElementById: () => node(), createElement: node };
+  const showToast = new Function('document', 'requestAnimationFrame', 'setTimeout', `${fnSrc('showToast')}return showToast;`)(document, () => {}, () => {});
+  toastFor({ agentType: 'claude', expected: false, lastOutput: '<img onerror=alert(1) src=x>' }, showToast);
+  const body = made.find((el) => el.className === 'toast-msg');
+  assert.strictEqual(body.textContent, 'w exited unexpectedly (code 2). Last output: <img onerror=alert(1) src=x>');
+  assert.ok(made.every((el) => !String(el.innerHTML || '').includes('<img')));
 });

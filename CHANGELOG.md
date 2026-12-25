@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Seats: when a seat's CLI exits with an error within ten seconds of starting (a flag it refuses, a model it does not know, a version too old), the notice now carries the CLI's last lines of output instead of only the exit code.
 
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
