@@ -63,6 +63,7 @@ On packaged macOS builds, persistent state lives in `~/Library/Application Suppo
 ## Docs
 
 - [docs/how-to.md](docs/how-to.md): run, build, deploy, and drive it from a terminal.
+- [docs/how-to.md, Everyday jobs](docs/how-to.md): delete a team, the Assistant, earlier conversations, memories and reminders.
 - [docs/architecture.md](docs/architecture.md): the module map.
 - [docs/teams.md](docs/teams.md): standing up a team and what your project must supply.
 - [cli/README.md](cli/README.md): the full `clodexctl` reference, transports and exit codes.
