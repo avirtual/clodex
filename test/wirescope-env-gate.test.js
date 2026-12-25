@@ -551,12 +551,18 @@ function fakeListener(env) {
 test('reclaim smoke: a real listener carrying our WARMTH_DB is adopted through the real lsof/ps', async () => {
   const userData = mkTmpRoot('ws-gate-');
   const { child, port } = await fakeListener({ WARMTH_DB: path.join(userData, 'wirescope', 'warmth.sqlite') });
+  const asked = [];
+  const exec = (cmd, args, opts) => {
+    asked.push([cmd, opts.timeout]);
+    return execFileSync(cmd, args, { ...opts, timeout: 60000 });
+  };
   try {
     const src = mkTmpRoot('ws-src-');
     fs.writeFileSync(path.join(src, 'logproxy.py'), '# stub\n');
-    const { sup } = makeSup({ ...ROUTED, wirescopePort: port, wirescopeDir: src }, { userData, platform: process.platform, readProcEnviron: (pid) => fs.readFileSync(`/proc/${pid}/environ`) });
+    const { sup } = makeSup({ ...ROUTED, wirescopePort: port, wirescopeDir: src }, { userData, exec, platform: process.platform, readProcEnviron: (pid) => fs.readFileSync(`/proc/${pid}/environ`) });
     fs.mkdirSync(path.dirname(sup._pidFile()), { recursive: true });
     assert.strictEqual(sup._reclaimPidFile(port), child.pid);
+    assert.deepStrictEqual(asked, [['lsof', 2000], ['ps', 2000]]);
     assert.strictEqual(sup._survivorPid(), child.pid);
   } finally {
     child.kill('SIGKILL');
