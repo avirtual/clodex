@@ -26,7 +26,7 @@ function harness({ listAllTemplates } = {}) {
     fs,
     path,
     log: { warn() {}, info() {}, error() {}, debug() {} },
-    getPersistence: () => ({ get: () => null, setStripLevel() {}, setAutoCompact() {} }),
+    getPersistence: () => ({ get: () => null, list: () => [], setStripLevel() {}, setAutoCompact() {} }),
     getTemplates: () => ({ list: () => [] }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},

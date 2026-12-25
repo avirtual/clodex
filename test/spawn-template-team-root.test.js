@@ -32,7 +32,7 @@ function harness({ teamRoot }) {
     fs,
     path,
     log: { warn() {}, info() {}, error() {}, debug() {} },
-    getPersistence: () => ({ get: () => null, setStripLevel() {}, setAutoCompact() {} }),
+    getPersistence: () => ({ get: () => null, list: () => [], setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},
     // The seam under test: the spawn path must resolve the root from the

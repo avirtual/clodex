@@ -33,7 +33,7 @@ function harness(tpl) {
     fs,
     path,
     log: { warn() {}, info() {}, error() {}, debug() {} },
-    getPersistence: () => ({ get: () => null, setStripLevel() {}, setAutoCompact() {} }),
+    getPersistence: () => ({ get: () => null, list: () => [], setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
