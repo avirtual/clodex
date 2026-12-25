@@ -314,7 +314,7 @@
 | `_reattachAction` | the `reattach` context-action payload (name, type, cwd, live backend, noWire, io) the respawn paths send the window | none | none | session-manager.test.js |
 | `_preserveAcrossRestart` | after kill() and before create(), upserts a stub re-seeding caller-named fields plus ALWAYS_PRESERVE from the pre-kill entry | sessions.json record | `_stripClaimedTree` | preserve-across-restart.test.js preserve-census.test.js keepwarm-restart-preserve.test.js createdat-restart.test.js |
 | `_injectRoster` | claude: parks the roster passively, re-bakes the digest, stamps rosterSentAt; others: stash the team ref for `_settleBoot` | `session._pendingRoster`, sessions.json rosterSentAt | `_deliverPassive` `_rebakeDigest` `_markRosterSent` `_isEphemeralSeat` | session-manager.test.js |
-| `_settleBoot` | closes the boot window: delivers a stashed roster rendered fresh (stamping on write), then replays tickets | `session._bootSettling`, `session._pendingRoster` | `_deliverMessage` `_markRosterSent` `_teamLiveSeats` `_isEphemeralSeat` | session-manager.test.js |
+| `_settleBoot` | closes the boot window: delivers a stashed roster rendered fresh (stamping on write), then replays tickets | `session._bootSettling`, `session._pendingRoster` | `_deliverMessage` `_markRosterSent` `_teamLiveSeats` `_isEphemeralSeat` | session-manager.test.js ticket-replay.test.js |
 | `_notifyComposition` | sends a passive composition delta to the team lead only and re-bakes the digest of every other live claude teammate; a seat the manifest cannot place (no role) is not an event | teammates' digest files, lead pending store | `_deliverPassive` `_rebakeDigest` `formatCompositionDelta` | session-manager.test.js session-move.test.js reap-seat-descendants.test.js |
 | `modelFor` | a seat's effective model from its persistence record, or empty string | sessions.json (read) | `_settingsModelResolver` `effectiveModel` | unpinned |
 | `accountFor` | the account label for a seat's CLAUDE_CONFIG_DIR, or default | sessions.json (read) | `_accountResolver` | unpinned |
@@ -647,7 +647,7 @@
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
 | `_mintParkId` | Mints a 5-char base36 resend id unused in the pending store, widening to 10 chars after 50 collisions | pending/ | pending-store.parkIdInUse | unpinned |
-| `_parkHeldDelivery` | Parks a cost- or dialog-held dm with a resend id for the target's next turn, without arming the park cap | pending/<name>/ | _mintParkId, parkDelivery, _bornFor | session-manager.test.js |
+| `_parkHeldDelivery` | Parks a cost- or dialog-held dm with a resend id for the target's next turn, without arming the park cap | pending/<name>/ | _mintParkId, parkDelivery, _bornFor | session-manager.test.js ticket-replay.test.js |
 | `_parkWaiting` | The backlog a parked-dm answer carries: count, oldest age and the age-wake state for that seat | pending/<name>/ | pending-store.parkBacklog, _parkWakeHours, _parkWakeSpent | unpinned |
 | `_drainParkedBatch` | Claims a seat's whole park dir and logs the drain cause, count and oldest age | pending/<name>/ | parkBacklog, drainPending, _logParkDrain | unpinned |
 | `_logParkDrain` | One info line per drain: seat, cause, count claimed, oldest age | — | fmtWaitAge | unpinned |
