@@ -329,6 +329,16 @@ test('_handleTeamRegenPaths: a missing file, a missing script, a file with neith
     ['[agent:team] error: "gen:build.js" comes before any <file>=<script> entry']);
   assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html]'),
     ['[agent:team] error: "dist/index.html" is not <file>=<npm script>']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html=-build gen:build.js]'),
+    ['[agent:team] error: "-build" is not an npm script name — letters, digits and _ : . @ / -, at most 100 characters, not starting with a dash']);
+  const u = mkVerbFixture({ unionPaths: ['dist/index.html'] });
+  fs.mkdirSync(path.join(u.root, 'dist'));
+  fs.writeFileSync(path.join(u.root, 'package.json'), JSON.stringify({ name: 'x', scripts: { 'build:web': 'node build.js' } }));
+  fs.writeFileSync(path.join(u.root, 'dist', 'index.html'), '<html>');
+  fs.writeFileSync(path.join(u.root, 'build.js'), '');
+  assert.deepStrictEqual(await u.verb('lead', '[agent:team regen-paths dist/index.html=build:web gen:build.js]'),
+    ['[agent:team] error: regen path "dist/index.html" is on the team\'s union-paths — a file is unioned or rebuilt, not both']);
+  assert.strictEqual('regenPaths' in disk(u.file), false);
   assert.deepStrictEqual(await f.verb('hand', '[agent:team regen-paths dist/index.html=build:web gen:build.js]'),
     ['[agent:team] error: only the team lead (lead) can edit team metadata']);
   assert.strictEqual('regenPaths' in disk(f.file), false);

@@ -27,9 +27,9 @@ const GEN_JS = [
   "fs.writeFileSync('dist/out.txt', `${a}+${b}\\n`);",
   "if (process.env.GEN_LOG) fs.appendFileSync(process.env.GEN_LOG, 'ran\\n');",
   "if (process.env.GEN_EXTRA) fs.writeFileSync(process.env.GEN_EXTRA, 'stray\\n');",
-  "if (process.env.GEN_STAGE) { fs.appendFileSync('src/a.txt', 'tail\\n'); require('child_process').execFileSync('git', ['add', 'src/a.txt']); }",
+  "if (process.env.GEN_STAGE) { fs.appendFileSync('src/a.txt', 'tail\\n'); require('child_process').execFileSync('git', ['add', 'src/a.txt'], { timeout: 30000 }); }",
   "if (process.env.GEN_FAIL) process.exit(3);",
-  "if (process.env.GEN_HANG) setTimeout(() => {}, 20000);",
+  "if (process.env.GEN_HANG) { fs.writeFileSync(process.env.GEN_HANG, String(process.pid)); setTimeout(() => {}, 20000); }",
   '',
 ].join('\n');
 
@@ -115,8 +115,8 @@ test('regen: two branches that each change a source and rebuild — one script r
   assert.strictEqual(c.ok, true, c.error);
   const parents = out(f.repo, 'rev-parse', `${c.sha}^1`, `${c.sha}^2`).split('\n');
   assert.deepStrictEqual(
-    { regenerated: c.regenerated, runs: f.runs(), out: fileAt(f.repo, c.sha, 'dist/out.txt'), a: fileAt(f.repo, c.sha, 'src/a.txt'), b: fileAt(f.repo, c.sha, 'src/b.txt'), parents, tree: out(f.repo, 'rev-parse', `${c.sha}^{tree}`), merges: c.merges.length, tip: c.tip, unioned: 'unionedPaths' in c },
-    { regenerated: [{ file: 'dist/out.txt', script: 'build:out' }], runs: 1, out: 'alpha-one+beta-two', a: 'alpha-one', b: 'beta-two', parents: [c.merges[0].sha, tip2], tree: c.tree, merges: 2, tip: tip2, unioned: false },
+    { regenerated: c.regenerated, runs: f.runs(), out: fileAt(f.repo, c.sha, 'dist/out.txt'), a: fileAt(f.repo, c.sha, 'src/a.txt'), b: fileAt(f.repo, c.sha, 'src/b.txt'), parents, tree: out(f.repo, 'rev-parse', `${c.sha}^{tree}`), perMerge: c.merges.map((m) => [m.regenerated, 'regen' in m]), tip: c.tip, unioned: 'unionedPaths' in c },
+    { regenerated: [{ file: 'dist/out.txt', script: 'build:out' }], runs: 1, out: 'alpha-one+beta-two', a: 'alpha-one', b: 'beta-two', parents: [c.merges[0].sha, tip2], tree: c.tree, perMerge: [[undefined, false], [[{ file: 'dist/out.txt', script: 'build:out' }], false]], tip: tip2, unioned: false },
   );
   assert.ok(fileAt(f.repo, c.sha, 'dist/out.txt').includes('alpha-one') && fileAt(f.repo, c.sha, 'dist/out.txt').includes('beta-two'));
   assert.strictEqual(out(c.dir, 'status', '--porcelain'), '', 'the candidate checkout is clean after the rebuild');
@@ -191,12 +191,61 @@ for (const [name, env, re] of [
   });
 }
 
-test('regen: a script that passes its time limit is killed and the conflict goes back', SKIP, async () => {
+test('regen: a script that passes its time limit is killed with its process group and the conflict goes back', SKIP, async () => {
   const f = mkRepo();
   const { tips } = twoRebuilders(f);
-  const c = await pairBuild(f, tips, { regenPaths: REGEN, regenRun: regenRun(f, { GEN_HANG: '1' }, { timeoutMs: 400 }) });
-  refused(c, /npm run build:out passed its 400ms time limit and was killed/);
+  const pidFile = path.join(f.home, 'hang.pid');
+  const c = await pairBuild(f, tips, { regenPaths: REGEN, regenRun: regenRun(f, { GEN_HANG: pidFile }, { timeoutMs: 3000 }) });
+  refused(c, /npm run build:out passed its 3000ms time limit and was killed/);
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(pid > 0, 'ENTER: the generator itself started and wrote its pid');
+  const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.strictEqual(alive(pid), false, 'the hung generator is gone, not just npm');
   nothingBuilt(f);
+});
+
+for (const [name, files, re] of [
+  ['the generator', { 'gen.js': `${GEN_JS}// changed\n` }, /a later tip changed gen\.js, which the regen-paths setting names as the generator or freshness test of dist\/out\.txt, so it is not rebuilt/],
+  ['a pre-hook', { 'package.json': pkg({ 'prebuild:out': 'echo pre', 'build:out': 'node gen.js' }) }, /a later tip changed the "build:out" script or its pre\/post hooks in package\.json, so dist\/out\.txt is not rebuilt/],
+]) {
+  test(`regen: when the first tip conflicted and a clean second tip changes ${name}, nothing is rebuilt and the second tip is named`, SKIP, async () => {
+    const f = mkRepo();
+    const base = commitOn(f.repo, 'master', { 'src/a.txt': 'alpha-trunk\n', 'dist/out.txt': built('alpha-trunk', 'b0') }, 'trunk rebuilt');
+    const tip1 = branch(f, 't1', { 'src/b.txt': 'beta-one\n', 'dist/out.txt': built('a0', 'beta-one') }, f.root);
+    const tip2 = branch(f, 't2', files, f.root);
+    const c = await wt.buildMergeCandidate({ repoTop: f.repo, base, tips: [{ tip: tip1, message: MESSAGE }, { tip: tip2, message: NEXT_MESSAGE }], regenPaths: REGEN, regenRun: regenRun(f) });
+    refused(c, re);
+    assert.deepStrictEqual([c.tip, f.runs()], [tip2, 0]);
+    nothingBuilt(f);
+  });
+}
+
+test('regen: a clean first tip that changes the generator blocks the rebuild of a conflicting second tip (the trunk-side arm)', SKIP, async () => {
+  const f = mkRepo();
+  const base = commitOn(f.repo, 'master', { 'src/a.txt': 'alpha-trunk\n', 'dist/out.txt': built('alpha-trunk', 'b0') }, 'trunk rebuilt');
+  const tip1 = branch(f, 't1', { 'gen.js': `${GEN_JS}// changed\n` }, f.root);
+  const tip2 = branch(f, 't2', { 'src/b.txt': 'beta-two\n', 'dist/out.txt': built('a0', 'beta-two') }, f.root);
+  const c = await wt.buildMergeCandidate({ repoTop: f.repo, base, tips: [{ tip: tip1, message: MESSAGE }, { tip: tip2, message: NEXT_MESSAGE }], regenPaths: REGEN, regenRun: regenRun(f) });
+  refused(c, /the trunk side changed gen\.js, which the regen-paths setting names as the generator or freshness test of dist\/out\.txt, so it is not rebuilt/);
+  assert.deepStrictEqual([c.tip, f.runs()], [tip2, 0]);
+  nothingBuilt(f);
+});
+
+test('regen: a linker that reports missing dependencies, or a package.json with dependencies and no node_modules, refuses — the loop never installs', SKIP, async () => {
+  const f = mkRepo();
+  const { tips } = twoRebuilders(f);
+  const c = await pairBuild(f, tips, { regenPaths: REGEN, regenRun: regenRun(f, {}, { link: () => 'neither link nor root node_modules exists' }) });
+  refused(c, /the candidate checkout has no dependencies and the loop never runs an install \(neither link nor root node_modules exists\)/);
+  nothingBuilt(f);
+  const g = mkRepo();
+  const two = twoRebuilders(g);
+  const withDeps = `${JSON.stringify({ name: 'fixture', version: '1.0.0', private: true, dependencies: { left: '1.0.0' }, scripts: { 'build:out': 'node gen.js' } }, null, 2)}\n`;
+  commitOn(g.repo, 'master', { 'package.json': withDeps }, 'deps');
+  const base = out(g.repo, 'rev-parse', 'master');
+  const d = await wt.buildMergeCandidate({ repoTop: g.repo, base, tips: two.tips, regenPaths: REGEN, regenRun: regenRun(g) });
+  refused(d, /the candidate checkout has no node_modules and the loop never runs an install/);
+  assert.strictEqual(g.runs(), 0);
 });
 
 test('regen: a delete/modify conflict on the regen file is not rebuilt', SKIP, async () => {
@@ -217,8 +266,8 @@ test('regen: a pair where only the first tip conflicted — the script runs once
   const c = await wt.buildMergeCandidate({ repoTop: f.repo, base, tips: [{ tip: tip1, message: MESSAGE }, { tip: tip2, message: NEXT_MESSAGE }], regenPaths: REGEN, regenRun: regenRun(f) });
   assert.strictEqual(c.ok, true, c.error);
   assert.deepStrictEqual(
-    { runs: f.runs(), out: fileAt(f.repo, c.sha, 'dist/out.txt'), other: fileAt(f.repo, c.sha, 'other.txt'), parents: out(f.repo, 'rev-parse', `${c.sha}^1`, `${c.sha}^2`).split('\n'), firstOut: fileAt(f.repo, c.merges[0].sha, 'dist/out.txt'), regenerated: c.regenerated },
-    { runs: 1, out: 'alpha-trunk+beta-one', other: 'second', parents: [c.merges[0].sha, tip2], firstOut: 'alpha-trunk+b0', regenerated: [{ file: 'dist/out.txt', script: 'build:out' }] },
+    { runs: f.runs(), out: fileAt(f.repo, c.sha, 'dist/out.txt'), other: fileAt(f.repo, c.sha, 'other.txt'), parents: out(f.repo, 'rev-parse', `${c.sha}^1`, `${c.sha}^2`).split('\n'), firstOut: fileAt(f.repo, c.merges[0].sha, 'dist/out.txt'), regenerated: c.regenerated, perMerge: c.merges.map((m) => [m.regenerated, 'regen' in m]) },
+    { runs: 1, out: 'alpha-trunk+beta-one', other: 'second', parents: [c.merges[0].sha, tip2], firstOut: 'alpha-trunk+b0', regenerated: [{ file: 'dist/out.txt', script: 'build:out' }], perMerge: [[[{ file: 'dist/out.txt', script: 'build:out' }], false], [undefined, false]] },
   );
   await wt.removeMergeCandidate({ repoTop: f.repo, dir: c.dir });
 });

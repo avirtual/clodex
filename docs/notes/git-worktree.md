@@ -114,4 +114,3 @@ After two merges the union and rehome notes of the result are those of both toge
 
 `trunk-moved` carries `head`: after a crash mid-publish it equals the candidate sha, which tells a landed fast-forward from a foreign commit.
 The sha is compared before git runs because `--ff-only` alone accepts a trunk moved to any commit the candidate contains.
-

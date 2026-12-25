@@ -948,12 +948,16 @@ right. The lead names such files with
 (lead only): each `<file>` must be a file in the root and each `<npm script>`
 a script in the root's package.json; `gen:` names a generator file and
 `check:` the freshness test that pins the file, and an entry with neither is
-refused. `off` clears, bare shows. Stored as
+refused, as is a file already on union-paths. `off` clears, bare shows. Stored as
 `"regenPaths": [{ "file", "script", "gen": [...], "check": [...] }]` in
 team.json (1 to 16 entries; an invalid value is dropped with a warning,
 `{ field: 'regenPaths', status: 'invalid' }`).
 
-The rebuild happens only where the would-be merge is built and tested on this
+The verify-time merge check (before the review) still rejects a branch that
+conflicts with the trunk in a regen file, as it does for any conflict; the
+rebuild helps when the trunk moves after verify — two accepted tickets that
+each rebuilt the file, or a trunk that rebuilt it while the ticket was in
+review. The rebuild happens only where the would-be merge is built and tested on this
 host (`merge-lane candidate` or `review-first`, and not while a test runner
 with `gate:on` decides the suite — version 1 does not rebuild there; the
 `post` lane merges straight into the checkout and escalates as before). When
@@ -967,13 +971,16 @@ file and its script.
 
 The loop refuses to rebuild, and the conflict goes back to the hand exactly as
 with no setting, when any of these holds: either side (merge base to the
-candidate so far, or merge base to the branch) changed the script's string in
+candidate so far, or merge base to the branch), or a tip merged cleanly after
+the conflict, changed the script's string in
 package.json, its `pre<name>`/`post<name>` hook, or a `gen:`/`check:`
-file; the conflict on the regen file is not a plain content conflict (a stage
+file (a later tip's change names that tip); the conflict on the regen file is not a plain content conflict (a stage
 missing — delete/modify, rename, add/add — or a mode other than a regular
 file); after the script ran anything but the declared files differs — a
 tracked file changed, something undeclared staged, a new untracked file outside
-ignored paths, or HEAD or its parents moved; the script exits non-zero or
+ignored paths (a `node_modules` link the loop itself planted is not counted),
+or HEAD or its parents moved; a file the setting maps to a script that ran may
+change even when it did not conflict, and is staged with the rest; the script exits non-zero or
 passes its time limit (2 minutes); or the scratch checkout lacks the build's
 dependencies (the loop links the root's `node_modules` as it does for every
 tree and never runs an install). A refusal after the script ran discards the

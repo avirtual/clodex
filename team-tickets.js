@@ -30,7 +30,7 @@ const { OUTPUT_UNREAD_NOTICE, mergeRunEnv, phaseEnv, localPhaseEnv, localPhaseDr
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
-  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, normalizeRegenPaths, REGEN_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
+  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, normalizeRegenPaths, REGEN_PATHS_MAX, REGEN_SCRIPT_RE, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
   TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
 } = require('./team-manifest');
 const {
@@ -5854,7 +5854,9 @@ function createTicketMethods(deps, shared) {
         const n = normalizeUnionPaths([t.slice(0, eq)]);
         if (!n) { reply(`error: regen path "${t.slice(0, eq).slice(0, 80)}" is not a repo-relative file — at most 200 characters, no .., empty or dot segment, no whitespace, no glob character and no leading / or -`); return; }
         if (!isFile(n[0])) { reply(`error: regen path "${n[0]}" is not a file in ${team.root}`); return; }
+        if ((team.unionPaths || []).includes(n[0])) { reply(`error: regen path "${n[0]}" is on the team's union-paths — a file is unioned or rebuilt, not both`); return; }
         const script = t.slice(eq + 1);
+        if (!REGEN_SCRIPT_RE.test(script)) { reply(`error: "${script.slice(0, 80)}" is not an npm script name — letters, digits and _ : . @ / -, at most 100 characters, not starting with a dash`); return; }
         if (typeof scripts[script] !== 'string') { reply(`error: "${script.slice(0, 80)}" is not a script in ${path.join(team.root, 'package.json')}`); return; }
         entries.push({ file: n[0], script });
       }

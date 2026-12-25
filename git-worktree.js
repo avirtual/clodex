@@ -1113,24 +1113,30 @@ async function regenTakeSide(repo, file, entry) {
 }
 
 async function regenSidesGuard(repo, entry) {
-  const no = (reason) => ({ ok: false, reason });
   const mb = await git(repo, ['merge-base', 'HEAD', 'MERGE_HEAD']);
   const base = mb.ok ? mb.stdout.trim() : '';
-  if (!base) return no('HEAD and MERGE_HEAD have no merge base, so the sides cannot be checked for generator changes');
-  const named = [...(entry.gen || []), ...(entry.check || [])];
+  if (!base) return { ok: false, reason: 'HEAD and MERGE_HEAD have no merge base, so the sides cannot be checked for generator changes' };
   for (const [side, label] of [['HEAD', 'the trunk side'], ['MERGE_HEAD', 'the branch side']]) {
-    const d = await git(repo, ['diff', '--name-only', base, side, '--', 'package.json', ...named.map((p) => `:(literal)${p}`)]);
-    if (!d.ok) return no(`could not diff ${label} against the merge base: ${(d.stderr || '').trim() || `exit ${d.code}`}`);
-    const changed = (d.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
-    const guarded = changed.filter((p) => p !== 'package.json');
-    if (guarded.length) return no(`${label} changed ${guarded.join(', ')}, which the regen-paths setting names as the generator or freshness test of ${entry.file}, so it is not rebuilt`);
-    if (changed.includes('package.json')) {
-      const before = await scriptHooksAt(repo, base, entry.script);
-      const after = await scriptHooksAt(repo, side, entry.script);
-      if (!before.ok) return no(`package.json at the merge base: ${before.reason}`);
-      if (!after.ok) return no(`package.json on ${label}: ${after.reason}`);
-      if (!isDeepStrictEqual(before.value, after.value)) return no(`${label} changed the "${entry.script}" script or its pre/post hooks in package.json, so ${entry.file} is not rebuilt`);
-    }
+    const r = await regenRangeGuard(repo, base, side, entry, label);
+    if (!r.ok) return r;
+  }
+  return { ok: true };
+}
+
+async function regenRangeGuard(repo, from, to, entry, label) {
+  const no = (reason) => ({ ok: false, reason });
+  const named = [...(entry.gen || []), ...(entry.check || [])];
+  const d = await git(repo, ['diff', '--name-only', from, to, '--', 'package.json', ...named.map((p) => `:(literal)${p}`)]);
+  if (!d.ok) return no(`could not diff ${label} from ${from.slice(0, 12)}: ${(d.stderr || '').trim() || `exit ${d.code}`}`);
+  const changed = (d.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const guarded = changed.filter((p) => p !== 'package.json');
+  if (guarded.length) return no(`${label} changed ${guarded.join(', ')}, which the regen-paths setting names as the generator or freshness test of ${entry.file}, so it is not rebuilt`);
+  if (changed.includes('package.json')) {
+    const before = await scriptHooksAt(repo, from, entry.script);
+    const after = await scriptHooksAt(repo, to, entry.script);
+    if (!before.ok) return no(`package.json at ${from.slice(0, 12)}: ${before.reason}`);
+    if (!after.ok) return no(`package.json on ${label}: ${after.reason}`);
+    if (!isDeepStrictEqual(before.value, after.value)) return no(`${label} changed the "${entry.script}" script or its pre/post hooks in package.json, so ${entry.file} is not rebuilt`);
   }
   return { ok: true };
 }
@@ -1158,7 +1164,8 @@ async function candidateState(dir) {
   const parts = (st.stdout || '').split('\0');
   for (let i = 0; i < parts.length; i++) {
     if (!parts[i]) continue;
-    entries.push({ xy: parts[i].slice(0, 2), file: parts[i].slice(3) });
+    const file = parts[i].slice(3);
+    if (file !== 'node_modules' && file !== 'node_modules/') entries.push({ xy: parts[i].slice(0, 2), file });
     if (parts[i][0] === 'R' || parts[i][0] === 'C') i++;
   }
   return { ok: true, heads: at.stdout.trim(), entries };
@@ -1174,23 +1181,36 @@ function runNpmScript(dir, script, { env, timeoutMs }) {
       return;
     }
     let stderr = '';
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {} } }, timeoutMs);
+    let settled = false;
+    const done = (r) => { if (!settled) { settled = true; resolve(r); } };
+    const timer = setTimeout(() => {
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {} }
+      done({ ok: false, reason: `npm run ${script} passed its ${timeoutMs}ms time limit and was killed` });
+    }, timeoutMs);
     child.stderr.on('data', (d) => { if (stderr.length < SINK_STDERR_CAP) stderr += d; });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, reason: `npm run ${script} could not start: ${e.message}` }); });
+    child.on('error', (e) => { clearTimeout(timer); done({ ok: false, reason: `npm run ${script} could not start: ${e.message}` }); });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
-      if (timedOut) resolve({ ok: false, reason: `npm run ${script} passed its ${timeoutMs}ms time limit and was killed` });
-      else if (code !== 0) resolve({ ok: false, reason: `npm run ${script} exited ${code == null ? signal : code}: ${stderr.trim().split('\n').slice(-3).join(' | ')}` });
-      else resolve({ ok: true });
+      if (code !== 0) done({ ok: false, reason: `npm run ${script} exited ${code == null ? signal : code}: ${stderr.trim().split('\n').slice(-3).join(' | ')}` });
+      else done({ ok: true });
     });
   });
 }
 
-async function regenerateCandidate({ dir, regen, link = null, env = null, timeoutMs = REGEN_TIMEOUT_MS }) {
+async function regenerateCandidate({ dir, regen, regenPaths = [], link = null, env = null, timeoutMs = REGEN_TIMEOUT_MS }) {
   const no = (reason) => ({ ok: false, reason });
-  const declared = [...new Set(regen.map((r) => r.file))];
   const scripts = [...new Set(regen.map((r) => r.script))];
+  const scriptOf = new Map([...regenPaths.filter((e) => scripts.includes(e.script)), ...regen].map((e) => [e.file, e.script]));
+  const declared = [...scriptOf.keys()];
+  for (const r of regen) {
+    if (r.at === undefined) continue;
+    const head = await git(dir, ['rev-parse', 'HEAD']);
+    if (!head.ok) return no(`could not read HEAD: ${(head.stderr || '').trim() || `exit ${head.code}`}`);
+    if (head.stdout.trim() === r.at) continue;
+    const entry = regenPaths.find((e) => e.file === r.file) || r;
+    const later = await regenRangeGuard(dir, r.at, 'HEAD', entry, 'a later tip');
+    if (!later.ok) return { ...no(later.reason), later: true };
+  }
   if (typeof link === 'function') {
     const w = link(dir);
     if (w) return no(`the candidate checkout has no dependencies and the loop never runs an install (${w})`);
@@ -1216,6 +1236,8 @@ async function regenerateCandidate({ dir, regen, link = null, env = null, timeou
   if (after.heads !== before.heads) return no('HEAD or its parents moved while the script ran');
   const stray = after.entries.filter((e) => !(declared.includes(e.file) && ['M ', ' M', 'MM'].includes(e.xy)));
   if (stray.length) return no(`the script changed more than the declared file(s): ${stray.map((e) => `${e.xy.trim() || '??'} ${e.file}`).join(', ')}`);
+  const changed = new Set(after.entries.map((e) => e.file));
+  const rebuilt = declared.filter((f) => changed.has(f) || regen.some((r) => r.file === f)).map((file) => ({ file, script: scriptOf.get(file) }));
   for (const file of declared) {
     const add = await git(dir, ['add', '--', `:(literal)${file}`]);
     if (!add.ok) return no(`\`git add ${file}\` failed: ${(add.stderr || add.stdout || '').trim() || `exit ${add.code}`}`);
@@ -1227,7 +1249,7 @@ async function regenerateCandidate({ dir, regen, link = null, env = null, timeou
   const [sha, tree, first, second] = at.stdout.trim().split('\n');
   const [, p1, p2] = before.heads.split('\n');
   if (first !== p1 || second !== p2) return no(`the amended commit's parents are ${first} and ${second}, not ${p1} and ${p2}`);
-  return { ok: true, sha, tree, rebuilt: regen.map(({ file, script }) => ({ file, script })) };
+  return { ok: true, sha, tree, rebuilt };
 }
 
 async function changelogResolution(repo, no) {
@@ -1781,17 +1803,22 @@ async function mergeInCandidate({ repo, dir, base, tips, unionPaths, regenPaths,
     last = await mergeTipInCandidate({ repo, dir, onto: last.sha, tip, message, unionPaths, regenPaths });
     if (!last.ok) return { ...last, tip };
     const own = Object.fromEntries(Object.keys(MERGE_NOTE_JOINS).filter((k) => last.merged[k]).map((k) => [k, last.merged[k]]));
-    if (own.regen) regenTip = tip;
+    if (own.regen) { regenTip = tip; own.regen = own.regen.map((r) => ({ ...r, at: last.sha })); }
     merges.push({ tip, sha: last.sha, ...own });
     for (const [k, note] of Object.entries(own)) notes[k] = notes[k] ? MERGE_NOTE_JOINS[k](notes[k], note) : note;
   }
   const { regen, ...kept } = notes;
   let regenerated = null;
   if (regen && regen.length) {
-    const re = await regenerateCandidate({ dir, regen, ...(regenRun || {}) }).catch((e) => ({ ok: false, reason: e && e.message ? e.message : String(e) }));
-    if (!re.ok) return { ok: false, step: 'merge', conflicts: regen.map((r) => r.file), error: `${regen.map((r) => r.file).join(', ')} conflicted and the regen-paths rebuild was not applied: ${re.reason}`, tip: regenTip };
+    const re = await regenerateCandidate({ dir, regen, regenPaths, ...(regenRun || {}) }).catch((e) => ({ ok: false, reason: e && e.message ? e.message : String(e) }));
+    if (!re.ok) return { ok: false, step: 'merge', conflicts: regen.map((r) => r.file), error: `${regen.map((r) => r.file).join(', ')} conflicted and the regen-paths rebuild was not applied: ${re.reason}`, tip: re.later ? tips[tips.length - 1].tip : regenTip };
     last = { ...last, sha: re.sha, tree: re.tree };
     merges[merges.length - 1].sha = re.sha;
+    for (const m of merges) {
+      if (!m.regen) continue;
+      m.regenerated = re.rebuilt.filter((r) => m.regen.some((own) => own.file === r.file));
+      delete m.regen;
+    }
     regenerated = re.rebuilt;
   }
   return { ok: true, sha: last.sha, tree: last.tree, base, tip: merges[merges.length - 1].tip, dir, ...kept, ...(regenerated ? { regenerated } : {}), merges };
