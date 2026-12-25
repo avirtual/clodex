@@ -217,6 +217,7 @@ function dupIdentity(intent) {
 const { createTicketsStore, ticketTerminalReason } = require('./tickets-store');
 const { findRepoRoot } = require('./project-root');
 const { atomicWriteFileSync } = require('./fs-util');
+const { createStoreJson } = require('./store-json');
 const { withClaudeConfigLock } = require('./claude-config-lock');
 const { composeBrief, idleDecision, idleClearAfterMs, idleClearDecision, briefPathFor, clientTokenPathFor, pickMaxAwakeVictim, splitTurnText, BRIEF_TAIL, BRIEF_MAX_BYTES } = require('./assistant-sleep');
 const { idleCandidates } = require('./idle-pause');
@@ -1138,11 +1139,16 @@ function createSessionManager(deps) {
       });
     }
 
-    // atomicWriteFileSync, not writeFileSync: this whole-history ledger is rewritten in full and
-    // WireTelemetry swallows a read parse error, so a torn write silently drops all of it.
+    // atomicWriteFileSync, not writeFileSync: this whole-history ledger is rewritten in full.
     _wireTotalsPersist(totalsPath) {
+      const { readStoreJson } = createStoreJson({ fs });
+      const isLedger = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && !!v.sessions && typeof v.sessions === 'object' && !Array.isArray(v.sessions);
       return {
-        read: () => JSON.parse(fs.readFileSync(totalsPath, 'utf8')),
+        read: () => {
+          const r = readStoreJson(totalsPath, isLedger);
+          if (r.state === 'unreadable') throw new Error(`${totalsPath} could not be read`);
+          return r.state === 'ok' ? r.value : null;
+        },
         write: (obj) => atomicWriteFileSync(totalsPath, JSON.stringify(obj)),
       };
     }

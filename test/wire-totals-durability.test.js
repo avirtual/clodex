@@ -6,9 +6,8 @@
 // stores route through this so a torn write can never truncate a whole store."
 //
 // Why this file and not a contents assertion. The store is all-time per-session
-// cost history, rewritten IN FULL on wire-telemetry's 1s debounce, and the read
-// side swallows a parse error by design (`catch { /* a corrupt totals file costs
-// continuity */ }`) — so a torn write loses the ledger with nothing reporting it.
+// cost history, rewritten IN FULL on wire-telemetry's 1s debounce — so a torn
+// write loses the ledger.
 // A test asserting "the file has the right contents afterwards" is true of the
 // bare write too, which is exactly the vacuous shape this ticket exists to
 // remove. Both assertions below are FALSE of `fs.writeFileSync` and TRUE of
