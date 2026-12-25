@@ -596,10 +596,17 @@ own files there, `mkdir -p` it yourself.
 Whole-file JSON at `dataDir/state.json`, written atomically (temp file +
 rename).
 
-- `get()` returns the parsed object, or `{}` if the file is absent or corrupt.
-  It never throws.
+- `get()` returns the parsed object, or `{}` if the file is absent, damaged or
+  cannot be opened. It never throws. A file that cannot be parsed is renamed to
+  `state.json.bad-<time>` and logged. A file that cannot be opened is left in
+  place.
 - `set(obj)` replaces the whole file. Returns `true` on success, `false` on
-  failure (and logs the reason). It is not a merge — read, modify, write.
+  failure (and logs the reason). It is refused while the existing file cannot be
+  opened. It is not a merge — read, modify, write.
+- `damaged` (read-only) is `null` for a sound state, the file name of the newest
+  `state.json.bad-<time>` copy if one exists, or `'unreadable'` while saves are
+  refused. It stays set across restarts for as long as the copy is there; a
+  plugin that wants to acknowledge one stores that name in its own state.
 
 This is deliberately not one of Clodex's own persistence stores: a corrupt
 plugin write can never damage the user's sessions.

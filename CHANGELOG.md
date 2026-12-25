@@ -20,6 +20,7 @@ blocks a release.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
+- Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
 
 ## 5.285.0 — 2026-12-24
 

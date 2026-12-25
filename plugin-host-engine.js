@@ -336,11 +336,41 @@ function createPluginHostEngine(deps) {
     // pattern). Deliberately NOT a store: plugin state must not share a file with
     // core persistence, so a corrupt plugin write can never damage sessions.json.
     const statePath = path.join(dataDir, 'state.json');
+    let refusalLogged = false;
+    const loadState = () => {
+      let text;
+      try { text = fs.readFileSync(statePath, 'utf8'); } catch (e) {
+        if (e && e.code === 'ENOENT') { refusalLogged = false; return { value: {} }; }
+        return refuse(e);
+      }
+      try {
+        const value = JSON.parse(text);
+        refusalLogged = false;
+        return { value };
+      } catch {
+        const aside = `${statePath}.bad-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+        try { fs.renameSync(statePath, aside); } catch (e) { return refuse(e); }
+        plog.error(`state.json could not be parsed; moved aside to ${aside}`);
+        return { value: {} };
+      }
+    };
+    const refuse = (e) => {
+      if (!refusalLogged) {
+        refusalLogged = true;
+        plog.error(`state.json cannot be used and is left in place; saves are refused: ${e && e.message}`);
+      }
+      return { value: {}, refused: true };
+    };
     const storage = {
-      get() {
-        try { return JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch { return {}; }
+      get() { return loadState().value; },
+      get damaged() {
+        if (loadState().refused) return 'unreadable';
+        try {
+          return fs.readdirSync(dataDir).filter((n) => n.startsWith('state.json.bad-')).sort().pop() || null;
+        } catch (e) { return e && e.code === 'ENOENT' ? null : 'unreadable'; }
       },
       set(obj) {
+        if (loadState().refused) return false;
         try {
           fs.mkdirSync(dataDir, { recursive: true });
           const tmp = `${statePath}.tmp`;

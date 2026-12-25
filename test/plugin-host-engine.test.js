@@ -1558,3 +1558,48 @@ test('seatBins lists each registered manifest seatBin; verb defaults to the plug
     ]);
   } finally { intentRegistry._resetPluginRows(); }
 });
+
+test('storage: a cut state file is moved aside with its bytes before any save', () => {
+  const { engine, dir, logged } = makeHost();
+  const host = engine.register('demo', { activate() {} });
+  const statePath = path.join(host.paths.dataDir, 'state.json');
+  fs.mkdirSync(host.paths.dataDir, { recursive: true });
+  const cut = '{"restricted":{"mail":tr';
+  fs.writeFileSync(statePath, cut);
+  assert.strictEqual(host.storage.set({ fresh: 1 }), true);
+  const aside = host.storage.damaged;
+  assert.match(String(aside), /^state\.json\.bad-\d{4}-/);
+  assert.strictEqual(fs.readFileSync(path.join(host.paths.dataDir, aside), 'utf8'), cut);
+  assert.deepStrictEqual(host.storage.get(), { fresh: 1 });
+  assert.strictEqual(logged.filter((l) => l.includes('could not be parsed')).length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('storage: a state file that cannot be opened is left alone and saves are refused', { skip: process.getuid && process.getuid() === 0 }, () => {
+  const { engine, dir, logged } = makeHost();
+  const host = engine.register('demo', { activate() {} });
+  const statePath = path.join(host.paths.dataDir, 'state.json');
+  host.storage.set({ keep: true });
+  const before = fs.readFileSync(statePath, 'utf8');
+  fs.chmodSync(statePath, 0o000);
+  assert.deepStrictEqual(host.storage.get(), {});
+  assert.strictEqual(host.storage.set({ lost: true }), false);
+  assert.strictEqual(host.storage.set({ lost: true }), false);
+  assert.strictEqual(host.storage.damaged, 'unreadable');
+  fs.chmodSync(statePath, 0o600);
+  assert.strictEqual(fs.readFileSync(statePath, 'utf8'), before);
+  assert.strictEqual(logged.filter((l) => l.includes('saves are refused')).length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('storage: a good state file reads and saves as before', () => {
+  const { engine, dir, logged } = makeHost();
+  const host = engine.register('demo', { activate() {} });
+  const state = { v: 1, services: { mail: { createdAt: 1 } }, restricted: { mail: true } };
+  host.storage.set(state);
+  assert.deepStrictEqual(host.storage.get(), state);
+  assert.strictEqual(host.storage.damaged, null);
+  assert.deepStrictEqual(fs.readdirSync(host.paths.dataDir), ['state.json']);
+  assert.deepStrictEqual(logged.filter((l) => l.includes('state.json')), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
