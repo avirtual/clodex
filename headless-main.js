@@ -1,5 +1,7 @@
 'use strict';
 require('./inspector-guard').installInspectorGuard();
+const { parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
+const launchNonce = takeLaunchNonce(process.env);
 // headless-main.js — the plain-Node entrypoint (`node headless-main.js`), the
 // second host of engine.js (main.js being the Electron one). No Electron, no
 // Xvfb: for the Linux spokes / future k8s. It resolves userDataPath + the
@@ -23,6 +25,22 @@ const fs = require('fs');
 const { execSync } = require('child_process');
 const { ensureDir } = require('./fs-util');
 const { defaultClodexHome } = require('./clodex-paths');
+
+const userDataPath = process.env.CLODEX_DATA_DIR
+  ? path.resolve(process.env.CLODEX_DATA_DIR)
+  : defaultUserDataPath();
+const hostArgs = parseHostArgs(process.argv.slice(2));
+if (hostArgs.unknown) {
+  process.stderr.write(`clodex: unknown option ${hostArgs.unknown}\n`);
+  process.exit(2);
+}
+if (hostArgs.background) {
+  launchBackground({ script: __filename, home: defaultClodexHome(), userDataPath, env: process.env })
+    .then((code) => { process.exitCode = code; });
+  return;
+}
+const launched = joinLaunch(launchNonce);
+
 const { maskSecrets } = require('./log-mask');
 const { createEngine, noDesktopOpenPath } = require('./engine');
 const { runningInSandboxBox } = require('./sandbox');
@@ -47,9 +65,6 @@ function defaultUserDataPath() {
   if (process.platform === 'win32') return path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'clodex');
   return path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'clodex');
 }
-const userDataPath = process.env.CLODEX_DATA_DIR
-  ? path.resolve(process.env.CLODEX_DATA_DIR)
-  : defaultUserDataPath();
 ensureDir(userDataPath);
 
 // ── Ops log ── clodex.log in the registry root (same file the Electron host
@@ -87,6 +102,7 @@ const log = {
   error: (tag, message) => writeLog('ERROR', tag, message),
   debug: (tag, message) => writeLog('DEBUG', tag, message),
 };
+if (launched) launched.adoptConsole(log);
 
 const { takeNodeSecrets, nodeSecret } = require('./node-secrets');
 try { takeNodeSecrets(process.env, { log }); } catch (e) {
@@ -109,6 +125,7 @@ if (!hostFolders.ok) {
   process.exit(1);
 }
 if (!hostFolders.degraded) log.info('startup', heldLine({ userDataPath, home: REGISTRY_DIR }));
+if (launched) launched.trimOutput();
 
 // ── Login-shell PATH ── a service launcher (systemd, docker) inherits a minimal
 // PATH, so `claude`/`codex` from ~/.local/bin aren't resolvable. Always run
@@ -323,7 +340,10 @@ process.on('SIGHUP', () => terminate('SIGHUP'));
 const signalsInstalled = ['SIGTERM', 'SIGINT', 'SIGHUP'].every((sig) => process.listenerCount(sig) > 0);
 
 let startupReport = null;
-Promise.all([awaitListeners(askedListeners), restoreDone]).then(([listeners]) => {
-  startupReport = buildStartupReport({ engine, signals: signalsInstalled, listeners, restore: restoreRows });
+const listenersDone = awaitListeners(askedListeners);
+const reportOf = (listeners, restore) => buildStartupReport({ engine, signals: signalsInstalled, listeners, restore });
+if (launched) launched.announce({ listeners: listenersDone, restore: restoreDone.then(() => restoreRows), report: reportOf, stop: terminate });
+Promise.all([listenersDone, restoreDone]).then(([listeners]) => {
+  startupReport = reportOf(listeners, restoreRows);
   (startupReport.complete ? log.info : log.warn)('startup', startupLine(startupReport));
 });

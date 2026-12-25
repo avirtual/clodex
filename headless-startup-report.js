@@ -76,7 +76,12 @@ function listenerText({ name, port, listening, reason, refusing }) {
   return `${name} on ${port}`;
 }
 
+function listenersText(listeners) {
+  return listeners.length ? listeners.map(listenerText).join(', ') : 'no listeners asked for';
+}
+
 function restoreText(restore) {
+  if (!restore) return ['restore still running'];
   const sum = (key) => restore.reduce((n, r) => n + r[key], 0);
   const restored = sum('restored');
   const failed = sum('failed');
@@ -93,13 +98,11 @@ function startupLine(report) {
   const parts = [];
   if (!report.engine) parts.push('engine not up');
   if (!report.signals) parts.push('signal handlers not installed');
-  if (report.listeners.length) parts.push(...report.listeners.map(listenerText));
-  else parts.push('no listeners asked for');
-  parts.push(...restoreText(report.restore));
+  parts.push(listenersText(report.listeners), ...restoreText(report.restore));
   return `startup ${report.complete ? 'complete' : 'incomplete'} — ${parts.join(', ')}`;
 }
 
 module.exports = {
   LISTEN_WAIT_MS, listenFailure, peerWireAsked, webAsked, awaitListeners,
-  restoreRow, notRestoredRow, buildStartupReport, startupLine,
+  restoreRow, notRestoredRow, buildStartupReport, startupLine, listenersText, restoreText,
 };

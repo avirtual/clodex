@@ -219,6 +219,7 @@ const SCANNED_MODULES = [
   'engine.js',
   'headless-main.js',
   'headless-lock.js',
+  'headless-background.js',
   'headless-startup-report.js',
   'host-folder-lock.js',
   'host-folder-lock-holder.js',

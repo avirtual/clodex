@@ -141,6 +141,7 @@ const SPAWNERS = [
   'engine.js',
   'git-safe.js',
   'git-worktree.js',
+  'headless-background.js',
   'headless-lock.js',
   'headless-main.js',
   'host-folder-lock.js',

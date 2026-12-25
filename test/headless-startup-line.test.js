@@ -46,9 +46,13 @@ const ROWS = [
     ],
     line: (p) => `INFO  [startup]  startup complete — peer wire on ${p.wire}, web on ${p.web}, 1 session restored (1 failed)`,
   },
+  {
+    title: 'setup failed, nothing restored', held: null, webHost: '127.0.0.1', env: { CLODEX_SETUP_FAILED: '1' },
+    line: (p) => `INFO  [startup]  startup complete — peer wire on ${p.wire}, web on ${p.web}, 0 sessions restored, 1 workspace not restored (setup failed)`,
+  },
 ];
 
-for (const { title, held, webHost, seats, line } of ROWS) {
+for (const { title, held, webHost, seats, env, line } of ROWS) {
   test(`a real headless node logs one startup line: ${title}`, async (t) => {
     const { root, folders } = hostRoots('startup-line-');
     const F = folders();
@@ -56,7 +60,7 @@ for (const { title, held, webHost, seats, line } of ROWS) {
     if (seats) fs.writeFileSync(path.join(F.data, 'sessions.json'), JSON.stringify(seats(root)));
     const host = launchHeadless(t, root, {
       ...F,
-      extra: { CLODEX_WEB_PORT: String(p.web), CLODEX_WEB_HOST: webHost, CLODEX_REMOTE_ENABLE: '1', CLODEX_REMOTE_PORT: String(p.wire) },
+      extra: { CLODEX_WEB_PORT: String(p.web), CLODEX_WEB_HOST: webHost, CLODEX_REMOTE_ENABLE: '1', CLODEX_REMOTE_PORT: String(p.wire), ...env },
     });
     await host.waitFor(/startup (?:in)?complete/);
     assert.strictEqual(host.out.closed, false, 'the node is still running');
