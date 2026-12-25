@@ -308,7 +308,7 @@ test('a turn result or an init drops pending approvals without answering them', 
   const [req] = wire('approvals');
   const h = running();
   h.codec.decode(req);
-  assert.deepStrictEqual(h.codec.decode({ jsonrpc: '2.0', method: 'turn/completed', params: { turnId: null, terminal: 'completed' } }), RESULT(false));
+  assert.deepStrictEqual(h.codec.decode({ jsonrpc: '2.0', method: 'turn/completed', params: { turnId: null, terminal: 'completed' } }), { kind: 'result', durationMs: null, costUsd: null, isError: false, numTurns: 1 });
   assert.strictEqual(h.codec.encodePermission(req.params.approvalId, 'abort'), null);
   const { codec, open } = opened();
   codec.decode(req);
