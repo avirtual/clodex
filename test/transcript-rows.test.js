@@ -1334,7 +1334,7 @@ test('runs: an expander click re-anchors scroll the same as a mode switch', () =
 const midAsk = (state) => ({ id: 'q1', kind: 'prompt', ts: new Date(2026, 8, 27, 10, 42).getTime(), turn: 1, text: 'hi', source: 'mid-turn', state });
 
 test('a mid-turn prompt row reads mid-turn, its text, its time and delivered, and carries tr-prompt-mid', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 12, 0).getTime() });
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 27, 12, 0).getTime() });
   const m = mount();
   m.render([ask('p1', 1), midAsk('delivered')]);
   const row = rowIn(m, 'q1');
@@ -1357,7 +1357,7 @@ test('a mid-turn prompt that turns read rebuilds its row and the state reads ✓
 const queuedAsk = (state) => ({ id: 'queued:1', kind: 'prompt', ts: new Date(2026, 8, 27, 10, 43).getTime(), turn: 1, text: 'hi', source: 'mid-turn', state });
 
 test('a queued mid-turn prompt row reads mid-turn, its text, its time and queued', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 12, 0).getTime() });
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 27, 12, 0).getTime() });
   const m = mount();
   m.render([ask('p1', 1), queuedAsk('queued')]);
   const row = rowIn(m, 'queued:1');
@@ -1683,7 +1683,7 @@ test('dm card: a 20-char and a 300-char single-line body render the same shape',
 });
 
 test('dm card: a mid-turn dm and the turn\'s closing dm get the same head classes and a tr-time', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 12, 0).getTime() });
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 8, 12, 0).getTime() });
   const t1 = new Date(2026, 9, 8, 9, 5).getTime();
   const t2 = new Date(2026, 9, 8, 10, 42).getTime();
   const m = mount({ mode: 'conversation' });
