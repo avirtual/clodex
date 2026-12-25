@@ -146,6 +146,7 @@ function boot(world, opts = {}) {
     drainPending: () => [], countPending: () => 0, peekPending: () => [],
     hasActivePending: () => false,
     classifyNotification: require('../attention').classifyNotification,
+    isHumanPtyInput: require('../proxy-util').isHumanPtyInput, draftChunkSignal: require('../proxy-util').draftChunkSignal,
     isDraftOpen: require('../proxy-util').isDraftOpen,
     // REAL, not a pass-through stub: `held` and `parked` are outcomes the replay
     // must treat differently from `delivered`, so a gate stubbed open would hide
