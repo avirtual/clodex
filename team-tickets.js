@@ -1699,11 +1699,12 @@ function createTicketMethods(deps, shared) {
       const reviewLabel = teamCost.reviewWireLabelFor({
         team: team.name, ticketId: reviewTicket || teamCost.ticketIdFromScope(scope), round: reviewRound,
       });
+      const binding = roundTicket ? this._reviewBindingOf(team, roundTicket, ticketRound) : {};
       getPersistence().upsert({
         name, ephemeral: true, reviewFor: session.name,
         ...(reviewTicket ? { reviewTicket } : {}),
-        ...(roundTicket ? this._reviewBindingOf(team, roundTicket, ticketRound) : {}),
         ...(reviewLabel ? { wireLabel: reviewLabel } : {}),
+        ...binding,
         reviewerTemplate: shape.tpl ? shape.tpl.name : DEFAULT_REVIEWER_TEMPLATE,
       });
       this._bindRosterSeat(team.name, name, 'reviewer', { by: reviewTicket ? 'ticket-loop' : session.name, ticket: reviewTicket });
