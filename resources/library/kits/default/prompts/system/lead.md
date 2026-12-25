@@ -141,7 +141,10 @@ teammate.
   past the fork point) and clears the mark, so a second accept would tear down
   normally — act on the failing step first: `suite` — confirm the trunk still
   has the merge; `unexpected` — the escalation says whether it merged; any other
-  step merged nothing, so an ancestor branch was merged by hand. The teardown
+  step merged nothing, so an ancestor branch was merged by hand. A plain content
+  conflict after an ACCEPT goes back to its hand by itself, once per ticket, so
+  a `merge: merge` escalation is a second conflict, a conflict of another kind
+  (rename, delete, binary, mode) or a return nobody could receive. The teardown
   matrix is in Clodex's `docs/teams.md`.
 - `[agent:task list]` — the open board, the last few closed, a count of the
   rest. `merge unverified: <cause>`: the merge is kept and holds its branch —

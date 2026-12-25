@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
+- Ticket loop: an accepted ticket whose merge can no longer be built because the trunk changed the same lines now goes back to its hand by itself, once per ticket, naming the accepted commit, the trunk commit and the conflicting files; the next review is asked what the resolution could undo on either side. Before, every such conflict escalated to the lead. A second conflict on the same ticket, and a conflict that is not a plain content conflict (a rename, a delete, a binary file, a mode change), still escalate.
 
 ## 5.286.0 — 2026-12-25
 
