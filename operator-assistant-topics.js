@@ -47,15 +47,32 @@ function checkMessages(messages) {
   if (messages.length % 2 !== 0) throw new Error('messages end with an assistant message');
 }
 
-function load(scope, { dir = defaultDir() } = {}) {
+function movedNotice(movedTo) {
+  return `[host notice] This thread's earlier messages could not be read; they are in ${movedTo} and the thread starts fresh.\n\n`;
+}
+
+function parsedTopic(raw) {
+  let topic;
+  try { topic = JSON.parse(raw); } catch { return null; }
+  if (!topic || typeof topic !== 'object' || !Array.isArray(topic.messages)) return null;
+  try { checkMessages(topic.messages); } catch { return null; }
+  return topic;
+}
+
+function load(scope, { dir = defaultDir(), now = Date.now } = {}) {
+  const file = topicFile(scope, dir);
   let raw;
   try {
-    raw = fs.readFileSync(topicFile(scope, dir), 'utf8');
+    raw = fs.readFileSync(file, 'utf8');
   } catch (err) {
     if (err && err.code === 'ENOENT') return fresh(scope);
     throw err;
   }
-  return JSON.parse(raw);
+  const topic = parsedTopic(raw);
+  if (topic) return topic;
+  const movedTo = `${path.basename(file)}.bad-${new Date(now()).toISOString().replace(/[:.]/g, '-')}`;
+  fs.renameSync(file, path.join(dir, movedTo));
+  return { ...fresh(scope), movedTo };
 }
 
 function save(topic, { dir = defaultDir() } = {}) {
@@ -116,6 +133,7 @@ function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, c
   const hiddenBefore = topic.rebuilt && topic.messages.length ? topic.rebuilt.dropped : 0;
   const dropped = hiddenBefore + exchanges.length - carried.length;
   const messages = seed(topic.scope, card.text);
+  if (topic.movedTo) messages[0] = { ...messages[0], content: movedNotice(topic.movedTo) + messages[0].content };
   const carryNotice = dropped > 0 ? carryNoticeText(dropped) : '';
   carried.forEach(([u, a], i) => {
     messages.push({ role: 'user', content: (i === 0 ? carryNotice : '') + u }, { role: 'assistant', content: a });
