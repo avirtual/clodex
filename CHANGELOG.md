@@ -31,6 +31,7 @@ blocks a release.
 - Agents are now pointed at the Requests button, the name the control has, when they raise a note for you.
 - Operator Clients: a revoked client can now be removed from the list.
 - Security: Suite runner: a machine can no longer list, read or cancel test jobs another machine submitted.
+- Messaging: a code fence that follows a list marker now quotes the intents inside it, and two long messages to the same agent that begin alike are both delivered.
 
 ## 5.285.0 — 2026-12-24
 
