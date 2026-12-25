@@ -524,6 +524,8 @@ const CORE_ROWS = [
   source: 'core',
 }));
 
+const CORE_VALID_INTENT_NAMES = CORE_ROWS.map((r) => (r.type === 'team-create' ? 'team create' : r.type));
+
 function bodyRunsToTurnEnd(intent) {
   return !!intent && intent.type === 'task' && intent.sub === 'done';
 }
@@ -864,14 +866,6 @@ function pluginGrammarLines(intentsList, plugins) {
     .filter((r) => r.promptLines && intentEnabledFor(r.type, intentsList))
     .map((r) => r.promptLines);
 }
-
-// Explicit const, not a projection of the rows: user-visible copy in neither
-// parse nor catalog order, and its omission of `team` is a known gap left as-is.
-// `end` stays last.
-const CORE_VALID_INTENT_NAMES = [
-  'dm', 'dms', 'sub', 'resend', 'who', 'name', 'context', 'probe', 'scratch', 'memory', 'spawn', 'file', 'exec',
-  'remind', 'shout', 'team-review', 'review-done', 'task', 'permit', 'term', 'reboot',
-];
 
 // Feeds the near-miss bounce, which is user-visible text: naming a verb here
 // that the seat cannot see would advertise a plugin's existence to exactly the

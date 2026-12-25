@@ -1907,10 +1907,6 @@ test('reboot: appears in the near-miss valid-intents bounce copy', async () => {
   assert.match(injected[0], /Valid intents:.*\breboot\b/);
 });
 
-// The bounce copy is now a registry join (plugin plan rule P4), so the join
-// ORDER — which is neither parse nor catalog order; it is the string as it
-// shipped — needs a real pin, not just a `\breboot\b` match. A refactor that
-// regenerated the list from some other ordering would sail past the match above.
 test('near-miss bounce: the WHOLE valid-intents string is pinned, byte for byte', async () => {
   const injected = [];
   const m = mk({ getPersistence: () => ({ list: () => [], get: () => ({ intents: null }) }) });
@@ -1921,12 +1917,7 @@ test('near-miss bounce: the WHOLE valid-intents string is pinned, byte for byte'
   assert.strictEqual(
     injected[0],
     '[agent:?] unrecognized intent `[agent:rebot]` (+2 more unrecognized [agent:…] lines this turn) — nothing was done. '
-    // `term` sits beside `reboot` at the end: both are privileged, and the list
-    // is the same for every seat because it names what the GRAMMAR has, not what
-    // this seat was granted. Omitting a granted verb here is the defect that put
-    // term in it — a seat that typos `[agent:term exex]` would be handed a list
-    // missing the one verb it can actually use.
-    + 'Valid intents: dm, dms, sub, resend, who, name, context, probe, scratch, memory, spawn, file, exec, remind, shout, team-review, review-done, task, permit, term, reboot, end. '
+    + 'Valid intents: dm, sub, resend, who, dms, name, context, scratch, probe, memory, profile, file, term, exec, ctl, remind, shout, team-review, review-done, reboot, task, permit, team create, team, spawn, end. '
     + 'To quote an intent literally, put it in a ``` code fence or escape it as \\[agent:…].',
   );
 });
@@ -17583,7 +17574,7 @@ test('plugin verb: P4 — a registered verb joins the near-miss bounce list', as
   await withVerb({ verb: 'branch', parse: () => null, handler: () => {} }, async () => {
     const { m, injected } = mkWithPluginHost({ getPersistence: () => ({ list: () => [], get: () => ({ intents: null }) }) });
     await m._handleIntent('a', { type: 'unknown', text: '[agent:brnch]', more: 0 });
-    assert.match(injected[0], /Valid intents: dm, .*, reboot, branch, end\./,
+    assert.match(injected[0], /Valid intents: dm, .*, spawn, branch, end\./,
       'plugin verbs sit after the core list and before the trailing `end`');
   });
 });

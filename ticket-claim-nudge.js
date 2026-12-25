@@ -11,7 +11,7 @@ const META_RE = /\b(claims?|claiming|nag|nudge|wording|false positive)\b/i;
 const FOLLOWUPS_RE = /followups/i;
 const MINTING_WORD_RE = /^(?:filed|dispatched)$/i;
 const TICKET_ID_RE = /\bt\d{2,5}\b/i;
-const FILING_SUBS = new Set(['add', 'reject', 'respec', 'cancel']);
+const FILING_SUBS = new Set(['add', 'start', 'assign', 'reject', 'respec', 'cancel']);
 const EMPTY_BODY_SUBS = new Set(['add', 'reject', 'respec']);
 
 function proseOf(text) {

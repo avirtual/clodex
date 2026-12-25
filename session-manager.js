@@ -171,6 +171,7 @@ const ARCHIVE_CAUSES = {
 };
 const { HOST_NOTE_FROM, SYSTEM_SENDERS, isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { claimedRecordFault } = require('./peer-outbox');
+const { peerDedupsDmRef, REQUEST_TIMEOUT_MS } = require('./peer-client');
 const { defuseSenderLines, defangTeammateTag, quoteBodyLines } = require('./review-gate');
 const { StringDecoder } = require('node:string_decoder');
 
@@ -8634,7 +8635,7 @@ function createSessionManager(deps) {
       let rec;
       try { rec = store.list().find((n) => n && n.id === id); } catch (e) { reply(`the inbox could not be read — ${(e && e.message) || e}`); return; }
       if (!rec) { reply(`resolve ${id} refused — no such note`); return; }
-      if (rec.ask !== true) { reply(`resolve ${id} refused — that note is not a question`); return; }
+      if (rec.ask !== true) { reply(`resolve ${id} refused — that is a plain note: a plain note is never open and needs no closing`); return; }
       const me = this._shoutIdentity(session);
       const role = this._shoutOwnership(rec, me);
       if (!role) {
@@ -11089,6 +11090,13 @@ function createSessionManager(deps) {
         } else if (resp && resp.ok && resp.delivered) {
         } else if (resp && resp.ok && resp.parked) {
           notify(`[agent:dm] parked on ${origin} for ${item.to} — ${parkedWaitingClause(resp.waiting, item.to)}. If it can't wait, resend as \`[agent:dm ${item.target} urgent] <message>\`.${tag}`);
+        } else if (resp && resp.error === 'timeout' && !item.task) {
+          const unanswered = `[agent:dm] no answer from ${origin} in ${REQUEST_TIMEOUT_MS / 1000} seconds — your dm to ${item.target} may have arrived.`;
+          if (conn.hello && !peerDedupsDmRef(conn.hello.version)) {
+            notify(`${unanswered} Its Clodex does not remove repeats, so sending it again can deliver it twice.${tag}`);
+          } else {
+            notify(`${unanswered} Repeating it with the same reference within ${DM_REF_TTL_MS / 60000} minutes is safe: \`[agent:dm ${item.target}${item.urgent ? ' urgent' : ''} ref:${item.ref}] <message>\`.${tag}`);
+          }
         } else {
           const why = (resp && resp.error) || 'delivery failed';
           notify(`[agent:dm] NOT delivered to ${item.target}: ${why}${tag}`);

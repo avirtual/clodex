@@ -1479,12 +1479,6 @@ test('P3 — a plugin line renders only for a seat that was GRANTED the verb', (
 
 // --- P4 near-miss list --------------------------------------------------------
 
-test('P4 — every name in the bounce list is a real registry verb', () => {
-  for (const n of registry.CORE_VALID_INTENT_NAMES) {
-    assert.ok(registry.rowFor(n), `bounce list names "${n}", which is not a registry verb`);
-  }
-});
-
 test('P4 — validIntentNames appends plugin verbs before the trailing end', () => {
   const bare = registry.validIntentNames();
   assert.deepStrictEqual(bare, [...registry.CORE_VALID_INTENT_NAMES, 'end']);
@@ -1494,11 +1488,12 @@ test('P4 — validIntentNames appends plugin verbs before the trailing end', () 
   });
 });
 
-test('P4 — the bounce list omits `team`, a PRE-EXISTING gap this refactor does not change', () => {
-  // Documented, not silently fixed: Phase 1 is a zero-behavior-change refactor,
-  // and this string is user-visible copy. Flagged for a follow-up.
-  assert.ok(registry.rowFor('team'), 'team is a real verb');
-  assert.ok(!registry.CORE_VALID_INTENT_NAMES.includes('team'), 'still omitted, as it shipped');
+test('P4 — the bounce list is exactly the table, each verb as a seat types it', () => {
+  const typed = { 'team-create': 'team create' };
+  assert.ok(registry.CORE_ROWS.some((r) => r.type === 'team-create'));
+  assert.deepStrictEqual(
+    registry.validIntentNames(),
+    [...registry.CORE_ROWS.map((r) => typed[r.type] || r.type), 'end']);
 });
 
 test('P5 — a collision identifies the holder, so the refusal is actionable (t20)', () => {
