@@ -1368,7 +1368,7 @@ for (const [kind, words, text] of STARTUP_QUESTIONS) {
   });
 }
 
-const TRUST_SCREEN = ' Accessing workspace:\r\n /home/b/proj\r\n Quick safety check: Is this a project you created or one you trust?\r\n ❯ 1. Yes, I trust this folder\r\n   2. No, exit\r\n Enter to confirm · Esc to cancel\r\n';
+const TRUST_SCREEN = ' Accessing workspace:\r\n /home/b/proj\r\n Quick safety check: Is this a project you created or one you trust?\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n Enter to confirm · Esc to cancel\r\n';
 const ERASE = '\x1b[2K\x1b[1A\x1b[2K\x1b[G';
 
 for (const [label, chunks] of [
