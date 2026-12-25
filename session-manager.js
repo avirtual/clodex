@@ -3114,7 +3114,6 @@ function createSessionManager(deps) {
         if (refusedResume) session._respawning = true;
         // Send session-exit before _cleanup so the renderer can still resolve session to workspace to window,
         // or the sidebar tab sticks around as a dead entry.
-        // lastOutput stays in this meta only (no log, traffic row, peer or store): a CLI can echo a credential argument back.
         this._sendToSession(name, 'session-exit', name, exitCode, { expected, signal: signal || null, agentType: agentType || null, missingTool, lastOutput });
         this._broadcast('ipc-message', {
           type: 'exit', from: name, to: 'exit',
