@@ -56,6 +56,17 @@ function withTag(ref, tag) {
   return `${repo}:${tag}`;
 }
 
+function compareVersions(a, b) {
+  const parse = (v) => (/^\d+(\.\d+)*$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
+  const x = parse(a); const y = parse(b);
+  if (!x || !y) return null;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
 function stackDescribeArgs({ stackName, region, profile } = {}) {
   return ['aws', ...D.awsBase({ region, profile }), 'cloudformation', 'describe-stacks',
     '--stack-name', stackName, '--output', 'json'];
@@ -164,7 +175,18 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
   const ctxLine = `context "${ctxName}" — deploy flavor ${flavor}`;
   if (!json) log(ctxLine);
 
-  const plan = await buildPlan({ flavor, ctxName, entry, dep, flags, io, printer, execFn, log });
+  let answered = null;
+  const recordAnswer = (probe) => async (...probeArgs) => {
+    const hello = await probe(...probeArgs);
+    answered = hello && hello.version ? String(hello.version) : null;
+    return hello;
+  };
+  const runIo = {
+    ...io,
+    probeHelm: recordAnswer(io.probeHelm || D.helmVerifyHello),
+    probeFargate: recordAnswer(io.probeFargate || D.fargatePollHello),
+  };
+  const plan = await buildPlan({ flavor, ctxName, entry, dep, flags, io: runIo, printer, execFn, log });
 
   const from = plan.from;
   const to = plan.toVersion;
@@ -177,6 +199,15 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
     if (json) emit({ type: 'no-op', reason: 'already at target', version: from });
     else printer.line(`already running ${from} — nothing to do (--force re-runs anyway)`);
     return EXIT.OK;
+  }
+  if (compareVersions(to, from) === -1) {
+    if (!plan.named && !flags.force) {
+      const message = `upgrade refused: the node behind context "${ctxName}" runs ${from}, and this clodexctl ships ${to}, which would downgrade it. Upgrade clodexctl, or name the version with --tag.`;
+      if (json) emit({ type: 'error', reason: 'downgrade-refused', message });
+      throw new CliError(EXIT.USAGE, message);
+    }
+    const text = `this downgrades the node from ${from} to ${to}`;
+    if (json) emit({ type: 'warning', text }); else printer.line(`  WARNING: ${text}`);
   }
   for (const w of plan.warnings) {
     if (json) emit({ type: 'warning', text: w }); else printer.line(`  WARNING: ${w}`);
@@ -200,6 +231,11 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
 
   if (!json) log(dryRun ? `dry-run — the ${flavor} deploy path would run:` : `upgrading via the ${flavor} deploy path…`);
   await plan.run();
+  if (!dryRun && [-1, 1].includes(compareVersions(answered, to))) {
+    const message = `upgrade failed: the node behind context "${ctxName}" answers ${answered} after the run, not the target ${to}`;
+    if (json) emit({ type: 'error', reason: 'version-mismatch', message });
+    throw new CliError(EXIT.SERVER, message);
+  }
   if (json) emit({ type: 'upgrade', ok: true, ctx: ctxName, flavor, from: from || null, to: to || null, dryRun });
   return EXIT.OK;
 }
@@ -241,8 +277,9 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
   }
 
   const userSets = Array.isArray(flags.set) ? flags.set.map(String) : (flags.set ? [String(flags.set)] : []);
-  const setTag = lastSetValue(userSets, 'image.tag');
-  const setDigest = lastSetValue(userSets, 'image.digest');
+  const setPairs = userSets.flatMap((s) => s.split(/(?<!\\),/));
+  const setTag = lastSetValue(setPairs, 'image.tag');
+  const setDigest = lastSetValue(setPairs, 'image.digest');
   let pin = null;            // the --set we ADD (null when the operator already said it)
   let toRef; let toVersion; let targetLine;
   if (flags.image) {
@@ -254,7 +291,7 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
     toRef = ref; toVersion = refVersion(ref); targetLine = `${ref} (--image)`;
   } else if (flags.tag) {
     toVersion = String(flags.tag); toRef = toVersion;
-    pin = [`image.tag=${toVersion}`];
+    pin = [`image.tag=${toVersion}`, ...(setDigest ? [] : ['image.digest='])];
     targetLine = `${toVersion} (--tag)`;
   } else if (setDigest) {
     toRef = setDigest; toVersion = null;
@@ -264,15 +301,17 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
     targetLine = `${setTag} (your --set image.tag on this run)`;
   } else {
     toVersion = helmPinnedTag(); toRef = toVersion;
-    pin = [`image.tag=${toVersion}`];
+    pin = [`image.tag=${toVersion}`, 'image.digest='];
     targetLine = `${toVersion} (the chart this clodexctl ships)`;
   }
+  if (setDigest) toVersion = null;
 
   const from = await probeFrom({ entry, io, log, warnings: [] });
   const sets = pin ? [...userSets, ...pin] : userSets;
 
   return {
     from: from.version, toVersion, toRef, targetLine,
+    named: !!(flags.image || flags.tag || setTag),
     warnings: from.warnings,
     // Nothing reverts: t54's carry-forward re-applies every prior override, and
     // the wire token / claude auth are reused by deployHelmVerb itself. The
@@ -343,6 +382,7 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
 
   return {
     from: from.version, toVersion, toRef, targetLine, warnings,
+    named: !!(flags.image || flags.tag),
     reverts: [`carrying the live stack's networking and Persistent settings forward (cluster ${cluster}${subnets ? `, subnets ${subnets}` : ''}${securityGroup ? `, sg ${securityGroup}` : ''}) — everything else CloudFormation keeps by itself`],
     run: () => D.deployFargateVerb({
       printer,

@@ -459,7 +459,7 @@ test('fargate: ImageUri is ALWAYS in the parameter overrides — the silent-succ
   // path and assert nothing about the argv (it did, the first time I ran it).
   const { code } = await cli(['upgrade', 'node', 'clodex-node'], {
     contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params: PRIOR_PARAMS }),
-    probeVersion: reports('1.0.0'), probeFargate: async () => ({ app: 'clodex', version: '9.9.9' }), sleepFn: async () => {},
+    probeVersion: reports('1.0.0'), probeFargate: async () => ({ app: 'clodex', version: U.refVersion(U.fargatePinnedImage()) }), sleepFn: async () => {},
   });
   assert.strictEqual(code, EXIT.OK);
   const overrides = rec.deployArgs.slice(rec.deployArgs.indexOf('--parameter-overrides') + 1);
@@ -512,7 +512,7 @@ test('fargate: the live stack\'s networking is carried forward, not silently re-
   const { code } = await cli(['upgrade', 'node', 'clodex-node'], {
     contextsFile: tmpCtxFile(FARGATE_CTX()),
     execFn: fakeAws(rec, { params: { ...PRIOR_PARAMS, SubnetIds: 'subnet-private-1', SecurityGroupId: 'sg-locked' } }),
-    probeVersion: reports('1.0.0'), probeFargate: async () => ({ app: 'clodex', version: '9.9.9' }), sleepFn: async () => {},
+    probeVersion: reports('1.0.0'), probeFargate: async () => ({ app: 'clodex', version: U.refVersion(U.fargatePinnedImage()) }), sleepFn: async () => {},
   });
   assert.strictEqual(code, EXIT.OK);
   const overrides = rec.deployArgs.slice(rec.deployArgs.indexOf('--parameter-overrides') + 1);
@@ -639,3 +639,126 @@ test('suite jobs: an idle runner and a disabled one both upgrade without a notic
     assert.doesNotMatch(stdout, /suite/);
   }
 });
+
+const answers = (v) => async () => ({ app: 'clodex', version: v });
+
+async function helmRun(extra, { running, after = running, priorValues = null } = {}) {
+  const rec = {};
+  const res = await cli(['upgrade', 'node', 'mynode', ...extra], {
+    contextsFile: tmpCtxFile(HELM_CTX()), execFn: fakeK8s(rec, { priorValues }),
+    probeVersion: reports(running), probeHelm: answers(after),
+  });
+  const sets = (rec.helmArgs || []).filter((a, i) => rec.helmArgs[i - 1] === '--set');
+  return { ...res, rec, sets };
+}
+
+const NEWER = '999.0.0';
+
+test('downgrade: the implicit target below the running version is refused, nothing run', async () => {
+  const r = await helmRun([], { running: NEWER });
+  assert.strictEqual(r.rec.helmArgs, undefined);
+  assert.match(r.stderr, new RegExp(`runs 999\\.0\\.0, and this clodexctl ships ${U.helmPinnedTag().replace(/\./g, '\\.')}.*--tag`));
+  assert.strictEqual(r.code, EXIT.USAGE);
+});
+
+test('downgrade: --json reports the refusal as an error event', async () => {
+  const r = await helmRun(['-o', 'json'], { running: NEWER });
+  assert.match(r.stdout, /"reason": ?"downgrade-refused"/);
+  assert.strictEqual(r.rec.helmArgs, undefined);
+});
+
+test('downgrade: --force runs the implicit target', async () => {
+  const r = await helmRun(['--force'], { running: NEWER, after: U.helmPinnedTag() });
+  assert.ok(r.rec.helmArgs);
+  assert.strictEqual(r.code, EXIT.OK);
+});
+
+test('downgrade: a named --tag or --set image.tag runs with a warning naming both versions', async () => {
+  for (const extra of [['--tag', '5.275.0'], ['--set', 'image.tag=5.275.0']]) {
+    const r = await helmRun(extra, { running: '5.285.0', after: '5.275.0' });
+    assert.ok(r.rec.helmArgs, extra[0]);
+    assert.match(r.stdout, /WARNING: this downgrades the node from 5\.285\.0 to 5\.275\.0/, extra[0]);
+    assert.strictEqual(r.code, EXIT.OK, extra[0]);
+  }
+});
+
+test('downgrade: fargate refuses the implicit target and warns on a named one', async () => {
+  const run1 = async (extra, after) => {
+    const rec = {};
+    const res = await cli(['upgrade', 'node', 'clodex-node', ...extra], {
+      contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params: PRIOR_PARAMS }),
+      probeVersion: reports(NEWER), probeFargate: answers(after), sleepFn: async () => {},
+    });
+    return { ...res, rec };
+  };
+  const refused = await run1([], NEWER);
+  assert.strictEqual(refused.rec.deployArgs, undefined);
+  assert.strictEqual(refused.code, EXIT.USAGE);
+  const named = await run1(['--tag', '5.275.0'], '5.275.0');
+  assert.ok(named.rec.deployArgs);
+  assert.match(named.stdout, /WARNING: this downgrades the node from 999\.0\.0 to 5\.275\.0/);
+  assert.strictEqual(named.code, EXIT.OK);
+});
+
+test('downgrade: an unparsable running version is not compared', async () => {
+  const r = await helmRun([], { running: '999.0.0-dev', after: U.helmPinnedTag() });
+  assert.ok(r.rec.helmArgs);
+  assert.doesNotMatch(r.stdout, /downgrades/);
+  assert.strictEqual(r.code, EXIT.OK);
+});
+
+test('helm digest: --tag and the default target clear a carried image.digest', async () => {
+  const priorValues = { image: { digest: 'sha256:abc' } };
+  const tagged = await helmRun(['--tag', '5.287.0'], { running: '5.285.0', after: '5.287.0', priorValues });
+  assert.ok(tagged.sets.includes('image.tag=5.287.0'));
+  assert.ok(tagged.sets.includes('image.digest='));
+  const implicit = await helmRun([], { running: '1.0.0', after: U.helmPinnedTag(), priorValues });
+  assert.ok(implicit.sets.includes('image.digest='));
+});
+
+test('helm digest: a --set image.digest on this run is kept, and nothing is compared', async () => {
+  const r = await helmRun(['--tag', '5.275.0', '--set', 'image.digest=sha256:def'], { running: '5.285.0' });
+  assert.ok(r.sets.includes('image.digest=sha256:def'));
+  assert.ok(!r.sets.includes('image.digest='));
+  assert.doesNotMatch(r.stdout, /downgrades/);
+  assert.strictEqual(r.code, EXIT.OK);
+});
+
+test('after the run: a node still on another version fails the upgrade', async () => {
+  const helm = await helmRun(['--tag', '5.287.0'], { running: '5.285.0', after: '5.285.0' });
+  assert.match(helm.stderr, /answers 5\.285\.0 after the run, not the target 5\.287\.0/);
+  assert.strictEqual(helm.code, EXIT.SERVER);
+  const rec = {};
+  const far = await cli(['upgrade', 'node', 'clodex-node', '--tag', '5.287.0', '-o', 'json'], {
+    contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params: PRIOR_PARAMS }),
+    probeVersion: reports('5.285.0'), probeFargate: answers('5.285.0'), sleepFn: async () => {},
+  });
+  assert.match(far.stdout, /"reason": ?"version-mismatch"/);
+  assert.doesNotMatch(far.stdout, /"type": ?"upgrade"/);
+  assert.strictEqual(far.code, EXIT.SERVER);
+});
+
+test('after the run: a tag that is not a version is not compared', async () => {
+  const r = await helmRun(['--tag', 'latest'], { running: '5.285.0', after: '5.285.0' });
+  assert.strictEqual(r.code, EXIT.OK);
+});
+
+test('helm digest: a digest inside a comma-joined --set is kept, with --tag and on the default target', async () => {
+  const joined = 'image.repository=my.ecr/clodex,image.digest=sha256:def';
+  for (const extra of [['--tag', '5.275.0'], []]) {
+    const r = await helmRun([...extra, '--set', joined], { running: NEWER });
+    assert.ok(r.sets.includes(joined), String(extra[0]));
+    assert.ok(!r.sets.includes('image.digest='), String(extra[0]));
+    assert.strictEqual(r.code, EXIT.OK, String(extra[0]));
+  }
+});
+
+test('downgrade: an image.tag inside a comma-joined --set is a named target', async () => {
+  for (const joined of ['foo=bar,image.tag=5.275.0', 'image.tag=5.275.0,foo=bar']) {
+    const r = await helmRun(['--set', joined], { running: '5.285.0', after: '5.275.0' });
+    assert.ok(r.sets.includes(joined), joined);
+    assert.match(r.stdout, /WARNING: this downgrades the node from 5\.285\.0 to 5\.275\.0\n/, joined);
+    assert.strictEqual(r.code, EXIT.OK, joined);
+  }
+});
+
