@@ -64,9 +64,12 @@ function mkMirror(root, { corruptSum = false, version = VER, sqlite = true, star
   return mirror;
 }
 
-function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = null, servicePath = null, after = [] } = {}) {
+function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = null, servicePath = null, after = [], shims = null } = {}) {
   if (!home) home = mkTmpDirIn(root, 'home-');
   const bin = mkTmpDirIn(root, 'pathbin-');
+  for (const [name, body] of Object.entries(shims ? shims(home, bin) : {})) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
   linkReal(bin, ['curl', 'grep', 'cut', 'head', 'mktemp', 'rm', 'mkdir', 'tar', 'xz', 'mv', 'ln', 'sha256sum', 'sed', 'cat']);
   if (!fs.existsSync(path.join(bin, 'sha256sum'))) {
     fs.writeFileSync(path.join(bin, 'sha256sum'), '#!/bin/sh\nexec shasum -a 256 "$@"\n', { mode: 0o755 });
@@ -382,6 +385,41 @@ test('ensure_node: an old node on the service path installs although the session
   assert.deepStrictEqual(r.stdout.trim().split('\n'), [OLD_LINE, INSTALLED_LINE, '::after-ensure-node']);
 });
 
+const PREFERS = '::fail preflight service-path-prefers-another-node';
+
+for (const [name, spelled] of [['', (d) => d], [' spelled with a trailing slash', (d) => `${d}/`]]) {
+  test(`ensure_node: an old node ahead of ~/.local/bin on the service path${name} stops before the download`, () => {
+    const root = mkTmpRoot('ensure-node-ahead-');
+    const svc = mkNodeDir(root, 'v20.11.0', false);
+    const calls = path.join(root, 'curl.log');
+    const r = runEnsureNode(root, {
+      mirror: path.join(root, 'no-mirror'),
+      servicePath: (home) => `${spelled(svc)}:${home}/.local/bin`,
+      shims: () => ({ curl: `echo "$*" >> '${calls}'; exit 1` }),
+    });
+    assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+    assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+      OLD_LINE,
+      `::log the service's PATH finds ${svc}/node before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node`,
+      PREFERS,
+    ]);
+    assert.strictEqual(fs.existsSync(calls), false, 'curl was never called');
+    assert.strictEqual(fs.existsSync(path.join(r.home, '.local')), false);
+  });
+}
+
+test('ensure_node: a node that appears ahead of ~/.local/bin during the install fails after the links', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-backstop-');
+  const lead = mkTmpDirIn(root, 'lead-');
+  const r = runEnsureNode(root, {
+    mirror: mkMirror(root),
+    servicePath: (home) => `${lead}:${home}/.local/bin`,
+    shims: () => ({ ln: `/bin/ln "$@" && printf '#!/bin/sh\\n' > '${lead}/node' && /bin/chmod 755 '${lead}/node'` }),
+  });
+  assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [PREFERS]);
+});
+
 test('ensure_node: the same good node on both, reached through a link, installs nothing and says nothing', () => {
   const root = mkTmpRoot('ensure-node-same-');
   const svc = mkNodeDir(root, 'v22.15.0', true);
@@ -457,6 +495,16 @@ test('ensure_node: a downloaded node that does not start says so with its own st
   ]);
   assert.strictEqual(fs.existsSync(path.join(home, '.local', 'node.new')), false);
   assert.strictEqual(fs.readFileSync(seeded, 'utf8'), before);
+});
+
+test('ensure_node: a downloaded node that does not start and writes nothing says no error text', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-nostart-silent-');
+  const r = runEnsureNode(root, { mirror: mkMirror(root, { startError: [] }) });
+  assert.strictEqual(r.status, 1);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    '::log the downloaded node v22.13.1 does not start on this box: no error text',
+    '::fail preflight node-v22.13.1-does-not-start-on-this-box',
+  ]);
 });
 
 test('ensure_node: a service path without ~/.local/bin and no good node fails before any download', () => {

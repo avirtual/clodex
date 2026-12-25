@@ -20,7 +20,7 @@
 # password, it emits ::need-sudo + the exact commands and exits 42 (distinct
 # from a real failure's 1) — that exit is where the wizard offers the agent
 # fallback. Params via env: REPO_URL, BRANCH, PORT, CLODEX_SRC, CLODEX_NODE_DIST_URL,
-# CLODEX_NODE_VERSION,
+# CLODEX_NODE_VERSION, CLODEX_SERVICE_PATH,
 # CLODEX_NO_WIRESCOPE (=1 → skip wirescope python deps + pin CLODEX_WIRESCOPE=off).
 
 set -uo pipefail
@@ -114,10 +114,19 @@ ensure_node() {
     if [ "$major" = "22" ] && [ "$minor" -ge 12 ] 2>/dev/null; then return 0; fi
   fi
   [ "$IS_MAC" = "1" ] && fail preflight "node-not-found-install-node-22.12+-e.g.-brew-install-node"
-  case ":${CLODEX_SERVICE_PATH:-$HOME/.local/bin}:" in
+  case ":$svcpath:" in
     *":$HOME/.local/bin:"*) ;;
     *) fail preflight "service-path-lacks-home-local-bin";;
   esac
+  if [ -n "$svc" ]; then
+    local ahead=":$svcpath:"
+    ahead="${ahead%%":$HOME/.local/bin:"*}:"
+    case "$ahead" in
+      *":${svc%/node}:"*|*":${svc%/node}/:"*)
+        echo "::log the service's PATH finds $svc before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node"
+        fail preflight "service-path-prefers-another-node";;
+    esac
+  fi
   local dist="${CLODEX_NODE_DIST_URL:-https://nodejs.org/dist}"
   local machine; machine="$(uname -m)"
   local narch=""
@@ -153,6 +162,7 @@ ensure_node() {
   local starterr
   starterr="$("$dest.new/bin/node" -v 2>&1 >/dev/null)" || {
     starterr="${starterr%%$'\n'*}"
+    starterr="${starterr:-no error text}"
     echo "::log the downloaded node $ver does not start on this box: ${starterr:0:200}"
     rm -rf "$tmp" "$dest.new"
     fail preflight "node-$ver-does-not-start-on-this-box"
@@ -167,6 +177,8 @@ ensure_node() {
       || { rm -rf "$tmp"; fail preflight "node-install-failed"; }
   done
   rm -rf "$tmp"
+  [ "$(PATH="$svcpath" command -v node 2>/dev/null)" -ef "$HOME/.local/bin/node" ] \
+    || fail preflight "service-path-prefers-another-node"
   export PATH="$HOME/.local/bin:$PATH"
   hash -r 2>/dev/null || true
   echo "::log node $ver installed to ~/.local/node"

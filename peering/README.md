@@ -216,7 +216,10 @@ Neither is macOS-specific; both are stock apt packages.
 Node ≥ 22.13, npm, git, and a C/C++ toolchain (make/g++/python3) for node-pty.
 On a fresh box these are usually present or a one-line apt install.
 The installer checks Node against the service's PATH, not the deploy session's;
-set `CLODEX_SERVICE_PATH` to that PATH when a drop-in changes it.
+set `CLODEX_SERVICE_PATH` to that PATH when a drop-in changes it. The script reads
+it on the box itself, so set it there when running the script by hand
+(`clodexctl deploy` over ssh does not pass it), and write `%h` out as the home
+folder in a value copied from a systemd drop-in.
 
 ### 2. Claude CLI — user-global, no root
 ```bash
