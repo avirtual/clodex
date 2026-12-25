@@ -8,3 +8,6 @@ Image retention: a runner removes a `clodex-box:<hash12>` image (label `clodex.b
 
 ## removeTreeAsync
 `reap` removes the job dir with this, after the container clear; a failure rejects with `removal: true` so `finish` in suite-runner.js logs it without entering the box hold (the hold is for unconfirmed container cleanup).
+
+## setupPathIn
+`attach`, `seal`, `runArgv` and suite-runner.js's `linkDeps` and `noneIsolation.seal` resolve every `setup.paths` entry through this before any move, delete or mount: the submit check (`relSafe`) sees only the text, and setup itself can turn a part into a symlink after it. Every entry of a call is resolved before the first one is acted on, so a refusal leaves the tree and the entry as they were; the thrown message reaches the job's stderr as `suite-runner: setup path "<rel>" refused: ...` with reason `setup-failed`.

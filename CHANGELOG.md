@@ -63,6 +63,7 @@ blocks a release.
 - Monitors: a persistent monitor started moments before its seat is removed now ends with it.
 - Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
 - Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
+- **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
 
 ## 5.285.0 — 2026-12-24
 

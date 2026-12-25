@@ -1454,7 +1454,10 @@ A team can name a peered node as its test runner (a node started with
 
 `peer` follows the session-name grammar; `hands` and `gate` read `off` when absent.
 `setup.run` is at most 2,000 chars; `key` (at most 16) and `paths` (at most 8) are
-relative paths without a `..` segment; `timeoutMs` is 10 s to 30 min; `env` has at
+relative paths without a `..` segment (the runner also refuses, at use, a `paths`
+entry that passes through a symbolic link in the job tree or the cache entry, so
+it never moves, removes or mounts a folder outside the job: the job ends
+`setup-failed` with the entry named); `timeoutMs` is 10 s to 30 min; `env` has at
 most 32 keys matching `^[A-Z_][A-Z0-9_]*$` with string values of at most 1,000
 chars. Any other key, or one value out of bounds, drops the whole setting: it is
 never applied in part, the load warns once, and `team.droppedFields` carries
