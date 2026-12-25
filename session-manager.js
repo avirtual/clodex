@@ -1011,6 +1011,11 @@ function createSessionManager(deps) {
     isAlive: streamSeatLib.isAlive,
     startTimeOf: streamSeatLib.kernelStartTime,
   };
+  const execProc = deps.execProc || {
+    kill: (pid, sig) => (Number.isInteger(pid) && pid > 1 ? streamSeatLib.groupKill(pid, sig) : false),
+    isAlive: streamSeatLib.isAlive,
+    startTimeOf: streamSeatLib.kernelStartTime,
+  };
 
   const memLoad = memoryLoad || createMemoryLoad();
   const bundlesFor = (writeBundlePlugins && getPluginBundles) ? getPluginBundles : () => [];
@@ -2394,7 +2399,7 @@ function createSessionManager(deps) {
           fs.writeFileSync(instructionsPath, teamBlock ? `${codexBody}\n\n${teamBlock}\n` : codexBody, { mode: 0o600 });
           args.push('-c', `model_instructions_file=${instructionsPath}`);
           if (proxyBase && !args.some(a => a.startsWith('openai_base_url='))) {
-            args.push('-c', `openai_base_url=${proxyBase}/agent/${proxyAgent || name}/openai/v1`);
+            args.push('-c', `openai_base_url=${proxyBase}/agent/${proxyAgent || name}/openai`);
           }
           if (streamIo) {
             args.unshift(...streamSpec.argv({ resumeId, sessionId: null, fork, ...streamCtx }));
@@ -3210,7 +3215,20 @@ function createSessionManager(deps) {
       const owner = this._execOwners.get(name);
       if (!owner) return;
       this._execOwners.delete(name);
-      if (owner.runs.some((r) => r.state === 'running')) this._writeExecLedger();
+      const running = owner.runs.filter((r) => r.state === 'running');
+      for (const r of running) execProc.kill(r.pid, 'SIGKILL');
+      if (running.length) this._writeExecLedger();
+    }
+
+    _endExecRunsOnQuit() {
+      for (const { run } of this._runningExecRuns()) execProc.kill(run.pid, 'SIGKILL');
+    }
+
+    _reapLostExecRun(r) {
+      const alive = r.pid > 0 && !!execProc.isAlive(r.pid);
+      const decision = streamReap.reapDecision({ record: { startTime: r.startTime }, alive, startTime: alive ? execProc.startTimeOf(r.pid) : null });
+      if (decision === 'kill') execProc.kill(r.pid, 'SIGKILL');
+      return decision;
     }
 
     _moveExecRuns(name, newName) {
@@ -3278,7 +3296,7 @@ function createSessionManager(deps) {
       try {
         const rows = this._loadLostExecRuns().slice();
         for (const { name, run: r } of this._runningExecRuns()) {
-          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt });
+          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt, startTime: Number.isFinite(r.startTime) ? r.startTime : null });
         }
         const file = this._execLedgerPath();
         const tmp = `${file}.${process.pid}.tmp`;
@@ -3295,6 +3313,8 @@ function createSessionManager(deps) {
       const keep = [];
       let delivered = 0;
       for (const r of pending) {
+        const reaped = this._reapLostExecRun(r);
+        if (reaped !== 'dead') log.info('intent', `exec run #${r.seq} (${r.cmd}) of ${r.name}: pid ${r.pid} ${reaped === 'kill' ? 'ended before the lost notice' : 'alive with another start time, left alone'}`);
         const target = this.sessions.get(r.name);
         if (!target || target._dead) {
           let entry = null;
@@ -6179,6 +6199,7 @@ function createSessionManager(deps) {
 
     async killAll() {
       setAppQuitting(true);
+      this._endExecRunsOnQuit();
       for (const s of this.sessions.values()) {
         s._shuttingDown = true;
       }
@@ -9559,6 +9580,7 @@ function createSessionManager(deps) {
         const clamp = clampReplyBody
           || ((s, n) => String(s == null ? '' : s).trim().slice(0, n));
         let done = false;
+        let timedOut = false;
         let stderr = '';
         let stderrTruncated = false;
         let stderrLine = '';
@@ -9578,7 +9600,7 @@ function createSessionManager(deps) {
           runTag = `run #${seq} `;
           statusKey = execStatusKey(cmd, seq, startedAt);
           record = {
-            seq, cmd, pid: child.pid, startedAt, endedAt: null, state: 'running', tail: '', ceilingMin,
+            seq, cmd, pid: child.pid, startedAt, startTime: execProc.startTimeOf(child.pid), endedAt: null, state: 'running', tail: '', ceilingMin,
           };
           runs.push(record);
           while (runs.length > EXEC_RUN_RECORD_CAP) runs.shift();
@@ -9625,6 +9647,7 @@ function createSessionManager(deps) {
           fn();
         };
         const timer = setTimeout(() => {
+          timedOut = true;
           if (!killExecGroup(child.pid, 'SIGKILL')) { try { child.kill('SIGKILL'); } catch {} }
           if (suiteHost) suiteHost.cancel();
           // Ceilings under 1s print in ms: Math.round would state them as 0s, which reads as a reporter bug.
@@ -9655,6 +9678,7 @@ function createSessionManager(deps) {
             if (stderr.length > stderrCap) { stderr = stderr.slice(0, stderrCap); stderrTruncated = true; }
           });
         }
+        child.on('exit', (code, signal) => { if (signal && !timedOut) execProc.kill(child.pid, 'SIGKILL'); });
         child.on('error', (e) => finish(() => {
           const body = `${runTag}run failed (${e.message})`;
           endRun('failed', body);

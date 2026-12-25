@@ -4,7 +4,7 @@ if (electronChild) {
   require('./electron-child').runChild(electronChild, require('electron'), process.argv);
   return;
 }
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, Notification, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, Notification, Tray, nativeImage, session } = require('electron');
 const https = require('https');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -518,7 +518,7 @@ function openRemoteWindow(key, url, opts = {}) {
     minHeight: 400,
     backgroundColor: bg,
     title: title || 'Clodex',
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, ...(opts.partition ? { partition: opts.partition } : {}) },
   });
   remoteWindows.set(key, win);
   if (lockTitle) win.on('page-title-updated', (e) => e.preventDefault());
@@ -570,8 +570,26 @@ function onRemoteWindowBounds(cb) {
   if (typeof cb === 'function') remoteWindowBoundsListeners.push(cb);
 }
 
+const WIRESCOPE_PARTITION = 'wirescope';
+let wirescopeAuthHooked = false;
+
+function hookWirescopeAuth() {
+  if (wirescopeAuthHooked) return;
+  wirescopeAuthHooked = true;
+  session.fromPartition(WIRESCOPE_PARTITION).webRequest.onBeforeSendHeaders((details, callback) => {
+    const top = details.webContents && !details.webContents.isDestroyed() ? details.webContents.getURL() : null;
+    const auth = engine && engine.ProxyClient.headerAllowed(top, details.url) ? engine.ProxyClient.endpointAuth(details.url) : null;
+    callback({ requestHeaders: auth ? { ...details.requestHeaders, Authorization: auth } : details.requestHeaders });
+  });
+}
+
 function openWirescopeWindow(url, backgroundColor) {
-  openRemoteWindow('wirescope', url, { title: 'wirescope', backgroundColor, lockTitle: false });
+  const opts = { title: 'wirescope', backgroundColor, lockTitle: false };
+  if (!(engine && engine.ProxyClient.dashboardPage(url))) { openRemoteWindow('wirescope:ext', url, opts); return; }
+  hookWirescopeAuth();
+  const existing = remoteWindows.get('wirescope');
+  if (existing && !existing.isDestroyed() && !engine.ProxyClient.endpointAuth(existing.webContents.getURL())) existing.destroy();
+  openRemoteWindow('wirescope', url, { ...opts, partition: WIRESCOPE_PARTITION });
 }
 
 function workspaceOfSender(e) {
