@@ -16,8 +16,10 @@ decides what that client may read: per client, per team, per verb.
   broadcast or error carries it.
 - Clients and grants are written only through the desktop renderer IPC
   channels `opClients:list`, `opClients:create`, `opClients:revoke`,
-  `opClients:setGrants`, or the local owner command (below). A non-desktop caller (the web frontend) is refused.
+  `opClients:remove`, `opClients:setGrants`, or the local owner command (below). A non-desktop caller (the web frontend) is refused.
   No remote route, clodexctl verb, agent intent or Assistant tool writes them.
+- `opClients:remove` deletes a revoked client's row and its grants; a client
+  that is not revoked is refused. The owner command has no verb for it.
 - A headless node is managed by its owner with a local command on that box,
   which writes the store file directly (no network, no socket):
   `node scripts/operator-client.js --registry <dir> list | create <label> |

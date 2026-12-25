@@ -1995,7 +1995,7 @@ and are not, which is why the judgement worth testing is pushed down here.
   `mountAssistantConsole`, which mounts nothing when `window.api` has no
   Assistant methods.
 - **operator-clients-dialog.js** — Window ▸ Operator Clients…: lists, creates and
-  revokes operator clients and edits each one's per-team grants, record scopes and
+  revokes operator clients, removes revoked ones, and edits each one's per-team grants, record scopes and
   inbox flag through the `opClients:*` channels. The created key lives only in
   the open dialog and is dropped when its panel or the dialog closes.
 - **ticket-step-row.js** — `paintTicketStep(item, step, now)`: the ticket-loop

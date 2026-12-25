@@ -29,6 +29,7 @@ blocks a release.
 - Peers: a large backlog of messages waiting for another machine is now delivered in parts instead of being lost.
 - Helm nodes: replacing the Claude login now restarts the pod, so the node uses the new login at once instead of keeping the old one until its next restart.
 - Agents are now pointed at the Requests button, the name the control has, when they raise a note for you.
+- Operator Clients: a revoked client can now be removed from the list.
 
 ## 5.285.0 — 2026-12-24
 
