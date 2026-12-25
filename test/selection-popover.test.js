@@ -126,3 +126,12 @@ test('switching the active session refreshes the selection badge beside the draw
   assert.ok(line, 'ENTER: the switch path calls drawerHost.seatActivated()');
   assert.match(line, /if \(drawerHost\.seatActivated\(\)\) refreshSelectionBadge\(\);/);
 });
+
+test('a hint id that the row cuts is readable in full from its title', async () => {
+  const id = 'a'.repeat(64);
+  const h = harness(async () => ({ enabled: true, queued: [], proxy: { routed: true, hints: [{ id, text: 'x', ttlS: 30, ageS: 0 }] } }), () => 'a');
+  try {
+    await h.api.openSelectionPopover();
+    assert.ok(h.body().includes(`<span class="sel-title" title="${id}">${id}</span><span class="sel-meta">30s left</span>`), h.body());
+  } finally { h.restore(); }
+});

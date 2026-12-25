@@ -2272,7 +2272,7 @@ body.drawer-dragging #drawer, body.drawer-dragging #work-row { transition: none;
   padding: 4px 6px; border-bottom: 1px solid var(--border);
 }
 #side-pane-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; }
-#side-pane-seat { flex: none; font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+#side-pane-seat { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; color: var(--text-dim); white-space: nowrap; }
 .side-tab {
   flex: none; display: flex; align-items: center; gap: 4px; max-width: 180px;
   padding: 2px 4px 2px 8px; border-radius: 4px; cursor: pointer;
@@ -4571,7 +4571,7 @@ body.drawer-dragging { cursor: row-resize; user-select: none; }
   gap: 8px;
   font-size: 11px;
 }
-.sel-title { color: var(--text); font-weight: 600; }
+.sel-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
 .sel-meta { color: var(--text-dim); font-size: 10px; white-space: nowrap; }
 /* pre-wrap, not nowrap: indentation is content in a selection (the same reason
    the composer keeps it), and a one-line preview of an indented block is
