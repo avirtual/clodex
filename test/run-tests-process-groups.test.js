@@ -55,9 +55,10 @@ function mkBox() {
   fs.writeFileSync(path.join(root, 'hang.js'), HANG);
   fs.writeFileSync(path.join(root, 'parent.js'), PARENT);
   const pidsFile = path.join(root, 'pids.json');
+  const read = () => { try { return JSON.parse(fs.readFileSync(pidsFile, 'utf8')); } catch { return null; } };
   const pids = async () => {
-    assert.ok(await until(() => fs.existsSync(pidsFile), GONE_MS), 'ENTER: the stand-in child started and wrote its pids');
-    const got = JSON.parse(fs.readFileSync(pidsFile, 'utf8'));
+    assert.ok(await until(() => read() !== null, GONE_MS), 'ENTER: the stand-in child started and wrote its pids');
+    const got = read();
     assert.ok(alive(got.child) && alive(got.grand), 'ENTER: the stand-in child and its grandchild are both alive');
     return got;
   };
