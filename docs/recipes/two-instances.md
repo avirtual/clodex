@@ -191,7 +191,7 @@ needs no downtime window.
   trailing slash leaves two spellings of one root that do not compare equal.
 - **A packaged `.app` launched from Finder inherits no shell environment.** The
   desktop app honours these variables, but only when it is launched from a
-  shell — e.g. `CLODEX_HOME=~/clodex-b
+  shell — e.g. `CLODEX_HOME=~/clodex-b CLODEX_DATA_DIR=~/clodex-b/data
   /Applications/Clodex.app/Contents/MacOS/Clodex`. Otherwise run the two
   instances headless.
 - **Agent names are global per root, not per workspace.** Two instances with
