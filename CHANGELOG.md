@@ -70,6 +70,7 @@ blocks a release.
 - Assistant: removing a peer now also removes the token the Assistant had stored for it.
 - Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
 - Operator clients: a client token now reads only the tickets of the team it is scoped to, also when two teams share a folder, and the seat-files read never returns a node's token file.
+- Stores: an accounts, cost or settings file that cannot be read is now moved aside or left untouched, and never overwritten. Before, adding an account or saving a cost could erase everything in a damaged file.
 - Ticket loop: merges that waited for a test run to finish now come back together and in the order they first waited, so `merge-batch` forms pairs and no ticket loses its turn; a merge escalated after an hour behind the test lock can be retried with `task retry`.
 
 ## 5.285.0 — 2026-12-24

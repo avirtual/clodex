@@ -1078,7 +1078,12 @@ them too early; the `initStores` return is the list. JSON stores under
 userData, derived by
 `grep -n "path.join(userDataPath, '" stores.js`: sessions, workspaces,
 agent-defaults, ui-settings, reminders, notifications, env-scopes, plus
-migration-only prompts.json and templates.json. Three markdown libraries
+migration-only prompts.json and templates.json. Every one that is rewritten from its own read, and
+`accounts.json` and `wire-totals.json` outside this module, reads through
+store-json.js's `readStoreJson`: a file that exists but does not parse or has
+the wrong shape is moved aside as `<file>.corrupt-<time>` and logged once; a
+file that cannot be opened is left where it is and every save to it is refused
+and logged once until it reads again; only a missing file starts empty. Three markdown libraries
 under `~/.clodex/` (prompt/agent/skill libraries — `execLibrary` and `mcpLibrary`
 (`library/mcp/<name>.json`, 0600) are the fourth and fifth library objects but
 are JSON, not markdown).

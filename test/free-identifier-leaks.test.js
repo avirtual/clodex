@@ -129,6 +129,7 @@ const SCANNED_MODULES = [
   'speakable.js',
   'speaker.js',
   'fs-util.js',
+  'store-json.js',
   'claude-env.js',
   'env-scopes.js',
   // The registered-subscription registry (t811). fs/path/os/clodexHome/claudeHome
