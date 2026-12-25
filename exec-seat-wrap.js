@@ -5,6 +5,7 @@ const path = require('path');
 
 const SEAT_WRAP_ENV = 'CLODEX_SEAT_WRAP';
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
+const EXEC_SECRET_ENV = ['CLODEX_CLIENT_TOKEN', 'CLODEX_AGENT_CRED'];
 const GLOB_RE = /[*?[]/;
 
 function expandHome(p, home) {
@@ -28,9 +29,13 @@ function quote(s) {
 
 function globRegex(p) {
   let out = '';
-  for (const ch of p) {
-    if (ch === '*') out += '[^/]*';
+  for (let i = 0; i < p.length; i++) {
+    const ch = p[i];
+    const close = ch === '[' ? p.indexOf(']', i + 2) : -1;
+    if (ch === '*' && p[i + 1] === '*') { out += '.*'; i++; }
+    else if (ch === '*') out += '[^/]*';
     else if (ch === '?' || ch === '"') out += ch === '?' ? '[^/]' : '.';
+    else if (close > i && !p.slice(i + 1, close).includes('"')) { out += p.slice(i, close + 1); i = close; }
     else if (/[.+^${}()|[\]\\]/.test(ch)) out += `\\${ch}`;
     else out += ch;
   }
@@ -61,7 +66,8 @@ function seatWrapFor({ guard, home = os.homedir(), platform = process.platform, 
   const files = sandbox.filesystem || {};
   const profile = seatProfile({ denyRead: files.denyRead || [], denyWrite: files.denyWrite || [], home, fsImpl });
   const envVars = sandbox.credentials && Array.isArray(sandbox.credentials.envVars) ? sandbox.credentials.envVars : [];
-  return { argv: [sandboxExec, '-p', profile], env: envVars.filter((e) => e && e.mode === 'deny' && typeof e.name === 'string').map((e) => e.name) };
+  const denied = envVars.filter((e) => e && e.mode === 'deny' && typeof e.name === 'string').map((e) => e.name);
+  return { argv: [sandboxExec, '-p', profile], env: [...new Set([...denied, ...EXEC_SECRET_ENV])] };
 }
 
-module.exports = { seatWrapFor, seatProfile, SEAT_WRAP_ENV, SANDBOX_EXEC };
+module.exports = { seatWrapFor, seatProfile, SEAT_WRAP_ENV, SANDBOX_EXEC, EXEC_SECRET_ENV };

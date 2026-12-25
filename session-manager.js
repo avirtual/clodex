@@ -3159,10 +3159,23 @@ function createSessionManager(deps) {
       const mcpLib = applied.length ? this._mcpLibraryRows() : [];
       const mcpSecretNames = [...new Set(mcpLib.filter((r) => applied.includes(r.name)).flatMap((r) => secretRefs(r.entry)))]
         .filter((n) => !MCP_AMBIENT_ENV.has(n));
+      let scopedEnv = {};
+      try {
+        const store = getEnvScopes && getEnvScopes();
+        const all = store ? store.all() : { global: {}, workspaces: {} };
+        scopedEnv = mergeSessionEnv({
+          base: {},
+          global: all.global,
+          workspace: (all.workspaces && all.workspaces[session.workspaceId]) || null,
+          session: seatRec.env && typeof seatRec.env === 'object' ? seatRec.env : null,
+          overrideFile: path.join(getUserDataPath(), 'env-override.env'),
+        });
+      } catch { scopedEnv = {}; }
+      const home = os.homedir();
       const guard = buildCredentialSandbox({
-        registryDir: REGISTRY_DIR, list: seatRec.protectCredentials, seatSocket: pathFor(REGISTRY_DIR, session.name, 'intentSocket'), inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd: session.cwd || null, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, seatRec.env && seatRec.env.CLODENT_HOME],
+        registryDir: REGISTRY_DIR, list: seatRec.protectCredentials, seatSocket: pathFor(REGISTRY_DIR, session.name, 'intentSocket'), home, inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd: session.cwd || null, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, scopedEnv.CLODENT_HOME],
       });
-      return seatWrapFor({ guard, home: os.homedir() });
+      return seatWrapFor({ guard, home });
     }
 
     _execOwnerGone(owner) {

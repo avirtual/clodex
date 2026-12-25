@@ -63,7 +63,9 @@ dispatcher builds the seat's `buildCredentialSandbox` result once more
 child `CLODEX_SEAT_WRAP`: a JSON `{argv, env}` where `argv` is a
 `/usr/bin/sandbox-exec -p <profile>` prefix denying the sandbox's `denyRead` and
 `denyWrite` paths (each at its given and real spelling, a glob as a regex) and
-`env` names the variables the sandbox unsets (`exec-seat-wrap.js`). The child, not
+`env` names the variables the sandbox unsets plus `CLODEX_CLIENT_TOKEN` and
+`CLODEX_AGENT_CRED`, whose values are the contents of files the seat is denied
+(`exec-seat-wrap.js`, `EXEC_SECRET_ENV`). The child, not
 the dispatcher, applies it, because the launcher itself must still write under
 `<data>/monitors` and read the watcher's `.cred`, both denied to the seat: the
 monitor wraps its `/bin/sh -c command`, `clodex-run-tests` wraps the measured
@@ -75,7 +77,16 @@ permitted`): a wrapped runner cannot start a second wrapper, so a test that
 starts one itself fails under a sandboxed seat's `clodex-run-tests` and under its
 own sandboxed shell alike. No wrapper is built off macOS (a Linux seat's CLI
 sandbox uses bubblewrap; nothing equivalent is handed down) or inside a box,
-where `buildCredentialSandbox` writes no `sandbox` block. The stock
+where `buildCredentialSandbox` writes no `sandbox` block. Only file and env
+rules are handed down: the wrapped code keeps the open network and unix sockets
+the exec child has (the seat's own shell allows only its intent socket), and
+`/bin/ps` cannot be executed under any deny-bearing `sandbox-exec` profile
+(measured; `pgrep`, `lsof`, `sample` and `launchctl` run). A `clodex-run-tests`
+call routed to the team's test runner executes the seat's tree on the runner
+with no wrapper; the box is that run's perimeter. The declaration is read from
+the def the dispatcher resolves: an operator-edited library copy (`seedRoot`
+never overwrites one) or a team's `teams/<team>/exec/<cmd>.json` shadow must
+carry `runsSeatCode: true` itself or the command runs unwrapped. The stock
 `clodex-monitor` and `clodex-run-tests` declare it; the deploy and ctl defs do
 not, since they run with the operator's credentials by design, and a def without
 the declaration is spawned with the argv and env it had before.

@@ -14,3 +14,7 @@ ancestor. A `(regex #"...")` literal gets no escape processing — `\\.` is a ba
 Measured on macOS 27.3: `sandbox-exec` inside a `sandbox-exec` whose profile holds any deny rule fails with
 `sandbox_apply: Operation not permitted`; only a pure `(allow default)` outer profile nests. The scripts that apply the
 wrapper strip `CLODEX_SEAT_WRAP` from the wrapped child so nothing downstream tries to wrap again.
+
+Measured on macOS 27.3: under any `sandbox-exec` profile holding a deny rule, `execvp` of `/bin/ps` fails with
+`Operation not permitted` while `pgrep`, `lsof`, `sample`, `launchctl`, `git` and `node` run; a test that walks the
+process tree with `ps` cannot pass under the wrapper.
