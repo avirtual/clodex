@@ -15,6 +15,7 @@ const { execFile, execFileSync, spawn } = require('child_process');
 const { safeGitArgs, safeGitArgsFor } = require('./git-safe');
 const { isDeepStrictEqual } = require('util');
 const { loopWork } = require('./loop-stall');
+const { withoutHostCredentials } = require('./env-scopes');
 
 const FETCH_TIMEOUT_MS = 60_000;
 const REGISTRATION_TIMEOUT_MS = 30_000;
@@ -1194,7 +1195,7 @@ function runNpmScript(dir, script, { env, timeoutMs }) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn('npm', ['run', script], { cwd: dir, env: env || process.env, stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+      child = spawn('npm', ['run', script], { cwd: dir, env: env || withoutHostCredentials(process.env), stdio: ['ignore', 'ignore', 'pipe'], detached: true });
     } catch (e) {
       resolve({ ok: false, reason: `npm run ${script} could not start: ${e.message}` });
       return;
@@ -1203,7 +1204,7 @@ function runNpmScript(dir, script, { env, timeoutMs }) {
     let settled = false;
     const done = (r) => { if (!settled) { settled = true; resolve(r); } };
     const timer = setTimeout(() => {
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {} }
+      if (child.pid > 0) { try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {} } }
       done({ ok: false, reason: `npm run ${script} passed its ${timeoutMs}ms time limit and was killed` });
     }, timeoutMs);
     child.stderr.on('data', (d) => { if (stderr.length < SINK_STDERR_CAP) stderr += d; });
