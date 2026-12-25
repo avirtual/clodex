@@ -516,6 +516,7 @@ class RemoteServer {
   get running() { return !!this._server; }
   get port() { return this._port; }
   get basePath() { return this._basePath; }
+  get refusing() { return !this._gate.configured && !this._suiteGate.configured && !this._loopback && !this._insecure; }
 
   start() {
     if (this._server) return Promise.resolve();

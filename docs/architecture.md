@@ -199,6 +199,12 @@ bundle), whose packaged form is the Docker image under
   `parseInt` still reads the pid), so a pid reused
   by another process after a reboot is taken over rather than refusing.
   fs, the signal-0 probe and the identity / command-line readers are injected.
+- **headless-startup-report.js** — what `headless-main.js` reports once restore
+  is done and every asked-for listener has settled or run out its bound: one
+  plain object (engine, signal handlers, listeners, web page, restore per
+  workspace, `complete`) and its one `startup complete` / `startup incomplete`
+  log line. Each listener is watched through `RemoteServer.start()` and
+  web-host.js's `listened`.
 - **host-folder-lock.js** — one cooperating host per supported file system:
   `takeHostFolders` starts `host-folder-lock-holder.js` (a child that holds
   `.host-data.lock` in the data folder and `.host-home.lock` in the Clodex home

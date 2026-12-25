@@ -552,15 +552,20 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     updateTimer = setInterval(() => checkForUpdate(true), UPDATE_CHECK_INTERVAL);
   }
 
+  let settleListened;
+  const listened = new Promise((resolve) => { settleListened = resolve; });
   server.on('error', (err) => {
-    if (server.listening) log.error('web', `web server: ${err.message}`);
-    else log.error('web', `web page did not start on port ${port}: ${err.message}; the node runs on without it`);
+    if (server.listening) { log.error('web', `web server: ${err.message}`); return; }
+    log.error('web', `web page did not start on port ${port}: ${err.message}; the node runs on without it`);
+    settleListened({ listening: false, error: err });
   });
+  server.on('listening', () => settleListened({ listening: true, port: server.address().port, refusing }));
 
   const listenArgs = host ? [port, host] : [port];
   server.listen(...listenArgs, () => log.info('web', `web host listening on ${host || '*'}:${port}${token ? ' (token required)' : refusing ? ' (REFUSING: no token on a non-loopback bind)' : !isLoopbackHost(host) ? ' (INSECURE: no token on a non-loopback bind)' : ' (localhost-trust)'}`));
 
   return {
+    listened,
     notify(opts) {
       if (!opts || !opts.finished) return;
       pushToPages('session-finished', [opts.finished, ++noticeSeq]);
