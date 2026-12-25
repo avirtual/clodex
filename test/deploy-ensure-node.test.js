@@ -453,7 +453,10 @@ test('link_clodexctl: a fresh HOME gets ~/.local/bin/clodexctl symlinked to the 
 
 function runNpmInstallStep(isMac, { npx = 'exit 0', bash = 'exit 0' } = {}) {
   const root = mkTmpRoot(`npm-install-mac${isMac}-`);
-  const { bin, log } = shimDir(root, 'npmbin-', { npm: 'exit 0', npx, bash });
+  const { bin, log } = shimDir(root, 'npmbin-', {
+    npm: 'printf \'%s build_from_source=%s\\n\' "$1" "${npm_config_build_from_source:-}" >> "$(dirname "$0")/npm-env.log"; exit 0',
+    npx, bash,
+  });
   const src = mkTmpDirIn(root, 'src-');
   const partial = path.join(src, 'node_modules', 'node-pty', 'build', 'Release');
   fs.mkdirSync(partial, { recursive: true });
@@ -469,6 +472,7 @@ function runNpmInstallStep(isMac, { npx = 'exit 0', bash = 'exit 0' } = {}) {
     status: r.status,
     markers: r.stdout.trim().split('\n'),
     argv: fs.readFileSync(log, 'utf8').trim().split('\n'),
+    npmEnv: fs.readFileSync(path.join(bin, 'npm-env.log'), 'utf8').trim().split('\n'),
     partialBuildLeft: fs.existsSync(partial),
   };
 }
@@ -482,6 +486,7 @@ test('npm-install on a macOS desktop checkout keeps dev deps (Electron) and rebu
       '::ok npm-install',
     ],
     argv: ['npm ci --no-audit --no-fund --loglevel=error', 'npx electron-rebuild'],
+    npmEnv: ['ci build_from_source='],
     partialBuildLeft: true,
   });
 });
@@ -500,6 +505,7 @@ test('npm-install on macOS: a failed electron-rebuild whose prebuilt node-pty sp
       'npx electron-rebuild',
       'bash scripts/setup.sh --check --quiet',
     ],
+    npmEnv: ['ci build_from_source='],
     partialBuildLeft: false,
   });
 });
@@ -517,15 +523,17 @@ test('npm-install on macOS: a failed electron-rebuild and a failed spawn probe f
       'npx electron-rebuild',
       'bash scripts/setup.sh --check --quiet',
     ],
+    npmEnv: ['ci build_from_source='],
     partialBuildLeft: false,
   });
 });
 
-test('npm-install on a headless Linux node still omits dev deps and rebuilds node-pty for Node', () => {
+test('npm-install on a headless Linux node still omits dev deps and rebuilds node-pty for Node from source, past the linux prebuilds', () => {
   assert.deepStrictEqual(runNpmInstallStep(0), {
     status: 0,
     markers: ['::step npm-install', '::ok npm-install'],
     argv: ['npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error', 'npm rebuild node-pty'],
+    npmEnv: ['ci build_from_source=', 'rebuild build_from_source=true'],
     partialBuildLeft: true,
   });
 });

@@ -167,11 +167,13 @@ baseline). With no argument it runs the repo's `node_modules/node-pty` under
 `node_modules/electron` as node, so it measures the binary `npm start` loads;
 `--dmg <path>` mounts the DMG and runs the packaged `app.asar/node_modules/node-pty`
 under the bundle's own Electron, the way `scripts/dmg-pty-probe.sh` does, and
-`scripts/release.sh` runs it there beside the DMG pty probe. node-pty 1.1.0
-fails it (40 → one spare pty and one kqueue per shell); 1.2.0-beta.19 passes.
+`scripts/release.sh` runs it on the dev tree in its preflight and there beside the DMG pty probe. node-pty 1.1.0
+fails it (/dev/ptmx 1 → 41, kqueue 6 → 46); 1.2.0-beta.19 passes.
 It needs the rebuilt binary, so the suite does not run it:
 `test/pty-leak-pin.test.js` pins the node-pty version in package.json and the
-lock, the probe's counting and the release.sh call instead.
+lock, the probe's counting and both release.sh calls instead. The same bump gave
+node-pty Linux prebuilds, so `docker/web/Dockerfile` and the deploy script rebuild it
+with `npm_config_build_from_source=true`, or the `rm -rf` of the prebuilds leaves no binary.
 
 ## Suite lock
 

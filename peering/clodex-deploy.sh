@@ -276,7 +276,7 @@ if [ "$IS_MAC" = "1" ]; then
 else
   npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >&2 \
     || fail npm-install "npm-ci-failed"
-  npm rebuild node-pty >&2 || fail npm-install "node-pty-rebuild-failed"
+  npm_config_build_from_source=true npm rebuild node-pty >&2 || fail npm-install "node-pty-rebuild-failed"
 fi
 ok npm-install
 

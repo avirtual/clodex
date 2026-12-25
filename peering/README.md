@@ -38,7 +38,7 @@ Then:
 ```bash
 git clone https://github.com/avirtual/clodex.git ~/wb-wrap-ui
 cd ~/wb-wrap-ui
-npm install          # builds node-pty against Node's ABI — NO electron-rebuild
+npm_config_build_from_source=true npm install   # builds node-pty from source for Node — NO electron-rebuild
 ```
 
 ### Run

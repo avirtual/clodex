@@ -727,7 +727,7 @@ test('release e2e: a re-run after a death past gh release create resumes the pos
     assert.doesNotMatch(res.calls, /^git push /m);
     assert.doesNotMatch(res.calls, /^gh release (create|upload) /m);
     assert.doesNotMatch(res.calls, /^dmg-(pty|child)-probe\.sh/m);
-    assert.doesNotMatch(res.calls, /^pty-leak-probe\.js/m);
+    assert.doesNotMatch(res.calls, /^pty-leak-probe\.js --dmg/m);
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m);
     assert.match(res.calls, /^cloud-review\.sh v1\.0\.0 v1\.0\.1$/m);
   } finally { fx.cleanup(); }

@@ -120,7 +120,7 @@ at the `remotePort` its `ui-settings.json` records (default 7900).
 **Not from your Electron dev checkout.** That tree's node-pty is built against
 Electron's ABI, so `node headless-main.js` there fails to load it. Use a separate clone
 with the installer's own recipe — `npm ci --omit=dev` for the runtime deps, then
-`npm rebuild node-pty` to build it against Node's ABI — and never
+`npm_config_build_from_source=true npm rebuild node-pty` to build it from source for Node (node-pty ships Linux prebuilds, which a plain rebuild keeps) — and never
 `npx electron-rebuild` on the headless clone.
 
 The full environment table, including `CLODEX_WEB_TOKEN`,
@@ -172,7 +172,7 @@ update path.
 
 The installer decides the recipe from the target's platform. A Linux node runs
 the headless engine: `npm ci --omit=dev --ignore-scripts`, then
-`npm rebuild node-pty`. A macOS target is a desktop checkout started with
+`npm_config_build_from_source=true npm rebuild node-pty`. A macOS target is a desktop checkout started with
 `npm start`, so it installs with dev dependencies, which fetches the Electron
 binary (`npm ci`), then runs `npx electron-rebuild`. If the rebuild fails (a
 Command Line Tools-only Mac can lack the C++ headers), it deletes the partial

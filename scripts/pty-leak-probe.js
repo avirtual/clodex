@@ -38,7 +38,11 @@ function oneTerminal(pty) {
     const timer = setTimeout(() => reject(new Error(`terminal did not exit within ${EXIT_WAIT_MS}ms`)), EXIT_WAIT_MS);
     const p = pty.spawn('/bin/sh', ['-c', 'exit 0'], { name: 'xterm', cols: 80, rows: 24, cwd: '/', env: { PATH: '/usr/bin:/bin', TERM: 'xterm' } });
     p.onData(() => {});
-    p.onExit(() => { clearTimeout(timer); resolve(); });
+    p.onExit(({ exitCode, signal }) => {
+      clearTimeout(timer);
+      if (exitCode === 0) resolve();
+      else reject(new Error(`/bin/sh -c 'exit 0' ended with exit code ${exitCode}${signal ? ` signal ${signal}` : ''}`));
+    });
   });
 }
 
@@ -115,7 +119,11 @@ function probeDmg(dmg) {
     return runCount(exe, path.join(app, 'Contents', 'Resources', 'app.asar', 'node_modules', 'node-pty'));
   } finally {
     if (mounted) spawnSync('hdiutil', ['detach', mnt, '-force'], { stdio: 'ignore', timeout: HDIUTIL_TIMEOUT_MS });
-    fs.rmSync(work, { recursive: true, force: true });
+    try {
+      fs.rmSync(work, { recursive: true, force: true });
+    } catch (e) {
+      console.error(`pty leak probe: left ${work} behind: ${e.message}`);
+    }
   }
 }
 

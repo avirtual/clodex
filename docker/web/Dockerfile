@@ -93,10 +93,11 @@ WORKDIR /app
 # Manifests first so a source-only change doesn't bust this layer.
 COPY --chown=clodex:clodex package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts \
- && npm rebuild node-pty \
+ && npm_config_build_from_source=true npm rebuild node-pty \
  && npm cache clean --force \
  && rm -rf /root/.cache/node-gyp \
  && rm -rf node_modules/node-pty/prebuilds \
+ && node -e "require('node-pty')" \
  && chown -R clodex:clodex node_modules
 
 # App source (filtered by .dockerignore) + the built browser bundle from stage 1.

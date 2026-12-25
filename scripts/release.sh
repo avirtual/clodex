@@ -121,6 +121,9 @@ run node scripts/renderer-smoke.js || die "renderer smoke failed — the rendere
 step "Inspector probe (SIGUSR1 and --inspect against main.js)"
 run node scripts/inspector-probe.js || die "inspector probe failed — another local process can open a debugger in the app's main process"
 
+step "Pty leak probe (node_modules/node-pty under Electron)"
+run node scripts/pty-leak-probe.js || die "pty leak probe failed on the dev tree; a LEAK line means node_modules/node-pty is stale: npm install && npx electron-rebuild"
+
 refuse_merge_hold
 
 CUR_VERSION="$(node -p "require('./package.json').version")"
@@ -331,7 +334,7 @@ if [ "$HAS_DMG_ASSET" = 0 ]; then
   run bash scripts/dmg-pty-probe.sh "$DMG" || die "the packaged app cannot spawn a shell through node-pty — do not ship this DMG"
 
   step "DMG pty leak probe"
-  run node scripts/pty-leak-probe.js --dmg "$DMG" || die "the packaged app keeps a pseudo-terminal or kqueue handle per terminal it starts (rebuild node-pty: npm install && npx electron-rebuild) — do not ship this DMG"
+  run node scripts/pty-leak-probe.js --dmg "$DMG" || die "the pty leak probe failed on the packaged app; a LEAK line means the DMG carries a node-pty that keeps a pty per terminal (npm install && npx electron-rebuild, then rebuild) — do not ship this DMG"
 
   step "DMG child probe"
   run bash scripts/dmg-child-probe.sh "$DMG" || die "the packaged app cannot boot a plugin Electron child — do not ship this DMG"

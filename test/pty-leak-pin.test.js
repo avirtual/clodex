@@ -53,10 +53,29 @@ test('pty leak: the probe runs its count under the Electron it is given, as node
   assert.ok(src.includes("'Contents', 'Resources', 'app.asar', 'node_modules', 'node-pty'"), 'the --dmg mode must load node-pty from the packaged app.asar, the way scripts/dmg-pty-probe.sh does');
 });
 
-test('pty leak: release.sh runs the probe on the built DMG beside the DMG pty probe', () => {
+test('pty leak: a wrong argument or a missing DMG exits 2, never a pass, without touching node-pty', async () => {
+  const errors = [];
+  const orig = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  try {
+    assert.strictEqual(await probe.main(['--bogus']), 2);
+    assert.strictEqual(await probe.main(['--dmg', path.join(ROOT, 'no-such-file.dmg')]), 2);
+    assert.strictEqual(probe.probeDmg(undefined), 2);
+  } finally {
+    console.error = orig;
+  }
+  assert.match(errors[0], /^usage: /);
+  assert.match(errors[1], /no such file: .*no-such-file\.dmg$/);
+});
+
+test('pty leak: release.sh runs the probe on the dev tree in the preflight and on the built DMG beside the DMG pty probe', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'release.sh'), 'utf-8');
+  const smoke = src.indexOf('run node scripts/electron-smoke.js || die ');
+  const dev = src.indexOf('run node scripts/pty-leak-probe.js || die ');
+  const bump = src.indexOf('CUR_VERSION="$(node -p');
   const pty = src.indexOf('run bash scripts/dmg-pty-probe.sh "$DMG" || die ');
   const leak = src.indexOf('run node scripts/pty-leak-probe.js --dmg "$DMG" || die ');
-  assert.ok(pty > 0, 'ENTER: the DMG pty probe is still in release.sh');
+  assert.ok(smoke > 0 && pty > 0 && bump > 0, 'ENTER: the Electron smoke, the DMG pty probe and the bump are still in release.sh');
+  assert.ok(dev > smoke && dev < bump, 'release.sh must run scripts/pty-leak-probe.js on the dev tree in the preflight, before the version bump: a stale node_modules fails in seconds there instead of after the DMG build');
   assert.ok(leak > pty, 'release.sh does not run scripts/pty-leak-probe.js on the DMG after the pty probe');
 });
