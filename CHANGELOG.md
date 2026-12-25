@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Notices: a seat that missed several upgrades gets one upgrade note that names the version it was running under and the current one, instead of one note per version.
 
 ## Unreleased
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
@@ -18,6 +17,7 @@ blocks a release.
 - Requests: `[agent:shout resolve]` on a plain note is refused with a sentence that says a plain note is never open.
 - Intents: the reply to an unknown intent lists every valid one; it lacked `team`, `team-create`, `ctl` and `profile`.
 - Headless nodes: `node headless-main.js --status` says whether a node started with `--background` is running for this data folder (pid, version, uptime, what it listens on, session count), and `--stop` asks that node to shut down and waits until it has. Both reach the node through a private socket in its data folder; neither sends a signal, and a record whose node no longer answers is reported as stale and left as it is.
+- Notices: a seat that missed several upgrades gets one upgrade note that names the version it was running under and the current one, instead of one note per version.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.
