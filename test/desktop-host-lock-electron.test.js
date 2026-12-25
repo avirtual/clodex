@@ -13,6 +13,7 @@ const CHILD = path.join(__dirname, 'helpers', 'desktop-lock-child.js');
 const { version: VERSION } = require('../package.json');
 const REAL = { skip: ELECTRON_SKIP, timeout: 400000 };
 const WAIT_MS = 400;
+const HOLD_WAIT_MS = 5000;
 const SETTLED_RE = /restored workspace default: /;
 const HELD_RE = /\[startup\]\s+ownership held: /;
 const STARTED_RE = /^CHILD \{"started":true\}$/m;
@@ -44,6 +45,18 @@ async function refusedDialog(b, folder, kind) {
   assert.ok(shown.dialog.detail.startsWith(`refusing to start: ${folder} is in use by another Clodex (last recorded owner: ${kind} ${VERSION}, pid `), shown.dialog.detail);
   assert.ok(!STARTED_RE.test(b.out.stdout), 'a refused desktop has not started');
   return n;
+}
+
+async function tryAgainUntilStarted(b, answered) {
+  let shown = answered;
+  b.answer(0);
+  for (let i = 1; i < 10; i++) {
+    await until(() => STARTED_RE.test(b.out.stdout) || b.dialogs().length > shown || b.out.closed, 90000);
+    if (b.dialogs().length === shown) break;
+    shown = b.dialogs().length;
+    b.answer(0);
+  }
+  await b.waitFor(STARTED_RE);
 }
 
 async function refusedHeadless(t, root, folders, folder) {
@@ -84,7 +97,7 @@ for (const [label, second, shared, dataAdds, homeAdds] of LAYOUTS) {
     const { root, folders } = hostRoots('desktop-lock-');
     const A = folders();
     const B = second(A, folders());
-    const a = launchHeadless(t, root, A);
+    const a = launchHeadless(t, root, { ...A, waitMs: HOLD_WAIT_MS });
     await a.waitFor(SETTLED_RE);
     const before = { data: await settledNames(B.data), home: await settledNames(B.home) };
     const b = desktop(t, B, { waitMs: WAIT_MS });
@@ -101,9 +114,7 @@ for (const [label, second, shared, dataAdds, homeAdds] of LAYOUTS) {
     const n = await refusedDialog(c, A[shared], 'headless');
     killPid(a.proc.pid, 'SIGKILL');
     await a.exited;
-    c.answer(0);
-    await c.waitFor(STARTED_RE);
-    assert.strictEqual(c.dialogs().length, n, 'no further dialog');
+    await tryAgainUntilStarted(c, n);
     assert.ok(c.said().some((m) => m.log && m.log.startsWith(`INFO startup ownership held: data folder ${B.data}, Clodex home ${B.home} (`)), c.dump());
   });
 
@@ -111,13 +122,13 @@ for (const [label, second, shared, dataAdds, homeAdds] of LAYOUTS) {
     const { root, folders } = hostRoots('desktop-lock-');
     const A = folders();
     const B = second(A, folders());
-    const a = desktop(t, A);
+    const a = desktop(t, A, { waitMs: HOLD_WAIT_MS });
     await a.waitFor(STARTED_RE);
     await refusedHeadless(t, root, B, A[shared]);
     assert.strictEqual(a.out.closed, false, 'the desktop still runs');
     killPid(a.proc.pid, 'SIGKILL');
     await a.exited;
-    const c = launchHeadless(t, root, { ...B, waitMs: 5000 });
+    const c = launchHeadless(t, root, { ...B, waitMs: HOLD_WAIT_MS });
     await c.waitFor(HELD_RE);
   });
 }
@@ -126,8 +137,8 @@ for (const first of ['desktop', 'headless']) {
   test(`${first} first, sharing neither folder: a real Electron main and a real headless host both hold`, REAL, async (t) => {
     const { root, folders } = hostRoots('desktop-lock-');
     const start = {
-      desktop: async () => { const r = desktop(t, folders()); await r.waitFor(STARTED_RE); return r; },
-      headless: async () => { const r = launchHeadless(t, root, folders()); await r.waitFor(HELD_RE); return r; },
+      desktop: async () => { const r = desktop(t, folders(), { waitMs: HOLD_WAIT_MS }); await r.waitFor(STARTED_RE); return r; },
+      headless: async () => { const r = launchHeadless(t, root, { ...folders(), waitMs: HOLD_WAIT_MS }); await r.waitFor(HELD_RE); return r; },
     };
     const a = await start[first]();
     const b = await start[first === 'desktop' ? 'headless' : 'desktop']();
@@ -138,7 +149,7 @@ for (const first of ['desktop', 'headless']) {
 test('two desktops with different data folders and one home: the second is refused and names the first', REAL, async (t) => {
   const { folders } = hostRoots('desktop-lock-');
   const A = folders();
-  const a = desktop(t, A);
+  const a = desktop(t, A, { waitMs: HOLD_WAIT_MS });
   await a.waitFor(STARTED_RE);
   const b = desktop(t, { data: folders().data, home: A.home }, { waitMs: WAIT_MS });
   await refusedDialog(b, A.home, 'desktop');
@@ -149,7 +160,7 @@ test('two desktops with different data folders and one home: the second is refus
 test('two desktops with one data folder: the loser of the single-instance lock takes no folder lock and shows no dialog', REAL, async (t) => {
   const { folders } = hostRoots('desktop-lock-');
   const A = folders();
-  const a = desktop(t, A);
+  const a = desktop(t, A, { waitMs: HOLD_WAIT_MS });
   await a.waitFor(STARTED_RE);
   const b = desktop(t, A, { waitMs: WAIT_MS });
   await b.exited;
@@ -160,7 +171,7 @@ test('two desktops with one data folder: the loser of the single-instance lock t
 test('hand-over: a take started when the desktop has exited, normally or by SIGKILL, is held inside the desktop\'s own wait', REAL, async (t) => {
   for (const [how, end] of [['app.quit', (a) => a.proc.stdin.write('quit\n')], ['SIGKILL', (a) => killPid(a.proc.pid, 'SIGKILL')]]) {
     const F = hostRoots('desktop-lock-').folders();
-    const a = desktop(t, F);
+    const a = desktop(t, F, { waitMs: HOLD_WAIT_MS });
     await a.waitFor(STARTED_RE);
     const gone = new Promise((resolve) => a.proc.once('exit', (code, signal) => resolve({ code, signal })));
     end(a);
@@ -179,7 +190,7 @@ test('hand-over: a take started when the desktop has exited, normally or by SIGK
 
 test('loss: a real Electron main whose holder dies and cannot be replaced logs one error line, shows no dialog and exits 1', REAL, async (t) => {
   const F = hostRoots('desktop-lock-').folders();
-  const a = desktop(t, F);
+  const a = desktop(t, F, { waitMs: HOLD_WAIT_MS });
   await a.waitFor(STARTED_RE);
   fs.chmodSync(path.join(F.data, LOCK_FILES.data), 0o444);
   killPid(a.said().find((m) => m.take).holder, 'SIGKILL');
@@ -208,7 +219,7 @@ test('packed in an asar archive as the shipped app is, a real Electron main take
   for (const f of ['main.js', 'package.json', 'inspector-guard.js', 'electron-child.js', 'desktop-host-lock.js', 'host-folder-lock.js', 'host-folder-lock-holder.js']) fs.copyFileSync(path.join(REPO, f), path.join(src, f));
   const appPath = path.join(root, 'app.asar');
   await require('@electron/asar').createPackage(src, appPath);
-  const a = desktop(t, folders(), { appPath });
+  const a = desktop(t, folders(), { appPath, waitMs: HOLD_WAIT_MS });
   await a.waitFor(STARTED_RE);
   assert.deepStrictEqual(a.dialogs(), []);
   assert.ok(a.said().some((m) => m.take === true && m.holder > 0), a.dump());

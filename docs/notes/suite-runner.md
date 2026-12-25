@@ -18,7 +18,7 @@ Cleanup: mirrors and deps entries are evicted when idle past `cacheIdleMs` or wh
 A box image's usedAt lives in `cache.json` under `box:<definition hash>`, stamped at a job start naming that definition and by `recordBuilt`; the colon keeps it apart from the `mirrors/` and `deps/` path keys, and `reconcile` keeps `box:` rows because they name no path. `pruneBoxImages` re-plans each image just before its `image rm`, so a job that lands during the listing protects its image. It lists at most once per `BOX_PRUNE_EVERY_MS` (an hour) per process, a failed listing included, because `tick` calls `maintain` every 15 s on an idle runner; after a successful listing it drops every `box:` row whose image was not listed.
 
 ## noneIsolation
-Runs the suite as the engine user with the scrubbed env only; it does not meet the no-credentials requirement and is for a loopback throwaway box.
+Runs the suite as the engine user with the scrubbed env only; it does not meet the no-credentials requirement and is for a loopback throwaway box. The launch guard in `test/helpers/host-launch.js` refuses every host start whose scratch root lies inside the real Clodex home, so a macOS runner with `isolation: none` that runs this repository's own suite needs its work root (`CLODEX_SUITE_WORK`) outside the Clodex home.
 
 ## userIsolation
 `sudo` resets the environment, so the job env travels to the helper as `KEY=VALUE` arguments for `env -i`, and `CLODEX_SUITE_WORK` / `CLODEX_SUITE_USER` cannot be overridden through sudo; they exist for the helper's shell test. `kill` calls the helper's `reap`: the engine user cannot signal the suite user's processes.

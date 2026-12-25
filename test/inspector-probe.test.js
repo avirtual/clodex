@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { CASES, runCase, devTarget, withTarget } = require('../scripts/inspector-probe');
+const { CASES, probeOnce, runCase, devTarget, withTarget } = require('../scripts/inspector-probe');
 
 function target() {
   try {
@@ -82,4 +82,18 @@ fi
   assert.strictEqual(left.length, 2, 'ENTER: both mounts stayed, so both removals threw');
   assert.deepStrictEqual(fs.readFileSync(log, 'utf8').trim().split('\n').sort(), left);
   assert.strictEqual(warn.mock.callCount(), 2);
+});
+
+test('a process that outlives the child and holds its pipes does not hang probeOnce', { timeout: 60000 }, async (t) => {
+  const pidFile = path.join(mkTmpRoot('clodex-inspector-pids-'), 'pid');
+  const pid = () => (fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : 0);
+  t.after(() => { if (pid()) { try { process.kill(pid(), 'SIGKILL'); } catch {} } });
+  const boot = `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
+require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(g.pid));
+process.stderr.write('left a holder', () => process.exit(3));`;
+  const specFor = ({ env }) => ({ command: process.execPath, args: ['-e', boot], env });
+  const r = await probeOnce({ execPath: process.execPath, isPackaged: false, specFor, graceMs: 50 });
+  assert.deepStrictEqual({ code: r.code, signal: r.signal, timedOut: r.timedOut }, { code: 3, signal: null, timedOut: false });
+  assert.ok(r.stderr.startsWith('left a holder'), r.stderr);
+  assert.doesNotThrow(() => process.kill(pid(), 0));
 });

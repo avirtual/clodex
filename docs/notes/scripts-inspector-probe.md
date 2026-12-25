@@ -8,6 +8,10 @@ under test is the shipped line and no second Clodex opens. It adds its own
 Node's inspector, so adding one unconditionally would make the probe pass with
 the guard gone.
 
+## probeOnce
+
+`close` waits for every process holding the child's stdout and stderr, so an Electron helper that outlives its main process would hang the release; the pipes are destroyed `EXIT_GRACE_MS` after `exit`.
+
 ## CASES
 
 For the packaged app the `--inspect` case also requires that no `Debugger
