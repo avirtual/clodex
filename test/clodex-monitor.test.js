@@ -42,6 +42,14 @@ const launchMon = (home, payload, seat = '') => new Promise((resolve) => {
   ch.stdin.end(JSON.stringify(payload));
 });
 
+const until = async (cond, ms, what) => {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`${what} within ${ms}ms`);
+    await new Promise((r) => setImmediate(r));
+  }
+};
+
 // ENTER CHECK. Every assertion in this file is only worth its salt if EXEC_DEF
 // is the shipped def rather than a copy of it, so this pins PATH IDENTITY: the
 // file read at module scope must be the seed root stores.js seedLibraryDefaults
@@ -446,13 +454,6 @@ test('a timed-out target that traps SIGTERM is SIGKILLed before the watcher exit
   const markFile = path.join(home, 'mark');
   const monDir = path.join(home, 'monitors', 'a');
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const until = async (cond, ms, what) => {
-    const end = Date.now() + ms;
-    while (!cond()) {
-      if (Date.now() > end) throw new Error(`${what} within ${ms}ms`);
-      await new Promise((r) => setImmediate(r));
-    }
-  };
   process.env.CMON_KILL_GRACE_MS = '300';
   let mark = 0;
   try {
@@ -581,13 +582,6 @@ for (const [removed, what] of [[true, 'is removed ends with its command'], [fals
     const markFile = path.join(home, 'mark');
     const monDir = path.join(home, 'monitors', 'a');
     const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    const until = async (cond, ms, label) => {
-      const end = Date.now() + ms;
-      while (!cond()) {
-        if (Date.now() > end) throw new Error(`${label} within ${ms}ms`);
-        await new Promise((r) => setImmediate(r));
-      }
-    };
     process.env.CMON_SEAT_POLL_MS = '50';
     let mark = 0;
     let watcher = 0;
@@ -629,22 +623,19 @@ test('the description says what the script does: output waits, wake:true wakes o
     fs.mkdirSync(path.join(home, 'run', 'a'), { recursive: true });
     fs.writeFileSync(path.join(home, 'run', 'a', 'agent.json'), JSON.stringify({ socket }));
     const got = [];
-    let all;
-    const three = new Promise((resolve) => { all = resolve; });
     const server = net.createServer((conn) => {
       let data = '';
       conn.on('data', (d) => { data += d; });
       conn.on('end', () => {
         const msg = JSON.parse(data);
         got.push([msg.body.replace(/^\[[^\]]*\] /, ''), msg.delivery || 'wake']);
-        if (got.length === 3) all();
       });
     });
     await new Promise((resolve) => server.listen(socket, resolve));
     try {
       const r = await launchMon(home, { action: 'start', agent: 'a', command: 'echo burst', ...extra });
       assert.strictEqual(r.code, 0, r.err);
-      await three;
+      await until(() => got.length === 3, 5000, 'three messages');
     } finally { server.close(); }
     return got.sort((x, y) => x[0].localeCompare(y[0]));
   };

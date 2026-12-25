@@ -42,8 +42,6 @@ test('the stock lead pins a 1M-context model, every skill off', () => {
 });
 
 test('it grants spawn, probes and none of the privileged intents', () => {
-  // `spawn` and `scratch` (probes) are what the lead has over a hand, and they
-  // had to be added: task, team and team-review are ungateable.
   // term/reboot/team-create are privileged: withoutPrivilegedIntentsFor strips
   // them off any agent-initiated spawn anyway, so a template naming one would
   // read as a grant that silently does nothing.
@@ -137,7 +135,7 @@ const STOCK_LEADS = [
 ];
 
 test('every stock lead template is in the taught-verb table', () => {
-  const found = ['templates', 'kits/clodex/templates', 'kits/default/templates']
+  const found = ['templates', ...fs.readdirSync(path.join(LIB, 'kits')).map((kit) => `kits/${kit}/templates`)]
     .flatMap((dir) => fs.readdirSync(path.join(LIB, dir)).filter((f) => /(^|-)lead(-[a-z]+)?\.json$/.test(f)).map((f) => `${dir}/${f}`));
   assert.deepStrictEqual(found.sort(), STOCK_LEADS.map((r) => r[0]).sort());
 });

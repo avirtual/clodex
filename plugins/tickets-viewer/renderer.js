@@ -550,14 +550,14 @@ module.exports.activate = (rhost) => {
       // reason: a confirmation is for what cannot be undone. Neither can be —
       // the board has no reopen action, so a mis-click is a trip to
       // `[agent:task reject]` or a hand-edit of tickets.json.
-      const close = button('tv-btn', 'Close', 'Mark this ticket done', async () => {
-        if (!confirm(`Close ${t.id} as done?\n\n${t.title}`)) return;
+      const close = button('tv-btn', 'Close', 'Mark this ticket done without review or merge', async () => {
+        if (!confirm(`Close ${t.id} as done?\n\n${t.title}\n\nNo checks, review or merge will run. The seat, its branch and its folder stay.`)) return;
         await mutate('close', { project: selected, id: t.id });
       });
       close.dataset.tvFocus = `ticket:${t.id}:close`;
       bar.appendChild(close);
       const cancel = button('tv-btn tv-btn-danger', 'Cancel', 'Cancel this ticket', async () => {
-        if (!confirm(`Cancel ${t.id}?\n\n${t.title}\n\nCancelled tickets are not counted as done.`)) return;
+        if (!confirm(`Cancel ${t.id}?\n\n${t.title}\n\nCancelled tickets are not counted as done. The seat, its branch and its folder stay.`)) return;
         await mutate('cancel', { project: selected, id: t.id });
       });
       cancel.dataset.tvFocus = `ticket:${t.id}:cancel`;

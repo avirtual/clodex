@@ -13,7 +13,9 @@ long it has been quiet, and the `tasks/…` directory its spec lives in.
 
 Opens, edits a spec, assigns, closes and cancels. There is no `reject`, no
 `start` and no `respec` — the loop verbs stay with `[agent:task …]`, because
-they move a ticket through a state machine this surface does not drive.
+they move a ticket through a state machine this surface does not drive. Close and Cancel only record the new
+state: no checks, review or merge run, and the seat, its branch and its folder
+stay.
 
 Every method, the nine reads and the five writes, is listed `"any"` in
 `manifest.json`'s `surfaces`, so the board reads and writes from the browser
