@@ -30,6 +30,11 @@ const PARSE_OPTS = {
   aliases: { h: 'help', V: 'version', f: 'follow', o: 'output', n: 'workspace', A: 'all-workspaces', q: 'query', 'remote-port': 'remotePort' },
 };
 
+const NONBLANK_FLAGS = [
+  'ctx', 'namespace', 'kube-context', 'chart', 'src', 'region', 'profile', 'cluster', 'host',
+  'env-file', 'claude-token-file', 'token-file', 'subnets', 'security-group', 'assign-public-ip', 'target',
+];
+
 const PATCH_PARSE_OPTS = { ...PARSE_OPTS, aliases: { ...PARSE_OPTS.aliases, f: 'filename' } };
 
 // Wire verbs and their handler.
@@ -176,6 +181,8 @@ async function run(argv, io = {}) {
   try {
     flags = parse(argv, PARSE_OPTS);
     if (flags._[0] === 'patch') flags = parse(argv, PATCH_PARSE_OPTS);
+    const blank = NONBLANK_FLAGS.find((f) => flags[f] != null && !String(flags[f]).trim());
+    if (blank) throw new CliError(EXIT.USAGE, `--${blank} needs a value — "${flags[blank]}" is empty`);
   } catch (e) {
     writeErr(`clodexctl: ${e.message}\n`);
     return e instanceof CliError ? e.exitCode : EXIT.USAGE;

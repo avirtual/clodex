@@ -14,9 +14,9 @@ const CONTEXTS = {
   s: { ssh: 'u@b', webPort: 7901, token: 't', deploy: { flavor: 'ssh', host: 'u@b' } },
 };
 
-async function cli(argv, { execFn, version = '1.0.0' } = {}) {
+async function cli(argv, { execFn, version = '1.0.0', current = null } = {}) {
   const contextsFile = path.join(mkTmpRoot('clodexctl-empty-ref-'), 'contexts.json');
-  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: CONTEXTS }));
+  fs.writeFileSync(contextsFile, JSON.stringify({ current, contexts: CONTEXTS }));
   const calls = [];
   let probes = 0;
   let stderr = '';
@@ -186,3 +186,46 @@ for (const [argv, version, field, pick, handed] of ACCEPTED) {
     assert.deepStrictEqual(pick(seen[field]), handed);
   });
 }
+
+const CREATE = ['create', 'node', 'n', '--url', 'http://127.0.0.1:9'];
+
+const BLANK_ROWS = [
+  ['ctx', ['get', 'sessions'], ['--ctx', ''], '--ctx needs a value — "" is empty'],
+  ['ctx', ['get', 'sessions'], ['--ctx='], '--ctx needs a value — "" is empty'],
+  ['ctx', ['get', 'sessions'], ['--ctx', ' '], '--ctx needs a value — " " is empty'],
+  ['namespace', HELM, ['--namespace', ''], '--namespace needs a value — "" is empty'],
+  ['kube-context', HELM, ['--kube-context', ''], '--kube-context needs a value — "" is empty'],
+  ['kube-context', HELM, ['--kube-context='], '--kube-context needs a value — "" is empty'],
+  ['kube-context', HELM, ['--kube-context', ' '], '--kube-context needs a value — " " is empty'],
+  ['chart', HELM, ['--chart', ''], '--chart needs a value — "" is empty'],
+  ['src', SSH, ['--src', ''], '--src needs a value — "" is empty'],
+  ['region', ['deploy', 'node', 'x', '--ssm', 'i-0abc'], ['--region', ''], '--region needs a value — "" is empty'],
+  ['region', ['deploy', 'node', 'x', '--ssm', 'i-0abc'], ['--region='], '--region needs a value — "" is empty'],
+  ['region', ['deploy', 'node', 'x', '--ssm', 'i-0abc'], ['--region', ' '], '--region needs a value — " " is empty'],
+  ['profile', SSM, ['--profile', ''], '--profile needs a value — "" is empty'],
+  ['cluster', FARGATE, ['--cluster', ''], '--cluster needs a value — "" is empty'],
+  ['host', DOCKER, ['--host', ''], '--host needs a value — "" is empty'],
+  ['env-file', DOCKER, ['--env-file', ''], '--env-file needs a value — "" is empty'],
+  ['claude-token-file', SSH, ['--claude-token-file', ''], '--claude-token-file needs a value — "" is empty'],
+  ['token-file', CREATE, ['--token-file', ''], '--token-file needs a value — "" is empty'],
+  ['subnets', FARGATE, ['--subnets', ''], '--subnets needs a value — "" is empty'],
+  ['security-group', FARGATE, ['--security-group', ''], '--security-group needs a value — "" is empty'],
+  ['assign-public-ip', FARGATE, ['--assign-public-ip', ''], '--assign-public-ip needs a value — "" is empty'],
+  ['target', up('s'), ['--target', ''], '--target needs a value — "" is empty'],
+];
+
+for (const [flag, base, extra, message] of BLANK_ROWS) {
+  test(`--${flag}: ${[...base, ...extra].map((a) => JSON.stringify(a)).join(' ')} is refused before the verb runs`, async () => {
+    const r = await cli([...base, ...extra], { current: 'h' });
+    assert.deepStrictEqual(r.calls, []);
+    assert.strictEqual(r.probes, 0);
+    assert.strictEqual(r.stderr, `clodexctl: ${message}\n`);
+    assert.strictEqual(r.code, EXIT.USAGE);
+  });
+}
+
+test('a non-empty --kube-context passes the blank check and reaches the helm verb', async () => {
+  const r = await cli([...HELM, '--kube-context', 'kc1', '--dry-run'], { execFn: vendor({}) });
+  assert.strictEqual(r.code, EXIT.OK, r.stderr);
+  assert.strictEqual(r.stderr, '');
+});
