@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
 
 const { createEngine } = require('./lib/engine-isolation');
 const { mkTmpRoot } = require('./lib/tmp-roots');
@@ -92,10 +92,15 @@ function rig(t, peer, status, seams = {}) {
       },
     };
   };
-  return { engine, page, logs, managers, webTunnel: () => managers.find((m) => m.opens.some((o) => o.remotePort === 8080)) };
+  return { engine, web, page, logs, managers, webTunnel: () => managers.find((m) => m.opens.some((o) => o.remotePort === 8080)) };
 }
 
 const REMOTE = { remoteAddress: '192.168.0.79' };
+
+async function listening(r) {
+  if (!r.web._server.listening) await once(r.web._server, 'listening');
+  return r.web._server.address().port;
+}
 
 test('a direct peer opens in the page that asked, once, and in no other', async (t) => {
   const r = rig(t, DIRECT, OPEN);
@@ -124,7 +129,8 @@ test('a direct peer on the node\'s own loopback is refused to a browser elsewher
     const res = await far.press();
     assert.deepStrictEqual(res, { ok: false, opened: false, error: 'its address is on the node\'s own loopback, and this browser is not on the node' }, url);
     assert.deepStrictEqual(far.opened(), [], url);
-    for (const host of ['localhost:7810', '127.0.0.1:7810', '[::1]:7810']) {
+    const bound = await listening(r);
+    for (const host of [`localhost:${bound}`, `127.0.0.1:${bound}`, `[::1]:${bound}`]) {
       const near = r.page({ headers: { host } });
       assert.strictEqual((await near.press()).opened, true, `${url} from ${host}`);
       assert.strictEqual(near.opened().length, 1, `${url} from ${host}`);
@@ -149,6 +155,33 @@ for (const [why, how] of [
     }
   });
 }
+
+for (const [why, host, bound, onNode] of [
+  ['127.0.0.1 on the bound port', '127.0.0.1:7801', 7801, true],
+  ['127.0.0.1 one port above the bound one', '127.0.0.1:7802', 7801, false],
+  ['127.0.0.1 with no port', '127.0.0.1', 7801, false],
+  ['127.0.0.1 with no port while bound to 80', '127.0.0.1', 80, true],
+  ['[::1] on the bound port', '[::1]:7801', 7801, true],
+  ['another port while the bound one is unreadable', '127.0.0.1:9000', null, true],
+]) {
+  test(`the Host port decides whether the page is on the node: ${why}`, async (t) => {
+    const r = rig(t, { ...DIRECT, url: 'http://localhost:7902' }, OPEN);
+    await listening(r);
+    r.web._server.address = () => (bound === null ? null : { port: bound });
+    const page = r.page({ headers: { host } });
+    assert.strictEqual((await page.press()).opened, onNode);
+    assert.strictEqual(page.opened().length, onNode ? 1 : 0);
+  });
+}
+
+test('a page reached on another port than the node listens on is refused and sent nothing', async (t) => {
+  const r = rig(t, TUNNELLED, OPEN);
+  const bound = await listening(r);
+  const far = r.page({ headers: { host: `127.0.0.1:${bound === 65535 ? 1 : bound + 1}` } });
+  assert.deepStrictEqual(await far.press(), { ok: false, opened: false, error: TUNNEL_REFUSAL });
+  assert.deepStrictEqual(r.managers.flatMap((m) => m.opens), []);
+  assert.deepStrictEqual(far.opened(), []);
+});
 
 test('on the node, each page that pressed before the tunnel was ready gets its address once', async (t) => {
   const r = rig(t, TUNNELLED, OPEN);

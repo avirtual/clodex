@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- Web: `clodexctl web` opens the node's page at `/?via=tunnel`, so links to the node's own loopback are refused with a reason instead of opening a tab that cannot load (add `&wirescope=PORT` after forwarding that port). A forward you made yourself on a port other than the node's own no longer counts as a browser on the node for the peer arrow.
 
 ## 5.288.0 — 2026-12-25
 - Assistant: on its activity, conversation and members pages a time from another day now shows its date (`21 Dec 21:33`), and its year when it is from another year. Until now every row showed hours and minutes only, so a four-day-old failure read as today's.
