@@ -254,8 +254,35 @@ test('source: the web view gets a tokened dashboard url; an armed-origin app:ope
   const main = read('main.js');
   assert.ok(main.includes('session.fromPartition(WIRESCOPE_PARTITION).webRequest.onBeforeSendHeaders('));
   assert.ok(main.includes('engine.ProxyClient.headerAllowed(top, details.url) ? engine.ProxyClient.endpointAuth(details.url) : null'));
-  assert.ok(main.includes("if (!(engine && engine.ProxyClient.endpointAuth(url))) { openRemoteWindow('wirescope:ext', url, opts); return; }"));
+  assert.ok(main.includes("if (!(engine && engine.ProxyClient.dashboardPage(url))) { openRemoteWindow('wirescope:ext', url, opts); return; }"));
+  assert.ok(main.includes("if (existing && !existing.isDestroyed() && !engine.ProxyClient.endpointAuth(existing.webContents.getURL())) existing.destroy();"));
   assert.ok(main.includes("openRemoteWindow('wirescope', url, { ...opts, partition: WIRESCOPE_PARTITION });"));
+});
+
+const PEER_LINK = 'http://127.0.0.1:7800/_ping?session=s&force=1#/_session?session=x';
+const ROUTING_ROWS = [
+  { what: 'session dashboard', url: 'http://127.0.0.1:7800/_session?session=x', tokened: true },
+  { what: 'timeline dashboard, trailing slash', url: 'http://localhost:7800/_timeline/?session=x', tokened: true },
+  { what: 'a peer base that is itself a control URL', url: PEER_LINK, tokened: false },
+  { what: 'a control URL with the dashboard path in its query', url: 'http://127.0.0.1:7800/_end?session=s&z=/_session?session=x', tokened: false },
+  { what: 'an armed-origin admin page is not a link Clodex makes', url: 'http://127.0.0.1:7800/_admin', tokened: false },
+  { what: 'a forward route', url: 'http://127.0.0.1:7800/v1/models', tokened: false },
+  { what: 'a foreign origin dashboard', url: 'http://localhost:7811/_session?session=x', tokened: false },
+];
+
+test('only the two dashboard pages Clodex links get the tokened window or a ?token= url', () => {
+  ProxyClient.setEndpointToken('http://127.0.0.1:7800', TOKEN);
+  try {
+    for (const row of ROUTING_ROWS) {
+      assert.strictEqual(ProxyClient.dashboardPage(row.url), row.tokened, row.what);
+      const out = ProxyClient.endpointTokenUrl(row.url);
+      assert.strictEqual(out.includes('token='), row.tokened, `endpointTokenUrl: ${row.what}`);
+      if (!row.tokened) assert.strictEqual(out, row.url);
+    }
+    assert.strictEqual(ProxyClient.endpointAuth(PEER_LINK), `Bearer ${TOKEN}`, 'ENTER: the peer link is on the armed origin, so only the page check keeps it out');
+  } finally {
+    ProxyClient.setEndpointToken(null, null);
+  }
 });
 
 test('a localhost proxyUrl is the same managed proxy: the token armed at 127.0.0.1 is sent to it', async () => {
@@ -267,7 +294,7 @@ test('a localhost proxyUrl is the same managed proxy: the token armed at 127.0.0
     assert.deepStrictEqual(p.seen.at(-1), { method: 'GET', path: '/_status', auth: 'bearer' });
     assert.strictEqual(await getStatus(ProxyClient.endpointTokenUrl(`http://localhost:${port}/_session?session=s1`)), 200);
     assert.deepStrictEqual(p.seen.at(-1), { method: 'GET', path: '/_session', auth: 'query' });
-    assert.strictEqual(ProxyClient.endpointAuth(`http://[::1]:${port}/_status`), `Bearer ${TOKEN}`);
+    assert.strictEqual(ProxyClient.endpointAuth(`http://[::1]:${port}/_status`), null, 'the proxy binds IPv4 only; a [::1] listener is never ours');
     assert.strictEqual(ProxyClient.endpointAuth(`http://127.0.0.1:${Number(port) + 1}/_status`), null, 'another port is another proxy');
     assert.strictEqual(ProxyClient.endpointAuth(`https://127.0.0.1:${port}/_status`), null, 'another protocol is another proxy');
     assert.strictEqual(ProxyClient.endpointAuth(`http://host.docker.internal:${port}/_status`), null);
@@ -278,16 +305,21 @@ test('a localhost proxyUrl is the same managed proxy: the token armed at 127.0.0
 });
 
 const HEADER_ROWS = [
-  { what: 'first load (empty top) → armed url', top: '', url: 'http://127.0.0.1:7800/_session?session=s', allowed: true },
-  { what: 'about:blank top → armed url', top: 'about:blank', url: 'http://127.0.0.1:7800/_status', allowed: true },
+  { what: 'first load (empty top) → session dashboard', top: '', url: 'http://127.0.0.1:7800/_session?session=s', allowed: true },
+  { what: 'first load → timeline dashboard', top: '', url: 'http://localhost:7800/_timeline?session=s', allowed: true },
+  { what: 'first load → a control URL on the armed origin', top: '', url: 'http://127.0.0.1:7800/_ping?session=s&force=1#/_session?session=x', allowed: false },
+  { what: 'first load → /_end with the dashboard path in its query', top: '', url: 'http://127.0.0.1:7800/_end?session=s&z=/_session?session=x', allowed: false },
+  { what: 'first load → /_status', top: '', url: 'http://127.0.0.1:7800/_status', allowed: false },
+  { what: 'about:blank top → dashboard', top: 'about:blank', url: 'http://127.0.0.1:7800/_session?session=s', allowed: false },
   { what: 'armed top → armed subresource', top: 'http://localhost:7800/_admin', url: 'http://127.0.0.1:7800/_ping?session=s&force=1', allowed: true },
+  { what: 'armed top → a forward route on the armed origin', top: 'http://127.0.0.1:7800/_session?session=s', url: 'http://127.0.0.1:7800/v1/models', allowed: false },
   { what: 'foreign top → armed url', top: 'http://localhost:7811/_session?session=s', url: 'http://127.0.0.1:7800/_ping?session=s&force=1', allowed: false },
   { what: 'armed top → foreign url', top: 'http://127.0.0.1:7800/_admin', url: 'http://localhost:7811/_status', allowed: false },
   { what: 'no webContents (null top) → armed url', top: null, url: 'http://127.0.0.1:7800/_status', allowed: false },
   { what: 'first load → foreign url', top: '', url: 'https://example.com/x', allowed: false },
 ];
 
-test('the wirescope window attaches the header only to an armed-origin request made from an armed-origin page', () => {
+test('the wirescope window attaches the header to a first load only for a dashboard page, and from an armed page only to /_ requests', () => {
   ProxyClient.setEndpointToken('http://127.0.0.1:7800', TOKEN);
   try {
     for (const row of HEADER_ROWS) {
@@ -316,6 +348,28 @@ test('stop() and an external adoption disarm the token; an external tokened prox
   const open = makeSup({ probe: async () => ({ product: 'wirescope', version: 'v9', capabilities: {} }) }).sup;
   assert.deepStrictEqual(await open.start(), { ok: true, state: 'external', adopted: true });
   assert.strictEqual(open.lastError, null, 'an open external proxy needs no explanation');
+});
+
+test('start() re-arms the token once ownership of a pid this launch spawned is proven again', async () => {
+  const probe = async () => ({ product: 'wirescope', version: null, capabilities: { endpoint_token: true, strip_mcp: { available: true, servers: ['claude_design'] } } });
+  const { sup } = makeSup({ probe });
+  sup._tokenedPids.add(process.pid);
+  const rec = JSON.stringify({ pid: process.pid, port: 7800, identity: `boot:${process.pid}` });
+  fs.writeFileSync(sup._pidFile(), rec);
+  assert.deepStrictEqual(await sup.start(), { ok: true, state: 'managed', adopted: false });
+  assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7800/_status'), `Bearer ${sup._endpointToken}`, 'ENTER: armed while managed');
+
+  const survivor = sup._survivorPid;
+  sup._survivorPid = () => null;
+  sup._reclaimPidFile = () => null;
+  assert.deepStrictEqual(await sup.start(), { ok: true, state: 'external', adopted: true });
+  assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7800/_status'), null, 'ENTER: one failed ownership proof disarms');
+
+  sup._survivorPid = survivor;
+  assert.deepStrictEqual(await sup.start(), { ok: true, state: 'managed', adopted: false });
+  assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7800/_status'), `Bearer ${sup._endpointToken}`, 'the next proven start() arms again');
+  assert.strictEqual(sup.lastError, null);
+  ProxyClient.setEndpointToken(null, null);
 });
 
 test('uvicorn runs without an access log, so a ?token= page open never lands in uvicorn.log', () => {

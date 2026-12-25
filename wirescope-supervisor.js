@@ -269,10 +269,8 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
             return this.restart();
           }
         }
-        if (!ours) {
-          ProxyClient.setEndpointToken(null, null);
-          if (probe.capabilities && probe.capabilities.endpoint_token) this.lastError = `proxy on port ${port} needs a control-page token this Clodex does not hold — started by another Clodex or by hand`;
-        }
+        ProxyClient.setEndpointToken(ours && this._tokenedPids.has(ourPid) ? base : null, this._endpointToken);
+        if (!ours && probe.capabilities && probe.capabilities.endpoint_token) this.lastError = `proxy on port ${port} needs a control-page token this Clodex does not hold — started by another Clodex or by hand`;
         return { ok: true, state: ours ? 'managed' : 'external', adopted: !ours };
       }
       if (this.child && this.child.exitCode === null) {

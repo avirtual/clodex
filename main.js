@@ -585,8 +585,10 @@ function hookWirescopeAuth() {
 
 function openWirescopeWindow(url, backgroundColor) {
   const opts = { title: 'wirescope', backgroundColor, lockTitle: false };
-  if (!(engine && engine.ProxyClient.endpointAuth(url))) { openRemoteWindow('wirescope:ext', url, opts); return; }
+  if (!(engine && engine.ProxyClient.dashboardPage(url))) { openRemoteWindow('wirescope:ext', url, opts); return; }
   hookWirescopeAuth();
+  const existing = remoteWindows.get('wirescope');
+  if (existing && !existing.isDestroyed() && !engine.ProxyClient.endpointAuth(existing.webContents.getURL())) existing.destroy();
   openRemoteWindow('wirescope', url, { ...opts, partition: WIRESCOPE_PARTITION });
 }
 

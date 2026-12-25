@@ -99,9 +99,13 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
   Clodex window instead of the browser, and the web view receives the link
   with `?token=` (web-host `openWirescopeWindow`, authed connections only);
   uvicorn runs with `--no-access-log` so that query never reaches `uvicorn.log`.
-  The window attaches the header only when the page that made the request is
-  itself on the proxy's origin (`ProxyClient.headerAllowed`), so a foreign page
-  shown in that window cannot spend the token.
+  The tokened window and the `?token=` url are given only to the two pages
+  Clodex itself links, `/_session` and `/_timeline` (`ProxyClient.dashboardPage`);
+  any other url on that origin, including one a peer's `proxy.base` was crafted
+  into, opens untokened. Inside the window the header rides a first load only
+  for a dashboard page, and afterwards only on `/_` requests made from a page
+  on the proxy's origin (`ProxyClient.headerAllowed`), so a foreign page shown
+  there cannot spend the token and a forward route never carries it upstream.
   A surviving managed instance from an earlier launch cannot know the new
   token, so it is restarted once at app start (the same latch); an external
   instance is left alone and gets no token.

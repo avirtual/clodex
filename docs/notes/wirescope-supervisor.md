@@ -20,6 +20,8 @@ The same latch restarts a managed survivor whose pid is not in `_tokenedPids`: a
 launch holds that launch's token, which this process cannot know, so every app start replaces its
 surviving proxy once (the proxy's in-memory account logins reload on the next seat turn). An external
 proxy is never restarted and is never sent the token.
+The arm is derived on every `start()` from the proof, not latched: a `ps`/`lsof` timeout reads as
+external and disarms, and the next proven `start()` (every `settings:set` runs one) arms again.
 
 ## _reclaimPidFile
 
