@@ -737,6 +737,18 @@ const CTL_REPLY_WAIT_MS = 30000;
 const CTL_OPERATOR_ONLY = new Set(['input', 'exec', 'deploy', 'undeploy', 'upgrade', 'port-forward', 'attach', 'web', 'use']);
 const CTL_PINNED_FLAGS = new Set(['ctx', 'url', 'token', 'ssh', 'remote-port', 'remotePort', 'tunnel']);
 
+function ctlFileReadFlag(tokens, flags) {
+  let read = flags;
+  if (tokens[0] === 'patch') {
+    const { parse } = require('./cli/src/args');
+    const { PARSE_OPTS } = require('./cli/src/main');
+    read = parse(tokens, { ...PARSE_OPTS, aliases: { ...PARSE_OPTS.aliases, f: 'filename' } });
+  }
+  if (read['token-file'] !== undefined) return '--token-file';
+  if (read.filename === undefined) return null;
+  return tokens.some((t) => t === '--filename' || t.startsWith('--filename=')) ? '--filename' : '-f';
+}
+
 function ctlRefusal(tokens, parsed) {
   const verb = tokens[0];
   if (verb === undefined) return 'ctl: no command — write [agent:ctl <ctx>] <verb> [args]';
@@ -750,6 +762,9 @@ function ctlRefusal(tokens, parsed) {
     return 'ctl: logs --follow is operator-only';
   }
   if (flags.import) return 'ctl: --import is operator-only';
+  let fileFlag;
+  try { fileFlag = ctlFileReadFlag(tokens, flags); } catch (e) { return `ctl: ${e.message}`; }
+  if (fileFlag) return `ctl: ${fileFlag} is operator-only — it reads a file from this machine`;
   for (const name of CTL_PINNED_FLAGS) {
     if (flags[name] !== undefined) return `ctl: --${name} is fixed by the context and cannot be set`;
   }
