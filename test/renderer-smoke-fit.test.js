@@ -364,5 +364,6 @@ test('writeShot overwrites a file, never writes through a link out of the direct
 test('the two names that give way in a head row are cut, not painted over its last control', () => {
   const css = read('renderer/styles.css');
   assert.match(css, /^#side-pane-seat \{ flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; .*white-space: nowrap; \}$/m);
+  assert.match(css, /^\.side-file-by \{ flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; /m);
   assert.match(css, /^\.sel-title \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; /m);
 });

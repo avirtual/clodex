@@ -2296,7 +2296,7 @@ body.drawer-dragging #drawer, body.drawer-dragging #work-row { transition: none;
 .side-tab-view.side-tab-inactive { visibility: hidden; }
 .side-file-bar { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11px; }
 .side-file-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
-.side-file-by { flex: none; white-space: nowrap; color: var(--text-dim); }
+.side-file-by { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 .side-file-banner {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   padding: 6px 8px; border-radius: 5px; font-size: 11px;
