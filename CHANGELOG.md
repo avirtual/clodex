@@ -53,6 +53,7 @@ blocks a release.
 - Sessions: a restore that runs while a ticket seat is still being created no longer starts a bare shell under that seat's name.
 - Suite runner: a team's `runner run:<minutes>` may now be up to 90 (was 36), so a full suite that needs more than 36 minutes on a runner can pass the merge gate. Both machines need this version: an older runner still stops a run at 36 minutes, and the home now says so instead of sending the run.
 - Context: a seat on a 1M model that is missing from the window table is no longer shown with a 200k window.
+- Logs: a record written after a crash in the middle of a line is no longer lost with the broken line (the Assistant's ledger, events and routing logs, and the operator log).
 
 ## 5.285.0 — 2026-12-24
 
