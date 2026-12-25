@@ -5,6 +5,8 @@ if (electronChild) {
   return;
 }
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell, Notification, Tray, nativeImage, session } = require('electron');
+const { createDesktopHostLock, consumeOverride } = require('./desktop-host-lock');
+const hostLockEnv = consumeOverride(process.env);
 const https = require('https');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -21,6 +23,7 @@ const { isExternallyOpenable, blobChildAllowed } = require('./external-link');
 const { DEFAULT_WORKSPACE_ID, THEME_KEYS } = require('./catalogs');
 const { createEngine } = require('./engine');
 const { writeHostStamp } = require('./host-stamp');
+const { takeHostFolders } = require('./host-folder-lock');
 const { childSpawnSpec } = require('./electron-child');
 const { relaunchOptions } = require('./inspector-guard');
 
@@ -621,10 +624,15 @@ if (typeof process.env.CLODEX_DATA_DIR === 'string' && process.env.CLODEX_DATA_D
   app.setPath('userData', path.resolve(process.env.CLODEX_DATA_DIR));
 }
 const singleInstance = app.requestSingleInstanceLock();
+const hostLock = createDesktopHostLock({
+  app, dialog, takeHostFolders, log, home: REGISTRY_DIR, env: hostLockEnv, singleInstance,
+  beforeExit: () => { appQuitting = true; },
+});
 if (!singleInstance) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    if (!hostLock.held()) return;
     const wins = BrowserWindow.getAllWindows().filter(w => !w.isDestroyed());
     if (wins.length > 0) {
       const w = wins[0];
@@ -644,6 +652,7 @@ function openWindowIfNone() {
 }
 
 app.whenReady().then(() => {
+  if (!hostLock.take()) return;
   initLog();
   const held = new Set();
   engine = createEngine({

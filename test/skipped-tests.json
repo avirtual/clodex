@@ -108,6 +108,90 @@
     "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
   },
   {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "headless first, sharing both folders: a real Electron main shows the dialog, Quit exits 1 with no store file, and Try Again is held once the headless host is killed",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "desktop first, sharing both folders: a real headless host is refused and names the desktop, and starts once the desktop is killed",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "headless first, sharing the data folder only: a real Electron main shows the dialog, Quit exits 1 with no store file, and Try Again is held once the headless host is killed",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "desktop first, sharing the data folder only: a real headless host is refused and names the desktop, and starts once the desktop is killed",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "headless first, sharing the home only: a real Electron main shows the dialog, Quit exits 1 with no store file, and Try Again is held once the headless host is killed",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "desktop first, sharing the home only: a real headless host is refused and names the desktop, and starts once the desktop is killed",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "desktop first, sharing neither folder: a real Electron main and a real headless host both hold",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "headless first, sharing neither folder: a real Electron main and a real headless host both hold",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "two desktops with different data folders and one home: the second is refused and names the first",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "two desktops with one data folder: the loser of the single-instance lock takes no folder lock and shows no dialog",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "hand-over: a take started when the desktop has exited, normally or by SIGKILL, is held inside the desktop's own wait",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "loss: a real Electron main whose holder dies and cannot be replaced logs one error line, shows no dialog and exits 1",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "an unknown answer in a real Electron main: the dialog carries the advice",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/desktop-host-lock-electron.test.js",
+    "name": "packed in an asar archive as the shipped app is, a real Electron main takes the folders",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
     "file": "test/electron-child-dispatch.test.js",
     "name": "a valid child flag boots the binary straight into the script with electron handed in",
     "reason": "Linux without DISPLAY",
