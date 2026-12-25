@@ -10,11 +10,12 @@ const ROOT = path.join(__dirname, '..');
 const EXIT_WAIT_MS = 10000;
 const CHILD_TIMEOUT_MS = 120000;
 const HDIUTIL_TIMEOUT_MS = 60000;
+const BLIND_EXIT = 4;
 
 function parseHandles(lsofText) {
   const lines = String(lsofText).split('\n');
   return {
-    ptmx: lines.filter((l) => / \/dev\/ptmx$/.test(l)).length,
+    ptmx: lines.filter((l) => /\s\/dev\/(pts\/)?ptmx$/.test(l)).length,
     ttys: lines.filter((l) => / \/dev\/ttys\d+$/.test(l)).length,
     kqueue: lines.filter((l) => /\bKQUEUE\b/.test(l)).length,
   };
@@ -22,6 +23,11 @@ function parseHandles(lsofText) {
 
 function grew(before, after) {
   return after.ptmx > before.ptmx || after.kqueue > before.kqueue;
+}
+
+function verdict({ idle, held, before, after }) {
+  if (held.ptmx < idle.ptmx + 1) return 'BLIND';
+  return grew(before, after) ? 'LEAK' : 'ok';
 }
 
 function handles() {
@@ -33,10 +39,33 @@ function settle(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function startShell(pty, script) {
+  return pty.spawn('/bin/sh', ['-c', script], { name: 'xterm', cols: 80, rows: 24, cwd: '/', env: { PATH: '/usr/bin:/bin', TERM: 'xterm' } });
+}
+
+async function readWhileHeld(pty) {
+  const p = startShell(pty, 'sleep 5');
+  p.onData(() => {});
+  const exited = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`control terminal did not exit within ${EXIT_WAIT_MS}ms`)), EXIT_WAIT_MS);
+    p.onExit(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  try {
+    await settle(300);
+    return handles();
+  } finally {
+    p.kill();
+    await exited;
+  }
+}
+
 function oneTerminal(pty) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`terminal did not exit within ${EXIT_WAIT_MS}ms`)), EXIT_WAIT_MS);
-    const p = pty.spawn('/bin/sh', ['-c', 'exit 0'], { name: 'xterm', cols: 80, rows: 24, cwd: '/', env: { PATH: '/usr/bin:/bin', TERM: 'xterm' } });
+    const p = startShell(pty, 'exit 0');
     p.onData(() => {});
     p.onExit(({ exitCode, signal }) => {
       clearTimeout(timer);
@@ -56,14 +85,21 @@ async function count(moduleDir) {
   }
   await oneTerminal(pty);
   await settle(300);
+  const idle = handles();
+  const held = await readWhileHeld(pty);
+  await settle(300);
   const before = handles();
   for (let i = 0; i < TERMINALS; i++) await oneTerminal(pty);
   await settle(500);
   const after = handles();
   const runtime = process.versions.electron ? `electron ${process.versions.electron}` : `node ${process.versions.node}`;
-  const verdict = grew(before, after) ? 'LEAK' : 'ok';
-  console.log(`pty leak probe: ${verdict} — ${TERMINALS} terminals under ${runtime}, /dev/ptmx ${before.ptmx} -> ${after.ptmx}, kqueue ${before.kqueue} -> ${after.kqueue}, ttys ${before.ttys} -> ${after.ttys} (${moduleDir})`);
-  return verdict === 'ok' ? 0 : 1;
+  const result = verdict({ idle, held, before, after });
+  if (result === 'BLIND') {
+    console.log(`pty leak probe: BLIND — a live terminal did not show up in the handle list (ptmx ${idle.ptmx} -> ${held.ptmx} while it was open) under ${runtime} (${moduleDir})`);
+    return BLIND_EXIT;
+  }
+  console.log(`pty leak probe: ${result} — ${TERMINALS} terminals under ${runtime}, /dev/ptmx ${before.ptmx} -> ${after.ptmx}, kqueue ${before.kqueue} -> ${after.kqueue}, ttys ${before.ttys} -> ${after.ttys} (${moduleDir})`);
+  return result === 'ok' ? 0 : 1;
 }
 
 function runCount(exe, moduleDir) {
@@ -139,7 +175,7 @@ async function main(argv) {
   return usage();
 }
 
-module.exports = { TERMINALS, parseHandles, grew, count, probeDevTree, probeDmg, main };
+module.exports = { TERMINALS, parseHandles, grew, verdict, count, probeDevTree, probeDmg, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (e) => {

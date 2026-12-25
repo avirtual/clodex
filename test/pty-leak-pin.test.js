@@ -36,6 +36,28 @@ test('pty leak: the probe reads /dev/ptmx and kqueue handles out of lsof and ign
   assert.deepStrictEqual(probe.parseHandles(''), { ptmx: 0, ttys: 0, kqueue: 0 });
 });
 
+test('pty leak: the probe counts a terminal master under the macOS and the Linux name, and no other line', () => {
+  const rows = [
+    ['node 4242 bogdan   21u  CHR  15,0  0t101  645 /dev/ptmx', 1],
+    ['node 4242 bogdan   21u  CHR   5,2    0t0    2 /dev/pts/ptmx', 1],
+    ['node 4242 bogdan   22u  CHR 136,3    0t0    6 /dev/pts/3', 0],
+    ['node 4242 bogdan   23r  REG   8,1     10   77 /tmp/x/dev/ptmx.txt', 0],
+    ['node 4242 bogdan   24r  REG   8,1     10   78 /work/dev/ptmx', 0],
+  ];
+  for (const [line, masters] of rows) assert.strictEqual(probe.parseHandles(`${line}\n`).ptmx, masters, line);
+});
+
+test('pty leak: the verdict is BLIND when the control terminal is not in the count, whatever else was read', () => {
+  const at = (ptmx) => ({ ptmx, ttys: 0, kqueue: 6 });
+  const rows = [
+    ['seen, no growth', { idle: at(0), held: at(1), before: at(0), after: at(0) }, 'ok'],
+    ['seen, growth', { idle: at(0), held: at(1), before: at(0), after: at(40) }, 'LEAK'],
+    ['not seen, no growth', { idle: at(0), held: at(0), before: at(0), after: at(0) }, 'BLIND'],
+    ['not seen, growth', { idle: at(1), held: at(1), before: at(1), after: at(41) }, 'BLIND'],
+  ];
+  for (const [name, readings, expected] of rows) assert.strictEqual(probe.verdict(readings), expected, name);
+});
+
 test('pty leak: the probe fails when either the pty or the kqueue count grew, and only then', () => {
   const base = { ptmx: 1, ttys: 0, kqueue: 6 };
   assert.strictEqual(probe.grew(base, { ptmx: 1, ttys: 0, kqueue: 6 }), false);
