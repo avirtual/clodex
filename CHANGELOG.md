@@ -16,6 +16,7 @@ blocks a release.
 - Release: the pty leak probe now counts terminal handles on Linux too, and reports that it cannot see, instead of `ok`, when a terminal it holds open is missing from the count. Before, it looked for a handle name only macOS uses, so on Linux it always printed `ok`.
 - Web: on a node, a seat's `[agent:file open]` is now refused with a reason that names `[agent:file view]`, and the traffic log shows it as refused. Before, it failed without a reply and the log showed the file as opened.
 - Web: a folder path that does not exist on the node is now reported in the folder prompt, which asks again with the typed text. Before, a mistyped folder was treated as Cancel.
+- Web: on a node with no page open, `[agent:file view]` no longer tells the agent that `[agent:file open]` still works. It says that no page is open to show the file in.
 
 ## 5.286.0 — 2026-12-25
 

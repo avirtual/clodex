@@ -179,6 +179,7 @@ const engine = createEngine({
   log,
   seams: {
     openPath: noDesktopOpenPath(log),
+    hasDesktopApp: false,
     notifyOS: (opts) => {
       log.info('notify', `${(opts && opts.title) || ''}${opts && opts.body ? ` — ${opts.body}` : ''}`);
       if (webHost) webHost.notify(opts);
