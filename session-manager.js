@@ -9499,6 +9499,7 @@ function createSessionManager(deps) {
         const clamp = clampReplyBody
           || ((s, n) => String(s == null ? '' : s).trim().slice(0, n));
         let done = false;
+        let timedOut = false;
         let stderr = '';
         let stderrTruncated = false;
         let stderrLine = '';
@@ -9565,6 +9566,7 @@ function createSessionManager(deps) {
           fn();
         };
         const timer = setTimeout(() => {
+          timedOut = true;
           if (!killExecGroup(child.pid, 'SIGKILL')) { try { child.kill('SIGKILL'); } catch {} }
           if (suiteHost) suiteHost.cancel();
           // Ceilings under 1s print in ms: Math.round would state them as 0s, which reads as a reporter bug.
@@ -9595,7 +9597,7 @@ function createSessionManager(deps) {
             if (stderr.length > stderrCap) { stderr = stderr.slice(0, stderrCap); stderrTruncated = true; }
           });
         }
-        child.on('exit', (code, signal) => { if (signal) execProc.kill(child.pid, 'SIGKILL'); });
+        child.on('exit', (code, signal) => { if (signal && !timedOut) execProc.kill(child.pid, 'SIGKILL'); });
         child.on('error', (e) => finish(() => {
           const body = `${runTag}run failed (${e.message})`;
           endRun('failed', body);
