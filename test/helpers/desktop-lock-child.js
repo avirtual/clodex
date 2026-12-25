@@ -6,7 +6,10 @@ const path = require('node:path');
 function readAnswer() {
   const byte = Buffer.alloc(1);
   let line = '';
-  while (fs.readSync(0, byte, 0, 1, null) === 1) {
+  const read = () => {
+    for (;;) try { return fs.readSync(0, byte, 0, 1, null); } catch (e) { if (e.code !== 'EINTR') throw e; }
+  };
+  while (read() === 1) {
     if (byte[0] === 10) return Number(line);
     line += byte.toString();
   }
@@ -20,6 +23,7 @@ exports.run = ({ app, BrowserWindow }) => {
   const env = consumeOverride(process.env);
   const say = (o) => fs.writeSync(1, `CHILD ${JSON.stringify(o)}\n`);
   app.setPath('userData', path.resolve(process.env.CLODEX_DATA_DIR));
+  app.commandLine.appendSwitch('in-process-gpu');
   if (app.dock) app.dock.hide();
   const singleInstance = app.requestSingleInstanceLock();
   const lock = createDesktopHostLock({

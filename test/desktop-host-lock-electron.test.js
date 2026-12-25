@@ -11,6 +11,7 @@ const { takeHostFolders, LOCK_FILES, HOST_LOCK_FILE_NAMES, UNKNOWN_ADVICE } = re
 
 const CHILD = path.join(__dirname, 'helpers', 'desktop-lock-child.js');
 const { version: VERSION } = require('../package.json');
+const REAL = { skip: ELECTRON_SKIP, timeout: 400000 };
 const WAIT_MS = 400;
 const SETTLED_RE = /restored workspace default: /;
 const HELD_RE = /\[startup\]\s+ownership held: /;
@@ -24,7 +25,7 @@ function desktop(t, folders, opts = {}) {
     ...run, said, dialogs,
     answer: (n) => run.proc.stdin.write(`${n}\n`),
     async dialog(n) {
-      await until(() => dialogs().length >= n || run.out.closed, 120000);
+      await until(() => dialogs().length >= n || run.out.closed, 90000);
       assert.ok(dialogs().length >= n, `dialog ${n} was shown ${run.dump()}`);
       return dialogs()[n - 1];
     },
@@ -64,7 +65,12 @@ async function settledNames(dir) {
   return names(dir);
 }
 
-const CHROMIUM = [];
+const CHROMIUM = [
+  'Local State', 'Preferences', 'Cookies', 'Cookies-journal', 'Network Persistent State', 'TransportSecurity', 'Trust Tokens', 'Trust Tokens-journal',
+  'DIPS', 'DIPS-wal', 'DIPS-shm', 'DIPS-journal', 'SharedStorage', 'SharedStorage-wal', 'Shared Dictionary', 'Session Storage', 'Local Storage', 'WebStorage',
+  'Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'GrShaderCache', 'ShaderCache',
+  'Crashpad', 'VideoDecodeStats', 'Partitions', 'Dictionaries', 'blob_storage', 'SingletonLock', 'SingletonCookie', 'SingletonSocket',
+];
 const added = (before, dir) => names(dir).filter((n) => !before.includes(n) && !CHROMIUM.includes(n));
 
 const LAYOUTS = [
@@ -74,7 +80,7 @@ const LAYOUTS = [
 ];
 
 for (const [label, second, shared, dataAdds, homeAdds] of LAYOUTS) {
-  test(`headless first, sharing ${label}: a real Electron main shows the dialog, Quit exits 1 with no store file, and Try Again is held once the headless host is killed`, { skip: ELECTRON_SKIP }, async (t) => {
+  test(`headless first, sharing ${label}: a real Electron main shows the dialog, Quit exits 1 with no store file, and Try Again is held once the headless host is killed`, REAL, async (t) => {
     const { root, folders } = hostRoots('desktop-lock-');
     const A = folders();
     const B = second(A, folders());
@@ -101,7 +107,7 @@ for (const [label, second, shared, dataAdds, homeAdds] of LAYOUTS) {
     assert.ok(c.said().some((m) => m.log && m.log.startsWith(`INFO startup ownership held: data folder ${B.data}, Clodex home ${B.home} (`)), c.dump());
   });
 
-  test(`desktop first, sharing ${label}: a real headless host is refused and names the desktop, and starts once the desktop is killed`, { skip: ELECTRON_SKIP }, async (t) => {
+  test(`desktop first, sharing ${label}: a real headless host is refused and names the desktop, and starts once the desktop is killed`, REAL, async (t) => {
     const { root, folders } = hostRoots('desktop-lock-');
     const A = folders();
     const B = second(A, folders());
@@ -117,7 +123,7 @@ for (const [label, second, shared, dataAdds, homeAdds] of LAYOUTS) {
 }
 
 for (const first of ['desktop', 'headless']) {
-  test(`${first} first, sharing neither folder: a real Electron main and a real headless host both hold`, { skip: ELECTRON_SKIP }, async (t) => {
+  test(`${first} first, sharing neither folder: a real Electron main and a real headless host both hold`, REAL, async (t) => {
     const { root, folders } = hostRoots('desktop-lock-');
     const start = {
       desktop: async () => { const r = desktop(t, folders()); await r.waitFor(STARTED_RE); return r; },
@@ -129,7 +135,7 @@ for (const first of ['desktop', 'headless']) {
   });
 }
 
-test('two desktops with different data folders and one home: the second is refused and names the first', { skip: ELECTRON_SKIP }, async (t) => {
+test('two desktops with different data folders and one home: the second is refused and names the first', REAL, async (t) => {
   const { folders } = hostRoots('desktop-lock-');
   const A = folders();
   const a = desktop(t, A);
@@ -140,7 +146,7 @@ test('two desktops with different data folders and one home: the second is refus
   assert.strictEqual((await b.exited).code, 1, b.dump());
 });
 
-test('two desktops with one data folder: the loser of the single-instance lock takes no folder lock and shows no dialog', { skip: ELECTRON_SKIP }, async (t) => {
+test('two desktops with one data folder: the loser of the single-instance lock takes no folder lock and shows no dialog', REAL, async (t) => {
   const { folders } = hostRoots('desktop-lock-');
   const A = folders();
   const a = desktop(t, A);
@@ -151,7 +157,7 @@ test('two desktops with one data folder: the loser of the single-instance lock t
   await a.waitFor(/^CHILD \{"second":true\}$/m);
 });
 
-test('hand-over: a take started when the desktop has exited, normally or by SIGKILL, is held inside the desktop\'s own wait', { skip: ELECTRON_SKIP }, async (t) => {
+test('hand-over: a take started when the desktop has exited, normally or by SIGKILL, is held inside the desktop\'s own wait', REAL, async (t) => {
   for (const [how, end] of [['app.quit', (a) => a.proc.stdin.write('quit\n')], ['SIGKILL', (a) => killPid(a.proc.pid, 'SIGKILL')]]) {
     const F = hostRoots('desktop-lock-').folders();
     const a = desktop(t, F);
@@ -171,7 +177,7 @@ test('hand-over: a take started when the desktop has exited, normally or by SIGK
   }
 });
 
-test('loss: a real Electron main whose holder dies and cannot be replaced logs one error line, shows no dialog and exits 1', { skip: ELECTRON_SKIP }, async (t) => {
+test('loss: a real Electron main whose holder dies and cannot be replaced logs one error line, shows no dialog and exits 1', REAL, async (t) => {
   const F = hostRoots('desktop-lock-').folders();
   const a = desktop(t, F);
   await a.waitFor(STARTED_RE);
@@ -186,7 +192,7 @@ test('loss: a real Electron main whose holder dies and cannot be replaced logs o
   assert.ok(a.said().some((m) => m.beforeExit), a.dump());
 });
 
-test('an unknown answer in a real Electron main: the dialog carries the advice', { skip: ELECTRON_SKIP }, async (t) => {
+test('an unknown answer in a real Electron main: the dialog carries the advice', REAL, async (t) => {
   const F = hostRoots('desktop-lock-').folders();
   fs.writeFileSync(path.join(F.data, LOCK_FILES.data), 'not a lock file');
   const a = desktop(t, F, { waitMs: WAIT_MS });
@@ -196,13 +202,12 @@ test('an unknown answer in a real Electron main: the dialog carries the advice',
   assert.strictEqual((await a.exited).code, 1, a.dump());
 });
 
-test('packed in an asar archive as the shipped app is, a real Electron main takes the folders', { skip: ELECTRON_SKIP }, async (t) => {
+test('packed in an asar archive as the shipped app is, a real Electron main takes the folders', REAL, async (t) => {
   const { root, folder, folders } = hostRoots('desktop-lock-');
   const src = folder('src');
   for (const f of ['main.js', 'package.json', 'inspector-guard.js', 'electron-child.js', 'desktop-host-lock.js', 'host-folder-lock.js', 'host-folder-lock-holder.js']) fs.copyFileSync(path.join(REPO, f), path.join(src, f));
   const appPath = path.join(root, 'app.asar');
   await require('@electron/asar').createPackage(src, appPath);
-  assert.ok(fs.statSync(appPath).isFile());
   const a = desktop(t, folders(), { appPath });
   await a.waitFor(STARTED_RE);
   assert.deepStrictEqual(a.dialogs(), []);

@@ -12,7 +12,8 @@ const { childSpawnSpec } = require('../../electron-child');
 const REPO = path.join(__dirname, '..', '..');
 const HEADLESS = path.join(REPO, 'headless-main.js');
 const KILL_AFTER_MS = 240000;
-const WAIT_FOR_MS = 120000;
+const WAIT_FOR_MS = 90000;
+const CLOSE_AFTER_EXIT_MS = 3000;
 
 function realish(p) {
   const abs = path.resolve(p);
@@ -70,7 +71,9 @@ function launch(t, { command, args, env, killAfterMs = KILL_AFTER_MS, runnerEnv 
   const timer = setTimeout(kill, killAfterMs);
   const exited = new Promise((resolve, reject) => {
     proc.on('error', (e) => { clearTimeout(timer); reject(e); });
-    proc.on('close', (code, signal) => { clearTimeout(timer); Object.assign(out, { code, signal, closed: true }); resolve(out); });
+    const done = (code, signal) => { clearTimeout(timer); Object.assign(out, { code, signal, closed: true }); resolve(out); };
+    proc.on('close', done);
+    proc.on('exit', (code, signal) => { setTimeout(done, CLOSE_AFTER_EXIT_MS, code, signal).unref(); });
   });
   exited.catch(() => {});
   t.after(kill);
