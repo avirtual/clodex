@@ -56,7 +56,7 @@ if (require.main !== module && (!process.versions.electron || process.env.ELECTR
   return;
 }
 
-const { fitCases, measureFit, measuredAll, fitProblems, fitDetail, shotsArg, writeShot } = require('./renderer-smoke-fit');
+const { fitCases, measureFit, measuredAll, fitProblems, targetNoun, fitDetail, shotsArg, writeShot } = require('./renderer-smoke-fit');
 const shots = { ...shotsArg(process.argv.slice(2)), count: 0 };
 if (shots.error) {
   console.error(`renderer-smoke: ${shots.error}`);
@@ -383,6 +383,14 @@ const FIT_OPENERS = {
     open: (win, c) => evalIn(win, `(${mountTranscript.toString()})(${JSON.stringify(path.join(ROOT, 'renderer', 'transcript-rows.js'))}, ${JSON.stringify(c.records)})`),
     close: (win) => evalIn(win, "document.getElementById('smoke-transcript').remove()"),
   },
+  sidePane: {
+    open: (win, c) => evalIn(win, `sidePane.open(${JSON.stringify(c.seat)}, { kind: 'file', path: '/smoke/notes.md' }); true`),
+    close: (win) => clickRendered(win, '#side-pane-close'),
+  },
+  selection: {
+    open: (win) => evalIn(win, `require(${JSON.stringify(path.join(ROOT, 'renderer', 'popovers', 'selection-popover.js'))}).initSelectionPopover({ getActiveSession: () => 'smoke-seat' }).openSelectionPopover()`),
+    close: (win) => clickRendered(win, '#selection-popover-close'),
+  },
   assistant: {
     async open(win) {
       await clickRendered(win, '#assistant-entry');
@@ -414,6 +422,9 @@ async function checkDatedTimes(win) {
   STUBS['requests:count'] = () => ({ open: fit.snapshot.open });
   STUBS['workspace:list'] = () => fit.workspaces;
   STUBS['opAssistant:activity'] = () => ({ entries: fit.activity, more: false });
+  STUBS['file:peek'] = () => fit.peek;
+  STUBS['file:diff'] = () => fit.diff;
+  STUBS['drawer:inspectSelection'] = () => fit.selection;
   for (const c of fit.cases) {
     openSurface = c.name;
     const opener = FIT_OPENERS[c.open];
@@ -426,17 +437,17 @@ async function checkDatedTimes(win) {
       await shoot(win, `${c.name} ${at}`);
       const where = `${c.name} at its ${at} width, ${Math.round(m.width)}px`;
       c.targets.forEach((t, i) => {
-        for (const problem of fitProblems(t, m.targets[i], startedAt)) fail(`${where}: the ${t.label} time ${problem}`, `  ${fitDetail(m.targets[i])}`);
+        for (const problem of fitProblems(t, m.targets[i], startedAt)) fail(`${where}: the ${t.label} ${targetNoun(t)} ${problem}`, `  ${fitDetail(m.targets[i], targetNoun(t))}`);
       });
       if (!settled && failures.length === caseBefore) fail(`${where}: the layout never settled`, `  two measurements 50ms apart still differed after ${SURFACE_BOUND_MS}ms`);
       if (at === 'default') defaultWidth = m.width;
       else if (!(m.width < defaultWidth)) fail(`${where}: the surface did not get narrower`, `  its default width is ${defaultWidth}px`);
-      if (failures.length === caseBefore) console.log(`ok   ${where}: ${c.targets.length} dated times fit`);
+      if (failures.length === caseBefore) console.log(`ok   ${where}: ${c.targets[0].control ? `the ${targetNoun(c.targets[0])} fits` : `${c.targets.length} dated times fit`}`);
     }
     await opener.close(win);
     openSurface = null;
   }
-  console.log(`${failures.length === before ? 'ok  ' : 'info'} dated times checked in ${Date.now() - startedAt}ms`);
+  console.log(`${failures.length === before ? 'ok  ' : 'info'} dated times and head controls checked in ${Date.now() - startedAt}ms`);
 }
 
 async function openSurfaces(win) {
