@@ -1,9 +1,9 @@
 {
   "name": "wirescope",
   "repo": "https://github.com/avirtual/wirescope",
-  "ref": "v0.6.89",
-  "commit": "90981984ec3ee303d07d2f2a6cc33342b779742e",
-  "vendored_at": "2026-12-21T20:47:32Z",
-  "payload_sha256": "b88e84f6f3bdcf123c6fa8ddaeec692bedcb014340ee0676943f3d7e21eb887c",
+  "ref": "v0.6.90",
+  "commit": "b54967f90212a657a5b774a2acc3d6858940107e",
+  "vendored_at": "2026-12-25T22:49:47Z",
+  "payload_sha256": "b98501840913ed8293151cf6331d9e5e2519b03e589082a2305452d4af80a059",
   "payload": ["logproxy.py","proxylab","requirements.txt","LICENSE"]
 }
