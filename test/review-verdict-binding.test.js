@@ -175,3 +175,33 @@ test('a reviewer record with no binding (spawned before this change) lands its v
   assert.strictEqual(f.one().verdict, 'ACCEPT');
   assert.deepStrictEqual(discards(f), []);
 });
+
+test('the binding survives a cold respawn, which names only the ticket-seat fields', () => {
+  const { createSessionManager } = require('../session-manager');
+  const store = [];
+  const persistence = {
+    list: () => store,
+    get: (n) => store.find((e) => e.name === n) || null,
+    upsert: (e) => {
+      const i = store.findIndex((x) => x.name === e.name);
+      if (i >= 0) store[i] = { ...store[i], ...e }; else store.push({ ...e });
+    },
+  };
+  const SessionManager = createSessionManager({
+    knownSkillNames: () => [],
+    getRemoteServer: () => null,
+    getUiSettings: () => ({ get: () => ({}) }),
+    getPersistence: () => persistence,
+    notifyOS: () => {},
+    fs: require('node:fs'),
+  });
+  const m = new SessionManager();
+  const entry = { name: 'rv', reviewFor: 'lead', reviewTicket: 't1', reviewRound: 2, reviewReworkRound: 1, reviewHead: 'a'.repeat(40) };
+  m._preserveAcrossRestart('rv', entry, ['ephemeral', 'reviewFor', 'reviewTicket', 'createdAt']);
+  persistence.upsert({ name: 'rv', type: 'claude', cwd: '/proj', sessionId: 'c' });
+  const after = persistence.get('rv');
+  assert.deepStrictEqual(
+    { reviewRound: after.reviewRound, reviewReworkRound: after.reviewReworkRound, reviewHead: after.reviewHead },
+    { reviewRound: 2, reviewReworkRound: 1, reviewHead: 'a'.repeat(40) },
+    'a respawned reviewer with no binding lands its verdict unbound, which is the hole this ticket closes');
+});
