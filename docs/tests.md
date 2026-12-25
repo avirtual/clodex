@@ -89,13 +89,6 @@ otherwise hangs the whole suite, not the one test. t1470 gave every hook spawn
 in `cli-hooks.test.js` a 30s SIGKILL timeout, so its ARG_MAX drain case now
 fails as one ETIMEDOUT test instead of stalling the run.
 
-A seat's run that takes no suite lock, started while `.test-digest.lock` in the
-team root records a live pid, passes `--test-concurrency=N`, N being a third of
-the cores (at least 2, never above the default of cores minus 1), and its result
-line says `N workers: suite lock held`. The holder is checked once, before the
-runner starts: a run already going keeps its count, and a holder that exits
-afterwards leaves this run slow, nothing else.
-
 `test/test-child-guard.test.js` requires a `timeout` on every `spawnSync`,
 `execFileSync` and `execSync` in `test/**/*.js`; its `NO_TIMEOUT_ALLOWED`
 counts only go down. It also requires a `process.execPath` child with its own
@@ -146,6 +139,13 @@ reason `createSuiteLock` reads `orphaned` at the top of every `step`
 (`acquireLock` passes `process.ppid !== <ppid at start>`) and a waiter whose
 wrapper is gone leaves the queue and exits 1; without it the orphan takes the
 lock when its turn comes (`test/run-tests-process-groups.test.js`).
+
+A seat's run that takes no suite lock, started while `.test-digest.lock` in the
+team root records a live pid, passes `--test-concurrency=N`, N being a third of
+the cores (at least 2, never above the default of cores minus 1), and its result
+line says `N workers: suite lock held`. The holder is checked once, before the
+runner starts: a run already going keeps its count, and a holder that exits
+afterwards leaves this run slow, nothing else.
 
 ## A slow test is timed on its own before it fails
 
