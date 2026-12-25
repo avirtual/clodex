@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { runProbe } = require('../scripts/host-lock-probe');
 
@@ -27,7 +28,7 @@ function appWith(holderSource) {
 async function probe(appPath, opts = {}) {
   const lines = [];
   const seen = [];
-  const failed = await runProbe({ specFor: underNode(appPath, seen), log: (l) => lines.push(l), lockWaitMs: 500, ...opts });
+  const failed = await runProbe({ specFor: underNode(appPath, seen), log: (l) => lines.push(l), lockWaitMs: 500, env: { ...process.env }, ...opts });
   return { failed, lines, seen, verdicts: lines.filter((l) => !l.startsWith(' ')).map((l) => l.slice(0, 4).trim()) };
 }
 
@@ -67,4 +68,36 @@ process.stdin.on('end', () => process.exit(0));
 `));
   assert.deepStrictEqual(r.verdicts, ['ok', 'FAIL', 'ok', 'ok'], r.lines.join('\n'));
   assert.strictEqual(r.failed, 1);
+});
+
+test('a process that outlives the child and holds its pipes does not hang the probe', { timeout: 5000 }, async (t) => {
+  const pidFile = path.join(mkTmpRoot('host-lock-probe-pids-'), 'pids');
+  const pids = () => (fs.existsSync(pidFile) ? fs.readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+  t.after(() => { for (const pid of pids()) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
+  const specFor = ({ script, env }) => {
+    const spec = underNode(ROOT)({ script, env });
+    const leave = `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
+require('node:fs').appendFileSync(${JSON.stringify(pidFile)}, g.pid + '\\n');
+`;
+    return { ...spec, args: ['-e', leave + spec.args[1]] };
+  };
+  const r = await probe(ROOT, { specFor, graceMs: 50 });
+  assert.deepStrictEqual(r.verdicts, ['ok', 'ok', 'ok', 'ok'], r.lines.join('\n'));
+  assert.strictEqual(pids().length, 3);
+  for (const pid of pids()) assert.doesNotThrow(() => process.kill(pid, 0));
+});
+
+test('the script exits 1 when a check fails', () => {
+  const root = mkTmpRoot('host-lock-probe-cli-');
+  const bin = path.join(root, 'Fake.app', 'Contents', 'MacOS');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'Fake'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'host-lock-probe.js'), path.join(root, 'Fake.app')], {
+    encoding: 'utf8',
+    timeout: 5000,
+    killSignal: 'SIGKILL',
+    env: { ...process.env, CLODEX_HOME: path.join(root, 'home'), CLODEX_DATA_DIR: path.join(root, 'data'), ELECTRON_RUN_AS_NODE: '1' },
+  });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  assert.strictEqual(r.stdout.split('\n').filter((l) => l.startsWith('FAIL ')).length, 4, r.stdout);
 });

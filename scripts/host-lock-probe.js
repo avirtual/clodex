@@ -10,6 +10,7 @@ const { childSpawnSpec } = require('../electron-child');
 const { withTarget } = require('./inspector-probe');
 
 const DEADLINE_MS = 30000;
+const EXIT_GRACE_MS = 5000;
 const OVERRIDE_VAR = 'CLODEX_HOST_LOCK';
 
 const CHILD = `'use strict';
@@ -37,7 +38,6 @@ exports.run = ({ app }) => {
       held = null;
       say({ released: had });
     },
-    quit: () => app.exit(0),
   };
   let buf = '';
   process.stdin.on('data', (d) => {
@@ -52,7 +52,7 @@ exports.run = ({ app }) => {
 };
 `;
 
-function startHost({ spec, deadlineMs }) {
+function startHost({ spec, deadlineMs, graceMs }) {
   const child = spawn(spec.command, spec.args, { env: spec.env, stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = [];
   let out = '';
@@ -60,9 +60,14 @@ function startHost({ spec, deadlineMs }) {
   let gone = null;
   const timer = setTimeout(() => child.kill('SIGKILL'), deadlineMs);
   const fail = () => { while (waiting.length) waiting.shift()({ error: gone, stderr: stderr.slice(-2000) }); };
+  let grace = null;
+  child.on('exit', () => {
+    grace = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, graceMs);
+  });
   const closed = new Promise((resolve) => {
     const end = (why) => {
       clearTimeout(timer);
+      clearTimeout(grace);
       gone = gone || why;
       fail();
       resolve();
@@ -93,7 +98,7 @@ function startHost({ spec, deadlineMs }) {
 const held = (a) => a.ok === true && !a.degraded && a.holderPid > 0 && a.holderAlive === true;
 const busy = (a) => a.ok === false && a.why === 'busy' && !a.degraded;
 
-async function runProbe({ target, specFor, env = process.env, deadlineMs = DEADLINE_MS, lockWaitMs = 0, log = console.log }) {
+async function runProbe({ target, specFor, env, deadlineMs = DEADLINE_MS, graceMs = EXIT_GRACE_MS, lockWaitMs = 0, log = console.log }) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-hostlock-probe-'));
   const hosts = [];
   let failed = 0;
@@ -108,7 +113,7 @@ async function runProbe({ target, specFor, env = process.env, deadlineMs = DEADL
       ? specFor({ script, env: childEnv })
       : childSpawnSpec({ ...target, appPath: ROOT, script, env: childEnv });
     const start = () => {
-      const host = startHost({ spec, deadlineMs });
+      const host = startHost({ spec, deadlineMs, graceMs });
       hosts.push(host);
       return host;
     };
@@ -143,7 +148,7 @@ async function runProbe({ target, specFor, env = process.env, deadlineMs = DEADL
 async function main(arg) {
   const failed = await withTarget(arg, (target) => {
     console.log(`host lock probe: ${target.execPath}`);
-    return runProbe({ target });
+    return runProbe({ target, env: { ...process.env } });
   });
   if (failed) process.exitCode = 1;
 }
