@@ -66,7 +66,8 @@ name is refused like a same-name rename.
   library append bodies → legacy inline →
   any user-passed append flags; the blob is written to
   `run/<name>/append-prompt.md` and rides `--append-system-prompt-file`
-  (SETTLED: the IPC protocol always travels this channel). A library system
+  (SETTLED: the IPC protocol always travels this channel;
+  `CLODEX_DISABLE_IPC_PROMPT=1` in the session env leaves it out). A library system
   prompt is pointed at directly via `--system-prompt-file`, never merged.
   Wire registration happens BEFORE the pty spawn (`_ensureWire`); failure
   falls back silently to the jsonl path. `setupClaudeHook` →
@@ -78,7 +79,8 @@ name is refused like a same-name rename.
   stay distinct: two dirs sharing one collide silently, last wins. Agents moved
   off `--agents` (t403) to keep the definitions out of `ps`; the cost is that
   the CLI namespaces them, so a library agent dispatches ONLY as
-  `clodex-agents:<name>` — there is no bare-name alias — and the plugin loader
+  `clodex-agents:<name>` (the built-ins are `clodex-locate` and
+  `clodex-redproof`) — there is no bare-name alias — and the plugin loader
   ignores `permissionMode`/`initialPrompt`/`hooks`/`mcpServers` (a spawn warns
   when an enabled agent sets one). A user-passed `--plugin-dir` stands the
   skills scaffold down but NOT the agents, which it cannot express;
@@ -1178,7 +1180,7 @@ over the Advanced fields, not a per-session stored key — `Clodex optimized`
 writes the default tool denylist, `Standard` writes none; both start wire
 stripping at `stripLevel: 2`, and any edit inside Advanced flips the selector
 to `Custom`, which applies nothing. Which of the two a create-mode open starts
-on is the `defaultSessionMode` preference (Settings ▸ Sessions, shipped
+on is the `defaultSessionMode` preference (Preferences ▸ Sessions, shipped
 `optimized`), read per open so a change applies to the next dialog. A template,
 an adopt prefill or the template editor opens as `Custom` with Advanced
 expanded, so `collectFormConfig` and template round-trips are unchanged.
@@ -1199,7 +1201,7 @@ per-agent run dirs), and `setup:complete` writes the marker and the preference i
 ONE handler — a box that never asks again but never applied the answer is the
 state that split would allow. The dialog is gated on `document.hasFocus()` like
 startup discovery, and the launch that shows it skips discovery, so a first run
-raises one modal rather than two. **Run setup again…** (Settings ▸ Sessions)
+raises one modal rather than two. **Run setup again…** (Preferences ▸ Sessions)
 reopens it over Preferences at any time, rewriting the marker.
 
 **Templates** (`library/templates/<name>.json`, one file each; templates.json

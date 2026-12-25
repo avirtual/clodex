@@ -18,7 +18,7 @@ a full overlay off the sidebar).
 
 ## 1. What a plugin can show
 
-Seven named places. A plugin uses as few or as many as it wants, and each is
+Eight named places. A plugin uses as few or as many as it wants, and each is
 drawn by the host from data the plugin returns — you supply text and state, not
 HTML, so the app keeps looking like the app.
 
@@ -31,10 +31,11 @@ HTML, so the app keeps looking like the app.
 | Session menu provider | Extra entries in a session's ⚙ menu | Per-session actions that don't deserve a button | 6.5 |
 | Settings panel | A form on your row in Manage Plugins | Anything the user should be able to configure | 6.6 |
 | Full overlay | A modal surface you own entirely | A real application inside Clodex | 6.7 |
+| Side pane | A pane in the right dock, beside the conversation | A surface you keep up while working | 6.8 |
 
 The overlay is the one with no ceiling. Inside its container you build whatever
 DOM you like — Workbench runs a file browser, a diff viewer and a worktree
-manager in one. The other six are deliberately small, because they sit in
+manager in one. The first six are deliberately small, because they sit in
 Clodex's own chrome and a plugin should not be able to make that chrome
 unrecognisable by accident.
 

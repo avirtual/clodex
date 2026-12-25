@@ -121,9 +121,9 @@ than silently dropped.
 
 ## Freshness
 
-Nothing notifies a plugin when a ticket changes, so the board is read on
-demand: every open re-reads from disk, and nothing is read before then. What
-you see is as of the moment you opened it. There is no poll and no badge.
+Nothing notifies a plugin when a ticket changes, so the board is re-read from
+disk when you open it and every 15 seconds while it is shown. Nothing is read
+while it is closed. There is no badge.
 
 ## Settings
 

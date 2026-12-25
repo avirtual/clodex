@@ -781,7 +781,7 @@
           </label>
           <label id="exec-row">Exec commands
             <div id="input-exec-list" class="agent-checklist"></div>
-            <span class="hint-text">Grant this seat the registered commands it may run via <code>[agent:exec &lt;name&gt;]</code>. Checked = granted. Commands are authored in File ▸ Exec Commands…; a grant only lets the seat run a fixed command with a schema-validated payload — it never lets the agent register or change one.</span>
+            <span class="hint-text">Grant this seat the registered commands it may run via <code>[agent:exec &lt;name&gt;]</code>. Checked = granted. Commands are authored in Library ▸ Exec Commands; a grant only lets the seat run a fixed command with a schema-validated payload — it never lets the agent register or change one.</span>
           </label>
           <label id="mcp-row">MCP servers
             <div id="input-mcp-list" class="agent-checklist"></div>
@@ -1054,7 +1054,7 @@
         <summary>Exec commands</summary>
         <label id="args-exec-row">
           <div id="args-exec-list" class="agent-checklist"></div>
-          <span class="hint-text">Grant this seat the registered commands it may run via <code>[agent:exec &lt;name&gt;]</code>. Checked = granted. The grant is checked fresh on every invocation, so a change applies to the <em>next</em> exec immediately — no restart needed (restarting only refreshes the seat's prompt). Grants only bite when the <code>exec</code> intent is also enabled (see Intents). Commands are authored in File ▸ Exec Commands…; a grant only lets the seat run a fixed command with a schema-validated payload — it never lets the agent register or change one. Local sessions only.</span>
+          <span class="hint-text">Grant this seat the registered commands it may run via <code>[agent:exec &lt;name&gt;]</code>. Checked = granted. The grant is checked fresh on every invocation, so a change applies to the <em>next</em> exec immediately — no restart needed (restarting only refreshes the seat's prompt). Grants only bite when the <code>exec</code> intent is also enabled (see Intents). Commands are authored in Library ▸ Exec Commands; a grant only lets the seat run a fixed command with a schema-validated payload — it never lets the agent register or change one. Local sessions only.</span>
         </label>
       </details>
       <details id="args-mcp-section" class="dialog-section">
@@ -1120,7 +1120,7 @@
         <button id="btn-setup-skip" class="secondary" type="button">Skip</button>
         <button id="btn-setup-save" type="button">Save and continue</button>
       </div>
-      <p class="hint-text">Everything here can be changed later in Settings ▸ Sessions.</p>
+      <p class="hint-text">Everything here can be changed later in Preferences ▸ Sessions.</p>
     </div>
   </div>
 

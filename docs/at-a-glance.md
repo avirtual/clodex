@@ -1,7 +1,7 @@
 # Clodex at a glance
 
 ## Seats
-A **seat** (a session in the sidebar) is one agent (Claude, Codex or Muse) or a shell that
+A **seat** (a session in the sidebar) is one agent (Claude, Codex, Muse or clodent) or a shell that
 Clodex runs for you. The corner dot says what it is doing: pulsing amber thinking, fast-pulsing
 orange waiting for you; green marks the seat you have open. A square chip is a **terminal
 seat**; a round one is a **stream seat**, which has no terminal. Hover a row for its effort
