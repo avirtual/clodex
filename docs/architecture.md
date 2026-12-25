@@ -651,8 +651,8 @@ bundle), whose packaged form is the Docker image under
 - **statusline.js** — statusline script generation + proxy-base resolution.
 - **ctx-reminder.js** — context-pressure reminders on the session's own tail.
 - **attention.js** — which sessions are asking for the operator's attention.
-- **day-clock.js** — `dayClock(ts, now)`: the one `HH:MM` formatter for stored
-  events, which adds the date when the time is from another local day.
+- **day-clock.js** — `dayClock(ts, now)`: `HH:MM` for a stored event, with the
+  date when it is from another local day.
 - **open-requests.js** — the operator's open-requests list: open permission
   dialogs (from `manager.listSeatAttention()`) plus unread shout notes, with a
   coverage sentence naming what the list cannot see. One assembly that the

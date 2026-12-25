@@ -39328,8 +39328,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if (node.className !== next) node.className = next;
       }
       function recSig(r) {
-        if (!r.images) return JSON.stringify(r);
-        return JSON.stringify({ ...r, images: r.images.map((i) => i.n + ":" + (i.bytes || i.data.length)) });
+        const rec = r.images ? { ...r, images: r.images.map((i) => i.n + ":" + (i.bytes || i.data.length)) } : r;
+        return `${JSON.stringify(rec)}|${clock(r.ts)}`;
       }
       function el(doc, tag, cls, text) {
         const node = doc.createElement(tag);
@@ -40336,6 +40336,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         let mode = deps.mode === "conversation" ? "conversation" : "internals";
         let lastRecords = [];
         let thinkingShown = true;
+        let renderedDay = null;
         let working = null;
         let workingEl = null;
         let workingTimer = null;
@@ -40559,6 +40560,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         function render(records, source) {
           const all = Array.isArray(records) ? records : [];
           thinkingShown = deps.showThinking() !== false;
+          renderedDay = (/* @__PURE__ */ new Date()).toDateString();
           const list = !thinkingShown ? all.filter((r) => !r || r.kind !== "thinking") : all;
           if (source != null) {
             if (lastSource != null && source !== lastSource) {
@@ -40648,7 +40650,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
           restore(anchor);
         }
         function repaint() {
-          if (deps.showThinking() !== false === thinkingShown) return;
+          const sameDay = renderedDay == null || renderedDay === (/* @__PURE__ */ new Date()).toDateString();
+          if (sameDay && deps.showThinking() !== false === thinkingShown) return;
           const anchor = anchorOf();
           render(lastRecords);
           restore(anchor);
@@ -60313,6 +60316,7 @@ ${detail}` });
         const pull = (force = false) => {
           if (pulling || disposed) return;
           if (!force && !wrapperEl.classList.contains("visible")) return;
+          transcriptRowsFor(document, paneEl, rowsCtx).repaint();
           pulling = true;
           Promise.resolve(window.api.transcriptPull(name, rev)).then((res) => {
             pulling = false;

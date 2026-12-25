@@ -2167,6 +2167,7 @@ function createStreamSeatPane(name, wrapperEl, seat) {
   const pull = (force = false) => {
     if (pulling || disposed) return;
     if (!force && !wrapperEl.classList.contains('visible')) return;
+    transcriptRowsFor(document, paneEl, rowsCtx).repaint();
     pulling = true;
     Promise.resolve(window.api.transcriptPull(name, rev)).then((res) => {
       pulling = false;

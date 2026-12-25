@@ -36,8 +36,8 @@ function toggleClass(node, cls, on) {
 }
 
 function recSig(r) {
-  if (!r.images) return JSON.stringify(r);
-  return JSON.stringify({ ...r, images: r.images.map((i) => i.n + ':' + (i.bytes || i.data.length)) });
+  const rec = r.images ? { ...r, images: r.images.map((i) => i.n + ':' + (i.bytes || i.data.length)) } : r;
+  return `${JSON.stringify(rec)}|${clock(r.ts)}`;
 }
 
 function el(doc, tag, cls, text) {
@@ -1099,6 +1099,7 @@ function createTranscriptRows(doc, paneEl, ctx = {}) {
   let mode = deps.mode === 'conversation' ? 'conversation' : 'internals';
   let lastRecords = [];
   let thinkingShown = true;
+  let renderedDay = null;
   let working = null;
   let workingEl = null;
   let workingTimer = null;
@@ -1335,6 +1336,7 @@ function createTranscriptRows(doc, paneEl, ctx = {}) {
   function render(records, source) {
     const all = Array.isArray(records) ? records : [];
     thinkingShown = deps.showThinking() !== false;
+    renderedDay = new Date().toDateString();
     const list = !thinkingShown ? all.filter((r) => !r || r.kind !== 'thinking') : all;
     if (source != null) {
       if (lastSource != null && source !== lastSource) {
@@ -1427,7 +1429,8 @@ function createTranscriptRows(doc, paneEl, ctx = {}) {
   }
 
   function repaint() {
-    if ((deps.showThinking() !== false) === thinkingShown) return;
+    const sameDay = renderedDay == null || renderedDay === new Date().toDateString();
+    if (sameDay && (deps.showThinking() !== false) === thinkingShown) return;
     const anchor = anchorOf();
     render(lastRecords);
     restore(anchor);

@@ -2324,3 +2324,19 @@ test('a row from four days ago carries its dated time', (t) => {
   const [head] = m.pane.childNodes[0].childNodes;
   assert.deepStrictEqual(head.childNodes.map((n) => [n.className, n.textContent]).pop(), ['tr-time', '24 Sep 10:42']);
 });
+
+test('a row drawn on its own day gains its date when the same pane renders or repaints days later', (t) => {
+  const ts = new Date(2026, 8, 24, 10, 42).getTime();
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 12, 0).getTime() });
+  const m = mount();
+  const { rows } = m;
+  const times = () => findCls(m.pane, 'tr-time').map((n) => n.textContent);
+  rows.render([{ ...prompt, ts }]);
+  assert.deepStrictEqual(times(), ['10:42']);
+  t.mock.timers.setTime(new Date(2026, 8, 28, 12, 0).getTime());
+  rows.render([{ ...prompt, ts }, { ...prompt, id: 'later', turn: 2, ts: new Date(2026, 8, 28, 11, 0).getTime() }]);
+  assert.deepStrictEqual(times(), ['24 Sep 10:42', '11:00']);
+  t.mock.timers.setTime(new Date(2026, 8, 29, 12, 0).getTime());
+  rows.repaint();
+  assert.deepStrictEqual(times(), ['24 Sep 10:42', '28 Sep 11:00']);
+});

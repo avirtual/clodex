@@ -525,7 +525,6 @@ function membersModel(r, reviews = {}, timeOf = localTime) {
   };
 }
 
-
 function localTime(iso, now = new Date()) {
   return dayClock(iso, now);
 }
