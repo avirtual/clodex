@@ -1359,7 +1359,7 @@ const IGNORED_NOTES = {
   mode: '(did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)',
   lane: '(did not run alone: a job on a long lane never runs alone, so other jobs could run beside it)',
 };
-const IGNORED_UNEXPLAINED = '(did not run alone: the runner gave no reason, either its owner set it to ignore exclusive requests or the job was on a long lane, so other jobs could run beside it)';
+const IGNORED_UNEXPLAINED = '(did not run alone: the runner\'s ignore setting or a long lane, it did not say which, so other jobs could run beside it)';
 
 function aloneNote(record) {
   const said = record && record.exclusive;

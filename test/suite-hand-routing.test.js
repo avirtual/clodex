@@ -1405,8 +1405,8 @@ for (const [said, recorded, note] of [
   [{ exclusive: 'honoured' }, 'honoured', null],
   [{ exclusive: 'ignored', exclusiveReason: 'mode' }, 'ignored/mode', '(did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)'],
   [{ exclusive: 'ignored', exclusiveReason: 'lane' }, 'ignored/lane', '(did not run alone: a job on a long lane never runs alone, so other jobs could run beside it)'],
-  [{ exclusive: 'ignored' }, 'ignored', '(did not run alone: the runner gave no reason, either its owner set it to ignore exclusive requests or the job was on a long lane, so other jobs could run beside it)'],
-  [{ exclusive: 'ignored', exclusiveReason: 'toString' }, 'ignored', '(did not run alone: the runner gave no reason, either its owner set it to ignore exclusive requests or the job was on a long lane, so other jobs could run beside it)'],
+  [{ exclusive: 'ignored' }, 'ignored', '(did not run alone: the runner\'s ignore setting or a long lane, it did not say which, so other jobs could run beside it)'],
+  [{ exclusive: 'ignored', exclusiveReason: 'toString' }, 'ignored', '(did not run alone: the runner\'s ignore setting or a long lane, it did not say which, so other jobs could run beside it)'],
   [{}, 'unsupported', '(did not run alone: the runner is too old to know exclusive jobs, so other jobs could run beside it)'],
 ]) {
   test(`t2428: an exclusive team's hand job carries exclusive: true; a runner answering ${recorded} lands in the end row${note ? ' and the digest says it did not run alone' : ''}`, async () => {
@@ -1676,7 +1676,7 @@ for (const [name, payload, teamExclusive, alone, said, body, end, note, cutTail 
     '(runner runner-1) (alone requested for this run) (did not run alone: '],
   ['team off, alone true, no reason given', '{"alone": true}', undefined, true, 'ignored', { ...ALONE_BODY, exclusive: true },
     { exclusive: 'ignored', exclusiveRequested: true, exclusiveFrom: 'call' },
-    '(alone requested for this run) (did not run alone: the runner gave no reason, either its owner set it to ignore exclusive requests or the job was on a long lane, so other jobs could run beside it)',
+    '(alone requested for this run) (did not run alone: the runner\'s ignore setting or a long lane, it did not say which, so other jobs could run beside it)',
     '(runner runner-1) (alone requested for this run) (did not run alone: '],
   ['team on, alone true', '{"alone": true}', true, true, 'honoured', { ...ALONE_BODY, exclusive: true },
     { exclusive: 'honoured', exclusiveRequested: true, exclusiveFrom: 'call' }, null],
