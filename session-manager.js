@@ -994,6 +994,11 @@ function createSessionManager(deps) {
     isAlive: streamSeatLib.isAlive,
     startTimeOf: streamSeatLib.kernelStartTime,
   };
+  const execProc = deps.execProc || {
+    kill: killExecGroup,
+    isAlive: streamSeatLib.isAlive,
+    startTimeOf: streamSeatLib.kernelStartTime,
+  };
 
   const memLoad = memoryLoad || createMemoryLoad();
   const bundlesFor = (writeBundlePlugins && getPluginBundles) ? getPluginBundles : () => [];
@@ -3167,7 +3172,20 @@ function createSessionManager(deps) {
       const owner = this._execOwners.get(name);
       if (!owner) return;
       this._execOwners.delete(name);
-      if (owner.runs.some((r) => r.state === 'running')) this._writeExecLedger();
+      const running = owner.runs.filter((r) => r.state === 'running');
+      for (const r of running) execProc.kill(r.pid, 'SIGKILL');
+      if (running.length) this._writeExecLedger();
+    }
+
+    _endExecRunsOnQuit() {
+      for (const { run } of this._runningExecRuns()) execProc.kill(run.pid, 'SIGKILL');
+    }
+
+    _reapLostExecRun(r) {
+      const alive = r.pid > 0 && !!execProc.isAlive(r.pid);
+      const decision = streamReap.reapDecision({ record: { startTime: r.startTime }, alive, startTime: alive ? execProc.startTimeOf(r.pid) : null });
+      if (decision === 'kill') execProc.kill(r.pid, 'SIGKILL');
+      return decision;
     }
 
     _moveExecRuns(name, newName) {
@@ -3235,7 +3253,7 @@ function createSessionManager(deps) {
       try {
         const rows = this._loadLostExecRuns().slice();
         for (const { name, run: r } of this._runningExecRuns()) {
-          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt });
+          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt, startTime: Number.isFinite(r.startTime) ? r.startTime : null });
         }
         const file = this._execLedgerPath();
         const tmp = `${file}.${process.pid}.tmp`;
@@ -3252,6 +3270,8 @@ function createSessionManager(deps) {
       const keep = [];
       let delivered = 0;
       for (const r of pending) {
+        const reaped = this._reapLostExecRun(r);
+        if (reaped !== 'dead') log.info('intent', `exec run #${r.seq} (${r.cmd}) of ${r.name}: pid ${r.pid} ${reaped === 'kill' ? 'ended before the lost notice' : 'alive with another start time, left alone'}`);
         const target = this.sessions.get(r.name);
         if (!target || target._dead) {
           let entry = null;
@@ -6138,6 +6158,7 @@ function createSessionManager(deps) {
         if (s.pty && Number.isInteger(s.pty.pid)) reapFromSnapshot({ rows, ptyPid: s.pty.pid, name, log, killPid });
         try { s.pty.kill(); } catch {}
       }
+      this._endExecRunsOnQuit();
       this.killVoiceEngine();
     }
 
@@ -9497,7 +9518,7 @@ function createSessionManager(deps) {
           runTag = `run #${seq} `;
           statusKey = execStatusKey(cmd, seq, startedAt);
           record = {
-            seq, cmd, pid: child.pid, startedAt, endedAt: null, state: 'running', tail: '', ceilingMin,
+            seq, cmd, pid: child.pid, startedAt, startTime: execProc.startTimeOf(child.pid), endedAt: null, state: 'running', tail: '', ceilingMin,
           };
           runs.push(record);
           while (runs.length > EXEC_RUN_RECORD_CAP) runs.shift();
@@ -9574,6 +9595,7 @@ function createSessionManager(deps) {
             if (stderr.length > stderrCap) { stderr = stderr.slice(0, stderrCap); stderrTruncated = true; }
           });
         }
+        child.on('exit', (code, signal) => { if (signal) execProc.kill(child.pid, 'SIGKILL'); });
         child.on('error', (e) => finish(() => {
           const body = `${runTag}run failed (${e.message})`;
           endRun('failed', body);
