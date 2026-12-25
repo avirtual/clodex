@@ -1814,7 +1814,8 @@ one. The job's poll body and activity row say `exclusive: honoured|ignored`
 (with `exclusiveReason: mode|lane` beside `ignored`; a long-lane job never runs
 alone),
 the source's suite-runs end row records `honoured`, `ignored` or
-`unsupported` (an older runner that drops the key), and the hand digest or
+`unsupported` (an older runner that drops the key), with
+`exclusiveReason` when the runner sent one, and the hand digest or
 the gate's `(box)` note says the job did not run alone for the last two.
 A hand overrides the setting for one run with `clodex-run-tests`'s `alone`:
 `true` asks for the runner alone on a team without the key, `false` submits

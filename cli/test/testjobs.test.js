@@ -151,11 +151,14 @@ test('t2428: get testjobs marks a running exclusive job, a queued one waiting fo
   const text = renderTestjobs({ enabled: true, snapshot: {
     ...SNAPSHOT, slots: { total: 2, inUse: 1 },
     running: [{ ...RUNNING, exclusive: 'honoured' }],
-    waiting: [{ ...WAITING, exclusive: 'honoured' }, { ...WAITING, id: 'j4', ticket: 't10', exclusive: 'ignored' }, { ...WAITING, id: 'j5', ticket: 't11' }],
+    waiting: [{ ...WAITING, exclusive: 'honoured' }, { ...WAITING, id: 'j4', ticket: 't10', exclusive: 'ignored' },
+      { ...WAITING, id: 'j7', exclusive: 'ignored', exclusiveReason: 'mode' }, { ...WAITING, id: 'j8', exclusive: 'ignored', exclusiveReason: 'lane' },
+      { ...WAITING, id: 'j9', exclusive: 'ignored', exclusiveReason: 'toString' }, { ...WAITING, id: 'j5', ticket: 't11' }],
     recent: [],
   } });
   const states = text.split('\n').slice(2).map((l) => l.split(/\s{2,}/)[0]);
-  assert.deepStrictEqual(states, ['run exclusive', 'waiting for an idle runner (exclusive)', 'queued (exclusive ignored)', 'queued']);
+  assert.deepStrictEqual(states, ['run exclusive', 'waiting for an idle runner (exclusive)', 'queued (exclusive ignored: reason not given)',
+    'queued (exclusive ignored: runner setting)', 'queued (exclusive ignored: long lane)', 'queued (exclusive ignored: reason not given)', 'queued']);
 });
 
 test('t2461: get testjobs marks a shadow job in its kind column', () => {
