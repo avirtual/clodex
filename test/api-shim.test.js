@@ -105,6 +105,14 @@ test('hello frame carries token + workspace and rides on socket open', async () 
     assert.ok(hello, 'a hello frame was sent');
     assert.equal(hello.workspaceId, 'w1');
     assert.equal(hello.token, 'sekret');
+    assert.ok(!('viaTunnel' in hello), 'a page not opened through a tunnel claims nothing');
+  } finally { restore(); }
+});
+
+test('a page opened through a peer tunnel says so in its hello', async () => {
+  const { ws, restore } = await connected({ search: '?workspace=w1&via=tunnel' });
+  try {
+    assert.strictEqual(ws.frames().find((f) => f.t === 'hello').viaTunnel, true);
   } finally { restore(); }
 });
 

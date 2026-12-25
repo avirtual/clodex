@@ -241,7 +241,7 @@ async function toastFor(reply) {
   const toasts = [];
   const prev = [global.document, global.window];
   const none = () => {};
-  const api = new Proxy({}, { get: (_, p) => () => Promise.resolve(p === 'peerOpenWeb' ? reply : null) });
+  const api = new Proxy({}, { get: (_, p) => () => Promise.resolve({ peerOpenWeb: reply, getSidebarView: { ok: true, view: { expandedPeers: [] } } }[p] || null) });
   global.window = { api, addEventListener: none };
   global.document = { getElementById: el, createElement: () => { const n = el(); made.push(n); return n; }, addEventListener: none };
   try {
@@ -252,7 +252,8 @@ async function toastFor(reply) {
       peerStatuses: new Map([['p1', { ...OPEN, direct: true, url: 'https://box.example', label: 'box', sessions: [] }]]),
       peerTunnels: new Map(), peerWebTunnels: new Map(), peerFilesCount: new Map(), filesUnseen: new Map(),
       updateSidebarActive: none, syncSeatAvailability: none, renderProxyBar: none, getActiveSession: none,
-    }).renderPeers();
+    });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
     const header = made.find((n) => n.innerHTML.includes('peer-webview'));
     assert.ok(header, 'ENTER: the row has the arrow');
     header.querySelector('.peer-webview').listeners.click({ stopPropagation: none });

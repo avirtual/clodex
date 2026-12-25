@@ -52,3 +52,8 @@ than from `TunnelManager.urlFor` two lines below.
 The `webHost` check runs ahead of the `destinationOf` check (t923), so a url peer
 whose hello reports no web frontend is told that, rather than being told
 something about transports.
+
+## webAnnounced
+
+The url whose forward has passed its readiness probe. `firstUp` fires once per
+tunnel, so a page that asks later is served from this, not from another emit.
