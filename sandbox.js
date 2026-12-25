@@ -882,7 +882,7 @@ function dockerUnavailableError(stderr) {
   if (/unknown shorthand flag: 'p' in -p|docker: unknown command: docker compose|'compose' is not a docker command/i.test(s)) {
     return DOCKER_NO_COMPOSE_MSG;
   }
-  if (/cannot connect to the docker daemon|is the docker daemon running|docker daemon is not running|error during connect/i.test(s)) {
+  if (/cannot connect to the docker daemon|failed to connect to the docker api|is the docker daemon running|docker daemon is not running|error during connect/i.test(s)) {
     return DOCKER_DOWN_MSG;
   }
   if (/\bENOENT\b|spawn docker|command not found|executable file not found|docker: not found|not recognized as/i.test(s)) {
@@ -1937,10 +1937,24 @@ function createSandboxManager(deps = {}) {
     if (!box) return { ok: false, error: `no such sandbox: ${boxId}` };
     const inst = get(boxId);
     let downError;
-    let dockerDown = false;
-    try { const d = await inst.down(); if (d && d.ok === false) { downError = d.error; dockerDown = d.dockerDown === true; } }
-    catch (e) { downError = String((e && e.message) || e); dockerDown = dockerUnavailableError(downError) === DOCKER_DOWN_MSG; }
-    if (dockerDown) return { ok: false, error: 'Docker is not running — the container was left in place; start Docker and delete again' };
+    let unreachable = false;
+    let foreign = false;
+    try {
+      const d = await inst.down();
+      if (d && d.ok === false) {
+        downError = d.error;
+        foreign = d.code === 'foreign';
+        unreachable = d.dockerDown === true || d.error === DOCKER_ABSENT_MSG;
+      }
+    } catch (e) {
+      downError = String((e && e.message) || e);
+      const gone = dockerUnavailableError(downError);
+      unreachable = gone === DOCKER_DOWN_MSG || gone === DOCKER_ABSENT_MSG;
+    }
+    if (unreachable) return { ok: false, error: 'Docker is not running — the container was left in place; start Docker and delete again' };
+    if (downError && !foreign && fs.existsSync(inst.composePath())) {
+      return { ok: false, error: `the sandbox was kept, its container was not removed: ${downError.trim().split('\n').pop().trim()}` };
+    }
     try { if (fs.existsSync(inst.srcDir())) await removeWorktree(inst.srcDir()); } catch {}
     if (!downError) {
       const dir = inst.stateDir();

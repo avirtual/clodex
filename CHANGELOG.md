@@ -49,6 +49,7 @@ blocks a release.
 - Worktrees: starting a ticket no longer unregisters other live worktrees whose folders it cannot see; that broke git in a team box's trees when the desktop started a ticket, and the reverse.
 - Docs: the plugin pages now say that a plugin is trusted code running with the app's full access; three passages suggested a plugin could not reach a key.
 - Web page: a save from a node's web page no longer clears fields the dialog left untouched (the system prompt, and the effort, intents, plugins, env, exec commands, MCP servers and skills of a hidden section).
+- Sandboxes: Delete while Docker is not running now keeps the row and says to start Docker, instead of dropping the row and leaving the container behind.
 
 ## 5.285.0 — 2026-12-24
 

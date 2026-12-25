@@ -1149,7 +1149,9 @@ accept teardown removes.
   `ref` builds from `<userData>/<subdir>/src`, a detached worktree refreshed on
   every Start). Electron-free and deps-injected so the unit suite drives it with
   spawn/docker mocked; `<userData>/<subdir>/compose.yaml` is regenerated from
-  config on every Start and is never the source of truth.
+  config on every Start and is never the source of truth. Delete keeps the row
+  and replies with the reason when Docker cannot be reached or cannot remove the
+  container, so Delete Team… on a sandboxed team stops there too.
 - **sandbox-port-forwarder.js** — the TCP forwarder a box's `<box>-ports`
   gateway service runs: listens on each host port of `CLODEX_PORT_MAP` and pipes
   every connection to the box's in-box port, half-closes included. Runs from the
