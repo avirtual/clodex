@@ -35,7 +35,7 @@ for (const [stem, twin] of [['clodex-team-hand-codex', 'clodex-team-hand'], ['cl
   });
 
   test(`${stem}: same intents, exec grants and prompt stems as ${twin}; no model pinned`, () => {
-    assert.deepStrictEqual(tpl.intents, claude.intents);
+    assert.deepStrictEqual(tpl.intents, claude.intents.filter((i) => i !== 'scratch'), 'probes work on Claude seats only');
     assert.deepStrictEqual(tpl.execCommands, claude.execCommands);
     assert.deepStrictEqual(tpl.systemPromptFile, claude.systemPromptFile);
     assert.deepStrictEqual(tpl.appendPromptFiles, claude.appendPromptFiles);

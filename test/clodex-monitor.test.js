@@ -618,3 +618,36 @@ for (const [removed, what] of [[true, 'is removed ends with its command'], [fals
     }
   });
 }
+
+test('the description says what the script does: output waits, wake:true wakes on each burst, the exit always wakes', async () => {
+  assert.ok(EXEC_DEF.description.includes('Output waits for your next turn; `wake:true` wakes per burst; the command\'s exit always wakes you.'),
+    EXEC_DEF.description);
+  const net = require('net');
+  const run = async (extra) => {
+    const home = mkTmpRoot('clodex-mon-');
+    const socket = path.join(home, 's');
+    fs.mkdirSync(path.join(home, 'run', 'a'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'run', 'a', 'agent.json'), JSON.stringify({ socket }));
+    const got = [];
+    let all;
+    const three = new Promise((resolve) => { all = resolve; });
+    const server = net.createServer((conn) => {
+      let data = '';
+      conn.on('data', (d) => { data += d; });
+      conn.on('end', () => {
+        const msg = JSON.parse(data);
+        got.push([msg.body.replace(/^\[[^\]]*\] /, ''), msg.delivery || 'wake']);
+        if (got.length === 3) all();
+      });
+    });
+    await new Promise((resolve) => server.listen(socket, resolve));
+    try {
+      const r = await launchMon(home, { action: 'start', agent: 'a', command: 'echo burst', ...extra });
+      assert.strictEqual(r.code, 0, r.err);
+      await three;
+    } finally { server.close(); }
+    return got.sort((x, y) => x[0].localeCompare(y[0]));
+  };
+  assert.deepStrictEqual(await run({}), [['burst', 'passive'], ['monitoring started', 'passive'], ['target exited (code 0)', 'wake']]);
+  assert.deepStrictEqual(await run({ wake: true }), [['burst', 'wake'], ['monitoring started', 'wake'], ['target exited (code 0)', 'wake']]);
+});

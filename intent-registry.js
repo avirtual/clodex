@@ -436,20 +436,22 @@ const CONTEXT_STATUS_TOOL = Object.freeze({
 
 const DM_TOOL = Object.freeze({
   name: 'dm',
-  description: 'Send a direct message to another Clodex seat on this host as yourself. The recipient sees you as <seat>/<name> and can reply to that name. Local seats only, never urgent, at most 10 per minute; a refusal comes back as text and will not succeed on retry. For subagents. A main agent should write the [agent:dm <seat>] intent in its reply instead; a main call is still delivered, once, with a reminder.',
-  inputSchema: { type: 'object', properties: { to: { type: 'string' }, body: { type: 'string' } }, required: ['to', 'body'], additionalProperties: false },
+  description: 'Subagents only: send a direct message to another Clodex seat on this host as yourself. The recipient sees you as <seat>/<name> and can reply to that name. Local seats only, never urgent, at most 10 per minute; a refusal comes back as text and will not succeed on retry. A main agent should write the [agent:dm <seat>] intent in its reply instead; a main call is still delivered, once, with a reminder.',
+  inputSchema: { type: 'object', properties: { to: { type: 'string' }, target: { type: 'string' }, body: { type: 'string' } }, required: ['body'], additionalProperties: false },
   logKeys: ['to'],
   subagentOk: true,
   subagentOnly: true,
   brief: 'To message another Clodex seat use the `dm` MCP tool (to, body); replies arrive as notes after your next tool call, prefixed [dm <nonce> from <seat>].',
   toIntent(args) {
     const a = args == null ? {} : args;
-    const extra = Object.keys(a).find((k) => k !== 'to' && k !== 'body');
+    const extra = Object.keys(a).find((k) => k !== 'to' && k !== 'target' && k !== 'body');
     if (extra) throw new Error(`unknown argument: ${extra} (use to, body)`);
-    if (typeof a.to !== 'string' || !/^[A-Za-z0-9@._/-]{1,200}$/.test(a.to)) throw new Error('to must be a seat name');
+    if (a.to !== undefined && a.target !== undefined && a.to !== a.target) throw new Error(`to and target differ (to: ${JSON.stringify(a.to).slice(0, 64)}, target: ${JSON.stringify(a.target).slice(0, 64)}); give one`);
+    const to = a.to === undefined ? a.target : a.to;
+    if (typeof to !== 'string' || !/^[A-Za-z0-9@._/-]{1,200}$/.test(to)) throw new Error('to must be a seat name');
     if (typeof a.body !== 'string' || !a.body.trim()) throw new Error('body must be a non-empty string');
     if (a.body.split(/\r?\n|\r/).some((l) => l.trim().startsWith('[agent:'))) throw new Error('body must not contain an [agent:…] line');
-    return `[agent:dm ${a.to}] ${a.body.trim()}\n[agent:end]`;
+    return `[agent:dm ${to}] ${a.body.trim()}\n[agent:end]`;
   },
 });
 

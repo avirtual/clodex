@@ -604,9 +604,11 @@ const OWN_TREE_READERS = [
     'test/stock-template-tool-floor.test.js',
     'test/team-hand-template-portable.test.js',
     'test/team-kits.test.js',
+    'test/team-lead-template-portable.test.js',
   ]],
   ['resources/library/templates', (rel) => rel.startsWith('resources/library/templates/'), [
     'test/shipped-templates-model.test.js',
+    'test/team-lead-template-portable.test.js',
   ]],
   ['docs/ *.md', (rel) => mdIn(rel, (dir) => dir === 'docs' || dir.startsWith('docs/')), [
     'test/help-corpus.test.js',

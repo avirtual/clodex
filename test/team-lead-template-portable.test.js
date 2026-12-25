@@ -41,9 +41,9 @@ test('the stock lead pins a 1M-context model, every skill off', () => {
   assert.deepStrictEqual(tpl.disabledSkills, ['*']);
 });
 
-test('it grants spawn and none of the privileged intents', () => {
-  // `spawn` is the one capability the lead has over a hand, and it is the only
-  // one that had to be added: task, team and team-review are ungateable.
+test('it grants spawn, probes and none of the privileged intents', () => {
+  // `spawn` and `scratch` (probes) are what the lead has over a hand, and they
+  // had to be added: task, team and team-review are ungateable.
   // term/reboot/team-create are privileged: withoutPrivilegedIntentsFor strips
   // them off any agent-initiated spawn anyway, so a template naming one would
   // read as a grant that silently does nothing.
@@ -51,8 +51,8 @@ test('it grants spawn and none of the privileged intents', () => {
   for (const priv of ['term', 'reboot', 'team-create']) {
     assert.ok(!tpl.intents.includes(priv), `${priv} is privileged and must stay off`);
   }
-  assert.deepStrictEqual(tpl.intents, [...hand.intents, 'spawn'],
-    'otherwise the hand\'s intent set exactly — spawn is the only difference');
+  assert.deepStrictEqual(tpl.intents, [...hand.intents, 'spawn', 'scratch'],
+    'otherwise the hand\'s intent set exactly — spawn and probes are the only difference');
 });
 
 test('it carries the hand\'s three portable exec grants, unchanged', () => {
@@ -123,5 +123,47 @@ test('it seeds into a fresh registry byte-exact and surfaces through the templat
   } finally {
     fs.rmSync(userData, { recursive: true, force: true });
     fs.rmSync(registryDir, { recursive: true, force: true });
+  }
+});
+
+const LIB = path.join(__dirname, '..', 'resources', 'library');
+const LIB_PROMPT = 'prompts/system/clodex-team-lead.md';
+const STOCK_LEADS = [
+  ['templates/clodex-team-lead.json', LIB_PROMPT],
+  ['templates/clodex-team-lead-codex.json', LIB_PROMPT],
+  ['templates/clodex-team-lead-muse.json', LIB_PROMPT],
+  ['kits/clodex/templates/clodex-team-lead.json', 'kits/clodex/prompts/system/clodex-team-lead.md'],
+  ['kits/default/templates/lead.json', 'kits/default/prompts/system/lead.md'],
+];
+
+test('every stock lead template is in the taught-verb table', () => {
+  const found = ['templates', 'kits/clodex/templates', 'kits/default/templates']
+    .flatMap((dir) => fs.readdirSync(path.join(LIB, dir)).filter((f) => /(^|-)lead(-[a-z]+)?\.json$/.test(f)).map((f) => `${dir}/${f}`));
+  assert.deepStrictEqual(found.sort(), STOCK_LEADS.map((r) => r[0]).sort());
+});
+
+test('each intent a stock lead prompt teaches is granted by its template, or the prompt says what it needs', () => {
+  const registry = require('../intent-registry');
+  const gate = fs.readFileSync(path.join(__dirname, '..', 'session-manager.js'), 'utf-8');
+  assert.ok(gate.includes("intentEnabledForSeat(intent.type === 'probe' ? 'scratch' : intent.type === 'dms' ? 'dm' : intent.type,"),
+    'ENTER: the fire gate maps verbs to grant keys as this test does');
+  const core = new Set(registry.CORE_ROWS.map((r) => r.type));
+  const keyOf = (verb) => ({ probe: 'scratch', dms: 'dm' })[verb] || verb;
+  for (const [tplRel, promptRel] of STOCK_LEADS) {
+    const t = JSON.parse(fs.readFileSync(path.join(LIB, tplRel), 'utf-8'));
+    const prompt = fs.readFileSync(path.join(LIB, promptRel), 'utf-8').replace(/\s+/g, ' ');
+    const taught = new Set([...prompt.matchAll(/\[agent:([a-z][a-z-]*)( create\b)?/g)]
+      .map((m) => (m[2] ? 'team-create' : m[1])).filter((v) => v !== 'end' && v !== 'from'));
+    for (const must of ['probe', 'spawn', 'task', 'browser']) assert.ok(taught.has(must), `ENTER: ${promptRel} teaches ${must}`);
+    for (const verb of taught) {
+      if (verb === 'probe' && t.type !== 'claude') {
+        assert.ok(prompt.includes('`[agent:probe]` (Claude seats only)'), `${tplRel}: ${promptRel} says probes are Claude only`);
+        continue;
+      }
+      const granted = core.has(verb) || core.has(keyOf(verb))
+        ? registry.intentEnabledForSeat(keyOf(verb), { intents: t.intents })
+        : t.intents.includes(verb);
+      assert.ok(granted || prompt.includes(`\`${keyOf(verb)}\` intent grant`), `${tplRel}: [agent:${verb}] is taught, not granted and no grant is named`);
+    }
   }
 });

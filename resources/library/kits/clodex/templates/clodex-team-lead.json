@@ -22,7 +22,8 @@
     "exec",
     "remind",
     "shout",
-    "spawn"
+    "spawn",
+    "scratch"
   ],
   "denyBuiltins": [
     "claude-code-guide",

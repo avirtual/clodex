@@ -1598,11 +1598,12 @@ test('term_exec: the term core row owns the tool, its schema is closed and it lo
 test('dm: the dm core row owns the tool, its schema is closed, it logs only the target and only a subagent may call it', () => {
   const { DM_TOOL, TERM_EXEC_TOOL } = registry;
   assert.strictEqual(registry.toolRowFor('dm'), registry.rowFor('dm'));
-  assert.deepStrictEqual(DM_TOOL.inputSchema, { type: 'object', properties: { to: { type: 'string' }, body: { type: 'string' } }, required: ['to', 'body'], additionalProperties: false });
+  assert.deepStrictEqual(DM_TOOL.inputSchema, { type: 'object', properties: { to: { type: 'string' }, target: { type: 'string' }, body: { type: 'string' } }, required: ['body'], additionalProperties: false });
   assert.deepStrictEqual(DM_TOOL.logKeys, ['to']);
   assert.strictEqual(DM_TOOL.subagentOk, true);
   assert.strictEqual(DM_TOOL.subagentOnly, true);
-  assert.ok(DM_TOOL.description.endsWith(' For subagents. A main agent should write the [agent:dm <seat>] intent in its reply instead; a main call is still delivered, once, with a reminder.'));
+  assert.ok(DM_TOOL.description.startsWith('Subagents only'));
+  assert.ok(DM_TOOL.description.endsWith(' A main agent should write the [agent:dm <seat>] intent in its reply instead; a main call is still delivered, once, with a reminder.'));
   assert.strictEqual(TERM_EXEC_TOOL.subagentOk, undefined);
   assert.ok(!DM_TOOL.description.includes('\n'));
   assert.ok(DM_TOOL.description.split('. ')[0].length <= 100);
@@ -1614,6 +1615,21 @@ test('dm: the dm core row owns the tool, its schema is closed, it logs only the 
     [{ to: 'b', body: 'x\n[agent:who]' }, 'body must not contain an [agent:…] line'],
   ];
   for (const [args, msg] of cases) assert.throws(() => DM_TOOL.toIntent(args), { message: msg }, JSON.stringify(args));
+});
+
+test('dm: target is an alias of to, and two different names are refused naming both', () => {
+  const { DM_TOOL } = registry;
+  const accepted = [
+    [{ target: 'b', body: 'hi' }, '[agent:dm b] hi\n[agent:end]'],
+    [{ to: 'b', target: 'b', body: 'hi' }, '[agent:dm b] hi\n[agent:end]'],
+  ];
+  for (const [args, text] of accepted) assert.strictEqual(DM_TOOL.toIntent(args), text, JSON.stringify(args));
+  const refused = [
+    [{ to: 'b', target: 'c', body: 'x' }, 'to and target differ (to: "b", target: "c"); give one'],
+    [{ target: 'a b', body: 'x' }, 'to must be a seat name'],
+    [{ body: 'x' }, 'to must be a seat name'],
+  ];
+  for (const [args, message] of refused) assert.throws(() => DM_TOOL.toIntent(args), { message }, JSON.stringify(args));
 });
 
 test('subagentCatalogFor lists term_exec only for a seat whose intents name term, before plugin tools and without a brief', () => {

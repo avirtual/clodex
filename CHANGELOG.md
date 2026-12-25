@@ -18,6 +18,9 @@ blocks a release.
 - Intents: the reply to an unknown intent lists every valid one; it lacked `team`, `team-create`, `ctl` and `profile`.
 - Headless nodes: `node headless-main.js --status` says whether a node started with `--background` is running for this data folder (pid, version, uptime, what it listens on, session count), and `--stop` asks that node to shut down and waits until it has. Both reach the node through a private socket in its data folder; neither sends a signal, and a record whose node no longer answers is reported as stale and left as it is.
 - Notices: a seat that missed several upgrades gets one upgrade note that names the version it was running under and the current one, instead of one note per version.
+- Messages: the dm tool that subagents use accepts `target` as another name for `to`.
+- Exec commands: the description of `clodex-monitor` now matches what it does (output waits for the next turn unless `wake` is set; the command's exit always wakes the seat).
+- Teams: a lead created from a stock Claude lead template can use `[agent:probe]`, which its prompt already taught. Leads that exist keep the grants they have.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.
