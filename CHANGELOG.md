@@ -43,6 +43,7 @@ blocks a release.
 - Team box: `sandbox port add` refuses the ports the app itself listens on and ports under 1024, and a port Docker rejects is no longer kept in the box's settings, where it made every later start fail.
 - Operator assistant: reading the board of a team with a long ticket history on another machine no longer fails as unreadable; the board answer now carries the open tickets and the most recent closed ones.
 - Peers: a request with a wrong-typed body can no longer crash the app.
+- **Security:** the Assistant's git reads ignore commands planted in a repository's git config, as the rest of the app already did.
 
 ## 5.285.0 — 2026-12-24
 
