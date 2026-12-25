@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { RECORD_FILE } = require('./headless-control');
 
 const ENV_GROUPS = [
   { dir: '~/.aws', names: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'] },
@@ -22,7 +23,7 @@ const DATA_WRITE_OPEN = new Set(['projects']);
 const GLOB_RE = /[*?[]/;
 const DM_STORE_FILES = ['dm-store.sqlite', 'dm-store.sqlite-wal', 'dm-store.sqlite-shm', 'dm-store.sqlite-journal'];
 const USER_DATA_READ_DENY = ['remote.env', 'ui-settings.json*', 'env-scopes.json*', 'sessions.json*', 'wire-hold-entries.json', 'env-override.env',
-  '.ui-settings.json*', '.env-scopes.json*', '.sessions.json*', '.wire-hold-entries.json.tmp.*', 'remote.env.tmp', ...DM_STORE_FILES];
+  '.ui-settings.json*', '.env-scopes.json*', '.sessions.json*', '.wire-hold-entries.json.tmp.*', 'remote.env.tmp', RECORD_FILE, `.${RECORD_FILE}.tmp.*`, ...DM_STORE_FILES];
 const T0_FILE_GLOBS = [['sessions', '*', 'seat.json'], ['sessions', '*', '.seat.json.tmp.*'], ['sessions', '*', 'client-token'], ['accounts', '*', '.credentials.json'], ['accounts', '*', 'settings.json'], ['accounts', '*', 'settings.json.tmp'], ['monitors', '*', '*.cred'], ['sessions', '*', 'monitors', '*.cred'], ['teams', '*', '.sandbox.json.tmp.*'], ['assistant', 'op-tokens.json'], ['assistant', '.op-tokens.json.tmp.*']];
 const CWD_AGENT_DIRS = ['.codex', '.claude'];
 const GIT_DIR_WRITE_DENY = [['config', false], ['config.worktree', false], ['commondir', false], ['hooks', true], [path.join('info', 'attributes'), false]];

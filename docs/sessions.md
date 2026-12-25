@@ -423,7 +423,9 @@ with `/` or `~/`; anything else is dropped.
   `env-override.env` and each box's `sandbox*/auth.env`, `sandbox*/box.env` and
   `sandbox*/tokens/*` are read-denied as well,
   with the writers' temp copies: `.ui-settings.json*`, `.env-scopes.json*`,
-  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`.
+  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`. So is
+  the record of a background-started node, `.node-record.json`, with its temp
+  copy `..node-record.json.tmp.*`.
   So are a node's token folders (`<userData>/tokens` and
   `~/.config/clodex/tokens`), its service drop-in folder
   `~/.config/systemd/user/clodex.service.d`, `/run/clodex-tokens`, and the temp

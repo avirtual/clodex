@@ -152,10 +152,13 @@ test('a seat whose folder is the home folder: the seat-files read refuses the no
     const dotdot = path.join(f.home, 'sub', '..', 'Library', 'Application Support', 'Clodex', 'remote.env');
     const cased = path.join(f.home, 'Library', 'application support', 'Clodex', 'REMOTE.ENV');
     const opTokens = path.join(f.home, '.clodex', 'assistant', 'op-tokens.json');
+    const record = path.join(f.userData, '.node-record.json');
+    fs.writeFileSync(record, '{"key":"fake-token"}\n', { mode: 0o600 });
     const rows = [
       ['by name', tokenFile], ['by link', path.join(f.home, 'link-to-token')], ['by ..', dotdot],
       ['through a directory link', path.join(f.home, 'linkdir', 'remote.env')],
       ['case variant', cased],
+      ['the background node record', record],
       ['op-tokens', opTokens], ['op-tokens temp', path.join(f.home, '.clodex', 'assistant', '.op-tokens.json.tmp.1.2')],
     ];
     for (const [label, p] of rows) {
