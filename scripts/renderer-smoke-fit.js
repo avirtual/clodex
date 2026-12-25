@@ -16,6 +16,8 @@ const TIME_FORMS = {
 };
 const LONG_TEXT = 'check the release notes against the merged branches and list every one that changed a displayed time '.repeat(6).trim();
 
+const TICKET_TITLE_CHARS = 120;
+
 function timeForm(ts, now) {
   return new Date(ts).getFullYear() === new Date(now).getFullYear() ? 'day' : 'year';
 }
@@ -40,7 +42,7 @@ function fitCases(now) {
   });
   const tickets = at.map(({ tag, ts }, i) => ({
     id: `smoke-ticket-${tag}`, kind: 'inbound', ts, turn: i + 1, from: 'clodex-team', ticket: { id: 't3216', tag: null },
-    text: `[ticket t3216] smoke-ticket-${tag} check the release notes against the merged branches before the merge`,
+    text: `[ticket t3216] ${`smoke-ticket-${tag} `.padEnd(TICKET_TITLE_CHARS, 'W')}`,
   }));
   const activity = at.map(({ tag, ts }) => ({
     id: `smoke-act-${tag}`, kind: 'act', at: new Date(ts).toISOString(), role: 'watch', team: 'clodex', verb: 'message_lead', target: `clodex-lead-smoke-act-${tag}`,
@@ -104,6 +106,7 @@ function measureFit(doc, styleOf, surface, targets) {
         text: time.textContent,
         time: boxOf(time),
         row: boxOf(row),
+        surface: root ? boxOf(root) : null,
         near: near ? { name: near.className || near.tagName, box: boxOf(near) } : null,
         lineHeight,
         lineTops: textLineTops(time, lineHeight),
@@ -131,6 +134,8 @@ function fitProblems(target, m, now) {
   if (!dated || !TIME_FORMS[form].test(dated[1])) out.push(`text "${m.text}" does not carry the ${form === 'year' ? 'D Mon YYYY HH:MM' : 'D Mon HH:MM'} form`);
   if (m.time.right > m.row.right + TOLERANCE_PX) out.push(`runs ${px(m.time.right - m.row.right)}px past the right edge of its row`);
   if (m.time.left < m.row.left - TOLERANCE_PX) out.push(`starts ${px(m.row.left - m.time.left)}px left of its row`);
+  if (m.surface && m.time.right > m.surface.right + TOLERANCE_PX) out.push(`runs ${px(m.time.right - m.surface.right)}px past the right edge of its pane`);
+  if (m.surface && m.time.left < m.surface.left - TOLERANCE_PX) out.push(`starts ${px(m.surface.left - m.time.left)}px left of its pane`);
   if (m.lineTops.length !== 1) out.push(`is not on one line: its text wraps onto ${m.lineTops.length} lines`);
   if (m.overflow > 1) out.push(`is cut off by ${px(m.overflow)}px inside its own box`);
   if (m.near) {

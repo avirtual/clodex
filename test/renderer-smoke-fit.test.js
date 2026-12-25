@@ -27,6 +27,10 @@ test('fitProblems passes a time that fits and names each way it does not', () =>
     ['past the right edge', { row: box(0, 250) }, ['runs 10px past the right edge of its row']],
     ['inside the tolerance', { row: box(0, 259.6) }, []],
     ['left of the row', { row: box(210, 300) }, ['starts 10px left of its row']],
+    ['inside its row and past the pane', { row: box(0, 900), surface: box(0, 250) }, ['runs 10px past the right edge of its pane']],
+    ['inside its row and left of the pane', { surface: box(210, 900) }, ['starts 10px left of its pane']],
+    ['inside its row and its pane', { surface: box(0, 300) }, []],
+    ['inside the pane tolerance', { surface: box(200.4, 259.6) }, []],
     ['a 30.8px box, one text line', { time: { left: 200, right: 260, top: 82, bottom: 112.8, width: 60, height: 30.8 }, lineHeight: 15.4, lineTops: [82] }, []],
     ['a 30.8px box, two text lines', { time: { left: 200, right: 260, top: 82, bottom: 112.8, width: 60, height: 30.8 }, lineHeight: 15.4, lineTops: [82, 97.4] }, ['is not on one line: its text wraps onto 2 lines']],
     ['a 15.4px box, one text line', { time: { left: 200, right: 260, top: 82, bottom: 97.4, width: 60, height: 15.4 }, lineHeight: 15.4, lineTops: [82] }, []],
@@ -89,6 +93,7 @@ test('measureFit reports how far the content of a time overflows its own box', (
   const doc = { querySelector: () => row, querySelectorAll: () => [row], createRange: () => ({ selectNodeContents() {}, getClientRects: () => [box(200, 260)] }) };
   const m = fit.measureFit(doc, () => ({ lineHeight: '14px', fontSize: '11px' }), '.surface', [target]);
   assert.strictEqual(m.targets[0].overflow, 12);
+  assert.deepStrictEqual(m.targets[0].surface, box(0, 300));
 });
 
 function select(root, selector) {
