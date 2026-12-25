@@ -85,7 +85,7 @@ function startWrapper(box, extra = {}) {
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d; });
   child.stdin.end('{"scope":"full"}');
-  return { child, stderr: () => stderr };
+  return { child, exit: exited(child), stderr: () => stderr };
 }
 
 for (const sig of ['SIGTERM', 'SIGHUP']) {
@@ -96,7 +96,7 @@ for (const sig of ['SIGTERM', 'SIGHUP']) {
       const { child, grand } = await box.pids();
       killPid(w.child.pid, sig);
       assert.ok(await allGone([child, grand]), `the runner (${child}) and its grandchild (${grand}) must both be gone within ${GONE_MS}ms of ${sig}`);
-      const end = await exited(w.child);
+      const end = await w.exit;
       assert.ok(end.code !== 0, `the wrapper did not report success: ${JSON.stringify(end)}`);
     } finally { box.done(); }
   });
@@ -106,7 +106,7 @@ test('wrapper: a runner that exits on its own leaves no grandchild behind once t
   const box = mkBox();
   try {
     const w = startWrapper(box, { CHILD_EXITS: '1' });
-    const end = await exited(w.child);
+    const end = await w.exit;
     assert.strictEqual(end.code, 0, `ENTER: the wrapper digested the stand-in's green TOTALS: ${w.stderr()}`);
     const { grand } = JSON.parse(fs.readFileSync(box.pidsFile, 'utf8'));
     assert.ok(await allGone([grand]), `the grandchild (${grand}) must be gone within ${GONE_MS}ms of the wrapper's exit`);
@@ -152,10 +152,11 @@ test('supervisor: SIGTERM to run-tests --supervise-run ends node --test and its 
     const sup = box.track(spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
       cwd: box.root, stdio: 'ignore', env: cleanEnv({ PIDS_FILE: box.pidsFile }),
     }));
+    const supExit = exited(sup);
     const { child, grand } = await box.pids();
     killPid(sup.pid, 'SIGTERM');
     assert.ok(await allGone([child, grand]), `node --test (${child}) and its file child (${grand}) must both be gone within ${GONE_MS}ms`);
-    const end = await exited(sup);
+    const end = await supExit;
     assert.strictEqual(end.signal, 'SIGTERM', 'the supervisor ends by the signal it was given, as its parent expects');
   } finally { box.done(); }
 });
