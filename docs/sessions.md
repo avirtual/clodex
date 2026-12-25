@@ -853,7 +853,7 @@ worktree-removal failure is toasted by the renderer, and the kept record's row b
 | Restart (right-click "Restart Session", or Edit Session with "Restart session now") | kept; `io` (the transport) is kept, and Edit Session's Stream transport box rewrites it (`persistence.setIo`) | killed + respawned (`--resume`) on the entry's `io`; except a live claude stream seat whose Edit Session save differs from both the record it was spawned with (`_spawnRecord`) and the saved record only in `--model`: `applySessionArgs` sends `seatSetModel` (the CLI's `set_model`) instead and persists the args only on its success ack | tab rebuilt as a terminal or a stream pane to match `io`; untouched on an in-place model switch; a failed row (retry / forget) when the respawn fails — the menu restart, the Edit Session restart, a restart whose old process outlives the exit wait, a context reload (`_coldRespawn`) and an account-move restart alike (`failRowOrStash`, `respawnFailed`) |
 | Move to peer (right-click "Move to Peer…" ▸ peer) | entry kept, `movedTo` stamped, `archivedAt` set (the local backup; a click resumes a fork) — untouched on failure | killed (`_moving`); transcript + seat dirs shipped via `importSeat`, far box restores it with `mint=false`; not respawned (a refusal to the original commit → respawned like Move; a lost commit reply the re-sent commit doesn't confirm → archived, not respawned) | archived row "moved to <peer>" |
 | Move to workspace (right-click "Move to Workspace…" ▸ name) | entry kept, only `workspaceId` rewritten | untouched — keeps running; output buffered until the new window attaches | tab leaves this window, appears in the other (or when it next opens) |
-| Sleep (assistant class: idle sweep, or `manager.sleep`) | kept, `archivedAt` + `asleepAt`/`sleepReason` stamped, `sessionId` cleared, cost folded; `sessions/<name>/brief.md` written from the transcript tail | killed as Archive; mid-turn it waits for the turn's result | dimmed archived row |
+| Sleep (assistant class: idle sweep, or `manager.sleep`) | kept, `archivedAt` + `asleepAt`/`sleepReason` stamped, `sessionId` cleared, cost folded; `sessions/<name>/brief.md` written from the transcript tail | killed as Archive; mid-turn it waits for the turn's result | live tab → dimmed archived row marked asleep, naming what else wakes it (`sleep.wakeOn`); `_sleepNow` sends `retired` with `cause: 'asleep'` before the exit, and `archivedSnapshotFor` carries `asleepAt`/`wakeOn` for a redraw |
 | Idle pause (the idle question: `createIdlePauseAsker` in idle-pause.js, five minutes after start-up and hourly; asks when at least 5 live sessions have been idle `idlePauseHours` (default 48, 0 = off) by the later of `activityTs` and their operator input, with none of the exemptions `idleCandidates` names; "Not now" (or Escape) stores the offered names as `idlePauseDeclined` in ui-settings and holds until 5 others qualify or 7 days pass; "Pause automatically from now on" sets `idlePauseAuto` and marks the unticked rows `keepRunning`. With `idlePauseAuto` on, the check asks nothing and pauses every pausable row one at a time, whatever the count and ignoring `idlePauseDeclined`; a record with `keepRunning` (toggled from the row's "Keep running when idle" menu item, carried by `ALWAYS_PRESERVE`) is exempt) | kept, `archivedAt` + `archiveCause: 'idle'` stamped for each ticked session that `pauseIdle` re-checks as still pausable; the rest skipped | killed as Archive | one in-app dialog in every window (`idle-pause:ask`); the first answer wins and `idle-pause:closed` drops the others; paused rows become dimmed archived rows labelled "paused after being idle" (click = resume); an automatic pass broadcasts one `idle-pause:auto` notice |
 | Idle clear (any stream seat with `idleClear`: the idle sweep, `_idleClearTick`) | kept, `lastClear` stamped | context cleared through `seatControl(name, 'clear')` once idle `afterMs` with nothing outstanding and no bound open ticket; not again until a new turn is delivered, which `lastClear.pending` carries across a restart; while it is pending the recorded id has no transcript, so a spawn on it starts a fresh conversation instead of `--resume` | unchanged |
 | Wake (`manager.wake`) | kept, `archivedAt`/`asleepAt` cleared, `wakes` counted | respawned fresh (`restartSession` `fresh`, no `--resume`) with SessionStart context carrying the seat's profile (if it has one) and then the brief, or resumed on its `sessionId` when the record was not slept (no `asleepAt`: crashed, exited, archived); also woken by a reminder when `sleep.wakeOn` has `'reminder'` (the fire is parked first and drains at init; for a Codex or Muse PTY record it is deferred instead and the reminder store retries it once the seat is live) | tab rebuilt |
@@ -1205,17 +1205,21 @@ is migrated into them) store reusable session configs. Base fields
 (`id/name/type/cwd/extraArgs`) plus the config subset snapshotted by the
 session context menu's **Export as Template…** (agent sessions only):
 `proxy/agents/denyBuiltins/disabledTools/disabledSkills/injectSkills` and the
-opt-out fields `stripLevel/autoCompact` (present only when non-default). The
-store is schemaless (`save` keeps the prior file's non-`EDITOR_OWNED` keys and
-writes the rest minus `id`), so the fields are additive
+opt-out fields `stripLevel/autoCompact` (present only when non-default), an
+assistant seat's `class/sleep`, and of `env` only the keys `filterTemplateEnv`
+admits (the ones a template spawn applies). The
+store is schemaless (`save`, and `saveByName` for Save as Template, keep the prior file's non-`EDITOR_OWNED` keys and
+write the rest minus `id`), so the fields are additive
 — an old `{id,name,type,cwd,extraArgs}` template loads fine (missing config =
 clodex defaults at spawn). A template carries NO per-session identity
 (`proxyAgent`, minted fresh per spawn) and NO prompt refs (clodex defaults).
 Model isn't a field — it rides `extraArgs` (`--model X`), captured verbatim.
 Spawn a matching session via `[agent:spawn name:X template:Y]`
 (`_handleSpawnIntent`) or by selecting it in the New Session dialog, which
-applies the full config to the form so Create threads it through
-`session:create` verbatim. `Y` resolves TWO ways off one apply seam: a bare
+applies the config to the form; Create sends the form plus the template's name in
+`session:create`, and `spawnFromParams` applies `class`, `sleep` (with the awake
+limit) and the filtered `env` from its own copy of that template, an env line typed
+in the form winning. A box placement does not send the name. `Y` resolves TWO ways off one apply seam: a bare
 token is a **library name** (case-insensitive exact; ambiguous/missing →
 error), while a `Y` containing `/` or starting with `~`/`.` is a **JSON file
 path** (expanded, resolved against the spawner's cwd, read + parsed; ENOENT /

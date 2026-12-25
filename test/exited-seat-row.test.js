@@ -88,6 +88,8 @@ function mkProbe() {
       return { pid: 7001, startedAt: 1, startTime: 1, get stderrTail() { return io.stderr; }, send: () => Promise.resolve(), close() {}, kill() {} };
     },
     notifyOS: () => {},
+    killPid: () => {},
+    childProcess: { execFile: (_c, _a, _o, cb) => cb(null, '', '') },
     collectSystemDiagnostics: () => ({}),
     whichBin: () => null,
     diagWarning: () => '',
@@ -206,7 +208,7 @@ function slice(startMarker, endMarker) {
 }
 const fnSrc = (name) => slice(`function ${name}(`, '\n}\n');
 
-function mkRenderer({ api = {}, confirmAnswer = true } = {}) {
+function mkRenderer({ api = {}, confirmAnswer = true, drawArchived = false } = {}) {
   const rows = [];
   const calls = [];
   const rec = (what) => (...a) => { calls.push([what, ...a]); };
@@ -249,6 +251,7 @@ function mkRenderer({ api = {}, confirmAnswer = true } = {}) {
     classifySender,
     confirm: (msg) => { calls.push(['confirm', msg]); return confirmAnswer; },
     forgetConfirmText: require('../renderer/lib/format').forgetConfirmText,
+    asleepLabel: require('../renderer/lib/format').asleepLabel,
     alert: rec('alert'),
     showToast: rec('showToast'),
     markSeatIo: rec('markSeatIo'),
@@ -282,7 +285,9 @@ function mkRenderer({ api = {}, confirmAnswer = true } = {}) {
     slice('window.api.onSessionMovedIn((entry) => {', '\n});\n'),
     `const reattach = ({ name, type, cwd, backend, noWire, ephemeral, io, background, clone }) => { switch ('reattach') { ${slice("    case 'reattach':", '      break;\n')} } };`,
     `const respawnFailed = ({ name, type, cwd, error }) => { switch ('respawnFailed') { ${slice("    case 'respawnFailed': {", '      break;\n    }\n')} } };`,
-    `return { reattach, respawnFailed, setArgsOrFailRow, restartOrFailRow, deleteSessionRow, restore: () => ${slice('(async function restoreSessions() {', '\n})();\n').trim().replace(/;$/, '')} };`,
+    `const retired = ({ name, disposition, cause, wakeOn }) => { switch ('retired') { ${slice("    case 'retired': {", '\n    }\n')} } };`,
+    ...(drawArchived ? [fnSrc('addArchivedSessionToSidebar')] : []),
+    `return { reattach, respawnFailed, retired, setArgsOrFailRow, restartOrFailRow, deleteSessionRow, restore: () => ${slice('(async function restoreSessions() {', '\n})();\n').trim().replace(/;$/, '')} };`,
   ].join('\n');
   const out = new Function(...names, body)(...names.map((n) => env[n]));
   const liveRow = (name, dataset) => {
@@ -632,4 +637,68 @@ test('session-exit toast sets CLI output as text, never as HTML', () => {
   const body = made.find((el) => el.className === 'toast-msg');
   assert.strictEqual(body.textContent, 'w exited unexpectedly (code 2). Last output: <img onerror=alert(1) src=x>');
   assert.ok(made.every((el) => !String(el.innerHTML || '').includes('<img')));
+});
+
+const archivedLabelOf = (row) => (/<span class="session-archived-label"[^>]*>([^<]*)<\/span>/.exec(row.innerHTML) || [])[1];
+const WAKE_LABELS = [
+  { what: 'no list', wakeOn: undefined, label: 'asleep — click to wake; a message from its program wakes it too' },
+  { what: 'message and reminder', wakeOn: ['message', 'reminder'], label: 'asleep — click to wake; a message from its program or a reminder wakes it too' },
+  { what: 'reminder only', wakeOn: ['reminder'], label: 'asleep — click to wake; a reminder wakes it too' },
+  { what: 'an empty list', wakeOn: [], label: 'asleep — click to wake' },
+];
+
+for (const [i, row] of WAKE_LABELS.entries()) {
+  test(`a seat that falls asleep while the window is open keeps its row, marked asleep: ${row.what}`, async () => {
+    const p = mkProbe();
+    const name = `nap-${i}`;
+    const h = mkRenderer({ drawArchived: true });
+    await p.spawn(name, 'claude', 'stream');
+    p.persistence.upsert({ name, class: 'assistant', sleep: { idleMs: 1000, ...(row.wakeOn ? { wakeOn: row.wakeOn } : {}) } });
+    h.liveRow(name, { type: 'claude', cwd: '/w', team: 'T' });
+    p.sent.length = 0;
+    assert.deepStrictEqual(await p.m.sleep(name, { reason: 'idle' }), { ok: true, state: 'asleep' }, 'ENTER: the seat slept');
+    p.fire({ exitCode: 0, signal: 15 });
+    const events = p.sent.filter(([, ch]) => ch === 'session:context-action' || ch === 'session-exit');
+    assert.deepStrictEqual(events.map(([, ch]) => ch), ['session:context-action', 'session-exit'], 'the notice is sent before the exit');
+    for (const [, ch, ...a] of events) {
+      if (ch === 'session-exit') h.env.exitHandler(...a);
+      else { assert.strictEqual(a[0].action, 'retired'); h.out.retired(a[0]); }
+    }
+    assert.strictEqual(h.rows.length, 1, 'the row stays');
+    assert.strictEqual(h.rows[0].className, 'session-item archived');
+    assert.deepStrictEqual([h.rows[0].dataset.name, h.rows[0].dataset.team], [name, 'T']);
+    assert.strictEqual(archivedLabelOf(h.rows[0]), row.label);
+    assert.ok(h.rows[0].innerHTML.includes(`data-tip="${row.label}"`), 'the whole sentence is in the tip');
+
+    const redrawn = mkRenderer({ drawArchived: true });
+    const { archivedSnapshotFor } = require('../session-restore');
+    redrawn.env.movedInHandler(archivedSnapshotFor({ manager: { teamNameFor: () => 'T' }, entry: p.persistence.get(name) }));
+    assert.strictEqual(archivedLabelOf(redrawn.rows[0]), row.label, 'the same label after a window reload');
+  });
+}
+
+test('a click on an asleep row wakes it through retrySpawnSession', async () => {
+  const calls = [];
+  const h = mkRenderer({ drawArchived: true, api: {
+    retrySpawnSession: async (n) => { calls.push(['retry', n]); return { ok: true, io: 'stream' }; },
+    unarchiveSession: async (n) => { calls.push(['unarchive', n]); },
+  } });
+  h.liveRow('nap', { type: 'claude', cwd: '/w' });
+  h.out.retired({ name: 'nap', disposition: 'archive', cause: 'asleep', wakeOn: ['message'] });
+  expectedExit(h, 'nap');
+  assert.strictEqual(h.rows.length, 1, 'ENTER: the asleep row is drawn');
+  await h.rows[0].listeners.click({ target: { closest: () => null } });
+  assert.deepStrictEqual(calls, [['retry', 'nap'], ['unarchive', 'nap']]);
+  assert.deepStrictEqual(h.rows, []);
+  assert.strictEqual(callsOf(h, 'addSessionToSidebar').length, 1);
+});
+
+test('an archived row that did not fall asleep keeps its label, whatever its cause', () => {
+  for (const [cause, label] of [['idle', 'paused after being idle — click to resume'], [undefined, 'archived — click to resume']]) {
+    const h = mkRenderer({ drawArchived: true });
+    h.liveRow('s', { type: 'claude', cwd: '/w' });
+    h.out.retired({ name: 's', disposition: 'archive', cause });
+    expectedExit(h, 's');
+    assert.strictEqual(archivedLabelOf(h.rows[0]), label);
+  }
 });

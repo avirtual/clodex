@@ -22,6 +22,7 @@ const { voiceModeOf } = require('./voice-settings');
 const { adapterFor, postureOf } = require('./cli-adapters');
 const { stampServedAge } = require('./proxy-util');
 const { isReservedSenderName } = require('./system-senders');
+const { wakeOnOf } = require('./assistant-sleep');
 
 function archivedSnapshotFor({ manager, entry }) {
   return {
@@ -37,6 +38,7 @@ function archivedSnapshotFor({ manager, entry }) {
     createdAt: entry.createdAt || null,
     movedTo: entry.movedTo || null,
     ...(entry.archiveCause ? { archiveCause: entry.archiveCause } : {}),
+    ...(entry.asleepAt ? { asleepAt: entry.asleepAt, wakeOn: wakeOnOf(entry) } : {}),
   };
 }
 

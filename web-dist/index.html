@@ -29270,6 +29270,14 @@ ${LOOP_TIPS[state]}`;
         const tree = entry && entry.worktreePath ? `Its worktree ${entry.worktreePath} is also removed from disk` : "If it is a ticket seat, its worktree is also removed from disk";
         return `${head} It isn't running \u2014 this removes the saved entry. ${tree}, unless it has uncommitted work (then nothing is removed).`;
       }
+      function asleepLabel(wakeOn) {
+        const on = Array.isArray(wakeOn) ? wakeOn : ["message"];
+        const by = [
+          ...on.includes("message") ? ["a message from its program"] : [],
+          ...on.includes("reminder") ? ["a reminder"] : []
+        ];
+        return `asleep \u2014 click to wake${by.length ? `; ${by.join(" or ")} wakes it too` : ""}`;
+      }
       module.exports = {
         esc,
         baseName,
@@ -29284,7 +29292,8 @@ ${LOOP_TIPS[state]}`;
         fmtBytes,
         num,
         int,
-        forgetConfirmText
+        forgetConfirmText,
+        asleepLabel
       };
     }
   });
@@ -58179,7 +58188,7 @@ ${detail}` });
       var { PendingInput } = require_peer_input_queue();
       var { versionSeverity, updateApplies, releaseAgeInfo, quotaChips, shapeQuota, isHumanPtyInput, proxyReceivedAt } = require_proxy_util();
       var { STRIP_LEVELS, SEV_LINE, CTX_CAT_LABELS, COST_SPINE, COST_CONTENT, BUST_FAULT, REP_BUCKET_COLOR, REP_BUCKET_LABEL, REP_CAT_COLOR } = require_constants();
-      var { esc, baseName, fmtTokens, fmtCountdown, fmtMinutes, fmtAgo, fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, forgetConfirmText } = require_format();
+      var { esc, baseName, fmtTokens, fmtCountdown, fmtMinutes, fmtAgo, fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, forgetConfirmText, asleepLabel } = require_format();
       var { renderDiffHtml, costStackBlock, bustRow, genuineBustWeight, genuineBustCount } = require_render_html();
       var { effortOptions } = require_effort_options();
       var { renderMarkdown } = require_render_markdown();
@@ -58942,7 +58951,7 @@ ${detail}` });
     <div class="session-info">
       <div class="session-name">${esc(displayName)}</div>
       <div class="session-meta">
-        <span class="session-archived-label">${entry.movedTo ? `moved to ${esc(entry.movedTo.peerLabel)} \u2014 click to resume a copy here` : entry.archiveCause === "idle" ? "paused after being idle \u2014 click to resume" : "archived \u2014 click to resume"}</span>
+        <span class="session-archived-label"${entry.asleepAt && !entry.movedTo ? ` data-tip="${esc(asleepLabel(entry.wakeOn))}"` : ""}>${entry.movedTo ? `moved to ${esc(entry.movedTo.peerLabel)} \u2014 click to resume a copy here` : entry.asleepAt ? asleepLabel(entry.wakeOn) : entry.archiveCause === "idle" ? "paused after being idle \u2014 click to resume" : "archived \u2014 click to resume"}</span>
       </div>
     </div>
     <button class="session-close" data-tip="Delete archived session">&times;</button>
@@ -59422,7 +59431,7 @@ ${detail}` });
         const head = `Moving ${name} to ${held.peerLabel} \u2014 ${phase}`;
         held.toast.set(total ? `${head} ${MiB(bytes)}/${MiB(total)} MiB (${fileIndex}/${files})` : head);
       });
-      window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, noWire, ephemeral, io, disposition, cause, background, clone, peerId, peerLabel, envKeys, workspaceId, workspaceName }) => {
+      window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, noWire, ephemeral, io, disposition, cause, wakeOn, background, clone, peerId, peerLabel, envKeys, workspaceId, workspaceName }) => {
         switch (action) {
           case "editArgs":
             openArgsDialog(name);
@@ -59484,6 +59493,10 @@ ${detail}` });
             if (disposition === "discard") break;
             const item = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
             if (!item) break;
+            if (cause === "asleep") {
+              archivingSessions.set(name, { ...archivedRowEntry(name, item), asleepAt: Date.now(), wakeOn });
+              break;
+            }
             archivingSessions.set(name, { ...archivedRowEntry(name, item), ...cause === "idle" ? { archiveCause: "idle" } : {} });
             break;
           }
@@ -62353,6 +62366,7 @@ ${detail}` });
         } = cfg;
         const io = capsFor(type).streamIo && inputStreamIo && inputStreamIo.checked ? "stream" : "pty";
         const env = collectDialogEnv();
+        const template = inputTemplate.value || null;
         const supportsPrompts = isAgentType(type);
         const systemPromptBody = null;
         if (!refreshNameValidity().ok) return;
@@ -62423,7 +62437,7 @@ ${detail}` });
           window.api.noteCwd(cwd);
           if (typeof proxy === "string") window.api.setSettings({ lastCustomProxyUrl: proxy });
           const teamOn = teamToggle && teamToggle.checked && teamRow && teamRow.style.display !== "none";
-          const seatParams = { name, type, cwd: spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire: noWire === true, plugins, io, effort: effort || null, mcpServers };
+          const seatParams = { name, type, cwd: spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire: noWire === true, plugins, io, effort: effort || null, mcpServers, template };
           let result;
           if (teamOn && dialogTeamMode === "create") {
             const teamName = slugifyTeamName(teamNameInput.value.trim() || pathBasename(cwd));
@@ -62434,7 +62448,7 @@ ${detail}` });
             const prompt2 = teamRoleSelect && teamRoleSelect.value === "hand" ? null : teamRolePromptSelect && teamRolePromptSelect.value || null;
             result = await window.api.teamJoin({ team: dialogTeamName, role, prompt: prompt2, ...seatParams });
           } else {
-            result = await window.api.createSession(name, type, spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire === true, plugins, io, effort || null, mcpServers);
+            result = await window.api.createSession(name, type, spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire === true, plugins, io, effort || null, mcpServers, template);
           }
           if (!applyCreateResult(nameFieldEls(), result)) {
             if (worktree) {

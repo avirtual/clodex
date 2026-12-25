@@ -1219,18 +1219,20 @@ function initStores(userDataPath, {
       body.name = name; // portability hint; read treats the filename as canonical
       atomicWriteFileSync(this._file(name), JSON.stringify(body, null, 2));
     },
+    _overPrior(prior, template) {
+      const merged = {};
+      if (prior) for (const [k, v] of Object.entries(prior)) {
+        if (!EDITOR_OWNED.has(k)) merged[k] = v;
+      }
+      return Object.assign(merged, template);
+    },
     // Rename-in-place: the caller passes the OLD name as `id` and the NEW one as
     // `name`. Dest-collision is the caller's check; this trusts it.
     save(template) {
       if (typeof template?.name !== 'string' || !template.name) throw new Error('template name required');
       const priorId = (typeof template.id === 'string' && template.id) ? template.id : null;
       const prior = priorId ? this._read(priorId) : null;
-      const merged = {};
-      if (prior) for (const [k, v] of Object.entries(prior)) {
-        if (!EDITOR_OWNED.has(k)) merged[k] = v;
-      }
-      Object.assign(merged, template);
-      this._write(template.name, merged);
+      this._write(template.name, this._overPrior(prior, template));
       if (priorId && priorId !== template.name && this._sameFile(priorId, template.name)) {
         fs.renameSync(this._file(priorId), this._file(template.name));
       } else if (priorId && priorId !== template.name) {
@@ -1244,7 +1246,7 @@ function initStores(userDataPath, {
     // Case-insensitive scan that overwrites the matching EXACT filename, keeping
     // its original casing — otherwise a case-sensitive FS ends up holding both
     // Foo.json and foo.json.
-    saveByName(template) {
+    saveByName(template, { keepUnowned = false } = {}) {
       const wanted = (template.name || '').toLowerCase();
       let target = template.name;
       try {
@@ -1255,8 +1257,9 @@ function initStores(userDataPath, {
           }
         }
       } catch { /* dir absent → first save under template.name */ }
-      this._write(target, template);
-      return { ...template, name: target, id: target };
+      const body = keepUnowned ? this._overPrior(this._read(target), template) : template;
+      this._write(target, body);
+      return { ...body, name: target, id: target };
     },
     remove(id) {
       const file = this._file(id); // refused id throws; ENOENT does not
