@@ -49,9 +49,10 @@ node headless-main.js
 
 `node headless-main.js --background` starts the node detached from the terminal:
 the command waits until startup is complete, prints the pid and what the node
-listens on, and exits 0, or says why not, exits non-zero and stops the node it started. Stop a background node with SIGTERM to the
-pid. It is not supervised: nothing restarts it after a crash or a reboot, and a
-machine policy that ends every process of a login session at logout still ends it.
+listens on, and exits 0; or it says why the node did not come up, exits non-zero
+and stops the node it started. Stop a background node with SIGTERM to the pid. It
+is not supervised: nothing restarts it after a crash or a reboot, and a machine
+policy that ends every process of a login session at logout still ends it.
 
 Configuration is by environment:
 
