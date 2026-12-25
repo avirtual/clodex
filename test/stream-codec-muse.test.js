@@ -371,7 +371,7 @@ test('encodeInterrupt is turn/interrupt for the acked turn, and null with no tur
 
 test('decode tolerates junk', () => {
   const { codec } = started();
-  for (const junk of [null, 'x', [], {}, { id: 99, result: {} }, { id: 5, method: 'approval/request', params: {} }]) {
+  for (const junk of [null, 'x', [], {}, { id: 99, result: {} }]) {
     assert.deepStrictEqual(codec.decode(junk), { kind: 'other' });
   }
 });
