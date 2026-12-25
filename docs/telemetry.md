@@ -329,6 +329,17 @@ popovers the owner will answer.
 
 ## 6b. In-process keep-warm holds (wire/hold.js `HoldKeeper`)
 
+An ok ping is billed: `ping` emits `pinged`, `WireProxy` adds its usage to the
+session's ledger (`_bookPing`) and emits `ping.billed`, and
+`WireTelemetry.notePing` saves the row. It counts as one request and no turn.
+
+A count that cannot be known is marked, not left as a silent zero: a 200 reply
+with no usage, or a stream that ends without a `stop_reason`, adds one to
+`partial_requests` in the ledger and `partialRequests` in the session's
+`wire-totals.json` row. A cut stream keeps the output count of its latest usage
+block (usually `message_start`'s), so its cost is a floor. Codex streams carry no
+such mark.
+
 The built-in wire proxy's hold keeper replays the session's last request as a
 1-token cache-read ping, so its state includes request bytes + auth headers; only
 a perpetual hold's entry touches disk (`HoldEntryStore`, `wire-hold-entries.json`, 0600).

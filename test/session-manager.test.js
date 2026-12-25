@@ -11,7 +11,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { intentEnabled } = require('../intent-catalog');
-const { createSessionManager, deniedBodyDisposition, findPeerByOrigin, isStaleRegistration, nameConflict, peerOriginSuffix } = require('../session-manager');
+const { caseConflictError, createSessionManager, deniedBodyDisposition, findPeerByOrigin, isStaleRegistration, nameConflict, peerOriginSuffix } = require('../session-manager');
 const { canFireCompact } = require('../inject-queue');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { processStubs } = require('./lib/process-stubs');
@@ -210,10 +210,39 @@ test('create: a persisted-but-not-live name is NOT rejected at the create layer 
 // The pure mint-collision decision (Task 15, GH#9) — the truth table the
 // spawnFromParams guard consumes. live wins over persisted (distinct error copy).
 test('nameConflict: live | persisted | free truth table', () => {
-  assert.strictEqual(nameConflict({ liveHas: true, persistedHas: false }), 'live');
-  assert.strictEqual(nameConflict({ liveHas: false, persistedHas: true }), 'persisted', 'archived/saved record blocks a mint');
-  assert.strictEqual(nameConflict({ liveHas: true, persistedHas: true }), 'live', 'live wins (error says "already exists")');
-  assert.strictEqual(nameConflict({ liveHas: false, persistedHas: false }), null, 'free name mints');
+  assert.deepStrictEqual(nameConflict('a', { live: ['a'], saved: [] }), { kind: 'live', name: 'a' });
+  assert.deepStrictEqual(nameConflict('a', { live: [], saved: [{ name: 'a' }] }), { kind: 'persisted', name: 'a' }, 'archived/saved record blocks a mint');
+  assert.deepStrictEqual(nameConflict('a', { live: ['a'], saved: [{ name: 'a' }] }), { kind: 'live', name: 'a' }, 'live wins (error says "already exists")');
+  assert.strictEqual(nameConflict('a', { live: [], saved: [] }), null, 'free name mints');
+});
+
+test('nameConflict: a name differing only in case from a live or saved seat is taken, reported in the existing spelling', () => {
+  assert.deepStrictEqual(nameConflict('Alice', { live: ['alice'], saved: [] }), { kind: 'live', name: 'alice' });
+  assert.deepStrictEqual(nameConflict('Alice', { live: [], saved: [{ name: 'alice', archivedAt: 1 }] }), { kind: 'persisted', name: 'alice' });
+  assert.deepStrictEqual(nameConflict('ALICE', { live: [], saved: [{ name: 'bob' }, { name: 'Alice' }] }), { kind: 'persisted', name: 'Alice' });
+  assert.deepStrictEqual(nameConflict('Alice', { live: ['alice'], saved: [{ name: 'Alice' }] }), { kind: 'persisted', name: 'Alice' },
+    'an exact match outranks a case-only one, so the exact-name error copy is kept');
+  assert.strictEqual(nameConflict('alice2', { live: ['alice'], saved: [{ name: 'Alice' }] }), null);
+});
+
+test('create: a NEW name differing only in case from a saved seat is refused, naming that seat; from a live or starting seat too', async () => {
+  const m = mk({ getPersistence: () => ({ list: () => [{ name: 'alice', archivedAt: 1 }], get: (n) => (n === 'alice' ? { name: 'alice', archivedAt: 1 } : null) }) });
+  await assert.rejects(() => m.create('Alice', 'claude', '/no/such/dir/anywhere'),
+    /"Alice" differs from the existing seat "alice" only in upper and lower case/);
+  const m2 = mk();
+  m2.sessions.set('bob', { name: 'bob' });
+  await assert.rejects(() => m2.create('BOB', 'claude', '/no/such/dir/anywhere'),
+    /"BOB" differs from the existing seat "bob" only in upper and lower case/);
+  m2._creating.add('carol');
+  await assert.rejects(() => m2.create('Carol', 'claude', '/no/such/dir/anywhere'),
+    /"Carol" differs from the existing seat "carol" only in upper and lower case/);
+});
+
+test('create: two EXISTING records that differ only in case both pass the guard — a restore is never refused', async () => {
+  const recs = [{ name: 'alice' }, { name: 'Alice' }];
+  const m = mk({ getPersistence: () => ({ list: () => recs, get: (n) => recs.find((r) => r.name === n) || null }) });
+  await assert.rejects(() => m.create('alice', 'claude', '/no/such/dir/anywhere'), /does not exist/);
+  await assert.rejects(() => m.create('Alice', 'claude', '/no/such/dir/anywhere'), /does not exist/);
 });
 
 test('create: rejects a nonexistent or non-directory cwd before any spawn', async () => {
@@ -2771,8 +2800,12 @@ const TRADER_SEAT = {
 
 test('spawn template: threads config into create() + post-create strip/autocompact', async () => {
   const { m, created, replies, stripCalls, acCalls, spawner } = mkSpawn([TRADER_SEAT]);
+  const answered = new Promise((resolve) => {
+    const record = m._injectText;
+    m._injectText = (s, text) => { record(s, text); resolve(); };
+  });
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'trader-seat' });
-  await tick();
+  await answered;
   assert.strictEqual(created.length, 1, 'create called once');
   const a = created[0];
   // create(name, type, cwd, extraArgs, resumeId, workspaceId, sysBody, fork,
@@ -3215,6 +3248,19 @@ test('t782 _validateSeatName: the five verdicts, with the error strings the spaw
   assert.deepStrictEqual(m2._validateSeatName('archived'), { ok: false, error: 'name taken "archived"' },
     'a PERSISTED (archived) name is taken too — the map alone would wave it through');
   assert.deepStrictEqual(m2._validateSeatName('shop-lead'), { ok: true });
+});
+
+test('_validateSeatName: a name differing only in case from a saved or live seat is taken, in that seat\'s spelling', () => {
+  const m2 = mk({
+    AGENT_NAME_RE: AGENT_NAME_RE_T,
+    getPersistence: () => ({ list: () => [{ name: 'alice', archivedAt: 1 }], get: (n) => (n === 'alice' ? { name: n, archivedAt: 1 } : null) }),
+  });
+  m2.sessions.set('bob', { name: 'bob', type: 'claude', agentType: 'claude' });
+  assert.deepStrictEqual(m2._validateSeatName('Alice'),
+    { ok: false, error: '"Alice" differs from the existing seat "alice" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name' });
+  assert.deepStrictEqual(m2._validateSeatName('Bob'),
+    { ok: false, error: '"Bob" differs from the existing seat "bob" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name' });
+  assert.deepStrictEqual(m2._validateSeatName('alice2'), { ok: true });
 });
 
 test('_validateSeatName: a stopped agent\'s record names who holds the name, when it stopped and what frees it', () => {
@@ -4830,19 +4876,20 @@ test('_settleBoot: a throw in the render/deliver path is swallowed, window still
   assert.strictEqual(s._bootSettling, false, 'boot window still closed despite the throw');
 });
 
-test('_armBootSettle: output-gated settle re-arms on each chunk, closes only after the LAST one', async () => {
+test('_armBootSettle: output-gated settle re-arms on each chunk, closes only after the LAST one', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   const { m } = mkPark({ ...teamDeps, rosterSettleMs: 30, rosterMaxWaitMs: 10000 });
   const s = { name: 'team-cx', agentType: 'codex', cwd: '/proj/b',
     _bootSettling: true, _bootSettleSince: Date.now(), _pendingRoster: teamStub };
   m.sessions.set('team-cx', s);
   const active = [];
   m._deliverMessage = (t, sn, b, mt) => active.push({ t, sn, b, mt });
-  m._armBootSettle(s);                      // first output chunk (deadline ~30ms)
-  await new Promise((r) => setTimeout(r, 10));
-  m._armBootSettle(s);                      // a later chunk before the settle → re-arm (deadline pushed out)
-  await new Promise((r) => setTimeout(r, 10));
+  m._armBootSettle(s);
+  t.mock.timers.tick(10);
+  m._armBootSettle(s);
+  t.mock.timers.tick(25);
   assert.deepStrictEqual(active, [], 'not yet — the boot burst has not gone quiet');
-  await new Promise((r) => setTimeout(r, 45));
+  t.mock.timers.tick(5);
   assert.strictEqual(active.length, 1, 'delivered once the output settled');
   assert.strictEqual(active[0].t, 'team-cx');
 });
@@ -18014,7 +18061,9 @@ test('create: a record replaced between probe and re-read falls back to the pid 
   // The replacement: a genuinely listening agent, on a different socket path.
   const liveSock = pathReal.join(runDirForReal(REGISTRY_DIR, 'swapped'), 'other.sock');
   const got = [];
-  const victim = new realTransport(liveSock, (msg) => { got.push(msg); });
+  let arrived;
+  const received = new Promise((resolve) => { arrived = resolve; });
+  const victim = new realTransport(liveSock, (msg) => { got.push(msg); arrived(); });
   await victim.start();
   swap = () => fsReal.writeFileSync(regPath,
     JSON.stringify({ name: 'swapped', socket: liveSock, pid: 1 }));
@@ -18024,7 +18073,7 @@ test('create: a record replaced between probe and re-read falls back to the pid 
       'a verdict about bytes that are no longer there must not decide the fate of the record that replaced them — degrade to the pid check, which says this one is live and not ours');
     assert.strictEqual(await realTransport.send(liveSock, { alive: true }), true,
       'the agent that arrived during the probe must still accept a dm');
-    await new Promise(r => setTimeout(r, 50));
+    await received;
     assert.deepStrictEqual(got, [{ alive: true }],
       'and still receive it — a stale verdict applied to a fresh record force-cleans a live agent into silence');
   } finally {
@@ -27167,4 +27216,41 @@ test('t2217: a clodent stream seat sends /clear as a user turn; conversation_res
   assert.strictEqual(s._postClearContinuation, null);
   assert.strictEqual(injected.length, 1);
   assert.match(injected[0], /carry on with t2217/);
+});
+
+test('caseConflictError: names both spellings, the existing seat in its own', () => {
+  assert.strictEqual(caseConflictError('Alice', 'alice'),
+    '"Alice" differs from the existing seat "alice" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name');
+});
+
+test('task start: a ticket-seat mint whose name differs from a saved seat only in case is refused through create, naming the sibling; the stub record is dropped and nothing is live', async () => {
+  const { root, repo } = mkGitRepo();
+  const f = mkTicketWt(repo);
+  const said = [];
+  f.m._injectText = (s, t) => { said.push(t); };
+  f.seat('lead');
+  f.persistence.upsert({ name: 'Team-hand-1' });
+  delete f.m.create;
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
+  await until(() => said.some((t) => /failed to spawn/.test(t)));
+  const refusal = said.find((t) => /failed to spawn/.test(t));
+  assert.match(refusal, /"team-hand-1" differs from the existing seat "Team-hand-1" only in upper and lower case/);
+  assert.ok(!f.upserted.includes('team-hand-1'), 'the stub record written before create is gone');
+  assert.ok(f.upserted.includes('Team-hand-1'), 'the sibling record is untouched');
+  assert.ok(!f.m.sessions.has('team-hand-1') && !f.m.sessions.has('Team-hand-1'), 'no seat is live');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('team-review: a reviewer mint whose name differs from a saved seat only in case is refused through create, naming the sibling; the stub record is dropped and nothing is live', async () => {
+  const { m, injected, persistence } = mkReview();
+  delete m.create;
+  m.sessions.set('lead', { name: 'lead', agentType: 'claude', cwd: '/proj', workspaceId: 'default' });
+  persistence.upsert({ name: 'Team-reviewer-1', archivedAt: 1 });
+  m._handleTeamReview(m.sessions.get('lead'), 'check the boot-race fix');
+  await until(() => injected.some((x) => /\[agent:team-review\] error:/.test(x)));
+  const err = injected.find((x) => /\[agent:team-review\] error:/.test(x));
+  assert.match(err, /"team-reviewer-1" differs from the existing seat "Team-reviewer-1" only in upper and lower case/);
+  assert.deepStrictEqual(persistence.list().map((r) => r.name), ['Team-reviewer-1'], 'the stub record is gone, the sibling stays');
+  assert.ok(!m.sessions.has('team-reviewer-1'), 'no reviewer is live');
 });

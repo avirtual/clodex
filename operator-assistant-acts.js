@@ -7,7 +7,7 @@ const { ticketTitle } = require('./tickets-store');
 const { fence, SEAT_VERB: SEAT } = require('./operator-assistant-replies');
 
 const ACT_VERBS = Object.freeze(['request_status', 'message_lead', SEAT, 'answer_permission']);
-const SEND_VERBS = new Set(['message_lead', SEAT]);
+const SEND_VERBS = new Set(['request_status', 'message_lead', SEAT]);
 const NOT_NAMED = 'not named';
 const NO_SEAT_SENDS = 'messages to a seat are not available here; nothing was sent';
 const NO_SEAT_VERB_RE = /unknown verb|destination is chosen by the node|unknown key: born/;
@@ -24,6 +24,7 @@ const READ_ONLY = 'read only';
 const OLDER = 'older Clodex';
 const ONE_PER_TURN = 'one per turn';
 const WAITING = 'waiting';
+const STOPPED = 'stopped';
 const ASKED_KEEP = 256;
 const sameQuestion = (a, b) => {
   const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s?.!]+$/, '');
@@ -376,6 +377,15 @@ function createActs({
     }
   }
 
+  function halted(op, refusal, unmark) {
+    return serial(() => {
+      patchClaim(op, { state: 'refused', code: 'not-dispatched' });
+      unmark();
+      if (refusal.status === OFF_REASON || refusal.status === 'job ended') return refuse(STOPPED, `${refusal.error}: stopped before it left; nothing was sent`);
+      return refuse(refusal.status, `${refusal.error}: claimed, not dispatched; nothing was sent`);
+    });
+  }
+
   const readOnly = () => refuse(READ_ONLY, 'this client has no access to that Clodex; nothing was sent');
 
   function linkOf(node) {
@@ -536,6 +546,8 @@ function createActs({
     const dispatch = typeof claimed.confirm === 'function' ? await confirmed(claimed.confirm, src) : 'ok';
     if (dispatch !== 'ok') res = { ok: false, code: dispatch };
     else {
+      const final = recheck();
+      if (final.refusal) return halted(r.op, final.refusal, () => { if (claimed.marked) asked.delete(turnKey); });
       try {
         res = await claimed.client.act(to.team, { op: r.op, verb, ...(verb === 'request_status' ? { ticket: args.ticket } : { text: payload }) });
       } catch {
@@ -679,6 +691,8 @@ function createActs({
       let res;
       if (dispatch !== 'ok') res = { ok: false, code: dispatch };
       else {
+        const final = recheck();
+        if (final.refusal) return halted(r.op, final.refusal, () => answered.delete(turnKey));
         try {
           res = await claimed.link.client.act(b.team, { op: r.op, verb, team: b.team, seat: b.seat, id: b.id, fingerprint: b.fingerprint, answer });
         } catch {
@@ -688,6 +702,8 @@ function createActs({
       const older = !!res && !res.ok && res.status === 400 && /unknown verb/.test(String(res.error || ''));
       outcome = older ? { state: 'refused', code: 'peer-malformed', older: true } : peerOutcome(res);
     } else {
+      const final = recheck();
+      if (final.refusal) return halted(r.op, final.refusal, () => answered.delete(turnKey));
       let out;
       try { out = answerPermission(b.seat, b.id, b.fingerprint, answer); } catch { out = { ok: false, error: 'the seat did not take it' }; }
       outcome = out && out.ok ? { state: 'delivered' } : { state: 'refused', code: 'seat-refused', reason: (out && typeof out.error === 'string' && out.error) || 'the seat did not take it' };
@@ -804,6 +820,8 @@ function createActs({
     let res;
     if (dispatch !== 'ok') res = { ok: false, code: dispatch };
     else {
+      const final = recheck();
+      if (final.refusal) return halted(r.op, final.refusal, () => asked.delete(turnKey));
       try {
         res = await link.client.act(to.team, { op: r.op, verb, seat: to.seat, born: to.born, text: payload });
       } catch {
@@ -878,4 +896,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, PEER_REPLACED };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, PEER_REPLACED };

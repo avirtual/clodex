@@ -536,7 +536,7 @@ test('reclaim: nothing on the port, or no source, is a silent null', async () =>
 function fakeListener(env) {
   const child = spawn(process.execPath,
     ['-e', "const s=require('net').createServer().listen(0,'127.0.0.1',()=>console.log(s.address().port));setTimeout(()=>{},6e4)"],
-    { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env } });
+    { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...env } });
   return new Promise((resolve, reject) => {
     let out = '';
     child.stdout.on('data', (d) => {

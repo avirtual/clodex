@@ -96,7 +96,7 @@ It notices ticket changes on a covered peer team by asking the peer every 5 minu
 
 `unavailable` means the peer could not be read just then: it is not connected, it did not answer in time, it refused the request, or it answered with something that is not a board. The Assistant says so; it never takes it for an empty board.
 
-When you change the peer's address (its URL, ssh host or cloud destination, or its port) or token, or delete the peer and add one again under the same label, the teams assigned on it are marked as changed. Their reads are refused until you remove them in the Members tab and assign them again, and the events still queued for them are dropped. A peer is known by the id of its row in the peer settings; deleting a row and adding one again gives it a new id. The Assistant keeps a fingerprint of each peer's address and token in its own folder, never the token itself.
+When you change the peer's address (its URL, ssh host or cloud destination, or its port) or token, or delete the peer and add one again under the same label, the teams assigned on it are marked as changed. Their reads are refused until you remove them in the Members tab and assign them again, and the events still queued for them are dropped. A peer is known by the id of its row in the peer settings; deleting a row and adding one again gives it a new id. The Assistant keeps a fingerprint of each peer's address and token in its own folder, never the token itself. Removing a peer also removes the client token stored for it.
 
 ### Records on another machine
 
@@ -235,7 +235,7 @@ Under `~/.clodex/assistant/`:
 
 | Path | What it holds |
 |---|---|
-| `config.json` | `enabled`, `acting`, `phone`, `backend`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour` |
+| `config.json` | `enabled`, `acting`, `phone`, `backend`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour`. One that exists but is not JSON is moved to `config.json.bad-<time>`, the Assistant stays off and the console shows the reason in place of "The Assistant is disabled."; the first Enable is refused with it, the next starts with default settings. One that cannot be opened is left in place, nothing is written to it, and enabling is refused with the reason until it can be read |
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger, each row with its `basis` ([Spend](#spend)) |

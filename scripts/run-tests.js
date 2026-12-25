@@ -38,6 +38,7 @@ const KILL_GRACE_MS = 5000;
 const SANDBOX_SKIP_REASON = 'seat sandbox: ps cannot start';
 const SUPERVISE_BACKSTOP_MS = 10000;
 const SUPERVISE_POLL_MS = 100;
+const SUPERVISE_PARENT_POLL_MS = 500;
 const TEST_EXTS = ['js', 'mjs', 'cjs'];
 const TEST_FILE_RE = new RegExp(`\\.test\\.(?:${TEST_EXTS.join('|')})$`);
 
@@ -108,6 +109,8 @@ function descendantPids(rootPid) {
 }
 
 function superviseRun([marker, limitMs, graceMs, ...args]) {
+  const wrapper = Number(process.env.CLODEX_TEST_WRAPPER_PID) > 0 ? Number(process.env.CLODEX_TEST_WRAPPER_PID) : null;
+  delete process.env.CLODEX_TEST_WRAPPER_PID;
   const child = spawn(process.execPath, args, { stdio: 'inherit' });
   const tree = new Set([child.pid]);
   const sweep = () => { for (const pid of descendantPids(process.pid)) tree.add(pid); };
@@ -119,12 +122,13 @@ function superviseRun([marker, limitMs, graceMs, ...args]) {
     }
     return alive;
   };
-  let timedOut = false;
-  const limit = setTimeout(() => {
-    timedOut = true;
-    fs.writeFileSync(marker, '');
+  let ending = false;
+  const endTree = (sig, done) => {
+    ending = true;
+    clearTimeout(limit);
     sweep();
-    child.kill('SIGTERM');
+    child.kill(sig);
+    signalTree(sig);
     const killAt = Date.now() + Number(graceMs);
     setInterval(() => {
       const ended = child.exitCode !== null || child.signalCode !== null;
@@ -133,12 +137,28 @@ function superviseRun([marker, limitMs, graceMs, ...args]) {
       child.kill('SIGKILL');
       if (ended) tree.delete(child.pid);
       signalTree('SIGKILL');
-      process.exit(1);
+      done();
     }, SUPERVISE_POLL_MS);
+  };
+  const limit = setTimeout(() => {
+    fs.writeFileSync(marker, '');
+    endTree('SIGTERM', () => process.exit(1));
   }, Number(limitMs));
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    process.on(sig, () => {
+      if (ending) return;
+      endTree(sig, () => { process.removeAllListeners(sig); process.kill(process.pid, sig); });
+    });
+  }
+  const parent = process.ppid;
+  setInterval(() => {
+    if (ending) return;
+    if (wrapper !== null && !isAlive(wrapper)) process.kill(0, 'SIGKILL');
+    if (process.ppid !== parent) endTree('SIGTERM', () => process.exit(1));
+  }, SUPERVISE_PARENT_POLL_MS).unref();
   child.on('error', (e) => { console.error(`run-tests: could not start node --test: ${e.message}`); process.exit(1); });
   child.on('exit', (code, signal) => {
-    if (timedOut) return;
+    if (ending) return;
     clearTimeout(limit);
     if (signal) process.kill(process.pid, signal);
     else process.exit(code);
@@ -529,7 +549,7 @@ function readLockHolder(dir, memo = {}, { kill = (holder) => process.kill(holder
 
 function createSuiteLock({
   lock, root, waitMs, holderMs, merge = false, pid = process.pid, now = () => Date.now(),
-  kill, identity = processIdentity, note, fail, expectedMs = () => null, suiteOf = () => '',
+  kill, identity = processIdentity, note, fail, expectedMs = () => null, suiteOf = () => '', orphaned = () => false,
 }) {
   const MERGE_MARKER = path.join(path.dirname(lock), '.test-digest.merge-waiting');
   const MERGE_MARKER_FRESH_MS = 3 * 60 * 1000;
@@ -717,6 +737,7 @@ function createSuiteLock({
   }
 
   function step() {
+    if (orphaned()) refuse('the process that started this run is gone (its parent pid changed); left the suite queue without taking the lock');
     for (;;) {
       const ahead = waitersAhead();
       if (!ahead.length) {
@@ -755,9 +776,11 @@ function acquireLock() {
   try { fs.mkdirSync(path.dirname(LOCK), { recursive: true }); } catch (e) {
     die(`could not create the lock directory ${path.dirname(LOCK)}: ${e.message}`);
   }
+  const parent = process.ppid;
   const suiteLock = createSuiteLock({
     lock: LOCK, root: ROOT, waitMs: LOCK_WAIT_MS, holderMs: LOCK_HOLDER_WAIT_MS,
     merge: process.env.CLODEX_TEST_LOCK_MERGE === '1', note: lockNote, fail: die, expectedMs: lastRunMs, suiteOf,
+    orphaned: () => process.ppid !== parent,
   });
   while (!suiteLock.step()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
 }
@@ -975,6 +998,7 @@ const killGraceMs = Number(process.env.CLODEX_TEST_KILL_GRACE_MS) > 0
 const timedOutMarker = path.join(tmpDir, 'timed-out');
 
 const runStart = Date.now();
+const runParent = process.ppid;
 const run = spawnSync(process.execPath, [
   __filename, SUPERVISE, timedOutMarker, String(runTimeoutMs), String(killGraceMs),
   '--test',
@@ -1185,7 +1209,7 @@ if (retime && timed.length) {
   const files = junitEntries;
   const deadline = runStart + runTimeoutMs;
   sample.forEach((o, i) => {
-    if (Date.now() >= deadline) { expired.push(o); return; }
+    if (Date.now() >= deadline || process.ppid !== runParent) { expired.push(o); return; }
     const { alone, why } = retimeAlone(o, i, files, deadline);
     if (why) untimed.push({ o, why });
     else if (alone <= slowLimit) load.push({ o, alone });

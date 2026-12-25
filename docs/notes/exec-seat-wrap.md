@@ -21,3 +21,8 @@ root) fails with `Operation not permitted` (spawnSync reports EPERM, a shell exi
 under the wrapper through `test/lib/seat-sandbox.js`, which needs both `SEAT_SANDBOX_ENV` (set by the wrapping runner
 on its child) and a failed probe; `SANDBOX_SKIP_REASON` is the one reason string such a skip carries, and a full run
 never accepts it (docs/tests.md).
+
+The wrap command must exec its argument in place and keep the pid namespace: the suite lock's `orphaned`, the re-exec'd
+`clodex-run-tests` parent poll and the supervisor's `kill(CLODEX_TEST_WRAPPER_PID, 0)` all take the wrapped child's
+parent to be the wrapper and its pids to be the wrapper's. A forking or pid-unsharing wrap either hides a SIGKILLed
+wrapper or ends every run at the first poll.

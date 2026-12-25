@@ -38,7 +38,7 @@ async function mk({ host = os.hostname(), hostId = OWN_ID } = {}) {
   assert.ok(key.file.startsWith(`${repo}${path.sep}`), key.file);
   const run = (args = [], cwd = repo) => {
     const before = treeOf(base);
-    const r = spawnSync(process.execPath, [SCRIPT, ...args], { timeout: 30000, killSignal: 'SIGKILL', cwd, encoding: 'utf8', env: { ...process.env, CLODEX_HOME: home } });
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { timeout: 30000, killSignal: 'SIGKILL', cwd, encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: home } });
     assert.deepStrictEqual(treeOf(base), before, 'the check writes nothing');
     assert.strictEqual(r.stderr, '');
     return { code: r.status, out: r.stdout };

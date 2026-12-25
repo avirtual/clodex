@@ -136,7 +136,7 @@ test('t679: a plugin template\'s appendPromptFiles reach create() ALONGSIDE its 
       sessions: new Map(),
       create: async (...args) => { calls.push(args); return { name: args[0] }; },
     },
-    persistence: { get: () => null, setStripLevel: () => {} },
+    persistence: { list: () => [], get: () => null, setStripLevel: () => {} },
     agentDefaults: { getDefaultDeny: () => [], getStrip: () => 0 },
     workspaceOfSender: () => 'ws-1',
   };

@@ -286,3 +286,19 @@ test('suite queue: the runner itself refuses a wedged holder at its own per-hold
     assert.strictEqual(res.status, 1);
   } finally { box.done(); }
 });
+
+test('suite queue: a waiter whose starter is gone leaves the queue on its next look and never takes the lock', () => {
+  const box = mkBox();
+  try {
+    box.hold(100);
+    let gone = false;
+    const w = box.run(201, { orphaned: () => gone });
+    assert.strictEqual(w.step(), false);
+    assert.ok(fs.existsSync(box.queue) && fs.readdirSync(box.queue).length === 1, 'ENTER: the waiter holds a place in the queue');
+    box.hold(null);
+    gone = true;
+    assert.strictEqual(w.refusal(), 'the process that started this run is gone (its parent pid changed); left the suite queue without taking the lock');
+    assert.strictEqual(box.holder(), null, 'the free lock was left alone');
+    assert.ok(!fs.existsSync(box.queue), 'and the place was given up');
+  } finally { box.done(); }
+});

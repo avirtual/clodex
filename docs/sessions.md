@@ -41,6 +41,24 @@ seat that already carries one of those names still restores (`create`
 lets a persisted record through), renames away, and is served by the
 per-session peer routes; `.claims` stays refused everywhere.
 
+**Names that differ only in case.** A seat's folders are keyed by its name,
+and macOS and Windows volumes fold case, so `Alice` beside `alice` shares one
+`sessions/<seat>/` and deleting either erases the other's memory and messages.
+`nameConflict` (session-manager.js) is the one check: given the live names and
+the saved records it returns the holder of a name — an exact match first, else
+one that differs only in case — in that holder's own spelling, and
+`caseConflictError` is the one refusal sentence. Every path that mints a NEW
+name runs it: `create` on every call with `mint` true (the ticket loop's seat
+and reviewer mints, `[agent:spawn]`, deploy-fix, the peer front door — see
+`test/create-mint-census.test.js`), `spawnFromParams`, `[agent:spawn]`
+(`_validateSeatName`) and `rename` (to). The loop mints write a stub record
+under the new name before `create`, so the check drops the name's own record
+and is keyed on `mint`, not on the record's absence; with `mint` false `create`
+runs it only for a name not yet in persistence, so a restore, unarchive, restart
+or move is never refused, and two records that already differ only in case both
+restore (`test/session-manager.test.js`). A case-only rename of a seat's own
+name is refused like a same-name rename.
+
 `create()` builds argv per type:
 
 - **claude** — `mergeClaudeSystemPrompt` (argv-merge.js) merges the append
@@ -1060,7 +1078,12 @@ them too early; the `initStores` return is the list. JSON stores under
 userData, derived by
 `grep -n "path.join(userDataPath, '" stores.js`: sessions, workspaces,
 agent-defaults, ui-settings, reminders, notifications, env-scopes, plus
-migration-only prompts.json and templates.json. Three markdown libraries
+migration-only prompts.json and templates.json. Every one that is rewritten from its own read, and
+`accounts.json` and `wire-totals.json` outside this module, reads through
+store-json.js's `readStoreJson`: a file that exists but does not parse or has
+the wrong shape is moved aside as `<file>.corrupt-<time>` and logged once; a
+file that cannot be opened is left where it is and every save to it is refused
+and logged once until it reads again; only a missing file starts empty. Three markdown libraries
 under `~/.clodex/` (prompt/agent/skill libraries — `execLibrary` and `mcpLibrary`
 (`library/mcp/<name>.json`, 0600) are the fourth and fifth library objects but
 are JSON, not markdown).

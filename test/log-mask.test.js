@@ -278,15 +278,30 @@ test('every bare-token pattern has an adversarial timing pin', () => {
   assert.deepStrictEqual(BARE_TOKEN_PATTERNS.map((p) => p.name).sort(), Object.keys(BARE_ADVERSARIAL).sort());
 });
 
+const BARE_BASELINE_UNIT = 'lorem ipsum dolor sit amet, ';
+const BARE_MAX_RATIO = 10;
+const filled64k = (unit) => unit.repeat(Math.ceil(65536 / unit.length)).slice(0, 65536);
+const cpuMicros = (input) => {
+  const started = process.cpuUsage();
+  maskBareTokens(input);
+  const { user, system } = process.cpuUsage(started);
+  return user + system;
+};
+
 for (const [name, units] of Object.entries(BARE_ADVERSARIAL)) {
-  test(`maskBareTokens: a 64 KB adversarial ${name} input finishes under 50 ms`, () => {
-    maskBareTokens('warm');
+  test(`maskBareTokens: a 64 KB adversarial ${name} input costs under ${BARE_MAX_RATIO}x plain text`, () => {
+    const plain = filled64k(BARE_BASELINE_UNIT);
+    maskBareTokens(plain);
     for (const unit of units) {
-      const input = unit.repeat(Math.ceil(65536 / unit.length)).slice(0, 65536);
-      const started = process.hrtime.bigint();
-      maskBareTokens(input);
-      const ms = Number(process.hrtime.bigint() - started) / 1e6;
-      assert.ok(ms < 50, `${name} on ${JSON.stringify(unit)} x 64 KB took ${ms.toFixed(1)} ms`);
+      const input = filled64k(unit);
+      let baseline = 0;
+      let adversarial = 0;
+      for (let i = 0; i < 10; i++) {
+        baseline += cpuMicros(plain);
+        adversarial += cpuMicros(input);
+      }
+      assert.ok(adversarial < BARE_MAX_RATIO * baseline,
+        `${name} on ${JSON.stringify(unit)} x 64 KB took ${adversarial} us of CPU against ${baseline} us for plain text`);
     }
   });
 }

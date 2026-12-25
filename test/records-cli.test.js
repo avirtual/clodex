@@ -124,15 +124,15 @@ test('check on the 4.5 fixture prints the pinned text and exits 0; a rejected fi
 
 test('the binary exits by the same rule: 0 clean, 1 on a reject', () => {
   const root = fixtureRoot();
-  const ok = spawnSync(process.execPath, [SCRIPT, 'check', 'avh'], { timeout: 30000, killSignal: 'SIGKILL', env: { ...process.env, CLODEX_HOME: root }, encoding: 'utf8' });
+  const ok = spawnSync(process.execPath, [SCRIPT, 'check', 'avh'], { timeout: 30000, killSignal: 'SIGKILL', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: root }, encoding: 'utf8' });
   assert.strictEqual(ok.status, 2, 'ENTER: CLODEX_HOME without memory/ has no scope');
   fs.renameSync(path.join(root, 'avh'), path.join(root, 'keep'));
   fs.mkdirSync(path.join(root, 'memory'));
   fs.renameSync(path.join(root, 'keep'), path.join(root, 'memory', 'avh'));
-  const clean = spawnSync(process.execPath, [SCRIPT, 'check', 'avh'], { timeout: 30000, killSignal: 'SIGKILL', env: { ...process.env, CLODEX_HOME: root }, encoding: 'utf8' });
+  const clean = spawnSync(process.execPath, [SCRIPT, 'check', 'avh'], { timeout: 30000, killSignal: 'SIGKILL', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: root }, encoding: 'utf8' });
   assert.deepStrictEqual([clean.status, clean.stdout], [0, CHECK]);
   writeScope(path.join(root, 'memory'), 'avh', { 'avh-20261203-xxxx': 'id: nonsense\n' });
-  const dirty = spawnSync(process.execPath, [SCRIPT, 'check', 'avh'], { timeout: 30000, killSignal: 'SIGKILL', env: { ...process.env, CLODEX_HOME: root }, encoding: 'utf8' });
+  const dirty = spawnSync(process.execPath, [SCRIPT, 'check', 'avh'], { timeout: 30000, killSignal: 'SIGKILL', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: root }, encoding: 'utf8' });
   assert.strictEqual(dirty.status, 1);
   assert.match(dirty.stdout, /^ {2}avh\/records\/avh-20261203-xxxx\.md no-clauses: /m);
 });

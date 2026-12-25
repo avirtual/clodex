@@ -70,26 +70,24 @@
 - Dropping launch from `sanitizeRebootNotice` makes every notice look legacy, so the requesting launch delivers its own reboot notice.
 - The 80 and 400 bounds in `sanitizeSpeakRate` duplicate speaker.js on purpose; changing one side owes the other.
 
-## Shared primitives: the factory and the unreadable-file refusal — initStores … refuseUnreadable
+## Shared primitives: the factory — initStores … initStores
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `initStores` | the factory: derives every path from its userDataPath and registryDir arguments, runs migrations and seeders, returns the store set | every file below; closure sets unreadableLogged, quarantinedFiles, launchBakTaken | readStoreJson, migratePromptsJson, seedLibraryDefaults, seedEnvDefaults | stores.test.js engine-registry-dir-seam.test.js env-defaults-seed.test.js |
-| `readStoreJson` | reads one JSON store as absent, ok with a value, quarantined (unparseable, moved to a .corrupt- sibling) or unreadable | quarantinedFiles, unreadableLogged, the file's .corrupt- sibling | none (fs directly) | unpinned |
-| `refuseUnreadable` | throws the refusing-to-save error a store raises instead of writing over a file it could not read | none | none | unpinned |
+| `initStores` | the factory: derives every path from its userDataPath and registryDir arguments, runs migrations and seeders, returns the store set | every file below; closure sets quarantinedFiles, launchBakTaken | store-json.createStoreJson, migratePromptsJson, seedLibraryDefaults, seedEnvDefaults | stores.test.js engine-registry-dir-seam.test.js env-defaults-seed.test.js |
 
 ### Invariants
 - Every store path is derived inside `initStores` from its arguments, never from app.getPath, which is what makes the paths post-whenReady by construction.
 - The return object of `initStores` is the list of stores: persistence, templates, workspaces, promptLibrary, agentDefaults, agentLibrary, skillLibrary, execLibrary, reminders, misfires, notifications, uiSettings, envScopes, envDefaults, setupMarker, skillsSeen, plus renameWorkspaceScope.
-- `readStoreJson` separates a read error from a parse error: an unparseable file is moved aside and reads as quarantined, while a file that cannot be read or moved reads as unreadable and is never written.
-- Every JSON store under userDataPath that is rewritten from its own read (sessions.json, workspaces.json, ui-settings.json, env-scopes.json, agent-defaults.json, reminders.json, notifications.json, skills-seen.json) loads through `readStoreJson` and carries the t1329 refusal.
+- `initStores` takes `readStoreJson`, `quarantine` and `refuseUnreadable` from store-json.js (`createStoreJson`), the one reader accounts.js and the wire-totals persist pair also use: an unparseable or wrong-shaped file is moved aside and reads as quarantined, while a file that cannot be read or moved reads as unreadable and is never written.
+- Every JSON store `initStores` builds under userDataPath that is rewritten from its own read (sessions.json, workspaces.json, ui-settings.json, env-scopes.json, agent-defaults.json, reminders.json, notifications.json, skills-seen.json) loads through `readStoreJson` and carries the t1329 refusal.
 - `initStores` touches disk on every call, because the one-shot migrations and both seeders run at construction.
 
 ### Hazards
 - A store built in `initStores` but left out of its return object falls off the list, and nothing that enumerates stores will see it.
 - Calling `initStores` before whenReady with an app.getPath argument reintroduces the pre-ready path read the factory exists to avoid.
 - A new store file belongs under userDataPath or under the registryDir root, where clodex-paths.js is the authority; a file under a run/<name>/ dir is wiped on respawn, and `initStores` has no path local for one.
-- A new JSON store that parses with a bare try-and-default instead of `readStoreJson` will save its empty default over a file it merely could not read.
+- A new JSON store in `initStores` that parses with a bare try-and-default instead of `readStoreJson` will save its empty default over a file it merely could not read.
 
 ## sessions.json (persistence) — _load … markDigested
 

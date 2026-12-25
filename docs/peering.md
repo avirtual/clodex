@@ -125,7 +125,10 @@ per-peer `sessions` array and the single get keeps it), `GET /api/teams` +
 get is the manifest plus live `activity`), `GET /api/sessions/:name/describe`
 (docs/sessions.md; its `activity` may carry `turnsPartial`/`turnsSkipped` or
 `turnsError`, which a peer on an earlier release ignores), `GET /api/tickets` +
-`/api/tickets/:id` (every team's board, each row tagged with its `team`;
+`/api/tickets/:id` (every board read once, each row tagged with the team that
+filed it — a root two teams share is one board whose rows carry their own
+`team` stamp, so remote-wiring.js `ticketRows` keeps that stamp and labels an
+unstamped row with the root's sole team, and `null` on a shared root or when the stamp names a team rooted elsewhere;
 `?team=NAME` and `?state=open|done|cancelled|all` narrow it, default `all`, any
 other state is a 400; `&view=board` answers the board cut of the op protocol — open rows, the newest closed ones, `total` and `truncated`, bounded by bytes (remote.js `boardAnswer`) — a ticket id is unique per team, so a bare id that exists
 on two boards answers 400 `{error:'ambiguous ticket id', candidates}` and
@@ -163,8 +166,12 @@ existence is consulted, so a missing path outside the roots is `outside`, never
 this server read only the seat's resolved cwd, `<REGISTRY_DIR>/spill/<seat>/`,
 `<REGISTRY_DIR>/messages/<seat>/` and the project's
 `<REGISTRY_DIR>/projects/<leaf>-<hash>/tasks/`, checked on the real path so a
-symlink inside cwd cannot escape; the `filed` cap string advertises all of
-this),
+symlink inside cwd cannot escape, and never a node credential file — the
+read-deny list credential-sandbox.js `nodeSecretReadDeny` builds for seats
+(`remote.env`, the sandbox token files, client tokens, the assistant's `op-tokens.json`, account credentials), matched without regard to case
+is `outside` by requested and by resolved path whatever the seat's cwd, so a
+seat whose cwd is the home folder does not expose them; the `filed` cap
+string advertises all of this),
 `POST /api/sessions/:name/dm` (operator message — the session is named by the
 PATH; a `name` key in the body is ignored; body `{text, images?}` with
 `images: [{mediaType, data}]`, at most 5, `image/png|jpeg|gif|webp`, base64

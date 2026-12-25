@@ -84,20 +84,30 @@ class WireTelemetry {
     // the wire's sessionTotals are per-app-launch; wirescope's poll payload
     // carried PERSISTED session-lifetime totals. `persist` ({read, write})
     // stores lifetime = base + launch-ledger per session_id so the bar's
-    // cost survives restarts without wirescope. base is loaded once here;
+    // cost survives restarts without wirescope.
     // seedLifetime() imports wirescope's history while it still exists.
     this._persist = persist;
     this._lifetimeBase = new Map(); // sessionId -> { cost, requests, turns, refusals, ts }
     this._dropped = new Map();
     this._saveTimer = null;
-    if (persist) {
-      try {
-        const saved = persist.read();
-        if (saved && saved.sessions) {
-          for (const [sid, v] of Object.entries(saved.sessions)) this._lifetimeBase.set(sid, v);
-        }
-      } catch { /* a corrupt totals file costs continuity, not the wire */ }
+    this._persistUnreadable = false;
+    if (persist) this._persistUnreadable = !this._reloadBase();
+  }
+
+  _reloadBase() {
+    let saved;
+    try { saved = this._persist.read(); } catch { return false; }
+    const sessions = (saved && saved.sessions && typeof saved.sessions === 'object') ? saved.sessions : {};
+    for (const [sid, v] of Object.entries(sessions)) {
+      if (this._lifetimeBase.has(sid)) continue;
+      this._lifetimeBase.set(sid, v);
+      const d = this._dropped.get(sid);
+      if (!d) continue;
+      const folded = { ...d };
+      for (const k of Object.keys(v)) if (k !== 'ts' && typeof v[k] === 'number') folded[k] = Math.round(((folded[k] || 0) + v[k]) * 1e6) / 1e6;
+      this._dropped.set(sid, folded);
     }
+    return true;
   }
 
   // base + per-launch ledger, field-wise; null only when BOTH sides are
@@ -122,6 +132,8 @@ class WireTelemetry {
       cacheReadTokens: add(b && b.cacheReadTokens, t.cache_read_tokens),
       cacheWriteTokens: add(b && b.cacheWriteTokens, t.cache_write_tokens),
       unpricedRequests: ((b && b.unpricedRequests) || 0) + (t.unpriced_requests || 0),
+      ...((b && b.partialRequests) || t.partial_requests
+        ? { partialRequests: ((b && b.partialRequests) || 0) + (t.partial_requests || 0) } : {}),
     };
   }
 
@@ -132,6 +144,10 @@ class WireTelemetry {
   }
 
   _save() {
+    if (this._persistUnreadable) {
+      if (!this._reloadBase()) return;
+      this._persistUnreadable = false;
+    }
     try {
       const sessions = {};
       // Dormant sessions keep their last persisted value; live ones overwrite.
@@ -181,6 +197,19 @@ class WireTelemetry {
       } catch { /* hold degrades alone */ }
     }
     return { hold, pingable };
+  }
+
+  notePing({ sessionId, sessionTotals }) {
+    try {
+      let held = false;
+      for (const a of this._agents.values()) {
+        if (a.sessionId !== sessionId) continue;
+        a.totals = sessionTotals;
+        held = true;
+      }
+      if (!held) this._dropped.set(sessionId, { ...this._lifetime({ sessionId, totals: sessionTotals }), ts: Date.now() });
+      this._scheduleSave();
+    } catch {}
   }
 
   // Wire listener body. Never throws.

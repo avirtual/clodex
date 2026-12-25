@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const grammar = require('./grammar');
 const { createClient, OP_DEADLINE_MS } = require('./client');
-const { createScheduler, attachBudget, isRestricted, WAIT_MAX_MS, DOWNLOAD_OP_MS, ATTACH_MIN, ATTACH_MAX } = require('./scheduler');
+const { createScheduler, attachBudget, isRestricted, foundDamaged, WAIT_MAX_MS, DOWNLOAD_OP_MS, ATTACH_MIN, ATTACH_MAX } = require('./scheduler');
 const replies = require('./replies');
 const subagentPolicy = require('./subagent');
 const mcpTool = require('./mcp-tool');
@@ -197,9 +197,15 @@ function activate(host) {
   const policyFor = (service) => {
     const d = denylist();
     const p = grammar.profileOf(service);
-    return { global: d.global, service: Array.isArray(d.services[p]) ? d.services[p] : [] };
+    const list = { global: d.global, service: Array.isArray(d.services[p]) ? d.services[p] : [] };
+    return foundDamaged(host.storage.get(), host.storage.damaged) ? { ...list, all: true } : list;
   };
-  const restrictedFor = (service) => isRestricted(host.storage.get(), service);
+  const restrictedFor = (service) => isRestricted(host.storage.get(), service, host.storage.damaged);
+  const saveByOperator = (data) => {
+    const damaged = host.storage.damaged;
+    if (damaged) data.damageCleared = damaged;
+    host.storage.set(data);
+  };
   const restrictedNoticed = new Set();
   const onRestricted = ({ seat, service, action }) => {
     const p = grammar.profileOf(service);
@@ -401,7 +407,7 @@ function activate(host) {
     else if (v.patterns.length) d.services[scope] = v.patterns;
     else delete d.services[scope];
     data.denylist = d;
-    host.storage.set(data);
+    saveByOperator(data);
     if (client.state() === 'running') {
       const names = [...live.keys()].filter((n) => scope === 'global' || grammar.profileOf(n) === scope);
       await Promise.all(names.filter((n) => live.get(n).state !== 'closed')
@@ -420,7 +426,7 @@ function activate(host) {
     if (req.on) restricted[service] = true;
     else delete restricted[service];
     data.restricted = restricted;
-    host.storage.set(data);
+    saveByOperator(data);
     if (client.state() === 'running') {
       const names = [...live.keys()].filter((n) => grammar.profileOf(n) === service && live.get(n).state !== 'closed');
       await Promise.all(names.map((n) => client.request('policy', { policy: policyFor(n), restricted: req.on }, { service: n }).catch(() => null)));
@@ -455,7 +461,7 @@ function activate(host) {
     else if (clear) delete attach.seats[seat];
     else attach.seats[seat] = tokens;
     data.attach = attach;
-    host.storage.set(data);
+    saveByOperator(data);
     return { ok: true, ...(seat != null ? { seat } : {}), tokens };
   });
   host.ipc.handle('downloads.dir', () => {

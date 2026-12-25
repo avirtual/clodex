@@ -64,6 +64,17 @@ blocks a release.
 - Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
 - Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
 - **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
+- Sessions: a new seat whose name differs from an existing one only in upper and lower case is refused; on macOS both used one folder, and deleting one erased the other's memory and messages.
+- Cost: replies that are not streamed, streams cut before their end and keep-warm pings are now counted; before, each was booked as zero.
+- Reviews: a verdict now counts only for the commit and the round its reviewer was given. An ACCEPT that arrived after a reject could merge a newer commit nobody had reviewed.
+- Assistant: removing a peer now also removes the token the Assistant had stored for it.
+- Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
+- Operator clients: a client token now reads only the tickets of the team it is scoped to, also when two teams share a folder, and the seat-files read never returns a node's token file.
+- Stores: an accounts, cost or settings file that cannot be read is now moved aside or left untouched, and never overwritten. Before, adding an account or saving a cost could erase everything in a damaged file.
+- Assistant: a damaged settings or thread file is now moved aside and reported. Before, the Assistant switched itself off without a reason and switching it on erased its settings, and a damaged thread failed on every message.
+- clodexctl: `--ctx NAME` now chooses the node even when `CLODEX_URL` is set in the environment; before, the variable won and the command went to that node.
+- Operator assistant: switching acting off or pressing Stop now also halts a send or a permission answer that was in its final check, and a turn that has received a lead's reply sends nothing further.
+- Tests: a seat's own test run now uses the same runtime as the merge test, so a test cannot pass for the hand and hang the merge. A test run's child processes now end when the run is stopped.
 - Tests: a sandboxed seat's own test run now names the tests it cannot run inside its sandbox, and such a run is never taken for a full run.
 
 ## 5.285.0 — 2026-12-24

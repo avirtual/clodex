@@ -146,6 +146,45 @@ test('the suite runs in the TICKET WORKTREE and holds the ROOT checkout lock', a
     'ELECTRON_RUN_AS_NODE must ride the spawn, or under the Electron host the runner is never node at all');
 });
 
+test('the loop\'s run and a seat\'s own run start the runner on the same binary with the same runtime flag', async () => {
+  const PROBE = 'const fs = require("fs");\n'
+    + 'fs.writeFileSync(process.env.T3165_PROBE, JSON.stringify({ execPath: process.execPath, asNode: process.env.ELECTRON_RUN_AS_NODE || null }));\n'
+    + 'console.log("TOTALS: 1 pass, 0 fail, 1 tests");\n';
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo, suite: 'green' });
+  fsReal.writeFileSync(pathReal.join(repo.dir, 'wt', 'scripts', 'run-tests.js'), PROBE);
+  const loopProbe = pathReal.join(repo.dir, 'loop-probe.json');
+  process.env.T3165_PROBE = loopProbe;
+  try {
+    f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+    await f.m._runTicketLoop(f.team, 't1');
+    await new Promise((r) => setImmediate(r));
+  } finally { delete process.env.T3165_PROBE; }
+  assert.ok(fsReal.existsSync(loopProbe), 'ENTER: the loop\'s runner ran and wrote its probe');
+  const loop = JSON.parse(fsReal.readFileSync(loopProbe, 'utf8'));
+  assert.strictEqual(loop.asNode, '1', 'ENTER: the loop sets the flag to the literal the seat side is compared against');
+
+  const seatRoot = fsReal.realpathSync(mkTmpRoot('seat-run-'));
+  try {
+    fsReal.mkdirSync(pathReal.join(seatRoot, 'scripts'));
+    fsReal.writeFileSync(pathReal.join(seatRoot, 'scripts', 'run-tests.js'), PROBE);
+    const seatProbe = pathReal.join(seatRoot, 'seat-probe.json');
+    const env = {
+      ...process.env, ELECTRON_RUN_AS_NODE: 'true', HOME: seatRoot, CLODEX_HOME: pathReal.join(seatRoot, '.clodex'),
+      CLODEX_NODE: process.execPath, T3165_PROBE: seatProbe,
+    };
+    for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC' || k === 'NODE_TEST_CONTEXT') delete env[k];
+    const r = require('node:child_process').spawnSync(process.execPath, [pathReal.join(__dirname, '..', 'scripts', 'clodex-run-tests.js')], {
+      cwd: seatRoot, input: '{"scope":"full"}', env, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL',
+    });
+    assert.ok(fsReal.existsSync(seatProbe), `ENTER: the seat's runner ran and wrote its probe: ${r.stderr}`);
+    const seat = JSON.parse(fsReal.readFileSync(seatProbe, 'utf8'));
+    assert.deepStrictEqual([seat.execPath, seat.asNode], [loop.execPath, loop.asNode],
+      'the seat\'s run must start the runner exactly as the loop\'s does, ELECTRON_RUN_AS_NODE set to 1 by the bin, not the `true` it inherited; the execPath half is one binary on both sides here and is pinned by the shim case in test/clodex-run-tests-bin.test.js');
+  } finally { fsReal.rmSync(seatRoot, { recursive: true, force: true }); }
+});
+
 test('the worktree gets a node_modules link, or the whole suite is a false red', async () => {
   // A git worktree has no node_modules and nothing installs one. Measured in a
   // bare worktree: the 7 files requiring electron/node-pty/ws fail

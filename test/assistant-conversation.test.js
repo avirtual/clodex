@@ -603,15 +603,26 @@ test('a second runJob on a proc whose job is running returns busy and leaves the
   assert.strictEqual(seen.same, true);
 });
 
-test('a corrupt topic file fails runJob, after which no job runs on the proc and its token is refused', async () => {
+test('an unreadable topic file fails runJob, after which no job runs on the proc and its token is refused', async () => {
   const { home, conv, tools, calls } = toolRig();
-  fs.mkdirSync(path.join(home, 'topics'), { recursive: true });
-  fs.writeFileSync(path.join(home, 'topics', 'a.json'), '{ not json');
+  fs.mkdirSync(path.join(home, 'topics', 'a.json'), { recursive: true });
   const job = conv.newJob('operator', 'a');
-  await assert.rejects(conv.runJob(job, 'one', []), SyntaxError);
+  await assert.rejects(conv.runJob(job, 'one', []), { code: 'EISDIR' });
   assert.strictEqual(conv.jobOf('desk').state, 'ended');
   assert.deepStrictEqual(await tools.handle(job.token, { tool: 'records', args: { scope: 'a' } }), { ok: false, status: 'job ended', error: 'records refused (job ended): this job has ended. The data was NOT read.' });
   assert.deepStrictEqual(calls, []);
+});
+
+test('a corrupt topic file is moved aside with its bytes and runJob runs the thread fresh', async () => {
+  const { home, conv } = toolRig();
+  fs.mkdirSync(path.join(home, 'topics'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'topics', 'a.json'), '{ not json');
+  const r = await conv.runJob(conv.newJob('operator', 'a'), 'one', []);
+  assert.deepStrictEqual([r.outcome, r.text, conv.jobOf('desk').state], ['answer', 'The answer.', 'ended']);
+  const moved = fs.readdirSync(path.join(home, 'topics')).filter((n) => n.startsWith('a.json.bad-'));
+  assert.strictEqual(moved.length, 1);
+  assert.strictEqual(fs.readFileSync(path.join(home, 'topics', moved[0]), 'utf8'), '{ not json');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'topics', 'a.json'), 'utf8')).scope, 'a');
 });
 
 test('a bare /challenge is refused with the needs-words line', async () => {

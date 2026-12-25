@@ -116,6 +116,7 @@ function compile(patterns) {
 
 function compilePolicy(policy) {
   const p = policy && typeof policy === 'object' ? policy : {};
+  if (p.all === true) return (url) => (urlOf(url) ? { pattern: '*', list: 'global' } : null);
   const lists = [['service', rulesOf(p.service)], ['global', rulesOf(p.global)]];
   return (url) => {
     const u = urlOf(url);

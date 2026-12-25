@@ -134,7 +134,7 @@ const actJob = (team, over = {}) => ({ id: 'j1', kind: 'operator', state: 'runni
 test('two teams with the same ticket id stay apart in claims: the source key is part of the operation', async () => {
   const { acts, delivered } = actsRig();
   const a = await acts.run({ job: actJob('a'), generation: 1, verb: 'request_status', args: { ticket: 't1' } });
-  const b = await acts.run({ job: actJob('b'), generation: 1, verb: 'request_status', args: { ticket: 't1' } });
+  const b = await acts.run({ job: actJob('b', { thread: 'tb' }), generation: 1, verb: 'request_status', args: { ticket: 't1' } });
   assert.deepStrictEqual([a.status, b.status, delivered], ['delivered', 'delivered', ['a-lead', 'b-lead']]);
   assert.deepStrictEqual(acts.claims().map((c) => c.to.source), [key('a@1'), key('b@1')]);
   assert.notStrictEqual(acts.claims()[0].op, acts.claims()[1].op);

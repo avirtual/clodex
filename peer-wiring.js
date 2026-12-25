@@ -75,7 +75,18 @@ function createPeerWiring(deps) {
     persistWebWindows = false,
     getBoxOffer, getOfferFacts, offerDirectory,
     getSuiteEngine,
+    peerTokenStore,
   } = deps;
+
+  function forgetPeerToken(id) {
+    if (!peerTokenStore) return;
+    const store = getUiSettings();
+    const peers = store.get().peers || [];
+    if (store._unreadable || peers.some((p) => p && p.id === id)) return;
+    let done = false;
+    try { done = peerTokenStore.clearToken(id).ok === true; } catch { done = false; }
+    if (!done) log.warn('peer', `the Assistant's stored token for removed peer ${id} could not be removed`);
+  }
 
   // Last-logged online state per peer id — the ops log records online/offline
   // TRANSITIONS, not every (bursty) peer-state event.
@@ -605,7 +616,7 @@ function createPeerWiring(deps) {
 
   return {
     forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
-    syncPeerManager, resolvePeerUrls, openPeerWeb, closePeerWeb,
+    syncPeerManager, forgetPeerToken, resolvePeerUrls, openPeerWeb, closePeerWeb,
     suiteClaimStatus: () => suiteClaimRows({ getBoxOffer, getSuiteEngine, getPeerManager }),
     // App shutdown. The companion forwards are ssh/vendor CHILD processes with
     // no persistence record behind them, so a quit that skipped this would

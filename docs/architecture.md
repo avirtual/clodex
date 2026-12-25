@@ -1365,6 +1365,17 @@ accept teardown removes.
   confined to a directory Clodex owns. Positive because a charset regex is not
   containment: `.` and `..` pass `/^[a-zA-Z0-9._-]{1,64}$/`. Pure leaf, no I/O.
 - **fs-util.js** — filesystem primitives (ensureDir etc.).
+- **store-json.js** — `createStoreJson({fs, log})`: the reader for the stores
+  listed here (`readStoreJson(file, isShape)`,
+  `quarantine`, `refuseUnreadable`). The rule: a file that exists but does not
+  parse or fails its shape predicate is moved to a dated `.corrupt-` sibling and
+  logged once; a file that cannot be opened (a permission error) is left in
+  place, reads as `unreadable`, and every save to it is refused and logged once
+  until it reads again; only a missing file is an empty store. Used by
+  stores.js (sessions, workspaces, agent-defaults, ui-settings, reminders,
+  notifications, env-scopes, skills-seen), accounts.js (`accounts.json`) and
+  session-manager's `_wireTotalsPersist` (`wire-totals.json`). Pinned by
+  `test/store-damaged-files.test.js`.
 - **file-touch.js** — recently-touched-file tracking. Pure leaf.
 - **comment-census.js** — `countCommentLines(src)`, a tokenizer over strings,
   template literals (nested `${}` frames) and regex literals; a line counts if any

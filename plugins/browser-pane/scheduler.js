@@ -86,7 +86,12 @@ const HELD_OK = new Set(['wait', 'release']);
 const heldOk = (s, sub) => HELD_OK.has(sub) || (sub === 'close' && s.reason !== 'takeover');
 const RESTRICTED_OK = new Set(['open', 'read', 'inspect', 'scroll', 'wait', 'screenshot', 'back', 'forward', 'download', 'services', 'note', 'release', 'close', 'click']);
 
-function isRestricted(data, service) {
+function foundDamaged(data, damaged) {
+  return !!damaged && !(data && data.damageCleared === damaged);
+}
+
+function isRestricted(data, service, damaged) {
+  if (foundDamaged(data, damaged)) return true;
   const r = data && typeof data === 'object' && data.restricted && typeof data.restricted === 'object' ? data.restricted : {};
   return Object.hasOwn(r, profileOf(service)) && r[profileOf(service)] === true;
 }
@@ -552,7 +557,7 @@ function createScheduler({
       return;
     }
     const sib = heldSibling(service, job.cmd.sub) || (job.cmd.net != null && netSibling(service));
-    const barred = isRestricted(storage.get(), service) && restrictedAction(job.cmd);
+    const barred = isRestricted(storage.get(), service, storage.damaged) && restrictedAction(job.cmd);
     if (s.state === 'held' && (!heldOk(s, job.cmd.sub) || job.cmd.net != null)) p = Promise.reject(new Error(replies.TEXT.held(service, s.reason)));
     else if (barred) p = Promise.reject(restrictedError(job.handle, service, barred));
     else if (sib) p = Promise.reject(new Error(replies.TEXT.held(sib[0], sib[1].reason)));
@@ -593,7 +598,7 @@ function createScheduler({
   function servicesLine() {
     const data = storage.get() || {};
     const tabsOf = (p) => [...services.keys()].filter((n) => tabOf(n) && profileOf(n) === p && mirror && mirror.get(n) && mirror.get(n) !== 'closed').map((n) => ({ tab: tabOf(n), state: mirror.get(n), openedBy: svcState(n).openedBy || null }));
-    return replies.servicesReply((data && data.services) || {}, mirror, (name) => (services.get(name) || {}).url || '', tabsOf, (name) => isRestricted(data, name));
+    return replies.servicesReply((data && data.services) || {}, mirror, (name) => (services.get(name) || {}).url || '', tabsOf, (name) => isRestricted(data, name, storage.damaged));
   }
 
   function dropSeat(s, seat) {
@@ -656,7 +661,7 @@ function createScheduler({
       handle.inject(replies.errorReply(replies.TEXT.held(service, s.reason)));
       return;
     }
-    const barred = isRestricted(storage.get(), service) && restrictedAction(cmd);
+    const barred = isRestricted(storage.get(), service, storage.damaged) && restrictedAction(cmd);
     if (barred) {
       handle.inject(replies.errorReply(restrictedError(handle, service, barred).message));
       return;
@@ -741,4 +746,4 @@ function createScheduler({
   };
 }
 
-module.exports = { createScheduler, storedLogin, attachBudget, isRestricted, RESTRICTED_OK, NO_SERVICE, WAIT_MAX_MS, DOWNLOAD_OP_MS, ATTACH_DEFAULT, ATTACH_MIN, ATTACH_MAX };
+module.exports = { createScheduler, storedLogin, attachBudget, isRestricted, foundDamaged, RESTRICTED_OK, NO_SERVICE, WAIT_MAX_MS, DOWNLOAD_OP_MS, ATTACH_DEFAULT, ATTACH_MIN, ATTACH_MAX };

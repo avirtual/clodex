@@ -33,7 +33,7 @@ const ok = (payload) => parseAndValidate(EXEC_DEF, JSON.stringify(payload));
 const cpMon = require('child_process');
 const launchMon = (home, payload, seat = '') => new Promise((resolve) => {
   const ch = cpMon.spawn(process.execPath, [SCRIPT], {
-    env: { ...process.env, CLODEX_HOME: home, CLODEX_SEAT: seat },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: home, CLODEX_SEAT: seat },
     stdio: ['pipe', 'ignore', 'pipe'],
   });
   let err = '';
