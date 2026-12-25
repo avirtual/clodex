@@ -2150,7 +2150,7 @@ let webTunnelManager = null;
 const { createPeerWiring } = require('./peer-wiring');
 const {
   forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
-  syncPeerManager, resolvePeerUrls, openPeerWeb, closePeerWeb,
+  syncPeerManager, forgetPeerToken, resolvePeerUrls, openPeerWeb, closePeerWeb,
   stopPeerWirescopeTunnels, suiteClaimStatus,
 } = createPeerWiring({
   manager, log, SELF_LABEL, scheduleAppMenuRefresh,
@@ -2184,6 +2184,7 @@ const sandboxManager = enableSandbox ? createSandboxManager({
   getUserDataPath: () => userDataPath,
   getUiSettings: () => uiSettings,
   syncPeerManager,
+  forgetPeerToken,
   appVersion,
   isPackaged,
   registryDir: REGISTRY_DIR,
@@ -2798,7 +2799,7 @@ const toolCache = createToolCache({ whichBin });
     readSessionMeta, sessionMeta, sessionInfo, claudeProjectDir, rebuildAllStatusScripts, whichBin,
     stripLevelOf, updateApplies, exportMarkdown, sshRun,
     probePeer, fixSessionName, buildDeployFixBriefing, classifyDeployFolder, resolveDeployFolder,
-    forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
+    forgetPeerAttached, forgetPeerControlled, rememberPeerControlled, forgetPeerToken,
     ticketEvents,
   };
 }

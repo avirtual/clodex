@@ -111,7 +111,7 @@ function registerIpcHandlers(deps) {
     claudeProjectDir, collectSystemDiagnostics, createWindow, diagSummary,
     checkTools, invalidateToolCache, diagWarning, fetchFileDiff, fetchFilePeek, writeFilePeek, resolveFilePath, fetchProxyBust,
     fetchProxyContext, fetchProxyReport, fetchSessionFiles, fixSessionName,
-    forgetPeerAttached, forgetPeerControlled, fs, https,
+    forgetPeerAttached, forgetPeerControlled, forgetPeerToken, fs, https,
     exportMarkdown, log, manager,
     openWirescopeWindow, openRemoteWindow, os,
     path, persistence, probePeer, proxyPoller, reconcileCodexSwaps,
@@ -1498,6 +1498,10 @@ function registerIpcHandlers(deps) {
       .map((p) => [String(p.id), PEER_FLAG_KEYS.map((k) => p[k])]));
     restoreSettingsUrls(rest);
     const next = uiSettings.set(rest);
+    if (Array.isArray(rest.peers)) {
+      const nextIds = new Set((next.peers || []).map((p) => String(p.id)));
+      for (const id of prevPeerFlags.keys()) if (!nextIds.has(id)) forgetPeerToken(id);
+    }
     for (const p of (next && next.peers) || []) {
       const before = p && prevPeerFlags.get(String(p.id));
       if (!before) continue;

@@ -1904,6 +1904,7 @@ function createSandboxManager(deps = {}) {
     inst.unregisterPeer();
     const boxes = listBoxes().filter((b) => !(b && b.id === boxId));
     getUiSettings().set({ boxes });
+    if (deps.forgetPeerToken) deps.forgetPeerToken(boxId);
     instances.delete(boxId);
     return { ok: true, downError };
   }

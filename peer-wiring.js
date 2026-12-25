@@ -78,9 +78,11 @@ function createPeerWiring(deps) {
     peerTokenStore,
   } = deps;
 
-  let knownPeerIds = null;
-
   function forgetPeerToken(id) {
+    if (!peerTokenStore) return;
+    const store = getUiSettings();
+    const peers = store.get().peers || [];
+    if (store._unreadable || peers.some((p) => p && p.id === id)) return;
     let done = false;
     try { done = peerTokenStore.clearToken(id).ok === true; } catch { done = false; }
     if (!done) log.warn('peer', `the Assistant's stored token for removed peer ${id} could not be removed`);
@@ -262,9 +264,6 @@ function createPeerWiring(deps) {
       if (changed) patch[field] = next;
     }
     if (Object.keys(patch).length) getUiSettings().set(patch);
-    const removed = knownPeerIds ? [...knownPeerIds].filter((id) => !ids.has(id)) : [];
-    knownPeerIds = ids;
-    if (peerTokenStore) removed.forEach(forgetPeerToken);
     // Reflect add/edit/remove in the Window > Peers menu right away: a newly-added
     // OFFLINE peer never emits peer-state (its initial state is already offline),
     // so the emit-driven refresh wouldn't pick it up on its own.
@@ -617,7 +616,7 @@ function createPeerWiring(deps) {
 
   return {
     forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
-    syncPeerManager, resolvePeerUrls, openPeerWeb, closePeerWeb,
+    syncPeerManager, forgetPeerToken, resolvePeerUrls, openPeerWeb, closePeerWeb,
     suiteClaimStatus: () => suiteClaimRows({ getBoxOffer, getSuiteEngine, getPeerManager }),
     // App shutdown. The companion forwards are ssh/vendor CHILD processes with
     // no persistence record behind them, so a quit that skipped this would
