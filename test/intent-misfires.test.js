@@ -133,6 +133,11 @@ const SITES = [
     want: { kind: 'bounce', intent: 'unknown', sub: null, turnBytes: 20 },
   },
   {
+    name: 'unclosed fence hiding an intent',
+    run: ({ m }) => m._scanJsonlText('- ```\n[agent:dm bob] hi\n[agent:end]', 'seat', [], { interrupted: false }),
+    want: { kind: 'bounce', intent: 'unknown', sub: null, turnBytes: 35 },
+  },
+  {
     name: 'intent disabled for the seat',
     run: ({ m }) => m._handleIntent('seat', { type: 'shout', body: 'look' }),
     want: { kind: 'disabled', intent: 'shout', sub: null, turnBytes: null },
@@ -209,6 +214,35 @@ test('misfire ENTER: the unclosed-body row carries the nag the seat saw and the 
   } finally { f.cleanup(); }
 });
 
+test('misfire ENTER: an unclosed fence tells the seat once what opened it and what it hid, and no dm reaches the handler', () => {
+  const f = mkSite();
+  try {
+    const handled = [];
+    const body = f.m._handleIntentBody.bind(f.m);
+    f.m._handleIntentBody = (n, i) => { handled.push(i.type); return body(n, i); };
+    f.m._scanJsonlText('prose\n- ```\n[agent:dm bob] hi\n[agent:end]\n[agent:dm al] two\n[agent:end]', 'seat', [], { interrupted: false });
+    assert.deepStrictEqual(handled, ['unknown']);
+    assert.deepStrictEqual(f.rows.map((r) => [r.kind, r.detail]),
+      [['bounce', 'fence opened by - ``` never closed; hid [agent:dm bob] hi and 3 more [agent:…] lines']]);
+    assert.strictEqual(f.injected.length, 1);
+    assert.match(f.injected[0], /^\[agent:intent\] the code fence your reply opened with `- ```` was never closed, so `\[agent:dm bob\] hi` and 3 more \[agent:…\] lines below it read as quoted text and did not fire\./);
+  } finally { f.cleanup(); }
+});
+
+test('socket: a request whose intent sits in an unclosed fence is refused by name, not as "unrecognized"', async () => {
+  const { createIntentRequestHandler } = require('../intent-socket');
+  const seen = [];
+  const handle = createIntentRequestHandler({
+    seat: 'h1', entryOf: () => ({ intents: ['dm'] }), sessionIdOf: () => 'main-thread',
+    cred: 'h'.repeat(64), crypto: require('node:crypto'), log: quiet, refusal: () => null,
+    parse: () => [{ type: 'unknown', text: '[agent:dm bob] hi', more: 0, fenceAt: 0, opener: '- ```' }],
+    tools: { rowFor: () => null, intentFor: () => null, enabled: () => true },
+    dispatch: async (intent, opts) => { seen.push(intent.type); opts.replyTo('ok'); },
+  });
+  assert.deepStrictEqual(await handle({ intent: '- ```\n[agent:dm bob] hi' }, { closed: () => false }),
+    { ok: false, error: 'the code fence opened with `- ```` was never closed; `[agent:dm bob] hi` inside it did not fire' });
+  assert.deepStrictEqual(seen, []);
+});
 test('misfire ENTER: the exec schema row names the command and the field error', () => {
   const f = mkSite();
   try {

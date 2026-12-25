@@ -13289,6 +13289,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "opClientsList", kind: "invoke", channel: "opClients:list" },
         { name: "opClientsCreate", kind: "invoke", channel: "opClients:create" },
         { name: "opClientsRevoke", kind: "invoke", channel: "opClients:revoke" },
+        { name: "opClientsRemove", kind: "invoke", channel: "opClients:remove" },
         { name: "opClientsSetGrants", kind: "invoke", channel: "opClients:setGrants" },
         // Plugin transport. EXACTLY these five rows —
         // the whole plugin surface, for every plugin, forever. `pluginInvoke` is ONE
@@ -13436,11 +13437,87 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
     }
   });
 
+  // renderer/web/os-shim.js
+  var require_os_shim = __commonJS({
+    "renderer/web/os-shim.js"(exports, module) {
+      "use strict";
+      var home = "/";
+      module.exports = {
+        homedir: () => home,
+        // Called once by boot.js from the welcome frame; ignores empty/garbage.
+        __setHome: (h) => {
+          if (typeof h === "string" && h) home = h;
+        }
+      };
+    }
+  });
+
+  // team-delete-text.js
+  var require_team_delete_text = __commonJS({
+    "team-delete-text.js"(exports, module) {
+      "use strict";
+      var os = require_os_shim();
+      var DELETE_FAILED_TITLE = "Delete team failed";
+      function tildePath(p) {
+        const home = os.homedir();
+        return home && p.startsWith(home + "/") ? `~${p.slice(home.length)}` : p;
+      }
+      function deleteTeamDetail(dir, check) {
+        if (!check.loaded) {
+          return `The manifest under ${tildePath(dir)} does not load (${check.error}), so seats and tickets cannot be checked. ` + (check.sandboxed ? `Removes the directory, stops and removes box ${check.boxId}, its state under ~/.clodex/boxes/${check.boxId}/ and its peer entry.` : "Removes the directory; nothing else is touched.");
+        }
+        if (check.sandboxed && !check.raised) {
+          return `Removes ${tildePath(dir)} (the pointer manifest), stops and removes box ${check.boxId}, its state under ~/.clodex/boxes/${check.boxId}/ (every seat that lived in the box, their session records, messages and the team's ticket history) and its peer entry. Keeps: the project at ${check.root}.`;
+        }
+        const base = `Removes ${tildePath(dir)} (its manifest, prompts and templates). Keeps: the project at ${check.root}, its ticket history and task artifacts under ~/.clodex/projects, and every seat's session record`;
+        const box = check.sandboxed ? ` Also stops and removes box ${check.boxId}, its state under ~/.clodex/boxes/${check.boxId}/ and its peer entry.` : "";
+        if (!check.saved) return `${base}.${box}`;
+        return check.saved === 1 ? `${base} \u2014 1 saved seat on this team becomes a plain session.${box}` : `${base} \u2014 ${check.saved} saved seats on this team become plain sessions.${box}`;
+      }
+      function teamInUseDetail(check) {
+        const parts = [];
+        if (check.seats.length) parts.push(`Live seats: ${check.seats.join(", ")}.`);
+        if (check.tickets.length) parts.push(`In-flight tickets: ${check.tickets.join(", ")}.`);
+        const fix = check.seats.length && check.tickets.length ? "Retire the seats and accept or cancel the tickets, then delete." : check.seats.length ? "Retire the seats, then delete." : "Accept or cancel the tickets, then delete.";
+        parts.push(fix);
+        return parts.join(" ");
+      }
+      function teamInUseDialog(name, check) {
+        return {
+          type: "error",
+          buttons: ["OK"],
+          message: `Team "${name}" is in use`,
+          detail: teamInUseDetail(check)
+        };
+      }
+      function deleteTeamDialog(name, dir, check) {
+        return {
+          type: "warning",
+          buttons: ["Delete", "Cancel"],
+          defaultId: 1,
+          cancelId: 1,
+          message: `Delete team "${name}"?`,
+          detail: deleteTeamDetail(dir, check)
+        };
+      }
+      function boxNotStoppedDialog(box) {
+        return {
+          type: "warning",
+          buttons: ["OK"],
+          message: `Box ${box.id} did not stop cleanly`,
+          detail: `${box.downError}. Its state under ~/.clodex/boxes/${box.id}/ was kept; run docker compose down there by hand.`
+        };
+      }
+      module.exports = { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog };
+    }
+  });
+
   // renderer/web/menubar.js
   var require_menubar = __commonJS({
     "renderer/web/menubar.js"(exports, module) {
       "use strict";
       var { menuRows: testBoxMenuRows } = require_suite_activity_view();
+      var { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require_team_delete_text();
       var BAR_H = 30;
       var FOLD_AT = 16;
       var CLODEX_REPO_URL = "https://github.com/avirtual/clodex";
@@ -13847,6 +13924,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               names = [];
             }
             const rows = [];
+            const deletable = [];
             for (const name of names) {
               let ok = false;
               try {
@@ -13857,12 +13935,40 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               }
               if (ok) rows.push({ label: name, run: () => ctx.emit("request-open-team-roles", name) });
               else rows.push({ label: `${name} \u2014 not loaded`, disabled: true });
+              deletable.push({ label: ok ? name : `${name} \u2014 not loaded`, run: () => confirmDeleteTeam(ctx, name) });
             }
             if (!names.length) rows.push({ label: "(no teams)", disabled: true });
             rows.push({ sep: true }, { label: "Create Team\u2026", run: () => ctx.emit("request-open-team-create") });
+            rows.push(deletable.length ? { label: "Delete Team\u2026", submenu: () => deletable } : { label: "Delete Team\u2026", disabled: true });
             return rows;
           }
         };
+      }
+      async function confirmDeleteTeam(ctx, name) {
+        const failed = (error) => ctx.messageBox({ type: "error", buttons: ["OK"], message: DELETE_FAILED_TITLE, detail: error });
+        const call = async (fn) => {
+          try {
+            return await fn(name) || { ok: false, error: "no reply" };
+          } catch (e) {
+            return { ok: false, error: e.message };
+          }
+        };
+        const check = await call(ctx.teamDeleteCheck);
+        if (!check.ok) {
+          await failed(check.error);
+          return;
+        }
+        if (check.loaded && (check.seats.length || check.tickets.length)) {
+          await ctx.messageBox(teamInUseDialog(name, check));
+          return;
+        }
+        if (await ctx.messageBox(deleteTeamDialog(name, check.dir, check)) !== 0) return;
+        const r = await call(ctx.teamDelete);
+        if (!r.ok) {
+          await failed(r.error);
+          return;
+        }
+        if (r.box && r.box.downError) await ctx.messageBox(boxNotStoppedDialog(r.box));
       }
       function navQuery(id) {
         try {
@@ -13946,7 +14052,10 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             } catch {
               return null;
             }
-          }
+          },
+          teamDeleteCheck: (name) => api.teamDeleteCheck(name),
+          teamDelete: (name) => api.teamDelete(name),
+          messageBox: (opts) => shim2.messageBox(opts)
         };
         const menus = buildMenus(ctx);
         const main = document.getElementById("main");
@@ -14612,14 +14721,14 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         document.addEventListener("mousedown", onDocDown, true);
         document.addEventListener("keydown", onKey, true);
       }
-      function showDialog(dialogId, kind, opts) {
+      function showDialog(dialogId, kind, opts, send = (value) => frameSend({ t: "dialog-reply", dialogId, value })) {
         let replied = false;
         const reply = (value) => {
           if (replied) return;
           replied = true;
           bg.remove();
           document.removeEventListener("keydown", onKey, true);
-          frameSend({ t: "dialog-reply", dialogId, value: value != null ? value : null });
+          send(value != null ? value : null);
         };
         const onKey = (e) => {
           if (e.key === "Escape") reply(null);
@@ -14684,6 +14793,11 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         document.body.appendChild(bg);
         document.addEventListener("keydown", onKey, true);
       }
+      function messageBox(opts) {
+        return new Promise((resolve) => {
+          showDialog(null, "message", opts, (value) => resolve(value ? value.response : opts.cancelId || 0));
+        });
+      }
       function mkButtons(modal) {
         const row = document.createElement("div");
         row.className = "clx-modal-btns";
@@ -14722,6 +14836,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         start,
         emit,
         toast,
+        messageBox,
         invoke,
         rewriteExternalUrl,
         unreachableProxyUrl,
@@ -14730,21 +14845,6 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         isLoopbackHost,
         browserSharesEngineHost,
         refuseExternalUrl
-      };
-    }
-  });
-
-  // renderer/web/os-shim.js
-  var require_os_shim = __commonJS({
-    "renderer/web/os-shim.js"(exports, module) {
-      "use strict";
-      var home = "/";
-      module.exports = {
-        homedir: () => home,
-        // Called once by boot.js from the welcome frame; ignores empty/garbage.
-        __setHome: (h) => {
-          if (typeof h === "string" && h) home = h;
-        }
       };
     }
   });
@@ -37068,10 +37168,24 @@ ${m[2].replace(/^\r?\n/, "")}`;
     }
   });
 
+  // spill-grammar.js
+  var require_spill_grammar = __commonJS({
+    "spill-grammar.js"(exports, module) {
+      "use strict";
+      var HEAD_TITLE_MAX = 300;
+      var TITLE_SRC = String.raw`[^\n]{0,${HEAD_TITLE_MAX - 1}}[^\s\n]`;
+      var FILED_SRC = String.raw`((?:\d+ B|\d+\.\d KB)(?: of prose)? filed at (\/[^\n]*\/spill\/[^\/\n]+\/([0-9a-f]{16})\.md))`;
+      var FILED_POINTER_RE = new RegExp(String.raw`^\s*(?:(${TITLE_SRC}) — )?${FILED_SRC}\s*$`);
+      module.exports = { HEAD_TITLE_MAX, TITLE_SRC, FILED_SRC, FILED_POINTER_RE };
+    }
+  });
+
   // intent-scanner.js
   var require_intent_scanner = __commonJS({
     "intent-scanner.js"(exports, module) {
+      var { createHash } = require_crypto_shim();
       var { parseWithRegistry } = require_intent_registry();
+      var { FILED_SRC } = require_spill_grammar();
       var ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
       var PREFIX_CHARS = new Set(" 	\u23FA\u2B24\u25CF\u2022\u25B6\u25B7\u25BA\u25B9\u25CB\u25CF\u25C9\u25CE\u25C6\u25C7\u25A0\u25A1\u25AA\u25AB\u2605\u2606\u2192\u27F6\u2500\u2501\xB7\u2023\u2219\u226B\xBB");
       var EMPHASIS_MARKS = ["*", "_"];
@@ -37104,27 +37218,49 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if (/^\[agent:end\]\s*$/.test(cleaned)) return { type: "end" };
         return parseWithRegistry(cleaned, stripEmphasis(stripDecorators(rawLine)).trim());
       }
-      function fencedLines(lines) {
+      var FENCE_LEAD = `^[${[...PREFIX_CHARS].map((c) => c.replace(/[\\\]^-]/g, "\\$&")).join("")}]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*`;
+      var FENCE_RE = new RegExp(`${FENCE_LEAD}(\`{3,}|~{3,})(.*)$`);
+      var HEAD_FENCE_RE = new RegExp(`${FENCE_LEAD}\\[agent:[^\\]]*\\][ \\t]+(\`{3,}|~{3,})(.*)$`);
+      var FILED_TAIL_RE = new RegExp(`${FILED_SRC}\\s*$`);
+      function fenceOf(m) {
+        if (!m || m[1][0] === "`" && m[2].includes("`")) return null;
+        return { ch: m[1][0], len: m[1].length, rest: m[2] };
+      }
+      function scanFences(lines) {
         const fenced = new Array(lines.length).fill(false);
         let open = null;
+        let openAt = -1;
         for (let k = 0; k < lines.length; k++) {
-          const m = lines[k].match(/^\s*(`{3,}|~{3,})(.*)$/);
-          if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
-            const ch = m[1][0];
+          const f = fenceOf(lines[k].match(FENCE_RE));
+          if (f) {
             if (!open) {
-              open = { ch, len: m[1].length };
+              open = f;
+              openAt = k;
               fenced[k] = true;
               continue;
             }
-            if (ch === open.ch && m[1].length >= open.len && !m[2].trim()) {
+            if (f.ch === open.ch && f.len >= open.len && !f.rest.trim()) {
               open = null;
               fenced[k] = true;
+              continue;
+            }
+          } else if (!open) {
+            const h = fenceOf(lines[k].match(HEAD_FENCE_RE));
+            if (h && !FILED_TAIL_RE.test(h.rest)) {
+              open = h;
+              openAt = k;
               continue;
             }
           }
           if (open) fenced[k] = true;
         }
-        return fenced;
+        return { fenced, openAt: open ? openAt : -1 };
+      }
+      function fencedLines(lines) {
+        return scanFences(lines).fenced;
+      }
+      function openFenceAt(lines) {
+        return scanFences(lines).openAt;
       }
       function looksLikeIntent(rawLine) {
         const cleaned = cleanLine(rawLine).trim();
@@ -37195,22 +37331,11 @@ ${m[2].replace(/^\r?\n/, "")}`;
           if (s) parts.push(`${f}=${s}`);
         }
         const head = parts.join("/") + (intent.urgent ? "+urgent" : "");
-        const body = (intent.body || intent.path || intent.text || "").trim().slice(0, 200);
+        const full = (intent.body || intent.path || intent.text || "").trim();
+        const body = full.length <= 200 ? full : `${full.slice(0, 200)}#${createHash("sha1").update(full).digest("hex")}`;
         return `${agent}|${intent.type}|${head}|${body}`;
       }
-      module.exports = { ANSI_RE, PREFIX_CHARS, cleanLine, parseIntent, fencedLines, looksLikeIntent, shadowIntentKey };
-    }
-  });
-
-  // spill-grammar.js
-  var require_spill_grammar = __commonJS({
-    "spill-grammar.js"(exports, module) {
-      "use strict";
-      var HEAD_TITLE_MAX = 300;
-      var TITLE_SRC = String.raw`[^\n]{0,${HEAD_TITLE_MAX - 1}}[^\s\n]`;
-      var FILED_SRC = String.raw`((?:\d+ B|\d+\.\d KB)(?: of prose)? filed at (\/[^\n]*\/spill\/[^\/\n]+\/([0-9a-f]{16})\.md))`;
-      var FILED_POINTER_RE = new RegExp(String.raw`^\s*(?:(${TITLE_SRC}) — )?${FILED_SRC}\s*$`);
-      module.exports = { HEAD_TITLE_MAX, TITLE_SRC, FILED_SRC, FILED_POINTER_RE };
+      module.exports = { ANSI_RE, PREFIX_CHARS, cleanLine, parseIntent, fencedLines, openFenceAt, looksLikeIntent, shadowIntentKey };
     }
   });
 
@@ -49036,8 +49161,37 @@ void main() {
               el("span", { className: "hint-text", textContent: meta })
             );
             const row = el("div", { className: `opclients-row${c.revoked != null ? " revoked" : ""}`, data: { id: c.id } }, head);
-            if (c.revoked != null) return row;
             const slot = el("div", { className: "opclients-slot" });
+            if (c.revoked != null) {
+              const removeBtn = button("Remove\u2026", "remove", "secondary");
+              removeBtn.addEventListener("click", () => {
+                const yes = button("Remove", "remove-confirm", "danger");
+                const no = button("Keep", "remove-cancel", "secondary");
+                no.addEventListener("click", () => slot.replaceChildren());
+                yes.addEventListener("click", async () => {
+                  yes.disabled = true;
+                  let r;
+                  try {
+                    r = await api.opClientsRemove(c.id);
+                  } catch (e) {
+                    r = { ok: false, error: String(e && e.message || e) };
+                  }
+                  if (!closeFn) return;
+                  setStatus(r && r.ok ? `${c.label} is removed.` : r && r.error || "Could not remove.");
+                  await refresh();
+                });
+                slot.replaceChildren(el(
+                  "div",
+                  { className: "opclients-confirm" },
+                  el("span", { textContent: `Remove ${c.label} from the list? Its record and permissions are deleted.` }),
+                  yes,
+                  no
+                ));
+              });
+              head.append(removeBtn);
+              row.append(slot);
+              return row;
+            }
             const permsBtn = button("Permissions\u2026", "perms", "secondary");
             const revokeBtn = button("Revoke\u2026", "revoke", "secondary");
             permsBtn.addEventListener("click", () => {

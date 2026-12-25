@@ -109,6 +109,7 @@ function harness({ surface = 'desktop', teams = ['alpha'] } = {}) {
     opClientsList: async (...a) => { calls.push(['opClientsList', a]); return s.call('opClients:list', ...a); },
     opClientsCreate: async (...a) => { calls.push(['opClientsCreate', a]); return s.call('opClients:create', ...a); },
     opClientsRevoke: async (...a) => { calls.push(['opClientsRevoke', a]); return s.call('opClients:revoke', ...a); },
+    opClientsRemove: async (...a) => { calls.push(['opClientsRemove', a]); return s.call('opClients:remove', ...a); },
     opClientsSetGrants: async (...a) => { calls.push(['opClientsSetGrants', a]); return s.call('opClients:setGrants', ...a); },
     teamNames: async () => { calls.push(['teamNames', []]); return { ok: true, names: nodeTeams.slice() }; },
   };
@@ -232,7 +233,7 @@ test('the grant table round-trips through the store, and a team added later show
   assert.strictEqual(find(row2, (n) => n.dataset.f === 'inbox')[0].checked, true);
 });
 
-test('revoke asks once, then the row reads revoked with no controls', async () => {
+test('revoke asks once, then the row reads revoked with no permissions or revoke control', async () => {
   const h = harness();
   const overlay = await openAndCreate(h, 'assistant');
   const [row] = find(overlay, (n) => n.className === 'opclients-row');
@@ -244,6 +245,28 @@ test('revoke asks once, then the row reads revoked with no controls', async () =
   const [after] = find(h.doc.body.children[0], (n) => n.className.startsWith('opclients-row '));
   assert.ok(after && after.textContent.includes('Revoked t5001'));
   assert.deepStrictEqual(byAct(after, 'perms').concat(byAct(after, 'revoke')), []);
+});
+
+test('only a revoked row offers Remove, which asks once and then drops the row', async () => {
+  const h = harness();
+  const overlay = await openAndCreate(h, 'assistant');
+  const [row] = find(overlay, (n) => n.className === 'opclients-row');
+  assert.ok(byAct(row, 'revoke').length === 1, 'ENTER: the live row has its controls');
+  assert.deepStrictEqual(byAct(row, 'remove'), []);
+  await byAct(row, 'revoke')[0].fire('click');
+  await byAct(row, 'revoke-confirm')[0].fire('click');
+  await settle();
+  const [revoked] = find(overlay, (n) => n.className.startsWith('opclients-row '));
+  await byAct(revoked, 'remove')[0].fire('click');
+  await byAct(revoked, 'remove-cancel')[0].fire('click');
+  assert.deepStrictEqual(byAct(revoked, 'remove-confirm'), []);
+  await byAct(revoked, 'remove')[0].fire('click');
+  assert.strictEqual(h.clients.list().length, 1, 'asking writes nothing');
+  await byAct(revoked, 'remove-confirm')[0].fire('click');
+  await settle();
+  assert.deepStrictEqual(h.clients.list(), []);
+  assert.ok(overlay.textContent.includes('assistant is removed.'));
+  assert.ok(overlay.textContent.includes('No operator clients yet.'));
 });
 
 test('over a non-desktop surface the dialog shows the refusal, gets no key and writes nothing', async () => {

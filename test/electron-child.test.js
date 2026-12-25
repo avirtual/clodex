@@ -71,6 +71,14 @@ test('main.js dispatches the child flag right after the inspector guard, before 
   const fs = require('node:fs');
   const path = require('node:path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.ok(src.startsWith("require('./inspector-guard').installInspectorGuard();\nconst electronChild = require('./electron-child').childScriptFromArgv(process.argv);\n"));
-  assert.ok(src.indexOf('  return;\n}\n') < src.indexOf("require('electron');"));
+  const head = [
+    "require('./inspector-guard').installInspectorGuard();",
+    "const electronChild = require('./electron-child').childScriptFromArgv(process.argv);",
+    'if (electronChild) {',
+    "  require('./electron-child').runChild(electronChild, require('electron'), process.argv);",
+    '  return;',
+    '}',
+    'const { app, ',
+  ].join('\n');
+  assert.ok(src.startsWith(head), 'the child branch returns before the app starts');
 });

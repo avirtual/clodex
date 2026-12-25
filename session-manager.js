@@ -7731,6 +7731,12 @@ function createSessionManager(deps) {
           else { unknown = { type: 'unknown', text: seg.text.slice(0, 160), more: 0 }; intentTurnBytes.set(unknown, turnBytes); intents.push(unknown); }
           continue;
         }
+        if (seg.kind === 'unclosed-fence') {
+          const hid = { type: 'unknown', text: seg.text.slice(0, 160), more: seg.hidden - 1, fenceAt: seg.at, opener: seg.opener.slice(0, 80) };
+          intentTurnBytes.set(hid, turnBytes);
+          intents.push(hid);
+          continue;
+        }
         if (seg.kind !== 'intent') continue;
         if (spillAt && spillAt.has(seg.from)) seg.intent.spill = spillAt.get(seg.from);
         if (seg.tail) {
@@ -7768,6 +7774,7 @@ function createSessionManager(deps) {
           files: Array.isArray(touches) ? touches : [],
         });
       }
+      if (meta && meta.kind !== undefined && meta.kind !== 'reply') return;
       const intents = this._extractIntents(text, { receiptsFor: senderName });
       for (const intent of intents) {
         if (meta && meta.interrupted && (intent.bodyOpen || intent.bodyRanToTurnEnd)) {
@@ -7854,6 +7861,18 @@ function createSessionManager(deps) {
       const session = this.sessions.get(senderName);
 
       if (intent.type === 'end') return;
+
+      if (intent.type === 'unknown' && intent.fenceAt != null) {
+        if (session && session.agentType) {
+          const more = intent.more ? ` and ${intent.more} more [agent:…] line${intent.more === 1 ? '' : 's'}` : '';
+          this.recordMisfire(session, 'bounce', intent, `fence opened by ${intent.opener} never closed; hid ${intent.text}${more}`);
+          this._injectText(session,
+            `[agent:intent] the code fence your reply opened with \`${intent.opener}\` was never closed, so \`${intent.text}\`${more} `
+            + 'below it read as quoted text and did not fire. Close the fence with ``` on its own line, then re-emit what must fire.',
+          { parkable: true });
+        }
+        return;
+      }
 
       if (intent.type === 'unknown') {
         if (session && session.agentType) {

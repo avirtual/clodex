@@ -331,7 +331,10 @@ function registerIpcHandlers(deps) {
   });
 
   handle('team:deleteCheck', (_e, team) => {
-    try { return teamDeleteCheck(team); }
+    try {
+      const check = teamDeleteCheck(team);
+      return check.ok ? { ...check, dir: path.join(teamsDir, team) } : check;
+    }
     catch (err) { return { ok: false, error: err.message }; }
   });
 
@@ -2953,6 +2956,7 @@ function registerIpcHandlers(deps) {
   handle('opClients:list', viaOpClients((c) => ({ ok: true, clients: c.list() })));
   handle('opClients:create', viaOpClients((c, q) => c.create(q && typeof q === 'object' ? q : {})));
   handle('opClients:revoke', viaOpClients((c, id) => c.revoke(String(id || ''))));
+  handle('opClients:remove', viaOpClients((c, id) => c.remove(String(id || ''))));
   handle('opClients:setGrants', viaOpClients((c, id, grants, extra) => c.setGrants(String(id || ''), grants, extra)));
 
   const MESSAGES_TEXT_MAX = 4096;

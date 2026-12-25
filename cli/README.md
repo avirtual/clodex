@@ -70,7 +70,7 @@ not a fallback. Pick whichever fits your box:
 1. **Zero-install (run it in place).** Works as-is from any checkout:
 
    ```
-   node cli/bin/clodexctl.js sessions
+   node cli/bin/clodexctl.js get sessions
    # optional one-line alias:
    alias clodexctl='node /path/to/clodex/cli/bin/clodexctl.js'
    ```
@@ -268,7 +268,7 @@ itself fails, the original error stands alone.
 
 ### One-shot / CI
 
-No file needed: `clodexctl --url … --token … sessions`. Env sits between file
+No file needed: `clodexctl --url … --token … get sessions`. Env sits between file
 and flags (flags win): `CLODEX_URL` / `CLODEX_TOKEN`. `--ctx NAME` chooses that
 context and ignores both variables. `--url` and `--ssh` are mutually exclusive per call.
 (`--ssh` also works as a one-shot flag; `--tunnel` and the typed cloud kinds
@@ -580,7 +580,7 @@ self-configuring image (`docker/web/Dockerfile` bakes `CLODEX_REMOTE_ENABLE=1`,
 ```
 clodexctl deploy node mybox --docker                 # local docker, image :latest
 clodexctl deploy node edge --docker --host user@box  # docker on a remote box over ssh
-clodexctl deploy node ci --docker --tag v3.5.2 --env-file ./auth.env
+clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
 ```
 
 - **Not a GUI sandbox.** A CLI container is the *minimal* box — a plain peer
@@ -777,7 +777,7 @@ clodexctl deploy node mynode --helm --set persistence.enabled=false --dry-run
   run's flags**, and the carried keys are named in the output. Tokens ride
   their own path: the wire token is re-read from the release Secret, the claude
   oauth token is carried forward when `--claude-token-file` is absent (pass it
-  again to rotate), and `secrets.*` is never re-applied from values.
+  again to rotate, which restarts the pod), and `secrets.*` is never re-applied from values.
   Deliberately **not** `--reuse-values` — that reuses prior values *and*
   ignores new chart defaults, which would freeze the chart's own image tag
   (helm ships `--reset-then-reuse-values` because of exactly that, but it needs
