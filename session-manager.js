@@ -127,6 +127,7 @@ const REBOOT_NOTICE_FLUSH_MS = 25 * 1000;
 // Longer than INJECT_QUIET_MS (2s) on purpose: it must clear a pause mid-composition, not just mid-word.
 const REBOOT_NOTICE_DRAFT_STALE_MS = 10 * 1000;
 
+const { stripAnsi } = require('./cli/src/output');
 const { readEffectiveClaudeEnv, teeBlindBackend } = require('./claude-env');
 const { readerFor } = require('./transcript-readers');
 const { specFor: toolSpecFor } = require('./tool-doctor');
@@ -625,6 +626,16 @@ function missingToolOnExit({ expected, exitCode, signal, elapsedMs, cmd, whichBi
   if (!(elapsedMs <= 5000)) return null;
   const resolved = whichBin(cmd);
   return resolved ? null : (cmd || null);
+}
+
+function exitLastOutput({ expected, exitCode, signal, elapsedMs, text }) {
+  if (expected || (!exitCode && !signal) || !(elapsedMs < 10000)) return null;
+  const lines = stripAnsi(text || '').split('\n')
+    .map((l) => l.replace(/\r+$/, '').split('\r').pop().replace(/\t/g, ' ').replace(/\p{Cc}/gu, '').trimEnd())
+    .filter((l) => l.trim())
+    .slice(-3)
+    .map((l) => l.slice(0, 200));
+  return lines.join('\n').slice(-400) || null;
 }
 
 const RESUME_REFUSED_LINE = {
@@ -3090,9 +3101,11 @@ function createSessionManager(deps) {
           moving: session._moving,
           clone: !!session.clone,
         });
-        const missingTool = missingToolOnExit({
-          expected, exitCode, signal,
-          elapsedMs: Date.now() - (session.spawnedAt || 0), cmd, whichBin,
+        const elapsedMs = Date.now() - (session.spawnedAt || 0);
+        const missingTool = missingToolOnExit({ expected, exitCode, signal, elapsedMs, cmd, whichBin });
+        const lastOutput = missingTool ? null : exitLastOutput({
+          expected, exitCode, signal, elapsedMs,
+          text: session.stream ? session.stream.stderrTail : session.scrollback,
         });
         const refusedResume = !!session.stream && resumeRefusedOnExit({
           agentType, resumeId, exitCode, expected,
@@ -3101,7 +3114,7 @@ function createSessionManager(deps) {
         if (refusedResume) session._respawning = true;
         // Send session-exit before _cleanup so the renderer can still resolve session to workspace to window,
         // or the sidebar tab sticks around as a dead entry.
-        this._sendToSession(name, 'session-exit', name, exitCode, { expected, signal: signal || null, agentType: agentType || null, missingTool });
+        this._sendToSession(name, 'session-exit', name, exitCode, { expected, signal: signal || null, agentType: agentType || null, missingTool, lastOutput });
         this._broadcast('ipc-message', {
           type: 'exit', from: name, to: 'exit',
           body: `code=${exitCode}${signal ? ` signal=${signal}` : ''}${expected ? '' : ' unexpected'}`,
@@ -12138,4 +12151,4 @@ function createSessionManager(deps) {
   return SessionManager;
 }
 
-module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, caseConflictError, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };
+module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, caseConflictError, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, exitLastOutput, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };

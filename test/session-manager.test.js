@@ -14115,7 +14115,7 @@ test('session-exit: natural death sends expected:false with code and signal', as
   const { m, sent, broadcasts, exit } = mkExitProbe();
   await bashCreate(m, 'b-crash', null);
   exit({ exitCode: 1, signal: undefined });
-  assert.deepStrictEqual(exitEventOf(sent), ['b-crash', 'session-exit', 'b-crash', 1, { expected: false, signal: null, agentType: null, missingTool: null }]);
+  assert.deepStrictEqual(exitEventOf(sent), ['b-crash', 'session-exit', 'b-crash', 1, { expected: false, signal: null, agentType: null, missingTool: null, lastOutput: null }]);
   // Unexpected exit, no signal → `code=1 unexpected`.
   assert.deepStrictEqual(exitLogOf(broadcasts), { type: 'exit', from: 'b-crash', to: 'exit', body: 'code=1 unexpected' });
 });
@@ -14128,7 +14128,7 @@ test('session-exit: a user-killed session (kill() flag) sends expected:true', as
   // from a test would hit whatever real process owns that pid.
   m.sessions.get('b-killed')._userKilled = true;
   exit({ exitCode: 1, signal: 15 });
-  assert.deepStrictEqual(exitEventOf(sent), ['b-killed', 'session-exit', 'b-killed', 1, { expected: true, signal: 15, agentType: null, missingTool: null }]);
+  assert.deepStrictEqual(exitEventOf(sent), ['b-killed', 'session-exit', 'b-killed', 1, { expected: true, signal: 15, agentType: null, missingTool: null, lastOutput: null }]);
   // Expected exit with a signal → `code=1 signal=15` (no ` unexpected`).
   assert.strictEqual(exitLogOf(broadcasts).body, 'code=1 signal=15');
 });
@@ -14138,7 +14138,7 @@ test('session-exit: app-quit teardown (killAll) sends expected:true', async () =
   await bashCreate(m, 'b-quit', null);
   await m.killAll();
   exit({ exitCode: 0, signal: 15 });
-  assert.deepStrictEqual(exitEventOf(sent), ['b-quit', 'session-exit', 'b-quit', 0, { expected: true, signal: 15, agentType: null, missingTool: null }]);
+  assert.deepStrictEqual(exitEventOf(sent), ['b-quit', 'session-exit', 'b-quit', 0, { expected: true, signal: 15, agentType: null, missingTool: null, lastOutput: null }]);
   assert.strictEqual(exitLogOf(broadcasts).body, 'code=0 signal=15');
 });
 

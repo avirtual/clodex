@@ -4739,7 +4739,8 @@ window.api.onSessionExit((name, code, meta) => {
       );
     } else {
       const why = meta.signal ? `signal ${meta.signal}` : `code ${code}`;
-      showToast(`${name} exited unexpectedly (${why}).`, { kind: 'error', duration: 15000 });
+      const tail = meta.lastOutput ? ` Last output: ${meta.lastOutput.split('\n').join(' / ')}` : '';
+      showToast(`${name} exited unexpectedly (${why}).${tail}`, { kind: 'error', duration: 15000 });
     }
   }
 });
