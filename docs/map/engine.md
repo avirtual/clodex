@@ -440,7 +440,7 @@ misc         stripLevelOf, updateApplies, jsonlToMarkdown, sshRun, probePeer, fi
 ### Hazards
 
 - `shutdown` does not await `killAll`, stop the pending poll, deactivate plugins or stop autostarted sandbox boxes; adding any of these is a design decision, not a cleanup.
-- `shutdown` gaining a new service means adding its stop here, since both hosts route every quit path (Electron before-quit, headless SIGTERM/SIGINT) through this one function.
+- `shutdown` gaining a new service means adding its stop here, since both hosts route every quit path (Electron before-quit, headless SIGTERM/SIGINT/SIGHUP) through this one function.
 - `listSpeakVoices` must stay lazy, because warming the voice catalog at construction spawns `say` in every test that builds an engine.
 
 ## EXEMPT

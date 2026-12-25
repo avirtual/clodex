@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 - clodexctl: `upgrade node --image @sha256:…` on helm (a digest with no repository) is refused at once with a message that names `--image`. Before, the refusal came later, after the cluster had been read, and named `--set image.repository`, a flag that was not typed.
+- Headless nodes: a node started in the foreground of a terminal or an ssh session now stops cleanly when that terminal closes (SIGHUP): it shuts its sessions down, releases its lock and logs the signal, as it does on SIGTERM. Before, it died at once without any of that.
+- clodexctl: `upgrade node --image :1.2.3` on helm (a tag with no repository) is refused at once too, with a message that names `--image`.
 
 ## 5.289.0 — 2026-12-25
 - Transcripts: a ticket row whose title is longer than the pane no longer pushes its time out of view; the title is cut with an ellipsis.

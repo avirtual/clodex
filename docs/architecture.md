@@ -120,7 +120,7 @@ bundle), whose packaged form is the Docker image under
   with one line), a pidfile single-instance lock (`headless-lock.js`),
   log-only `notifyOS` and refusing `openPath` seams, `restartHost` that shuts down and exits
   64 for a supervisor to relaunch, the `headless-restart.js` seams for the agent
-  path, and SIGTERM/SIGINT → `engine.shutdown()` →
+  path, and SIGTERM/SIGINT/SIGHUP → `engine.shutdown()` →
   exit 0. It restores `DEFAULT_WORKSPACE_ID` (or `CLODEX_WORKSPACES`). Also in
   `SCANNED_MODULES`. Deployment: [../peering/README.md](../peering/README.md).
 - **web-host.js** — the **browser frontend**, engine-side. Plain Node (HTTP +

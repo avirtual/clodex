@@ -741,7 +741,7 @@ fired passes straight through, and a quit that proceeds leaves the fence up.
 A headless node's `[agent:reboot]` waits for the jobs and fences the same way
 and its reply names them; `/api/restart` refuses while they run unless the
 caller sends `wait` or `cutJobs` (see the node target above), and a cut is
-logged with its count. A signal (SIGTERM/SIGINT) or a crash still cuts the job;
+logged with its count. A signal (SIGTERM/SIGINT/SIGHUP) or a crash still cuts the job;
 a headless signal logs how many. Closing the last window on Linux/Windows goes
 through the same quit guard as Quit; a cancelled quit leaves the app running with no window, and launching Clodex again reopens one.
 
