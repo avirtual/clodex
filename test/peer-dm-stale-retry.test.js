@@ -62,7 +62,7 @@ async function sendDm({ version, ref, actions, warm = true }) {
   let result = null;
   const settled = new Promise((resolve) => {
     const realDm = conn.dm.bind(conn);
-    const observed = { dm: (msg, cb) => realDm(msg, (r) => { result = r; cb(r); resolve(); }) };
+    const observed = { hello: conn.hello, dm: (msg, cb) => realDm(msg, (r) => { result = r; cb(r); resolve(); }) };
     sender._sendFederatedDm(observed, 'debian', { to: 'root', from: 'clodex', body: 'hi', urgent: false, target: 'root@debian', ...(ref ? { ref } : {}) }, () => ({ name: 'clodex' }));
   });
   await settled;

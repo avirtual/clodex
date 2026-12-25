@@ -111,7 +111,7 @@ test('a ticket message that may have arrived carries no dm to retype', async (t)
 
 test('the ticket flag reaches the federated notice through _gatedDeliver, sent now or held', () => {
   for (const online of [true, false]) {
-    const sender = mk({ log: QUIET, getPeerManager: () => ({ statuses: () => [{ id: 'p', label: 'box', online, caps: ['dm'] }], get: () => ({}) }) });
+    const sender = mk({ log: QUIET, AGENT_NAME_RE: /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/, getPeerManager: () => ({ statuses: () => [{ id: 'p', label: 'box', online, caps: ['dm'] }], get: () => ({}) }) });
     const items = [];
     sender._broadcast = () => {};
     sender._armPeerHeldSweep = () => {};
