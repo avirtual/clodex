@@ -89,7 +89,7 @@ ensure_node() {
   local probe="require('node:sqlite')" found="" major="" minor=""
   [ -x "$HOME/.local/bin/node" ] && { export PATH="$HOME/.local/bin:$PATH"; hash -r 2>/dev/null || true; }
   local svcpath="${CLODEX_SERVICE_PATH:-$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
-  local svc="" session=""
+  local svc="" session="" prefers=""
   if [ "$IS_MAC" != "1" ]; then
     svc="$(PATH="$svcpath" command -v node 2>/dev/null)"
     session="$(command -v node 2>/dev/null)"
@@ -103,7 +103,17 @@ ensure_node() {
         return 0
       fi
       found="$("$svc" -v 2>/dev/null)"
-      echo "::log node ${found:-of unknown version} has no node:sqlite (needs 22.13 or later): installing a user-local one"
+      local ahead=":$svcpath:" next=": installing a user-local one"
+      case "$ahead" in
+        *":$HOME/.local/bin:"*)
+          ahead="${ahead%%":$HOME/.local/bin:"*}:"
+          if [ ! "$svc" -ef "$HOME/.local/bin/node" ]; then
+            case "$ahead" in
+              *":${svc%/node}:"*|*":${svc%/node}/:"*) prefers=1; next="";;
+            esac
+          fi;;
+      esac
+      echo "::log node ${found:-of unknown version} has no node:sqlite (needs 22.13 or later)$next"
     elif [ -n "$session" ]; then
       echo "::log node $session is not on the service's PATH: installing a user-local one"
     fi
@@ -118,14 +128,9 @@ ensure_node() {
     *":$HOME/.local/bin:"*) ;;
     *) fail preflight "service-path-lacks-home-local-bin";;
   esac
-  if [ -n "$svc" ]; then
-    local ahead=":$svcpath:"
-    ahead="${ahead%%":$HOME/.local/bin:"*}:"
-    case "$ahead" in
-      *":${svc%/node}:"*|*":${svc%/node}/:"*)
-        echo "::log the service's PATH finds $svc before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node"
-        fail preflight "service-path-prefers-another-node";;
-    esac
+  if [ -n "$prefers" ]; then
+    echo "::log the service's PATH finds $svc before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node"
+    fail preflight "service-path-prefers-another-node"
   fi
   local dist="${CLODEX_NODE_DIST_URL:-https://nodejs.org/dist}"
   local machine; machine="$(uname -m)"
@@ -161,6 +166,7 @@ ensure_node() {
     || { rm -rf "$tmp" "$dest.new"; fail preflight "node-install-failed"; }
   local starterr
   starterr="$("$dest.new/bin/node" -v 2>&1 >/dev/null)" || {
+    starterr="${starterr#"${starterr%%[!$'\n']*}"}"
     starterr="${starterr%%$'\n'*}"
     starterr="${starterr:-no error text}"
     echo "::log the downloaded node $ver does not start on this box: ${starterr:0:200}"

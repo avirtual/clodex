@@ -15,6 +15,9 @@ const FAST = "require('node:test').test('fast one', () => {});\n";
 
 const block = (ms) => `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});\n`;
 
+const CLOCK = "if (!global.tick) {\n  let now = 0n;\n  process.hrtime.bigint = () => now;\n"
+  + '  global.tick = (ms) => { now += BigInt(ms) * 1000000n; };\n}\n';
+
 const sleeper = (name, ms) => `require('node:test').test(${JSON.stringify(name)}, () => {\n`
   + `  ${block(ms)}});\n`;
 
@@ -256,9 +259,6 @@ test('slow gate: test/slow-tests.json carries the instance-label engine entry ve
   assert.match(String(raw[key]), /createEngine/,
     'the value is the mechanism the test genuinely waits on, which is what the next reader judges');
 });
-
-const CLOCK = "if (!global.tick) {\n  let now = 0n;\n  process.hrtime.bigint = () => now;\n"
-  + '  global.tick = (ms) => { now += BigInt(ms) * 1000000n; };\n}\n';
 
 const everyRun = (name, ms) => `${CLOCK}require('node:test').test(${JSON.stringify(name)}, () => { tick(${ms}); });\n`;
 

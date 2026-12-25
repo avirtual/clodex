@@ -1469,9 +1469,6 @@ test('keep: at real suite scale the diagnostics are stdout, not a wall of test n
   const diag = kept.slice(kept.indexOf('## top-level diagnostics'));
   assert.ok(diag.length > 0, 'ENTER: there is no diagnostics section to judge');
 
-  // The marker printed between the two halves of the fillers, i.e. the window a
-  // middle-drop discards. A head-of-stream marker survives that drop and would certify the
-  // stdout claim without measuring it.
   // ENTER, and the position is the point: the marker must sit AFTER a large
   // number of `# Subtest:` lines, i.e. inside the window the middle-drop
   // discards. At the head of the stream it would survive that drop, and satisfy
