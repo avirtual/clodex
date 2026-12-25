@@ -9858,7 +9858,7 @@ function createTicketMethods(deps, shared) {
       if (reassigning) {
         const oldSeat = this._ticketAssigneeSeat(team, { assignee: prev });
         if (oldSeat && oldSeat !== team.lead) {
-          this._gatedDeliver(oldSeat, session.name, `[ticket ${ticket.id} reassigned] this ticket moved to ${assignee}`, false, `[ticket ${ticket.id} reassigned]`);
+          this._gatedDeliver(oldSeat, session.name, `[ticket ${ticket.id} reassigned] this ticket moved to ${assignee}`, false, `[ticket ${ticket.id} reassigned]`, null, { ticketMessage: true });
         }
       }
       ticket.assignee = assignee;

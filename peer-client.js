@@ -1169,6 +1169,7 @@ class PeerConnection {
         const { duplicate, ...first } = resp;
         return cb(first);
       }
+      if (err && !err.bodySent && how && how.first && how.first.bodySent) err = how.first;
       cb(err ? { ok: false, error: err.message, ...(err.bodySent ? { sent: true } : {}) } : resp || { ok: false, error: 'no response' });
     }, retrySafe);
   }
@@ -1297,7 +1298,7 @@ class PeerConnection {
       try {
         this._logRequestFailure(method, path, e, { reused: req.reusedSocket === true, idle, after: this._clock() - startedAt, timeout, retrying, force: second });
       } catch {}
-      if (retrying) again();
+      if (retrying) again(e);
     };
     return { done, fail };
   }
@@ -1349,8 +1350,7 @@ class PeerConnection {
       res.on('close', () => { if (!res.complete && !tooLarge) fail(cutShort()); });
     });
     const eligible = !second && (method === 'GET' || retrySafe === true) && (agent === this._reqAgent || agent === this._suiteAgent);
-    const retried = (err, body, status) => cb(err, body, status, { retried: true });
-    const again = eligible ? () => this._request(method, path, payload, retried, timeout, maxBytes, agent, true) : null;
+    const again = eligible ? (first) => this._request(method, path, payload, (err, body, status) => cb(err, body, status, { retried: true, first }), timeout, maxBytes, agent, true) : null;
     const { done, fail } = this._settleRequest(req, method, path, timeout, cb, { again, second });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', fail);

@@ -26,6 +26,7 @@ async function serveDm(actions) {
     if (req.method === 'GET') { req.resume(); req.on('end', () => json(res, { ok: true, sessions: [] })); return; }
     const action = actions[dms++] || 'ok';
     if (action === 'destroy') { req.socket.destroy(); return; }
+    if (action === 'die') { req.resume(); req.on('end', () => { server.close(); req.socket.destroy(); }); return; }
     let raw = '';
     req.setEncoding('utf8');
     req.on('data', (c) => { raw += c; });
@@ -86,6 +87,8 @@ const ROWS = [
     result: { ok: true, delivered: true, duplicate: true, ref: 'r6' } },
   { name: 'retry fails too', version: '5.126.0', ref: 'r7', actions: ['destroy', 'destroy'],
     posts: ['POST /api/dm socket=1', 'POST /api/dm socket=2'], notices: ['[agent:dm] the connection to debian was cut after the message was sent (socket hang up) — your dm to root@debian may have arrived. Repeating it with the same reference within 10 minutes of the first send is safe while that machine keeps running: `[agent:dm root@debian ref:r7] <message>`. (ref r7)'], result: { ok: false, error: 'socket hang up', sent: true } },
+  { name: 'retry refused after the first body was sent', version: '5.126.0', ref: 'r9', actions: ['die'],
+    posts: ['POST /api/dm socket=1'], notices: ['[agent:dm] the connection to debian was cut after the message was sent (socket hang up) — your dm to root@debian may have arrived. Repeating it with the same reference within 10 minutes of the first send is safe while that machine keeps running: `[agent:dm root@debian ref:r9] <message>`. (ref r9)'], result: { ok: false, error: 'socket hang up', sent: true } },
   { name: 'a reset after a response began', version: '5.126.0', ref: 'r8', actions: ['cut'],
     posts: ['POST /api/dm socket=1'], either: [
       { notices: ['[agent:dm] the connection to debian was cut after the message was sent (read ECONNRESET) — your dm to root@debian may have arrived. Repeating it with the same reference within 10 minutes of the first send is safe while that machine keeps running: `[agent:dm root@debian ref:r8] <message>`. (ref r8)'], result: { ok: false, error: 'read ECONNRESET', sent: true } },

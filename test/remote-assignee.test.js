@@ -515,7 +515,7 @@ test('t1835 a done enqueued to the outbox and claimed back from disk closes the 
 test('a ticket spec, reject and cancel that time out read "the ticket message", with no dm to retype', async () => {
   const r = rig();
   r.conn.dm = (msg, cb) => { r.sent.push(msg); cb({ ok: false, error: 'timeout' }); };
-  const read = () => r.injected.filter((l) => l.startsWith('[agent:dm] ')).splice(0).map((l) => l.replace(/ \(ref [^)]+\)$/, ''));
+  const read = () => r.injected.filter((l) => l.startsWith('[agent:dm] ')).map((l) => l.replace(/ \(ref [^)]+\)$/, ''));
   const want = '[agent:dm] no answer from p in 5 seconds — the ticket message to x@p may have arrived.';
   r.task({ sub: 'add', who: 'x@p', start: true, body: SPEC });
   await r.settle();
@@ -531,6 +531,10 @@ test('a ticket spec, reject and cancel that time out read "the ticket message", 
   r.task({ sub: 'reject', id: 't1', body: 'and the sprocket' });
   assert.deepStrictEqual(read(), [want], 'follow-up reject');
   r.injected.length = 0;
+  r.task({ sub: 'assign', id: 't1', who: 'y@p' });
+  await r.settle();
+  assert.deepStrictEqual(read().filter((l) => l.includes(' to x@p ')), [want], 'reassign');
+  r.injected.length = 0;
   r.task({ sub: 'cancel', id: 't1', body: 'stop' });
-  assert.deepStrictEqual(read(), [want], 'cancel');
+  assert.deepStrictEqual(read(), [want.replace('x@p', 'y@p')], 'cancel');
 });
