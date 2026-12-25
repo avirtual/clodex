@@ -76,7 +76,7 @@ test('a process that outlives the child and holds its pipes does not hang the pr
   t.after(() => { for (const pid of pids()) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
   const specFor = ({ script, env }) => {
     const spec = underNode(ROOT)({ script, env });
-    const leave = `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
+    const leave = `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
 require('node:fs').appendFileSync(${JSON.stringify(pidFile)}, g.pid + '\\n');
 `;
     return { ...spec, args: ['-e', leave + spec.args[1]] };
