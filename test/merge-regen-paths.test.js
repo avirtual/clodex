@@ -98,9 +98,9 @@ function twoRebuilders(f) {
 
 const pairBuild = (f, tips, over = {}) => wt.buildMergeCandidate({ repoTop: f.repo, base: f.root, tips, ...over });
 const fileAt = (repo, sha, file) => out(repo, 'show', `${sha}:${file}`);
-const nothingBuilt = (f) => {
+const nothingBuilt = (f, master = f.root) => {
   const worktrees = out(f.repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length;
-  assert.deepStrictEqual([fs.readdirSync(f.home).filter((n) => n !== 'gen.log').sort(), worktrees, out(f.repo, 'rev-parse', 'master')], [['repo'], 1, f.root]);
+  assert.deepStrictEqual([fs.readdirSync(f.home).filter((n) => n !== 'gen.log' && n !== 'hang.pid').sort(), worktrees, out(f.repo, 'rev-parse', 'master')], [['repo'], 1, master]);
 };
 const refused = (c, re) => {
   assert.strictEqual(c.ok, false, 'the build was refused');
@@ -217,7 +217,7 @@ for (const [name, files, re] of [
     const c = await wt.buildMergeCandidate({ repoTop: f.repo, base, tips: [{ tip: tip1, message: MESSAGE }, { tip: tip2, message: NEXT_MESSAGE }], regenPaths: REGEN, regenRun: regenRun(f) });
     refused(c, re);
     assert.deepStrictEqual([c.tip, f.runs()], [tip2, 0]);
-    nothingBuilt(f);
+    nothingBuilt(f, base);
   });
 }
 
@@ -229,7 +229,7 @@ test('regen: a clean first tip that changes the generator blocks the rebuild of 
   const c = await wt.buildMergeCandidate({ repoTop: f.repo, base, tips: [{ tip: tip1, message: MESSAGE }, { tip: tip2, message: NEXT_MESSAGE }], regenPaths: REGEN, regenRun: regenRun(f) });
   refused(c, /the trunk side changed gen\.js, which the regen-paths setting names as the generator or freshness test of dist\/out\.txt, so it is not rebuilt/);
   assert.deepStrictEqual([c.tip, f.runs()], [tip2, 0]);
-  nothingBuilt(f);
+  nothingBuilt(f, base);
 });
 
 test('regen: a linker that reports missing dependencies, or a package.json with dependencies and no node_modules, refuses — the loop never installs', SKIP, async () => {
