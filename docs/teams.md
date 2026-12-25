@@ -72,6 +72,14 @@ spawner's `protectCredentials` (a Codex or Muse child that would inherit a non-e
 `--read-only`: `--permission-mode` is a privileged flag, refused when the spawner's args lack it.
 A seat-spawned child also inherits its spawner's `disabledTools`, `denyBuiltins` and `shellDeny` on top of the template's, and the spawn reply names the tools and agents added beyond the template (shell rules by count only); the operator door inherits none.
 
+The dialog also has **Run this team in a sandbox box** (see *Team sandbox*).
+In the New Session dialog, ticking the **Team** box with no team at the working
+directory creates one, with the session as its lead. With one there, it joins as a
+custom role (an append prompt from your library), or creates a second team sharing
+the root. Joining as `hand` works only when that role's `dispatch` is `standing`;
+the default `worktree` hand is refused, because tickets mint its seats. Neither
+dialog offers a kit choice; both seed `default`.
+
 `[agent:spawn name:<name>-lead cwd:<root>]` with no `template:` boots the lead
 on the lead role's template, which the kit picks (`clodex-team-lead` in the
 clodex kit, `lead` in the default kit) — `claude-opus-5-6[1m]`, every skill off,
@@ -371,7 +379,9 @@ runs under Codex's OS-enforced read-only sandbox with approvals off;
 `clodex-team-reviewer-muse` is the shipped Muse option, and it runs under a
 `:read-only`-derived permission profile (`reviewer`, written into the seat's own
 settings.json) with approvals off; a platform without a cap is refused before a
-seat is minted. A reviewer gets no library MCP server on any platform; on a
+seat is minted. `reviewer:<template>` on `task add` or `task start` picks the
+reviewer template for that one ticket, from the library templates whose system
+prompt is a reviewer prompt. A reviewer gets no library MCP server on any platform; on a
 Codex reviewer plugin-bundled servers stay as residue the selection cannot
 control. A clodent reviewer runs under `--permission-mode plan` and, because its
 adapter's cap declares `denylist`, also keeps the template's Read/Grep/Glob cap as
@@ -1523,9 +1533,12 @@ recovery path.
 
 ## Scaling the team
 
-Roles are cheap. Add one in the roles popover — click your team in the sidebar —
+Roles are cheap. Add one in the roles popover — right-click your team's header in the sidebar —
 give it a `template` and a `brief`, and the lead can dispatch tickets to it by
 name.
+From the lead, `[agent:team role-rm <role>]` and `[agent:team role-rename <from> <to>]`
+remove or rename a role; both are refused while a seat or an in-flight ticket uses
+it, and for `lead` and `reviewer` (the app can remove `reviewer`).
 Two seats can hold the same role; a ticket assigned to a role that has a
 worktree `dispatch` mints a fresh branch and a fresh seat per ticket, which is
 what keeps parallel work from colliding in one checkout.
@@ -1736,7 +1749,7 @@ suite-runner.js, docs/peering.md's Long lanes), `env` follows the job env rule
 (`jobEnvRefusal`: no reserved or `CLODEX_*` key), and `runMs` is whole minutes
 from 1 to 240 in ms (`normalizeRunnerLanes` in team-manifest.js). An invalid
 lane is dropped alone, with a warning, and bare `[agent:team runner]` names it
-and why; the ordinary `run:` maximum of 36 is unchanged.
+and why; the ordinary `run:` maximum of 90 is unchanged.
 `[agent:team runner lane <name> run:<minutes> env:KEY=VALUE …] <arguments>`
 (lead only, a runner must be set) sets or replaces a lane, its argv being the
 words after the bracket (none is allowed); `[agent:team runner lane <name> off]`
@@ -2212,6 +2225,9 @@ afterwards; `task list` marks report rows `[report]`. A report ticket mints no t
 one-shot spawn in the shared checkout. Give each report ticket its own task dir — another ticket's file landing in a
 shared one during review reads as a change and holds the ACCEPT.
 
+`[agent:team watchdog <ms>]` (lead only) sets the team's watchdog interval
+(`watchdogMs`), held between 5 minutes and 7 days.
+
 A ticket whose seat stays quiet past the team's watchdog interval alarms the lead as `stalled: <who> quiet <age>` with the seat's evidence; a seat held by a permission dialog is reported instead as `waiting on a permission dialog since <age> — <message>`, saying where it is answered (the seat terminal, or the Requests list for a stream request, with the `[agent:permit …]` line when that request was relayed to the lead), and the operator inbox gets one note per dialog on a ticket seat (when the dm below reached the lead, the note is raised only if the dialog is still pending 3 minutes later; with no lead dm, or one refused or held, at once), and a note is closed as handled by the host when its dialog ends, with a `Closed:` line saying how; a stream seat's dialog also reaches the lead at once as one dm from `permission` carrying the request id and command, answerable with `[agent:permit <seat> <id> allow|deny]` (lead only); a pending call on a seat that is compacting or running a harness subagent is named as that class instead of `wedged mid-call, or a legitimately slow one`; a ticket parked by the hand cap past the interval alarms the lead once as `parked by the hand cap for <age>`. Each stall alarm, first or `STILL stalled (repeat N)`, carries the supersede key `ticket-stall.<id>`, so an undelivered earlier alarm for the same ticket is replaced by the newer one; alarms for other tickets and alarms already delivered are untouched.
 
 Every escalation the loop sends the lead also writes one `escalated` event on the ticket, carrying the step it names (`merge: merge`, `review: spawn`, `spec-undelivered`, `review`, and so on) and nothing else; a merge failure or a verify hold still writes its own `merge-failed` or `verify-hold` event beside it. A stream ticket seat whose permission request is relayed to the lead writes `permission-hold` with the seat name on its ticket once, on its first pending request, and `permission-released` once its last pending request is answered, cancelled by the CLI, or dropped when the seat's CLI exits or starts again, its turn ends or its conversation resets. The Assistant reads these events (see `docs/operator-assistant.md`); the notice the lead receives is unchanged.
@@ -2231,6 +2247,13 @@ When a seat spawns or retires, the lead gets a one-line composition delta
 A ticket can also go to a seat on a connected peer: `task add name@peer`, or `task assign <id> name@peer`, while that peer is online with dm federation (a dm to an offline peer is held 10 min and then dropped, and a ticket must not be filed onto a hold). No seat is minted; the spec (with a `REMOTE:` line naming the board's host and the `task done tN@<board-host>` close form), respecs, rejections, cancellations and reassign notices ride the dm wire with its ref, held queue and outbox. The ticket stays on the lead's board and the lead closes it. The remote seat closes it with `[agent:task done tN@<board-host>] <report>`: the report crosses the dm wire as a task envelope, the board closes the ticket only when its recorded assignee equals `<sender>@<origin that dialed>`, and the board's answer comes back to the seat as `[agent:task]` text. A done to a board reachable only through a relay is refused on the seat's own host. When such a ticket is started (`task start`, `task add … start`; a backlog `task assign` dispatches without one), the remote assignee's tree is minted under `<root>/.clodex-wt/<branch>` with relative git pointers, so the team's sandbox box sees it through its bind mount of the root. The spec names the box path, and the board keeps the host path. The board's host must run git 2.48 or newer, the first release that reads relative worktree pointers: on an older host git (or one whose version cannot be read), the dispatch is refused before any tree or branch is minted, with a reply naming the version found and the one needed, and the ticket stays assigned and unstarted. A tree with absolute pointers would work on the host but not in the box, and the next mint's `git worktree prune` on the old git would delete a relativized tree's admin entry.
 
 A remote-worked ticket runs the same verify, cold review, suite and merge on the board's host as a local one, since the host sees the box's commits in the in-root tree. Accept removes that tree and its branch (a dirty tree keeps both); the remote seat itself is standing and is not retired. Rejections carry the box-path `WORK IN:` line. The box's older git must never run `git worktree prune`, `git worktree add` or `git gc --prune` in the tree or the shared checkout: it lists the tree prunable and would delete its admin entry on both sides.
+
+## `team-review` — a review outside a ticket
+
+`[agent:team-review] <scope>` (lead only, scope required) spawns a cold seat on the
+team's `reviewer` role, and its verdict comes back to the lead. It is attached to
+no ticket, and is refused while a ticket is in the loop's verify step, because the
+loop spawns its own reviewer there.
 
 ## Checklist for a new project
 
