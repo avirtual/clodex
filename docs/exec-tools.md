@@ -52,6 +52,12 @@ and a payload field would let the seat choose its own wake policy.
 
 The command runs in its own process group (`detached: true`), so a signal it sends to its own group never
 reaches the host, and the timeout SIGKILLs that whole group — every process the command started that stayed in it.
+The same group SIGKILL ends a run whose wrapper dies by a signal (its `exit` event, so a grandchild holding stderr
+cannot delay it), every running tracked run of a seat that is deleted or accepted (`_dropExecRuns`), and every
+recorded running tracked run when the app quits (`killAll`); a short untracked run has no record and is left to end on its own. A tracked run's ledger row carries the child's kernel start
+time; at the next start `deliverLostExecRuns` SIGKILLs the group of a row whose pid is alive with that start time
+(`reapDecision` from `stream-reap.js`) before the seat is told the run was lost, and leaves alone a pid that is alive
+with another start time, so a recycled pid is never signalled.
 
 `runsSeatCode` (boolean) declares that the def runs code the seat supplies. The app
 starts every exec child outside the seat's credential sandbox (sessions.md

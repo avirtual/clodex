@@ -59,6 +59,7 @@ blocks a release.
 - Teams: a roster file that exists but cannot be opened is no longer replaced by a new one at start, which removed seats bound by hand.
 - Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
 - API proxy: its status, admin and control pages now need a token that only Clodex holds, and the proxy no longer attaches the Codex login file to requests. A test box on the same machine could reach both.
+- Exec commands: a run now ends when its wrapper dies, when its seat is deleted or accepted, and when the app quits; after a crash the next start ends a run it left behind before telling the seat to start again.
 
 ## 5.285.0 — 2026-12-24
 
