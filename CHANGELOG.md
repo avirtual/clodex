@@ -20,6 +20,7 @@ blocks a release.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
+- Assistant: a damaged settings or thread file is now moved aside and reported. Before, the Assistant switched itself off without a reason and switching it on erased its settings, and a damaged thread failed on every message.
 
 ## 5.285.0 — 2026-12-24
 

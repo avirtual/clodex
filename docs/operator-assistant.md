@@ -234,7 +234,7 @@ Under `~/.clodex/assistant/`:
 
 | Path | What it holds |
 |---|---|
-| `config.json` | `enabled`, `acting`, `phone`, `backend`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour` |
+| `config.json` | `enabled`, `acting`, `phone`, `backend`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour`. One that exists but is not JSON is moved to `config.json.bad-<time>` at start, the Assistant stays off, `state().configFault` names the move (the console shows it in place of "The Assistant is disabled."), and enabling is refused with it; one that cannot be opened is left in place, nothing is written to it, and enabling is refused the same way |
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger, each row with its `basis` ([Spend](#spend)) |
