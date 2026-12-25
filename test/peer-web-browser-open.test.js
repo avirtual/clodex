@@ -53,9 +53,10 @@ function rig(t, peer, status, seams = {}) {
       return { sync() {}, stopAll() {}, statuses: () => [], connections: () => [], get: (id) => (id === peer.id ? { status: () => status } : null) };
     }],
   ].map(([mod, key, fake]) => { const prev = mod[key]; mod[key] = fake; return () => { mod[key] = prev; }; });
+  const logs = [];
   const dir = mkTmpRoot('clx-peerweb-');
   const engine = createEngine({
-    userDataPath: dir, log: quiet,
+    userDataPath: dir, log: { ...quiet, info: (...a) => logs.push(a.join(' ')) },
     seams: { noSeed: true, enableSandbox: false, registryDir: path.join(dir, 'clodex-home'), ...seams },
   });
   const settings = engine.stores.uiSettings;
@@ -91,7 +92,7 @@ function rig(t, peer, status, seams = {}) {
       },
     };
   };
-  return { engine, page, managers, webTunnel: () => managers.find((m) => m.opens.some((o) => o.remotePort === 8080)) };
+  return { engine, page, logs, managers, webTunnel: () => managers.find((m) => m.opens.some((o) => o.remotePort === 8080)) };
 }
 
 const REMOTE = { remoteAddress: '192.168.0.79' };
@@ -189,6 +190,7 @@ test('a closed page, a cancelled tunnel and one that gave up send nothing later'
   a.ws.readyState = 3;
   tun.ready('p1');
   assert.deepStrictEqual(a.opened(), []);
+  assert.ok(r.logs.some((l) => l.includes('not sent: the page that asked is gone')), 'and it is not recorded as sent');
 
   await b.press('peer:closeWeb');
   assert.strictEqual((await b.press()).opened, false);
