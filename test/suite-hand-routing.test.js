@@ -1403,7 +1403,10 @@ const NATIVE_RAN = { platform: 'linux', arch: 'arm64', isolation: 'none' };
 
 for (const [said, recorded, note] of [
   [{ exclusive: 'honoured' }, 'honoured', null],
-  [{ exclusive: 'ignored' }, 'ignored', '(did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)'],
+  [{ exclusive: 'ignored', exclusiveReason: 'mode' }, 'ignored/mode', '(did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)'],
+  [{ exclusive: 'ignored', exclusiveReason: 'lane' }, 'ignored/lane', '(did not run alone: a job on a long lane never runs alone, so other jobs could run beside it)'],
+  [{ exclusive: 'ignored' }, 'ignored', '(did not run alone: the runner did not say why, its ignore setting or a long lane, so other jobs could run beside it)'],
+  [{ exclusive: 'ignored', exclusiveReason: 'toString' }, 'ignored', '(did not run alone: the runner did not say why, its ignore setting or a long lane, so other jobs could run beside it)'],
   [{}, 'unsupported', '(did not run alone: the runner is too old to know exclusive jobs, so other jobs could run beside it)'],
 ]) {
   test(`t2428: an exclusive team's hand job carries exclusive: true; a runner answering ${recorded} lands in the end row${note ? ' and the digest says it did not run alone' : ''}`, async () => {
@@ -1413,7 +1416,7 @@ for (const [said, recorded, note] of [
     const m = await f.done;
     assert.strictEqual(m.unknown, null, 'ENTER: the run concluded');
     assert.deepStrictEqual(r.bodies.map((b) => b.exclusive), [true]);
-    assert.deepStrictEqual(r.ends().map((x) => x.exclusive), [recorded]);
+    assert.deepStrictEqual(r.ends().map((x) => [x.exclusive, x.exclusiveReason].filter(Boolean).join('/')), [recorded]);
     assert.strictEqual(m.note, note);
     const root = mkRoot({ status: m.status, stdout: m.stdout, stderr: m.stderr });
     const d = await runWithHost(root, '{}', path.join(root, 'h'), () => [m]);
@@ -1655,7 +1658,7 @@ const ALONE_BODY = {
   snap: undefined, treeHash: TREE, indexTree: undefined, sha: HEAD, branch: undefined, trunk: undefined, refs: undefined, candidates: undefined,
   files: [], flags: {}, env: {}, setup: null, timeoutMs: 1260000, full: false,
 };
-const ALONE_KEYS = ['exclusive', 'exclusiveRequested', 'exclusiveFrom'];
+const ALONE_KEYS = ['exclusive', 'exclusiveReason', 'exclusiveRequested', 'exclusiveFrom'];
 const aloneKeys = (x) => Object.fromEntries(ALONE_KEYS.filter((k) => k in x).map((k) => [k, x[k]]));
 
 for (const [name, payload, teamExclusive, alone, said, body, end, note, cutTail = null] of [
@@ -1663,10 +1666,18 @@ for (const [name, payload, teamExclusive, alone, said, body, end, note, cutTail 
     { exclusiveRequested: false, exclusiveFrom: 'call' }, '(alone not requested for this run; team default is alone)'],
   ['team off, alone true', '{"alone": true}', undefined, true, 'honoured', { ...ALONE_BODY, exclusive: true },
     { exclusive: 'honoured', exclusiveRequested: true, exclusiveFrom: 'call' }, '(alone requested for this run)'],
-  ['team off, alone true, runner ignores', '{"alone": true}', undefined, true, 'ignored', { ...ALONE_BODY, exclusive: true },
-    { exclusive: 'ignored', exclusiveRequested: true, exclusiveFrom: 'call' },
+  ['team off, alone true, runner ignores', '{"alone": true}', undefined, true, { exclusive: 'ignored', exclusiveReason: 'mode' }, { ...ALONE_BODY, exclusive: true },
+    { exclusive: 'ignored', exclusiveReason: 'mode', exclusiveRequested: true, exclusiveFrom: 'call' },
     '(alone requested for this run) (did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)',
     '(runner runner-1) (alone requested for this run) (did not run alone: the runner'],
+  ['team off, alone true, long lane', '{"alone": true}', undefined, true, { exclusive: 'ignored', exclusiveReason: 'lane' }, { ...ALONE_BODY, exclusive: true },
+    { exclusive: 'ignored', exclusiveReason: 'lane', exclusiveRequested: true, exclusiveFrom: 'call' },
+    '(alone requested for this run) (did not run alone: a job on a long lane never runs alone, so other jobs could run beside it)',
+    '(runner runner-1) (alone requested for this run) (did not run alone: a job on'],
+  ['team off, alone true, no reason given', '{"alone": true}', undefined, true, 'ignored', { ...ALONE_BODY, exclusive: true },
+    { exclusive: 'ignored', exclusiveRequested: true, exclusiveFrom: 'call' },
+    '(alone requested for this run) (did not run alone: the runner did not say why, its ignore setting or a long lane, so other jobs could run beside it)',
+    '(runner runner-1) (alone requested for this run) (did not run alone: the runner did'],
   ['team on, alone true', '{"alone": true}', true, true, 'honoured', { ...ALONE_BODY, exclusive: true },
     { exclusive: 'honoured', exclusiveRequested: true, exclusiveFrom: 'call' }, null],
   ['team off, alone false', '{"alone": false}', undefined, false, 'honoured', ALONE_BODY,
@@ -1678,7 +1689,7 @@ for (const [name, payload, teamExclusive, alone, said, body, end, note, cutTail 
     const root = mkRoot({ status: 0, stdout: 'TOTALS: 2 pass, 0 fail, 2 tests\n', stderr: '' });
     const asked = await runWithHost(root, payload, path.join(root, 'h0'), () => [{ run: 'refused', why: 'probe' }]);
     assert.deepStrictEqual(asked.requests.map((q) => ['alone' in q, q.alone]), [[alone !== undefined, alone]]);
-    const r = boxRig('push', { jobEnv: NATIVE_RAN, jobExtra: { exclusive: said } });
+    const r = boxRig('push', { jobEnv: NATIVE_RAN, jobExtra: typeof said === 'string' ? { exclusive: said } : said });
     const tr = { peer: 'runner-1', hands: 'all', ...(teamExclusive ? { exclusive: true } : {}) };
     const f = hostFor({ client: r.client, box: () => false, team: { ...teamWith('all'), testRunner: tr } });
     f.host.onMessage(ask(f.dir, alone === undefined ? {} : { alone }));

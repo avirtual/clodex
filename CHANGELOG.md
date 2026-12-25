@@ -25,6 +25,7 @@ blocks a release.
 - Seats: when a seat's CLI exits with an error within ten seconds of starting (a flag it refuses, a model it does not know, a version too old), the notice now carries the CLI's last lines of output instead of only the exit code.
 - **Release: a probe proves the built app can hold the folder lock.** `scripts/release.sh` now runs `scripts/host-lock-probe.js` on the dev tree and on the built DMG, and stops when the packaged app cannot take, refuse and hand over the folder ownership lock. The recipes now say which shared-folder layouts are covered.
 - **Hosts: the desktop app takes the folder ownership lock too.** A second Clodex that shares the data folder or the Clodex home with a running one, desktop or headless, now refuses to start. The desktop shows a dialog naming the folder and its owner, with Try Again and Quit.
+- **Suite runner: a long-lane job that asked to run alone is told the true reason.** Such a job never runs alone; its result used to say the runner's owner had set the runner to ignore the request. The runner now names the reason, and the sentence says which one applied.
 
 ## 5.286.0 — 2026-12-25
 

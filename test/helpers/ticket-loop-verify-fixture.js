@@ -653,10 +653,10 @@ const BOX_ENV = (definitionHash = BOX_HASH) => ({
 const BOX_CUSTOM_ENV = () => ({ ...BOX_ENV(), box: { ...BOX_ENV().box, custom: { fingerprint: '64c1563c2aa1', label: 'card-a' } } });
 const BOX_OUT = { green: 'TOTALS: 5 pass, 0 fail, 5 tests\n', 'custom green': 'TOTALS: 5 pass, 0 fail, 5 tests\n', red: ' ✖ box only (2ms)\nTOTALS: 4 pass, 1 fail, 5 tests\n', 'no totals': 'partial\n' };
 
-function boxRemote(mode, events, extra = {}) {
+function boxRemote(mode, events, { jobExtra = {}, ...extra } = {}) {
   const doneJob = (id, over = {}) => ({
     id, state: 'done', treeHash: BOX_TREE, env: BOX_ENV(), exit: { code: mode === 'green' || mode === 'unread green' ? 0 : 1, signal: null },
-    reason: null, queueMs: 0, setupMs: 0, runMs: 1, out: {}, ...over,
+    reason: null, queueMs: 0, setupMs: 0, runMs: 1, out: {}, ...jobExtra, ...over,
   });
   const jobFor = (id) => {
     if (mode === 'queue budget') return { id, state: 'queued', treeHash: BOX_TREE };

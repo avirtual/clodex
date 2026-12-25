@@ -639,7 +639,11 @@ function createSuiteRunner({
     const ats = [streams.stdout.lastOutputAt, streams.stderr.lastOutputAt].filter((at) => at != null);
     return ats.length ? Math.max(...ats) : null;
   };
-  const exclusiveOf = (j) => (j.exclusive === true ? { exclusive: alone(j) ? 'honoured' : 'ignored' } : {});
+  const exclusiveOf = (j) => {
+    if (j.exclusive !== true) return {};
+    if (alone(j)) return { exclusive: 'honoured' };
+    return { exclusive: 'ignored', exclusiveReason: exclusiveMode === 'ignore' ? 'mode' : 'lane' };
+  };
   const activityRow = (j) => { const streams = streamsOf(j.id); return { ...activityJob(j, latestOf(streams), streams), ...exclusiveOf(j) }; };
   const finishedRow = (j) => { const streams = streamsOf(j.id); return { ...finishedJob(j, outFile(j.id, 'stdout'), latestOf(streams), streams), ...exclusiveOf(j) }; };
   const packFile = (id) => path.join(jobStore(id), 'pack');

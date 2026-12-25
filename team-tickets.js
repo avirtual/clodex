@@ -11322,6 +11322,7 @@ function createTicketMethods(deps, shared) {
         if (box.decided && cleanCustom(stamped.custom)) out.box.custom = cleanCustom(stamped.custom);
         if (box.out && box.out.rerouted) Object.assign(out, { rerouted: box.out.rerouted, attempts: box.out.attempts });
         if (box.decided && rec && rec.exclusive) out.exclusive = rec.exclusive;
+        if (box.decided && rec && rec.exclusiveReason) out.exclusiveReason = rec.exclusiveReason;
         this._boxRow(team, ticket, box, boxed ? null : localHalf({ ...res, durationMs: out.durationMs }));
       } else if (home) {
         const after = await gitWorktree.revParse(team.root, wt.branch).catch(() => null);

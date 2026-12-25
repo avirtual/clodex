@@ -289,6 +289,19 @@ for (const [line, want] of [
   });
 }
 
+test('a lane reply cut to fit still does not blame the ignore setting when the runner gave no reason', async () => {
+  const { aloneNote } = require('../suite-client');
+  const out = 'x\n# skipped 1\nTOTALS: 6280 pass, 0 fail, 6282 tests\n';
+  const { root, sha } = gitRoot(out);
+  fs.appendFileSync(path.join(root, '.git', 'info', 'exclude'), '.home\n');
+  const note = aloneNote({ exclusive: 'ignored' });
+  const r = await runScript(root, '{"lane":"long"}', () => ({ ...remoteReply(sha, out)(), note }));
+  assert.strictEqual(sha.length, 40);
+  assert.strictEqual(r.digest.includes('(did not run alone: the runner did'), true, r.digest);
+  assert.strictEqual(r.digest.endsWith('…'), true, r.digest);
+  assert.strictEqual(r.digest.includes('ignore'), false, r.digest);
+});
+
 test('t2888: a red lane reply keeps the red wording, headed by the lane and its commit', async () => {
   const out = 'TOTALS: 6 pass, 1 fail, 7 tests\n';
   const { root, sha } = gitRoot(out, 1);

@@ -161,9 +161,14 @@ function testjobQuietMs(job, at) {
   return gap > TESTJOB_QUIET_MS ? gap : null;
 }
 
+const EXCLUSIVE_IGNORED_WHY = { mode: 'runner setting', lane: 'long lane' };
+
 function testjobState(job) {
   const phase = job.phase || '-';
-  if (job.exclusive === 'ignored') return `${phase} (exclusive ignored)`;
+  if (job.exclusive === 'ignored') {
+    const why = Object.hasOwn(EXCLUSIVE_IGNORED_WHY, job.exclusiveReason) ? EXCLUSIVE_IGNORED_WHY[job.exclusiveReason] : 'reason not given';
+    return `${phase} (exclusive ignored: ${why})`;
+  }
   if (job.exclusive !== 'honoured') return phase;
   return phase === 'queued' ? 'waiting for an idle runner (exclusive)' : `${phase} exclusive`;
 }
