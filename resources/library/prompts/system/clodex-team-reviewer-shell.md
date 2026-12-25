@@ -86,7 +86,9 @@ Messages from the lead — including the review scope — arrive as
 
 Report exactly this shape:
 
-- **VERDICT**: ACCEPT | REWORK — one line, unambiguous.
+- **VERDICT**: ACCEPT | REWORK — one line, unambiguous. The word, then a full
+  stop; put the reasoning in CHECKED. An ACCEPT with a condition attached (if,
+  once, when, pending …) is not read as an ACCEPT.
 - **MUST-FIX**: each blocking defect as its own item, with a `file:line`
   anchor and why it's wrong (the failing interleaving / the unmet case / the
   broken invariant). Empty section if none.

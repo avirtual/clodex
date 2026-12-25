@@ -4864,7 +4864,13 @@ function createTicketMethods(deps, shared) {
         }
         return;
       }
-      const r = this._gatedDeliver(lead, session.name, verdict, false);
+      const stopTeam = rec.reviewTicket ? this._teamOfOrNull(session) : null;
+      const stopTicket = stopTeam ? this._loadTicket(stopTeam, rec.reviewTicket) : null;
+      const stop = stopTicket && ticketInFlight(stopTicket) ? scanVerdict(verdict).stopped : null;
+      const notice = stop
+        ? `[ticket ${rec.reviewTicket}] the verdict did not land as an ACCEPT: ${stop.why} — line ${stop.line}: "${stop.text.length > 200 ? `${stop.text.slice(0, 200)}…` : stop.text}". Nothing was merged; the ticket stays at review with no reviewer. [agent:task reject ${rec.reviewTicket}] <must-fixes> sends it back for a rework round; [agent:task accept ${rec.reviewTicket}] accepts it yourself (the branch is merged by you, not the loop). The full verdict follows.\n\n${verdict}`
+        : verdict;
+      const r = this._gatedDeliver(lead, session.name, notice, false);
       if (r && r.error) {
         reply(`error: ${r.error} — verdict NOT delivered, seat kept live; re-fire [agent:review-done] once ${lead} is reachable`);
         return;

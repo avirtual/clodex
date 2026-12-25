@@ -447,6 +447,30 @@ test('a verdict that does not parse falls through to the lead, and stamps nothin
   assert.match(f.gated[0].body, /mostly fine/);
 });
 
+for (const [label, body, quoted] of [
+  ['conditional ACCEPT', 'VERDICT: ACCEPT once the nit at a.js:1 is fixed\nMUST-FIX: (none)\nNITS: a.js:1 rename', 'line 1: "VERDICT: ACCEPT once the nit at a.js:1 is fixed"'],
+  ['ACCEPT with a MUST-FIX list under a markdown heading', 'VERDICT: ACCEPT\n\n## MUST-FIX\n- a.js:1 the guard is inverted\n', 'line 3: "## MUST-FIX"'],
+]) {
+  test(`a ${label} lands nothing: the lead is told which line stopped it and the verb that gets out`, async () => {
+    const f = mkVerdict();
+    openTicket(f);
+    const rec = spawnReviewer(f, 'scope', { ticketId: 't1' });
+    assert.strictEqual(rec.reviewTicket, 't1');
+
+    await f.m._handleReviewDone(f.m.sessions.get(rec.name), body);
+
+    const t = f.one('t1');
+    assert.ok(!('verdict' in t), 'no ACCEPT was stamped');
+    assert.strictEqual(t.reviewRound, undefined);
+    assert.strictEqual(f.gated.length, 1, 'the lead reads it instead');
+    assert.strictEqual(f.gated[0].target, 'lead');
+    assert.ok(f.gated[0].body.includes(quoted), `quotes the stopping line: ${f.gated[0].body.slice(0, 300)}`);
+    assert.match(f.gated[0].body, /\[agent:task reject t1\]/);
+    assert.ok(f.gated[0].body.endsWith(body.trim()), 'the full verdict follows');
+    assert.ok(f.killed.includes(rec.name), 'the reviewer is retired');
+  });
+}
+
 test('review-done still refuses a seat that is not an ephemeral reviewer', async () => {
   const f = mkVerdict();
   openTicket(f);
@@ -701,13 +725,13 @@ test('a body with ACCEPT and REWORK both unquoted lands nothing and goes to the 
 
 test('scanVerdict: fence, quote and indent lines are skipped; distinct values and MUST-FIX headers are reported with line numbers', () => {
   assert.deepStrictEqual(scanVerdict(FENCED_ECHO_VERDICT), {
-    verdict: 'REWORK', verdicts: [{ value: 'REWORK', line: 8 }], mustFixHeaders: [9], ambiguous: false,
+    verdict: 'REWORK', verdicts: [{ value: 'REWORK', line: 8 }], mustFixHeaders: [9], ambiguous: false, stopped: null,
   });
   assert.deepStrictEqual(scanVerdict('~~~\nVERDICT: ACCEPT\n```\nVERDICT: ACCEPT\n~~~\n> VERDICT: REWORK\n\tVERDICT: REWORK\nVERDICT: ACCEPT'), {
-    verdict: 'ACCEPT', verdicts: [{ value: 'ACCEPT', line: 8 }], mustFixHeaders: [], ambiguous: false,
+    verdict: 'ACCEPT', verdicts: [{ value: 'ACCEPT', line: 8 }], mustFixHeaders: [], ambiguous: false, stopped: null,
   });
   assert.deepStrictEqual(scanVerdict('VERDICT: ACCEPT\nMUST-FIX: none\nMUST-FIX:\n- a'), {
-    verdict: 'ACCEPT', verdicts: [{ value: 'ACCEPT', line: 1 }], mustFixHeaders: [2, 3], ambiguous: true,
+    verdict: 'ACCEPT', verdicts: [{ value: 'ACCEPT', line: 1 }], mustFixHeaders: [2, 3], ambiguous: true, stopped: null,
   });
   assert.strictEqual(scanVerdict('VERDICT: ACCEPT\nVERDICT: REWORK').verdict, null);
   assert.strictEqual(scanVerdict('VERDICT: ACCEPT\nVERDICT: REWORK').ambiguous, true);
