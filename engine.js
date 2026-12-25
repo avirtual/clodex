@@ -2683,6 +2683,7 @@ const toolCache = createToolCache({ whichBin });
         requireModule: (p) => require(p),
         https, execFile,
         hostFeatures: typeof seams.electronChild === 'function' ? ['electron'] : [],
+        processApi: process,
       });
       pluginLoader.loadAll(pluginHost);
       pluginUpdateWatch = createPluginUpdateWatch({
