@@ -287,7 +287,7 @@ test('an unlocked run beside a live lock holder passes the flag and says so; no 
 
 test('a red reduced run keeps the whole preserved path and the worker count inside the reply cut', () => {
   const outer = mkRoot('');
-  const root = path.join(outer, 'r');
+  const root = path.join(outer, 'wb-wrap-ui-red');
   try {
     for (const d of ['scripts', 'test']) fs.mkdirSync(path.join(root, d), { recursive: true });
     fs.writeFileSync(path.join(root, 'test', 'x.test.js'), '');
@@ -299,7 +299,7 @@ test('a red reduced run keeps the whole preserved path and the worker count insi
     fs.writeFileSync(preload, "require('os').availableParallelism = () => 14;\n");
     const seat = 'clodex-hand-lite-3206';
     const r = runLocal(root, '{"files":["test/x.test.js"]}', { NODE_OPTIONS: `--require=${preload}`, CLODEX_SEAT: seat });
-    const shape = new RegExp(`^\\[r\\] named: 1 file: 1/4 green, 3 failing \\(\\dm \\d{2}s, ${LABEL}\\) `
+    const shape = new RegExp(`^\\[wb-wrap-ui-red\\] named: 1 file: 1/4 green, 3 failing \\(\\dm \\d{2}s, ${LABEL}\\) `
       + `\\(~/\\.clodex/test-failures/${seat}/([0-9a-f-]{36}\\.txt)\\) \\(4 workers: suite lock held\\)`);
     const found = shape.exec(r.raw);
     assert.ok(found, r.raw);
