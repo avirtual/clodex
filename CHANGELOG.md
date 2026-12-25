@@ -71,6 +71,7 @@ blocks a release.
 - Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
 - Operator clients: a client token now reads only the tickets of the team it is scoped to, also when two teams share a folder, and the seat-files read never returns a node's token file.
 - Stores: an accounts, cost or settings file that cannot be read is now moved aside or left untouched, and never overwritten. Before, adding an account or saving a cost could erase everything in a damaged file.
+- Assistant: a damaged settings or thread file is now moved aside and reported. Before, the Assistant switched itself off without a reason and switching it on erased its settings, and a damaged thread failed on every message.
 
 ## 5.285.0 — 2026-12-24
 

@@ -107,7 +107,10 @@ function createService({
   const ledger = createLedger({ dir: p.cost });
   const lockArgs = { fs, file: lockFile, cmdline: () => null, ...lockOptions };
 
+  let configFault = null;
+  let faultShown = null;
   let config = readConfig();
+  if (configFault && log) log.warn('assistant-service', configFault);
   let locked = false;
   let holder = null;
   let disposed = false;
@@ -947,22 +950,54 @@ function createService({
   let phoneRows = null;
   let seenRequests = null;
 
+  function movedFault(name) {
+    return `${CONFIG_FILE} could not be read and was moved to ${name}; its settings are reset. Enable again to start with default settings`;
+  }
+
+  function movedConfigs() {
+    let names = [];
+    try { names = fs.readdirSync(home); } catch { return []; }
+    return names.filter((n) => n.startsWith(`${CONFIG_FILE}.bad-`)).sort();
+  }
+
+  function readConfigFile() {
+    let raw;
+    try { raw = fs.readFileSync(configFile, 'utf8'); } catch (e) {
+      if (e && e.code !== 'ENOENT') return { fault: `${CONFIG_FILE} cannot be opened (${(e && e.code) || e}); nothing is saved until it can be read` };
+      const moved = movedConfigs();
+      return moved.length ? { onDisk: {}, fault: movedFault(moved[moved.length - 1]) } : { onDisk: {} };
+    }
+    let o;
+    try { o = JSON.parse(raw); } catch { o = undefined; }
+    if (o && typeof o === 'object' && !Array.isArray(o)) return { onDisk: o };
+    const bad = `${configFile}.bad-${now().toISOString().replace(/[:.]/g, '-')}`;
+    try { fs.renameSync(configFile, bad); } catch (e) {
+      return { fault: `${CONFIG_FILE} could not be read and could not be moved aside (${(e && e.code) || e}); nothing is saved until it is repaired` };
+    }
+    return { onDisk: {}, fault: movedFault(path.basename(bad)), moved: true };
+  }
+
   function readConfig() {
-    let o = {};
-    try { o = JSON.parse(fs.readFileSync(configFile, 'utf8')) || {}; } catch { o = {}; }
-    return { v: 1, enabled: false, ...(o && typeof o === 'object' ? o : {}), ...force };
+    const read = readConfigFile();
+    configFault = read.fault || null;
+    return { v: 1, enabled: false, ...(read.onDisk || {}), ...force };
   }
 
   function writeConfig(next) {
+    const read = readConfigFile();
+    if (!read.onDisk) { configFault = read.fault; return refuse('config', read.fault); }
+    if (read.moved && log) log.warn('assistant-service', read.fault);
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     const { ...kept } = next;
-    for (const k of Object.keys(force)) delete kept[k];
-    let onDisk = {};
-    try { onDisk = JSON.parse(fs.readFileSync(configFile, 'utf8')) || {}; } catch { onDisk = {}; }
+    const base = read.fault ? { ...config } : read.onDisk;
+    for (const k of Object.keys(force)) { delete kept[k]; if (read.fault) delete base[k]; }
     const tmp = `${configFile}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ ...onDisk, ...kept })}\n`, { mode: 0o600 });
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...base, ...kept })}\n`, { mode: 0o600 });
     fs.renameSync(tmp, configFile);
     config = { ...config, ...next, ...force };
+    configFault = null;
+    faultShown = null;
+    return null;
   }
 
   function guard({ write = false } = {}) {
@@ -1479,7 +1514,7 @@ function createService({
     return createActs({
       dir: p.log, deliverAsOperator, resolveLead, ticketOf,
       mode: fileMode({ acting: () => config.acting, stopFile, fsImpl: fs }),
-      writeMode: (m) => writeConfig({ acting: m }),
+      writeMode: (m) => { const notWritten = writeConfig({ acting: m }); if (notWritten) throw Object.assign(new Error(notWritten.detail), { code: 'config' }); },
       now: () => now().getTime(), append: durable, note: noted, log, secretIn, watch: watchOf(),
       sourceOf: (team) => { const o = members.ownerOfTeam(team); return o ? o.key : null; },
       revalidate: stillOwns,
@@ -1601,6 +1636,7 @@ function createService({
     try { stop = fs.existsSync(stopFile); } catch { }
     return redact({
       enabled: !!config.enabled,
+      configFault,
       phone: config.phone === true,
       readOnly: !!config.enabled && !locked && !disposed,
       holder: holder ? { ...holder } : null,
@@ -1730,21 +1766,26 @@ function createService({
     for (const k of ['model', 'operatorModel']) if (k in patch && (typeof patch[k] !== 'string' || !MODEL_RE.test(patch[k]))) problems.push(`${k} must be a model id`);
     if (problems.length) return { ok: false, problems };
     if (!config.enabled && patch.enabled !== true) return refuse('disabled', 'the assistant is off; enable it first');
-    if (patch.enabled === true) enable();
+    if (patch.enabled === true) {
+      const on = enable();
+      if (on.ok === false) return on;
+    }
     if (config.enabled && holder) return refuse('read-only', `another assistant service holds ${lockFile} (pid ${holder.pid})`);
+    let notWritten = null;
     if ('acting' in patch) {
-      if (built) await built.acts.setMode(patch.acting);
-      else writeConfig({ acting: patch.acting });
+      if (built) {
+        try { await built.acts.setMode(patch.acting); } catch (e) { if (e && e.code === 'config') return refuse('config', e.message); throw e; }
+      } else if ((notWritten = writeConfig({ acting: patch.acting }))) return notWritten;
       if (patch.acting === 'off' && built) {
         for (const s of starting) s.aborted = true;
         await built.conv.abort();
         if (pool) await pool.stopAll();
       }
     }
-    if ('phone' in patch) writeConfig({ phone: patch.phone });
-    for (const k of ['model', 'operatorModel']) if (k in patch) writeConfig({ [k]: patch[k] });
+    if ('phone' in patch && (notWritten = writeConfig({ phone: patch.phone }))) return notWritten;
+    for (const k of ['model', 'operatorModel']) if (k in patch && (notWritten = writeConfig({ [k]: patch[k] }))) return notWritten;
     if ('backend' in patch && patch.backend !== chosenBackend()) {
-      writeConfig({ backend: patch.backend });
+      if ((notWritten = writeConfig({ backend: patch.backend }))) return notWritten;
       await switchBackend();
     }
     if ('phone' in patch || 'acting' in patch || patch.enabled === true) phoneNotify();
@@ -1767,7 +1808,16 @@ function createService({
 
   function enable() {
     if (disposed) return refuse('disposed', 'the assistant service is disposed');
-    if (!config.enabled) writeConfig({ enabled: true });
+    if (configFault && !config.enabled) {
+      const had = configFault;
+      config = readConfig();
+      if (configFault && configFault !== had && log) log.warn('assistant-service', configFault);
+      if (configFault && faultShown !== configFault) { faultShown = configFault; return refuse('config', configFault); }
+    }
+    if (!config.enabled) {
+      const notWritten = writeConfig({ enabled: true });
+      if (notWritten) return notWritten;
+    }
     start();
     return { ok: true, readOnly: !locked, holder: holder ? { ...holder } : null };
   }
@@ -1776,7 +1826,7 @@ function createService({
     const g = guard({ write: true });
     if (g) return g;
     teardown();
-    writeConfig({ enabled: false });
+    if (writeConfig({ enabled: false })) config = { ...config, enabled: false };
     return { ok: true };
   }
 

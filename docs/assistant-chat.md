@@ -66,7 +66,7 @@ Under `--home`:
 - `proc.json`: the running clodent process, while one runs.
 - `log/routes.jsonl`: who answered each message and how it was chosen; no message text.
 - `cost/<yyyy-mm>.jsonl`: one line when a turn is sent and one with its real cost when it ends.
-- `topics/<scope>.json`, `topics/<scope>~<slug>.json`: each thread's history.
+- `topics/<scope>.json`, `topics/<scope>~<slug>.json`: each thread's history. One that cannot be read as a thread is moved to `<name>.bad-<time>` and the thread starts fresh, its first message opening with a host notice that names the moved file.
 - `state.json`: the current topic.
 - `clodent-home/`: clodent's own home, with no hooks; `work/`: its empty working directory.
 

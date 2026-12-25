@@ -434,7 +434,7 @@ function workingMarks(state, sending = false) {
 
 function needsText(state) {
   if (!state) return '';
-  if (state.enabled === false) return 'The Assistant is disabled.';
+  if (state.enabled === false) return state.configFault ? `The Assistant is off: ${state.configFault}` : 'The Assistant is disabled.';
   if (state.backend && state.backend.failed && state.needs !== 'socket-path') return state.backend.failed.text;
   if (state.needs) return `The Assistant needs: ${NEEDS[state.needs] || state.needs}`;
   return '';
