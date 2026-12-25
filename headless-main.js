@@ -1,6 +1,6 @@
 'use strict';
 require('./inspector-guard').installInspectorGuard();
-const { parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
+const { BACKGROUND_FLAG, parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
 const launchNonce = takeLaunchNonce(process.env);
 // headless-main.js — the plain-Node entrypoint (`node headless-main.js`), the
 // second host of engine.js (main.js being the Electron one). No Electron, no
@@ -11,7 +11,7 @@ const launchNonce = takeLaunchNonce(process.env);
 // — those are Electron-frontend concerns the engine does not need to run.
 //
 // Exit codes: 0 = clean SIGTERM/SIGINT/SIGHUP teardown · 1 = refused (pidfile held, a folder
-// another Clodex holds or whose ownership cannot be established, or ownership lost) · 2 = unknown option · 64 = restart requested — a supervisor does the
+// another Clodex holds or whose ownership cannot be established, or ownership lost) · 2 = unknown option, or options that exclude each other · 3 = --stop ran out of its wait · 64 = restart requested — a supervisor does the
 // relaunch; see docs/notes/headless-restart.md for who may ask for one.
 //
 // node-pty ABI caveat: the dev checkout's node-pty is built against Electron's
@@ -25,17 +25,23 @@ const fs = require('fs');
 const { execSync } = require('child_process');
 const { ensureDir } = require('./fs-util');
 const { defaultClodexHome } = require('./clodex-paths');
+const { askBackgroundNode, clearLeftovers, controlFolders, openControl } = require('./headless-control');
 
 const userDataPath = process.env.CLODEX_DATA_DIR
   ? path.resolve(process.env.CLODEX_DATA_DIR)
   : defaultUserDataPath();
 const hostArgs = parseHostArgs(process.argv.slice(2));
-if (hostArgs.unknown) {
-  process.stderr.write(`clodex: unknown option ${hostArgs.unknown}\n`);
+if (hostArgs.refusal) {
+  process.stderr.write(`clodex: ${hostArgs.refusal}\n`);
   process.exit(2);
 }
-if (hostArgs.background) {
+if (hostArgs.command === BACKGROUND_FLAG) {
   launchBackground({ script: __filename, home: defaultClodexHome(), userDataPath, env: process.env })
+    .then((code) => { process.exitCode = code; });
+  return;
+}
+if (hostArgs.command) {
+  askBackgroundNode({ op: hostArgs.command.slice(2), home: defaultClodexHome(), userDataPath })
     .then((code) => { process.exitCode = code; });
   return;
 }
@@ -186,6 +192,28 @@ function releasePidLock() {
 acquirePidLock();
 if (launched) launched.trimOutput();
 
+let listenerRows = [];
+let control = null;
+const nodeFolders = controlFolders(userDataPath, REGISTRY_DIR);
+try {
+  clearLeftovers(nodeFolders);
+  if (launched) {
+    control = openControl({
+      folders: nodeFolders,
+      version: require('./package.json').version,
+      status: () => ({ listeners: listenerRows, sessions: engine.manager.sessions.size }),
+      stop: () => terminate('--stop'),
+    });
+  }
+} catch (e) {
+  if (launched) {
+    log.error('startup', `refusing to start: ${e.message}`);
+    releasePidLock();
+    process.exit(1);
+  }
+  log.warn('startup', `leftover of a background node not removed: ${e.message}`);
+}
+
 // ── Engine ── the whole electron-free bootstrap, with headless seams.
 initLog();
 log.info('app', `startup — Clodex headless (pid ${process.pid}, dataDir ${userDataPath})`);
@@ -196,6 +224,7 @@ function restartNow() {
   log.info('app', restartNowLine(cut));
   if (webHost) { try { webHost.close(); } catch {} }
   try { engine.shutdown(); } catch {}
+  if (control) control.release();
   releasePidLock();
   process.exit(64);
 }
@@ -331,6 +360,7 @@ function terminate(sig) {
   if (cutLine) log.info('app', cutLine);
   if (webHost) { try { webHost.close(); } catch (e) { log.error('app', `web host close error: ${e && e.message}`); } }
   try { engine.shutdown(); } catch (e) { log.error('app', `shutdown error: ${e && e.message}`); }
+  if (control) control.release();
   releasePidLock();
   process.exit(0);
 }
@@ -340,9 +370,13 @@ process.on('SIGHUP', () => terminate('SIGHUP'));
 const signalsInstalled = ['SIGTERM', 'SIGINT', 'SIGHUP'].every((sig) => process.listenerCount(sig) > 0);
 
 let startupReport = null;
-const listenersDone = awaitListeners(askedListeners);
+const listenersDone = awaitListeners(askedListeners).then((rows) => { listenerRows = rows; return rows; });
 const reportOf = (listeners, restore) => buildStartupReport({ engine, signals: signalsInstalled, listeners, restore });
-if (launched) launched.announce({ listeners: listenersDone, restore: restoreDone.then(() => restoreRows), report: reportOf, stop: terminate });
+if (launched) {
+  launched.announce({
+    listeners: listenersDone, restore: restoreDone.then(() => restoreRows), opened: control.opened, report: reportOf, publish: control.publish, stop: terminate,
+  });
+}
 Promise.all([listenersDone, restoreDone]).then(([listeners]) => {
   startupReport = reportOf(listeners, restoreRows);
   (startupReport.complete ? log.info : log.warn)('startup', startupLine(startupReport));

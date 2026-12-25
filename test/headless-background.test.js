@@ -36,7 +36,7 @@ function fakeTimers() {
   };
 }
 
-function launcher({ spawn, env = { KEEP: '1' }, execArgv = ['--x'] } = {}) {
+function launcher({ spawn, env = { KEEP: '1' }, execArgv = ['--x'], userDataPath = '/data' } = {}) {
   const home = mkTmpRoot('background-launch-');
   const timers = fakeTimers();
   const out = [];
@@ -51,7 +51,7 @@ function launcher({ spawn, env = { KEEP: '1' }, execArgv = ['--x'] } = {}) {
   });
   let spawned = null;
   const code = launchBackground({
-    script: '/app/headless-main.js', home, userDataPath: '/data', env, execPath: '/bin/node', execArgv,
+    script: '/app/headless-main.js', home, userDataPath, env, execPath: '/bin/node', execArgv,
     spawn: spawn || ((...args) => { spawned = args; return child; }),
     nonce: NONCE, say: (l) => out.push(l), complain: (l) => err.push(l),
     launchWaitMs: 60000, stopWaitMs: 10000, drainWaitMs: 1000, setTimer: timers.setTimer, clearTimer: timers.clearTimer,
@@ -99,7 +99,7 @@ test('launcher: ready is acknowledged, success is printed only when the child co
   l.hear({ type: 'running' });
   assert.strictEqual(await l.code, 0);
   assert.deepStrictEqual(l.out, [
-    'Clodex node started in the background, pid 4242', 'data folder: /data', 'listening: web on 8080', '2 sessions restored', 'to stop it: kill -TERM 4242',
+    'Clodex node started in the background, pid 4242', 'data folder: /data', 'listening: web on 8080', '2 sessions restored', 'to stop it: node headless-main.js --stop',
   ]);
   assert.deepStrictEqual({ err: l.err, signals: l.child.signals, connected: l.child.connected, unreffed: l.child.unreffed, waits: l.timers.waits() },
     { err: [], signals: [], connected: false, unreffed: true, waits: [] });
@@ -201,7 +201,7 @@ test('launcher: a child that cannot be started is a failure with the reason', as
   assert.deepStrictEqual(l.err, ['background start failed: could not start /bin/node: ENOENT', 'no node was left running']);
 });
 
-function joined({ connected = true, restore = Promise.resolve(REPORT.restore), listeners = Promise.resolve(REPORT.listeners) } = {}) {
+function joined({ connected = true, opened = Promise.resolve(), publish = () => {}, restore = Promise.resolve(REPORT.restore), listeners = Promise.resolve(REPORT.listeners) } = {}) {
   const timers = fakeTimers();
   const stream = () => ({ writes: [], write(s) { this.writes.push(s); return true; } });
   const proc = Object.assign(new EventEmitter(), {
@@ -212,7 +212,7 @@ function joined({ connected = true, restore = Promise.resolve(REPORT.restore), l
   const stops = [];
   const half = joinLaunch(NONCE, { proc, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
   const announce = () => half.announce({
-    listeners, restore, stop: (why) => stops.push(why), restoreWaitMs: 15000, ackWaitMs: 10000,
+    listeners, restore, opened, publish, stop: (why) => stops.push(why), restoreWaitMs: 15000, ackWaitMs: 10000,
     report: (rows, restored) => ({ ...REPORT, listeners: rows, restore: restored }),
   });
   return { proc, timers, stops, half, announce };
@@ -290,23 +290,70 @@ test('the nonce is read once and gone; without a nonce or a channel the start is
   assert.strictEqual(joinLaunch(NONCE, { proc: {} }), null);
 });
 
+test('child: the record is written after the ack and before the confirmation; a record that cannot be written ends the launch', async () => {
+  const order = [];
+  const c = joined({ publish: () => { order.push(c.proc.sent.map((m) => m.type)); } });
+  await c.announce();
+  assert.deepStrictEqual(order, [], 'not before the ack');
+  c.proc.emit('message', { type: 'ack', nonce: NONCE });
+  assert.deepStrictEqual(order, [['ready']]);
+  assert.deepStrictEqual(c.proc.sent.map((m) => m.type), ['ready', 'running']);
+  const f = joined({ publish: () => { throw new Error('EROFS'); } });
+  await f.announce();
+  f.proc.emit('message', { type: 'ack', nonce: NONCE });
+  f.proc.disconnect();
+  assert.deepStrictEqual(f.proc.sent.slice(1), [{ type: 'note', nonce: NONCE, text: 'the record of the node could not be written: EROFS' }]);
+  assert.deepStrictEqual({ stops: f.stops, waits: f.timers.waits() }, { stops: ['background launch failed (the record of the node could not be written: EROFS)'], waits: [] });
+});
+
+test('child: ready waits for the control socket; a socket that cannot be opened ends the launch with the reason', async () => {
+  let open;
+  const c = joined({ opened: new Promise((resolve) => { open = resolve; }) });
+  const done = c.announce();
+  await turns(3);
+  assert.deepStrictEqual(c.proc.sent, []);
+  open();
+  await done;
+  assert.deepStrictEqual(c.proc.sent.map((m) => m.type), ['ready']);
+  const f = joined({ opened: Promise.reject(new Error('listen ENOTSUP')) });
+  await f.announce();
+  assert.deepStrictEqual(f.proc.sent, [{ type: 'note', nonce: NONCE, text: 'the control socket could not be opened: listen ENOTSUP' }]);
+  assert.deepStrictEqual(f.stops, ['background launch failed (the control socket could not be opened: listen ENOTSUP)']);
+});
+
+test('launcher: a control socket path over the limit is refused before anything is started or written', async () => {
+  const spawned = [];
+  const userDataPath = `/${'d'.repeat(120)}`;
+  const l = launcher({ spawn: (...a) => { spawned.push(a); }, userDataPath });
+  assert.strictEqual(await l.code, 1);
+  assert.strictEqual(l.err.length, 1);
+  assert.match(l.err[0], /^background start refused: the path of the control socket is 132 bytes long and the limit is 10[37]: /);
+  assert.deepStrictEqual({ spawned, home: fs.readdirSync(l.home), waits: l.timers.waits() }, { spawned: [], home: [], waits: [] });
+});
+
 test('headless-main takes the nonce before any module of the engine is loaded', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'headless-main.js'), 'utf8');
   assert.ok(src.startsWith(`'use strict';
 require('./inspector-guard').installInspectorGuard();
-const { parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
+const { BACKGROUND_FLAG, parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
 const launchNonce = takeLaunchNonce(process.env);
 `));
   assert.ok(src.indexOf('  launchBackground({') < src.indexOf("require('./engine')"), 'the launcher never loads the engine');
 });
 
-test('arguments: --background is the only option, an unknown one is named without its value', () => {
+test('arguments: one of three options, an unknown one is named without its value, two of them exclude each other', () => {
   const rows = [
-    [[], { background: false, unknown: null }],
-    [['--background'], { background: true, unknown: null }],
-    [['word'], { background: false, unknown: null }],
-    [['--background', '--token=abc'], { background: true, unknown: '--token' }],
-    [['--background=1'], { background: false, unknown: '--background' }],
+    [[], { command: null, refusal: null }],
+    [['--background'], { command: '--background', refusal: null }],
+    [['--status'], { command: '--status', refusal: null }],
+    [['--stop'], { command: '--stop', refusal: null }],
+    [['--stop', '--stop'], { command: '--stop', refusal: null }],
+    [['word'], { command: null, refusal: null }],
+    [['--background', '--token=abc'], { command: '--background', refusal: 'unknown option --token' }],
+    [['--background=1'], { command: null, refusal: 'unknown option --background' }],
+    [['--stop', '--background'], { command: '--background', refusal: '--background and --stop cannot be used together' }],
+    [['--status', '--background'], { command: '--background', refusal: '--background and --status cannot be used together' }],
+    [['--stop', '--status'], { command: '--status', refusal: '--status and --stop cannot be used together' }],
   ];
   for (const [args, want] of rows) assert.deepStrictEqual(parseHostArgs(args), want, JSON.stringify(args));
 });

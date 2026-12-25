@@ -6,10 +6,12 @@ const path = require('path');
 const { ensureDir } = require('./fs-util');
 const { maskSecrets } = require('./log-mask');
 const { ALLOW_ENV, inspectorAllowed, isInspectFlag } = require('./inspector-guard');
+const { controlFolders, lineWriter, socketPathProblem } = require('./headless-control');
 const { SUPERVISED_ENV } = require('./headless-restart');
 const { listenersText, restoreText, startupLine } = require('./headless-startup-report');
 
 const BACKGROUND_FLAG = '--background';
+const HOST_COMMANDS = Object.freeze([BACKGROUND_FLAG, '--status', '--stop']);
 const NONCE_ENV = 'CLODEX_LAUNCH_NONCE';
 const OUTPUT_FILE = 'clodex-background.out';
 const OUTPUT_LIMIT_BYTES = 256 * 1024;
@@ -25,8 +27,12 @@ const NONE_LEFT = 'no node was left running';
 const seconds = (ms) => `${Math.round(ms / 1000)} s`;
 
 function parseHostArgs(args) {
-  const unknown = args.find((a) => a.startsWith('--') && a !== BACKGROUND_FLAG);
-  return { background: args.includes(BACKGROUND_FLAG), unknown: unknown ? unknown.split('=')[0] : null };
+  const unknown = args.find((a) => a.startsWith('--') && !HOST_COMMANDS.includes(a));
+  const asked = HOST_COMMANDS.filter((c) => args.includes(c));
+  let refusal = null;
+  if (unknown) refusal = `unknown option ${unknown.split('=')[0]}`;
+  else if (asked.length > 1) refusal = `${asked.join(' and ')} cannot be used together`;
+  return { command: asked[0] || null, refusal };
 }
 
 function takeLaunchNonce(env) {
@@ -62,18 +68,13 @@ function outputTail({ file, size: before }) {
   }
 }
 
-function lineWriter(stream) {
-  stream.on('error', () => {});
-  return (line) => { stream.write(`${line}\n`); };
-}
-
 function startedLines({ pid, userDataPath, report }) {
   return [
     `Clodex node started in the background, pid ${pid}`,
     `data folder: ${userDataPath}`,
     `listening: ${listenersText(report.listeners)}`,
     restoreText(report.restore).join(', '),
-    `to stop it: kill -TERM ${pid}`,
+    'to stop it: node headless-main.js --stop',
   ];
 }
 
@@ -92,6 +93,11 @@ function launchBackground({
   setTimer = setTimeout,
   clearTimer = clearTimeout,
 }) {
+  const tooLong = socketPathProblem(controlFolders(userDataPath, home).socket);
+  if (tooLong) {
+    complain(`background start refused: ${tooLong}`);
+    return Promise.resolve(1);
+  }
   const childEnv = { ...env, [NONCE_ENV]: nonce };
   delete childEnv[SUPERVISED_ENV];
   if (allowInspector) childEnv[ALLOW_ENV] = '1';
@@ -232,18 +238,26 @@ function joinLaunch(nonce, { proc = process, setTimer = setTimeout, clearTimer =
     } catch {}
   }
 
-  function announce({ listeners, restore, report, stop, restoreWaitMs = RESTORE_WAIT_MS, ackWaitMs = ACK_WAIT_MS }) {
+  function announce({ listeners, restore, opened, report, publish, stop, restoreWaitMs = RESTORE_WAIT_MS, ackWaitMs = ACK_WAIT_MS }) {
     let timer = null;
-    const giveUp = (reason) => {
+    const end = (why) => {
       if (state === 'over') return;
       state = 'over';
       clearTimer(timer);
-      stop(`background launch not acknowledged (${reason})`);
+      stop(why);
+    };
+    const giveUp = (reason) => end(`background launch not acknowledged (${reason})`);
+    const broken = (what, e) => {
+      if (state === 'over') return;
+      const text = `${what}: ${e.message}`;
+      send({ type: 'note', text });
+      end(`background launch failed (${text})`);
     };
     const channelClosed = () => giveUp('the launcher closed the channel');
     proc.on('disconnect', channelClosed);
     proc.on('message', (m) => {
       if (state !== 'ready' || !m || m.type !== 'ack' || m.nonce !== nonce) return;
+      try { publish(); } catch (e) { broken('the record of the node could not be written', e); return; }
       state = 'over';
       clearTimer(timer);
       send({ type: 'running' }, () => { if (proc.connected) proc.disconnect(); });
@@ -253,12 +267,12 @@ function joinLaunch(nonce, { proc = process, setTimer = setTimeout, clearTimer =
       const late = setTimer(() => resolve(null), restoreWaitMs);
       restore.then((rows) => { clearTimer(late); resolve(rows); });
     });
-    return Promise.all([listeners, restored]).then(([rows, restoreRows]) => {
+    return Promise.all([listeners, restored, opened]).then(([rows, restoreRows]) => {
       if (state !== 'starting') return;
       state = 'ready';
       timer = setTimer(() => giveUp(`no answer within ${seconds(ackWaitMs)}`), ackWaitMs);
       send({ type: 'ready', report: report(rows, restoreRows) });
-    });
+    }, (e) => broken('the control socket could not be opened', e));
   }
 
   return { adoptConsole, trimOutput, announce };
