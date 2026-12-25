@@ -79,8 +79,8 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 - **Detect-first adoption**: if a wirescope already answers on the port,
   adopt it — never spawn a second (keeps a shared :7800 a single warmth
   ledger). Ours-vs-external is decided by pidfile.
-- The managed instance is spawned **detached + unref'd** — it deliberately
-  outlives the GUI so warmth/prefix caches survive app restarts. `killAll`
+- The managed instance is spawned **detached + unref'd** — it outlives the GUI
+  and is replaced once at the next launch (control-page token). `killAll`
   never touches it.
 - Source: explicit `wirescopeDir` wins (set-but-invalid is an error, not a
   silent fallback); otherwise the vendored snapshot (packaged outside asar
@@ -89,6 +89,32 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 - Vendor-bump pickup: a surviving instance older than the vendored release
   is restarted **once per launch** (latch — no restart loop). External
   instances are never touched.
+- **Control-page token**: `_spawn` starts the proxy with `ENDPOINT_TOKEN`
+  set to 32 random bytes minted when the supervisor is constructed (once per
+  app start) and held in memory only — never in settings, a file, a log line
+  or a seat's env. Every `/_` page except `/_identity` then needs it:
+  `ProxyClient` adds `Authorization: Bearer` to requests for that proxy's
+  origin (`setEndpointToken`/`endpointAuth`), the wirescope window
+  (`openWirescopeWindow`, main.js) adds the same header through its own
+  session partition, a ⌘-click on a dashboard link to that origin opens the
+  Clodex window instead of the browser, and the web view receives the link
+  with `?token=` (web-host `openWirescopeWindow`, authed connections only);
+  uvicorn runs with `--no-access-log` so that query never reaches `uvicorn.log`.
+  The tokened window and the `?token=` url are given only to the two pages
+  Clodex itself links, `/_session` and `/_timeline` (`ProxyClient.dashboardPage`);
+  any other url on that origin, including one a peer's `proxy.base` was crafted
+  into, opens untokened. Inside the window the header rides a first load only
+  for a dashboard page, and afterwards only on `/_` requests made from a page
+  on the proxy's origin (`ProxyClient.headerAllowed`), so a foreign page shown
+  there cannot spend the token and a forward route never carries it upstream.
+  A surviving managed instance from an earlier launch cannot know the new
+  token, so it is restarted once at app start (the same latch); an external
+  instance is left alone and gets no token.
+- **No Codex login attached**: the proxy is started with `CODEX_AUTH_FILE`
+  naming a path that cannot exist (`/dev/null/codex-auth.json`), so the
+  ChatGPT route forwards only what the seat sent. Because the proxy strips
+  `/v1` only when it attaches a login, Codex seats are pointed at
+  `<proxyBase>/agent/<proxyAgent>/openai` without `/v1`.
 - `autoStartWanted()` is true only when the proxy is enabled AND proxyUrl
   points at localhost on the managed port — a remote proxyUrl means the
   user runs their own.
@@ -98,7 +124,10 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 `proxyState`/`ctxPct`/`ctxTokens`/`filesState`/`filesUnseen` maps in
 renderer.js; peer telemetry merges **partial frames** (`{proxy}` on the
 poll, `{ctx}` on the side-channel, `{files:{count}}` for the badge) into
-the same maps under the peer key (peers-ui.js `onPeerTelemetry`).
+the same maps under the peer key (peers-ui.js `onPeerTelemetry`). `peerProxyView`
+passes a box's public dashboard base to viewers only while the local proxy is
+not token-armed; with the token a viewer cannot open those pages, so the link
+degrades to plain text.
 
 `renderProxyBar` renders model · ctx · turn/req · warmth · cost ·
 refusals · busts · wirescope-link segments, with staleness derived from
@@ -231,8 +260,9 @@ the supervisor's own) is never cleared automatically. The outcome is in
 `sessionsRemoved`, `sessionBytesReclaimed`, `sessionError`); a run counts as a
 success only when every pass it attempted succeeded, a failure of either pass
 is recorded there and the whole run is retried at the next tick, and the
-Preferences status line reads it through `wirescope:autoClearStatus`. A proxy with `ENDPOINT_TOKEN` set answers 401:
-`ProxyClient` sends no token, so both this run and the manual button fail there.
+Preferences status line reads it through `wirescope:autoClearStatus`. `ProxyClient` sends the
+managed proxy's control-page token (section 4) to that proxy's origin only; a user-run proxy with
+its own `ENDPOINT_TOKEN` answers 401, so both this run and the manual button fail there.
 
 **`popoverApi(name)`** is the local-vs-peer data seam: local sessions call
 the direct IPC (getProxyContext/Report/Bust, sessionFiles, filePeek,
@@ -416,7 +446,7 @@ answer, not that the network dropped it.
 - Strip cap never retracts; strip intent reconciles every tick.
 - Autocompact requires wire-stamped `atPrompt`; the headroom band must stay
   TTL-relative.
-- The managed wirescope outlives the GUI; adopt, never double-spawn;
+- The managed wirescope outlives the GUI; adopt (ours: replace once at launch), never double-spawn;
   vendor-bump restart at most once per launch.
 - Nothing that reaches a peer carries capabilities, nor base/sessionId unless
   `CLODEX_WIRESCOPE_PUBLIC_URL` is set.

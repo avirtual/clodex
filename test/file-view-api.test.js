@@ -917,8 +917,28 @@ test('the peer popoverApi forwards ctx opts, and a scan-capable owner advertises
   const engineSrc = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
   const fn = engineSrc.match(/\nfunction peerProxyView\(p\) \{[\s\S]*?\n\}\n/);
   assert.ok(fn, 'ENTER: peerProxyView is still found by this anchor');
-  const peerProxyView = new Function('boxWirescopeView', 'process', `${fn[0]}\nreturn peerProxyView;`)(() => null, { env: {} });
+  const peerProxyView = new Function('boxWirescopeView', 'process', 'ProxyClient', `${fn[0]}\nreturn peerProxyView;`)(() => null, { env: {} }, { endpointAuth: () => null });
   assert.ok(peerProxyView({ capabilities: { context_utilization: true } }).queries.includes('ctxScan'));
   assert.ok(peerProxyView({ capabilities: { context_skills: true } }).queries.includes('ctxScan'));
   assert.ok(!peerProxyView({ capabilities: { context_composition: true } }).queries.includes('ctxScan'));
+});
+
+test('t3145: a box whose proxy wants a token the viewer cannot hold passes no dashboard base to peers', () => {
+  const engineSrc = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
+  const fn = engineSrc.match(/\nfunction peerProxyView\(p\) \{[\s\S]*?\n\}\n/);
+  assert.ok(fn, 'ENTER: peerProxyView is still found by this anchor');
+  const { boxWirescopeView } = require('../proxy-util');
+  const build = (endpointAuth) => new Function('boxWirescopeView', 'process', 'ProxyClient', `${fn[0]}\nreturn peerProxyView;`)(
+    boxWirescopeView, { env: { CLODEX_WIRESCOPE_PUBLIC_URL: 'http://localhost:7811' } }, { endpointAuth });
+  const p = { base: 'http://127.0.0.1:7800', sessionId: 's1', linked: true, capabilities: { context_timeline: true } };
+  const rows = [
+    { what: 'an open proxy (no token armed)', auth: () => null, base: 'http://localhost:7811', sessionId: 's1' },
+    { what: 'a token-armed proxy', auth: (u) => (u === 'http://127.0.0.1:7800' ? 'Bearer x' : null), base: undefined, sessionId: undefined },
+  ];
+  for (const row of rows) {
+    const view = build(row.auth)(p);
+    assert.strictEqual(view.base, row.base, row.what);
+    assert.strictEqual(view.sessionId, row.sessionId, row.what);
+    assert.ok(view.queries.includes('cost'), `${row.what}: the owner-side queries still ride`);
+  }
 });

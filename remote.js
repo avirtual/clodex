@@ -955,8 +955,7 @@ class RemoteServer {
   // This box's wirescope, for a peer that wants to FORWARD to it (t443) — the
   // same validate-or-null shape as _webHost, and null for the same reason: a
   // consumer that cannot learn the port must get no forward, never a guessed
-  // 7800. Wirescope carries no token of its own, so there is no gate field to
-  // report; the forward's reachability IS the boundary.
+  // 7800.
   _wirescope() {
     if (!this._getWirescopeInfo) return null;
     let info;
