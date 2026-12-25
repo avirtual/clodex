@@ -77,7 +77,7 @@ const STATUS = ({ record }) => line({
 async function client(given, op, over = {}) {
   const out = [];
   const err = [];
-  const code = await askBackgroundNode({ op, ...given, say: (l) => out.push(l), complain: (l) => err.push(l), holder: () => null, ...over });
+  const code = await askBackgroundNode({ op, ...given, say: (l) => out.push(l), complain: (l) => err.push(l), holder: () => null, probe: () => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); }, ...over });
   return { code, out, err };
 }
 
@@ -366,6 +366,59 @@ test('--stop: exit 0 only when the connection closed after the answer and the re
     assert.strictEqual(ended, true, `${what}: the command waited for the end`);
     assert.deepStrictEqual(got, want, what);
   }
+});
+
+async function stoppedPuppet(t) {
+  const p = await puppet(t);
+  p.act = (sock) => sock.write(line({ ok: true, incarnation: 'i', state: 'stopping' }), () => {
+    turns(5).then(() => { fs.unlinkSync(p.folders.record); sock.destroy(); });
+  });
+  return p;
+}
+
+for (const via of ['holder', 'probe']) {
+  test(`--stop: the record gone and the connection closed, exit 0 only when the ${via} says the process has ended`, async (t) => {
+    const p = await stoppedPuppet(t);
+    const timers = fakeTimers();
+    let aliveFor = via === 'holder' ? 4 : 3;
+    let asked = 0;
+    const alive = () => { asked += 1; return aliveFor-- > 0; };
+    const over = via === 'holder'
+      ? { holder: () => (alive() ? 4242 : null) }
+      : { probe: () => { if (!alive()) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); } };
+    let done = false;
+    const waiting = client(p.given, 'stop', { ...timers, ...over }).then((got) => { done = true; return got; });
+    const before = via === 'holder' ? 1 : 0;
+    for (let poll = 1; poll <= 3; poll++) {
+      assert.strictEqual(await until(() => timers.waits().includes(50)), true, `ENTER: poll ${poll}`);
+      assert.deepStrictEqual({ asked: asked - before, done, waits: timers.waits() }, { asked: poll, done: false, waits: [30000, 50] });
+      timers.fire(50);
+    }
+    assert.deepStrictEqual(await waiting, { code: 0, out: ['Clodex node stopped, pid 4242'], err: [] });
+    assert.deepStrictEqual({ asked: asked - before, waits: timers.waits() }, { asked: 4, waits: [] });
+  });
+}
+
+test('--stop: a process that never ends after its record is gone is still stopping, exit 3, on the one deadline', async (t) => {
+  const p = await stoppedPuppet(t);
+  const timers = fakeTimers();
+  const waiting = client(p.given, 'stop', { ...timers, holder: () => 4242 });
+  assert.strictEqual(await until(() => timers.waits().includes(50)), true, 'ENTER: it polls');
+  assert.deepStrictEqual(timers.waits(), [30000, 50]);
+  timers.fire(30000);
+  assert.deepStrictEqual(await waiting, { code: 3, out: [], err: ['still stopping: the node (pid 4242) has not ended within 30 s'] });
+  assert.deepStrictEqual(timers.waits(), []);
+});
+
+test('--stop: the pid file is read before the stop, so the holder is asked about this node after the file is gone', async (t) => {
+  const p = await stoppedPuppet(t);
+  const file = path.join(p.folders.data, 'headless.pid');
+  fs.writeFileSync(file, '4242\nutc:A');
+  p.act = ((act) => (sock) => { fs.unlinkSync(file); act(sock); })(p.act);
+  const read = [];
+  const holder = (o) => { read.push(o.fs.readFileSync(o.file)); return null; };
+  assert.strictEqual((await client(p.given, 'stop', { holder })).code, 0);
+  assert.deepStrictEqual(read, ['4242\nutc:A']);
 });
 
 test('--stop: exit 3 with the pid when the wait runs out', async (t) => {

@@ -10,6 +10,10 @@ Success is printed on the node's `running` message, not when the ack is sent: a
 node whose ack wait ran out while the launcher was suspended stops itself, and
 its launcher must not report a pid that is going away.
 
+A signal that arrives while the node writes its record is handled only when the
+event loop polls again. `announce` therefore sends `running` two `setImmediate`
+turns later: one would run before that poll.
+
 ## takeLaunchNonce
 
 Node itself removes `NODE_CHANNEL_FD` from the environment at startup and marks

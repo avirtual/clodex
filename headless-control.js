@@ -19,6 +19,7 @@ const MAX_CONNECTIONS = 8;
 const ANSWER_LIMIT_CHARS = 64 * 1024;
 const ANSWER_WAIT_MS = 5000;
 const STOP_WAIT_MS = 30000;
+const STOP_POLL_MS = 50;
 const REFUSAL = Object.freeze({ ok: false, error: 'refused' });
 const NO_NODE = 'no background node for this data folder';
 const NOTHING_CHANGED = 'nothing was changed';
@@ -217,6 +218,7 @@ async function askBackgroundNode({
   say = lineWriter(process.stdout),
   complain = lineWriter(process.stderr),
   holder = liveHolder,
+  probe = (pid) => process.kill(pid, 0),
   answerWaitMs = ANSWER_WAIT_MS,
   stopWaitMs = STOP_WAIT_MS,
   setTimer = setTimeout,
@@ -238,6 +240,12 @@ async function askBackgroundNode({
     const seen = readRecord(folders.record);
     return !seen.none && !(seen.record && seen.record.incarnation !== incarnation);
   };
+  const pidFile = path.join(folders.data, 'headless.pid');
+  let lockText = null;
+  if (op === 'stop') { try { lockText = fs.readFileSync(pidFile, 'utf8'); } catch {} }
+  const heldByNode = () => holder({ file: pidFile, fs: { readFileSync: () => lockText } }) === pid;
+  const probed = () => { try { probe(pid); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const running = op === 'stop' && heldByNode() ? heldByNode : probed;
   const got = await ask({ socket: folders.socket, request: { op, incarnation, key }, waitMs: answerWaitMs, setTimer, clearTimer });
   if (got.stale) {
     return failed(stillRecorded() ? `stale: the node this folder records (pid ${pid}) is not answering, nothing listens on its socket; ${NOTHING_CHANGED}` : NO_NODE);
@@ -252,15 +260,26 @@ async function askBackgroundNode({
   }
 
   let timer = null;
-  const late = new Promise((resolve) => { timer = setTimer(() => resolve(true), stopWaitMs); });
-  const ranOut = await Promise.race([got.closed.then(() => false), late]);
-  clearTimer(timer);
-  if (ranOut) {
+  let pause = null;
+  let ranOut = false;
+  const late = new Promise((resolve) => { timer = setTimer(() => { ranOut = true; resolve(); }, stopWaitMs); });
+  const stillStopping = () => {
     got.sock.destroy();
     complain(`still stopping: the node (pid ${pid}) has not ended within ${Math.round(stopWaitMs / 1000)} s`);
     return 3;
+  };
+  await Promise.race([got.closed, late]);
+  if (ranOut) return stillStopping();
+  if (stillRecorded()) {
+    clearTimer(timer);
+    return failed(`not confirmed: the node (pid ${pid}) closed the connection and its record is still there`);
   }
-  if (stillRecorded()) return failed(`not confirmed: the node (pid ${pid}) closed the connection and its record is still there`);
+  while (!ranOut && running()) {
+    await Promise.race([late, new Promise((resolve) => { pause = setTimer(resolve, STOP_POLL_MS); })]);
+    clearTimer(pause);
+  }
+  clearTimer(timer);
+  if (ranOut) return stillStopping();
   say(`Clodex node stopped, pid ${pid}`);
   return 0;
 }

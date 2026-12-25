@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- Headless nodes: `--stop` answers "stopped" only after the node's process has ended; before, it could answer a moment earlier.
+- Headless nodes: a node started with `--background` that is stopped while it is still starting is reported as a failed start, not as started.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
