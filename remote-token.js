@@ -14,9 +14,19 @@ const TOKEN_KEY = 'CLODEX_REMOTE_TOKEN';
 
 const remoteEnvPath = (userDataPath) => path.join(userDataPath, 'remote.env');
 
+function readRemoteEnv(file) {
+  try { return readEnvFile(file); } catch (e) {
+    const code = (e && e.code) || 'read error';
+    const err = new Error(`remote token file ${file} exists but cannot be read (${code}); fix its owner and mode or remove it`);
+    err.code = code;
+    err.path = file;
+    throw err;
+  }
+}
+
 // The stored operator token, or null when absent/empty. Single-key read.
 function readRemoteEnvToken(userDataPath) {
-  const t = readEnvFile(remoteEnvPath(userDataPath))[TOKEN_KEY];
+  const t = readRemoteEnv(remoteEnvPath(userDataPath))[TOKEN_KEY];
   return t && t.length ? t : null;
 }
 
@@ -25,7 +35,7 @@ function readRemoteEnvToken(userDataPath) {
 // only one. Returns the resulting hasToken boolean. Never returns the value.
 function writeRemoteEnvToken(userDataPath, token) {
   const file = remoteEnvPath(userDataPath);
-  const env = readEnvFile(file);
+  const env = readRemoteEnv(file);
   const t = token == null ? '' : String(token).trim();
   if (t) env[TOKEN_KEY] = t; else delete env[TOKEN_KEY];
   writeEnvFile(file, env);
@@ -33,7 +43,7 @@ function writeRemoteEnvToken(userDataPath, token) {
 }
 
 function hasRemoteEnvToken(userDataPath) {
-  return !!readRemoteEnvToken(userDataPath);
+  try { return !!readRemoteEnvToken(userDataPath); } catch { return false; }
 }
 
 // Effective gate token, precedence:

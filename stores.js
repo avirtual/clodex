@@ -1774,8 +1774,13 @@ function initStores(userDataPath, {
       if (this._unreadable) refuseUnreadable(REMINDERS_FILE);
       try {
         atomicWriteFileSync(REMINDERS_FILE, JSON.stringify(entries, null, 2));
+        this._saveFailing = false;
         return true;
-      } catch (e) { console.error('reminders save failed:', e); return false; }
+      } catch (e) {
+        if (!this._saveFailing) console.error('reminders save failed:', e);
+        this._saveFailing = true;
+        return false;
+      }
     },
     _mintId(all) {
       for (let i = 0; i < 50; i++) {
@@ -1811,8 +1816,7 @@ function initStores(userDataPath, {
       const all = this._load();
       const next = all.filter((r) => r.id !== id);
       if (next.length === all.length) return false;
-      this._save(next);
-      return true;
+      return this._save(next);
     },
     markFired(id, firedAtMs, nextFireAt) {
       const all = this._load();
@@ -1820,8 +1824,7 @@ function initStores(userDataPath, {
       if (!rec) return false;
       rec.lastFiredAt = firedAtMs;
       rec.nextFireAt = (typeof nextFireAt === 'number' ? nextFireAt : null);
-      this._save(all);
-      return true;
+      return this._save(all);
     },
     markArmed(id, armed, firedAtMs = null) {
       const all = this._load();

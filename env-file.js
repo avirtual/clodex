@@ -8,13 +8,16 @@
 const fs = require('fs');
 const path = require('path');
 
-// Parse `<file>` into a { KEY: value } object. Missing/unreadable file → {}.
+// Parse `<file>` into a { KEY: value } object. Missing file → {}, else throws.
 // Lines without a `=` (or with a leading `=`) are skipped; the value is the raw
 // remainder after the first `=` (tokens never contain newlines).
 function readEnvFile(file) {
   const out = {};
   let raw;
-  try { raw = fs.readFileSync(file, 'utf8'); } catch { return out; }
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e && e.code === 'ENOENT') return out;
+    throw e;
+  }
   for (const line of raw.split('\n')) {
     const t = line.trim();
     const i = t.indexOf('=');

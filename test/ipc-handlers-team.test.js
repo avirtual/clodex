@@ -300,6 +300,8 @@ function mkDeleteDoor({
     log: { info() {}, error() {}, warn() {} },
     manager,
     loadManifest: tm.loadManifest,
+    path,
+    teamsDir: tm.teamsDir,
     teamDeleteCheck: deleteCheck,
     teamDeleteGated: deleteGated,
     refreshAppMenu: () => { refreshed.push('app'); if (refreshThrows) throw new Error('menu boom'); },
@@ -363,6 +365,7 @@ test('team:delete succeeds on a team whose manifest does not load', async () => 
     const chk = d.check();
     assert.strictEqual(chk.ok, true);
     assert.strictEqual(chk.loaded, false, 'the check reports the manifest, it does not throw');
+    assert.strictEqual(chk.dir, d.dir, 'the page reads the directory from the check to word its confirm');
     assert.ok(chk.error, 'and carries the load error for the dialog to print');
     assert.deepStrictEqual(await d.del(), { ok: true });
     assert.ok(!d.exists(), 'the unloadable team is gone');

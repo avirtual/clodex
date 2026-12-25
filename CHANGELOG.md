@@ -14,6 +14,12 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+- Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
+- Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
+- Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
+- Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
+- Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
 - Operator assistant: switching acting off or pressing Stop now also halts a send or a permission answer that was in its final check, and a turn that has received a lead's reply sends nothing further.
 
 ## 5.285.0 — 2026-12-24
