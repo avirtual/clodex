@@ -25,7 +25,7 @@ changes needed.
 
 `headless-main.js` stands the engine up under plain Node — no Electron runtime,
 so **no Xvfb, no Chromium GUI libs, and no SUID chrome-sandbox** (none of the
-legacy steps 4–5 below). A plain `npm install` is enough for node-pty; no
+legacy steps 4–5 below). The setup command below builds node-pty from source; no
 `npx electron-rebuild` is needed. node-pty is built on N-API, so a binary that
 `electron-rebuild` did make also loads under plain Node (measured on macOS
 arm64, Node 25.8.1, Electron 43.0.0; Linux and other versions were not
