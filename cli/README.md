@@ -433,6 +433,12 @@ The browser-through-SSM recipe: `clodexctl deploy node mybox --ssm i-…`, then
 opens in your browser, the tunnel riding the same SSM session the wire uses. The
 node's web host binds `127.0.0.1` only (`CLODEX_WEB_HOST=127.0.0.1` in the unit
 drop-in), so it is reachable *exclusively* through this authenticated tunnel.
+The address it opens ends in `/?via=tunnel`, which tells the page it is reached
+through a tunnel, so links to the node's own loopback (the wirescope dashboard)
+are refused with a reason instead of opening a tab that cannot load. After
+forwarding the dashboard's port yourself (`clodexctl --ctx <ctx>
+port-forward 7800:7800`), add `&wirescope=7800` to the address and those links open through
+the forward.
 
 **`port-forward` — reach any OTHER port on the node.** `web` is the shortcut for
 the common case; `port-forward` is the general plumbing — a raw TCP tunnel to an

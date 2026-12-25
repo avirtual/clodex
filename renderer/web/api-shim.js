@@ -43,8 +43,7 @@ const WIRESCOPE_PORT = (() => {
   return n > 0 && n <= 65535 ? n : null;
 })();
 const WIRESCOPE_LOCAL_BASE = WIRESCOPE_PORT ? `http://127.0.0.1:${WIRESCOPE_PORT}` : '';
-// Was this tab opened BY the viewer's own Clodex through a peer web-view forward
-// (t445)? Set by peer-wiring.js `pageUrl`. It exists because the page origin
+// Was this tab opened through a tunnel (t445)? It exists because the page origin
 // cannot answer that question: such a tab is served from `127.0.0.1:<pinned>` on
 // the VIEWER's machine and is indistinguishable by origin from a tab opened on
 // the box itself — yet the engine's loopback links are correct in the second case

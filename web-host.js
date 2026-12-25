@@ -21,11 +21,15 @@ function viewerOnHost(remoteAddress) {
   return a === '::1' || /^127\.\d+\.\d+\.\d+$/.test(a);
 }
 
-function proxiedRequest(req) {
+function proxiedRequest(req, boundPort) {
   const h = (req && req.headers) || {};
   if (h['x-forwarded-for'] || h.forwarded) return true;
   if (!h.host) return false;
-  try { return !isLoopbackHost(new URL(`http://${h.host}`).hostname.replace(/^\[|\]$/g, '')); } catch { return true; }
+  try {
+    const u = new URL(`http://${h.host}`);
+    if (boundPort > 0 && Number(u.port || 80) !== boundPort) return true;
+    return !isLoopbackHost(u.hostname.replace(/^\[|\]$/g, ''));
+  } catch { return true; }
 }
 
 function secureTransport(req) {
@@ -511,7 +515,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   wss.on('connection', (ws, req) => {
     const conn = {
       ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, workspaceId: DEFAULT_WORKSPACE_ID,
-      proxied: proxiedRequest(req), pendingMenus: new Map(), pendingDialogs: new Map(),
+      proxied: proxiedRequest(req, server.address()?.port), pendingMenus: new Map(), pendingDialogs: new Map(),
       send: (frame) => { try { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame, frame.t === 'reply' ? keepUndefined : undefined)); } catch (err) { log.error('web', `send: ${err.message}`); } },
       pushEvent: (channel, args) => conn.send({ t: 'event', channel, args: args.map(encodeBuffers) }),
     };
