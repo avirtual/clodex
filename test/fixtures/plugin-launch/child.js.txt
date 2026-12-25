@@ -1,9 +1,7 @@
 'use strict';
 const fs = require('node:fs');
-const path = require('node:path');
-const { createPluginLoader } = require('../../../plugin-loader');
-
-const [pluginsDir, uiFile, mode, id] = process.argv.slice(2);
+const [loaderPath, pluginsDir, uiFile, mode, id] = process.argv.slice(2);
+const { createPluginLoader } = require(loaderPath);
 
 process.on('uncaughtException', (err) => {
   fs.writeSync(2, `uncaughtException: ${err && err.stack}\n`);

@@ -11,7 +11,8 @@ const { createPluginLoader } = require('../plugin-loader');
 const { HOST_API_VERSION } = require('../plugin-api');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
-const CHILD = path.join(__dirname, 'fixtures', 'plugin-launch', 'child.js');
+const CHILD_SRC = path.join(__dirname, 'fixtures', 'plugin-launch', 'child.js.txt');
+const LOADER = path.join(__dirname, '..', 'plugin-loader.js');
 const BOUND_MS = 5000;
 const BLOCK_MARKER = 'BLOCKED\n';
 
@@ -33,10 +34,12 @@ function mkFixture(boomBody) {
     fs.writeFileSync(path.join(plugins, id, 'manifest.json'), manifest(id));
     fs.writeFileSync(path.join(plugins, id, 'engine.js'), body);
   }
+  const child = path.join(root, 'child.js');
+  fs.copyFileSync(CHILD_SRC, child);
   const uiFile = path.join(root, 'ui-settings.json');
   fs.writeFileSync(uiFile, JSON.stringify({ plugins: { enabled: ['alpha', 'boom'] } }));
   return {
-    plugins, uiFile,
+    plugins, uiFile, child,
     ui: () => JSON.parse(fs.readFileSync(uiFile, 'utf8')),
     fixBoom: () => fs.writeFileSync(path.join(plugins, 'boom', 'engine.js'), HEALTHY),
   };
@@ -44,7 +47,7 @@ function mkFixture(boomBody) {
 
 function launch(fx, ...args) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CHILD, fx.plugins, fx.uiFile, ...args], {
+    const child = spawn(process.execPath, [fx.child, LOADER, fx.plugins, fx.uiFile, ...args], {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
