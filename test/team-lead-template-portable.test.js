@@ -135,7 +135,7 @@ const STOCK_LEADS = [
 ];
 
 test('every stock lead template is in the taught-verb table', () => {
-  const found = ['templates', ...fs.readdirSync(path.join(LIB, 'kits')).map((kit) => `kits/${kit}/templates`)]
+  const found = ['templates', ...fs.readdirSync(path.join(LIB, 'kits')).map((kit) => `kits/${kit}/templates`).filter((dir) => fs.existsSync(path.join(LIB, dir)))]
     .flatMap((dir) => fs.readdirSync(path.join(LIB, dir)).filter((f) => /(^|-)lead(-[a-z]+)?\.json$/.test(f)).map((f) => `${dir}/${f}`));
   assert.deepStrictEqual(found.sort(), STOCK_LEADS.map((r) => r[0]).sort());
 });

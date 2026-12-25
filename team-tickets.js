@@ -11427,7 +11427,7 @@ function createTicketMethods(deps, shared) {
     _finishedHand(team, ticket) {
       const name = ticket && ticket.assignee;
       const wt = ticket && ticket.worktree;
-      if (!name || ticket.state !== 'done' || ticket.promotion || name === team.lead) return null;
+      if (!name || ticket.state !== 'done' || ticket.closedBy === 'viewer' || ticket.promotion || name === team.lead) return null;
       if (!wt || !wt.path || !wt.branch) return null;
       const s = this.sessions.get(name);
       if (!s || !s.agentType || s._dead || s._archived) return null;
