@@ -26994,7 +26994,7 @@ test('dropping a wire telemetry entry persists the old conversation\'s lifetime 
   assert.strictEqual(writes.length, 1);
   const { ts, ...life } = writes[0].sessions['old-sid'];
   assert.strictEqual(typeof ts, 'number');
-  assert.deepStrictEqual(life, { cost: 1.5, requests: 3, turns: 2, refusals: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null });
+  assert.deepStrictEqual(life, { cost: 1.5, requests: 3, turns: 2, refusals: 0, unpricedRequests: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null });
   tel._save();
   assert.strictEqual(writes[1].sessions['old-sid'].cost, 1.5);
 });

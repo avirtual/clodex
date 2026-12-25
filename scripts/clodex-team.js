@@ -528,6 +528,7 @@ function readTeamLedger(teamDir) {
 function rollupTeam(rows) {
   const usd = { tickets: 0, reviews: 0, standing: 0, total: 0 };
   const counts = { tickets: 0, reviews: 0, standing: 0, unattributed: 0, unpriced: 0 };
+  const unpriced = { requests: 0, byTicket: new Map() };
   const byTicket = new Map();
   const byRole = new Map();
   let since = null;
@@ -552,8 +553,10 @@ function rollupTeam(rows) {
     const at = finite(r.at);
     if (at !== null && (since === null || at < since)) since = at;
     const amount = finite(r.usd);
+    const floor = finite(r.unpriced) || 0;
     if (r.kind === 'ticket') {
       if (r.ticket && newest.get(r.ticket) !== r) continue;
+      unpriced.requests += floor;
       counts.tickets++;
       const exact = amount !== null && r.attribution !== 'seat-lifetime';
       if (exact) { usd.tickets = round6(usd.tickets + amount); bump(r.role, amount); }
@@ -563,16 +566,19 @@ function rollupTeam(rows) {
         e.hand = exact ? amount : null;
         e.attribution = r.attribution || 'unknown';
         e.requests = finite(r.requests);
+        unpriced.byTicket.set(r.ticket, (unpriced.byTicket.get(r.ticket) || 0) + floor);
         e.seat = r.seat || null;
       }
     } else if (r.kind === 'review') {
       counts.reviews++;
+      unpriced.requests += floor;
       if (amount !== null) { usd.reviews = round6(usd.reviews + amount); bump('review', amount); }
       else counts.unpriced++;
       const e = entryFor(r.ticket);
-      if (e) e.reviews.push({ round: finite(r.round), usd: amount, verdict: r.verdict || null });
+      if (e) { e.reviews.push({ round: finite(r.round), usd: amount, verdict: r.verdict || null }); unpriced.byTicket.set(r.ticket, (unpriced.byTicket.get(r.ticket) || 0) + floor); }
     } else if (r.kind === 'seat') {
       counts.standing++;
+      unpriced.requests += floor;
       if (amount !== null) { usd.standing = round6(usd.standing + amount); bump(r.role, amount); }
       else counts.unpriced++;
     }
@@ -583,7 +589,7 @@ function rollupTeam(rows) {
     if (e.hand === null && !priced.length) { e.total = null; continue; }
     e.total = round6((e.hand || 0) + priced.reduce((a, x) => a + x.usd, 0));
   }
-  return { usd, counts, byTicket, byRole, since };
+  return { usd, counts, byTicket, byRole, since, unpriced };
 }
 
 function money(v) {
@@ -617,7 +623,9 @@ function doCost(payload) {
       .sort((a, b) => (a.round || 0) - (b.round || 0))
       .map((r) => `${r.usd === null ? 'unknown' : money(r.usd)} review r${r.round === null ? '?' : r.round}`);
     const parts = [hand, ...reviews].join(' + ');
-    say(`${target}: ${parts} = ${e.total === null ? 'unknown' : money(e.total)}`);
+    const unpricedHere = roll.unpriced.byTicket.get(target) || 0;
+    const floor = unpricedHere > 0 ? ` (at least: ${unpricedHere} request${unpricedHere === 1 ? '' : 's'} on a model with no known price)` : '';
+    say(`${target}: ${parts} = ${e.total === null ? 'unknown' : `${unpricedHere > 0 ? 'at least ' : ''}${money(e.total)}`}${floor}`);
   }
   if (!read.rows.length) say(`team ${team.name}: nothing in ${path.join(dir, TEAM_LEDGER_FILE)} yet — cost is booked as tickets close, reviews land and standing seats end a session`);
   const day = isoDay(roll.since);
@@ -625,11 +633,14 @@ function doCost(payload) {
   const unattributed = roll.counts.unattributed
     ? ` · ${roll.counts.unattributed} ticket${roll.counts.unattributed === 1 ? '' : 's'} unattributed`
     : '';
-  say(`team ${team.name}: ${money(roll.usd.total)}${day ? ` since ${day}` : ''}`
+  const unpriced = roll.unpriced.requests > 0
+    ? ` · ${roll.unpriced.requests} request${roll.unpriced.requests === 1 ? '' : 's'} on a model with no known price, not in the figures`
+    : '';
+  say(`team ${team.name}: ${roll.unpriced.requests > 0 ? 'at least ' : ''}${money(roll.usd.total)}${day ? ` since ${day}` : ''}`
     + ` · tickets ${money(roll.usd.tickets)} (${roll.counts.tickets})`
     + ` · reviews ${money(roll.usd.reviews)} (${roll.counts.reviews})`
     + ` · standing ${money(roll.usd.standing)} (${roll.counts.standing})`
-    + `${unattributed}${malformed}`);
+    + `${unattributed}${unpriced}${malformed}`);
 }
 
 async function doRetire(payload) {

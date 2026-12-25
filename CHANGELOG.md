@@ -44,6 +44,7 @@ blocks a release.
 - Operator assistant: reading the board of a team with a long ticket history on another machine no longer fails as unreadable; the board answer now carries the open tickets and the most recent closed ones.
 - Peers: a request with a wrong-typed body can no longer crash the app.
 - **Security:** the Assistant's git reads ignore commands planted in a repository's git config, as the rest of the app already did.
+- Cost: a seat's total, and its ticket's, no longer lose everything spent before a context clear; requests on a model with no known price are counted and shown as "at least" instead of adding $0 unnoticed.
 
 ## 5.285.0 — 2026-12-24
 

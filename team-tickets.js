@@ -1885,7 +1885,7 @@ function createTicketMethods(deps, shared) {
           // Flattened to a wire-totals row, the only shape sumSessions reads; the payload itself would land `cost` as an object and coerce to zero.
           live = {
             cost: w.cost && w.cost.usd, requests: w.cost && w.cost.requests,
-            turns: w.turns, refusals: w.refusals,
+            turns: w.turns, refusals: w.refusals, unpricedRequests: w.cost && w.cost.unpriced,
             inputTokens: w.tokens && w.tokens.input,
             outputTokens: w.tokens && w.tokens.output,
             cacheReadTokens: w.tokens && w.tokens.cacheRead,
@@ -1978,6 +1978,7 @@ function createTicketMethods(deps, shared) {
             tokens: ledger.inputTokens + ledger.outputTokens + ledger.cacheReadTokens + ledger.cacheWriteTokens,
             requests: ledger.requests,
             turns: ledger.turns,
+            unpriced: ledger.unpricedRequests,
             bySession: ledger.bySession,
           },
           cursor,
