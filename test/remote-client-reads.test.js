@@ -19,6 +19,10 @@ const TICKETS = [
   { id: 't1', team: 'a', state: 'open', title: 'a open', assignee: 'a-hand' },
   { id: 't2', team: 'b', state: 'open', title: 'b open', assignee: 'b-hand' },
 ];
+const OTHER_TICKETS = [
+  { id: 't3', state: 'open', title: 'c unstamped', assignee: null },
+  { id: 't4', team: 'b', state: 'open', title: 'left behind by b', assignee: null },
+];
 
 function req(port, pathname, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -44,10 +48,19 @@ function fixture() {
   fs.writeFileSync(remoteEnvPath(userData), 'CLODEX_REMOTE_TOKEN=fake-token-for-this-test-only\n', { mode: 0o600 });
   fs.writeFileSync(path.join(home, 'notes.txt'), 'plain notes\n');
   fs.symlinkSync(remoteEnvPath(userData), path.join(home, 'link-to-token'));
-  createTicketsStore({ fs, path, clodexHome: registry }).save(shared, TICKETS);
+  fs.symlinkSync(userData, path.join(home, 'linkdir'));
+  fs.mkdirSync(path.join(registry, 'assistant'), { recursive: true });
+  fs.writeFileSync(path.join(registry, 'assistant', 'op-tokens.json'), '{"v":1,"nodes":{"n":{"token":"opc_fake-token-x"}}}\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(registry, 'assistant', '.op-tokens.json.tmp.1.2'), '{"token":"opc_fake-token-y"}\n', { mode: 0o600 });
+  const other = path.join(home, 'other');
+  fs.mkdirSync(other);
+  const store = createTicketsStore({ fs, path, clodexHome: registry });
+  store.save(shared, TICKETS);
+  store.save(other, OTHER_TICKETS);
   const teams = {
     a: { name: 'a', root: shared, lead: 'a-lead', roles: [], roster: [], sharedRoot: true },
     b: { name: 'b', root: shared, lead: 'b-lead', roles: [], roster: [], sharedRoot: true },
+    c: { name: 'c', root: other, lead: 'c-lead', roles: [], roster: [] },
   };
   const seatTeam = { 'a-hand': 'a', 'b-hand': 'b' };
   const clients = createOperatorClients({ dir: registry, fs, crypto, now: () => 1 });
@@ -125,10 +138,10 @@ test('two teams on one root: a client token for team a lists only a\'s rows, and
   });
 });
 
-test('a full peer credential lists both teams\' rows once each, labelled with the row\'s own team', async () => {
+test('a full peer credential lists every board once, each row labelled with its own team; a sole root labels an unstamped row with its team and a row stamped with a team rooted elsewhere with none', async () => {
   await withNode(async (port) => {
     const all = await req(port, '/api/tickets');
-    assert.deepStrictEqual(all.json, { ok: true, tickets: [{ ...TICKETS[0] }, { ...TICKETS[1] }] });
+    assert.deepStrictEqual(all.json, { ok: true, tickets: [{ ...TICKETS[0] }, { ...TICKETS[1] }, { ...OTHER_TICKETS[0], team: 'c' }, { ...OTHER_TICKETS[1], team: null }] });
   });
 });
 
@@ -137,7 +150,15 @@ test('a seat whose folder is the home folder: the seat-files read refuses the no
     const files = (p) => req(port, `/api/op/v1/teams/a/seats/a-hand/files?path=${enc(p)}`, bearer(f.token));
     const tokenFile = remoteEnvPath(f.userData);
     const dotdot = path.join(f.home, 'sub', '..', 'Library', 'Application Support', 'Clodex', 'remote.env');
-    for (const [label, p] of [['by name', tokenFile], ['by link', path.join(f.home, 'link-to-token')], ['by ..', dotdot]]) {
+    const cased = path.join(f.home, 'Library', 'application support', 'Clodex', 'REMOTE.ENV');
+    const opTokens = path.join(f.home, '.clodex', 'assistant', 'op-tokens.json');
+    const rows = [
+      ['by name', tokenFile], ['by link', path.join(f.home, 'link-to-token')], ['by ..', dotdot],
+      ['through a directory link', path.join(f.home, 'linkdir', 'remote.env')],
+      ['case variant', cased],
+      ['op-tokens', opTokens], ['op-tokens temp', path.join(f.home, '.clodex', 'assistant', '.op-tokens.json.tmp.1.2')],
+    ];
+    for (const [label, p] of rows) {
       const r = await files(p);
       assert.strictEqual(r.json.ok, false, label);
       assert.strictEqual(r.json.code, 'outside', label);

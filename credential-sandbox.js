@@ -23,7 +23,7 @@ const GLOB_RE = /[*?[]/;
 const DM_STORE_FILES = ['dm-store.sqlite', 'dm-store.sqlite-wal', 'dm-store.sqlite-shm', 'dm-store.sqlite-journal'];
 const USER_DATA_READ_DENY = ['remote.env', 'ui-settings.json*', 'env-scopes.json*', 'sessions.json*', 'wire-hold-entries.json', 'env-override.env',
   '.ui-settings.json*', '.env-scopes.json*', '.sessions.json*', '.wire-hold-entries.json.tmp.*', 'remote.env.tmp', ...DM_STORE_FILES];
-const T0_FILE_GLOBS = [['sessions', '*', 'seat.json'], ['sessions', '*', '.seat.json.tmp.*'], ['sessions', '*', 'client-token'], ['accounts', '*', '.credentials.json'], ['accounts', '*', 'settings.json'], ['accounts', '*', 'settings.json.tmp'], ['monitors', '*', '*.cred'], ['sessions', '*', 'monitors', '*.cred']];
+const T0_FILE_GLOBS = [['sessions', '*', 'seat.json'], ['sessions', '*', '.seat.json.tmp.*'], ['sessions', '*', 'client-token'], ['accounts', '*', '.credentials.json'], ['accounts', '*', 'settings.json'], ['accounts', '*', 'settings.json.tmp'], ['monitors', '*', '*.cred'], ['sessions', '*', 'monitors', '*.cred'], ['assistant', 'op-tokens.json'], ['assistant', '.op-tokens.json.tmp.*']];
 const CWD_AGENT_DIRS = ['.codex', '.claude'];
 const GIT_DIR_WRITE_DENY = [['config', false], ['config.worktree', false], ['commondir', false], ['hooks', true], [path.join('info', 'attributes'), false]];
 
@@ -85,7 +85,7 @@ function globRegExp(glob) {
     else if (ch === '?') re += '[^/]';
     else re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
-  return new RegExp(`^${re}(?:/|$)`);
+  return new RegExp(`^${re}(?:/|$)`, 'i');
 }
 
 function deniedRead(p, globs) {

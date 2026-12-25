@@ -115,7 +115,7 @@ get is the manifest plus live `activity`), `GET /api/sessions/:name/describe`
 `/api/tickets/:id` (every board read once, each row tagged with the team that
 filed it — a root two teams share is one board whose rows carry their own
 `team` stamp, so remote-wiring.js `ticketRows` keeps that stamp and labels an
-unstamped row with the root's sole team, or `null` on a shared root;
+unstamped row with the root's sole team, and `null` on a shared root or when the stamp names a team rooted elsewhere;
 `?team=NAME` and `?state=open|done|cancelled|all` narrow it, default `all`, any
 other state is a 400 — a ticket id is unique per team, so a bare id that exists
 on two boards answers 400 `{error:'ambiguous ticket id', candidates}` and
@@ -155,7 +155,7 @@ this server read only the seat's resolved cwd, `<REGISTRY_DIR>/spill/<seat>/`,
 `<REGISTRY_DIR>/projects/<leaf>-<hash>/tasks/`, checked on the real path so a
 symlink inside cwd cannot escape, and never a node credential file — the
 read-deny list credential-sandbox.js `nodeSecretReadDeny` builds for seats
-(`remote.env`, the sandbox token files, client tokens, account credentials)
+(`remote.env`, the sandbox token files, client tokens, the assistant's `op-tokens.json`, account credentials), matched without regard to case
 is `outside` by requested and by resolved path whatever the seat's cwd, so a
 seat whose cwd is the home folder does not expose them; the `filed` cap
 string advertises all of this),

@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createCliHooks } = require('../cli-hooks');
-const { buildCredentialSandbox } = require('../credential-sandbox');
+const { buildCredentialSandbox, nodeSecretReadDeny, deniedRead } = require('../credential-sandbox');
 const { DM_STORE_FILE } = require('../dm-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
@@ -67,7 +67,7 @@ function expectedFilesystem(R, ud) {
     `${R}/cli/contexts.json`, `${R}/teams/*/sandbox.json`, `${R}/boxes`, '/h/.clodex/cli/contexts.json',
     `${R}/run/*/mcp.json`, `${R}/sessions/*/run/mcp.json`, `${R}/peer-outbox/outbox-key`, `${R}/run/.agent-sock.cred`,
     `${R}/sessions/*/seat.json`, `${R}/sessions/*/.seat.json.tmp.*`, `${R}/sessions/*/client-token`, `${R}/accounts/*/.credentials.json`,
-    `${R}/accounts/*/settings.json`, `${R}/accounts/*/settings.json.tmp`, `${R}/monitors/*/*.cred`, `${R}/sessions/*/monitors/*.cred`,
+    `${R}/accounts/*/settings.json`, `${R}/accounts/*/settings.json.tmp`, `${R}/monitors/*/*.cred`, `${R}/sessions/*/monitors/*.cred`, `${R}/assistant/op-tokens.json`, `${R}/assistant/.op-tokens.json.tmp.*`,
     '/h/.claude/.credentials.json', '/h/.claude.json', '/h/.clodent/settings.json',
     ...(ud ? ['/ud/remote.env', '/ud/ui-settings.json*', '/ud/env-scopes.json*', '/ud/sessions.json*', '/ud/wire-hold-entries.json', '/ud/env-override.env',
       '/ud/.ui-settings.json*', '/ud/.env-scopes.json*', '/ud/.sessions.json*', '/ud/.wire-hold-entries.json.tmp.*', '/ud/remote.env.tmp',
@@ -504,4 +504,20 @@ test('buildCredentialSandbox: a symlinked user plugins dir is write-denied at it
   fs.symlinkSync(path.join(src, 'root'), path.join(R, 'plugins'));
   const g = buildCredentialSandbox({ registryDir: R, list: [], home: '/h' });
   for (const p of [`${R}/plugins`, `${src}/root`, `${src}/plug`]) assertWriteDenied(g, p);
+});
+
+test('nodeSecretReadDeny + deniedRead: a file under a denied dir, a sandbox token, a case variant and a real-path base are denied; a shared prefix is not', () => {
+  const R = mkTmpRoot('clx-cred-deny-');
+  const real = path.join(R, 'real-ud');
+  fs.mkdirSync(real, { recursive: true });
+  fs.symlinkSync(real, path.join(R, 'ud'));
+  const globs = nodeSecretReadDeny({ registryDir: `${R}/r`, userDataPath: `${R}/ud`, home: '/h', fsImpl: fs });
+  assert.ok(globs.includes(`${R}/ud/remote.env`) && globs.includes(`${real}/remote.env`), 'both the given and the real base are listed');
+  assert.ok(globs.includes(`${R}/r/assistant/op-tokens.json`));
+  const rows = [
+    [`${R}/r/boxes/x/y`, true], [`${R}/ud/sandbox-1/tokens/remote-token`, true], [`${R}/ud/REMOTE.ENV`, true], [`${real}/remote.env`, true],
+    [`${R}/r/sessions/s/client-token`, true], [`${R}/r/assistant/.op-tokens.json.tmp.1.2`, true], ['/h/.claude/.credentials.json', true],
+    [`${R}/ud/remote.envx`, false], [`${R}/ud/notes.txt`, false], [`${R}/r/sessions/s/JOURNAL.md`, false], [null, false],
+  ];
+  for (const [p, want] of rows) assert.strictEqual(deniedRead(p, globs), want, String(p));
 });

@@ -446,7 +446,7 @@ function createRemoteWiring(deps) {
     for (const [root, teams] of boards) {
       const sole = teams.length === 1 ? teams[0] : null;
       for (const t of ticketsStore.withArchive(root, ticketsStore.read(root))) {
-        if (t && t.id) out.push({ ...t, team: teams.includes(t.team) ? t.team : sole });
+        if (t && t.id) out.push({ ...t, team: teams.includes(t.team) ? t.team : (names.includes(t.team) ? null : sole) });
       }
     }
     return out;
@@ -1341,7 +1341,9 @@ function createRemoteWiring(deps) {
             const r = realpathNearest(fs, path, src);
             if (!r.ok) return { ok: false, code: 'unreadable', error: r.error };
             const secrets = nodeSecretReadDeny({ registryDir: REGISTRY_DIR, userDataPath: getUserDataPath ? getUserDataPath() : null, home: os.homedir(), fsImpl: fs });
-            if ([path.resolve(p), src, r.real].some((at) => deniedRead(at, secrets))) {
+            let native = null;
+            if (fs.realpathSync && typeof fs.realpathSync.native === 'function') { try { native = fs.realpathSync.native(src); } catch { native = null; } }
+            if ([path.resolve(p), src, r.real, native].some((at) => deniedRead(at, secrets))) {
               return { ok: false, code: 'outside', error: 'that file holds a node credential and is never served over the phone-access server' };
             }
             const roots = remoteReadRoots({ fs, path, REGISTRY_DIR, MSG_DIR }, target, name);
