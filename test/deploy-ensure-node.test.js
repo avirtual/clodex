@@ -454,7 +454,7 @@ test('link_clodexctl: a fresh HOME gets ~/.local/bin/clodexctl symlinked to the 
 function runNpmInstallStep(isMac, { npx = 'exit 0', bash = 'exit 0' } = {}) {
   const root = mkTmpRoot(`npm-install-mac${isMac}-`);
   const { bin, log } = shimDir(root, 'npmbin-', {
-    npm: 'printf \'%s build_from_source=%s\\n\' "$1" "${npm_config_build_from_source:-}" >> "$(dirname "$0")/npm-env.log"; exit 0',
+    npm: 'printf \'%s build_from_source=%s\\n\' "$1" "${npm_config_build_from_source:-}" >> "${0%/*}/npm-env.log"; exit 0',
     npx, bash,
   });
   const src = mkTmpDirIn(root, 'src-');
