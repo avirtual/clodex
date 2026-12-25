@@ -277,8 +277,9 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
   }
 
   const userSets = Array.isArray(flags.set) ? flags.set.map(String) : (flags.set ? [String(flags.set)] : []);
-  const setTag = lastSetValue(userSets, 'image.tag');
-  const setDigest = lastSetValue(userSets, 'image.digest');
+  const setPairs = userSets.flatMap((s) => s.split(/(?<!\\),/));
+  const setTag = lastSetValue(setPairs, 'image.tag');
+  const setDigest = lastSetValue(setPairs, 'image.digest');
   let pin = null;            // the --set we ADD (null when the operator already said it)
   let toRef; let toVersion; let targetLine;
   if (flags.image) {

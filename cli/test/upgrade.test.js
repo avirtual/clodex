@@ -743,3 +743,22 @@ test('after the run: a tag that is not a version is not compared', async () => {
   assert.strictEqual(r.code, EXIT.OK);
 });
 
+test('helm digest: a digest inside a comma-joined --set is kept, with --tag and on the default target', async () => {
+  const joined = 'image.repository=my.ecr/clodex,image.digest=sha256:def';
+  for (const extra of [['--tag', '5.275.0'], []]) {
+    const r = await helmRun([...extra, '--set', joined], { running: NEWER });
+    assert.ok(r.sets.includes(joined), String(extra[0]));
+    assert.ok(!r.sets.includes('image.digest='), String(extra[0]));
+    assert.strictEqual(r.code, EXIT.OK, String(extra[0]));
+  }
+});
+
+test('downgrade: an image.tag inside a comma-joined --set is a named target', async () => {
+  for (const joined of ['foo=bar,image.tag=5.275.0', 'image.tag=5.275.0,foo=bar']) {
+    const r = await helmRun(['--set', joined], { running: '5.285.0', after: '5.275.0' });
+    assert.ok(r.sets.includes(joined), joined);
+    assert.match(r.stdout, /WARNING: this downgrades the node from 5\.285\.0 to 5\.275\.0\n/, joined);
+    assert.strictEqual(r.code, EXIT.OK, joined);
+  }
+});
+
