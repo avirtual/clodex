@@ -1172,6 +1172,15 @@ accept teardown removes.
 - **detect-cache.js** — a generic TTL + in-flight-dedupe cache around an async
   probe, lifted out of `sandbox.js` so `tool-doctor.js` can share it without a
   lean leaf pulling in compose generation, net and crypto.
+- **box-files.js** — the desktop's side of a box's shared folder
+  (`boxes/<id>/{data,dot}`), which the box can fill with links and special
+  files. `writeBoxFile` refuses a link or non-directory in any path part below
+  the box's own folder and lands through a temp file plus rename;
+  `readBoxJson` / `readBoxTail` open with no-follow and non-block, require a
+  regular file and cap the size (1 MB JSON, a bounded log tail), so a FIFO or a
+  link to `/dev/zero` reads as absent instead of blocking the main process;
+  `boxText` admits a box-supplied value into seat-bound text only as a number,
+  an ISO date or a short `[A-Za-z0-9._+-]` token, else a `?` placeholder.
 - **dm-store.js** — `createDmStore(deps)`, the per-host archive of direct
   messages: `<userData>/dm-store.sqlite` (mode 0600, `node:sqlite`), table `dm`
   plus the external-content FTS5 table `dm_fts` kept in step by triggers.

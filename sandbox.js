@@ -14,6 +14,7 @@ const { readEnvFile, writeEnvFile } = require('./env-file');
 const { NODE_SECRETS, SECRET_FILE_NAMES } = require('./node-secrets');
 const { defaultClodexHome } = require('./clodex-paths');
 const { createDetectCache } = require('./detect-cache');
+const { writeBoxFile, readBoxJson, readBoxTail, boxText } = require('./box-files');
 const { validOrigin } = require('./peer-outbox');
 const { repoToplevel, checkoutDetached, headSha, revParse, removeWorktree } = require('./git-worktree');
 
@@ -1164,10 +1165,11 @@ function createSandbox(deps = {}) {
 
   function writePortsRecord(rows) {
     const text = `${JSON.stringify(rows, null, 2)}\n`;
-    for (const file of [portsRecordPath(), boxPortsRecordPath()]) {
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(file, text);
-    }
+    fs.mkdirSync(sandboxDir(), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(portsRecordPath(), text);
+    fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+    try { writeBoxFile(stateDir(), boxPortsRecordPath(), text); }
+    catch (e) { log.warn('sandbox', `box ${id}: ports record not written into the box: ${(e && e.message) || e}`); }
   }
 
   function readPortsRecord() {
@@ -1625,7 +1627,7 @@ function createSandbox(deps = {}) {
   }
 
   function readJsonOrNull(file) {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+    return readBoxJson(file);
   }
 
   function bootstrapStatus(config) {
@@ -1652,10 +1654,9 @@ function createSandbox(deps = {}) {
 
   function bootstrapLog() {
     const file = path.join(stateDir(), 'data', '.clodex-setup', 'last.log');
-    let buf;
-    try { buf = fs.readFileSync(file); } catch { return { text: '', truncated: false }; }
-    if (buf.length <= BOOTSTRAP_LOG_MAX) return { text: withoutBoxSecrets(buf.toString('utf8')), truncated: false };
-    return { text: withoutBoxSecrets(buf.toString('utf8')).slice(-BOOTSTRAP_LOG_MAX), truncated: true };
+    const tail = readBoxTail(file, BOOTSTRAP_LOG_MAX);
+    if (!tail) return { text: '', truncated: false };
+    return { text: withoutBoxSecrets(tail.text), truncated: tail.truncated };
   }
 
   function advancedStatus(config, live) {
@@ -1714,7 +1715,7 @@ function createSandbox(deps = {}) {
         headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(WIRE_ANSWER_TIMEOUT_MS),
       });
       const body = await res.json();
-      return body && body.ok && body.app === 'clodex' && body.version ? String(body.version) : null;
+      return body && body.ok && body.app === 'clodex' && body.version ? boxText(body.version) : null;
     } catch { return null; }
   }
 

@@ -75,6 +75,7 @@ blocks a release.
 - clodexctl: `--ctx NAME` now chooses the node even when `CLODEX_URL` is set in the environment; before, the variable won and the command went to that node.
 - Operator assistant: switching acting off or pressing Stop now also halts a send or a permission answer that was in its final check, and a turn that has received a lead's reply sends nothing further.
 - Tests: a seat's own test run now uses the same runtime as the merge test, so a test cannot pass for the hand and hang the merge. A test run's child processes now end when the run is stopped.
+- **Security:** a team's box can no longer make the desktop overwrite a file outside the box's own folder, freeze the app with a special file, or put a line that reads as the operator's into its lead's input.
 
 ## 5.285.0 — 2026-12-24
 
