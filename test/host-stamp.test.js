@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const {
   computeModuleDigest, isStale, writeHostStamp, readHostStamp, staleNotice,
@@ -327,7 +328,8 @@ function leafStaleHostLine(homeDir) {
   )(fs, path, homeDir, humanizeAge, process, require);
 }
 
-test('leaf fallback: finds the live host by pid and speaks when modules changed under it', () => {
+test('leaf fallback: finds the live host by pid and speaks when modules changed under it', (t) => {
+  if (skipWithoutPs(t)) return;
   const { root, src, run } = mkTree();
   // A registration pointing at THIS test process, whose start time is real and
   // whose argv is a node binary — not an electron/dist path, so `packaged` is
@@ -347,7 +349,8 @@ test('leaf fallback: finds the live host by pid and speaks when modules changed 
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('leaf fallback: SPEAKS end-to-end on a stamp-less host with changed modules', () => {
+test('leaf fallback: SPEAKS end-to-end on a stamp-less host with changed modules', (t) => {
+  if (skipWithoutPs(t)) return;
   // The whole t94 defect, driven through the leaf's real staleHostLine: a
   // registration pointing at a LIVE process (this one), no .host.json, and
   // modules whose mtime postdates that process. Before t94 this returned ''.
@@ -375,7 +378,8 @@ test('leaf fallback: SPEAKS end-to-end on a stamp-less host with changed modules
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('leaf fallback: DISCOVERY works end-to-end — registry pid → ps → argv → the line', () => {
+test('leaf fallback: DISCOVERY works end-to-end — registry pid → ps → argv → the line', (t) => {
+  if (skipWithoutPs(t)) return;
   // Everything from a bare registration to the printed line, with no host
   // record handed in. This is the path a revert proved untested: deleting the
   // whole `staleHostLineFor(liveHost())` call failed nothing, because the other

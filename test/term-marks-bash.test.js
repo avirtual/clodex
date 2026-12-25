@@ -28,6 +28,7 @@ const { createDrawerPtys } = require('../drawer-pty');
 const { createMarkParser, formatCommand } = require('../term-marks');
 const { pidAlive, reapPty } = require('./lib/pty-reap');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 // A bash too old for PS0 cannot be shimmed at all, so it is not a machine this
 // property can be measured on. Resolved through bashSupport rather than a
@@ -198,7 +199,8 @@ function assertRanIntact(res, typed, expected, message) {
 // this guards comes back with nothing to announce it. A silent-forever no-op is
 // the one way that design can hurt, which is why the assumption is pinned here,
 // where a real pty exists, and not only in the reaper's own fixtures.
-test('a real node-pty child is a DIRECT child of this process', opts, async () => {
+test('a real node-pty child is a DIRECT child of this process', opts, async (t) => {
+  if (skipWithoutPs(t)) return;
   await withShell(async ({ proc }) => {
     const p = proc();
     assert.ok(p && p.pid > 0, 'ENTER: the pty must really have spawned, or the ppid below reads nothing');

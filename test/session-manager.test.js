@@ -16,6 +16,7 @@ const { canFireCompact } = require('../inject-queue');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { processStubs } = require('./lib/process-stubs');
 const { mk, mkPark, mkTeamCreate } = require('./lib/session-fixtures');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const realProcessKill = process.kill;
 const strayKills = [];
@@ -26817,7 +26818,8 @@ test('_awakeAssistantRows: a live seat without the assistant flag costs no recor
   assert.deepStrictEqual(gets, ['a1'], 'ENTER: the flagged seat was looked up');
 });
 
-test('no test in this file signalled a pid it did not spawn', () => {
+test('no test in this file signalled a pid it did not spawn', (t) => {
+  if (skipWithoutPs(t)) return;
   assert.deepStrictEqual(strayKills, []);
 });
 

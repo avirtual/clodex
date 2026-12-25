@@ -804,7 +804,17 @@ function seatWrapped(argv, env) {
   const out = { ...env };
   delete out.CLODEX_SEAT_WRAP;
   for (const name of wrap.env || []) delete out[name];
+  out.CLODEX_SEAT_SANDBOXED = '1';
   return { argv: [...wrap.argv, ...argv], env: out };
+}
+
+function omittedNote(stdout) {
+  const names = [];
+  const OMIT_RE = /^OMIT: (\S+) (.+)$/gm;
+  for (let m = OMIT_RE.exec(stdout); m; m = OMIT_RE.exec(stdout)) names.push(m[2]);
+  if (!names.length) return { count: 0, note: '', none: false };
+  const shown = wordCut(names.join('; '), 900);
+  return { count: names.length, note: `, ${names.length} omitted in the seat sandbox (ps cannot start): ${shown}`, none: /^NO RUNNABLE TESTS:/m.test(stdout) };
 }
 
 function teamEnvOf(env) {
@@ -1135,11 +1145,16 @@ function digest(res, wallMs, note, advisoryNote) {
   let skipped = 0;
   const SKIPPED_RE = /^SKIPPED: (\d+)$/gm;
   for (let m = SKIPPED_RE.exec(stdout); m; m = SKIPPED_RE.exec(stdout)) skipped = Number(m[1]);
-  const skipNote = skipped ? `, ${skipped} skipped` : '';
+  const omitted = omittedNote(stdout);
+  const skipNote = (skipped - omitted.count > 0 ? `, ${skipped - omitted.count} skipped` : '') + omitted.note;
 
   if (tests === 0) {
     const at = keptFor(`0/0, exit ${code}`, false);
     emit(`[${LEAF}] ${TAG}runner executed ZERO tests (exit ${code})${at}`, 1);
+  }
+  if (omitted.none) {
+    const at = keptFor(`no runnable tests (exit ${code})`, false);
+    emit(`[${LEAF}] ${TAG}no runnable tests: every selected test is omitted in the seat sandbox (exit ${code})${at}${omitted.note}`, exitCode);
   }
 
   if (code === 0 && fail === 0) {

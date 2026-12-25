@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const ROOT = path.join(__dirname, '..');
 const DEAD_PID = '999999';
@@ -246,7 +247,8 @@ function runWaiting(root, waitMs) {
     { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: waitMs }) });
 }
 
-test('lock: a live pid whose recorded identity is another process\'s is reclaimed at once and the run proceeds', () => {
+test('lock: a live pid whose recorded identity is another process\'s is reclaimed at once and the run proceeds', (t) => {
+  if (skipWithoutPs(t)) return;
   const { processIdentity, usableIdentity } = require('../headless-lock.js');
   const own = processIdentity(process.pid);
   assert.ok(own, 'ENTER: this process\'s identity is readable');
@@ -263,7 +265,8 @@ test('lock: a live pid whose recorded identity is another process\'s is reclaime
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('lock: a live pid whose recorded identity matches is waited on until the budget runs out', () => {
+test('lock: a live pid whose recorded identity matches is waited on until the budget runs out', (t) => {
+  if (skipWithoutPs(t)) return;
   const { processIdentity } = require('../headless-lock.js');
   const identity = processIdentity(process.pid);
   assert.ok(identity, 'ENTER: this process\'s identity is readable');
@@ -290,7 +293,8 @@ test('lock: a live pid with no identity file is waited on until the budget runs 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('lock: a fresh lock holds pid, tree and identity, and pid still parses the way an older runner reads it', () => {
+test('lock: a fresh lock holds pid, tree and identity, and pid still parses the way an older runner reads it', (t) => {
+  if (skipWithoutPs(t)) return;
   const seen = 'seen.json';
   const { root } = mkRoot("const fs = require('fs'); const path = require('path');"
     + ` const { processIdentity } = require(${JSON.stringify(path.join(ROOT, 'headless-lock.js'))});`

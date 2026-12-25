@@ -35,6 +35,7 @@ const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
 const UTC_PREFIX = 'utc:';
 const SUPERVISE = '--supervise-run';
 const KILL_GRACE_MS = 5000;
+const SANDBOX_SKIP_REASON = 'seat sandbox: ps cannot start';
 const SUPERVISE_BACKSTOP_MS = 10000;
 const SUPERVISE_POLL_MS = 100;
 const TEST_EXTS = ['js', 'mjs', 'cjs'];
@@ -88,7 +89,7 @@ function usableIdentity(recorded, platform = process.platform) {
 
 if (require.main !== module) {
   if (!require.main) require('events').defaultMaxListeners = 20;
-  module.exports = Object.assign(fileTimesReporter, { parseJunit, durationRows, renderDurations, renderTimes, slowListedFiles, suiteFiles, assignShards, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock });
+  module.exports = Object.assign(fileTimesReporter, { parseJunit, durationRows, renderDurations, renderTimes, slowListedFiles, suiteFiles, assignShards, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock, SANDBOX_SKIP_REASON });
   return;
 }
 
@@ -951,6 +952,7 @@ delete childEnv.CLODEX_TEST_LOCK_NOTE_FD;
 delete childEnv.CLODEX_TEST_LOCK_MERGE;
 delete childEnv.CLODEX_TEST_SLOW_ADVISORY;
 delete childEnv.CLODEX_TEST_SLOW_RETIME;
+if (sweeping && !filters.length) delete childEnv.CLODEX_SEAT_SANDBOXED;
 delete childEnv.CLODEX_TEST_RETIME_CAP;
 delete childEnv.CLAUDE_CONFIG_DIR;
 for (const k of ['CLODEX_SUITE_LEDGER', 'CLODEX_SUITE_KIND', 'CLODEX_SUITE_TICKET', 'CLODEX_SUITE_TEAM', 'CLODEX_SUITE_SEAT', 'CLODEX_SUITE_RUN_ID', 'CLODEX_SUITE_ROUTE', 'CLODEX_SUITE_OVERRIDE', 'CLODEX_SUITE_NAMED']) {
@@ -1039,13 +1041,18 @@ try {
     || titled(e).length !== 1 || typeof titled(e)[0] !== 'string' || !titled(e)[0])) {
     die('test/skipped-tests.json must be an array of { file, name or prefix, reason, when } entries');
   }
+  if (raw.some((e) => e.reason === SANDBOX_SKIP_REASON)) {
+    die(`test/skipped-tests.json may not list "${SANDBOX_SKIP_REASON}": that skip belongs to a sandboxed seat's own run, never to the gate`);
+  }
   allowedSkips = raw;
 } catch (e) {
   if (e.code !== 'ENOENT') die(`test/skipped-tests.json is not valid JSON: ${e.message}`);
 }
 const covers = (e, s) => e.file === s.file && (e.prefix === undefined ? s.name === e.name : s.name.startsWith(e.prefix));
 const skipped = fileRows.flatMap((r) => (r.skipped || []).map((s) => ({ file: r.file, ...s })));
-const unlisted = sweeping && !filters.length ? skipped.filter((s) => !allowedSkips.some((e) => covers(e, s))) : [];
+const omitted = skipped.filter((s) => s.reason === SANDBOX_SKIP_REASON);
+const unlisted = sweeping && !filters.length ? skipped.filter((s) => s.reason === SANDBOX_SKIP_REASON || !allowedSkips.some((e) => covers(e, s))) : [];
+const noRunnable = omitted.length > 0 && pass === 0 && failed === 0;
 const stalePrefixes = whole && !filters.length
   ? allowedSkips.filter((e) => e.prefix !== undefined && !skipped.some((s) => covers(e, s)))
   : [];
@@ -1311,6 +1318,12 @@ if (unlisted.length) {
   console.log('UNLISTED SKIP — a full run allows only the skips listed in test/skipped-tests.json '
     + '(file, name, reason, when); make the test run here or list it with the condition it waits on');
 }
+if (omitted.length) {
+  console.log(`OMITTED: ${omitted.length} (${SANDBOX_SKIP_REASON})`);
+  for (const s of omitted) console.log(`OMIT: ${s.file} ${s.name}`);
+  if (sweeping && !filters.length) console.log(`SANDBOX SKIP — a full run never accepts "${SANDBOX_SKIP_REASON}": the gate runs outside any seat sandbox`);
+  if (noRunnable) console.log(`NO RUNNABLE TESTS: every selected test was omitted (${SANDBOX_SKIP_REASON}); this run proves nothing`);
+}
 
 if (shard) console.log(`\nSHARD: ${shard.label}, ${shard.files.length} files`);
 console.log(`\nTOTALS: ${pass} pass, ${fail} fail, ${tests} tests`);
@@ -1342,5 +1355,5 @@ if (enforced.length || stale.length) {
 // Node already exits non-zero on an escape it could attribute to a file; it
 // does NOT when the file had a real failure to report instead. Either way the
 // escape is a failure, so it decides the exit code here too.
-if (escapes.length || cutShort.length || unlisted.length) process.exit(run.status || 1);
+if (escapes.length || cutShort.length || unlisted.length || noRunnable) process.exit(run.status || 1);
 process.exit(run.status === null ? 1 : run.status);

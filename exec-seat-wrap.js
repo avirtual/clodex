@@ -4,6 +4,8 @@ const os = require('os');
 const path = require('path');
 
 const SEAT_WRAP_ENV = 'CLODEX_SEAT_WRAP';
+const SEAT_SANDBOX_ENV = 'CLODEX_SEAT_SANDBOXED';
+const SANDBOX_SKIP_REASON = 'seat sandbox: ps cannot start';
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
 const EXEC_SECRET_ENV = ['CLODEX_CLIENT_TOKEN', 'CLODEX_AGENT_CRED'];
 const GLOB_RE = /[*?[]/;
@@ -70,4 +72,4 @@ function seatWrapFor({ guard, home = os.homedir(), platform = process.platform, 
   return { argv: [sandboxExec, '-p', profile], env: [...new Set([...denied, ...EXEC_SECRET_ENV])] };
 }
 
-module.exports = { seatWrapFor, seatProfile, SEAT_WRAP_ENV, SANDBOX_EXEC, EXEC_SECRET_ENV };
+module.exports = { seatWrapFor, seatProfile, SEAT_WRAP_ENV, SEAT_SANDBOX_ENV, SANDBOX_SKIP_REASON, SANDBOX_EXEC, EXEC_SECRET_ENV };
