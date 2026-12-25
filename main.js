@@ -4,9 +4,9 @@ if (electronChild) {
   require('./electron-child').runChild(electronChild, require('electron'), process.argv);
   return;
 }
+const { app, BrowserWindow,ipcMain, dialog, Menu, shell, Notification, Tray, nativeImage, session } = require('electron');
 const { createDesktopHostLock, consumeOverride } = require('./desktop-host-lock');
 const hostLockEnv = consumeOverride(process.env);
-const { app, BrowserWindow,ipcMain, dialog, Menu, shell, Notification, Tray, nativeImage, session } = require('electron');
 const https = require('https');
 const path = require('path');
 const { pathToFileURL } = require('url');

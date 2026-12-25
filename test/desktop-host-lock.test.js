@@ -133,7 +133,7 @@ test('main.js order: the child-mode return, then the override, then the login sh
     'app.setPath(\'userData\', path.resolve(process.env.CLODEX_DATA_DIR));\n',
     'const singleInstance = app.requestSingleInstanceLock();\n',
     'app.whenReady().then(() => {\n  if (!hostLock.take()) return;\n  initLog();\n',
-    'engine = createEngine({\n',
+    'engine = createEngine',
   ].map(at);
   assert.deepStrictEqual(order, [...order].sort((a, b) => a - b));
   assert.strictEqual(MAIN.split('hostLock.take(').length, 2, 'one take');
