@@ -41,6 +41,24 @@ seat that already carries one of those names still restores (`create`
 lets a persisted record through), renames away, and is served by the
 per-session peer routes; `.claims` stays refused everywhere.
 
+**Names that differ only in case.** A seat's folders are keyed by its name,
+and macOS and Windows volumes fold case, so `Alice` beside `alice` shares one
+`sessions/<seat>/` and deleting either erases the other's memory and messages.
+`nameConflict` (session-manager.js) is the one check: given the live names and
+the saved records it returns the holder of a name — an exact match first, else
+one that differs only in case — in that holder's own spelling, and
+`caseConflictError` is the one refusal sentence. Every path that mints a NEW
+name runs it: `create` on every call with `mint` true (the ticket loop's seat
+and reviewer mints, `[agent:spawn]`, deploy-fix, the peer front door — see
+`test/create-mint-census.test.js`), `spawnFromParams`, `[agent:spawn]`
+(`_validateSeatName`) and `rename` (to). The loop mints write a stub record
+under the new name before `create`, so the check drops the name's own record
+and is keyed on `mint`, not on the record's absence; with `mint` false `create`
+runs it only for a name not yet in persistence, so a restore, unarchive, restart
+or move is never refused, and two records that already differ only in case both
+restore (`test/session-manager.test.js`). A case-only rename of a seat's own
+name is refused like a same-name rename.
+
 `create()` builds argv per type:
 
 - **claude** — `mergeClaudeSystemPrompt` (argv-merge.js) merges the append
@@ -827,7 +845,7 @@ worktree-removal failure is toasted by the renderer, and the kept record's row b
 | Delete (right-click "Delete Session…") | removed (+ worktree; see `destroy()`) | killed (SIGKILL fallback 5s, cleared when the pty exits); worktree removal awaited, failure toasted; keep-warm hold disarmed; `sessions/<name>/` + its legacy links removed (`removeSeat`), `pending/<name>` removed and held injects (a stream seat's queued outbox too) dropped when the seat is deleted, re-parked to `pending/<name>` when it is kept | tab removed; an archived row with ✕ when the record is kept |
 | CLI exits on its own (agent) | entry kept, `exitedAt` stamped (cleared on the next spawn) | dead; not respawned by restore | exited row "exited (code N) — click to resume" (click = resume via `--resume`, with `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1` so a turn cut off mid-flight continues, and a tool that was mid-run when the CLI died has no result and may run again; ✕ = forget) |
 | Natural exit (bash) | removed only on a genuinely natural exit (see above) | dead | tab removed |
-| App quit | kept | all killed (`killAll`, `_shuttingDown`) | windows closed |
+| App quit | kept | all killed (`killAll`, `_shuttingDown`); the process group of every recorded running exec run is SIGKILLed; a run that outlives a crash is ended at the next start when its pid is alive with the recorded start time (`deliverLostExecRuns`) | windows closed |
 | Restore after a host restart | kept | respawned (`--resume`); a stream seat whose CLI exits before init with its own no-session line for that id (clodent `clodent: no session <id>`, claude `No conversation found with session ID: <id>`, `resumeRefusedOnExit`) is respawned once as a fresh conversation (`_respawnAfterRefusedResume`), and a failure of that respawn is a failed row (retry / forget), the record kept; its clodex-monitor watches whose watcher died are reported once to the seat as a `reboot` DM and dropped from the registry (`deliverLostMonitors`), nothing re-run | tab rebuilt |
 | Restore failure | kept, returned `{failed:true}` | never spawned | failed ghost tab (retry / forget) |
 | Restore (archived) | kept | never spawned | dimmed archived row (click = resume) |

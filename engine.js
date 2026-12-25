@@ -1717,7 +1717,7 @@ function peerProxyView(p) {
     stripLevel: typeof p.stripLevel === 'number' ? p.stripLevel : 0,
     queries,
   };
-  const box = boxWirescopeView(p, process.env.CLODEX_WIRESCOPE_PUBLIC_URL);
+  const box = p.base && ProxyClient.endpointAuth(p.base) ? null : boxWirescopeView(p, process.env.CLODEX_WIRESCOPE_PUBLIC_URL);
   if (box) { view.base = box.base; view.sessionId = box.sessionId; }
   return view;
 }
@@ -2151,7 +2151,7 @@ let webTunnelManager = null;
 const { createPeerWiring } = require('./peer-wiring');
 const {
   forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
-  syncPeerManager, resolvePeerUrls, openPeerWeb, closePeerWeb,
+  syncPeerManager, forgetPeerToken, resolvePeerUrls, openPeerWeb, closePeerWeb,
   stopPeerWirescopeTunnels, suiteClaimStatus,
 } = createPeerWiring({
   manager, log, SELF_LABEL, scheduleAppMenuRefresh,
@@ -2165,6 +2165,7 @@ const {
   setWebTunnelManager: (v) => { webTunnelManager = v; },
   openRemoteWindow, closeRemoteWindow, onRemoteWindowClosed, onRemoteWindowBounds,
   persistWebWindows: !!seams.openRemoteWindow,
+  peerTokenStore: createOperatorClient({ home: path.join(REGISTRY_DIR, 'assistant'), fs }),
 });
 
 const { createSuiteClient } = require('./suite-client');
@@ -2184,6 +2185,7 @@ const sandboxManager = enableSandbox ? createSandboxManager({
   getUserDataPath: () => userDataPath,
   getUiSettings: () => uiSettings,
   syncPeerManager,
+  forgetPeerToken,
   appVersion,
   isPackaged,
   registryDir: REGISTRY_DIR,
@@ -2683,6 +2685,7 @@ const toolCache = createToolCache({ whichBin });
         requireModule: (p) => require(p),
         https, execFile,
         hostFeatures: typeof seams.electronChild === 'function' ? ['electron'] : [],
+        processApi: process,
       });
       pluginLoader.loadAll(pluginHost);
       pluginUpdateWatch = createPluginUpdateWatch({
@@ -2798,7 +2801,7 @@ const toolCache = createToolCache({ whichBin });
     readSessionMeta, sessionMeta, sessionInfo, claudeProjectDir, rebuildAllStatusScripts, whichBin,
     stripLevelOf, updateApplies, exportMarkdown, sshRun,
     probePeer, fixSessionName, buildDeployFixBriefing, classifyDeployFolder, resolveDeployFolder,
-    forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
+    forgetPeerAttached, forgetPeerControlled, rememberPeerControlled, forgetPeerToken,
     ticketEvents,
   };
 }

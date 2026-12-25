@@ -93,12 +93,18 @@ test('t3033: a REWORK verdict costs no suite', async () => {
   assert.deepStrictEqual([c.f.one().verdict, c.f.one().state, c.f.one().reworkRound, c.runs.length], ['REWORK', 'open', 1, 0]);
 });
 
-test('t3033: a commit made after the review diff voids its ACCEPT: no suite and no merge', async () => {
+test('t3033: a commit made after the review diff voids its ACCEPT: no suite, no merge, and the tip gets its own reviewer', async () => {
   const c = loop();
   const r = await c.done(DIGEST);
-  commitOnBranch(c.repo.dir, 'tl-1', 'late.txt', 'unreviewed\n');
+  const reviewed = c.f.one().rounds[0].headSha;
+  const late = commitOnBranch(c.repo.dir, 'tl-1', 'late.txt', 'unreviewed\n');
   await c.verdict(r, ACCEPT);
-  assert.deepStrictEqual([c.f.one().mergeError, c.f.masterHead(), c.runs.length], ['moved', c.before, 0]);
+  assert.deepStrictEqual([c.f.one().mergeError, c.f.one().verdict, c.f.masterHead(), c.runs.length], [undefined, undefined, c.before, 0]);
+  const notice = c.f.gated.find((g) => g.target === 'lead' && /ACCEPT DISCARDED\]/.test(g.body));
+  assert.ok(notice && notice.body.includes(reviewed.slice(0, 8)) && notice.body.includes(late.slice(0, 8)), `the lead is told which commit was read and which is there now. Got:\n${c.f.gated.map((g) => g.body).join('\n---\n')}`);
+  await until('a reviewer for the tip', () => c.f.created.length > 1 && !c.f.one().verifyPhase);
+  const again = c.f.persistence.get(c.f.created[c.f.created.length - 1].name);
+  assert.deepStrictEqual([again.reviewHead, c.f.one().rounds[0].headSha, c.f.one().loopStep], [late, late, 'review']);
 });
 
 test('t3033: task verify on a review-first ticket names what it waits for at each step', async () => {

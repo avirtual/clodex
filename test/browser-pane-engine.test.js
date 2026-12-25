@@ -726,3 +726,42 @@ test('engine restricted: the operator is told once per service; a later refusal 
   assert.deepStrictEqual(notes, ['Browser: utility refused an agent action\n\nclodex-hand tried type on utility; it was refused because utility is set to Restricted interaction in Settings ▸ Browser Pane. Later refusals on utility show only in its window bar.']);
   assert.deepStrictEqual(frames(), ['bar "Restricted: type by clodex-hand refused"']);
 });
+
+const cutState = (dir) => {
+  const data = path.join(dir, 'plugins', 'browser-pane');
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(data, 'state.json'), '{"v":1,"services":{');
+};
+
+test('engine damaged state: every service is restricted and every site blocked until a settings save', async (t) => {
+  const { emit, engine, host, frames } = boot(t, { seed: cutState });
+  const { isRestricted } = require('../plugins/browser-pane/scheduler');
+  const { compilePolicy } = require('../plugins/browser-pane/urlpolicy');
+  const restricted = () => isRestricted(host.storage.get(), 'utility', host.storage.damaged);
+  const echoed = async () => {
+    const reply = await emit('[agent:browser open utility] https://portal.example.com/policy-echo');
+    return JSON.parse(JSON.parse(reply.match(/"\{(?:\\.|[^"\\])*\}"/)[0]));
+  };
+  assert.strictEqual(restricted(), true);
+  const blocked = await echoed();
+  assert.deepStrictEqual(compilePolicy(blocked)('https://anything.example.org/'), { pattern: '*', list: 'global' });
+  assert.deepStrictEqual(frames(), ['open restricted']);
+  assert.match(await emit('[agent:browser type utility 1] hello'), /restricted interaction/);
+  assert.strictEqual(restricted(), true, 'an automatic save does not lift it');
+
+  await engine.dispatch('browser-pane', 'denylist.set', [{ scope: 'global', patterns: ['bad.example.com'] }], 'desktop');
+  assert.strictEqual(restricted(), false);
+  assert.deepStrictEqual(await echoed(), { global: ['bad.example.com'], service: [] });
+  await engine.dispatch('browser-pane', 'restricted.set', [{ service: 'utility', on: true }], 'desktop');
+  assert.strictEqual(restricted(), true);
+});
+
+for (const [op, req] of [['restricted.set', { service: 'mail', on: false }], ['attach.set', { tokens: 5000 }]]) {
+  test(`engine damaged state: ${op} is a settings save that lifts it`, async (t) => {
+    const { engine, host } = boot(t, { seed: cutState });
+    const { isRestricted } = require('../plugins/browser-pane/scheduler');
+    assert.strictEqual(isRestricted(host.storage.get(), 'utility', host.storage.damaged), true);
+    assert.strictEqual((await engine.dispatch('browser-pane', op, [req], 'desktop')).ok, true);
+    assert.strictEqual(isRestricted(host.storage.get(), 'utility', host.storage.damaged), false);
+  });
+}

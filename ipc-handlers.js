@@ -1,7 +1,7 @@
 // Must not require electron: every native touch rides an injected seam, so web-host registers the same channels.
 
 const { pathFor, fixDirFor, seatDirFor } = require('./clodex-paths');
-const { nameConflict } = require('./session-manager');
+const { caseConflictError, nameConflict } = require('./session-manager');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { stampServedAge } = require('./proxy-util');
 // Required directly, not injected: a second draft predicate would drift from the one the
@@ -107,7 +107,7 @@ function registerIpcHandlers(deps) {
     claudeProjectDir, collectSystemDiagnostics, createWindow, diagSummary,
     checkTools, invalidateToolCache, diagWarning, fetchFileDiff, fetchFilePeek, writeFilePeek, resolveFilePath, fetchProxyBust,
     fetchProxyContext, fetchProxyReport, fetchSessionFiles, fixSessionName,
-    forgetPeerAttached, forgetPeerControlled, fs, https,
+    forgetPeerAttached, forgetPeerControlled, forgetPeerToken, fs, https,
     exportMarkdown, log, manager,
     openWirescopeWindow, openRemoteWindow, os,
     path, persistence, probePeer, proxyPoller, reconcileCodexSwaps,
@@ -161,12 +161,10 @@ function registerIpcHandlers(deps) {
 
   async function spawnFromParams(e, p) {
     const workspaceId = workspaceOfSender(e);
-    const conflict = nameConflict({
-      liveHas: manager.sessions.has(p.name),
-      persistedHas: !!persistence.get(p.name),
-    });
-    if (conflict === 'live') throw Object.assign(new Error(`Session "${p.name}" already exists`), { code: 'ESESSIONEXISTS' });
-    if (conflict === 'persisted') {
+    const conflict = nameConflict(p.name, { live: manager.sessions.keys(), saved: persistence.list() || [] });
+    if (conflict && conflict.name !== p.name) throw new Error(caseConflictError(p.name, conflict.name));
+    if (conflict && conflict.kind === 'live') throw Object.assign(new Error(`Session "${p.name}" already exists`), { code: 'ESESSIONEXISTS' });
+    if (conflict && conflict.kind === 'persisted') {
       throw new Error(`A session named "${p.name}" is archived or saved — unarchive it or pick another name.`);
     }
     const seedTools = (p.disabledTools === undefined) ? agentDefaults.getDefaultDeny() : p.disabledTools;
@@ -1009,7 +1007,9 @@ function registerIpcHandlers(deps) {
   });
 
   handle('app:openExternal', (_e, url) => {
-    if (typeof url === 'string' && /^https?:\/\//i.test(url)) openExternal(url);
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
+    if (ProxyClient.endpointAuth(url)) openWirescopeWindow(url);
+    else openExternal(url);
   });
 
   handle('app:openWirescope', (_e, url, backgroundColor) => {
@@ -1494,6 +1494,10 @@ function registerIpcHandlers(deps) {
       .map((p) => [String(p.id), PEER_FLAG_KEYS.map((k) => p[k])]));
     restoreSettingsUrls(rest);
     const next = uiSettings.set(rest);
+    if (Array.isArray(rest.peers)) {
+      const nextIds = new Set((next.peers || []).map((p) => String(p.id)));
+      for (const id of prevPeerFlags.keys()) if (!nextIds.has(id)) forgetPeerToken(id);
+    }
     for (const p of (next && next.peers) || []) {
       const before = p && prevPeerFlags.get(String(p.id));
       if (!before) continue;

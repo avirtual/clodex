@@ -989,3 +989,41 @@ test('rename leaves a seat named seat.draining.idle.5-ab alone and does not warn
   assert.deepStrictEqual(fsReal.readdirSync(pathReal.join(root, 'pending', 'newseat')), ['marker.txt'], 'ENTER: rename moved the pending dir');
   assert.deepStrictEqual(warns.filter((w) => w.includes('live drainer')), []);
 });
+
+test('rename refuses a new name that differs from a SAVED seat only in case, naming that seat in its own spelling', async () => {
+  const root = mkTmpRoot('clodex-rename-');
+  seedDirs(root, 'seat');
+  const { m, store, created } = mkRename({
+    root, entries: [BASE, { ...BASE, name: 'alice', label: undefined }],
+  });
+  const r = await m.rename('seat', 'Alice');
+  assert.strictEqual(r.ok, false);
+  assert.match(r.error, /"Alice" differs from the existing seat "alice" only in upper and lower case/);
+  assert.strictEqual(store[0].name, 'seat');
+  assert.deepStrictEqual(created, []);
+  assertUntouched(root, 'seat', 'Alice');
+});
+
+test('rename refuses a new name that differs from a LIVE seat only in case', async () => {
+  const root = mkTmpRoot('clodex-rename-');
+  seedDirs(root, 'seat');
+  const { m, store, created } = mkRename({ root, entries: [BASE] });
+  seedLive(m, 'alice');
+  const r = await m.rename('seat', 'ALICE');
+  assert.strictEqual(r.ok, false);
+  assert.match(r.error, /"ALICE" differs from the existing seat "alice" only in upper and lower case/);
+  assert.strictEqual(store[0].name, 'seat');
+  assert.deepStrictEqual(created, []);
+});
+
+test('rename refuses a case-only change of the seat\'s OWN name, since the same name is refused too', async () => {
+  const root = mkTmpRoot('clodex-rename-');
+  seedDirs(root, 'seat');
+  const { m, store, created } = mkRename({ root, entries: [BASE] });
+  const r = await m.rename('seat', 'Seat');
+  assert.strictEqual(r.ok, false);
+  assert.match(r.error, /"Seat" differs from the existing seat "seat" only in upper and lower case/);
+  assert.strictEqual(store[0].name, 'seat');
+  assert.deepStrictEqual(created, []);
+  for (const d of Object.values(dirsUnder(root, 'seat'))) assert.ok(fsReal.existsSync(d), `${d} must still exist`);
+});

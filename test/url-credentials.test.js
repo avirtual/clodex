@@ -96,7 +96,7 @@ function fixture(extra = {}) {
     wirescope: { autoStartWanted: () => false, stop() {} },
     log: { info() {}, warn() {}, error() {} },
     hasRemoteToken: () => false, refreshAppMenu() {},
-    syncTerminalReports() {}, rebuildAllStatusScripts() {}, syncRemoteServer() {}, syncPeerManager() {},
+    syncTerminalReports() {}, rebuildAllStatusScripts() {}, syncRemoteServer() {}, syncPeerManager() {}, forgetPeerToken() {},
     ...extra,
   });
   const call = (ch, ...args) => handlers.get(ch)({}, ...args);

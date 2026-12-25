@@ -58,6 +58,18 @@ blocks a release.
 - Seats: stopping a headless seat now also ends commands it started in another process group, and a monitor ends when its seat is deleted.
 - Teams: a roster file that exists but cannot be opened is no longer replaced by a new one at start, which removed seats bound by hand.
 - Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
+- API proxy: its status, admin and control pages now need a token that only Clodex holds, and the proxy no longer attaches the Codex login file to requests. A test box on the same machine could reach both.
+- Exec commands: a run now ends when its wrapper dies, when its seat is deleted or accepted, and when the app quits; after a crash the next start ends a run it left behind before telling the seat to start again.
+- Monitors: a persistent monitor started moments before its seat is removed now ends with it.
+- Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
+- Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
+- **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
+- Sessions: a new seat whose name differs from an existing one only in upper and lower case is refused; on macOS both used one folder, and deleting one erased the other's memory and messages.
+- Cost: replies that are not streamed, streams cut before their end and keep-warm pings are now counted; before, each was booked as zero.
+- Reviews: a verdict now counts only for the commit and the round its reviewer was given. An ACCEPT that arrived after a reject could merge a newer commit nobody had reviewed.
+- Assistant: removing a peer now also removes the token the Assistant had stored for it.
+- Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
+- Operator clients: a client token now reads only the tickets of the team it is scoped to, also when two teams share a folder, and the seat-files read never returns a node's token file.
 - Ticket loop: merges that waited for a test run to finish now come back together and in the order they first waited, so `merge-batch` forms pairs and no ticket loses its turn; a merge escalated after an hour behind the test lock can be retried with `task retry`.
 
 ## 5.285.0 — 2026-12-24

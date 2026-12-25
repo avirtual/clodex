@@ -40,7 +40,7 @@ const HOST_CONTRACT = [
   { name: 'hostApiVersion', kind: 'value' },
   { name: 'log', kind: 'ns', members: ['info', 'error'] },
   { name: 'paths', kind: 'ns', members: ['dataDir'] },
-  { name: 'storage', kind: 'ns', members: ['get', 'set'] },
+  { name: 'storage', kind: 'ns', members: ['get', 'damaged', 'set'] },
   { name: 'settings', kind: 'ns', members: ['get', 'set'] },
   // NOTE the absence of an unqualified `list` — the two named accessors are the
   // whole point (docs §4; plugin-host-engine.js law 1). Pinned negatively below.

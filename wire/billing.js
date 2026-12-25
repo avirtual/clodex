@@ -253,7 +253,7 @@ function pyTruthy(v) {
 
 // Formatted per-request billing. count_tokens is NOT billed for tokens
 // (returns only an input count) — it spends request-rate-limit budget only.
-function billing(kind, { modelResolved = null, usageFinal = null, usageStart = null, countTokens = null, serverToolUse = null } = {}) {
+function billing(kind, { modelResolved = null, usageFinal = null, usageStart = null, countTokens = null, serverToolUse = null, partial = false } = {}) {
   if (kind === 'count_tokens') {
     const ct = countTokens || {};
     return { endpoint: 'count_tokens', billable: false,
@@ -267,7 +267,7 @@ function billing(kind, { modelResolved = null, usageFinal = null, usageStart = n
   const stu = serverToolUse || getOr(uf, 'server_tool_use', us.server_tool_use) || {};
   const tokens = {
     input_tokens: norm(getOr(uf, 'input_tokens', us.input_tokens)),
-    output_tokens: norm(uf.output_tokens),
+    output_tokens: norm(partial ? (uf.output_tokens ?? us.output_tokens) : uf.output_tokens),
     cache_read_input_tokens: norm(getOr(uf, 'cache_read_input_tokens', us.cache_read_input_tokens)),
     cache_write_5m_tokens: norm(cc.ephemeral_5m_input_tokens),
     cache_write_1h_tokens: norm(cc.ephemeral_1h_input_tokens),
@@ -322,7 +322,7 @@ function billing(kind, { modelResolved = null, usageFinal = null, usageStart = n
     basis += '; web search $0.01/request';
   }
   return { endpoint: 'messages', billable: true, model: modelResolved,
-    tokens, est_usd: est, unpriced, price_basis: basis };
+    tokens, est_usd: est, unpriced, price_basis: basis, ...(partial ? { partial: true } : {}) };
 }
 
 // Bill an openai /responses receipt in the same shape bump() consumes.
@@ -406,6 +406,7 @@ function bump(totals, bill, stop) {
     totals.count_tokens_requests += 1;
   } else {
     totals.billed_requests += 1;
+    if (bill.partial) totals.partial_requests = (totals.partial_requests || 0) + 1;
     const t = bill.tokens || {};
     totals.input_tokens += t.input_tokens || 0;
     totals.output_tokens += t.output_tokens || 0;

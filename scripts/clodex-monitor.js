@@ -304,7 +304,7 @@ async function runWatcher() {
   }
 
   const seatDir = path.join(CLODEX_HOME, 'sessions', agent);
-  if (fs.existsSync(seatDir)) {
+  if (process.env.CMON_SEAT_BOUND === '1') {
     const SEAT_POLL_MS = parseInt(process.env.CMON_SEAT_POLL_MS || '2000', 10);
     setInterval(async () => {
       if (shuttingDown || fs.existsSync(seatDir)) return;
@@ -468,6 +468,7 @@ async function runLauncher() {
         CMON_PERSISTENT: persistent ? '1' : '0',
         CMON_TIMEOUT: String(timeoutMs),
         CMON_WAKE: p.wake === true ? '1' : '0',
+        CMON_SEAT_BOUND: fs.existsSync(path.join(CLODEX_HOME, 'sessions', agent)) ? '1' : '0',
       },
     });
     fs.writeFileSync(statePath(agent, id), JSON.stringify({
