@@ -20,9 +20,10 @@ async function cli(argv, { execFn, version = '1.0.0', current = null } = {}) {
   const calls = [];
   let probes = 0;
   let stderr = '';
+  let stdout = '';
   const probe = async () => { probes += 1; return { app: 'clodex', version }; };
   const code = await run(argv, {
-    stdout: () => {}, stderr: (s) => (stderr += s), env: {}, contextsFile,
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile,
     execFn: execFn || (async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return { stdout: '' }; }),
     spawnFn: (cmd, args) => {
       calls.push([cmd, ...args].join(' '));
@@ -37,7 +38,7 @@ async function cli(argv, { execFn, version = '1.0.0', current = null } = {}) {
     probeVersion: async () => { probes += 1; return '1.0.0'; },
     probeActivity: async () => { probes += 1; return { ok: true, enabled: false, snapshot: null }; },
   });
-  return { code, stderr, calls, probes };
+  return { code, stdout, stderr, calls, probes };
 }
 
 const DOCKER = ['deploy', 'node', 'x', '--docker'];
@@ -228,6 +229,7 @@ test('a non-empty --kube-context passes the blank check and reaches the helm ver
   const r = await cli([...HELM, '--kube-context', 'kc1', '--dry-run'], { execFn: vendor({}) });
   assert.strictEqual(r.code, EXIT.OK, r.stderr);
   assert.strictEqual(r.stderr, '');
+  assert.match(r.stdout, /kube-ctx.*kc1/);
 });
 
 test('an empty --box-args-label is still accepted: patch goes on to dial the context', async () => {

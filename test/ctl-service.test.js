@@ -150,6 +150,18 @@ test('run: a refused verb is a block, and never opens a transport', async (t) =>
   assert.strictEqual(b.exitCode, 2);
 });
 
+test('run: an empty --ctx is refused and dials nothing, not read as the current context', async (t) => {
+  const file = tmpCtxFile();
+  fs.writeFileSync(file, JSON.stringify({ current: 'alpha', contexts: { alpha: { url: 'http://alpha.example', token: 't' } } }));
+  let dials = 0;
+  const svc = createCtlService({ contextsFile: file, env: {}, openTransport: async () => { dials += 1; throw new Error('DIALED'); } });
+  t.after(() => svc.dispose());
+  const b = await svc.run("get sessions --ctx ''");
+  assert.strictEqual(dials, 0);
+  assert.strictEqual(b.output, 'clodexctl: --ctx needs a value — "" is empty\n');
+  assert.strictEqual(b.exitCode, 2);
+});
+
 // Removed spellings reach this pane too and the pointer must win AHEAD of the gate,
 // which would say "not available in the ctl tab" and hide that the verb is gone.
 test('a removed spelling answers with the rename pointer, not the gate refusal', async (t) => {
