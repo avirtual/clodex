@@ -64,12 +64,23 @@ function initLog() {
     if (st.size > LOG_ROTATE_BYTES) { try { fs.renameSync(LOG_FILE, `${LOG_FILE}.1`); } catch {} }
   } catch { /* first run / unrotatable — writes create it */ }
 }
-function writeLog(level, tag, message) {
+function writeLog(level, tag, message, fileOnly) {
   const line = `${new Date().toISOString()}  ${level}  [${tag}]  ${maskSecrets(message)}\n`;
   try { fs.appendFileSync(LOG_FILE, line); }
   catch { try { ensureDir(REGISTRY_DIR); fs.appendFileSync(LOG_FILE, line); } catch {} }
-  (level === 'ERROR' ? process.stderr : process.stdout).write(line);
+  const out = level === 'ERROR' ? process.stderr : process.stdout;
+  if (fileOnly || out.consoleClosed) return;
+  try { out.write(line); } catch (e) { out.emit('error', e); }
 }
+function guardConsole(name, stream) {
+  stream.on('error', (e) => {
+    if (stream.consoleClosed) return;
+    stream.consoleClosed = true;
+    writeLog('WARN', 'log', `console stream ${name} closed (${(e && (e.code || e.message)) || 'unknown'}): logging to the file only`, true);
+  });
+}
+guardConsole('stdout', process.stdout);
+guardConsole('stderr', process.stderr);
 const log = {
   info: (tag, message) => writeLog('INFO', tag, message),
   warn: (tag, message) => writeLog('WARN', tag, message),
