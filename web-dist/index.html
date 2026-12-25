@@ -14342,10 +14342,17 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         for (const k of Object.keys(v)) out[k] = decode(v[k]);
         return out;
       }
+      var keepUndefined = (_k, v) => v === void 0 ? { $type: "undefined" } : v;
+      function restoreUndefined(v) {
+        if (v === null || typeof v !== "object") return v;
+        if (v.$type === "undefined" && Object.keys(v).length === 1) return void 0;
+        for (const k of Object.keys(v)) v[k] = restoreUndefined(v[k]);
+        return v;
+      }
       function frameSend(frame) {
         if (socketOpen && ws && ws.readyState === WebSocket.OPEN) {
           try {
-            ws.send(JSON.stringify(frame));
+            ws.send(JSON.stringify(frame, frame.args ? keepUndefined : void 0));
             return;
           } catch {
           }
@@ -14509,7 +14516,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             const p = pending.get(frame.id);
             if (!p) return;
             pending.delete(frame.id);
-            if (frame.ok) p.resolve(frame.value);
+            if (frame.ok) p.resolve(restoreUndefined(frame.value));
             else p.reject(new Error(frame.error || `invoke failed: ${frame.id}`));
             break;
           }
