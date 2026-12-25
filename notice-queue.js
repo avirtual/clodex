@@ -63,17 +63,12 @@ const NOTICE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 function noticeDir(root, name) { return path.join(root, 'notices', name); }
 function noticePath(root, name) { return path.join(noticeDir(root, name), 'queue.jsonl'); }
 
-// Line-delimited, appended: two producers between one pair of submits both
-// land. The file is a QUEUE, not a slot — the same reason `selection` is JSONL.
-//
-// Append-then-trim rather than read-modify-write: the append is the durable
-// part and a crash before the trim leaves an over-long queue the drain still
-// reads correctly, whereas a rewrite that tears loses entries outright.
 function enqueueNotice(root, name, text, now = Date.now()) {
   const body = String(text == null ? '' : text).trim();
   if (!body) return false;
   const dest = noticePath(root, name);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  if (coalesceUpgrade(dest, body, now)) return true;
   // The newline is what makes a torn concurrent append recoverable as a whole
   // number of lines; the drain skips whatever fragment is left over.
   fs.appendFileSync(dest, `${JSON.stringify({ text: body, at: now })}\n`, { mode: 0o600 });
@@ -81,40 +76,54 @@ function enqueueNotice(root, name, text, now = Date.now()) {
   return true;
 }
 
-// Depth only. Age is the drain's, per the constants above.
-//
-// The inode check before the rename is what keeps a trim from RESURRECTING a
-// delivered batch: the drain claims by renaming queue.jsonl away, so a trim
-// that read 25 lines, then lost the file to a drain mid-write, would otherwise
-// land its rewrite as a fresh queue.jsonl holding 20 notices that were just
-// consumed — a duplicate delivery, i.e. this tier's one contract broken. It
-// narrows the window rather than closing it (a drain landing between the stat
-// and the rename still loses), which is why the rewrite goes through a tmp
-// file: the failure that remains is at worst the same duplicate, never a torn
-// queue. Closing it outright needs a lock, and the precondition is 21 undrained
-// spawns under changed versions.
-//
-// UNTESTED, deliberately and not by oversight: this function is synchronous
-// end to end, so there is no point at which a test can land a drain between
-// the stat and the rename. Removing the check leaves every test green. Stated
-// here rather than pinned by a test whose message would claim a guard it does
-// not exercise.
-function trimNotices(root, name) {
-  const dest = noticePath(root, name);
-  let lines;
-  let ino;
+const UPGRADE_NOTE = /^<system-reminder>Clodex was upgraded underneath this conversation: it was last running under (\S+), and the host now running it is (\S+)\. /;
+
+function readQueue(dest) {
   try {
-    ino = fs.statSync(dest).ino;
-    lines = fs.readFileSync(dest, 'utf8').split('\n').filter((l) => l.trim());
-  } catch { return; }
-  if (lines.length <= NOTICE_MAX_DEPTH) return;
-  const kept = lines.slice(lines.length - NOTICE_MAX_DEPTH);
+    const ino = fs.statSync(dest).ino;
+    return { ino, lines: fs.readFileSync(dest, 'utf8').split('\n').filter((l) => l.trim()) };
+  } catch { return null; }
+}
+
+function rewriteQueue(dest, ino, lines) {
   const tmp = `${dest}.tmp.${process.pid}.${Date.now()}`;
   try {
-    fs.writeFileSync(tmp, `${kept.join('\n')}\n`, { mode: 0o600 });
+    fs.writeFileSync(tmp, `${lines.join('\n')}\n`, { mode: 0o600 });
     if (fs.statSync(dest).ino !== ino) throw new Error('claimed');
     fs.renameSync(tmp, dest);
-  } catch { try { fs.unlinkSync(tmp); } catch {} }
+    return true;
+  } catch {
+    try { fs.unlinkSync(tmp); } catch {}
+    return false;
+  }
+}
+
+function upgradeVersions(line) {
+  try { return UPGRADE_NOTE.exec(JSON.parse(line).text); } catch { return null; }
+}
+
+function coalesceUpgrade(dest, body, now) {
+  const next = UPGRADE_NOTE.exec(body);
+  if (!next) return false;
+  const queue = readQueue(dest);
+  if (!queue) return false;
+  const found = queue.lines.map(upgradeVersions);
+  const first = found.findIndex(Boolean);
+  if (first < 0) return false;
+  const merged = versionNoticeFor(found[first][1], next[2]);
+  const kept = [];
+  queue.lines.forEach((line, i) => {
+    if (!found[i]) kept.push(line);
+    else if (i === first && merged) kept.push(JSON.stringify({ text: merged, at: now }));
+  });
+  return rewriteQueue(dest, queue.ino, kept);
+}
+
+function trimNotices(root, name) {
+  const dest = noticePath(root, name);
+  const queue = readQueue(dest);
+  if (!queue || queue.lines.length <= NOTICE_MAX_DEPTH) return;
+  rewriteQueue(dest, queue.ino, queue.lines.slice(queue.lines.length - NOTICE_MAX_DEPTH));
 }
 
 // Boundary side, and the mirror of bakePrompt's clearCache calls: a genuine

@@ -119,6 +119,48 @@ test('reading a queue that was never written is empty, not a throw', () => {
   assert.deepStrictEqual(parseNotices(root, 'nobody'), []);
 });
 
+test('three upgrades queued become ONE note from the first old version to the last new one', () => {
+  const root = tmp();
+  enqueueNotice(root, 'a', versionNoticeFor('5.1.0', '5.2.0'), 1);
+  enqueueNotice(root, 'a', versionNoticeFor('5.2.0', '5.3.0'), 2);
+  enqueueNotice(root, 'a', versionNoticeFor('5.3.0', '5.4.0'), 3);
+  assert.deepStrictEqual(parseNotices(root, 'a'), [{ text: versionNoticeFor('5.1.0', '5.4.0'), at: 3 }]);
+});
+
+test('an upgrade note replaced between two other notices keeps their order', () => {
+  const root = tmp();
+  enqueueNotice(root, 'a', 'BEFORE', 1);
+  enqueueNotice(root, 'a', versionNoticeFor('5.1.0', '5.2.0'), 2);
+  enqueueNotice(root, 'a', 'AFTER', 3);
+  enqueueNotice(root, 'a', versionNoticeFor('5.2.0', '5.3.0'), 4);
+  assert.deepStrictEqual(parseNotices(root, 'a').map((r) => r.text),
+    ['BEFORE', versionNoticeFor('5.1.0', '5.3.0'), 'AFTER']);
+});
+
+test('a note claimed for delivery mid-merge is not rewritten or queued again', (t) => {
+  const root = tmp();
+  enqueueNotice(root, 'a', versionNoticeFor('5.1.0', '5.2.0'), 1);
+  const dest = noticePath(root, 'a');
+  const claim = `${dest}.claimed`;
+  const delivered = fs.readFileSync(dest, 'utf8');
+  const realWrite = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (file, ...rest) => {
+    if (String(file).startsWith(`${dest}.tmp.`)) fs.renameSync(dest, claim);
+    return realWrite(file, ...rest);
+  });
+  enqueueNotice(root, 'a', versionNoticeFor('5.2.0', '5.3.0'), 2);
+  assert.strictEqual(fs.readFileSync(claim, 'utf8'), delivered, 'ENTER: the drain claimed the first note');
+  assert.deepStrictEqual(parseNotices(root, 'a'), [{ text: versionNoticeFor('5.2.0', '5.3.0'), at: 2 }]);
+});
+
+test('a return to the version the waiting note started from leaves no upgrade note', () => {
+  const root = tmp();
+  enqueueNotice(root, 'a', 'OTHER', 1);
+  enqueueNotice(root, 'a', versionNoticeFor('5.1.0', '5.2.0'), 2);
+  enqueueNotice(root, 'a', versionNoticeFor('5.2.0', '5.1.0'), 3);
+  assert.deepStrictEqual(parseNotices(root, 'a').map((r) => r.text), ['OTHER']);
+});
+
 // ------------------------------------------------- 1b. the version producer
 
 test('versionNoticeFor: a difference yields one factual line naming BOTH versions', () => {
