@@ -1382,7 +1382,7 @@ test('t3203: a late resume SessionStart does not release the resume question, an
     assert.strictEqual(app.m._injectHoldReason(s), null);
     app.emit('team-hand', text['bypass-permissions']);
     assert.strictEqual(s._bootDialog && s._bootDialog.kind, 'bypass-permissions', 'ENTER: the second question holds');
-    app.m._routeAttnEntry(s, { hook_event_name: 'SessionStart', source: 'startup' });
+    app.m._onBootSessionStart(s);
     assert.strictEqual(s._bootDialog, null);
     assert.strictEqual(app.m._injectHoldReason(s), null);
   } finally { app.stop(); }
