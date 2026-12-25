@@ -674,7 +674,7 @@ test('t2750: a merge failure writes merge-failed and escalated, and the Assistan
   fsReal.writeFileSync(pathReal.join(repo.dir, 'base.txt'), 'the master version\n');
   git(repo.dir, ['add', 'base.txt']);
   git(repo.dir, ['commit', '-q', '-m', 'master moved']);
-  const f = mkMerge({ repo });
+  const f = mkMerge({ repo, ticketOver: { conflictReturn: { at: 1, where: 'verify', target: repo.baseSha, tip: null, base: repo.baseSha, paths: ['base.txt'] } } });
   const tap = tapAssistant(f.tstore, f.team.root, f.team.name);
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
   assert.strictEqual(f.esc().length, 1, 'ENTER: the merge failure escalated');

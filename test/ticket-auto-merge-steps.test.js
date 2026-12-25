@@ -305,7 +305,7 @@ test('a root checkout parked on another branch escalates instead of merging ther
 
 // ── step 4: a merge that cannot happen ─────────────────────────────────────
 
-test('a conflicting merge escalates with the conflict and leaves the tree unwedged', async () => {
+test('a conflicting merge goes back to the hand with the conflict and leaves the tree unwedged', async () => {
   const repo = mkRepo();
   // Both sides change the same line: git stops mid-merge with a conflicted
   // index. Left there, the shared checkout every other seat branches from is
@@ -319,12 +319,12 @@ test('a conflicting merge escalates with the conflict and leaves the tree unwedg
 
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
 
-  const esc = f.esc();
-  assert.strictEqual(esc.length, 1);
-  assert.match(esc[0].body, /merge: merge/, 'the merge step is named');
-  // "Could not merge" without the conflict sends the lead to re-run it by hand
+  assert.deepStrictEqual([f.esc().length, f.one().state, f.one().sentBackBy], [0, 'open', 'conflict'], 'an ordinary conflict is rework, not an escalation');
+  const sent = f.gated.filter((g) => g.target === 'team-hand' && /^\[ticket t1 rejected\]/.test(g.body));
+  assert.strictEqual(sent.length, 1);
+  // "Could not merge" without the conflict sends the hand to re-run it
   // to find out what conflicted, which is the round trip this saves.
-  assert.match(esc[0].body, /base\.txt/, 'the conflicting path rides the evidence');
+  assert.match(sent[0].body, /"base\.txt"/, 'the conflicting path rides the must-fix');
   assert.strictEqual(f.masterHead(), before, 'master did not move');
   // THE assertion of this subject: the tree is usable afterwards. A conflicted
   // index satisfies every other check here.
@@ -336,9 +336,9 @@ test('t698: a CHANGELOG-only adjacent-insert conflict is unioned, landed, and na
   // The commonest merge-step escalation in the log: two in-flight tickets
   // inserting at the same point in `## Unreleased` ALWAYS conflict there, even
   // when nothing else overlaps. The loop now keeps both bullets and carries on
-  // to the post-merge suite; the subject above (`a conflicting merge
-  // escalates`) conflicts on base.txt and still escalates, which is the other
-  // half of the pair.
+  // to the post-merge suite; the subject above (`a conflicting merge goes
+  // back to the hand`) conflicts on base.txt and is sent back, which is the
+  // other half of the pair.
   const repo = mkRepo();
   const CL = '# Changelog\n\nintro\n\n## Unreleased\n\n- old bullet one\n\n## 5.0.0\n';
   fsReal.writeFileSync(pathReal.join(repo.dir, 'CHANGELOG.md'), CL);

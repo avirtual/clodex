@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { git, LANDED, ACCEPT, mkRepo, mkMerge, commitOnBranch, landingFixture } = require('./lib/ticket-auto-merge-fixture');
+const { git, LANDED, ACCEPT, mkRepo, mkMerge, commitOnBranch, landingFixture, addMergeTicket, roundsAt } = require('./lib/ticket-auto-merge-fixture');
 const { candidateFixture } = require('./lib/merge-candidate-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const loop = require('./helpers/ticket-loop-verify-fixture');
@@ -171,6 +171,26 @@ test('t3186: a promotion keeps today\'s behaviour, and a return nobody can recei
   assert.match(gone.f.esc()[0].body, /merge: merge[\s\S]*the rework could not be sent back: no live seat holds hand to send the rework to\nCONFLICTED: "base\.txt"/);
 });
 
+test('t3186: CHECK 2c — a pair whose second tip conflicts only with the first: the pair\'s failure returns and escalates nobody, each is built alone, and the second then goes back for its real conflict with the trunk', async () => {
+  const c = candidateFixture(['green'], { more: [[2, 'base.txt', 'by t2\n']] });
+  c.f.team.mergeBatch = 2;
+  const tip1 = commitOnBranch(c.repo.dir, 'tl-1', 'base.txt', 'by t1\n');
+  c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), rounds: roundsAt(tip1), verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined }]);
+  addMergeTicket(c.f, c.repo, 't2', 'tl-2', { rounds: roundsAt(c.repo.tips[2]), verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined });
+  const discarded = [];
+  const real = c.f.m._discardMergeBatch;
+  c.f.m._discardMergeBatch = function discard(team, both, how) { discarded.push([both.map((b) => b.ticketId), how.rode, c.f.one('t1').conflictReturn, c.f.one('t2').conflictReturn, c.f.esc().length]); return real.apply(this, arguments); };
+  for (const id of ['t1', 't2']) c.f.m._queueAutoMerge(c.f.team, id, { ...LANDED, reworkRound: 0 }, ACCEPT);
+  for (let last = null; last !== c.f.m._mergeChain;) { last = c.f.m._mergeChain; await last; }
+  const asks = c.asked.map((o) => (o.tips ? o.tips.map((x) => x.tip) : [o.tip]).map((tip) => ({ [tip1]: 't1', [c.repo.tips[2]]: 't2' }[tip])).join('+'));
+  assert.deepStrictEqual(discarded, [[['t1', 't2'], false, undefined, undefined, 0]], 'ENTER: the pair failed to build, and at that moment neither ticket carried a mark or an escalation');
+  assert.deepStrictEqual(asks, ['t1+t2', 't1', 't2']);
+  const [t1, t2] = ['t1', 't2'].map((id) => c.f.one(id));
+  assert.deepStrictEqual([t1.closedOut, t1.conflictReturn, t1.sentBackBy, c.f.esc().length], [true, undefined, undefined, 0]);
+  assert.deepStrictEqual([t2.state, t2.sentBackBy, t2.conflictReturn.where, t2.conflictReturn.target, t2.conflictReturn.tip, t2.conflictReturn.paths], ['open', SENT_BACK_BY_CONFLICT, 'merge', c.f.masterHead(), c.repo.tips[2], ['base.txt']]);
+  assert.deepStrictEqual(c.f.gated.filter((g) => g.target === 'team-hand' && /^\[ticket t2 rejected\]/.test(g.body)).length, 1);
+});
+
 function kindRepo(setup) {
   const dir = mkTmpRoot('clodex-conflict-kind-');
   const g = (args, cwd = dir) => execFileSync('git', ['-C', cwd, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }).trim();
@@ -327,7 +347,7 @@ test('t3186: CHECK 2d — a conflicted path named like an intent line, and one w
 });
 
 test('t3186: CHECK 3 (F) — the next verify after a merge-step return needs both the target and the accepted tip in the branch: both present, the check passes; either missing, an escalation and no reviewer', async () => {
-  const run = async (prepare, expect) => {
+  const run = async (prepare, expect, spawns = false) => {
     const repo = loop.mkRepo();
     const tip = commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
     const target = commitOnBranch(repo.dir, 'master', 'other.txt', 'other\n');
@@ -336,12 +356,12 @@ test('t3186: CHECK 3 (F) — the next verify after a merge-step return needs bot
     prepare(repo, { tip, target });
     f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand', sentBackBy: SENT_BACK_BY_CONFLICT, conflictReturn: mark, reworkRound: 1 }]);
     await f.m._runTicketLoop(f.team, 't1');
-    await loop.untilSpawned(f);
+    if (spawns) await loop.untilSpawned(f);
     await new Promise((r) => setImmediate(r));
     return expect(f, { tip, target });
   };
   await run((repo) => { git(repo.dir, ['checkout', '-q', 'tl-1']); git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'merge master in', 'master']); git(repo.dir, ['checkout', '-q', 'master']); },
-    (f) => assert.deepStrictEqual([f.esc().length, f.created.length, f.one().state, f.one().verifyHold], [0, 1, 'done', undefined], 'both ancestors present: the reviewer is spawned'));
+    (f) => assert.deepStrictEqual([f.esc().length, f.created.length, f.one().state, f.one().verifyHold], [0, 1, 'done', undefined], 'both ancestors present: the reviewer is spawned'), true);
   await run(() => {},
     (f, { target }) => {
       assert.deepStrictEqual([f.esc().length, f.created.length, f.one().state, f.one().verifyHold.step, f.one().verifyHold.recovery], [1, 0, 'done', 'verify: conflict-return', 'hand']);
