@@ -812,9 +812,10 @@ function omittedNote(stdout) {
   const names = [];
   const OMIT_RE = /^OMIT: (\S+) (.+)$/gm;
   for (let m = OMIT_RE.exec(stdout); m; m = OMIT_RE.exec(stdout)) names.push(m[2]);
-  if (!names.length) return { count: 0, note: '', none: false };
+  if (!names.length) return { count: 0, note: '', short: '', none: false };
   const shown = wordCut(names.join('; '), 900);
-  return { count: names.length, note: `, ${names.length} omitted in the seat sandbox (ps cannot start): ${shown}`, none: /^NO RUNNABLE TESTS:/m.test(stdout) };
+  const short = `, ${names.length} omitted in the seat sandbox`;
+  return { count: names.length, note: `${short} (ps cannot start): ${shown}`, short, none: /^NO RUNNABLE TESTS:/m.test(stdout) };
 }
 
 function teamEnvOf(env) {
@@ -875,7 +876,7 @@ function lockRefusal(lines) {
   return null;
 }
 
-module.exports = { selectOwnTests, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine };
+module.exports = { selectOwnTests, seatWrapped, omittedNote, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine };
 if (require.main !== module) return;
 
 const CHANNEL = typeof process.send === 'function';
@@ -1146,7 +1147,8 @@ function digest(res, wallMs, note, advisoryNote) {
   const SKIPPED_RE = /^SKIPPED: (\d+)$/gm;
   for (let m = SKIPPED_RE.exec(stdout); m; m = SKIPPED_RE.exec(stdout)) skipped = Number(m[1]);
   const omitted = omittedNote(stdout);
-  const skipNote = (skipped - omitted.count > 0 ? `, ${skipped - omitted.count} skipped` : '') + omitted.note;
+  const plainSkips = skipped - omitted.count > 0 ? `, ${skipped - omitted.count} skipped` : '';
+  const skipNote = plainSkips + omitted.note;
 
   if (tests === 0) {
     const at = keptFor(`0/0, exit ${code}`, false);
@@ -1194,7 +1196,7 @@ function digest(res, wallMs, note, advisoryNote) {
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wallShow(wallMs)})${skipNote}${at}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wallShow(wallMs)})${plainSkips}${omitted.short}${at}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
     180,
   );
