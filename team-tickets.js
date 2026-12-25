@@ -13707,6 +13707,23 @@ function createTicketMethods(deps, shared) {
 
       let removed = null;
       let downgrade = null;
+      const keepReason = async (treePath) => {
+        const d = await gitWorktree.isDirty(treePath).catch((e) => ({ ok: false, error: e.message }));
+        if (!d.ok) return { kind: 'unreadable', path: treePath, why: d.error || 'git could not read the tree' };
+        if (d.dirty) return { kind: 'dirty', path: treePath };
+        const run = (args) => gitWorktree.git(treePath, args, { timeout: 30000 });
+        const unreadable = (r) => ({ kind: 'unreadable', path: treePath, why: String(r.stderr || 'git could not read HEAD').trim() });
+        const head = await run(['rev-parse', '--verify', 'HEAD']);
+        if (!head.ok) return unreadable(head);
+        const sha = head.stdout.trim();
+        const on = await run(['for-each-ref', '--count=1', '--contains', sha, 'refs/heads']);
+        if (!on.ok) return unreadable(on);
+        if (on.stdout.trim()) return null;
+        for (const merged of [judgedTip, m.base].filter(Boolean)) {
+          if ((await run(['merge-base', '--is-ancestor', sha, merged])).ok) return null;
+        }
+        return { kind: 'unreached', path: treePath, sha };
+      };
       // No liveness term: `ephemeralSeat` implies a record, and a seat that is merely not running still has a tree to reclaim.
       if (seatName && ephemeralSeat) {
         const wt = rec && rec.worktree && rec.worktree.path ? rec.worktree.path : null;
@@ -13714,9 +13731,7 @@ function createTicketMethods(deps, shared) {
         if (busy.length > 0) downgrade = { kind: 'held', path: wt, held: busy[0].id };
         else {
           const beforeRemove = async (treePath) => {
-            const d = await gitWorktree.isDirty(treePath).catch((e) => ({ ok: false, error: e.message }));
-            if (!d.ok) downgrade = { kind: 'unreadable', path: treePath, why: d.error || 'git could not read the tree' };
-            else if (d.dirty) downgrade = { kind: 'dirty', path: treePath };
+            downgrade = await keepReason(treePath);
             return downgrade ? { keep: true, why: downgrade.kind } : null;
           };
           const r = await this.destroy(seatName, { beforeRemove }).catch((e) => ({ ok: false, error: e.message }));
@@ -13724,33 +13739,35 @@ function createTicketMethods(deps, shared) {
           else removed = r || null;
         }
       } else if (seatName && remoteTree) {
-        const d = await gitWorktree.isDirty(remoteTree).catch((e) => ({ ok: false, error: e.message }));
-        if (!d.ok) downgrade = { kind: 'unreadable', path: remoteTree, why: d.error || 'git could not read the tree' };
-        else if (d.dirty) downgrade = { kind: 'dirty', path: remoteTree };
-        else {
+        downgrade = await keepReason(remoteTree);
+        if (!downgrade) {
           const r = await gitWorktree.removeWorktree(remoteTree).catch((e) => ({ ok: false, error: e.message }));
           removed = r && r.ok ? { ok: true, worktreeRemoved: true } : { ok: false, worktreeRemoved: false, error: (r && r.error) || 'unknown error', path: remoteTree };
         }
       } else if (promotionTree) {
-        const d = fs.existsSync(promotionTree) ? await gitWorktree.isDirty(promotionTree).catch((e) => ({ ok: false, error: e.message })) : { ok: true, dirty: false };
-        if (!d.ok) downgrade = { kind: 'unreadable', path: promotionTree, why: d.error || 'git could not read the tree' };
-        else if (d.dirty) downgrade = { kind: 'dirty', path: promotionTree };
-        else {
+        downgrade = fs.existsSync(promotionTree) ? await keepReason(promotionTree) : null;
+        if (!downgrade) {
           const r = await gitWorktree.removeWorktree(promotionTree, { repo: team.root }).catch((e) => ({ ok: false, error: e.message }));
           removed = r && r.ok ? { ok: true, worktreeRemoved: true } : { ok: false, worktreeRemoved: false, error: (r && r.error) || 'unknown error', path: promotionTree };
         }
       }
-      const del = downgrade && (downgrade.kind === 'dirty' || downgrade.kind === 'held' || remoteTree)
+      const del = downgrade && (downgrade.kind === 'dirty' || downgrade.kind === 'unreached' || downgrade.kind === 'held' || remoteTree)
         ? { ok: true, skipped: true }
         : m.merged === true && judgedTip
           ? await gitWorktree.deleteBranchIfAt(team.root, branch, judgedTip).catch((e) => ({ ok: false, error: e.message }))
           : await gitWorktree.deleteBranch(team.root, branch).catch((e) => ({ ok: false, error: e.message }));
       const parts = [];
+      const unreachedWhy = downgrade && downgrade.kind === 'unreached'
+        ? `its checked-out commit ${sha8(downgrade.sha)} is on no branch, and a removal would have left it with no ref. `
+          + `Put that commit on a branch, then [agent:task accept ${ticket.id}] again to finish the cleanup`
+        : '';
       if (seatName && remoteTree) {
         const kept = `the remote seat ${seatName} is not retired by accept; its tree ${remoteTree} was KEPT`;
         if (downgrade && downgrade.kind === 'dirty') {
           parts.push(`${kept} — it has uncommitted work that a removal would have deleted. Commit or clear that tree, then `
             + `[agent:task accept ${ticket.id}] again to finish the cleanup`);
+        } else if (unreachedWhy) {
+          parts.push(`${kept} — ${unreachedWhy}`);
         } else if (downgrade) {
           parts.push(`${kept} — it could not be inspected (${downgrade.why}), and an unreadable tree is not evidence of a clean one`);
         } else {
@@ -13770,6 +13787,8 @@ function createTicketMethods(deps, shared) {
           parts.push(`${kept} — ${downgrade.path} has uncommitted work `
             + 'that a removal would have deleted. Commit or clear that tree, then '
             + `[agent:task accept ${ticket.id}] again to finish the cleanup`);
+        } else if (unreachedWhy) {
+          parts.push(`${kept} — ${downgrade.path}: ${unreachedWhy}`);
         } else if (downgrade) {
           parts.push(`${kept} — ${downgrade.path} could not be inspected `
             + `(${downgrade.why}), and an unreadable tree is not evidence of a clean one. That is usually a tree already removed; `
@@ -13788,6 +13807,7 @@ function createTicketMethods(deps, shared) {
       } else if (promotionTree) {
         parts.push(downgrade && downgrade.kind === 'dirty'
           ? `the promotion worktree ${promotionTree} was KEPT — it has uncommitted changes; clear them, then [agent:task accept ${ticket.id}] again to finish the cleanup`
+          : unreachedWhy ? `the promotion worktree ${promotionTree} was KEPT — ${unreachedWhy}`
           : downgrade ? `the promotion worktree ${promotionTree} was KEPT — it could not be inspected (${downgrade.why})`
             : removed && removed.worktreeRemoved ? `the promotion worktree ${promotionTree} removed`
               : `the promotion worktree ${promotionTree} could NOT be removed (${removed && removed.error}) — remove it by hand`);
