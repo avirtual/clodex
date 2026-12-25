@@ -26,7 +26,7 @@ exports.run = ({ app }) => {
   const commands = {
     take: () => {
       const lock = require(path.join(app.getAppPath(), 'host-folder-lock.js'));
-      const r = lock.takeHostFolders({ userDataPath: data, home, kind: 'probe', version: '0', env: { ...process.env } });
+      const r = lock.takeHostFolders({ userDataPath: data, home, kind: 'probe', version: '0' });
       if (r.release) held = r;
       const holderPid = r.holderPid ? r.holderPid() : 0;
       say({ ok: r.ok, why: r.why, degraded: r.degraded, code: r.code, message: r.message, holderPid, holderAlive: alive(holderPid) });
