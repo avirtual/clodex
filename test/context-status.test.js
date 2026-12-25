@@ -22,11 +22,16 @@ test('contextStatusOf: a fed record comes back field for field', () => {
   });
 });
 
-test('contextStatusOf: a record with no window falls back to 200000 as default', () => {
-  assert.deepStrictEqual(contextStatusOf({ tok: 20000, size: 0, model: null, source: 'default', at: AT }, AT + 1000), {
-    known: true, used_tokens: 20000, window: 200000, window_source: 'default', used_percentage: 10,
-    model: null, measured_at: '2026-11-10T10:00:00.000Z', age_s: 1,
+test('contextStatusOf: a record with no window is shown as unknown, not as 200000', () => {
+  assert.deepStrictEqual(contextStatusOf({ tok: 20000, size: null, model: null, source: 'default', at: AT }, AT + 1000), {
+    known: true, used_tokens: 20000, window: null, window_source: 'unknown', used_percentage: null,
+    model: null, measured_at: new Date(AT).toISOString(), age_s: 1,
   });
+});
+
+test('readCtxFor in engine.js hands the persisted launch model to parseCtxFile', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../engine'), 'utf-8');
+  assert.match(src, /launchModelId\(persistence\.get\(name\)\?\.extraArgs\);\n.*parseCtxFile\(.*launchModel \}\);/);
 });
 
 test('contextStatusOf: no record is known:false with a reason and no zeros', () => {

@@ -49,6 +49,15 @@ function credPath(agent, id) {
 function writeCred(agent, id, cred) {
   fs.writeFileSync(credPath(agent, id), cred, { mode: 0o600, flag: 'wx' });
 }
+function seatWrapped(argv, env) {
+  const raw = env.CLODEX_SEAT_WRAP;
+  if (!raw) return { argv, env };
+  const wrap = JSON.parse(raw);
+  const out = { ...env };
+  delete out.CLODEX_SEAT_WRAP;
+  for (const name of wrap.env || []) delete out[name];
+  return { argv: [...wrap.argv, ...argv], env: out };
+}
 function fillSshAuthSock(env, getenv) {
   if (env.SSH_AUTH_SOCK) return env;
   let sock = '';
@@ -245,10 +254,11 @@ async function runWatcher() {
     // watcher only forwards what it emits.
     const commandEnv = { ...process.env };
     if (process.platform === 'darwin') fillSshAuthSock(commandEnv, launchctlGetenv);
-    const child = childProcess.spawn('/bin/sh', ['-c', command], {
+    const wrapped = seatWrapped(['/bin/sh', '-c', command], commandEnv);
+    const child = childProcess.spawn(wrapped.argv[0], wrapped.argv.slice(1), {
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: commandEnv,
+      env: wrapped.env,
     });
     killTarget = async () => {
       // `> 0` before negating, the same guard cli/src/dial.js and
@@ -291,6 +301,18 @@ async function runWatcher() {
       const tail = code ? (stderrTail.trim().split('\n').pop() || '') : '';
       await shutdown(tail ? `target ${how}: ${tail.slice(0, 200)}` : `target ${how}`);
     });
+  }
+
+  const seatDir = path.join(CLODEX_HOME, 'sessions', agent);
+  if (process.env.CMON_SEAT_BOUND === '1') {
+    const SEAT_POLL_MS = parseInt(process.env.CMON_SEAT_POLL_MS || '2000', 10);
+    setInterval(async () => {
+      if (shuttingDown || fs.existsSync(seatDir)) return;
+      shuttingDown = true;
+      try { await killTarget(); } catch {}
+      cleanupState(agent, id);
+      process.exit(0);
+    }, SEAT_POLL_MS);
   }
 
   if (!persistent && timeoutMs > 0) {
@@ -446,6 +468,7 @@ async function runLauncher() {
         CMON_PERSISTENT: persistent ? '1' : '0',
         CMON_TIMEOUT: String(timeoutMs),
         CMON_WAKE: p.wake === true ? '1' : '0',
+        CMON_SEAT_BOUND: fs.existsSync(path.join(CLODEX_HOME, 'sessions', agent)) ? '1' : '0',
       },
     });
     fs.writeFileSync(statePath(agent, id), JSON.stringify({

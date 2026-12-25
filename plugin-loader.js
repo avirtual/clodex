@@ -298,6 +298,7 @@ function createPluginLoader(deps) {
     https, execFile,
     os: osIn,
     hostFeatures,
+    processApi = null,
   } = deps;
 
   const osApi = osIn || os;
@@ -376,6 +377,70 @@ function createPluginLoader(deps) {
   function isQuarantined(id) {
     const f = failureFor(id);
     return Number(f && f.count) >= QUARANTINE_AFTER;
+  }
+
+  const LOADING_KEY = '_loading';
+  const LATE_FAILURE_WINDOW_MS = 10_000;
+
+  function loadingMark() {
+    let plugins;
+    try { plugins = getUiSettings().get().plugins; } catch { plugins = null; }
+    const m = plugins && plugins[LOADING_KEY];
+    return (m && typeof m === 'object' && typeof m.id === 'string') ? m : null;
+  }
+
+  function writeLoadingMark(mark) {
+    try {
+      const ui = getUiSettings();
+      const all = { ...(ui.get().plugins || {}) };
+      if (mark) all[LOADING_KEY] = mark; else delete all[LOADING_KEY];
+      ui.set({ plugins: all });
+    } catch (e) { logIt(`could not persist plugin loading mark: ${e && e.message}`); }
+  }
+
+  function countUnfinishedLoad() {
+    const mark = loadingMark();
+    if (!mark) return null;
+    writeLoadingMark(null);
+    recordFailure(mark.id, 'did not finish loading at the previous launch (it hung, exited or crashed the app)');
+    return mark.id;
+  }
+
+  const loadedAt = new Map();
+  const lateFailuresSeen = new WeakSet();
+
+  function pluginOfStack(stack) {
+    for (const line of String(stack || '').split('\n')) {
+      const m = /^\s+at\s+(?:.*?\()?(?:file:\/\/)?(.+?):\d+:\d+\)?$/.exec(line);
+      if (!m) continue;
+      for (const [id, { at, dir }] of loadedAt) {
+        if (m[1].startsWith(dir + path.sep) && Date.now() - at <= LATE_FAILURE_WINDOW_MS) return id;
+      }
+    }
+    return null;
+  }
+
+  function onLateFailure(err) {
+    if (!err || typeof err !== 'object' || lateFailuresSeen.has(err)) return null;
+    lateFailuresSeen.add(err);
+    const id = pluginOfStack(err.stack);
+    if (!id) return null;
+    const info = loadedAt.get(id);
+    if (info.cleared) {
+      const rec = failureRecord();
+      const renderer = strikesOf(rec[id], 'renderer');
+      writeFailureRecord({ ...rec, [id]: { count: Math.max(info.cleared, renderer), engine: info.cleared, renderer, at: Date.now() } });
+      info.cleared = 0;
+    }
+    recordFailure(id, `engine threw after load: ${String(err.message || err)}`);
+    return id;
+  }
+
+  let lateFailureWatch = false;
+  function watchLateFailures() {
+    if (lateFailureWatch || !processApi || typeof processApi.on !== 'function') return;
+    lateFailureWatch = true;
+    processApi.on('uncaughtExceptionMonitor', (err) => { onLateFailure(err); });
   }
 
   // Only the FIRST renderer activation report per app run counts a strike: a
@@ -567,6 +632,15 @@ function createPluginLoader(deps) {
   }
 
   function loadOne(rec, pluginHost, { count = true } = {}) {
+    if (count) writeLoadingMark({ id: rec.id, at: Date.now() });
+    try {
+      return activateRecord(rec, pluginHost, count);
+    } finally {
+      if (count) writeLoadingMark(null);
+    }
+  }
+
+  function activateRecord(rec, pluginHost, count) {
     try {
       // Must run BEFORE the require: once the path is in the require cache, which
       // version the running code came from is no longer answerable.
@@ -591,6 +665,7 @@ function createPluginLoader(deps) {
       logIt(`loaded ${rec.id} v${rec.manifest.version || '?'}`);
       verbConflicts.delete(rec.id);
       loadedFrom.set(rec.id, { dir: rec.dir, version: rec.manifest.version || null, enginePath: rec.enginePath || null });
+      loadedAt.set(rec.id, { at: Date.now(), dir: resolveDir(rec.dir, true), cleared: count ? strikesOf(failureFor(rec.id), 'engine') : 0 });
       if (count) clearFailures(rec.id, 'engine');
       return { ok: true };
     } catch (e) {
@@ -612,6 +687,8 @@ function createPluginLoader(deps) {
   }
 
   function loadAll(pluginHost) {
+    countUnfinishedLoad();
+    watchLateFailures();
     const results = [];
     for (const rec of discover()) {
       if (!isEnabled(rec)) { results.push({ id: rec.id, ok: true, skipped: 'disabled' }); continue; }
@@ -935,11 +1012,15 @@ function createPluginLoader(deps) {
     };
   }
 
-  async function installFromSource(spec) {
+  async function installFromSource(spec, commit) {
     const parsed = source.parseSourceSpec(spec);
     if (!parsed.ok) return parsed;
     const r = await fetchAndValidate(parsed);
     if (!r.ok) return r;
+    if (commit && !commitsMatch(r.commit, commit)) {
+      rmQuiet(r.work);
+      return { ok: false, error: `the source now resolves to ${r.commit}, not the ${commit} that was shown — nothing was installed; resolve it again` };
+    }
     const id = r.manifest.id;
     const root = ensureUserRoot();
     if (!root) { rmQuiet(r.work); return { ok: false, error: 'no user plugin root configured' }; }

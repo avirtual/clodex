@@ -81,10 +81,12 @@ would run its code (see `plugin-api.md` §12).
 **What a session receives as input.** A plugin can type into a running agent
 (§3.3 below). That is the sharpest thing in the API.
 
-**What it cannot alter:** it cannot spawn a session, change a session's command
-line, touch another plugin, register its own IPC channel, add an item to the
-macOS menu bar, or reach the peer/remote wire. Each of those is a decision with
-a reason attached in §13.
+**What the plugin API does not let it alter:** through the API it cannot spawn a
+session, change a session's command line, touch another plugin, register its own
+IPC channel, add an item to the macOS menu bar, or reach the peer/remote wire.
+Each of those is a decision with a reason attached in §13.
+Clodex's own plugin API hands a plugin no API key or token, and a plugin is still trusted code
+that runs with the app's full access, so install only plugins whose source you trust.
 
 ---
 
@@ -265,9 +267,12 @@ are `null` there for the same reason, whenever you hold their grants.
   disabling one removes its UI from every open window immediately.
   `CLODEX_PLUGINS=0` skips the plugin system entirely — the app is required to
   work with none of it loaded.
-- **A crashing plugin does not take the app down.** Its `activate()` throwing is
-  logged and skipped; after two consecutive failed launches it is held back
-  until you press Retry.
+- **A crashing plugin does not keep the app down.** Its `activate()` throwing is
+  logged and skipped. A plugin that hangs, exits the process or throws from a
+  timer shortly after loading does take that launch with it, but the launch is
+  counted against it all the same. After two consecutive failed launches of
+  either kind it is held back, its row says why, and it stays held back until
+  you press Retry.
 - **A plugin's verb does nothing until you grant it**, per seat.
 - **There is no sandbox.** An engine half runs with the app's full privileges.
   The host API is a *contract* — it exists so plugins are removable, versionable

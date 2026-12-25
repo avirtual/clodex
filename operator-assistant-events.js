@@ -2,6 +2,7 @@
 
 const nodeFs = require('fs');
 const nodePath = require('path');
+const { lineBreakOwed } = require('./fs-util');
 const { callName } = require('./operator-assistant-channel.js');
 const patterns = () => require('./operator-events.js');
 
@@ -99,9 +100,10 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   function append(line) {
     const out = JSON.parse(redact(JSON.stringify(line)));
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const lead = lineBreakOwed(file, fs);
     const fd = fs.openSync(file, 'a', 0o600);
     try {
-      fs.writeSync(fd, `${JSON.stringify(out)}\n`);
+      fs.writeSync(fd, `${lead}${JSON.stringify(out)}\n`);
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);

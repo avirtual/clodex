@@ -482,3 +482,43 @@ test('fetchLibraryCatalog refuses a repo that is not on github.com, exactly as p
   assert.deepStrictEqual(r, parseSourceSpec('https://gitlab.com/owner/repo'),
     'the refusal is the parser\'s own — a second host check here would drift from the one the install path uses');
 });
+
+const REFUSED_REFS = [
+  ['dot-dot traversal', '../../../evil/other/tarball/main'],
+  ['dot-dot inside a segment', 'main..other'],
+  ['leading slash', '/main'],
+  ['dot segment', 'release/./1.0'],
+  ['backslash', 'release\\1.0'],
+  ['encoded dot-dot', '%2e%2e/other'],
+  ['encoded dot-dot, upper case', '%2E%2E'],
+  ['encoded slash', '..%2f..'],
+  ['encoded leading slash', '%2Fmain'],
+  ['encoded backslash', 'a%5cb'],
+  ['double encoded', '%252e%252e'],
+  ['encoded control character', 'main%0d'],
+  ['newline', 'ma\nin'],
+  ['NUL', 'ma\x00in'],
+  ['DEL', 'ma\x7fin'],
+];
+
+test('a ref that is not a plain name is refused before any network call', async () => {
+  let calls = 0;
+  const https = { get: () => { calls++; throw new Error('network'); } };
+  const source = createPluginSource({ fs, path, https });
+  for (const [label, ref] of REFUSED_REFS) {
+    const parsed = parseSourceSpec(`owner/repo@${ref}`);
+    assert.strictEqual(parsed.ok, false, `${label}: parse`);
+    assert.match(parsed.error, /invalid ref/, label);
+    const fetched = await source.fetchTarball({ repo: 'owner/repo', ref }, '/dev/null');
+    assert.strictEqual(fetched.ok, false, `${label}: tarball`);
+    assert.match(fetched.error, /invalid ref/, label);
+    assert.strictEqual(await source.fetchCommitSha({ repo: 'owner/repo', ref }), null, label);
+  }
+  assert.strictEqual(calls, 0);
+});
+
+test('plain branch, tag and commit names are still accepted', () => {
+  for (const ref of ['main', 'release/1.0', 'v1.2.3', 'feature/a_b-c', '1111111', '100%']) {
+    assert.strictEqual(parseSourceSpec(`owner/repo@${ref}`).ref, ref, ref);
+  }
+});

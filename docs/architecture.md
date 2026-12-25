@@ -674,6 +674,11 @@ bundle), whose packaged form is the Docker image under
   grafted onto SessionManager like team-tickets.js: forks a muted clone seat
   from the parent's record, routes its `scratch end` summary to the parent, and
   retires it quietly (docs/messaging.md, "Clone path").
+- **exec-seat-wrap.js** — `seatWrapFor`: for an exec def with `runsSeatCode`
+  called by a sandboxed seat, turns the seat's `buildCredentialSandbox` result
+  into a `sandbox-exec` argv prefix plus the env names to unset, handed to the
+  child as `CLODEX_SEAT_WRAP` and applied by the launcher to the code the seat
+  supplies (docs/exec-tools.md).
 - **exec-schema.js** — the payload validator for `[agent:exec <cmd>] {json}`.
   Deliberately tiny (type/required/maxLength/enum + `array` items/bounds + the
   `filename` token guard + a raw-body size cap) so it stays auditable; a full
@@ -1149,7 +1154,9 @@ accept teardown removes.
   `ref` builds from `<userData>/<subdir>/src`, a detached worktree refreshed on
   every Start). Electron-free and deps-injected so the unit suite drives it with
   spawn/docker mocked; `<userData>/<subdir>/compose.yaml` is regenerated from
-  config on every Start and is never the source of truth.
+  config on every Start and is never the source of truth. Delete keeps the row
+  and replies with the reason when Docker cannot be reached or cannot remove the
+  container, so Delete Team… on a sandboxed team stops there too.
 - **sandbox-port-forwarder.js** — the TCP forwarder a box's `<box>-ports`
   gateway service runs: listens on each host port of `CLODEX_PORT_MAP` and pipes
   every connection to the box's in-box port, half-closes included. Runs from the

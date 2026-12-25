@@ -43,6 +43,27 @@ blocks a release.
 - Team box: `sandbox port add` refuses the ports the app itself listens on and ports under 1024, and a port Docker rejects is no longer kept in the box's settings, where it made every later start fail.
 - Operator assistant: reading the board of a team with a long ticket history on another machine no longer fails as unreadable; the board answer now carries the open tickets and the most recent closed ones.
 - Peers: a request with a wrong-typed body can no longer crash the app.
+- **Security:** the Assistant's git reads ignore commands planted in a repository's git config, as the rest of the app already did.
+- Cost: a seat's total, and its ticket's, no longer lose everything spent before a context clear; requests on a model with no known price are counted and shown as "at least" instead of adding $0 unnoticed.
+- Plugins: a ref can no longer point the fetch at another repository, and install refuses when the fetched commit is not the one that was shown.
+- Worktrees: starting a ticket no longer unregisters other live worktrees whose folders it cannot see; that broke git in a team box's trees when the desktop started a ticket, and the reverse.
+- Docs: the plugin pages now say that a plugin is trusted code running with the app's full access; three passages suggested a plugin could not reach a key.
+- Web page: a save from a node's web page no longer clears fields the dialog left untouched (the system prompt, and the effort, intents, plugins, env, exec commands, MCP servers and skills of a hidden section).
+- Sandboxes: Delete while Docker is not running now keeps the row and says to start Docker, instead of dropping the row and leaving the container behind.
+- Sessions: a restore that runs while a ticket seat is still being created no longer starts a bare shell under that seat's name.
+- Suite runner: a team's `runner run:<minutes>` may now be up to 90 (was 36), so a full suite that needs more than 36 minutes on a runner can pass the merge gate. Both machines need this version: an older runner still stops a run at 36 minutes, and the home now says so instead of sending the run.
+- Context: a seat on a 1M model that is missing from the window table is no longer shown with a 200k window.
+- Logs: a record written after a crash in the middle of a line is no longer lost with the broken line (the Assistant's ledger, events and routing logs, and the operator log).
+- Phone page: the browser cookie is now a random session id instead of the node's wire token, and its name includes the node's port. Another service on the same host name no longer receives the token, and two nodes on one host listening on different ports no longer sign each other out. A phone is asked for the token once after the upgrade, and that sign-in removes the old cookie from the browser.
+- Seats: stopping a headless seat now also ends commands it started in another process group, and a monitor ends when its seat is deleted.
+- Teams: a roster file that exists but cannot be opened is no longer replaced by a new one at start, which removed seats bound by hand.
+- Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
+- API proxy: its status, admin and control pages now need a token that only Clodex holds, and the proxy no longer attaches the Codex login file to requests. A test box on the same machine could reach both.
+- Exec commands: a run now ends when its wrapper dies, when its seat is deleted or accepted, and when the app quits; after a crash the next start ends a run it left behind before telling the seat to start again.
+- Monitors: a persistent monitor started moments before its seat is removed now ends with it.
+- Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
+- Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
+- **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
 - **Security:** a team's box can no longer make the desktop overwrite a file outside the box's own folder, freeze the app with a special file, or put a line that reads as the operator's into its lead's input.
 
 ## 5.285.0 — 2026-12-24

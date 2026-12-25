@@ -657,7 +657,11 @@ call it current by coincidence.
 `https://github.com/owner/repo(/tree/ref/sub/path)?`, with a trailing `.git`
 stripped. `ref` absent means the repo's default branch. Refused by name: ssh
 remotes, non-github.com hosts, a subpath that is absolute or contains `.`/`..`
-segments, an empty owner, a repo or owner of `.`/`..`. A ref is encoded PER
+segments, an empty owner, a repo or owner of `.`/`..`, and a ref that is not a
+plain branch, tag or commit name (`..`, a leading `/`, a `.` segment, a
+backslash, a control character or a `%XX` escape). The fetch refuses such a ref
+too, before any request, so one read from a sidecar or passed to the catalog is
+covered. A ref is encoded PER
 SEGMENT into the tarball/commits URL path, not as one escaped string, so a ref
 containing `/` (a branch like `release/1.0`) reaches GitHub as two path
 segments rather than a literal `%2F`. The `/tree/<ref>/<path>` URL form is
@@ -682,7 +686,10 @@ private-repo support in phase A.
 **Commit pinning ruling** (Bogdan + lead, added after the initial sketch): the
 ref the user types is remembered for *display*; what installs and what runs is
 a resolved *commit*. `resolveSource`/`installFromSource` resolve the ref once
-and store the commit; `resolveUpdate(id)` re-resolves the SAME sidecar ref
+each; Install from GitHub… passes the commit Resolve showed to
+`installFromSource(spec, commit)`, which installs nothing and names both commits
+if its own fetch returns another one (the library's one-click Install has no
+Resolve step and passes none). The fetched commit is stored; `resolveUpdate(id)` re-resolves the SAME sidecar ref
 (never a caller-supplied one) and returns both shas with nothing written yet;
 its `changed` is false when the fetched tree is byte-identical to the installed
 one (the sidecar aside), so a collection repo's commits to its *other* plugin
@@ -783,7 +790,8 @@ End to end, today, with the user root implemented:
    it does. **Install** is disabled until a resolve succeeds for the text
    currently in the field, so the sentence naming a commit is always about the
    code that is about to be placed; editing the spec afterwards disables it
-   again. The plugin lands DISABLED whatever its `enabledByDefault` says (§7:
+   again. If the ref has moved by the time Install fetches it, nothing is
+   installed and the message names both commits; Resolve again. The plugin lands DISABLED whatever its `enabledByDefault` says (§7:
    downloading and running are two decisions), so step 5 is still yours.
    A fetched row then says **`From github.com/<repo>@<ref>[:<subpath>] at
    <commit7>`** under its name and offers **Update…** and **Remove** where a

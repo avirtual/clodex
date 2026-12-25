@@ -379,6 +379,55 @@ test('seal then attach leave a real empty directory, never a symlink', async () 
   assert.strictEqual(fs.existsSync(path.join(tree2, 'vendor')), false);
 });
 
+function listing(dir) {
+  const out = {};
+  const walk = (rel) => {
+    for (const name of fs.readdirSync(path.join(dir, rel)).sort()) {
+      const r = rel ? `${rel}/${name}` : name;
+      const st = fs.lstatSync(path.join(dir, r));
+      if (st.isDirectory()) { out[r] = 'dir'; walk(r); } else out[r] = fs.readFileSync(path.join(dir, r), 'utf8');
+    }
+  };
+  walk('');
+  return out;
+}
+
+test('t3131 box: attach, seal and the mount list refuse a setup path through a symlink in the tree or the entry, touching nothing behind the link', async () => {
+  const root = mkTmpRoot('suite-box-');
+  const outside = path.join(root, 'home');
+  fs.mkdirSync(path.join(outside, 'keys'), { recursive: true });
+  fs.writeFileSync(path.join(outside, 'keys', 'id'), 'secret\n');
+  const before = listing(outside);
+  assert.strictEqual(before['keys/id'], 'secret\n', 'ENTER: the folder behind the link holds the file');
+  const entry = path.join(root, 'deps', 'r', 'k');
+  const jobDir = path.join(root, 'jobs', 'a');
+  const tree = path.join(jobDir, 'tree');
+  const refused = { message: 'setup path "link/keys" refused: "link" is a symbolic link' };
+  const box = adapter();
+  fs.mkdirSync(tree, { recursive: true });
+  fs.mkdirSync(path.join(entry, 'link', 'keys'), { recursive: true });
+  fs.symlinkSync(outside, path.join(tree, 'link'));
+  assert.throws(() => box.attach({ entry }, tree, ['node_modules', 'link/keys']), refused);
+  assert.deepStrictEqual(listing(outside), before, 'attach through the link deleted nothing');
+  fs.rmSync(path.join(entry, 'link'), { recursive: true });
+  await assert.rejects(box.seal(jobDir, entry, ['link/keys']), refused);
+  assert.deepStrictEqual(listing(outside), before, 'seal through the link moved nothing');
+  assert.deepStrictEqual(fs.readdirSync(entry), [], 'seal through the link filled the entry with nothing');
+  assert.strictEqual(fs.lstatSync(path.join(tree, 'link')).isSymbolicLink(), true);
+  const job = { id: 'j-4', identity: { arch: 'arm64' }, depsEntry: entry, setup: { run: 'npm ci', key: [], paths: ['link/keys'] } };
+  const argv = () => runArgv({ image: IMAGE, runnerKey: RUNNER_KEY, n: 1, uid: 501, gid: 20, jobDir, job, argv: ['true'], env: {} });
+  assert.throws(argv, refused, 'a link in the tree is refused on the mount list');
+  fs.unlinkSync(path.join(tree, 'link'));
+  fs.symlinkSync(outside, path.join(entry, 'link'));
+  assert.throws(argv, refused, 'a link in the entry is refused on the mount list');
+  assert.throws(() => box.attach({ entry }, tree, ['link/keys']), refused);
+  fs.unlinkSync(path.join(entry, 'link'));
+  fs.mkdirSync(path.join(entry, 'link', 'keys'), { recursive: true });
+  assert.ok(argv().includes(`type=bind,src=${entry}/link/keys,dst=/job/tree/link/keys,readonly`), 'the same path through real folders mounts');
+  assert.throws(() => box.attach({ entry }, tree, ['.']), { message: 'setup path "." refused: names the tree itself' });
+  assert.deepStrictEqual(listing(outside), before);
+});
+
 function fakeChild() {
   const child = new EventEmitter();
   child.stdout = new EventEmitter();

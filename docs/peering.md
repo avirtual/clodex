@@ -32,6 +32,19 @@ built in remote-wiring.js · **consumer protocol** → peer-client.js ·
   refuses a non-loopback bind with no token (503) unless
   `CLODEX_REMOTE_INSECURE=1`. Every endpoint that reads a JSON body answers
   415 unless the body is `application/json`.
+  The phone page signs in once with `/?token=`; the node then issues a random
+  32-byte session id as the cookie `clodex_remote_session_<port>` (HttpOnly,
+  SameSite=Strict, Secure behind https), never the token, and keeps only an
+  HMAC-SHA256 of each id keyed by the token in `~/.clodex/phone-sessions.json`
+  (0600, the last 50), so a session survives a node restart and ends when the
+  token changes; a `/?token=` hit from a phone whose session is live issues
+  nothing. A browser sends cookies to every port of a host name, so the port in
+  the name keeps two nodes listening on different ports from signing each other
+  out (two nodes both on the default port, tunnelled to one host name, still
+  do), and the value is a credential for this node only. A cookie is never read
+  as the token itself: the pre-upgrade `clodex_remote_token` cookie is refused,
+  the phone is asked for the token once, and that `/?token=` hit expires the old
+  cookie (`Max-Age=0`) so the browser stops sending the token to other ports.
 - **A headless node should read its tokens from files.** On Linux
   `/proc/<pid>/environ` keeps the environment a process was started with for its
   whole life, readable by every process of the same user, seats included.
@@ -867,7 +880,7 @@ an uncreatable work root), runner mode stays off and `startSuiteRunner` logs one
 The same text is the `reason` field of the 501 every `/api/suite/*` route
 answers, so `GET /api/suite/info` shows it without the log.
 
-- `GET /api/suite/info[?definitionHash=<h>&rev=<n>]` → `{ok, bootId, env, isolation, box, shares:[{name, version}], limits:{packMaxBytes, chunkMax, queueMax}, queue, slots:{total, inUse}, exclusive:'honour'|'ignore', lanes?:{maxMs}}`; with a valid definition hash and rev, `box` is the state of that named box rather than the configured image. `lanes` is absent when the runner's lane ceiling is 0.
+- `GET /api/suite/info[?definitionHash=<h>&rev=<n>]` → `{ok, bootId, env, isolation, box, shares:[{name, version}], limits:{packMaxBytes, chunkMax, queueMax, maxTimeoutMs}, queue, slots:{total, inUse}, exclusive:'honour'|'ignore', lanes?:{maxMs}}`; with a valid definition hash and rev, `box` is the state of that named box rather than the configured image. `lanes` is absent when the runner's lane ceiling is 0.
 - `POST /api/suite/jobs` (JSON, ≤ 256 KiB) → `{ok, id, state:'awaiting-pack', have}` or `{ok, id, state:'queued', position}`; idempotent on `id`, a different `treeHash` under the same id is 409; an optional `exclusive` boolean (anything else is 400 `bad exclusive`); an optional `shots` boolean, `true` only with a non-empty `files` (else 400 `bad shots`), and refused 409 `{code:'shots-unsupported'}` by a runner under user isolation for a native job; an optional `lane` (see Long lanes below).
 - `PUT /api/suite/jobs/<id>/pack` raw chunk ≤ 4 MiB with `Content-Range: bytes a-b/*` → `{ok, size}`; an offset that is not the current size → 409 `{have}`.
 - `POST /api/suite/jobs/<id>/commit` `{bytes, sha256}` → `{ok, state:'queued'}`; 400 on a size or hash mismatch; 409 `{incomplete:true}` when objects are missing.
@@ -898,7 +911,9 @@ serving the files until the job is retired with its store.
 `^[A-Za-z0-9._=:/@,+-]{1,128}$`, and no other key; anything else is 400
 `bad lane`. The test command becomes `node scripts/run-tests.js --reporter=dot
 <argv…> <files…>`, literal elements, never through a shell; `env` is checked as
-for any job. A job without `lane` keeps the 36-minute `timeoutMs` maximum; a
+for any job. A job without `lane` keeps the 90-minute `timeoutMs` maximum
+(`limits.maxTimeoutMs` in `GET /api/suite/info`; a runner that does not
+advertise it stops at 36 minutes, and a home sends such a runner no longer job); a
 lane job may ask up to the runner's lane ceiling and runs for exactly what it
 asked (no clamp), and asking more is 400 `bad timeoutMs`. The ceiling is the
 owner's `suiteRunner.laneMaxMinutes` (whole minutes 0 to 240, default 90, stored

@@ -1034,16 +1034,21 @@ const SKIP_FILE = path.join(ROOT, 'test', 'skipped-tests.json');
 let allowedSkips = [];
 try {
   const raw = JSON.parse(fs.readFileSync(SKIP_FILE, 'utf8'));
-  if (!Array.isArray(raw) || raw.some((e) => !e || typeof e.file !== 'string' || typeof e.name !== 'string')) {
-    die('test/skipped-tests.json must be an array of { file, name, reason, when } entries');
+  const titled = (e) => [e.name, e.prefix].filter((v) => v !== undefined);
+  if (!Array.isArray(raw) || raw.some((e) => !e || typeof e.file !== 'string'
+    || titled(e).length !== 1 || typeof titled(e)[0] !== 'string' || !titled(e)[0])) {
+    die('test/skipped-tests.json must be an array of { file, name or prefix, reason, when } entries');
   }
   allowedSkips = raw;
 } catch (e) {
   if (e.code !== 'ENOENT') die(`test/skipped-tests.json is not valid JSON: ${e.message}`);
 }
-const listedSkips = new Set(allowedSkips.map((e) => `${e.file}\n${e.name}`));
+const covers = (e, s) => e.file === s.file && (e.prefix === undefined ? s.name === e.name : s.name.startsWith(e.prefix));
 const skipped = fileRows.flatMap((r) => (r.skipped || []).map((s) => ({ file: r.file, ...s })));
-const unlisted = sweeping && !filters.length ? skipped.filter((s) => !listedSkips.has(`${s.file}\n${s.name}`)) : [];
+const unlisted = sweeping && !filters.length ? skipped.filter((s) => !allowedSkips.some((e) => covers(e, s))) : [];
+const stalePrefixes = whole && !filters.length
+  ? allowedSkips.filter((e) => e.prefix !== undefined && !skipped.some((s) => covers(e, s)))
+  : [];
 
 const tests = received + cutShort.length + unlisted.length;
 const fail = failed + (counter('cancelled') || 0) + cutShort.length + unlisted.length;
@@ -1301,6 +1306,7 @@ for (const s of unlisted) {
   console.log(`UNLISTED SKIP: ${s.file} ${s.name}`);
   console.log(`✖ ${s.file} ${s.name} (0ms)`);
 }
+for (const e of stalePrefixes) console.log(`STALE SKIP PREFIX: ${e.file} ${e.prefix}`);
 if (unlisted.length) {
   console.log('UNLISTED SKIP — a full run allows only the skips listed in test/skipped-tests.json '
     + '(file, name, reason, when); make the test run here or list it with the condition it waits on');
