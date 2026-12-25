@@ -1368,6 +1368,7 @@ html, body {
 .assistant-row.refused .assistant-row-text { color: var(--accent); }
 .assistant-row.host-quote .assistant-row-text { border-left: 3px solid var(--text-tertiary); padding-left: 8px; font-family: var(--font-mono, monospace); font-size: var(--fs-sm); }
 .assistant-row-head { display: flex; gap: 8px; color: var(--text-tertiary); font-size: var(--fs-xs); }
+.assistant-time { flex: none; white-space: nowrap; }
 .assistant-chip { color: var(--text-secondary); }
 .assistant-row-text { white-space: pre-wrap; word-break: break-word; }
 .assistant-line { color: var(--text-tertiary); font-size: var(--fs-xs); white-space: pre-wrap; }

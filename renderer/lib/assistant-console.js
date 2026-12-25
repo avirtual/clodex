@@ -524,10 +524,15 @@ function membersModel(r, reviews = {}, timeOf = localTime) {
   };
 }
 
-function localTime(iso) {
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function localTime(iso, now = new Date()) {
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const sameYear = d.getFullYear() === now.getFullYear();
+  if (sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return clock;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? '' : ` ${d.getFullYear()}`} ${clock}`;
 }
 
 function entriesOf(r) {
@@ -1250,4 +1255,5 @@ module.exports = {
   digestCard,
   membersModel,
   mountAssistantConsole,
+  localTime,
 };

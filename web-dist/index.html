@@ -1774,6 +1774,10 @@ body {
   color: var(--text-tertiary);
   font-size: var(--fs-xs);
 }
+.assistant-time {
+  flex: none;
+  white-space: nowrap;
+}
 .assistant-chip {
   color: var(--text-secondary);
 }
@@ -48285,10 +48289,14 @@ void main() {
           proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale }))
         };
       }
-      function localTime(iso) {
+      var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      function localTime(iso, now = /* @__PURE__ */ new Date()) {
         const d = new Date(iso);
         if (!Number.isFinite(d.getTime())) return "";
-        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        const clock = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        const sameYear = d.getFullYear() === now.getFullYear();
+        if (sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return clock;
+        return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? "" : ` ${d.getFullYear()}`} ${clock}`;
       }
       function entriesOf(r) {
         return r && Array.isArray(r.entries) ? r.entries : [];
@@ -48999,7 +49007,8 @@ void main() {
         workingMarks,
         digestCard,
         membersModel,
-        mountAssistantConsole
+        mountAssistantConsole,
+        localTime
       };
     }
   });

@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- Assistant: on its activity, conversation and members pages a time from another day now shows its date (`21 Dec 21:33`), and its year when it is from another year. Until now every row showed hours and minutes only, so a four-day-old failure read as today's.
 
 ## 5.287.0 — 2026-12-25
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
