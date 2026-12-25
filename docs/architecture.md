@@ -674,6 +674,11 @@ bundle), whose packaged form is the Docker image under
   grafted onto SessionManager like team-tickets.js: forks a muted clone seat
   from the parent's record, routes its `scratch end` summary to the parent, and
   retires it quietly (docs/messaging.md, "Clone path").
+- **exec-seat-wrap.js** — `seatWrapFor`: for an exec def with `runsSeatCode`
+  called by a sandboxed seat, turns the seat's `buildCredentialSandbox` result
+  into a `sandbox-exec` argv prefix plus the env names to unset, handed to the
+  child as `CLODEX_SEAT_WRAP` and applied by the launcher to the code the seat
+  supplies (docs/exec-tools.md).
 - **exec-schema.js** — the payload validator for `[agent:exec <cmd>] {json}`.
   Deliberately tiny (type/required/maxLength/enum + `array` items/bounds + the
   `filename` token guard + a raw-body size cap) so it stays auditable; a full
