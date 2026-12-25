@@ -4,6 +4,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { ensureDir, atomicWriteFileSync } = require('./fs-util');
+const { createStoreJson } = require('./store-json');
 const { envKeyError } = require('./env-scopes');
 const { loadEnvDefaults, planEnvSeed } = require('./env-defaults');
 const { parseAgentFrontmatter, BUILTIN_AGENTS } = require('./agents-util');
@@ -678,46 +679,9 @@ function initStores(userDataPath, {
   let launchBakTaken = false;
   let orphanWorkspacesSynthesized = false;
 
-  const unreadableLogged = new Set();
   let persistRefusedLogged = false;
-  const quarantinedFiles = new Set();
-  function readStoreJson(file) {
-    let text;
-    try {
-      text = fs.readFileSync(file, 'utf-8');
-    } catch (e) {
-      if (e && e.code === 'ENOENT') return { state: 'absent' };
-      if (!unreadableLogged.has(file)) {
-        unreadableLogged.add(file);
-        console.error(`${path.basename(file)} could not be read (${(e && e.code) || e}); saves to it are refused`);
-      }
-      return { state: 'unreadable' };
-    }
-    unreadableLogged.delete(file);
-    try {
-      return { state: 'ok', value: JSON.parse(text) };
-    } catch {
-      return { state: quarantine(file, 'could not be parsed') };
-    }
-  }
-  function quarantine(file, why) {
-    const dest = `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
-    try {
-      fs.renameSync(file, dest);
-    } catch (e) {
-      if (!unreadableLogged.has(file)) {
-        unreadableLogged.add(file);
-        console.error(`${path.basename(file)} ${why}; could not be moved aside (${(e && e.code) || e}); saves to it are refused`);
-      }
-      return 'unreadable';
-    }
-    quarantinedFiles.add(file);
-    console.warn(`${path.basename(file)} ${why}; moved aside to ${dest}`);
-    return 'quarantined';
-  }
-  function refuseUnreadable(file) {
-    throw new Error(`${path.basename(file)} could not be read; refusing to save over it`);
-  }
+  const { readStoreJson, quarantine, refuseUnreadable, quarantinedFiles } = createStoreJson();
+  const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
   let livingMigrated = false;
   function markLivingMigrated() {
@@ -1302,7 +1266,7 @@ function initStores(userDataPath, {
 
   const workspaces = {
     _load() {
-      const r = readStoreJson(WORKSPACES_FILE);
+      const r = readStoreJson(WORKSPACES_FILE, Array.isArray);
       this._unreadable = r.state === 'unreadable';
       if (this._unreadable) return [{ id: DEFAULT_WORKSPACE_ID, name: 'Workspace', bounds: null }];
       return r.state === 'ok' && Array.isArray(r.value) ? r.value : [];
@@ -1486,7 +1450,7 @@ function initStores(userDataPath, {
 
   const agentDefaults = {
     _load() {
-      const r = readStoreJson(AGENT_DEFAULTS_FILE);
+      const r = readStoreJson(AGENT_DEFAULTS_FILE, isPlainObject);
       this._unreadable = r.state === 'unreadable';
       const obj = r.value;
       return (r.state === 'ok' && obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
@@ -1766,7 +1730,7 @@ function initStores(userDataPath, {
   // accepted or cancelled.
   const reminders = {
     _load() {
-      const r = readStoreJson(REMINDERS_FILE);
+      const r = readStoreJson(REMINDERS_FILE, Array.isArray);
       this._unreadable = r.state === 'unreadable';
       return (r.state === 'ok' && Array.isArray(r.value)) ? r.value : [];
     },
@@ -1942,7 +1906,7 @@ function initStores(userDataPath, {
       }
     },
     _load() {
-      const r = readStoreJson(NOTIFICATIONS_FILE);
+      const r = readStoreJson(NOTIFICATIONS_FILE, Array.isArray);
       this._unreadable = r.state === 'unreadable';
       return (r.state === 'ok' && Array.isArray(r.value)) ? r.value : [];
     },
@@ -2116,7 +2080,7 @@ function initStores(userDataPath, {
 
   const uiSettings = {
     _load() {
-      const r = readStoreJson(UI_SETTINGS_FILE);
+      const r = readStoreJson(UI_SETTINGS_FILE, isPlainObject);
       this._unreadable = r.state === 'unreadable';
       if (r.state !== 'ok') {
         return (r.state === 'absent' && !uiSettingsQuarantined())
@@ -2353,7 +2317,7 @@ function initStores(userDataPath, {
 
   const skillsSeen = {
     list() {
-      const r = readStoreJson(SKILLS_SEEN_FILE);
+      const r = readStoreJson(SKILLS_SEEN_FILE, Array.isArray);
       this._unreadable = r.state === 'unreadable';
       if (r.state !== 'ok' || !Array.isArray(r.value)) return [];
       return [...new Set(r.value.filter((s) => typeof s === 'string' && s))].sort();
@@ -2655,7 +2619,7 @@ function initStores(userDataPath, {
 
   const envScopes = {
     _load() {
-      const r = readStoreJson(ENV_SCOPES_FILE);
+      const r = readStoreJson(ENV_SCOPES_FILE, isPlainObject);
       this._unreadable = r.state === 'unreadable';
       const obj = r.value;
       if (r.state !== 'ok' || !obj || typeof obj !== 'object' || Array.isArray(obj)) return { global: {}, workspaces: {}, seeded: [] };

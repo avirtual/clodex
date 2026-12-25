@@ -7,6 +7,7 @@ const { RESERVED_LABELS } = require('./renderer/lib/account-select');
 const API_KEY_MAX = 512;
 const SHARED_LINKS = ['projects', 'plugins', 'skills', 'agents', 'commands'];
 const { withClaudeConfigLock } = require('./claude-config-lock');
+const { createStoreJson } = require('./store-json');
 
 function modelOfArgs(argv) {
   const a = Array.isArray(argv) ? argv : [];
@@ -101,6 +102,8 @@ function createAccounts(deps = {}) {
   const norm = (p) => normDir(path, p);
   const registryFile = path.join(clodexHome, 'accounts.json');
   const accountsDir = path.join(clodexHome, 'accounts');
+  const { readStoreJson, refuseUnreadable } = createStoreJson({ fs });
+  let registryUnreadable = false;
 
   function defaultRow() {
     return { label: DEFAULT_LABEL, email: null, configDir: claudeHome, plan: 'unknown', addedAt: null };
@@ -122,14 +125,14 @@ function createAccounts(deps = {}) {
   }
 
   function load() {
-    try {
-      const obj = JSON.parse(fs.readFileSync(registryFile, 'utf-8'));
-      if (!obj || typeof obj !== 'object' || !Array.isArray(obj.accounts)) return [];
-      return obj.accounts.map(sanitizeRow).filter(Boolean);
-    } catch { return []; }
+    const r = readStoreJson(registryFile, (obj) => !!obj && typeof obj === 'object' && Array.isArray(obj.accounts));
+    registryUnreadable = r.state === 'unreadable';
+    if (r.state !== 'ok') return [];
+    return r.value.accounts.map(sanitizeRow).filter(Boolean);
   }
 
   function save(rows) {
+    if (registryUnreadable) refuseUnreadable(registryFile);
     try { fs.mkdirSync(clodexHome, { recursive: true }); } catch {}
     const tmp = `${registryFile}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify({ accounts: rows }, null, 2)}\n`, { mode: 0o600 });
