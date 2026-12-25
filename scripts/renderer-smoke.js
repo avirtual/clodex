@@ -15,7 +15,7 @@
 // Do not delete it as redundant with the unit suite; the unit suite cannot see
 // this class of bug by construction.
 //
-// Run:  node scripts/renderer-smoke.js       (re-execs under the Electron binary)
+// Run:  node scripts/renderer-smoke.js [--shots DIR]  (re-execs under the Electron binary)
 // Exits non-zero on the first failure. Wired into scripts/release.sh preflight.
 // NOT in `npm test` on purpose: needs an Electron binary and a display.
 
@@ -56,6 +56,13 @@ if (require.main !== module && (!process.versions.electron || process.env.ELECTR
   return;
 }
 
+const { fitCases, measureFit, measuredAll, fitProblems, fitDetail, shotsArg, writeShot } = require('./renderer-smoke-fit');
+const shots = { ...shotsArg(process.argv.slice(2)), count: 0 };
+if (shots.error) {
+  console.error(`renderer-smoke: ${shots.error}`);
+  process.exit(1);
+}
+
 // Unlike electron-smoke.js, this must NOT set ELECTRON_RUN_AS_NODE: that flag
 // makes Electron a plain node process with no app/BrowserWindow, and a window
 // is the entire point here.
@@ -78,6 +85,7 @@ const os = require('os');
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { API_CONTRACT } = require(path.join(ROOT, 'api-contract'));
 
+const STARTED_AT = Date.now();
 const TIMEOUT_MS = Number(process.env.RENDERER_SMOKE_TIMEOUT || 45000);
 const SMOKE_SESSION = 'renderer-smoke-fixture';
 const SURFACE_BOUND_MS = 5000;
@@ -316,6 +324,121 @@ async function clickRendered(win, sel) {
   }
 }
 
+async function bounded(promise, ms, what) {
+  let timer = null;
+  const late = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${what} took over ${ms}ms`)), ms); });
+  try { return await Promise.race([promise, late]); } finally { clearTimeout(timer); }
+}
+
+async function grabPage(win) {
+  const wc = win.webContents;
+  await wc.executeJavaScript(`Promise.race([
+    new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))),
+    new Promise((r) => setTimeout(() => r(false), 500)),
+  ])`);
+  const image = await wc.capturePage();
+  if (!image.isEmpty()) return image.toPNG();
+  if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+  try {
+    const shot = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' });
+    return Buffer.from(shot.data, 'base64');
+  } finally {
+    wc.debugger.detach();
+  }
+}
+
+async function shoot(win, name) {
+  if (!shots.dir) return;
+  try {
+    writeShot(shots.dir, name, await bounded(grabPage(win), SURFACE_BOUND_MS, 'the page capture'));
+    shots.count += 1;
+  } catch (e) {
+    fail(`screenshot of ${name}`, `  ${e.message}`);
+  }
+}
+
+function mountTranscript(rowsModule, records) {
+  document.getElementById('smoke-transcript')?.remove();
+  const host = document.createElement('div');
+  host.id = 'smoke-transcript';
+  host.className = 'terminal-wrapper visible stream-seat';
+  host.style.cssText = 'visibility: visible; z-index: 5; background: var(--bg);';
+  const pane = document.createElement('div');
+  pane.className = 'transcript-pane transcript-pane-full';
+  host.appendChild(pane);
+  document.getElementById('terminal-container').appendChild(host);
+  require(rowsModule).createTranscriptRows(document, pane, { mode: 'internals' }).render(records);
+  return true;
+}
+
+const FIT_OPENERS = {
+  inbox: {
+    async open(win) {
+      win.webContents.send('request-open-inbox-drawer');
+      await clickRendered(win, '#inbox-list .inbox-fold > summary');
+    },
+    close: (win) => clickRendered(win, '#inbox-close'),
+  },
+  transcript: {
+    open: (win, c) => evalIn(win, `(${mountTranscript.toString()})(${JSON.stringify(path.join(ROOT, 'renderer', 'transcript-rows.js'))}, ${JSON.stringify(c.records)})`),
+    close: (win) => evalIn(win, "document.getElementById('smoke-transcript').remove()"),
+  },
+  assistant: {
+    async open(win) {
+      await clickRendered(win, '#assistant-entry');
+      await clickRendered(win, '.assistant-head .assistant-tab:nth-child(2)');
+    },
+    close: async () => {},
+  },
+};
+
+async function settledFit(win, c) {
+  const js = `(${measureFit.toString()})(document, (n) => getComputedStyle(n), ${JSON.stringify(c.surface)}, ${JSON.stringify(c.targets)})`;
+  const until = Date.now() + SURFACE_BOUND_MS;
+  let last = '';
+  for (;;) {
+    const m = await evalIn(win, js);
+    const now = JSON.stringify(m);
+    if (measuredAll(m) && now === last) return { m, settled: true };
+    if (Date.now() >= until) return { m, settled: false };
+    last = now;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+async function checkDatedTimes(win) {
+  const startedAt = Date.now();
+  const before = failures.length;
+  const fit = fitCases(startedAt);
+  STUBS['requests:snapshot'] = () => fit.snapshot;
+  STUBS['requests:count'] = () => ({ open: fit.snapshot.open });
+  STUBS['workspace:list'] = () => fit.workspaces;
+  STUBS['opAssistant:activity'] = () => ({ entries: fit.activity, more: false });
+  for (const c of fit.cases) {
+    openSurface = c.name;
+    const opener = FIT_OPENERS[c.open];
+    await opener.open(win, c);
+    let defaultWidth = null;
+    for (const at of ['default', 'narrow']) {
+      const caseBefore = failures.length;
+      if (at === 'narrow') await evalIn(win, `document.querySelector(${JSON.stringify(c.resize)}).style.width = ${JSON.stringify(c.narrow)}; true`);
+      const { m, settled } = await settledFit(win, c);
+      await shoot(win, `${c.name} ${at}`);
+      const where = `${c.name} at its ${at} width, ${Math.round(m.width)}px`;
+      c.targets.forEach((t, i) => {
+        for (const problem of fitProblems(t, m.targets[i], startedAt)) fail(`${where}: the ${t.label} time ${problem}`, `  ${fitDetail(m.targets[i])}`);
+      });
+      if (!settled && failures.length === caseBefore) fail(`${where}: the layout never settled`, `  two measurements 50ms apart still differed after ${SURFACE_BOUND_MS}ms`);
+      if (at === 'default') defaultWidth = m.width;
+      else if (!(m.width < defaultWidth)) fail(`${where}: the surface did not get narrower`, `  its default width is ${defaultWidth}px`);
+      if (failures.length === caseBefore) console.log(`ok   ${where}: ${c.targets.length} dated times fit`);
+    }
+    await opener.close(win);
+    openSurface = null;
+  }
+  console.log(`${failures.length === before ? 'ok  ' : 'info'} dated times checked in ${Date.now() - startedAt}ms`);
+}
+
 async function openSurfaces(win) {
   for (const s of SURFACES) {
     const before = failures.length;
@@ -328,6 +451,7 @@ async function openSurfaces(win) {
       return;
     }
     await new Promise((r) => setTimeout(r, s.dwellMs || 1200));
+    await shoot(win, s.name);
     if (failures.length > before) return;
     if (s.alsoVisible && !await isVisible(win, s.alsoVisible)) {
       fail(`${s.alsoVisible} not visible`, `  ${s.name} opened but its ${s.alsoVisible} never showed during the dwell`);
@@ -357,6 +481,7 @@ async function openSurfaces(win) {
 }
 
 async function run() {
+  if (shots.dir) fs.mkdirSync(shots.dir, { recursive: true });
   let win;
   try {
     win = new BrowserWindow({
@@ -454,6 +579,7 @@ async function run() {
   if (!failures.length) {
     console.log(`info startup invokes answered null: ${[...startupUnstubbed].sort().join(' ')}`);
     await openSurfaces(win);
+    if (!failures.length) await checkDatedTimes(win);
   }
 
   // Late errors (a rejection settling after the DOM filled) still count.
@@ -468,6 +594,7 @@ app.whenReady()
   .then((code) => {
     cleanup();
     if (failures.length) console.error(`\nrenderer-smoke: ${failures.length} failure(s): ${failures.join(', ')}`);
-    else console.log('\nrenderer-smoke: all green');
+    else console.log(`\nrenderer-smoke: all green in ${((Date.now() - STARTED_AT) / 1000).toFixed(1)}s`);
+    if (shots.dir) console.log(`shots: ${shots.count} files in ${shots.dir}`);
     app.exit(code || (failures.length ? 1 : 0));
   });

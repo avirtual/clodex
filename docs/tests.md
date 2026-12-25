@@ -224,6 +224,10 @@ lock, the probe's counting and both release.sh calls instead. The same bump gave
 node-pty Linux prebuilds, so `docker/web/Dockerfile` and the deploy script rebuild it
 with `npm_config_build_from_source=true`, or the `rm -rf` of the prebuilds leaves no binary.
 
+## The renderer smoke test
+
+`scripts/renderer-smoke.js` loads the real renderer in a hidden window on stubbed IPC and opens each surface; the release preflight runs it and the suite does not. After the surfaces it checks four rows that show a time from 4 and from 400 days ago, each at its default and its narrowest width: a Requests inbox row and an Assistant activity row through the real surfaces, and a transcript head and a transcript intent card through the real `createTranscriptRows` mounted in the terminal area. The transcript pane has no minimum of its own, so its narrow width is the 600 px window minimum less the default sidebar. A time fails when it lacks its date, leaves its row, wraps, or overlaps its neighbour; `scripts/renderer-smoke-fit.js` holds the rules. `--shots DIR` also writes one PNG per surface and per row and width into DIR.
+
 ## Suite lock
 
 A sweep of `scripts/run-tests.js` takes `.test-digest.lock` (or `CLODEX_TEST_LOCK_DIR`), a directory holding `pid`, `tree` and `identity`, the holder's process identity (boot id and start time on Linux, `utc:` plus `ps` lstart read with `TZ=UTC` elsewhere; absent when it cannot be read). A lock whose pid is dead is stale and reclaimed. A lock whose pid is alive is reclaimed only when its `identity` differs from that pid's current identity; with no `identity` file (written by an older runner), an unprefixed one off Linux (read in local time), or no readable current identity it is waited on. A waiter reads the holder's current identity once per (pid, identity), not on every poll.
