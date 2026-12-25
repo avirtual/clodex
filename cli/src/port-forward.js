@@ -132,7 +132,8 @@ function startProbe({ url, fetchFn = fetch, intervalMs = PROBE_INTERVAL_MS, time
 // just a held tunnel).
 async function portForward({ flags, args, printer, io = {} }) {
   const store = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
-  const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags });
+  const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags,
+    warn: (m) => (io.stderr || ((s) => process.stderr.write(s)))(`clodexctl: ${m}\n`) });
 
   if (ctx.url) {
     throw new CliError(EXIT.USAGE,

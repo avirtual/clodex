@@ -269,8 +269,8 @@ itself fails, the original error stands alone.
 ### One-shot / CI
 
 No file needed: `clodexctl --url … --token … get sessions`. Env sits between file
-and flags (flags win): `CLODEX_URL` / `CLODEX_TOKEN`. `--ctx NAME` overrides
-the current context. `--url` and `--ssh` are mutually exclusive per call.
+and flags (flags win): `CLODEX_URL` / `CLODEX_TOKEN`. `--ctx NAME` chooses that
+context and ignores both variables. `--url` and `--ssh` are mutually exclusive per call.
 (`--ssh` also works as a one-shot flag; `--tunnel` and the typed cloud kinds
 are `create node`-only — they're not in the one-shot flag layer by design: a
 persistent context is the product for a cloud node, and the one-shot layer

@@ -307,10 +307,14 @@ async function dispatchNode(verb, args, flags, printer, io) {
   }) ?? EXIT.OK;
 }
 
+function stderrNote(io) {
+  return (m) => (io.stderr || ((s) => process.stderr.write(s)))(`clodexctl: ${m}\n`);
+}
+
 function describeCtx(store, ctxName, flags, io) {
   const env = { ...(io.env || process.env) };
-  if (ctxName || store.current) delete env.CLODEX_URL;
-  return contexts.resolve(store, { ctxName, env, flags });
+  if (!flags.ctx && (ctxName || store.current)) delete env.CLODEX_URL;
+  return contexts.resolve(store, { ctxName, env, flags, warn: stderrNote(io) });
 }
 
 const NODE_DIAL_TIMEOUT_MS = 10000;
@@ -412,7 +416,7 @@ function tokenlessLocalEngineError(ctx, e) {
 // Shared wire-verb wrapper: resolve → open transport → client → run → close.
 async function withWire(flags, io, fn) {
   const store = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
-  const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags });
+  const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags, warn: stderrNote(io) });
   const t = await openTransport(ctx, { spawnFn: io.spawnFn });
   try {
     const client = new WireClient(t.baseUrl, ctx.token);
