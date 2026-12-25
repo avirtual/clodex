@@ -149,6 +149,18 @@ test('a send to a team on another machine names that machine, and the lead whose
   assert.deepStrictEqual([row.chip, row.head, row.text], ['avh', 'message_lead → the lead of team avh, murmur', 'hi']);
 });
 
+test('the trigger takes no part in duplicate detection: the same words to the same lead are still refused as already asked', async () => {
+  const w = world([[SAY], [SAY]]);
+  try {
+    for (const text of ['@clodex ask it', '@clodex ask it again']) assert.strictEqual((await w.svc.send({ text })).ok, true);
+    const acts = w.svc.log({}).entries.filter((e) => e.kind === 'act');
+    assert.deepStrictEqual(acts.map((e) => [e.state, e.gate || null, e.asked, e.job]), [['delivered', null, '@clodex ask it', null], ['refused', 'duplicate', '@clodex ask it again', null]]);
+    assert.strictEqual(w.delivered.length, 1);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
 test('choosing a topic commits it, a name that is no topic is refused in words and changes nothing, and the choice survives a restart of the file', async () => {
   const w = world();
   try {

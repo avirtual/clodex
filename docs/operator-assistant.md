@@ -2,7 +2,7 @@
 
 The Assistant is a conversation in the main window, opened from the **Assistant** entry above the session list. It answers questions about your projects from their [project records](records.md) and from what it reads live: a team's board, one ticket, a seat's last output and changed files, and your inbox. It can also ask a ticket's lead for a status update, or send the lead a message, as you.
 
-It is off by default. While it is off nothing is started: no clodent process, no lock and no socket. The console then shows only an **Enable** control; enabling takes effect at once, without a restart.
+It is off by default. While it is off nothing is started: no clodent process, no lock and no socket. The console then shows only an **Enable** control; enabling takes effect at once, without a restart. To turn it off again, open **Settings** in the console, press **Turn off the Assistant** and confirm with **Turn off**: running answers stop, the scheduled checks stop too, and nothing runs until you press **Enable**. Your conversations, log and settings are kept. Setting acting to **Off** is not the same: it leaves the scheduled checks on.
 
 The Assistant runs in the desktop app only. A headless node and the browser frontend do not offer it.
 
@@ -45,7 +45,7 @@ Spend is tracked, not limited, on every basis: no total stops a turn. Against a 
 
 ## Asking
 
-Just type: any sentence is answered, and the Assistant works out which project it is about. `@project` is an optional shortcut, read the way the [terminal assistant](assistant-chat.md) reads it: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only.
+Just type: any sentence is answered, and the Assistant works out which project it is about. `@project` is an optional shortcut, read the way the [terminal assistant](assistant-chat.md) reads it: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only. The list above the message box shows the current topic, and choosing a project (or **General assistant**) there makes it current, like a bare `@project`; a name that is no longer a topic is refused with a sentence. The current topic is what `/challenge`, `/card` and **Stop** use; a message without `@` is still placed as described [below](#who-answers-a-message).
 
 A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record the host never named to it in this conversation (its prompt, its messages, the results of its tools) shows a dim line `cited without reading: <ids>`; one named only inside the text of another record it read shows `cited from a mention, not read: <ids>`, on the same line.
 
@@ -134,9 +134,9 @@ The **Acting** switch in the console's **Settings** panel sets acting:
 | **Dry** | logged as it would be sent; nothing is delivered |
 | **Off** | refused; every running answer is stopped |
 
-A message you ask for is passed on with only what you said. For a seat that is not a lead, or is on another machine, the Assistant tries the direct route once where it has one; when there is none or it is refused, it says so and offers the route through the lead; after a refused or failed send it says that nothing was sent, or that this is not known when the result does not tell.
+A message you ask for is passed on with only what you said. Messages to a seat that is not a lead are not connected yet: the Assistant says so and offers the route through the lead. For a lead on another machine it tries the direct route once where it has one; when there is none or it is refused, it says so and offers the route through the lead; after a refused or failed send it says that nothing was sent, or that this is not known when the result does not tell.
 
-A first **Enable** sets acting to **Dry**. A `stop` file in `~/.clodex/assistant/` forces **Off**. Every act and every refusal is listed in the **Activity** tab with its cause.
+A first **Enable** sets acting to **Dry**. A `stop` file in `~/.clodex/assistant/` forces **Off**. Every act and every refusal is listed in the **Activity** tab with the message of yours that started it and, once a destination is chosen, the seat, team and machine. A lead on another machine is named by its team only.
 
 ## Permission requests
 
@@ -178,6 +178,8 @@ Events that happen while the Assistant is off or the app is closed are not noted
 ## What it does while you are away
 
 Every 30 minutes, the app looks at each sub-assistant that has ticket events it has not seen yet. A sub-assistant with nothing queued is skipped and costs nothing. Each one with events gets one check, one at a time: it reads what it needs (a ticket, a board, a seat's output) and either says nothing or writes you a short note saying what needs you and why, with the ticket ids. The app decides when a check runs, not the model.
+
+A "While you were away" card that sums up what happened, with questions held for you to answer, is not connected yet: nothing fills it, so the console never shows it.
 
 - When nothing needs you, nothing is shown; the events count as seen, and the check is a dim line in **Activity**. The check leaves nothing in the member's own conversation, so later turns do not carry it.
 - A note is posted in the conversation with the "automation" line, and the tickets it names count as raised with you. The member's own conversation keeps only that note, marked as automated, not the check's instructions. It also puts one entry in your Inbox, with the member's label and the start of the note; at most one Inbox entry per member per hour, the other notes still reach the conversation.

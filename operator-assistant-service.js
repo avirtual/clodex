@@ -1671,6 +1671,11 @@ function createService({
     });
   }
 
+  function withAsked(rows, all) {
+    const said = new Map(all.filter((e) => e.kind === 'operator' && typeof e.text === 'string').map((e) => [e.id, e.text]));
+    return rows.map((e) => (e.kind === 'act' && said.has(e.trigger) ? { ...e, asked: said.get(e.trigger) } : e));
+  }
+
   function logView({ before = null, limit = LOG_LIMIT } = {}) {
     const g = guard();
     if (g) return g;
@@ -1681,7 +1686,7 @@ function createService({
       const i = list.findIndex((e) => e.id === before);
       end = i < 0 ? 0 : i;
     }
-    return redact({ entries: list.slice(Math.max(0, end - n), end), more: end > n });
+    return redact({ entries: withAsked(list.slice(Math.max(0, end - n), end), list), more: end > n });
   }
 
   function teamOfEntry(e) {
@@ -1691,7 +1696,8 @@ function createService({
   function activity({ before = null, limit = LOG_LIMIT, team = null } = {}) {
     const g = guard();
     if (g) return g;
-    const list = readEntries()
+    const all = readEntries();
+    const list = all
       .filter((e) => ACTIVITY_KINDS.includes(e.kind) && (!team || teamOfEntry(e) === team))
       .reverse();
     const n = pageSize(limit);
@@ -1700,7 +1706,7 @@ function createService({
       const i = list.findIndex((e) => e.id === before);
       from = i < 0 ? list.length : i + 1;
     }
-    return redact({ entries: list.slice(from, from + n), more: list.length > from + n });
+    return redact({ entries: withAsked(list.slice(from, from + n), all), more: list.length > from + n });
   }
 
   async function send({ text } = {}) {
@@ -1747,6 +1753,18 @@ function createService({
     if (replies) replies.release((thread) => target !== null && thread !== target);
     if (built) await built.conv.abort(target);
     return { ok: true, member: target };
+  }
+
+  async function setCurrent(topic) {
+    const g = guard({ write: true });
+    if (g) return g;
+    if (typeof topic !== 'string') return refuse('invalid', 'a topic must be a name');
+    try {
+      const { conv } = await build();
+      return redact(conv.choose(topic));
+    } catch (e) {
+      return redact(refuse(e && e.code === 'stopped' ? 'stopped' : 'error', String((e && e.message) || e)));
+    }
   }
 
   async function setConfig(patch, { desktop = false } = {}) {
@@ -2194,7 +2212,7 @@ function createService({
       dropStale(members.view());
       return membersView();
     },
-    digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
+    digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent,
   };
 }
 

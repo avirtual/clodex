@@ -52,8 +52,8 @@ function fitCases(now) {
     text: `[ticket t3216] ${`smoke-ticket-${tag} `.padEnd(TICKET_TITLE_CHARS, 'W')}`,
   }));
   const activity = at.map(({ tag, ts }) => ({
-    id: `smoke-act-${tag}`, kind: 'act', at: new Date(ts).toISOString(), role: 'watch', team: 'clodex', verb: 'message_lead', target: `clodex-lead-smoke-act-${tag}`,
-    args: { text: 'The merge gate is red; which branch goes first?' }, state: 'done',
+    id: `smoke-act-${tag}`, kind: 'act', at: new Date(ts).toISOString(), verb: 'message_lead', to: { node: '', team: 'clodex', seat: `clodex-lead-smoke-act-${tag}` },
+    payload: 'The merge gate is red; which branch goes first?', state: 'delivered', disposition: 'on',
   }));
   const headTarget = (kind, extra) => at.map(({ tag, ts }) => ({ label: `${kind} ${tag}`, marker: `smoke-${kind}-${tag}`, ts, row: '#smoke-transcript .tr-head', time: '.tr-time', part: '^(.*)$', ...extra }));
   const inboxTarget = (kind, part) => at.map(({ tag, ts }) => ({ label: `${kind} ${tag}`, marker: `long-name-${kind}-${tag}`, ts, row: '#inbox-list .inbox-item-head', time: '.inbox-ago', part }));

@@ -27,6 +27,9 @@ const BACKENDS = [
 
 const PHONE_LABEL = 'Reachable from the phone';
 const PHONE_TIP = 'Shows the Assistant on the phone page.';
+const OFF_CONFIRM = 'Turn it off? Running answers stop, and the scheduled checks stop too, until you press Enable. Your conversations and settings are kept.';
+const FRONT = 'front';
+const ASKED_MAX = 200;
 
 const REFUSALS = {
   'no-thread': 'no thread: start with @scope',
@@ -136,16 +139,17 @@ function stripAddresses(text) {
   return String(text || '').replace(/^(\s*@\S+)+\s*/, '');
 }
 
-function causeText(cause, ctx) {
-  if (cause === 'relay') return 'his relay';
-  if (Array.isArray(cause)) return cause.join(', ');
-  if (cause && typeof cause === 'object') {
-    const events = Array.isArray(cause.events) ? cause.events : [];
-    return [...events, cause.rule ? `rule ${cause.rule}` : null].filter(Boolean).join(', ');
-  }
-  const op = cause && ctx.byId && ctx.byId.get(cause);
-  if (op && op.text) return `you: "${op.text}"`;
-  return cause ? String(cause) : '';
+function causeText(e, ctx) {
+  if (typeof e.trigger !== 'string') return '';
+  const op = ctx.byId && ctx.byId.get(e.trigger);
+  const asked = e.asked || (op && op.kind === 'operator' && op.text) || '';
+  if (!asked) return e.trigger;
+  return `you: "${asked.length > ASKED_MAX ? `${asked.slice(0, ASKED_MAX)}…` : asked}"`;
+}
+
+function destinationText(to) {
+  if (!to || !to.team) return '';
+  return `${to.seat ? `${to.seat} on team ${to.team}` : `the lead of team ${to.team}`}, ${to.peer || to.node || 'this machine'}`;
 }
 
 function outcomeText(e) {
@@ -156,15 +160,6 @@ function outcomeText(e) {
   if (e.reply) tail.push(`reply ${e.reply}`);
   if (s === 'would') return 'would do (dry)';
   return tail.length ? `${s} (${tail.join(', ')})` : s;
-}
-
-function argsText(args) {
-  if (!args || typeof args !== 'object') return '';
-  if (typeof args.text === 'string') {
-    const rest = Object.keys(args).filter((k) => k !== 'text' && k !== 'id');
-    return rest.length ? `${args.text} ${JSON.stringify(Object.fromEntries(rest.map((k) => [k, args[k]])))}` : args.text;
-  }
-  return JSON.stringify(args);
 }
 
 function jobCost(job) {
@@ -205,7 +200,7 @@ function actRow(e, ctx) {
   const job = e.job && ctx.jobs ? ctx.jobs.get(e.job) : null;
   const lines = [];
   if (e.twin) lines.push(line('twin', e.twin));
-  const cause = causeText(e.cause, ctx);
+  const cause = causeText(e, ctx);
   if (cause) lines.push(line('cause', `cause: ${cause}`));
   const ev = e.evidence || {};
   const evParts = [];
@@ -213,15 +208,17 @@ function actRow(e, ctx) {
   if (Array.isArray(ev.reads) && ev.reads.length) evParts.push(`read ${ev.reads.join(', ')}`);
   if (ev.newestRecordAt) evParts.push(`newest record ${ageText(ev.newestRecordAt, e.at)} old`);
   if (evParts.length) lines.push(line('evidence', `evidence: ${evParts.join(' · ')}`));
-  const why = [e.reason, e.disposition, job && job.decision].filter(Boolean).join(' · ');
+  const mode = e.disposition === 'on' || e.disposition === 'dry';
+  const why = [e.reason, mode ? '' : e.disposition, job && job.decision].filter(Boolean).join(' · ');
   if (why) lines.push(line('reason', why));
   lines.push(line('outcome', outcomeText(e)));
   const cost = jobCost(job);
   if (cost) lines.push(line('cost', cost));
+  const to = destinationText(e.to);
   return base(e, ctx, {
-    chip: e.team || '',
-    head: [e.role, e.team, `${e.verb} → ${e.target}`].filter(Boolean).join(' · '),
-    text: argsText(e.args),
+    chip: (e.to && e.to.team) || '',
+    head: to ? `${e.verb} → ${to}` : e.verb,
+    text: e.payload || '',
     lines,
     cls: e.state === 'refused' ? 'refused' : (e.state === 'would' ? 'would' : ''),
   });
@@ -256,6 +253,8 @@ function rowOf(e, ctx = {}) {
       return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
     case 'answer':
       return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [...(e.followUp ? [line('followup', 'answers your earlier question')] : []), ...(e.automation ? [line('automation', 'automation: written without a new message from you')] : []),line('evidence', evidenceLine(e)), ...(citedText(e) ? [line('unread', citedText(e))] : [])] });
+    case 'command':
+      return base(e, ctx, { chip: `/${e.name || '?'}`, text: e.text || '' });
     case 'handover':
       return base(e, ctx, { chip: e.thread || '', text: `handed over to @${e.handedTo || '?'}`, dim: true });
     case 'decline': {
@@ -414,11 +413,14 @@ function settingsSummary(state, { web = false } = {}) {
 }
 
 function threadOptions(state) {
-  const out = [];
+  const out = [{ value: FRONT, label: 'General assistant' }];
   for (const s of (state && Array.isArray(state.scopes) ? state.scopes : [])) {
+    if (s.scope.toLowerCase() === FRONT) continue;
     out.push({ value: s.scope, label: `@${s.scope}` });
     for (const slug of (Array.isArray(s.slugs) ? s.slugs : [])) out.push({ value: `${s.scope}/${slug}`, label: `@${s.scope}/${slug}` });
   }
+  const current = state && state.current;
+  if (current && !out.some((o) => o.value === current)) out.push({ value: current, label: `@${current}` });
   return out;
 }
 
@@ -644,7 +646,12 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   settings.ariaLabel = 'Assistant settings';
   settings.tabIndex = -1;
   settings.hidden = true;
-  settings.append(acting, opModel, ...(web ? [] : [backend]), phone);
+  const offAsk = button('assistant-action assistant-off-ask', 'Turn off the Assistant', () => askOff(true));
+  const offYes = button('assistant-action assistant-off-yes', 'Turn off', () => turnOff());
+  const offNo = button('assistant-action assistant-off-no', 'Keep it on', () => askOff(false));
+  const offText = el('div', 'assistant-setting-status assistant-off-text', OFF_CONFIRM);
+  const offRow = settingRow('off', 'assistant-off', 'Turn off', [offAsk, offYes, offNo], [offText]);
+  settings.append(acting, opModel, ...(web ? [] : [backend]), phone, ...(web ? [] : [offRow]));
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
@@ -683,7 +690,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   const composer = el('div', 'assistant-composer');
   const threadSel = el('select', 'assistant-thread');
-  threadSel.addEventListener('change', () => call('opAssistantSetCurrent', threadSel.value).then(refreshState));
+  threadSel.addEventListener('change', () => chooseTopic(threadSel.value));
   const input = el('textarea', 'assistant-input');
   input.placeholder = 'Ask the Assistant';
   const refusal = el('div', 'assistant-refusal');
@@ -774,7 +781,30 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   const setOperatorModel = (value) => applySetting('model', 'Model', { operatorModel: value });
   const setBackend = (value) => applySetting('backend', 'Backend', { backend: value });
 
+  function chooseTopic(topic) {
+    return call('opAssistantSetCurrent', topic).then((r) => {
+      refusal.textContent = r && r.ok === false ? `Topic not changed: ${r.detail || refusalText(r)}` : '';
+      return refreshState();
+    });
+  }
+
+  function paintOff(asking) {
+    offAsk.hidden = asking;
+    for (const n of [offText, offYes, offNo]) n.hidden = !asking;
+  }
+
+  function askOff(asking) {
+    paintOff(asking);
+    (asking ? offNo : offAsk).focus();
+  }
+
+  function turnOff() {
+    paintOff(false);
+    return applySetting('off', 'Assistant', { enabled: false });
+  }
+
   function paintSettings() {
+    paintOff(false);
     settings.hidden = !settingsOpen;
     settingsBtn.ariaExpanded = String(settingsOpen);
     settingsBtn.classList.toggle('on', settingsOpen);
@@ -891,6 +921,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     phoneBox.checked = s.phone === true;
     phoneState.textContent = s.phone === true ? 'On' : 'Off';
     phone.hidden = s.enabled !== true;
+    offRow.hidden = s.enabled !== true;
     const mv = operatorModelView(s.models);
     for (const b of opModelButtons) b.classList.toggle('on', mv.options.some((o) => o.on && o.value === b.dataset.model));
     opModelLine.textContent = mv.line;

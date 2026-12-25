@@ -263,6 +263,7 @@ function createConversation({
 
   let current = null;
   try { current = JSON.parse(fs.readFileSync(p.state, 'utf8')).current || null; } catch { }
+  let choices = 0;
   let seq = 0;
   let generation = 0;
   const jobs = new Map();
@@ -282,6 +283,16 @@ function createConversation({
     if (!next || next === current) return;
     current = next;
     saveState();
+  }
+
+  function choose(name) {
+    const asked = String(name || '');
+    const next = asked.toLowerCase() === FRONT ? FRONT : resolve(asked);
+    if (!next) return { ok: false, code: 'unknown-thread', detail: asked ? `there is no project or topic named "${asked.slice(0, 80)}"` : 'no project or topic was named' };
+    const was = current;
+    try { commitCurrent(next); } catch (e) { current = was; throw e; }
+    choices += 1;
+    return { ok: true, current };
   }
 
   function scopes() {
@@ -446,6 +457,7 @@ function createConversation({
       team,
       thread: THREADED.includes(kind) || kind === 'challenge' ? thread : null,
       seedOf: thread,
+      trigger: null,
       proc: procOf(kind, thread),
       mandate: Object.freeze({ node: '', team, verbs: Object.freeze([...allowed]) }),
       generation: null,
@@ -695,6 +707,7 @@ function createConversation({
     if (!thread) return { ok: false, status: 'not found', error: `no project named ${args && args.scope} has records`, why };
     const sub = newJob('consult', thread);
     sub.request = asker.request;
+    sub.trigger = asker.trigger;
     const r = await runJob(sub, String((args && args.question) || ''), [`${CONSULT}\n`]);
     asker.consultCalls = [...(asker.consultCalls || []), ...(r.tools || []).map((c) => ({ ...c, consult: thread }))];
     if (r.outcome === 'busy') return { ok: false, status: 'busy', error: r.text };
@@ -774,6 +787,7 @@ function createConversation({
       j.fanned = fanned;
       j.request = request;
       j.replyTo = replyTo || null;
+      j.trigger = replyTo || null;
       j.sentence = kind === 'operator' ? text : null;
       return j;
     };
@@ -940,6 +954,8 @@ function createConversation({
     if (r.refuse) return {};
     let decision = null;
     const abortsBefore = abortLog.length;
+    const choicesBefore = choices;
+    const settle = (next) => { if (choices === choicesBefore) commitCurrent(next); };
     const early = !!(q && q.stopped);
     if (!early && !challenge && !router.addresses(words.trim()).tokens.length) {
       decision = await picker.submit(routingSnapshot(text));
@@ -962,7 +978,7 @@ function createConversation({
       if (r.targets.length > 1) return refuse('too-many', 'A challenge argues from one project at a time: name one.');
       if (r.targets[0] === FRONT) return refuse('no-thread', 'A challenge argues from one project\'s records, and no project is in this conversation yet: ask about one first, or name it after /challenge.');
       const done = await turn('challenge', r.targets[0], text, { replyTo: op.id, parts: [`${CHALLENGE}\n`], request: q, desk: from === surface });
-      if (done.outcome === 'answer') commitCurrent(r.candidate);
+      if (done.outcome === 'answer') settle(r.candidate);
       return {};
     }
     const fanned = r.targets.length > 1;
@@ -981,12 +997,12 @@ function createConversation({
       if (!handed) picker.handedOver(op.id);
       const scope = last.handedTo;
       last = await turn('operator', scope, text, { replyTo: op.id, from: last.id, viaFront: true, request: q, desk: from === surface });
-      if (last.outcome === 'answer') commitCurrent(scope);
+      if (last.outcome === 'answer') settle(scope);
       return {};
     }
     if (last.outcome !== 'answer') return {};
-    if (last.via.length === 1) commitCurrent(last.via[0]);
-    else if (!last.via.length && !handed) commitCurrent(r.candidate);
+    if (last.via.length === 1) settle(last.via[0]);
+    else if (!last.via.length && !handed) settle(r.candidate);
     return {};
   }
 
@@ -1031,7 +1047,7 @@ function createConversation({
   }
 
   return {
-    handle, close, abort, stopRequest, busy, runJob, newJob, jobOf, consult, handOver, followUp, review, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
+    handle, choose, close, abort, stopRequest, busy, runJob, newJob, jobOf, consult, handOver, followUp, review, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
     get current() { return current; },
   };
 }
