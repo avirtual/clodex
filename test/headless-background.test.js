@@ -10,6 +10,7 @@ const { turns } = require('./lib/poll');
 const {
   NONCE_ENV, OUTPUT_FILE, parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch, capOutput,
 } = require('../headless-background');
+const { ALLOW_ENV, installInspectorGuard } = require('../inspector-guard');
 
 const NONCE = 'ab'.repeat(32);
 const REPORT = {
@@ -35,7 +36,7 @@ function fakeTimers() {
   };
 }
 
-function launcher({ spawn, env = { KEEP: '1' } } = {}) {
+function launcher({ spawn, env = { KEEP: '1' }, execArgv = ['--x'] } = {}) {
   const home = mkTmpRoot('background-launch-');
   const timers = fakeTimers();
   const out = [];
@@ -50,7 +51,7 @@ function launcher({ spawn, env = { KEEP: '1' } } = {}) {
   });
   let spawned = null;
   const code = launchBackground({
-    script: '/app/headless-main.js', home, userDataPath: '/data', env, execPath: '/bin/node', execArgv: ['--x'],
+    script: '/app/headless-main.js', home, userDataPath: '/data', env, execPath: '/bin/node', execArgv,
     spawn: spawn || ((...args) => { spawned = args; return child; }),
     nonce: NONCE, say: (l) => out.push(l), complain: (l) => err.push(l),
     launchWaitMs: 60000, stopWaitMs: 10000, drainWaitMs: 1000, setTimer: timers.setTimer, clearTimer: timers.clearTimer,
@@ -73,6 +74,21 @@ test('launcher: the child is detached with an IPC channel, its environment is th
   });
   assert.ok(Number.isInteger(fd));
   assert.deepStrictEqual(env, { KEEP: '1', CLODEX_SUPERVISED: '1' });
+});
+
+test('launcher: inspect flags reach the node only together with the allow variable the guard consumed', () => {
+  const start = (env) => {
+    installInspectorGuard({
+      proc: { env, execArgv: [], argv: ['/bin/node'], versions: {}, on() {}, exit() {}, stderr: { write() {} } },
+      inspector: { url: () => undefined, open() {} },
+    });
+    const [, args, opts] = launcher({ env, execArgv: ['--x', '--inspect=0', '--inspect-brk'] }).spawned();
+    return { args, env: opts.env };
+  };
+  assert.deepStrictEqual(start({ [ALLOW_ENV]: '1' }), {
+    args: ['--x', '--inspect=0', '--inspect-brk', '/app/headless-main.js'], env: { [NONCE_ENV]: NONCE, [ALLOW_ENV]: '1' },
+  });
+  assert.deepStrictEqual(start({ [ALLOW_ENV]: '0' }), { args: ['--x', '/app/headless-main.js'], env: { [NONCE_ENV]: NONCE } });
 });
 
 test('launcher: ready is acknowledged, success is printed only when the child confirmed, and nothing is signalled', async () => {
@@ -155,7 +171,7 @@ test('launcher: the child exits before ready: its notes that are still in the ch
   assert.deepStrictEqual(l.err, [
     'background start failed: the node ended with exit code 1 before it was up',
     'refusing to start: /data is in use',
-    `last output of the node (${path.join(l.home, OUTPUT_FILE)}):`,
+    `output written to ${path.join(l.home, OUTPUT_FILE)} during this launch:`,
     'boom token=[redacted]',
     'no node was left running',
   ]);

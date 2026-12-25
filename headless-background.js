@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { ensureDir } = require('./fs-util');
 const { maskSecrets } = require('./log-mask');
+const { ALLOW_ENV, inspectorAllowed, isInspectFlag } = require('./inspector-guard');
 const { SUPERVISED_ENV } = require('./headless-restart');
 const { listenersText, restoreText, startupLine } = require('./headless-startup-report');
 
@@ -80,6 +81,7 @@ function launchBackground({
   script, home, userDataPath, env,
   execPath = process.execPath,
   execArgv = process.execArgv,
+  allowInspector = inspectorAllowed(),
   spawn = require('child_process').spawn,
   nonce = crypto.randomBytes(32).toString('hex'),
   say = lineWriter(process.stdout),
@@ -92,11 +94,13 @@ function launchBackground({
 }) {
   const childEnv = { ...env, [NONCE_ENV]: nonce };
   delete childEnv[SUPERVISED_ENV];
+  if (allowInspector) childEnv[ALLOW_ENV] = '1';
+  const nodeFlags = allowInspector ? execArgv : execArgv.filter((a) => !isInspectFlag(a));
   let output = null;
   let child;
   try {
     output = openOutput(home);
-    child = spawn(execPath, [...execArgv, script], {
+    child = spawn(execPath, [...nodeFlags, script], {
       env: childEnv, detached: true, stdio: ['ignore', output.fd, output.fd, 'ipc'],
     });
   } catch (e) {
@@ -127,7 +131,7 @@ function launchBackground({
       const tail = outputTail(output);
       finish(1, complain, [
         `background start failed: ${why}`, ...notes,
-        ...(tail.length ? [`last output of the node (${output.file}):`, ...tail] : []),
+        ...(tail.length ? [`output written to ${output.file} during this launch:`, ...tail] : []),
         last,
       ]);
     };

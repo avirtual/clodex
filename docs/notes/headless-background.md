@@ -24,8 +24,9 @@ note reaches the launcher; the text is in `clodex.log` in any case.
 
 ## trimOutput
 
-Runs only after the folders are held: a refused second launch shares the file
-with the running node and must not empty it.
+Runs only after the pid file is taken: a refused second launch shares the file
+with the running node and must not empty it. The folder lock comes earlier but
+holds nothing in a degraded start (`CLODEX_HOST_LOCK=off`, no `node:sqlite`).
 
 ## capOutput
 

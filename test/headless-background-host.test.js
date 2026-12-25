@@ -10,7 +10,7 @@ const { until } = require('./lib/poll');
 const { killPid } = require('./lib/kill-pid');
 const { hostRoots, launchHeadless, launchHeadlessBackground } = require('./helpers/host-launch');
 const { NONCE_ENV, OUTPUT_FILE, OUTPUT_LIMIT_BYTES } = require('../headless-background');
-const { readOwner } = require('../host-folder-lock');
+const { OVERRIDE_VAR, readOwner } = require('../host-folder-lock');
 const { UNSUPERVISED_REASON } = require('../headless-restart');
 
 const LOG_LINE = /^\d{4}-\d\d-\d\dT\S+ {2}(INFO|WARN|ERROR|DEBUG) {2}\[/m;
@@ -145,6 +145,23 @@ test('a second background start on the folders of a running node reports the ref
   assert.strictEqual(readOwner(F.data, 'data').pid, pid);
   assert.strictEqual(fs.readFileSync(output, 'utf8'), before);
   t.diagnostic(r.stderr.trim().replace(/\n/g, ' | '));
+});
+
+test('without the folder lock, a second background start refused by the pid file leaves the output file of the running node alone', async (t) => {
+  const { root, folders } = hostRoots('background-host-');
+  const F = folders();
+  const extra = { [OVERRIDE_VAR]: 'off' };
+  const first = launchHeadlessBackground(t, root, { ...F, extra });
+  const { code } = await first.exited;
+  assert.strictEqual(code, 0, first.dump());
+  const output = path.join(F.home, OUTPUT_FILE);
+  fs.appendFileSync(output, 'x'.repeat(OUTPUT_LIMIT_BYTES + 1));
+  const before = fs.readFileSync(output, 'utf8');
+  const second = launchHeadlessBackground(t, root, { ...F, extra });
+  const r = await second.exited;
+  assert.strictEqual(r.code, 1, second.dump());
+  assert.match(r.stderr, new RegExp(`^another Clodex headless instance is running \\(pid ${pidOf(first.out)}\\); refusing to start$`, 'm'));
+  assert.strictEqual(fs.readFileSync(output, 'utf8').length, before.length);
 });
 
 test('two background starts at once on the same folders: exactly one exits 0', async (t) => {

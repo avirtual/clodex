@@ -125,7 +125,6 @@ if (!hostFolders.ok) {
   process.exit(1);
 }
 if (!hostFolders.degraded) log.info('startup', heldLine({ userDataPath, home: REGISTRY_DIR }));
-if (launched) launched.trimOutput();
 
 // ── Login-shell PATH ── a service launcher (systemd, docker) inherits a minimal
 // PATH, so `claude`/`codex` from ~/.local/bin aren't resolvable. Always run
@@ -185,6 +184,7 @@ function releasePidLock() {
   releaseLock({ file: PID_FILE });
 }
 acquirePidLock();
+if (launched) launched.trimOutput();
 
 // ── Engine ── the whole electron-free bootstrap, with headless seams.
 initLog();

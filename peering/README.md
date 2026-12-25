@@ -98,7 +98,8 @@ variable in one table, is `docs/recipes/two-instances.md`.
 
 `headless-main.js` is built to run under a supervisor:
 
-- **0** — clean SIGTERM/SIGINT/SIGHUP teardown (kills PTYs, stops remote/peer/tunnel).
+- **0** — clean SIGTERM/SIGINT/SIGHUP teardown (kills PTYs, stops remote/peer/tunnel);
+  with `--background` the command itself exits 0 when the node is up and 1 when it is not.
 - **1** — refused. Either the data folder or the Clodex home is in use by
   another running Clodex (one cooperating host per supported file system; the
   line names the folder and, when a `.host-*.owner` file is readable, the last
