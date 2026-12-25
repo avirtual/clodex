@@ -51,12 +51,20 @@ function movedNotice(movedTo) {
   return `[host notice] This thread's earlier messages could not be read; they are in ${movedTo} and the thread starts fresh.\n\n`;
 }
 
-function parsedTopic(raw) {
+function parsedTopic(raw, scope) {
   let topic;
   try { topic = JSON.parse(raw); } catch { return null; }
-  if (!topic || typeof topic !== 'object' || !Array.isArray(topic.messages)) return null;
+  if (!topic || typeof topic !== 'object' || topic.scope !== scope || !Array.isArray(topic.messages)) return null;
   try { checkMessages(topic.messages); } catch { return null; }
   return topic;
+}
+
+function movedSibling(file) {
+  const prefix = `${path.basename(file)}.bad-`;
+  let names = [];
+  try { names = fs.readdirSync(path.dirname(file)); } catch { return null; }
+  const moved = names.filter((n) => n.startsWith(prefix)).sort();
+  return moved.length ? moved[moved.length - 1] : null;
 }
 
 function load(scope, { dir = defaultDir(), now = Date.now } = {}) {
@@ -65,10 +73,11 @@ function load(scope, { dir = defaultDir(), now = Date.now } = {}) {
   try {
     raw = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if (err && err.code === 'ENOENT') return fresh(scope);
-    throw err;
+    if (!err || err.code !== 'ENOENT') throw err;
+    const movedTo = movedSibling(file);
+    return movedTo ? { ...fresh(scope), movedTo } : fresh(scope);
   }
-  const topic = parsedTopic(raw);
+  const topic = parsedTopic(raw, scope);
   if (topic) return topic;
   const movedTo = `${path.basename(file)}.bad-${new Date(now()).toISOString().replace(/[:.]/g, '-')}`;
   fs.renameSync(file, path.join(dir, movedTo));

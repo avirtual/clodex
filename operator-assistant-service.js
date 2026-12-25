@@ -108,7 +108,9 @@ function createService({
   const lockArgs = { fs, file: lockFile, cmdline: () => null, ...lockOptions };
 
   let configFault = null;
+  let faultShown = false;
   let config = readConfig();
+  if (configFault && log) log.warn('assistant-service', configFault);
   let locked = false;
   let holder = null;
   let disposed = false;
@@ -946,11 +948,22 @@ function createService({
   let phoneRows = null;
   let seenRequests = null;
 
+  function movedFault(name) {
+    return `${CONFIG_FILE} could not be read and was moved to ${name}; its settings are reset. Enable again to start with default settings`;
+  }
+
+  function movedConfigs() {
+    let names = [];
+    try { names = fs.readdirSync(home); } catch { return []; }
+    return names.filter((n) => n.startsWith(`${CONFIG_FILE}.bad-`)).sort();
+  }
+
   function readConfigFile() {
     let raw;
     try { raw = fs.readFileSync(configFile, 'utf8'); } catch (e) {
-      if (e && e.code === 'ENOENT') return { onDisk: {} };
-      return { fault: `${CONFIG_FILE} cannot be opened (${(e && e.code) || e}); nothing is saved until it can be read` };
+      if (e && e.code !== 'ENOENT') return { fault: `${CONFIG_FILE} cannot be opened (${e.code}); nothing is saved until it can be read` };
+      const moved = movedConfigs();
+      return moved.length ? { onDisk: {}, fault: movedFault(moved[moved.length - 1]) } : { onDisk: {} };
     }
     let o;
     try { o = JSON.parse(raw); } catch { o = undefined; }
@@ -959,28 +972,29 @@ function createService({
     try { fs.renameSync(configFile, bad); } catch (e) {
       return { fault: `${CONFIG_FILE} could not be read and could not be moved aside (${(e && e.code) || e}); nothing is saved until it is repaired` };
     }
-    const fault = `${CONFIG_FILE} could not be read and was moved to ${path.basename(bad)}; its settings are reset`;
-    if (log) log.warn('assistant-service', fault);
-    return { onDisk: {}, fault };
+    return { onDisk: {}, fault: movedFault(path.basename(bad)), moved: true };
   }
 
   function readConfig() {
     const read = readConfigFile();
     configFault = read.fault || null;
-    return { v: 1, enabled: false, ...(read.onDisk || {}), ...(configFault ? { enabled: false } : {}), ...force };
+    return { v: 1, enabled: false, ...(read.onDisk || {}), ...force };
   }
 
   function writeConfig(next) {
     const read = readConfigFile();
     if (!read.onDisk) { configFault = read.fault; return refuse('config', read.fault); }
+    if (read.moved && log) log.warn('assistant-service', read.fault);
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     const { ...kept } = next;
-    for (const k of Object.keys(force)) delete kept[k];
+    const base = read.fault ? { ...config } : read.onDisk;
+    for (const k of Object.keys(force)) { delete kept[k]; if (read.fault) delete base[k]; }
     const tmp = `${configFile}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ ...read.onDisk, ...kept })}\n`, { mode: 0o600 });
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...base, ...kept })}\n`, { mode: 0o600 });
     fs.renameSync(tmp, configFile);
     config = { ...config, ...next, ...force };
     configFault = null;
+    faultShown = false;
     return null;
   }
 
@@ -1500,7 +1514,7 @@ function createService({
     return createActs({
       dir: p.log, deliverAsOperator, resolveLead, ticketOf,
       mode: fileMode({ acting: () => config.acting, stopFile, fsImpl: fs }),
-      writeMode: (m) => { const notWritten = writeConfig({ acting: m }); if (notWritten) throw new Error(notWritten.detail); },
+      writeMode: (m) => { const notWritten = writeConfig({ acting: m }); if (notWritten) throw Object.assign(new Error(notWritten.detail), { code: 'config' }); },
       now: () => now().getTime(), append: durable, note: noted, log, secretIn, watch: watchOf(),
       sourceOf: (team) => { const o = members.ownerOfTeam(team); return o ? o.key : null; },
       revalidate: stillOwns,
@@ -1761,7 +1775,7 @@ function createService({
     let notWritten = null;
     if ('acting' in patch) {
       if (built) {
-        try { await built.acts.setMode(patch.acting); } catch (e) { return refuse('config', (e && e.message) || String(e)); }
+        try { await built.acts.setMode(patch.acting); } catch (e) { if (e && e.code === 'config') return refuse('config', e.message); throw e; }
       } else if ((notWritten = writeConfig({ acting: patch.acting }))) return notWritten;
       if (patch.acting === 'off' && built) {
         for (const s of starting) s.aborted = true;
@@ -1795,7 +1809,10 @@ function createService({
 
   function enable() {
     if (disposed) return refuse('disposed', 'the assistant service is disposed');
-    if (configFault) return refuse('config', configFault);
+    if (configFault) {
+      config = readConfig();
+      if (configFault && !faultShown) { faultShown = true; return refuse('config', configFault); }
+    }
     if (!config.enabled) {
       const notWritten = writeConfig({ enabled: true });
       if (notWritten) return notWritten;
