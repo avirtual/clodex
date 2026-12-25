@@ -441,7 +441,7 @@ test('bin: slow advisories before the notes are cut so the shots clause and the 
 test('bin: short notes are kept whole, the shots clause first', async () => {
   const root = binRoot();
   const r = await binWithHost(root, SHOTS_PAYLOAD, boxedAnswer('shots 2 files 1.0 MB', '(pool: skipped laptop: not connected)'));
-  assert.strictEqual(r.digest.replace(/\(\d+m \d{2}s\)/, '(<WALL>)'),
+  assert.strictEqual(r.digest.replace(/\(\d+m \d{2}s(?:, [^)]+)?\)/, '(<WALL>)'),
     `[${path.basename(root)}] named: 1 file: 1/1 green (<WALL>) (shots 2 files 1.0 MB) (runner avh) (box container, image 87b61d5fb540) (pool: skipped laptop: not connected)`);
 });
 
@@ -467,7 +467,7 @@ test('bin: a run the host sends local gives the tests the shots directory and co
   const r = await binWithHost(root, '{"shots":"out","files":["test/x.test.js"]}', () => [{ run: 'local', why: 'hands:off' }]);
   assert.strictEqual(r.code, 0);
   assert.strictEqual(fs.readFileSync(path.join(root, 'env.txt'), 'utf8'), `${root}/out`);
-  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots 3 files 35 B\)$/);
+  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s, [^)]+\) \(shots 3 files 35 B\)$/);
 });
 
 test('bin: a local run with no host channel counts only the shots it wrote or changed and keeps the rest', () => {
@@ -478,7 +478,7 @@ test('bin: a local run with no host channel counts only the shots it wrote or ch
   const r = runBin(root, '{"shots":"out","files":["test/x.test.js"]}');
   assert.strictEqual(r.status, 0);
   assert.strictEqual(fs.readFileSync(path.join(root, 'env.txt'), 'utf8'), `${root}/out`);
-  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots 3 files 35 B\)$/);
+  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s, [^)]+\) \(shots 3 files 35 B\)$/);
   assert.deepStrictEqual(fs.readdirSync(path.join(root, 'out')).sort(), ['a.png', 'b.jpg', 'changed.png', 'notes.txt', 'old.png']);
 });
 
@@ -486,7 +486,7 @@ test('bin: a local run whose tests write no shots says 0 files', () => {
   const root = binRoot();
   const r = runBin(root, '{"shots":"out","files":["test/x.test.js"]}');
   assert.strictEqual(r.status, 0);
-  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots 0 files 0 B\)$/);
+  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s, [^)]+\) \(shots 0 files 0 B\)$/);
   assert.ok(fs.statSync(path.join(root, 'out')).isDirectory());
 });
 

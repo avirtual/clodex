@@ -74,6 +74,7 @@ blocks a release.
 - Assistant: a damaged settings or thread file is now moved aside and reported. Before, the Assistant switched itself off without a reason and switching it on erased its settings, and a damaged thread failed on every message.
 - clodexctl: `--ctx NAME` now chooses the node even when `CLODEX_URL` is set in the environment; before, the variable won and the command went to that node.
 - Operator assistant: switching acting off or pressing Stop now also halts a send or a permission answer that was in its final check, and a turn that has received a lead's reply sends nothing further.
+- Tests: a seat's own test run now uses the same runtime as the merge test, so a test cannot pass for the hand and hang the merge. A test run's child processes now end when the run is stopped.
 
 ## 5.285.0 — 2026-12-24
 

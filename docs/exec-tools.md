@@ -521,7 +521,14 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   status line, and the operator's message log keeps every line as sent.
   A `clodex-run-tests` run that finds the suite lock held queues behind the
   holder (up to 90 min, 22 behind one run) and its status pings say so; the agent never re-emits
-  or schedules a reminder for it.
+  or schedules a reminder for it. A local run starts `scripts/run-tests.js` on
+  `CLODEX_NODE`, the host's own executable, with `ELECTRON_RUN_AS_NODE=1` — the
+  binary and flag the ticket loop's merge test uses — and the digest names that
+  runtime after the wall time (`green (0m 04s, Clodex as node)`); the runner is
+  in its own process group, which the wrapper ends when it is signalled or exits,
+  and the runner's supervisor SIGKILLs its whole process group when the
+  wrapper's pid (`CLODEX_TEST_WRAPPER_PID`) is gone, so a SIGKILLed wrapper
+  leaves no run even under a seat sandbox, where `ps` cannot walk the tree.
 - **`clodex-run-tests` gets a Node IPC channel; no other exec child does.**
   `_handleExecIntent` spawns a bin named in `SUITE_CHANNEL_BINS` with an `ipc`
   stdio slot and answers its one `{op:'suite', measure, scope, files, flags,

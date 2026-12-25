@@ -9,7 +9,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
 const GREEN = 'TOTALS: 1 pass, 0 fail, 1 tests\n';
-const WALL = /\(\d+m \d{2}s\)/;
+const WALL = /\(\d+m \d{2}s(?:, [^)]+)?\)/;
 
 function mkRoot(stub) {
   const root = fs.realpathSync(mkTmpRoot('crt-output-'));
@@ -23,7 +23,7 @@ function mkRoot(stub) {
 function env(root) {
   const home = path.join(root, 'h');
   const e = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
-  for (const k of Object.keys(e)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC') delete e[k];
+  for (const k of Object.keys(e)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC' || k === 'CLODEX_NODE') delete e[k];
   delete e.CLODEX_SEAT;
   delete e.NODE_TEST_CONTEXT;
   return e;

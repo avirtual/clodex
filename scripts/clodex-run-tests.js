@@ -4,10 +4,77 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync, execFileSync } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
 const ROOT = process.cwd();
 const LEAF = path.basename(ROOT);
+
+const REEXECED = process.env.CLODEX_RUN_TESTS_REEXEC === '1';
+const GROUP_KILL_GRACE_MS = REEXECED ? 1500 : 3000;
+const PARENT_POLL_MS = 500;
+
+function runtimeFor(env, execPath = process.execPath) {
+  const bin = typeof env.CLODEX_NODE === 'string' && env.CLODEX_NODE ? env.CLODEX_NODE : execPath;
+  const name = path.basename(bin).replace(/\.exe$/i, '');
+  return { bin, env: { ELECTRON_RUN_AS_NODE: '1' }, label: name === 'node' ? 'node' : `${name} as node` };
+}
+
+const groups = new Set();
+let groupExit = null;
+let groupsArmed = false;
+
+function killGroup(pid, sig) {
+  try { process.kill(-pid, sig); } catch {}
+}
+
+function killGroups(sig) {
+  for (const pid of groups) killGroup(pid, sig);
+}
+
+function endGroups(sig) {
+  if (groupExit !== null) return;
+  groupExit = 128 + os.constants.signals[sig];
+  killGroups(sig);
+  if (!groups.size) process.exit(groupExit);
+  setTimeout(() => process.exit(groupExit), GROUP_KILL_GRACE_MS).unref();
+}
+
+function armGroups() {
+  if (groupsArmed) return;
+  groupsArmed = true;
+  process.on('exit', () => killGroups('SIGKILL'));
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => endGroups(sig));
+  if (REEXECED) {
+    const parent = process.ppid;
+    setInterval(() => { if (process.ppid !== parent) endGroups('SIGTERM'); }, PARENT_POLL_MS).unref();
+  }
+}
+
+function spawnGrouped(bin, args, { input = null, ...opts }, onClose) {
+  armGroups();
+  const out = { stdout: '', stderr: '', error: null };
+  let child;
+  try {
+    child = spawn(bin, args, { ...opts, detached: true });
+  } catch (e) {
+    setImmediate(() => onClose({ ...out, error: e, status: null, signal: null }));
+    return null;
+  }
+  if (child.pid > 0) groups.add(child.pid);
+  child.on('error', (e) => { out.error = e; });
+  if (child.stdout) { child.stdout.setEncoding('utf8'); child.stdout.on('data', (d) => { out.stdout += d; }); }
+  if (child.stderr) { child.stderr.setEncoding('utf8'); child.stderr.on('data', (d) => { out.stderr += d; }); }
+  if (child.stdin) {
+    child.stdin.on('error', () => {});
+    child.stdin.end(input == null ? undefined : input);
+  }
+  child.on('exit', () => { if (groups.delete(child.pid)) killGroup(child.pid, 'SIGKILL'); });
+  child.on('close', (code, signal) => {
+    if (groupExit !== null) process.exit(groupExit);
+    onClose({ ...out, status: out.error ? null : code, signal });
+  });
+  return child;
+}
 
 const HOME_DIR = process.env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
 const KEEP_DIR = path.join(HOME_DIR, 'test-failures');
@@ -436,6 +503,7 @@ const AUTO_MERGE_FIXTURE_SOURCES = [
 const OWN_TREE_READERS = [
   ['test/', (rel) => rel.startsWith('test/'), [
     'test/engine-isolation.test.js',
+    'test/execpath-env-as-node.test.js',
     'test/own-tree-readers.test.js',
     'test/real-os-session-deps.test.js',
     'test/test-child-guard.test.js',
@@ -501,6 +569,7 @@ const OWN_TREE_READERS = [
       'test/spill-resolve-intent.test.js',
     ]],
   ['cli/', (rel) => rel.startsWith('cli/'), [
+    'test/execpath-env-as-node.test.js',
     'cli/test/load-smoke.test.js',
     'test/box-offer-ipc.test.js',
     'test/suite-runner-setting.test.js',
@@ -813,24 +882,26 @@ function teamEnvOf(env) {
 }
 
 function reexecInMeasured(measure, rawStdin, routeEnv, teamEnv = {}) {
-  if (process.env.CLODEX_RUN_TESTS_REEXEC === '1') return;
+  if (process.env.CLODEX_RUN_TESTS_REEXEC === '1') return false;
   const theirs = path.join(measure, 'scripts', 'clodex-run-tests.js');
   const theirBytes = readIfFile(theirs);
-  if (!theirBytes) return;
+  if (!theirBytes) return false;
   const ourBytes = readIfFile(__filename);
-  if (ourBytes && theirBytes.equals(ourBytes)) return;
-  const wrapped = seatWrapped([process.execPath, theirs], { ...ledgerEnv({ ...process.env, ...teamEnv, CLODEX_RUN_TESTS_REEXEC: '1' }), ...routeEnv });
-  const res = spawnSync(wrapped.argv[0], wrapped.argv.slice(1), {
+  if (ourBytes && theirBytes.equals(ourBytes)) return false;
+  const wrapped = seatWrapped([process.execPath, theirs], { ...ledgerEnv({ ...process.env, ...teamEnv, CLODEX_RUN_TESTS_REEXEC: '1' }), ...routeEnv, ELECTRON_RUN_AS_NODE: '1' });
+  spawnGrouped(wrapped.argv[0], wrapped.argv.slice(1), {
     cwd: ROOT,
     input: rawStdin,
     stdio: ['pipe', 'inherit', 'inherit'],
     env: wrapped.env,
+  }, (res) => {
+    if (res.error) emit(`[${LEAF}] own: re-exec of ${theirs} failed: ${res.error.message}`, 1, 400);
+    if (res.status === null) {
+      emit(`[${LEAF}] own: re-exec of ${theirs} failed: killed by ${res.signal || 'an unknown signal'}`, 1, 400);
+    }
+    process.exit(res.status);
   });
-  if (res.error) emit(`[${LEAF}] own: re-exec of ${theirs} failed: ${res.error.message}`, 1, 400);
-  if (res.status === null) {
-    emit(`[${LEAF}] own: re-exec of ${theirs} failed: killed by ${res.signal || 'an unknown signal'}`, 1, 400);
-  }
-  process.exit(res.status);
+  return true;
 }
 
 function wallShow(ms) {
@@ -865,7 +936,7 @@ function lockRefusal(lines) {
   return null;
 }
 
-module.exports = { selectOwnTests, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine };
+module.exports = { selectOwnTests, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine, runtimeFor };
 if (require.main !== module) return;
 
 const CHANNEL = typeof process.send === 'function';
@@ -874,7 +945,7 @@ const payload = parsePayload(rawStdin);
 const measure = resolveMeasure(payload);
 const hasLane = Object.prototype.hasOwnProperty.call(payload, 'lane');
 if (hasLane) laneRefusal();
-if (!CHANNEL) reexecInMeasured(measure, rawStdin, {});
+if (!CHANNEL && reexecInMeasured(measure, rawStdin, {})) return;
 const runner = path.join(measure, 'scripts', 'run-tests.js');
 
 const hasScope = Object.prototype.hasOwnProperty.call(payload, 'scope');
@@ -971,6 +1042,7 @@ function runLocal(routeEnv, teamEnv = {}) {
     CLODEX_TEST_LOCK_DIR: path.join(ROOT, '.test-digest.lock'),
     CLODEX_TEST_LOCK_WAIT_MS: String(LOCK_WAIT_MS),
     CLODEX_TEST_LOCK_NOTE_FD: '3',
+    CLODEX_TEST_WRAPPER_PID: String(process.pid),
     CLODEX_SUITE_RUN_ID: runId,
   };
   if (selected && selected.locked) childEnv.CLODEX_TEST_LOCK = '1';
@@ -982,15 +1054,15 @@ function runLocal(routeEnv, teamEnv = {}) {
   if (shotsAt) childEnv.CLODEX_SUITE_SHOTS = shotsAt;
   const shotsBefore = shotsAt ? shotListing(shotsAt) : null;
   tailLine = envDroppedLine(childEnv.CLODEX_SUITE_ENV_DROPPED);
-  const wrapped = seatWrapped([process.execPath, runner, '--reporter=dot', ...(selected ? selected.files : [])], childEnv);
-  const res = spawnSync(wrapped.argv[0], wrapped.argv.slice(1), {
+  const runtime = runtimeFor(process.env);
+  const wrapped = seatWrapped([runtime.bin, runner, '--reporter=dot', ...(selected ? selected.files : [])], { ...childEnv, ...runtime.env });
+  spawnGrouped(wrapped.argv[0], wrapped.argv.slice(1), {
     cwd: measure,
     env: wrapped.env,
     stdio: ['pipe', 'pipe', 'pipe', 2],
-    maxBuffer: 64 * 1024 * 1024,
-    encoding: 'utf8',
+  }, (res) => {
+    digest({ ...res, runtime: runtime.label }, Date.now() - startedAt, shotsAt ? `(${localShotsLine(shotsBefore, shotListing(shotsAt))})` : null);
   });
-  digest(res, Date.now() - startedAt, shotsAt ? `(${localShotsLine(shotsBefore, shotListing(shotsAt))})` : null);
 }
 
 function localShotsDir() {
@@ -1043,7 +1115,7 @@ function askHost() {
         routeEnv.CLODEX_SUITE_ENV_DROPPED = JSON.stringify({ envDropped: m.envDropped, ...(m.envDroppedCut === true ? { envDroppedCut: true } : {}) });
       }
       const teamEnv = teamEnvOf(m.env);
-      reexecInMeasured(measure, rawStdin, routeEnv, teamEnv);
+      if (reexecInMeasured(measure, rawStdin, routeEnv, teamEnv)) return;
       runLocal(routeEnv, teamEnv);
       return;
     }
@@ -1092,6 +1164,7 @@ function digest(res, wallMs, note, advisoryNote) {
     preSuffix = ` (HEAD moved to ${headAfter.slice(0, 9)} during the queue; the suite measured the tree at its start)`;
   }
   const stdout = res.stdout || '';
+  const wall = res.runtime ? `${wallShow(wallMs)}, ${res.runtime}` : wallShow(wallMs);
   const stderr = res.stderr || '';
   if (hasOutput) {
     outputNote = res.unavailable ? ' (output not written: runner output unavailable)' : writeOutput(payload.output, measure, stdout);
@@ -1152,7 +1225,7 @@ function digest(res, wallMs, note, advisoryNote) {
     }
     const slow = advised.slice(0, 3).join('') + (advised.length > 3 ? `; +${advised.length - 3} more` : '');
     if (hasLane) laneGreen(stdout, pass, fail, tests, wallMs);
-    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${skipNote}${breakdown}`, 0, undefined, slow);
+    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wall})${skipNote}${breakdown}`, 0, undefined, slow);
   }
 
   const SLOW_RE = /^SLOW: (?:(\d+)ms (.+)|(stale allowlist entry .+))$/gm;
@@ -1179,7 +1252,7 @@ function digest(res, wallMs, note, advisoryNote) {
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wallShow(wallMs)})${skipNote}${at}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wall})${skipNote}${at}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
     180,
   );

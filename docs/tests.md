@@ -97,6 +97,48 @@ counts only go down. It also requires a `process.execPath` child with its own
 `process.execPath` is the app unless `ELECTRON_RUN_AS_NODE` is set: two
 `node-secrets.test.js` children built without it never exited, and an untimed
 `spawnSync` held the whole suite for 20 minutes.
+`test/execpath-env-as-node.test.js` goes further for an `env` object written in
+the call itself, in `test/` or `cli/test/`: it must name `ELECTRON_RUN_AS_NODE`,
+whatever else it spreads. A seat's own `clodex-run-tests` run starts
+`scripts/run-tests.js` on the same binary the merge test uses (`CLODEX_NODE`,
+the host app's own executable, with the flag; plain `node` under a headless
+host) and the digest names that runtime after the wall time, as in
+`3/3 green (0m 04s, Clodex as node)`, so a test cannot pass for the hand under
+PATH node and hang the merge under Electron
+(`test/ticket-loop-verify-suite-runner.test.js` compares the two spawns,
+`test/clodex-run-tests-bin.test.js` the binary chosen). Electron reads
+`ELECTRON_RUN_AS_NODE` by presence, not value, so those fixtures hand the
+wrapper `ELECTRON_RUN_AS_NODE=true` and tell the `1` the wrapper sets from the
+value it inherited. The wrapper's own `process.execPath` is never the runtime:
+under `/usr/bin/env node` it is PATH node.
+
+The wrapper spawns the runner `detached`, into its own process group, and ends
+that group on SIGTERM, SIGINT or SIGHUP (SIGKILL after `GROUP_KILL_GRACE_MS`,
+3 s in the outer wrapper and 1.5 s in a re-exec'd one, so the outer wait
+outlasts the inner escalation), when the child exits, and at its own exit;
+both of its spawns are asynchronous because a `spawnSync` would hold the
+signal handlers until the child returned. The handlers arm on the first
+`spawnGrouped`, never at load: `team-tickets.js` and `own-test-selection.js`
+require the file for its exports, and a load-time SIGTERM handler would exit
+the host before `terminate()` ran. A re-exec'd wrapper
+(`CLODEX_RUN_TESTS_REEXEC=1`) also polls its parent pid every
+`PARENT_POLL_MS` and ends its group when the outer wrapper is gone. The
+runner's supervisor (`superviseRun`) ends `node --test` and the file children
+on the same signals, re-raising the signal on itself afterwards so the runner
+reads a signalled child as before, and when its parent pid changes; when the
+wrapper named by `CLODEX_TEST_WRAPPER_PID` no longer answers `kill(pid, 0)`,
+polled every 500 ms (`SUPERVISE_PARENT_POLL_MS`), it SIGKILLs its own process
+group instead, the one `clodex-run-tests` made with `detached: true`: the
+tree sweep walks `ps`, which cannot run under a seat's `sandbox-exec` profile
+(`docs/notes/exec-seat-wrap.md`), so a swept list there is empty and would
+leave the file children alive. The supervisor takes the variable out of its
+env before `node --test` starts, so no test inherits it. A SIGKILLed wrapper or
+runner forwards nothing, and `node --test` under pid 1 keeps no time limit
+(five such parents, 7 to 22 hours old, were counted on one host). For the same
+reason `createSuiteLock` reads `orphaned` at the top of every `step`
+(`acquireLock` passes `process.ppid !== <ppid at start>`) and a waiter whose
+wrapper is gone leaves the queue and exits 1; without it the orphan takes the
+lock when its turn comes (`test/run-tests-process-groups.test.js`).
 
 ## A slow test is timed on its own before it fails
 
