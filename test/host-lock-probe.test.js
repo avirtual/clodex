@@ -95,7 +95,8 @@ test('the script exits 1 when a check fails', () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'host-lock-probe.js'), path.join(root, 'Fake.app')], {
     encoding: 'utf8',
     timeout: 5000,
-    env: { ...process.env, CLODEX_HOME: path.join(root, 'home'), CLODEX_DATA_DIR: path.join(root, 'data') },
+    killSignal: 'SIGKILL',
+    env: { ...process.env, CLODEX_HOME: path.join(root, 'home'), CLODEX_DATA_DIR: path.join(root, 'data'), ELECTRON_RUN_AS_NODE: '1' },
   });
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.strictEqual(r.stdout.split('\n').filter((l) => l.startsWith('FAIL ')).length, 4, r.stdout);
