@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Assistant: when it is turned off and its settings file cannot be written, it says that it is off until the next restart instead of that nothing changed; a refused command shows the service's own sentence.
 
 ## Unreleased
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
@@ -26,6 +25,7 @@ blocks a release.
 - Assistant: the console's Settings has a button that turns the Assistant off, scheduled checks included.
 - Sessions: a program-controlled seat made in the New Session form keeps its template's class, sleep rule and environment, and exporting such a seat as a template keeps them too.
 - Sidebar: a seat that falls asleep while the window is open keeps its row, marked asleep.
+- Assistant: when it is turned off and its settings file cannot be written, it says that it is off until the next restart instead of that nothing changed; a refused command shows the service's own sentence.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.
