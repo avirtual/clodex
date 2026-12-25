@@ -17,3 +17,7 @@ A failed read, or a drain claiming the file mid-rewrite (`rewriteQueue`'s inode 
 ## rewriteQueue
 
 The inode check keeps a rewrite from recreating a queue the drain already claimed, which would deliver it twice. It narrows that window and does not close it; closing it needs a lock.
+
+## trimNotices
+
+Over `NOTICE_MAX_DEPTH` the oldest lines that are not upgrade notes go first: the merged upgrade note keeps its first slot while holding the newest content.

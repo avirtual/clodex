@@ -44,9 +44,7 @@ const path = require('path');
 //
 // DEPTH is the producer's, checked on append: a seat that is respawned over and
 // over without ever taking a prompt would otherwise accrete a line per spawn
-// with nothing ever reading them. Oldest goes, because a notice queue that
-// dropped the NEWEST would discard the only entry still describing the world
-// the agent is about to wake into. 20 is roughly a screen of one-liners — large
+// with nothing ever reading them. 20 is roughly a screen of one-liners — large
 // enough that no real run of un-drained spawns hits it, small enough that
 // hitting it costs a few hundred tokens rather than a context.
 //
@@ -123,7 +121,13 @@ function trimNotices(root, name) {
   const dest = noticePath(root, name);
   const queue = readQueue(dest);
   if (!queue || queue.lines.length <= NOTICE_MAX_DEPTH) return;
-  rewriteQueue(dest, queue.ino, queue.lines.slice(queue.lines.length - NOTICE_MAX_DEPTH));
+  let excess = queue.lines.length - NOTICE_MAX_DEPTH;
+  const kept = queue.lines.filter((line) => {
+    if (!excess || upgradeVersions(line)) return true;
+    excess -= 1;
+    return false;
+  });
+  rewriteQueue(dest, queue.ino, kept.slice(-NOTICE_MAX_DEPTH));
 }
 
 // Boundary side, and the mirror of bakePrompt's clearCache calls: a genuine
