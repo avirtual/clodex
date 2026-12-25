@@ -588,6 +588,12 @@ one. A new side-channel file needs its own row in the `ctxWatcher` list; stream
 seats derive the same numbers from the assistant usage of each turn (no ctxwarn
 file).
 
+The window (`windowSize`, argv-merge.js) is the `MODEL_WINDOWS` row for the
+model; a `--model …[1m]` launch argument gives 1M to a model the table lacks,
+and to the listed model that argument names. Otherwise a CLI report other than
+200k is taken as is, and the window is unknown: no percentage, and percentage
+reminders do not fire. A clodent-reported window is trusted as before.
+
 **Codex startup prompts.** A codex PTY seat's output is scanned for Codex's own
 state sequence, OSC 7501 (`scanCodexState`, attention.js, fed from the pty data
 handler by `_scanCodexState`; a sequence split across chunks is carried, an

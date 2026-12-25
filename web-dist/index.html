@@ -36724,7 +36724,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
       });
       var CONTEXT_STATUS_TOOL = Object.freeze({
         name: "context_status",
-        description: "This seat's context use from the CLI's last measurement, as JSON: used_tokens, window (the window Clodex uses for warnings and `remind on context`), window_source (cli, table or default), used_percentage of that window, model, measured_at, age_s, and stale: true when the figure is over 10 minutes old. {\"known\": false} when nothing has been measured yet.",
+        description: "This seat's context use from the CLI's last measurement, as JSON: used_tokens, window (the window Clodex uses for warnings and `remind on context`), window_source (cli, table or unknown), used_percentage of that window (both null with the window when it is unknown), model, measured_at, age_s, and stale: true when the figure is over 10 minutes old. {\"known\": false} when nothing has been measured yet.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         logKeys: [],
         anyCaller: true,

@@ -148,7 +148,7 @@ const { withSeatLogin } = require('./node-secrets');
 const { redactUrl, shownLabel } = require('./url-credentials');
 const { seatBinsFor, materializeSeatBins, seatBinEnv } = require('./bin-materialize');
 const voiceEngineSpec = require('./voice-engine');
-const { effectiveWindowSize, ctxWindowSource } = require('./argv-merge');
+const { launchModelId, windowSize, ctxWindowSource } = require('./argv-merge');
 const { contextStatusOf } = require('./ctx-reminder');
 const { CTRLU_SETTLE_MS } = require('./inject-queue');
 const { agentDir: pendingAgentDir, claimsDir: pendingClaimsDir, isReservedSeatName, isCliConfigSeatName, reservedSeatError, claimTag, rehomeOrphans, parkBacklog, CLAIM_TAG_RE, LEGACY_CLAIM_RE, hideParked, revealParked, heldNames, heldDir: pendingHeldDir } = require('./pending-store');
@@ -2633,6 +2633,7 @@ function createSessionManager(deps) {
         spawnedAt: Date.now(),
         createdAt,
         agentType, lineBuffer: '', watcher: null,
+        _launchModel: launchModelId(extraArgs),
         sessionId: resumeId || null,
         accountDir: seatConfigDir || accountDir || null,
         forked: !!fork,
@@ -2905,9 +2906,9 @@ function createSessionManager(deps) {
             if (!raw) return;
             const fresh = raw !== lastRaw;
             lastRaw = raw;
-            const trust = { trustReported: agentType === 'clodent' };
+            const trust = { trustReported: agentType === 'clodent', launchModel: session._launchModel };
             const c = parseCtxFile(raw, trust);
-            if (c.pct != null) {
+            if (c.pct != null || c.tok != null) {
               if (fresh) this._noteCtx(session, { ...c, windowSource: ctxWindowSource(raw, trust) });
               const warnPath = pathFor(REGISTRY_DIR, name, 'ctxwarn');
               // Gate on the CTX_THRESHOLD_MIN floor, not the shipped nudge: sanitizeThresholdPair drops rows below it, so this skips the
@@ -3664,6 +3665,7 @@ function createSessionManager(deps) {
         timer.unref?.();
         s._controlAcks.set(obj.request_id, (rec) => {
           clearTimeout(timer);
+          if (rec.ok) s._launchModel = model;
           resolve(rec.ok ? { ok: true } : { ok: false, error: rec.error || 'set_model failed', ...(rec.errorCode ? { errorCode: rec.errorCode } : {}) });
         });
         this._streamSend(s, obj);
@@ -3717,8 +3719,8 @@ function createSessionManager(deps) {
       if (typeof rec.tok !== 'number' || rec.tok <= 0) return;
       if (s.ctxInfo && s.ctxInfo.tok === rec.tok) return;
       const model = rec.model || s.streamModel || null;
-      const tableSize = effectiveWindowSize(model, 0);
-      const size = s._streamWindow || tableSize || 200_000;
+      const tableSize = windowSize(model, 0, s._launchModel);
+      const size = s._streamWindow || tableSize;
       const pct = size > 0 ? Math.round((rec.tok / size) * 100) : null;
       const cost = s._costSeen && typeof s._costSeen.usd === 'number' ? s._costSeen.usd : null;
       const windowSource = s._streamWindow ? 'cli' : tableSize ? 'table' : 'default';
