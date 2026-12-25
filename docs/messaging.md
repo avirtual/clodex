@@ -394,7 +394,7 @@ seat holds the name now. `add` discards a reminder identical to one the seat
 already holds (same kind, spec up to case and whitespace, body and setter, and for
 a timed kind the same stamp) and returns the existing id with `duplicate: true`;
 for a relative `in` the earlier row is kept, so it fires at its own time.
-An offline seat with no parked-mail drain (a Codex or Muse PTY record: `caps.park` false, not `io: 'stream'`) gets `'deferred'`: nothing is parked and `_fireRecord` keeps the row with a retry `RETRY_MS` (60s) later, as it does for a one-shot whose deliver returned `'error'` or threw.
+An offline seat with no parked-mail drain (a Codex, Muse or clodent PTY record: `caps.park` false, not `io: 'stream'`) gets `'deferred'`: nothing is parked and `_fireRecord` keeps the row with a retry `RETRY_MS` (60s) later, as it does for a one-shot whose deliver returned `'error'` or threw.
 
 ### Hold-park backlog and the age wake
 
@@ -725,7 +725,7 @@ Per-agent markdown units (frontmatter: id/scope/learned_at/pinned + body).
 Intents: list / remember (`scope=`, `pinned=` prefixes) / recall (exact id,
 then substring) / pin / unpin / forget. Mutation acks ride the silent
 `run/<name>/acks` drain for Claude (Codex: immediate inject); recall delivers
-through the normal message path (spills if large or, on a Claude terminal seat, at 4 delivered lines).
+through the normal message path (spills if large).
 
 Fresh sessions get a **boot digest** (`composeDigest`, 8KB budget, half of it for
 bodies), newest first throughout: up to `OPERATOR_PIN_CAP` operator-pinned units in
@@ -913,8 +913,8 @@ seats get a request/response channel whose reply is the caller's own tool result
   `_startIntentSocket` after the seat is registered, closed in `_cleanup`, and
   unlinked with `run/<name>/` on every exit path (`dropRunDir`).
 - **Env:** `CLODEX_SEAT`, `CLODEX_INTENT_SOCK`, `CLODEX_INTENT_CRED` (32 random
-  bytes, hex; held in memory as the non-enumerable `session.intentCred` and in
-  the CLI env only). No KEY/SECRET/TOKEN in the names, so Codex's default shell
+  bytes, hex; held in memory as the non-enumerable `session.intentCred`, in
+  the CLI env, and on disk in the run dir's `intent.cred`, mode 0600). No KEY/SECRET/TOKEN in the names, so Codex's default shell
   env excludes keep them. `PATH` gets `~/.clodex/bin` prepended, where
   `materializeSeatVerb` stamps `cli/bin/clodex.js` as the executable `clodex-send`.
 - **Wire:** one JSON line `{cred, intent, agentId?, ident?}` or `{cred, tool, args, ident?}` in, one JSON line
@@ -1014,7 +1014,7 @@ seats get a request/response channel whose reply is the caller's own tool result
   stamp a call, and `MainToolUseCollector` is built only for `provider === 'anthropic'`
   (wire/proxy.js `_buildTee`), so today every Codex socket caller is a subagent: a Codex main
   thread's intents work only through its output.
-- **Subagent filter:** a subagent call is refused unless the intent's plugin row declares a `subagent` policy that allows it (`subagentAllows`, intent-registry.js); the browser policy lives in plugins/browser-pane/subagent.js. Everything else answers `not available to a subagent: <verb> — return and let the seat's main agent do it`; a core tool call answers `unknown tool` unless the tool carries `subagentOk` and the stamp verified — today only `dm`: a verified subagent sends as `<seat>/<name>`, local seats only, never urgent, 10 per 60 s per agent; a parked or held dm answers without the resend/urgent clause; replies to `<seat>/<name>` route into the subagent's note queue (§3); the tool is listed for the whole seat, but a verified main stamp is delivered as a plain seat dm and its ack ends with a one-line do-not-use-again correction (`subagentOnly`, intent-registry.js); behind wirescope the harness prompt's trailing `[wirescope:strip-tools mcp__clodex__dm]` line removes the tool from main-line requests altogether (task subagents carry their own system prompt and keep it), so the correction fires only on a seat not behind the proxy; an unverified stamp still answers `unknown tool`. The socket verb still refuses `dm` to a subagent.
+- **Subagent filter:** a subagent call is refused unless the intent's plugin row declares a `subagent` policy that allows it (`subagentAllows`, intent-registry.js); the browser policy lives in plugins/browser-pane/subagent.js. Everything else answers `not available to a subagent: <verb> — return and let the seat's main agent do it`; a core tool call answers `unknown tool` unless the tool carries `subagentOk` and the stamp verified, or is open to any caller (`context_status`) — today the lifted one is only `dm`: a verified subagent sends as `<seat>/<name>`, local seats only, never urgent, 10 per 60 s per agent; a parked or held dm answers without the resend/urgent clause; replies to `<seat>/<name>` route into the subagent's note queue (§3); the tool is listed for the whole seat, but a verified main stamp is delivered as a plain seat dm and its ack ends with a one-line do-not-use-again correction (`subagentOnly`, intent-registry.js); behind wirescope the harness prompt's trailing `[wirescope:strip-tools mcp__clodex__dm]` line removes the tool from main-line requests altogether (task subagents carry their own system prompt and keep it), so the correction fires only on a seat not behind the proxy; an unverified stamp still answers `unknown tool`. The socket verb still refuses `dm` to a subagent.
 - **Verb:** `clodex-send '<intent>' [more words…]` (args joined with spaces into one line) or `clodex-send -` (stdin, for a multi-line body). Forwards
   `CLODEX_AGENT_ID`, else `CODEX_THREAD_ID`, as `agentId` (Claude exports no
   agent-id env var as of 2.1.289), and `CLODEX_HOOK_IDENT` as `ident` (an `@<nonce>` value resolved
@@ -1022,7 +1022,7 @@ seats get a request/response channel whose reply is the caller's own tool result
   `clodex-send: identity stamp missing (hook not installed?)`). stdout carries
   the intent's reply; the verb's own lines (refusals, unauthorized, no socket, timeout)
   go to stderr as `clodex-send: <reason>`. Exit 0 ok, 1 error (the reply, or stderr `clodex-send: …`),
-  2 usage, 3 refused (stderr `clodex-send: …`), 4 no socket, 5 timeout. The client waits up to 500 s,
+  2 usage, 3 refused (the reply, or stderr `clodex-send: …`), 4 no socket, 5 timeout. The client waits up to 500 s,
   30 s past the registry's 470 s plugin-wait cap, so a plugin's longest wait answers
   inline and the server always times out first; `clodex-send --help` lists the seat's MCP
   tools from `run/<seat>/mcp-tools.json`.

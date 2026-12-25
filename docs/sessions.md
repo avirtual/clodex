@@ -210,8 +210,9 @@ that names one deliberately still wins for its seats, except `CLODEX_REMOTE_TOKE
 On a headless node those tokens and `CLAUDE_CODE_OAUTH_TOKEN` are not in `process.env` at all: `takeNodeSecrets`
 (node-secrets.js) removes them at start, and `withSeatLogin` adds the Claude login back for seats, terminal tabs
 and the voice engine. An exec command, a suite run, a plugin or git no longer sees it.
-With no scope vars set anywhere the merge reduces to exactly `{ ...base,
-TERM }`. GUI: Preferences ▸
+With no scope vars set anywhere the merge reduces to `{ ...base, TERM }`
+plus what Clodex always sets (`CLODEX_HOME`, `FORCE_HYPERLINK`, a UTF-8 charset
+fill). GUI: Preferences ▸
 Environment variables (global/workspace editor) + a per-session section in the
 New Session dialog; over the wire, `clodexctl create session --env KEY=VALUE`. The
 per-session env is also EDITABLE after create via the Edit Session dialog's
@@ -875,7 +876,7 @@ when the record was rewritten, the origin when the move never got that far.
 
 **Move to a peer** (`manager.moveToPeer(name, peerId, {farCwd})`, IPC
 `session:move-to-peer`) ships the SAME seat to another box. It refuses everything
-local Move refuses plus a codex or bash seat, a seat with no `sessionId`, an
+local Move refuses plus any seat that is not Claude, a seat with no `sessionId`, an
 unknown or un-upgraded peer, a peer whose hello lacks the `import` cap, and a
 missing transcript — all before the pty is touched. The transcript is composed as
 `<claude projects>/<slug of the seat's cwd>/<sessionId>.jsonl`, which is what the
@@ -929,8 +930,8 @@ is repaired.
 The UI half: right-click an agent row ▸ **Move to Peer…**, whose submenu lists
 the peers that are online, carry the `import` cap and are not behind on version —
 no eligible peer leaves the item present but disabled, so the feature is
-discoverable from a box that cannot yet use it. Codex rows do not get the item at
-all (the manager refuses them). Picking a peer opens the peer session dialog in
+discoverable from a box that cannot yet use it. Only Claude rows get the item
+(the manager refuses the others). Picking a peer opens the peer session dialog in
 MOVE mode: the name is locked to the travelling seat, the type row is hidden, the
 far cwd is prefilled and is the one editable field, and a note says what does not
 travel — transcript, memory, messages and reminders do; exec grants and
