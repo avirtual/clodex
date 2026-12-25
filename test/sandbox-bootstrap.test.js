@@ -297,7 +297,7 @@ function timed(fn) {
 test('status: a last.json turned into a FIFO reads as no record, within one second', async () => {
   const { sb } = bootBox();
   const dir = plantedSetupDir(sb);
-  execFileSync('mkfifo', [path.join(dir, 'last.json')], { timeout: 5000 });
+  execFileSync('mkfifo', [path.join(dir, 'last.json')], { timeout: 5000, killSignal: 'SIGKILL' });
   const r = await timed(() => sb.status());
   assert.strictEqual(r.out.bootstrap.setup, null);
   assert.ok(r.ms < 1000, `status with a FIFO took ${r.ms} ms`);
@@ -319,7 +319,7 @@ test('status and bootstrapLog: last.json and last.log linked to /dev/zero read a
 test('bootstrapLog: a FIFO reads as an empty log; a last.json over 1 MB reads as no record', async () => {
   const { sb } = bootBox();
   const dir = plantedSetupDir(sb);
-  execFileSync('mkfifo', [path.join(dir, 'last.log')], { timeout: 5000 });
+  execFileSync('mkfifo', [path.join(dir, 'last.log')], { timeout: 5000, killSignal: 'SIGKILL' });
   assert.deepStrictEqual(sb.bootstrapLog(), { text: '', truncated: false });
   fs.writeFileSync(path.join(dir, 'last.json'), `{"exit":0,"pad":"${'a'.repeat(1024 * 1024)}"}`);
   assert.strictEqual((await sb.status()).bootstrap.setup, null);

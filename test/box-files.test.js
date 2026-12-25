@@ -20,7 +20,7 @@ function box() {
   return { dir, root, victim };
 }
 
-function mkfifo(p) { execFileSync('mkfifo', [p], { timeout: 5000 }); }
+function mkfifo(p) { execFileSync('mkfifo', [p], { timeout: 5000, killSignal: 'SIGKILL' }); }
 
 function timed(fn) {
   const t0 = Date.now();
