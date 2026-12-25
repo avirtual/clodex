@@ -379,7 +379,7 @@ test('sys-deps apt: a python3 that cannot make a venv still reaches the need-sud
   });
   const block = extractRange(/^step sys-deps$/, /^fi$/);
   const program = [
-    'set -uo pipefail', `IS_MAC=${isMac}`, 'WIRESCOPE_OFF=0', 'SUDO=""',
+    'set -uo pipefail', 'IS_MAC=0', 'WIRESCOPE_OFF=0', 'SUDO=""',
     'step() { echo "::step $1"; }', 'ok() { echo "::ok $1"; }', 'log() { echo "$*" >&2; }',
     'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
     'need_sudo() { echo "::need-sudo $1"; shift; for c in "$@"; do echo "::sudo-cmd $c"; done; exit 42; }',
@@ -404,7 +404,7 @@ exit 0`,
   });
   const block = extractRange(/^step sys-deps$/, /^fi$/);
   const program = [
-    'set -uo pipefail', `IS_MAC=${isMac}`, 'WIRESCOPE_OFF=0', 'SUDO=""',
+    'set -uo pipefail', 'IS_MAC=0', 'WIRESCOPE_OFF=0', 'SUDO=""',
     'step() { echo "::step $1"; }', 'ok() { echo "::ok $1"; }', 'log() { echo "$*" >&2; }',
     'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
     'need_sudo() { echo "::need-sudo $1"; shift; for c in "$@"; do echo "::sudo-cmd $c"; done; exit 42; }',
