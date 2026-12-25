@@ -27,6 +27,7 @@ blocks a release.
 
 - clodexctl: an ssh deploy no longer passes the Claude login to the installer's child processes, and a failed aws call no longer prints the deploy script.
 - Peers: a large backlog of messages waiting for another machine is now delivered in parts instead of being lost.
+- Helm nodes: replacing the Claude login now restarts the pod, so the node uses the new login at once instead of keeping the old one until its next restart.
 
 ## 5.285.0 — 2026-12-24
 
