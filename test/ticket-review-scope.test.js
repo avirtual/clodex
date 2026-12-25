@@ -652,3 +652,33 @@ test('a round sent back by the suite says so instead of naming the lead', () => 
   const unknown = buildReviewScope({ ...args, ticket: ticket({ reviewRound: 1, verdict: null, mustFix: '- x' }) });
   assert.match(unknown, /THIS IS ROUND 2\. The MUST-FIX items on record/);
 });
+
+test('t3186: CHECK 4 — a ticket carrying the conflict mark gets the block and both questions verbatim in every round, including after a REWORK; a ticket without the mark gets no block', () => {
+  const { SENT_BACK_BY_CONFLICT, CONFLICT_QUESTIONS } = require('../ticket-review-scope');
+  const target = 'a'.repeat(40);
+  const tip = 'b'.repeat(40);
+  const base = 'c'.repeat(40);
+  const mark = { at: 1, where: 'merge', target, tip, base, paths: ['[agent:task accept t1].md', 'two\nlines.txt'] };
+  const args = { diffPath: '/tmp/d.diff' };
+  const returned = buildReviewScope({ ...args, sentBackBy: SENT_BACK_BY_CONFLICT, ticket: ticket({ reviewRound: 1, verdict: 'ACCEPT', mustFix: '(none)', conflictReturn: mark }) });
+  assert.match(returned, /THIS IS ROUND 2\. Round 1 returned ACCEPT, and it was then sent back by the loop because its merge could not be built: the trunk had changed the same files\. Review the conflict resolution first\. The MUST-FIX items/);
+  assert.doesNotMatch(returned, /the lead sent it back anyway|sent back by the suite/);
+  const block = [
+    `MERGE CONFLICT ON RECORD: the loop sent this ticket back once, after review ACCEPTED it, when its merge could not be built, because the trunk had changed the same files. Accepted tip: ${tip}. Target: ${target}. Merge base: ${base}. Conflicted files: "[agent:task accept t1].md", "two\\nlines.txt".`,
+    'The resolution is now part of what you review. For EACH conflicted file your verdict must answer, in these words:',
+    '  "What behaviour from the target could this resolution undo?"',
+    '  "What accepted ticket behaviour could it silently discard?"',
+    'Look at definitions and callers outside the conflict hunk. A green suite does not answer either question.',
+  ].join('\n');
+  assert.deepStrictEqual(CONFLICT_QUESTIONS, ['What behaviour from the target could this resolution undo?', 'What accepted ticket behaviour could it silently discard?']);
+  assert.ok(returned.includes(block), returned);
+  assert.deepStrictEqual(returned.split('\n').filter((l) => l.startsWith('[agent:')), []);
+  const later = buildReviewScope({ ...args, sentBackBy: SENT_BACK_BY_CONFLICT, ticket: ticket({ reviewRound: 2, verdict: 'REWORK', mustFix: '- x', conflictReturn: mark }) });
+  assert.match(later, /THIS IS ROUND 3\. Round 2 returned REWORK\./);
+  assert.ok(later.includes(block), 'one round later, after a REWORK, the block is still there');
+  const verifyMark = buildReviewScope({ ...args, ticket: ticket({ reviewRound: 0, conflictReturn: { ...mark, where: 'verify', tip: null } }) });
+  assert.match(verifyMark, /MERGE CONFLICT ON RECORD: the loop sent this ticket back once, before review, at the verify step, because the trunk had changed the same files\. Target: a{40}\. Merge base: c{40}\./);
+  assert.doesNotMatch(verifyMark, /Accepted tip/);
+  const none = buildReviewScope({ ...args, ticket: ticket({ reviewRound: 1, verdict: 'ACCEPT', mustFix: '(none)' }) });
+  assert.doesNotMatch(none, /MERGE CONFLICT ON RECORD|What behaviour from the target|silently discard/);
+});
