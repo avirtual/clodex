@@ -598,6 +598,7 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
     const k = document.createElement('span');
     k.className = 'team-role-key';
     k.textContent = summary.key;
+    k.title = summary.key;
     head.appendChild(k);
 
     const note = document.createElement('span');

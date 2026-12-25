@@ -117,6 +117,12 @@ test('t894: the editor body does not repeat what the summary line one row above 
     'and its rule must go with it rather than linger as dead CSS');
 });
 
+test('a long role key is the part of the summary line that is cut, with the full key on hover', () => {
+  assert.match(css, /^\.team-role-summary \.team-role-key \{ flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}$/m);
+  assert.match(css, /^\.team-role-note \{ flex: 1 1 0; min-width: 0; /m);
+  assert.match(popover, /k\.textContent = summary\.key;\n\s*k\.title = summary\.key;/);
+});
+
 test('t894: the selected dispatch segment uses the selection treatment, not the accent slab', () => {
   const checked = rules(/^\.team-role-segment:has\(input:checked\)$/);
   assert.strictEqual(checked.length, 1, 'ENTER: found the checked-segment rule');
