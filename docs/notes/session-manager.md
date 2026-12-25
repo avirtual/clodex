@@ -118,3 +118,7 @@ Every type's name goes into `_creating` before the first await and leaves it onl
 ## ctxWatcher
 
 The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanupSeat` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
+
+## mayHaveArrived
+
+`sent` is peer-client's `req.writableFinished`: false on a refused connect, true when the socket was destroyed after the body was flushed. A timeout counts for a plain dm or ticket message whether or not it was sent, since the peer client raises the same error for both.

@@ -10,6 +10,8 @@ const { parseWithRegistry } = require('../intent-registry');
 const { mk } = require('./lib/session-fixtures');
 const { captureDeliverDm } = require('./lib/deliver-dm');
 
+const { dmRefusalOutcome } = require('../dm-store');
+
 const QUIET = { info() {}, warn() {}, error() {}, debug() {} };
 const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
 
@@ -62,7 +64,7 @@ test('a dm the peer took before the timeout reads "may have arrived", and the re
   await r.send('r7');
   assert.deepStrictEqual(r.delivered, [{ to: 'alpha', from: 'bob@laptop', body: 'hi' }]);
   assert.deepStrictEqual(r.notices, [
-    '[agent:dm] no answer from box in 5 seconds — your dm to alpha@box may have arrived. Repeating it with the same reference within 10 minutes is safe: `[agent:dm alpha@box urgent ref:r7] <message>`. (ref r7)',
+    '[agent:dm] no answer from box in 5 seconds — your dm to alpha@box may have arrived. Repeating it with the same reference within 10 minutes of the first send is safe while that machine keeps running: `[agent:dm alpha@box urgent ref:r7] <message>`. (ref r7)',
   ]);
   assert.deepStrictEqual(r.outcomes, [['d1', 'unknown']]);
 
@@ -82,8 +84,46 @@ test('a timeout on a peer older than ref dedupe does not call a repeat safe', as
   ]);
 });
 
-test('a task envelope that times out keeps the not-delivered wording', async (t) => {
+test('a task envelope that times out after it was sent may have arrived, with no dm head', async (t) => {
   const r = await rig(t, { version: '5.291.0' });
   await r.send('r9', { task: { kind: 'done', id: 't1' } });
-  assert.deepStrictEqual(r.notices, ['[agent:dm] NOT delivered to alpha@box: timeout (ref r9)']);
+  assert.deepStrictEqual(r.notices, ['[agent:dm] no answer from box in 5 seconds — your task report to alpha@box may have arrived. (ref r9)']);
+});
+
+function notify(resp, item) {
+  const sender = mk({ log: QUIET });
+  const notices = [];
+  sender._injectText = (_s, text) => notices.push(text);
+  sender._sendFederatedDm({ hello: { version: '5.291.0' }, dm: (_m, cb) => cb(resp) }, 'box', { to: 'alpha', from: 'bob', body: 'hi', target: 'alpha@box', ref: 'r1', ...item }, () => ({ name: 'bob' }));
+  return notices;
+}
+
+test('a failure before the body was sent keeps the not-delivered wording', () => {
+  assert.deepStrictEqual(notify({ ok: false, error: 'read ECONNRESET' }, {}), ['[agent:dm] NOT delivered to alpha@box: read ECONNRESET (ref r1)']);
+  assert.deepStrictEqual(notify({ ok: false, error: 'timeout' }, { task: { kind: 'done', id: 't1' } }), ['[agent:dm] NOT delivered to alpha@box: timeout (ref r1)']);
+});
+
+test('a ticket message that may have arrived carries no dm to retype', async (t) => {
+  const r = await rig(t, { version: '5.291.0' });
+  await r.send('r10', { ticketMessage: true });
+  assert.deepStrictEqual(r.notices, ['[agent:dm] no answer from box in 5 seconds — the ticket message to alpha@box may have arrived. (ref r10)']);
+});
+
+test('the ticket flag reaches the federated notice through _gatedDeliver, sent now or held', () => {
+  for (const online of [true, false]) {
+    const sender = mk({ log: QUIET, getPeerManager: () => ({ statuses: () => [{ id: 'p', label: 'box', online, caps: ['dm'] }], get: () => ({}) }) });
+    const items = [];
+    sender._broadcast = () => {};
+    sender._armPeerHeldSweep = () => {};
+    sender._sendFederatedDm = (_c, _o, item) => items.push(item);
+    sender._gatedDeliver('alpha@box', 'lead', 'spec', false, '', null, { ticketMessage: true });
+    const item = online ? items[0] : sender._peerHeld.get('p')[0];
+    assert.strictEqual(item.ticketMessage, true, `online=${online}`);
+  }
+});
+
+test('each cut after the body was sent is stored as unknown, like its notice', () => {
+  for (const error of ['socket hang up', 'read ECONNRESET', 'response cut short']) {
+    assert.strictEqual(dmRefusalOutcome(error), 'unknown', error);
+  }
 });

@@ -39,7 +39,7 @@ function ticketHintOf(text) {
 }
 
 const REFUSAL_CODES = [
-  [/timed? ?out|timeout|no response|ECONN|EHOST|ENOTFOUND|EPIPE|socket hang up|not reachable/i, null],
+  [/timed? ?out|timeout|no response|ECONN|EHOST|ENOTFOUND|EPIPE|socket hang up|cut short|not reachable/i, null],
   [/no such agent|no local agent/i, 'no-such-agent'],
   [/operator client/i, 'operator-client-only'],
   [/too large/i, 'too-large'],

@@ -8106,7 +8106,7 @@ function createTicketMethods(deps, shared) {
           try { this._armSpecConfirm(seat, ticket.id, disposition, null, why); }
           catch (e) { log.error('intent', `spec latch arm failed for ${seat} on ${ticket.id}: ${e.message}`); }
           finally { if (onWrite) { try { onWrite(disposition, seat); } catch {} } }
-        });
+        }, { ticketMessage: true });
       if (!r || r.error) return { undelivered: true };
       if (r.parked) return { parked: r.parked, reason: r.reason || null };
       if (r.held) return { held: true, reason: r.held };
@@ -8562,7 +8562,7 @@ function createTicketMethods(deps, shared) {
               { label: u.label, reason: u.reason, from: u.from, ...(u.carried && disposition === 'injected' ? { carried: true } : {}) }, why);
           } catch (e) { log.error('intent', `redirect latch arm failed for ${seatName} on ${ticket.id}: ${e.message}`); }
           finally { if (onWrite) { try { onWrite(disposition); } catch {} } }
-        });
+        }, { ticketMessage: true });
       if (!r || r.error) return { undelivered: true };
       if (r.parked) return { parked: r.parked, reason: r.reason || null };
       if (r.held) return { held: true, reason: r.held };
@@ -11650,7 +11650,7 @@ function createTicketMethods(deps, shared) {
           : this._gatedDeliver(seat, 'ticket-loop', this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }), true,
             `[ticket ${ticket.id} rejected] close with ${ticketCloseVerb(ticket.id)}`,
             (disposition, why) => this._armSpecConfirm(seat, ticket.id, disposition,
-              { label: 'rejected', reason, from: 'ticket-loop' }, why));
+              { label: 'rejected', reason, from: 'ticket-loop' }, why), { ticketMessage: true });
         const replaced = this._seatReplacedClause(rework);
         this._reconcileTickets(team);
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: ticket.assignee || rework.seat, body: `ticket ${ticket.id} rejected: ${cause}${replaced}` });
@@ -11726,7 +11726,7 @@ function createTicketMethods(deps, shared) {
             parkCarry = null;
             armed = this._armSpecConfirm(seat, ticket.id, disposition, carried, why) || null;
           },
-          { rebody: (disposition) => {
+          { ticketMessage: true, rebody: (disposition) => {
             if (disposition === 'parked') {
               const live = this.sessions.get(seat);
               parkCarry = live ? this._redirectCarry(seat, ticket.id, live._specUnconfirmed, redirect) : null;
@@ -11783,7 +11783,7 @@ function createTicketMethods(deps, shared) {
           + 'Nothing was torn down — your worktree, your branch and this seat are exactly as they were. '
           + 'The ticket was NOT rejected.';
         this._gatedDeliver(seat, 'ticket-loop', body, true,
-          `[ticket ${ticketId} HELD] close with ${ticketCloseVerb(ticketId)}`);
+          `[ticket ${ticketId} HELD] close with ${ticketCloseVerb(ticketId)}`, null, { ticketMessage: true });
       } catch (e) {
         log.error('ticket', `hold notice for ${ticketId} did not reach the hand: ${e.message}`);
       }
@@ -13359,7 +13359,7 @@ function createTicketMethods(deps, shared) {
         this._gatedDeliver(seat, session.name, this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }), true,
           `[ticket ${ticket.id} rejected] close with ${ticketCloseVerb(ticket.id)}`,
           (disposition, why) => this._armSpecConfirm(seat, ticket.id, disposition,
-            { label: 'rejected', reason, from: session.name }, why));
+            { label: 'rejected', reason, from: session.name }, why), { ticketMessage: true });
       }
       const replaced = this._seatReplacedClause(rework);
       if (rework.seat && rework.seat !== team.lead) this._armLoopWatch(team, ticket, 'rework delivered', rework.seat);
@@ -13483,7 +13483,7 @@ function createTicketMethods(deps, shared) {
       const suiteStopped = underTest ? ` — ${candidateStoppedText}` : stoppedRun ? ' — its running verify suite was stopped' : '';
       this._restampMergesAhead();
       const seat = ticketStarted(ticket) && !ticket.parked && !underTest ? this._ticketAssigneeSeat(team, ticket) : null;
-      if (seat && seat !== team.lead) this._gatedDeliver(seat, session.name, `[ticket ${ticket.id} cancelled] ${reason || 'cancelled by the lead — stop work on it'}`, false, `[ticket ${ticket.id} cancelled]`);
+      if (seat && seat !== team.lead) this._gatedDeliver(seat, session.name, `[ticket ${ticket.id} cancelled] ${reason || 'cancelled by the lead — stop work on it'}`, false, `[ticket ${ticket.id} cancelled]`, null, { ticketMessage: true });
       this._reconcileTickets(team);
       const adv = {};
       const next = seat ? this._advanceSeat(team, seat, ticket, adv) : null;

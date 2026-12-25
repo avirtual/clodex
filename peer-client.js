@@ -1169,7 +1169,7 @@ class PeerConnection {
         const { duplicate, ...first } = resp;
         return cb(first);
       }
-      cb(err ? { ok: false, error: err.message } : resp || { ok: false, error: 'no response' });
+      cb(err ? { ok: false, error: err.message, ...(err.bodySent ? { sent: true } : {}) } : resp || { ok: false, error: 'no response' });
     }, retrySafe);
   }
 
@@ -1290,6 +1290,7 @@ class PeerConnection {
       const torndown = this._stopped || ![this._reqAgent, this._suiteAgent, this._deskAgent, this._retryAgent].includes(agent);
       const retrying = first && !torndown && typeof again === 'function' && !responded
         && req.reusedSocket === true && !!e && STALE_SOCKET_CODES.has(e.code);
+      if (e && req.writableFinished) e.bodySent = true;
       if (retrying) settled = true;
       else done(e);
       if (!first || torndown || (e && e.message === 'response too large')) return;

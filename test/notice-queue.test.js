@@ -667,3 +667,11 @@ test('a RESUMED seat with no team gets only the version notice', async () => {
   await h.spawn('boss');
   assert.deepStrictEqual(h.enqueued.map((e) => e.text), [versionNoticeFor('5.143.0', '5.144.0')]);
 });
+
+test('the depth cap keeps a waiting upgrade note and drops the oldest other notice', () => {
+  const root = tmp();
+  enqueueNotice(root, 'a', versionNoticeFor('1.0.0', '1.1.0'));
+  for (let i = 0; i < NOTICE_MAX_DEPTH; i++) enqueueNotice(root, 'a', `n${i}`);
+  assert.deepStrictEqual(parseNotices(root, 'a').map((n) => n.text),
+    [versionNoticeFor('1.0.0', '1.1.0'), ...Array.from({ length: NOTICE_MAX_DEPTH - 1 }, (_, i) => `n${i + 1}`)]);
+});

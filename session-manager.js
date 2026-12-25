@@ -9,6 +9,12 @@ const PEER_HELD_TTL_MS = 10 * 60 * 1000;
 const PEER_HELD_SWEEP_MS = 60 * 1000;
 const PEER_HELD_CAP = 20;
 const DM_REF_TTL_MS = 10 * 60 * 1000;
+const CUT_AFTER_SEND_ERRORS = new Set(['socket hang up', 'read ECONNRESET', 'response cut short']);
+function mayHaveArrived(resp, item) {
+  if (!resp) return false;
+  if (resp.error === 'timeout') return !item.task || resp.sent === true;
+  return resp.sent === true && CUT_AFTER_SEND_ERRORS.has(resp.error);
+}
 const DM_REF_CAP = 500;
 
 const REBOOT_MIN_INTERVAL = 5 * 60 * 1000;
@@ -10620,7 +10626,7 @@ function createSessionManager(deps) {
       const at = typeof targetName === 'string' ? targetName.indexOf('@') : -1;
       if (at > 0 && AGENT_NAME_RE.test(targetName.slice(0, at)) && AGENT_NAME_RE.test(targetName.slice(at + 1))) {
         const r = this._sendToFederatedTarget(senderTag, targetName, body, urgent === true,
-          { session: this.sessions.get(senderTag) || null });
+          { session: this.sessions.get(senderTag) || null, ticketMessage: !!(opts && opts.ticketMessage) });
         if (!r.error && typeof onWrite === 'function') { try { onWrite('queued', 'federated'); } catch {} }
         return r;
       }
@@ -11007,7 +11013,7 @@ function createSessionManager(deps) {
         { ref: intent.ref, onBounce: bounce, session, dmId });
     }
 
-    _sendToFederatedTarget(senderName, target, body, urgent, { ref: givenRef, onBounce, session = null, task = null, dmId = null } = {}) {
+    _sendToFederatedTarget(senderName, target, body, urgent, { ref: givenRef, onBounce, session = null, task = null, dmId = null, ticketMessage = false } = {}) {
       const at = target.indexOf('@');
       const name = target.slice(0, at);
       const origin = target.slice(at + 1);
@@ -11031,6 +11037,7 @@ function createSessionManager(deps) {
             target, origin, sessionName: session && session.name, ref,
             ...(task ? { task } : {}),
             ...(dmId ? { dmId } : {}),
+            ...(ticketMessage ? { ticketMessage } : {}),
           });
           this._dmOutcome(dmId, 'held');
           this._armPeerHeldSweep();
@@ -11042,7 +11049,7 @@ function createSessionManager(deps) {
         const conn = getPeerManager().get(match.id);
         if (!conn) return fail(`peer '${origin}' is not reachable right now.`);
         this._sendFederatedDm(conn, origin,
-          { to: name, from: senderName, body, urgent, target, ref, ...(task ? { task } : {}), ...(dmId ? { dmId } : {}) },
+          { to: name, from: senderName, body, urgent, target, ref, ...(task ? { task } : {}), ...(dmId ? { dmId } : {}), ...(ticketMessage ? { ticketMessage } : {}) },
           () => session);
         this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} [${ref}]: ${body}` });
         return { queued: true, ref };
@@ -11091,12 +11098,20 @@ function createSessionManager(deps) {
         } else if (resp && resp.ok && resp.delivered) {
         } else if (resp && resp.ok && resp.parked) {
           notify(`[agent:dm] parked on ${origin} for ${item.to} — ${parkedWaitingClause(resp.waiting, item.to)}. If it can't wait, resend as \`[agent:dm ${item.target} urgent] <message>\`.${tag}`);
-        } else if (resp && resp.error === 'timeout' && !item.task) {
-          const unanswered = `[agent:dm] no answer from ${origin} in ${REQUEST_TIMEOUT_MS / 1000} seconds — your dm to ${item.target} may have arrived.`;
-          if (conn.hello && !peerDedupsDmRef(conn.hello.version)) {
+        } else if (mayHaveArrived(resp, item)) {
+          const lead = resp.error === 'timeout'
+            ? `no answer from ${origin} in ${REQUEST_TIMEOUT_MS / 1000} seconds`
+            : `the connection to ${origin} was cut after the message was sent (${resp.error})`;
+          const what = item.task
+            ? (item.task.kind === 'sandbox' ? `your sandbox ${item.task.verb} request` : 'your task report')
+            : item.ticketMessage ? 'the ticket message' : 'your dm';
+          const unanswered = `[agent:dm] ${lead} — ${what} to ${item.target} may have arrived.`;
+          if (item.task || item.ticketMessage || !item.ref) {
+            notify(`${unanswered}${tag}`);
+          } else if (conn.hello && !peerDedupsDmRef(conn.hello.version)) {
             notify(`${unanswered} Its Clodex does not remove repeats, so sending it again can deliver it twice.${tag}`);
           } else {
-            notify(`${unanswered} Repeating it with the same reference within ${DM_REF_TTL_MS / 60000} minutes is safe: \`[agent:dm ${item.target}${item.urgent ? ' urgent' : ''} ref:${item.ref}] <message>\`.${tag}`);
+            notify(`${unanswered} Repeating it with the same reference within ${DM_REF_TTL_MS / 60000} minutes of the first send is safe while that machine keeps running: \`[agent:dm ${item.target}${item.urgent ? ' urgent' : ''} ref:${item.ref}] <message>\`.${tag}`);
           }
         } else {
           const why = (resp && resp.error) || 'delivery failed';
