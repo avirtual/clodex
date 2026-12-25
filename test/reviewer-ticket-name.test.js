@@ -305,8 +305,8 @@ test('the scoped name does not disturb the rest of the reservation', () => {
 
   // Whole-object, per CLAUDE.md: a field-by-field match reads around a seed the
   // rename dropped, and losing reviewFor would make review-done reject the seat.
+  assert.deepStrictEqual(rec, {
     name: 'team-reviewer-1-r1', ephemeral: true, reviewFor: 'lead', reviewTicket: 't1', reviewRound: 1, reviewReworkRound: 0, reviewHead: null,
-    name: 'team-reviewer-1-r1', ephemeral: true, reviewFor: 'lead', reviewTicket: 't1',
     wireLabel: 'team.t1.review-r1',
     // t673: which template reviewed, so the review cost row can name the arm of
     // the A/B this round belongs to. Written even when it is the default — the
