@@ -476,6 +476,8 @@ const HOLD_RECOVERY = {
     + `Once the cause is cleared, ${ticketCloseVerb(id)} <your report> re-runs the checks from here.`,
   box: (id, why) => `No box result decided this verify, and ${why ? `${why}, so the home suite could not decide` : 'fallback:hold kept the home suite from running'}. `
     + `Once the runner can decide, [agent:task verify ${id}] tries the box again.`,
+  lead: (id) => `The hand has NOT been told: this conflict is yours to read. `
+    + `Decide from the files the hold's evidence names; the one verb that returns it to its hand is [agent:task reject ${id}] <must-fixes>.`,
 };
 const BOX_HOLD_NEXT = {
   transient: (id) => `Try again with [agent:task verify ${id}] once the runner is back.`,
@@ -10240,10 +10242,19 @@ function createTicketMethods(deps, shared) {
           const decision = await this._conflictReturnDecision(team, this._loadTicket(team, ticketId) || ticket, { where: 'verify', targetSha, branchTip });
           if (!current(this._loadTicket(team, ticketId))) return;
           if (!decision.back) {
-            fail('verify: merge-check', `${branch} does not merge cleanly into ${target} at ${targetSha || 'its tip'} — conflicting: ${quotedPaths(mc.conflicted)}.\n`
-              + `${this._conflictEscalationLines(decision).join('\n') || `Not returned to the hand by itself (${defuseSenderLines(String(decision.why))}).`}\n`
-              + `To send it back to the hand: [agent:task reject ${ticketId}] <must-fixes>.`,
-              'ran mergeCheck(target, branch); no suite, no reviewer, no reject', 'hand');
+            const evidence = `${branch} does not merge cleanly into ${target} at ${targetSha || 'its tip'} — conflicting: ${quotedPaths(mc.conflicted)}.\n`
+              + `${this._conflictEscalationLines(decision).join('\n') || `Not returned to the hand by itself (${defuseSenderLines(String(decision.why))}).`}`;
+            const prior = ticket.conflictHeld;
+            if (prior && prior.target === (targetSha || null) && prior.tip === (branchTip || null)) {
+              held = true;
+              this._stampVerifyPhase(team, ticketId, null);
+              this._stampVerifyHold(team, ticketId, { step: 'verify: merge-check', at: Date.now(), evidence, recovery: 'lead' });
+              this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: same merge conflict as the hold escalated at ${isoTime(prior.at)} — held again, not escalated twice` });
+              log.info('ticket', `ticket ${ticketId} verify: the conflict of ${sha12(branchTip)} against ${sha12(targetSha)} holds it again; its escalation at ${isoTime(prior.at)} stands`);
+              return;
+            }
+            fail('verify: merge-check', evidence, 'ran mergeCheck(target, branch); no suite, no reviewer, no reject', 'lead');
+            this._stampConflictHeld(team, ticketId, { target: targetSha || null, tip: branchTip || null, at: Date.now() });
             return;
           }
           this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: merge conflict — rejected` });
@@ -12413,6 +12424,18 @@ function createTicketMethods(deps, shared) {
       }
     },
 
+    _stampConflictHeld(team, ticketId, held) {
+      try {
+        const tickets = ticketsStore.load(team.root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        if (!rec) return;
+        rec.conflictHeld = held;
+        ticketsStore.save(team.root, tickets);
+      } catch (e) {
+        log.error('ticket', `conflict hold stamp for ${ticketId} failed: ${e.message}`);
+      }
+    },
+
     async _slowTestsOwned(team, ticket, names, preMergeBase) {
       const wanted = (names || []).map((n) => String(n)).filter(Boolean);
       if (!wanted.length) return [];
@@ -13316,7 +13339,7 @@ function createTicketMethods(deps, shared) {
       // Reopening ends the loop's hold as accept does: a stale step would let a late verdict land on a ticket the lead sent back.
       delete ticket.loopStep;
       // A reopened ticket owes no check to the verify stamp; a surviving stamp alarms about an escalation on a ticket being worked.
-      delete ticket.verifyHold; delete ticket.boxHoldReason; delete ticket.boxRetry; delete ticket.homeBypass;
+      delete ticket.verifyHold; delete ticket.boxHoldReason; delete ticket.boxRetry; delete ticket.homeBypass; delete ticket.conflictHeld;
       delete ticket.mergedNudgedAt;
       delete ticket.escalationUndelivered;
       delete ticket.mergeError; delete ticket.mergeHold;

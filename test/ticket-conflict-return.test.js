@@ -96,9 +96,33 @@ test('t3186: CHECK 1c — the mark survives the lead\'s task reject (open and do
   assert.deepStrictEqual(fresh.conflictReturn, mark, 'a fresh store instance reads the same mark');
 });
 
-test('t3186: CHECK 1d, 1e — a pre-review conflict return writes the mark with no accepted tip; a second pre-review conflict escalates with the files and the reject verb, no reject, no suite, no reviewer', async () => {
+const handGot = (f) => f.gated.filter((g) => g.target === 'team-hand').map((g) => g.body);
+const RECLOSE_RE = /task done t1|close the ticket again/;
+const reclose = async (f) => {
+  const loops = [];
+  const run = f.m._runTicketLoop;
+  f.m._runTicketLoop = function (...args) { const r = run.apply(this, args); loops.push(r); return r; };
+  try {
+    await f.m._taskDone(f.seat('team-hand'), f.team, { type: 'task', sub: 'done', id: 't1', who: null, body: 'closed again' }, () => {});
+    await Promise.all(loops);
+  } finally { f.m._runTicketLoop = run; }
+  await new Promise((r) => setImmediate(r));
+};
+const leadHeld = (f, held, target, tip) => {
+  assert.deepStrictEqual([held.state, held.verifyHold && held.verifyHold.step, held.verifyHold && held.verifyHold.recovery, { ...held.conflictHeld, at: typeof (held.conflictHeld || {}).at }],
+    ['done', 'verify: merge-check', 'lead', { target, tip, at: 'number' }]);
+  const body = f.esc()[f.esc().length - 1].body;
+  assert.match(body, /RECOVERY: The hand has NOT been told[^\n]*\[agent:task reject t1\] <must-fixes>\./);
+  assert.doesNotMatch(body, RECLOSE_RE);
+  assert.strictEqual((body.match(/\[agent:task reject t1\]/g) || []).length, 1, body);
+  assert.match(body, /no suite, no reviewer, no reject/);
+  assert.doesNotMatch(body, /To run this step again/);
+  return body;
+};
+
+test('t3186: CHECK 1d, 1e — a pre-review conflict return writes the mark with no accepted tip and tells the hand; a second pre-review conflict holds the ticket for the lead alone: the hand hears nothing, the escalation names the files and the reject verb once and never says to re-close', async () => {
   const repo = loop.mkRepo();
-  commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
+  const tip = commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
   const target = commitOnBranch(repo.dir, 'master', 'base.txt', 'the master version\n');
   const f = loop.mkLoop({ repo, suite: 'flaky' });
   const close = () => f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
@@ -109,17 +133,66 @@ test('t3186: CHECK 1d, 1e — a pre-review conflict return writes the mark with 
   assert.deepStrictEqual([t.state, t.reworkRound, t.sentBackBy, f.esc().length, f.created.length, loop.runCount(repo)], ['open', 1, undefined, 0, 0, 0]);
   assert.deepStrictEqual({ ...t.conflictReturn, at: typeof t.conflictReturn.at }, { at: 'number', where: 'verify', target, tip: null, base: repo.baseSha, paths: ['base.txt'] });
   assert.deepStrictEqual((t.events || []).filter((e) => e.kind === 'reject').map((e) => e.cause), ['merge conflict']);
+  const told = handGot(f);
+  assert.match(told.join('\n'), /^\[ticket t1 rejected\]/m);
 
   close();
   await f.m._runTicketLoop(f.team, 't1');
   await new Promise((r) => setImmediate(r));
   const held = f.one();
-  assert.deepStrictEqual([held.state, held.reworkRound, f.esc().length, f.created.length, loop.runCount(repo), held.verifyHold && held.verifyHold.step, held.verifyHold && held.verifyHold.recovery],
-    ['done', 1, 1, 0, 0, 'verify: merge-check', 'hand']);
-  const body = f.esc()[0].body;
-  assert.match(body, /verify: merge-check[\s\S]*conflicting: "base\.txt"\.\n.*The one automatic return this ticket gets was used at \S+, at its verify step \(target \w{12}; conflicted then: "base\.txt"\)\.\n.*To send it back to the hand: \[agent:task reject t1\] <must-fixes>\./);
-  assert.match(body, /no suite, no reviewer, no reject/);
+  assert.deepStrictEqual([held.reworkRound, f.esc().length, f.created.length, loop.runCount(repo)], [1, 1, 0, 0]);
+  const body = leadHeld(f, held, target, tip);
+  assert.match(body, /verify: merge-check[\s\S]*conflicting: "base\.txt"\.\n.*The one automatic return this ticket gets was used at \S+, at its verify step \(target \w{12}; conflicted then: "base\.txt"\)\.\n/);
   assert.deepStrictEqual(held.conflictReturn, t.conflictReturn);
+  assert.deepStrictEqual(handGot(f), told);
+});
+
+test('t3186: a conflict at verify that is not a plain content conflict holds the ticket for the lead with each path\'s kind, and the hand hears nothing', async () => {
+  const repo = loop.mkRepo();
+  const tip = commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
+  git(repo.dir, ['checkout', '-q', 'master']);
+  git(repo.dir, ['rm', '-q', 'base.txt']);
+  git(repo.dir, ['commit', '-q', '-m', 'drop base']);
+  const target = git(repo.dir, ['rev-parse', 'HEAD']);
+  const f = loop.mkLoop({ repo, suite: 'flaky' });
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+  await f.m._runTicketLoop(f.team, 't1');
+  await new Promise((r) => setImmediate(r));
+  const held = f.one();
+  const body = leadHeld(f, held, target, tip);
+  assert.match(body, /not a plain content conflict\. Per path: "base\.txt" — modify\/delete\./);
+  assert.deepStrictEqual([held.conflictReturn, held.reworkRound, f.created.length, loop.runCount(repo), handGot(f)], [undefined, undefined, 0, 0, []]);
+});
+
+test('t3186: the hand\'s re-close of a ticket held for the lead re-runs the check; the same conflict holds it again without a second escalation, a moved tip escalates anew; the lead\'s reject clears the hold, reaches the hand and keeps the mark', async () => {
+  const repo = loop.mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
+  const target = commitOnBranch(repo.dir, 'master', 'base.txt', 'the master version\n');
+  const used = { at: 1766600000000, where: 'merge', target: 'f'.repeat(40), tip: 'e'.repeat(40), base: repo.baseSha, paths: ['base.txt'] };
+  const f = loop.mkLoop({ repo, suite: 'flaky' });
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand', conflictReturn: used }]);
+  await f.m._runTicketLoop(f.team, 't1');
+  await new Promise((r) => setImmediate(r));
+  const first = f.one();
+  assert.deepStrictEqual([first.verifyHold && first.verifyHold.recovery, f.esc().length, handGot(f)], ['lead', 1, []]);
+  const heldAt = first.conflictHeld;
+
+  await reclose(f);
+  const again = f.one();
+  assert.deepStrictEqual([again.state, again.verifyHold && again.verifyHold.step, again.verifyHold && again.verifyHold.recovery, again.conflictHeld, f.esc().length, f.created.length, handGot(f)],
+    ['done', 'verify: merge-check', 'lead', heldAt, 1, 0, []]);
+  assert.ok(f.broadcasts.some((b) => /same merge conflict as the hold escalated at \S+ — held again, not escalated twice/.test(b.msg && b.msg.body)), 'the traffic row says why nothing new was sent');
+
+  const moved = commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version, moved\n');
+  await reclose(f);
+  const second = f.one();
+  assert.deepStrictEqual([second.verifyHold && second.verifyHold.recovery, second.conflictHeld && second.conflictHeld.tip, f.esc().length, handGot(f)], ['lead', moved, 2, []]);
+
+  const said = [];
+  await f.m._taskReject(f.seat('lead'), f.team, { type: 'task', sub: 'reject', id: 't1', body: 'resolve base.txt against master' }, (s) => said.push(s), (s) => said.push(s));
+  const after = f.one();
+  assert.deepStrictEqual([after.state, after.verifyHold, after.conflictHeld, after.reworkRound, after.conflictReturn], ['open', undefined, undefined, 1, used]);
+  assert.match(handGot(f).join('\n'), /^\[ticket t1 rejected\][\s\S]*resolve base\.txt against master/m);
 });
 
 test('t3186: CHECK 1d — a mark written at verify makes a later conflict at the merge step escalate', async () => {
