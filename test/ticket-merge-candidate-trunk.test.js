@@ -212,3 +212,19 @@ test('t3067: on the default layout a test recorded red on the trunk under the ch
   await c.run();
   toLead(c);
 });
+
+for (const [what, suites, known] of [
+  ['both candidate runs name the runner box, the trunk record this host', ['boxPath', 'boxPath'], (c) => `${c.repo.dir}/a.test.js`],
+  ['both candidate runs name this host, the trunk record the runner box', ['namesItsPath', 'namesItsPath'], () => '/job/tree/a.test.js'],
+  ['the first candidate run names the runner box and the second this host', ['boxPath', 'namesItsPath'], (c) => `${c.repo.dir}/a.test.js`],
+  ['the first candidate run names this host and the second the runner box', ['namesItsPath', 'boxPath'], () => '/job/tree/a.test.js'],
+]) {
+  test(`t3111: _checkoutNames — a test already red on the trunk is known when ${what}`, async () => {
+    const c = candidateFixture(suites);
+    await knownRed(c, [known(c)]);
+    await c.run();
+    assert.deepStrictEqual([c.candidateRuns().length, c.trunkRuns().length], [2, 0]);
+    assert.match(toLead(c), /FAILING in both runs: \S*\/a\.test\.js/);
+    untouched(c);
+  });
+}

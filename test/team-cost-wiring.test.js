@@ -1095,7 +1095,7 @@ const mkCursorLedger = ({ wire, record, cursor }) => {
   };
   return { stamp, readCursor, warns, teamsDir, cleanup };
 };
-const cur = (cost) => ({ usd: cost, tokens: cost * 10, requests: cost, turns: 1 });
+const cur = (cost) => ({ usd: cost, tokens: cost * 10, requests: cost, turns: 1, unpriced: 0 });
 
 test('a continuing standing seat books per session and writes the per-session cursor', () => {
   const h = mkCursorLedger({

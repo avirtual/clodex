@@ -55,14 +55,14 @@ the `clodex` user, runs the pinned installer as that user (`sudo -iu clodex bash
 -s`), injects the token into the service env, and does an on-box hello check —
 polling to completion (10 min budget) with the `::` marker trail
 **pseudo-streamed** as it grows. Then it verifies from your laptop **through the
-real SSM port-forward** and saves a typed `{ssm, token}` context. Re-running is
-the update path (every step is idempotent).
+real SSM port-forward** and saves a typed `{ssm, token}` context. Re-running with `--force`
+(the context exists) is the update path (every step is idempotent).
 
 > **Token visibility.** The wire token rides inside the `send-command`
 > parameters → visible in the account's SSM command history / CloudTrail to
 > anyone with `ssm:GetCommandInvocation`. Acceptable **because the port never
 > leaves the instance's loopback** (reaching the wire needs `ssm:StartSession`
-> on the same account); **re-run the `--ssm` deploy to rotate** the token. Model
+> on the same account); **re-run the `--ssm` deploy with `--force` to rotate** the token. Model
 > credentials never ride `send-command`: `--claude-token-file` delivers the
 > Claude token *after* verify, over the authenticated wire, into a 0600
 > service drop-in — or use the instance role (Bedrock, Fargate recipe §4).
@@ -72,7 +72,7 @@ the update path (every step is idempotent).
 | Channel | What it is | Limits |
 |---|---|---|
 | **Runtime tunnel** (`--ssm` transport: `get sessions`, `dm`, `exec`, `logs -f`, `attach`) | `aws ssm start-session` port-forward to the box's loopback | **None** — full wire parity, verified live; a normal Clodex peer over the tunnel |
-| **Deploy channel** (`deploy node --ssm` → RunCommand) | one async `AWS-RunShellScript`, polled | no live stdin/stdout → marker trail **pseudo-streamed per poll tick** (+ full log at `/home/clodex/clodex-deploy.log`); **24 KB** output cap; **async poll** (10 min budget); wire token **visible in SSM history** → loopback-only + re-run to rotate |
+| **Deploy channel** (`deploy node --ssm` → RunCommand) | one async `AWS-RunShellScript`, polled | no live stdin/stdout → marker trail **pseudo-streamed per poll tick** (+ full log at `/home/clodex/clodex-deploy.log`); **24 KB** output cap; **async poll** (10 min budget); wire token **visible in SSM history** → loopback-only + re-run with `--force` to rotate |
 
 So the *limits are the deploy step's*, not the running node's — once deployed,
 the `--ssm` context behaves exactly like an `--ssh` one.

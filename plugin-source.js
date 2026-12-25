@@ -6,6 +6,13 @@ const { isValidPluginId } = require('./plugin-api');
 const SIDECAR_NAME = '.clodex-source.json';
 const LIBRARY_REPO = 'avirtual/clodex-plugins';
 
+function refError(ref) {
+  const s = String(ref);
+  const plain = !/[\x00-\x1f\x7f\\]|%[0-9a-f]{2}|\.\./i.test(s)
+    && !s.startsWith('/') && !s.split('/').includes('.');
+  return plain ? null : `invalid ref: ${JSON.stringify(s)} — give a plain branch, tag or commit name`;
+}
+
 function parseSourceSpec(text) {
   const raw = typeof text === 'string' ? text.trim() : '';
   if (!raw) return { ok: false, error: 'empty source' };
@@ -51,6 +58,8 @@ function parseSourceSpec(text) {
   if (!repo || !/^[A-Za-z0-9._-]+$/.test(repo) || repo === '.' || repo === '..') {
     return { ok: false, error: `invalid repo name: ${JSON.stringify(repo)}` };
   }
+  const badRef = ref ? refError(ref) : null;
+  if (badRef) return { ok: false, error: badRef };
   if (subpath != null) {
     subpath = subpath.trim();
     if (subpath.startsWith('/')) return { ok: false, error: 'subpath must be relative, not absolute' };
@@ -72,6 +81,8 @@ function createPluginSource(deps) {
 
   function fetchTarball({ repo, ref }, destFile, { maxBytes = 20 * 1024 * 1024 } = {}) {
     if (!https) return Promise.resolve({ ok: false, error: 'no https dependency injected' });
+    const badRef = ref ? refError(ref) : null;
+    if (badRef) return Promise.resolve({ ok: false, error: badRef });
     return new Promise((resolve) => {
       const base = `https://api.github.com/repos/${repo}/tarball`;
       const url = ref ? `${base}/${encodeRefPath(ref)}` : base;
@@ -201,7 +212,7 @@ function createPluginSource(deps) {
   }
 
   function fetchCommitSha({ repo, ref }) {
-    if (!https || !ref) return Promise.resolve(null);
+    if (!https || !ref || refError(ref)) return Promise.resolve(null);
     return new Promise((resolve) => {
       const url = `https://api.github.com/repos/${repo}/commits/${encodeRefPath(ref)}`;
       const req = https.get(url, {

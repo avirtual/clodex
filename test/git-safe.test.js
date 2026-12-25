@@ -154,7 +154,7 @@ test('a planted core.fsmonitor command does not run under safeGitArgs, and does 
     assert.strictEqual(fs.existsSync(marker), false, 'fsmonitor ran under safeGitArgs');
     try { execFileSync('git', ['-C', repo, 'status', '--porcelain'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); } catch {}
     if (!fs.existsSync(marker)) {
-      console.log('# control skipped: this git did not invoke the core.fsmonitor hook on status');
+      t.skip('control not run: this git did not invoke the core.fsmonitor hook on a raw status');
       return;
     }
     assert.strictEqual(fs.existsSync(marker), true);
