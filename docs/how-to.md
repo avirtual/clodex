@@ -116,6 +116,8 @@ export CLODEX_REMOTE_TOKEN=$(openssl rand -hex 16)
 node headless-main.js
 ```
 
+The node is up when it logs `startup complete — …`, a line that names the ports it listens on; `startup incomplete — …` says what is missing and why.
+
 On the node itself (with the same `CLODEX_DATA_DIR` exported) `clodexctl`
 needs no context: with none selected it talks to this engine on `127.0.0.1`
 at the `remotePort` its `ui-settings.json` records (default 7900).

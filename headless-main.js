@@ -235,13 +235,22 @@ const engine = createEngine({
   },
 });
 
+const {
+  peerWireAsked, webAsked, awaitListeners, restoreRow, notRestoredRow, buildStartupReport, startupLine,
+} = require('./headless-startup-report');
+const askedListeners = [peerWireAsked({
+  server: engine.getRemoteServer(), error: engine.getRemoteError(), port: engine.stores.uiSettings.get().remotePort,
+})];
+
 // ── Restore persisted sessions ── single-workspace by convention
 // (peering/README.md); CLODEX_WORKSPACES (comma-separated ids) for the general
 // case. Best-effort per workspace so one bad row can't abort the boot.
 const workspaceIds = (process.env.CLODEX_WORKSPACES || DEFAULT_WORKSPACE_ID)
   .split(',').map((s) => s.trim()).filter(Boolean);
-(async () => {
+const restoreRows = [];
+const restoreDone = (async () => {
   if (process.env.CLODEX_SETUP_FAILED === '1') {
+    restoreRows.push(...workspaceIds.map((wsId) => notRestoredRow(wsId, 'setup failed')));
     log.warn('app', 'environment degraded: setup failed — fix the bootstrap script and run sandbox rebuild; seats not restored');
     return;
   }
@@ -250,8 +259,10 @@ const workspaceIds = (process.env.CLODEX_WORKSPACES || DEFAULT_WORKSPACE_ID)
       const rows = await engine.restoreSessionsForWorkspace(wsId);
       const failed = (rows || []).filter((r) => r && r.failed).length;
       log.info('app', `restored workspace ${wsId}: ${(rows || []).length} entr${(rows || []).length === 1 ? 'y' : 'ies'}${failed ? `, ${failed} failed` : ''}`);
+      restoreRows.push(restoreRow(wsId, rows));
     } catch (e) {
       log.error('app', `restore ${wsId} failed: ${e && e.message}`);
+      restoreRows.push(notRestoredRow(wsId, 'restore failed'));
     }
   }
 })();
@@ -264,6 +275,7 @@ const workspaceIds = (process.env.CLODEX_WORKSPACES || DEFAULT_WORKSPACE_ID)
 let webHost = null;
 const webPort = parseInt(process.env.CLODEX_WEB_PORT || '', 10);
 if (Number.isInteger(webPort) && webPort > 0) {
+  let webError = null;
   try {
     const { createWebHost } = require('./web-host');
     const { fetchLatestUpdate, refreshReleases } = require('./update-checker');
@@ -282,7 +294,11 @@ if (Number.isInteger(webPort) && webPort > 0) {
       updateCheck: { fetchLatestUpdate, refreshReleases },
     });
     if (process.env.CLODEX_WEB_TRUSTED_TRANSPORT === '1') log.info('web', 'CLODEX_WEB_TRUSTED_TRANSPORT=1: every web connection counts as an encrypted transport for API keys');
-  } catch (e) { log.error('app', `web host failed to start: ${e && e.message}`); }
+  } catch (e) {
+    webError = e;
+    log.error('app', `web host failed to start: ${e && e.message}`);
+  }
+  askedListeners.push(webAsked({ port: webPort, webHost, error: webError }));
 }
 
 // ── Signals ── SIGTERM/SIGINT/SIGHUP → engine.shutdown() (kills PTYs, stops
@@ -304,3 +320,10 @@ function terminate(sig) {
 process.on('SIGTERM', () => terminate('SIGTERM'));
 process.on('SIGINT', () => terminate('SIGINT'));
 process.on('SIGHUP', () => terminate('SIGHUP'));
+const signalsInstalled = ['SIGTERM', 'SIGINT', 'SIGHUP'].every((sig) => process.listenerCount(sig) > 0);
+
+let startupReport = null;
+Promise.all([awaitListeners(askedListeners), restoreDone]).then(([listeners]) => {
+  startupReport = buildStartupReport({ engine, signals: signalsInstalled, listeners, restore: restoreRows });
+  (startupReport.complete ? log.info : log.warn)('startup', startupLine(startupReport));
+});

@@ -859,6 +859,22 @@ test('a taken web port is logged with the port and reason, and the process stays
   assert.strictEqual(host.info, null);
 });
 
+test('host.listened settles with the bound port on success and with the error on a taken port', async (t) => {
+  const { engine } = fakeEngine();
+  const start = (port, host) => {
+    const web = createWebHost({ engine, log: silentLog, host, port, userDataPath: os.tmpdir(), registerHandlers: () => {} });
+    t.after(() => web.close());
+    return web;
+  };
+  const first = start(0, '127.0.0.1');
+  const up = await first.listened;
+  assert.ok(up.port > 0, 'ENTER: the bound port, not the asked-for 0');
+  assert.deepStrictEqual(up, { listening: true, port: first.info.port, refusing: false });
+  const taken = await start(up.port, '127.0.0.1').listened;
+  assert.deepStrictEqual({ ...taken, error: taken.error.code }, { listening: false, error: 'EADDRINUSE' });
+  assert.strictEqual((await start(0, '0.0.0.0').listened).refusing, true);
+});
+
 async function driveOpenDialog(properties, answers) {
   const registerHandlers = (deps) => {
     deps.handle('pick', async () => deps.showOpenDialog({ properties }));
