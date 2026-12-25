@@ -85,6 +85,10 @@ function fitCases(now) {
         targets: [{ label: 'side pane', marker: LONG_SEAT, row: '#side-pane-head', control: '#side-pane-close', cuts: '#side-pane-seat' }],
       },
       {
+        name: 'Pushed file row', open: 'sidePane', seat: 'smoke-seat', file: '/smoke/pushed.md', pushedBy: LONG_SEAT, surface: '#side-pane', resize: '#dock', narrow: `${SIDE_PANE_MIN_PX}px`,
+        targets: [{ label: 'pushed file', marker: LONG_SEAT, row: '.side-file-bar', control: '.file-peek-open[title="Open in the default editor"]', cuts: '.side-file-by' }],
+      },
+      {
         name: 'Selection popover head', open: 'selection', surface: '#selection-popover', resize: '#selection-popover', narrow: `${NARROW_PX}px`,
         targets: [{ label: 'selection popover', marker: LONG_HINT, row: '#selection-popover .sel-head', control: '.sel-meta', cuts: '.sel-title' }],
       },
@@ -158,7 +162,7 @@ function fitProblems(target, m, now) {
   if (target.control && m.surface && m.time.bottom > m.surface.bottom + TOLERANCE_PX) out.push(`runs ${px(m.time.bottom - m.surface.bottom)}px below its pane`);
   if (target.control && m.surface && m.time.top < m.surface.top - TOLERANCE_PX) out.push(`starts ${px(m.surface.top - m.time.top)}px above its pane`);
   if (!target.control && m.lineTops.length !== 1) out.push(`is not on one line: its text wraps onto ${m.lineTops.length} lines`);
-  if (!target.control && m.overflow > 1) out.push(`is cut off by ${px(m.overflow)}px inside its own box`);
+  if (m.overflow > 1) out.push(`is cut off by ${px(m.overflow)}px inside its own box`);
   if (m.near) {
     const over = Math.min(m.time.right, m.near.box.right) - Math.max(m.time.left, m.near.box.left);
     const down = Math.min(m.time.bottom, m.near.box.bottom) - Math.max(m.time.top, m.near.box.top);

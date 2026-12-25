@@ -131,6 +131,8 @@ test('fitProblems holds a last control to its row and its pane, and asks it for 
     ['inside the tolerance', { time: box(280.4, 300.4, 2, 22) }, []],
     ['under its neighbour', { near: { name: 'name', box: box(100, 275, 4, 18) } }, ['overlaps its neighbour name by 5x14px']],
     ['the name is short', { cut: false }, ['its row does not cut .name, so the case does not test a cut title']],
+    ['1px over its own box', { overflow: 1 }, []],
+    ['squeezed inside its own box', { overflow: 12 }, ['is cut off by 12px inside its own box']],
     ['zero box', { time: box(0, 0, 0, 0) }, ['has a zero-size box (x 0..0 y 0..0), text "×"']],
   ];
   assert.deepStrictEqual(rows.map(([name, m]) => [name, fit.fitProblems(held, { ...holds, ...m }, NOW)]), rows.map(([name, , want]) => [name, want]));
@@ -170,6 +172,17 @@ test('the side pane case names the real head, whose last child is its control', 
   assert.match(c.seat, /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/);
   const head = /<div id="side-pane-head">([\s\S]*?)\n {10}<\/div>/.exec(read('renderer/index.html'));
   assert.deepStrictEqual([...head[1].matchAll(/ id="([^"]+)"/g)].map((m) => m[1]), ['side-pane-tabs', 'side-pane-seat', 'side-pane-close']);
+});
+
+test('the pushed file case names the row and the local Open button the real file tab makes', () => {
+  const c = fit.fitCases(NOW).cases.find((x) => x.name === 'Pushed file row');
+  const [t] = c.targets;
+  assert.deepStrictEqual([c.open, c.surface, c.resize, c.narrow, t.row, t.control, t.cuts, t.marker], ['sidePane', '#side-pane', '#dock', '320px', '.side-file-bar', '.file-peek-open[title="Open in the default editor"]', '.side-file-by', c.pushedBy]);
+  assert.match(c.pushedBy, /^(?!\.+$)[a-zA-Z0-9._-]{64}$/);
+  const source = read('renderer/file-tab.js');
+  assert.match(source, /const openBtn = button\(doc, 'file-peek-open', 'Open', 'Open in the default editor'\);/);
+  assert.match(source, /bar\.append\(pathEl, byEl, controls\);/);
+  assert.match(read('scripts/renderer-smoke.js'), /\{ pushedBy: \$\{JSON\.stringify\(c\.pushedBy \|\| null\)\} \}/);
 });
 
 test('the selection case finds its head in the rows the real popover makes', async (t) => {

@@ -384,7 +384,7 @@ const FIT_OPENERS = {
     close: (win) => evalIn(win, "document.getElementById('smoke-transcript').remove()"),
   },
   sidePane: {
-    open: (win, c) => evalIn(win, `sidePane.open(${JSON.stringify(c.seat)}, { kind: 'file', path: '/smoke/notes.md' }); true`),
+    open: (win, c) => evalIn(win, `sidePane.open(${JSON.stringify(c.seat)}, { kind: 'file', path: ${JSON.stringify(c.file || '/smoke/notes.md')} }, { pushedBy: ${JSON.stringify(c.pushedBy || null)} }); true`),
     close: (win) => clickRendered(win, '#side-pane-close'),
   },
   selection: {
@@ -430,6 +430,7 @@ async function checkDatedTimes(win) {
     const opener = FIT_OPENERS[c.open];
     await opener.open(win, c);
     let defaultWidth = null;
+    const styledWidth = await evalIn(win, `document.querySelector(${JSON.stringify(c.resize)}).style.width`);
     for (const at of ['default', 'narrow']) {
       const caseBefore = failures.length;
       if (at === 'narrow') await evalIn(win, `document.querySelector(${JSON.stringify(c.resize)}).style.width = ${JSON.stringify(c.narrow)}; true`);
@@ -444,6 +445,7 @@ async function checkDatedTimes(win) {
       else if (!(m.width < defaultWidth)) fail(`${where}: the surface did not get narrower`, `  its default width is ${defaultWidth}px`);
       if (failures.length === caseBefore) console.log(`ok   ${where}: ${c.targets[0].control ? `the ${targetNoun(c.targets[0])} fits` : `${c.targets.length} dated times fit`}`);
     }
+    await evalIn(win, `document.querySelector(${JSON.stringify(c.resize)}).style.width = ${JSON.stringify(styledWidth)}; true`);
     await opener.close(win);
     openSurface = null;
   }
