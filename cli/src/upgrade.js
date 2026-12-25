@@ -274,6 +274,9 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
   if (flags.image != null && !/@./.test(String(flags.image)) && !refVersion(flags.image)) {
     throw new CliError(EXIT.USAGE, `--image needs a tag or a digest on the helm flavor (repo:tag or repo@sha256:…) — "${flags.image}" has neither`);
   }
+  if (flags.image != null && String(flags.image).startsWith('@')) {
+    throw new CliError(EXIT.USAGE, `--image is missing its repository on the helm flavor (repo@sha256:…) — "${flags.image}" is only a digest`);
+  }
 
   try {
     await D.runVendor(execFn, D.helmStatusArgs({ name: release, namespace, kubeContext }), 'status', EXIT.USAGE);

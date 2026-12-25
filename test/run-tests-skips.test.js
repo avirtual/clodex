@@ -193,7 +193,7 @@ test('skips: a prefix entry covers only the names that start with it, in its own
   ]);
 });
 
-test('skips: a full run reports a prefix entry that matches no skip, and a named-file run does not', () => {
+test('skips: a full run reports a prefix entry that matches no test, and a named-file run does not', () => {
   const files = { 'skips.test.js': PREFIXED, 'test/skipped-tests.json': prefixList('loop on ', 'not loop', 'gone ') };
   const full = run(files);
   assert.deepStrictEqual([full.code, staleLines(full.out)], [0, ['STALE SKIP PREFIX: skips.test.js gone ']]);

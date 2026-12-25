@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- clodexctl: `upgrade node --image @sha256:…` on helm (a digest with no repository) is refused at once with a message that names `--image`. Before, the refusal came later, after the cluster had been read, and named `--set image.repository`, a flag that was not typed.
 
 ## 5.289.0 — 2026-12-25
 - Transcripts: a ticket row whose title is longer than the pane no longer pushes its time out of view; the title is cut with an ellipsis.

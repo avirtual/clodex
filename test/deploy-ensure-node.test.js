@@ -304,6 +304,18 @@ test('ensure_node: a Linux host with no node and no xz fails by name before any 
   assert.strictEqual(r.curlCalled, false, 'curl was never called — nothing was downloaded');
 });
 
+test('ensure_node: an old node with no xz is reported without announcing an install', () => {
+  const root = mkTmpRoot('ensure-node-noxz-old-');
+  const r = runXzFixture(root, { withXz: false, nodeOnPath: ['v20.11.0', false] });
+  assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    '::log node v20.11.0 has no node:sqlite (needs 22.13 or later)',
+    '::fail preflight node-needs-xz-install-xz-utils',
+  ]);
+  assert.ok(!r.stdout.includes('installing a user-local one'), r.stdout);
+  assert.strictEqual(r.curlCalled, false, 'curl was never called');
+});
+
 test('ensure_node: a Node that loads node:sqlite, with no xz, returns success and never asks for xz', () => {
   const root = mkTmpRoot('ensure-node-noxz-present-');
   const r = runXzFixture(root, { withXz: false, nodeOnPath: ['v22.13.0', true] });
@@ -451,18 +463,17 @@ test('ensure_node: no node on the service path after the links says so before th
   ]);
 });
 
-for (const [name, nodeOnPath, line] of [
-  ['an old node on the service path', ['v20.11.0', false], () => '::log node v20.11.0 has no node:sqlite (needs 22.13 or later)'],
-  ['a node on the session path only', ['v22.14.0', true], (bin) => `::log node ${bin}/node is not on the service's PATH`],
+for (const [name, nodeOnPath, line, layout] of [
+  ['an old node on the service path', ['v20.11.0', false], () => '::log node v20.11.0 has no node:sqlite (needs 22.13 or later)', (bin) => bin],
+  ['a node on the session path only', ['v22.14.0', true], (bin) => `::log node ${bin}/node is not on the service's PATH`, (bin, svc) => svc],
 ]) {
   test(`ensure_node: ${name}, with no ~/.local/bin on the service path, is not announced as being replaced`, () => {
     const root = mkTmpRoot('ensure-node-unannounced-');
     const svc = mkTmpDirIn(root, 'svc-');
     const calls = path.join(root, 'curl.log');
-    const old = nodeOnPath[1] === false;
     const r = runEnsureNode(root, {
       mirror: path.join(root, 'no-mirror'), nodeOnPath,
-      servicePath: (home, bin) => (old ? bin : svc),
+      servicePath: (home, bin) => layout(bin, svc),
       shims: () => ({ curl: `echo "$*" >> '${calls}'; exit 1` }),
     });
     assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);

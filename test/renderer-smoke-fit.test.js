@@ -62,6 +62,7 @@ test('the expected form follows the two dates: four days ago is in another year 
 test('fitDetail carries the text and every measured box', () => {
   assert.strictEqual(fit.fitDetail(fits), 'text "21 Dec 14:05"; time x 200..260 y 0..14; row x 0..300 y 0..14; neighbour near x 0..200 y 0..14; time 14px high; text line tops 0; line height 14px');
   assert.match(fit.fitDetail({ ...fits, lineTops: [82, 97.4] }), /; text line tops 82, 97\.4; /);
+  assert.strictEqual(fit.fitDetail({ ...fits, surface: box(0, 250, 5, 90) }), 'text "21 Dec 14:05"; time x 200..260 y 0..14; row x 0..300 y 0..14; pane x 0..250 y 5..90; neighbour near x 0..200 y 0..14; time 14px high; text line tops 0; line height 14px');
 });
 
 test('measureFit counts the lines of the text, not the height of its box', () => {
@@ -90,10 +91,29 @@ test('measureFit counts the lines of the text, not the height of its box', () =>
 test('measureFit reports how far the content of a time overflows its own box', () => {
   const time = { textContent: '21 Dec 14:05', className: 'time', scrollWidth: 72, clientWidth: 60, getBoundingClientRect: () => box(200, 260) };
   const row = { textContent: 'x 21 Dec 14:05', querySelector: () => time, getBoundingClientRect: () => box(0, 300) };
-  const doc = { querySelector: () => row, querySelectorAll: () => [row], createRange: () => ({ selectNodeContents() {}, getClientRects: () => [box(200, 260)] }) };
+  const pane = { getBoundingClientRect: () => box(0, 250) };
+  const doc = { querySelector: () => pane, querySelectorAll: () => [row], createRange: () => ({ selectNodeContents() {}, getClientRects: () => [box(200, 260)] }) };
   const m = fit.measureFit(doc, () => ({ lineHeight: '14px', fontSize: '11px' }), '.surface', [target]);
   assert.strictEqual(m.targets[0].overflow, 12);
-  assert.deepStrictEqual(m.targets[0].surface, box(0, 300));
+  assert.deepStrictEqual(m.targets[0].surface, box(0, 250));
+});
+
+test('a target that needs a cut title reports a title that is not cut', () => {
+  const rows = [
+    ['wider than its box', 1250, 900, true, []],
+    ['as wide as its box', 900, 900, false, ['its row does not cut .title, so the case does not test a cut title']],
+  ];
+  const cutting = { ...target, cuts: '.title' };
+  const got = rows.map(([name, scrollWidth, clientWidth]) => {
+    const title = { scrollWidth, clientWidth };
+    const time = { textContent: '21 Dec 14:05', className: 'time', getBoundingClientRect: () => box(200, 260) };
+    const row = { textContent: 'x 21 Dec 14:05', querySelector: (s) => ({ '.time': time, '.title': title })[s] || null, getBoundingClientRect: () => box(0, 300) };
+    const doc = { querySelector: () => row, querySelectorAll: () => [row], createRange: () => ({ selectNodeContents() {}, getClientRects: () => [box(200, 260)] }) };
+    const m = fit.measureFit(doc, () => ({ lineHeight: '14px', fontSize: '11px' }), '.surface', [cutting]).targets[0];
+    return [name, scrollWidth, clientWidth, m.cut, fit.fitProblems(cutting, m, NOW)];
+  });
+  assert.deepStrictEqual(got, rows);
+  assert.deepStrictEqual(fit.fitCases(NOW).cases.flatMap((c) => c.targets).filter((x) => x.cuts).map((x) => [x.label, x.cuts]), [['ticket 4d', '.tr-box-preview'], ['ticket 400d', '.tr-box-preview']]);
 });
 
 function select(root, selector) {
@@ -115,6 +135,7 @@ function measure(root, c) {
     if (n.nodeType !== 1) return;
     const kids = n.childNodes.filter((k) => k.nodeType === 1);
     Object.assign(n, { getBoundingClientRect: () => box(0, 10), querySelector: (s) => select(n, s)[0] || null, scrollHeight: 60, clientHeight: 40 });
+    if (String(n.className).split(' ').includes('tr-box-preview')) Object.assign(n, { scrollWidth: 60, clientWidth: 40 });
     kids.forEach((k, i) => { k.previousElementSibling = kids[i - 1] || null; k.nextElementSibling = kids[i + 1] || null; arm(k); });
   };
   arm(root);
