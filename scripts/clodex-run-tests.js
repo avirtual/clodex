@@ -951,7 +951,7 @@ function lockRefusal(lines) {
   return null;
 }
 
-module.exports = { selectOwnTests, seatWrapped, omittedNote, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine, runtimeFor };
+module.exports = { selectOwnTests, seatWrapped, omittedNote, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine, runtimeFor, reducedWorkers };
 if (require.main !== module) return;
 
 const CHANNEL = typeof process.send === 'function';
@@ -1048,6 +1048,14 @@ const headBefore = gitRead(measure, ['rev-parse', 'HEAD']);
 let startedIso = nowIso();
 let startedAt = Date.now();
 
+function reducedWorkers({ lockDir, cores = os.availableParallelism(), kill = (pid) => process.kill(pid, 0) }) {
+  let pid = null;
+  try { pid = Number(fs.readFileSync(path.join(lockDir, 'pid'), 'utf8').trim()); } catch {}
+  if (!(Number.isInteger(pid) && pid > 0)) return null;
+  try { kill(pid); } catch (e) { if (e.code !== 'EPERM') return null; }
+  return Math.min(Math.max(1, cores - 1), Math.max(2, Math.floor(cores / 3)));
+}
+
 function runLocal(routeEnv, teamEnv = {}) {
   startedIso = nowIso();
   startedAt = Date.now();
@@ -1070,13 +1078,15 @@ function runLocal(routeEnv, teamEnv = {}) {
   const shotsBefore = shotsAt ? shotListing(shotsAt) : null;
   tailLine = envDroppedLine(childEnv.CLODEX_SUITE_ENV_DROPPED);
   const runtime = runtimeFor(process.env);
-  const wrapped = seatWrapped([runtime.bin, runner, '--reporter=dot', ...(selected ? selected.files : [])], { ...childEnv, ...runtime.env });
+  const workers = selected && !selected.locked ? reducedWorkers({ lockDir: childEnv.CLODEX_TEST_LOCK_DIR }) : null;
+  const throttle = workers ? [`--test-concurrency=${workers}`] : [];
+  const wrapped = seatWrapped([runtime.bin, runner, '--reporter=dot', ...throttle, ...(selected ? selected.files : [])], { ...childEnv, ...runtime.env });
   spawnGrouped(wrapped.argv[0], wrapped.argv.slice(1), {
     cwd: measure,
     env: wrapped.env,
     stdio: ['pipe', 'pipe', 'pipe', 2],
   }, (res) => {
-    digest({ ...res, runtime: runtime.label }, Date.now() - startedAt, shotsAt ? `(${localShotsLine(shotsBefore, shotListing(shotsAt))})` : null);
+    digest({ ...res, runtime: runtime.label, workers }, Date.now() - startedAt, shotsAt ? `(${localShotsLine(shotsBefore, shotListing(shotsAt))})` : null);
   });
 }
 
@@ -1179,7 +1189,9 @@ function digest(res, wallMs, note, advisoryNote) {
     preSuffix = ` (HEAD moved to ${headAfter.slice(0, 9)} during the queue; the suite measured the tree at its start)`;
   }
   const stdout = res.stdout || '';
-  const wall = res.runtime ? `${wallShow(wallMs)}, ${res.runtime}` : wallShow(wallMs);
+  const reduced = res.workers ? `${res.workers} workers: suite lock held` : '';
+  const bareWall = [wallShow(wallMs), res.runtime].filter(Boolean).join(', ');
+  const wall = [bareWall, reduced].filter(Boolean).join(', ');
   const stderr = res.stderr || '';
   if (hasOutput) {
     outputNote = res.unavailable ? ' (output not written: runner output unavailable)' : writeOutput(payload.output, measure, stdout);
@@ -1272,8 +1284,8 @@ function digest(res, wallMs, note, advisoryNote) {
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wall})${plainSkips}${at}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${bareWall})${plainSkips}${at}${reduced && ` (${reduced})`}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
-    180,
+    reduced ? REPLY_LINE_MAX : 180,
   );
 }
