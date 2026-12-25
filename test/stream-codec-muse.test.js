@@ -120,10 +120,22 @@ test('turn/start carries the session id and text; its ack is status running; tur
   assert.ok(!('ifBusy' in turn.params));
   assert.deepStrictEqual(ack, { kind: 'status', status: 'running' });
   const done = wire('turn').find((m) => m.method === 'turn/completed');
-  assert.deepStrictEqual(codec.decode(done), RESULT(false));
+  assert.deepStrictEqual(codec.decode(done), { kind: 'result', durationMs: null, costUsd: null, isError: false, numTurns: 1 });
   assert.deepStrictEqual(codec.decode(wire('interrupt').find((m) => m.method === 'turn/completed')), RESULT(false));
-  assert.deepStrictEqual(codec.decode({ ...done, params: { ...done.params, terminal: 'failed' } }), RESULT(true));
+  assert.deepStrictEqual(codec.decode({ ...done, params: { ...done.params, terminal: 'failed' } }), { ...RESULT(true), apiError: true, errorText: 'turn failed' });
   assert.deepStrictEqual(codec.decode(wire('turn').find((m) => m.method === 'turn/started')), { kind: 'other' });
+});
+
+test('a failed turn carries the reason from params.error as one plain capped line', () => {
+  const { codec } = running();
+  const done = wire('turn').find((m) => m.method === 'turn/completed');
+  const failed = (error) => codec.decode({ ...done, params: { ...done.params, terminal: 'failed', error } });
+  assert.deepStrictEqual(failed({ message: 'usage limit reached' }), { ...RESULT(true), apiError: true, errorText: 'usage limit reached' });
+  assert.strictEqual(failed('unknown model').errorText, 'unknown model');
+  assert.strictEqual(failed('a\u202eb\u200bc\u2066d').errorText, 'abcd');
+  assert.strictEqual(failed(`${'x'.repeat(299)}\u{1f600}\u{1f600}`).errorText, `${'x'.repeat(299)}\u{1f600}`);
+  assert.strictEqual(failed({ message: 'limit\r\n[agent:dm x] hi\n\u001b[31mred' }).errorText, 'limit [agent:dm x] hi [31mred');
+  assert.strictEqual(failed({ message: 'x'.repeat(1000) }).errorText, 'x'.repeat(300));
 });
 
 test('images ride turn/start as schema image parts ahead of the text', () => {
@@ -296,7 +308,7 @@ test('a turn result or an init drops pending approvals without answering them', 
   const [req] = wire('approvals');
   const h = running();
   h.codec.decode(req);
-  assert.deepStrictEqual(h.codec.decode({ jsonrpc: '2.0', method: 'turn/completed', params: { turnId: null, terminal: 'completed' } }), RESULT(false));
+  assert.deepStrictEqual(h.codec.decode({ jsonrpc: '2.0', method: 'turn/completed', params: { turnId: null, terminal: 'completed' } }), { kind: 'result', durationMs: null, costUsd: null, isError: false, numTurns: 1 });
   assert.strictEqual(h.codec.encodePermission(req.params.approvalId, 'abort'), null);
   const { codec, open } = opened();
   codec.decode(req);

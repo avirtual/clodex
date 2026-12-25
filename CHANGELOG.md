@@ -13,6 +13,11 @@ blocks a release.
 
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
+- Release: the pty leak probe now counts terminal handles on Linux too, and reports that it cannot see, instead of `ok`, when a terminal it holds open is missing from the count. Before, it looked for a handle name only macOS uses, so on Linux it always printed `ok`.
+- Web: on a node, a seat's `[agent:file open]` is now refused with a reason that names `[agent:file view]`, and the traffic log shows it as refused. Before, it failed without a reply and the log showed the file as opened.
+- Web: a folder path that does not exist on the node is now reported in the folder prompt, which asks again with the typed text. Before, a mistyped folder was treated as Cancel.
+- Codex stream seats: a server request the app does not support now gets an error reply at once. Before, it got no answer and the turn waited until someone interrupted it.
+- Codex and Muse stream seats: a failed turn (an unknown model, a usage limit) now shows its reason as a failed turn. Before, the seat went idle as if the turn had finished.
 - Ticket loop: an accepted ticket whose merge can no longer be built because the trunk changed the same lines now goes back to its hand by itself, once per ticket, naming the accepted commit, the trunk commit and the conflicting files; the next review is asked what the resolution could undo on either side. Before, every such conflict escalated to the lead. A second conflict on the same ticket, and a conflict that is not a plain content conflict (a rename, a delete, a binary file, a mode change), still escalate.
 
 ## 5.286.0 — 2026-12-25

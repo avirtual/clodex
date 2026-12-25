@@ -220,11 +220,27 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     return { canceled: false, filePath };
   }
   async function showOpenDialog(opts) {
-    const r = await askDialog('open', opts);
-    if (r.canceled) return r;
-    const p = r.value && r.value.path;
-    try { if (p && fs.statSync(p).isDirectory()) return { canceled: false, filePaths: [p] }; } catch { /* not a dir */ }
-    return { canceled: true, filePaths: [] };
+    const props = (opts && opts.properties) || [];
+    const kind = props.includes('openFile') && !props.includes('openDirectory') ? 'file' : 'folder';
+    let ask = opts;
+    for (;;) {
+      const r = await askDialog('open', ask);
+      if (r.canceled) return r;
+      const p = r.value && r.value.path;
+      if (typeof p !== 'string' || !p) return { canceled: true, filePaths: [] };
+      const error = openPathProblem(p, kind);
+      if (!error) return { canceled: false, filePaths: [p] };
+      ask = { ...opts, error, value: p };
+    }
+  }
+  function openPathProblem(p, kind) {
+    let st;
+    try { st = fs.statSync(p); } catch (err) {
+      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return `no such ${kind} on the node: ${p}`;
+      return `cannot read this ${kind} on the node (${err.code}): ${p}`;
+    }
+    const matches = kind === 'file' ? st.isFile() : st.isDirectory();
+    return matches ? null : `not a ${kind} on the node: ${p}`;
   }
 
   const toConn = (channel, ...args) => { const c = als.getStore(); if (c) c.pushEvent(channel, args); };

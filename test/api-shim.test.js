@@ -1006,3 +1006,17 @@ test('a page-side messageBox answers Escape with cancelId and sends no frame', a
     restore();
   }
 });
+
+test('the folder prompt shows the error as literal text and keeps what was typed', async () => {
+  const { ws, restore } = await connected();
+  try {
+    const error = 'no such folder on the node: /srv/<b>x</b>';
+    ws.onmessage({ data: JSON.stringify({ t: 'dialog-show', dialogId: 'd1', kind: 'open', opts: { error, value: '/srv/<b>x</b>' } }) });
+    const all = [];
+    const walk = (n) => { all.push(n); n.children.forEach(walk); };
+    walk(global.document.body);
+    assert.strictEqual(all.filter((n) => n.textContent === error).length, 1);
+    assert.strictEqual(all.filter((n) => n.value === '/srv/<b>x</b>').length, 1);
+    assert.deepStrictEqual(all.filter((n) => String(n.innerHTML).includes('<b>')), []);
+  } finally { restore(); }
+});

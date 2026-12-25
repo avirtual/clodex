@@ -563,6 +563,13 @@ function showDialog(dialogId, kind, opts, send = (value) => frameSend({ t: 'dial
     modal.innerHTML = `<h3>Choose a folder</h3><div class="clx-detail">Type an absolute path on the server.</div>`;
     const input = document.createElement('input');
     input.placeholder = '/path/to/folder';
+    input.value = opts.value || '';
+    if (opts.error) {
+      const problem = document.createElement('div');
+      problem.className = 'clx-detail';
+      problem.textContent = opts.error;
+      modal.appendChild(problem);
+    }
     modal.appendChild(input);
     const btnRow = mkButtons(modal);
     btnRow.save.textContent = 'Choose';
