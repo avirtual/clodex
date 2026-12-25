@@ -65,6 +65,33 @@ function t0ReadPaths(registryDir, home) {
   return out;
 }
 
+function userDataReadDeny(userDataPath) {
+  if (!userDataPath) return [];
+  return [...USER_DATA_READ_DENY, path.join('sandbox*', 'auth.env'), path.join('sandbox*', 'box.env'), path.join('sandbox*', 'tokens', '*')].map((f) => path.join(userDataPath, f));
+}
+
+function nodeSecretReadDeny({ registryDir, userDataPath = null, home = os.homedir(), fsImpl = fs }) {
+  const bases = (p) => (p ? [...new Set([p, realPathOr(p, fsImpl)])] : []);
+  const out = [];
+  for (const reg of bases(registryDir)) for (const h of bases(home)) out.push(...t0ReadPaths(reg, h));
+  for (const ud of bases(userDataPath)) out.push(...userDataReadDeny(ud));
+  return [...new Set(out)];
+}
+
+function globRegExp(glob) {
+  let re = '';
+  for (const ch of glob) {
+    if (ch === '*') re += '[^/]*';
+    else if (ch === '?') re += '[^/]';
+    else re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}(?:/|$)`);
+}
+
+function deniedRead(p, globs) {
+  return typeof p === 'string' && globs.some((g) => globRegExp(g).test(p));
+}
+
 function dataWriteDeny(registryDir, fsImpl) {
   let entries;
   try { entries = fsImpl.readdirSync(registryDir, { withFileTypes: true }); } catch { return []; }
@@ -168,7 +195,7 @@ function removeSeatTmp({ root, name, uid = process.getuid ? process.getuid() : n
 function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = os.homedir(), inBox = false, fsImpl = fs, mcpSecretNames = [], userDataPath = null, cwd = null, codexHome = null, clodentHomes = [] }) {
   const listed = normalizeList(list);
   const t0 = t0ReadPaths(registryDir, home);
-  const userDataFiles = userDataPath ? [...USER_DATA_READ_DENY, path.join('sandbox*', 'auth.env'), path.join('sandbox*', 'box.env'), path.join('sandbox*', 'tokens', '*')].map((f) => path.join(userDataPath, f)) : [];
+  const userDataFiles = userDataReadDeny(userDataPath);
   const userDataWrite = userDataPath && registryDir !== userDataPath && !registryDir.startsWith(userDataPath + path.sep) ? [userDataPath] : [];
   const userDataFileWrite = userDataPath && !userDataWrite.length ? ['env-override.env', 'remote.env', 'env-scopes.json*', '.env-scopes.json*', 'sessions.json*', '.sessions.json*', 'ui-settings.json*', '.ui-settings.json*', ...DM_STORE_FILES]
     .map((f) => path.join(userDataPath, f)) : [];
@@ -224,4 +251,4 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   return out;
 }
 
-module.exports = { buildCredentialSandbox, seatTmpDir, removeSeatTmp, HOME_WRITE_DENY, APP_BUNDLE };
+module.exports = { buildCredentialSandbox, nodeSecretReadDeny, deniedRead, seatTmpDir, removeSeatTmp, HOME_WRITE_DENY, APP_BUNDLE };
