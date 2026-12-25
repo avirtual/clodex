@@ -21,6 +21,11 @@ function viewerOnHost(remoteAddress) {
   return a === '::1' || /^127\.\d+\.\d+\.\d+$/.test(a);
 }
 
+function proxiedRequest(req) {
+  const h = (req && req.headers) || {};
+  return !!(h['x-forwarded-for'] || h.forwarded);
+}
+
 function secureTransport(req) {
   if (viewerOnHost(req && req.socket && req.socket.remoteAddress)) return true;
   return /^https:\/\//i.test(String((req && req.headers && req.headers.origin) || ''));
@@ -245,6 +250,20 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 
   const toConn = (channel, ...args) => { const c = als.getStore(); if (c) c.pushEvent(channel, args); };
   const openExternal = (url) => toConn('open-external', url);
+  const peerViewerOf = (conn) => {
+    if (!conn) return null;
+    if (!conn.peerViewer) {
+      conn.peerViewer = {
+        get onNode() { return conn.viewerOnHost === true && conn.proxied !== true && conn.viaTunnel !== true; },
+        open: (url) => {
+          if (conn.ws.readyState !== conn.ws.OPEN) return false;
+          conn.pushEvent('open-external', [url]);
+          return true;
+        },
+      };
+    }
+    return conn.peerViewer;
+  };
 
 // The browser cannot reach the engine's loopback proxyBase; the shim rewrites
 // that origin to wirescopePublicBase. With proxyBase set and no public base the
@@ -321,6 +340,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     closeWorkspaceWindow, revealSession,
     openWirescopeWindow: (url) => openExternal(engine.ProxyClient.endpointTokenUrl(url)),
     openRemoteWindow: (_key, url) => openExternal(url),
+    openPeerWeb: (id) => engine.openPeerWeb(id, peerViewerOf(als.getStore())),
     refreshAppMenu: () => {}, refreshTrayMenu: () => {}, setUiTheme: () => {},
     workspaceOfSender: (e) => (e && e.sender && e.sender.conn && e.sender.conn.workspaceId) || DEFAULT_WORKSPACE_ID,
     // The same resolution WITHOUT the default fallback, for the `wterm:*`
@@ -375,6 +395,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
       if (!frame || frame.t !== 'hello' || !checkToken(frame.token)) { conn.ws.close(); return; }
       conn.authed = true;
       conn.workspaceId = frame.workspaceId || DEFAULT_WORKSPACE_ID;
+      conn.viaTunnel = frame.viaTunnel === true;
       attachConn(conn);
       conn.send({ t: 'welcome', workspaceId: conn.workspaceId, appVersion: APP_VERSION, home: os.homedir(), ...wirescopeReach(), viewerOnHost: conn.viewerOnHost === true });
       replayScrollback(conn);
@@ -488,7 +509,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   wss.on('connection', (ws, req) => {
     const conn = {
       ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, workspaceId: DEFAULT_WORKSPACE_ID,
-      pendingMenus: new Map(), pendingDialogs: new Map(),
+      proxied: proxiedRequest(req), pendingMenus: new Map(), pendingDialogs: new Map(),
       send: (frame) => { try { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame, frame.t === 'reply' ? keepUndefined : undefined)); } catch (err) { log.error('web', `send: ${err.message}`); } },
       pushEvent: (channel, args) => conn.send({ t: 'event', channel, args: args.map(encodeBuffers) }),
     };

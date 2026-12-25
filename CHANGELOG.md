@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - Assistant: on its activity, conversation and members pages a time from another day now shows its date (`21 Dec 21:33`), and its year when it is from another year. Until now every row showed hours and minutes only, so a four-day-old failure read as today's.
+- Web: on a node's page, the arrow that opens a peer's web page now opens it in a new tab of the browser that asked. Before, it said "Opened" and opened nothing. A peer reachable only through a tunnel on the node is refused with the reason when the browser is not on the node.
 
 ## 5.287.0 — 2026-12-25
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
