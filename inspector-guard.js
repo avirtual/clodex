@@ -12,8 +12,12 @@ function nodeOptionsInspect(value) {
   return String(value || '').split(/\s+/).map((t) => t.replace(/["']/g, '')).some(isInspectFlag);
 }
 
+let granted = false;
+const inspectorAllowed = () => granted;
+
 function installInspectorGuard({ proc = process, inspector = require('node:inspector') } = {}) {
   const allowed = proc.env[ALLOW_ENV] === '1';
+  granted = allowed;
   delete proc.env[ALLOW_ENV];
   proc.on('SIGUSR1', () => {
     if (allowed && !inspector.url()) inspector.open();
@@ -43,4 +47,4 @@ function relaunchOptions(argv = process.argv) {
   return args.some(isDebugFlag) ? { args: args.filter((a) => !isDebugFlag(a)) } : {};
 }
 
-module.exports = { ALLOW_ENV, installInspectorGuard, relaunchOptions };
+module.exports = { ALLOW_ENV, installInspectorGuard, inspectorAllowed, isInspectFlag, relaunchOptions };

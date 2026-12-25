@@ -8,9 +8,9 @@ const net = require('node:net');
 const path = require('node:path');
 const { until } = require('./lib/poll');
 const { killPid } = require('./lib/kill-pid');
-const { hostRoots, launchHeadless, launchHeadlessBackground } = require('./helpers/host-launch');
+const { backgroundRoots, launchHeadless, launchHeadlessBackground, reapBackground } = require('./helpers/host-launch');
 const { NONCE_ENV, OUTPUT_FILE, OUTPUT_LIMIT_BYTES } = require('../headless-background');
-const { readOwner } = require('../host-folder-lock');
+const { OVERRIDE_VAR, readOwner } = require('../host-folder-lock');
 const { UNSUPERVISED_REASON } = require('../headless-restart');
 
 const LOG_LINE = /^\d{4}-\d\d-\d\dT\S+ {2}(INFO|WARN|ERROR|DEBUG) {2}\[/m;
@@ -56,7 +56,7 @@ async function foregroundStarts(t, root, F) {
 }
 
 test('background start: five lines, exit 0, the node outlives the launcher and answers; SIGTERM ends it and a foreground start follows', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const [web] = await freePorts(1);
   const envOut = path.join(root, 'probe-env.txt');
@@ -69,7 +69,7 @@ test('background start: five lines, exit 0, the node outlives the launcher and a
     `data folder: ${F.data}`,
     `listening: web on ${web}`,
     '0 sessions restored',
-    `to stop it: kill -TERM ${pid}`,
+    'to stop it: node headless-main.js --stop',
     '',
   ]);
   assert.strictEqual(r.stderr, '');
@@ -95,7 +95,7 @@ test('background start: five lines, exit 0, the node outlives the launcher and a
 });
 
 test('background start with the web port taken: non-zero with the port and the reason, no node left', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const held = await holdPort();
   t.after(held.close);
@@ -114,7 +114,7 @@ test('background start with the web port taken: non-zero with the port and the r
 });
 
 test('background start of a web page that answers only 503: non-zero, no node left', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const [web] = await freePorts(1);
   const launcher = launchHeadlessBackground(t, root, { ...F, extra: { CLODEX_WEB_PORT: String(web) } });
@@ -125,7 +125,7 @@ test('background start of a web page that answers only 503: non-zero, no node le
 });
 
 test('a second background start on the folders of a running node reports the refusal with the owner; the first node and its output file are untouched', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const [web] = await freePorts(1);
   const first = await launchHeadlessBackground(t, root, { ...F, extra: webEnv(web) }).exited;
@@ -147,8 +147,25 @@ test('a second background start on the folders of a running node reports the ref
   t.diagnostic(r.stderr.trim().replace(/\n/g, ' | '));
 });
 
+test('without the folder lock, a second background start refused by the pid file leaves the output file of the running node alone', async (t) => {
+  const { root, folders } = backgroundRoots();
+  const F = folders();
+  const extra = { [OVERRIDE_VAR]: 'off' };
+  const first = launchHeadlessBackground(t, root, { ...F, extra });
+  const { code } = await first.exited;
+  assert.strictEqual(code, 0, first.dump());
+  const output = path.join(F.home, OUTPUT_FILE);
+  fs.appendFileSync(output, 'x'.repeat(OUTPUT_LIMIT_BYTES + 1));
+  const before = fs.readFileSync(output, 'utf8');
+  const second = launchHeadlessBackground(t, root, { ...F, extra });
+  const r = await second.exited;
+  assert.strictEqual(r.code, 1, second.dump());
+  assert.match(r.stderr, new RegExp(`^another Clodex headless instance is running \\(pid ${pidOf(first.out)}\\); refusing to start$`, 'm'));
+  assert.strictEqual(fs.readFileSync(output, 'utf8').length, before.length);
+});
+
 test('two background starts at once on the same folders: exactly one exits 0', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const both = [launchHeadlessBackground(t, root, F), launchHeadlessBackground(t, root, F)];
   const results = await Promise.all(both.map((h) => h.exited));
@@ -161,7 +178,7 @@ test('two background starts at once on the same folders: exactly one exits 0', a
 });
 
 test('a launcher killed before the node was ready leaves no node on the folders', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const started = path.join(root, 'probe-started');
   const gate = path.join(root, 'gate');
@@ -180,7 +197,7 @@ test('a launcher killed before the node was ready leaves no node on the folders'
 });
 
 test('a background node started from a supervised environment refuses a restart over the peer wire and runs on', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const [wire] = await freePorts(1);
   const launcher = launchHeadlessBackground(t, root, { ...F, extra: { CLODEX_SUPERVISED: '1', CLODEX_REMOTE_ENABLE: '1', CLODEX_REMOTE_PORT: String(wire) } });
@@ -194,7 +211,7 @@ test('a background node started from a supervised environment refuses a restart 
 });
 
 test('a background start rotates an oversized clodex.log and starts an oversized output file afresh, mode 0600', async (t) => {
-  const { root, folders } = hostRoots('background-host-');
+  const { root, folders } = backgroundRoots();
   const F = folders();
   const log = path.join(F.home, 'clodex.log');
   const output = path.join(F.home, OUTPUT_FILE);
@@ -211,8 +228,9 @@ test('a background start rotates an oversized clodex.log and starts an oversized
 });
 
 test('an unknown option is refused with exit 2 before a folder is touched', async (t) => {
-  const { root } = hostRoots('background-host-');
+  const { root } = backgroundRoots();
   const F = { data: path.join(root, 'no-data'), home: path.join(root, 'no-home') };
+  reapBackground(t, root, F);
   const host = launchHeadless(t, root, { ...F, args: ['--background', '--backgruond=now'] });
   const r = await host.exited;
   assert.deepStrictEqual({ code: r.code, stdout: r.stdout, stderr: r.stderr }, { code: 2, stdout: '', stderr: 'clodex: unknown option --backgruond\n' });

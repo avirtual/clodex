@@ -120,6 +120,14 @@ function acquireLock(opts) {
   return verdict;
 }
 
+function liveHolder(opts) {
+  const d = lockDeps(opts);
+  let rec = null;
+  try { rec = parseLock(d.fs.readFileSync(d.file, 'utf8')); } catch {}
+  const id = rec && !rec.legacy ? usableIdentity(rec.id, d.platform) : null;
+  return id && d.identity(rec.pid) === id ? rec.pid : null;
+}
+
 function releaseLock(opts) {
   const d = lockDeps(opts);
   try {
@@ -128,4 +136,4 @@ function releaseLock(opts) {
   } catch {}
 }
 
-module.exports = { acquireLock, releaseLock, parseLock, formatLock, parseStatStartTime, processIdentity, processCmdline, usableIdentity };
+module.exports = { acquireLock, liveHolder, releaseLock, parseLock, formatLock, parseStatStartTime, processIdentity, processCmdline, usableIdentity };

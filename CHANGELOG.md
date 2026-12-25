@@ -16,6 +16,7 @@ blocks a release.
 - Tickets: the warning that a reply spoke of a ticket while nothing was filed no longer appears after `[agent:task start]` or `[agent:task assign]`.
 - Requests: `[agent:shout resolve]` on a plain note is refused with a sentence that says a plain note is never open.
 - Intents: the reply to an unknown intent lists every valid one; it lacked `team`, `team-create`, `ctl` and `profile`.
+- Headless nodes: `node headless-main.js --status` says whether a node started with `--background` is running for this data folder (pid, version, uptime, what it listens on, session count), and `--stop` asks that node to shut down and waits until it has. Both reach the node through a private socket in its data folder; neither sends a signal, and a record whose node no longer answers is reported as stale and left as it is.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.

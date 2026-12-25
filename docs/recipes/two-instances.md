@@ -47,7 +47,9 @@ one folder on a case-insensitive volume, so the two share it.
 Restoring a backup: stop every host before restoring the stores. Never copy,
 restore or delete the lock and owner files (`.host-data.lock`,
 `.host-data.owner`, `.host-home.lock`, `.host-home.owner`). A refusal is never
-repaired by deleting a lock file.
+repaired by deleting a lock file. The same goes for the record and the socket of
+a node started with `--background` (`.node-record.json`, `.node.sock`): a copied
+record is refused as another folder's or reads as stale.
 
 ## 2. Two headless instances
 

@@ -207,7 +207,17 @@ bundle), whose packaged form is the Docker image under
   node sends `ready` with the startup report, the launcher answers `ack`, the
   node confirms and drops the channel. Without an ack the node stops itself. In
   a background node the log is not mirrored to the console, and stray output
-  goes to the capped `clodex-background.out`.
+  goes to the capped `clodex-background.out`. `announce` holds `ready` back until
+  the control socket is open and writes the record between `ack` and the
+  confirmation.
+- **headless-control.js** — how a background node is asked for its status and told
+  to stop. Node half: `openControl` opens `.node.sock` in the data folder (mode
+  0600, two operations, one line in and one out) once both locks are held,
+  `publish` writes `.node-record.json` (incarnation, pid, folders, socket path,
+  key), `release` removes both on the way out, and `clearLeftovers` removes those
+  of a dead node at any headless start. Client half: `askBackgroundNode` is
+  `--status` and `--stop`; it reads the record, asks the socket, and takes no
+  lock, sends no signal and changes no file.
 - **headless-startup-report.js** — what `headless-main.js` reports once restore
   is done and every asked-for listener has settled or run out its bound: one
   plain object (engine, signal handlers, listeners, web page, restore per

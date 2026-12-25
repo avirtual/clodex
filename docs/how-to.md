@@ -101,8 +101,9 @@ Fix what it finds, re-run until CLEAN, then release; a CLEAN pre-release review 
 The engine runs under plain Node with no Electron, no Xvfb and no GUI
 libraries — this is what a Linux server runs. The entry point is
 `headless-main.js`, launched directly; there is no npm script for it, and it
-takes one option, `--background` (below); any other `--option` is refused with
-exit code 2. Everything else is environment:
+takes one of three options, `--background`, `--status` or `--stop` (below); any
+other `--option`, or two of these together, is refused with exit code 2.
+Everything else is environment:
 
 ```sh
 export CLODEX_HOME=~/clodex-a          # registry root (default ~/.clodex)
@@ -130,9 +131,37 @@ pid, the data folder and what the node listens on, and exits 0. If the node does
 not get there (a port in use, a web page that would answer only 503, another
 Clodex on the same folders) the command says why, exits non-zero and stops the
 node it started. A restore that takes more than 15 seconds is not waited for:
-the command says `restore still running`. Stop the node with `kill -TERM <pid>`.
+the command says `restore still running`. The start is also refused, with nothing
+started, when the data folder's path is too long for the node's control socket
+(103 bytes in all on macOS, 107 on Linux).
 Its log is `clodex.log` in `CLODEX_HOME`; output that is not log lines goes to
 `clodex-background.out` beside it.
+
+To ask whether it runs, and to stop it, with the same `CLODEX_HOME` and
+`CLODEX_DATA_DIR`:
+
+```sh
+node headless-main.js --status
+node headless-main.js --stop
+```
+
+`--status` prints the pid, version, start time and uptime, data folder, what the
+node listens on and its session count, and exits 0; it exits 1 when there is no
+answer to print. `--stop` asks the node to shut down and waits up to 30 seconds:
+
+- exit 0: this node has ended;
+- exit 1: nothing was stopped, or its end could not be confirmed, with the reason;
+- exit 3: `still stopping`, with the pid: the node took the request and has not
+  ended yet.
+
+Both reach the node through a socket in its data folder that only your user can
+open, and only a node started with `--background` has one: a foreground node is
+stopped from its own terminal or service. Neither command sends a signal.
+`kill -TERM <pid>` stops a background node the same way.
+
+`stale` means that the folder still holds the record of a node that ended without
+its own shutdown (a crash, a power-off, `kill -9`). Nothing is changed; the next
+start on that folder removes the record.
 
 A background node has no supervisor: nothing starts it again after a crash or a
 reboot, and it refuses a restart request even when `CLODEX_SUPERVISED` was set

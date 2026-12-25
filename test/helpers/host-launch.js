@@ -9,7 +9,7 @@ const { mkTmpRoot, mkTmpDirIn } = require('../lib/tmp-roots');
 const { until } = require('../lib/poll');
 const { killPid } = require('../lib/kill-pid');
 const { childSpawnSpec } = require('../../electron-child');
-const { readOwner } = require('../../host-folder-lock');
+const { liveHolder } = require('../../headless-lock');
 
 const REPO = path.join(__dirname, '..', '..');
 const HEADLESS = path.join(REPO, 'headless-main.js');
@@ -54,6 +54,11 @@ function assertScratchRoots(childEnv, runnerEnv = process.env) {
       if (root === fold(real) || root.startsWith(fold(real) + path.sep)) throw new Error(`refusing to start a host: ${name}=${value} is or lies inside the real folder ${real}`);
     }
   }
+}
+
+function backgroundRoots() {
+  const { root, folder } = hostRoots('bg-');
+  return { root, folders: () => ({ data: folder('d'), home: folder('h') }) };
 }
 
 function hostRoots(prefix) {
@@ -107,12 +112,19 @@ function launchHeadless(t, root, { data, home, waitMs = 400, extra = {}, args = 
   });
 }
 
+const askHost = (t, root, F, command, extra = {}) => launchHeadless(t, root, { ...F, extra, args: [command] }).exited;
+
+function reapBackground(t, root, F) {
+  t.after(async () => {
+    await askHost({ after() {} }, root, F, '--stop');
+    const left = liveHolder({ file: path.join(F.data, 'headless.pid') });
+    if (left) { try { killPid(left, 'SIGKILL'); } catch {} }
+  });
+}
+
 function launchHeadlessBackground(t, root, opts) {
   const host = launchHeadless(t, root, { ...opts, args: ['--background'] });
-  t.after(() => {
-    const owner = readOwner(opts.data, 'data');
-    if (owner) { try { killPid(owner.pid, 'SIGKILL'); } catch {} }
-  });
+  reapBackground(t, root, { data: opts.data, home: opts.home });
   return host;
 }
 
@@ -143,5 +155,5 @@ function launchElectronChild(t, { data, home, script, appPath = REPO, extra = {}
 
 module.exports = {
   REPO, HEADLESS, KILL_AFTER_MS, ELECTRON_SKIP,
-  assertScratchRoots, realFolders, hostRoots, launch, launchHeadless, launchHeadlessBackground, launchScript, launchElectronChild,
+  assertScratchRoots, realFolders, hostRoots, backgroundRoots, launch, launchHeadless, launchHeadlessBackground, askHost, reapBackground, launchScript, launchElectronChild,
 };
