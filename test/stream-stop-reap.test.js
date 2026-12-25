@@ -37,10 +37,12 @@ function mkManager() {
     notifyOS: () => {},
     fs,
     childProcess,
+    setAppQuitting: () => {},
     log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
   });
   const m = new SessionManager();
   m._notifyComposition = () => {};
+  m.killVoiceEngine = () => {};
   return m;
 }
 
@@ -52,7 +54,7 @@ const STOPS = [
 ];
 
 for (const [how, stop] of STOPS) {
-  test(`${how} on a headless seat ends children in its own group and in another`, async () => {
+  test(`_stopStream / ${how} on a headless seat ends children in its own group and in another`, async () => {
     const script = path.join(mkTmpRoot('clodex-stream-reap-'), 'cli.js');
     fs.writeFileSync(script, STAND_IN);
     let pids = null;

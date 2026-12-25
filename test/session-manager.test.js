@@ -23310,6 +23310,8 @@ test('assistant sleep: a mid-turn sleep waits for the result, then stops the sea
   assert.deepStrictEqual(await h.m.sleep('asst'), { ok: true, state: 'sleeping' });
   assert.strictEqual(h.handles[0].killed, 0);
   h.line('asst', RESULT);
+  const end = Date.now() + 5000;
+  while (!h.handles[0].killed && Date.now() < end) await new Promise((r) => setImmediate(r));
   assert.strictEqual(h.handles[0].killed, 1);
   assert.strictEqual(typeof h.store.get('asst').asleepAt, 'number');
 });

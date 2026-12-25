@@ -101,7 +101,7 @@ that genuinely do run under a seat's pty are the CLI's hook and statusline scrip
 That sweep is also why discovery must stay keyed on pty-descendancy and never on
 a process group or session id: the monitor daemon and the wirescope proxy occupy
 their own groups deliberately, and a sweep keyed on anything the seat shares with
-the engine would reach them.
+the engine would reach them. `_stopStream` snapshots before `stream.kill()`: an exited CLI's children sit under pid 1.
 
 ## _handleShoutIntent
 
@@ -118,7 +118,3 @@ Every type's name goes into `_creating` before the first await and leaves it onl
 ## ctxWatcher
 
 The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanupSeat` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
-
-## _stopStream
-
-The snapshot and reap must precede `stream.kill()`: once the CLI exits its children reparent to pid 1 and no parent link leads to them. `killGroup` reaches only the CLI's own process group.

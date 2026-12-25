@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Seats: stopping a headless seat now also ends commands it started in another process group, and a monitor ends when its seat is deleted.
 
 ## Unreleased
 
@@ -21,6 +20,7 @@ blocks a release.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
+- Seats: stopping a headless seat now also ends commands it started in another process group, and a monitor ends when its seat is deleted.
 
 ## 5.285.0 — 2026-12-24
 
