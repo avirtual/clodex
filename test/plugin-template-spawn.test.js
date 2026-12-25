@@ -19,6 +19,8 @@ const { createPluginLoader } = require('../plugin-loader');
 const { createPluginHostEngine } = require('../plugin-host-engine');
 const { pluginTemplateRows } = require('../plugin-prompt-refs');
 const { HOST_API_VERSION } = require('../plugin-api');
+const { registerIpcHandlers } = require('../ipc-handlers');
+const { initStores } = require('../stores');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SYS = 'You review.\n';
@@ -263,4 +265,28 @@ test('t679: the drawers read a bundle body through file:peek against the catalog
     assert.match(line, /^if \(body != null\)/,
       `each opener must bail on the refusal, got: ${line}`);
   }
+});
+
+test('a plugin template saved from the editor keeps every key the editor does not own', () => {
+  const kept = { class: 'assistant', sleep: { idleMs: 1000 }, idleClear: { afterMs: 600000 }, env: { CLODEX_SPAWNER_HINT: 'off' } };
+  const { loader, dir } = mkLoaded('clodex-t3276-', { templateBody: { type: 'claude', effort: 'high', ...kept } });
+  const root = mkTmpRoot('clodex-t3276-ud-');
+  const { templates } = initStores(path.join(root, 'ud'), { registryDir: path.join(root, 'reg') });
+  const handlers = {};
+  registerIpcHandlers(new Proxy({
+    handle: (ch, fn) => { handlers[ch] = fn; }, on: () => {},
+    fs, path, templates, enablePluginAdmin: true, surfaceOfSender: () => 'desktop', getPluginLoader: () => loader,
+    log: { info() {}, warn() {}, error() {} },
+  }, { get: (t, k) => (k in t ? t[k] : () => () => {}) }));
+  const save = (stem, body, kind = 'templates') => handlers['plugins:writeBundleFile']({}, 'rev', kind, stem, body);
+  const read = (stem) => fs.readFileSync(path.join(dir, 'templates', `${stem}.json`), 'utf8');
+  assert.strictEqual(save('audit', JSON.stringify({ type: 'codex', name: 'audit' })).ok, true);
+  assert.deepStrictEqual(JSON.parse(read('audit')), { ...kept, type: 'codex', name: 'audit' });
+  assert.strictEqual(save('fresh', '{"type":"claude"}').ok, true);
+  assert.strictEqual(read('fresh'), '{"type":"claude"}');
+  fs.writeFileSync(path.join(dir, 'templates', 'torn.json'), '{"class":');
+  assert.strictEqual(save('torn', '{"type":"claude"}').ok, true);
+  assert.strictEqual(read('torn'), '{"type":"claude"}', 'a file that cannot be read is replaced');
+  assert.strictEqual(save('strict', '{"type":"claude"}', 'prompts/system').ok, true);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'prompts', 'system', 'strict.md'), 'utf8'), '{"type":"claude"}');
 });

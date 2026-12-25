@@ -20,6 +20,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { registerIpcHandlers } = require('../ipc-handlers');
+const { initStores } = require('../stores');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 // A real teams dir on disk plus the handler table registered over it. Only the
@@ -44,7 +45,7 @@ function mkBox({ teams = ['clodex'] } = {}) {
     listTeams: () => fs.readdirSync(teamsDir, { withFileTypes: true })
       .filter((e) => e.isDirectory()).map((e) => e.name).sort(),
     listAllTemplates: () => { listed.push(1); return [{ name: 'seat', id: 'seat' }]; },
-    templates: { list: () => [] },
+    templates: initStores(path.join(tmp, 'ud'), { registryDir: path.join(tmp, 'reg') }).templates,
     refreshAppMenu: () => {},
     log: { info() {}, warn() {}, error() {} },
   }, { get: (t, p) => (p in t ? t[p] : stub()) });
@@ -66,13 +67,15 @@ test('saveTeam writes the exact bytes into the team\'s templates dir', () => {
   assert.ok(Array.isArray(res.templates), 'the reply carries the refreshed list');
 });
 
-test('saveTeam overwrites an existing team copy in place', () => {
+test('saveTeam overwrites an existing team copy and keeps the keys the editor does not own', () => {
   const { teamsDir, handlers } = mkBox();
-  fs.writeFileSync(fileFor(teamsDir, 'clodex', 'seat'), JSON.stringify({ type: 'codex', old: true }));
+  const prior = { type: 'codex', effort: 'high', class: 'assistant', sleep: { idleMs: 1000 }, idleClear: { afterMs: 600000 }, env: { CLODEX_SPAWNER_HINT: 'off' } };
+  fs.writeFileSync(fileFor(teamsDir, 'clodex', 'seat'), JSON.stringify(prior));
   const res = handlers['templates:saveTeam']({}, 'clodex', 'seat', { type: 'claude' });
   assert.strictEqual(res.ok, true);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(fileFor(teamsDir, 'clodex', 'seat'), 'utf8')),
-    { type: 'claude' }, 'the old body is gone, not merged');
+    { type: 'claude', class: prior.class, sleep: prior.sleep, idleClear: prior.idleClear, env: prior.env },
+    'an owned key the form omits is cleared; a key the editor does not own is kept');
 });
 
 test('saveTeam refuses an unknown team and creates NOTHING', () => {

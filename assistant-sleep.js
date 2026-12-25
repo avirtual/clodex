@@ -83,6 +83,7 @@ function idleDecision({ now, activityTs, idleMs, state, outbox, permissions } = 
 }
 
 const IDLE_CLEAR_MIN_MS = 60000;
+const NO_STREAM_NO_SLEEP = 'this program-controlled seat runs without Stream, so it does not go to sleep by itself';
 
 function idleClearAfterMs(idleClear) {
   const ms = idleClear && typeof idleClear === 'object' ? idleClear.afterMs : undefined;
@@ -111,4 +112,4 @@ function wakeOnOf(entry) {
   return Array.isArray(list) ? list.filter((w) => typeof w === 'string') : ['message'];
 }
 
-module.exports = { BRIEF_MAX_BYTES, BRIEF_TAIL, briefPathFor, clientTokenPathFor, composeBrief, idleClearAfterMs, idleClearDecision, idleDecision, IDLE_CLEAR_MIN_MS, pickMaxAwakeVictim, splitTurnText, wakeOnOf };
+module.exports = { BRIEF_MAX_BYTES, BRIEF_TAIL, briefPathFor, clientTokenPathFor, composeBrief, idleClearAfterMs, idleClearDecision, idleDecision, IDLE_CLEAR_MIN_MS, NO_STREAM_NO_SLEEP, pickMaxAwakeVictim, splitTurnText, wakeOnOf };

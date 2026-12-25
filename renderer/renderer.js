@@ -4110,7 +4110,7 @@ btnSaveTemplate.addEventListener('click', async () => {
     alert('Template name must be 1–64 chars: letters, digits, . _ -');
     return;
   }
-  const res = await window.api.saveTemplateByName({ name, ...collectFormConfig() });
+  const res = await window.api.saveTemplateByName({ name, ...collectFormConfig() }, { picked: inputTemplate.value || null });
   if (res && res.ok === false) {
     alert(`Could not save template: ${res.error}`);
     return;

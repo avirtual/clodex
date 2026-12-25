@@ -9,6 +9,7 @@ const { stampServedAge } = require('./proxy-util');
 const { isDraftOpen } = require('./proxy-util');
 const { STOCK_ROLE_DEFS, RESERVED_ROLE_KEYS, defaultLeadSeat } = require('./team-manifest');
 const { REVIEWER_PROMPT_PREFIX, filterTemplateEnv } = require('./team-tickets');
+const { idleClearAfterMs, NO_STREAM_NO_SLEEP } = require('./assistant-sleep');
 const { resolveAccountLabel } = require('./accounts');
 const { teamPreflight } = require('./team-preflight');
 const {
@@ -168,6 +169,19 @@ function registerIpcHandlers(deps) {
     return tpl;
   }
 
+  function pickedTemplateKeys(p) {
+    const tpl = pickedTemplate(p);
+    if (!tpl) return null;
+    const { id: _id, plugin: _plugin, pluginName: _pluginName, shadowedBy: _shadowedBy, ...keys } = tpl;
+    return keys;
+  }
+
+  const overPriorTemplate = (prior, template) => templates._overPrior(prior, template);
+  const overPriorTemplateText = (prior, body) => {
+    try { return JSON.stringify(overPriorTemplate(JSON.parse(prior), JSON.parse(body)), null, 2); }
+    catch { return body; }
+  };
+
   async function spawnFromParams(e, p) {
     const workspaceId = workspaceOfSender(e);
     const conflict = nameConflict(p.name, { live: manager.sessions.keys(), saved: persistence.list() || [] });
@@ -184,20 +198,28 @@ function registerIpcHandlers(deps) {
     const typedEnv = (p.env && typeof p.env === 'object') ? p.env : null;
     const env = tplEnv ? { ...tplEnv, ...typedEnv } : typedEnv;
     const cap = tpl && tpl.class === 'assistant' && Number(tpl.sleep && tpl.sleep.maxAwake) > 0 ? Number(tpl.sleep.maxAwake) : 0;
+    const idleClearMs = idleClearAfterMs(tpl && tpl.idleClear);
+    const idleClear = idleClearMs ? { afterMs: idleClearMs } : null;
     let session;
     if (cap) {
       if (cappedCreates.has(p.name)) throw Object.assign(new Error(`Session "${p.name}" already exists`), { code: 'ESESSIONEXISTS' });
       cappedCreates.add(p.name);
     }
     let awakeHeld = false;
+    let idleClearHeld = false;
     try {
       if (cap) {
-        if (await manager.makeAwakeRoom(tpl.name, cap, p.name)) throw new Error('at capacity — retry in 30s');
+        if (await manager.makeAwakeRoom(tpl.name, cap, p.name)) throw Object.assign(new Error('at capacity — retry in 30s'), { code: 'EATCAPACITY' });
         awakeHeld = true;
       }
+      if (idleClear && !manager._spawnIdleClear.has(p.name)) {
+        manager._spawnIdleClear.set(p.name, idleClear);
+        idleClearHeld = true;
+      }
       session = await manager.create(p.name, p.type, p.cwd, p.extraArgs, p.resumeId || null, workspaceId, p.systemPromptBody || null, !!p.fork, restoreProxy(p.proxy ?? null), p.agents || [], seedBuiltins || [], seedTools || [], seedSkills || [], p.injectSkills || [], p.systemPromptFile || null, p.appendPromptFiles || [], Array.isArray(p.execCommands) ? p.execCommands : [], Array.isArray(p.intents) ? p.intents : null, env, true, p.noWire === true, Array.isArray(p.plugins) ? p.plugins : null, null, null, p.io === 'stream' ? 'stream' : 'pty', (typeof p.effort === 'string' && p.effort.trim()) ? p.effort.trim() : null, null, Array.isArray(p.mcpServers) ? p.mcpServers.map(String) : [], ...(tpl && tpl.class ? [tpl.class] : []));
-      if (tpl) manager._applyTemplatePersistence(p.name, { name: tpl.name, class: tpl.class, sleep: tpl.sleep });
+      if (tpl) manager._applyTemplatePersistence(p.name, { name: tpl.name, class: tpl.class, sleep: tpl.sleep, idleClear });
     } finally {
+      if (idleClearHeld) manager._spawnIdleClear.delete(p.name);
       if (awakeHeld) manager.releaseAwakeRoom(tpl.name, p.name);
       if (cap) cappedCreates.delete(p.name);
     }
@@ -206,6 +228,7 @@ function registerIpcHandlers(deps) {
     const notes = [
       ...(dropped.length ? [`Template "${tpl.name}": env keys not allowed, dropped: ${dropped.join(', ')}.`] : []),
       ...(badType.length ? [`Template "${tpl.name}": env keys [${badType.join(', ')}] are allowed but their values are not strings — dropped.`] : []),
+      ...(tpl && tpl.class === 'assistant' && p.io !== 'stream' ? [`Template "${tpl.name}": ${NO_STREAM_NO_SLEEP}.`] : []),
     ];
     if (notes.length) session = { ...session, warnings: [...((session && session.warnings) || []), ...notes] };
     return { ok: true, session };
@@ -225,11 +248,17 @@ function registerIpcHandlers(deps) {
     let res;
     try {
       if (isReservedSeatName(p.name)) throw new Error(reservedSeatError(p.name));
+      pickedTemplate(p);
       createTeam({ name: teamName, root: p.cwd, lead: p.name, kit: p.kit, shareRoot: p.shareRoot === true });
       written = true;
       res = await spawnFromParams(e, p);
     } catch (err) {
-      res = { ok: false, error: err.message };
+      res = {
+        ok: false,
+        error: written && err.code === 'EATCAPACITY'
+          ? `Team "${teamName}" was created, but its lead seat "${p.name}" was not: at capacity. In 30s, join the team in the same folder with a seat named "${p.name}".`
+          : err.message,
+      };
     }
     if (written) refreshAppMenu();
     return res;
@@ -687,9 +716,11 @@ function registerIpcHandlers(deps) {
     refreshAppMenu();
     return { ok: true, templates: pageTemplates(templates.list()) };
   });
-  handle('templates:saveByName', (_e, template) => {
+  handle('templates:saveByName', (_e, template, form) => {
+    const fromForm = !!form && typeof form === 'object';
+    const seed = fromForm ? () => pickedTemplateKeys({ template: form.picked, type: template.type }) : null;
     let t;
-    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && String(row.name).toLowerCase() === String(template.name).toLowerCase()), { keepUnowned: true }); }
+    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && String(row.name).toLowerCase() === String(template.name).toLowerCase()), { keepUnowned: true, keepTools: fromForm, seed }); }
     catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
     return { ok: true, template: pageTemplates([t])[0], templates: pageTemplates(templates.list()) };
@@ -712,7 +743,7 @@ function registerIpcHandlers(deps) {
 
   handle('templates:saveTeam', (_e, team, stem, shown) => {
     const body = keptTemplate(shown, (t) => t.id === `team:${team}:${stem}`);
-    const res = teamTemplateSave(teamFileDeps, team, stem, body, { operator: true });
+    const res = teamTemplateSave(teamFileDeps, team, stem, body, { operator: true, overPrior: overPriorTemplate });
     if (!res.ok) return { ok: false, error: res.error, templates: pageTemplates(teamTemplateList()) };
     refreshAppMenu();
     return { ok: true, templates: pageTemplates(teamTemplateList()) };
@@ -1365,7 +1396,7 @@ function registerIpcHandlers(deps) {
     handle('plugins:writeBundleFile', viaPluginAdmin((_e, pluginId, kind, stem, body) => {
       const loader = getPluginLoader && getPluginLoader();
       if (!loader) return { ok: false, error: 'no plugin loader' };
-      return loader.writeBundleFile(String(pluginId || ''), String(kind || ''), String(stem || ''), body);
+      return loader.writeBundleFile(String(pluginId || ''), String(kind || ''), String(stem || ''), body, kind === 'templates' ? { overPrior: overPriorTemplateText } : {});
     }));
   }
 

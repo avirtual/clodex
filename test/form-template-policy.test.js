@@ -18,7 +18,7 @@ const TPL = {
 const ENV_KEYS = ['CLODEX_SPAWNER_HINT', 'FORCE_PROMPT_CACHING_5M'];
 const keysOf = (o) => (o ? Object.keys(o).sort() : null);
 
-function harness(tplRow = TPL) {
+function harness(tplRow = TPL, extra = {}) {
   const root = mkTmpRoot('clx-form-tpl-');
   const { persistence, templates } = initStores(path.join(root, 'ud'), { registryDir: path.join(root, 'reg') });
   templates.saveByName(tplRow);
@@ -58,10 +58,11 @@ function harness(tplRow = TPL) {
     workspaceOfSender: () => 'default',
     agentDefaults: { getStrip: () => 0, getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [] },
     log: { info() {}, warn() {}, error() {} },
+    ...extra,
   }, { get: (t, k) => (k in t ? t[k] : () => () => {}) });
   registerIpcHandlers(deps);
-  const form = (name, { template = 'prog', env = null, type = 'claude' } = {}) => handlers['session:create'](
-    {}, name, type, '/form-cwd', [], null, null, false, null, [], [], [], [], [], 0, null, [], [], null, env, false, null, 'stream', null, [], template);
+  const form = (name, { template = 'prog', env = null, type = 'claude', io = 'stream' } = {}) => handlers['session:create'](
+    {}, name, type, '/form-cwd', [], null, null, false, null, [], [], [], [], [], 0, null, [], [], null, env, false, null, io, null, [], template);
   const wire = (name) => new Promise((resolve) => m._handleSpawnIntent(
     { name: 'wire', type: 'claude', cwd: os.tmpdir(), proxy: null }, { name, template: 'prog' }, { operator: true, onReply: resolve }));
   return { m, handlers, persistence, templates, creates, releases, form, wire, rows };
@@ -201,4 +202,112 @@ test('the form sends the picked template by name on all three create doors, and 
   assert.strictEqual((await runDoCreate({ picked: '' })).find(([v]) => v === 'createSession')[1][24], null);
   assert.strictEqual((await runDoCreate({ picked: 'prog', teamMode: 'create' })).find(([v]) => v === 'teamCreate')[1][0].template, 'prog');
   assert.strictEqual((await runDoCreate({ picked: 'prog', teamMode: 'join' })).find(([v]) => v === 'teamJoin')[1][0].template, 'prog');
+});
+
+const row = (h, name) => h.templates.list().find((t) => t.name === name);
+
+test('team:create with a template that is gone is refused before the team is written', async () => {
+  const teams = [];
+  const h = harness(TPL, { createTeam: (t) => { teams.push(t.name); } });
+  const make = (teamName, template) => h.handlers['team:create']({}, { teamName, name: `${teamName}-lead`, type: 'claude', cwd: '/w', template, io: 'stream' });
+  assert.deepStrictEqual(await make('desk', 'gone'), { ok: false, error: 'Template "gone" was not found — pick a template again.' });
+  assert.deepStrictEqual(teams, []);
+  assert.strictEqual((await make('desk', 'prog')).ok, true);
+  assert.deepStrictEqual(teams, ['desk']);
+});
+
+test('team:create at capacity says that the team was created and how to add its lead seat', async () => {
+  const teams = [];
+  const h = harness(TPL, { createTeam: (t) => { teams.push(t.name); } });
+  assert.strictEqual((await h.form('one')).ok, true, 'ENTER: the only awake place is taken');
+  const res = await h.handlers['team:create']({}, { teamName: 'desk', name: 'boss', type: 'claude', cwd: '/w', template: 'prog', io: 'stream' });
+  assert.deepStrictEqual(res, {
+    ok: false,
+    error: 'Team "desk" was created, but its lead seat "boss" was not: at capacity. In 30s, join the team in the same folder with a seat named "boss".',
+  });
+  assert.deepStrictEqual(teams, ['desk']);
+});
+
+test('Save as Template under a new name takes from the picked template every key the form does not send', () => {
+  const h = harness({ ...TPL, idleClear: { afterMs: 600000 }, tools: ['Read'], effort: 'high' });
+  const save = (name, picked, type = 'claude') => h.handlers['templates:saveByName']({}, { name, type, cwd: '/new' }, { picked });
+  assert.strictEqual(save('mine', 'prog').ok, true);
+  const { env, ...mine } = row(h, 'mine');
+  assert.deepStrictEqual(mine, {
+    id: 'mine', name: 'mine', type: 'claude', cwd: '/new', class: 'assistant', sleep: SLEEP, idleClear: { afterMs: 600000 }, tools: ['Read'],
+  });
+  assert.deepStrictEqual(keysOf(env), [...ENV_KEYS, 'NOT_ALLOWED_KEY'].sort());
+  assert.strictEqual(save('none', null).ok, true);
+  assert.deepStrictEqual(row(h, 'none'), { id: 'none', name: 'none', type: 'claude', cwd: '/new' });
+  assert.strictEqual(save('none', 'prog').ok, true);
+  assert.strictEqual('class' in row(h, 'none'), false, 'a file that exists keeps its own keys and takes none');
+  assert.strictEqual(save('shell', 'prog', 'bash').ok, true);
+  assert.strictEqual('class' in row(h, 'shell'), false);
+  const gone = save('late', 'gone');
+  assert.deepStrictEqual([gone.ok, gone.error, row(h, 'late')], [false, 'Template "gone" was not found — pick a template again.', undefined]);
+});
+
+test('a plugin template saved under a new name does not write the list\'s own tags', () => {
+  const h = harness();
+  h.rows.extra = [{ type: 'claude', class: 'assistant', sleep: SLEEP, name: 'plug:prog', id: 'plug:prog', plugin: 'plug', pluginName: 'Plug' }];
+  assert.strictEqual(h.handlers['templates:saveByName']({}, { name: 'mine', type: 'claude', cwd: '/new' }, { picked: 'plug:prog' }).ok, true);
+  assert.deepStrictEqual(row(h, 'mine'), { id: 'mine', name: 'mine', type: 'claude', cwd: '/new', class: 'assistant', sleep: SLEEP });
+});
+
+test('a tools list survives Save as Template from the New Session form, and the template editor still clears it', () => {
+  const h = harness({ ...TPL, tools: ['Read'] });
+  const body = { name: 'prog', type: 'claude', cwd: '/new' };
+  assert.strictEqual(h.handlers['templates:saveByName']({}, body, { picked: null }).ok, true);
+  assert.deepStrictEqual(row(h, 'prog').tools, ['Read']);
+  assert.strictEqual(h.handlers['templates:saveByName']({}, { ...body, tools: ['Grep'] }, { picked: null }).ok, true);
+  assert.deepStrictEqual(row(h, 'prog').tools, ['Grep']);
+  assert.strictEqual(h.handlers['templates:saveByName']({}, body).ok, true);
+  assert.strictEqual('tools' in row(h, 'prog'), false);
+});
+
+test('an assistant seat made without Stream says that it does not go to sleep by itself, on both create paths', async () => {
+  const says = 'this program-controlled seat runs without Stream, so it does not go to sleep by itself';
+  const { io: _io, env: _env, ...ptyTpl } = { ...TPL, sleep: { idleMs: 30000 } };
+  const h = harness(ptyTpl);
+  assert.deepStrictEqual((await h.form('pty', { io: 'pty' })).session.warnings, [`Template "prog": ${says}.`]);
+  assert.strictEqual((await h.form('stream')).session.warnings, undefined);
+  assert.strictEqual((await h.form('none', { io: 'pty', template: null })).session.warnings, undefined);
+  assert.ok((await h.wire('by-wire')).endsWith(` — NOTE: ${says}`));
+  const s = harness({ ...ptyTpl, io: 'stream' });
+  const reply = await s.wire('by-wire');
+  assert.match(reply, /^ok: spawned/, 'ENTER: the stream template spawned');
+  assert.strictEqual(reply.includes(says), false);
+});
+
+test('a seat from the New Session form carries the template\'s idleClear, known to create and dropped after it', async () => {
+  const { class: _class, sleep: _sleep, ...plain } = TPL;
+  const h = harness({ ...plain, idleClear: { afterMs: 600000 } });
+  const seen = [];
+  const create = h.m.create;
+  h.m.create = async (...a) => { seen.push(h.m._spawnIdleClear.get(a[0])); return create(...a); };
+  assert.strictEqual((await h.form('s')).ok, true);
+  assert.deepStrictEqual(seen, [{ afterMs: 600000 }]);
+  assert.deepStrictEqual(h.persistence.get('s').idleClear, { afterMs: 600000 });
+  h.m.failCreate = true;
+  assert.strictEqual((await h.form('t')).ok, false);
+  assert.strictEqual(h.m._spawnIdleClear.size, 0);
+  h.m._spawnIdleClear.set('held', { afterMs: 70000 });
+  await h.form('held');
+  assert.deepStrictEqual(h.m._spawnIdleClear.get('held'), { afterMs: 70000 }, 'another create of the name keeps its own mark');
+});
+
+test('Save as Template sends the picked template by name, or null', async () => {
+  const start = rendererSrc.indexOf("btnSaveTemplate.addEventListener('click'");
+  const end = rendererSrc.indexOf('\nfunction closeDialog()', start);
+  assert.ok(start >= 0 && end > start, 'ENTER: the save handler found');
+  const sent = [];
+  for (const picked of ['prog', '']) {
+    let click;
+    new Function('btnSaveTemplate', 'promptText', 'window', 'collectFormConfig', 'inputTemplate', 'refreshTemplatesDropdown', 'templatesDrawerRefresh', 'alert', rendererSrc.slice(start, end))(
+      { addEventListener: (_e, fn) => { click = fn; } }, async () => 'mine',
+      { api: { saveTemplateByName: async (...a) => { sent.push(a); return { ok: true, template: { id: 'mine' } }; } } },
+      () => ({ type: 'claude' }), { value: picked }, async () => {}, null, () => {});
+    await click();
+  }
+  assert.deepStrictEqual(sent, [[{ name: 'mine', type: 'claude' }, { picked: 'prog' }], [{ name: 'mine', type: 'claude' }, { picked: null }]]);
 });

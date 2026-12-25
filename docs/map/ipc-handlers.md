@@ -9,7 +9,7 @@
 | `registerIpcHandlers` | registers every channel on the injected handle/on seams; the single entry the Electron host and web-host both call | deps (manager, persistence, stores, seams) | handle, on | drawer-services-seam.test.js plugin-kill-switch.test.js transcript-pull-outbox.test.js |
 | `isOperator` | true for the desktop surface or a sender `terminalWriteOfSender` answers exactly true for: the one gate for operator-only channels | none | surfaceOfSender, terminalWriteOfSender | operator-web-parity.test.js |
 | `refreshMenusAfterWrite` | rebuilds app/tray menus after a landed write, logging instead of throwing so the write still reports ok | none | refreshAppMenu, refreshTrayMenu | unpinned |
-| `spawnFromParams` | the mint front door: refuses a live or persisted name clash, exact or differing only in case, seeds deny lists and strip level, then creates the session; a picked template (by name, never a team row) gives its `class`, `sleep` and filtered `env` from the main process copy, under its awake limit | sessions via manager, persistence strip level | session-manager.nameConflict, session-manager.caseConflictError, manager.create, agentDefaults | session-manager.test.js teams-menu.test.js create-mint-census.test.js seat-name-case-conflict.test.js |
+| `spawnFromParams` | the mint front door: refuses a live or persisted name clash, exact or differing only in case, seeds deny lists and strip level, then creates the session; a picked template (by name, never a team row) gives its `class`, `sleep`, `idleClear` and filtered `env` from the main process copy, under its awake limit; an assistant seat without Stream gets a warning that it does not go to sleep by itself | sessions via manager, persistence strip level | session-manager.nameConflict, session-manager.caseConflictError, manager.create, agentDefaults | session-manager.test.js teams-menu.test.js create-mint-census.test.js seat-name-case-conflict.test.js |
 | `handle:session:create` | {ok, session} for a new seat in the sender's workspace, or {ok:false,error} | sessions via manager | spawnFromParams | api-shim.test.js drawer-services-seam.test.js plugin-template-spawn.test.js |
 
 ### Invariants
@@ -27,7 +27,7 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `handle:team:create` | writes the team manifest, then spawns its lead seat; {ok:false} if the write refuses, menu refreshed on any landed write | team.json, sessions via manager | createTeam, spawnFromParams, refreshAppMenu | teams-menu.test.js team-frontdoor-seam.test.js create-mint-census.test.js |
+| `handle:team:create` | refuses a picked template that is gone, writes the team manifest, then spawns its lead seat; {ok:false} if the write refuses, and at the awake limit an error that says the team exists, menu refreshed on any landed write | team.json, sessions via manager | createTeam, spawnFromParams, refreshAppMenu | teams-menu.test.js team-frontdoor-seam.test.js create-mint-census.test.js form-template-policy.test.js |
 | `createBareTeamBox` | creates (or reuses) the team-<name> sandbox box and brings it up with the team root as workDir, returning webUrl and log lines | sandbox manager boxes | manager._bringUpTeamBox | unpinned |
 | `handle:team:createBare` | writes a team manifest with no seat (lead defaults to <team>-lead), optionally building its sandbox box | team.json, sandbox boxes | createTeam, team-manifest.defaultLeadSeat, createBareTeamBox | teams-menu.test.js create-mint-census.test.js session-manager.test.js |
 | `handle:team:join` | spawns a seat into an existing role, minting only an absent role, refusing roles that dispatch per ticket | team.json roles, sessions via manager | loadManifest, addRole, spawnFromParams | team-frontdoor-seam.test.js team-hand-template-portable.test.js team-role-template-copy.test.js |
@@ -130,9 +130,9 @@
 |---|---|---|---|---|
 | `handle:templates:list` | every seat template, library and team-owned | templates store (read) | listAllTemplates | team-roles.test.js |
 | `handle:templates:save` | saves a template and returns `{ok, templates}`; a store throw answers `{ok:false, error, templates}` | templates store | templates.save, refreshAppMenu | app-menus-plugins.test.js library-template-save-ipc.test.js |
-| `handle:templates:saveByName` | saves a template keyed by name, returning it and the list; a store throw answers `{ok:false, error, templates}` | templates store | templates.saveByName, refreshAppMenu | app-menus-plugins.test.js library-template-save-ipc.test.js |
+| `handle:templates:saveByName` | saves a template keyed by name (the New Session form also sends the picked template, which seeds a new file), returning it and the list; a store throw answers `{ok:false, error, templates}` | templates store | templates.saveByName, refreshAppMenu | app-menus-plugins.test.js library-template-save-ipc.test.js |
 | `handle:templates:remove` | deletes a template and returns `{ok, templates}`; a refused name, or an id still listed after the store's remove (a swallowed EROFS in a box), answers `{ok:false, error, templates}` | templates store | templates.remove, refreshAppMenu | app-menus-plugins.test.js library-template-save-ipc.test.js |
-| `handle:templates:saveTeam` | writes a template into a team's own dir | team templates dir | team-prompt-dir.teamTemplateSave, teamTemplateList | team-template-save-ipc.test.js team-file-intents.test.js |
+| `handle:templates:saveTeam` | writes a template into a team's own dir, keeping the prior file's keys that the editor does not own | team templates dir | team-prompt-dir.teamTemplateSave, teamTemplateList | team-template-save-ipc.test.js team-file-intents.test.js |
 | `handle:templates:removeTeam` | deletes a team-owned template | team templates dir | team-prompt-dir.teamTemplateRemove, teamTemplateList | team-template-save-ipc.test.js |
 | `handle:templates:exportFromSession` | saves a persisted session's spawn config as a named template, writing opt-out fields only when set, `class`/`sleep` for an assistant seat and the `env` keys `filterTemplateEnv` admits; a store throw answers `{ok:false, error, templates}` | templates store, sessions.json (read) | persistence.get, templates.saveByName | app-menus-plugins.test.js library-template-save-ipc.test.js |
 | `handle:prompts:list` | the prompt library for a kind, team prompts included | prompt library (read) | listAllPrompts | library-prompt-cache.test.js |
@@ -240,7 +240,7 @@
 | `handle:file:saveBytes` | writes fetched bytes where a save dialog points | file on disk | showSaveDialog | remote-file-save.test.js |
 | `handle:file:openBytes` | writes fetched bytes to a 0600 temp copy and opens it, images in the default browser | temp file on disk | openInBrowser, openExternal, openPath, showItemInFolder | remote-file-save.test.js |
 | `handle:file:reveal` | reveals a file in the OS file manager | none | showItemInFolder | unpinned |
-| `handle:plugins:writeBundleFile` | writes a template or prompt file into a plugin's bundle | plugin bundle on disk | getPluginLoader, loader.writeBundleFile | plugin-template-spawn.test.js |
+| `handle:plugins:writeBundleFile` | writes a template or prompt file into a plugin's bundle; a template keeps the keys of the file on disk that the editor does not own | plugin bundle on disk | getPluginLoader, loader.writeBundleFile | plugin-template-spawn.test.js |
 
 ### Invariants
 - `handle:file:write` takes a session name because the session's cwd is what confines the write; there is no nameless form.
