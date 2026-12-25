@@ -340,7 +340,7 @@ test('every surface and case has its own safe file name', () => {
   const { SURFACES } = require('../scripts/renderer-smoke.js');
   const names = [...SURFACES.map((s) => s.name), ...fit.fitCases(NOW).cases.flatMap((c) => [`${c.name} default`, `${c.name} narrow`])];
   const files = names.map(fit.shotFile);
-  assert.strictEqual(files.length, 27);
+  assert.strictEqual(files.length, 29);
   assert.strictEqual(new Set(files).size, files.length);
   for (const f of files) assert.match(f, /^[a-z0-9-]+\.png$/);
   assert.strictEqual(fit.shotFile('../../Etc/x y'), 'etc-x-y.png');
