@@ -125,3 +125,46 @@ for (const [label, change] of [
     assert.deepStrictEqual(r.bySubject, ['test/fixtures-shape.test.js']);
   }));
 }
+
+const REPO = path.join(__dirname, '..');
+const PINNED = [
+  'test/fixtures-shape.test.js',
+  'test/preserve-census.test.js',
+  'test/real-os-session-deps.test.js',
+  'test/seat-env-host-credentials.test.js',
+  'test/test-child-guard.test.js',
+];
+
+function selectedAfter(changed) {
+  let selected = null;
+  withRepo((dir) => {
+    commit(dir, 'seed', Object.fromEntries(PINNED.map((t) => [t, fs.readFileSync(path.join(REPO, t), 'utf8')])));
+    git(dir, 'checkout', '-q', '-b', 'feat');
+    commit(dir, 'change', { [changed]: 'x\n' });
+    const r = selectOwnTests({ tree: dir, roots: ROOTS });
+    assert.strictEqual(r.ok, true);
+    selected = r.files;
+  });
+  return selected;
+}
+
+for (const [changed, expected] of [
+  ['test/lib/zz.js', 'test/real-os-session-deps.test.js'],
+  ['test/lib/zz.js', 'test/test-child-guard.test.js'],
+  ['zz.js', 'test/seat-env-host-credentials.test.js'],
+  ['stores.js', 'test/preserve-census.test.js'],
+  ['session-manager.js', 'test/preserve-census.test.js'],
+  ['engine.js', 'test/preserve-census.test.js'],
+  ['team-tickets.js', 'test/preserve-census.test.js'],
+]) {
+  test(`a branch touching ${changed} selects ${expected}`, () => {
+    const files = selectedAfter(changed);
+    assert.ok(files.includes(expected), files.join(' '));
+  });
+}
+
+test('a docs-only branch selects none of the five whole-tree checks', () => {
+  const files = selectedAfter('docs/zz.md');
+  assert.ok(files.includes('test/comment-ratchet.test.js'), `ENTER: the selection ran: ${files.join(' ')}`);
+  assert.deepStrictEqual(files.filter((f) => PINNED.includes(f)), []);
+});
