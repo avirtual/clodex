@@ -1,5 +1,7 @@
 'use strict';
 
+const { dayClock } = require('./day-clock');
+
 const AGENT_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const ORIGIN_TAIL_RE = /^[^@\s]+$/;
 const DEFAULT_LIMIT = 30;
