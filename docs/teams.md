@@ -1060,7 +1060,8 @@ team.json (1 to 16 entries; an invalid value is dropped with a warning,
 `{ field: 'regenPaths', status: 'invalid' }`).
 
 The verify-time merge check (before the review) still rejects a branch that
-conflicts with the trunk in a regen file, as it does for any conflict; the
+conflicts with the trunk in a regen file, as it does for any conflict (once per
+ticket by itself, as described above); the
 rebuild helps when the trunk moves after verify — two accepted tickets that
 each rebuilt the file, or a trunk that rebuilt it while the ticket was in
 review. The rebuild happens only where the would-be merge is built and tested on this
