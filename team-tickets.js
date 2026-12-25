@@ -5,7 +5,7 @@ const { bootDialogNote, CODEX_PERMIT_REFUSAL } = require('./attention');
 const { holdFingerprint } = require('./permission-holds');
 const { isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
-const { buildReviewScope, ownRunTotals, reviewBeginLine, SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE } = require('./ticket-review-scope');
+const { buildReviewScope, ownRunTotals, reviewBeginLine, SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE, SENT_BACK_BY_CONFLICT, quotedPaths } = require('./ticket-review-scope');
 const { projectDirFor } = require('./clodex-paths');
 const { TEST_ROOTS } = require('./scripts/clodex-run-tests');
 // Not named `path`: inside createTicketMethods that name is the injected one,
@@ -476,6 +476,8 @@ const HOLD_RECOVERY = {
     + `Once the cause is cleared, ${ticketCloseVerb(id)} <your report> re-runs the checks from here.`,
   box: (id, why) => `No box result decided this verify, and ${why ? `${why}, so the home suite could not decide` : 'fallback:hold kept the home suite from running'}. `
     + `Once the runner can decide, [agent:task verify ${id}] tries the box again.`,
+  lead: (id) => `The hand has NOT been told: this conflict is yours to read. `
+    + `Decide from the files the hold's evidence names; the one verb that returns it to its hand is [agent:task reject ${id}] <must-fixes>.`,
 };
 const BOX_HOLD_NEXT = {
   transient: (id) => `Try again with [agent:task verify ${id}] once the runner is back.`,
@@ -3540,9 +3542,16 @@ function createTicketMethods(deps, shared) {
         merged = await gitWorktree.mergeNoFf(site, reviewedSha, msgFile, { unionPaths: team.unionPaths || [] })
           .catch((e) => ({ ok: false, error: e.message }));
         if (!merged.ok) {
+          const decision = !merged.wedged && merged.headBefore
+            ? await this._conflictReturnDecision(team, this._loadTicket(team, ticketId) || ticket, { where: 'merge', cwd: site, targetSha: merged.headBefore, tip: reviewedSha })
+            : { back: false, why: 'not a conflict' };
+          if (decision.back) {
+            this._returnByConflict({ team, ticketId, target, branch }, decision, abandonedWhy);
+            return;
+          }
           // Report off `wedged`, never `aborted`: a merge that failed before it started also fails to
           // abort, and a wedged-checkout claim about an untouched tree is a false alarm.
-          fail('merge', `git merge --no-ff ${reviewedSha} (${branch}) failed:\n${merged.error}`,
+          fail('merge', `git merge --no-ff ${reviewedSha} (${branch}) failed:\n${merged.error}${this._conflictEscalationLines(decision).map((l) => `\n${l}`).join('')}`,
             merged.wedged
               ? `ran the merge in ${site}; \`git merge --abort\` ALSO failed and MERGE_HEAD is still there, so the checkout is left mid-merge and needs a human`
               : `ran the merge in ${site}; the checkout is back where it was (no MERGE_HEAD)`);
@@ -3630,9 +3639,14 @@ function createTicketMethods(deps, shared) {
         if (run.outcome === 'unbuilt') {
           const merging = run.step === 'merge' || run.step === 'already-merged';
           const unsure = run.step === 'already-merged' ? (ctx.seat || {}).unsure : null;
+          const decision = run.step === 'merge'
+            ? await this._conflictReturnDecision(team, this._loadTicket(team, ticketId) || ticket, { where: 'merge', targetSha: base, tip })
+            : { back: false, why: 'not a merge failure' };
+          if (decision.back) { this._returnByConflict(ctx, decision, abandonedWhy); return; }
           fail(merging ? 'merge' : 'candidate', `the would-be merge of ${branch} at ${sha12(tip)} onto ${target} at ${sha12(base)} could not be built (${run.step}):\n${run.error}`
               + `${run.scratch ? `\nScratch checkouts tried: ${run.scratch.passed}, whose folder is not writable, then ${run.scratch.dir}.` : ''}`
-              + `${unsure ? `\nThe merge of ${unsure.tickets.join(' and ')} in one run passed its suite as ${sha12(unsure.sha)}, its last commit. Publishing it was refused (${unsure.why}), and git could not say whether it landed.` : ''}`,
+              + `${unsure ? `\nThe merge of ${unsure.tickets.join(' and ')} in one run passed its suite as ${sha12(unsure.sha)}, its last commit. Publishing it was refused (${unsure.why}), and git could not say whether it landed.` : ''}`
+              + this._conflictEscalationLines(decision).map((l) => `\n${l}`).join(''),
             unsure
               ? `this run merged nothing. Look at \`git -C ${team.root} log --first-parent -3 ${target}\`: if ${unsure.sha} is there, the tested merge of both landed, and [agent:task accept ${ticketId}] closes this ticket out`
               : 'nothing was merged: it was built in a scratch checkout, and the root checkout was not touched');
@@ -4247,6 +4261,69 @@ function createTicketMethods(deps, shared) {
       if (!rejected.reopened) this._stampMergeError(team, ticketId, 'suite');
       this._escalateTicket(team, ticketId, 'merge: suite', `${what} and the rework could not be sent back: ${rejected.error}\n${evidence}`,
         `ran the suite twice on the would-be merge ${sha12(built.sha)}; nothing was merged and ${target} did not move`);
+    },
+
+    async _conflictReturnDecision(team, ticket, { where, cwd = team.root, targetSha, tip = null, branchTip = tip }) {
+      const no = (why, extra = {}) => ({ back: false, why, ...extra });
+      if (ticket.conflictReturn) return no('used', { used: ticket.conflictReturn });
+      if (ticket.promotion) return no('promotion');
+      if (!targetSha || !branchTip) return no('unresolved');
+      const kind = await gitWorktree.classifyMergeConflict(cwd, targetSha, branchTip)
+        .catch((e) => ({ ok: false, error: e && e.message ? e.message : String(e) }));
+      if (!kind.ok) return no('classifier', { error: kind.error });
+      if (kind.clean) return no('clean');
+      if (!kind.ordinary) return no('not-ordinary', { kinds: kind.kinds, paths: kind.paths });
+      const mb = await gitWorktree.mergeBase(cwd, targetSha, branchTip).catch(() => ({ ok: false }));
+      const mark = { at: Date.now(), where, target: targetSha, tip, base: mb && mb.ok ? mb.sha : null, paths: kind.paths };
+      return { back: true, mark, paths: kind.paths };
+    },
+
+    _conflictEscalationLines(decision) {
+      if (decision.why === 'used') {
+        const { used } = decision;
+        return [`The one automatic return this ticket gets was used at ${isoTime(used.at)}, at its ${used.where === 'merge' ? 'merge' : 'verify'} step (target ${sha12(used.target)}${used.tip ? `, accepted tip ${sha12(used.tip)}` : ''}; conflicted then: ${quotedPaths(used.paths)}).`];
+      }
+      if (decision.why === 'not-ordinary') {
+        return ['Not returned to the hand by itself: this is not a plain content conflict. Per path: '
+          + Object.entries(decision.kinds || {}).map(([p, k]) => `${quotedPaths([p])} — ${defuseSenderLines(String(k))}`).join('; ') + '.'];
+      }
+      if (decision.why === 'promotion') return ['Not returned to the hand by itself: a promotion has no hand to send it to.'];
+      if (decision.why === 'classifier') return [`Not returned to the hand by itself: the conflict could not be classified (${defuseSenderLines(String(decision.error))}).`];
+      return [];
+    },
+
+    _conflictMustFix({ branch, target, mark }) {
+      const { target: targetSha, tip, base, paths } = mark;
+      return [
+        `sent back by the loop: review accepted ${branch} at ${tip}, and its merge into ${target} at ${targetSha} (merge base ${base || 'unknown'}) could not be built — the trunk changed the same files.`,
+        '',
+        `CONFLICTED: ${quotedPaths(paths)}`,
+        '',
+        `Merge ${targetSha} into your branch; do not rebase and do not rewrite the accepted commits. Resolve each conflict, run the suite, and close this ticket again.`,
+        '',
+        'Your report must give, per conflicted file: what the target changed, what the ticket changed, which behaviour the resolution keeps, and how both were checked. '
+          + 'Where one is practical, add a focused assertion for the interaction of the two changes.',
+        '',
+        'If the two changes want contradicting behaviour, stop and ask the lead instead of choosing.',
+      ].join('\n');
+    },
+
+    _returnByConflict({ team, ticketId, target, branch }, decision, abandonedWhy) {
+      const { mark } = decision;
+      const why = abandonedWhy ? abandonedWhy() : null;
+      if (why) {
+        log.info('ticket', `auto-merge for ${ticketId} ABANDONED before its conflict return: the ticket is ${why} — nothing was merged`);
+        return { ok: true, abandoned: why };
+      }
+      const what = `the would-be merge of ${branch} at ${sha12(mark.tip)} onto ${target} at ${sha12(mark.target)} could not be built: the trunk changed the same files`;
+      const evidence = `CONFLICTED: ${quotedPaths(mark.paths)}`;
+      const rejected = this._rejectTicketFromLoop(team, ticketId, this._conflictMustFix({ branch, target, mark }),
+        { cause: 'merge conflict after accept', stop: { what, evidence }, sentBackBy: SENT_BACK_BY_CONFLICT, conflictReturn: mark });
+      if (rejected.ok) return rejected;
+      if (!rejected.reopened) this._stampMergeError(team, ticketId, 'merge');
+      this._escalateTicket(team, ticketId, 'merge: merge', `${what} and the rework could not be sent back: ${rejected.error}\n${evidence}`,
+        `nothing was merged and ${target} did not move`);
+      return rejected;
     },
 
     _sendBackBySuite(ctx, { built, suite, first, firstKept, kept, common }, { known, note = null }) {
@@ -10134,8 +10211,24 @@ function createTicketMethods(deps, shared) {
             'ran mergeTargetFor; no suite, no reviewer', 'infra');
           return;
         }
+        const returned = ticket.sentBackBy === SENT_BACK_BY_CONFLICT && ticket.conflictReturn && ticket.conflictReturn.where === 'merge' ? ticket.conflictReturn : null;
+        if (returned) {
+          const lost = [];
+          for (const [what, sha] of [['the target commit', returned.target], ['the accepted tip', returned.tip]]) {
+            const has = sha ? await gitWorktree.isMerged(team.root, sha, branch).catch((e) => ({ ok: false, error: e.message })) : { ok: false, error: 'not recorded' };
+            if (!has.ok || !has.merged) lost.push(`${what} ${sha || '(unrecorded)'}${has.ok ? '' : ` (${has.error})`}`);
+          }
+          if (!current(this._loadTicket(team, ticketId))) return;
+          if (lost.length) {
+            fail('verify: conflict-return', `this round was opened by the loop's conflict return, which asked for a merge of ${returned.target} on top of the accepted tip ${returned.tip}; `
+              + `${branch} does not contain ${lost.join(' or ')} — the branch was rebased, reset or rewritten instead of merged`,
+              `ran isMerged(${sha12(returned.target)}, ${branch}) and isMerged(${sha12(returned.tip)}, ${branch}); no suite, no reviewer`, 'hand');
+            return;
+          }
+        }
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: merge check against ${target}` });
-        const mc = await gitWorktree.mergeCheck(team.root, target, branch, { unionPaths: team.unionPaths || [] })
+        const targetSha = await gitWorktree.revParse(team.root, target).catch(() => null);
+        const mc = await gitWorktree.mergeCheck(team.root, targetSha || target, branch, { unionPaths: team.unionPaths || [] })
           .catch((e) => ({ ok: false, error: e && e.message ? e.message : String(e) }));
         if (!current(this._loadTicket(team, ticketId))) return;
         if (!mc.ok) {
@@ -10144,14 +10237,32 @@ function createTicketMethods(deps, shared) {
           return;
         }
         if (!mc.clean) {
-          const targetSha = await gitWorktree.revParse(team.root, target).catch(() => null);
           const paths = mc.conflicted.join(', ');
+          const branchTip = await gitWorktree.revParse(team.root, branch).catch(() => null);
+          const decision = await this._conflictReturnDecision(team, this._loadTicket(team, ticketId) || ticket, { where: 'verify', targetSha, branchTip });
+          if (!current(this._loadTicket(team, ticketId))) return;
+          if (!decision.back && decision.why !== 'promotion') {
+            const evidence = `${branch} does not merge cleanly into ${target} at ${targetSha || 'its tip'} — conflicting: ${quotedPaths(mc.conflicted)}.\n`
+              + `${this._conflictEscalationLines(decision).join('\n') || `Not returned to the hand by itself (${defuseSenderLines(String(decision.why))}).`}`;
+            const prior = ticket.conflictHeld;
+            if (prior && prior.target === (targetSha || null) && prior.tip === (branchTip || null)) {
+              held = true;
+              this._stampVerifyPhase(team, ticketId, null);
+              this._stampVerifyHold(team, ticketId, { step: 'verify: merge-check', at: Date.now(), evidence, recovery: 'lead' });
+              this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: same merge conflict as the hold escalated at ${isoTime(prior.at)} — held again, not escalated twice` });
+              log.info('ticket', `ticket ${ticketId} verify: the conflict of ${sha12(branchTip)} against ${sha12(targetSha)} holds it again; its escalation at ${isoTime(prior.at)} stands`);
+              return;
+            }
+            fail('verify: merge-check', evidence, 'ran mergeCheck(target, branch); no suite, no reviewer, no reject', 'lead');
+            this._stampConflictHeld(team, ticketId, { target: targetSha || null, tip: branchTip || null, at: Date.now() });
+            return;
+          }
           this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: merge conflict — rejected` });
           const rejected = this._rejectTicketFromLoop(team, ticketId,
             `your branch does not merge cleanly into ${target} at ${targetSha || 'its tip'} — conflicting: ${defuseSenderLines(paths)}\n\n`
             + `Rebase onto ${target} (or merge it in), resolve, run the suite, and close it again. `
             + 'No suite ran and no reviewer was spawned: a review of a branch that cannot merge is wasted.',
-            { cause: 'merge conflict', stop: { what: `${branch} does not merge cleanly into ${target} at ${targetSha || 'its tip'}`, evidence: `CONFLICTING: ${defuseSenderLines(paths)}` } });
+            { cause: 'merge conflict', stop: { what: `${branch} does not merge cleanly into ${target} at ${targetSha || 'its tip'}`, evidence: `CONFLICTING: ${defuseSenderLines(paths)}` }, conflictReturn: decision.mark });
           if (!rejected.ok) {
             fail('verify: merge-check', `${branch} does not merge cleanly into ${target} (conflicting: ${paths}) and the rework could not be sent back: ${rejected.error}`,
               'ran mergeCheck(target, branch); no suite, no reviewer', rejected.reopened ? 'reopened' : 'hand');
@@ -11488,12 +11599,13 @@ function createTicketMethods(deps, shared) {
 
     // The state transition must stay identical to `_taskReject`'s reopen: a ticket reopened by the loop and one reopened
     // by the lead must look the same downstream.
-    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null, sentBackBy = null } = {}) {
+    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null, sentBackBy = null, conflictReturn = null } = {}) {
       let reopened = false;
       try {
         const tickets = ticketsStore.load(team.root);
         const ticket = tickets.find((t) => t.id === ticketId);
         if (!ticket) return { ok: false, error: `ticket ${ticketId} is gone` };
+        if (conflictReturn && ticket.conflictReturn) return { ok: false, error: `ticket ${ticketId} already used its one automatic conflict return` };
         if (ticket.promotion) return this._stopPromotion(team, ticketId, stop || { what: cause, evidence: reason });
         const seat = this._reworkHolder(team, ticket);
         if (seat && seat === team.lead) {
@@ -11516,6 +11628,10 @@ function createTicketMethods(deps, shared) {
         ticket.reworkRound = (Number(ticket.reworkRound) || 0) + 1;
         appendReworkReason(ticket, { round: ticket.reworkRound, by: 'ticket-loop', reason });
         if (sentBackBy) ticket.sentBackBy = sentBackBy;
+        if (conflictReturn) {
+          ticket.conflictReturn = conflictReturn;
+          for (const k of Object.keys(ticket)) if (/^merge[A-Z]/.test(k)) delete ticket[k];
+        }
         delete ticket.mergeCandidate;
         delete ticket.loopStep;
         delete ticket.verifyPhase;
@@ -12305,6 +12421,18 @@ function createTicketMethods(deps, shared) {
         ticketsStore.save(team.root, tickets);
       } catch (e) {
         log.error('ticket', `verify hold stamp for ${ticketId} failed: ${e.message}`);
+      }
+    },
+
+    _stampConflictHeld(team, ticketId, held) {
+      try {
+        const tickets = ticketsStore.load(team.root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        if (!rec) return;
+        rec.conflictHeld = held;
+        ticketsStore.save(team.root, tickets);
+      } catch (e) {
+        log.error('ticket', `conflict hold stamp for ${ticketId} failed: ${e.message}`);
       }
     },
 
@@ -13211,7 +13339,7 @@ function createTicketMethods(deps, shared) {
       // Reopening ends the loop's hold as accept does: a stale step would let a late verdict land on a ticket the lead sent back.
       delete ticket.loopStep;
       // A reopened ticket owes no check to the verify stamp; a surviving stamp alarms about an escalation on a ticket being worked.
-      delete ticket.verifyHold; delete ticket.boxHoldReason; delete ticket.boxRetry; delete ticket.homeBypass;
+      delete ticket.verifyHold; delete ticket.boxHoldReason; delete ticket.boxRetry; delete ticket.homeBypass; delete ticket.conflictHeld;
       delete ticket.mergedNudgedAt;
       delete ticket.escalationUndelivered;
       delete ticket.mergeError; delete ticket.mergeHold;

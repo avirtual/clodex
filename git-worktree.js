@@ -1977,6 +1977,110 @@ async function mergeCheck(cwd, target, branch, { unionPaths = [] } = {}) {
   return { ok: false, code: r.code, error: (r.stderr || r.stdout || '').trim() || `git merge-tree exited ${r.code}` };
 }
 
+const CONTENT_MODES = new Set(['100644', '100755']);
+const MODE_KINDS = { 120000: 'symlink', 160000: 'submodule', '040000': 'directory against file' };
+const CONFLICT_TYPE_RE = /^CONFLICT \((.+)\)$/;
+const BINARY_PROBE_BYTES = 8000;
+
+function parseMergeTreeZ(stdout) {
+  const parts = String(stdout).split('\0');
+  if (parts[parts.length - 1] !== '') return null;
+  parts.pop();
+  const tree = parts.shift();
+  if (!FULL_SHA_RE.test(tree || '')) return null;
+  const stages = new Map();
+  for (;;) {
+    if (!parts.length) return null;
+    const rec = parts.shift();
+    if (rec === '') break;
+    const m = /^(\d{6}) ([0-9a-f]{40,64}) ([123])\t([^]+)$/.exec(rec);
+    if (!m) return null;
+    const [, mode, oid, stage, file] = m;
+    if (!stages.has(file)) stages.set(file, new Map());
+    if (stages.get(file).has(stage)) return null;
+    stages.get(file).set(stage, { mode, oid });
+  }
+  const messages = [];
+  while (parts.length) {
+    const count = parts.shift();
+    if (!/^\d+$/.test(count)) return null;
+    const n = Number(count);
+    if (parts.length < n + 2) return null;
+    const paths = parts.splice(0, n);
+    const type = parts.shift();
+    const text = parts.shift();
+    messages.push({ paths, type, text });
+  }
+  return { tree, stages, messages };
+}
+
+async function blobIsBinary(cwd, oid) {
+  const r = await git(cwd, ['cat-file', 'blob', oid], { encoding: 'buffer' });
+  if (!r.ok) return null;
+  return Buffer.from(r.stdout).subarray(0, BINARY_PROBE_BYTES).includes(0);
+}
+
+async function classifyMergeConflict(cwd, target, tip) {
+  if (!target) return { ok: false, error: 'no merge target given' };
+  if (!tip) return { ok: false, error: 'no tip given' };
+  const r = await git(cwd, ['merge-tree', '--write-tree', '-z', target, tip]);
+  let bases = null;
+  const stageOid = async (stage, file) => {
+    if (!bases) bases = await mergeBase(cwd, target, tip, { all: true });
+    if (!bases.ok) return { ok: false, error: bases.error };
+    const commit = { 1: bases.shas.length === 1 ? bases.sha : null, 2: target, 3: tip }[stage];
+    if (!commit) return { ok: false, error: `${bases.shas.length} merge bases` };
+    const at = await git(cwd, ['rev-parse', '--verify', '-q', `${commit}:${file}`]);
+    return { ok: true, oid: at.ok ? at.stdout.trim() : null };
+  };
+  return classifyMergeTreeOutput(r, (oid) => blobIsBinary(cwd, oid), stageOid);
+}
+
+async function classifyMergeTreeOutput(r, isBinary, stageOid = async () => ({ ok: false, error: 'no reader for the stages\' provenance' })) {
+  const unparsed = (why) => ({ ok: true, ordinary: false, paths: [], kinds: { '(output)': `not parsed: ${why}` } });
+  if (r.code === 0) return { ok: true, clean: true, ordinary: false, paths: [], kinds: {} };
+  if (r.code !== 1) return { ok: false, code: r.code, error: (r.stderr || r.stdout || '').trim() || `git merge-tree exited ${r.code}` };
+  const parsed = parseMergeTreeZ(r.stdout);
+  if (!parsed) return unparsed('the merge-tree output is not the tree, stage records and messages this reader expects');
+  const kinds = {};
+  const said = new Map();
+  const mark = (file, kind) => { if (!kinds[file]) kinds[file] = kind; };
+  const paths = [...parsed.stages.keys()];
+  for (const { paths: named, type } of parsed.messages) {
+    if (type === 'Auto-merging' || type === 'CONFLICT (contents)') continue;
+    const m = CONFLICT_TYPE_RE.exec(String(type));
+    const kind = m ? m[1] : `not parsed: message type ${JSON.stringify(type)}`;
+    if (!named.length) mark('(output)', kind);
+    for (const p of named) if (!said.has(p)) said.set(p, kind);
+  }
+  for (const [file, byStage] of parsed.stages) {
+    const missing = ['1', '2', '3'].filter((n) => !byStage.has(n));
+    const modes = [...new Set([...byStage.values()].map((s) => s.mode))];
+    const odd = modes.map((m) => MODE_KINDS[m]).find(Boolean);
+    if (odd) mark(file, odd);
+    if (said.has(file)) mark(file, said.get(file));
+    if (missing.length) mark(file, missing.length === 1 && missing[0] === '1' ? 'add/add' : `delete on one side (stage ${missing.join(', ')} missing)`);
+    if (modes.some((m) => !CONTENT_MODES.has(m))) mark(file, `mode ${modes.join(', ')}`);
+    else if (modes.length !== 1) mark(file, `mode change (${modes.join(' vs ')})`);
+    if (kinds[file]) continue;
+    for (const { oid } of byStage.values()) {
+      const binary = await isBinary(oid);
+      if (binary === null) { mark(file, 'not parsed: a side could not be read'); break; }
+      if (binary) { mark(file, 'binary'); break; }
+    }
+    if (kinds[file]) continue;
+    for (const [stage, { oid }] of byStage) {
+      const at = await stageOid(stage, file);
+      if (!at.ok) { mark(file, `not parsed: ${at.error}`); break; }
+      if (at.oid !== oid) { mark(file, 'rename'); break; }
+    }
+  }
+  for (const [p, kind] of said) mark(p, kind);
+  if (!paths.length) mark('(output)', 'merge-tree exited 1 without a conflicted stage');
+  const ordinary = !Object.keys(kinds).length;
+  return { ok: true, ordinary, tree: parsed.tree, paths, kinds };
+}
+
 // Undo a MERGE commit. `-m 1` is not optional and not a default: git refuses to
 // revert a merge without a mainline, so omitting it turns the undo into an
 // error at exactly the moment the tree is broken and the undo is the only way
@@ -2001,6 +2105,6 @@ module.exports = {
   repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
   buildMergeCandidate, publishMergeCandidate, removeMergeCandidate, listMergeCandidates, candidateOwnerFile,
-  diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, revertCommit, initRepo, hasCommit,
+  diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, classifyMergeConflict, classifyMergeTreeOutput, revertCommit, initRepo, hasCommit,
   checkoutDetached, headSha, headShaSync, headLogSync, linkedTreeSync, mergeBaseSync, currentBranchSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
 };

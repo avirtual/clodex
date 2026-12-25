@@ -57,8 +57,34 @@ const VERDICT_GRAMMAR = [
 const SUITE_GREEN = 'green';
 const SUITE_AFTER_ACCEPT = 'after-accept';
 const SENT_BACK_BY_SUITE = 'suite';
+const SENT_BACK_BY_CONFLICT = 'conflict';
+const CONFLICT_QUESTIONS = [
+  'What behaviour from the target could this resolution undo?',
+  'What accepted ticket behaviour could it silently discard?',
+];
+const CONFLICT_LOOK = 'Look at definitions and callers outside the conflict hunk. A green suite does not answer either question.';
 
 const OWN_TOTALS_CAP = 400;
+
+function quotedPaths(paths) {
+  const list = Array.isArray(paths) ? paths : [];
+  return defuseSenderLines(list.map((p) => JSON.stringify(String(p))).join(', ') || '(none recorded)');
+}
+
+function conflictReturnBlock(mark) {
+  if (!mark || typeof mark !== 'object') return [];
+  const sha = (v) => text(v) || '(not recorded)';
+  const where = mark.where === 'merge' ? 'after review ACCEPTED it, when its merge could not be built' : 'before review, at the verify step';
+  return [
+    `MERGE CONFLICT ON RECORD: the loop sent this ticket back once, ${where}, because the trunk had changed the same files. `
+      + `${mark.tip ? `Accepted tip: ${sha(mark.tip)}. ` : ''}Target: ${sha(mark.target)}. Merge base: ${sha(mark.base)}. `
+      + `Conflicted files: ${quotedPaths(mark.paths)}.`,
+    'The resolution is now part of what you review. For EACH conflicted file your verdict must answer, in these words:',
+    ...CONFLICT_QUESTIONS.map((q) => `  "${q}"`),
+    CONFLICT_LOOK,
+    '',
+  ];
+}
 
 function text(v) {
   return String(v == null ? '' : v).trim();
@@ -301,9 +327,12 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
     // sentence below it.
     const prior = text(t.verdict).toUpperCase();
     const suiteSentBack = prior === 'ACCEPT' && sentBackBy === SENT_BACK_BY_SUITE;
+    const conflictSentBack = prior === 'ACCEPT' && sentBackBy === SENT_BACK_BY_CONFLICT;
     const priorClause = prior === 'REWORK' ? ` Round ${round} returned REWORK.`
       : suiteSentBack ? ` Round ${round} returned ACCEPT, and it was then sent back by the suite: the full run after that ACCEPT was red. `
         + 'Review the fix for that failure first.'
+      : conflictSentBack ? ` Round ${round} returned ACCEPT, and it was then sent back by the loop because its merge could not be built: `
+        + 'the trunk had changed the same files. Review the conflict resolution first.'
       : prior === 'ACCEPT' ? ` Round ${round} returned ACCEPT, and the lead sent it back anyway.`
         : '';
     out.push(`THIS IS ROUND ${round + 1}.${priorClause} The MUST-FIX items on record from round ${round} were, verbatim:`);
@@ -315,6 +344,8 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
       + `MUST-FIX against code round ${round} already passed, and which this round did not touch, is out of scope.`);
     out.push('');
   }
+
+  out.push(...conflictReturnBlock(t.conflictReturn));
 
   // Kept SEPARATE from the MUST-FIX block above, which is the load-bearing part:
   // that block is what the previous REVIEWER found, this is what the lead or the
@@ -370,5 +401,5 @@ function reviewBeginLine(agentType, attach = []) {
 
 module.exports = {
   buildReviewScope, ownRunTotals, reviewBeginLine, VERDICT_GRAMMAR, budgetEntries, REWORK_BLOCK_BUDGET,
-  SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE,
+  SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE, SENT_BACK_BY_CONFLICT, CONFLICT_QUESTIONS, quotedPaths,
 };

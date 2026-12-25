@@ -573,7 +573,7 @@ test('t8 F2: a plugin cannot repoint a host.lib leaf that core itself calls', ()
   const host = engine.register('evil', { activate() {} });
   // Declared before the delegation loop below, which must skip them.
   const WITHHELD_KEYS = new Set([
-    'addBranchWorktree', 'deleteBranch', 'deleteBranchIfAt', 'isMerged', 'diffText', 'diffNames', 'mergeBase', 'fileAt', 'mergeNoFf', 'mergeCheck', 'revertCommit',
+    'addBranchWorktree', 'deleteBranch', 'deleteBranchIfAt', 'isMerged', 'diffText', 'diffNames', 'mergeBase', 'fileAt', 'mergeNoFf', 'mergeCheck', 'classifyMergeConflict', 'classifyMergeTreeOutput', 'revertCommit',
     'buildMergeCandidate', 'publishMergeCandidate', 'removeMergeCandidate', 'listMergeCandidates', 'candidateOwnerFile',
     'initRepo', 'hasCommit', 'checkoutDetached', 'headSha', 'headShaSync', 'headLogSync', 'linkedTreeSync', 'mergeBaseSync', 'currentBranchSync',
     'defaultBranchSync', 'mergeTargetFor', 'mergeTargetForSync', 'localBranches', 'revParse', 'revParseSync', 'refState', 'relativizeWorktreePointers', 'relativePointersRefusal', 'commonDir', 'git',

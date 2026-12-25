@@ -461,6 +461,60 @@ run that SUCCEEDED loses its report and keeps holding whatever lock it took.
 ### 3. The merge gate wants `scripts/run-tests.js`
 
 A merge precheck comes first: `git merge-tree` against the trunk, and a branch that does not merge cleanly is rejected to its hand with the conflicting paths before any suite runs (a CHANGELOG-only conflict passes, since the merge unions it, as does one confined to CHANGELOG.md and the team's union paths); the traffic rows are `verify: merge check against <trunk>` and, on a conflict, `verify: merge conflict — rejected`.
+A conflict is sent back by the loop itself at most once per ticket, at either
+place it can appear: the verify precheck above, or after an ACCEPT when the
+would-be merge of the accepted tip onto the trunk cannot be built (in the
+candidate lane's scratch checkout, or by `git merge --no-ff` in the root
+checkout). The one return is taken only for a plain content conflict — every
+conflicted path has all three stages, one file mode (`100644` or `100755`), no
+binary side, no other conflict message naming it, and each stage's blob found
+at that same path in its own commit (the single merge base, the target, the
+tip), which a rename on either side fails — proven by
+`git merge-tree -z` for the ticket's tip against the exact trunk commit the
+merge was tried on (`classifyMergeConflict` in git-worktree.js), and never for
+a promotion: a promotion's conflict at verify is stopped and cancelled with the
+`[promotion <id> STOPPED]` notice as before, and at the merge step it escalates
+`merge: merge`. The ticket gets a persisted `conflictReturn` mark (`at`, `where`
+as `verify` or `merge`, the full target sha, the full accepted tip — null at
+verify — their merge base and the conflicted paths), written in the same save
+as the reject; nothing clears it, not the lead's `task reject`, `respec`,
+`retry` or `assign`, a new ACCEPT or a restart. A return after an ACCEPT reopens
+the ticket as a rework round with cause `merge conflict after accept`,
+`sentBackBy: conflict`, no `merge*` state left on the row, and must-fix text
+naming the accepted tip, the target sha, the merge base and each conflicted
+path (quoted, as data), telling the hand to merge the target commit into the
+branch without rebasing or rewriting the accepted commits, to report per
+conflicted file what the target changed, what the ticket changed, which
+behaviour the resolution keeps and how both were checked, with a focused
+assertion for the interaction where one is practical, and to stop and ask the
+lead when the two changes want contradicting behaviour. The verify-time return
+keeps its own text and cause (`merge conflict`). The next verify of a ticket
+sent back from the merge step checks, before any suite or reviewer, that the
+recorded target sha and the recorded accepted tip are both ancestors of the new
+tip; either missing escalates `verify: conflict-return` with no review. Every
+review round of a ticket carrying the mark gets a `MERGE CONFLICT ON RECORD`
+block in its scope — the shas, the paths, and two questions the verdict must
+answer per conflicted file: "What behaviour from the target could this
+resolution undo?" and "What accepted ticket behaviour could it silently
+discard?" — and the round opened by the return says the ACCEPT was sent back by
+a merge that could not be built. What still comes to the lead, and to the lead
+only — the hand is not told in these cases: a second conflict on a ticket that
+carries the mark (`merge: merge` after an ACCEPT, with one line saying when and
+where the one return was used; at verify a hold at `verify: merge-check` with
+recovery class `lead`, whose escalation names the files and whose recovery line
+is the one place naming `[agent:task reject <id>] <must-fixes>` as the verb
+that sends it back, with no reject, suite or reviewer), a conflict that is not a
+plain content conflict (a modify/delete, a rename, an add/add, a binary file, a
+mode change, a symlink, a submodule, a directory against a file, or merge-tree
+output the reader does not fully understand), each path named with its kind,
+and a return that cannot be delivered (no live seat). A `lead` hold is the only
+verify hold whose recovery never says to re-close and sends the hand no `HELD`
+notice; the hand's own `task done` on it re-runs the check, and when the same
+branch tip still conflicts with the same trunk commit (`conflictHeld` on the
+row, cleared by the lead's reject) the ticket is held again without a second
+escalation. A pair's failure to build sends back and escalates nobody; each
+ticket is then built alone and its own conflict, if any, is handled as above.
+
 The team's merge lane (below) decides whether a full suite comes before the
 review. Each order is deliberate:
 
@@ -735,7 +789,9 @@ and runs the full suite once, on the last commit. The second ticket's row says
   the merges queued since. A reject, respec or cancel of either ticket stops the run at once.
   The output of a run that was not green is kept, and the log names the file.
 - **A merge that conflicts** ends the pair before any suite; the first ticket goes on
-  alone at once and the second keeps its turn.
+  alone at once and the second keeps its turn. Neither is sent back or escalated by
+  the pair's failure; a conflict a ticket then has alone against the trunk gets the
+  one automatic return described above, or escalates.
 
 A ticket is tested together with another at most once (`mergeBatched` on the ticket);
 after that it merges alone.
@@ -1014,7 +1070,8 @@ team.json (1 to 16 entries; an invalid value is dropped with a warning,
 `{ field: 'regenPaths', status: 'invalid' }`).
 
 The verify-time merge check (before the review) still rejects a branch that
-conflicts with the trunk in a regen file, as it does for any conflict; the
+conflicts with the trunk in a regen file, as it does for any conflict (once per
+ticket by itself, as described above); the
 rebuild helps when the trunk moves after verify — two accepted tickets that
 each rebuilt the file, or a trunk that rebuilt it while the ticket was in
 review. The rebuild happens only where the would-be merge is built and tested on this
