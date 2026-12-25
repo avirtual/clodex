@@ -58,6 +58,7 @@ blocks a release.
 - Seats: stopping a headless seat now also ends commands it started in another process group, and a monitor ends when its seat is deleted.
 - Teams: a roster file that exists but cannot be opened is no longer replaced by a new one at start, which removed seats bound by hand.
 - Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
+- Monitors: a persistent monitor started moments before its seat is removed now ends with it.
 
 ## 5.285.0 — 2026-12-24
 
