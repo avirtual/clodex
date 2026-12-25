@@ -7201,6 +7201,7 @@ function createSessionManager(deps) {
 
     _onBootSessionStart(session) {
       if (!session || !session._bootScreenWatch) return;
+      if (session._bootDialog && session._bootDialog.kind === 'resume-summary') return;
       session._bootScreenText = '';
       if (session._bootDialog) log.info('session', `${session.name}: SessionStart fired with a boot dialog hold up — releasing it`);
       this._scanBootScreen(session);
@@ -7217,9 +7218,11 @@ function createSessionManager(deps) {
         this._settleBootNotes(session);
         return;
       }
-      const first = !session._bootDialog;
-      if (first) {
-        session._bootDialogTs = Date.now();
+      const changed = !!session._bootDialog && session._bootDialog.kind !== dialog.kind;
+      const opened = !session._bootDialog || changed;
+      if (opened) {
+        if (changed) this._settleBootNotes(session);
+        session._bootDialogTs = Math.max(Date.now(), (session._bootDialogTs || 0) + 1);
         log.warn('session', `${session.name}: ${bootDialogNote(dialog)} (${dialog.kind}) — holding every write until it is answered`);
       }
       session._bootDialog = dialog;
@@ -7227,15 +7230,16 @@ function createSessionManager(deps) {
       clearTimeout(session._bootDrainTimer);
       session._bootDrainTimer = null;
       if (session._bootTrustRecovering) return;
-      if (first && this._recoverBootTrust(session, dialog)) {
+      if (opened && this._recoverBootTrust(session, dialog)) {
         this._noteBootDialogToLead(session, dialog, true);
         return;
       }
       this._noteBootDialogToLead(session, dialog, false);
-      if (session.needsAttention && session.needsAttention.kind === 'permission') return;
+      const up = session.needsAttention;
+      if (up && up.kind === 'permission' && !(changed && up.source === 'screen')) return;
       this._setAttention(session, {
-        kind: 'permission', source: 'screen', ts: session._bootDialogTs, path: dialog.path,
-        message: `Claude Code boot dialog (${dialog.kind})${dialog.path ? `: ${dialog.path}` : ''} — answer it in the seat terminal`,
+        kind: 'permission', source: 'screen', ts: session._bootDialogTs, path: dialog.path, ...(dialog.words ? { words: dialog.words } : {}),
+        message: `Claude Code boot dialog (${dialog.kind})${dialog.path || dialog.words ? `: ${dialog.path || dialog.words}` : ''} — answer it in the seat terminal`,
       });
     }
 
@@ -7439,7 +7443,7 @@ function createSessionManager(deps) {
         const team = typeof this._teamOfOrNull === 'function' ? this._teamOfOrNull(session) : null;
         if (!team || !team.lead || team.lead === session.name) return;
         sent.add(dialog.kind);
-        const head = `[team ${team.name}] seat ${session.name} is held at a boot dialog (${dialog.kind}): ${dialog.path || '(path not read)'}.`;
+        const head = `[team ${team.name}] seat ${session.name} is held at a boot dialog (${dialog.kind}): ${dialog.path || dialog.words || '(path not read)'}.`;
         const body = recovered
           ? `${head} Clodex added that directory at this spawn and its trust entry was lost: re-seeded and respawned once.`
           : `${head} Only the operator can answer it; it is in their inbox.`;

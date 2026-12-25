@@ -145,6 +145,8 @@ function boot(world, opts = {}) {
     claimParkedByKey: require('../pending-store').claimParkedByKey,
     drainPending: () => [], countPending: () => 0, peekPending: () => [],
     hasActivePending: () => false,
+    classifyNotification: require('../attention').classifyNotification,
+    isHumanPtyInput: require('../proxy-util').isHumanPtyInput, draftChunkSignal: require('../proxy-util').draftChunkSignal,
     isDraftOpen: require('../proxy-util').isDraftOpen,
     // REAL, not a pass-through stub: `held` and `parked` are outcomes the replay
     // must treat differently from `delivered`, so a gate stubbed open would hide
@@ -1316,6 +1318,148 @@ test('t2349: a hold whose screen text never stops matching is released by the CL
     assert.strictEqual(s.needsAttention && s.needsAttention.source, 'screen', 'a dialog drawn after SessionStart still holds the seat');
   } finally { app2.stop(); }
 });
+
+const STARTUP_QUESTIONS = [
+  ['bypass-permissions', 'it asks to accept Bypass Permissions mode',
+    ' WARNING: Claude Code running in Bypass Permissions mode\r\n By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.\r\n ❯ 1. No, exit\r\n   2. Yes, I accept\r\n Enter to confirm · Esc to cancel\r\n'],
+  ['resume-summary', 'it asks whether to resume from a summary or in full',
+    ' Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less.\r\n ❯ 1. Resume from summary (instant, recommended)\r\n   2. Resume full session as-is\r\n   3. Don\'t ask again\r\n Enter to confirm · Esc to cancel\r\n'],
+  ['api-key', 'it asks whether to use the API key in its environment',
+    ' Detected a custom API key in your environment\r\n ANTHROPIC_API_KEY: sk-ant-...abcd\r\n Do you want to use this API key?\r\n   1. Yes\r\n ❯ 2. No (recommended) ✔\r\n Enter to confirm · Esc to cancel\r\n'],
+  ['external-imports', 'it asks whether to allow external CLAUDE.md imports',
+    ' Allow external CLAUDE.md file imports?\r\n External imports:\r\n   /home/b/rules.md\r\n ❯ 1. Yes, allow external imports\r\n   2. No, disable external imports\r\n Enter to confirm · Esc to cancel\r\n'],
+];
+
+for (const [kind, words, text] of STARTUP_QUESTIONS) {
+  test(`t3203: a seat at the ${kind} startup question is written nothing, and its replay runs once the composer is drawn`, async () => {
+    const world = mkWorld();
+    await assigned(world);
+    const app2 = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue } });
+    try {
+      await app2.spawn('lead');
+      const s = await app2.spawn('team-hand');
+      app2.emit('team-hand', '\x1b[?2004h');
+      assert.ok(s._bootDrainTimer, 'ENTER: the boot drain was armed, so the question below has a write to stop');
+      app2.emit('team-hand', text);
+      assert.deepStrictEqual({ ...s.needsAttention, ts: 0 }, {
+        kind: 'permission', source: 'screen', ts: 0, path: null, words,
+        message: `Claude Code boot dialog (${kind}): ${words} — answer it in the seat terminal`,
+      });
+      assert.strictEqual(app2.m._injectHoldReason(s), 'dialog');
+      assert.strictEqual(s._bootReadySeen, false);
+      assert.strictEqual(s._bootDrainTimer, null, 'the armed boot drain is cancelled');
+      assert.deepStrictEqual(app2.m.permissionHoldRows().map((r) => [r.seat, r.answerable, r.reason]),
+        [['team-hand', false, 'a dialog on the seat screen: answer it in the seat terminal']]);
+      app2.emit('team-hand', '\x1b[?2004h');
+      assert.strictEqual(s._bootDrainTimer, null, 'a repeated announcement arms nothing');
+      assert.strictEqual(s._replayTicketsPending, true, 'ENTER: the replay is still owed');
+      assert.strictEqual(app2.seen('team-hand'), '', 'nothing was written into the question');
+
+      app2.emit('lead', '\x1b[?2004h');
+      const noticed = await settled(app2, 'lead', /held at a boot dialog/);
+      assert.ok(noticed.includes(`seat team-hand is held at a boot dialog (${kind}): ${words}. Only the operator can answer it`), noticed);
+
+      app2.emit('team-hand', REPL_SCREEN);
+      assert.strictEqual(s._bootDialog, null);
+      assert.strictEqual(s.needsAttention, null);
+      const got = await settled(app2, 'team-hand');
+      assert.match(got, /BUILD THE WIDGET/, 'the replay runs once the question left the screen');
+    } finally { app2.stop(); }
+  });
+}
+
+const TRUST_SCREEN = ' Accessing workspace:\r\n /home/b/proj\r\n Quick safety check: Is this a project you created or one you trust?\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n Enter to confirm · Esc to cancel\r\n';
+const ERASE = '\x1b[2K\x1b[1A\x1b[2K\x1b[G';
+
+for (const [label, chunks] of [
+  ['an erase chunk, then the question', (q) => [ERASE, q]],
+  ['the erase and the question in one chunk', (q) => [ERASE + q]],
+]) {
+  test(`t3203: folder trust answered, then the bypass question (${label}): the operator is shown the bypass question`, async (t) => {
+    const world = mkWorld();
+    await assigned(world);
+    const notes = [];
+    const store = {
+      add: (n) => { const rec = { ...n, id: `n${notes.length + 1}`, closed: null }; notes.push(rec); return rec; },
+      hostHandled: (id, how) => { notes.find((n) => n.id === id).closed = how; },
+    };
+    const app = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue, getNotifications: () => store } });
+    try {
+      const s = await app.spawn('team-hand');
+      world.persistence.upsert({ name: 'team-hand', ticketId: 't1' });
+      const [, words, bypass] = STARTUP_QUESTIONS.find(([kind]) => kind === 'bypass-permissions');
+      const now = Date.now();
+      const clock = t.mock.method(Date, 'now', () => now);
+      app.emit('team-hand', TRUST_SCREEN);
+      assert.strictEqual(s.needsAttention.message, 'Claude Code boot dialog (folder-trust): /home/b/proj — answer it in the seat terminal', 'ENTER: the trust dialog is shown');
+      const trustTs = s.needsAttention.ts;
+      app.m.write('team-hand', '\r');
+      assert.strictEqual(s.needsAttention, null, 'ENTER: the key cleared the alert');
+      for (const chunk of chunks(bypass)) app.emit('team-hand', chunk);
+      clock.mock.restore();
+      assert.deepStrictEqual({ ...s.needsAttention, ts: s.needsAttention.ts > trustTs }, {
+        kind: 'permission', source: 'screen', ts: true, path: null, words,
+        message: `Claude Code boot dialog (bypass-permissions): ${words} — answer it in the seat terminal`,
+      });
+      assert.strictEqual(app.m._injectHoldReason(s), 'dialog');
+      assert.deepStrictEqual(notes.filter((n) => n.kind === 'permission').map((n) => [n.body, n.closed]), [
+        ['Seat team-hand (ticket t1) cannot start: a Claude Code boot dialog is up in its terminal: /home/b/proj. Answer it in that terminal; nothing is typed into it, and it holds the ticket until you do.', 'Closed: its dialog alert cleared.'],
+        ['Seat team-hand (ticket t1) cannot start: a Claude Code boot dialog is up in its terminal: it asks to accept Bypass Permissions mode. Answer it in that terminal; nothing is typed into it, and it holds the ticket until you do.', null],
+      ]);
+      assert.strictEqual(app.seen('team-hand'), '\r', 'only the operator key was written');
+    } finally { app.stop(); }
+  });
+}
+
+test('t3203: a late resume SessionStart does not release the resume question, and does release the bypass one', async () => {
+  const world = mkWorld();
+  const app = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue } });
+  try {
+    const s = await app.spawn('team-hand');
+    const text = Object.fromEntries(STARTUP_QUESTIONS.map(([kind, , t]) => [kind, t]));
+    app.emit('team-hand', text['resume-summary']);
+    app.m._routeAttnEntry(s, { hook_event_name: 'SessionStart', source: 'resume' });
+    assert.strictEqual(s._bootDialog && s._bootDialog.kind, 'resume-summary');
+    assert.strictEqual(app.m._injectHoldReason(s), 'dialog');
+    app.emit('team-hand', REPL_SCREEN);
+    assert.strictEqual(app.m._injectHoldReason(s), null);
+    app.emit('team-hand', text['bypass-permissions']);
+    assert.strictEqual(s._bootDialog && s._bootDialog.kind, 'bypass-permissions', 'ENTER: the second question holds');
+    app.m._onBootSessionStart(s);
+    assert.strictEqual(s._bootDialog, null);
+    assert.strictEqual(app.m._injectHoldReason(s), null);
+  } finally { app.stop(); }
+});
+
+for (const [type, message, how, clear] of [
+  ['elicitation_dialog', 'An MCP server needs your input', 'the turn going on', (app) => { app.m._emitActivity('team-hand', 'thinking', false); app.m._emitActivity('team-hand', 'idle', true); }],
+  ['worker_permission_prompt', 'rex asks to run a command', 'an operator key', (app) => app.m.write('team-hand', 'y')],
+  ['agent_needs_input', 'builder: which branch?', 'an operator key', (app) => app.m.write('team-hand', '\x1b')],
+]) {
+  test(`t3203: a ${type} notification holds a waiting message, offers no permit, and ${how} releases it`, async () => {
+    const world = mkWorld();
+    const app = boot(world, { deps: { InjectQueue: FastQueue } });
+    try {
+      await app.spawn('lead');
+      const s = await app.spawn('team-hand');
+      app.emit('team-hand', REPL_SCREEN);
+      app.m._routeAttnEntry(s, { hook_event_name: 'Notification', notification_type: type, message });
+      assert.deepStrictEqual({ ...s.needsAttention, ts: 0 }, { kind: 'permission', ts: 0, message });
+      app.m._injectText(s, 'HELD MESSAGE');
+      assert.strictEqual((s._injectQueue || []).length, 1, 'ENTER: the message waits');
+      await new Promise((r) => setImmediate(r));
+      assert.strictEqual(app.seen('team-hand'), '', 'nothing was written into the dialog');
+      assert.deepStrictEqual(app.m.permissionHoldRows().map((r) => [r.seat, r.answerable]), [['team-hand', false]]);
+      assert.strictEqual(app.m.seatPermission('team-hand', 'x', 'allow').ok, false);
+      assert.doesNotMatch(app.seen('lead'), /agent:permit/);
+
+      clear(app);
+      assert.strictEqual(s.needsAttention, null);
+      const got = await settled(app, 'team-hand', /HELD MESSAGE/);
+      assert.match(got, /HELD MESSAGE/, `written after ${how}`);
+    } finally { app.stop(); }
+  });
+}
 
 test('t2349: a spec-undelivered escalation names the boot dialog when an operator keystroke cleared the attention but the dialog is still up', async () => {
   const world = mkWorld();

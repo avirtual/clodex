@@ -16,6 +16,7 @@ blocks a release.
 - clodexctl: `upgrade node` now refuses to move a node to this clodexctl's own version when the node runs a newer one (name the version with `--tag`, or pass `--force`), and warns when a named target is older. A `--tag` upgrade of a Helm release pinned by digest now clears the digest, and the upgrade fails when the node does not report the target version afterwards. Before, an older clodexctl silently downgraded a newer node, and a digest-pinned release reported success while the old image kept running.
 - Tests: a seat's own test run that takes no suite lock now uses fewer workers while a merge test holds that lock, so the two no longer fight for every core. No test is left out, and the result line names the worker count.
 - Web: on a node's page, the arrow that opens a peer's web page now opens it in a new tab of the browser that asked. Before, it said "Opened" and opened nothing. A peer reachable only through a tunnel on the node is refused with the reason when the browser is not on the node.
+- Claude seats: a startup question other than folder trust (accept Bypass Permissions mode, resume from summary, use this API key, allow external CLAUDE.md imports) now shows the seat as blocked and holds waiting messages, as do an MCP form, a teammate's permission request and an agent that needs input. Before, a waiting message and its Enter could answer the open question.
 
 ## 5.287.0 — 2026-12-25
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.

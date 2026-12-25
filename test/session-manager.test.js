@@ -26697,6 +26697,25 @@ for (const [label, setup] of [
   });
 }
 
+test('t3203 recovery: an added-folder-trust dialog drawn after an API key question is still re-seeded and respawned once', async () => {
+  const r = mkBootTrustRig();
+  const s = r.seat({ _bootScreenText: ' Detected a custom API key in your environment\n Do you want to use this API key?\n   1. Yes\n ❯ 2. No (recommended)\n Enter to confirm · Esc to cancel\n' });
+  r.f.m._scanBootScreen(s);
+  assert.strictEqual(s._bootDialog.kind, 'api-key', 'ENTER: the API key question holds the seat');
+  assert.deepStrictEqual(r.order, []);
+  s._bootScreenText += r.screenFor(r.msgDir);
+  r.f.m._scanBootScreen(s);
+  assert.strictEqual(s._bootDialog.kind, 'added-folder-trust');
+  assert.strictEqual(s._reloadInFlight, true, 'the respawn was scheduled');
+  await r.respawned;
+  assert.deepStrictEqual(r.order, [
+    ['kill', 'team-hand-1', { respawn: true }, false],
+    ['create', 'team-hand-1', 'claude', '/proj', null, true],
+  ]);
+  assert.ok(r.trusted(), 'the key is on disk');
+  assert.deepStrictEqual(r.writes, []);
+});
+
 test('t2443 lead notice: once per seat and dialog class, and a variant dialog is held and notified under its own class', () => {
   const r = mkBootTrustRig();
   const s = r.seat({ _bootTrust: null });
