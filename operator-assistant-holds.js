@@ -24,6 +24,28 @@ const wordsRe = (list) => new RegExp(`(?<![a-z0-9'])(?:${list.map((w) => escapeR
 const BARE_NEGATION = /(?<![a-z0-9'])(?:wont|cant|doesnt|isnt|shouldnt|wouldnt|didnt)(?![a-z0-9'])/i;
 const PHONE_KEEP = 500;
 const RES = Object.freeze({ allow: wordsRe(ANSWER_WORDS.allow), deny: wordsRe(ANSWER_WORDS.deny), negation: wordsRe(ANSWER_WORDS.negation) });
+const INSTRUCTION = Object.freeze({
+  opener: Object.freeze(['yes', 'no', 'ok', 'okay', 'sure', 'fine', 'please']),
+  verb: Object.freeze([...ANSWER_WORDS.allow, 'go ahead with', ...ANSWER_WORDS.deny]),
+  object: Object.freeze(['it', 'this', 'that', 'this one', 'that one', 'the request', 'this request', 'that request']),
+  closer: Object.freeze(['please', 'now', 'thanks']),
+});
+const NOT_INSTRUCTION = Object.freeze({
+  question: Object.freeze(['what', 'who', 'why', 'how', 'when', 'where', 'which', 'should', 'shall', 'can', 'could', 'would', 'will', 'is', 'are', 'do', 'does', 'did', 'may', 'might']),
+  conditional: Object.freeze(['if', 'unless', 'once', 'when', 'until', 'before', 'after', 'wait', 'then', 'as long as', 'provided']),
+});
+const alt = (list) => `(?:${[...list].sort((a, b) => b.length - a.length).map((w) => escapeRe(w).replace(/ /g, '\\s+')).join('|')})`;
+const REF = '(?:(?:request|number)\\s+)?#?\\d{1,9}';
+const REFS = `${REF}(?:\\s*(?:,|and|&)\\s*${REF})*`;
+const OPENERS = `(?:${alt(INSTRUCTION.opener)}[,:]?\\s+)*`;
+const CLOSER = `(?:,?\\s+${alt(INSTRUCTION.closer)})?`;
+const SHAPES = Object.freeze([
+  new RegExp(`^${OPENERS}${alt(INSTRUCTION.verb)}(?:\\s+(?<refs>${REFS})|\\s+${alt(INSTRUCTION.object)})?${CLOSER}$`, 'i'),
+  new RegExp(`^(?<refs>${REFS})(?:\\s*[:,-]\\s*|\\s+)${OPENERS}${alt(INSTRUCTION.verb)}(?:\\s+${alt(INSTRUCTION.object)})?${CLOSER}$`, 'i'),
+]);
+const QUESTION_RE = new RegExp(`\\?|^${alt(NOT_INSTRUCTION.question)}(?![a-z0-9'])`, 'i');
+const CONDITIONAL_RE = wordsRe(NOT_INSTRUCTION.conditional);
+const QUOTED_RE = /["`\u201C\u201D\u00AB\u00BB\n]|<<<|>>>|(?<![a-z0-9])'|'(?![a-z0-9])/i;
 
 function before(a, b) {
   const x = ENTRY_RE.exec(String(a));
@@ -37,13 +59,34 @@ function directionsOf(text) {
   return { allow: RES.allow.test(t), deny: RES.deny.test(t), negation: RES.negation.test(t) || /[a-z]n't(?![a-z0-9'])/i.test(t) || BARE_NEGATION.test(t) };
 }
 
-function namedIn(text) {
-  const t = String(text == null ? '' : text);
-  const out = new Set();
-  for (const m of t.matchAll(/#(\d{1,9})(?!\d)/g)) out.add(Number(m[1]));
-  for (const m of t.matchAll(/(?<![a-z0-9])(?:number|request)\s+#?(\d{1,9})(?!\d)/gi)) out.add(Number(m[1]));
-  return out;
+function instructionOf(text) {
+  const raw = String(text == null ? '' : text).replace(/[\u2018\u2019\u02BC]/g, "'");
+  const t = raw.replace(/\s+/g, ' ').trim().replace(/^(?:@[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9-]+)? )+/, '').replace(/[.!]$/, '').trim();
+  const dir = directionsOf(raw);
+  if (dir.negation) return { refusal: 'negation' };
+  if (dir.allow && dir.deny) return { refusal: 'mixed' };
+  for (const re of SHAPES) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const named = new Set();
+    for (const d of (m.groups.refs || '').matchAll(/\d{1,9}/g)) named.add(Number(d[0]));
+    return { answer: dir.allow ? 'allow' : 'deny', named };
+  }
+  if (QUESTION_RE.test(t)) return { refusal: 'question' };
+  if (CONDITIONAL_RE.test(t)) return { refusal: 'conditional' };
+  if (QUOTED_RE.test(raw)) return { refusal: 'quoted' };
+  return { refusal: dir.allow || dir.deny ? 'not instruction' : 'not asked' };
 }
+
+const REFUSALS = Object.freeze({
+  negation: ['unclear', 'the operator\'s message negates; ask him plainly whether to allow or deny; nothing was sent'],
+  mixed: ['unclear', 'the operator\'s message says both allow and deny; ask him which; nothing was sent'],
+  question: ['not asked', 'the operator\'s message is a question, not an instruction; answer it, then ask him plainly whether to allow or deny; nothing was sent'],
+  conditional: ['not asked', 'the operator\'s message sets a condition; ask him plainly whether to allow or deny now; nothing was sent'],
+  quoted: ['not asked', 'the operator\'s message names the request only in quoted or pasted text; ask him plainly whether to allow or deny; nothing was sent'],
+  'not instruction': ['not asked', 'the operator\'s message is not a plain allow or deny instruction; ask him plainly whether to allow or deny; nothing was sent'],
+  'not asked': ['not asked', 'the operator\'s message does not say to allow or deny; nothing was sent'],
+});
 
 const machineOf = (h) => (h.peer ? h.peer : 'this machine');
 const list = (ns) => {
@@ -239,13 +282,10 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
     const seen = (x) => (onPhone ? askedAt !== undefined && phone.has(x.n) && phone.get(x.n) < askedAt : !!x.shown && before(x.shown, msgAt));
     const where = onPhone ? 'on the phone' : 'to the operator';
     if (!seen(h)) return no('not shown', `#${n} was not shown ${where} before his message; show it with ${callName('holds')} and ask him; nothing was sent`, `#${n} was not shown ${where} before his message; show it among the permission requests and ask him; nothing was sent`);
-    const said = job.sentence;
-    const dir = directionsOf(said);
-    if (dir.negation) return no('unclear', 'the operator\'s message negates; ask him plainly whether to allow or deny; nothing was sent');
-    if (dir.allow && dir.deny) return no('unclear', 'the operator\'s message says both allow and deny; ask him which; nothing was sent');
-    if (!dir.allow && !dir.deny) return no('not asked', 'the operator\'s message does not say to allow or deny; nothing was sent');
-    if ((answer === 'allow') !== dir.allow) return no('not asked', `the operator did not say to ${answer}; nothing was sent`);
-    const named = namedIn(said);
+    const ins = instructionOf(job.sentence);
+    if (ins.refusal) return no(...REFUSALS[ins.refusal]);
+    if (answer !== ins.answer) return no('not asked', `the operator did not say to ${answer}; nothing was sent`);
+    const named = ins.named;
     if (named.size) {
       if (!named.has(n)) return no('not named', `the operator named ${list([...named].sort((a, b) => a - b))}, not #${n}; nothing was sent`);
       return { binding: { ...h } };
@@ -288,4 +328,4 @@ function createPermits({ store, memberOf, owns, refresh = null }) {
   return { authorize, settle, waiting };
 }
 
-module.exports = { createHolds, createPermits, before, directionsOf, namedIn, ANSWER_WORDS, SEAT_RULE, FILE_NAME, LINE_MAX };
+module.exports = { createHolds, createPermits, before, directionsOf, instructionOf, ANSWER_WORDS, INSTRUCTION, SEAT_RULE, FILE_NAME, LINE_MAX };

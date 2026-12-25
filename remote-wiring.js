@@ -342,7 +342,7 @@ function createRemoteWiring(deps) {
     const p = proxyPoller.snapshot(sess.name);
     let ctx = null;
     try {
-      ctx = parseCtxFile(fs.readFileSync(pathFor(REGISTRY_DIR, sess.name, 'ctx'), 'utf-8'), { trustReported: sess.agentType === 'clodent' });
+      ctx = parseCtxFile(fs.readFileSync(pathFor(REGISTRY_DIR, sess.name, 'ctx'), 'utf-8'), { trustReported: sess.agentType === 'clodent', launchModel: sess._launchModel });
     } catch {}
     const wireTok = p && p.context && typeof p.context.inputTokens === 'number'
       ? p.context.inputTokens : null;
@@ -903,6 +903,7 @@ function createRemoteWiring(deps) {
         warn: (m) => log.error('remote', m),
         token: remoteToken,
         insecure: remoteInsecure,
+        clodexHome: REGISTRY_DIR,
         suiteRunner: getSuiteRunner(),
         suiteRunnerError: () => suiteRunnerError,
         listTestjobs: suiteActivity,

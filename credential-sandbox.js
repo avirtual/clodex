@@ -23,9 +23,13 @@ const GLOB_RE = /[*?[]/;
 const DM_STORE_FILES = ['dm-store.sqlite', 'dm-store.sqlite-wal', 'dm-store.sqlite-shm', 'dm-store.sqlite-journal'];
 const USER_DATA_READ_DENY = ['remote.env', 'ui-settings.json*', 'env-scopes.json*', 'sessions.json*', 'wire-hold-entries.json', 'env-override.env',
   '.ui-settings.json*', '.env-scopes.json*', '.sessions.json*', '.wire-hold-entries.json.tmp.*', 'remote.env.tmp', ...DM_STORE_FILES];
-const T0_FILE_GLOBS = [['sessions', '*', 'seat.json'], ['sessions', '*', '.seat.json.tmp.*'], ['sessions', '*', 'client-token'], ['accounts', '*', '.credentials.json'], ['accounts', '*', 'settings.json'], ['accounts', '*', 'settings.json.tmp'], ['monitors', '*', '*.cred'], ['sessions', '*', 'monitors', '*.cred'], ['assistant', 'op-tokens.json'], ['assistant', '.op-tokens.json.tmp.*']];
+const T0_FILE_GLOBS = [['sessions', '*', 'seat.json'], ['sessions', '*', '.seat.json.tmp.*'], ['sessions', '*', 'client-token'], ['accounts', '*', '.credentials.json'], ['accounts', '*', 'settings.json'], ['accounts', '*', 'settings.json.tmp'], ['monitors', '*', '*.cred'], ['sessions', '*', 'monitors', '*.cred'], ['teams', '*', '.sandbox.json.tmp.*'], ['assistant', 'op-tokens.json'], ['assistant', '.op-tokens.json.tmp.*']];
 const CWD_AGENT_DIRS = ['.codex', '.claude'];
 const GIT_DIR_WRITE_DENY = [['config', false], ['config.worktree', false], ['commondir', false], ['hooks', true], [path.join('info', 'attributes'), false]];
+
+function nodeSecretDirs(home) {
+  return [path.join(home, '.config', 'clodex', 'tokens'), path.join(home, '.config', 'systemd', 'user', 'clodex.service.d'), '/run/clodex-tokens'];
+}
 
 function normalizeList(list) {
   const out = [];
@@ -62,19 +66,20 @@ function t0ReadPaths(registryDir, home) {
   out.push(path.join(registryDir, 'run', '.agent-sock.cred'));
   out.push(...T0_FILE_GLOBS.map((rel) => path.join(registryDir, ...rel)));
   out.push(...defaultLoginFiles(home));
+  out.push(...nodeSecretDirs(home));
   return out;
 }
 
 function userDataReadDeny(userDataPath) {
   if (!userDataPath) return [];
-  return [...USER_DATA_READ_DENY, path.join('sandbox*', 'auth.env'), path.join('sandbox*', 'box.env'), path.join('sandbox*', 'tokens', '*')].map((f) => path.join(userDataPath, f));
+  return [...USER_DATA_READ_DENY, path.join('sandbox*', 'auth.env'), path.join('sandbox*', 'auth.env.tmp'), path.join('sandbox*', 'box.env'), path.join('sandbox*', 'tokens', '*')].map((f) => path.join(userDataPath, f));
 }
 
 function nodeSecretReadDeny({ registryDir, userDataPath = null, home = os.homedir(), fsImpl = fs }) {
   const bases = (p) => (p ? [...new Set([p, realPathOr(p, fsImpl)])] : []);
   const out = [];
   for (const reg of bases(registryDir)) for (const h of bases(home)) out.push(...t0ReadPaths(reg, h));
-  for (const ud of bases(userDataPath)) out.push(...userDataReadDeny(ud));
+  for (const ud of bases(userDataPath)) out.push(...userDataReadDeny(ud), path.join(ud, 'tokens'));
   return [...new Set(out)];
 }
 
@@ -196,12 +201,13 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   const listed = normalizeList(list);
   const t0 = t0ReadPaths(registryDir, home);
   const userDataFiles = userDataReadDeny(userDataPath);
+  const userDataTokens = userDataPath ? path.join(userDataPath, 'tokens') : null;
   const userDataWrite = userDataPath && registryDir !== userDataPath && !registryDir.startsWith(userDataPath + path.sep) ? [userDataPath] : [];
   const userDataFileWrite = userDataPath && !userDataWrite.length ? ['env-override.env', 'remote.env', 'env-scopes.json*', '.env-scopes.json*', 'sessions.json*', '.sessions.json*', 'ui-settings.json*', '.ui-settings.json*', ...DM_STORE_FILES]
     .map((f) => path.join(userDataPath, f)) : [];
   const clodentDirs = normalizeList(clodentHomes);
   const clodentKeyFiles = clodentDirs.map((d) => path.join(d, 'settings.json'));
-  const denyRead = [...new Set([...t0, ...listed.filter((p) => !t0.includes(p)), ...userDataFiles, ...clodentKeyFiles])];
+  const denyRead = [...new Set([...t0, ...listed.filter((p) => !t0.includes(p)), ...userDataFiles, ...(userDataTokens ? [userDataTokens] : []), ...clodentKeyFiles])];
   const dataEntries = dataWriteDeny(registryDir, fsImpl);
   const clientGrants = path.join(registryDir, 'operator-clients.json');
   const realCwd = typeof cwd === 'string' && path.isAbsolute(cwd) ? realPathOr(cwd, fsImpl) : null;
@@ -218,6 +224,8 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   kindOf.set(clientGrants, false);
   kindOf.set(APP_BUNDLE, true);
   for (const p of userDataFiles) kindOf.set(p, false);
+  if (userDataTokens) kindOf.set(userDataTokens, true);
+  for (const p of nodeSecretDirs(home)) kindOf.set(p, true);
   for (const p of userDataWrite) kindOf.set(p, true);
   for (const p of userDataFileWrite) kindOf.set(p, false);
   for (const rel of T0_FILE_GLOBS) kindOf.set(path.join(registryDir, ...rel), false);

@@ -436,3 +436,77 @@ test('the spawn reply names NO team, not a role, when the name\'s row belongs to
     + ' — NOTE: "a-steward-9" lands on NO team: team a\'s row for that name belongs to an earlier seat'
     + ' — a lead binds it with [agent:team bind a-steward-9 scout]');
 });
+
+const rosterFile = (h, name) => path.join(h.home, 'teams', name, ROSTER_FILE);
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a roster that cannot be opened is not replaced at start, and its hand-bound row is there once it reads again', async (t) => {
+  const h = mkHome(t);
+  h.writeTeam('a', h.rootA, 'a-lead');
+  h.writeRoster('a', [{ seat: 'x', role: 'scout', gen: 5, since: 1, by: 'a-lead' }]);
+  const file = rosterFile(h, 'a');
+  const bytes = fs.readFileSync(file);
+  const records = [{ name: 'a-hand-1', cwd: h.rootA, createdAt: 1 }, { name: 'x', cwd: h.rootA, createdAt: 5 }];
+  for (const r of records) h.records.set(r.name, r);
+  fs.chmodSync(file, 0o000);
+  const root = process.getuid && process.getuid() === 0;
+  let denied = true;
+  const io = !root ? fs : {
+    ...fs,
+    readFileSync: (p, ...rest) => {
+      if (denied && p === file) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      return fs.readFileSync(p, ...rest);
+    },
+  };
+  const tm = createTeamManifest({ fs: io, clodexHome: h.home, log: { info() {}, warn() {}, error: (_tag, m) => h.logs.push(['error', m]) } });
+  tm.setSeatLookup({ record: (n) => h.records.get(n) || null, live: () => false });
+
+  assert.deepStrictEqual(tm.synthesiseRosters(records), { lines: [], rosters: {} });
+  tm.teamOf(records[0]);
+  await settle();
+  const bound = await tm.bindSeat('a', 'a-hand-1', 'hand', { by: 'ticket-loop' });
+  assert.strictEqual(bound.ok, false);
+  assert.match(bound.error, /^team a's roster cannot be read \(EACCES\)/);
+  assert.deepStrictEqual(await tm.renameSeatRow('x', 'y'), { ok: true, teams: [] });
+  assert.strictEqual(h.logs.length, 1, JSON.stringify(h.logs));
+  assert.match(h.logs[0][1], /^team "a": roster cannot be read/);
+  assert.strictEqual(fs.statSync(file).mode & 0o777, 0);
+
+  fs.chmodSync(file, 0o600);
+  denied = false;
+  assert.deepStrictEqual(fs.readFileSync(file), bytes);
+  assert.deepStrictEqual(tm.rosterOf('a').rows.map((r) => [r.seat, r.role]), [['x', 'scout']]);
+});
+
+test('a rename leaves an unreadable roster alone even when an older quarantine names the seat', async (t) => {
+  const h = mkHome(t);
+  h.writeTeam('a', h.rootA, 'a-lead');
+  const file = rosterFile(h, 'a');
+  fs.writeFileSync(`${file}.bad-1`, JSON.stringify({ version: 1, seats: [{ seat: 'x', role: 'ghost' }] }));
+  fs.mkdirSync(file);
+  assert.deepStrictEqual(await h.tm.renameSeatRow('x', 'y'), { ok: true, teams: [] });
+  assert.ok(fs.statSync(file).isDirectory());
+});
+
+test('a wrong-shaped roster is copied aside under a dated name before a new one is written', async (t) => {
+  const h = mkHome(t);
+  h.writeTeam('a', h.rootA, 'a-lead');
+  const file = rosterFile(h, 'a');
+  const original = '{"version":1,"rows":[{"seat":"x","role":"scout"}]}';
+  fs.writeFileSync(file, original);
+  h.tm.synthesiseRosters([]);
+  assert.strictEqual((await h.tm.bindSeat('a', 'x', 'hand', { by: 'a-lead' })).ok, true);
+  assert.strictEqual(fs.readFileSync(`${file}.bad-${h.now()}`, 'utf-8'), original);
+  assert.deepStrictEqual(h.readRoster('a').map((r) => r.seat), ['x']);
+});
+
+test('at start a missing roster is created and a good one is unchanged byte for byte', (t) => {
+  const h = mkHome(t);
+  h.writeTeam('a', h.rootA, 'a-lead');
+  h.writeTeam('b', h.rootB, 'b-lead');
+  h.writeRoster('b', [{ seat: 'x', role: 'scout', gen: 5, since: 1, by: 'b-lead' }]);
+  const good = fs.readFileSync(rosterFile(h, 'b'));
+  h.tm.synthesiseRosters([{ name: 'b-hand', cwd: h.rootB, createdAt: 2 }]);
+  assert.deepStrictEqual(h.readRoster('a'), [{ seat: 'a-lead', role: 'lead', gen: null, since: h.now(), by: 'migration' }]);
+  assert.deepStrictEqual(fs.readFileSync(rosterFile(h, 'b')), good);
+});

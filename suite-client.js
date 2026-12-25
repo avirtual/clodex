@@ -20,6 +20,7 @@ const DEFAULT_RUN_MS = 21 * 60 * 1000;
 const BUILD_BUDGET_MS = 25 * 60 * 1000;
 const SNAPSHOT_WAIT_MS = 2000;
 const LOST_AFTER_MS = 150000;
+const UNADVERTISED_MAX_TIMEOUT_MS = 36 * 60 * 1000;
 const LANE_BUSY = 'lane busy';
 
 function laneOpt(lane) {
@@ -473,6 +474,13 @@ function createSuiteClient({
       return { unknown: `lane ${ctx.lane.name} runs ${ctx.timeoutMs / 60000} min and runner ${ctx.where} allows at most ${laneMaxMs / 60000} min`, refused: true };
     }
     const limits = info.body.limits || {};
+    if (!ctx.lane && ctx.timeoutMs != null) {
+      const advertised = Number.isFinite(limits.maxTimeoutMs);
+      const runMaxMs = advertised ? limits.maxTimeoutMs : UNADVERTISED_MAX_TIMEOUT_MS;
+      if (ctx.timeoutMs > runMaxMs) {
+        return { unknown: `runner ${ctx.where} stops a run without a lane at ${runMaxMs / 60000} min${advertised ? '' : ' (its info advertises no maximum, so it is an older runner)'} and the team's runner run: is ${ctx.timeoutMs / 60000} min; the job was not sent — lower run: or update the runner` };
+      }
+    }
     const boxInfo = info.body.box || null;
     if (ctx.box && !ctx.boxDef && (!boxInfo || boxInfo.state !== 'ready')) {
       ctx.env = null;
@@ -509,8 +517,7 @@ function createSuiteClient({
     if (sub.body && sub.body.code === 'runner-restarting') return { unknown: RESTARTING_REFUSAL };
     if (sub.body && sub.body.code === 'arch-mismatch') return { unknown: `${ARCH_REFUSAL}${sub.body.error || 'arch-mismatch'}` };
     if (sub.body && sub.body.error === 'bad timeoutMs' && ctx.timeoutMs != null) {
-      const ceiling = Number.isFinite(limits.maxTimeoutMs) ? `is ${limits.maxTimeoutMs}ms` : 'is lower and its info route does not report it';
-      return { unknown: `runner refused the job: bad timeoutMs — the job asked for ${ctx.timeoutMs}ms, the runner's ceiling ${ceiling}` };
+      return { unknown: `runner refused the job: bad timeoutMs — the job asked for ${ctx.timeoutMs}ms, the runner's ceiling is lower and its info route does not report it` };
     }
     if (!sub.body || !sub.body.ok) return { unknown: `runner refused the job: ${(sub.body && sub.body.error) || sub.error || `status ${sub.status}`}` };
     ctx.submitted = true;

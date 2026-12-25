@@ -91,26 +91,26 @@ function checkBody(row, body, bytes) {
 function invoke(runner, route, msg, bytes, origin) {
   const { row, id, query } = route;
   switch (row.verb) {
-    case 'info': return query.get('definitionHash') ? runner.info({ definitionHash: query.get('definitionHash'), rev: Number(query.get('rev')) || undefined }, { origin }) : runner.info();
+    case 'info': return runner.info(query.get('definitionHash') ? { definitionHash: query.get('definitionHash'), rev: Number(query.get('rev')) || undefined } : null, { origin });
     case 'poll': {
       const ids = String(query.get('ids') || '').split(',').filter(Boolean);
       const wait = Math.max(0, Number(query.get('wait')) || 0);
-      return runner.poll(ids, { wait });
+      return runner.poll(ids, { wait }, { origin });
     }
     case 'submit': return runner.submit(msg, { origin });
-    case 'cancel': return runner.cancel(id);
+    case 'cancel': return runner.cancel(id, { origin });
     case 'putPack': return runner.putPack(id, route.offset, bytes);
     case 'commit': return runner.commit(id, { bytes: msg.bytes, sha256: msg.sha256 });
     case 'output': {
       const opts = { stream: query.get('stream') || 'stdout', offset: Number(query.get('offset')) || 0 };
       if (query.get('length') != null) opts.length = Number(query.get('length')) || 0;
-      return runner.output(id, opts);
+      return runner.output(id, opts, { origin });
     }
     case 'shot': {
       const opts = { i: intOf(query.get('i')) };
       if (query.get('offset') != null) opts.offset = intOf(query.get('offset'));
       if (query.get('length') != null) opts.length = intOf(query.get('length'));
-      return runner.shot(id, opts);
+      return runner.shot(id, opts, { origin });
     }
     default: return null;
   }

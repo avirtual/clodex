@@ -164,7 +164,7 @@ function num(v) { return typeof v === 'number' && Number.isFinite(v) ? v : 0; }
 function sumSessions(totals, sessionIds, { currentId = null, live = null } = {}) {
   const sessions = (totals && totals.sessions) || {};
   const out = {
-    usd: 0, requests: 0, turns: 0, refusals: 0,
+    usd: 0, requests: 0, turns: 0, refusals: 0, unpricedRequests: 0,
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
     known: 0, total: Array.isArray(sessionIds) ? sessionIds.length : 0,
     tokensKnown: 0,
@@ -183,6 +183,7 @@ function sumSessions(totals, sessionIds, { currentId = null, live = null } = {})
     out.requests += num(v.requests);
     out.turns += num(v.turns);
     out.refusals += num(v.refusals);
+    out.unpricedRequests += num(v.unpricedRequests);
     out.inputTokens += num(v.inputTokens);
     out.outputTokens += num(v.outputTokens);
     out.cacheReadTokens += num(v.cacheReadTokens);
@@ -204,6 +205,7 @@ function perSession(totals, sessionIds, { currentId = null, live = null } = {}) 
       tokens: num(v.inputTokens) + num(v.outputTokens) + num(v.cacheReadTokens) + num(v.cacheWriteTokens),
       requests: num(v.requests),
       turns: num(v.turns),
+      unpriced: num(v.unpricedRequests),
     };
   }
   return out;
@@ -285,6 +287,7 @@ function costRecord({
     requests: measured(l.requests),
     turns: measured(l.turns),
     refusals: measured(l.refusals),
+    unpricedRequests: measured(l.unpricedRequests),
     waste: {
       worktreeMinted: minted,
       commits: minted ? commits : null,
@@ -369,6 +372,7 @@ function reviewCostRecord({
     requests: measured(l.requests),
     turns: measured(l.turns),
     refusals: measured(l.refusals),
+    unpricedRequests: measured(l.unpricedRequests),
   };
 }
 
@@ -456,6 +460,7 @@ function ticketLedgerRow(rec, now = Date.now()) {
     tokens: totalTokens(rec.tokens),
     usd: finite(rec.usd),
     requests: finite(rec.requests),
+    unpriced: num(rec.unpricedRequests),
     at: now,
   };
 }
@@ -474,6 +479,7 @@ function reviewLedgerRow(rec, now = Date.now()) {
     tokens: totalTokens(rec.tokens),
     usd: finite(rec.usd),
     requests: finite(rec.requests),
+    unpriced: num(rec.unpricedRequests),
     at: now,
   };
 }
@@ -486,7 +492,7 @@ function isLegacySeatCursor(cursor) {
 function seatCursorEntry(bySession, createdAt = null, now = Date.now()) {
   const sessions = {};
   for (const [sid, v] of Object.entries(bySession || {})) {
-    sessions[sid] = { usd: round6(num(v.usd)), tokens: num(v.tokens), requests: num(v.requests), turns: num(v.turns) };
+    sessions[sid] = { usd: round6(num(v.usd)), tokens: num(v.tokens), requests: num(v.requests), turns: num(v.turns), unpriced: num(v.unpriced) };
   }
   return { createdAt: createdAt == null ? null : createdAt, sessions, at: now };
 }
@@ -494,7 +500,7 @@ function seatCursorEntry(bySession, createdAt = null, now = Date.now()) {
 function seatLedgerRow({ seat, team = null, role = null, sessionId = null, boundary = null, lifetime, cursor = null, createdAt = null, now = Date.now() }) {
   if (!seat || !lifetime || typeof lifetime !== 'object') return null;
   const bySession = (lifetime.bySession && typeof lifetime.bySession === 'object') ? lifetime.bySession : {};
-  let usd = 0, tokens = 0, requests = 0, turns = 0, to = 0;
+  let usd = 0, tokens = 0, requests = 0, turns = 0, unpriced = 0, to = 0;
   for (const v of Object.values(bySession)) to += num(v.usd);
   to = round6(to);
   if (isLegacySeatCursor(cursor)) {
@@ -504,6 +510,7 @@ function seatLedgerRow({ seat, team = null, role = null, sessionId = null, bound
     tokens = Math.max(0, num(lifetime.tokens) - num(cursor.tokens));
     requests = Math.max(0, num(lifetime.requests) - num(cursor.requests));
     turns = Math.max(0, num(lifetime.turns) - num(cursor.turns));
+    unpriced = Math.max(0, num(lifetime.unpriced) - num(cursor.unpriced));
   } else {
     const fresh = !cursor || typeof cursor !== 'object'
       || (cursor.createdAt == null ? null : cursor.createdAt) !== (createdAt == null ? null : createdAt);
@@ -514,6 +521,7 @@ function seatLedgerRow({ seat, team = null, role = null, sessionId = null, bound
       tokens += Math.max(0, num(v.tokens) - num(b.tokens));
       requests += Math.max(0, num(v.requests) - num(b.requests));
       turns += Math.max(0, num(v.turns) - num(b.turns));
+      unpriced += Math.max(0, num(v.unpriced) - num(b.unpriced));
     }
     usd = round6(usd);
   }
@@ -529,6 +537,7 @@ function seatLedgerRow({ seat, team = null, role = null, sessionId = null, bound
     tokens,
     requests,
     turns,
+    unpriced,
     from: round6(to - usd),
     to,
     at: now,
@@ -564,6 +573,7 @@ function readTeamLedger(teamDir, { readFile = null } = {}) {
 function rollupTeam(rows) {
   const usd = { tickets: 0, reviews: 0, standing: 0, total: 0 };
   const counts = { tickets: 0, reviews: 0, standing: 0, unattributed: 0, unpriced: 0 };
+  const unpriced = { requests: 0, byTicket: new Map() };
   const byTicket = new Map();
   const byRole = new Map();
   let since = null;
@@ -588,8 +598,10 @@ function rollupTeam(rows) {
     const at = finite(r.at);
     if (at !== null && (since === null || at < since)) since = at;
     const amount = finite(r.usd);
+    const floor = finite(r.unpriced) || 0;
     if (r.kind === 'ticket') {
       if (r.ticket && newest.get(r.ticket) !== r) continue;
+      unpriced.requests += floor;
       counts.tickets++;
       const exact = amount !== null && r.attribution !== 'seat-lifetime';
       if (exact) { usd.tickets = round6(usd.tickets + amount); bump(r.role, amount); }
@@ -599,16 +611,19 @@ function rollupTeam(rows) {
         e.hand = exact ? amount : null;
         e.attribution = r.attribution || 'unknown';
         e.requests = finite(r.requests);
+        unpriced.byTicket.set(r.ticket, (unpriced.byTicket.get(r.ticket) || 0) + floor);
         e.seat = r.seat || null;
       }
     } else if (r.kind === 'review') {
       counts.reviews++;
+      unpriced.requests += floor;
       if (amount !== null) { usd.reviews = round6(usd.reviews + amount); bump('review', amount); }
       else counts.unpriced++;
       const e = entryFor(r.ticket);
-      if (e) e.reviews.push({ round: finite(r.round), usd: amount, verdict: r.verdict || null });
+      if (e) { e.reviews.push({ round: finite(r.round), usd: amount, verdict: r.verdict || null }); unpriced.byTicket.set(r.ticket, (unpriced.byTicket.get(r.ticket) || 0) + floor); }
     } else if (r.kind === 'seat') {
       counts.standing++;
+      unpriced.requests += floor;
       if (amount !== null) { usd.standing = round6(usd.standing + amount); bump(r.role, amount); }
       else counts.unpriced++;
     }
@@ -619,7 +634,7 @@ function rollupTeam(rows) {
     if (e.hand === null && !priced.length) { e.total = null; continue; }
     e.total = round6(num(e.hand) + priced.reduce((a, x) => a + x.usd, 0));
   }
-  return { usd, counts, byTicket, byRole, since };
+  return { usd, counts, byTicket, byRole, since, unpriced };
 }
 
 module.exports = {
