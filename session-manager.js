@@ -8635,7 +8635,7 @@ function createSessionManager(deps) {
       let rec;
       try { rec = store.list().find((n) => n && n.id === id); } catch (e) { reply(`the inbox could not be read — ${(e && e.message) || e}`); return; }
       if (!rec) { reply(`resolve ${id} refused — no such note`); return; }
-      if (rec.ask !== true) { reply(`resolve ${id} refused — that note is not a question`); return; }
+      if (rec.ask !== true) { reply(`resolve ${id} refused — that is a plain note: a plain note is never open and needs no closing`); return; }
       const me = this._shoutIdentity(session);
       const role = this._shoutOwnership(rec, me);
       if (!role) {

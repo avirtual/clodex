@@ -178,6 +178,7 @@ test('intent: resolve refuses an empty reason and a plain note', (t) => {
   m._handleShoutResolve(seat('shop-hand', 'shop', 111), resolve('p1', 'withdrawn', 'why'));
   assert.ok(store.list().every((n) => n.closedAt == null));
   assert.deepStrictEqual(replies.map(([, r]) => /refused/.test(r)), [true, true]);
+  assert.match(replies[1][1], /resolve p1 refused — that is a plain note: a plain note is never open and needs no closing$/);
 });
 
 test('intent: list shows the caller\'s own open asks; the lead sees its team\'s', (t) => {
