@@ -40,11 +40,11 @@ function alive(pid) {
 }
 
 function cleanEnv(extra) {
-  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...extra };
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
   for (const k of Object.keys(env)) {
     if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC' || k === 'CLODEX_NODE' || k === 'NODE_TEST_CONTEXT') delete env[k];
   }
-  return env;
+  return { ...env, ...extra };
 }
 
 function mkBox() {
@@ -60,7 +60,15 @@ function mkBox() {
     assert.ok(alive(got.child) && alive(got.grand), 'ENTER: the stand-in child and its grandchild are both alive');
     return got;
   };
-  return { root, pidsFile, pids, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+  const started = [];
+  const done = () => {
+    for (const f of ['pids.json', 'sup.pid', 'runner.pid']) {
+      try { started.push(...String(fs.readFileSync(path.join(root, f), 'utf8')).match(/\d+/g).map(Number)); } catch {}
+    }
+    for (const pid of started) { try { killPid(pid, 'SIGKILL'); } catch {} }
+    fs.rmSync(root, { recursive: true, force: true });
+  };
+  return { root, pidsFile, pids, done, track: (child) => { if (child.pid > 0) started.push(child.pid); return child; } };
 }
 
 const allGone = (list) => until(() => list.every((pid) => !alive(pid)), GONE_MS);
@@ -68,11 +76,11 @@ const allGone = (list) => until(() => list.every((pid) => !alive(pid)), GONE_MS)
 const exited = (child) => new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
 
 function startWrapper(box, extra = {}) {
-  const child = spawn(process.execPath, [WRAPPER], {
+  const child = box.track(spawn(process.execPath, [WRAPPER], {
     cwd: box.root,
     env: cleanEnv({ HOME: box.root, CLODEX_HOME: path.join(box.root, '.clodex'), PIDS_FILE: box.pidsFile, ...extra }),
     stdio: ['pipe', 'ignore', 'pipe'],
-  });
+  }));
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d; });
   child.stdin.end('{"scope":"full"}');
@@ -107,9 +115,9 @@ test('wrapper: a runner that exits on its own leaves no grandchild behind once t
 test('supervisor: SIGTERM to run-tests --supervise-run ends node --test and its file child', async () => {
   const box = mkBox();
   try {
-    const sup = spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
+    const sup = box.track(spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
       cwd: box.root, stdio: 'ignore', env: cleanEnv({ PIDS_FILE: box.pidsFile }),
-    });
+    }));
     const { child, grand } = await box.pids();
     killPid(sup.pid, 'SIGTERM');
     assert.ok(await allGone([child, grand]), `node --test (${child}) and its file child (${grand}) must both be gone within ${GONE_MS}ms`);
@@ -122,9 +130,9 @@ test('supervisor: when its parent is SIGKILLed the supervisor ends its tree and 
   const box = mkBox();
   const supPidFile = path.join(box.root, 'sup.pid');
   try {
-    const parent = spawn(process.execPath, [path.join(box.root, 'parent.js'), supPidFile, process.execPath, RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
+    const parent = box.track(spawn(process.execPath, [path.join(box.root, 'parent.js'), supPidFile, process.execPath, RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
       cwd: box.root, stdio: 'ignore', env: cleanEnv({ PIDS_FILE: box.pidsFile }),
-    });
+    }));
     const { child, grand } = await box.pids();
     const sup = Number(fs.readFileSync(supPidFile, 'utf8'));
     assert.ok(alive(sup), 'ENTER: the supervisor is alive under the stand-in parent');
@@ -143,10 +151,10 @@ test('lock waiter: a run queued for the suite lock leaves the queue and exits no
     const lock = path.join(box.root, '.test-digest.lock');
     fs.mkdirSync(lock);
     fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
-    const parent = spawn(process.execPath, [path.join(box.root, 'parent.js'), runnerPidFile, process.execPath, path.join(box.root, 'scripts', 'run-tests.js')], {
+    const parent = box.track(spawn(process.execPath, [path.join(box.root, 'parent.js'), runnerPidFile, process.execPath, path.join(box.root, 'scripts', 'run-tests.js')], {
       cwd: box.root, stdio: 'ignore',
       env: cleanEnv({ DETACH: '1', CHILD_ERR: errFile, CLODEX_TEST_LOCK_WAIT_MS: '600000', CLODEX_TEST_LOCK_NOTE_FD: '2' }),
-    });
+    }));
     const queue = `${lock}.queue`;
     assert.ok(await until(() => fs.existsSync(queue) && fs.readdirSync(queue).length > 0, GONE_MS), 'ENTER: the runner joined the suite queue behind the held lock');
     const runner = Number(fs.readFileSync(runnerPidFile, 'utf8'));
