@@ -200,6 +200,23 @@ Run it alone, outside the suite's six-second gate:
 Its engines run on temporary state roots, so their containers carry a runner
 label no live runner shares; teardown removes them by that label.
 
+## The pty leak probe
+
+`scripts/pty-leak-probe.js` starts and ends 40 shells through node-pty in one
+process and exits 1 when the process holds more `/dev/ptmx` or kqueue handles
+afterwards than before (counted with `lsof -p`; one warm-up shell precedes the
+baseline). With no argument it runs the repo's `node_modules/node-pty` under
+`node_modules/electron` as node, so it measures the binary `npm start` loads;
+`--dmg <path>` mounts the DMG and runs the packaged `app.asar/node_modules/node-pty`
+under the bundle's own Electron, the way `scripts/dmg-pty-probe.sh` does, and
+`scripts/release.sh` runs it on the dev tree in its preflight and there beside the DMG pty probe. node-pty 1.1.0
+fails it (/dev/ptmx 1 → 41, kqueue 6 → 46); 1.2.0-beta.19 passes.
+It needs the rebuilt binary, so the suite does not run it:
+`test/pty-leak-pin.test.js` pins the node-pty version in package.json and the
+lock, the probe's counting and both release.sh calls instead. The same bump gave
+node-pty Linux prebuilds, so `docker/web/Dockerfile` and the deploy script rebuild it
+with `npm_config_build_from_source=true`, or the `rm -rf` of the prebuilds leaves no binary.
+
 ## Suite lock
 
 A sweep of `scripts/run-tests.js` takes `.test-digest.lock` (or `CLODEX_TEST_LOCK_DIR`), a directory holding `pid`, `tree` and `identity`, the holder's process identity (boot id and start time on Linux, `utc:` plus `ps` lstart read with `TZ=UTC` elsewhere; absent when it cannot be read). A lock whose pid is dead is stale and reclaimed. A lock whose pid is alive is reclaimed only when its `identity` differs from that pid's current identity; with no `identity` file (written by an older runner), an unprefixed one off Linux (read in local time), or no readable current identity it is waited on. A waiter reads the holder's current identity once per (pid, identity), not on every poll.

@@ -134,6 +134,11 @@ test('docker/web/Dockerfile ships no duplicate layer and no build cache', () => 
   const ci = npmRuns.find((i) => /\bnpm ci\b/.test(i));
   assert.ok(ci.includes('rm -rf /root/.cache/node-gyp'));
   assert.ok(ci.includes('rm -rf node_modules/node-pty/prebuilds'));
+  assert.ok(ci.includes('npm_config_build_from_source=true npm rebuild node-pty'),
+    'node-pty 1.2.0-beta.19 ships linux prebuilds, so a plain npm rebuild compiles nothing and the rm -rf of prebuilds leaves no binary');
+  assert.ok(ci.indexOf('npm_config_build_from_source=true npm rebuild node-pty') < ci.indexOf('rm -rf node_modules/node-pty/prebuilds'));
+  const load = ci.indexOf(`node -e "require('node-pty')"`);
+  assert.ok(load > ci.indexOf('rm -rf node_modules/node-pty/prebuilds'), 'the image build must prove node-pty loads once the prebuilds are gone');
   assert.ok(ci.includes('chown -R clodex:clodex node_modules'), 'npm ci runs as root; node_modules is re-owned in the same RUN');
 
   assert.ok(all.every((i) => !/chown -R clodex:clodex [^\n]*\/app\b/.test(i)), 'no recursive /app chown');

@@ -78,6 +78,7 @@ blocks a release.
 - Ticket loop: `[agent:team regen-paths]` names files a script builds; a merge conflict confined to them is rebuilt by that script in the would-be merge and tested, instead of going back to a hand.
 - Ticket loop: merges that waited for a test run to finish now come back together and in the order they first waited, so `merge-batch` forms pairs and no ticket loses its turn; a merge escalated after an hour behind the test lock can be retried with `task retry`.
 - Tests: a sandboxed seat's own test run now names the tests it cannot run inside its sandbox, and such a run is never taken for a full run.
+- Terminals: closing a terminal seat now releases its pseudo-terminal. Before, each one stayed open until the app quit, and after about 500 terminal starts no terminal could open on the machine.
 
 ## 5.285.0 — 2026-12-24
 

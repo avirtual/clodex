@@ -225,6 +225,7 @@ const REVIEWED = [
   ['developer script, run by hand', 'scripts/explore/split-live.js', `env: Object.fromEntries(Object.entries({ ...process.env, TERM: 'xterm-256color' }).filter(([k]) => !SESSION_VARS.includes(k))),`],
   ['developer script, run by hand', 'scripts/explore/subq-probe.js', 'const env = { ...process.env, ...extra };'],
   ['developer script, run by hand', 'scripts/inspector-probe.js', `const env = { ...process.env, CLODEX_PROBE_DATA: path.join(work, 'data') };`],
+  ['developer script, run by hand or by the release', 'scripts/pty-leak-probe.js', `env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },`],
   ['child of an exec command or a suite run: already stripped', 'scripts/run-tests.js', `return { ...process.env, LC_ALL: 'C', TZ: 'UTC' };`],
   ['child of an exec command or a suite run: already stripped', 'scripts/run-tests.js', 'const childEnv = { ...process.env };'],
   ['git with hooks off', 'plugins/git-branches/engine.js', 'const env = Object.assign({}, process.env);'],
