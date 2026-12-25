@@ -430,6 +430,7 @@ async function checkDatedTimes(win) {
   STUBS['file:diff'] = () => fit.diff;
   STUBS['drawer:inspectSelection'] = () => fit.selection;
   STUBS['team:get'] = () => ({ ok: true, team: fit.team });
+  STUBS['session:reservedNames'] = () => ({ ok: true, names: [fit.team.lead] });
   STUBS['team:rolePrompts'] = () => ({ ok: true, prompts: [], all: [], teamOwned: [] });
   STUBS['team:preflight'] = () => ({ ok: true, findings: [] });
   STUBS['team:stockRoles'] = () => ({ ok: true, roles: [] });

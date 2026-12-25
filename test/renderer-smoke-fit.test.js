@@ -213,6 +213,9 @@ test('the team role case gives a key and an account at their length limits and n
   assert.deepStrictEqual(Object.keys(f.team.roles), ['lead', t.marker]);
   assert.match(t.marker, /^[a-zA-Z0-9._-]{32}$/);
   assert.match(f.team.roles[t.marker].account, /^[a-z0-9][a-z0-9-]{31}$/);
+  const { leadResolution, teamStage } = require('../renderer/lib/team-roles');
+  assert.strictEqual(teamStage(leadResolution(f.team.lead, { sessions: [], known: [f.team.lead] })), 'normal');
+  assert.ok(read('scripts/renderer-smoke.js').includes("STUBS['session:reservedNames'] = () => ({ ok: true, names: [fit.team.lead] });"));
   const popover = read('renderer/popovers/team-roles-popover.js');
   for (const name of ['team-role-summary', 'team-role-key', 'team-role-disclose']) assert.ok(popover.includes(`.className = '${name}';`), name);
 });
