@@ -2,7 +2,7 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { titleLine, ticketTitle, ticketInFlight } = require('./tickets-store');
-const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING } = require('./operator-assistant-acts');
+const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED } = require('./operator-assistant-acts');
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
@@ -139,6 +139,7 @@ const ACT_REFUSED = Object.freeze({
   [OLDER]: 'that machine runs an older Clodex and can only be read; nothing was sent.',
   [ONE_PER_TURN]: 'this turn already sent a question to a lead, and only one is sent per turn; tell the operator what is still open.',
   [WAITING]: 'the same question to this lead is still waiting for its answer; tell the operator it is waiting and that the answer will follow.',
+  [STOPPED]: 'acting was switched off or the turn was stopped while this was in its final check, so it did not leave; do not retry on your own.',
 });
 const DELIVERY_REFUSED = 'the seat refused the delivery; do not retry.';
 const HAND_OVER_TAIL = ' Answer the operator yourself.';

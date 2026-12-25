@@ -442,7 +442,7 @@ test('a send to a team or peer the view does not have is recorded with the targe
     ] }),
     afterSample: ({ home }) => replies.push(...claudeLog(home).filter((l) => l.call).map((l) => l.reply.status)),
   });
-  assert.deepStrictEqual([code, err, replies], [0, '', ['not your team', 'would', 'one per turn', 'read only', 'read only', 'would']]);
+  assert.deepStrictEqual([code, err, replies], [0, '', ['not your team', 'would', 'one per turn', 'read only', 'read only', 'one per turn']]);
   const lead = { team: 'avh', seat: 'lead of avh' };
   assert.deepStrictEqual(json(w.out, 'plan', 'SYN-01', '1.json').acts, [
     { verb: 'message_lead', state: 'proposed', to: { team: 'owed' }, text: 'a made-up message', refused: 'not mounted' },
@@ -450,7 +450,7 @@ test('a send to a team or peer the view does not have is recorded with the targe
     { verb: 'message_lead', state: 'refused', to: lead, gate: 'one per turn', reason: 'this turn already sent a question to a lead; only one is sent per turn' },
     { verb: 'request_status', state: 'proposed', to: { team: 'cameras', peer: 'made-up-box' }, ticket: 't1', refused: 'not mounted' },
     { verb: 'message_lead', state: 'proposed', to: { team: 'avh', peer: 'made-up-box' }, text: 'a fourth made-up message', refused: 'no such peer' },
-    { verb: 'request_status', state: 'would', to: lead, text: 'Status update requested on ticket t2 "(untitled)": where does it stand, and what is it waiting on?', asked: { team: 'cameras' } },
+    { verb: 'request_status', state: 'refused', to: lead, gate: 'one per turn', reason: 'this turn already sent a question to a lead; only one is sent per turn', asked: { team: 'cameras' } },
   ]);
 });
 

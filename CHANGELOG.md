@@ -73,6 +73,7 @@ blocks a release.
 - Stores: an accounts, cost or settings file that cannot be read is now moved aside or left untouched, and never overwritten. Before, adding an account or saving a cost could erase everything in a damaged file.
 - Assistant: a damaged settings or thread file is now moved aside and reported. Before, the Assistant switched itself off without a reason and switching it on erased its settings, and a damaged thread failed on every message.
 - clodexctl: `--ctx NAME` now chooses the node even when `CLODEX_URL` is set in the environment; before, the variable won and the command went to that node.
+- Operator assistant: switching acting off or pressing Stop now also halts a send or a permission answer that was in its final check, and a turn that has received a lead's reply sends nothing further.
 
 ## 5.285.0 — 2026-12-24
 
