@@ -574,12 +574,12 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
   The sender is told once that it is held, and told again only if it is
   dropped (full queue, 10-minute TTL) — or if the flushed send comes back parked or undelivered, which carry their usual notices; a host restart loses the held queue.
 - **Box → consumer**: no dial-back, so replies go to a per-origin **outbox**
-  (peer-outbox.js: tmp+rename publish, atomic whole-dir claim, `validOrigin`
+  (peer-outbox.js: tmp+rename publish, oldest-first claim in byte-bounded parts, `validOrigin`
   path-traversal guard). Delivery is pull: the box advertises pending
   origins in hello (`dmOrigins`) and rings a `dm-mail` SSE doorbell on the
   existing events feed; the consumer claims via `/api/dm/claim` on either
-  signal (racing claims are safe — the rename-claim is atomic, the loser
-  reads empty).
+  signal (each message is taken by its own unlink, so racing claims never hand
+  one over twice). A claim with mail still queued answers `more: true`.
 - **Loop guard**: claimed mail is delivered through `_gatedDeliver`
   directly — NEVER `_handleIntent` — so a federated dm can't re-route.
   The sender tag uses OUR configured label for that peer (not the box's
