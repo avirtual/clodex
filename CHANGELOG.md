@@ -77,6 +77,7 @@ blocks a release.
 - Tests: a seat's own test run now uses the same runtime as the merge test, so a test cannot pass for the hand and hang the merge. A test run's child processes now end when the run is stopped.
 - **Security:** a team's box can no longer make the desktop overwrite a file outside the box's own folder, freeze the app with a special file, or put a line that reads as the operator's into its lead's input.
 - Reviews: an ACCEPT that is conditional, or that lists blocking items under a heading the loop did not know, is no longer merged as a clean ACCEPT; the lead is told which line stopped it.
+- Reminders: an on-context reminder no longer fires again on every check when the reminders file cannot be written.
 
 ## 5.285.0 — 2026-12-24
 

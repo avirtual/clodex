@@ -54,6 +54,8 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
   return {
     _timer: null,
     _unsaved: new Map(),
+    _unmarked: new Map(),
+    _markLogged: new Set(),
 
     // Re-parse a record's verbatim spec back into a schedule object. Records are
     // validated at add(), so a parse failure here means a hand-edited store file
@@ -93,6 +95,21 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
     _unsavedRows() {
       if (!this._unsaved.size) return [];
       return store.list().filter((r) => this._unsaved.has(r.id)).map((r) => [r.id, this._unsaved.get(r.id)]);
+    },
+
+    _mark(rec, armed, firedAt = null) {
+      if ((rec.armed !== false) !== armed) {
+        try { store.markArmed(rec.id, armed, firedAt); } catch {}
+        const saved = store.get(rec.id);
+        if (!saved || (saved.armed !== false) !== armed) {
+          if (!this._markLogged.has(rec.id)) console.error(`reminder ${rec.id}: its armed mark could not be saved; holding it in memory`);
+          this._markLogged.add(rec.id);
+          this._unmarked.set(rec.id, { armed, firedAt });
+          return;
+        }
+        this._markLogged.delete(rec.id);
+      }
+      this._unmarked.delete(rec.id);
     },
 
     // Deliver one schedule and advance its state: recurring recomputes forward
@@ -277,15 +294,19 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
       const nowMs = now();
       let fired = 0;
       for (const rec of store.listForAgent(agent).filter((r) => r.kind === 'onctx')) {
-        const armed = rec.armed !== false;
+        const held = this._unmarked.get(rec.id);
+        const armed = held ? held.armed : rec.armed !== false;
         if (!crossed(rec)) {
-          if (!armed) store.markArmed(rec.id, true);
+          if (!armed || held) this._mark(rec, true);
           continue;
         }
-        if (!armed) continue;
+        if (!armed) {
+          if (held) this._mark(rec, false, held.firedAt);
+          continue;
+        }
         fired++;
         if (this._deliver(rec) === 'gone') store.remove(rec.id);
-        else store.markArmed(rec.id, false, nowMs);
+        else this._mark(rec, false, nowMs);
       }
       return fired;
     },

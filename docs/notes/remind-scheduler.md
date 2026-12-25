@@ -16,6 +16,11 @@ threshold sets it back to true. The latch, not deletion, stops a re-fire on ever
 ctx read above the threshold. `fireNow` delivers without touching `armed`. Only a
 `'gone'` deliver result removes the record.
 
+`_mark` reads the record back after writing, because the store's `markArmed`
+returns true even when its save fails. An unsaved mark is held in `_unmarked`,
+overrides the record, and is retried on each ctx read. It does not survive a
+restart, so a crossed reminder may be delivered once more after one.
+
 ## _persist
 
 A fire whose save fails is held in memory (`_unsaved`) and the save retried every
