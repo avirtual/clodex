@@ -169,7 +169,7 @@ const REPO_TWICE = ['--set', 'image.repository=', '--set', 'image.repository=r']
 const ACCEPTED = [
   [[...HELM, '--set', 'image.repository=,image.repository=r'], '1.0.0', 'sets', (list) => list.filter((p) => p.includes('image.repository')), ['image.repository=,image.repository=r']],
   [[...up('h'), '--image', `repo@${DIGEST}`], '1.0.0', 'sets', (list) => list.filter((p) => p.startsWith('image.')), ['image.repository=repo', `image.digest=${DIGEST}`, 'image.tag=']],
-  [[...up('h'), '--image', 'repo:1.2.3'], '1.0.0', 'sets', (list) => list.filter((p) => p.startsWith('image.')), ['image.repository=repo', 'image.tag=1.2.3', 'image.digest=']],
+  [[...up('h'), '--image', 'repo:1.2.3'], '1.2.3', 'sets', (list) => list.filter((p) => p.startsWith('image.')), ['image.repository=repo', 'image.tag=1.2.3', 'image.digest=']],
   [[...FARGATE, ...FARGATE_NET, ...TWICE], '1.0.0', 'overrides', images, ['ImageUri=', 'ImageUri=repo:1']],
   [[...up('f'), ...FARGATE_NET, ...TWICE, '--use-bedrock'], '1', 'overrides', images, ['ImageUri=repo:1', 'ImageUri=', 'ImageUri=repo:1']],
   [[...HELM, ...REPO_TWICE], '1.0.0', 'sets', keyed('image.repository'), ['image.repository=', 'image.repository=r']],
