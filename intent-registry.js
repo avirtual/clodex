@@ -198,6 +198,13 @@ function reviewerToken(argToks) {
   return null;
 }
 
+const DONE_TOKEN_RE = /^done:/i;
+
+function doneToken(argToks) {
+  const vals = argToks.filter((t) => DONE_TOKEN_RE.test(t)).map((t) => t.slice('done:'.length));
+  return vals.length ? { done: vals[0], ...(vals.length > 1 ? { doneRepeated: true } : {}) } : {};
+}
+
 function parseTask(cleaned) {
   const m = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|unhold|retry|list)\b([^\]]*)\]\s*(.*)/s);
   if (!m) return null;
@@ -216,8 +223,8 @@ function parseTask(cleaned) {
     const dup = argToks.includes('dup');
     const staging = argToks.includes('staging');
     const reviewer = reviewerToken(argToks);
-    const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && t !== 'staging' && !REVIEWER_TOKEN_RE.test(t));
-    return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, ...(staging ? { staging: true } : {}), reviewer, body };
+    const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && t !== 'staging' && !DONE_TOKEN_RE.test(t) && !REVIEWER_TOKEN_RE.test(t));
+    return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, ...(staging ? { staging: true } : {}), ...doneToken(argToks), reviewer, body };
   }
   if (sub === 'assign') return { type: 'task', sub, id: argToks[0] || null, who: argToks[1] || null, body: '' };
   if (sub === 'list') return { type: 'task', sub, id: null, who: null, filter: argToks[0] || null, body: '' };

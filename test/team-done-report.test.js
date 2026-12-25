@@ -343,15 +343,6 @@ test('_artifactScope: a REWORK round renders the must-fix verbatim under the art
   assert.ok(!scope.includes('Do not re-open'));
 });
 
-test('_ticketDispatchMode: a report ticket on a worktree role dispatches as a spawn, a code ticket keeps its tree', () => {
-  const f = mkFixture();
-  const team = { ...f.team, roles: { ...f.team.roles, hand: { brief: 'h', dispatch: 'worktree' } } };
-  assert.strictEqual(f.m._ticketDispatchMode(team, 'hand', { done: 'report' }).mode, 'spawn');
-  assert.strictEqual(f.m._ticketDispatchMode(team, 'hand', { done: 'code' }).mode, 'worktree');
-  assert.strictEqual(f.m._ticketDispatchMode(team, 'hand', {}).mode, 'worktree', 'a legacy row reads as code');
-  assert.strictEqual(f.m._ticketDispatchMode(team, 'hand').mode, 'worktree');
-});
-
 test('_writeVerdictBody: a no-taskDir report ticket keeps its verdict file in the artifact dir', async () => {
   const f = mkFixture();
   f.add('moderate the lobby tonight');
@@ -388,16 +379,14 @@ test('_artifactScope: a round-1 snapshot another ticket overwrote in a shared di
   assert.ok(!scope.includes("CHANGED since round 1's snapshot:"));
 });
 
-test('_taskStart: a report ticket on a worktree hand role starts as a spawn seat, minting no tree', () => {
+test('_taskStart: a report ticket on a worktree hand role starts in its own worktree', () => {
   const f = mkFixture();
   f.team.roles.hand = { brief: 'the hand', dispatch: 'worktree' };
   const modes = [];
   f.m._spawnTicketSeat = (opener, t, ticket, roleKey, minted, mode) => { modes.push(mode); };
   f.m._handleTask(f.lead, { type: 'task', sub: 'add', who: 'hand', id: null, body: 'moderate\ntasks/mod-5/SPEC.md' });
   f.m._handleTask(f.lead, { type: 'task', sub: 'start', who: null, id: 't1', reviewer: null, body: '' });
-  assert.deepStrictEqual(modes, ['spawn']);
-  assert.strictEqual(f.one('t1').worktree, undefined);
-  assert.deepStrictEqual(f.gitCalls, [], 'no worktree was created');
+  assert.deepStrictEqual(modes, ['worktree']);
 });
 
 test('_snapshotArtifacts: a tree nested past the depth cap holds as the hand class', async () => {

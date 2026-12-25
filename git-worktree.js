@@ -465,6 +465,28 @@ async function isDirty(worktreePath) {
   return { ok: true, dirty: r.stdout.trim().length > 0 };
 }
 
+async function uncommittedIn(worktreePath) {
+  const wt = worktreePath && path.resolve(String(worktreePath));
+  if (!wt) return { ok: false, error: 'No worktree path given' };
+  if (!await isWorktreeRoot(wt)) return { ok: false, error: `${wt} is not the root of a git work tree` };
+  const r = await git(wt, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=none'], { timeout: 60000 });
+  if (!r.ok) return { ok: false, error: (r.stderr || 'git status failed').trim() };
+  let linkedModules = false;
+  try { linkedModules = fs.lstatSync(path.join(wt, 'node_modules')).isSymbolicLink(); } catch { linkedModules = false; }
+  const out = { ok: true, staged: [], changed: [], untracked: [] };
+  for (const row of r.stdout.split('\0')) {
+    if (!row) continue;
+    const name = row.slice(3);
+    if (row.startsWith('??')) {
+      if (!(linkedModules && name === 'node_modules')) out.untracked.push(name);
+      continue;
+    }
+    if (row[0] !== ' ') out.staged.push(name);
+    if (row[1] !== ' ') out.changed.push(name);
+  }
+  return out;
+}
+
 // Remove a worktree. --force covers a dirty tree / lingering handles (the PTY
 // is already dead by the time this runs on kill). Best-effort: also prunes the
 // admin entry. Refuses to remove the main working tree (guard: the path must be
@@ -2102,7 +2124,7 @@ async function revertCommit(cwd, sha) {
 }
 
 module.exports = {
-  repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
+  repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, uncommittedIn, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
   buildMergeCandidate, publishMergeCandidate, removeMergeCandidate, listMergeCandidates, candidateOwnerFile,
   diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, classifyMergeConflict, classifyMergeTreeOutput, revertCommit, initRepo, hasCommit,

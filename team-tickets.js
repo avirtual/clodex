@@ -518,6 +518,10 @@ const homeRunNext = (kind, limitMin, opts) => {
 const BIN_MISSING_RETRY_MS = Object.freeze([2000, 5000, 10000]);
 const BIN_MISSING_RE = /\bresolved=NOT FOUND on PATH\b/;
 const RETRY_REVIEW_STEP = 'review: spawn';
+const REPORT_TREE_STEP = 'verify: report tree';
+const REPORT_TREE_TRIED = 'read the commits, the index and the files of the ticket tree; removed nothing, reset nothing, stashed nothing';
+const REPORT_TREE_LIST_MAX = 20;
+const REPORT_TREE_NAME_MAX = 200;
 const VERIFY_HOST_HELD = 'a restart is waiting on this host, so the box run was not started';
 const verifyIsCurrent = (t, round) => !!t && t.loopStep === 'verify' && (Number(t.reworkRound) || 0) === round;
 const BOX_RETRY_DELAY_MIN = Object.freeze([1, 2, 4, 8, 15, 15]);
@@ -4957,8 +4961,7 @@ function createTicketMethods(deps, shared) {
         if (landedOn.verdict === 'ACCEPT' && team) {
           const accepted = this._loadTicket(team, rec.reviewTicket);
           if (accepted && accepted.done === 'report') {
-            this._landArtifactAccept(team, rec.reviewTicket)
-              .catch((e) => log.error('ticket', `ticket ${rec.reviewTicket}: artifact accept failed: ${e && e.message ? e.message : String(e)}`));
+            this._landReportAccept(team, rec.reviewTicket);
           } else {
             this._queueAutoMerge(team, rec.reviewTicket, landedOn, verdict);
           }
@@ -7926,13 +7929,19 @@ function createTicketMethods(deps, shared) {
       return path.posix.join(SANDBOX_WORK_DIR, rel.split(path.sep).join('/'));
     },
 
+    _treeRuleText(ticket) {
+      return ticket.done === 'report'
+        ? 'This ticket closes on its task-folder files and your report: commit nothing and leave no changed or untracked file in this tree, or its `done` is refused; never push, do not merge.'
+        : `Commit to ${ticket.worktree.branch} as you go, never push, do not merge.`;
+    },
+
     _boxWorkInLine(team, ticket, seat) {
       const boxTree = (this._isRemoteSeat(seat) && ticket && ticket.worktree && ticket.worktree.path && team && team.root)
         ? this.boxPathFor(team, ticket.worktree.path) : null;
       if (!boxTree) return '';
       return `WORK IN: ${boxTree} (git worktree, branch ${ticket.worktree.branch}) — this is your cwd on ${seat.slice(seat.indexOf('@') + 1)}; `
         + `the same tree is ${ticket.worktree.path} on the board's host. `
-        + `Commit to ${ticket.worktree.branch} as you go, never push, do not merge. `
+        + `${this._treeRuleText(ticket)} `
         + `The shared checkout is ${SANDBOX_WORK_DIR}; do not edit files there. `
         + 'Never run `git worktree prune`, `git worktree add` or `git gc --prune` in this tree or the shared checkout from your host — '
         + "its git is older than the board's and would delete this tree's admin entry on both sides; plain add/commit/log/diff/status are fine.\n";
@@ -8059,7 +8068,7 @@ function createTicketMethods(deps, shared) {
       const boxTree = (remote && hasTree && team && team.root) ? this.boxPathFor(team, ticket.worktree.path) : null;
       const wtLine = (!remote && hasTree)
         ? `WORK IN: ${ticket.worktree.path} (git worktree, branch ${ticket.worktree.branch}) — this is your cwd. `
-          + `Commit to ${ticket.worktree.branch} as you go, never push, do not merge. `
+          + `${this._treeRuleText(ticket)} `
           + `${team && team.root ? `The shared checkout is ${team.root}; do not edit files there.` : ''}\n`
         : boxTree ? this._boxWorkInLine(team, ticket, seat) : '';
       // Separate from `WORK IN:`, which must stay the tree root (git commands run there); `role || assignee`
@@ -8709,7 +8718,7 @@ function createTicketMethods(deps, shared) {
 
     // Only a role-addressed ticket qualifies for a one-shot mode: a seat-addressed one names a session whose cwd is fixed at spawn,
     // so it can be neither moved into a worktree nor made one-shot.
-    _ticketDispatchMode(team, assignee, ticket = null) {
+    _ticketDispatchMode(team, assignee) {
       const standing = { mode: 'standing', def: null };
       if (!team || !assignee || !team.roles) return standing;
       if (!Object.prototype.hasOwnProperty.call(team.roles, assignee)) return standing;
@@ -8718,7 +8727,6 @@ function createTicketMethods(deps, shared) {
       if (def.dispatch !== 'spawn' && def.dispatch !== 'worktree') return standing;
       // team.json is hand-editable and can predate the manifest's write-time refusal, so the resolver repeats it.
       if (assignee === 'lead' || assignee === 'reviewer') return standing;
-      if (def.dispatch === 'worktree' && ticket && ticket.done === 'report') return { mode: 'spawn', def };
       return { mode: def.dispatch, def };
     },
 
@@ -9486,6 +9494,15 @@ function createTicketMethods(deps, shared) {
           + this._spillRejectedPayload(session, 'task add', spec));
         return;
       }
+      if (intent.done !== undefined) {
+        const token = `\`done:${String(intent.done).slice(0, 40)}\``;
+        const why = intent.doneRepeated ? `${token} is not the only \`done:\` token on the head line — give one`
+          : !normalizeDone(intent.done) ? `${token} is not a way a ticket closes — use ${DONE_VALUES.map((v) => `\`done:${v}\``).join(' or ')}`
+            : intent.staging ? `${token} and \`staging\` cannot be combined — give one`
+              : team.solo ? `${token} needs a team — a solo board has no review to close through`
+                : null;
+        if (why) { reply(`error: ${why}${this._spillRejectedPayload(session, 'task add', spec)}`); return; }
+      }
       if (intent.staging && !team.staging) {
         reply(`error: ${team.name} has no staging branch — set one with [agent:team staging <branch>] first${this._spillRejectedPayload(session, 'task add', spec)}`);
         return;
@@ -9527,7 +9544,7 @@ function createTicketMethods(deps, shared) {
         ...(team.solo ? {} : { team: team.name }),
         ...(parked ? { parked: true } : {}),
         ...(reviewerTemplate ? { reviewerTemplate } : {}),
-        ...(team.solo || !team.done ? {} : { done: team.done }),
+        ...(team.solo || !(intent.done || team.done) ? {} : { done: intent.done || team.done }),
         ...(intent.staging ? { staging: team.staging } : {}),
       };
       recordEvent(ticket, { at: now, kind: 'add', by: session.name });
@@ -9589,7 +9606,7 @@ function createTicketMethods(deps, shared) {
       const assignee = ticket.assignee;
       // The role the ticket was filed under mints the seat name; `role` is only written once a dispatch re-pins, so `assignee` still holds it here.
       const roleKey = ticket.role || assignee;
-      const { mode: dispatchMode } = this._ticketDispatchMode(team, roleKey, ticket);
+      const { mode: dispatchMode } = this._ticketDispatchMode(team, roleKey);
       // One mint serves both modes (only `worktree` uses the branch): splitting it would put a second name-derivation rule beside the one matchSeatRole depends on.
       const oneShot = dispatchMode !== 'standing';
       const minted = oneShot ? this._mintTicketSeat(team, roleKey, ticket) : null;
@@ -9821,7 +9838,7 @@ function createTicketMethods(deps, shared) {
       const prevRole = ticket.role || null;
       // Assign mints like _taskStart: a parked ticket released for an opted-in role must still get its own branch,
       // or the hand works in the shared checkout on a spec written for an isolated tree.
-      const { mode: dispatchMode } = this._ticketDispatchMode(team, assignee, ticket);
+      const { mode: dispatchMode } = this._ticketDispatchMode(team, assignee);
       const oneShot = dispatchMode !== 'standing';
       const minted = oneShot ? this._mintTicketSeat(team, assignee, ticket) : null;
       // `taken` by the ticket's current assignee means it already has a seat, but a record outlives an archive or exit,
@@ -10008,7 +10025,7 @@ function createTicketMethods(deps, shared) {
       ticket.lastActivityAt = reentry ? Date.now() : ticket.closedAt;
       // loopStep is stamped in the same write that closes it:
       // a process dying between close and a later stamp would leave a done ticket nothing ever nudges.
-      if (!reentry && ticket.done !== 'report') this._adoptSeatBranch(team, ticket, session, myRole);
+      if (!reentry) this._adoptSeatBranch(team, ticket, session, myRole);
       const loopEligible = ticket.done === 'report' ? true : !!(ticket.worktree && ticket.worktree.branch && ticket.worktree.baseSha);
       if (boxHeld) this._releaseBoxHold(ticket, session.name, 'task-done');
       delete ticket.homeBypass;
@@ -10065,7 +10082,7 @@ function createTicketMethods(deps, shared) {
     _adoptSeatBranch(team, ticket, session, myRole) {
       const had = ticket.worktree || null;
       if (had && had.branch && had.baseSha) return;
-      if (this._ticketDispatchMode(team, ticket.role || myRole, ticket).mode !== 'worktree') return;
+      if (this._ticketDispatchMode(team, ticket.role || myRole).mode !== 'worktree') return;
       const tree = gitWorktree.linkedTreeSync(team.root, session && session.cwd);
       if (!tree) return;
       const id = String(ticket.id);
@@ -10086,11 +10103,20 @@ function createTicketMethods(deps, shared) {
       return (live && live.agentType && !live._dead) ? scoped : null;
     },
 
+    _reportAcceptUnlanded(t) {
+      if (t.state !== 'done' || t.loopStep || t.acceptedAt || !this._reportTreeOf(t)) return false;
+      const last = Array.isArray(t.rounds) ? t.rounds[t.rounds.length - 1] : null;
+      if (!last || last.verdict !== 'ACCEPT' || Number(last.round) !== Number(t.reviewRound)) return false;
+      const rec = t.assignee ? getPersistence().get(t.assignee) : null;
+      return !rec || !!rec.archivedAt || !!rec.exitedAt || this.sessions.has(t.assignee);
+    },
+
     _resumeOrphanedVerify(team) {
       if (!team || team.solo) return;
       if (!this._verifyLooped) this._verifyLooped = new Set();
       let tickets; try { tickets = ticketsStore.load(team.root); } catch { return; }
       const resume = [];
+      const landing = [];
       let cleared = false;
       const own = this._ownRowFilter(team);
       for (const t of tickets) {
@@ -10102,6 +10128,7 @@ function createTicketMethods(deps, shared) {
           cleared = true;
           continue;
         }
+        if (this._reportAcceptUnlanded(t) && !this._verifyLooped.has(key)) { landing.push(t.id); continue; }
         if (t.state !== 'done' || t.loopStep !== 'verify' || t.verifyHold) continue;
         if (this._verifyLooped.has(key)) continue;
         this._verifyLooped.add(key);
@@ -10113,8 +10140,12 @@ function createTicketMethods(deps, shared) {
         delete t.runnerRunId;
         resume.push(t.id);
       }
-      if (!resume.length && !cleared) return;
+      if (!resume.length && !cleared && !landing.length) return;
       try { ticketsStore.save(team.root, tickets); } catch (e) { log.error('ticket', `verify resume: save failed: ${e.message}`); return; }
+      for (const id of landing) {
+        log.info('intent', `close-out of the accepted artifacts of ${id} resumed after a host restart`);
+        this._landReportAccept(team, id);
+      }
       for (const id of resume) {
         log.info('intent', `verify resumed for ${id} after a host restart`);
         this._runTicketLoop(team, id);
@@ -10161,6 +10192,26 @@ function createTicketMethods(deps, shared) {
         if (ticket.done === 'report') {
           atStep = 'verify: artifact';
           this._stampVerifyPhase(team, ticketId, { phase: 'artifact', since: Date.now() });
+          if (this._reportTreeOf(ticket)) {
+            const tree = await this._reportTreeState(team, ticket);
+            if (!current(this._loadTicket(team, ticketId))) return;
+            if (!tree.ok) {
+              fail(REPORT_TREE_STEP, tree.error, REPORT_TREE_TRIED, 'infra');
+              return;
+            }
+            if (tree.found.length) {
+              const evidence = this._reportTreeText(ticket, tree.found);
+              if (ticket.treeReturn) {
+                fail(REPORT_TREE_STEP, evidence, REPORT_TREE_TRIED, 'hand');
+                return;
+              }
+              const rejected = this._rejectTicketFromLoop(team, ticketId,
+                `\`done\` refused: ${evidence}\n\nNothing was removed, reset or stashed. Move what is worth keeping into the task folder, clear the tree yourself, then close the ticket again; a second \`done\` with the tree not clean goes to the lead.`,
+                { cause: 'work tree not clean', treeReturn: { at: Date.now(), round } });
+              if (!rejected.ok) fail(REPORT_TREE_STEP, `${evidence}\n\nIt could not be sent back: ${rejected.error}`, REPORT_TREE_TRIED, rejected.reopened ? 'reopened' : 'hand');
+              return;
+            }
+          }
           const snap = this._snapshotArtifacts(team, ticket, { write: true });
           if (!snap.ok) {
             fail('verify: artifact', snap.error, snap.tried, snap.recovery);
@@ -11462,7 +11513,7 @@ function createTicketMethods(deps, shared) {
     _retireAcceptedHand(team, ticketId, { turnEnded = false } = {}) {
       try {
         const ticket = this._loadTicket(team, ticketId);
-        if (!ticket || ticket.verdict !== 'ACCEPT' || ticket.loopStep) return;
+        if (!ticket || ticket.verdict !== 'ACCEPT' || ticket.loopStep || ticket.done === 'report') return;
         const s = this._finishedHand(team, ticket);
         if (!s) return;
         if (this._handMidTurn(s) || (!turnEnded && !s.lastMainStop)) { s._retireAtTurnEnd = { team, ticketId }; return; }
@@ -11484,7 +11535,7 @@ function createTicketMethods(deps, shared) {
         const own = this._ownRowFilter(team);
         for (const t of ticketsStore.read(team.root)) {
           if (t.state !== 'done' || t.acceptedAt || !own(t)) continue;
-          const accepted = t.verdict === 'ACCEPT' && !t.loopStep;
+          const accepted = t.verdict === 'ACCEPT' && !t.loopStep && t.done !== 'report';
           const checking = t.loopStep === 'verify' || t.loopStep === 'review';
           if (!accepted && !checking) continue;
           if (checking && t.verifyHold && t.verifyHold.recovery !== 'box') continue;
@@ -11600,7 +11651,7 @@ function createTicketMethods(deps, shared) {
 
     // The state transition must stay identical to `_taskReject`'s reopen: a ticket reopened by the loop and one reopened
     // by the lead must look the same downstream.
-    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null, sentBackBy = null, conflictReturn = null } = {}) {
+    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null, sentBackBy = null, conflictReturn = null, treeReturn = null } = {}) {
       let reopened = false;
       try {
         const tickets = ticketsStore.load(team.root);
@@ -11629,6 +11680,7 @@ function createTicketMethods(deps, shared) {
         ticket.reworkRound = (Number(ticket.reworkRound) || 0) + 1;
         appendReworkReason(ticket, { round: ticket.reworkRound, by: 'ticket-loop', reason });
         if (sentBackBy) ticket.sentBackBy = sentBackBy;
+        if (treeReturn) ticket.treeReturn = treeReturn;
         if (conflictReturn) {
           ticket.conflictReturn = conflictReturn;
           for (const k of Object.keys(ticket)) if (/^merge[A-Z]/.test(k)) delete ticket[k];
@@ -11675,6 +11727,7 @@ function createTicketMethods(deps, shared) {
         if (!team.lead) return;
         const round = Number(ticket.reworkRound) || 1;
         const firstLine = String(reason || '').split('\n')[0].trim().slice(0, 300);
+        const known = ticket.done === 'report' ? 'what was found is' : 'the failing test names are';
         const body = [
           `[ticket ${ticket.id} REJECTED by the loop] sent back to ${seat} for rework (round ${round})${replacedClause}.`,
           '',
@@ -11682,8 +11735,8 @@ function createTicketMethods(deps, shared) {
           '',
           (replacedClause
             ? 'A replacement seat is being spawned with the rework as its first write, and the ticket is open again; '
-              + 'the failing test names are on the record. If the spawn fails, a separate notice follows. '
-            : 'The rework reached the seat and the ticket is open again; the failing test names are on'
+              + `${known} on the record. If the spawn fails, a separate notice follows. `
+            : `The rework reached the seat and the ticket is open again; ${known} on`
               + " the record and in the seat's copy. ") + NOTHING_TORN_DOWN,
         ].join('\n');
         const r = this._deliverRide(team.lead, 'ticket-loop', body,
@@ -13005,19 +13058,94 @@ function createTicketMethods(deps, shared) {
       return { dir: a.dir, round: a.round, digest: a.digest, count: a.files, files: files.slice(0, ARTIFACT_SCOPE_LIST_MAX), ...(changed !== undefined ? { changed } : {}) };
     },
 
-    _holdArtifact(team, ticketId, evidence) {
+    _holdArtifact(team, ticketId, evidence, { step = 'verify: artifact', recovery = 'hand', tried = 'the artifact set was re-hashed before closing and nothing was closed' } = {}) {
       this._setLoopStep(team, ticketId, 'verify');
-      this._stampVerifyHold(team, ticketId, { step: 'verify: artifact', at: Date.now(), evidence: String(evidence), recovery: 'hand' });
-      this._escalateTicket(team, ticketId, 'verify: artifact', evidence,
-        'the reviewer returned ACCEPT; the artifact set was re-hashed before closing and nothing was closed',
-        { keepHold: true, recovery: holdRecoveryText('hand', ticketId) });
-      this._notifyHandOfHold(team, ticketId, 'verify: artifact', evidence);
+      this._stampVerifyHold(team, ticketId, { step, at: Date.now(), evidence: String(evidence), recovery });
+      this._escalateTicket(team, ticketId, step, evidence,
+        `the reviewer returned ACCEPT; ${tried}`,
+        { keepHold: true, recovery: holdRecoveryText(recovery, ticketId), retry: recovery === 'infra' });
+      if (recovery === 'hand') this._notifyHandOfHold(team, ticketId, step, evidence);
     },
 
-    _landArtifactAccept(team, ticketId) {
+    _reportTreeOf(ticket) {
+      const wt = ticket && ticket.done === 'report' ? ticket.worktree : null;
+      return wt && wt.path ? wt : null;
+    },
+
+    async _reportTreeState(team, ticket) {
+      const { path: dir, branch, baseSha } = ticket.worktree;
+      const no = (error) => ({ ok: false, error: `the work tree ${dir} of ${ticket.id} could not be read, so whether it is clean is not known: ${error}` });
+      const past = async (cwd, ref) => {
+        const c = await gitWorktree.commitsOnBranch(cwd, ref, baseSha);
+        if (!c.ok) throw new Error(c.error);
+        if (c.base !== String(baseSha).trim()) throw new Error(`the fork point ${baseSha} no longer resolves`);
+        return c.count;
+      };
+      const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+      const cut = (n) => (n.length > REPORT_TREE_NAME_MAX ? `${quotedPaths([n.slice(0, REPORT_TREE_NAME_MAX)])}…` : quotedPaths([n]));
+      try {
+        if (!branch || !baseSha) return no('the ticket records no branch or no fork point');
+        const files = await gitWorktree.uncommittedIn(dir);
+        if (!files.ok) return no(files.error);
+        const onBranch = await past(team.root, branch);
+        const onHead = await past(dir, 'HEAD');
+        const found = [];
+        if (onBranch) found.push({ what: `${many(onBranch, 'commit')} past the fork point`, detail: `git log --oneline ${sha12(baseSha)}..${branch}` });
+        else if (onHead) found.push({ what: `${many(onHead, 'commit')} past the fork point on its checked-out HEAD`, detail: `git log --oneline ${sha12(baseSha)}..HEAD` });
+        for (const [names, one] of [[files.staged, 'staged file'], [files.changed, 'changed tracked file'], [files.untracked, 'untracked path']]) {
+          if (!names.length) continue;
+          const more = names.length - REPORT_TREE_LIST_MAX;
+          found.push({ what: many(names.length, one), detail: names.slice(0, REPORT_TREE_LIST_MAX).map(cut).join(', ') + (more > 0 ? ` and ${more} more` : '') });
+        }
+        return { ok: true, found };
+      } catch (e) {
+        return no(e && e.message ? e.message : String(e));
+      }
+    },
+
+    _reportTreeText(ticket, found) {
+      return [`the work tree ${ticket.worktree.path} of this report-only ticket is not clean: ${found.map((f) => f.what).join(', ')}`,
+        ...found.map((f) => `- ${f.what}: ${f.detail}`)].join('\n');
+    },
+
+    async _closeOutReportTree(team, ticketId, digest) {
+      const before = this._loadTicket(team, ticketId);
+      if (!before) return null;
+      const tree = await this._reportTreeState(team, before);
       const tickets = ticketsStore.load(team.root);
       const ticket = tickets.find((t) => t.id === ticketId);
-      if (!ticket) return Promise.resolve(null);
+      const same = (k) => (Number(ticket[k]) || 0) === (Number(before[k]) || 0);
+      if (!ticket || ticket.state !== 'done' || ticket.acceptedAt || !same('reviewRound') || !same('reworkRound')) {
+        log.info('ticket', `ticket ${ticketId} moved while its tree was read before the close-out — left alone`);
+        return null;
+      }
+      if (!tree.ok || tree.found.length) {
+        this._holdArtifact(team, ticketId, tree.ok ? this._reportTreeText(ticket, tree.found) : tree.error,
+          { step: REPORT_TREE_STEP, recovery: tree.ok ? 'hand' : 'infra', tried: `before the close-out the loop ${REPORT_TREE_TRIED}` });
+        return null;
+      }
+      const r = await this._closeOutMergedTicket(team, ticket, tickets, { by: 'ticket-loop', note: `artifact ${digest.slice(0, 8)} reviewed` });
+      if (!r.ok && !r.reopened) {
+        this._gatedDeliver(team.lead, 'ticket-loop', `[ticket ${ticketId}] its artifacts were accepted; the cleanup of its work tree did not finish: ${r.text}`, false, `[ticket ${ticketId} close-out]`);
+      }
+      return r;
+    },
+
+    _landReportAccept(team, ticketId) {
+      return this._landArtifactAccept(team, ticketId).catch((e) => {
+        const why = e && e.message ? e.message : String(e);
+        log.error('ticket', `ticket ${ticketId}: artifact accept failed: ${why}`);
+        if (!this._reportTreeOf(this._loadTicket(team, ticketId))) return;
+        this._escalateTicket(team, ticketId, 'accept: close-out', `the close-out of its accepted artifacts threw: ${why}`,
+          'the reviewer returned ACCEPT; the close-out did not finish', { recovery: `[agent:task accept ${ticketId}] runs the close-out again.` });
+      });
+    },
+
+    async _landArtifactAccept(team, ticketId) {
+      (this._verifyLooped || (this._verifyLooped = new Set())).add(`${team.root}\0${ticketId}`);
+      const tickets = ticketsStore.load(team.root);
+      const ticket = tickets.find((t) => t.id === ticketId);
+      if (!ticket) return null;
       const was = ticket.artifact && ticket.artifact.digest ? ticket.artifact : null;
       const snap = this._snapshotArtifacts(team, ticket);
       const now = snap.ok ? snap.digest : null;
@@ -13025,8 +13153,9 @@ function createTicketMethods(deps, shared) {
         this._holdArtifact(team, ticketId, was
           ? `artifact changed during review (${was.digest.slice(0, 8)} → ${now ? now.slice(0, 8) : 'none'}) — task done again to re-review`
           : 'no artifact snapshot is recorded on this ticket, so the ACCEPT binds to nothing — task done again to re-review');
-        return Promise.resolve(null);
+        return null;
       }
+      if (this._reportTreeOf(ticket)) return this._closeOutReportTree(team, ticketId, now);
       return this._closeOutBranchless(team, ticket, tickets, { by: 'ticket-loop', note: `artifact ${now.slice(0, 8)} reviewed` });
     },
 
@@ -13876,7 +14005,10 @@ function createTicketMethods(deps, shared) {
 
       const target = await gitWorktree.mergeTargetFor(team, ticket).catch(() => null);
       const judgedTip = branch ? await gitWorktree.revParse(team.root, branch).catch(() => null) : null;
-      const m = target
+      const reportTree = this._reportTreeOf(ticket);
+      const atFork = reportTree && reportTree.baseSha && judgedTip
+        ? await gitWorktree.isMerged(team.root, judgedTip, reportTree.baseSha).catch(() => null) : null;
+      const m = atFork && atFork.ok && atFork.merged ? atFork : target
         ? await gitWorktree.isMerged(team.root, judgedTip || branch, target).catch((e) => ({ ok: false, error: e.message }))
         : { ok: false, error: 'no merge target for this team' };
       const hold = by === 'ticket-loop' ? null : await this._acceptHold(team, ticket);
@@ -14044,9 +14176,9 @@ function createTicketMethods(deps, shared) {
       let removed = null;
       let downgrade = null;
       const keepReason = async (treePath) => {
-        const d = await gitWorktree.isDirty(treePath).catch((e) => ({ ok: false, error: e.message }));
+        const d = await (reportTree ? gitWorktree.uncommittedIn(treePath) : gitWorktree.isDirty(treePath)).catch((e) => ({ ok: false, error: e.message }));
         if (!d.ok) return { kind: 'unreadable', path: treePath, why: d.error || 'git could not read the tree' };
-        if (d.dirty) return { kind: 'dirty', path: treePath };
+        if (reportTree ? d.staged.length + d.changed.length + d.untracked.length > 0 : d.dirty) return { kind: 'dirty', path: treePath };
         const run = (args) => gitWorktree.git(treePath, args, { timeout: 30000 });
         const unreadable = (r) => ({ kind: 'unreadable', path: treePath, why: String(r.stderr || 'git could not read HEAD').trim() });
         const head = await run(['rev-parse', '--verify', 'HEAD']);
