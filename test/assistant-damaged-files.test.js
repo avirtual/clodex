@@ -75,6 +75,26 @@ test('a config that cannot be opened is left in place: no write happens, the sta
   svc.dispose();
 });
 
+test('a config that becomes unreadable after the start refuses the next write with the reason and writes nothing', async () => {
+  const { dir } = home(`${JSON.stringify({ v: 1, enabled: false, acting: 'dry' })}\n`);
+  const configFile = path.join(dir, 'config.json');
+  const eacces = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+  let broken = false;
+  const fsImpl = { ...fs, readFileSync: (file, ...rest) => { if (broken && file === configFile) throw eacces; return fs.readFileSync(file, ...rest); } };
+  const svc = service(dir, { fsImpl });
+  assert.strictEqual(svc.state().configFault, null);
+  const before = listing(dir);
+  const bytes = fs.readFileSync(configFile, 'utf8');
+  broken = true;
+  assert.deepStrictEqual(svc.enable(), { ok: false, code: 'config', detail: UNREADABLE_REASON });
+  assert.deepStrictEqual(listing(dir), before);
+  assert.strictEqual(fs.readFileSync(configFile, 'utf8'), bytes);
+  const st = svc.state();
+  assert.strictEqual(st.enabled, false);
+  assert.strictEqual(st.configFault, UNREADABLE_REASON);
+  svc.dispose();
+});
+
 test('a good config that is off loads as today: its fields are read, no fault is named, nothing is moved or written', async () => {
   const bytes = `${JSON.stringify({ v: 1, enabled: false, acting: 'dry', phone: true })}\n`;
   const { dir } = home(bytes);
