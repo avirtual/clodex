@@ -100,6 +100,13 @@ lists the rows and any quarantined file. A seat is on one roster at a time: a
 bind refuses a seat another team holds, naming that team and role. A malformed
 `roster.json`, or a row naming a role team.json no longer has, is renamed
 `roster.json.bad-<ts>` and every seat it named is on no team until bound again.
+A `roster.json` that exists but cannot be opened is left as it is: one error is
+logged with the team's name, no roster is synthesised for it at start, and the
+file is read again on each use. Until it reads, its rows are unknown:
+`[agent:team roster]` lists none, a bind on that team is refused (a new ticket
+seat or a name-inferred seat gets no row), and unbind, rename, delete and the
+stale-row prune leave the file alone. A seat it names may resolve by cwd or be
+bound by another team meanwhile.
 
 With that file alone you have a working loop: the lead writes a ticket with
 `[agent:task add hand] <spec>`, `[agent:task start <id>]` mints a branch and a
@@ -1447,7 +1454,10 @@ A team can name a peered node as its test runner (a node started with
 
 `peer` follows the session-name grammar; `hands` and `gate` read `off` when absent.
 `setup.run` is at most 2,000 chars; `key` (at most 16) and `paths` (at most 8) are
-relative paths without a `..` segment; `timeoutMs` is 10 s to 30 min; `env` has at
+relative paths without a `..` segment (the runner also refuses, at use, a `paths`
+entry that passes through a symbolic link in the job tree or the cache entry, so
+it never moves, removes or mounts a folder outside the job: the job ends
+`setup-failed` with the entry named); `timeoutMs` is 10 s to 30 min; `env` has at
 most 32 keys matching `^[A-Z_][A-Z0-9_]*$` with string values of at most 1,000
 chars. Any other key, or one value out of bounds, drops the whole setting: it is
 never applied in part, the load warns once, and `team.droppedFields` carries
@@ -1528,9 +1538,15 @@ to run; past either it is cancelled and reported unknown.
 
 `[agent:team runner run:<minutes>|off]` (lead only, a runner must be set)
 stores `testRunner.runMs`: how long one suite may run on a runner, whole
-minutes from 1 to 36; anything else is refused naming the range, and `off`
+minutes from 1 to 90; anything else is refused naming the range, and `off`
 returns to the 21-minute default. A hand-written value outside that range is
-dropped with a warning and the rest of `testRunner` is kept. Gate runs
+dropped with a warning and the rest of `testRunner` is kept. The runner has
+its own maximum for a job with no lane, advertised as `limits.maxTimeoutMs` in
+its info answer (90 minutes; a runner that advertises none is older and stops
+at 36) and shown as `run max` on the bare line. When `runMs` is above it the
+home sends no job and does not shorten the run: the run is undecided with a
+reason naming the runner, its maximum and the team's setting, so
+`fallback:home|hold` applies as for any other undecided run. Gate runs
 (shadow, box decide and a reroute of either) then send it as the job's
 `timeoutMs` and grow their budget, and the box guard, by `runMs` minus 21
 minutes when it is longer; with no key the job body is unchanged. Hand runs
@@ -1549,11 +1565,11 @@ the 25-minute build budget. A box hand run that the runner cannot serve in the
 box (`runner has no box: …`, `runner has no share …`, `box mismatch: …`) prints
 `result unknown — …` naming the runner and is never run natively; a boxed
 result's digest appends `(box <isolation>, image <id12>)` after the runner.
-The home suite's kill timer does not change. A runner whose own
-`maxTimeoutMs` is lower refuses the job; that reads `runner refused the job:
-bad timeoutMs — the job asked for <n>ms, the runner's ceiling is <m>ms`, or
-`… the runner's ceiling is lower and its info route does not report it` when
-the runner's info carries no `maxTimeoutMs`, class `outcome-unknown`.
+The home suite's kill timer does not change. A runner that still answers
+`bad timeoutMs` to a `timeoutMs` at or under the maximum the home counted for
+it (a runner older than the 36-minute limit) reads `runner refused the job:
+bad timeoutMs — the job asked for <n>ms, the runner's ceiling is lower and its
+info route does not report it`, class `outcome-unknown`.
 `[agent:team runner hand-env:KEY=VALUE]` (repeatable on one head line) merges
 into `testRunner.handEnv`, `hand-env:KEY=` drops one key and `hand-env:off`
 clears all; `verify-env:` and `merge-env:` do the same for `testRunner.verifyEnv`

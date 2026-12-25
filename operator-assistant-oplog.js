@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { lineBreakOwed } = require('./fs-util');
 
 const ID_RE = /^e-(\d{8})-(\d{4,})$/;
 const LOG_LIMIT = 50;
@@ -56,7 +57,8 @@ function createOplog({ dir }) {
   function write(at, line) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const name = `${at.slice(0, 7)}.jsonl`;
-    fs.appendFileSync(path.join(dir, name), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+    const file = path.join(dir, name);
+    fs.appendFileSync(file, `${lineBreakOwed(file)}${JSON.stringify(line)}\n`, { mode: 0o600 });
     lastFile = name;
     lastSize = sizeOf(name);
     return line;
@@ -121,9 +123,11 @@ function appendDurable(dir, entry, now, fsImpl = fs) {
   const at = new Date(now).toISOString();
   const line = { at, ...entry };
   fsImpl.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const fd = fsImpl.openSync(path.join(dir, `${at.slice(0, 7)}.jsonl`), 'a', 0o600);
+  const file = path.join(dir, `${at.slice(0, 7)}.jsonl`);
+  const lead = lineBreakOwed(file, fsImpl);
+  const fd = fsImpl.openSync(file, 'a', 0o600);
   try {
-    fsImpl.writeSync(fd, `${JSON.stringify(line)}\n`);
+    fsImpl.writeSync(fd, `${lead}${JSON.stringify(line)}\n`);
     fsImpl.fsyncSync(fd);
   } finally {
     fsImpl.closeSync(fd);

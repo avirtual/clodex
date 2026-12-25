@@ -113,6 +113,25 @@ async function removeTreeAsync(p) {
   await fs.promises.rm(p, { recursive: true, force: true });
 }
 
+function setupPathIn(root, rel, io = fs) {
+  const refuse = (why) => { throw new Error(`setup path ${JSON.stringify(rel)} refused: ${why}`); };
+  if (typeof rel !== 'string' || path.isAbsolute(rel)) refuse('not a relative path');
+  const parts = String(rel).split('/').filter((s) => s !== '' && s !== '.');
+  if (parts.includes('..')) refuse('has a .. part');
+  if (parts.length === 0) refuse('names the tree itself');
+  let p = root;
+  for (const part of parts) {
+    p = path.join(p, part);
+    let st;
+    try { st = io.lstatSync(p); } catch { break; }
+    if (st.isSymbolicLink()) refuse(`${JSON.stringify(path.relative(root, p))} is a symbolic link`);
+  }
+  const full = path.join(root, ...parts);
+  const inside = path.relative(root, full);
+  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) refuse('leaves the job tree');
+  return full;
+}
+
 function makeReadOnly(p) {
   const st = fs.lstatSync(p);
   if (st.isSymbolicLink()) return;
@@ -140,7 +159,8 @@ function runArgv({ image, runnerKey, n, uid, gid, jobDir, job, argv, env, shares
   const mounts = [];
   for (const rel of rels) {
     if (!MOUNT_REL_RE.test(rel)) throw new Error(`setup path not mountable: ${JSON.stringify(rel)}`);
-    const src = path.join(job.depsEntry, rel);
+    const src = setupPathIn(job.depsEntry, rel);
+    setupPathIn(path.join(jobDir, 'tree'), rel);
     if (fs.existsSync(src)) mounts.push('--mount', `type=bind,src=${src},dst=${BOX_TREE}/${rel},readonly`);
   }
   const envArgs = [];
@@ -451,18 +471,17 @@ function boxIsolation({
       await clear(`clodex.suite.job=${job.id}`);
     },
     attach(deps, tree, rels) {
-      for (const rel of rels) {
-        if (!fs.existsSync(path.join(deps.entry, rel))) continue;
-        const at = path.join(tree, rel);
+      const pairs = rels.map((rel) => [setupPathIn(deps.entry, rel), setupPathIn(tree, rel)]);
+      for (const [from, at] of pairs) {
+        if (!fs.existsSync(from)) continue;
         removeTree(at);
         fs.mkdirSync(at, { recursive: true });
       }
     },
     async seal(jobDir, entry, rels) {
       const tree = path.join(jobDir, 'tree');
-      for (const rel of rels) {
-        const from = path.join(tree, rel);
-        const to = path.join(entry, rel);
+      const pairs = rels.map((rel) => [setupPathIn(tree, rel), setupPathIn(entry, rel)]);
+      for (const [from, to] of pairs) {
         if (!fs.existsSync(from)) continue;
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.renameSync(from, to);
@@ -479,4 +498,4 @@ function boxIsolation({
   };
 }
 
-module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, dockerArchOf, BOX_ENV, BOX_TREE, DEADMAN, BUILD_LABEL, ARCH_SPELLINGS, ARCH_REQUIREMENTS };
+module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, dockerArchOf, setupPathIn, BOX_ENV, BOX_TREE, DEADMAN, BUILD_LABEL, ARCH_SPELLINGS, ARCH_REQUIREMENTS };
