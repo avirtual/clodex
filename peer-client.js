@@ -1614,4 +1614,4 @@ class PeerManager {
   connections() { return [...this._peers.values()]; }
 }
 
-module.exports = { PeerManager, PeerConnection, dialOptions };
+module.exports = { PeerManager, PeerConnection, dialOptions, peerDedupsDmRef, REQUEST_TIMEOUT_MS };

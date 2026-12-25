@@ -1,0 +1,89 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const path = require('node:path');
+const { PeerConnection } = require('../peer-client');
+const { RemoteServer } = require('../remote');
+const { parseWithRegistry } = require('../intent-registry');
+const { mk } = require('./lib/session-fixtures');
+const { captureDeliverDm } = require('./lib/deliver-dm');
+
+const QUIET = { info() {}, warn() {}, error() {}, debug() {} };
+const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
+
+async function rig(t, { version, urgent = false }) {
+  const box = mk({ log: QUIET });
+  const delivered = [];
+  box._gatedDeliver = (to, from, body) => { delivered.push({ to, from, body }); return { queued: true }; };
+  box._broadcast = () => {};
+  box._remoteTaskDone = () => ({ ok: true, reply: 'filed', lead: 'alpha' });
+  const server = new RemoteServer({
+    port: 0, host: '127.0.0.1', pagePath: PAGE,
+    getSessions: () => [], getTranscript: () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
+    deliverDm: captureDeliverDm(box),
+  });
+  await server.start();
+  t.after(() => server.stop());
+
+  const realRequest = http.request;
+  let drop = true;
+  t.mock.method(http, 'request', function (opts, onResponse) {
+    if (!drop || opts.path !== '/api/dm') return realRequest.call(http, opts, onResponse);
+    drop = false;
+    const req = realRequest.call(http, opts, () => {});
+    const emit = req.emit.bind(req);
+    req.emit = (name, ...args) => (name === 'response' ? (emit('timeout'), true) : emit(name, ...args));
+    return req;
+  });
+
+  const conn = new PeerConnection({
+    id: 'p-box', label: 'box', url: `http://127.0.0.1:${server.port}`, token: null, emit: () => {}, selfLabel: 'laptop',
+    helloIntervalMs: 600000, log: () => {}, clock: () => 1000,
+  });
+  t.after(() => conn.stop());
+  conn.hello = { version };
+
+  const sender = mk({ log: QUIET });
+  const notices = [];
+  const outcomes = [];
+  sender._injectText = (_s, text) => notices.push(text);
+  sender._dmOutcome = (id, outcome) => outcomes.push([id, outcome]);
+  const send = (ref, extra = {}) => new Promise((resolve) => {
+    const observed = { hello: conn.hello, dm: (msg, cb) => conn.dm(msg, (r) => { cb(r); resolve(); }) };
+    sender._sendFederatedDm(observed, 'box', { to: 'alpha', from: 'bob', body: 'hi', urgent, target: 'alpha@box', ref, dmId: 'd1', ...extra }, () => ({ name: 'bob' }));
+  });
+  return { send, notices, outcomes, delivered };
+}
+
+test('a dm the peer took before the timeout reads "may have arrived", and the repeat it spells is not delivered twice', async (t) => {
+  const r = await rig(t, { version: '5.291.0', urgent: true });
+  await r.send('r7');
+  assert.deepStrictEqual(r.delivered, [{ to: 'alpha', from: 'bob@laptop', body: 'hi' }]);
+  assert.deepStrictEqual(r.notices, [
+    '[agent:dm] no answer from box in 5 seconds — your dm to alpha@box may have arrived. Repeating it with the same reference within 10 minutes is safe: `[agent:dm alpha@box urgent ref:r7] <message>`. (ref r7)',
+  ]);
+  assert.deepStrictEqual(r.outcomes, [['d1', 'unknown']]);
+
+  const head = /`(\[agent:dm [^\]]+\]) <message>`/.exec(r.notices[0])[1];
+  const typed = parseWithRegistry(`${head} hi`, `${head} hi`);
+  assert.deepStrictEqual(typed, { type: 'dm', target: 'alpha@box', urgent: true, ref: 'r7', body: 'hi' });
+  await r.send(typed.ref);
+  assert.strictEqual(r.delivered.length, 1);
+  assert.strictEqual(r.notices[1], '[agent:dm] box already had ref r7 from you — not redelivered (its first result stands).');
+});
+
+test('a timeout on a peer older than ref dedupe does not call a repeat safe', async (t) => {
+  const r = await rig(t, { version: '5.125.0' });
+  await r.send('r8');
+  assert.deepStrictEqual(r.notices, [
+    '[agent:dm] no answer from box in 5 seconds — your dm to alpha@box may have arrived. Its Clodex does not remove repeats, so sending it again can deliver it twice. (ref r8)',
+  ]);
+});
+
+test('a task envelope that times out keeps the not-delivered wording', async (t) => {
+  const r = await rig(t, { version: '5.291.0' });
+  await r.send('r9', { task: { kind: 'done', id: 't1' } });
+  assert.deepStrictEqual(r.notices, ['[agent:dm] NOT delivered to alpha@box: timeout (ref r9)']);
+});
