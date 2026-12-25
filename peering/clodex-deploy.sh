@@ -86,13 +86,20 @@ can_sudo() {
 }
 
 ensure_node() {
-  local major=0
+  local probe="require('node:sqlite')" found="" major="" minor=""
   [ -x "$HOME/.local/bin/node" ] && { export PATH="$HOME/.local/bin:$PATH"; hash -r 2>/dev/null || true; }
   if command -v node >/dev/null 2>&1; then
-    major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
-    if [ "$major" -ge 20 ] 2>/dev/null; then return 0; fi
+    found="$(node -v 2>/dev/null)"
+    if [ "$IS_MAC" = "1" ]; then
+      major="${found#v}"; minor="${major#*.}"; major="${major%%.*}"; minor="${minor%%.*}"
+      if [ "$major" -gt 22 ] 2>/dev/null; then return 0; fi
+      if [ "$major" = "22" ] && [ "$minor" -ge 12 ] 2>/dev/null; then return 0; fi
+    else
+      if node -e "$probe" >/dev/null 2>&1; then return 0; fi
+      echo "::log node ${found:-of unknown version} has no node:sqlite (needs 22.13 or later): installing a user-local one"
+    fi
   fi
-  [ "$IS_MAC" = "1" ] && fail preflight "node-not-found-install-node-20+-e.g.-brew-install-node"
+  [ "$IS_MAC" = "1" ] && fail preflight "node-not-found-install-node-22.12+-e.g.-brew-install-node"
   local dist="${CLODEX_NODE_DIST_URL:-https://nodejs.org/dist}"
   local machine; machine="$(uname -m)"
   local narch=""
@@ -125,6 +132,8 @@ ensure_node() {
     || { rm -rf "$tmp"; fail preflight "node-install-failed"; }
   tar -xJf "$tmp/$tb" -C "$dest.new" --strip-components=1 \
     || { rm -rf "$tmp" "$dest.new"; fail preflight "node-install-failed"; }
+  "$dest.new/bin/node" -e "$probe" >/dev/null 2>&1 \
+    || { rm -rf "$tmp" "$dest.new"; fail preflight "node-cannot-load-node-sqlite-needs-22.13+-got-$ver"; }
   rm -rf "$dest"
   mv "$dest.new" "$dest" || { rm -rf "$tmp"; fail preflight "node-install-failed"; }
   local b
