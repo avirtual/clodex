@@ -41629,6 +41629,9 @@ ${m[2].replace(/^\r?\n/, "")}`;
             evaluate();
             layout();
           },
+          repaint() {
+            if (!disposed) transcriptRowsFor(document, paneEl, rowsCtx).repaint();
+          },
           setTurnRunning(activity, since) {
             turnRunning = activity === "thinking";
             working = turnRunning || activity === "attention" ? { state: activity, since, text: turnRunning ? working && working.text || "Working" : null } : null;
@@ -63546,6 +63549,8 @@ Click for live activity`;
         for (const el of sessionList.querySelectorAll(".session-item[data-loop]")) paintTicketStep(el, ticketSteps.get(el.dataset.name) || null, Date.now());
         tickProxyBar();
         refreshQuotaChip();
+        const shownSeat = activeSession ? sessions.get(activeSession) : null;
+        if (shownSeat && shownSeat.liveSplit) shownSeat.liveSplit.repaint();
       }, 1e3);
       (() => {
         const bar = document.getElementById("proxy-bar");

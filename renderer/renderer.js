@@ -5598,6 +5598,8 @@ setInterval(() => {
   // than only when a payload arrives — the case it exists for is payloads
   // NOT arriving.
   refreshQuotaChip();
+  const shownSeat = activeSession ? sessions.get(activeSession) : null;
+  if (shownSeat && shownSeat.liveSplit) shownSeat.liveSplit.repaint();
 }, 1000);
 
 (() => {
