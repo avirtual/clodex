@@ -73,6 +73,7 @@ const SCANNED_MODULES = [
   'jsonl-scan.js',
   'proc-memory.js',
   'mcp-plan.js',
+  'day-clock.js',
   'open-requests.js',
   'session-manager.js',
   'app-menus.js',

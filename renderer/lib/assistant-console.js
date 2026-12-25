@@ -1,6 +1,7 @@
 'use strict';
 
 const { OPERATOR_GLYPH } = require('./sender-class');
+const { dayClock } = require('../../day-clock');
 
 const REQUIRED_METHODS = ['opAssistantState', 'opAssistantLog', 'opAssistantSend'];
 const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled', 'route', 'review'];
@@ -524,15 +525,9 @@ function membersModel(r, reviews = {}, timeOf = localTime) {
   };
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function localTime(iso, now = new Date()) {
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return '';
-  const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const sameYear = d.getFullYear() === now.getFullYear();
-  if (sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return clock;
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? '' : ` ${d.getFullYear()}`} ${clock}`;
+  return dayClock(iso, now);
 }
 
 function entriesOf(r) {

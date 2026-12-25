@@ -11,6 +11,7 @@ const { surfaceOf, segmentSurface, turnDriver, turnFolds, turnEndProse, turnEndT
 const { renderMarkdown } = require('./lib/render-markdown');
 const { cleanLine } = require('../intent-scanner');
 const { STAND_INS } = require('../spill-stand-ins');
+const { dayClock } = require('../day-clock');
 
 const OUTPUT_LINE_CAP = 400;
 const CLAMP_LINES = 2;
@@ -360,9 +361,7 @@ function appendSegments(doc, row, segs, ctx, rec) {
 }
 
 function clock(ts) {
-  if (typeof ts !== 'number') return '';
-  const d = new Date(ts);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return typeof ts === 'number' ? dayClock(ts) : '';
 }
 
 function bytesText(n) {

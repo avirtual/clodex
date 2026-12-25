@@ -19,6 +19,7 @@ blocks a release.
 - Claude seats: a startup question other than folder trust (accept Bypass Permissions mode, resume from summary, use this API key, allow external CLAUDE.md imports) now shows the seat as blocked and holds waiting messages, as do an MCP form, a teammate's permission request and an agent that needs input. Before, a waiting message and its Enter could answer the open question.
 - clodexctl: `upgrade node --image repo:tag` now clears a Helm release's digest pin as `--tag` does, a Fargate `--param ImageUri=…` is treated as the named target, the target line names the digest when `--set image.digest` wins over `--tag`, and `clodexctl help upgrade` describes the downgrade refusal.
 - Installer: a Linux node is now installed and upgraded on a Node that has `node:sqlite` (22.13 or later). A box whose Node is older gets the user-local Node 22 the installer already used for a box without Node, and the log says why. Before, Node 20 was accepted, and such a node started without the folder ownership lock and the message store.
+- Inbox and transcripts: a time from another day now shows its date (`21 Dec 14:05`) in the Requests inbox, in a seat's transcript rows and in the line a seat gets when the operator replies to its shout. Until now these showed hours and minutes only.
 
 ## 5.287.0 — 2026-12-25
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.

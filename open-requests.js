@@ -44,18 +44,13 @@ function partitionNotes(notes) {
   return { shouts, other, resolved };
 }
 
-function hhmm(ts) {
-  const d = new Date(Number(ts) || 0);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function coverageText({ open = 0, at = 0, blindSeats = [] } = {}) {
+function coverageText({ open = 0, at = 0, blindSeats = [] } = {}, now = new Date()) {
   const n = Number(open) || 0;
   const head = n > 0 ? `Showing ${n} open request${n === 1 ? '' : 's'}` : 'No open requests for you';
   const blind = Array.isArray(blindSeats) && blindSeats.length
     ? ` · approval prompts on ${blindSeats.join(', ')} (terminal-mode seats report none)`
     : '';
-  return `${head} · last update ${hhmm(at)} · ${NOT_SHOWN}${blind}`;
+  return `${head} · last update ${dayClock(at, now)} · ${NOT_SHOWN}${blind}`;
 }
 
 function clampLimit(limit) {
@@ -159,4 +154,4 @@ function createOpenRequests({ listSeatAttention, getNotifications, now = Date.no
   return { summary, snapshot, count };
 }
 
-module.exports = { noteKind, isReplyable, annotate, partitionNotes, coverageText, hhmm, createOpenRequests };
+module.exports = { noteKind, isReplyable, annotate, partitionNotes, coverageText, createOpenRequests };

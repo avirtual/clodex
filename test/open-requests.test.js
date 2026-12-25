@@ -95,10 +95,10 @@ test('blindSeats are the live non-stream non-claude seats', () => {
 
 test('coverageText exact sentences', () => {
   const tail = 'not shown: seats that are busy or idle (no claim is made about them), tickets owned by a lead, exec runs';
-  assert.strictEqual(coverageText({ open: 0, at: AT_1852, blindSeats: [] }), `No open requests for you · last update 18:52 · ${tail}`);
-  assert.strictEqual(coverageText({ open: 1, at: AT_1852, blindSeats: [] }), `Showing 1 open request · last update 18:52 · ${tail}`);
-  assert.strictEqual(coverageText({ open: 3, at: AT_1852, blindSeats: [] }), `Showing 3 open requests · last update 18:52 · ${tail}`);
-  assert.strictEqual(coverageText({ open: 3, at: AT_1852, blindSeats: ['codex-2', 'muse-1'] }),
+  assert.strictEqual(coverageText({ open: 0, at: AT_1852, blindSeats: [] }, new Date(AT_1852)), `No open requests for you · last update 18:52 · ${tail}`);
+  assert.strictEqual(coverageText({ open: 1, at: AT_1852, blindSeats: [] }, new Date(AT_1852)), `Showing 1 open request · last update 18:52 · ${tail}`);
+  assert.strictEqual(coverageText({ open: 3, at: AT_1852, blindSeats: [] }, new Date(AT_1852)), `Showing 3 open requests · last update 18:52 · ${tail}`);
+  assert.strictEqual(coverageText({ open: 3, at: AT_1852, blindSeats: ['codex-2', 'muse-1'] }, new Date(AT_1852)),
     `Showing 3 open requests · last update 18:52 · ${tail} · approval prompts on codex-2, muse-1 (terminal-mode seats report none)`);
 });
 
@@ -185,4 +185,13 @@ test('snapshot filters to open questions or to seat closures of the last 7 days,
   assert.deepStrictEqual(open.requests, [], 'a question filter hides the permission rows');
   assert.deepStrictEqual(ids(r.snapshot({ filter: 'closed-for-you' })), ['withdrawn']);
   assert.strictEqual(open.open, all.open, 'the badge count ignores the filter');
+});
+
+test('coverageText dates an update from another day and leaves today as a bare time', () => {
+  const tail = 'not shown: seats that are busy or idle (no claim is made about them), tickets owned by a lead, exec runs';
+  const now = new Date(2026, 11, 25, 12, 0);
+  const old = new Date(2026, 11, 21, 14, 5).getTime();
+  const today = new Date(2026, 11, 25, 9, 5).getTime();
+  assert.strictEqual(coverageText({ open: 0, at: old }, now), `No open requests for you · last update 21 Dec 14:05 · ${tail}`);
+  assert.strictEqual(coverageText({ open: 0, at: today }, now), `No open requests for you · last update 09:05 · ${tail}`);
 });
