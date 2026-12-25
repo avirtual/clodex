@@ -163,7 +163,7 @@ async function withTarget(arg, fn) {
   } finally {
     spawnSync('hdiutil', ['detach', mnt, '-force'], { stdio: 'ignore' });
     try { fs.rmdirSync(mnt); }
-    catch (e) { console.error(`inspector probe: could not detach and remove ${mnt}: ${e.message}`); }
+    catch (e) { console.error(`could not detach and remove ${mnt}: ${e.message}`); }
   }
 }
 
