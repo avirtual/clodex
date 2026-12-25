@@ -3709,10 +3709,17 @@ _swallow_nudge_env = os.environ.get("SWALLOW_EMPTY_NUDGE", "routed").strip().low
 SWALLOW_EMPTY_NUDGE = ("routed" if _swallow_nudge_env in ("1", "yes", "on", "true")
                        else _swallow_nudge_env if _swallow_nudge_env in ("routed", "all")
                        else "off")
-# Claude Code 2.1.284 `query_thinking_only_response` nudge text (CLI constant yUt).
+# Claude Code 2.1.284 `query_thinking_only_response` nudge text (CLI constant yUt); <system-reminder>-wrapped since 2.1.331.
 NUDGE_TEXT = ("[Your previous response had no visible output. Please continue "
               "and produce a user-visible response.]")
+_NUDGE_WRAPPED = re.compile(r"<system-reminder>\s*" + re.escape(NUDGE_TEXT)
+                            + r"\s*</system-reminder>")
+_REMINDER_ONLY = re.compile(r"(?:<system-reminder>(?:(?!</system-reminder>).)*"
+                            r"</system-reminder>\s*)+", re.S)
+_NUDGE_MARK = "[Your previous response had no visible output"
+_NUDGE_MARK_MAX_CHARS = 400
 _NUDGE_SWALLOWED = collections.Counter()
+_NUDGE_FORWARDED = {}
 _NUDGE_PRIOR = collections.OrderedDict()
 _NUDGE_SPENT = collections.OrderedDict()
 _NUDGE_PRIOR_MAX = 2000
@@ -3736,6 +3743,11 @@ def _nudge_digest(msgs, drop_trailing_system=False):
     return h.hexdigest()
 
 
+def _nudge_is_line(text):
+    text = text.strip()
+    return text == NUDGE_TEXT or _NUDGE_WRAPPED.fullmatch(text) is not None
+
+
 def _nudge_candidate(msgs):
     msgs = _nudge_drop_trailing_system(msgs)
     last = msgs[-1] if msgs else None
@@ -3743,10 +3755,10 @@ def _nudge_candidate(msgs):
         return None
     c = last.get("content")
     if isinstance(c, str):
-        return ("bare", msgs[:-1]) if c.strip() == NUDGE_TEXT else None
+        return ("bare", msgs[:-1]) if _nudge_is_line(c) else None
     if not (isinstance(c, list) and c and isinstance(c[-1], dict)
             and c[-1].get("type") == "text" and isinstance(c[-1].get("text"), str)
-            and c[-1]["text"].strip() == NUDGE_TEXT):
+            and _nudge_is_line(c[-1]["text"])):
         return None
     rest = c[:-1]
     if not rest:
@@ -3791,6 +3803,73 @@ def _nudge_swallow_decision(pre, session_id):
     while len(_NUDGE_SPENT) > _NUDGE_PRIOR_MAX:
         _NUDGE_SPENT.popitem(last=False)
     return {"tail": pre["tail"]}
+
+
+def _nudge_content_blocks(msg):
+    c = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(c, str):
+        return [{"type": "text", "text": c}]
+    return c if isinstance(c, list) else []
+
+
+def _nudge_block_text(block):
+    if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+        return block["text"]
+    return None
+
+
+def _nudge_marked(text):
+    return text is not None and len(text) <= _NUDGE_MARK_MAX_CHARS and _NUDGE_MARK in text
+
+
+def _nudge_unanswered(msg):
+    for block in reversed(_nudge_content_blocks(msg)):
+        text = _nudge_block_text(block)
+        if _nudge_marked(text):
+            return True
+        if text is None or _NUDGE_MARK in text or not _REMINDER_ONLY.fullmatch(text.strip()):
+            return False
+    return False
+
+
+def _nudge_seen(obj, path):
+    if not isinstance(obj, dict) or not (path or "").split("?")[0].endswith("/v1/messages"):
+        return False
+    msgs = obj.get("messages")
+    if not isinstance(msgs, list):
+        return False
+    head = _nudge_drop_trailing_system(msgs)
+    if (head and isinstance(head[-1], dict) and head[-1].get("role") == "user"
+            and _nudge_unanswered(head[-1])):
+        return True
+    return any(_nudge_marked(_nudge_block_text(b))
+               for m in msgs[len(head):] for b in _nudge_content_blocks(m))
+
+
+def _nudge_forward_reason(pre, session_id, *, routed, subagent, streamed):
+    mode = SWALLOW_EMPTY_NUDGE
+    if PASSTHROUGH or mode not in ("routed", "all"):
+        return "off"
+    if mode == "routed" and not routed:
+        return "unrouted"
+    if subagent:
+        return "subagent"
+    if not streamed:
+        return "not_streamed"
+    if not (pre and pre.get("candidate")):
+        return "unknown_form"
+    if not session_id:
+        return "no_session"
+    if session_id not in _NUDGE_PRIOR:
+        return "no_prior"
+    if _NUDGE_SPENT.get(session_id) == pre["candidate"]:
+        return "repeat"
+    return "differs"
+
+
+def _nudge_count_forwarded(agent, reason):
+    by_reason = _NUDGE_FORWARDED.setdefault(agent, {})
+    by_reason[reason] = by_reason.get(reason, 0) + 1
 
 
 def _nudge_note_forwarded(pre, session_id):

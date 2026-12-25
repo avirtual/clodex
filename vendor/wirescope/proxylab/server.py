@@ -1457,6 +1457,12 @@ async def handler(request: Request) -> Response:
         nudge_pre = None
         record["nudge_pre_error"] = repr(e)
     try:
+        nudge_seen = transforms_mod._nudge_seen(obj, upstream_path)
+        nudge_streamed = nudge_seen and obj.get("stream") is True
+    except Exception as e:
+        nudge_seen = nudge_streamed = False
+        record["nudge_seen_error"] = repr(e)
+    try:
         # VERSION-DRIFT CANARY (read-only): fingerprint the ORIGINAL CLI request
         # shape BEFORE any of our transforms, so we detect CLI/wire changes (incl.
         # a new 4th cache_control marker), not our own mutations.
@@ -2039,6 +2045,20 @@ async def handler(request: Request) -> Response:
               f"(tail={nudge['tail']}); upstream skipped, 0 tokens", flush=True)
         return StreamingResponse(iter([blob]), status_code=200,
                                  media_type="text/event-stream")
+
+    if nudge_seen and not side_call and not keepwarm:
+        try:
+            reason = transforms_mod._nudge_forward_reason(
+                nudge_pre, session_id, routed=m is not None,
+                subagent=writer_mod._is_subagent_role(role), streamed=nudge_streamed)
+            transforms_mod._nudge_count_forwarded(agent, reason)
+            writer_mod._enqueue_json(out_dir / f"{stem}.request.json",
+                                     {**record, "nudge_forwarded": {"reason": reason}})
+            print(f"[nudge-forward] #{n} {agent}/{role} forwarded the CLI's "
+                  f"no-visible-output nudge upstream (reason={reason})", flush=True)
+        except Exception as e:
+            print(f"[nudge-forward] #{n} {agent}/{role} count failed: {e!r}; "
+                  f"forward unaffected", flush=True)
 
     # ---- forward upstream; tee the response stream to a .sse file ----
     fwd_headers = {k: v for k, v in request.headers.items() if k.lower() not in core_mod._HOP}

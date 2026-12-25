@@ -29,6 +29,7 @@ blocks a release.
 - Notices: when a seat's waiting notices pass the limit of 20, the upgrade note is kept and the oldest other notice is dropped.
 - Assistant: when it is turned off and its settings file cannot be written, it says that it is off until the next restart instead of that nothing changed; a refused command shows the service's own sentence.
 - Tickets board: the questions for Close and Cancel say that no checks, review or merge will run and that the seat, its branch and its folder stay.
+- Proxy: the bundled wirescope is v0.6.90. It again answers the CLI's "no visible output" line itself, which Claude Code sends in a new form since 2.1.331, so an empty reply of a Claude seat no longer costs a billed turn. It takes effect when Clodex restarts.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.
