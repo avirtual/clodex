@@ -3,7 +3,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
 const { initStores } = require('../stores');
@@ -57,7 +56,7 @@ const ROWS = [
       const claudeHome = path.join(root, 'home', '.claude');
       fs.mkdirSync(clodexHome, { recursive: true });
       fs.mkdirSync(claudeHome, { recursive: true });
-      return { dir: clodexHome, accounts: createAccounts({ fs, path, os, clodexHome, claudeHome }) };
+      return { dir: clodexHome, accounts: createAccounts({ fs, path, os: { homedir: () => path.join(root, 'home') }, clodexHome, claudeHome }) };
     },
     load: (ctx) => ctx.accounts.list().map((a) => a.label),
     save: (ctx) => ctx.accounts.add({ label: 'sub-3', plan: 'max', configDir: '/tmp/sub-3' }),
