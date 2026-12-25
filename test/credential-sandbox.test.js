@@ -118,7 +118,7 @@ test('buildCredentialSandbox: without a userDataPath only the userData entries a
   const want = expectedFilesystem(R, false);
   assert.deepStrictEqual(g.sandbox.filesystem, want.filesystem);
   assert.deepStrictEqual(g.sandbox.credentials, { files: want.files });
-  assert.strictEqual(g.deny.length, 82);
+  assert.strictEqual(g.deny.length, 86);
 });
 
 test('buildCredentialSandbox: a userData dir holding the registry keeps its file denies but drops the whole-dir write deny', () => {
@@ -510,12 +510,13 @@ test('nodeSecretReadDeny + deniedRead: a file under a denied dir, a sandbox toke
   const R = mkTmpRoot('clx-cred-deny-');
   const real = path.join(R, 'real-ud');
   fs.mkdirSync(real, { recursive: true });
+  const realRes = fs.realpathSync(real);
   fs.symlinkSync(real, path.join(R, 'ud'));
   const globs = nodeSecretReadDeny({ registryDir: `${R}/r`, userDataPath: `${R}/ud`, home: '/h', fsImpl: fs });
-  assert.ok(globs.includes(`${R}/ud/remote.env`) && globs.includes(`${real}/remote.env`), 'both the given and the real base are listed');
+  assert.ok(globs.includes(`${R}/ud/remote.env`) && globs.includes(`${realRes}/remote.env`), 'both the given and the real base are listed');
   assert.ok(globs.includes(`${R}/r/assistant/op-tokens.json`));
   const rows = [
-    [`${R}/r/boxes/x/y`, true], [`${R}/ud/sandbox-1/tokens/remote-token`, true], [`${R}/ud/REMOTE.ENV`, true], [`${real}/remote.env`, true],
+    [`${R}/r/boxes/x/y`, true], [`${R}/ud/sandbox-1/tokens/remote-token`, true], [`${R}/ud/REMOTE.ENV`, true], [`${realRes}/remote.env`, true],
     [`${R}/r/sessions/s/client-token`, true], [`${R}/r/assistant/.op-tokens.json.tmp.1.2`, true], ['/h/.claude/.credentials.json', true],
     [`${R}/ud/remote.envx`, false], [`${R}/ud/notes.txt`, false], [`${R}/r/sessions/s/JOURNAL.md`, false], [null, false],
   ];
