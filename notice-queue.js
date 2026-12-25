@@ -76,18 +76,6 @@ function enqueueNotice(root, name, text, now = Date.now()) {
   return true;
 }
 
-// Depth only. Age is the drain's, per the constants above.
-//
-// The inode check before the rename is what keeps a trim from RESURRECTING a
-// delivered batch: the drain claims by renaming queue.jsonl away, so a trim
-// that read 25 lines, then lost the file to a drain mid-write, would otherwise
-// land its rewrite as a fresh queue.jsonl holding 20 notices that were just
-// consumed — a duplicate delivery, i.e. this tier's one contract broken. It
-// narrows the window rather than closing it (a drain landing between the stat
-// and the rename still loses), which is why the rewrite goes through a tmp
-// file: the failure that remains is at worst the same duplicate, never a torn
-// queue. Closing it outright needs a lock, and the precondition is 21 undrained
-// spawns under changed versions.
 const UPGRADE_NOTE = /^<system-reminder>Clodex was upgraded underneath this conversation: it was last running under (\S+), and the host now running it is (\S+)\. /;
 
 function readQueue(dest) {
