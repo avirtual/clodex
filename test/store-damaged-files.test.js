@@ -1,12 +1,4 @@
 'use strict';
-// Run: node --test test/store-damaged-files.test.js
-// t3173 — a store file that exists but cannot be used is never overwritten
-// with an empty state. A file that parses badly or has the wrong shape is moved
-// aside under a dated name; a file that cannot be opened is left where it is
-// and every save to it is refused; only a missing file starts empty. One
-// table, nine stores, each row naming its file literally. The unreadable case
-// never skips: under root a 000 mode does not deny, so the read is failed by
-// patching fs.readFileSync on the module object every store shares.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
