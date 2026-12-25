@@ -1013,6 +1013,7 @@ const RUN_LIMIT_ROWS = [
   ['no runMs', {}, {}, 6660000],
   ['runMs 30 min', { runMs: 1800000 }, { timeoutMs: 1800000 }, 6660000 + 540000],
   ['runMs 10 min', { runMs: 600000 }, { timeoutMs: 600000 }, 6660000],
+  ['runMs 90 min', { runMs: 5400000 }, { timeoutMs: 5400000 }, 10800000],
 ];
 
 for (const [name, extra, wantTimeout, wantBudget] of RUN_LIMIT_ROWS) {
@@ -1039,6 +1040,11 @@ for (const [name, extra, wantTimeout, wantBudget] of RUN_LIMIT_ROWS) {
     assert.deepStrictEqual(guards, [wantBudget + 2 * 60 * 1000 + 5 * 60 * 1000 + 25 * 60 * 1000]);
   });
 }
+
+test('t3127: runMs 90 min gives post-merge ceilings of runner 90 min, home 111 min and total 328 min', () => {
+  const f = mkFixture({ manifestExtra: { testRunner: { ...PUSH_ON, runMs: 5400000 } }, peers: [R1] });
+  assert.deepStrictEqual(f.m._postMergeCeilings(f.tm.loadManifest('team')), { runnerMs: 5400000, homeMs: 6660000, totalMs: 19680000 });
+});
 
 test('t2461: a shadow submit says it is a shadow run; a box decide does not', async () => {
   const shadowSent = [];

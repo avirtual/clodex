@@ -867,7 +867,7 @@ an uncreatable work root), runner mode stays off and `startSuiteRunner` logs one
 The same text is the `reason` field of the 501 every `/api/suite/*` route
 answers, so `GET /api/suite/info` shows it without the log.
 
-- `GET /api/suite/info[?definitionHash=<h>&rev=<n>]` → `{ok, bootId, env, isolation, box, shares:[{name, version}], limits:{packMaxBytes, chunkMax, queueMax}, queue, slots:{total, inUse}, exclusive:'honour'|'ignore', lanes?:{maxMs}}`; with a valid definition hash and rev, `box` is the state of that named box rather than the configured image. `lanes` is absent when the runner's lane ceiling is 0.
+- `GET /api/suite/info[?definitionHash=<h>&rev=<n>]` → `{ok, bootId, env, isolation, box, shares:[{name, version}], limits:{packMaxBytes, chunkMax, queueMax, maxTimeoutMs}, queue, slots:{total, inUse}, exclusive:'honour'|'ignore', lanes?:{maxMs}}`; with a valid definition hash and rev, `box` is the state of that named box rather than the configured image. `lanes` is absent when the runner's lane ceiling is 0.
 - `POST /api/suite/jobs` (JSON, ≤ 256 KiB) → `{ok, id, state:'awaiting-pack', have}` or `{ok, id, state:'queued', position}`; idempotent on `id`, a different `treeHash` under the same id is 409; an optional `exclusive` boolean (anything else is 400 `bad exclusive`); an optional `shots` boolean, `true` only with a non-empty `files` (else 400 `bad shots`), and refused 409 `{code:'shots-unsupported'}` by a runner under user isolation for a native job; an optional `lane` (see Long lanes below).
 - `PUT /api/suite/jobs/<id>/pack` raw chunk ≤ 4 MiB with `Content-Range: bytes a-b/*` → `{ok, size}`; an offset that is not the current size → 409 `{have}`.
 - `POST /api/suite/jobs/<id>/commit` `{bytes, sha256}` → `{ok, state:'queued'}`; 400 on a size or hash mismatch; 409 `{incomplete:true}` when objects are missing.
@@ -898,7 +898,9 @@ serving the files until the job is retired with its store.
 `^[A-Za-z0-9._=:/@,+-]{1,128}$`, and no other key; anything else is 400
 `bad lane`. The test command becomes `node scripts/run-tests.js --reporter=dot
 <argv…> <files…>`, literal elements, never through a shell; `env` is checked as
-for any job. A job without `lane` keeps the 36-minute `timeoutMs` maximum; a
+for any job. A job without `lane` keeps the 90-minute `timeoutMs` maximum
+(`limits.maxTimeoutMs` in `GET /api/suite/info`; a runner that does not
+advertise it stops at 36 minutes, and a home sends such a runner no longer job); a
 lane job may ask up to the runner's lane ceiling and runs for exactly what it
 asked (no clamp), and asking more is 400 `bad timeoutMs`. The ceiling is the
 owner's `suiteRunner.laneMaxMinutes` (whole minutes 0 to 240, default 90, stored
