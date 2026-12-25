@@ -101,7 +101,8 @@ Fix what it finds, re-run until CLEAN, then release; a CLEAN pre-release review 
 The engine runs under plain Node with no Electron, no Xvfb and no GUI
 libraries — this is what a Linux server runs. The entry point is
 `headless-main.js`, launched directly; there is no npm script for it, and it
-takes **no CLI flags at all**. Everything is environment:
+takes one option, `--background` (below); any other `--option` is refused with
+exit code 2. Everything else is environment:
 
 ```sh
 export CLODEX_HOME=~/clodex-a          # registry root (default ~/.clodex)
@@ -117,6 +118,27 @@ node headless-main.js
 ```
 
 The node is up when it logs `startup complete — …`, a line that names the ports it listens on; `startup incomplete — …` says what is missing and why.
+
+To start it detached from the terminal, with the same environment:
+
+```sh
+node headless-main.js --background
+```
+
+The command waits until the node reports its startup complete, then prints the
+pid, the data folder and what the node listens on, and exits 0. If the node does
+not get there (a port in use, a web page that would answer only 503, another
+Clodex on the same folders) the command says why, exits non-zero and stops the
+node it started. A restore that takes more than 15 seconds is not waited for:
+the command says `restore still running`. Stop the node with `kill -TERM <pid>`.
+Its log is `clodex.log` in `CLODEX_HOME`; output that is not log lines goes to
+`clodex-background.out` beside it.
+
+A background node has no supervisor: nothing starts it again after a crash or a
+reboot, and it refuses a restart request even when `CLODEX_SUPERVISED` was set
+where you started it. A machine policy that ends every process of a login
+session at logout (systemd-logind's `KillUserProcesses=yes`) still ends it; use
+a service there.
 
 On the node itself (with the same `CLODEX_DATA_DIR` exported) `clodexctl`
 needs no context: with none selected it talks to this engine on `127.0.0.1`

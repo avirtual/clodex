@@ -47,6 +47,12 @@ npm_config_build_from_source=true npm install   # builds node-pty from source fo
 node headless-main.js
 ```
 
+`node headless-main.js --background` starts the node detached from the terminal:
+the command waits until startup is complete, prints the pid and what the node
+listens on, and exits 0, or says why not, exits non-zero and stops the node it started. Stop a background node with SIGTERM to the
+pid. It is not supervised: nothing restarts it after a crash or a reboot, and a
+machine policy that ends every process of a login session at logout still ends it.
+
 Configuration is by environment:
 
 - **`CLODEX_DATA_DIR`** — the persistence dir (`sessions.json` + the stores).

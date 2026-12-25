@@ -1,0 +1,33 @@
+# headless-background.js
+
+## launchBackground
+
+`exit` of a child can be emitted before the messages it sent are read; only
+`disconnect` says the channel is drained. An exit with the channel still open
+therefore waits `DRAIN_WAIT_MS` for it, or a refusal note would be lost.
+
+Success is printed on the node's `running` message, not when the ack is sent: a
+node whose ack wait ran out while the launcher was suspended stops itself, and
+its launcher must not report a pid that is going away.
+
+## takeLaunchNonce
+
+Node itself removes `NODE_CHANNEL_FD` from the environment at startup and marks
+the descriptor close-on-exec, so the nonce is the only trace of the launch a
+child of the node could inherit.
+
+## joinLaunch
+
+The refusals of a start (token, folder lock, pid file) end in `process.exit` in
+the same tick. On POSIX a small `process.send` is written synchronously, so the
+note reaches the launcher; the text is in `clodex.log` in any case.
+
+## trimOutput
+
+Runs only after the folders are held: a refused second launch shares the file
+with the running node and must not empty it.
+
+## capOutput
+
+Counts what goes through `process.stdout` and `process.stderr` only. A fatal
+trace is written by the runtime to the descriptor and lands past the cap.
