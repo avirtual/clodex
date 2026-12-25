@@ -8,3 +8,8 @@ It goes only to the lead of a team whose root releases Clodex (`releasesClodex`)
 ## releasesClodex
 
 Two markers, both required: `package.json` with `name: "clodex"` and an existing `scripts/release.sh` under the team root; any read or parse error is false.
+
+## coalesceUpgrade
+
+An upgrade note queued while one waits replaces it in place, naming the oldest version and the newest host; if those are equal the waiting note is removed.
+A failed read, or a drain claiming the file mid-rewrite (`rewriteQueue`'s inode check), falls back to appending the new note unmerged.
