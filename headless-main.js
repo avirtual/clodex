@@ -86,6 +86,7 @@ try { takeNodeSecrets(process.env, { log }); } catch (e) {
 const { takeHostFolders, refusalLine, heldLine, UNKNOWN_ADVICE } = require('./host-folder-lock');
 const hostFolders = takeHostFolders({
   userDataPath, home: REGISTRY_DIR, kind: 'headless', version: require('./package.json').version, log,
+  timeoutMs: parseInt(process.env.CLODEX_HOST_LOCK_WAIT_MS || '', 10) || undefined,
   onLost: (answer) => {
     log.error('startup', `folder ownership lost: ${refusalLine(answer)}`);
     process.exit(1);

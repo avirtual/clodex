@@ -111,7 +111,7 @@ function interpret(run, folders) {
   if (a.state === 'unsupported') return { ok: true, degraded: 'unsupported' };
   const which = a.which === 'home' ? 'home' : 'data';
   if (a.state === 'busy') return { ok: false, why: 'busy', folder: folders[which], owner: readOwner(folders[which], which) };
-  if (a.state === 'unknown') return unknown(String(a.code || 'ERROR'), String(a.message || 'no message'));
+  if (a.state === 'unknown') return { ...unknown(String(a.code || 'ERROR'), String(a.message || 'no message')), folder: folders[which] };
   return unknown('HOLDER_OUTPUT', `the lock holder answered ${a.state}`);
 }
 
@@ -165,7 +165,6 @@ function takeHostFolders(opts) {
 
   const watch = (run) => {
     current = run;
-    run.worker.unref();
     run.worker.on('message', (m) => {
       if (released || lost || current !== run || m.exited === undefined) return;
       const again = attempt();
@@ -178,6 +177,7 @@ function takeHostFolders(opts) {
       current = null;
       if (typeof onLost === 'function') onLost(again.answer);
     });
+    run.worker.unref();
   };
 
   const first = attempt();
@@ -188,6 +188,7 @@ function takeHostFolders(opts) {
   watch(first.run);
   return {
     ok: true,
+    holderPid: () => (current ? current.pid : 0),
     release: () => {
       released = true;
       if (current) killHolder(current);

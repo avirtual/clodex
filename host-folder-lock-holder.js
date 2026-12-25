@@ -29,6 +29,7 @@ const held = [];
 function take(which, file) {
   try {
     try { fs.closeSync(fs.openSync(file, 'wx', 0o600)); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    if (fs.statSync(file).size !== 0) return { state: 'unknown', which, code: 'LOCKFILE_NOT_EMPTY', message: `${file} is not empty; a lock file is always empty` };
     const db = new DatabaseSync(file, { timeout: Math.max(0, deadline - Date.now()) });
     held.push(db);
     db.exec('PRAGMA journal_mode=MEMORY');
