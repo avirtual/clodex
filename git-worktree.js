@@ -2022,12 +2022,17 @@ async function classifyMergeConflict(cwd, target, tip) {
   if (!target) return { ok: false, error: 'no merge target given' };
   if (!tip) return { ok: false, error: 'no tip given' };
   const r = await git(cwd, ['merge-tree', '--write-tree', '-z', target, tip]);
+  return classifyMergeTreeOutput(r, (oid) => blobIsBinary(cwd, oid));
+}
+
+async function classifyMergeTreeOutput(r, isBinary) {
   const unparsed = (why) => ({ ok: true, ordinary: false, paths: [], kinds: { '(output)': `not parsed: ${why}` } });
   if (r.code === 0) return { ok: true, clean: true, ordinary: false, paths: [], kinds: {} };
   if (r.code !== 1) return { ok: false, code: r.code, error: (r.stderr || r.stdout || '').trim() || `git merge-tree exited ${r.code}` };
   const parsed = parseMergeTreeZ(r.stdout);
   if (!parsed) return unparsed('the merge-tree output is not the tree, stage records and messages this reader expects');
   const kinds = {};
+  const said = new Map();
   const mark = (file, kind) => { if (!kinds[file]) kinds[file] = kind; };
   const paths = [...parsed.stages.keys()];
   for (const { paths: named, type } of parsed.messages) {
@@ -2035,23 +2040,25 @@ async function classifyMergeConflict(cwd, target, tip) {
     const m = CONFLICT_TYPE_RE.exec(String(type));
     const kind = m ? m[1] : `not parsed: message type ${JSON.stringify(type)}`;
     if (!named.length) mark('(output)', kind);
-    for (const p of named) mark(p, kind);
+    for (const p of named) if (!said.has(p)) said.set(p, kind);
   }
   for (const [file, byStage] of parsed.stages) {
     const missing = ['1', '2', '3'].filter((n) => !byStage.has(n));
     const modes = [...new Set([...byStage.values()].map((s) => s.mode))];
-    if (missing.length) mark(file, missing.length === 1 && missing[0] === '1' ? 'add/add' : `delete on one side (stage ${missing.join(', ')} missing)`);
     const odd = modes.map((m) => MODE_KINDS[m]).find(Boolean);
     if (odd) mark(file, odd);
-    else if (modes.some((m) => !CONTENT_MODES.has(m))) mark(file, `mode ${modes.join(', ')}`);
+    if (said.has(file)) mark(file, said.get(file));
+    if (missing.length) mark(file, missing.length === 1 && missing[0] === '1' ? 'add/add' : `delete on one side (stage ${missing.join(', ')} missing)`);
+    if (modes.some((m) => !CONTENT_MODES.has(m))) mark(file, `mode ${modes.join(', ')}`);
     else if (modes.length !== 1) mark(file, `mode change (${modes.join(' vs ')})`);
     if (kinds[file]) continue;
     for (const { oid } of byStage.values()) {
-      const binary = await blobIsBinary(cwd, oid);
+      const binary = await isBinary(oid);
       if (binary === null) { mark(file, 'not parsed: a side could not be read'); break; }
       if (binary) { mark(file, 'binary'); break; }
     }
   }
+  for (const [p, kind] of said) mark(p, kind);
   if (!paths.length) mark('(output)', 'merge-tree exited 1 without a conflicted stage');
   const ordinary = !Object.keys(kinds).length;
   return { ok: true, ordinary, tree: parsed.tree, paths, kinds };
@@ -2081,6 +2088,6 @@ module.exports = {
   repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
   buildMergeCandidate, publishMergeCandidate, removeMergeCandidate, listMergeCandidates, candidateOwnerFile,
-  diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, classifyMergeConflict, revertCommit, initRepo, hasCommit,
+  diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, classifyMergeConflict, classifyMergeTreeOutput, revertCommit, initRepo, hasCommit,
   checkoutDetached, headSha, headShaSync, headLogSync, linkedTreeSync, mergeBaseSync, currentBranchSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
 };
