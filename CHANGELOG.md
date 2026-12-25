@@ -60,6 +60,10 @@ blocks a release.
 - Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
 - API proxy: its status, admin and control pages now need a token that only Clodex holds, and the proxy no longer attaches the Codex login file to requests. A test box on the same machine could reach both.
 - Exec commands: a run now ends when its wrapper dies, when its seat is deleted or accepted, and when the app quits; after a crash the next start ends a run it left behind before telling the seat to start again.
+- Monitors: a persistent monitor started moments before its seat is removed now ends with it.
+- Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
+- Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
+- **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
 - Tests: a sandboxed seat's own test run now names the tests it cannot run inside its sandbox, and such a run is never taken for a full run.
 
 ## 5.285.0 — 2026-12-24

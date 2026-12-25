@@ -11,7 +11,7 @@ const { createPlanBackend } = require('./operator-assistant-backend-plan');
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
 const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
-const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
+const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths, maskSecrets } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay, BASES } = require('./operator-assistant-ledger');
@@ -119,7 +119,7 @@ function createService({
   let built = null;
   let building = null;
   let turns = 0;
-  let secret = null;
+  const seenKeys = new Set();
   const firstEntry = new AsyncLocalStorage();
   const starting = new Set();
   let socketPathBad = false;
@@ -924,10 +924,12 @@ function createService({
   const watching = typeof seatCursor === 'function' && typeof seatState === 'function'
     && !!(ports && ports.local && typeof ports.local.seatOutput === 'function');
 
+  const currentKeys = () => { loadSecret(); return seenKeys; };
   const redact = (v) => {
-    if (!secret) return v;
     const s = JSON.stringify(v);
-    return s === undefined || !s.includes(secret) ? v : JSON.parse(s.split(secret).join('[key]'));
+    if (s === undefined) return v;
+    const masked = maskSecrets(s, currentKeys());
+    return masked === s ? v : JSON.parse(masked);
   };
   const secretIn = (v) => redact(v) !== v;
   const refuse = (code, detail) => ({ ok: false, code, detail });
@@ -993,7 +995,7 @@ function createService({
       setImmediate(() => { if (supervisor === sup) startRouter(sup, { home, model: config.routerModel || ROUTER_MODEL, path }, log); });
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
-    eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner, holdOpen: (e) => { const h = holds ? holds.get(e.handle) : null; return !h || h.source !== e.source || h.state === 'open'; } });
+    eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner, holdOpen: (e) => { const h = holds ? holds.get(e.handle) : null; return !h || h.source !== e.source || h.state === 'open'; } });
     holds = makeHolds({ dir: home, fs, path, now: () => now().getTime(), log });
     if (typeof onHoldEvent === 'function') { try { holdUnsub = onHoldEvent(localHoldEvent); } catch { holdUnsub = null; } }
     try { refreshMany(holdSources()); } catch (e) { if (log) log.warn('assistant-service', `holds not read: ${(e && e.message) || e}`); }
@@ -1123,7 +1125,6 @@ function createService({
     const last = inboxAt.get(member);
     if (last !== undefined && at - last < INBOX_EVERY_MS) return;
     inboxAt.set(member, at);
-    loadSecret();
     const m = members.view().members[member.split('/')[0]];
     const said = String(redact(String(text || ''))).slice(0, INBOX_CHARS);
     const label = (m && m.label) || (member === FRONT ? 'General assistant' : member);
@@ -1140,8 +1141,7 @@ function createService({
   }
 
   function loadSecret() {
-    if (secret) return;
-    try { const k = readKey(accountDir); if (k && k.key) secret = k.key; } catch { }
+    try { const k = readKey(accountDir); if (k && k.key) seenKeys.add(k.key); } catch { }
   }
 
   async function readReply(seat, cursor) {
@@ -1160,7 +1160,7 @@ function createService({
       activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
       onEnded: (pending, text) => noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text }, now().getTime()),
-      redact: (s) => { loadSecret(); return redact(s); },
+      redact,
       ...replyOptions,
     });
   }
@@ -1257,7 +1257,7 @@ function createService({
   function answerCall(parts, name, incarnation, req, ctl) {
     if (!toolsOpen(name, incarnation)) return NOT_VALIDATED;
     const h = typeof supervisor.handle === 'function' ? supervisor.handle(name) : null;
-    const run = (c) => parts.tools.handle(parts.conv.proc(name, incarnation), req, c);
+    const run = async (c) => redact(await parts.tools.handle(parts.conv.proc(name, incarnation), req, c));
     return h && typeof h.hostCall === 'function' ? h.hostCall({ incarnation, tool: req && req.tool }, ctl, run) : run(ctl);
   }
 
@@ -1506,8 +1506,7 @@ function createService({
     const from = epoch;
     if (!building) {
       building = (async () => {
-        const k = readKey(accountDir);
-        if (k && k.key) secret = k.key;
+        loadSecret();
         const acts = makeActs();
         const parts = { acts, channels: {}, tools: null, conv: null };
         parts.tools = makeTools({
@@ -1530,7 +1529,7 @@ function createService({
           ...routerOptions, ...(plan ? { ask: null } : {}),
         });
         parts.conv = createConversation({
-          home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
+          home, recordsRoot, records, supervisor, secret: currentKeys, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []), waitingHolds,
           pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const m = members.view().members[id]; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, models: memberModels, events: withCoverage(eventsQueue),
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
