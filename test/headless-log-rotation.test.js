@@ -52,10 +52,10 @@ test('the count starts from the size the file has at start', () => {
 
 test('nothing is renamed before start, and start rotates a file that is already past the bound', () => {
   const { file, old, rotation, write, read } = seeded(150);
-  write('m00');
+  write('m00', 'm01', 'm02');
   assert.strictEqual(fs.existsSync(old), false);
   rotation.start();
-  assert.deepStrictEqual(read(old), ['old', 'm00']);
+  assert.deepStrictEqual(read(old), ['old', 'm00', 'm01', 'm02']);
   assert.strictEqual(fs.existsSync(file), false);
 });
 
