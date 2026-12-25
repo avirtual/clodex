@@ -1411,8 +1411,9 @@ Self-contained island; peer terminals live in the core sessions Map keyed
   icon strip — ＋ new session (create cap), ↻ restart Clodex, ◎ visibility
   popover (works offline), ⓘ identity popover (version/platform/caps/age +
   Update + Pause). Right-click menu: new session, restart, rebuild (boxes),
-  update, Pause. Pause is enabled offline too — the ⓘ button that used to be
-  the only entry point renders solely when `online && version`.
+  update, Pause, Delete Sandbox (boxes). Pause is enabled offline too — the ⓘ
+  button that used to be the only entry point renders solely when
+  `online && version`. A paused row's menu: Resume, and Delete Sandbox (boxes).
 - **Fold state**: `view.expandedPeers` in the WORKSPACE record, via
   `workspace:setView` — so it is per-workspace, and the merge in
   `workspaces.setView` keeps it clear of the sidebar view keys renderer.js
