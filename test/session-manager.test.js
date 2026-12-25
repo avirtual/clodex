@@ -26453,8 +26453,32 @@ test('t1908 watchdog: a seat held by a permission dialog alarms as waiting on it
   orphanedTicket(f, { stallMs });
   await f.m._sweepTickets(now);
   assert.strictEqual(f.gated.length, 1, 'ENTER: exactly one alarm to inspect');
-  assert.match(f.gated[0].body, /^\[ticket t1\] stalled: hand waiting on a permission dialog since 31m — Bash: node scripts\/x\.js\. Only the operator can answer/);
+  assert.match(f.gated[0].body, /^\[ticket t1\] stalled: hand waiting on a permission dialog since 31m — Bash: node scripts\/x\.js\. Only the operator can answer it, in the seat terminal\. Deny leaves the hand /);
 });
+
+const T3218_REQ = (id, ts, preview) => [id, { id, ts, displayName: 'Bash', preview }];
+for (const [label, props, want] of [
+  ['a request the relay never sent', (ts) => ({ streamPermissions: new Map([T3218_REQ('req-1', ts, 'ls')]) }),
+    'since 31m — Bash: ls. Only the operator can answer it (Requests list in the attention view). Deny leaves'],
+  ['a relayed request', (ts) => ({ streamPermissions: new Map([T3218_REQ('req-1', ts, 'ls')]), _permRelayed: new Set(['req-1']) }),
+    'since 31m — Bash: ls. Answer: [agent:permit team-hand-1 req-1 allow] or [agent:permit team-hand-1 req-1 deny]; the Requests list in the attention view still works. Deny leaves'],
+  ['an older relayed request left after the shown one was answered', (ts) => ({ streamPermissions: new Map([T3218_REQ('req-0', ts - 60e3, 'cat x')]), _permRelayed: new Set(['req-0', 'req-1']) }),
+    'since 32m — Bash: cat x. Answer: [agent:permit team-hand-1 req-0 allow] or [agent:permit team-hand-1 req-0 deny]; the Requests list in the attention view still works. Deny leaves'],
+]) {
+  test(`t3218 watchdog: a stream seat held on ${label} alarms with the place that answers it`, async () => {
+    const f = mkTasks();
+    const stallMs = 30 * 60 * 1000;
+    f.team.watchdogMs = stallMs;
+    f.seat('lead');
+    const now = Date.now();
+    const ts = now - 31 * 60 * 1000;
+    f.seat('team-hand-1', '/proj', { io: 'stream', needsAttention: { kind: 'permission', ts, message: 'Bash: ls' }, ...props(ts) });
+    orphanedTicket(f, { stallMs });
+    await f.m._sweepTickets(now);
+    assert.strictEqual(f.gated.length, 1, 'ENTER: exactly one alarm to inspect');
+    assert.ok(f.gated[0].body.startsWith(`[ticket t1] stalled: hand waiting on a permission dialog ${want}`), f.gated[0].body);
+  });
+}
 
 test('t2443 watchdog: a seat held by a boot dialog seen on its screen alarms in the boot-dialog wording', async () => {
   const f = mkTasks();
@@ -26583,7 +26607,7 @@ test('t1908 inbox: one note per permission dialog on a ticket seat, none on a se
   assert.ok(f.gated.length >= 1 && /waiting on a permission dialog/.test(f.gated[0].body), 'ENTER: the sweeps saw the dialog');
   assert.deepStrictEqual(added, [{
     from: 'Clodex (app)', author: 'host', workspaceId: null, kind: 'permission',
-    body: 'Seat team-hand-1 (ticket t1) is waiting on a permission dialog: Bash: node scripts/x.js. Allow or deny it in the attention view; it holds the ticket until you do.',
+    body: "Seat team-hand-1 (ticket t1) is waiting on a permission dialog: Bash: node scripts/x.js. Answer it in that seat's terminal; it holds the ticket until you do.",
   }]);
 });
 

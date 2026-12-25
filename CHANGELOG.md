@@ -16,6 +16,7 @@ blocks a release.
 - Release checks: the renderer smoke test now checks that a time carrying a date still fits its row in the Requests inbox, in transcript rows and on the Assistant pages, and `--shots DIR` makes it write a screenshot of every surface it opens.
 - Installer: when the service's PATH lists another Node ahead of `~/.local/bin` and that Node cannot run Clodex, the install stops with `service-path-prefers-another-node` before downloading anything. Before, it installed a Node the service never used, and did so again on every run.
 - clodexctl: `upgrade node --image ''` on the helm flavor is refused like any reference with no tag or digest. Before, an empty reference (an unset variable in a script) upgraded to the chart's own image; on fargate, which deployed the template's own image the same way, it is now refused too.
+- Inbox: a note about a terminal seat waiting on a dialog now says to answer it in that seat's terminal, where it pointed at the attention view, which has no control for it. A plan-limit note dates its reset when that is on another day (`resets 28 Dec 03:00`), and a second startup question for another folder replaces the first folder in the note.
 
 - Tests: two tests of the test runner itself no longer fail a merge test when the machine is loaded (the placement of a marker in a captured stream, and a 30 ms re-run limit). Each such failure cost a second full run.
 ## 5.288.0 — 2026-12-25

@@ -87,6 +87,8 @@ function mkHost() {
   m.sessions.set('codex-lead', { name: 'codex-lead', agentType: 'codex', cwd: '/codexteam/z' });
   m.accountFor = (name) => (name === 'other' ? 'personal' : ACCT);
   m._accountForWireAgent = () => ACCT;
+  const noteCrossings = m._noteQuotaCrossings.bind(m);
+  m._noteQuotaCrossings = (crossings, nowMs = (R1 - 7800) * 1000) => noteCrossings(crossings, nowMs);
   const store = new QuotaStore();
   const respond = (u5, status = 200) => m._noteQuotaResponse(store, {
     agent: 'team-hand-1', status, headers: status === 429 ? {} : hdrs(u5),
@@ -128,3 +130,21 @@ test('host: exhaustion notes and dms each lead once per (account, reset), naming
   h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, [...h.m.sessions.values()], '5-hour window', '19:00');
   assert.strictEqual(h.dms.length, 1);
 });
+
+for (const [label, reset, nowIso, want] of [
+  ['the same day', '2026-12-25T14:05:00Z', '2026-12-25T11:55:00Z', 'resets 14:05 (in 2h 10m)'],
+  ['another day of the same year', '2026-12-28T03:00:00Z', '2026-12-25T11:55:00Z', 'resets 28 Dec 03:00 (in 2d 15h)'],
+  ['a few minutes into the next day', '2026-12-26T00:05:00Z', '2026-12-25T23:55:00Z', 'resets 26 Dec 00:05 (in 10m)'],
+  ['another year', '2027-01-01T03:00:00Z', '2026-12-28T03:00:00Z', 'resets 1 Jan 2027 03:00 (in 4d)'],
+  ['no reset', null, '2026-12-25T11:55:00Z', 'resets ?'],
+  ['a reset that is not a date', NaN, '2026-12-25T11:55:00Z', 'resets ?'],
+]) {
+  test(`t3218: the plan note and the lead dm date a reset on ${label}`, () => {
+    const h = mkHost();
+    const at = typeof reset === 'string' ? Date.parse(reset) / 1000 : reset;
+    h.m._noteQuotaCrossings([{ account: ACCT, window: '7d', threshold: 100, used_pct: 100, reset: at }], Date.parse(nowIso));
+    assert.deepStrictEqual(h.notes.map((n) => n.body),
+      [`Claude plan (account opsguru): weekly window (all models) EXHAUSTED — ${want}. Seats on this account will fail until then: lead, team-hand-1.`]);
+    assert.deepStrictEqual(h.dms.map((d) => d.body.split(' — ')[0]), [`[quota] account opsguru: weekly window (all models) exhausted, ${want.split(' (in ')[0]}`]);
+  });
+}

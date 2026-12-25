@@ -27,3 +27,8 @@ Open case: a Codex home that is not signed in, started in a plain folder, sends 
 ## CODEX_NOT_READY_REASON
 
 Shown when a seat that has sent a state sequence then stays silent with no composer state and no open prompt (the sign-in picker after folder trust).
+
+## bootDialogPath
+
+A folder question in a short window has its folder only in the `Adding:` footer, below the options, so it classifies before the folder is whole: a chunk cut there reads `/home/b/pr`, and `/home/b/projEnterto` until "Enter to confirm" is complete. An options-only repaint pushes the title out of `BOOT_FRAME_MAX` and cuts the folder from the left.
+`_scanBootScreen` therefore compares with the longest folder seen, and a prefix or a suffix of it is the same dialog. Limit: a second question for a parent or child of the first folder is not told apart, and a note raised on a cut folder keeps the cut text.
