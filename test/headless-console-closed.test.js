@@ -19,7 +19,7 @@ async function startGated(t) {
   const shell = path.join(root, 'gated-shell');
   fs.writeFileSync(shell, '#!/bin/sh\nwhile [ ! -e "$CLODEX_TEST_GATE" ]; do sleep 0.02; done\nprintf __CLODEX_PATH__%s__CLODEX_PATH__ "$PATH"\n', { mode: 0o755 });
   const preload = path.join(root, 'preload.js');
-  fs.writeFileSync(preload, "Promise.reject(new Error('probe-rejection'));\n");
+  fs.writeFileSync(preload, "if (require('node:worker_threads').isMainThread && String(process.argv[1]).endsWith('headless-main.js')) Promise.reject(new Error('probe-rejection'));\n");
   const host = launchHeadless(t, root, { ...F, extra: { SHELL: shell, CLODEX_TEST_GATE: gate, NODE_OPTIONS: `--require ${JSON.stringify(preload)}` } });
   await host.waitFor(/ownership held/);
   const logFile = path.join(F.home, 'clodex.log');
