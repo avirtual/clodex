@@ -452,8 +452,9 @@ own: Clodex recognises the program holding the tab (`term-host.js`), types one
 in-memory hook installer into the far shell, and from then on the far shell's own
 marks frame the command exactly as the local ones do, so the agent gets a real
 exit code and real output with the report naming the session it ran in. It is OFF
-by default and switched on in Settings ▸ Terminal, separately from command
-reporting: driving a session the operator authenticated to is its own consent,
+by default and switched on in Preferences ▸ Traffic optimization, separately from command
+reporting (`Tell the agent what you run in the terminal`: Off, Only what the
+agent asks for, Everything I run too): driving a session the operator authenticated to is its own consent,
 and no upgrade grants it. A far editor or pager on the alternate screen, and any
 program that is not a shell, still refuse by name with nothing typed.
 Every mark carries a nonce: the local shell's is minted per shell and handed to

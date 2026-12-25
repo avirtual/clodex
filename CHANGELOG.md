@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Docs: 12 statements that disagreed with the code are corrected (README.md, docs/at-a-glance.md, docs/exec-tools.md, docs/sessions.md, plugins/README.md, plugins/what-plugins-can-do.md, plugins/git-branches/README.md, plugins/tickets-viewer/README.md, renderer/index.html).
 
 ## Unreleased
 

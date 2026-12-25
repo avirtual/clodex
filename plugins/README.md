@@ -32,9 +32,9 @@ that the engine also runs headless on a server with no Electron and no DOM at
 all, so an engine half that imported `electron` would break a real deployment
 (and the test suite fails it before it can).
 
-A plugin contributes UI through seven named slots — status-bar actions and
+A plugin contributes UI through eight named slots — status-bar actions and
 segments, a sidebar footer button, a session row badge, a session-menu provider,
-a Preferences section, and a full-window overlay — described with their specs in
+a settings panel, a full-window overlay, and a side pane — described with their specs in
 §6 of the contract.
 
 ## Skills, agents, prompts and templates
@@ -206,8 +206,8 @@ Rebuild after an edit too: skip it and the committed bundle serves the old code
 while the sources read fixed (`test/web-dist-fresh.test.js` catches a stale
 bundle, `test/plugin-web-parity.test.js` a stale map). Engine-only plugins need
 no build step. This applies to plugins **in this repo**; a plugin in
-`~/.clodex/plugins/` loads in the Electron app and does not appear in the browser
-frontend at all (`plugin-sources.md` §6).
+`~/.clodex/plugins/` needs no build step either: the browser frontend evaluates
+its renderer half from source (`plugin-sources.md` §6).
 
 ## What to expect from the host
 
@@ -254,7 +254,7 @@ a plugin of your own gets no static checking at all.
   plain terms: what it can show, what it can alter, what it can do for agents,
   and what it cannot see. Read this one to decide *whether* to build something.
 - [`plugin-api.md`](plugin-api.md) — the contract. Manifest, both
-  host objects, the seven slots, intents, events, lifecycle, boundaries, and what
+  host objects, the eight slots, intents, events, lifecycle, boundaries, and what
   is deliberately not exposed.
 - [`plugin-sources.md`](plugin-sources.md) — where plugins come
   from: the two roots, precedence and shadowing, trust, and what a re-scan can

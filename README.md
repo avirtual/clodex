@@ -15,7 +15,7 @@
 
 </div>
 
-Clodex runs Claude Code and Codex sessions as terminals and adds three layers around them: a sidebar that shows the state of every session, a message bus that lets agents coordinate with each other, and a wire that makes sessions on other machines part of the same fleet. The same engine runs as a macOS desktop app and as a headless node on Linux; `clodexctl` drives either from a terminal, and a headless node can serve the GUI in a browser.
+Clodex runs Claude Code, Codex, Muse Code and clodent sessions as terminals and adds three layers around them: a sidebar that shows the state of every session, a message bus that lets agents coordinate with each other, and a wire that makes sessions on other machines part of the same fleet. The same engine runs as a macOS desktop app and as a headless node on Linux; `clodexctl` drives either from a terminal, and a headless node can serve the GUI in a browser.
 
 <img src="./docs/screenshot-app.png" width="100%" alt="Clodex: sidebar of agent sessions grouped by project with context and cache-warmth badges, a peered machine contributing remote sessions, a terminal, and the IPC drawer showing agents messaging each other">
 
@@ -27,7 +27,7 @@ Watch it run: [Clodex adding a feature to itself](https://github.com/avirtual/cl
 
 Download `Clodex-x.y.z-arm64.dmg` from [Releases](https://github.com/avirtual/clodex/releases/latest) and drag **Clodex** to Applications. First launch: right-click `Clodex.app` → **Open**, or `xattr -cr /Applications/Clodex.app`; the app is ad-hoc signed, not notarized. Then open Clodex, choose File ▸ New Session… (⌘T), and pick a CLI and a project directory.
 
-Requires an Apple Silicon Mac on macOS 12+, plus the CLIs you want to drive: [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` in PATH) [Codex](https://github.com/openai/codex) (`codex` in PATH) and/or [clodent](https://github.com/avirtual/clodent) 0.6.1+ (`npm i -g clodent`, a small Messages-API agent that runs on a plain API key). Intel Macs build from source; Linux servers run the headless engine.
+Requires an Apple Silicon Mac on macOS 12+, plus the CLIs you want to drive: [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` in PATH) [Codex](https://github.com/openai/codex) (`codex` in PATH), Muse Code (`muse` in PATH) and/or [clodent](https://github.com/avirtual/clodent) 0.6.1+ (`npm i -g clodent`, a small Messages-API agent that runs on a plain API key). Intel Macs build from source; Linux servers run the headless engine.
 
 With the desktop app running and its peer wire enabled, install the standalone client (Node 20+):
 
@@ -54,11 +54,11 @@ Building from source, headless and Docker nodes, deploying to a server, and the 
 
 ## How it works
 
-The core is an Electron-free **engine** (sessions, messaging, persistence, the peer wire) with three frontends: the Electron desktop app, a plain-Node headless host for servers, and the browser GUI the headless host serves. Each session is a node-pty subprocess running `claude`, `codex`, or your shell, registered on a Unix socket under `~/.clodex/run/{name}/` and given the IPC protocol as a system prompt.
+The core is an Electron-free **engine** (sessions, messaging, persistence, the peer wire) with three frontends: the Electron desktop app, a plain-Node headless host for servers, and the browser GUI the headless host serves. Each session is a node-pty subprocess running `claude`, `codex`, `muse`, `clodent`, or your shell, registered on a Unix socket under `~/.clodex/run/{name}/` and given the IPC protocol as a system prompt.
 
 Clodex reads assistant output from wire events or transcript files, executes recognized intents, and queues messages into the destination terminal. Peering, phone access and `clodexctl` use the peer HTTP/SSE server; the browser GUI connects to the engine through a separate HTTP/WebSocket host.
 
-On packaged macOS builds, persistent state lives in `~/Library/Application Support/Clodex/` (sessions, workspaces, templates, UI settings, peers) and `~/.clodex/library/` (prompts, agents, skills, memory; plain files, editable outside the app). Headless storage is configurable with `CLODEX_DATA_DIR`.
+On packaged macOS builds, persistent state lives in `~/Library/Application Support/Clodex/` (sessions, workspaces, templates, UI settings, peers) and `~/.clodex/` (`library/` for prompts and memory, `agents/`, `skills/`; plain files, editable outside the app). Headless storage is configurable with `CLODEX_DATA_DIR`.
 
 ## Docs
 

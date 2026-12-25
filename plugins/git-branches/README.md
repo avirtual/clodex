@@ -51,7 +51,7 @@ or one of `detached HEAD at <sha>`, `not a git repository`,
 
 ## Settings
 
-**Preferences ▸ Git Branches**
+**Plugins ▸ Manage Plugins… ▸ Git Branches ▸ Settings**
 
 | Setting | Default | Range |
 |---|---|---|
