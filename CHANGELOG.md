@@ -62,6 +62,7 @@ blocks a release.
 - Exec commands: a run now ends when its wrapper dies, when its seat is deleted or accepted, and when the app quits; after a crash the next start ends a run it left behind before telling the seat to start again.
 - Monitors: a persistent monitor started moments before its seat is removed now ends with it.
 - Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
+- Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
 
 ## 5.285.0 — 2026-12-24
 
