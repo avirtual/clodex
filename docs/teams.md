@@ -939,6 +939,51 @@ escalates with the reason named per file (`(union-paths union not applied:
 a union merge as behind any merge, and the `[ticket MERGED]` notice names every
 file resolved this way.
 
+**Regen paths: files a script builds, rebuilt at the merge.** A branch that
+edits a source and rebuilds a generated file (`web-dist/index.html`, built by
+`npm run build:web`) conflicts in that file with every other branch that
+rebuilt it; a union of the two bundles is meaningless, and neither side is
+right. The lead names such files with
+`[agent:team regen-paths <file>=<npm script> gen:<path> check:<path> …]`
+(lead only): each `<file>` must be a file in the root and each `<npm script>`
+a script in the root's package.json; `gen:` names a generator file and
+`check:` the freshness test that pins the file, and an entry with neither is
+refused. `off` clears, bare shows. Stored as
+`"regenPaths": [{ "file", "script", "gen": [...], "check": [...] }]` in
+team.json (1 to 16 entries; an invalid value is dropped with a warning,
+`{ field: 'regenPaths', status: 'invalid' }`).
+
+The rebuild happens only where the would-be merge is built and tested on this
+host (`merge-lane candidate` or `review-first`, and not while a test runner
+with `gate:on` decides the suite — version 1 does not rebuild there; the
+`post` lane merges straight into the checkout and escalates as before). When
+a tip's merge conflicts only in CHANGELOG.md, union-paths files and regen
+files, the loop takes the trunk side of each regen file, concludes the merge,
+and after the LAST tip of the candidate is in (once per pair, not per ticket)
+runs each named script once in the scratch checkout, stages only the declared
+files, amends them into the last merge commit, and tests that commit as it
+tests any would-be merge. The `[ticket MERGED]` notice names each rebuilt
+file and its script.
+
+The loop refuses to rebuild, and the conflict goes back to the hand exactly as
+with no setting, when any of these holds: either side (merge base to the
+candidate so far, or merge base to the branch) changed the script's string in
+package.json, its `pre<name>`/`post<name>` hook, or a `gen:`/`check:`
+file; the conflict on the regen file is not a plain content conflict (a stage
+missing — delete/modify, rename, add/add — or a mode other than a regular
+file); after the script ran anything but the declared files differs — a
+tracked file changed, something undeclared staged, a new untracked file outside
+ignored paths, or HEAD or its parents moved; the script exits non-zero or
+passes its time limit (2 minutes); or the scratch checkout lacks the build's
+dependencies (the loop links the root's `node_modules` as it does for every
+tree and never runs an install). A refusal after the script ran discards the
+whole candidate; nothing of the attempt reaches the trunk.
+
+Name only a file whose freshness test checks byte equality with a rebuild.
+`docs/map/*.md` must not be named: `test/module-map-fresh.test.js` checks
+structure, so taking one side there could drop reviewed text while the test
+stays green.
+
 **A branch cut before a release keeps its CHANGELOG line in Unreleased.** When
 the trunk stamped a release after the branch was cut (a `## ` heading the merge
 base lacks), the lines the branch added inside the base's `## Unreleased` would

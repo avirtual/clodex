@@ -16,6 +16,7 @@ blocks a release.
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
+- Ticket loop: `[agent:team regen-paths]` names files a script builds; a merge conflict confined to them is rebuilt by that script in the would-be merge and tested, instead of going back to a hand.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
