@@ -26,7 +26,12 @@ Per-session `intentSource`, decided in `SessionManager.create`:
   `CLODEX_WIRE_INTENTS=0`. `JsonlWatcher` tails the
   `~/.clodex/run/{name}/transcript.jsonl` symlink, buffers assistant text by
   requestId, flushes on new requestId /
-  non-assistant entry / 1s silence → `_scanJsonlText`.
+  non-assistant entry / 1s silence → `_scanJsonlText`. Each flush carries the
+  reader's `kind` (`reply`, `tool_call`, `tool_output`, `reasoning`, `other`;
+  `recordKind` in transcript-readers.js); `_scanJsonlText` publishes and speaks
+  every kind but extracts intents only from `reply`, so a Codex
+  `function_call_output` (a file the seat read, a log) reaches the text feed
+  and never the scanner.
 - **bash PTY** — bash sessions are private (no registry, socket, or watcher);
   `_scanPtyOutput` line-buffers raw PTY stdout. bash has no `agentType`, so
   only dm / who / resend / name work; every other intent is agent-only and
@@ -148,8 +153,8 @@ is minted lazily, so the edge can arrive well after the keystroke.
   scanner): a line inside a ```/~~~ fence is literal text at every level of
   `_extractIntents` — no intent parse, no body boundary, no near-miss
   bounce. Line-anchored fences only (inline backticks were already safe —
-  mid-line never fires; a backtick run whose info string holds a backtick, such as ```` ```bash``` is ````, is an inline span and opens nothing); closer must match the opener's char and length,
-  unclosed fences run to end of turn. The PTY scan path (`_scanPtyOutput`,
+  mid-line never fires; a backtick run whose info string holds a backtick, such as ```` ```bash``` is ````, is an inline span and opens nothing). A fence may follow the decorators cleanLine strips, a list marker (`- `, `1. `) or an intent head (`[agent:dm bob] ```js` fires the dm with the fence as its body); the closer must match the opener's char and length.
+  Unclosed fences run to end of turn and, when they hid an intent-shaped line, the seat gets one `[agent:intent]` notice naming the opener. The PTY scan path (`_scanPtyOutput`,
   bash panes) is deliberately fence-BLIND: fence state over an unbounded
   terminal stream would let one `cat`ed markdown file disable intent
   scanning for the pane's life.
@@ -389,7 +394,7 @@ seat holds the name now. `add` discards a reminder identical to one the seat
 already holds (same kind, spec up to case and whitespace, body and setter, and for
 a timed kind the same stamp) and returns the existing id with `duplicate: true`;
 for a relative `in` the earlier row is kept, so it fires at its own time.
-An offline seat with no parked-mail drain (a Codex or Muse PTY record: `caps.park` false, not `io: 'stream'`) gets `'deferred'`: nothing is parked and `_fireRecord` keeps the row with a retry `RETRY_MS` (60s) later, as it does for a one-shot whose deliver returned `'error'` or threw.
+An offline seat with no parked-mail drain (a Codex, Muse or clodent PTY record: `caps.park` false, not `io: 'stream'`) gets `'deferred'`: nothing is parked and `_fireRecord` keeps the row with a retry `RETRY_MS` (60s) later, as it does for a one-shot whose deliver returned `'error'` or threw.
 
 ### Hold-park backlog and the age wake
 
@@ -569,12 +574,12 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
   The sender is told once that it is held, and told again only if it is
   dropped (full queue, 10-minute TTL) — or if the flushed send comes back parked or undelivered, which carry their usual notices; a host restart loses the held queue.
 - **Box → consumer**: no dial-back, so replies go to a per-origin **outbox**
-  (peer-outbox.js: tmp+rename publish, atomic whole-dir claim, `validOrigin`
+  (peer-outbox.js: tmp+rename publish, oldest-first claim in byte-bounded parts, `validOrigin`
   path-traversal guard). Delivery is pull: the box advertises pending
   origins in hello (`dmOrigins`) and rings a `dm-mail` SSE doorbell on the
   existing events feed; the consumer claims via `/api/dm/claim` on either
-  signal (racing claims are safe — the rename-claim is atomic, the loser
-  reads empty).
+  signal (each message is taken by its own unlink, so racing claims never hand
+  one over twice). A claim with mail still queued answers `more: true`.
 - **Loop guard**: claimed mail is delivered through `_gatedDeliver`
   directly — NEVER `_handleIntent` — so a federated dm can't re-route.
   The sender tag uses OUR configured label for that peer (not the box's
@@ -720,7 +725,7 @@ Per-agent markdown units (frontmatter: id/scope/learned_at/pinned + body).
 Intents: list / remember (`scope=`, `pinned=` prefixes) / recall (exact id,
 then substring) / pin / unpin / forget. Mutation acks ride the silent
 `run/<name>/acks` drain for Claude (Codex: immediate inject); recall delivers
-through the normal message path (spills if large or, on a Claude terminal seat, at 4 delivered lines).
+through the normal message path (spills if large).
 
 Fresh sessions get a **boot digest** (`composeDigest`, 8KB budget, half of it for
 bodies), newest first throughout: up to `OPERATOR_PIN_CAP` operator-pinned units in
@@ -908,8 +913,8 @@ seats get a request/response channel whose reply is the caller's own tool result
   `_startIntentSocket` after the seat is registered, closed in `_cleanup`, and
   unlinked with `run/<name>/` on every exit path (`dropRunDir`).
 - **Env:** `CLODEX_SEAT`, `CLODEX_INTENT_SOCK`, `CLODEX_INTENT_CRED` (32 random
-  bytes, hex; held in memory as the non-enumerable `session.intentCred` and in
-  the CLI env only). No KEY/SECRET/TOKEN in the names, so Codex's default shell
+  bytes, hex; held in memory as the non-enumerable `session.intentCred`, in
+  the CLI env, and on disk in the run dir's `intent.cred`, mode 0600). No KEY/SECRET/TOKEN in the names, so Codex's default shell
   env excludes keep them. `PATH` gets `~/.clodex/bin` prepended, where
   `materializeSeatVerb` stamps `cli/bin/clodex.js` as the executable `clodex-send`.
 - **Wire:** one JSON line `{cred, intent, agentId?, ident?}` or `{cred, tool, args, ident?}` in, one JSON line
@@ -1009,7 +1014,7 @@ seats get a request/response channel whose reply is the caller's own tool result
   stamp a call, and `MainToolUseCollector` is built only for `provider === 'anthropic'`
   (wire/proxy.js `_buildTee`), so today every Codex socket caller is a subagent: a Codex main
   thread's intents work only through its output.
-- **Subagent filter:** a subagent call is refused unless the intent's plugin row declares a `subagent` policy that allows it (`subagentAllows`, intent-registry.js); the browser policy lives in plugins/browser-pane/subagent.js. Everything else answers `not available to a subagent: <verb> — return and let the seat's main agent do it`; a core tool call answers `unknown tool` unless the tool carries `subagentOk` and the stamp verified — today only `dm`: a verified subagent sends as `<seat>/<name>`, local seats only, never urgent, 10 per 60 s per agent; a parked or held dm answers without the resend/urgent clause; replies to `<seat>/<name>` route into the subagent's note queue (§3); the tool is listed for the whole seat, but a verified main stamp is delivered as a plain seat dm and its ack ends with a one-line do-not-use-again correction (`subagentOnly`, intent-registry.js); behind wirescope the harness prompt's trailing `[wirescope:strip-tools mcp__clodex__dm]` line removes the tool from main-line requests altogether (task subagents carry their own system prompt and keep it), so the correction fires only on a seat not behind the proxy; an unverified stamp still answers `unknown tool`. The socket verb still refuses `dm` to a subagent.
+- **Subagent filter:** a subagent call is refused unless the intent's plugin row declares a `subagent` policy that allows it (`subagentAllows`, intent-registry.js); the browser policy lives in plugins/browser-pane/subagent.js. Everything else answers `not available to a subagent: <verb> — return and let the seat's main agent do it`; a core tool call answers `unknown tool` unless the tool carries `subagentOk` and the stamp verified, or is open to any caller (`context_status`) — today the lifted one is only `dm`: a verified subagent sends as `<seat>/<name>`, local seats only, never urgent, 10 per 60 s per agent; a parked or held dm answers without the resend/urgent clause; replies to `<seat>/<name>` route into the subagent's note queue (§3); the tool is listed for the whole seat, but a verified main stamp is delivered as a plain seat dm and its ack ends with a one-line do-not-use-again correction (`subagentOnly`, intent-registry.js); behind wirescope the harness prompt's trailing `[wirescope:strip-tools mcp__clodex__dm]` line removes the tool from main-line requests altogether (task subagents carry their own system prompt and keep it), so the correction fires only on a seat not behind the proxy; an unverified stamp still answers `unknown tool`. The socket verb still refuses `dm` to a subagent.
 - **Verb:** `clodex-send '<intent>' [more words…]` (args joined with spaces into one line) or `clodex-send -` (stdin, for a multi-line body). Forwards
   `CLODEX_AGENT_ID`, else `CODEX_THREAD_ID`, as `agentId` (Claude exports no
   agent-id env var as of 2.1.289), and `CLODEX_HOOK_IDENT` as `ident` (an `@<nonce>` value resolved
@@ -1017,7 +1022,7 @@ seats get a request/response channel whose reply is the caller's own tool result
   `clodex-send: identity stamp missing (hook not installed?)`). stdout carries
   the intent's reply; the verb's own lines (refusals, unauthorized, no socket, timeout)
   go to stderr as `clodex-send: <reason>`. Exit 0 ok, 1 error (the reply, or stderr `clodex-send: …`),
-  2 usage, 3 refused (stderr `clodex-send: …`), 4 no socket, 5 timeout. The client waits up to 500 s,
+  2 usage, 3 refused (the reply, or stderr `clodex-send: …`), 4 no socket, 5 timeout. The client waits up to 500 s,
   30 s past the registry's 470 s plugin-wait cap, so a plugin's longest wait answers
   inline and the server always times out first; `clodex-send --help` lists the seat's MCP
   tools from `run/<seat>/mcp-tools.json`.

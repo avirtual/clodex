@@ -531,6 +531,7 @@ const API_CONTRACT = [
   { name: 'opClientsList', kind: 'invoke', channel: 'opClients:list' },
   { name: 'opClientsCreate', kind: 'invoke', channel: 'opClients:create' },
   { name: 'opClientsRevoke', kind: 'invoke', channel: 'opClients:revoke' },
+  { name: 'opClientsRemove', kind: 'invoke', channel: 'opClients:remove' },
   { name: 'opClientsSetGrants', kind: 'invoke', channel: 'opClients:setGrants' },
   // Plugin transport. EXACTLY these five rows —
   // the whole plugin surface, for every plugin, forever. `pluginInvoke` is ONE

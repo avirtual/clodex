@@ -81,8 +81,8 @@ A line matching `BOOTSTRAP_SECRET_RE` (an assignment to a `*PASSWORD*`/`*SECRET*
 
 ## removeNow
 
-A delete whose `down` fails because the daemon is unreachable is refused and keeps
-the row: the `restart: always` container would return unmanaged when Docker starts.
+A delete whose `down` fails is refused and keeps the row, since the `restart: always` container would be left unmanaged.
+Two failures still drop it: a foreign-owned box, and, when Docker answers, a box with no `compose.yaml`.
 
 ## wireVersion
 

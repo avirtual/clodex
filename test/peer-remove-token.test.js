@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 require('./lib/engine-isolation');
 const { createPeerWiring } = require('../peer-wiring');
@@ -27,8 +26,7 @@ function world(t, { tokenStore, peers = [row('a'), row('b')] } = {}) {
     envDefaultsFile: path.join(dir, '__no_env_defaults__.json'),
   });
   stores.uiSettings.set({ peers });
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-remove-token-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const home = mkTmpRoot('peer-remove-token-');
   const real = createOperatorClient({ home, fs });
   const logs = [];
   const note = (level) => (tag, m) => logs.push([level, tag, m]);

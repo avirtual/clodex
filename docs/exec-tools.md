@@ -176,7 +176,7 @@ Teams control plane. `scripts/clodex-team.js`, registry
   under `~/.clodex/teams/` — zero clodex droppings in project repos.
 - `retire` (command → silent success): delivers a `team-retire` envelope to
   the TARGET's own socket. The core (`_handleTeamRetire`) authorizes —
-  requester running, same team root, no self-retire — then disposes of the
+  requester running, same team, no self-retire — then disposes of the
   seat from two facts: a seat whose persistence record carries
   `ephemeral: true` (stamped at spawn by the path that knew — the ticket seat
   and the review reservation), **or whose name matches no manifest role at
@@ -385,6 +385,7 @@ overwrites the edited file.
 | attach, port-forward, web, exec, input | operator-only | not tier verbs |
 | logs --follow | operator-only | `logs` is not a tier verb |
 | `--import` | operator-only | operator-only on this tier |
+| `--filename`, `-f` on `patch`, `--token-file` (they read a file from this machine) | operator-only | not accepted |
 | `--ctx --url --token --ssh --remote-port --tunnel` | refused: they would re-target the context | refused, with `--ssm --host --src --repo --claude-token-file --env-file --ssh-opt --profile --region --target --token-file` |
 | deploy, undeploy, upgrade | operator-only | the tier's purpose |
 
@@ -446,10 +447,12 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
 
 ## Known v1 limitations / growth path
 
-- **Invoker identity is self-supplied for monitor and team.** Those tools take
-  the agent's own `agent` name, so the wrong-name footgun stays open there. The
-  runner now passes the invoking seat as `CLODEX_SEAT` to every argv exec child;
-  `clodex-ctl-admin` reads it and takes no `agent` field.
+- **Invoker identity is self-supplied for the team tool's read actions.** Those tools take
+  the agent's own `agent` name. The runner passes the invoking seat as
+  `CLODEX_SEAT` to every argv exec child: `clodex-monitor` and
+  `clodex-team`'s `retire` refuse an `agent` that differs from it, the team
+  tool's other actions take the name as given, and `clodex-ctl-admin` takes no
+  `agent` field.
 - **Delivery is best-effort and ungated.** Waking DMs land via `_deliverMessage`
   directly (the socket path), so monitor events aren't subject to the cost/hold
   DM gate. Fine for status pings; revisit if a tool needs to respect quiet.
@@ -601,6 +604,6 @@ reply and returns it inline too, like term and ctl.
 enabled. It maps to `[agent:context status]` (`CONTEXT_STATUS_TOOL`, intent-registry.js) and
 answers in the same call with `contextStatusOf` (ctx-reminder.js) over the seat's last ctx
 record: `used_tokens`, `window` (the corrected window), `window_source` (`cli`, `table`,
-`default`), `used_percentage` of `window`, `model`, `measured_at`, `age_s`, and `stale: true`
+`unknown`; `window` and `used_percentage` are null when unknown), `used_percentage` of `window`, `model`, `measured_at`, `age_s`, and `stale: true`
 past 10 minutes; `{"known": false, "reason", "stale": true}` with no record. Any caller,
 main or subagent: the tool is `anyCaller`, so the socket skips the identity stamp.

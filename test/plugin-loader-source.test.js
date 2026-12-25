@@ -1271,3 +1271,56 @@ test('an .old- aside is never a problems row, and ensureUserRoot sweeps only a s
   loader.ensureUserRoot();
   assert.deepStrictEqual(fs.readdirSync(userDir).sort(), ['.old-y-456']);
 });
+
+const SHA_SHOWN = '1111111111111111111111111111111111111111';
+
+test('installFromSource installs when the fetch returns the commit Resolve showed', async () => {
+  const { loader, userDir } = mkSourceLoader({
+    script: [{ bytes: buildTarballBytes('1111111', 'demo') }],
+  });
+  const r = await loader.installFromSource('owner/repo@main', SHA_SHOWN);
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(fs.existsSync(path.join(userDir, 'demo', 'manifest.json')), true);
+});
+
+test('installFromSource installs nothing when the fetch returns another commit, and names both', async () => {
+  const { loader, userDir, fetchRoot } = mkSourceLoader({
+    script: [{ bytes: buildTarballBytes('2222222', 'demo') }],
+  });
+  const r = await loader.installFromSource('owner/repo@main', SHA_SHOWN);
+  assert.strictEqual(r.ok, false);
+  assert.match(r.error, /2222222/);
+  assert.match(r.error, new RegExp(SHA_SHOWN));
+  assert.strictEqual(fs.existsSync(path.join(userDir, 'demo')), false);
+  assert.deepStrictEqual(fs.readdirSync(fetchRoot), []);
+});
+
+test('the saved row names the repository that was fetched', async () => {
+  const rows = [
+    ['owner/repo@release/1.0', 'installed'],
+    ['owner/repo@../../../evil/other/tarball/main', 'refused'],
+  ];
+  for (const [spec, outcome] of rows) {
+    const asked = [];
+    const stub = mkHttpsStub([{ bytes: buildTarballBytes('abcdef1', 'demo') }]);
+    const base = mkTmpRoot('clodex-loader-source-repo-');
+    const userDir = path.join(base, 'plugins');
+    const loader = createPluginLoader({
+      fs, path,
+      roots: [{ id: 'user', dir: userDir, label: 'User' }],
+      getUiSettings: () => ({ get: () => ({}), set: () => {} }),
+      log: { info: () => {} },
+      requireModule: (p) => require(p),
+      https: { get: (url, opts, cb) => { asked.push(new URL(url).pathname); return stub.get(url, opts, cb); } },
+      execFile: realExecFile,
+      os: { tmpdir: () => base },
+    });
+    const r = await loader.installFromSource(spec);
+    assert.strictEqual(r.ok ? 'installed' : 'refused', outcome, `${spec}: ${r.error}`);
+    if (!r.ok) { assert.deepStrictEqual(asked, [], spec); continue; }
+    const saved = JSON.parse(fs.readFileSync(path.join(userDir, 'demo', '.clodex-source.json'), 'utf8')).repo;
+    assert.strictEqual(saved, 'owner/repo');
+    assert.ok(asked.length > 0, 'ENTER: the install fetched');
+    assert.deepStrictEqual(asked.filter((p) => !p.startsWith(`/repos/${saved}/`)), [], spec);
+  }
+});

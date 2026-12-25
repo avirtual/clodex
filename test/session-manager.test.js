@@ -11926,6 +11926,16 @@ test('t767: role-set hand model:opus derives templates/hand.json from the librar
   assert.ok(/derived from hand with --model claude-sonnet-5-6\[1m\]/.test(f.last()), f.last());
 });
 
+test('role-set model: keeps protectCredentials and disabledTools of the role copy it replaces', () => {
+  const f = mkTeamModel();
+  fsReal.mkdirSync(pathReal.dirname(f.tplFile('hand')), { recursive: true });
+  fsReal.writeFileSync(f.tplFile('hand'), JSON.stringify({ type: 'claude', protectCredentials: ['~/.ssh'], disabledTools: ['WebFetch'] }));
+  fsReal.writeFileSync(f.tplFile('plain'), JSON.stringify({ type: 'claude' }));
+  f.m._handleTeam(f.seat, { type: 'team', sub: 'role-set', name: 'hand', model: 'opus', template: 'plain', body: '' });
+  assert.deepStrictEqual(f.readTpl('hand'), { type: 'claude', name: 'hand', extraArgs: ['--model', 'claude-opus-5-6[1m]'], protectCredentials: ['~/.ssh'], disabledTools: ['WebFetch'] });
+  assert.match(f.last(), /; kept protectCredentials, disabledTools/);
+});
+
 test('t1076: model: on a CODEX template takes a model id verbatim and refuses an alias', () => {
   const f = mkTeamModel();
   fsReal.mkdirSync(pathReal.dirname(f.tplFile('hc')), { recursive: true });
@@ -14594,10 +14604,10 @@ test('fence: inside a dm body, a fenced example is body text, not a boundary', (
     'fence delimiters and quoted intent all delivered as body text');
 });
 
-test('fence: unclosed fence quotes the rest of the turn (markdown semantics)', () => {
+test('fence: unclosed fence quotes the rest of the turn (markdown semantics) and surfaces what it hid, once', () => {
   const m = mkExtract();
-  const out = m._extractIntents('```\n[agent:dm clodex] never fires');
-  assert.deepStrictEqual(out, []);
+  const out = m._extractIntents('```\n[agent:dm clodex] never fires\n[agent:dm bob] nor this');
+  assert.deepStrictEqual(out, [{ type: 'unknown', text: '[agent:dm clodex] never fires', more: 1, fenceAt: 0, opener: '```' }]);
 });
 
 test('remind: multi-line reminder text is captured greedily (allow-set), stops at next intent', () => {
@@ -23534,7 +23544,7 @@ test('context status: the intent answers in the same call from the seat\'s last 
   });
   h.line('st-cs', { type: 'assistant', message: { model: 'some-unlisted-model', content: [], usage: { input_tokens: 30000 } } });
   assert.deepStrictEqual(await ask(), {
-    known: true, used_tokens: 30000, window: 200000, window_source: 'default', used_percentage: 15,
+    known: true, used_tokens: 30000, window: null, window_source: 'unknown', used_percentage: null,
     model: 'some-unlisted-model', measured_at: '2026-11-10T10:01:30.000Z', age_s: 0,
   });
   h.line('st-cs', { type: 'conversation_reset', new_conversation_id: 'c2' });
@@ -26183,6 +26193,23 @@ test('t1493: seatSetModel sends set_model and resolves on the matching ack, ok o
   assert.deepStrictEqual(await badP, { ok: false, error: "Model 'claude-nope-1' not found", errorCode: 'catalog_unknown' });
 });
 
+test('t1493: an acknowledged seatSetModel decides the window of an unlisted model', async (t) => {
+  const h = mkStreamSeatManager();
+  t.after(() => h.stopAll());
+  await h.create('sm-win');
+  let tok = 0;
+  const switchAndRead = async (model) => {
+    const p = h.m.seatSetModel('sm-win', model);
+    h.line('sm-win', { type: 'control_response', response: { subtype: 'success', request_id: h.handles[0].sent.at(-1).request_id } });
+    assert.deepStrictEqual(await p, { ok: true });
+    tok += 1000;
+    h.line('sm-win', { type: 'assistant', message: { model: 'claude-haiku-5-5', content: [], usage: { input_tokens: tok } } });
+    return h.m.sessions.get('sm-win').ctxInfo.size;
+  };
+  assert.strictEqual(await switchAndRead('claude-haiku-5-5[1m]'), 1000000);
+  assert.strictEqual(await switchAndRead('claude-haiku-5-5'), null);
+});
+
 test('t1493: seatSetModel refuses a pty seat and an unknown seat without sending', async (t) => {
   const h = mkStreamSeatManager();
   t.after(() => h.stopAll());
@@ -26984,7 +27011,7 @@ test('dropping a wire telemetry entry persists the old conversation\'s lifetime 
   assert.strictEqual(writes.length, 1);
   const { ts, ...life } = writes[0].sessions['old-sid'];
   assert.strictEqual(typeof ts, 'number');
-  assert.deepStrictEqual(life, { cost: 1.5, requests: 3, turns: 2, refusals: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null });
+  assert.deepStrictEqual(life, { cost: 1.5, requests: 3, turns: 2, refusals: 0, unpricedRequests: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null });
   tel._save();
   assert.strictEqual(writes[1].sessions['old-sid'].cost, 1.5);
 });

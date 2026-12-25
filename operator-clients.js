@@ -191,6 +191,16 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH
     });
   }
 
+  function remove(id) {
+    return mutate((rows, valid) => {
+      const row = valid.find((r) => r.id === id);
+      if (!row) return { ok: false, error: 'no such client' };
+      if (row.revoked == null) return { ok: false, error: 'revoke the client before removing it' };
+      write(rows.filter((r) => r !== row));
+      return { ok: true };
+    });
+  }
+
   function setGrants(id, grants, extra) {
     return mutate((rows, valid) => {
       const row = valid.find((r) => r.id === id);
@@ -284,7 +294,7 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH
     return !!row && row.inbox === true;
   }
 
-  return { create, list, revoke, setGrants, identify, get, view, allows, allowsRecords, allowsInbox, on };
+  return { create, list, revoke, remove, setGrants, identify, get, view, allows, allowsRecords, allowsInbox, on };
 }
 
 module.exports = { createOperatorClients, isClientToken, READ_VERBS, ACT_VERBS, TOKEN_PREFIX, FILE_NAME };

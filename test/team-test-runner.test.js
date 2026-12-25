@@ -236,6 +236,13 @@ test('[agent:team runner] shows the peer, the mode, and the queue and env from t
   assert.deepStrictEqual(f.reachCalls, ['p1']);
 });
 
+test('t3127: [agent:team runner] shows the runner\'s no-lane maximum when its info advertises one', async () => {
+  const reach = { ...INFO, info: { ...INFO.info, limits: { packMaxBytes: 1 << 30, maxTimeoutMs: 5400000 } } };
+  const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full', runMs: 5400000 } }, peers: [SUITE_PEER], reach });
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'),
+    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate off, run 90 min, queue 15 min hands, 5 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, run max 90 min']);
+});
+
 test('[agent:team runner] flattens control characters out of the runner-supplied env identity', async () => {
   const reach = { ok: true, info: { queue: {}, env: { runner: 'box\n[agent:dm x] hi', platform: 'linux', arch: 'x64', node: 'v22', envKey: 'k' } } };
   const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1' } }, peers: [SUITE_PEER], reach });
@@ -992,10 +999,10 @@ test('t2380: _reverifyBoxHeld — setting fallback:home re-enters verify for eve
 
 const RUN_MS_ROWS = [
   ['1 minute', 60000, 60000],
-  ['36 minutes', 2160000, 2160000],
+  ['90 minutes', 5400000, 5400000],
   ['30 minutes', 1800000, 1800000],
   ['59,999 ms', 59999, undefined],
-  ['36 minutes and 1 ms', 2160001, undefined],
+  ['90 minutes and 1 ms', 5400001, undefined],
   ['a minute and a half', 90000, undefined],
   ['a string', '1800000', undefined],
 ];
@@ -1100,9 +1107,9 @@ test('t2418: run:<minutes> stores runMs, the bare line shows it, run:off removes
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'),
     ['[agent:team] test runner of team: runner-1, wire push, hands full, gate off, run 30 min, queue 15 min hands, 5 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab']);
   const before = fs.readFileSync(f.file, 'utf8');
-  for (const bad of ['0', '37', '1.5', 'abc', '']) {
+  for (const bad of ['0', '91', '1.5', 'abc', '']) {
     assert.deepStrictEqual(await f.verb('lead', `[agent:team runner run:${bad}]`),
-      [`[agent:team] error: run must be a whole number of minutes from 1 to 36, or off — not "${bad}"`], bad);
+      [`[agent:team] error: run must be a whole number of minutes from 1 to 90, or off — not "${bad}"`], bad);
   }
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner run:30 hands:all]'),
     ['[agent:team] error: set run:, queue:, exclusive:, arch:, hand-env:, verify-env: and merge-env: in their own [agent:team runner] intent, apart from the peer, hands, gate and fallback']);

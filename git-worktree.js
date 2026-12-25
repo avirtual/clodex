@@ -17,6 +17,7 @@ const { isDeepStrictEqual } = require('util');
 const { loopWork } = require('./loop-stall');
 
 const FETCH_TIMEOUT_MS = 60_000;
+const REGISTRATION_TIMEOUT_MS = 30_000;
 
 // `code` is the process exit status, and it is not redundant with `ok`: git's
 // query commands answer NO by exiting nonzero, so a plain boolean cannot
@@ -176,6 +177,28 @@ function relativizeWorktreePointers(repoTop, treePath, { readVersion = null } = 
   }
 }
 
+function realWithMissingTail(p) {
+  const abs = path.resolve(p);
+  try { return fs.realpathSync(abs); } catch {}
+  const parent = path.dirname(abs);
+  return parent === abs ? abs : path.join(realWithMissingTail(parent), path.basename(abs));
+}
+
+async function releaseGoneRegistration(repo, { dest, branch = null }) {
+  const list = await git(repo, ['worktree', 'list', '--porcelain'], { timeout: REGISTRATION_TIMEOUT_MS });
+  if (!list.ok) return;
+  const want = realWithMissingTail(dest);
+  const ref = branch ? `refs/heads/${branch}` : null;
+  for (const e of parseWorktreeList(list.stdout).slice(1)) {
+    if (!e.path || e.locked) continue;
+    const atDest = realWithMissingTail(e.path) === want;
+    if (!atDest && !(ref && e.branch === ref)) continue;
+    if (atDest) { try { fs.rmdirSync(e.path); } catch {} }
+    if (fs.existsSync(e.path)) continue;
+    await git(repo, ['worktree', 'remove', e.path], { timeout: REGISTRATION_TIMEOUT_MS });
+  }
+}
+
 // Create a worktree for `branch` off the repo containing `cwd`. If `branch`
 // already exists it's checked out; otherwise a new branch is created (-b) from
 // Returns { ok, path, branch, base, repo } or { ok:false, error }.
@@ -194,14 +217,6 @@ async function createWorktree(cwd, branch, opts = null) {
   if (!/^[A-Za-z0-9._][A-Za-z0-9._/-]{0,127}$/.test(br) || br.includes('..')) {
     return { ok: false, error: `Invalid branch name: ${br}` };
   }
-
-  // A worktree whose directory was deleted by hand keeps its admin entry, and git
-  // refuses to check the branch out again while that entry stands ("already used
-  // by worktree at <gone path>"). Prune first so a removal outside Clodex does not
-  // permanently block the branch. Only entries git can no longer resolve to a
-  // working tree are dropped, so a live worktree is never touched, and a `locked`
-  // one is exempt whatever its state.
-  await git(repo, ['worktree', 'prune']);
 
   // Does the branch already exist locally? (verify quietly, no output.)
   const exists = (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${br}`])).ok;
@@ -238,6 +253,8 @@ async function createWorktree(cwd, branch, opts = null) {
     while (fs.existsSync(dest) && n < 100) { dest = `${base2}-${n}`; n += 1; }
     if (fs.existsSync(dest)) return { ok: false, error: `Worktree path already exists: ${base2}` };
   }
+
+  await releaseGoneRegistration(repo, { dest, branch: br });
 
   // `git worktree add [-b <branch>] <path> [<commit-ish>]`. New branch → -b with
   // the base resolved once to a SHA; existing branch → add at that branch (it
@@ -363,7 +380,7 @@ async function addBranchWorktree(cwd, dest, branch) {
   if (!repo) return { ok: false, error: `Not inside a git repository: ${cwd || '(none)'}` };
   const has = await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
   if (!has.ok) return { ok: false, error: `no local branch ${branch} in ${repo}` };
-  await git(repo, ['worktree', 'prune']);
+  await releaseGoneRegistration(repo, { dest: path.resolve(repo, String(dest)), branch: String(branch) });
   const r = await git(repo, ['worktree', 'add', String(dest), String(branch)]);
   if (!r.ok) return { ok: false, error: (r.stderr || 'git worktree add failed').trim() };
   return { ok: true, path: String(dest) };
@@ -440,8 +457,9 @@ async function isDirty(worktreePath) {
   if (!wt) return { ok: false, error: 'No worktree path given' };
   let linkedModules = false;
   try { linkedModules = fs.lstatSync(path.join(wt, 'node_modules')).isSymbolicLink(); } catch { linkedModules = false; }
-  const args = linkedModules ? ['status', '--porcelain', '--ignore-submodules=dirty', '--', '.', ':(exclude)node_modules'] : ['status', '--porcelain', '--ignore-submodules=dirty'];
-  const r = await git(wt, args);
+  const status = ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=dirty'];
+  const args = linkedModules ? [...status, '--', '.', ':(exclude)node_modules'] : status;
+  const r = await git(wt, args, { timeout: 60000 });
   if (!r.ok) return { ok: false, error: (r.stderr || 'git status failed').trim() };
   return { ok: true, dirty: r.stdout.trim().length > 0 };
 }
@@ -593,7 +611,7 @@ async function checkoutDetached({ repoTop, dir, ref } = {}) {
   }
   if (!sha) return { ok: false, error: `ref ${want} does not resolve in ${where}` };
 
-  await git(repo, ['worktree', 'prune']);
+  await releaseGoneRegistration(repo, { dest });
   if (await isWorktreeRoot(dest)) {
     const co = await git(dest, ['checkout', '--detach', sha]);
     if (!co.ok) return { ok: false, error: (co.stderr || 'git checkout --detach failed').trim() };

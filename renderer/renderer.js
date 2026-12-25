@@ -8477,7 +8477,7 @@ pluginsSourceInstallBtn.addEventListener('click', async () => {
     if (updating) {
       try { r = await window.api.pluginInvoke('_host', 'plugins.applyUpdate', [pluginsSourceTarget, resolved.commit]); } catch {}
     } else {
-      try { r = await window.api.pluginInvoke('_host', 'plugins.installFromSource', [resolved.spec]); } catch {}
+      try { r = await window.api.pluginInvoke('_host', 'plugins.installFromSource', [resolved.spec, resolved.commit]); } catch {}
     }
     if (!r || !r.ok) {
       const what = updating ? `update ${name}` : `install ${sourceLabel(resolved)}`;

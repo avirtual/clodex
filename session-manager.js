@@ -148,7 +148,7 @@ const { withSeatLogin } = require('./node-secrets');
 const { redactUrl, shownLabel } = require('./url-credentials');
 const { seatBinsFor, materializeSeatBins, seatBinEnv } = require('./bin-materialize');
 const voiceEngineSpec = require('./voice-engine');
-const { effectiveWindowSize, ctxWindowSource } = require('./argv-merge');
+const { launchModelId, windowSize, ctxWindowSource } = require('./argv-merge');
 const { contextStatusOf } = require('./ctx-reminder');
 const { CTRLU_SETTLE_MS } = require('./inject-queue');
 const { agentDir: pendingAgentDir, claimsDir: pendingClaimsDir, isReservedSeatName, isCliConfigSeatName, reservedSeatError, claimTag, rehomeOrphans, parkBacklog, CLAIM_TAG_RE, LEGACY_CLAIM_RE, hideParked, revealParked, heldNames, heldDir: pendingHeldDir } = require('./pending-store');
@@ -737,6 +737,18 @@ const CTL_REPLY_WAIT_MS = 30000;
 const CTL_OPERATOR_ONLY = new Set(['input', 'exec', 'deploy', 'undeploy', 'upgrade', 'port-forward', 'attach', 'web', 'use']);
 const CTL_PINNED_FLAGS = new Set(['ctx', 'url', 'token', 'ssh', 'remote-port', 'remotePort', 'tunnel']);
 
+function ctlFileReadFlag(tokens, flags) {
+  let read = flags;
+  if (tokens[0] === 'patch') {
+    const { parse } = require('./cli/src/args');
+    const { PARSE_OPTS } = require('./cli/src/main');
+    read = parse(tokens, { ...PARSE_OPTS, aliases: { ...PARSE_OPTS.aliases, f: 'filename' } });
+  }
+  if (read['token-file'] !== undefined) return '--token-file';
+  if (read.filename === undefined) return null;
+  return tokens.some((t) => t === '--filename' || t.startsWith('--filename=')) ? '--filename' : '-f';
+}
+
 function ctlRefusal(tokens, parsed) {
   const verb = tokens[0];
   if (verb === undefined) return 'ctl: no command — write [agent:ctl <ctx>] <verb> [args]';
@@ -750,6 +762,9 @@ function ctlRefusal(tokens, parsed) {
     return 'ctl: logs --follow is operator-only';
   }
   if (flags.import) return 'ctl: --import is operator-only';
+  let fileFlag;
+  try { fileFlag = ctlFileReadFlag(tokens, flags); } catch (e) { return `ctl: ${e.message}`; }
+  if (fileFlag) return `ctl: ${fileFlag} is operator-only — it reads a file from this machine`;
   for (const name of CTL_PINNED_FLAGS) {
     if (flags[name] !== undefined) return `ctl: --${name} is fixed by the context and cannot be set`;
   }
@@ -2618,6 +2633,7 @@ function createSessionManager(deps) {
         spawnedAt: Date.now(),
         createdAt,
         agentType, lineBuffer: '', watcher: null,
+        _launchModel: launchModelId(extraArgs),
         sessionId: resumeId || null,
         accountDir: seatConfigDir || accountDir || null,
         forked: !!fork,
@@ -2890,9 +2906,9 @@ function createSessionManager(deps) {
             if (!raw) return;
             const fresh = raw !== lastRaw;
             lastRaw = raw;
-            const trust = { trustReported: agentType === 'clodent' };
+            const trust = { trustReported: agentType === 'clodent', launchModel: session._launchModel };
             const c = parseCtxFile(raw, trust);
-            if (c.pct != null) {
+            if (c.pct != null || c.tok != null) {
               if (fresh) this._noteCtx(session, { ...c, windowSource: ctxWindowSource(raw, trust) });
               const warnPath = pathFor(REGISTRY_DIR, name, 'ctxwarn');
               // Gate on the CTX_THRESHOLD_MIN floor, not the shipped nudge: sanitizeThresholdPair drops rows below it, so this skips the
@@ -3649,6 +3665,7 @@ function createSessionManager(deps) {
         timer.unref?.();
         s._controlAcks.set(obj.request_id, (rec) => {
           clearTimeout(timer);
+          if (rec.ok) s._launchModel = model;
           resolve(rec.ok ? { ok: true } : { ok: false, error: rec.error || 'set_model failed', ...(rec.errorCode ? { errorCode: rec.errorCode } : {}) });
         });
         this._streamSend(s, obj);
@@ -3702,8 +3719,8 @@ function createSessionManager(deps) {
       if (typeof rec.tok !== 'number' || rec.tok <= 0) return;
       if (s.ctxInfo && s.ctxInfo.tok === rec.tok) return;
       const model = rec.model || s.streamModel || null;
-      const tableSize = effectiveWindowSize(model, 0);
-      const size = s._streamWindow || tableSize || 200_000;
+      const tableSize = windowSize(model, 0, s._launchModel);
+      const size = s._streamWindow || tableSize;
       const pct = size > 0 ? Math.round((rec.tok / size) * 100) : null;
       const cost = s._costSeen && typeof s._costSeen.usd === 'number' ? s._costSeen.usd : null;
       const windowSource = s._streamWindow ? 'cli' : tableSize ? 'table' : 'default';
@@ -7731,6 +7748,12 @@ function createSessionManager(deps) {
           else { unknown = { type: 'unknown', text: seg.text.slice(0, 160), more: 0 }; intentTurnBytes.set(unknown, turnBytes); intents.push(unknown); }
           continue;
         }
+        if (seg.kind === 'unclosed-fence') {
+          const hid = { type: 'unknown', text: seg.text.slice(0, 160), more: seg.hidden - 1, fenceAt: seg.at, opener: seg.opener.slice(0, 80) };
+          intentTurnBytes.set(hid, turnBytes);
+          intents.push(hid);
+          continue;
+        }
         if (seg.kind !== 'intent') continue;
         if (spillAt && spillAt.has(seg.from)) seg.intent.spill = spillAt.get(seg.from);
         if (seg.tail) {
@@ -7768,6 +7791,7 @@ function createSessionManager(deps) {
           files: Array.isArray(touches) ? touches : [],
         });
       }
+      if (meta && meta.kind !== undefined && meta.kind !== 'reply') return;
       const intents = this._extractIntents(text, { receiptsFor: senderName });
       for (const intent of intents) {
         if (meta && meta.interrupted && (intent.bodyOpen || intent.bodyRanToTurnEnd)) {
@@ -7854,6 +7878,18 @@ function createSessionManager(deps) {
       const session = this.sessions.get(senderName);
 
       if (intent.type === 'end') return;
+
+      if (intent.type === 'unknown' && intent.fenceAt != null) {
+        if (session && session.agentType) {
+          const more = intent.more ? ` and ${intent.more} more [agent:…] line${intent.more === 1 ? '' : 's'}` : '';
+          this.recordMisfire(session, 'bounce', intent, `fence opened by ${intent.opener} never closed; hid ${intent.text}${more}`);
+          this._injectText(session,
+            `[agent:intent] the code fence your reply opened with \`${intent.opener}\` was never closed, so \`${intent.text}\`${more} `
+            + 'below it read as quoted text and did not fire. Close the fence with ``` on its own line, then re-emit what must fire.',
+          { parkable: true });
+        }
+        return;
+      }
 
       if (intent.type === 'unknown') {
         if (session && session.agentType) {
