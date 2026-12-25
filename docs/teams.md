@@ -75,8 +75,9 @@ A seat-spawned child also inherits its spawner's `disabledTools`, `denyBuiltins`
 `[agent:spawn name:<name>-lead cwd:<root>]` with no `template:` boots the lead
 on the lead role's template, which the kit picks (`clodex-team-lead` in the
 clodex kit, `lead` in the default kit) — `claude-opus-5-6[1m]`, every skill off,
-`clodex-team` + `clodex-monitor` + `clodex-run-tests` granted, `spawn` on and
-the privileged intents off. Those grants and the template's `mcpServers` ride
+`clodex-team` + `clodex-monitor` + `clodex-run-tests` granted, `spawn` and probes (the `scratch` intent) on and
+the privileged intents off (the Codex and Muse lead templates get no probes; a lead
+that already exists keeps the grants it has stored). Those grants and the template's `mcpServers` ride
 through whole only when the spawner holds the `team-create` intent (which is how
 `[agent:team create]` spawns its lead); from any other seat they are intersected
 with the spawner's own, and the reply warns when `clodex-team` is lost. A team created before that stem was recorded on the

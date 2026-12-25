@@ -41,9 +41,9 @@ test('the stock lead pins a 1M-context model, every skill off', () => {
   assert.deepStrictEqual(tpl.disabledSkills, ['*']);
 });
 
-test('it grants spawn and none of the privileged intents', () => {
-  // `spawn` is the one capability the lead has over a hand, and it is the only
-  // one that had to be added: task, team and team-review are ungateable.
+test('it grants spawn, probes and none of the privileged intents', () => {
+  // `spawn` and `scratch` (probes) are what the lead has over a hand, and they
+  // had to be added: task, team and team-review are ungateable.
   // term/reboot/team-create are privileged: withoutPrivilegedIntentsFor strips
   // them off any agent-initiated spawn anyway, so a template naming one would
   // read as a grant that silently does nothing.
@@ -51,8 +51,8 @@ test('it grants spawn and none of the privileged intents', () => {
   for (const priv of ['term', 'reboot', 'team-create']) {
     assert.ok(!tpl.intents.includes(priv), `${priv} is privileged and must stay off`);
   }
-  assert.deepStrictEqual(tpl.intents, [...hand.intents, 'spawn'],
-    'otherwise the hand\'s intent set exactly — spawn is the only difference');
+  assert.deepStrictEqual(tpl.intents, [...hand.intents, 'spawn', 'scratch'],
+    'otherwise the hand\'s intent set exactly — spawn and probes are the only difference');
 });
 
 test('it carries the hand\'s three portable exec grants, unchanged', () => {
