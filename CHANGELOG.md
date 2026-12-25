@@ -21,6 +21,7 @@ blocks a release.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
 - Operator assistant: a question or a quoted line that mentions a permission request no longer counts as your answer to it.
+- Security: Codex seats: an intent quoted in a tool's output (a file the agent read, a log) is no longer executed; only the agent's own reply is scanned.
 
 ## 5.285.0 — 2026-12-24
 

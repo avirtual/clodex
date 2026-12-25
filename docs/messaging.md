@@ -26,7 +26,12 @@ Per-session `intentSource`, decided in `SessionManager.create`:
   `CLODEX_WIRE_INTENTS=0`. `JsonlWatcher` tails the
   `~/.clodex/run/{name}/transcript.jsonl` symlink, buffers assistant text by
   requestId, flushes on new requestId /
-  non-assistant entry / 1s silence → `_scanJsonlText`.
+  non-assistant entry / 1s silence → `_scanJsonlText`. Each flush carries the
+  reader's `kind` (`reply`, `tool_call`, `tool_output`, `reasoning`, `other`;
+  `recordKind` in transcript-readers.js); `_scanJsonlText` publishes and speaks
+  every kind but extracts intents only from `reply`, so a Codex
+  `function_call_output` (a file the seat read, a log) reaches the text feed
+  and never the scanner.
 - **bash PTY** — bash sessions are private (no registry, socket, or watcher);
   `_scanPtyOutput` line-buffers raw PTY stdout. bash has no `agentType`, so
   only dm / who / resend / name work; every other intent is agent-only and
