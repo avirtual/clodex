@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { psBlocked, probePs, SANDBOX_SKIP_REASON, SEAT_SANDBOX_ENV, PROBE_TIMEOUT_MS } = require('./lib/seat-sandbox');
+const { psBlocked, probePs, skipWithoutPs, SANDBOX_SKIP_REASON, SEAT_SANDBOX_ENV, PROBE_TIMEOUT_MS } = require('./lib/seat-sandbox');
 const wrapMod = require('../exec-seat-wrap');
 const runner = require('../scripts/run-tests');
 const { seatWrapped, omittedNote } = require('../scripts/clodex-run-tests');
@@ -39,7 +39,8 @@ test('psBlocked: only the signal AND a permission-denied probe together say ps c
   }
 });
 
-test('probePs on this box: ps starts, so an unwrapped run never skips', () => {
+test('probePs on this box: ps starts, so an unwrapped run never skips', (t) => {
+  if (skipWithoutPs(t)) return;
   assert.strictEqual(probePs(), false);
   assert.strictEqual(psBlocked({ env: SIGNAL }), false, 'ENTER: the signal alone, on a box where ps runs, skips nothing');
 });
