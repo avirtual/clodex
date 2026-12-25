@@ -280,6 +280,10 @@ test('a record of another folder, and a file that is no record, are refused by b
     fs.writeFileSync(other.folders.record, '{"v":1}');
     assert.deepStrictEqual((await client(other.given, op)).err, ['the record of the background node cannot be read (not a record): nothing was changed']);
     assert.strictEqual(fs.readFileSync(other.folders.record, 'utf8'), '{"v":1}');
+    for (const pid of [0, -1]) {
+      fs.writeFileSync(other.folders.record, line({ ...n.record, data: other.folders.data, home: other.folders.home, socket: other.folders.socket, pid }));
+      assert.deepStrictEqual((await client(other.given, op)).err, ['the record of the background node cannot be read (not a record): nothing was changed'], `pid ${pid}`);
+    }
   }
   assert.deepStrictEqual(n.stops, []);
 });

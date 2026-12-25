@@ -53,7 +53,7 @@ function socketPathProblem(socket, platform = process.platform) {
 function parseRecord(text) {
   const r = JSON.parse(text);
   const strings = ['incarnation', 'version', 'startedAt', 'data', 'home', 'socket', 'key'];
-  const whole = r && r.v === RECORD_V && r.mode === MODE && Number.isInteger(r.pid) && strings.every((k) => typeof r[k] === 'string' && r[k]);
+  const whole = r && r.v === RECORD_V && r.mode === MODE && Number.isInteger(r.pid) && r.pid > 0 && strings.every((k) => typeof r[k] === 'string' && r[k]);
   return whole ? r : null;
 }
 
