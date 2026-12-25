@@ -344,6 +344,7 @@ test('t3127: with run:90 a hand run asks the runner for 90 min on a 122-minute c
   child.emit('message', ask(root));
   await turns();
   assert.strictEqual(exec.runs.length, 1, 'ENTER: the job is in flight on the runner');
+  assert.strictEqual(exec.runs[0].timeoutMs, 5400000);
   mock.timers.tick(7320000);
   assert.deepStrictEqual(child.kills, [], 'the exec ceiling outlives the client budget');
   mock.timers.tick(11940000 - 7320000 - 1);
@@ -1228,6 +1229,7 @@ test('t2418: a runner that reports a ceiling under the asked timeoutMs is sent n
   const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', timeoutMs: 30 * 60 * 1000 });
   assert.strictEqual(out.unknown, 'runner runner-1 stops a run without a lane at 20 min and the team\'s runner run: is 30 min; the job was not sent — lower run: or update the runner');
   assert.strictEqual(calls.filter((c) => c === 'POST /api/suite/jobs').length, 0);
+  assert.deepStrictEqual(boxVerdict(out, null), { fallback: 'outcome unknown', fallbackCode: 'outcome-unknown', fallbackClass: 'unknown' });
 });
 
 test('t2418: a hand run sends env with handEnv over it, and its whole budget is queue plus run plus the setup slack', async () => {

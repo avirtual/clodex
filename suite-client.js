@@ -517,8 +517,7 @@ function createSuiteClient({
     if (sub.body && sub.body.code === 'runner-restarting') return { unknown: RESTARTING_REFUSAL };
     if (sub.body && sub.body.code === 'arch-mismatch') return { unknown: `${ARCH_REFUSAL}${sub.body.error || 'arch-mismatch'}` };
     if (sub.body && sub.body.error === 'bad timeoutMs' && ctx.timeoutMs != null) {
-      const ceiling = Number.isFinite(limits.maxTimeoutMs) ? `is ${limits.maxTimeoutMs}ms` : 'is lower and its info route does not report it';
-      return { unknown: `runner refused the job: bad timeoutMs — the job asked for ${ctx.timeoutMs}ms, the runner's ceiling ${ceiling}` };
+      return { unknown: `runner refused the job: bad timeoutMs — the job asked for ${ctx.timeoutMs}ms, the runner's ceiling is lower and its info route does not report it` };
     }
     if (!sub.body || !sub.body.ok) return { unknown: `runner refused the job: ${(sub.body && sub.body.error) || sub.error || `status ${sub.status}`}` };
     ctx.submitted = true;

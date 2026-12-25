@@ -1520,11 +1520,11 @@ the 25-minute build budget. A box hand run that the runner cannot serve in the
 box (`runner has no box: …`, `runner has no share …`, `box mismatch: …`) prints
 `result unknown — …` naming the runner and is never run natively; a boxed
 result's digest appends `(box <isolation>, image <id12>)` after the runner.
-The home suite's kill timer does not change. A runner whose own
-`maxTimeoutMs` is lower refuses the job; that reads `runner refused the job:
-bad timeoutMs — the job asked for <n>ms, the runner's ceiling is <m>ms`, or
-`… the runner's ceiling is lower and its info route does not report it` when
-the runner's info carries no `maxTimeoutMs`, class `outcome-unknown`.
+The home suite's kill timer does not change. A runner that still answers
+`bad timeoutMs` to a `timeoutMs` at or under the maximum the home counted for
+it (a runner older than the 36-minute limit) reads `runner refused the job:
+bad timeoutMs — the job asked for <n>ms, the runner's ceiling is lower and its
+info route does not report it`, class `outcome-unknown`.
 `[agent:team runner hand-env:KEY=VALUE]` (repeatable on one head line) merges
 into `testRunner.handEnv`, `hand-env:KEY=` drops one key and `hand-env:off`
 clears all; `verify-env:` and `merge-env:` do the same for `testRunner.verifyEnv`
