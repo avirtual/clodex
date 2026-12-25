@@ -134,10 +134,13 @@ test('a second create of the same name while the first waits for room is refused
   const gate = new Promise((r) => { open = r; });
   h.m.makeAwakeRoom = async (...a) => { const out = await realRoom(...a); await gate; return out; };
   const first = h.form('dup');
-  assert.deepStrictEqual(await h.form('dup'), { ok: false, error: 'Session "dup" already exists' });
-  assert.deepStrictEqual([...h.m._awakeReserved.get('prog')], ['dup']);
+  const second = h.form('dup');
+  await new Promise((r) => setImmediate(r));
+  const held = [...h.m._awakeReserved.get('prog')];
   open();
   assert.strictEqual((await first).ok, true);
+  assert.deepStrictEqual(await second, { ok: false, error: 'Session "dup" already exists' });
+  assert.deepStrictEqual(held, ['dup']);
 });
 
 test('export writes class and sleep, and of env only what a template may hold', () => {
