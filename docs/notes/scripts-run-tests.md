@@ -117,11 +117,3 @@ line, or the given one for a one-file run killed before node wrote it.
 This module is also the `node --test` reporter that times each file's process, so a root holding only `run-tests.js` and `test-escapes.js` still has it. A file's process is the point whose name resolves to its own path: its `test:complete` arrives when the process exits, crash included.
 A fourth reporter puts node 25.8.1 over ten listeners on its stream and prints three warnings per run, hence `defaultMaxListeners`, set only where `require.main` is undefined (the reporter load).
 Node sends a file's `test:summary` as its last event, so a file without one may have lost results before it (`cutShort`). A file that exits non-zero or dies on a signal has no summary either, but node already counts that as a failed file, so it is not counted again.
-
-## superviseRun
-
-The supervisor ends its tree itself on SIGTERM, SIGINT and SIGHUP (`sweep` then `signalTree`, SIGKILL after `graceMs`) and when `process.ppid` changes, polled every `SUPERVISE_PARENT_POLL_MS`: a SIGKILLed runner cannot forward anything, and `node --test` under pid 1 keeps no time limit (five such parents, 7 to 22 hours old, were counted on one host). The runner's own SIGTERM handler is deferred while it blocks in `spawnSync`, so the supervisor, not the runner, is where a signal takes effect. After ending the tree on a signal it re-raises that signal on itself, so the runner reads a signalled child as before.
-
-## createSuiteLock
-
-`orphaned` is read at the top of every `step`; `acquireLock` passes `process.ppid !== <ppid at start>`. A waiter blocked in `Atomics.wait` cannot be signalled, so the parent check is what frees the queue place of a run whose wrapper was killed; without it the orphan takes the lock when its turn comes.
