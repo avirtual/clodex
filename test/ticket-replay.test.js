@@ -1386,6 +1386,7 @@ for (const [label, chunks] of [
     const app = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue, getNotifications: () => store } });
     try {
       const s = await app.spawn('team-hand');
+      world.persistence.upsert({ name: 'team-hand', ticketId: 't1' });
       const [, words, bypass] = STARTUP_QUESTIONS.find(([kind]) => kind === 'bypass-permissions');
       const now = Date.now();
       const clock = t.mock.method(Date, 'now', () => now);
