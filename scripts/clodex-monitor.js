@@ -293,6 +293,18 @@ async function runWatcher() {
     });
   }
 
+  const seatDir = path.join(CLODEX_HOME, 'sessions', agent);
+  if (fs.existsSync(seatDir)) {
+    const SEAT_POLL_MS = parseInt(process.env.CMON_SEAT_POLL_MS || '2000', 10);
+    setInterval(async () => {
+      if (shuttingDown || fs.existsSync(seatDir)) return;
+      shuttingDown = true;
+      try { await killTarget(); } catch {}
+      cleanupState(agent, id);
+      process.exit(0);
+    }, SEAT_POLL_MS);
+  }
+
   if (!persistent && timeoutMs > 0) {
     timer = setTimeout(async () => {
       timer = null;

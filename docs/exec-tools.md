@@ -139,6 +139,10 @@ one file). Registry: `~/.clodex/library/exec/clodex-monitor.json`.
   sweeps any accumulated passive ticks along with it. If the agent is gone
   (6 straight delivery failures) the watcher kills the target and exits rather
   than orphaning itself.
+- **The monitor ends with its seat**: the watcher polls for the seat folder
+  (`~/.clodex/sessions/<agent>/`, every 2s) and, once it is gone, ends the
+  command's process group and exits without a DM. A quiet command needs this,
+  since delivery failures are only counted when there is something to deliver.
 - **Firehose auto-stop** (built-in parity): more than 30 notifications in a
   rolling minute kills the monitor with a waking "too noisy — restart with a
   tighter filter" event.

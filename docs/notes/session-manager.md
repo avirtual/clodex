@@ -118,3 +118,7 @@ Every type's name goes into `_creating` before the first await and leaves it onl
 ## ctxWatcher
 
 The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanupSeat` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
+
+## _stopStream
+
+The snapshot and reap must precede `stream.kill()`: once the CLI exits its children reparent to pid 1 and no parent link leads to them. `killGroup` reaches only the CLI's own process group.
