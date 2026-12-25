@@ -50,6 +50,7 @@ blocks a release.
 - Docs: the plugin pages now say that a plugin is trusted code running with the app's full access; three passages suggested a plugin could not reach a key.
 - Web page: a save from a node's web page no longer clears fields the dialog left untouched (the system prompt, and the effort, intents, plugins, env, exec commands, MCP servers and skills of a hidden section).
 - Sandboxes: Delete while Docker is not running now keeps the row and says to start Docker, instead of dropping the row and leaving the container behind.
+- Sessions: a restore that runs while a ticket seat is still being created no longer starts a bare shell under that seat's name.
 
 ## 5.285.0 — 2026-12-24
 
