@@ -762,3 +762,67 @@ test('downgrade: an image.tag inside a comma-joined --set is a named target', as
   }
 });
 
+test('helm digest: --tag with --set image.digest names the digest as the target and compares nothing', async () => {
+  const extra = ['--tag', '5.287.0', '--set', 'image.digest=sha256:aa11'];
+  const r = await helmRun(extra, { running: '5.285.0' });
+  assert.match(r.stdout, /target:  sha256:aa11 \(your --set image\.digest — a digest names no version, so nothing is compared\)/);
+  assert.strictEqual(r.code, EXIT.OK);
+  const j = await helmRun([...extra, '-o', 'json'], { running: '5.285.0' });
+  assert.match(j.stdout, /"target": ?"sha256:aa11"/);
+  assert.match(j.stdout, /"to": ?null/);
+});
+
+test('helm digest: --image repo:tag clears a carried digest unless this run sets one', async () => {
+  const priorValues = { image: { digest: 'sha256:abc' } };
+  const named = await helmRun(['--image', 'my.ecr/clodex:5.287.0'], { running: '5.285.0', after: '5.287.0', priorValues });
+  assert.ok(named.sets.includes('image.tag=5.287.0'));
+  assert.ok(named.sets.includes('image.digest='));
+  const kept = await helmRun(['--image', 'my.ecr/clodex:5.287.0', '--set', 'image.digest=sha256:def'], { running: '5.285.0', priorValues });
+  assert.ok(kept.sets.includes('image.digest=sha256:def'));
+  assert.ok(!kept.sets.includes('image.digest='));
+});
+
+test('helm digest: clearing the digest with a --values file says so once', async () => {
+  const note = /WARNING: a digest in your --values file is overridden by the tag on this run — to deploy by digest, pass --set image\.digest=…/g;
+  const count = async (extra, after) => ((await helmRun(extra, { running: '1.0.0', after })).stdout.match(note) || []).length;
+  assert.strictEqual(await count(['--tag', '5.287.0', '--values', 'v.yaml'], '5.287.0'), 1);
+  assert.strictEqual(await count(['--image', 'my.ecr/clodex:5.287.0', '--values', 'v.yaml'], '5.287.0'), 1);
+  assert.strictEqual(await count(['--tag', '5.287.0'], '5.287.0'), 0);
+  assert.strictEqual(await count(['--tag', '5.287.0', '--values', 'v.yaml', '--set', 'image.digest=sha256:def'], '5.287.0'), 0);
+});
+
+async function fargateParamRun(params, { running, after }) {
+  const rec = {};
+  const res = await cli(['upgrade', 'node', 'clodex-node', ...params.flatMap((p) => ['--param', p])], {
+    contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params: PRIOR_PARAMS }),
+    probeVersion: reports(running), probeFargate: answers(after), sleepFn: async () => {},
+  });
+  return { ...res, rec };
+}
+
+test('fargate: the last --param ImageUri is a named target', async () => {
+  const r = await fargateParamRun(['ImageUri=repo:5.287.0', 'ImageUri=repo:5.275.0'], { running: '5.285.0', after: '5.275.0' });
+  assert.match(r.stdout, /target:  repo:5\.275\.0 \(--param ImageUri\)/);
+  assert.match(r.stdout, /WARNING: this downgrades the node from 5\.285\.0 to 5\.275\.0/);
+  assert.ok(r.rec.deployArgs.includes('ImageUri=repo:5.275.0'));
+  assert.strictEqual(r.code, EXIT.OK);
+  const stale = await fargateParamRun(['ImageUri=repo:5.275.0'], { running: '5.285.0', after: '5.285.0' });
+  assert.match(stale.stderr, /answers 5\.285\.0 after the run, not the target 5\.275\.0/);
+  assert.strictEqual(stale.code, EXIT.SERVER);
+});
+
+test('fargate: a --param ImageUri digest compares nothing', async () => {
+  const r = await fargateParamRun(['ImageUri=repo@sha256:aa11'], { running: '999.0.0', after: '999.0.0' });
+  assert.match(r.stdout, /target:  repo@sha256:aa11 \(--param ImageUri\)/);
+  assert.doesNotMatch(r.stdout, /downgrades/);
+  assert.strictEqual(r.code, EXIT.OK);
+});
+
+test('help upgrade: describes the refusal, the warning and the post-run failure', async () => {
+  const { stdout } = await cli(['help', 'upgrade']);
+  const text = stdout.replace(/\s+/g, ' ');
+  assert.ok(text.includes('An implicit downgrade (no version named, and the shipped target is older than the node) is refused; --force runs it.'), text);
+  assert.ok(text.includes('A named downgrade runs with a warning.'), text);
+  assert.ok(text.includes('After a helm or fargate run, a node that answers another version than the target fails the upgrade.'), text);
+  assert.ok(text.includes('run an implicit downgrade that is otherwise refused'), text);
+});

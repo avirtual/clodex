@@ -282,20 +282,21 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
   const setDigest = lastSetValue(setPairs, 'image.digest');
   let pin = null;            // the --set we ADD (null when the operator already said it)
   let toRef; let toVersion; let targetLine;
+  const digestLine = `${setDigest} (your --set image.digest — a digest names no version, so nothing is compared)`;
   if (flags.image) {
     const ref = String(flags.image);
     const at = ref.indexOf('@');
     pin = at >= 0
       ? [`image.repository=${ref.slice(0, at)}`, `image.digest=${ref.slice(at + 1)}`, 'image.tag=']
-      : [`image.repository=${withTag(ref, '').replace(/:$/, '')}`, `image.tag=${refVersion(ref) || ''}`];
+      : [`image.repository=${withTag(ref, '').replace(/:$/, '')}`, `image.tag=${refVersion(ref) || ''}`, ...(setDigest ? [] : ['image.digest='])];
     toRef = ref; toVersion = refVersion(ref); targetLine = `${ref} (--image)`;
   } else if (flags.tag) {
-    toVersion = String(flags.tag); toRef = toVersion;
+    toVersion = String(flags.tag); toRef = setDigest || toVersion;
     pin = [`image.tag=${toVersion}`, ...(setDigest ? [] : ['image.digest='])];
-    targetLine = `${toVersion} (--tag)`;
+    targetLine = setDigest ? digestLine : `${toVersion} (--tag)`;
   } else if (setDigest) {
     toRef = setDigest; toVersion = null;
-    targetLine = `${setDigest} (your --set image.digest — a digest names no version, so nothing is compared)`;
+    targetLine = digestLine;
   } else if (setTag) {
     toVersion = setTag; toRef = setTag;
     targetLine = `${setTag} (your --set image.tag on this run)`;
@@ -308,11 +309,14 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
 
   const from = await probeFrom({ entry, io, log, warnings: [] });
   const sets = pin ? [...userSets, ...pin] : userSets;
+  const fileDigestNote = flags.values && pin && pin.includes('image.digest=')
+    ? ['a digest in your --values file is overridden by the tag on this run — to deploy by digest, pass --set image.digest=…']
+    : [];
 
   return {
     from: from.version, toVersion, toRef, targetLine,
     named: !!(flags.image || flags.tag || setTag),
-    warnings: from.warnings,
+    warnings: [...from.warnings, ...fileDigestNote],
     // Nothing reverts: t54's carry-forward re-applies every prior override, and
     // the wire token / claude auth are reused by deployHelmVerb itself. The
     // port is deliberately NOT passed as a flag — the carried wirePort restores
@@ -357,7 +361,9 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
 
   const pinned = fargatePinnedImage();
   let toRef; let targetLine;
-  if (flags.image) { toRef = String(flags.image); targetLine = `${toRef} (--image)`; }
+  const paramImage = lastSetValue([].concat(flags.param || []).map(String), 'ImageUri');
+  if (paramImage) { toRef = paramImage; targetLine = `${toRef} (--param ImageUri)`; }
+  else if (flags.image) { toRef = String(flags.image); targetLine = `${toRef} (--image)`; }
   else if (flags.tag) { toRef = withTag(pinned, String(flags.tag)); targetLine = `${toRef} (--tag)`; }
   else { toRef = pinned; targetLine = `${toRef} (the template this clodexctl ships)`; }
   const toVersion = refVersion(toRef);
@@ -382,7 +388,7 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
 
   return {
     from: from.version, toVersion, toRef, targetLine, warnings,
-    named: !!(flags.image || flags.tag),
+    named: !!(paramImage || flags.image || flags.tag),
     reverts: [`carrying the live stack's networking and Persistent settings forward (cluster ${cluster}${subnets ? `, subnets ${subnets}` : ''}${securityGroup ? `, sg ${securityGroup}` : ''}) — everything else CloudFormation keeps by itself`],
     run: () => D.deployFargateVerb({
       printer,
