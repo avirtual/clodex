@@ -716,7 +716,7 @@
           <label id="team-share-new-row" style="display:none; margin-bottom:4px; font-weight: normal;"><input type="checkbox" id="input-team-share-new"> <span id="team-share-new-label">Create a new team sharing this root</span></label>
           <div id="team-create-fields">
             <input type="text" id="input-team-name" placeholder="team name" spellcheck="false" autocomplete="off">
-            <span id="team-name-hint" class="hint-text" style="margin: 0;">A new team rooted at the working directory above. Adds a reviewer role (a subagent) out of the box.</span>
+            <span id="team-name-hint" class="hint-text" style="margin: 0;">A new team rooted at the working directory above. Adds the lead, hand, scout, page-scout and reviewer roles.</span>
             <label id="team-share-root-row" style="display:none; margin-top:4px; font-weight: normal;"><input type="checkbox" id="input-team-share-root"> <span id="team-share-root-label">Share the root</span></label>
           </div>
           <div id="team-join-fields" style="display:none;">
@@ -1472,7 +1472,7 @@
             <span>Long lane limit (minutes)</span>
             <input type="number" id="prefs-suite-runner-laneMaxMinutes" min="0" max="240" step="1" value="90" style="flex: none; width: 5em;">
           </div>
-          <p class="hint-text">Longest run a team's named long lane may ask for on this machine (0 to 240 minutes). Ordinary jobs stop at 36 minutes. 0 refuses long lanes.</p>
+          <p class="hint-text">Longest run a team's named long lane may ask for on this machine (0 to 240 minutes). Ordinary jobs stop at 90 minutes. 0 refuses long lanes.</p>
           <p id="prefs-suite-runner-laneMaxMinutes-env" class="hint-text hidden">set by environment</p>
           <div class="prefs-row" style="margin-top: 6px;">
             <span>Box options</span>

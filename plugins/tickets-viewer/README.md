@@ -3,8 +3,8 @@
 The team ticket board — the tickets opened with `[agent:task add]`, as a
 surface you can work in instead of a listing you have to ask an agent for.
 Opens from the "Tickets" button in the sidebar footer, the only surface it
-adds. Teams on the left with their open counts, the selected team's board on
-the right.
+adds. A project picker with each project's open count sits above the selected
+project's board.
 
 Each open ticket shows its id, title, assignee, how long it has been open, how
 long it has been quiet, and the `tasks/…` directory its spec lives in.

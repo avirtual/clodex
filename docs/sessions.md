@@ -1235,6 +1235,10 @@ params — they're applied post-create onto the entry (poller re-asserts strip
 on relink; autoCompact read from persistence), mirroring the ipc-handlers
 `session:create` seed.
 
+An assistant-class template cannot back a ticket or review seat, "Move to Peer…"
+refuses an assistant seat, a connected desktop does not list it, and the "pause
+idle sessions" question skips it.
+
 ## 6. Workspaces
 
 One BrowserWindow per workspace (`SessionManager.windows` map), keyed by a

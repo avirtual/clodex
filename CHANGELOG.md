@@ -16,6 +16,7 @@ blocks a release.
 - Docs: the how-to page covers deleting a team, turning the Assistant on and off, putting a seat back on an earlier conversation, and a seat's memories and reminders.
 - Headless nodes: `--stop` answers "stopped" only after the node's process has ended; before, it could answer a moment earlier.
 - Headless nodes: a node started with `--background` that is stopped while it is still starting is reported as a failed start, not as started.
+- Docs: 11 statements about teams and tickets that disagreed with the code are corrected (README.md, docs/teams.md, docs/sessions.md, plugins/tickets-viewer/README.md, renderer/index.html).
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
