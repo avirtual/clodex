@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Sandboxes: a sandbox can now be deleted from its row in the peer list (right-click the row, also when it is paused or stopped). Before, Delete was only inside Window ▸ Manage Clodex Sandboxes…, and a paused row offered nothing but Resume.
 
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
@@ -20,6 +19,7 @@ blocks a release.
 - Codex stream seats: a server request the app does not support now gets an error reply at once. Before, it got no answer and the turn waited until someone interrupted it.
 - Codex and Muse stream seats: a failed turn (an unknown model, a usage limit) now shows its reason as a failed turn. Before, the seat went idle as if the turn had finished.
 - Web: on a node with no page open, `[agent:file view]` no longer tells the agent that `[agent:file open]` still works. It says that no page is open to show the file in.
+- Sandboxes: a sandbox can now be deleted from its row in the peer list (right-click the row, also when it is paused or stopped). Before, Delete was only inside Window ▸ Manage Clodex Sandboxes…, and a paused row offered nothing but Resume.
 
 ## 5.286.0 — 2026-12-25
 
