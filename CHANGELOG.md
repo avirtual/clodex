@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Tests: the hook watchdog test that samples a real process tree is listed as a known slow test, so a merge test on a busy machine no longer fails on that test's time alone. A full run no longer reports a skip-list entry as stale when the tests it names ran. The container image build leaves out ticket checkouts kept inside the repo (`.clodex-wt/`).
 
 ## Unreleased
 - Web: `clodexctl web` opens the node's page at `/?via=tunnel`, so links to the node's own loopback are refused with a reason instead of opening a tab that cannot load (add `&wirescope=PORT` after forwarding that port). A forward you made yourself on a port other than the node's own no longer counts as a browser on the node for the peer arrow.
@@ -23,6 +22,7 @@ blocks a release.
 - clodexctl: an empty or blank `--image` (an unset variable in a script) is refused on `deploy --docker`, `deploy --fargate` and `upgrade node`, as is `--tag` on `deploy --docker` and `upgrade node`, and `--param ImageUri=` on `deploy --fargate` and `upgrade node`. Before, an empty value on `--docker` or `upgrade --tag` quietly deployed the default image.
 - Installer: a service PATH entry whose `node` is a link to the user-local Node no longer stops the install, the stop no longer announces an install first, and a downloaded Node that fails with a blank first line of error text now shows that text.
 - **Installer**: a run that stops before downloading a node no longer says first that it is installing one. When the stop comes after the install (`service-path-prefers-another-node`), the log names the node the service's PATH finds and what to do about it. The line for a downloaded node that does not start skips the `#` marks of the node's own error banner and shows the error.
+- Tests: the hook watchdog test that samples a real process tree is listed as a known slow test, so a merge test on a busy machine no longer fails on that test's time alone. A full run no longer reports a skip-list entry as stale when the tests it names ran. The container image build leaves out ticket checkouts kept inside the repo (`.clodex-wt/`).
 ## 5.288.0 — 2026-12-25
 - Assistant: on its activity, conversation and members pages a time from another day now shows its date (`21 Dec 21:33`), and its year when it is from another year. Until now every row showed hours and minutes only, so a four-day-old failure read as today's.
 - clodexctl: `upgrade node` now refuses to move a node to this clodexctl's own version when the node runs a newer one (name the version with `--tag`, or pass `--force`), and warns when a named target is older. A `--tag` upgrade of a Helm release pinned by digest now clears the digest, and the upgrade fails when the node does not report the target version afterwards. Before, an older clodexctl silently downgraded a newer node, and a digest-pinned release reported success while the old image kept running.
