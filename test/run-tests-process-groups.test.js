@@ -1,0 +1,163 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { until } = require('./lib/poll');
+const { killPid } = require('./lib/kill-pid');
+
+const ROOT = path.join(__dirname, '..');
+const WRAPPER = path.join(ROOT, 'scripts', 'clodex-run-tests.js');
+const RUNNER = path.join(ROOT, 'scripts', 'run-tests.js');
+const GONE_MS = 5000;
+
+const HANG = [
+  "'use strict';",
+  "const { spawn } = require('child_process');",
+  "const fs = require('fs');",
+  "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });",
+  'fs.writeFileSync(process.env.PIDS_FILE, JSON.stringify({ child: process.pid, grand: g.pid }));',
+  "if (process.env.CHILD_EXITS === '1') { console.log('TOTALS: 1 pass, 0 fail, 1 tests'); process.exit(0); }",
+  'setInterval(() => {}, 1000);',
+].join('\n');
+
+const PARENT = [
+  "'use strict';",
+  "const { spawn } = require('child_process');",
+  "const fs = require('fs');",
+  "const [, , pidFile, bin, ...args] = process.argv;",
+  "const err = process.env.CHILD_ERR ? fs.openSync(process.env.CHILD_ERR, 'w') : 'ignore';",
+  "const c = spawn(bin, args, { stdio: ['ignore', 'ignore', err], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: process.env.DETACH === '1' });",
+  'fs.writeFileSync(pidFile, String(c.pid));',
+  'setInterval(() => {}, 1000);',
+].join('\n');
+
+function alive(pid) {
+  try { killPid(pid, 0); return true; } catch { return false; }
+}
+
+function cleanEnv(extra) {
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...extra };
+  for (const k of Object.keys(env)) {
+    if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC' || k === 'CLODEX_NODE' || k === 'NODE_TEST_CONTEXT') delete env[k];
+  }
+  return env;
+}
+
+function mkBox() {
+  const root = fs.realpathSync(mkTmpRoot('rt-groups-'));
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), HANG);
+  fs.writeFileSync(path.join(root, 'hang.js'), HANG);
+  fs.writeFileSync(path.join(root, 'parent.js'), PARENT);
+  const pidsFile = path.join(root, 'pids.json');
+  const pids = async () => {
+    assert.ok(await until(() => fs.existsSync(pidsFile), GONE_MS), 'ENTER: the stand-in child started and wrote its pids');
+    const got = JSON.parse(fs.readFileSync(pidsFile, 'utf8'));
+    assert.ok(alive(got.child) && alive(got.grand), 'ENTER: the stand-in child and its grandchild are both alive');
+    return got;
+  };
+  return { root, pidsFile, pids, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+const allGone = (list) => until(() => list.every((pid) => !alive(pid)), GONE_MS);
+
+const exited = (child) => new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
+
+function startWrapper(box, extra = {}) {
+  const child = spawn(process.execPath, [WRAPPER], {
+    cwd: box.root,
+    env: cleanEnv({ HOME: box.root, CLODEX_HOME: path.join(box.root, '.clodex'), PIDS_FILE: box.pidsFile, ...extra }),
+    stdio: ['pipe', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (d) => { stderr += d; });
+  child.stdin.end('{"scope":"full"}');
+  return { child, stderr: () => stderr };
+}
+
+for (const sig of ['SIGTERM', 'SIGHUP']) {
+  test(`wrapper: ${sig} to clodex-run-tests ends its runner and the runner's grandchild`, async () => {
+    const box = mkBox();
+    try {
+      const w = startWrapper(box);
+      const { child, grand } = await box.pids();
+      killPid(w.child.pid, sig);
+      assert.ok(await allGone([child, grand]), `the runner (${child}) and its grandchild (${grand}) must both be gone within ${GONE_MS}ms of ${sig}`);
+      const end = await exited(w.child);
+      assert.ok(end.code !== 0, `the wrapper did not report success: ${JSON.stringify(end)}`);
+    } finally { box.done(); }
+  });
+}
+
+test('wrapper: a runner that exits on its own leaves no grandchild behind once the wrapper has exited', async () => {
+  const box = mkBox();
+  try {
+    const w = startWrapper(box, { CHILD_EXITS: '1' });
+    const end = await exited(w.child);
+    assert.strictEqual(end.code, 0, `ENTER: the wrapper digested the stand-in's green TOTALS: ${w.stderr()}`);
+    const { grand } = JSON.parse(fs.readFileSync(box.pidsFile, 'utf8'));
+    assert.ok(await allGone([grand]), `the grandchild (${grand}) must be gone within ${GONE_MS}ms of the wrapper's exit`);
+  } finally { box.done(); }
+});
+
+test('supervisor: SIGTERM to run-tests --supervise-run ends node --test and its file child', async () => {
+  const box = mkBox();
+  try {
+    const sup = spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
+      cwd: box.root, stdio: 'ignore', env: cleanEnv({ PIDS_FILE: box.pidsFile }),
+    });
+    const { child, grand } = await box.pids();
+    killPid(sup.pid, 'SIGTERM');
+    assert.ok(await allGone([child, grand]), `node --test (${child}) and its file child (${grand}) must both be gone within ${GONE_MS}ms`);
+    const end = await exited(sup);
+    assert.strictEqual(end.signal, 'SIGTERM', 'the supervisor ends by the signal it was given, as its parent expects');
+  } finally { box.done(); }
+});
+
+test('supervisor: when its parent is SIGKILLed the supervisor ends its tree and exits', async () => {
+  const box = mkBox();
+  const supPidFile = path.join(box.root, 'sup.pid');
+  try {
+    const parent = spawn(process.execPath, [path.join(box.root, 'parent.js'), supPidFile, process.execPath, RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
+      cwd: box.root, stdio: 'ignore', env: cleanEnv({ PIDS_FILE: box.pidsFile }),
+    });
+    const { child, grand } = await box.pids();
+    const sup = Number(fs.readFileSync(supPidFile, 'utf8'));
+    assert.ok(alive(sup), 'ENTER: the supervisor is alive under the stand-in parent');
+    killPid(parent.pid, 'SIGKILL');
+    assert.ok(await allGone([sup, child, grand]), `the supervisor (${sup}), node --test (${child}) and its file child (${grand}) must all be gone within ${GONE_MS}ms`);
+  } finally { box.done(); }
+});
+
+test('lock waiter: a run queued for the suite lock leaves the queue and exits non-zero when its parent pid changes', async () => {
+  const box = mkBox();
+  const runnerPidFile = path.join(box.root, 'runner.pid');
+  const errFile = path.join(box.root, 'runner.err');
+  try {
+    for (const f of ['run-tests.js', 'test-escapes.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(box.root, 'scripts', f));
+    fs.writeFileSync(path.join(box.root, 'stub.test.js'), "require('node:test').test('stub', () => {});\n");
+    const lock = path.join(box.root, '.test-digest.lock');
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
+    const parent = spawn(process.execPath, [path.join(box.root, 'parent.js'), runnerPidFile, process.execPath, path.join(box.root, 'scripts', 'run-tests.js')], {
+      cwd: box.root, stdio: 'ignore',
+      env: cleanEnv({ DETACH: '1', CHILD_ERR: errFile, CLODEX_TEST_LOCK_WAIT_MS: '600000', CLODEX_TEST_LOCK_NOTE_FD: '2' }),
+    });
+    const queue = `${lock}.queue`;
+    assert.ok(await until(() => fs.existsSync(queue) && fs.readdirSync(queue).length > 0, GONE_MS), 'ENTER: the runner joined the suite queue behind the held lock');
+    const runner = Number(fs.readFileSync(runnerPidFile, 'utf8'));
+    assert.ok(alive(runner), 'ENTER: the queued runner is alive');
+    killPid(parent.pid, 'SIGKILL');
+    assert.ok(await allGone([runner]), `the queued runner (${runner}) must be gone within ${GONE_MS}ms of its parent's death`);
+    assert.strictEqual(fs.readFileSync(path.join(lock, 'pid'), 'utf8'), String(process.pid), 'the lock was never taken');
+    assert.ok(!fs.existsSync(queue), 'the runner left the queue');
+    const err = fs.readFileSync(errFile, 'utf8');
+    assert.match(err, /^run-tests: the process that started this run is gone \(its parent pid changed\); left the suite queue without taking the lock$/m,
+      'the runner refused through die(), which exits 1, rather than taking the lock or waiting on');
+    assert.ok(!/TOTALS:/.test(err), 'and ran nothing');
+  } finally { box.done(); }
+});

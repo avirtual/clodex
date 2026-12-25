@@ -495,7 +495,7 @@ test('spawned: answers on stdout with protocol only and exits 0 on stdin end wit
   const seat = await fakeSeat(() => 'hang');
   try {
     const child = spawn(process.execPath, [SERVER], {
-      env: { ...process.env, CLODEX_INTENT_SOCK: seat.sockPath, CLODEX_INTENT_CRED: CRED },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_INTENT_SOCK: seat.sockPath, CLODEX_INTENT_CRED: CRED },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '';
@@ -520,7 +520,7 @@ test('spawned: answers on stdout with protocol only and exits 0 on stdin end wit
 test('spawned: a catalog rev change reaches stdout as list_changed within the real poll', { timeout: 10000 }, async () => {
   const seat = await fakeSeat(() => ({ ok: true, status: 'ok', reply: 'done' }));
   const child = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, CLODEX_INTENT_SOCK: seat.sockPath, CLODEX_INTENT_CRED: CRED },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_INTENT_SOCK: seat.sockPath, CLODEX_INTENT_CRED: CRED },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const bound = setTimeout(() => child.kill(), 8000);

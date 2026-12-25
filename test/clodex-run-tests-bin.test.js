@@ -46,6 +46,8 @@ function writeStub(root, { body, exit }) {
     '  noteFd: process.env.CLODEX_TEST_LOCK_NOTE_FD || null,',
     '  advisory: process.env.CLODEX_TEST_SLOW_ADVISORY || null,',
     '  reexec: process.env.CLODEX_RUN_TESTS_REEXEC || null,',
+    '  asNode: process.env.ELECTRON_RUN_AS_NODE || null,',
+    '  shim: process.env.CRT_SHIM || null,',
     '  cwd: process.cwd(),',
     '}));',
     body,
@@ -76,6 +78,7 @@ function namedKeep(digest, home) {
 async function run(root, payload, { home = path.join(root, 'home'), env = {}, seat = null } = {}) {
   const base = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   delete base.CLODEX_RUN_TESTS_REEXEC;
+  delete base.CLODEX_NODE;
   delete base.CLODEX_TEST_SLOW_ADVISORY;
   delete base.CLODEX_SEAT;
   if (seat !== null) base.CLODEX_SEAT = seat;
@@ -83,7 +86,7 @@ async function run(root, payload, { home = path.join(root, 'home'), env = {}, se
     cwd: root,
     input: payload,
     timeout: 60000,
-    env: { ...base, ...env },
+    env: { ELECTRON_RUN_AS_NODE: '1', ...base, ...env },
   });
   const lines = String(res.stderr || '').split('\n').filter((l) => l.trim());
   const dir = path.join(home, '.clodex', 'test-failures');
@@ -120,7 +123,7 @@ function keptIndices(kept, re) {
 // up exactly what they exist to pin: a line that lost its counts, its tree
 // marker or its failing names would still pass.
 const WALL = '<WALL>';
-const WALL_RE = '\\d+m \\d{2}s';
+const WALL_RE = '\\d+m \\d{2}s, node';
 
 function assertDigest(actual, expected, message) {
   const pattern = expected
@@ -155,6 +158,28 @@ test('a green run: the digest counts, exit 0, and --reporter=dot reached the run
     assert.ok(rec, 'the stub must have run');
     assert.deepStrictEqual(rec.argv, ['--reporter=dot'],
       'the dot reporter is what keeps the runner\'s output bounded; a default reporter is a different run');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}));
+
+test('runtime: the runner starts on the host\'s CLODEX_NODE binary with ELECTRON_RUN_AS_NODE=1 set by the bin, and the digest names it', ahead(async () => {
+  const root = mkRoot();
+  try {
+    writeStub(root, { body: "console.log('TOTALS: 3 pass, 0 fail, 3 tests');", exit: 0 });
+    fs.mkdirSync(path.join(root, 'bin'));
+    const shim = path.join(root, 'bin', 'altnode');
+    fs.writeFileSync(shim, `#!/bin/sh\nCRT_SHIM="$0" exec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+    const r = await run(root, '{}', { env: { CLODEX_NODE: shim, ELECTRON_RUN_AS_NODE: 'true' } });
+    assert.match(r.digest, new RegExp(`^\\[${path.basename(root)}\\] 3/3 green \\(\\d+m \\d{2}s, altnode as node\\)$`),
+      'the digest names the binary the runner ran on, as node');
+    assert.strictEqual(r.code, 0);
+    const rec = stubRecord(root);
+    assert.ok(rec, 'ENTER: the stub ran');
+    assert.deepStrictEqual([rec.shim, rec.asNode], [shim, '1'],
+      'the runner was started through CLODEX_NODE, the binary the loop\'s own run uses on this host, with the flag the bin sets itself rather than the one it inherited');
+
+    const plain = await run(root, '{}', { env: { ELECTRON_RUN_AS_NODE: 'true' } });
+    assertDigest(plain.digest, `[${path.basename(root)}] 3/3 green (${WALL})`, 'without CLODEX_NODE the runtime is this node and the digest says so');
+    assert.deepStrictEqual([stubRecord(root).shim, stubRecord(root).asNode], [null, '1']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }));
 

@@ -56,7 +56,7 @@ function rig({ rows, holds = [], worktree = false }) {
   const script = (filter) => cp.spawnSync(process.execPath, [SCRIPT], {
     timeout: 30000, killSignal: 'SIGKILL',
     input: JSON.stringify({ action: 'tickets', agent: 'lead', filter }), encoding: 'utf8',
-    env: { ...process.env, CLODEX_HOME: home, CLODEX_TEAM: 'proj', CLODEX_TEAM_ROOT: '', CLODEX_SEAT: 'lead' },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: home, CLODEX_TEAM: 'proj', CLODEX_TEAM_ROOT: '', CLODEX_SEAT: 'lead' },
   }).stderr.trimEnd();
   return {
     holdsDir: path.join(git, 'clodex', 'merge-holds'),

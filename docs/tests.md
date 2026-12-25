@@ -97,6 +97,25 @@ counts only go down. It also requires a `process.execPath` child with its own
 `process.execPath` is the app unless `ELECTRON_RUN_AS_NODE` is set: two
 `node-secrets.test.js` children built without it never exited, and an untimed
 `spawnSync` held the whole suite for 20 minutes.
+`test/execpath-env-as-node.test.js` goes further for an `env` object written in
+the call itself, in `test/` or `cli/test/`: it must name `ELECTRON_RUN_AS_NODE`,
+whatever else it spreads. A seat's own `clodex-run-tests` run starts
+`scripts/run-tests.js` on the same binary the merge test uses (`CLODEX_NODE`,
+the host app's own executable, with the flag; plain `node` under a headless
+host) and the digest names that runtime after the wall time, as in
+`3/3 green (0m 04s, Clodex as node)`, so a test cannot pass for the hand under
+PATH node and hang the merge under Electron
+(`test/ticket-loop-verify-suite-runner.test.js` compares the two spawns,
+`test/clodex-run-tests-bin.test.js` the binary chosen).
+
+The wrapper puts the runner in its own process group and ends that group on
+SIGTERM, SIGINT or SIGHUP and at its own exit; the runner's supervisor
+(`superviseRun`) ends `node --test` and the file children on the same signals
+and when its parent pid changes; a run waiting for the suite lock leaves the
+queue and exits 1 when its parent pid changes
+(`test/run-tests-process-groups.test.js`). A SIGKILL to the wrapper is the
+one case nothing forwards: a runner mid-run then finishes on its own 20-minute
+limit.
 
 ## A slow test is timed on its own before it fails
 

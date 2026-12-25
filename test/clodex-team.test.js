@@ -64,7 +64,7 @@ function mkRoster(home, team, seats) {
 function launch(home, payload, team = '', seat = (payload && payload.agent) || '') {
   return new Promise((resolve) => {
     const ch = cp.spawn(process.execPath, [SCRIPT], {
-      env: { ...process.env, CLODEX_HOME: home, CLODEX_TEAM: team, CLODEX_TEAM_ROOT: '', CLODEX_SEAT: seat },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: home, CLODEX_TEAM: team, CLODEX_TEAM_ROOT: '', CLODEX_SEAT: seat },
       stdio: ['pipe', 'ignore', 'pipe'],
     });
     let err = '';

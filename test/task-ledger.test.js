@@ -25,7 +25,7 @@ function run(args = [], clodexHome = HOME) {
   return execFileSync(process.execPath, [SCRIPT, '--dir', TRANSCRIPTS, ...args], {
     timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
-    env: { ...process.env, CLODEX_HOME: clodexHome },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: clodexHome },
   });
 }
 
@@ -174,7 +174,7 @@ test('task-ledger: a flag is not a valid operand for a value-taking flag', () =>
     try {
       execFileSync(process.execPath, [SCRIPT, ...args], {
         timeout: 30000, killSignal: 'SIGKILL',
-        encoding: 'utf8', stdio: 'pipe', env: { ...process.env, CLODEX_HOME: HOME },
+        encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: HOME },
       });
     } catch (e) { err = e; }
     assert.ok(err, `${args.join(' ')} should have exited nonzero`);

@@ -32,7 +32,7 @@ function run(files, args = [], extra = {}) {
   for (const k of Object.keys(env)) if (/^CLODEX_(TEST|SUITE)_/.test(k)) delete env[k];
   delete env.NODE_TEST_CONTEXT;
   const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), ...args],
-    { encoding: 'utf8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env: { ...env, ...extra } });
+    { encoding: 'utf8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env: { ...env, ELECTRON_RUN_AS_NODE: '1', ...extra } });
   const totalsLines = r.stdout.split('\n').filter((l) => /^TOTALS: /.test(l));
   assert.ok(totalsLines.length, `ENTER: the run printed its totals\n${r.stdout.slice(-600)}${r.stderr.slice(-600)}`);
   const totals = /^TOTALS: (\d+) pass, (\d+) fail, (\d+) tests$/.exec(totalsLines[totalsLines.length - 1]);
