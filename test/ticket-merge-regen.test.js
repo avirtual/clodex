@@ -82,3 +82,16 @@ test('t3172: a batch whose second merge was rebuilt records regenerated on that 
   assert.doesNotMatch(c.noteOf('t1')[0], /regen-paths/);
   assert.match(c.noteOf('t2')[0], /web-dist\/index\.html \(rebuilt by npm run build:web\) conflicted with a change another ticket merged first; the file\(s\) are on the team's regen-paths, so the loop rebuilt them in the would-be merge and the suite ran on the result\./);
 }));
+
+test('t3172: a single candidate that was rebuilt records regenerated on its ticket and its MERGED notice names the file and its script', ahead(async () => {
+  const c = pair(['green'], { batch: null });
+  const orig = c.f.deps.gitWorktree.buildMergeCandidate;
+  c.f.deps.gitWorktree.buildMergeCandidate = async (o) => {
+    const r = await orig(o);
+    if (r.ok) r.regenerated = REBUILT;
+    return r;
+  };
+  await c.go();
+  assert.deepStrictEqual([c.asked.length, c.row('t1').mergeCandidate.merged, c.row('t2').mergeCandidate.merged], [2, { regenerated: REBUILT }, { regenerated: REBUILT }]);
+  for (const id of ['t1', 't2']) assert.match(c.noteOf(id)[0], /web-dist\/index\.html \(rebuilt by npm run build:web\) conflicted with a change another ticket merged first/);
+}));
