@@ -43,6 +43,28 @@ function bearerOf(req) {
   return m ? m[1] : null;
 }
 
+const PHONE_SESSIONS_FILE = 'phone-sessions.json';
+const PHONE_SESSIONS_MAX = 50;
+const PHONE_SESSION_COOKIE = 'clodex_remote_session_';
+const sessionMac = (token, id) => crypto.createHmac('sha256', String(token)).update(String(id), 'utf8').digest('hex');
+
+function phoneSessionCookieOf(req, port) {
+  const cookie = (req.headers && req.headers['cookie']) || '';
+  const re = new RegExp(`(?:^|;\\s*)${PHONE_SESSION_COOKIE}${port}=([^;]+)`);
+  const m = re.exec(cookie);
+  return m ? m[1] : null;
+}
+
+function hashListHas(list, hex) {
+  const probe = Buffer.from(hex, 'utf8');
+  let hit = false;
+  for (const h of list) {
+    const b = Buffer.from(String(h), 'utf8');
+    if (b.length === probe.length && crypto.timingSafeEqual(b, probe)) hit = true;
+  }
+  return hit;
+}
+
 function peerForm(req, provided) {
   let q = null;
   try { q = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch { q = null; }
@@ -324,8 +346,10 @@ class RemoteServer {
                 getAssistant,
                 opEvents, opEventsPingMs,
                 startedAt, packaged,
-                suiteRunner, suiteRunnerError, suiteDesk, suiteToken, token, insecure }) {
+                suiteRunner, suiteRunnerError, suiteDesk, suiteToken, token, insecure, clodexHome }) {
     this._port = port;
+    this._phoneSessionsFile = clodexHome ? path.join(clodexHome, PHONE_SESSIONS_FILE) : null;
+    this._phoneSessions = null;
     this._host = host || '127.0.0.1';
     this._basePath = resolveRemoteBasePath(basePath, warn);
     this._warn = typeof warn === 'function' ? warn : null;
@@ -453,6 +477,8 @@ class RemoteServer {
     this._resizePending = new Map(); // name -> { cols, rows, timer }
     this._resizeLast = new Map();    // name -> 'colsxrows' last flushed
     this._gate = makeTokenGate(token);
+    this._phoneMac = this._gate.configured ? (id) => sessionMac(token, id) : null;
+    this._phoneWarn = typeof warn === 'function' ? warn : () => {};
     this._suiteGate = makeTokenGate(suiteToken);
     this._suiteRunner = suiteRunner || null;
     this._suiteRunnerError = typeof suiteRunnerError === 'function' ? suiteRunnerError : () => null;
@@ -979,12 +1005,16 @@ class RemoteServer {
         req.suiteScoped = true;
         return true;
       }
+      if (provided == null && this._phoneSessionSignedIn(req)) {
+        req.opPeer = false;
+        return true;
+      }
       return this._unauthorized(res);
     }
     // Bookmark path: a valid ?token= seeds an HttpOnly cookie so the viewer's
     // later XHR + EventSource authenticate without page JS ever touching the
     // token (EventSource can't set headers — the cookie is the mechanism).
-    if (this._gate.configured) this._maybeSetTokenCookie(req, res);
+    if (this._gate.configured) this._maybeSetSessionCookie(req, res);
     req.opPeer = peerForm(req, provided);
     return true;
   }
@@ -999,13 +1029,62 @@ class RemoteServer {
     return false;
   }
 
-  _maybeSetTokenCookie(req, res) {
+  _maybeSetSessionCookie(req, res) {
     let q = null;
     try { q = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch { /* keep null */ }
     if (!q) return;
     const proto = String((req.headers && req.headers['x-forwarded-proto']) || '');
     const secure = /https/i.test(proto) ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `clodex_remote_token=${encodeURIComponent(q)}; HttpOnly; SameSite=Strict; Path=/${secure}`);
+    const cookies = [];
+    if (!this._phoneSessionSignedIn(req)) {
+      const id = crypto.randomBytes(32).toString('hex');
+      this._phoneSessionAdd(this._phoneMac(id));
+      cookies.push(`${PHONE_SESSION_COOKIE}${this._port}=${id}; HttpOnly; SameSite=Strict; Path=/${secure}`);
+    }
+    if (/(?:^|;\s*)clodex_remote_token=/.test((req.headers && req.headers['cookie']) || '')) {
+      cookies.push(`clodex_remote_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict${secure}`);
+    }
+    if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  }
+
+  _phoneSessionSignedIn(req) {
+    const id = phoneSessionCookieOf(req, this._port);
+    if (!id) return false;
+    return hashListHas(this._phoneSessionList(), this._phoneMac(id));
+  }
+
+  _phoneSessionList() {
+    const file = this._phoneSessionsFile;
+    if (!file) return this._phoneSessions || (this._phoneSessions = []);
+    let stat = null;
+    try { stat = fs.statSync(file); } catch { stat = null; }
+    const stamp = stat ? `${stat.mtimeMs}:${stat.size}` : 'absent';
+    if (this._phoneSessions && this._phoneSessions.stamp === stamp) return this._phoneSessions.list;
+    let list = [];
+    if (stat) {
+      let rec = null;
+      try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
+      if (rec && Array.isArray(rec.sessions)) list = rec.sessions.filter((h) => typeof h === 'string');
+    }
+    this._phoneSessions = { stamp, list };
+    return list;
+  }
+
+  _phoneSessionAdd(mac) {
+    const list = this._phoneSessionList().concat(mac).slice(-PHONE_SESSIONS_MAX);
+    const file = this._phoneSessionsFile;
+    if (!file) { this._phoneSessions = list; return; }
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify({ sessions: list }), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+      this._phoneSessions = null;
+    } catch (e) {
+      this._phoneSessionsFile = null;
+      this._phoneSessions = list;
+      this._phoneWarn(`phone sessions: cannot write ${file} (${(e && e.code) || e}); sessions are kept in memory until restart`);
+    }
   }
 
   _liveSessions() {

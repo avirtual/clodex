@@ -896,6 +896,7 @@ function createRemoteWiring(deps) {
         warn: (m) => log.error('remote', m),
         token: remoteToken,
         insecure: remoteInsecure,
+        clodexHome: REGISTRY_DIR,
         suiteRunner: getSuiteRunner(),
         suiteRunnerError: () => suiteRunnerError,
         listTestjobs: suiteActivity,
