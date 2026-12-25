@@ -348,7 +348,7 @@ function connect() {
   try { ws = new WebSocket(wsUrl()); } catch { showBanner('Connection failed — retrying…'); scheduleReconnect(); return; }
   ws.onopen = () => {
     socketOpen = true;
-    frameSend({ t: 'hello', token: TOKEN, workspaceId: WORKSPACE });
+    frameSend({ t: 'hello', token: TOKEN, workspaceId: WORKSPACE, ...(VIA_TUNNEL ? { viaTunnel: true } : {}) });
   };
   ws.onmessage = (ev) => onMessage(ev.data);
   ws.onclose = () => {

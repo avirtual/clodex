@@ -98,7 +98,7 @@ test('web: prints the browser URL prominently and holds until signal', async () 
   await new Promise((r) => setTimeout(r, 10));
   transport.die();
   const out = await p;
-  assert.match(out.stdout, /Clodex web GUI:\s+http:\/\/127\.0\.0\.1:8080/);
+  assert.match(out.stdout, /Clodex web GUI:\s+http:\/\/127\.0\.0\.1:8080\/\?via=tunnel\n/);
 });
 
 test('web: opens the tunnel to the wire+1 fallback (ctx without webPort) with the picked LOCAL', async () => {
@@ -119,7 +119,7 @@ test('web: --port pins the LOCAL end', async () => {
   transport.die();
   const out = await p;
   assert.strictEqual(transport.rec.openedWith.opts.localPort, 9090);
-  assert.match(out.stdout, /http:\/\/127\.0\.0\.1:9090/);
+  assert.match(out.stdout, /http:\/\/127\.0\.0\.1:9090\/\?via=tunnel\n/);
 });
 
 test('web: pops the browser by default on a TTY', async () => {
@@ -128,7 +128,7 @@ test('web: pops the browser by default on a TTY', async () => {
   await new Promise((r) => setTimeout(r, 10));
   transport.die();
   const out = await p;
-  assert.deepStrictEqual(out.browserSpawns, [{ cmd: 'open', args: ['http://127.0.0.1:8080'] }]);
+  assert.deepStrictEqual(out.browserSpawns, [{ cmd: 'open', args: ['http://127.0.0.1:8080/?via=tunnel'] }]);
 });
 
 test('web: --no-open suppresses the browser pop but still prints the URL', async () => {
@@ -138,7 +138,7 @@ test('web: --no-open suppresses the browser pop but still prints the URL', async
   transport.die();
   const out = await p;
   assert.strictEqual(out.browserSpawns.length, 0);
-  assert.match(out.stdout, /http:\/\/127\.0\.0\.1:8080/);
+  assert.match(out.stdout, /http:\/\/127\.0\.0\.1:8080\/\?via=tunnel\n/);
 });
 
 test('web: a non-TTY stdout suppresses the browser pop (scripts) but prints the URL', async () => {
@@ -148,7 +148,7 @@ test('web: a non-TTY stdout suppresses the browser pop (scripts) but prints the 
   transport.die();
   const out = await p;
   assert.strictEqual(out.browserSpawns.length, 0);
-  assert.match(out.stdout, /http:\/\/127\.0\.0\.1:8080/);
+  assert.match(out.stdout, /http:\/\/127\.0\.0\.1:8080\/\?via=tunnel\n/);
 });
 
 test('web: a url (direct) context has no tunnel → usage error', async () => {

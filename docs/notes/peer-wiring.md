@@ -52,3 +52,10 @@ than from `TunnelManager.urlFor` two lines below.
 The `webHost` check runs ahead of the `destinationOf` check (t923), so a url peer
 whose hello reports no web frontend is told that, rather than being told
 something about transports.
+
+## webAnnounced
+
+The url already announced by `firstUp`, which fires once per tunnel, after its
+readiness probe. A page that asks later is served from this. The supervisor does
+not probe a respawned forward again, so a page that asked during the respawn is
+served on the next `up` and its tab may load before the port accepts.

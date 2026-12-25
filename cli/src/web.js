@@ -2,7 +2,7 @@
 // A dedicated, friendly wrapper over the SAME foreground-tunnel machinery
 // port-forward uses (T42): it opens a tunnel to the node's web-GUI port
 // (ctx.webPort saved by a part-2 deploy, else wire-port+1), binds a local port,
-// prints http://127.0.0.1:PORT prominently, and best-effort pops your browser.
+// prints http://127.0.0.1:PORT/?via=tunnel prominently, and best-effort pops your browser.
 //
 // It does NOT duplicate the tunnel/hold logic — it calls portForward() with a
 // `LOCAL:web` spec (reusing its `web` sugar + foreground hold + signal handling)
@@ -84,7 +84,7 @@ async function web({ flags, args, printer, io = {} }) {
   const wantOpen = !flags['no-open'] && isTTY;
 
   const onBound = ({ bound }) => {
-    const url = `http://127.0.0.1:${bound}`;
+    const url = `http://127.0.0.1:${bound}/?via=tunnel`;
     printer.line('');
     printer.line(`  Clodex web GUI:  ${url}`);
     printer.line('');

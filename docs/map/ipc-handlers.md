@@ -350,7 +350,7 @@
 | `handle:peer:list` | every peer connection's status with its ssh and web tunnel status | none | getPeerManager, getTunnelManager, getWebTunnelManager | web-tunnel.test.js |
 | `handle:peer:importPreview` | peer candidates from the contexts file, with the token-bearing peer field stripped | none (reads contexts file) | peer-import.loadContexts, peer-import.collectCandidates | unpinned |
 | `handle:peer:importApply` | adds the chosen candidates to the peers list, reporting imported vs rejected | ui-settings peers | peer-import.applyCandidates, syncPeerManager | unpinned |
-| `handle:peer:openWeb` | opens a peer's web UI through its tunnel | web tunnel | openPeerWeb | unpinned |
+| `handle:peer:openWeb` | opens a peer's web UI, through its tunnel or directly for a url peer; a web page not on the node is refused what only the node's loopback reaches | web tunnel, ui-settings peerWebOpen | openPeerWeb | peer-web-browser-open.test.js |
 | `handle:peer:closeWeb` | closes a peer's web UI tunnel | web tunnel | closePeerWeb | unpinned |
 | `handle:peer:attach` | attaches a far seat and remembers the attachment | ui-settings peerAttached | conn.attach | unpinned |
 | `handle:peer:detach` | detaches a far seat and forgets its attach and control records | ui-settings peerAttached, peerControlled | conn.detach, forgetPeerAttached, forgetPeerControlled | unpinned |

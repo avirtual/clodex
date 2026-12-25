@@ -14,6 +14,7 @@
 // destructure) are all defined at the call site and value-inject byte-identical.
 
 const { directWebUrl } = require('./peer-web-url');
+const { isLoopbackHost } = require('./auth-token');
 const { shownLabel } = require('./url-credentials');
 const { wireEntry, runGrant, sanitizeBoxOffer, engineSlots } = require('./box-offer');
 const { setNotifying } = require('./offer-directory');
@@ -330,6 +331,35 @@ function createPeerWiring(deps) {
   // from the peer's hello, not something the supervisor could know.
   const webPopAllowed = new Set();
 
+  const webViewers = new Map();
+  const webAnnounced = new Map();
+
+  function dropPeerViewer(key, viewer) {
+    const waiting = webViewers.get(key);
+    if (!waiting || !waiting.delete(viewer)) return false;
+    if (!waiting.size) webViewers.delete(key);
+    return true;
+  }
+
+  function forgetPeerViewers(key) {
+    webViewers.delete(key);
+    webAnnounced.delete(key);
+  }
+
+  function sendPeerPage(key, url, viewer) {
+    let sent = false;
+    try { sent = viewer.open(url) === true; } catch (e) { log.error('peer', `web view open failed: ${e.message}`); }
+    log.info('peer', `web view for ${key} ${sent ? 'sent to the browser that asked' : 'not sent: the page that asked is gone'}`);
+    return sent;
+  }
+
+  function servePeerViewers(key, url) {
+    const waiting = webViewers.get(key);
+    if (!waiting) return;
+    webViewers.delete(key);
+    for (const viewer of waiting) sendPeerPage(key, pageUrl(url, wirescopeLocalPort(key)), viewer);
+  }
+
   // ---- The companion wirescope forward (t443) --------------------------------
   // A SECOND forward, to the box's own wirescope, raised with the web view and
   // torn down with it. It exists so the dashboard links inside that page resolve:
@@ -478,7 +508,7 @@ function createPeerWiring(deps) {
         // and both ports are pinned, so the operator's tab recovers by itself —
         // tearing the companion down on a wifi blip would cost the dashboard
         // link permanently, since only a fresh ↗ click re-raises it.
-        if (status && (status.state === 'gave-up' || status.state === 'closed')) closePeerWirescope(id);
+        if (status && (status.state === 'gave-up' || status.state === 'closed')) { closePeerWirescope(id); forgetPeerViewers(String(id)); }
         // firstUp rides ONE emit, on the once-per-tunnel first success — so the
         // window opens once and a respawn after a wifi blip does not pop a
         // second window (the pinned port means the existing window just works).
@@ -500,12 +530,14 @@ function createPeerWiring(deps) {
             // was raised moments ago and may only just have picked its port.
             // Logged as the bare URL above: the param is plumbing, and the
             // operator's line should stay the address they can paste.
-            try { openPeerWindow(String(id), pageUrl(status.url, wirescopeLocalPort(id))); }
+            try { if (!webViewers.has(String(id))) openPeerWindow(String(id), pageUrl(status.url, wirescopeLocalPort(id))); }
             catch (e) { log.error('peer', `web view open failed: ${e.message}`); }
           } else {
             log.info('peer', `web view up for ${id} → ${status.url} (token required — not opened)`);
           }
+          webAnnounced.set(String(id), status.url);
         }
+        if (status && status.url && webAnnounced.get(String(id)) === status.url) servePeerViewers(String(id), status.url);
       },
     }));
     return getWebTunnelManager();
@@ -516,10 +548,10 @@ function createPeerWiring(deps) {
     const label = shownLabel(r && r.label) || key;
     const saved = (getUiSettings().get().peerWebOpen || {})[key];
     const bounds = saved && saved.bounds;
-    openRemoteWindow(`peer:${key}`, url, { title: `${label} — Clodex`, ...(bounds ? { bounds } : {}) });
+    return openRemoteWindow(`peer:${key}`, url, { title: `${label} — Clodex`, ...(bounds ? { bounds } : {}) });
   }
 
-  function openPeerWebDirect(key, rec, webHost, tokenGated) {
+  function openPeerWebDirect(key, rec, webHost, tokenGated, viewer) {
     const url = directWebUrl(rec.url, webHost.port);
     if (!url) {
       return {
@@ -527,15 +559,25 @@ function createPeerWiring(deps) {
         error: 'Clodex can neither tunnel to nor reach this peer\'s web UI — its transport configuration is incomplete',
       };
     }
+    let opened = false;
     if (!tokenGated) {
+      if (viewer && !viewer.onNode && isLoopbackHost(new URL(url).hostname.replace(/^\[|\]$/g, ''))) {
+        return { ok: false, opened: false, error: 'its address is on the node\'s own loopback, and this browser is not on the node' };
+      }
       rememberPeerWebOpen(key);
-      try { openPeerWindow(key, url, rec); } catch (e) { log.error('peer', `web view open failed: ${e.message}`); }
-      log.info('peer', `web view for ${key} opened directly at ${url} — no tunnel needed`);
+      if (viewer) {
+        opened = sendPeerPage(key, url, viewer);
+      } else {
+        try { opened = openPeerWindow(key, url, rec) !== false; } catch (e) { log.error('peer', `web view open failed: ${e.message}`); }
+      }
+      log.info('peer', opened
+        ? `web view for ${key} opened directly at ${url} — no tunnel needed`
+        : `web view for ${key} is at ${url} (not opened)`);
     } else {
       forgetPeerWebOpen(key);
       log.info('peer', `web view for ${key} is at ${url} (token required — not opened)`);
     }
-    return { ok: true, direct: true, url, tokenGated };
+    return { ok: true, direct: true, url, tokenGated, opened };
   }
 
   // Open the web view for one peer. Refuses rather than guesses on three
@@ -549,7 +591,7 @@ function createPeerWiring(deps) {
   // refused at while its WIRE tunnel dialled fine: any layer that rebuilds a
   // record from named fields silently drops what it doesn't name, so this passes
   // the record and lets the module that owns the kind table decide.
-  function openPeerWeb(id) {
+  function openPeerWeb(id, viewer = null) {
     const key = String(id);
     const rec = (getUiSettings().get().peers || []).find((p) => p && String(p.id) === key);
     if (!rec) return { ok: false, error: 'no such peer' };
@@ -564,10 +606,15 @@ function createPeerWiring(deps) {
     // kind from. Required lazily, like the managers below.
     const { destinationOf } = require('./web-tunnel');
     const dest = destinationOf(rec);
-    if (!dest) return openPeerWebDirect(key, rec, webHost, tokenGated);
+    if (!dest) return openPeerWebDirect(key, rec, webHost, tokenGated, viewer);
+    if (viewer && !viewer.onNode) {
+      return { ok: false, opened: false, error: 'it is reachable only through a tunnel that ends on the node, and this browser is not on the node' };
+    }
     // Decided BEFORE the tunnel starts, so the once-per-tunnel firstUp emit can
     // never race ahead of the decision and pop a 401 at the operator.
     if (tokenGated) { webPopAllowed.delete(key); forgetPeerWebOpen(key); } else { webPopAllowed.add(key); rememberPeerWebOpen(key); }
+    if (tokenGated) webViewers.delete(key);
+    else if (viewer) webViewers.set(key, (webViewers.get(key) || new Set()).add(viewer));
     // The companion forward, raised BEFORE the web one so its pinned port exists
     // when the pop composes the URL. Skipped for a token-gated box: no pop means
     // no URL is ever composed, so a forward for it would be one nothing can use
@@ -582,6 +629,7 @@ function createPeerWiring(deps) {
       });
     } catch (e) {
       closePeerWirescope(key);
+      dropPeerViewer(key, viewer);
       throw e;
     }
     // A refused web open leaves the companion raised with
@@ -589,14 +637,17 @@ function createPeerWiring(deps) {
     // still return here are all caught earlier in this function — but the
     // ordering is what creates the window, so it is closed where the ordering
     // lives rather than trusted to stay unreachable.
-    if (!res || res.ok === false) { closePeerWirescope(key); forgetPeerWebOpen(key); }
+    if (!res || res.ok === false) { closePeerWirescope(key); forgetPeerWebOpen(key); dropPeerViewer(key, viewer); }
+    const live = !!(res && res.ok !== false && res.url && webAnnounced.get(key) === res.url);
+    const opened = live && dropPeerViewer(key, viewer) && sendPeerPage(key, pageUrl(res.url, wirescopeLocalPort(key)), viewer);
     // tokenGated rides the result so the renderer can say "this box wants a
     // token" rather than implying a link is coming.
-    return { ...res, tokenGated };
+    return { ...res, tokenGated, opened };
   }
 
   function closePeerWeb(id) {
     webPopAllowed.delete(String(id));
+    forgetPeerViewers(String(id));
     forgetPeerWebOpen(String(id));
     // Subordinate to the web view in BOTH directions: the companion forward goes
     // when the view goes. Unconditionally, before the early return — a web

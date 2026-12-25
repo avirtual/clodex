@@ -531,6 +531,9 @@ in its own sandboxed Clodex window (`openRemoteWindow`, key `peer:<id>`), and
 closing that window closes the tunnel. An open window is recorded in
 ui-settings `peerWebOpen` with its last bounds, and reopens once per boot on
 the peer's first online `peer-state`; a quit does not count as closing it.
+Pressed on a node's web page, the same control sends the address to that page
+alone, which opens a tab. The tunnel ends on the node's loopback, so a page that
+is not on the node is refused and no forward starts.
 
 The companion exists because the page is served BY the box, so its dashboard
 links are built against the box's loopback wirescope. Unforwarded, the

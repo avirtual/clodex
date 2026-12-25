@@ -138,12 +138,16 @@ function initPeersUi({
     }
     if (res.status) peerWebTunnels.set(id, res.status);
     renderPeers();
+    if (res.opened) {
+      showToast(`Opened ${label}'s web UI at ${res.url}.`, { kind: 'peer-ui' });
+      return;
+    }
     if (res.direct) {
       showToast(
         res.tokenGated
           ? `${label}'s web UI is at ${res.url} — it needs a token, so open it with ?token=…`
-          : `Opened ${label}'s web UI at ${res.url}.`,
-        { kind: res.tokenGated ? 'warm' : 'peer-ui' },
+          : `${label}'s web UI is at ${res.url} — it could not be opened from here.`,
+        { kind: 'warm' },
       );
       return;
     }
