@@ -233,9 +233,12 @@ test('the peer credential reads op routes as the unscoped peer principal; the sa
     [{ team: 'a', verbs: every, teamId: null, gone: false }, { team: 'b', verbs: every, teamId: null, gone: false }],
     [], true,
   ]);
-  const cookie = (await req('/api/op/v1/hello', { headers: { cookie: `clodex_remote_token=${OP}` } })).json;
+  const seeded = await req(`/api/op/v1/hello?token=${OP}`);
+  const query = seeded.json;
+  const session = String(seeded.headers['set-cookie'][0]).split(';')[0];
+  const cookie = (await req('/api/op/v1/hello', { headers: { cookie: session } })).json;
   assert.deepStrictEqual([cookie.client, cookie.grants, Object.hasOwn(cookie, 'unscoped')], [null, null, false]);
-  const query = (await req(`/api/op/v1/hello?token=${OP}`)).json;
+  assert.strictEqual((await req('/api/op/v1/hello', { headers: { cookie: `clodex_remote_token=${OP}` } })).status, 401);
   assert.deepStrictEqual([query.client, Object.hasOwn(query, 'unscoped')], [null, false]);
   const suite = await req('/api/op/v1/teams/a/board', { headers: bearer(SUITE) });
   assert.deepStrictEqual([suite.status, suite.json], [403, { ok: false, error: 'this token is scoped to suite jobs' }]);
@@ -327,7 +330,7 @@ test('a ticket of another team is 404 under a granted team\'s path', async () =>
   assert.deepStrictEqual([r.status, r.json], [404, { ok: false, error: 'Ticket not found' }]);
 });
 
-test('with no operator token on loopback, a client token is still scoped and a revoked one is 401', async () => {
+test('with no operator token on loopback, a client token is still scoped, a revoked one is 401, and a cookie is not read as one', async () => {
   const open = new RemoteServer({
     port: 0, host: '127.0.0.1', pagePath: PAGE,
     getSessions: () => [], getTranscript: async () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
@@ -344,7 +347,7 @@ test('with no operator token on loopback, a client token is still scoped and a r
       (await req(`/api/op/v1/teams/a/board?token=${full.token}`)).status,
       (await req('/api/op/v1/teams/a/board', { headers: { cookie: `clodex_remote_token=${full.token}` } })).status,
       (await req('/api/op/v1/teams/b/board')).status,
-    ], [403, 403, 401, 401, 401, 200]);
+    ], [403, 403, 401, 401, 200, 200]);
     const hello = (await req('/api/op/v1/hello')).json;
     assert.deepStrictEqual([hello.client, hello.unscoped], [{ id: 'peer', label: 'peer link' }, true]);
   } finally {

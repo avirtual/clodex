@@ -114,3 +114,7 @@ After two merges the union and rehome notes of the result are those of both toge
 
 `trunk-moved` carries `head`: after a crash mid-publish it equals the candidate sha, which tells a landed fast-forward from a foreign commit.
 The sha is compared before git runs because `--ff-only` alone accepts a trunk moved to any commit the candidate contains.
+
+## releaseGoneRegistration
+
+A repo shared by the desktop and a team box is seen at different paths, so each side sees the other's live trees as gone; only the registration holding the wanted path or branch may be removed, never a repo-wide `worktree prune`.

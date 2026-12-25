@@ -111,11 +111,11 @@ function claimedRecordFault(m) {
   return claimedSenderFault(m.from, m.seat);
 }
 
+const CLAIM_PART_MAX_BYTES = 512 * 1024;
+const CLAIM_ENVELOPE_BYTES = 64;
+
 function originDir(root, origin) { return path.join(root, origin); }
 
-// A transient claim entry at ROOT level (sibling of the origin dirs), created by
-// claimOutbox (`.claiming.`). Skipped when listing origins so a mid-flight claim
-// can't masquerade as a real mailbox.
 function isClaimEntry(name) { return /\.claiming\./.test(name); }
 
 // Publish one message to `origin`'s mailbox. `seq` is a lexically-sortable,
@@ -169,47 +169,61 @@ function enqueueOutbox(root, origin, msg, seq) {
   return { ok: true, file: base };
 }
 
-// Atomically claim and read every message queued for `origin`, in arrival order.
+// Atomically claim and read the messages queued for `origin`, in arrival order.
 // [] when empty, the origin is bad, or another claimer won the race. At most once
-// and possibly zero: the claim dir is gone before this returns, so a crash or
+// and possibly zero: a returned message's file is already gone, so a crash or
 // dropped connection before the caller flushes the response loses the batch.
 function claimOutbox(root, origin, onSkip = null) {
   const skip = (file, reason) => { if (typeof onSkip === 'function') { try { onSkip(file, reason); } catch {} } };
   if (!validMailbox(origin)) return [];
   const dir = originDir(root, origin);
-  const claim = `${dir}.claiming.${process.pid}.${Date.now()}`;
+  let files;
   try {
-    fs.renameSync(dir, claim);
+    files = fs.readdirSync(dir);
   } catch (e) {
-    if (e && e.code === 'ENOENT') return []; // nothing queued, or lost the race
+    if (e && e.code === 'ENOENT') return [];
     throw e;
   }
-  let files = [];
-  try { files = fs.readdirSync(claim); } catch { /* vanished under us */ }
+  const take = (file) => {
+    try {
+      fs.unlinkSync(path.join(dir, file));
+      return true;
+    } catch (e) {
+      if (e && e.code !== 'ENOENT') skip(file, 'unremovable');
+      return false;
+    }
+  };
+  const drop = (file, reason) => { if (take(file)) skip(file, reason); };
   const out = [];
+  let bytes = CLAIM_ENVELOPE_BYTES;
   for (const f of files.filter((f) => f.endsWith('.json') && !f.startsWith('.')).sort()) {
     try {
-      const obj = JSON.parse(fs.readFileSync(path.join(claim, f), 'utf8'));
+      const obj = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
       const fault = outboxSigOk(root, obj) ? claimedRecordFault(obj) : 'missing or bad signature';
-      if (fault) skip(f, fault);
-      else {
-        out.push({
-          from: obj.from || '', to: obj.to, body: obj.body || '', urgent: !!obj.urgent, ts: obj.ts || 0,
-          // Carry the relay envelope fields back out (see enqueueOutbox) — only
-          // when present, so a direct DM's readback is unchanged and
-          // isRelayEnvelope still discriminates on finalTarget's presence.
-          ...(typeof obj.finalTarget === 'string' && obj.finalTarget ? { finalTarget: obj.finalTarget } : {}),
-          ...(Number.isInteger(obj.hops) ? { hops: obj.hops } : {}),
-          ...(Number.isInteger(obj.rv) ? { rv: obj.rv } : {}),
-          ...(typeof obj.ref === 'string' && obj.ref ? { ref: obj.ref } : {}),
-          ...(obj.task && typeof obj.task === 'object' ? { task: obj.task } : {}),
-          ...(obj.seat === true ? { seat: true } : {}),
-          ...(typeof obj.dmId === 'string' && obj.dmId ? { dmId: obj.dmId } : {}),
-        });
-      }
-    } catch { skip(f, 'unreadable'); }
+      if (fault) { drop(f, fault); continue; }
+      const entry = {
+        from: obj.from || '', to: obj.to, body: obj.body || '', urgent: !!obj.urgent, ts: obj.ts || 0,
+        // Carry the relay envelope fields back out (see enqueueOutbox) — only
+        // when present, so a direct DM's readback is unchanged and
+        // isRelayEnvelope still discriminates on finalTarget's presence.
+        ...(typeof obj.finalTarget === 'string' && obj.finalTarget ? { finalTarget: obj.finalTarget } : {}),
+        ...(Number.isInteger(obj.hops) ? { hops: obj.hops } : {}),
+        ...(Number.isInteger(obj.rv) ? { rv: obj.rv } : {}),
+        ...(typeof obj.ref === 'string' && obj.ref ? { ref: obj.ref } : {}),
+        ...(obj.task && typeof obj.task === 'object' ? { task: obj.task } : {}),
+        ...(obj.seat === true ? { seat: true } : {}),
+        ...(typeof obj.dmId === 'string' && obj.dmId ? { dmId: obj.dmId } : {}),
+      };
+      const size = Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (out.length && bytes + size > CLAIM_PART_MAX_BYTES) break;
+      if (!take(f)) continue;
+      bytes += size;
+      out.push(entry);
+    } catch (e) {
+      if (!e || e.code !== 'ENOENT') drop(f, 'unreadable');
+    }
   }
-  try { fs.rmSync(claim, { recursive: true, force: true }); } catch {}
+  try { fs.rmdirSync(dir); } catch {}
   return out;
 }
 

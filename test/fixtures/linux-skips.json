@@ -1,0 +1,258 @@
+[
+  {
+    "file": "test/electron-child-dispatch.test.js",
+    "name": "a valid child flag boots the binary straight into the script with electron handed in"
+  },
+  {
+    "file": "test/electron-child-dispatch.test.js",
+    "name": "a malformed child flag exits 2 with one stderr line and never boots Clodex"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on update-ref, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on symbolic-ref write, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on commit, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on checkout, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on merge, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on fetch, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on push, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on revert, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on add, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on status, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on diff, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on worktree add, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on commit, hooks behind include.path, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on commit, hooks behind a matching includeIf, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on commit, hooks in config.worktree, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on worktree add, hooks behind an includeIf only the new tree matches, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on worktree add, the same through a nested relative includeIf, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on update-ref, a hook with an empty name, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on update-ref, a hook section with no name, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the repo's own config does not run on update-ref, names with a line separator, a carriage return and dots, and does without the module"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook for the automatic gc that follows"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: merge, pull.twohead = resolve"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: merge, branch.<name>.mergeOptions = -s resolve"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: merge, merge.autoStash with a dirty file"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: merge --ff-only, merge.autoStash with a dirty file"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: pull, merge.autoStash with a dirty file"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: pull, pull.autoStash with a dirty file"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: merge, branch.<name>.mergeOptions = --autostash with a dirty file"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: pull, rebase.autoStash with a dirty file"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the operator's global config still runs, and one whose name the repo reuses does not"
+  },
+  {
+    "file": "test/git-safe-lookup-free.test.js",
+    "name": "no listed command, and no log or version read made without a lookup, fires any hook event even in raw git"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: SIGUSR1 opens no port and the process survives"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: SIGUSR1 opens the inspector when CLODEX_ALLOW_INSPECTOR=1, and children do not inherit it"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --inspect is refused"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: NODE_OPTIONS=--inspect is refused, or ignored by the packaged app"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --remote-debugging-port is refused before Chromium opens a port"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --remote-debugging-pipe is refused"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --remote-debugging-port works when CLODEX_ALLOW_INSPECTOR=1"
+  },
+  {
+    "file": "test/mcp-codex-env-probe.test.js",
+    "name": "codexMcpArgs against a real Codex stdio child: values reach the child, argv carries names only"
+  },
+  {
+    "file": "test/seat-import.test.js",
+    "name": "begin refuses a differently-cased path into Clodex data on a case-insensitive volume"
+  },
+  {
+    "file": "test/session-manager-muse.test.js",
+    "name": "t1105: two seats 2 s apart — the earlier seat kept writing after the later one spawned; each links its own file by creation time"
+  },
+  {
+    "file": "test/stores.test.js",
+    "name": "templates: a case-only rename keeps exactly one template, under the new casing"
+  },
+  {
+    "file": "test/suite-box-live.test.js",
+    "name": "suite box live: needs CLODEX_TEST_BOX_IMAGE naming a local image with node and git"
+  },
+  {
+    "file": "test/term-remote-shell.test.js",
+    "name": "zsh → /bin/sh (bash older than 4.4, as on macOS): refused by name with D;3, and nothing of the agent's typed"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "bash parses the whole install line"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "a far ksh answers D;2;nest=1 and installs no hooks"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "a far bash32 answers D;3;nest=1 and installs no hooks"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "a real far bash installs the hooks: the next command reports a tagged C and D;0"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "installing twice then running one command emits exactly ONE tagged C for it"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "a real shell under `all`: the report is queued, tagged, and revocable"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "a real shell under `asked`: the command runs, and nothing is disclosed"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "turning the firehose off bites a LIVE shell, with no reopen"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "a real shell under `off` has no marks, so the agent is refused"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "ENTER: plant() ages a root AFTER filling it, so the fixtures below are really as old as they claim"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "ENTER: the scratch parent satisfies the per-user-temp gate, or every case below is only testing a refusal"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a bare invocation removes nothing — dry-run is the default, not an option"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "--yes removes an aged child of the suite root and spares everything else"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "--older-than widens the age gate but never reaches a root younger than it"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a symlinked suite root is refused, not followed"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "no suite root means nothing to remove, not an error"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a root whose INNER directory blocks removal is still counted as a survivor"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a root that cannot be removed is reported, not fatal, and the rest of the batch still goes"
+  }
+]

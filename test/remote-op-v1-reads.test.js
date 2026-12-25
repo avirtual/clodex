@@ -40,7 +40,7 @@ function req(pathname, headers = {}) {
         seen.push(JSON.stringify(res.headers), data);
         let json = null;
         try { json = JSON.parse(data); } catch {}
-        resolve({ status: res.statusCode, json, body: data });
+        resolve({ status: res.statusCode, headers: res.headers, json, body: data });
       });
     });
     r.on('error', reject);
@@ -200,7 +200,10 @@ test('records list newest first with q and limit; another scope\'s record is 404
   assert.deepStrictEqual([peerZed.status, peerZed.json.records.map((r) => r.id)], [200, ['zed-20261201-p7ma']]);
   const peerOne = await req('/api/op/v1/records/zed/zed-20261201-p7ma', bearer(OP));
   assert.deepStrictEqual([peerOne.status, peerOne.json.record.id], [200, 'zed-20261201-p7ma']);
-  assert.strictEqual((await req('/api/op/v1/records/zed', { cookie: `clodex_remote_token=${OP}` })).status, 200);
+  const seeded = await req(`/api/op/v1/records/zed?token=${OP}`);
+  const session = String(seeded.headers['set-cookie'][0]).split(';')[0];
+  assert.strictEqual((await req('/api/op/v1/records/zed', { cookie: session })).status, 200);
+  assert.strictEqual((await req('/api/op/v1/records/zed', { cookie: `clodex_remote_token=${OP}` })).status, 401);
 });
 
 test('a stored client token lacking a record scope stays 403 although the peer credential reads it', async () => {

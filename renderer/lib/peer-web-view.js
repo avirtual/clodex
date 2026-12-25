@@ -14,7 +14,7 @@
 //     url-kind arm.
 //   • A TOKEN-GATED BOX IS NOT A LINK (t30). web-host.js answers an
 //     unauthenticated request with a bare 401 — no login form — and a freshly
-//     opened tab carries no ?token=/Bearer/cookie. So a gated peer's affordance
+//     opened tab carries no ?token=/Bearer. So a gated peer's affordance
 //     says the box needs a token rather than promising something to click.
 //   • NEVER GUESS WHICH ROUTE A PEER TAKES (t925). Which arm a closed-phase peer
 //     gets is read from `status.direct`, which main sets from the same

@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
-const { readerFor } = require('./transcript-readers');
+const { readerFor, KIND_OTHER } = require('./transcript-readers');
 const { extractFileTouches } = require('./file-touch');
 const { pathFor } = require('./clodex-paths');
 
@@ -63,6 +63,7 @@ function createJsonlWatcher({ REGISTRY_DIR }) {
       // Whether the pending text is the agent's own reply rather than a tool's
       // output. Only a reply may end a turn audibly.
       this._pendingIsReply = false;
+      this._pendingKind = KIND_OTHER;
       // Touches seen since the last text flush. They fire per-LINE the moment
       // they are parsed (onFileTouches, below) because the touched-files UI wants them
       // immediately; onText flushes on a requestId change or 1s of silence. The
@@ -218,6 +219,7 @@ function createJsonlWatcher({ REGISTRY_DIR }) {
             // would mark a command dump as the reply — which is the one scope rule
             // the operator stated twice: never tool output.
             this._pendingIsReply = c.isReply;
+            this._pendingKind = c.kind || KIND_OTHER;
             this._pendingTurnEnd = c.turnEnd;
             this._setActivity('thinking');
           } else {
@@ -240,7 +242,7 @@ function createJsonlWatcher({ REGISTRY_DIR }) {
       if (this._pendingText) {
         try {
           this._onText(this._pendingText, this._pendingTouches, {
-            turnEnd: this._pendingTurnEnd, interrupted: this._pendingInterrupted,
+            turnEnd: this._pendingTurnEnd, interrupted: this._pendingInterrupted, kind: this._pendingKind,
           });
         } catch {}
         this._setActivity('idle', this._pendingTurnEnd);
@@ -253,6 +255,7 @@ function createJsonlWatcher({ REGISTRY_DIR }) {
       this._pendingTurnEnd = false;
       this._pendingInterrupted = false;
       this._pendingIsReply = false;
+      this._pendingKind = KIND_OTHER;
       // Cleared unconditionally, including on a no-text flush: touches held past
       // their own turn would attach to a LATER turn's text, which is a worse
       // claim than not reporting them.
