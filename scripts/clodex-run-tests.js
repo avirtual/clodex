@@ -1190,7 +1190,8 @@ function digest(res, wallMs, note, advisoryNote) {
   }
   const stdout = res.stdout || '';
   const reduced = res.workers ? `${res.workers} workers: suite lock held` : '';
-  const wall = [wallShow(wallMs), res.runtime, reduced].filter(Boolean).join(', ');
+  const bareWall = [wallShow(wallMs), res.runtime].filter(Boolean).join(', ');
+  const wall = [bareWall, reduced].filter(Boolean).join(', ');
   const stderr = res.stderr || '';
   if (hasOutput) {
     outputNote = res.unavailable ? ' (output not written: runner output unavailable)' : writeOutput(payload.output, measure, stdout);
@@ -1270,7 +1271,7 @@ function digest(res, wallMs, note, advisoryNote) {
       const shown = slow.slice(0, 3).join('; ') + (slow.length > 3 ? `; +${slow.length - 3} more` : '');
       const at = keptFor(`${pass}/${tests} green, 0 failing — slow gate`, false);
       emit(
-        `[${LEAF}] ${TAG}${pass}/${tests} green, 0 failing${reduced && ` (${reduced})`}${omitted.short}${at} — SLOW GATE (not a test failure): ${shown}`
+        `[${LEAF}] ${TAG}${pass}/${tests} green, 0 failing${omitted.short}${at} — SLOW GATE (not a test failure): ${shown}`
         + ' — a test outside your diff tripping the bar is box load: do not re-run, name it in your report',
         exitCode,
       );
@@ -1283,8 +1284,8 @@ function digest(res, wallMs, note, advisoryNote) {
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wall})${plainSkips}${at}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${bareWall})${plainSkips}${at}${reduced && ` (${reduced})`}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
-    180,
+    reduced ? REPLY_LINE_MAX : 180,
   );
 }

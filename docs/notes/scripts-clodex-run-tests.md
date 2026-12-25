@@ -31,7 +31,8 @@ The staging name carries the writer's pid, so each `rename` publishes one
 run's whole body.
 
 The failing arm names the path BEFORE the failing names, even though the names
-are the more valuable half: the line is cut at 180 and the file holds every
+are the more valuable half: the line is cut at 180 (at 200 on a reduced run,
+whose worker clause follows the path) and the file holds every
 failing row, so a truncated name is recoverable from it and a truncated path
 from nothing. The no-TOTALS arm needs the dump most and has no `Failed tests:`
 block, hence the raw tail.

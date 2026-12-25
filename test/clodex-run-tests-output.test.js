@@ -255,7 +255,7 @@ test('the worker count is reduced only for a lock whose recorded pid is alive', 
 });
 
 test('an unlocked run beside a live lock holder passes the flag and says so; no other run does', () => {
-  const root = mkRoot(`require('fs').writeFileSync('argv.json', JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(${JSON.stringify(GREEN)});\nif (process.env.STUB_SLOW) { process.stdout.write('SLOW: 9000ms a slow one\\n'); process.exitCode = 1; }\n`);
+  const root = mkRoot(`require('fs').writeFileSync('argv.json', JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(${JSON.stringify(GREEN)});\n`);
   try {
     fs.writeFileSync(path.join(root, 'test', 'wirescope-env-gate.test.js'), '');
     const preload = path.join(root, 'cores.js');
@@ -280,7 +280,30 @@ test('an unlocked run beside a live lock holder passes the flag and says so; no 
       argv: ['--reporter=dot', 'test/wirescope-env-gate.test.js'],
       line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, ${LABEL})`,
     }, 'locked run');
-    const slow = runLocal(root, '{"files":["test/x.test.js"]}', { NODE_OPTIONS: `--require=${preload}`, STUB_SLOW: '1' });
-    assert.ok(slow.digest.startsWith(`[${leaf}] named: 1 file: 1/1 green, 0 failing (4 workers: suite lock held) (<KEEP>) — SLOW GATE`), slow.digest);
+    runLocal(root, '{}', { NODE_OPTIONS: `--require=${preload}` });
+    assert.deepStrictEqual(JSON.parse(read(path.join(root, 'argv.json'))), ['--reporter=dot'], 'full run');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a red reduced run keeps the whole preserved path and the worker count inside the reply cut', () => {
+  const outer = mkRoot('');
+  const root = path.join(outer, 'r');
+  try {
+    for (const d of ['scripts', 'test']) fs.mkdirSync(path.join(root, d), { recursive: true });
+    fs.writeFileSync(path.join(root, 'test', 'x.test.js'), '');
+    const names = [1, 2, 3].map((n) => ` ✖ failing-test-number-${n} (1.0ms)\n`).join('');
+    fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'),
+      `process.stdout.write(${JSON.stringify(`${names}TOTALS: 1 pass, 3 fail, 4 tests\n`)});\nprocess.exitCode = 1;\n`);
+    lockPid(root, String(process.pid));
+    const preload = path.join(root, 'cores.js');
+    fs.writeFileSync(preload, "require('os').availableParallelism = () => 14;\n");
+    const seat = 'clodex-hand-lite-3206';
+    const r = runLocal(root, '{"files":["test/x.test.js"]}', { NODE_OPTIONS: `--require=${preload}`, CLODEX_SEAT: seat });
+    const shape = new RegExp(`^\\[r\\] named: 1 file: 1/4 green, 3 failing \\(\\dm \\d{2}s, ${LABEL}\\) `
+      + `\\(~/\\.clodex/test-failures/${seat}/([0-9a-f-]{36}\\.txt)\\) \\(4 workers: suite lock held\\)`);
+    const found = shape.exec(r.raw);
+    assert.ok(found, r.raw);
+    assert.ok(fs.existsSync(path.join(root, 'h', '.clodex', 'test-failures', seat, found[1])), r.raw);
+    assert.ok(r.raw.length <= 200, r.raw);
+  } finally { fs.rmSync(outer, { recursive: true, force: true }); }
 });
