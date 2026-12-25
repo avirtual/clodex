@@ -124,6 +124,9 @@ run node scripts/inspector-probe.js || die "inspector probe failed — another l
 step "Pty leak probe (node_modules/node-pty under Electron)"
 run node scripts/pty-leak-probe.js || die "pty leak probe failed on the dev tree; a LEAK line means node_modules/node-pty is stale: npm install && npx electron-rebuild; a BLIND line means the probe could not see a live terminal, so it checked nothing"
 
+step "Host lock probe (folder ownership lock under Electron)"
+run node scripts/host-lock-probe.js || die "host lock probe failed on the dev tree; read the FAIL lines: the app cannot take, refuse or hand over the folder ownership lock (host-folder-lock.js), so fix that before releasing"
+
 refuse_merge_hold
 
 CUR_VERSION="$(node -p "require('./package.json').version")"
@@ -335,6 +338,9 @@ if [ "$HAS_DMG_ASSET" = 0 ]; then
 
   step "DMG pty leak probe"
   run node scripts/pty-leak-probe.js --dmg "$DMG" || die "the pty leak probe failed on the packaged app; a LEAK line means the DMG carries a node-pty that keeps a pty per terminal (npm install && npx electron-rebuild, then rebuild); a BLIND line means the probe could not see a live terminal, so it checked nothing — do not ship this DMG"
+
+  step "DMG host lock probe"
+  run node scripts/host-lock-probe.js "$DMG" || die "the packaged app cannot take, refuse or hand over the folder ownership lock; read the FAIL lines and check that host-folder-lock.js and host-folder-lock-holder.js are in the DMG's app.asar — do not ship this DMG"
 
   step "DMG child probe"
   run bash scripts/dmg-child-probe.sh "$DMG" || die "the packaged app cannot boot a plugin Electron child — do not ship this DMG"
