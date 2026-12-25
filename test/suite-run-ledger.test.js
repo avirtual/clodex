@@ -244,7 +244,7 @@ test('ledger: a named run\'s start says named:<file count>, and the digest hands
   const own = runRunner(root, { CLODEX_SUITE_LEDGER: file, CLODEX_SUITE_RUN_ID: 'run-10' });
   assert.strictEqual(own.totals, 'TOTALS: 3 pass, 0 fail, 3 tests', 'ENTER: the own run was green');
   const starts = readLedger(file).filter((r) => r.phase === 'start');
-  assert.deepStrictEqual(starts.map((r) => [r.id, r.scope, r.named]), [['run-9', 'own', 2], ['run-10', 'own', undefined]]);
+  assert.deepStrictEqual(starts.map((r) => [r.id, r.scope, r.named]), [['run-9', 'files', 2], ['run-10', 'own', undefined]]);
   assert.deepStrictEqual(starts.map((r) => [r.id, 'files' in r, 'filesCut' in r]), [['run-9', true, false], ['run-10', false, false]]);
 
   const probeRoot = fs.realpathSync(mkTmpRoot('clx-ledger-named-'));

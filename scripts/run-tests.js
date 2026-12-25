@@ -877,13 +877,14 @@ if (LEDGER) {
   const head = gitAt(['rev-parse', 'HEAD']);
   const status = gitAt(['status', '--porcelain', '--untracked-files=no']);
   const ledgerStart = Date.now();
+  const namedRun = !sweeping && /^[1-9][0-9]*$/.test(process.env.CLODEX_SUITE_NAMED || '');
   ledgerAppend({
     id: ledgerId,
     phase: 'start',
     kind: process.env.CLODEX_SUITE_KIND || 'manual',
-    scope: whole ? 'full' : 'own',
+    scope: whole ? 'full' : namedRun ? 'files' : 'own',
     ...(shard ? { shard: shard.label } : {}),
-    ...(!sweeping && /^[1-9][0-9]*$/.test(process.env.CLODEX_SUITE_NAMED || '')
+    ...(namedRun
       ? { named: Number(process.env.CLODEX_SUITE_NAMED), ...ledgerFiles(passthrough.filter((a) => !a.startsWith('-'))) } : {}),
     team: process.env.CLODEX_SUITE_TEAM || null,
     ticket: process.env.CLODEX_SUITE_TICKET || null,

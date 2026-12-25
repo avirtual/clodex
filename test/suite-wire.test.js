@@ -571,6 +571,11 @@ test('a named hand run on the push wire runs scripts/run-tests.js --reporter=dot
   assert.strictEqual(out.unknown, null, `run unknown: ${out.unknown}`);
   assert.deepStrictEqual(argvs, [['scripts/run-tests.js', '--reporter=dot', 'test/b.test.js', 'test/a.test.js']]);
   const lines = fs.readFileSync(ledgerFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepStrictEqual(lines.map((l) => [l.phase, l.scope, l.named]), [['start', 'own', 2], ['end', 'own', 2]]);
+  assert.deepStrictEqual(lines.map((l) => [l.phase, l.scope, l.named]), [['start', 'files', 2], ['end', 'files', 2]]);
   assert.deepStrictEqual(lines.map((l) => [l.phase, l.files, 'filesCut' in l]), [['start', ['test/b.test.js', 'test/a.test.js'], false], ['end', undefined, false]]);
+
+  const own = clientFor(conn, { ledgerFile, randomUUID: () => 'run-own' }).client;
+  await own.run({ peer: 'runner-1', tree: repo, kind: 'hand', scope: 'own', files: ['test/a.test.js'] });
+  const ownRows = fs.readFileSync(ledgerFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.id === 'run-own');
+  assert.deepStrictEqual(ownRows.map((l) => [l.phase, l.scope, 'named' in l]), [['start', 'own', false], ['end', 'own', false]]);
 });

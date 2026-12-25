@@ -267,7 +267,7 @@ function createSuiteClient({
     if (fenced()) return heldOut('not started', { res: null, record: null });
     const ctx = {
       id: opts.runId || randomUUID(), peer, box: box === true || boxDefOf(box) != null, boxDef: boxDefOf(box), wire: opts.wire === 'pull' ? 'pull' : 'push', where: opts.name || peer, route: opts.route || null, override: opts.override || null,
-      tree: typeof tree === 'string' && tree ? path.resolve(tree) : null, kind, scope, named: Number.isInteger(opts.named) && opts.named > 0 ? opts.named : null, team, ticket, seat,
+      tree: typeof tree === 'string' && tree ? path.resolve(tree) : null, kind, scope: opts.named > 0 ? 'files' : scope, named: Number.isInteger(opts.named) && opts.named > 0 ? opts.named : null, team, ticket, seat,
       namedFiles: Number.isInteger(opts.named) && opts.named > 0 ? ledgerFiles(files) : null,
       jobId: null, attempt: 0, treeHash: null, sha: null, dirty: null, queuedAt: null, startedAt: null, env: null, started: false, uploadMs: null, fetchMs: null,
       t0: now(), budgetMs, queueBudgetMs, runBudgetMs, buildBudgetMs, buildSince: null, timeoutMs, onSubmitted, onDetach, onState,
