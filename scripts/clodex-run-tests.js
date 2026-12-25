@@ -873,7 +873,22 @@ function seatWrapped(argv, env) {
   const out = { ...env };
   delete out.CLODEX_SEAT_WRAP;
   for (const name of wrap.env || []) delete out[name];
+  out.CLODEX_SEAT_SANDBOXED = '1';
   return { argv: [...wrap.argv, ...argv], env: out };
+}
+
+function omittedNote(stdout) {
+  const names = [];
+  const OMIT_RE = /^OMIT: (\S+) (.+)$/gm;
+  for (let m = OMIT_RE.exec(stdout); m; m = OMIT_RE.exec(stdout)) names.push(m[2]);
+  if (!names.length) return { count: 0, note: '', short: '', brief: '', names: '', none: false };
+  let shown = names[0];
+  let fit = 1;
+  while (fit < names.length && `${shown}; ${names[fit]}`.length <= 900) shown = `${shown}; ${names[fit++]}`;
+  const list = ` (ps cannot start): ${shown}${fit < names.length ? `; +${names.length - fit} more` : ''}`;
+  const short = `, ${names.length} omitted in the seat sandbox`;
+  const brief = `, ${names.length} omitted (sandbox)`;
+  return { count: names.length, note: `${short}${list}`, short, brief, names: list, none: /^NO RUNNABLE TESTS:/m.test(stdout) };
 }
 
 function teamEnvOf(env) {
@@ -936,7 +951,7 @@ function lockRefusal(lines) {
   return null;
 }
 
-module.exports = { selectOwnTests, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine, runtimeFor };
+module.exports = { selectOwnTests, seatWrapped, omittedNote, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine, runtimeFor };
 if (require.main !== module) return;
 
 const CHANNEL = typeof process.send === 'function';
@@ -1208,11 +1223,16 @@ function digest(res, wallMs, note, advisoryNote) {
   let skipped = 0;
   const SKIPPED_RE = /^SKIPPED: (\d+)$/gm;
   for (let m = SKIPPED_RE.exec(stdout); m; m = SKIPPED_RE.exec(stdout)) skipped = Number(m[1]);
-  const skipNote = skipped ? `, ${skipped} skipped` : '';
+  const omitted = omittedNote(stdout);
+  const plainSkips = skipped - omitted.count > 0 ? `, ${skipped - omitted.count} skipped` : '';
 
   if (tests === 0) {
     const at = keptFor(`0/0, exit ${code}`, false);
     emit(`[${LEAF}] ${TAG}runner executed ZERO tests (exit ${code})${at}`, 1);
+  }
+  if (omitted.none) {
+    const at = keptFor(`no runnable tests (exit ${code})`, false);
+    emit(`[${LEAF}] ${TAG}no runnable tests: every selected test is omitted in the seat sandbox (exit ${code})${at}${omitted.note}`, exitCode);
   }
 
   if (code === 0 && fail === 0) {
@@ -1225,7 +1245,7 @@ function digest(res, wallMs, note, advisoryNote) {
     }
     const slow = advised.slice(0, 3).join('') + (advised.length > 3 ? `; +${advised.length - 3} more` : '');
     if (hasLane) laneGreen(stdout, pass, fail, tests, wallMs);
-    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wall})${skipNote}${breakdown}`, 0, undefined, slow);
+    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wall})${plainSkips}${omitted.short}${breakdown}`, 0, undefined, slow + omitted.names);
   }
 
   const SLOW_RE = /^SLOW: (?:(\d+)ms (.+)|(stale allowlist entry .+))$/gm;
@@ -1239,7 +1259,7 @@ function digest(res, wallMs, note, advisoryNote) {
       const shown = slow.slice(0, 3).join('; ') + (slow.length > 3 ? `; +${slow.length - 3} more` : '');
       const at = keptFor(`${pass}/${tests} green, 0 failing — slow gate`, false);
       emit(
-        `[${LEAF}] ${TAG}${pass}/${tests} green, 0 failing${at} — SLOW GATE (not a test failure): ${shown}`
+        `[${LEAF}] ${TAG}${pass}/${tests} green, 0 failing${omitted.short}${at} — SLOW GATE (not a test failure): ${shown}`
         + ' — a test outside your diff tripping the bar is box load: do not re-run, name it in your report',
         exitCode,
       );
@@ -1252,7 +1272,7 @@ function digest(res, wallMs, note, advisoryNote) {
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wall})${skipNote}${at}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wall})${plainSkips}${at}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
     180,
   );

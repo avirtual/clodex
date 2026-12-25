@@ -15,9 +15,12 @@ Measured on macOS 27.3: `sandbox-exec` inside a `sandbox-exec` whose profile hol
 `sandbox_apply: Operation not permitted`; only a pure `(allow default)` outer profile nests. The scripts that apply the
 wrapper strip `CLODEX_SEAT_WRAP` from the wrapped child so nothing downstream tries to wrap again.
 
-Measured on macOS 27.3: under any `sandbox-exec` profile holding a deny rule, `execvp` of `/bin/ps` fails with
-`Operation not permitted` while `pgrep`, `lsof`, `sample`, `launchctl`, `git` and `node` run; a test that walks the
-process tree with `ps` cannot pass under the wrapper.
+Measured on macOS 27.3: under any `sandbox-exec` profile, `(allow default)` alone included, `execvp` of `/bin/ps` (setuid
+root) fails with `Operation not permitted` (spawnSync reports EPERM, a shell exit 126) while `pgrep`, `lsof`, `sample`,
+`launchctl`, `git` and `node` run. No profile rule is added for it: a test that walks the process tree with `ps` skips
+under the wrapper through `test/lib/seat-sandbox.js`, which needs both `SEAT_SANDBOX_ENV` (set by the wrapping runner
+on its child) and a failed probe; `SANDBOX_SKIP_REASON` is the one reason string such a skip carries, and a full run
+never accepts it (docs/tests.md).
 
 The wrap command must exec its argument in place and keep the pid namespace: the suite lock's `orphaned`, the re-exec'd
 `clodex-run-tests` parent poll and the supervisor's `kill(CLODEX_TEST_WRAPPER_PID, 0)` all take the wrapped child's

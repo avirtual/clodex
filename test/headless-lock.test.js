@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const {
   acquireLock, releaseLock, parseStatStartTime, processIdentity, processCmdline, usableIdentity,
 } = require('../headless-lock');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const FILE = '/data/headless.pid';
 const OWN = 4242;
@@ -196,7 +197,8 @@ test('non-linux identity comes from ps run in UTC, trimmed and utc:-prefixed; co
   assert.strictEqual(processCmdline(796, { platform: 'linux', readFile: () => 'node\0headless-main.js\0' }), 'node headless-main.js');
 });
 
-test('real platform: the identity of process.pid is a non-empty string, equal on two calls', () => {
+test('real platform: the identity of process.pid is a non-empty string, equal on two calls', (t) => {
+  if (skipWithoutPs(t)) return;
   const a = processIdentity(process.pid);
   const b = processIdentity(process.pid);
   assert.strictEqual(typeof a, 'string');

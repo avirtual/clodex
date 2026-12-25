@@ -86,8 +86,11 @@ sandbox uses bubblewrap; nothing equivalent is handed down) or inside a box,
 where `buildCredentialSandbox` writes no `sandbox` block. Only file and env
 rules are handed down: the wrapped code keeps the open network and unix sockets
 the exec child has (the seat's own shell allows only its intent socket), and
-`/bin/ps` cannot be executed under any deny-bearing `sandbox-exec` profile
-(measured; `pgrep`, `lsof`, `sample` and `launchctl` run). A `clodex-run-tests`
+`/bin/ps` cannot be executed under any `sandbox-exec` profile (measured; `pgrep`,
+`lsof`, `sample` and `launchctl` run), so the wrapped runner sets
+`CLODEX_SEAT_SANDBOXED=1` on its child and the tests that need the real `ps` skip
+with one named reason, which the run's digest carries and a full run never
+accepts (docs/tests.md). A `clodex-run-tests`
 call routed to the team's test runner executes the seat's tree on the runner
 with no wrapper; the box is that run's perimeter. The declaration is read from
 the def the dispatcher resolves: an operator-edited library copy (`seedRoot`

@@ -43,6 +43,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const childProcess = require('node:child_process');
 const { createSessionManager } = require('../session-manager');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 function mkManager(log, deps = {}) {
   const store = [];
@@ -167,7 +168,8 @@ function reapFixture(...pids) {
   for (const p of pids) { if (p > 0) { try { realKill(p, 'SIGKILL'); } catch {} } }
 }
 
-test('ENTER: the fixture really does build a live descendant under the seat pid', async () => {
+test('ENTER: the fixture really does build a live descendant under the seat pid', async (t) => {
+  if (skipWithoutPs(t)) return;
   // Without this, every "the child died" assertion below is equally true of a
   // fixture whose child never started.
   const sh = spawnTree();
@@ -182,7 +184,8 @@ test('ENTER: the fixture really does build a live descendant under the seat pid'
   } finally { reapFixture(sh.pid, kid); }
 });
 
-test('kill(): a real descendant of the seat pty is dead afterwards', async () => {
+test('kill(): a real descendant of the seat pty is dead afterwards', async (t) => {
+  if (skipWithoutPs(t)) return;
   const sh = spawnTree();
   let sleepPid = null;
   try {
@@ -203,7 +206,8 @@ test('kill(): a real descendant of the seat pty is dead afterwards', async () =>
   } finally { reapFixture(sh.pid, sleepPid); }
 });
 
-test('archive(): a real descendant of the seat pty is dead afterwards', async () => {
+test('archive(): a real descendant of the seat pty is dead afterwards', async (t) => {
+  if (skipWithoutPs(t)) return;
   const sh = spawnTree();
   let sleepPid = null;
   try {
@@ -226,7 +230,8 @@ const RESPAWNS = [
 ];
 
 for (const { verb, run } of RESPAWNS) {
-  test(`${verb}(): a real descendant of the old pty is dead afterwards`, async () => {
+  test(`${verb}(): a real descendant of the old pty is dead afterwards`, async (t) => {
+    if (skipWithoutPs(t)) return;
     const sh = spawnTree();
     let sleepPid = null;
     try {

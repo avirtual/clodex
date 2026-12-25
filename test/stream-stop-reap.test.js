@@ -8,6 +8,7 @@ const childProcess = require('node:child_process');
 const { createSessionManager } = require('../session-manager');
 const { spawnStreamSeat } = require('../stream-seat');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (cond, ms, what) => {
@@ -54,7 +55,8 @@ const STOPS = [
 ];
 
 for (const [how, stop] of STOPS) {
-  test(`_stopStream / ${how} on a headless seat ends children in its own group and in another`, async () => {
+  test(`_stopStream / ${how} on a headless seat ends children in its own group and in another`, async (t) => {
+    if (skipWithoutPs(t)) return;
     const script = path.join(mkTmpRoot('clodex-stream-reap-'), 'cli.js');
     fs.writeFileSync(script, STAND_IN);
     let pids = null;

@@ -13,6 +13,7 @@ const { createCliHooks } = require('../cli-hooks');
 const { pathFor, runDirFor } = require('../clodex-paths');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { runUnread, HOOK_SPAWN } = require('./lib/hook-run');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const HOOK_WATCHDOG_MS = 20000;
 const STALL_REPORT_MAX = 8192;
@@ -1881,7 +1882,8 @@ function goneOrZombie(pid) {
   return !String(ps.stdout).trim() || String(ps.stdout).trim().startsWith('Z');
 }
 
-test('t2473: the large-stdin watchdog records the process tree, its stacks and the stdin byte count, then kills the whole tree', async () => {
+test('t2473: the large-stdin watchdog records the process tree, its stacks and the stdin byte count, then kills the whole tree', async (t) => {
+  if (skipWithoutPs(t)) return;
   const dir = tmp();
   const script = path.join(dir, 'stuck.sh');
   fs.writeFileSync(script, '#!/bin/bash\nsleep 30 &\nwait\n');

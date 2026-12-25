@@ -8,6 +8,7 @@ const { execFileSync, spawn } = require('node:child_process');
 
 const { killExecGroup } = require('../session-manager');
 const { mkExecHarness, waitFor } = require('./lib/exec-group-harness');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const pgidOf = (pid) => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
@@ -16,7 +17,8 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
 
-test('the exec child runs in a process group other than the host\'s', async () => {
+test('the exec child runs in a process group other than the host\'s', async (t) => {
+  if (skipWithoutPs(t)) return;
   const { run, replies } = mkExecHarness({
     argv: ['/bin/sh', '-c', 'cat >/dev/null; ps -o pgid= -p $$ >&2'],
     replyStderr: true,

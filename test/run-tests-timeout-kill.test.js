@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -20,7 +21,8 @@ test('never ends', () => new Promise(() => setInterval(() => {}, 1000)));
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-test('timeout: a test child that ignores SIGTERM, and its own child, are gone after the grace and the run is red', async () => {
+test('timeout: a test child that ignores SIGTERM, and its own child, are gone after the grace and the run is red', async (t) => {
+  if (skipWithoutPs(t)) return;
   const root = fs.realpathSync(mkTmpRoot('clx-wedge-'));
   fs.mkdirSync(path.join(root, 'scripts'));
   for (const f of ['run-tests.js', 'test-escapes.js']) {

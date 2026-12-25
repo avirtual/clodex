@@ -8,6 +8,7 @@ const { spawn } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { until } = require('./lib/poll');
 const { killPid } = require('./lib/kill-pid');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const ROOT = path.join(__dirname, '..');
 const WRAPPER = path.join(ROOT, 'scripts', 'clodex-run-tests.js');
@@ -165,7 +166,8 @@ test('wrapper: requiring clodex-run-tests as a module installs no exit or signal
     'a host that requires the wrapper for its exports (team-tickets, own-test-selection) must not inherit the handlers that exit the process on a signal');
 });
 
-test('supervisor: SIGTERM to run-tests --supervise-run ends node --test and its file child', async () => {
+test('supervisor: SIGTERM to run-tests --supervise-run ends node --test and its file child', async (t) => {
+  if (skipWithoutPs(t)) return;
   const box = mkBox();
   try {
     const sup = box.track(spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
@@ -180,7 +182,8 @@ test('supervisor: SIGTERM to run-tests --supervise-run ends node --test and its 
   } finally { box.done(); }
 });
 
-test('supervisor: when its parent is SIGKILLed the supervisor ends its tree and exits', async () => {
+test('supervisor: when its parent is SIGKILLed the supervisor ends its tree and exits', async (t) => {
+  if (skipWithoutPs(t)) return;
   const box = mkBox();
   const supPidFile = path.join(box.root, 'sup.pid');
   try {
