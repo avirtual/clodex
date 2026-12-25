@@ -391,6 +391,10 @@ const FIT_OPENERS = {
     open: (win) => evalIn(win, `require(${JSON.stringify(path.join(ROOT, 'renderer', 'popovers', 'selection-popover.js'))}).initSelectionPopover({ getActiveSession: () => 'smoke-seat' }).openSelectionPopover()`),
     close: (win) => clickRendered(win, '#selection-popover-close'),
   },
+  teamRoles: {
+    open: (win) => evalIn(win, `require(${JSON.stringify(path.join(ROOT, 'renderer', 'popovers', 'team-roles-popover.js'))}).initTeamRolesPopover({}).openTeamRolesPopover('smoke-team').then(() => true)`),
+    close: (win) => clickRendered(win, '#team-roles-popover-close'),
+  },
   assistant: {
     async open(win) {
       await clickRendered(win, '#assistant-entry');
@@ -425,6 +429,14 @@ async function checkDatedTimes(win) {
   STUBS['file:peek'] = () => fit.peek;
   STUBS['file:diff'] = () => fit.diff;
   STUBS['drawer:inspectSelection'] = () => fit.selection;
+  STUBS['team:get'] = () => ({ ok: true, team: fit.team });
+  STUBS['team:rolePrompts'] = () => ({ ok: true, prompts: [], all: [], teamOwned: [] });
+  STUBS['team:preflight'] = () => ({ ok: true, findings: [] });
+  STUBS['team:stockRoles'] = () => ({ ok: true, roles: [] });
+  STUBS['team:gather'] = () => ({ ok: true, items: [] });
+  STUBS['team:activity'] = () => ({ ok: false });
+  STUBS['team:trunk'] = () => ({ ok: false });
+  STUBS['team:runner'] = () => ({ ok: false });
   for (const c of fit.cases) {
     openSurface = c.name;
     const opener = FIT_OPENERS[c.open];
