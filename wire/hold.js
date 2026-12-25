@@ -434,6 +434,7 @@ class HoldKeeper extends EventEmitter {
       cache_creation_input_tokens: u.cache_creation_input_tokens ?? null,
     };
     const ok = r.status === 200;
+    if (ok) this.emit('pinged', { session: sessionId, model: data.model || warm.model, usage: data.usage || null });
     const res = { ok, warmed: ok, session: sessionId, status_code: r.status,
       prior_warmth: prior, hash: hFull, usage,
       request_id: (r.headers || {})['request-id'] || null };

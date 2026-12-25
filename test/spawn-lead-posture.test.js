@@ -21,7 +21,7 @@ function harness({ rec = null, accounts = null, templates = [], team = null } = 
     resolveTeam: () => team,
     log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({
-      get: (n) => (n === 'lead' ? rec : null),
+      get: (n) => (n === 'lead' ? rec : null), list: () => [],
       upsert: (e) => upserts.push(e),
       setStripLevel() {}, setAutoCompact() {},
     }),
