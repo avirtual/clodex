@@ -1228,6 +1228,9 @@ persistence.
 - A restart (`restartSession`, `applySessionArgs`, `_coldRespawn`) stops the process with
   `kill(name, { respawn: true })`: the record stays and the team hears no
   `retired`, so a quit while the old process exits cannot lose the seat.
+- Stopping a headless seat (`_stopStream`, and `killAll` on quit) reaps the
+  CLI's descendants from a process snapshot before the stream is killed, as the
+  terminal path does, so a command in another process group ends too.
 - `session:forget` refuses a running seat (`{ ok: false, error: 'running' }`):
   the ✕ on a stale row never drops a live seat's record or seat files.
 - A restart that throws re-upserts the entry — a session must never vanish

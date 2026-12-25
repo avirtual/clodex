@@ -4451,7 +4451,7 @@ function createSessionManager(deps) {
       else s._respawning = true;
       if (!respawn) this._dropExecRuns(name);
       this._bindHold(name);
-      if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
+      if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty.pid;
       s._sigkillTimer = setTimeout(() => { if (s._dead) return; sigkillPid(ptyPid, name, log, killPid); }, 5000);
       await reapPtyDescendants({ ptyPid, name, log, childProcess, killPid });
@@ -4565,7 +4565,7 @@ function createSessionManager(deps) {
       if (cause && via === 'idle') getPersistence().setArchived(name, true, 'idle');
       else getPersistence().setArchived(name, true);
       s._archived = true;
-      if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
+      if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty.pid;
       s._sigkillTimer = setTimeout(() => { if (s._dead) return; sigkillPid(ptyPid, name, log, killPid); }, 5000);
       await reapPtyDescendants({ ptyPid, name, log, childProcess, killPid });
@@ -4830,8 +4830,15 @@ function createSessionManager(deps) {
       return true;
     }
 
+    async _stopStream(s, name) {
+      const stream = s.stream;
+      s._streamStopping = true;
+      if (stream.pid > 0) await reapPtyDescendants({ ptyPid: stream.pid, name, log, childProcess, killPid });
+      stream.kill();
+    }
+
     async _stopForRespawn(s, name) {
-      if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
+      if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty && s.pty.pid;
       if (ptyPid) s._sigkillTimer = setTimeout(() => { if (s._dead) return; sigkillPid(ptyPid, name, log, killPid); }, 5000);
       await reapPtyDescendants({ ptyPid, name, log, childProcess, killPid });
@@ -6151,7 +6158,12 @@ function createSessionManager(deps) {
       const rows = psSnapshotSync(childProcess);
       for (const [name] of this.sessions) {
         const s = this.sessions.get(name);
-        if (s.stream) { s._streamStopping = true; s.stream.kill(); continue; }
+        if (s.stream) {
+          s._streamStopping = true;
+          reapFromSnapshot({ rows, ptyPid: s.stream.pid, name, log, killPid });
+          s.stream.kill();
+          continue;
+        }
         if (s.pty && Number.isInteger(s.pty.pid)) reapFromSnapshot({ rows, ptyPid: s.pty.pid, name, log, killPid });
         try { s.pty.kill(); } catch {}
       }
