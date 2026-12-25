@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- Headless nodes: `node headless-main.js --status` says whether a node started with `--background` is running for this data folder (pid, version, uptime, what it listens on, session count), and `--stop` asks that node to shut down and waits until it has. Both reach the node through a private socket in its data folder; neither sends a signal, and a record whose node no longer answers is reported as stale and left as it is.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.

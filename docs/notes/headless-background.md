@@ -22,6 +22,9 @@ The refusals of a start (token, folder lock, pid file) end in `process.exit` in
 the same tick. On POSIX a small `process.send` is written synchronously, so the
 note reaches the launcher; the text is in `clodex.log` in any case.
 
+The key of the record is never sent to the launcher and is not the launch nonce:
+the nonce is spent when the node is up, the key lives as long as the node.
+
 ## trimOutput
 
 Runs only after the pid file is taken: a refused second launch shares the file

@@ -451,6 +451,7 @@ fi
 step service
 if [ "$IS_MAC" = "1" ]; then
   log "macOS: auto-start not configured — start Clodex manually (npm start) or use the app"
+  log "macOS: without the app, in $SRC_DIR: node headless-main.js --background starts it detached, node headless-main.js --stop stops it"
   # No systemd on macOS, so there's no unit drop-in to carry a Claude token —
   # the desktop app manages its own auth. Say so rather than silently dropping it.
   [ -n "${CLODEX_CLAUDE_TOKEN:-}" ] && log "macOS: --claude-token-file ignored (no systemd unit; the app manages Claude auth)"
@@ -559,7 +560,8 @@ if [ "$IS_MAC" = "1" ]; then
   done
   case "$hello" in
     *'"app":"clodex"'*|*'HTTPCODE:401') log "Clodex answering on :$PORT" ;;
-    *) log "no Clodex answering on :$PORT — start it manually (npm start) or launch the app" ;;
+    *) log "no Clodex answering on :$PORT — start it manually (npm start) or launch the app"
+       log "without the app, in $SRC_DIR: node headless-main.js --background starts it detached, node headless-main.js --stop stops it" ;;
   esac
   ok verify
 else

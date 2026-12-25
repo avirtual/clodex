@@ -50,9 +50,16 @@ node headless-main.js
 `node headless-main.js --background` starts the node detached from the terminal:
 the command waits until startup is complete, prints the pid and what the node
 listens on, and exits 0; or it says why the node did not come up, exits non-zero
-and stops the node it started. Stop a background node with SIGTERM to the pid. It
-is not supervised: nothing restarts it after a crash or a reboot, and a machine
-policy that ends every process of a login session at logout still ends it.
+and stops the node it started. It is not supervised: nothing restarts it after a
+crash or a reboot, and a machine policy that ends every process of a login
+session at logout still ends it.
+
+`node headless-main.js --status` says whether a background node runs for this data
+folder, and `node headless-main.js --stop` asks it to shut down and waits until it
+has. Both need the `CLODEX_DATA_DIR` and `CLODEX_HOME` the node was started with.
+They ask through a private socket in the data folder, send no signal, and leave a
+record whose node no longer answers (`stale`) as it is. SIGTERM to the pid stops
+a background node as well.
 
 Configuration is by environment:
 
@@ -99,7 +106,9 @@ variable in one table, is `docs/recipes/two-instances.md`.
 `headless-main.js` is built to run under a supervisor:
 
 - **0** — clean SIGTERM/SIGINT/SIGHUP teardown (kills PTYs, stops remote/peer/tunnel);
-  with `--background` the command itself exits 0 when the node is up and 1 when it is not.
+  with `--background` the command itself exits 0 when the node is up and 1 when it is not,
+  with `--status` 0 when a background node answered and 1 when none did, with `--stop` 0
+  when the node has ended and 1 when nothing was stopped or its end is not confirmed.
 - **1** — refused. Either the data folder or the Clodex home is in use by
   another running Clodex (one cooperating host per supported file system; the
   line names the folder and, when a `.host-*.owner` file is readable, the last
@@ -118,7 +127,9 @@ variable in one table, is `docs/recipes/two-instances.md`.
   cannot be read, a live pid still refuses. A bare-pid file, or one whose
   identity line is in the other platform's form, is taken over only when that
   pid's command line is readable and does not name `headless-main`.
-- **2** — an option other than `--background`; nothing was started.
+- **2** — an option other than `--background`, `--status` and `--stop`, or two of
+  them together; nothing was started.
+- **3** — `--stop` only: the node took the request and had not ended after 30 seconds.
 - **64** — restart requested: the phone/menu restart over the peer wire, or an
   agent emitting `[agent:reboot]` (which waits for every session to go idle
   first, so no seat is killed mid-turn). The process shuts down cleanly and
