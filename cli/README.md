@@ -436,8 +436,8 @@ drop-in), so it is reachable *exclusively* through this authenticated tunnel.
 The address it opens ends in `/?via=tunnel`, which tells the page it is reached
 through a tunnel, so links to the node's own loopback (the wirescope dashboard)
 are refused with a reason instead of opening a tab that cannot load. After
-forwarding the dashboard's port yourself (`clodexctl port-forward <ctx>
-7800:7800`), add `&wirescope=7800` to the address and those links open through
+forwarding the dashboard's port yourself (`clodexctl --ctx <ctx>
+port-forward 7800:7800`), add `&wirescope=7800` to the address and those links open through
 the forward.
 
 **`port-forward` — reach any OTHER port on the node.** `web` is the shortcut for
