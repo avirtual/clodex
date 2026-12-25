@@ -1164,8 +1164,9 @@ async function candidateState(dir) {
   const parts = (st.stdout || '').split('\0');
   for (let i = 0; i < parts.length; i++) {
     if (!parts[i]) continue;
+    const xy = parts[i].slice(0, 2);
     const file = parts[i].slice(3);
-    if (file !== 'node_modules' && file !== 'node_modules/') entries.push({ xy: parts[i].slice(0, 2), file });
+    if (!(xy === '??' && (file === 'node_modules' || file === 'node_modules/'))) entries.push({ xy, file });
     if (parts[i][0] === 'R' || parts[i][0] === 'C') i++;
   }
   return { ok: true, heads: at.stdout.trim(), entries };
@@ -1238,7 +1239,7 @@ async function regenerateCandidate({ dir, regen, regenPaths = [], link = null, e
   if (stray.length) return no(`the script changed more than the declared file(s): ${stray.map((e) => `${e.xy.trim() || '??'} ${e.file}`).join(', ')}`);
   const changed = new Set(after.entries.map((e) => e.file));
   const rebuilt = declared.filter((f) => changed.has(f) || regen.some((r) => r.file === f)).map((file) => ({ file, script: scriptOf.get(file) }));
-  for (const file of declared) {
+  for (const { file } of rebuilt) {
     const add = await git(dir, ['add', '--', `:(literal)${file}`]);
     if (!add.ok) return no(`\`git add ${file}\` failed: ${(add.stderr || add.stdout || '').trim() || `exit ${add.code}`}`);
   }
@@ -1814,11 +1815,16 @@ async function mergeInCandidate({ repo, dir, base, tips, unionPaths, regenPaths,
     if (!re.ok) return { ok: false, step: 'merge', conflicts: regen.map((r) => r.file), error: `${regen.map((r) => r.file).join(', ')} conflicted and the regen-paths rebuild was not applied: ${re.reason}`, tip: re.later ? tips[tips.length - 1].tip : regenTip };
     last = { ...last, sha: re.sha, tree: re.tree };
     merges[merges.length - 1].sha = re.sha;
+    const claimed = new Set();
+    let lastRegen = null;
     for (const m of merges) {
       if (!m.regen) continue;
       m.regenerated = re.rebuilt.filter((r) => m.regen.some((own) => own.file === r.file));
+      m.regenerated.forEach((r) => claimed.add(r.file));
       delete m.regen;
+      lastRegen = m;
     }
+    lastRegen.regenerated.push(...re.rebuilt.filter((r) => !claimed.has(r.file)));
     regenerated = re.rebuilt;
   }
   return { ok: true, sha: last.sha, tree: last.tree, base, tip: merges[merges.length - 1].tip, dir, ...kept, ...(regenerated ? { regenerated } : {}), merges };

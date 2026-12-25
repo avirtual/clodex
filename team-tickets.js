@@ -5801,6 +5801,10 @@ function createTicketMethods(deps, shared) {
           reply(`error: union path "${n[0]}" is not a file in ${team.root}`);
           return;
         }
+        if ((team.regenPaths || []).some((e) => e.file === n[0])) {
+          reply(`error: union path "${n[0]}" is on the team's regen-paths — a file is unioned or rebuilt, not both`);
+          return;
+        }
         picked.push(n[0]);
       }
       const m = deps.setTeamUnionPaths(team.name, picked);
@@ -5856,7 +5860,7 @@ function createTicketMethods(deps, shared) {
         if (!isFile(n[0])) { reply(`error: regen path "${n[0]}" is not a file in ${team.root}`); return; }
         if ((team.unionPaths || []).includes(n[0])) { reply(`error: regen path "${n[0]}" is on the team's union-paths — a file is unioned or rebuilt, not both`); return; }
         const script = t.slice(eq + 1);
-        if (!REGEN_SCRIPT_RE.test(script)) { reply(`error: "${script.slice(0, 80)}" is not an npm script name — letters, digits and _ : . @ / -, at most 100 characters, not starting with a dash`); return; }
+        if (!REGEN_SCRIPT_RE.test(script)) { reply(`error: "${script.slice(0, 80)}" is not an npm script name — letters, digits and _ : . @ / -, at most 100 characters, starting with a letter, digit or _`); return; }
         if (typeof scripts[script] !== 'string') { reply(`error: "${script.slice(0, 80)}" is not a script in ${path.join(team.root, 'package.json')}`); return; }
         entries.push({ file: n[0], script });
       }

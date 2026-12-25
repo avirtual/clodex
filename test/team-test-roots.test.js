@@ -330,7 +330,7 @@ test('_handleTeamRegenPaths: a missing file, a missing script, a file with neith
   assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html]'),
     ['[agent:team] error: "dist/index.html" is not <file>=<npm script>']);
   assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html=-build gen:build.js]'),
-    ['[agent:team] error: "-build" is not an npm script name — letters, digits and _ : . @ / -, at most 100 characters, not starting with a dash']);
+    ['[agent:team] error: "-build" is not an npm script name — letters, digits and _ : . @ / -, at most 100 characters, starting with a letter, digit or _']);
   const u = mkVerbFixture({ unionPaths: ['dist/index.html'] });
   fs.mkdirSync(path.join(u.root, 'dist'));
   fs.writeFileSync(path.join(u.root, 'package.json'), JSON.stringify({ name: 'x', scripts: { 'build:web': 'node build.js' } }));
@@ -339,6 +339,13 @@ test('_handleTeamRegenPaths: a missing file, a missing script, a file with neith
   assert.deepStrictEqual(await u.verb('lead', '[agent:team regen-paths dist/index.html=build:web gen:build.js]'),
     ['[agent:team] error: regen path "dist/index.html" is on the team\'s union-paths — a file is unioned or rebuilt, not both']);
   assert.strictEqual('regenPaths' in disk(u.file), false);
+  const r = mkVerbFixture({ regenPaths: [{ file: 'dist/index.html', script: 'build:web', gen: ['build.js'] }] });
+  fs.mkdirSync(path.join(r.root, 'dist'));
+  fs.writeFileSync(path.join(r.root, 'dist', 'index.html'), '<html>');
+  fs.writeFileSync(path.join(r.root, 'build.js'), '');
+  assert.deepStrictEqual(await r.verb('lead', '[agent:team union-paths dist/index.html]'),
+    ['[agent:team] error: union path "dist/index.html" is on the team\'s regen-paths — a file is unioned or rebuilt, not both']);
+  assert.strictEqual('unionPaths' in disk(r.file), false);
   assert.deepStrictEqual(await f.verb('hand', '[agent:team regen-paths dist/index.html=build:web gen:build.js]'),
     ['[agent:team] error: only the team lead (lead) can edit team metadata']);
   assert.strictEqual('regenPaths' in disk(f.file), false);

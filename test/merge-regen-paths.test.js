@@ -28,6 +28,8 @@ const GEN_JS = [
   "if (process.env.GEN_LOG) fs.appendFileSync(process.env.GEN_LOG, 'ran\\n');",
   "if (process.env.GEN_EXTRA) fs.writeFileSync(process.env.GEN_EXTRA, 'stray\\n');",
   "if (process.env.GEN_STAGE) { fs.appendFileSync('src/a.txt', 'tail\\n'); require('child_process').execFileSync('git', ['add', 'src/a.txt'], { timeout: 30000 }); }",
+  "if (process.env.GEN_SIBLING) fs.writeFileSync('dist/len.txt', `${a.length + b.length}\\n`);",
+  "if (process.env.GEN_ADD_ALL) require('child_process').execFileSync('git', ['add', '-A'], { timeout: 30000 });",
   "if (process.env.GEN_FAIL) process.exit(3);",
   "if (process.env.GEN_HANG) { fs.writeFileSync(process.env.GEN_HANG, String(process.pid)); setTimeout(() => {}, 20000); }",
   '',
@@ -100,7 +102,7 @@ const pairBuild = (f, tips, over = {}) => wt.buildMergeCandidate({ repoTop: f.re
 const fileAt = (repo, sha, file) => out(repo, 'show', `${sha}:${file}`);
 const nothingBuilt = (f, master = f.root) => {
   const worktrees = out(f.repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length;
-  assert.deepStrictEqual([fs.readdirSync(f.home).filter((n) => n !== 'gen.log' && n !== 'hang.pid').sort(), worktrees, out(f.repo, 'rev-parse', 'master')], [['repo'], 1, master]);
+  assert.deepStrictEqual([fs.readdirSync(f.home).filter((n) => n !== 'gen.log' && n !== 'hang.pid' && n !== 'deps').sort(), worktrees, out(f.repo, 'rev-parse', 'master')], [['repo'], 1, master]);
 };
 const refused = (c, re) => {
   assert.strictEqual(c.ok, false, 'the build was refused');
@@ -191,12 +193,34 @@ for (const [name, env, re] of [
   });
 }
 
+const linkDeps = (f) => (dir) => { fs.symlinkSync(path.join(f.home, 'deps'), path.join(dir, 'node_modules')); return null; };
+
+test('regen: the node_modules link the loop plants is ignored as untracked, but a script that stages it is refused', SKIP, async () => {
+  const f = mkRepo();
+  fs.mkdirSync(path.join(f.home, 'deps'));
+  const { tips } = twoRebuilders(f);
+  const c = await pairBuild(f, tips, { regenPaths: REGEN, regenRun: regenRun(f, { GEN_ADD_ALL: '1' }, { link: linkDeps(f) }) });
+  refused(c, /the script changed more than the declared file\(s\): A node_modules/);
+  assert.strictEqual(f.runs(), 1);
+  nothingBuilt(f);
+});
+
+test('regen: the node_modules link alone does not refuse the rebuild', SKIP, async () => {
+  const f = mkRepo();
+  fs.mkdirSync(path.join(f.home, 'deps'));
+  const { tips } = twoRebuilders(f);
+  const c = await pairBuild(f, tips, { regenPaths: REGEN, regenRun: regenRun(f, {}, { link: linkDeps(f) }) });
+  assert.strictEqual(c.ok, true, c.error);
+  assert.deepStrictEqual([fileAt(f.repo, c.sha, 'dist/out.txt'), out(f.repo, 'ls-tree', '--name-only', c.sha, 'node_modules')], ['alpha-one+beta-two', '']);
+  await wt.removeMergeCandidate({ repoTop: f.repo, dir: c.dir });
+});
+
 test('regen: a script that passes its time limit is killed with its process group and the conflict goes back', SKIP, async () => {
   const f = mkRepo();
   const { tips } = twoRebuilders(f);
   const pidFile = path.join(f.home, 'hang.pid');
-  const c = await pairBuild(f, tips, { regenPaths: REGEN, regenRun: regenRun(f, { GEN_HANG: pidFile }, { timeoutMs: 3000 }) });
-  refused(c, /npm run build:out passed its 3000ms time limit and was killed/);
+  const c = await pairBuild(f, tips, { regenPaths: REGEN, regenRun: regenRun(f, { GEN_HANG: pidFile }, { timeoutMs: 10000 }) });
+  refused(c, /npm run build:out passed its 10000ms time limit and was killed/);
   const pid = Number(fs.readFileSync(pidFile, 'utf8'));
   assert.ok(pid > 0, 'ENTER: the generator itself started and wrote its pid');
   const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
@@ -268,6 +292,21 @@ test('regen: a pair where only the first tip conflicted — the script runs once
   assert.deepStrictEqual(
     { runs: f.runs(), out: fileAt(f.repo, c.sha, 'dist/out.txt'), other: fileAt(f.repo, c.sha, 'other.txt'), parents: out(f.repo, 'rev-parse', `${c.sha}^1`, `${c.sha}^2`).split('\n'), firstOut: fileAt(f.repo, c.merges[0].sha, 'dist/out.txt'), regenerated: c.regenerated, perMerge: c.merges.map((m) => [m.regenerated, 'regen' in m]) },
     { runs: 1, out: 'alpha-trunk+beta-one', other: 'second', parents: [c.merges[0].sha, tip2], firstOut: 'alpha-trunk+b0', regenerated: [{ file: 'dist/out.txt', script: 'build:out' }], perMerge: [[[{ file: 'dist/out.txt', script: 'build:out' }], false], [undefined, false]] },
+  );
+  await wt.removeMergeCandidate({ repoTop: f.repo, dir: c.dir });
+});
+
+test('regen: a same-script sibling that the rebuild changed without conflicting is named on the last merge that carried the conflict', SKIP, async () => {
+  const f = mkRepo();
+  const base = commitOn(f.repo, 'master', { 'dist/len.txt': '0\n' }, 'sibling tracked');
+  const tip1 = branch(f, 't1', { 'src/a.txt': 'alpha-one\n', 'dist/out.txt': built('alpha-one', 'b0') }, base);
+  const tip2 = branch(f, 't2', { 'src/b.txt': 'beta-two\n', 'dist/out.txt': built('a0', 'beta-two') }, base);
+  const both = [{ file: 'dist/out.txt', script: 'build:out' }, { file: 'dist/len.txt', script: 'build:out' }];
+  const c = await wt.buildMergeCandidate({ repoTop: f.repo, base, tips: [{ tip: tip1, message: MESSAGE }, { tip: tip2, message: NEXT_MESSAGE }], regenPaths: [...REGEN, { file: 'dist/len.txt', script: 'build:out', gen: ['gen.js'] }], regenRun: regenRun(f, { GEN_SIBLING: '1' }) });
+  assert.strictEqual(c.ok, true, c.error);
+  assert.deepStrictEqual(
+    { len: fileAt(f.repo, c.sha, 'dist/len.txt'), regenerated: c.regenerated, perMerge: c.merges.map((m) => m.regenerated), clean: out(c.dir, 'status', '--porcelain') },
+    { len: '17', regenerated: both, perMerge: [undefined, both], clean: '' },
   );
   await wt.removeMergeCandidate({ repoTop: f.repo, dir: c.dir });
 });

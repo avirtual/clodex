@@ -2,6 +2,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 
 const { roundsAt, LANDED, ACCEPT, addMergeTicket, boxMergeClient } = require('./lib/ticket-auto-merge-fixture');
 const fixture = require('./lib/merge-candidate-fixture');
@@ -49,6 +51,10 @@ test('t3172: a team with regenPaths passes them, with a linker and an env, on th
     { regenPaths: REGEN, link: 'function', env: 'object', tips: 1 },
   ]);
   assert.strictEqual(single.asked[0].regenRun.env.PATH, process.env.PATH, 'the env is the process env (less credentials)');
+  const deps = path.join(single.f.team.root, 'node_modules');
+  fs.mkdirSync(deps, { recursive: true });
+  const scratch = mkTmpRoot('clodex-merge-regen-link-');
+  assert.deepStrictEqual([single.asked[0].regenRun.link(scratch), fs.readlinkSync(path.join(scratch, 'node_modules'))], [null, deps], 'the linker is the worktree node_modules link');
   const batch = pair(['green']);
   batch.f.team.regenPaths = REGEN;
   await batch.go();

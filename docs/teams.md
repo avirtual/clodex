@@ -948,7 +948,8 @@ right. The lead names such files with
 (lead only): each `<file>` must be a file in the root and each `<npm script>`
 a script in the root's package.json; `gen:` names a generator file and
 `check:` the freshness test that pins the file, and an entry with neither is
-refused, as is a file already on union-paths. `off` clears, bare shows. Stored as
+refused, as is a file already on union-paths (and `union-paths` refuses a file
+already on regen-paths). `off` clears, bare shows. Stored as
 `"regenPaths": [{ "file", "script", "gen": [...], "check": [...] }]` in
 team.json (1 to 16 entries; an invalid value is dropped with a warning,
 `{ field: 'regenPaths', status: 'invalid' }`).
@@ -978,9 +979,11 @@ file (a later tip's change names that tip); the conflict on the regen file is no
 missing — delete/modify, rename, add/add — or a mode other than a regular
 file); after the script ran anything but the declared files differs — a
 tracked file changed, something undeclared staged, a new untracked file outside
-ignored paths (a `node_modules` link the loop itself planted is not counted),
+ignored paths (the untracked `node_modules` link the loop itself planted is not
+counted; a script that stages it is refused like any other staging),
 or HEAD or its parents moved; a file the setting maps to a script that ran may
-change even when it did not conflict, and is staged with the rest; the script exits non-zero or
+change even when it did not conflict, and is staged with the rest and named on the last
+ticket of the batch that carried a rebuild; the script exits non-zero or
 passes its time limit (2 minutes); or the scratch checkout lacks the build's
 dependencies (the loop links the root's `node_modules` as it does for every
 tree and never runs an install). A refusal after the script ran discards the
