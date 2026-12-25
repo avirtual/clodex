@@ -100,6 +100,13 @@ lists the rows and any quarantined file. A seat is on one roster at a time: a
 bind refuses a seat another team holds, naming that team and role. A malformed
 `roster.json`, or a row naming a role team.json no longer has, is renamed
 `roster.json.bad-<ts>` and every seat it named is on no team until bound again.
+A `roster.json` that exists but cannot be opened is left as it is: one error is
+logged with the team's name, no roster is synthesised for it at start, and the
+file is read again on each use. Until it reads, its rows are unknown:
+`[agent:team roster]` lists none, a bind on that team is refused (a new ticket
+seat or a name-inferred seat gets no row), and unbind, rename, delete and the
+stale-row prune leave the file alone. A seat it names may resolve by cwd or be
+bound by another team meanwhile.
 
 With that file alone you have a working loop: the lead writes a ticket with
 `[agent:task add hand] <spec>`, `[agent:task start <id>]` mints a branch and a

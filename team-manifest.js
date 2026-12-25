@@ -1005,7 +1005,11 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     let text;
     try {
       text = fs.readFileSync(file, 'utf-8');
-    } catch {
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        logLine('error', `team "${teamName}": roster cannot be read (${err.message}) — it is left as it is, and who is on the team is unknown until it reads again`, `unreadable|${file}`);
+        return { rows: [], quarantine: null, absent: false, unreadable: err.code || err.message };
+      }
       const bad = quarantineFiles(teamName);
       if (!bad.length) return { rows: [], quarantine: null, absent: true };
       const badFile = path.join(teamsDir, teamName, bad[bad.length - 1]);
@@ -1353,6 +1357,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     if (!Object.prototype.hasOwnProperty.call(own.team.roles, role)) {
       return { ok: false, error: `role "${role}" is not on team ${teamName} (roles: ${Object.keys(own.team.roles).join(', ')})` };
     }
+    if (own.rosterState.unreadable) return { ok: false, error: `team ${teamName}'s roster cannot be read (${own.rosterState.unreadable}) — ${seat} is not bound, so the file is not replaced` };
     const mine = own.team.roster.find((r) => r.seat === seat);
     if (by === 'inferred') {
       if (own.rosterState.quarantine) return { ok: false, error: `team ${teamName}'s roster is quarantined (${own.rosterState.quarantine.file}) — a lead binds ${seat} with [agent:team bind ${seat} ${role}]` };
@@ -1419,7 +1424,8 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   function renameSeatRow(oldName, newName) {
     return onChain(() => {
       const moved = [];
-      for (const { team } of loadAll()) {
+      for (const { team, rosterState } of loadAll()) {
+        if (rosterState.unreadable) continue;
         const q = heldQuarantine(team.name);
         const held = !!(q && q.seats.includes(oldName));
         if (!held && !team.roster.some((r) => r.seat === oldName)) continue;
