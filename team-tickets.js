@@ -57,7 +57,7 @@ const teamBox = require('./team-box');
 const teamStaging = require('./team-staging');
 const { hostTestRoots } = require('./own-test-selection');
 const { loopWork } = require('./loop-stall');
-const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS } = require('./suite-box');
+const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS, BOX_TREE } = require('./suite-box');
 const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
 
@@ -123,8 +123,7 @@ const firstRed = ({ first }) => `it FAILED on this host (${first.summary}, FAILI
 const UNVERIFIED_CAUSES = Object.freeze({
   'red-then-other': (f) => `${firstRed(f)} and the second run of the same commit failed with no failing test in common (${f.suite.summary}, FAILING: ${redNames(f.suite)}), so the failure is not confirmed`,
   'red-then-undecided': (f) => `${firstRed(f)} and the second run did not decide: ${UNVERIFIED_CAUSES[f.again](f)}; one failure on this host does not revert a merge`,
-  'trunk-red': ({ suite, first, failing, before, merge, target }) => {
-    const once = first ? [...new Set([...first.failingNames, ...suite.failingNames])].filter((n) => !failing.includes(n)) : [];
+  'trunk-red': ({ first, failing, once = [], before, merge, target }) => {
     return `trunk already red: ${capNames(failing)}. ${target} was red before this merge: the last suite result for ${sha12(merge.headBefore)}, the commit it was merged onto (${isoTime(before.at)}, recorded with ${before.ticket}), already failed every test ${first ? 'that failed in both runs' : 'that fails now'}, so the merge was not reverted`
       + (before.where ? `. That result is from a run${before.where}` : '')
       + (once.length ? `. Failed in only one of the two runs, so not confirmed: ${capNames(once)}` : '');
@@ -1443,6 +1442,16 @@ function createTicketMethods(deps, shared) {
       try { return loadManifest(name) || null; } catch { return null; }
     },
 
+    _teamNow(queued) {
+      let now = null;
+      let threw = false;
+      try { now = typeof loadManifest === 'function' ? loadManifest(queued.name) || null : null; } catch { threw = true; }
+      if (now) return now.root === queued.root ? { team: now, gone: null } : { team: queued, gone: `now has the root ${now.root}, not ${queued.root}` };
+      let folderGone = false;
+      try { folderGone = typeof teamsDir === 'string' && fs.existsSync(teamsDir) && !fs.existsSync(path.join(teamsDir, queued.name)); } catch { folderGone = false; }
+      return { team: queued, gone: threw && folderGone ? 'was deleted' : null };
+    },
+
     _teamsOf(session) {
       const cwd = session && session.cwd;
       if (!cwd || typeof teamsOfCwd !== 'function') return [];
@@ -2210,7 +2219,8 @@ function createTicketMethods(deps, shared) {
       return [...(Array.isArray(this._mergeHeld) ? this._mergeHeld : []), ...(this._mergeAway instanceof Set ? this._mergeAway : [])];
     },
 
-    async _mergesWaiting(team, target) {
+    async _mergesWaiting(queued, target) {
+      const { team } = this._teamNow(queued);
       const turns = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.of && h.team === team.name);
       if (!target) return [];
       const targets = await Promise.all(turns.map((h) => gitWorktree.mergeTargetFor(team, this._loadTicket(team, h.ticketId))));
@@ -3204,7 +3214,8 @@ function createTicketMethods(deps, shared) {
 
     // `retry` is a parameter, not manager state: two tickets can wait on one lock and would
     // share a field's attempt count and deadline.
-    async _autoMergeTicket(team, ticketId, landedOn, verdictText, retry = null, seat = null) {
+    async _autoMergeTicket(queued, ticketId, landedOn, verdictText, retry = null, seat = null) {
+      const { team, gone } = this._teamNow(queued);
       let deferred = false;
       const abandonedWhy = () => this._mergeAbandonedWhy(team, ticketId, landedOn);
       const holdForRestart = () => {
@@ -3234,6 +3245,10 @@ function createTicketMethods(deps, shared) {
       let claimed = false;
       let busy = null;
       try {
+        if (gone) {
+          log.info('ticket', `auto-merge for ${ticketId} ABANDONED: team "${team.name}" ${gone} while the merge waited — nothing was merged and nobody is left to tell`);
+          return;
+        }
         const ticket = this._loadTicket(team, ticketId);
         if (!ticket) return;
         if (ticket.state !== 'done') return;
@@ -3879,7 +3894,7 @@ function createTicketMethods(deps, shared) {
         try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return p; }
       };
       const to = real(root);
-      const spellings = [...new Set([checkout, real(checkout), root, to])].sort((a, b) => b.length - a.length);
+      const spellings = [...new Set([checkout, real(checkout), root, to, BOX_TREE])].sort((a, b) => b.length - a.length);
       const any = new RegExp(`(?:${spellings.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-]|\\.\\w)`, 'g');
       return (names || []).map((n) => n.replace(any, () => to));
     },
@@ -3995,8 +4010,9 @@ function createTicketMethods(deps, shared) {
         if (two.verdict === 'green') return { outcome: 'green', built, suite: two.suite, first: one.suite, firstKept: one.kept };
         if (two.code === 'restart' || two.code === 'trunk-moved') return { outcome: two.code };
         two.kept = await this._keepCandidateOutput(ctx, two.suite);
-        const seen = new Set(one.suite.failingNames || []);
-        const common = one.verdict === 'red' && two.verdict === 'red' ? (two.suite.failingNames || []).filter((n) => seen.has(n)) : [];
+        const atRoot = (s) => this._checkoutNames(s.failingNames, built.dir, team.root);
+        const seen = new Set(atRoot(one.suite));
+        const common = one.verdict === 'red' && two.verdict === 'red' ? atRoot(two.suite).filter((n) => seen.has(n)) : [];
         const both = { built, first: one.suite, firstKept: one.kept, suite: two.suite, kept: two.kept, common };
         if (common.length) return { outcome: 'red', ...both };
         const slow = one.code === 'slow-only' && two.code === 'slow-only' ? two.suite.slow.filter((n) => one.suite.slow.includes(n)) : null;
@@ -4277,6 +4293,7 @@ function createTicketMethods(deps, shared) {
         if (expect !== merge.sha || !alone) { await undecided('red-reverify', { bound }); return; }
 
         let common = [];
+        let once = [];
         if (suite.decidedBy !== 'box' && !ctx.forceHome && (suite.fallback || trigger === 'boot')) {
           first = suite;
           this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} post-merge suite red on this host (${defuseSenderLines(failingOf(first))}) — measured once more before a revert` });
@@ -4293,8 +4310,11 @@ function createTicketMethods(deps, shared) {
             if (again.ok && kept && kept.ok) first.keptAt = kept.path;
             if (again.ok || !(kept && kept.ok)) kept = again;
           }
-          const names = new Set(first.failingNames || []);
-          common = said.verdict === 'red' ? (suite.failingNames || []).filter((n) => names.has(n)) : [];
+          const ofFirst = this._checkoutNames(first.failingNames, site, site);
+          const ofSecond = this._checkoutNames(suite.failingNames, site, site);
+          const names = new Set(ofFirst);
+          common = said.verdict === 'red' ? ofSecond.filter((n) => names.has(n)) : [];
+          once = [...new Set([...ofFirst, ...ofSecond])].filter((n) => !common.includes(n));
           if (!common.length) {
             await undecided(said.verdict === 'red' ? 'red-then-other' : 'red-then-undecided', { bound, again: said.code });
             return;
@@ -4315,7 +4335,7 @@ function createTicketMethods(deps, shared) {
         }
         const onRecord = this._checkoutNames(before.failing, site, site);
         if (failing.length && [first, suite].every((s) => !s || s.namesComplete) && this._checkoutNames(failing, site, site).every((n) => onRecord.includes(n))) {
-          await undecided('trunk-red', { bound, failing, before });
+          await undecided('trunk-red', { bound, failing, before, once });
           return;
         }
         const preNote = measured ? `\nNo suite result for ${target} at ${sha12(merge.headBefore)}, the commit it was merged onto, was on record, so the suite ran there before the revert${measured.where ? `,${measured.where}` : ''}: ${pre.summary}${before.failing.length ? `, FAILING: ${redNames(pre)}` : ''}.` : '';
@@ -4434,7 +4454,7 @@ function createTicketMethods(deps, shared) {
       return left && (mergeHold.mine(left) || !mergeHold.ownerLive(left)) ? `The merge hold on ${shortRef(key.ref)} could not be ended (${r.error}), so the next merge onto it waits: [agent:task unhold ${((left.merges || [])[0] || {}).ticket || '<id>'}] <reason> ends it.` : null;
     },
 
-    async _keepUnverifiedMerge(ctx, { code, expect, suite = null, first = null, again = null, kept = null, bound = null, holder = null, rev = null, error = null, failing = [], before = null, pre = null, why = null }) {
+    async _keepUnverifiedMerge(ctx, { code, expect, suite = null, first = null, again = null, kept = null, bound = null, holder = null, rev = null, error = null, failing = [], once = [], before = null, pre = null, why = null }) {
       const { team, ticket, key, merge, target, site, trigger } = ctx;
       const ticketId = ticket.id;
       const now = Date.now();
@@ -4443,7 +4463,7 @@ function createTicketMethods(deps, shared) {
       const elapsedMs = Math.max(0, now - (merge.mergedAt || now));
       const route = postMergeRoute(suite);
       const tip = await gitWorktree.revParse(site, `refs/heads/${target}`).catch(() => null);
-      const facts = { suite: suite || {}, first, again, merge, kept, bound: bound || {}, holder, rev, error, failing, before, why, target, site, root: team.root, tip, expect, limit };
+      const facts = { suite: suite || {}, first, again, merge, kept, bound: bound || {}, holder, rev, error, failing, once, before, why, target, site, root: team.root, tip, expect, limit };
       const detail = UNVERIFIED_CAUSES[code](facts);
       const reverted = !!(rev && rev.ok);
       const runOf = (s, as, was) => ({
@@ -5180,6 +5200,7 @@ function createTicketMethods(deps, shared) {
             const corePrivileged = typeof withoutPrivilegedIntentsFor === 'function'
               ? savedIntents.filter((t) => !pluginRowFor(t) && !withoutPrivilegedIntentsFor([t]).length) : [];
             reply(`template "${stem}" saved to ${res.file}${res.mcpIgnored ? ': mcpServers is operator-set; the stored list is unchanged' : ''}`
+              + (res.kept ? `; kept ${res.kept.join(', ')} from the template it replaces` : '')
               + (execNamed.length ? `; stripped ${execNamed.join(', ')}, ${whyStripped} — the stored values are unchanged` : '')
               + ((res.stripped || []).includes('grantable') ? '; grantable is operator-only and was ignored' : '')
               + ((res.stripped || []).includes('extraArgs') ? '; extraArgs was ignored: it must be an array of strings' : '')
@@ -7283,7 +7304,7 @@ function createTicketMethods(deps, shared) {
         } catch {}
         this._refreshAppMenuQuietly();
       };
-      return { ok: true, undo, clause: ` — template "${name}" derived from ${stem} with --model ${id} (${res.file})` };
+      return { ok: true, undo, clause: ` — template "${name}" derived from ${stem} with --model ${id} (${res.file})${res.kept ? `; kept ${res.kept.join(', ')}` : ''}` };
     },
 
     _deriveRoleEffortTemplate(team, name, intent) {
@@ -7333,7 +7354,7 @@ function createTicketMethods(deps, shared) {
         this._refreshAppMenuQuietly();
       };
       const what = effort ? `effort ${effort}` : 'no effort (the CLI default)';
-      return { ok: true, undo, reserved: RESERVED_ROLE_KEYS.has(name), clause: ` — template "${name}" derived from ${stem} with ${what} (${res.file})` };
+      return { ok: true, undo, reserved: RESERVED_ROLE_KEYS.has(name), clause: ` — template "${name}" derived from ${stem} with ${what} (${res.file})${res.kept ? `; kept ${res.kept.join(', ')}` : ''}` };
     },
 
     _refreshAppMenuQuietly() {
@@ -13688,6 +13709,23 @@ function createTicketMethods(deps, shared) {
 
       let removed = null;
       let downgrade = null;
+      const keepReason = async (treePath) => {
+        const d = await gitWorktree.isDirty(treePath).catch((e) => ({ ok: false, error: e.message }));
+        if (!d.ok) return { kind: 'unreadable', path: treePath, why: d.error || 'git could not read the tree' };
+        if (d.dirty) return { kind: 'dirty', path: treePath };
+        const run = (args) => gitWorktree.git(treePath, args, { timeout: 30000 });
+        const unreadable = (r) => ({ kind: 'unreadable', path: treePath, why: String(r.stderr || 'git could not read HEAD').trim() });
+        const head = await run(['rev-parse', '--verify', 'HEAD']);
+        if (!head.ok) return unreadable(head);
+        const sha = head.stdout.trim();
+        const on = await run(['for-each-ref', '--count=1', '--contains', sha, 'refs/heads']);
+        if (!on.ok) return unreadable(on);
+        if (on.stdout.trim()) return null;
+        for (const merged of [judgedTip, m.base].filter(Boolean)) {
+          if ((await run(['merge-base', '--is-ancestor', sha, merged])).ok) return null;
+        }
+        return { kind: 'unreached', path: treePath, sha };
+      };
       // No liveness term: `ephemeralSeat` implies a record, and a seat that is merely not running still has a tree to reclaim.
       if (seatName && ephemeralSeat) {
         const wt = rec && rec.worktree && rec.worktree.path ? rec.worktree.path : null;
@@ -13695,9 +13733,7 @@ function createTicketMethods(deps, shared) {
         if (busy.length > 0) downgrade = { kind: 'held', path: wt, held: busy[0].id };
         else {
           const beforeRemove = async (treePath) => {
-            const d = await gitWorktree.isDirty(treePath).catch((e) => ({ ok: false, error: e.message }));
-            if (!d.ok) downgrade = { kind: 'unreadable', path: treePath, why: d.error || 'git could not read the tree' };
-            else if (d.dirty) downgrade = { kind: 'dirty', path: treePath };
+            downgrade = await keepReason(treePath);
             return downgrade ? { keep: true, why: downgrade.kind } : null;
           };
           const r = await this.destroy(seatName, { beforeRemove }).catch((e) => ({ ok: false, error: e.message }));
@@ -13705,33 +13741,35 @@ function createTicketMethods(deps, shared) {
           else removed = r || null;
         }
       } else if (seatName && remoteTree) {
-        const d = await gitWorktree.isDirty(remoteTree).catch((e) => ({ ok: false, error: e.message }));
-        if (!d.ok) downgrade = { kind: 'unreadable', path: remoteTree, why: d.error || 'git could not read the tree' };
-        else if (d.dirty) downgrade = { kind: 'dirty', path: remoteTree };
-        else {
+        downgrade = await keepReason(remoteTree);
+        if (!downgrade) {
           const r = await gitWorktree.removeWorktree(remoteTree).catch((e) => ({ ok: false, error: e.message }));
           removed = r && r.ok ? { ok: true, worktreeRemoved: true } : { ok: false, worktreeRemoved: false, error: (r && r.error) || 'unknown error', path: remoteTree };
         }
       } else if (promotionTree) {
-        const d = fs.existsSync(promotionTree) ? await gitWorktree.isDirty(promotionTree).catch((e) => ({ ok: false, error: e.message })) : { ok: true, dirty: false };
-        if (!d.ok) downgrade = { kind: 'unreadable', path: promotionTree, why: d.error || 'git could not read the tree' };
-        else if (d.dirty) downgrade = { kind: 'dirty', path: promotionTree };
-        else {
+        downgrade = fs.existsSync(promotionTree) ? await keepReason(promotionTree) : null;
+        if (!downgrade) {
           const r = await gitWorktree.removeWorktree(promotionTree, { repo: team.root }).catch((e) => ({ ok: false, error: e.message }));
           removed = r && r.ok ? { ok: true, worktreeRemoved: true } : { ok: false, worktreeRemoved: false, error: (r && r.error) || 'unknown error', path: promotionTree };
         }
       }
-      const del = downgrade && (downgrade.kind === 'dirty' || downgrade.kind === 'held' || remoteTree)
+      const del = downgrade && (downgrade.kind === 'dirty' || downgrade.kind === 'unreached' || downgrade.kind === 'held' || remoteTree)
         ? { ok: true, skipped: true }
         : m.merged === true && judgedTip
           ? await gitWorktree.deleteBranchIfAt(team.root, branch, judgedTip).catch((e) => ({ ok: false, error: e.message }))
           : await gitWorktree.deleteBranch(team.root, branch).catch((e) => ({ ok: false, error: e.message }));
       const parts = [];
+      const unreachedWhy = downgrade && downgrade.kind === 'unreached'
+        ? `its checked-out commit ${sha8(downgrade.sha)} is on no branch, and a removal would have left it with no ref. `
+          + `Put that commit on a branch, then [agent:task accept ${ticket.id}] again to finish the cleanup`
+        : '';
       if (seatName && remoteTree) {
         const kept = `the remote seat ${seatName} is not retired by accept; its tree ${remoteTree} was KEPT`;
         if (downgrade && downgrade.kind === 'dirty') {
           parts.push(`${kept} — it has uncommitted work that a removal would have deleted. Commit or clear that tree, then `
             + `[agent:task accept ${ticket.id}] again to finish the cleanup`);
+        } else if (unreachedWhy) {
+          parts.push(`${kept} — ${unreachedWhy}`);
         } else if (downgrade) {
           parts.push(`${kept} — it could not be inspected (${downgrade.why}), and an unreadable tree is not evidence of a clean one`);
         } else {
@@ -13751,6 +13789,8 @@ function createTicketMethods(deps, shared) {
           parts.push(`${kept} — ${downgrade.path} has uncommitted work `
             + 'that a removal would have deleted. Commit or clear that tree, then '
             + `[agent:task accept ${ticket.id}] again to finish the cleanup`);
+        } else if (unreachedWhy) {
+          parts.push(`${kept} — ${downgrade.path}: ${unreachedWhy}`);
         } else if (downgrade) {
           parts.push(`${kept} — ${downgrade.path} could not be inspected `
             + `(${downgrade.why}), and an unreadable tree is not evidence of a clean one. That is usually a tree already removed; `
@@ -13769,6 +13809,7 @@ function createTicketMethods(deps, shared) {
       } else if (promotionTree) {
         parts.push(downgrade && downgrade.kind === 'dirty'
           ? `the promotion worktree ${promotionTree} was KEPT — it has uncommitted changes; clear them, then [agent:task accept ${ticket.id}] again to finish the cleanup`
+          : unreachedWhy ? `the promotion worktree ${promotionTree} was KEPT — ${unreachedWhy}`
           : downgrade ? `the promotion worktree ${promotionTree} was KEPT — it could not be inspected (${downgrade.why})`
             : removed && removed.worktreeRemoved ? `the promotion worktree ${promotionTree} removed`
               : `the promotion worktree ${promotionTree} could NOT be removed (${removed && removed.error}) — remove it by hand`);

@@ -440,8 +440,9 @@ async function isDirty(worktreePath) {
   if (!wt) return { ok: false, error: 'No worktree path given' };
   let linkedModules = false;
   try { linkedModules = fs.lstatSync(path.join(wt, 'node_modules')).isSymbolicLink(); } catch { linkedModules = false; }
-  const args = linkedModules ? ['status', '--porcelain', '--ignore-submodules=dirty', '--', '.', ':(exclude)node_modules'] : ['status', '--porcelain', '--ignore-submodules=dirty'];
-  const r = await git(wt, args);
+  const status = ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=dirty'];
+  const args = linkedModules ? [...status, '--', '.', ':(exclude)node_modules'] : status;
+  const r = await git(wt, args, { timeout: 60000 });
   if (!r.ok) return { ok: false, error: (r.stderr || 'git status failed').trim() };
   return { ok: true, dirty: r.stdout.trim().length > 0 };
 }

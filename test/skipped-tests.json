@@ -1,0 +1,110 @@
+[
+  {
+    "file": "test/suite-box-live.test.js",
+    "name": "suite box live: needs CLODEX_TEST_BOX_IMAGE naming a local image with node and git",
+    "reason": "CLODEX_TEST_BOX_IMAGE is not set",
+    "when": "runs only with CLODEX_TEST_BOX_IMAGE naming a local container image; skips on every unattended run"
+  },
+  {
+    "file": "test/term-remote-shell.test.js",
+    "name": "zsh → /bin/sh (a POSIX sh, as dash on Debian): refused by name with D;2, and nothing of the agent's typed",
+    "reason": "/bin/sh here is bash 3.2, not a POSIX sh",
+    "when": "runs where /bin/sh is a POSIX sh such as dash (Debian, the box image); skips on macOS, whose /bin/sh is bash 3.2"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: no node on PATH → installs from the mirror, symlinks, ::log line",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: node >= 20 already on PATH → returns without downloading anything",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a re-run adopts the user-local node it installed and never touches the mirror",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch, nothing linked",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: an unsupported arch fails by name rather than guessing a tarball",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: with no CLODEX_NODE_VERSION it picks the first v22.x out of index.json",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a mac with no node keeps the hard fail (never downloads a Linux tarball)",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "ENTER: plant() ages a root AFTER filling it, so the fixtures below are really as old as they claim",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "ENTER: the scratch parent satisfies the per-user-temp gate, or every case below is only testing a refusal",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a bare invocation removes nothing — dry-run is the default, not an option",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "--yes removes an aged child of the suite root and spares everything else",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "--older-than widens the age gate but never reaches a root younger than it",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a symlinked suite root is refused, not followed",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "no suite root means nothing to remove, not an error",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a root whose INNER directory blocks removal is still counted as a survivor",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a root that cannot be removed is reported, not fatal, and the rest of the batch still goes",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  }
+]

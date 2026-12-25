@@ -56,6 +56,7 @@ test('times: a full run records every file, a crashed one included, and the coun
   const root = mkRoot({
     ...MIXED,
     'test/slow-tests.json': JSON.stringify({ stub: 'the fixture', inner: 'the fixture' }),
+    'test/skipped-tests.json': JSON.stringify([{ file: 'mixed.test.js', name: 'left out', reason: '', when: 'the fixture' }]),
   });
   const r = run(root);
   assert.strictEqual(r.code, 1);

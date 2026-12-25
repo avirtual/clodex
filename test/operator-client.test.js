@@ -207,6 +207,25 @@ test('a reply that never comes is unreachable after the timeout', async () => {
   await new Promise((r) => silent.close(r));
 });
 
+test('a 200 answer over the 4 MB reader cap is too large, never malformed', async () => {
+  const huge = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(`{"ok":true,"tickets":[${JSON.stringify({ spec: 'x'.repeat(4 * 1024 * 1024 + 1024) })}]}`);
+  });
+  await new Promise((r) => huge.listen(0, '127.0.0.1', r));
+  const { c } = mkClient();
+  c.setToken(NODE, reader.token);
+  try {
+    const out = record(await c.forNode(NODE, `http://127.0.0.1:${huge.address().port}`).get('teams/a/board'));
+    assert.deepStrictEqual(out, { ok: false, code: 'too large', error: 'the answer was too large', status: 200 });
+    const act = record(await c.forNode(NODE, `http://127.0.0.1:${huge.address().port}`).act('a', { verb: 'message_lead', text: 'hi', op: 'a'.repeat(32) }));
+    assert.deepStrictEqual(act, { ok: false, code: 'too large', error: 'the answer was too large', status: 200, op: 'a'.repeat(32), sent: 'unknown' }, 'an act the node may have taken is unknown, never refused');
+  } finally {
+    huge.closeAllConnections();
+    await new Promise((r) => huge.close(r));
+  }
+});
+
 test('an act is delivered once and its outcome passes through, unknown included', async () => {
   const { c } = mkClient();
   c.setToken(NODE, actor.token);

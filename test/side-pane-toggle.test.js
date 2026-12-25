@@ -273,28 +273,30 @@ test('side pane: renameSeat carries a dirty tab to the new name and saves throug
 
 function webWin(openResult) {
   const opens = [];
+  const blobs = [];
   return {
     opens,
+    blobs,
     extra: {
       __CLODEX_WEB__: true,
       URL: { createObjectURL: () => 'blob:https://node.example/uuid', revokeObjectURL() {} },
-      Blob: class { constructor(parts, opts) { this.parts = parts; this.type = opts.type; } },
+      Blob: class { constructor(parts, opts) { this.parts = parts; this.type = opts.type; blobs.push(this); } },
       setTimeout() {},
       open: (url, target) => { opens.push([url, target]); return openResult; },
     },
   };
 }
 
-async function openLocalOnWeb(openResult) {
+async function openLocalOnWeb(openResult, image = 'image/png', body = 'png') {
   const w = webWin(openResult);
   const t = setup(w.extra);
   t.switchTo('A');
   t.sp.open('A', { kind: 'file', path: '/w/pic.png' });
   await flush();
-  t.api.peekRes = { ok: true, content: Buffer.from('png').toString('base64'), image: 'image/png', truncated: false };
+  t.api.peekRes = { ok: true, content: Buffer.from(body).toString('base64'), image, truncated: false };
   t.created.length = 0;
   await views[0].on.openLocal(3);
-  return { t, opens: w.opens, anchors: t.created.filter((n) => n.tag === 'a') };
+  return { t, blobs: w.blobs, opens: w.opens, anchors: t.created.filter((n) => n.tag === 'a') };
 }
 
 test('side pane web Open: a blocked pop-up falls back to the download anchor and says so', async () => {
@@ -311,3 +313,17 @@ test('side pane web Open: an opened pop-up clicks no anchor and raises no toast'
   assert.deepStrictEqual(anchors, []);
   assert.deepStrictEqual(t.toasts, []);
 });
+
+for (const [sent, blobType] of [
+  ['text/html', 'application/octet-stream'],
+  ['image/svg+xml', 'application/octet-stream'],
+  ['image/png', 'image/png'],
+  ['image/jpeg', 'image/jpeg'],
+  ['image/gif', 'image/gif'],
+  ['image/webp', 'image/webp'],
+]) {
+  test(`side pane web Open: a reply typed ${sent} yields a ${blobType} blob`, async () => {
+    const { blobs } = await openLocalOnWeb({ closed: false }, sent, '<script>opener.api</script>');
+    assert.deepStrictEqual(blobs.map((b) => b.type), [blobType]);
+  });
+}
