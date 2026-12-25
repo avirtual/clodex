@@ -547,7 +547,7 @@ host = {
 
   paths: { dataDir },                    // absolute path, <userData>/plugins/<id>/
 
-  storage: { get(), set(obj) },          // whole-file JSON, atomic
+  storage: { get(), set(obj), damaged }, // whole-file JSON, atomic
   settings: { get(), set(patch) },       // user-visible settings, shallow-merged
 
   sessions: {
