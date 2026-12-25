@@ -35,7 +35,8 @@ const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '
 const wall = (s) => s.replace(WALL, '(<WALL>)').replace(/~\/\.clodex\/test-failures\/@none\/[0-9a-f-]{36}\.txt/, '<KEEP>');
 
 function runLocal(root, payload, extra = {}) {
-  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: { ...env(root), ...extra }, input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+  const childEnv = Object.assign(env(root), extra);
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: childEnv, input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
   return { code: r.status, digest: wall(lastLine(r.stderr)), raw: lastLine(r.stderr) };
 }
 
