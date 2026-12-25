@@ -6,9 +6,18 @@ const NON_FLUSHING_TYPES = ['assistant', 'response_item'];
 
 const CODEX_TYPES = ['event_msg', 'response_item', 'token_usage_record', 'session_meta', 'turn_context'];
 
+const KIND_REPLY = 'reply';
+const KIND_TOOL_CALL = 'tool_call';
+const KIND_TOOL_OUTPUT = 'tool_output';
+const KIND_REASONING = 'reasoning';
+const KIND_OTHER = 'other';
+
+const CODEX_TOOL_CALL_ITEMS = ['function_call', 'custom_tool_call', 'local_shell_call', 'web_search_call'];
+const CODEX_TOOL_OUTPUT_ITEMS = ['function_call_output', 'custom_tool_call_output', 'local_shell_call_output'];
+
 function blank() {
   return {
-    text: '', isReply: false, rid: '', turnStart: false, turnEnd: false, interrupted: false,
+    text: '', isReply: false, kind: KIND_OTHER, rid: '', turnStart: false, turnEnd: false, interrupted: false,
     inert: false, sessionEnd: false, compactSummary: false, prompt: '', command: '',
   };
 }
@@ -84,6 +93,38 @@ function extractText(obj) {
   return msg && msg.role === 'assistant' ? msg.text : '';
 }
 
+function recordKind(obj) {
+  const type = obj.type || '';
+  const payload = obj.payload || {};
+  if (type === 'assistant') {
+    const content = (obj.message || {}).content;
+    const blocks = Array.isArray(content) ? content.filter(b => b && b.type) : [];
+    if (blocks.some(b => b.type === 'text')) return KIND_REPLY;
+    if (blocks.some(b => b.type === 'tool_use')) return KIND_TOOL_CALL;
+    if (blocks.some(b => b.type === 'thinking')) return KIND_REASONING;
+    return KIND_OTHER;
+  }
+  if (type === 'user') {
+    const content = (obj.message || {}).content;
+    const blocks = Array.isArray(content) ? content : [];
+    return blocks.some(b => b && b.type === 'tool_result') ? KIND_TOOL_OUTPUT : KIND_OTHER;
+  }
+  if (type === 'event_msg') {
+    const pt = String(payload.type || '');
+    if (pt === 'agent_message') return KIND_REPLY;
+    if (pt.startsWith('agent_reasoning')) return KIND_REASONING;
+    return KIND_OTHER;
+  }
+  if (type === 'response_item') {
+    if (isCodexReply(obj)) return KIND_REPLY;
+    if (CODEX_TOOL_CALL_ITEMS.includes(payload.type)) return KIND_TOOL_CALL;
+    if (CODEX_TOOL_OUTPUT_ITEMS.includes(payload.type)) return KIND_TOOL_OUTPUT;
+    if (payload.type === 'reasoning') return KIND_REASONING;
+    return KIND_OTHER;
+  }
+  return KIND_OTHER;
+}
+
 function promptContent(obj) {
   if ((obj.type || '') !== 'user') return null;
   const content = (obj.message || {}).content;
@@ -115,6 +156,7 @@ function classifyClaudeCodex(obj) {
   c.text = extractText(obj);
   c.rid = obj.requestId || payload.id || '';
   c.isReply = type === 'assistant' || payload.type === 'agent_message' || isCodexReply(obj);
+  c.kind = recordKind(obj);
   c.turnEnd = isTurnEndEntry(obj);
   c.interrupted = isInterruptEntry(obj);
   c.compactSummary = obj.isCompactSummary === true;
@@ -147,6 +189,7 @@ function museClassify(obj) {
     if (event.kind === 'assistant_message_committed') {
       c.text = String(event.text || '');
       c.isReply = true;
+      c.kind = KIND_REPLY;
       c.rid = event.message_id || '';
       return c;
     }
@@ -218,6 +261,7 @@ function readerFor(id) {
 }
 
 module.exports = {
-  readerFor, sniffReader, promptContent,
+  readerFor, sniffReader, promptContent, recordKind,
   extractText, isTurnEndEntry, isInterruptEntry, isCodexReply, isTelemetryOnly, NON_FLUSHING_TYPES,
+  KIND_REPLY, KIND_TOOL_CALL, KIND_TOOL_OUTPUT, KIND_REASONING, KIND_OTHER,
 };

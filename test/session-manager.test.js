@@ -11968,6 +11968,16 @@ test('t767: role-set hand model:opus derives templates/hand.json from the librar
   assert.ok(/derived from hand with --model claude-sonnet-5-6\[1m\]/.test(f.last()), f.last());
 });
 
+test('role-set model: keeps protectCredentials and disabledTools of the role copy it replaces', () => {
+  const f = mkTeamModel();
+  fsReal.mkdirSync(pathReal.dirname(f.tplFile('hand')), { recursive: true });
+  fsReal.writeFileSync(f.tplFile('hand'), JSON.stringify({ type: 'claude', protectCredentials: ['~/.ssh'], disabledTools: ['WebFetch'] }));
+  fsReal.writeFileSync(f.tplFile('plain'), JSON.stringify({ type: 'claude' }));
+  f.m._handleTeam(f.seat, { type: 'team', sub: 'role-set', name: 'hand', model: 'opus', template: 'plain', body: '' });
+  assert.deepStrictEqual(f.readTpl('hand'), { type: 'claude', name: 'hand', extraArgs: ['--model', 'claude-opus-5-6[1m]'], protectCredentials: ['~/.ssh'], disabledTools: ['WebFetch'] });
+  assert.match(f.last(), /; kept protectCredentials, disabledTools/);
+});
+
 test('t1076: model: on a CODEX template takes a model id verbatim and refuses an alias', () => {
   const f = mkTeamModel();
   fsReal.mkdirSync(pathReal.dirname(f.tplFile('hc')), { recursive: true });
@@ -14636,10 +14646,10 @@ test('fence: inside a dm body, a fenced example is body text, not a boundary', (
     'fence delimiters and quoted intent all delivered as body text');
 });
 
-test('fence: unclosed fence quotes the rest of the turn (markdown semantics)', () => {
+test('fence: unclosed fence quotes the rest of the turn (markdown semantics) and surfaces what it hid, once', () => {
   const m = mkExtract();
-  const out = m._extractIntents('```\n[agent:dm clodex] never fires');
-  assert.deepStrictEqual(out, []);
+  const out = m._extractIntents('```\n[agent:dm clodex] never fires\n[agent:dm bob] nor this');
+  assert.deepStrictEqual(out, [{ type: 'unknown', text: '[agent:dm clodex] never fires', more: 1, fenceAt: 0, opener: '```' }]);
 });
 
 test('remind: multi-line reminder text is captured greedily (allow-set), stops at next intent', () => {
@@ -27026,7 +27036,7 @@ test('dropping a wire telemetry entry persists the old conversation\'s lifetime 
   assert.strictEqual(writes.length, 1);
   const { ts, ...life } = writes[0].sessions['old-sid'];
   assert.strictEqual(typeof ts, 'number');
-  assert.deepStrictEqual(life, { cost: 1.5, requests: 3, turns: 2, refusals: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null });
+  assert.deepStrictEqual(life, { cost: 1.5, requests: 3, turns: 2, refusals: 0, unpricedRequests: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null });
   tel._save();
   assert.strictEqual(writes[1].sessions['old-sid'].cost, 1.5);
 });

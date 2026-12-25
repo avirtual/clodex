@@ -436,22 +436,15 @@ test('tickets-migrate: an UNREADABLE destination keeps its native records', () =
   const destFile = path.join(projectDirFor(home, root), 'tickets.json');
   fs.mkdirSync(path.dirname(destFile), { recursive: true });
   fs.writeFileSync(destFile, JSON.stringify(native));
-  fs.chmodSync(destFile, 0o000);
+  const unreadableFs = {
+    ...fs,
+    readFileSync: (file, ...rest) => {
+      if (file === destFile) throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: 'EACCES' });
+      return fs.readFileSync(file, ...rest);
+    },
+  };
 
-  // Probe the PRECONDITION, not the outcome. Running as root defeats chmod, and
-  // this case then cannot be staged at all. Deciding that by asking whether the
-  // migration reported an error would make the skip fire on exactly the failure
-  // under test — the first draft did that and passed against the unfixed code.
-  let staged = true;
-  try { fs.readFileSync(destFile, 'utf-8'); staged = false; } catch { staged = true; }
-
-  let res;
-  try {
-    res = runTicketsMigration({ root: home, fs });
-  } finally {
-    fs.chmodSync(destFile, 0o600);
-  }
-  if (!staged) return; // running as root; the file stayed readable
+  const res = runTicketsMigration({ root: home, fs: unreadableFs });
 
   const alpha = res.teams.find((t) => t.team === 'alpha');
   assert.ok(alpha && alpha.error, 'ENTER: the unreadable destination must be an error');
