@@ -20,6 +20,7 @@ blocks a release.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
+- Logs: a record written after a crash in the middle of a line is no longer lost with the broken line (the Assistant's ledger, events and routing logs, and the operator log).
 
 ## 5.285.0 — 2026-12-24
 
