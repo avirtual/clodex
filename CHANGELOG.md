@@ -67,6 +67,7 @@ blocks a release.
 - Sessions: a new seat whose name differs from an existing one only in upper and lower case is refused; on macOS both used one folder, and deleting one erased the other's memory and messages.
 - Cost: replies that are not streamed, streams cut before their end and keep-warm pings are now counted; before, each was booked as zero.
 - Reviews: a verdict now counts only for the commit and the round its reviewer was given. An ACCEPT that arrived after a reject could merge a newer commit nobody had reviewed.
+- Assistant: removing a peer now also removes the token the Assistant had stored for it.
 
 ## 5.285.0 — 2026-12-24
 
