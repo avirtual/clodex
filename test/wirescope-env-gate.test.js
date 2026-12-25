@@ -73,7 +73,7 @@ function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `
   const logs = [];
   const tmp = userData || mkTmpRoot('ws-gate-');
   const log = (m) => logs.push(m);
-  const ProxyClient = { probe: async (base) => { probes.push(base); if (probe) return probe(base); throw new Error('down'); } };
+  const ProxyClient = { probe: async (base) => { probes.push(base); if (probe) return probe(base); throw new Error('down'); }, setEndpointToken: () => {} };
   const getUiSettings = () => ({ get: () => settings });
   const getUserDataPath = () => tmp;
   const isPackaged = () => false;
@@ -267,7 +267,7 @@ test('pidfile: an ABSENT pid is neither warned about nor discarded', () => {
     'an absent pid is not corruption — the record must be left alone');
 });
 
-const PROXY_ARGS = '/venv/bin/python -m uvicorn logproxy:app --host 127.0.0.1 --port 7800';
+const PROXY_ARGS = '/venv/bin/python -m uvicorn logproxy:app --host 127.0.0.1 --port 7800 --no-access-log';
 
 function identitySup(t, rec, { identity, cmdline, usable }) {
   const { sup, logs } = makeSup(ROUTED, { processIdentity: identity, processCmdline: cmdline, usableIdentity: usable });
@@ -577,6 +577,7 @@ test('reclaim: start() adopts an orphan and reports `managed`, not `external`', 
       capabilities: { strip_mcp: { available: true, servers: ['claude_design'] } },
     }),
   });
+  sup._tokenedPids.add(process.pid);
   const res = await withEnv({}, () => sup.start());
   assert.strictEqual(res.state, 'managed', 'an orphan Clodex started must come back as ITS OWN');
   assert.strictEqual(res.adopted, false, 'and not be reported as someone else\'s');
@@ -751,6 +752,7 @@ function stripSup(servers, ps, { version } = {}) {
   // restart() itself is pinned next door; stubbing it keeps this about WHETHER
   // the arm fires and keeps a real SIGTERM + venv spawn out of the suite.
   sup.restart = async () => { restarts.push(1); return { ok: true, state: 'restarted' }; };
+  sup._tokenedPids.add(process.pid);
   return { sup, restarts };
 }
 

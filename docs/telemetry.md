@@ -65,8 +65,9 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
   rule out a permission dialog, and the injected Enter would answer it.
   A once-per-session WARN flags heavy non-wire-routed sessions.
 - On fire: inject the `/compact` slash command with `bypassHold` (a bare
-  slash command must never sit in the turn-batch queue). The in-flight
-  guard + 5min valve (`COMPACT_INFLIGHT_TIMEOUT`) bound the window. The
+  slash command must never sit in the turn-batch queue). It is skipped
+  while a compact is already in flight, but does not arm that in-flight guard
+  itself. The
   fire is ops-logged with the context size; transient suppression
   reason-class transitions go to the **shadow** log
   (`autocompact-suppressed`), not clodex.log. clodex.log keeps only the
@@ -78,8 +79,8 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 - **Detect-first adoption**: if a wirescope already answers on the port,
   adopt it — never spawn a second (keeps a shared :7800 a single warmth
   ledger). Ours-vs-external is decided by pidfile.
-- The managed instance is spawned **detached + unref'd** — it deliberately
-  outlives the GUI so warmth/prefix caches survive app restarts. `killAll`
+- The managed instance is spawned **detached + unref'd** — it outlives the GUI
+  and is replaced once at the next launch (control-page token). `killAll`
   never touches it.
 - Source: explicit `wirescopeDir` wins (set-but-invalid is an error, not a
   silent fallback); otherwise the vendored snapshot (packaged outside asar
@@ -88,6 +89,32 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 - Vendor-bump pickup: a surviving instance older than the vendored release
   is restarted **once per launch** (latch — no restart loop). External
   instances are never touched.
+- **Control-page token**: `_spawn` starts the proxy with `ENDPOINT_TOKEN`
+  set to 32 random bytes minted when the supervisor is constructed (once per
+  app start) and held in memory only — never in settings, a file, a log line
+  or a seat's env. Every `/_` page except `/_identity` then needs it:
+  `ProxyClient` adds `Authorization: Bearer` to requests for that proxy's
+  origin (`setEndpointToken`/`endpointAuth`), the wirescope window
+  (`openWirescopeWindow`, main.js) adds the same header through its own
+  session partition, a ⌘-click on a dashboard link to that origin opens the
+  Clodex window instead of the browser, and the web view receives the link
+  with `?token=` (web-host `openWirescopeWindow`, authed connections only);
+  uvicorn runs with `--no-access-log` so that query never reaches `uvicorn.log`.
+  The tokened window and the `?token=` url are given only to the two pages
+  Clodex itself links, `/_session` and `/_timeline` (`ProxyClient.dashboardPage`);
+  any other url on that origin, including one a peer's `proxy.base` was crafted
+  into, opens untokened. Inside the window the header rides a first load only
+  for a dashboard page, and afterwards only on `/_` requests made from a page
+  on the proxy's origin (`ProxyClient.headerAllowed`), so a foreign page shown
+  there cannot spend the token and a forward route never carries it upstream.
+  A surviving managed instance from an earlier launch cannot know the new
+  token, so it is restarted once at app start (the same latch); an external
+  instance is left alone and gets no token.
+- **No Codex login attached**: the proxy is started with `CODEX_AUTH_FILE`
+  naming a path that cannot exist (`/dev/null/codex-auth.json`), so the
+  ChatGPT route forwards only what the seat sent. Because the proxy strips
+  `/v1` only when it attaches a login, Codex seats are pointed at
+  `<proxyBase>/agent/<proxyAgent>/openai` without `/v1`.
 - `autoStartWanted()` is true only when the proxy is enabled AND proxyUrl
   points at localhost on the managed port — a remote proxyUrl means the
   user runs their own.
@@ -97,7 +124,10 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 `proxyState`/`ctxPct`/`ctxTokens`/`filesState`/`filesUnseen` maps in
 renderer.js; peer telemetry merges **partial frames** (`{proxy}` on the
 poll, `{ctx}` on the side-channel, `{files:{count}}` for the badge) into
-the same maps under the peer key (peers-ui.js `onPeerTelemetry`).
+the same maps under the peer key (peers-ui.js `onPeerTelemetry`). `peerProxyView`
+passes a box's public dashboard base to viewers only while the local proxy is
+not token-armed; with the token a viewer cannot open those pages, so the link
+degrades to plain text.
 
 `renderProxyBar` renders model · ctx · turn/req · warmth · cost ·
 refusals · busts · wirescope-link segments, with staleness derived from
@@ -151,7 +181,7 @@ crossing per window per threshold crossed upward — 80, 95 and 100 (100 is
 utilization ≥ 1.0 or a `rejected` window or top-level status) — deduped in the
 entry's `notified` map on `(window, threshold, reset)`, so a reset re-arms it and
 a repeat reading does not. `_noteQuotaCrossings` (session-manager.js) adds each
-as an inbox note from `clodex` naming the reset and the seats on the account; an
+as an inbox note from `Clodex (app)` naming the reset and the seats on the account; an
 exhaustion also dms each lead of a team with a live seat on it, once per
 `(account, reset)`. A 429 carries no headers and never produces a note.
 
@@ -230,8 +260,9 @@ the supervisor's own) is never cleared automatically. The outcome is in
 `sessionsRemoved`, `sessionBytesReclaimed`, `sessionError`); a run counts as a
 success only when every pass it attempted succeeded, a failure of either pass
 is recorded there and the whole run is retried at the next tick, and the
-Preferences status line reads it through `wirescope:autoClearStatus`. A proxy with `ENDPOINT_TOKEN` set answers 401:
-`ProxyClient` sends no token, so both this run and the manual button fail there.
+Preferences status line reads it through `wirescope:autoClearStatus`. `ProxyClient` sends the
+managed proxy's control-page token (section 4) to that proxy's origin only; a user-run proxy with
+its own `ENDPOINT_TOKEN` answers 401, so both this run and the manual button fail there.
 
 **`popoverApi(name)`** is the local-vs-peer data seam: local sessions call
 the direct IPC (getProxyContext/Report/Bust, sessionFiles, filePeek,
@@ -244,7 +275,7 @@ false` with `encoding` `crlf` or `non-utf8` on text the Edit tab must not
 rewrite) plus `image` (a media type; then `content` is the whole file as
 base64, `offset`/`length` ignored) and, on failure,
 `{ok:false, code, error}`. Confinement of `filePeek`/`fileDiff` lives in the
-remote query path only, so the direct IPC and the peer drawer are unchanged. `peerProxyView` is
+remote query path only, so the direct IPC is unchanged; the peer file drawer goes over the query path and is confined. `peerProxyView` is
 the owner-side trim: no capabilities cross the wire, and no base/sessionId unless
 `CLODEX_WIRESCOPE_PUBLIC_URL` is set (then the public base and the real sessionId do), plus a computed `queries[]` advertising which
 popovers the owner will answer.
@@ -294,6 +325,7 @@ popovers the owner will answer.
   intents, autocompact decisions, peer transitions, crashes). Logging must
   never throw into callers — it wraps the PTY and the crash net.
 - **Submit nudge** (session-manager.js `_armSubmitNudge`): `inject` log lines `submit nudge for <seat>` (Enter sent) and WARN `submit nudge exhausted for <seat>` (stuck); per-seat counters `submitNudges: { fired, exhausted }` on the session row, `(nudged N)` in `[agent:who]` for the last hour.
+- **Lifetime totals** (wire-telemetry.js `WireTelemetry`, `<userData>/wire-totals.json`): one row per conversation id, `cost, requests, turns, refusals, unpricedRequests, inputTokens…`, each the base loaded at start plus the in-process ledger for that id (`_lifetime`). A context clear changes the seat's id: `noteTurn` books the left conversation's row into `_dropped` before switching, so the seat's total (`team-cost.js sumSessions` over its `sessionIds`) keeps what was spent before the clear; a side call carrying the new id before the first main turn is skipped rather than written under the old id. `unpricedRequests` is wire/billing.js `bump`'s `unpriced_requests` carried through the row, `sumSessions`, `perSession`, COST.json, the three ledger rows (`unpriced`) and `rollupTeam`'s `unpriced.requests` (`unpriced.byTicket` per ticket); a count above zero means the dollars are a floor, and `clodex-team cost` says `at least`.
 
 ## 6b. In-process keep-warm holds (wire/hold.js `HoldKeeper`)
 
@@ -371,7 +403,7 @@ outcome (warm hit or cold re-cache, tokens, TTL slide), a failed ping,
 and the disarm — also broadcast a `keepwarm` ipc-message row into the IPC
 traffic tab. Skipped ticks get no row: the poll runs every 60s and
 declines most of them, so a row per tick would be noise, not signal.
-- **Spill filing** (wire/spill.js → session-manager `wire.on('spill')`): shadow records `wire-spill` per filed body, a prose spill gets the agent a `[clodex] … filed at …` notice on its next prompt while an intent body gets no notice and its transcript stand-in is the intent head followed by a runtime note (the first two bodies of a session are exempt and ride in full), and the filing also lands as a `spill` ipc-message row in the IPC traffic tab (`clodex → <agent>`, with the file path clickable) so the operator sees every spill without reading the shadow log; the transcript keeps `<head> [<title> — ]<size> filed at <path>` in the body's place, the same path, and clodex.log's `intent` line names it too. The tee holds `task add/respec/reject/done`, `dm` and `shout`; a `context compact|clear|reload` handoff is never spilled, because a body the triggering action discards is never carried forward, so there is nothing to save.
+- **Spill filing** (wire/spill.js → session-manager `wire.on('spill')`): shadow records `wire-spill` per filed body, a prose spill gets the agent a `[clodex] … filed at …` notice on its next prompt while an intent body gets no notice and its transcript stand-in is the intent head followed by a runtime note (the first two bodies of a session are exempt and ride in full), and the filing also lands as a `spill` ipc-message row in the IPC traffic tab (`clodex → <agent>`, with the file path clickable) so the operator sees every spill without reading the shadow log; the transcript keeps `<head> [<title> — ]<size> filed at <path>` in the body's place, the same path, and clodex.log's `intent` line names it too. The tee holds `task add/respec/reject/done`, `dm`, `sub` and `shout`; a `context compact|clear|reload` handoff is never spilled, because a body the triggering action discards is never carried forward, so there is nothing to save.
 - **Prompt regeneration** (session-manager `_handleContextIntent` clear arm, `_compactRegen`): shadow records `prompt-regen-at-clear` {agent, bytes} when a `[agent:context clear]` on a seat with a pending instruction change cold-respawns it on a regenerated prompt, and `prompt-regen-at-compact` {agent, bytes} when a compact summary landing on such a seat respawns it with `--resume` and a fresh bake; bytes is the regenerated realIpc size. `prompt-refresh-error` {agent, error} when the predicate could not assemble the prompt.
 - **Spill-stub cut** (wire/spill-cut.js): shadow records `wire-spill-cut` (agent, reqId, lines/blocks/messages/placeholders counts; `placeholders` is the subset of `messages` — pointer-only, no head to render — kept as a third-person placeholder behind a `role:"system"` row rather than dropped) per edited request, plus `wire-spill-cut-error` (agent, reqId, error) when the editor throws and the request is forwarded uncut; one `intent` line each in clodex.log, no PTY injection. An expanded body stays expanded on later requests until a cold boundary (session id change, compact completion, or an idle the cache did not survive (warmth store says not-warm; an unknown verdict keeps the set)), and only the first two bodies after a cold boundary are ever expanded; a Clodex restart is not a cold boundary: the set is persisted per agent in userData/wire-spill-shown.json and reloaded with its lastAt, and the event carries `sticky` and `expanded` counts.
 
@@ -414,7 +446,7 @@ answer, not that the network dropped it.
 - Strip cap never retracts; strip intent reconciles every tick.
 - Autocompact requires wire-stamped `atPrompt`; the headroom band must stay
   TTL-relative.
-- The managed wirescope outlives the GUI; adopt, never double-spawn;
+- The managed wirescope outlives the GUI; adopt (ours: replace once at launch), never double-spawn;
   vendor-bump restart at most once per launch.
 - Nothing that reaches a peer carries capabilities, nor base/sessionId unless
   `CLODEX_WIRESCOPE_PUBLIC_URL` is set.

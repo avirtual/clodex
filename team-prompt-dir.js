@@ -114,6 +114,29 @@ function priorTemplate(deps, file) {
   } catch { return {}; }
 }
 
+const RESTRICTION_FIELDS = ['protectCredentials', 'disabledTools'];
+
+function replacedTemplate(deps, file, stem) {
+  const own = priorTemplate(deps, file);
+  if (deps.fs.existsSync(file)) return own;
+  return priorTemplate(deps, deps.path.join(deps.path.dirname(deps.teamsDir), 'library', 'templates', `${stem}.json`));
+}
+
+function keepRestrictions(prior, body) {
+  const values = {};
+  const loosened = [];
+  for (const field of RESTRICTION_FIELDS) {
+    const stored = prior[field];
+    if (!Array.isArray(stored) || (field === 'disabledTools' && !stored.length)) continue;
+    const next = body[field];
+    if (next === undefined) { values[field] = stored; continue; }
+    if (!Array.isArray(next)) { loosened.push(`${field} is not a list`); continue; }
+    const missing = stored.filter((v) => !next.includes(v));
+    if (missing.length) loosened.push(`${field} drops ${missing.map(String).join(', ')}`);
+  }
+  return { values, loosened };
+}
+
 function saverRecord(saver) {
   if (!saver || typeof saver !== 'object' || typeof saver.name !== 'string' || saver.name !== saver.lead) return null;
   const rec = saver.record;
@@ -211,7 +234,13 @@ function teamTemplateSave(deps, team, stem, body, opts = {}) {
   let out = body;
   let mcpIgnored = false;
   const stripped = [];
+  let keptFields = [];
   if (!(opts && opts.operator === true)) {
+    const restrictions = keepRestrictions(replacedTemplate(deps, file, stem), body);
+    if (restrictions.loosened.length) {
+      return { ok: false, error: `template "${stem}" not saved: ${restrictions.loosened.join('; ')} — only the operator loosens these, by editing ${file} himself` };
+    }
+    keptFields = Object.keys(restrictions.values);
     const prior = priorTemplate(deps, file);
     const { mcpServers, grantable, ...rest } = body;
     mcpIgnored = mcpServers !== undefined;
@@ -268,12 +297,13 @@ function teamTemplateSave(deps, team, stem, body, opts = {}) {
         out = { ...out, extraArgs: [...kept, ...keptPrivileged.flat(), ...priorPrivileged.flatMap((g) => g.tokens)] };
       }
     }
+    if (keptFields.length) out = { ...out, ...restrictions.values };
   }
   try {
     ensureDir(deps.path.dirname(file));
     atomicWriteFileSync(file, `${JSON.stringify(out, null, 2)}\n`);
   } catch (err) { return { ok: false, error: err.message }; }
-  return { ok: true, file, ...(mcpIgnored ? { mcpIgnored } : {}), ...(stripped.length ? { stripped } : {}) };
+  return { ok: true, file, ...(keptFields.length ? { kept: keptFields } : {}), ...(mcpIgnored ? { mcpIgnored } : {}), ...(stripped.length ? { stripped } : {}) };
 }
 
 function teamTemplateRemove(deps, team, stem) {

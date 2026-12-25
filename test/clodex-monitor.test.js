@@ -569,3 +569,52 @@ test('fillSshAuthSock: fills a missing SSH_AUTH_SOCK from getenv, leaves a set o
   assert.deepStrictEqual(fillSshAuthSock({ A: '1' }, () => ''), { A: '1' });
   assert.deepStrictEqual(fillSshAuthSock({ A: '1' }, () => '  \n'), { A: '1' });
 });
+
+for (const [removed, what] of [[true, 'is removed ends with its command'], [false, 'exists keeps running']]) {
+  test(`a persistent monitor on a quiet command whose seat folder ${what}`, async () => {
+    const home = mkTmpRoot('clodex-mon-');
+    const sock = path.join(home, 'a.sock');
+    fs.mkdirSync(path.join(home, 'run', 'a'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'run', 'a', 'agent.json'), JSON.stringify({ socket: sock }));
+    const seatDir = path.join(home, 'sessions', 'a');
+    fs.mkdirSync(seatDir, { recursive: true });
+    const markFile = path.join(home, 'mark');
+    const monDir = path.join(home, 'monitors', 'a');
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const until = async (cond, ms, label) => {
+      const end = Date.now() + ms;
+      while (!cond()) {
+        if (Date.now() > end) throw new Error(`${label} within ${ms}ms`);
+        await new Promise((r) => setImmediate(r));
+      }
+    };
+    process.env.CMON_SEAT_POLL_MS = '50';
+    let mark = 0;
+    let watcher = 0;
+    try {
+      const r = await launchMon(home, {
+        action: 'start', agent: 'a', persistent: true,
+        command: `echo $$ > ${JSON.stringify(markFile)}; exec sleep 30`,
+      });
+      assert.strictEqual(r.code, 0, `start must succeed: ${r.err}`);
+      const state = fs.readdirSync(monDir).find((f) => f.endsWith('.json'));
+      watcher = JSON.parse(fs.readFileSync(path.join(monDir, state), 'utf-8')).pid;
+      await until(() => fs.existsSync(markFile) && fs.readFileSync(markFile, 'utf-8').trim(), 3000, 'ENTER: the target never wrote its pid');
+      mark = Number(fs.readFileSync(markFile, 'utf-8').trim());
+      assert.ok(alive(mark) && alive(watcher), 'ENTER: monitor and command are running');
+      if (removed) {
+        fs.rmSync(seatDir, { recursive: true });
+        await until(() => !alive(watcher) && !alive(mark), 5000, 'the monitor and its command did not end');
+      } else {
+        const later = Date.now() + 500;
+        await until(() => Date.now() >= later, 1000, 'ten polls');
+        assert.ok(alive(mark) && alive(watcher), 'a seat that exists keeps its monitor');
+      }
+    } finally {
+      delete process.env.CMON_SEAT_POLL_MS;
+      if (watcher) { try { process.kill(watcher, 'SIGKILL'); } catch {} }
+      if (mark) { try { process.kill(-mark, 'SIGKILL'); } catch {} }
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+}

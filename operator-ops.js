@@ -2,7 +2,7 @@
 
 const path = require('path');
 const nodeCrypto = require('crypto');
-const { atomicWriteFileSync } = require('./fs-util');
+const { atomicWriteFileSync, lineBreakOwed } = require('./fs-util');
 
 const FILE_NAME = 'operator-ops.jsonl';
 const OP_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -64,9 +64,10 @@ function createOperatorOps({ dir, fs, crypto = nodeCrypto, now = Date.now }) {
   }
 
   function append(row) {
+    const lead = lineBreakOwed(file, fs);
     const fd = fs.openSync(file, 'a', 0o600);
     try {
-      fs.writeSync(fd, JSON.stringify(row) + '\n');
+      fs.writeSync(fd, lead + JSON.stringify(row) + '\n');
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);

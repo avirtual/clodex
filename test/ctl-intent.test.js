@@ -385,3 +385,63 @@ test('a refused seat node line never reaches dispatchNode on a real ctl service'
   await svc.run('get nodes');
   assert.deepStrictEqual(dialed, ['get nodes'], 'the stub is the path an operator node line takes');
 });
+
+const FILE_READ_ROWS = [
+  ['patch', 'session bob --subresource profile --filename /tmp/p.yaml', 'ctl: --filename is operator-only — it reads a file from this machine'],
+  ['patch', 'session bob --subresource profile --filename=/tmp/p.yaml', 'ctl: --filename is operator-only — it reads a file from this machine'],
+  ['patch', 'session bob --subresource profile -f /tmp/p.yaml', 'ctl: -f is operator-only — it reads a file from this machine'],
+  ['patch', 'session bob --subresource profile --f /tmp/p.yaml', 'ctl: -f is operator-only — it reads a file from this machine'],
+  ['patch', 'session bob --subresource profile -f', 'ctl: flag -f needs a value'],
+  ['create', 'session bob --filename /tmp/p.yaml', 'ctl: --filename is operator-only — it reads a file from this machine'],
+  ['get', 'sessions --token-file /tmp/t', 'ctl: --token-file is operator-only — it reads a file from this machine'],
+  ['patch', 'session bob --token-file=/tmp/t', 'ctl: --token-file is operator-only — it reads a file from this machine'],
+  ['create', 'session bob --token -', 'ctl: --token is fixed by the context and cannot be set'],
+];
+
+const FILE_PASS_ROWS = [
+  ['patch', 'session bob --model opus'],
+  ['patch', 'session bob --proxy /tmp/p.yaml'],
+  ['patch', 'session bob --arg -f'],
+  ['patch', 'session bob --arg --filename'],
+  ['patch', 'session bob --arg @/tmp/p.yaml'],
+  ['create', 'session bob --cwd /tmp/token-file'],
+  ['dm', 'bob /etc/passwd'],
+  ['dm', 'bob -'],
+];
+
+test('ctl refuses every file-reading argument on the intent path', async () => {
+  assert.strictEqual(FILE_READ_ROWS.length, 9);
+  for (const [verb, args, want] of FILE_READ_ROWS) {
+    const { calls, svc } = fakeCtl();
+    const m = mk({ getCtlService: () => svc });
+    const replies = [];
+    await m._handleCtlIntent({ ...SEAT }, { ctx: 'ios', line: `${verb} ${args}` }, (t) => replies.push(t));
+    assert.deepStrictEqual(calls, [], `${verb} ${args}`);
+    assert.deepStrictEqual(replies, [want], `${verb} ${args}`);
+  }
+});
+
+test('ctl refuses every file-reading argument on the seats exec path', async () => {
+  assert.strictEqual(FILE_READ_ROWS.length, 9);
+  for (const [verb, args, want] of FILE_READ_ROWS) {
+    const { calls, svc } = fakeCtl();
+    const { m, replies } = ctlExecSeat(SEATS_DEF, 'clodex-ctl-seats', svc);
+    await m._handleExecIntent({ ...SEAT }, 'clodex-ctl-seats', JSON.stringify({ ctx: 'ios', verb, args }));
+    assert.deepStrictEqual(calls, [], `${verb} ${args}`);
+    assert.deepStrictEqual(replies, [`[agent:exec] clodex-ctl-seats: ${want}`], `${verb} ${args}`);
+  }
+});
+
+test('ctl passes inline values and path-shaped values of other flags on both paths', async () => {
+  assert.strictEqual(FILE_PASS_ROWS.length, 8);
+  for (const [verb, args] of FILE_PASS_ROWS) {
+    const intent = fakeCtl();
+    const m1 = mk({ getCtlService: () => intent.svc, clampReplyBody });
+    await m1._handleCtlIntent({ ...SEAT }, { ctx: 'ios', line: `${verb} ${args}` }, () => {});
+    assert.deepStrictEqual(intent.calls, [`--ctx ios ${verb} ${args}`]);
+    const exec = fakeCtl();
+    const { m } = ctlExecSeat(SEATS_DEF, 'clodex-ctl-seats', exec.svc);
+    await m._handleExecIntent({ ...SEAT }, 'clodex-ctl-seats', JSON.stringify({ ctx: 'ios', verb, args }));
+    assert.deepStrictEqual(exec.calls, [`--ctx ios ${verb} ${args}`]);
+  }
+});

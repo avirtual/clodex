@@ -462,6 +462,8 @@ function createIntentRequestHandler({
     const text = req && typeof req.intent === 'string' ? req.intent : '';
     if (!text.trim()) return { ok: false, error: 'empty intent' };
     const intents = parse(text).filter((i) => i && i.type !== 'end' && i.type !== 'escape');
+    const fenceOpen = intents.find((i) => i.type === 'unknown' && i.fenceAt != null);
+    if (fenceOpen) return { ok: false, error: `the code fence opened with \`${fenceOpen.opener}\` was never closed; \`${fenceOpen.text}\` inside it did not fire` };
     if (!intents.length) return { ok: false, error: 'no [agent:…] intent in the request' };
     if (intents.length > 1) return { ok: false, error: 'one intent per call' };
     const intent = intents[0];
