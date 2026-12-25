@@ -1,0 +1,62 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const FIXED_VERSION = '1.2.0-beta.19';
+const probe = require('../scripts/pty-leak-probe');
+
+const LSOF = [
+  'COMMAND   PID   USER   FD     TYPE             DEVICE  SIZE/OFF   NODE NAME',
+  'Electron 4242 bogdan  cwd      DIR               1,18       640   2 /',
+  'Electron 4242 bogdan    5u  KQUEUE                                  count=0, state=0xa',
+  'Electron 4242 bogdan   21u     CHR               15,0     0t101  645 /dev/ptmx',
+  'Electron 4242 bogdan   22u     CHR              16,12       0t0  701 /dev/ttys012',
+  'Electron 4242 bogdan   23u  KQUEUE                                  count=0, state=0x8',
+  'Electron 4242 bogdan   24u     CHR               15,0     0t101  645 /dev/ptmx',
+  'Electron 4242 bogdan   25u    unix 0x2bd9e8f6c1a4f3a1       0t0      /Users/bogdan/.clodex/run/x/ptmx',
+  '',
+].join('\n');
+
+test('pty leak: package.json pins the node-pty release that closes the spare pty and the kqueue per spawn, and the lock agrees', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf-8'));
+  assert.strictEqual(pkg.dependencies['node-pty'], FIXED_VERSION,
+    'node-pty must be pinned exactly: 1.1.0, the latest stable, keeps one /dev/ptmx and one kqueue handle open per terminal started, and a range would resolve back to it');
+  assert.strictEqual(lock.packages[''].dependencies['node-pty'], FIXED_VERSION, 'the lock root disagrees with package.json');
+  const entry = lock.packages['node_modules/node-pty'];
+  assert.strictEqual(entry.version, FIXED_VERSION, 'the lock resolves node-pty to a different version than package.json pins');
+  assert.ok(entry.resolved.endsWith(`/node-pty-${FIXED_VERSION}.tgz`), `the lock's tarball is not ${FIXED_VERSION}: ${entry.resolved}`);
+});
+
+test('pty leak: the probe reads /dev/ptmx and kqueue handles out of lsof and ignores paths that merely contain the words', () => {
+  assert.deepStrictEqual(probe.parseHandles(LSOF), { ptmx: 2, ttys: 1, kqueue: 2 });
+  assert.deepStrictEqual(probe.parseHandles(''), { ptmx: 0, ttys: 0, kqueue: 0 });
+});
+
+test('pty leak: the probe fails when either the pty or the kqueue count grew, and only then', () => {
+  const base = { ptmx: 1, ttys: 0, kqueue: 6 };
+  assert.strictEqual(probe.grew(base, { ptmx: 1, ttys: 0, kqueue: 6 }), false);
+  assert.strictEqual(probe.grew(base, { ptmx: 0, ttys: 0, kqueue: 5 }), false);
+  assert.strictEqual(probe.grew(base, { ptmx: 1, ttys: 40, kqueue: 6 }), false, 'ttys is reported but not judged: revoked slaves come and go');
+  assert.strictEqual(probe.grew(base, { ptmx: 41, ttys: 0, kqueue: 6 }), true, 'ENTER: the 1.1.0 shape, one spare /dev/ptmx per terminal');
+  assert.strictEqual(probe.grew(base, { ptmx: 1, ttys: 0, kqueue: 46 }), true, 'ENTER: the 1.1.0 shape, one kqueue per terminal');
+  assert.strictEqual(probe.TERMINALS, 40);
+});
+
+test('pty leak: the probe runs its count under the Electron it is given, as node, with a bounded wait', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'pty-leak-probe.js'), 'utf-8');
+  assert.ok(src.includes("ELECTRON_RUN_AS_NODE: '1'"), 'the count child must run as node, or the Electron binary opens a window and never exits');
+  assert.ok(/spawnSync\(exe, \[__filename, '--count', moduleDir\], \{[\s\S]*?timeout: CHILD_TIMEOUT_MS/.test(src), 'the count child has no timeout');
+  assert.ok(src.includes("'Contents', 'Resources', 'app.asar', 'node_modules', 'node-pty'"), 'the --dmg mode must load node-pty from the packaged app.asar, the way scripts/dmg-pty-probe.sh does');
+});
+
+test('pty leak: release.sh runs the probe on the built DMG beside the DMG pty probe', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'release.sh'), 'utf-8');
+  const pty = src.indexOf('run bash scripts/dmg-pty-probe.sh "$DMG" || die ');
+  const leak = src.indexOf('run node scripts/pty-leak-probe.js --dmg "$DMG" || die ');
+  assert.ok(pty > 0, 'ENTER: the DMG pty probe is still in release.sh');
+  assert.ok(leak > pty, 'release.sh does not run scripts/pty-leak-probe.js on the DMG after the pty probe');
+});

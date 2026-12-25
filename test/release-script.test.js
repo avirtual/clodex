@@ -290,6 +290,21 @@ test('release: the DMG pty probe runs after the build and before anything is com
   assert.ok(tag > 0 && probe < tag, 'the probe must run before the tag');
 });
 
+test('release: the DMG pty leak probe runs on the built DMG right after the pty probe, before anything is committed or tagged', () => {
+  const src = fs.readFileSync(SCRIPT, 'utf-8');
+  const pty = src.indexOf('run bash scripts/dmg-pty-probe.sh "$DMG" || die ');
+  const leak = src.indexOf('run node scripts/pty-leak-probe.js --dmg "$DMG" || die ');
+  const child = src.indexOf('run bash scripts/dmg-child-probe.sh "$DMG" || die ');
+  const commit = src.indexOf('git commit');
+  const tag = src.search(/^\s*git tag "\$TAG"/m);
+  assert.ok(leak > 0, 'the DMG pty leak probe step is gone — a node-pty that keeps a pty per terminal ships unnoticed');
+  assert.ok(src.includes('step "DMG pty leak probe"'), 'the leak probe has no step header');
+  assert.ok(pty > 0 && leak > pty, 'the leak probe runs after the pty probe');
+  assert.ok(child > 0 && leak < child, 'the leak probe runs before the child probe');
+  assert.ok(commit > 0 && leak < commit, 'the leak probe must run before the release commit');
+  assert.ok(tag > 0 && leak < tag, 'the leak probe must run before the tag');
+});
+
 test('release: the DMG child probe runs right after the pty probe, before anything is committed or tagged', () => {
   const src = fs.readFileSync(SCRIPT, 'utf-8');
   const pty = src.indexOf('run bash scripts/dmg-pty-probe.sh "$DMG" || die ');
@@ -476,6 +491,7 @@ function releasedBase() {
     'scripts/electron-smoke.js': '',
     'scripts/renderer-smoke.js': '',
     'scripts/inspector-probe.js': '',
+    'scripts/pty-leak-probe.js': 'require("fs").appendFileSync(process.env.FAKE_STATE + "/calls", "pty-leak-probe.js " + process.argv.slice(2).join(" ") + "\\n");\n',
     'scripts/merge-hold-check.js': `require(${JSON.stringify(path.join(ROOT, 'scripts', 'merge-hold-check.js'))}).main(process.argv.slice(2));\n`,
     'scripts/release.sh': fs.readFileSync(SCRIPT, 'utf-8'),
   };
@@ -711,6 +727,7 @@ test('release e2e: a re-run after a death past gh release create resumes the pos
     assert.doesNotMatch(res.calls, /^git push /m);
     assert.doesNotMatch(res.calls, /^gh release (create|upload) /m);
     assert.doesNotMatch(res.calls, /^dmg-(pty|child)-probe\.sh/m);
+    assert.doesNotMatch(res.calls, /^pty-leak-probe\.js/m);
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m);
     assert.match(res.calls, /^cloud-review\.sh v1\.0\.0 v1\.0\.1$/m);
   } finally { fx.cleanup(); }
@@ -725,6 +742,7 @@ test('release e2e: a post-release resume of a release with no DMG asset re-uploa
     assert.match(res.stdout, /resuming release v1\.0\.1 from the post-release steps/);
     assert.match(res.calls, /^gh release upload v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg --clobber$/m);
     assert.match(res.calls, /^dmg-pty-probe\.sh dist\/Clodex-1\.0\.1-arm64\.dmg$/m);
+    assert.match(res.calls, /^pty-leak-probe\.js --dmg dist\/Clodex-1\.0\.1-arm64\.dmg$/m);
     assert.match(res.calls, /^dmg-child-probe\.sh dist\/Clodex-1\.0\.1-arm64\.dmg$/m);
     assert.doesNotMatch(res.calls, /^gh release create /m);
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m);

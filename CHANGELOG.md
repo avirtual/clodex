@@ -19,6 +19,7 @@ blocks a release.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
+- Terminals: closing a terminal seat now releases its pseudo-terminal. Before, each one stayed open until the app quit, and after about 500 terminal starts no terminal could open on the machine.
 
 ## 5.285.0 — 2026-12-24
 

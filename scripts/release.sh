@@ -330,6 +330,9 @@ if [ "$HAS_DMG_ASSET" = 0 ]; then
   step "DMG pty probe"
   run bash scripts/dmg-pty-probe.sh "$DMG" || die "the packaged app cannot spawn a shell through node-pty — do not ship this DMG"
 
+  step "DMG pty leak probe"
+  run node scripts/pty-leak-probe.js --dmg "$DMG" || die "the packaged app keeps a pseudo-terminal or kqueue handle per terminal it starts (rebuild node-pty: npm install && npx electron-rebuild) — do not ship this DMG"
+
   step "DMG child probe"
   run bash scripts/dmg-child-probe.sh "$DMG" || die "the packaged app cannot boot a plugin Electron child — do not ship this DMG"
 
