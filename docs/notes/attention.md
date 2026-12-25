@@ -9,6 +9,7 @@ A match needs both options near each other with one of the texts above them. It 
 ## DIALOG_TYPES
 
 Claude Code hook docs (read 2026-12-25): `elicitation_dialog` is an MCP form open for six seconds; `agent_needs_input` is a background session waiting while agent view is open, a teammate's terminal setup question, or auto mode's charge notice. `worker_permission_prompt` is in the 2.1.358 binary and not in those docs.
+Limit: any operator key clears the alert and so the hold, also on a form with several fields; after the first field a waiting message can go in if the seat reads idle.
 
 ## VARIANT_OPTIONS
 

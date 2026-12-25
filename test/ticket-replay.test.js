@@ -1368,6 +1368,48 @@ for (const [kind, words, text] of STARTUP_QUESTIONS) {
   });
 }
 
+const TRUST_SCREEN = ' Accessing workspace:\r\n /home/b/proj\r\n Quick safety check: Is this a project you created or one you trust?\r\n ❯ 1. Yes, I trust this folder\r\n   2. No, exit\r\n Enter to confirm · Esc to cancel\r\n';
+const ERASE = '\x1b[2K\x1b[1A\x1b[2K\x1b[G';
+
+for (const [label, chunks] of [
+  ['an erase chunk, then the question', (q) => [ERASE, q]],
+  ['the erase and the question in one chunk', (q) => [ERASE + q]],
+]) {
+  test(`t3203: folder trust answered, then the bypass question (${label}): the operator is shown the bypass question`, async (t) => {
+    const world = mkWorld();
+    await assigned(world);
+    const notes = [];
+    const store = {
+      add: (n) => { const rec = { ...n, id: `n${notes.length + 1}`, closed: null }; notes.push(rec); return rec; },
+      hostHandled: (id, how) => { notes.find((n) => n.id === id).closed = how; },
+    };
+    const app = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue, getNotifications: () => store } });
+    try {
+      const s = await app.spawn('team-hand');
+      const [, words, bypass] = STARTUP_QUESTIONS.find(([kind]) => kind === 'bypass-permissions');
+      const now = Date.now();
+      const clock = t.mock.method(Date, 'now', () => now);
+      app.emit('team-hand', TRUST_SCREEN);
+      assert.strictEqual(s.needsAttention.message, 'Claude Code boot dialog (folder-trust): /home/b/proj — answer it in the seat terminal', 'ENTER: the trust dialog is shown');
+      const trustTs = s.needsAttention.ts;
+      app.m.write('team-hand', '\r');
+      assert.strictEqual(s.needsAttention, null, 'ENTER: the key cleared the alert');
+      for (const chunk of chunks(bypass)) app.emit('team-hand', chunk);
+      clock.mock.restore();
+      assert.deepStrictEqual({ ...s.needsAttention, ts: s.needsAttention.ts > trustTs }, {
+        kind: 'permission', source: 'screen', ts: true, path: null, words,
+        message: `Claude Code boot dialog (bypass-permissions): ${words} — answer it in the seat terminal`,
+      });
+      assert.strictEqual(app.m._injectHoldReason(s), 'dialog');
+      assert.deepStrictEqual(notes.filter((n) => n.kind === 'permission').map((n) => [n.body, n.closed]), [
+        ['Seat team-hand (ticket t1) cannot start: a Claude Code boot dialog is up in its terminal: /home/b/proj. Answer it in that terminal; nothing is typed into it, and it holds the ticket until you do.', 'Closed: its dialog alert cleared.'],
+        ['Seat team-hand (ticket t1) cannot start: a Claude Code boot dialog is up in its terminal: it asks to accept Bypass Permissions mode. Answer it in that terminal; nothing is typed into it, and it holds the ticket until you do.', null],
+      ]);
+      assert.strictEqual(app.seen('team-hand'), '\r', 'only the operator key was written');
+    } finally { app.stop(); }
+  });
+}
+
 test('t3203: a late resume SessionStart does not release the resume question, and does release the bypass one', async () => {
   const world = mkWorld();
   const app = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue } });
@@ -1413,7 +1455,7 @@ for (const [type, message, how, clear] of [
       clear(app);
       assert.strictEqual(s.needsAttention, null);
       const got = await settled(app, 'team-hand', /HELD MESSAGE/);
-      assert.match(got, /HELD MESSAGE/, 'written after the dialog cleared');
+      assert.match(got, /HELD MESSAGE/, `written after ${how}`);
     } finally { app.stop(); }
   });
 }
