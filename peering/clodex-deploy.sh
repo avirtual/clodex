@@ -89,7 +89,7 @@ ensure_node() {
   local probe="require('node:sqlite')" found="" major="" minor=""
   [ -x "$HOME/.local/bin/node" ] && { export PATH="$HOME/.local/bin:$PATH"; hash -r 2>/dev/null || true; }
   local svcpath="${CLODEX_SERVICE_PATH:-$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
-  local svc="" session="" prefers=""
+  local svc="" session="" prefers="" why=""
   if [ "$IS_MAC" != "1" ]; then
     svc="$(PATH="$svcpath" command -v node 2>/dev/null)"
     session="$(command -v node 2>/dev/null)"
@@ -103,19 +103,19 @@ ensure_node() {
         return 0
       fi
       found="$("$svc" -v 2>/dev/null)"
-      local ahead=":$svcpath:" next=": installing a user-local one"
+      local ahead=":$svcpath:"
       case "$ahead" in
         *":$HOME/.local/bin:"*)
           ahead="${ahead%%":$HOME/.local/bin:"*}:"
           if [ ! "$svc" -ef "$HOME/.local/bin/node" ]; then
             case "$ahead" in
-              *":${svc%/node}:"*|*":${svc%/node}/:"*) prefers=1; next="";;
+              *":${svc%/node}:"*|*":${svc%/node}/:"*) prefers=1;;
             esac
           fi;;
       esac
-      echo "::log node ${found:-of unknown version} has no node:sqlite (needs 22.13 or later)$next"
+      why="node ${found:-of unknown version} has no node:sqlite (needs 22.13 or later)"
     elif [ -n "$session" ]; then
-      echo "::log node $session is not on the service's PATH: installing a user-local one"
+      why="node $session is not on the service's PATH"
     fi
   elif command -v node >/dev/null 2>&1; then
     found="$(node -v 2>/dev/null)"
@@ -124,30 +124,34 @@ ensure_node() {
     if [ "$major" = "22" ] && [ "$minor" -ge 12 ] 2>/dev/null; then return 0; fi
   fi
   [ "$IS_MAC" = "1" ] && fail preflight "node-not-found-install-node-22.12+-e.g.-brew-install-node"
+  local stop=""
   case ":$svcpath:" in
     *":$HOME/.local/bin:"*) ;;
-    *) fail preflight "service-path-lacks-home-local-bin";;
+    *) stop="service-path-lacks-home-local-bin";;
   esac
-  if [ -n "$prefers" ]; then
-    echo "::log the service's PATH finds $svc before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node"
-    fail preflight "service-path-prefers-another-node"
-  fi
+  [ -z "$prefers" ] || stop="service-path-prefers-another-node"
   local dist="${CLODEX_NODE_DIST_URL:-https://nodejs.org/dist}"
   local machine; machine="$(uname -m)"
   local narch=""
   case "$machine" in
     x86_64) narch="x64";;
     aarch64|arm64) narch="arm64";;
-    *) fail preflight "node-unsupported-arch-$machine";;
+    *) stop="${stop:-node-unsupported-arch-$machine}";;
   esac
-  command -v xz >/dev/null 2>&1 || fail preflight "node-needs-xz-install-xz-utils"
+  [ -n "$stop" ] || command -v xz >/dev/null 2>&1 || stop="node-needs-xz-install-xz-utils"
+  local tmp=""
+  [ -n "$stop" ] || tmp="$(mktemp -d)" || stop="node-install-failed"
+  local next=""
+  [ -n "$stop" ] || next=": installing a user-local one"
+  [ -z "$why" ] || echo "::log $why$next"
+  [ -z "$prefers" ] || echo "::log the service's PATH finds $svc before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node"
+  [ -z "$stop" ] || fail preflight "$stop"
   local ver="${CLODEX_NODE_VERSION:-}"
   if [ -z "$ver" ]; then
     ver="$(curl -fsSL "$dist/index.json" 2>/dev/null \
       | grep -o '"version" *: *"v22\.[^"]*"' | head -n 1 | cut -d'"' -f4)"
   fi
-  [ -n "$ver" ] || fail preflight "node-install-failed"
-  local tmp; tmp="$(mktemp -d)" || fail preflight "node-install-failed"
+  [ -n "$ver" ] || { rm -rf "$tmp"; fail preflight "node-install-failed"; }
   local tb="node-$ver-linux-$narch.tar.xz"
   curl -fsSL -o "$tmp/$tb" "$dist/$ver/$tb" \
     || { rm -rf "$tmp"; fail preflight "node-install-failed"; }
@@ -166,7 +170,7 @@ ensure_node() {
     || { rm -rf "$tmp" "$dest.new"; fail preflight "node-install-failed"; }
   local starterr
   starterr="$("$dest.new/bin/node" -v 2>&1 >/dev/null)" || {
-    starterr="${starterr#"${starterr%%[!$'\n']*}"}"
+    starterr="${starterr#"${starterr%%[!$'\n''# ']*}"}"
     starterr="${starterr%%$'\n'*}"
     starterr="${starterr:-no error text}"
     echo "::log the downloaded node $ver does not start on this box: ${starterr:0:200}"
@@ -183,8 +187,15 @@ ensure_node() {
       || { rm -rf "$tmp"; fail preflight "node-install-failed"; }
   done
   rm -rf "$tmp"
-  [ "$(PATH="$svcpath" command -v node 2>/dev/null)" -ef "$HOME/.local/bin/node" ] \
-    || fail preflight "service-path-prefers-another-node"
+  local got; got="$(PATH="$svcpath" command -v node 2>/dev/null)"
+  [ "$got" -ef "$HOME/.local/bin/node" ] || {
+    if [ -n "$got" ]; then
+      echo "::log the service's PATH finds $got before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node"
+    else
+      echo "::log the service's PATH finds no node after the install"
+    fi
+    fail preflight "service-path-prefers-another-node"
+  }
   export PATH="$HOME/.local/bin:$PATH"
   hash -r 2>/dev/null || true
   echo "::log node $ver installed to ~/.local/node"

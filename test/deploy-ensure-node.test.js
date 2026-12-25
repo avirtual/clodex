@@ -431,8 +431,48 @@ test('ensure_node: a node that appears ahead of ~/.local/bin during the install 
     shims: () => ({ ln: `/bin/ln "$@" && printf '#!/bin/sh\\n' > '${lead}/node' && /bin/chmod 755 '${lead}/node'` }),
   });
   assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
-  assert.deepStrictEqual(r.stdout.trim().split('\n'), [PREFERS]);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    `::log the service's PATH finds ${lead}/node before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node`,
+    PREFERS,
+  ]);
 });
+
+test('ensure_node: no node on the service path after the links says so before the fail', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-backstop-none-');
+  const r = runEnsureNode(root, {
+    mirror: mkMirror(root),
+    servicePath: (home) => `${home}/.local/bin`,
+    shims: () => ({ ln: 'exit 0' }),
+  });
+  assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    "::log the service's PATH finds no node after the install",
+    PREFERS,
+  ]);
+});
+
+for (const [name, nodeOnPath, line] of [
+  ['an old node on the service path', ['v20.11.0', false], () => '::log node v20.11.0 has no node:sqlite (needs 22.13 or later)'],
+  ['a node on the session path only', ['v22.14.0', true], (bin) => `::log node ${bin}/node is not on the service's PATH`],
+]) {
+  test(`ensure_node: ${name}, with no ~/.local/bin on the service path, is not announced as being replaced`, () => {
+    const root = mkTmpRoot('ensure-node-unannounced-');
+    const svc = mkTmpDirIn(root, 'svc-');
+    const calls = path.join(root, 'curl.log');
+    const old = nodeOnPath[1] === false;
+    const r = runEnsureNode(root, {
+      mirror: path.join(root, 'no-mirror'), nodeOnPath,
+      servicePath: (home, bin) => (old ? bin : svc),
+      shims: () => ({ curl: `echo "$*" >> '${calls}'; exit 1` }),
+    });
+    assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+    assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+      line(r.bin),
+      '::fail preflight service-path-lacks-home-local-bin',
+    ]);
+    assert.strictEqual(fs.existsSync(calls), false, 'curl was never called');
+  });
+}
 
 test('ensure_node: the same good node on both, reached through a link, installs nothing and says nothing', () => {
   const root = mkTmpRoot('ensure-node-same-');
@@ -530,6 +570,22 @@ test('ensure_node: error text that begins with a blank line is still logged', { 
     '::fail preflight node-v22.13.1-does-not-start-on-this-box',
   ]);
 });
+
+for (const [name, startError, text] of [
+  ['a banner', ['', '#', '# Fatal error in X'], 'Fatal error in X'],
+  ['only # lines and blanks', ['#', '', '# ', ''], 'no error text'],
+  ['a loader error', ['node: error while loading shared libraries'], 'node: error while loading shared libraries'],
+]) {
+  test(`ensure_node: a downloaded node that does not start with ${name} logs the error`, { skip: NO_XZ }, () => {
+    const root = mkTmpRoot('ensure-node-nostart-banner-');
+    const r = runEnsureNode(root, { mirror: mkMirror(root, { startError }) });
+    assert.strictEqual(r.status, 1);
+    assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+      `::log the downloaded node v22.13.1 does not start on this box: ${text}`,
+      '::fail preflight node-v22.13.1-does-not-start-on-this-box',
+    ]);
+  });
+}
 
 test('ensure_node: a service path without ~/.local/bin and no good node fails before any download', () => {
   const root = mkTmpRoot('ensure-node-lacks-');
