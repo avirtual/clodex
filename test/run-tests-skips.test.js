@@ -32,7 +32,7 @@ function run(files, args = [], extra = {}) {
   for (const k of Object.keys(env)) if (/^CLODEX_(TEST|SUITE)_/.test(k)) delete env[k];
   delete env.NODE_TEST_CONTEXT;
   const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), ...args],
-    { encoding: 'utf8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env: { ...env, ...extra } });
+    { encoding: 'utf8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env: { ...env, ELECTRON_RUN_AS_NODE: '1', ...extra } });
   const totalsLines = r.stdout.split('\n').filter((l) => /^TOTALS: /.test(l));
   assert.ok(totalsLines.length, `ENTER: the run printed its totals\n${r.stdout.slice(-600)}${r.stderr.slice(-600)}`);
   const totals = /^TOTALS: (\d+) pass, (\d+) fail, (\d+) tests$/.exec(totalsLines[totalsLines.length - 1]);
@@ -128,14 +128,93 @@ test('skips: a malformed list refuses the run rather than treating every skip as
   }
 });
 
+const checkedIn = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'skipped-tests.json'), 'utf8'));
+
+function assertEntryShape(e) {
+  const title = 'prefix' in e ? 'prefix' : 'name';
+  assert.deepStrictEqual(Object.keys(e).sort(), ['file', title, 'reason', 'when'].sort(), JSON.stringify(e));
+  assert.ok(typeof e[title] === 'string' && e[title].length, `${e.file}: a ${title} is required`);
+  assert.ok(typeof e.when === 'string' && e.when.length, `${e.file} ${e[title]}: a condition is required`);
+}
+
 test('skips: the checked-in list names real files and tests, and each entry carries its reason and condition', () => {
-  const list = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'skipped-tests.json'), 'utf8'));
+  const list = checkedIn();
   assert.ok(Array.isArray(list) && list.length > 0, 'ENTER: the list has entries');
   for (const e of list) {
-    assert.deepStrictEqual(Object.keys(e).sort(), ['file', 'name', 'reason', 'when'], JSON.stringify(e));
+    assertEntryShape(e);
     assert.ok(fs.existsSync(path.join(ROOT, e.file)), `${e.file} exists`);
-    assert.ok(e.name.length && typeof e.when === 'string' && e.when.length, `${e.file} ${e.name}: a condition is required`);
   }
-  const keys = list.map((e) => `${e.file}\n${e.name}`);
+  const keys = list.map((e) => `${e.file}\n${e.name}\n${e.prefix}`);
   assert.strictEqual(new Set(keys).size, keys.length, 'no duplicate entries');
+});
+
+test('skips: the list shape refuses an entry with an empty condition', () => {
+  for (const title of [{ name: 'n' }, { prefix: 'p' }]) {
+    const entry = { file: 'a.test.js', ...title, reason: 'r', when: 'w' };
+    assertEntryShape(entry);
+    assert.throws(() => assertEntryShape({ ...entry, when: '' }), /a condition is required/);
+  }
+});
+
+test('skips: every skip of the recorded Linux run, and both older macOS entries, are covered by the checked-in list', () => {
+  const linux = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'linux-skips.json'), 'utf8'));
+  assert.strictEqual(linux.length, 64, 'ENTER: the fixture holds the whole run');
+  const older = [
+    { file: 'test/suite-box-live.test.js', name: 'suite box live: needs CLODEX_TEST_BOX_IMAGE naming a local image with node and git' },
+    { file: 'test/term-remote-shell.test.js', name: "zsh → /bin/sh (a POSIX sh, as dash on Debian): refused by name with D;2, and nothing of the agent's typed" },
+  ];
+  const all = [...linux, ...older.filter((o) => !linux.some((s) => s.name === o.name))];
+  const files = {};
+  for (const s of all) {
+    files[s.file] = files[s.file] || "const { test } = require('node:test');\n";
+    files[s.file] += `test(${JSON.stringify(s.name)}, { skip: 'x' }, () => {});\n`;
+  }
+  const r = run({ ...files, 'test/skipped-tests.json': JSON.stringify(checkedIn()) });
+  assert.strictEqual(countLine(r.out), 65, r.out);
+  assert.deepStrictEqual(unlistedLines(r.out), []);
+  assert.strictEqual(r.code, 0, r.out);
+});
+
+const PREFIXED = `const { test } = require('node:test');
+test('loop on one', { skip: 'x' }, () => {});
+test('loop on two', { skip: 'x' }, () => {});
+test('not loop on three', { skip: 'x' }, () => {});
+`;
+const prefixList = (...prefixes) => JSON.stringify(prefixes.map((prefix) => ({ file: 'skips.test.js', prefix, reason: 'x', when: 'w' })));
+const staleLines = (out) => out.split('\n').filter((l) => /^STALE SKIP PREFIX: /.test(l));
+
+test('skips: a prefix entry covers only the names that start with it, in its own file', () => {
+  const r = run({ 'skips.test.js': PREFIXED, 'other.test.js': PREFIXED, 'test/skipped-tests.json': prefixList('loop on ') });
+  assert.deepStrictEqual(unlistedLines(r.out).sort(), [
+    'other.test.js loop on one',
+    'other.test.js loop on two',
+    'other.test.js not loop on three',
+    'skips.test.js not loop on three',
+  ]);
+});
+
+test('skips: a full run reports a prefix entry that matches no skip, and a named-file run does not', () => {
+  const files = { 'skips.test.js': PREFIXED, 'test/skipped-tests.json': prefixList('loop on ', 'not loop', 'gone ') };
+  const full = run(files);
+  assert.deepStrictEqual([full.code, staleLines(full.out)], [0, ['STALE SKIP PREFIX: skips.test.js gone ']]);
+  assert.deepStrictEqual(staleLines(run(files, ['skips.test.js']).out), []);
+});
+
+test('skips: an entry with both a name and a prefix, or an empty prefix, refuses the run', () => {
+  for (const bad of [{ name: 'a', prefix: 'a' }, { prefix: '' }]) {
+    const root = fs.realpathSync(mkTmpRoot('clx-skip-bad-'));
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.mkdirSync(path.join(root, 'test'));
+    for (const f of ['run-tests.js', 'test-escapes.js']) {
+      fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(root, 'scripts', f));
+    }
+    fs.writeFileSync(path.join(root, 'skips.test.js'), SKIPS);
+    fs.writeFileSync(path.join(root, 'test', 'skipped-tests.json'), JSON.stringify([{ file: 'skips.test.js', ...bad }]));
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+    delete env.NODE_TEST_CONTEXT;
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js')],
+      { encoding: 'utf8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env });
+    assert.strictEqual(r.status, 1, JSON.stringify(bad));
+    assert.match(r.stderr, /name or prefix/, JSON.stringify(bad));
+  }
 });
