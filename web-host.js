@@ -23,7 +23,9 @@ function viewerOnHost(remoteAddress) {
 
 function proxiedRequest(req) {
   const h = (req && req.headers) || {};
-  return !!(h['x-forwarded-for'] || h.forwarded);
+  if (h['x-forwarded-for'] || h.forwarded) return true;
+  if (!h.host) return false;
+  try { return !isLoopbackHost(new URL(`http://${h.host}`).hostname.replace(/^\[|\]$/g, '')); } catch { return true; }
 }
 
 function secureTransport(req) {

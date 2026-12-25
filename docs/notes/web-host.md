@@ -23,7 +23,9 @@ must be refused here, so that losing terminal input loses those with it.
 
 `onNode` only decides whether a peer tunnel is worth starting for this page; it
 is not an access check. It starts from the socket address, and the page's own
-`viaTunnel` and a proxy's forwarding header may only turn it off.
+`viaTunnel`, a proxy's forwarding header and a Host that is not loopback may only
+turn it off. A forward opened by hand (`ssh -L`, `clodexctl port-forward`) sends
+none of these and still reads as on the node.
 
 ## isFocused
 

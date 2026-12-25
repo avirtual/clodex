@@ -124,9 +124,11 @@ test('a direct peer on the node\'s own loopback is refused to a browser elsewher
     const res = await far.press();
     assert.deepStrictEqual(res, { ok: false, opened: false, error: 'its address is on the node\'s own loopback, and this browser is not on the node' }, url);
     assert.deepStrictEqual(far.opened(), [], url);
-    const near = r.page();
-    assert.strictEqual((await near.press()).opened, true, url);
-    assert.strictEqual(near.opened().length, 1, url);
+    for (const host of ['localhost:7810', '127.0.0.1:7810', '[::1]:7810']) {
+      const near = r.page({ headers: { host } });
+      assert.strictEqual((await near.press()).opened, true, `${url} from ${host}`);
+      assert.strictEqual(near.opened().length, 1, `${url} from ${host}`);
+    }
   }
 });
 
@@ -134,6 +136,7 @@ for (const [why, how] of [
   ['its socket comes from another machine', REMOTE],
   ['it is itself seen through a peer tunnel', { hello: { viaTunnel: true } }],
   ['a reverse proxy on the node forwarded it', { headers: { 'x-forwarded-for': '203.0.113.9' } }],
+  ['a reverse proxy that adds no header passed its public Host through', { headers: { host: 'clodex.example' } }],
   ['it claims to be on the node from another machine', { ...REMOTE, hello: { viewerOnHost: true, viaTunnel: false } }],
 ]) {
   test(`a tunnel-only peer is refused and no tunnel starts when the page is not on the node: ${why}`, async (t) => {
