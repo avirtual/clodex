@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 const { until } = require('./lib/poll');
@@ -41,6 +42,18 @@ function talk(F, bytes) {
     sock.on('connect', () => sock.write(bytes));
   });
 }
+
+async function freePort() {
+  const srv = net.createServer();
+  await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(0, '127.0.0.1', resolve); });
+  const { port } = srv.address();
+  await new Promise((resolve) => { srv.close(resolve); });
+  return port;
+}
+
+const webStatus = (port) => new Promise((resolve) => {
+  http.get({ host: '127.0.0.1', port, agent: false }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); }).on('error', (e) => resolve(e.code));
+});
 
 function snapshot(...folders) {
   return folders.flatMap((dir) => fs.readdirSync(dir).sort().map((name) => {
@@ -136,7 +149,8 @@ test('a foreground node removes a leftover record and socket, opens none of its 
   killPid(pid, 'SIGKILL');
   await until(() => !alive(pid), 10000);
   assert.deepStrictEqual(left(F), [RECORD_FILE, SOCKET_FILE, 'headless.pid'], 'ENTER: the leftovers are there');
-  const host = launchHeadless(t, root, { ...F, waitMs: 4000 });
+  const web = await freePort();
+  const host = launchHeadless(t, root, { ...F, waitMs: 4000, extra: { CLODEX_WEB_PORT: String(web), CLODEX_WEB_HOST: '127.0.0.1' } });
   await host.waitFor(/startup complete/);
   assert.deepStrictEqual(left(F), ['headless.pid']);
   const known = liveHolder({ file: inData(F, 'headless.pid') });
@@ -147,7 +161,7 @@ test('a foreground node removes a leftover record and socket, opens none of its 
     stderr: NONE + (known ? `the node on this folder (pid ${known}) was not started with --background: stop it from its own terminal or service\n` : ''),
   });
   assert.deepStrictEqual(shape(await askHost(t, root, F, '--status')), shape(r));
-  assert.doesNotMatch(host.out.stdout, /engine\.shutdown/);
+  assert.deepStrictEqual([await webStatus(web), await webStatus(web)], [200, 200], 'its event loop turned after the commands and it still serves');
   assert.strictEqual(host.out.closed, false);
   assert.strictEqual(alive(host.proc.pid), true);
 });
