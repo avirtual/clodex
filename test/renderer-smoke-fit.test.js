@@ -1,0 +1,202 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('node:child_process');
+
+const fit = require('../scripts/renderer-smoke-fit');
+const { fakeDocument } = require('./lib/fake-dom');
+const { rowsOf } = require('../renderer/lib/assistant-console');
+
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const NOW = new Date(2026, 11, 25, 14, 5).getTime();
+const box = (left, right, top = 0, bottom = 14) => ({ left, right, top, bottom, width: right - left, height: bottom - top });
+
+const target = { label: 'x', marker: 'x', ts: NOW - 4 * 86400000, row: '.row', time: '.time', part: '^(.*)$' };
+const fits = { found: true, text: '21 Dec 14:05', time: box(200, 260), row: box(0, 300), near: { name: 'near', box: box(0, 200) }, lineHeight: 14, clamped: null };
+
+test('fitProblems passes a time that fits and names each way it does not', () => {
+  assert.deepStrictEqual(fit.fitProblems(target, fits, NOW), []);
+  const rows = [
+    ['no date', { text: '14:05' }, ['text "14:05" does not carry the D Mon HH:MM form']],
+    ['a year it should not have', { text: '21 Dec 2026 14:05' }, ['text "21 Dec 2026 14:05" does not carry the D Mon HH:MM form']],
+    ['past the right edge', { row: box(0, 250) }, ['runs 10px past the right edge of its row']],
+    ['inside the tolerance', { row: box(0, 259.6) }, []],
+    ['left of the row', { row: box(210, 300) }, ['starts 10px left of its row']],
+    ['two lines', { time: box(200, 260, 0, 28) }, ['is 28px high, more than one line of 14px']],
+    ['over its neighbour', { near: { name: 'tr-head-text', box: box(0, 230) } }, ['overlaps its neighbour tr-head-text by 30x14px']],
+    ['neighbour on the line above', { near: { name: 'from', box: box(0, 230, -14, 0) } }, []],
+    ['first in its row', { near: null }, []],
+    ['zero box', { time: box(0, 0, 0, 0) }, ['has a zero-size box (x 0..0 y 0..0), text "21 Dec 14:05"']],
+  ];
+  assert.deepStrictEqual(rows.map(([name, m]) => [name, fit.fitProblems(target, { ...fits, ...m }, NOW)]), rows.map(([name, , want]) => [name, want]));
+  assert.deepStrictEqual(fit.fitProblems(target, { found: false, rowFound: false }, NOW), ['not found (no .row holds "x")']);
+  assert.deepStrictEqual(fit.fitProblems(target, { found: false, rowFound: true }, NOW), ['not found (its row has no .time)']);
+  assert.deepStrictEqual(fit.fitProblems({ ...target, clamps: '.text' }, { ...fits, clamped: false }, NOW), ['its row does not clamp .text, so the case does not test a clamped head']);
+  assert.deepStrictEqual(fit.fitProblems({ ...target, clamps: '.text' }, { ...fits, clamped: true }, NOW), []);
+});
+
+test('the expected form follows the two dates: four days ago is in another year on 2 January', () => {
+  const jan = new Date(2027, 0, 2, 14, 5).getTime();
+  const old = { ...target, ts: jan - 4 * 86400000 };
+  assert.strictEqual(fit.timeForm(target.ts, NOW), 'day');
+  assert.strictEqual(fit.timeForm(old.ts, jan), 'year');
+  assert.deepStrictEqual(fit.fitProblems(old, { ...fits, text: '29 Dec 2026 14:05' }, jan), []);
+  assert.deepStrictEqual(fit.fitProblems(old, { ...fits, text: '29 Dec 14:05' }, jan), ['text "29 Dec 14:05" does not carry the D Mon YYYY HH:MM form']);
+});
+
+test('fitDetail carries the text and every measured box', () => {
+  assert.strictEqual(fit.fitDetail(fits), 'text "21 Dec 14:05"; time x 200..260 y 0..14; row x 0..300 y 0..14; neighbour near x 0..200 y 0..14; line height 14px');
+});
+
+function select(root, selector) {
+  const parts = selector.split(' ');
+  const has = (n, part) => (part.startsWith('#') ? n.id === part.slice(1) : String(n.className).split(' ').includes(part.slice(1)));
+  const out = [];
+  const walk = (n, depth) => {
+    if (n.nodeType !== 1) return;
+    const hit = has(n, parts[depth]);
+    if (hit && depth === parts.length - 1) out.push(n);
+    for (const k of n.childNodes) walk(k, hit && depth < parts.length - 1 ? depth + 1 : depth);
+  };
+  walk(root, 0);
+  return out;
+}
+
+function measure(root, c) {
+  const arm = (n) => {
+    if (n.nodeType !== 1) return;
+    const kids = n.childNodes.filter((k) => k.nodeType === 1);
+    Object.assign(n, { getBoundingClientRect: () => box(0, 10), querySelector: (s) => select(n, s)[0] || null, scrollHeight: 60, clientHeight: 40 });
+    kids.forEach((k, i) => { k.previousElementSibling = kids[i - 1] || null; k.nextElementSibling = kids[i + 1] || null; arm(k); });
+  };
+  arm(root);
+  const doc = { querySelector: (s) => select(root, s)[0] || null, querySelectorAll: (s) => select(root, s) };
+  return fit.measureFit(doc, () => ({ lineHeight: 'normal', fontSize: '10px' }), c.surface, c.targets);
+}
+
+function assertCase(root, c, now, texts, near) {
+  const m = measure(root, c);
+  assert.ok(fit.measuredAll(m), `ENTER: ${c.name}: ${JSON.stringify(m)}`);
+  assert.deepStrictEqual(m.targets.map((t) => [t.text, t.near.name, t.lineHeight]), texts.map((t) => [t, near, 12]));
+  assert.deepStrictEqual(c.targets.map((t, i) => fit.fitProblems(t, { ...m.targets[i], near: null }, now)), texts.map(() => []));
+}
+
+test('the transcript cases find their times in the rows the real builder makes', () => {
+  const now = Date.now();
+  const { cases } = fit.fitCases(now);
+  const transcript = cases.filter((c) => c.open === 'transcript');
+  assert.deepStrictEqual(transcript.map((c) => c.name), ['Dated transcript head', 'Dated transcript card'], 'ENTER: both transcript cases');
+  const { createTranscriptRows } = require('../renderer/transcript-rows');
+  const { dayClock } = require('../day-clock');
+  for (const c of transcript) {
+    const doc = fakeDocument();
+    const root = doc.createElement('div');
+    const host = root.appendChild(doc.createElement('div'));
+    const pane = (host.appendChild(doc.createElement('div')), host.childNodes[0]);
+    root.childNodes[0].id = 'smoke-transcript';
+    pane.className = 'transcript-pane transcript-pane-full';
+    createTranscriptRows(doc, pane, { mode: 'internals' }).render(c.records);
+    const near = c.name === 'Dated transcript head' ? 'tr-head-text' : 'intent-card-inline';
+    assertCase(root, c, now, c.targets.map((t) => dayClock(t.ts)), near);
+  }
+});
+
+test('the inbox case finds its times in the rows the real drawer makes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: NOW });
+  const f = fit.fitCases(NOW);
+  const c = f.cases.find((x) => x.open === 'inbox');
+  const fake = fakeDocument();
+  const root = fake.createElement('div');
+  root.id = 'inbox-drawer';
+  const ids = { 'inbox-drawer': root };
+  for (const id of ['inbox-list', 'inbox-empty', 'inbox-coverage', 'inbox-mark-all', 'inbox-close', 'inbox-open', 'inbox-count', 'inbox-filter']) {
+    ids[id] = fake.createElement('div');
+    ids[id].id = id;
+    root.childNodes.push(ids[id]);
+    ids[id].parentNode = root;
+  }
+  for (const n of Object.values(ids)) {
+    n.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+    Object.defineProperty(n, 'innerHTML', { set: () => n.replaceChildren() });
+  }
+  const saved = { document: globalThis.document, window: globalThis.window };
+  t.after(() => Object.assign(globalThis, saved));
+  globalThis.document = { ...fake, getElementById: (id) => ids[id], activeElement: null };
+  globalThis.window = {
+    addEventListener() {},
+    api: { openRequests: async () => f.snapshot, openRequestCount: async () => ({ open: 2 }), listWorkspaces: async () => f.workspaces, onIpcMessage() {}, onNotificationsChanged() {}, onAttentionChanged() {}, onRequestOpenInboxDrawer() {} },
+  };
+  const drawer = require('../renderer/inbox-drawer').createInboxDrawer({ openFilePeek() {}, showToast() {}, focusSeat: () => false });
+  drawer.openDrawer();
+  await new Promise((r) => setImmediate(r));
+  drawer.closeDrawer();
+  assert.deepStrictEqual(select(root, '.inbox-ws').map((n) => n.textContent), Array(4).fill('Release workspace'));
+  assertCase(root, c, NOW, ['since 21 Dec 14:05 · 4d ago', 'since 20 Nov 2025 14:05 · 400d ago', '4d ago · read 21 Dec 14:05', '400d ago · read 20 Nov 2025 14:05'], 'inbox-ws');
+});
+
+test('the assistant case names rows the real console draws with a dated time', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const f = fit.fitCases(NOW);
+  const c = f.cases.find((x) => x.open === 'assistant');
+  const rows = rowsOf(f.activity);
+  assert.deepStrictEqual(rows.map((r) => r.time), ['21 Dec 14:05', '20 Nov 2025 14:05']);
+  assert.deepStrictEqual(c.targets.map((x, i) => rows[i].head.includes(x.marker)), [true, true]);
+});
+
+test('the narrow widths are the floors the app allows', () => {
+  assert.strictEqual(fit.WINDOW_MIN_PX, 600);
+  assert.strictEqual(fit.NARROW_PX, 380);
+  assert.deepStrictEqual([...new Set([...read('main.js').matchAll(/minWidth: (\d+)/g)].map((m) => m[1]))], ['600']);
+  assert.match(read('renderer/styles.css'), /#inbox-drawer \{ width: min\(70vw, 720px\); min-width: 360px;/);
+});
+
+test('the smoke runs the dated-time checks after its surfaces, and the release calls it without a flag', () => {
+  const smoke = read('scripts/renderer-smoke.js');
+  assert.ok(smoke.includes('    await openSurfaces(win);\n    if (!failures.length) await checkDatedTimes(win);\n'));
+  assert.ok(read('scripts/release.sh').includes('\nrun node scripts/renderer-smoke.js || die '));
+});
+
+test('--shots takes a directory and a missing one stops the run', () => {
+  const rows = [
+    [[], { dir: null }],
+    [['--shots', 'out'], { dir: 'out' }],
+    [['--shots=out/a'], { dir: 'out/a' }],
+    [['--shots'], { dir: null, error: '--shots needs a directory: --shots DIR' }],
+    [['--shots='], { dir: null, error: '--shots needs a directory: --shots DIR' }],
+    [['--shots', '--x'], { dir: null, error: '--shots needs a directory: --shots DIR' }],
+  ];
+  assert.deepStrictEqual(rows.map(([argv]) => [argv, fit.shotsArg(argv)]), rows);
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'renderer-smoke.js'), '--shots'], { encoding: 'utf8', timeout: 5000 });
+  assert.deepStrictEqual([r.status, r.stderr], [1, 'renderer-smoke: --shots needs a directory: --shots DIR\n']);
+});
+
+test('every surface and case has its own safe file name', () => {
+  const { SURFACES } = require('../scripts/renderer-smoke.js');
+  const names = [...SURFACES.map((s) => s.name), ...fit.fitCases(NOW).cases.flatMap((c) => [`${c.name} default`, `${c.name} narrow`])];
+  const files = names.map(fit.shotFile);
+  assert.strictEqual(files.length, 21);
+  assert.strictEqual(new Set(files).size, files.length);
+  for (const f of files) assert.match(f, /^[a-z0-9-]+\.png$/);
+  assert.strictEqual(fit.shotFile('../../Etc/x y'), 'etc-x-y.png');
+  assert.throws(() => fit.shotFile('../'), /no file name/);
+});
+
+test('writeShot overwrites a file, never writes through a link out of the directory, and refuses an empty capture', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-shots-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const dir = path.join(base, 'out');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(base, 'outside'), 'keep');
+  fs.symlinkSync(path.join(base, 'outside'), path.join(dir, 'help.png'));
+  assert.strictEqual(fit.writeShot(dir, 'Help', Buffer.from('one')), path.join(dir, 'help.png'));
+  fit.writeShot(dir, 'Help', Buffer.from('two'));
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'help.png'), 'utf8'), 'two');
+  assert.strictEqual(fs.readFileSync(path.join(base, 'outside'), 'utf8'), 'keep');
+  assert.throws(() => fit.writeShot(dir, 'Peers', Buffer.alloc(0)), /capture is empty/);
+  assert.deepStrictEqual(fs.readdirSync(dir), ['help.png']);
+});

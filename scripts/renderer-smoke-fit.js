@@ -1,0 +1,153 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { SIDEBAR_WIDTH_DEFAULT } = require('../sidebar-width');
+const { segmentsOf } = require('../transcript-records');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const AGES = [['4d', 4], ['400d', 400]];
+const WINDOW_MIN_PX = 600;
+const NARROW_PX = WINDOW_MIN_PX - SIDEBAR_WIDTH_DEFAULT;
+const TOLERANCE_PX = 0.5;
+const ONE_LINE_RATIO = 1.6;
+const TIME_FORMS = {
+  day: /^\d{1,2} [A-Z][a-z]{2} \d{2}:\d{2}$/,
+  year: /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}$/,
+};
+const LONG_TEXT = 'check the release notes against the merged branches and list every one that changed a displayed time '.repeat(6).trim();
+
+function timeForm(ts, now) {
+  return new Date(ts).getFullYear() === new Date(now).getFullYear() ? 'day' : 'year';
+}
+
+function fitCases(now) {
+  const at = AGES.map(([tag, days]) => ({ tag, ts: now - days * DAY_MS }));
+  const requests = at.map(({ tag, ts }) => ({
+    name: `clodex-hand-release-review-long-name-request-${tag}`, workspaceId: 'smoke-ws', kind: 'permission', ts, pending: 1,
+    message: 'Bash: npm run build:web && git status --short',
+  }));
+  const notes = at.map(({ tag, ts }) => ({
+    id: `smoke-note-${tag}`, kind: 'shout', author: 'assistant', from: `clodex-hand-release-review-long-name-note-${tag}`, workspaceId: 'smoke-ws',
+    createdAt: ts, readAt: ts, replyable: true, body: 'The release is held until the smoke test is green.',
+  }));
+  const heads = [
+    ...at.map(({ tag, ts }, i) => ({ id: `smoke-command-${tag}`, kind: 'command', ts, turn: i + 1, name: `/smoke-command-${tag}`, args: LONG_TEXT })),
+    ...at.map(({ tag, ts }, i) => ({ id: `smoke-prompt-${tag}`, kind: 'prompt', ts, turn: i + 3, source: 'typed', text: `smoke-prompt-${tag} ${LONG_TEXT}` })),
+  ];
+  const cards = at.map(({ tag, ts }, i) => {
+    const text = `[agent:dm clodex-release-lead-with-a-long-name] smoke-card-${tag} the branch is green and waits for your word on the merge`;
+    return { id: `smoke-card-${tag}`, kind: 'assistant', ts, turn: i + 1, text, segments: segmentsOf(text) };
+  });
+  const activity = at.map(({ tag, ts }) => ({
+    id: `smoke-act-${tag}`, kind: 'act', at: new Date(ts).toISOString(), role: 'watch', team: 'clodex', verb: 'message_lead', target: `clodex-lead-smoke-act-${tag}`,
+    args: { text: 'The merge gate is red; which branch goes first?' }, state: 'done',
+  }));
+  const headTarget = (kind, extra) => at.map(({ tag, ts }) => ({ label: `${kind} ${tag}`, marker: `smoke-${kind}-${tag}`, ts, row: '#smoke-transcript .tr-head', time: '.tr-time', part: '^(.*)$', ...extra }));
+  const inboxTarget = (kind, part) => at.map(({ tag, ts }) => ({ label: `${kind} ${tag}`, marker: `long-name-${kind}-${tag}`, ts, row: '#inbox-list .inbox-item-head', time: '.inbox-ago', part }));
+  return {
+    snapshot: { open: requests.length, at: now, blindSeats: [], requests, shouts: [], other: [], resolved: { items: notes, hasMore: false }, totals: { asksOpen: 0, asksClosedForYou: 0, resolved: notes.length } },
+    workspaces: [{ id: 'smoke-ws', name: 'Release workspace' }],
+    activity,
+    cases: [
+      {
+        name: 'Dated inbox row', open: 'inbox', surface: '#inbox-drawer', resize: '#inbox-drawer', narrow: '1px',
+        targets: [...inboxTarget('request', '^since (.*) · [^·]*$'), ...inboxTarget('note', '^[^·]* · read (.*)$')],
+      },
+      {
+        name: 'Dated transcript head', open: 'transcript', records: heads, surface: '#smoke-transcript .transcript-pane', resize: '#smoke-transcript', narrow: `${NARROW_PX}px`,
+        targets: [...headTarget('command', { clamps: '.tr-head-text' }), ...headTarget('prompt')],
+      },
+      {
+        name: 'Dated transcript card', open: 'transcript', records: cards, surface: '#smoke-transcript .transcript-pane', resize: '#smoke-transcript', narrow: `${NARROW_PX}px`,
+        targets: headTarget('card', { row: '#smoke-transcript .intent-card-head' }),
+      },
+      {
+        name: 'Dated assistant row', open: 'assistant', surface: '#assistant-console', resize: '#assistant-console', narrow: `${NARROW_PX}px`,
+        targets: at.map(({ tag, ts }) => ({ label: `activity ${tag}`, marker: `smoke-act-${tag}`, ts, row: '#assistant-console .assistant-activity .assistant-row-head', time: '.assistant-time', part: '^(.*)$' })),
+      },
+    ],
+  };
+}
+
+function measureFit(doc, styleOf, surface, targets) {
+  const boxOf = (node) => {
+    const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+    return { left, right, top, bottom, width, height };
+  };
+  const root = doc.querySelector(surface);
+  return {
+    width: root ? boxOf(root).width : 0,
+    targets: targets.map((t) => {
+      const row = Array.from(doc.querySelectorAll(t.row)).find((n) => n.textContent.includes(t.marker));
+      const time = row ? row.querySelector(t.time) : null;
+      if (!time) return { found: false, rowFound: Boolean(row) };
+      const near = time.previousElementSibling || time.nextElementSibling;
+      const style = styleOf(time);
+      const clamp = t.clamps ? row.querySelector(t.clamps) : null;
+      return {
+        found: true,
+        text: time.textContent,
+        time: boxOf(time),
+        row: boxOf(row),
+        near: near ? { name: near.className || near.tagName, box: boxOf(near) } : null,
+        lineHeight: parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2,
+        clamped: clamp ? clamp.scrollHeight > clamp.clientHeight : null,
+      };
+    }),
+  };
+}
+
+function measuredAll(m) {
+  return m.width > 0 && m.targets.length > 0 && m.targets.every((t) => t.found && t.time.width > 0 && t.time.height > 0);
+}
+
+const px = (n) => String(Math.round(n * 10) / 10);
+const boxText = (b) => `x ${px(b.left)}..${px(b.right)} y ${px(b.top)}..${px(b.bottom)}`;
+
+function fitProblems(target, m, now) {
+  if (!m.found) return [`not found (${m.rowFound ? `its row has no ${target.time}` : `no ${target.row} holds "${target.marker}"`})`];
+  if (!(m.time.width > 0 && m.time.height > 0)) return [`has a zero-size box (${boxText(m.time)}), text "${m.text}"`];
+  const out = [];
+  const form = timeForm(target.ts, now);
+  const dated = new RegExp(target.part).exec(m.text);
+  if (!dated || !TIME_FORMS[form].test(dated[1])) out.push(`text "${m.text}" does not carry the ${form === 'year' ? 'D Mon YYYY HH:MM' : 'D Mon HH:MM'} form`);
+  if (m.time.right > m.row.right + TOLERANCE_PX) out.push(`runs ${px(m.time.right - m.row.right)}px past the right edge of its row`);
+  if (m.time.left < m.row.left - TOLERANCE_PX) out.push(`starts ${px(m.row.left - m.time.left)}px left of its row`);
+  if (!(m.time.height < m.lineHeight * ONE_LINE_RATIO)) out.push(`is ${px(m.time.height)}px high, more than one line of ${px(m.lineHeight)}px`);
+  if (m.near) {
+    const over = Math.min(m.time.right, m.near.box.right) - Math.max(m.time.left, m.near.box.left);
+    const down = Math.min(m.time.bottom, m.near.box.bottom) - Math.max(m.time.top, m.near.box.top);
+    if (over > TOLERANCE_PX && down > TOLERANCE_PX) out.push(`overlaps its neighbour ${m.near.name} by ${px(over)}x${px(down)}px`);
+  }
+  if (target.clamps && !m.clamped) out.push(`its row does not clamp ${target.clamps}, so the case does not test a clamped head`);
+  return out;
+}
+
+function fitDetail(m) {
+  if (!m.found) return '';
+  return `text "${m.text}"; time ${boxText(m.time)}; row ${boxText(m.row)}; ${m.near ? `neighbour ${m.near.name} ${boxText(m.near.box)}` : 'no neighbour'}; line height ${px(m.lineHeight)}px`;
+}
+
+function shotsArg(argv) {
+  const i = argv.findIndex((a) => a === '--shots' || a.startsWith('--shots='));
+  if (i < 0) return { dir: null };
+  const dir = argv[i] === '--shots' ? argv[i + 1] : argv[i].slice('--shots='.length);
+  return dir && !dir.startsWith('--') ? { dir } : { dir: null, error: '--shots needs a directory: --shots DIR' };
+}
+
+function shotFile(name) {
+  const stem = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!stem) throw new Error(`no file name in "${name}"`);
+  return `${stem}.png`;
+}
+
+function writeShot(dir, name, png) {
+  if (!png || !png.length) throw new Error('the page capture is empty');
+  const file = path.join(dir, shotFile(name));
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, png, { flag: 'wx' });
+  return file;
+}
+
+module.exports = { WINDOW_MIN_PX, NARROW_PX, timeForm, fitCases, measureFit, measuredAll, fitProblems, fitDetail, shotsArg, shotFile, writeShot };
