@@ -218,3 +218,23 @@ test('a data folder whose control socket path is over the limit is refused by th
   assert.ok(r.stderr.startsWith(`background start refused: the path of the control socket is ${bytes} bytes long and the limit is ${process.platform === 'linux' ? 107 : 103}: `), r.stderr);
   assert.deepStrictEqual([fs.existsSync(F.data), fs.readdirSync(F.home)], [false, []]);
 });
+
+const AT_ACK = `const real = process.emit; process.emit = function (name, m, ...rest) {
+  if (name !== 'message' || !m || m.type !== 'ack') return real.call(this, name, m, ...rest);
+  require('node:fs').writeFileSync(process.env.CLODEX_TEST_PID, String(process.pid)); process.kill(process.pid, 'SIGTERM'); return true;
+};
+`;
+test('SIGTERM after the launcher\'s ack and before the node has read it: the node ends through its own stop, nothing is left, the launcher says so', async (t) => {
+  const { root, folders } = backgroundRoots();
+  const F = folders();
+  const preload = path.join(root, 'sigterm.js');
+  const pidFile = path.join(root, 'node-pid');
+  fs.writeFileSync(preload, AT_ACK);
+  const r = await launchHeadlessBackground(t, root, { ...F, extra: { NODE_OPTIONS: `--require ${JSON.stringify(preload)}`, CLODEX_TEST_PID: pidFile } }).exited;
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.strictEqual(await until(() => !alive(pid), 10000), true);
+  assert.match(fs.readFileSync(path.join(F.home, 'clodex.log'), 'utf8'), /SIGTERM — engine\.shutdown\(\), killing all sessions$/m);
+  assert.deepStrictEqual(left(F), []);
+  assert.strictEqual(r.code, 1, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /^background start failed: /);
+});

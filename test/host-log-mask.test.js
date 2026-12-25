@@ -26,10 +26,10 @@ function loadWriteLog(file, logFile) {
   const stdout = [];
   const fake = { write: (s) => { stdout.push(s); } };
   const fn = new Function(
-    'fs', 'LOG_FILE', 'REGISTRY_DIR', 'ensureDir', 'maskSecrets', 'process',
+    'fs', 'LOG_FILE', 'REGISTRY_DIR', 'ensureDir', 'maskSecrets', 'process', 'logRotation',
     `${body}; return writeLog;`,
   )(fs, logFile, path.dirname(logFile), () => {}, maskSecrets,
-    { stdout: fake, stderr: fake });
+    { stdout: fake, stderr: fake }, { wrote() {} });
   return { fn, stdout };
 }
 

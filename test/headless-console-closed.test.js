@@ -80,9 +80,9 @@ function loadWriter() {
   const stream = () => Object.assign(new EventEmitter(), { writes: [], write(s) { this.writes.push(s); } });
   const proc = { stdout: stream(), stderr: stream() };
   const api = new Function(
-    'fs', 'LOG_FILE', 'REGISTRY_DIR', 'ensureDir', 'maskSecrets', 'process',
+    'fs', 'LOG_FILE', 'REGISTRY_DIR', 'ensureDir', 'maskSecrets', 'process', 'logRotation',
     `${functionSource(src, 'writeLog')}${functionSource(src, 'guardConsole')}return { writeLog, guardConsole };`,
-  )(fs, logFile, dir, () => {}, maskSecrets, proc);
+  )(fs, logFile, dir, () => {}, maskSecrets, proc, { wrote() {} });
   api.guardConsole('stdout', proc.stdout);
   api.guardConsole('stderr', proc.stderr);
   const lines = () => fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean);

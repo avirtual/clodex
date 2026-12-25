@@ -71,7 +71,7 @@ function expectedFilesystem(R, ud) {
     '/h/.claude/.credentials.json', '/h/.claude.json', '/h/.clodent/settings.json',
     '/h/.config/clodex/tokens', '/h/.config/systemd/user/clodex.service.d', '/run/clodex-tokens',
     ...(ud ? ['/ud/remote.env', '/ud/ui-settings.json*', '/ud/env-scopes.json*', '/ud/sessions.json*', '/ud/wire-hold-entries.json', '/ud/env-override.env',
-      '/ud/.ui-settings.json*', '/ud/.env-scopes.json*', '/ud/.sessions.json*', '/ud/.wire-hold-entries.json.tmp.*', '/ud/remote.env.tmp',
+      '/ud/.ui-settings.json*', '/ud/.env-scopes.json*', '/ud/.sessions.json*', '/ud/.wire-hold-entries.json.tmp.*', '/ud/remote.env.tmp', '/ud/.node-record.json', '/ud/..node-record.json.tmp.*',
       '/ud/dm-store.sqlite', '/ud/dm-store.sqlite-wal', '/ud/dm-store.sqlite-shm', '/ud/dm-store.sqlite-journal', '/ud/sandbox*/auth.env', '/ud/sandbox*/auth.env.tmp', '/ud/sandbox*/box.env', '/ud/sandbox*/tokens/*', '/ud/tokens'] : []),
   ];
   const denyWrite = [
@@ -102,6 +102,8 @@ test('buildCredentialSandbox: a userDataPath read-denies its token and secret st
     'Read(//ud/.sessions.json*)', 'Edit(//ud/.sessions.json*)',
     'Read(//ud/.wire-hold-entries.json.tmp.*)', 'Edit(//ud/.wire-hold-entries.json.tmp.*)',
     'Read(//ud/remote.env.tmp)', 'Edit(//ud/remote.env.tmp)',
+    'Read(//ud/.node-record.json)', 'Edit(//ud/.node-record.json)',
+    'Read(//ud/..node-record.json.tmp.*)', 'Edit(//ud/..node-record.json.tmp.*)',
     'Read(//ud/dm-store.sqlite)', 'Edit(//ud/dm-store.sqlite)',
     'Read(//ud/dm-store.sqlite-wal)', 'Edit(//ud/dm-store.sqlite-wal)',
     'Read(//ud/dm-store.sqlite-shm)', 'Edit(//ud/dm-store.sqlite-shm)',
@@ -191,6 +193,10 @@ test('buildCredentialSandbox: the whole deny list for a source-install data dir 
     'Edit(//h/.config/clodex/.wire-hold-entries.json.tmp.*)',
     'Read(//h/.config/clodex/remote.env.tmp)',
     'Edit(//h/.config/clodex/remote.env.tmp)',
+    'Read(//h/.config/clodex/.node-record.json)',
+    'Edit(//h/.config/clodex/.node-record.json)',
+    'Read(//h/.config/clodex/..node-record.json.tmp.*)',
+    'Edit(//h/.config/clodex/..node-record.json.tmp.*)',
     'Read(//h/.config/clodex/dm-store.sqlite)',
     'Edit(//h/.config/clodex/dm-store.sqlite)',
     'Read(//h/.config/clodex/dm-store.sqlite-wal)',

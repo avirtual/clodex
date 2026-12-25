@@ -173,11 +173,19 @@ On the node itself (with the same `CLODEX_DATA_DIR` exported) `clodexctl`
 needs no context: with none selected it talks to this engine on `127.0.0.1`
 at the `remotePort` its `ui-settings.json` records (default 7900).
 
-**Not from your Electron dev checkout.** That tree's node-pty is built against
-Electron's ABI, so `node headless-main.js` there fails to load it. Use a separate clone
-with the installer's own recipe — `npm ci --omit=dev` for the runtime deps, then
-`npm_config_build_from_source=true npm rebuild node-pty` to build it from source for Node (node-pty ships Linux prebuilds, which a plain rebuild keeps) — and never
-`npx electron-rebuild` on the headless clone.
+**Your Electron dev checkout.** node-pty is built on N-API, so the binary that
+`electron-rebuild` made there also loads under plain Node. Measured on macOS
+arm64 with Node 25.8.1 and Electron 43.0.0: `node headless-main.js --background`
+in such a checkout started, answered on its web port and stopped with `--stop`.
+Linux and other versions were not measured. Two hosts cannot share a data folder
+or a Clodex home, so beside a running desktop app give the node its own
+`CLODEX_DATA_DIR` and `CLODEX_HOME` (see
+[One host per folder](recipes/two-instances.md#one-host-per-folder)). Never run
+`npm rebuild` in a tree the desktop app uses; for that use a separate clone with
+the installer's own recipe — `npm ci --omit=dev` for the runtime deps, then
+`npm_config_build_from_source=true npm rebuild node-pty` to build it from source
+for Node (node-pty ships Linux prebuilds, which a plain rebuild keeps) — and
+never `npx electron-rebuild` on the headless clone.
 
 The full environment table, including `CLODEX_WEB_TOKEN`,
 `CLODEX_WORKSPACES`, `CLODEX_REMOTE_HOST` and `CLODEX_WIRESCOPE_PORT`, is in
