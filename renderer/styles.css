@@ -6431,7 +6431,7 @@ body.web-frontend #sidebar-header {
 .tr-box-head + .tr-box-body .tr-head-text { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .tr-ticket { border-left: 2px solid var(--accent); }
 .tr-ticket:not(.tr-hidden) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-2); }
-.tr-ticket > .tr-box-head { flex: 1 1 100%; }
+.tr-ticket > .tr-box-head { flex: 1 1 100%; min-width: 0; }
 .tr-ticket .tr-box-head { align-items: baseline; }
 .tr-ticket > .tr-box-head:only-child { cursor: default; user-select: text; }
 .tr-ticket > .tr-box-body { flex: 1 1 0; min-width: 0; }
