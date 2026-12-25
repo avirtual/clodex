@@ -179,14 +179,14 @@ Events that happen while the Assistant is off or the app is closed are not noted
 
 Every 30 minutes, the app looks at each sub-assistant that has ticket events it has not seen yet. A sub-assistant with nothing queued is skipped and costs nothing. Each one with events gets one check, one at a time: it reads what it needs (a ticket, a board, a seat's output) and either says nothing or writes you a short note saying what needs you and why, with the ticket ids. The app decides when a check runs, not the model.
 
-A "While you were away" card that sums up what happened, with questions held for you to answer, is not connected yet: nothing fills it, so the console never shows it.
-
 - When nothing needs you, nothing is shown; the events count as seen, and the check is a dim line in **Activity**. The check leaves nothing in the member's own conversation, so later turns do not carry it.
 - A note is posted in the conversation with the "automation" line, and the tickets it names count as raised with you. The member's own conversation keeps only that note, marked as automated, not the check's instructions. It also puts one entry in your Inbox, with the member's label and the start of the note; at most one Inbox entry per member per hour, the other notes still reach the conversation.
 - An escalated ticket, and a ticket waiting on a permission answer, are always reported, one plain sentence each naming the team and the ticket, after the check reads the ticket to say what it is waiting on. One whose permission was answered before the check ran is not, and a ticket held waiting for a test run is not worth a note by itself.
 - A check that fails or is stopped marks nothing as seen; the events come up again at the next check.
 - In a check the sub-assistant can only read: asking a lead, sending to a lead, proposing a change, consulting or handing over are all refused. It does not change the current topic or who answers your next message.
 - No check runs while the Assistant is disabled, or on a member that is answering you or has your message waiting; that member waits for the next check. A message of yours never waits behind a check: a check running on the member it goes to is stopped, its events stay unseen, and it runs again at the next check. Acting **Off** does not stop the checks: they only read.
+
+A "While you were away" card that sums up what happened, with questions held for you to answer, is not connected yet: nothing fills it, so the console never shows it.
 
 Each night, at 4 in the morning local time, every member's prompt is marked to be rebuilt from its records when it next wakes; a member that is not running is not started for it. The rebuild is the same as any other: a record keeps the writer and `taken_by` it was written with. At the same mark, `events/queue.jsonl` drops every event that every member has already seen and that is older than 7 days; the file is rewritten through a temporary file, so a crash leaves the old one whole.
 

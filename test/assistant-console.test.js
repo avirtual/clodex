@@ -1090,6 +1090,11 @@ test('a refused turn-off is said in its own row; the web build has no such row',
   h.one('assistant-off-yes').fire('click');
   await flush();
   assert.strictEqual(findAll(h.one('assistant-off'), (n) => n.classes().has('assistant-refusal'))[0].textContent, 'Assistant not changed: read only: another assistant service holds it');
+  const unsaved = await mounted(planState(), { opAssistantSetConfig: () => ({ ok: false, code: 'off-unsaved', detail: 'it is off now, but this could not be saved' }) });
+  unsaved.c.openSettings();
+  unsaved.one('assistant-off-yes').fire('click');
+  await flush();
+  assert.strictEqual(findAll(unsaved.one('assistant-off'), (n) => n.classes().has('assistant-refusal'))[0].textContent, 'Assistant: it is off now, but this could not be saved');
   const web = await mounted(planState(), {}, { web: true });
   assert.deepStrictEqual(findAll(web.root, (n) => /assistant-off/.test(n.className)), []);
 });
