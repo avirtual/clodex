@@ -533,10 +533,9 @@ async function stoppedAt(at, over = {}) {
 test('t3038: _settleCandidateAtBoot — a green pair that was recorded and not published is never published at start: both merge on their own runs', ahead(async () => {
   const c = await stoppedAt('recorded');
   assert.deepStrictEqual([c.f.masterHead(), c.row('t1').mergeCandidate.batch.tickets, c.row('t2').mergeCandidate.batch.tickets], [c.before, ['t1', 't2'], ['t1', 't2']], 'ENTER: recorded on both, not published');
-  const pairSha = c.row('t2').mergeCandidate.sha;
   await c.boot();
   assert.deepStrictEqual([c.asks(), c.runs.length - c.stopped.runs, c.trunkMerges(), c.f.esc().length], [['t1', 't2'], 2, ['Merge t2', 'Merge t1'], 0]);
-  assert.ok(!c.published.some((o) => o.sha === pairSha));
+  assert.deepStrictEqual(c.published.slice(c.stopped.published).map((o) => c.parents(o.sha)[0] === o.base), [true, true]);
   assert.deepStrictEqual(['t1', 't2'].map((id) => [c.row(id).mergeBatched, c.row(id).mergeCandidate.batch, c.row(id).closedOut]), [[true, undefined, true], [true, undefined, true]]);
 }));
 

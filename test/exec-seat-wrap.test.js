@@ -64,13 +64,13 @@ test('seatProfile: a literal path gets literal+subpath at both its given and rea
   try {
     fs.mkdirSync(path.join(dir, 'real'));
     fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'));
-    const p = seatProfile({ denyRead: [path.join(dir, 'link', 'f.txt'), path.join(dir, 'real', 's*', 'k.json')], denyWrite: ['~/.zshrc', '/h/deep/**/k[12].pem'], home: '/h', fsImpl: fs });
+    const p = seatProfile({ denyRead: [path.join(dir, 'link', 'f.txt'), path.join(dir, 'link', 's*', 'k.json')], denyWrite: ['~/.zshrc', '/h/deep/**/k[12].pem'], home: '/h', fsImpl: fs });
     const real = fs.realpathSync(path.join(dir, 'real'));
     assert.strictEqual(p, [
       '(version 1)',
       '(allow default)',
       `(deny file-read* (literal "${path.join(dir, 'link', 'f.txt')}") (subpath "${path.join(dir, 'link', 'f.txt')}") (literal "${real}/f.txt") (subpath "${real}/f.txt")`
-        + ` (regex #"^${path.join(dir, 'real').replace(/[.]/g, '\\.')}/s[^/]*/k\\.json(/.*)?$") (regex #"^${real.replace(/[.]/g, '\\.')}/s[^/]*/k\\.json(/.*)?$"))`,
+        + ` (regex #"^${path.join(dir, 'link').replace(/[.]/g, '\\.')}/s[^/]*/k\\.json(/.*)?$") (regex #"^${real.replace(/[.]/g, '\\.')}/s[^/]*/k\\.json(/.*)?$"))`,
       '(deny file-write* (literal "/h/.zshrc") (subpath "/h/.zshrc") (regex #"^/h/deep/.*/k[12]\\.pem(/.*)?$"))',
     ].join('\n'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

@@ -274,5 +274,59 @@
     "name": "a real shell under `off` has no marks, so the agent is refused",
     "reason": "your terminal runs a shell Clodex does not shim, and only zsh and bash report command results back",
     "when": "needs $SHELL to be zsh or bash 4.4 or newer"
+  },
+  {
+    "file": "test/deploy-helm-secret-checksum.test.js",
+    "name": "a changed login changes the rendered pod template and the same login does not",
+    "reason": "helm not installed; the template text is pinned above",
+    "when": "needs `helm` on PATH"
+  },
+  {
+    "file": "test/deploy-helm-secret-checksum.test.js",
+    "name": "an operator-managed Secret renders with no checksum annotation",
+    "reason": "helm not installed; the template text is pinned above",
+    "when": "needs `helm` on PATH"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "the wrapper denies the listed file and a registry glob through an unresolved tmp path, allows an unlisted one, and refuses a write into the data dir",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "clodex-monitor: a sandboxed seat's command cannot read the listed file, sees neither the wrapper nor the denied variables, and the watcher still signs its frames",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "clodex-monitor: the same command from an unsandboxed seat reads the file and the client token",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "clodex-run-tests: a sandboxed seat's runner cannot read the listed file and sees neither the wrapper nor the denied variables",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "clodex-run-tests: the same runner from an unsandboxed seat reads the file and the client token",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "clodex-run-tests: the tree's own differing scripts/clodex-run-tests.js is re-executed under the wrapper for a sandboxed seat, open for an unsandboxed one",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "exec dispatch: a declaring def called by a sandboxed seat gets CLODEX_SEAT_WRAP built from the seat's registry and the injected home",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   }
 ]
