@@ -118,3 +118,6 @@ Measured on Docker 29.9.2: a daemon start error naming a missing path (`--device
 
 ## shotsAfter
 A native shots job under `userIsolation` is refused at `submit` (`shots-unsupported`): the helper's `prepare` chowns only `tree`, `home` and `tmp`, so the suite user cannot write `shots`, and its `kill` is the helper's `reap`, which deletes the job dir before anything could be collected.
+
+## exclusiveOf
+A long-lane refusal keeps `exclusive: 'ignored'` and names the cause in `exclusiveReason`: a client maps an unknown `exclusive` value to `unsupported` and would report the runner as too old. Runners from 5.270.0 to 5.286.0 send `ignored` with no reason.

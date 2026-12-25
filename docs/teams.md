@@ -1810,7 +1810,9 @@ the request, then to one with nothing running and nothing queued, then by the
 usual order. A runner's owner can turn the request off with
 `clodexctl patch testjobs --exclusive ignore` (`honour` turns it back on; the
 same local-only rule as `--slots`): such a runner admits the job as an ordinary
-one. The job's poll body and activity row say `exclusive: honoured|ignored`,
+one. The job's poll body and activity row say `exclusive: honoured|ignored`
+(with `exclusiveReason: mode|lane` beside `ignored`; a long-lane job never runs
+alone),
 the source's suite-runs end row records `honoured`, `ignored` or
 `unsupported` (an older runner that drops the key), and the hand digest or
 the gate's `(box)` note says the job did not run alone for the last two.

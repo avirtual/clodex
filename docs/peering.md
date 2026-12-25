@@ -891,7 +891,7 @@ answers, so `GET /api/suite/info` shows it without the log.
 - `POST /api/suite/jobs` (JSON, ≤ 256 KiB) → `{ok, id, state:'awaiting-pack', have}` or `{ok, id, state:'queued', position}`; idempotent on `id`, a different `treeHash` under the same id is 409; an optional `exclusive` boolean (anything else is 400 `bad exclusive`); an optional `shots` boolean, `true` only with a non-empty `files` (else 400 `bad shots`), and refused 409 `{code:'shots-unsupported'}` by a runner under user isolation for a native job; an optional `lane` (see Long lanes below).
 - `PUT /api/suite/jobs/<id>/pack` raw chunk ≤ 4 MiB with `Content-Range: bytes a-b/*` → `{ok, size}`; an offset that is not the current size → 409 `{have}`.
 - `POST /api/suite/jobs/<id>/commit` `{bytes, sha256}` → `{ok, state:'queued'}`; 400 on a size or hash mismatch; 409 `{incomplete:true}` when objects are missing.
-- `GET /api/suite/jobs?ids=a,b&wait=<ms≤25000>` → `{ok, bootId, jobs:[…]}`, early on any state change; the poll is the job's lease; a job that asked for `exclusive` carries `exclusive:'honoured'|'ignored'`; a done job that asked for `shots` carries `shots:{state:'ready'|'expired', files:[{name, bytes, sha256}], dropped:[{name, reason}]}`, reason one of `name`, `not-regular`, `type`, `too-big`, `over-count`, `over-bytes`.
+- `GET /api/suite/jobs?ids=a,b&wait=<ms≤25000>` → `{ok, bootId, jobs:[…]}`, early on any state change; the poll is the job's lease; a job that asked for `exclusive` carries `exclusive:'honoured'|'ignored'`, and beside `ignored` an `exclusiveReason:'mode'|'lane'` (`mode` when the runner's owner set it to ignore, also for a long-lane job there; `lane` when an honouring runner refused because the job is extended); a done job that asked for `shots` carries `shots:{state:'ready'|'expired', files:[{name, bytes, sha256}], dropped:[{name, reason}]}`, reason one of `name`, `not-regular`, `type`, `too-big`, `over-count`, `over-bytes`.
 - `GET /api/suite/jobs/<id>/output?stream=stdout|stderr&offset=&length=` → `{ok, total, offset, text}`.
 - `GET /api/suite/jobs/<id>/shots?i=&offset=&length=` → `{ok, i, total, offset, data}`, `data` the base64 of at most 512 KiB of shot `i` from `offset` (`length` is clamped); an unknown job is 404 `no such job`, a job that asked for no shots 400, a job not yet done 409, a bad `i` or `offset` 400 `bad index` / `bad offset`, expired shots 410 `expired`. The largest answer stays under the peer client's 1 MiB reply cap and the desk's `SUITE_DESK_REPLY_MAX`, so it rides the desk relay unchanged.
 - `DELETE /api/suite/jobs/<id>` → `{ok}`, idempotent.
@@ -939,7 +939,8 @@ time, a second is 429 `lane busy`; every queued ordinary job sorts before every
 extended one (after the shadow term, before kind) until the extended one has
 waited 30 minutes (see `queue` in `docs/notes/suite-runner.md`); and an extended job never
 runs alone: its `exclusive: true` reads `ignored` in polls and activity rows
-whatever the runner's exclusive mode. On a one-slot runner an extended job
+whatever the runner's exclusive mode, with `exclusiveReason` `lane` on an
+honouring runner and `mode` on one set to ignore. On a one-slot runner an extended job
 still holds the slot for its whole run. Activity rows and the ledger record
 carry `lane: <name>`; the lease is unchanged, so the home's polls must keep
 coming for the whole run.

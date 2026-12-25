@@ -834,6 +834,7 @@ function createSuiteClient({
       uploadMs: ctx.uploadMs, fetchMs: ctx.fetchMs, packWaitMs: job && Number.isInteger(job.packWaitMs) ? job.packWaitMs : null,
       env: ctx.env,
       ...(ctx.exclusive && job ? { exclusive: EXCLUSIVE_ANSWERS.includes(job.exclusive) ? job.exclusive : 'unsupported' } : {}),
+      ...(ctx.exclusive && job && job.exclusive === 'ignored' && Object.hasOwn(IGNORED_NOTES, job.exclusiveReason) ? { exclusiveReason: job.exclusiveReason } : {}),
       ...(ctx.exclusiveFrom ? { exclusiveRequested: ctx.exclusive, exclusiveFrom: ctx.exclusiveFrom } : {}),
       ...(ctx.lane ? { lane: ctx.lane.name } : {}),
       ...(ctx.pick ? { pick: ctx.pick } : {}),
@@ -1354,9 +1355,15 @@ function exclusiveRank(info, load) {
 
 const EXCLUSIVE_ANSWERS = ['honoured', 'ignored'];
 
+const IGNORED_NOTES = {
+  mode: '(did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)',
+  lane: '(did not run alone: a job on a long lane never runs alone, so other jobs could run beside it)',
+};
+const IGNORED_UNEXPLAINED = '(did not run alone: the runner gave no reason, either its owner set it to ignore exclusive requests or the job was on a long lane, so other jobs could run beside it)';
+
 function aloneNote(record) {
   const said = record && record.exclusive;
-  if (said === 'ignored') return '(did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)';
+  if (said === 'ignored') return Object.hasOwn(IGNORED_NOTES, record.exclusiveReason) ? IGNORED_NOTES[record.exclusiveReason] : IGNORED_UNEXPLAINED;
   if (said === 'unsupported') return '(did not run alone: the runner is too old to know exclusive jobs, so other jobs could run beside it)';
   return null;
 }

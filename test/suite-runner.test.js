@@ -2106,6 +2106,7 @@ test('t2428: an exclusive job waits for an idle runner, holds the jobs behind it
   assert.deepStrictEqual(await exclusiveRows(f.runner), [['x-alone', 'honoured'], ['x2', null]]);
   const polled = (await f.runner.poll(['x-alone', 'x2'])).jobs.map((j) => [j.id, j.exclusive]);
   assert.deepStrictEqual(polled, [['x-alone', 'honoured'], ['x2', undefined]]);
+  assert.deepStrictEqual((await f.runner.poll(['x-alone'])).jobs.map((j) => 'exclusiveReason' in j), [false]);
   assert.strictEqual((await f.upload(f.body('x3'))).state, 'queued');
   await drain();
   assert.deepStrictEqual(f.calls.map((c) => c.job), ['x1', 'x-alone']);
@@ -2203,6 +2204,7 @@ test('t2428: an exclusive box job held by the box hold does not hold the native 
   await waitState(f.runner, 'bx', 'done');
   const recent = (await f.runner.activity()).recent.find((j) => j.id === 'bx');
   assert.strictEqual(recent.exclusive, 'honoured');
+  assert.strictEqual('exclusiveReason' in recent, false);
 }));
 
 test('t2428: a drain completes with an exclusive job queued, and the job starts alone when the drain ends', ahead(async (t) => {
@@ -2230,7 +2232,8 @@ test('t2428: a runner set to ignore admits an exclusive job as an ordinary one a
   const info = await f.runner.info();
   assert.deepStrictEqual([info.slots, info.exclusive], [{ total: 2, inUse: 2 }, 'ignore']);
   assert.deepStrictEqual(await exclusiveRows(f.runner), [['i1', null], ['i-alone', 'ignored']]);
-  assert.strictEqual((await f.runner.poll(['i-alone'])).jobs[0].exclusive, 'ignored');
+  const [ignored] = (await f.runner.poll(['i-alone'])).jobs;
+  assert.deepStrictEqual([ignored.exclusive, ignored.exclusiveReason], ['ignored', 'mode']);
   for (const id of ['i1', 'i-alone']) f.held.get(id).finish(0);
   await waitState(f.runner, 'i-alone', 'done');
 }));

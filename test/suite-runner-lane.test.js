@@ -206,7 +206,29 @@ test('an extended exclusive job runs beside another job on an honouring runner a
   assert.deepStrictEqual(a.running.map((j) => [j.id, j.exclusive || null, j.lane || null]), [['o1', null, null], ['lx', 'ignored', 'release']]);
   const info = await f.runner.info();
   assert.deepStrictEqual([info.exclusive, info.slots], ['honour', { total: 2, inUse: 2 }]);
-  assert.strictEqual((await f.runner.poll(['lx'])).jobs[0].exclusive, 'ignored');
+  const [polled] = (await f.runner.poll(['lx'])).jobs;
+  assert.deepStrictEqual([polled.exclusive, polled.exclusiveReason], ['ignored', 'lane']);
+  assert.deepStrictEqual(a.running.map((j) => j.exclusiveReason || null), [null, 'lane']);
+  for (const id of ['o1', 'lx']) f.held.get(id).finish(0);
+  await waitState(f.runner, 'lx', 'done');
+});
+
+test('an extended exclusive job on a runner set to ignore is reported ignored by mode', async (t) => {
+  const f = await fixture(t, { runnerOver: { slots: 2, exclusive: 'ignore' } });
+  await f.upload(f.body('o1'));
+  await f.spawned(['o1']);
+  assert.strictEqual((await f.upload(f.body('lx', { lane: RELEASE, timeoutMs: 60 * MIN, exclusive: true }))).state, 'queued');
+  assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 2 }, 'the extended job took the second slot at once');
+  await f.spawned(['lx']);
+  await drain();
+  assert.deepStrictEqual(f.calls.map((c) => c.job), ['o1', 'lx']);
+  const a = await f.runner.activity();
+  assert.deepStrictEqual(a.running.map((j) => [j.id, j.exclusive || null, j.lane || null]), [['o1', null, null], ['lx', 'ignored', 'release']]);
+  const info = await f.runner.info();
+  assert.deepStrictEqual([info.exclusive, info.slots], ['ignore', { total: 2, inUse: 2 }]);
+  const [polled] = (await f.runner.poll(['lx'])).jobs;
+  assert.deepStrictEqual([polled.exclusive, polled.exclusiveReason], ['ignored', 'mode']);
+  assert.deepStrictEqual(a.running.map((j) => j.exclusiveReason || null), [null, 'mode']);
   for (const id of ['o1', 'lx']) f.held.get(id).finish(0);
   await waitState(f.runner, 'lx', 'done');
 });
