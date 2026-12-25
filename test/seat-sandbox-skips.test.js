@@ -114,7 +114,10 @@ test('a named-file run whose every test is omitted ends as no runnable tests, no
 test('a full run clears the signal for its children and fails on a sandbox-reason skip even when the list allows it', () => {
   const r = run({
     'omits.test.js': OMITS,
-    'test/skipped-tests.json': [{ file: 'omits.test.js', name: 'needs docker', reason: 'needs docker', when: 'a box with docker' }],
+    'test/skipped-tests.json': [
+      { file: 'omits.test.js', name: 'needs docker', reason: 'needs docker', when: 'a box with docker' },
+      { file: 'omits.test.js', name: 'needs ps', reason: 'listed under another reason', when: 'a list entry by name cannot launder the sandbox skip' },
+    ],
   }, [], SIGNAL);
   assert.strictEqual(r.seen, 'undefined', 'the sweep\'s test child did not see the signal');
   assert.deepStrictEqual(omitLines(r.out), ['OMIT: omits.test.js needs ps']);
@@ -122,7 +125,7 @@ test('a full run clears the signal for its children and fails on a sandbox-reaso
   assert.match(r.out, /^UNLISTED SKIP: omits\.test\.js needs ps$/m);
   assert.match(r.out, /^✖ omits\.test\.js needs ps \(0ms\)$/m);
   assert.strictEqual(r.code, 1);
-  assert.deepStrictEqual(r.totals, [2, 1, 5], 'plain + the test-escapes.js container pass; 4 points + 1 unlisted; the listed docker skip is allowed');
+  assert.deepStrictEqual(r.totals, [2, 1, 5], 'plain + the test-escapes.js container pass; 4 points + 1 unlisted; the docker skip is allowed, the sandbox skip is not even when listed by name');
 });
 
 test('a skipped-tests.json that lists the sandbox reason refuses the run', () => {
