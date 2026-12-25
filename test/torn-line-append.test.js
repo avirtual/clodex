@@ -46,7 +46,7 @@ const WRITERS = [
   {
     name: 'assistant oplog durable',
     file: '2026-03.jsonl',
-    write: (home) => appendDurable(home, { kind: 'act', op: 'op-new' }, NOW),
+    write: (home) => appendDurable(home, { kind: 'act', op: 'op-new', verb: 'status' }, NOW),
     read: (home) => createOplog({ dir: home }).log().some((e) => e.op === 'op-new'),
   },
   {
