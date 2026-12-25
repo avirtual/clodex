@@ -80,7 +80,7 @@ function createPluginHostEngine(deps) {
 // lent, being read-only metadata of exactly the kind the rest of the lent set
 // returns.
   const LIB_GIT_WITHHELD = new Set([
-    'addBranchWorktree', 'deleteBranch', 'deleteBranchIfAt', 'isMerged', 'diffText', 'diffNames', 'mergeBase', 'fileAt', 'mergeNoFf', 'mergeCheck', 'revertCommit',
+    'addBranchWorktree', 'deleteBranch', 'deleteBranchIfAt', 'isMerged', 'diffText', 'diffNames', 'mergeBase', 'fileAt', 'mergeNoFf', 'mergeCheck', 'classifyMergeConflict', 'classifyMergeTreeOutput', 'revertCommit',
     'buildMergeCandidate', 'publishMergeCandidate', 'removeMergeCandidate', 'listMergeCandidates', 'candidateOwnerFile',
     'initRepo', 'hasCommit', 'checkoutDetached', 'headSha', 'headShaSync', 'headLogSync', 'linkedTreeSync', 'mergeBaseSync', 'currentBranchSync',
     'defaultBranchSync', 'mergeTargetFor', 'mergeTargetForSync', 'localBranches', 'revParse', 'revParseSync', 'refState', 'relativizeWorktreePointers', 'relativePointersRefusal', 'commonDir', 'git',
