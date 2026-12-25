@@ -200,6 +200,21 @@ const CENSUS = [
     why: 'the supervisor re-raises its child\'s signal on itself; process.pid is always positive',
   },
   {
+    file: 'scripts/run-tests.js', pid: 'process.pid', sig: 'sig', count: 1,
+    guard: 'endTree(sig, () => { process.removeAllListeners(sig); process.kill(process.pid, sig); });',
+    why: 'the supervisor re-raises the signal it ended its tree for; process.pid is always positive',
+  },
+  {
+    file: 'scripts/clodex-run-tests.js', pid: '-pid', sig: 'sig', count: 1,
+    guard: 'if (child.pid > 0) groups.add(child.pid);',
+    why: 'killGroups walks `groups`, which only ever receives a spawned child\'s positive pid',
+  },
+  {
+    file: 'scripts/clodex-run-tests.js', pid: 'pid', sig: 'sig', count: 1,
+    guard: 'if (child.pid > 0) groups.add(child.pid);',
+    why: 'the fallback for a group that is already gone, on the same positive pid',
+  },
+  {
     file: 'session-manager.js', pid: 'pid', sig: 'sig', count: 2,
     guard: 'if (!(pid > 0)) {',
     why: "defaultKillPid, called only from sigkillPid after its refusal (12ec89d); and killExecGroup's ESRCH fallback to the leader, behind its own `pid > 1` refusal",
