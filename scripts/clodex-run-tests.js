@@ -484,6 +484,7 @@ const AUTO_MERGE_FIXTURE_SOURCES = [
 const OWN_TREE_READERS = [
   ['test/', (rel) => rel.startsWith('test/'), [
     'test/engine-isolation.test.js',
+    'test/execpath-env-as-node.test.js',
     'test/own-tree-readers.test.js',
     'test/real-os-session-deps.test.js',
     'test/test-child-guard.test.js',
@@ -549,6 +550,7 @@ const OWN_TREE_READERS = [
       'test/spill-resolve-intent.test.js',
     ]],
   ['cli/', (rel) => rel.startsWith('cli/'), [
+    'test/execpath-env-as-node.test.js',
     'cli/test/load-smoke.test.js',
     'test/box-offer-ipc.test.js',
     'test/suite-runner-setting.test.js',
