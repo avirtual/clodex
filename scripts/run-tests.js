@@ -148,8 +148,9 @@ function superviseRun([marker, limitMs, graceMs, ...args]) {
     });
   }
   const parent = process.ppid;
+  const wrapper = Number(process.env.CLODEX_TEST_WRAPPER_PID) > 0 ? Number(process.env.CLODEX_TEST_WRAPPER_PID) : null;
   setInterval(() => {
-    if (ending || process.ppid === parent) return;
+    if (ending || (process.ppid === parent && (wrapper === null || isAlive(wrapper)))) return;
     endTree('SIGTERM', () => process.exit(1));
   }, SUPERVISE_PARENT_POLL_MS).unref();
   child.on('error', (e) => { console.error(`run-tests: could not start node --test: ${e.message}`); process.exit(1); });

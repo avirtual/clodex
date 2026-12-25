@@ -207,12 +207,7 @@ const CENSUS = [
   {
     file: 'scripts/clodex-run-tests.js', pid: '-pid', sig: 'sig', count: 1,
     guard: 'if (child.pid > 0) groups.add(child.pid);',
-    why: 'killGroups walks `groups`, which only ever receives a spawned child\'s positive pid',
-  },
-  {
-    file: 'scripts/clodex-run-tests.js', pid: 'pid', sig: 'sig', count: 1,
-    guard: 'if (child.pid > 0) groups.add(child.pid);',
-    why: 'the fallback for a group that is already gone, on the same positive pid',
+    why: 'killGroup is reached only through `groups`, which receives a spawned child\'s positive pid and is the gate for the exit-time kill of that child\'s group',
   },
   {
     file: 'session-manager.js', pid: 'pid', sig: 'sig', count: 2,

@@ -30,7 +30,8 @@ const PARENT = [
   "const fs = require('fs');",
   "const [, , pidFile, bin, ...args] = process.argv;",
   "const err = process.env.CHILD_ERR ? fs.openSync(process.env.CHILD_ERR, 'w') : 'ignore';",
-  "const c = spawn(bin, args, { stdio: ['ignore', 'ignore', err], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: process.env.DETACH === '1' });",
+  "const c = spawn(bin, args, { stdio: [process.env.CHILD_STDIN ? 'pipe' : 'ignore', 'ignore', err], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: process.env.DETACH === '1' });",
+  'if (process.env.CHILD_STDIN) c.stdin.end(process.env.CHILD_STDIN);',
   'fs.writeFileSync(pidFile, String(c.pid));',
   'setInterval(() => {}, 1000);',
 ].join('\n');
@@ -112,6 +113,39 @@ test('wrapper: a runner that exits on its own leaves no grandchild behind once t
   } finally { box.done(); }
 });
 
+test('wrapper: a re-exec\'d clodex-run-tests whose parent is SIGKILLed ends its runner and the grandchild and exits', async () => {
+  const box = mkBox();
+  const wrapperPidFile = path.join(box.root, 'sup.pid');
+  try {
+    const parent = box.track(spawn(process.execPath, [path.join(box.root, 'parent.js'), wrapperPidFile, process.execPath, WRAPPER], {
+      cwd: box.root, stdio: 'ignore',
+      env: cleanEnv({ HOME: box.root, CLODEX_HOME: path.join(box.root, '.clodex'), PIDS_FILE: box.pidsFile, CHILD_STDIN: '{"scope":"full"}', CLODEX_RUN_TESTS_REEXEC: '1' }),
+    }));
+    const { child, grand } = await box.pids();
+    const wrapper = Number(fs.readFileSync(wrapperPidFile, 'utf8'));
+    assert.ok(alive(wrapper), 'ENTER: the re-exec\'d wrapper is alive under the stand-in parent');
+    killPid(parent.pid, 'SIGKILL');
+    assert.ok(await allGone([wrapper, child, grand]), `the wrapper (${wrapper}), its runner (${child}) and the grandchild (${grand}) must all be gone within ${GONE_MS}ms of the parent's death`);
+  } finally { box.done(); }
+});
+
+test('wrapper: requiring clodex-run-tests as a module installs no exit or signal listener', () => {
+  const PROBE = [
+    "const names = ['exit', 'SIGTERM', 'SIGINT', 'SIGHUP'];",
+    'const before = Object.fromEntries(names.map((n) => [n, process.listenerCount(n)]));',
+    'require(process.argv[1]);',
+    'const after = Object.fromEntries(names.map((n) => [n, process.listenerCount(n)]));',
+    'console.log(JSON.stringify({ before, after }));',
+  ].join('\n');
+  const r = require('node:child_process').spawnSync(process.execPath, ['-e', PROBE, WRAPPER], {
+    cwd: ROOT, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL', env: cleanEnv({}),
+  });
+  assert.strictEqual(r.status, 0, `ENTER: the probe ran: ${r.stderr}`);
+  const got = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.deepStrictEqual(got.after, got.before,
+    'a host that requires the wrapper for its exports (team-tickets, own-test-selection) must not inherit the handlers that exit the process on a signal');
+});
+
 test('supervisor: SIGTERM to run-tests --supervise-run ends node --test and its file child', async () => {
   const box = mkBox();
   try {
@@ -138,6 +172,20 @@ test('supervisor: when its parent is SIGKILLed the supervisor ends its tree and 
     assert.ok(alive(sup), 'ENTER: the supervisor is alive under the stand-in parent');
     killPid(parent.pid, 'SIGKILL');
     assert.ok(await allGone([sup, child, grand]), `the supervisor (${sup}), node --test (${child}) and its file child (${grand}) must all be gone within ${GONE_MS}ms`);
+  } finally { box.done(); }
+});
+
+test('supervisor: when the wrapper named by CLODEX_TEST_WRAPPER_PID is SIGKILLed the supervisor ends its tree, its own parent still alive', async () => {
+  const box = mkBox();
+  try {
+    const wrapper = box.track(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env: cleanEnv({}) }));
+    const sup = box.track(spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
+      cwd: box.root, stdio: 'ignore', env: cleanEnv({ PIDS_FILE: box.pidsFile, CLODEX_TEST_WRAPPER_PID: String(wrapper.pid) }),
+    }));
+    const { child, grand } = await box.pids();
+    assert.ok(alive(sup.pid), 'ENTER: the supervisor is alive while the wrapper it watches is');
+    killPid(wrapper.pid, 'SIGKILL');
+    assert.ok(await allGone([sup.pid, child, grand]), `the supervisor (${sup.pid}), node --test (${child}) and its file child (${grand}) must all be gone within ${GONE_MS}ms of the wrapper's death`);
   } finally { box.done(); }
 });
 

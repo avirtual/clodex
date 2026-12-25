@@ -9,7 +9,9 @@ const { spawn, execFileSync } = require('child_process');
 const ROOT = process.cwd();
 const LEAF = path.basename(ROOT);
 
-const GROUP_KILL_GRACE_MS = 1500;
+const REEXECED = process.env.CLODEX_RUN_TESTS_REEXEC === '1';
+const GROUP_KILL_GRACE_MS = REEXECED ? 1500 : 3000;
+const PARENT_POLL_MS = 500;
 
 function runtimeFor(env, execPath = process.execPath) {
   const bin = typeof env.CLODEX_NODE === 'string' && env.CLODEX_NODE ? env.CLODEX_NODE : execPath;
@@ -19,37 +21,54 @@ function runtimeFor(env, execPath = process.execPath) {
 
 const groups = new Set();
 let groupExit = null;
+let groupsArmed = false;
+
+function killGroup(pid, sig) {
+  try { process.kill(-pid, sig); } catch {}
+}
 
 function killGroups(sig) {
-  for (const pid of groups) {
-    try { process.kill(-pid, sig); } catch (e) {
-      if (!e || e.code !== 'ESRCH') try { process.kill(pid, sig); } catch {}
-    }
+  for (const pid of groups) killGroup(pid, sig);
+}
+
+function endGroups(sig) {
+  if (groupExit !== null) return;
+  groupExit = 128 + os.constants.signals[sig];
+  killGroups(sig);
+  if (!groups.size) process.exit(groupExit);
+  setTimeout(() => process.exit(groupExit), GROUP_KILL_GRACE_MS).unref();
+}
+
+function armGroups() {
+  if (groupsArmed) return;
+  groupsArmed = true;
+  process.on('exit', () => killGroups('SIGKILL'));
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => endGroups(sig));
+  if (REEXECED) {
+    const parent = process.ppid;
+    setInterval(() => { if (process.ppid !== parent) endGroups('SIGTERM'); }, PARENT_POLL_MS).unref();
   }
 }
 
-process.on('exit', () => killGroups('SIGKILL'));
-for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
-  process.on(sig, () => {
-    if (groupExit !== null) return;
-    groupExit = 128 + os.constants.signals[sig];
-    killGroups(sig);
-    if (!groups.size) process.exit(groupExit);
-    setTimeout(() => process.exit(groupExit), GROUP_KILL_GRACE_MS).unref();
-  });
-}
-
 function spawnGrouped(bin, args, { input = null, ...opts }, onClose) {
-  const child = spawn(bin, args, { ...opts, detached: true });
+  armGroups();
   const out = { stdout: '', stderr: '', error: null };
+  let child;
+  try {
+    child = spawn(bin, args, { ...opts, detached: true });
+  } catch (e) {
+    setImmediate(() => onClose({ ...out, error: e, status: null, signal: null }));
+    return null;
+  }
   if (child.pid > 0) groups.add(child.pid);
   child.on('error', (e) => { out.error = e; });
-  if (child.stdout) child.stdout.on('data', (d) => { out.stdout += d; });
-  if (child.stderr) child.stderr.on('data', (d) => { out.stderr += d; });
+  if (child.stdout) { child.stdout.setEncoding('utf8'); child.stdout.on('data', (d) => { out.stdout += d; }); }
+  if (child.stderr) { child.stderr.setEncoding('utf8'); child.stderr.on('data', (d) => { out.stderr += d; }); }
   if (child.stdin) {
     child.stdin.on('error', () => {});
     child.stdin.end(input == null ? undefined : input);
   }
+  child.on('exit', () => { if (groups.delete(child.pid)) killGroup(child.pid, 'SIGKILL'); });
   child.on('close', (code, signal) => {
     if (groupExit !== null) process.exit(groupExit);
     onClose({ ...out, status: out.error ? null : code, signal });
@@ -1012,6 +1031,7 @@ function runLocal(routeEnv, teamEnv = {}) {
     CLODEX_TEST_LOCK_DIR: path.join(ROOT, '.test-digest.lock'),
     CLODEX_TEST_LOCK_WAIT_MS: String(LOCK_WAIT_MS),
     CLODEX_TEST_LOCK_NOTE_FD: '3',
+    CLODEX_TEST_WRAPPER_PID: String(process.pid),
     CLODEX_SUITE_RUN_ID: runId,
   };
   if (selected && selected.locked) childEnv.CLODEX_TEST_LOCK = '1';
