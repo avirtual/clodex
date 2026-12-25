@@ -1,0 +1,84 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { hostRoots, launch, KILL_AFTER_MS } = require('./helpers/host-launch');
+
+function recorder() {
+  const calls = [];
+  const spawn = (command, args, opts) => {
+    calls.push({ command, args, env: opts.env });
+    const proc = new EventEmitter();
+    for (const k of ['stdin', 'stdout', 'stderr']) proc[k] = new EventEmitter();
+    proc.kill = () => {};
+    setImmediate(() => proc.emit('close', 0, null));
+    return proc;
+  };
+  return { calls, spawn };
+}
+
+const start = (t, env, runnerEnv = {}) => {
+  const { calls, spawn } = recorder();
+  let error = null;
+  try { launch(t, { command: 'host', args: ['a'], env, runnerEnv, spawn }); } catch (e) { error = e.message; }
+  return { calls, error };
+};
+
+test('hostRoots makes fresh resolved folders, and a start on them is spawned with exactly that environment', (t) => {
+  const { root, folders } = hostRoots('host-launch-');
+  const a = folders();
+  const b = folders();
+  assert.strictEqual(new Set([a.data, a.home, b.data, b.home]).size, 4);
+  for (const p of [root, a.data, a.home]) assert.strictEqual(p, fs.realpathSync(p));
+  const env = { CLODEX_HOME: a.home, CLODEX_DATA_DIR: a.data };
+  const r = start(t, env);
+  assert.strictEqual(r.error, null);
+  assert.deepStrictEqual(r.calls, [{ command: 'host', args: ['a'], env }]);
+  assert.ok(KILL_AFTER_MS > 60000);
+});
+
+test('a root that is or lies inside a real Clodex folder throws and nothing is spawned', (t) => {
+  const { root, folders } = hostRoots('host-launch-');
+  const { data, home } = folders();
+  const real = os.userInfo().homedir;
+  const ownHome = path.join(root, 'runner-home');
+  const ownData = path.join(root, 'runner-data');
+  fs.mkdirSync(ownHome);
+  fs.mkdirSync(ownData);
+  const link = path.join(root, 'link');
+  fs.symlinkSync(ownHome, link);
+  const runner = { CLODEX_HOME: ownHome, CLODEX_DATA_DIR: ownData };
+  const rows = [
+    ['the real home', { CLODEX_HOME: path.join(real, '.clodex'), CLODEX_DATA_DIR: data }, {}, /^refusing to start a host: CLODEX_HOME=.*\/\.clodex is or lies inside the real folder /],
+    ['inside the real home', { CLODEX_HOME: path.join(real, '.clodex', 'x', 'y'), CLODEX_DATA_DIR: data }, {}, /^refusing to start a host: CLODEX_HOME=/],
+    ['data inside the real home', { CLODEX_HOME: home, CLODEX_DATA_DIR: path.join(real, '.clodex', 'data') }, {}, /^refusing to start a host: CLODEX_DATA_DIR=/],
+    ['the dev data folder', { CLODEX_HOME: home, CLODEX_DATA_DIR: path.join(real, 'Library', 'Application Support', 'clodex') }, {}, /^refusing to start a host: CLODEX_DATA_DIR=/],
+    ['the packaged data folder', { CLODEX_HOME: home, CLODEX_DATA_DIR: path.join(real, 'Library', 'Application Support', 'Clodex') }, {}, /^refusing to start a host: CLODEX_DATA_DIR=/],
+    ['the Linux data folder', { CLODEX_HOME: home, CLODEX_DATA_DIR: path.join(real, '.config', 'clodex') }, {}, /^refusing to start a host: CLODEX_DATA_DIR=/],
+    ['the runner\'s own CLODEX_HOME', { CLODEX_HOME: ownHome, CLODEX_DATA_DIR: data }, runner, /^refusing to start a host: CLODEX_HOME=/],
+    ['a symlink to it', { CLODEX_HOME: link, CLODEX_DATA_DIR: data }, runner, /^refusing to start a host: CLODEX_HOME=/],
+    ['the runner\'s own CLODEX_DATA_DIR', { CLODEX_HOME: home, CLODEX_DATA_DIR: ownData }, runner, /^refusing to start a host: CLODEX_DATA_DIR=/],
+  ];
+  for (const [label, env, runnerEnv, want] of rows) {
+    const r = start(t, env, runnerEnv);
+    assert.match(String(r.error), want, label);
+    assert.deepStrictEqual(r.calls, [], `${label}: nothing was spawned`);
+  }
+  assert.strictEqual(start(t, { CLODEX_HOME: ownHome, CLODEX_DATA_DIR: ownData }).calls.length, 1, 'the same folders are fine when they are nobody\'s');
+});
+
+test('an environment without CLODEX_HOME or CLODEX_DATA_DIR throws and nothing is spawned', (t) => {
+  const { data, home } = hostRoots('host-launch-').folders();
+  const rows = [
+    [{ CLODEX_DATA_DIR: data }, 'refusing to start a host: its environment has no absolute CLODEX_HOME'],
+    [{ CLODEX_HOME: '', CLODEX_DATA_DIR: data }, 'refusing to start a host: its environment has no absolute CLODEX_HOME'],
+    [{ CLODEX_HOME: home }, 'refusing to start a host: its environment has no absolute CLODEX_DATA_DIR'],
+    [{ CLODEX_HOME: home, CLODEX_DATA_DIR: 'rel' }, 'refusing to start a host: its environment has no absolute CLODEX_DATA_DIR'],
+    [undefined, 'refusing to start a host: its environment has no absolute CLODEX_HOME'],
+  ];
+  for (const [env, want] of rows) assert.deepStrictEqual(start(t, env), { calls: [], error: want });
+});

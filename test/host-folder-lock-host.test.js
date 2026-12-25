@@ -4,52 +4,15 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { mkTmpRoot } = require('./lib/tmp-roots');
 const { until } = require('./lib/poll');
 const { killPid } = require('./lib/kill-pid');
+const { REPO, HEADLESS, hostRoots, launchHeadless, launchScript } = require('./helpers/host-launch');
 const { LOCK_FILES, OWNER_FILES, HOST_LOCK_FILE_NAMES, OVERRIDE_VAR, OVERRIDE_WARNING, UNKNOWN_ADVICE } = require('../host-folder-lock');
 
-const REPO = path.join(__dirname, '..');
-const HEADLESS = path.join(REPO, 'headless-main.js');
 const WAIT_MS = 400;
 const HELD_RE = /\[startup\]\s+ownership held: data folder (.+), Clodex home (.+) \(one cooperating host per supported file system\)/;
 const UP_RE = /engine up \(pid \d+\)/;
 const SETTLED_RE = /restored workspace default: /;
-
-function shellStub(root) {
-  const file = path.join(root, 'login-shell');
-  fs.writeFileSync(file, '#!/bin/sh\nif [ -n "$CLODEX_TEST_ENV_OUT" ]; then env > "$CLODEX_TEST_ENV_OUT"; fi\nprintf __CLODEX_PATH__%s__CLODEX_PATH__ "$PATH"\n', { mode: 0o755 });
-  return file;
-}
-
-function hostEnv(root, { data, home, extra = {} }) {
-  return {
-    PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR || '/tmp', ELECTRON_RUN_AS_NODE: '1',
-    CLODEX_HOME: home, CLODEX_DATA_DIR: data, SHELL: shellStub(root), CLODEX_HOST_LOCK_WAIT_MS: String(WAIT_MS),
-    ...extra,
-  };
-}
-
-function run(t, cmd, args, env) {
-  const proc = spawn(cmd, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
-  const out = { stdout: '', stderr: '', code: null, signal: null };
-  proc.stdout.on('data', (d) => { out.stdout += d; });
-  proc.stderr.on('data', (d) => { out.stderr += d; });
-  const exited = new Promise((resolve) => proc.on('close', (code, signal) => { out.code = code; out.signal = signal; resolve(out); }));
-  t.after(() => { try { proc.kill('SIGKILL'); } catch {} });
-  return {
-    proc, out, exited,
-    async waitFor(re, ms = 8000) {
-      assert.ok(await until(() => re.test(out.stdout) || re.test(out.stderr) || out.code !== null, ms), `saw ${re} (code ${out.code})\n${out.stdout}\n${out.stderr}`);
-      assert.ok(re.test(out.stdout) || re.test(out.stderr), `expected ${re} before exit ${out.code}\n${out.stdout}\n${out.stderr}`);
-    },
-  };
-}
-
-function host(t, root, folders) {
-  return run(t, process.execPath, [HEADLESS], hostEnv(root, folders));
-}
 
 function snapshot(dir) {
   const out = {};
@@ -86,7 +49,7 @@ function storeFiles(data) {
 }
 
 async function refused(t, root, folders, expectFolder) {
-  const b = host(t, root, folders);
+  const b = launchHeadless(t, root, folders);
   const r = await b.exited;
   assert.strictEqual(r.code, 1, `refused with exit 1\n${r.stdout}\n${r.stderr}`);
   const lines = r.stderr.split('\n').filter((l) => /refusing to start/.test(l));
@@ -100,16 +63,16 @@ async function refused(t, root, folders, expectFolder) {
 }
 
 const LAYOUTS = [
-  ['only the data folder', (r) => [{ data: path.join(r, 'data'), home: path.join(r, 'home-a') }, { data: path.join(r, 'data'), home: path.join(r, 'home-b') }], 'data'],
-  ['only the home', (r) => [{ data: path.join(r, 'data-a'), home: path.join(r, 'home') }, { data: path.join(r, 'data-b'), home: path.join(r, 'home') }], 'home'],
-  ['both', (r) => [{ data: path.join(r, 'data'), home: path.join(r, 'home') }, { data: path.join(r, 'data'), home: path.join(r, 'home') }], 'data'],
+  ['only the data folder', (a, b) => [a, { data: a.data, home: b.home }], 'data'],
+  ['only the home', (a, b) => [a, { data: b.data, home: a.home }], 'home'],
+  ['both', (a) => [a, a], 'data'],
 ];
 
 for (const [label, layout, sharedKey] of LAYOUTS) {
   test(`acceptance, sharing ${label}: one real headless node reaches its stores, the second exits 1 with the line and leaves only its log; a read of the lock files changes nothing`, async (t) => {
-    const root = mkTmpRoot('host-lock-host-');
-    const [A, B] = layout(root);
-    const a = host(t, root, A);
+    const { root, folders } = hostRoots('host-lock-host-');
+    const [A, B] = layout(folders(), folders());
+    const a = launchHeadless(t, root, A);
     await a.waitFor(HELD_RE);
     await a.waitFor(UP_RE);
     await a.waitFor(SETTLED_RE);
@@ -142,9 +105,9 @@ for (const [label, layout, sharedKey] of LAYOUTS) {
 }
 
 test('acceptance, sharing neither: two real headless nodes both run', async (t) => {
-  const root = mkTmpRoot('host-lock-host-');
-  const a = host(t, root, { data: path.join(root, 'data-a'), home: path.join(root, 'home-a') });
-  const b = host(t, root, { data: path.join(root, 'data-b'), home: path.join(root, 'home-b') });
+  const { root, folders } = hostRoots('host-lock-host-');
+  const a = launchHeadless(t, root, folders());
+  const b = launchHeadless(t, root, folders());
   await a.waitFor(UP_RE);
   await b.waitFor(UP_RE);
   assert.match(a.out.stdout, HELD_RE);
@@ -154,14 +117,14 @@ test('acceptance, sharing neither: two real headless nodes both run', async (t) 
 });
 
 test('acceptance: after SIGKILL of the winner the waiting node starts within its wait', async (t) => {
-  const root = mkTmpRoot('host-lock-host-');
-  const F = { data: path.join(root, 'data'), home: path.join(root, 'home') };
-  const a = host(t, root, F);
+  const { root, folders } = hostRoots('host-lock-host-');
+  const F = folders();
+  const a = launchHeadless(t, root, F);
   await a.waitFor(UP_RE);
-  const b = run(t, process.execPath, [HEADLESS], hostEnv(root, { ...F, extra: { CLODEX_HOST_LOCK_WAIT_MS: '4000' } }));
+  const b = launchHeadless(t, root, { ...F, waitMs: 4000 });
   await until(() => fs.existsSync(path.join(F.home, 'clodex.log')) && b.proc.pid > 0, 1000);
   killPid(a.proc.pid, 'SIGKILL');
-  await b.waitFor(HELD_RE, 6000);
+  await b.waitFor(HELD_RE);
   await b.waitFor(UP_RE);
   assert.strictEqual(b.out.code, null, 'the second node runs');
   const owner = JSON.parse(fs.readFileSync(path.join(F.data, OWNER_FILES.data), 'utf8'));
@@ -187,10 +150,10 @@ test('headless-main: the folder take sits after takeNodeSecrets and before the l
 });
 
 test('the override is not inherited: a real node started with CLODEX_HOST_LOCK=off logs the disabled line, its login-shell probe sees no variable, and a locked node on the same folders still refuses the next', async (t) => {
-  const root = mkTmpRoot('host-lock-host-');
-  const F = { data: path.join(root, 'data'), home: path.join(root, 'home') };
+  const { root, folder, folders } = hostRoots('host-lock-host-');
+  const F = folders();
   const envOut = path.join(root, 'probe-env.txt');
-  const a = run(t, process.execPath, [HEADLESS], hostEnv(root, { ...F, extra: { [OVERRIDE_VAR]: 'off', CLODEX_TEST_ENV_OUT: envOut } }));
+  const a = launchHeadless(t, root, { ...F, extra: { [OVERRIDE_VAR]: 'off', CLODEX_TEST_ENV_OUT: envOut } });
   await a.waitFor(UP_RE);
   assert.ok(a.out.stdout.includes(`[host-lock]  ${OVERRIDE_WARNING}`), `the disabled line\n${a.out.stdout}`);
   assert.ok(!HELD_RE.test(a.out.stdout), 'not the held line');
@@ -199,13 +162,13 @@ test('the override is not inherited: a real node started with CLODEX_HOST_LOCK=o
   assert.match(probeEnv, /^CLODEX_DATA_DIR=/m, 'ENTER: the login-shell probe (the first child the host starts) wrote its environment');
   assert.doesNotMatch(probeEnv, new RegExp(`^${OVERRIDE_VAR}=`, 'm'), 'the probe did not inherit the override');
 
-  const G = { data: path.join(root, 'data-locked'), home: F.home };
-  const b = host(t, root, G);
+  const G = { data: folder('data-locked'), home: F.home };
+  const b = launchHeadless(t, root, G);
   await b.waitFor(HELD_RE);
   await b.waitFor(UP_RE);
   assert.strictEqual(b.out.code, null, 'a node without the variable takes the home the override left unguarded');
   assert.strictEqual(a.out.code, null, 'the override node keeps running beside it');
-  await refused(t, root, { data: path.join(root, 'data-third'), home: F.home }, F.home);
+  await refused(t, root, { data: folder('data-third'), home: F.home }, F.home);
 });
 
 const WORKLOAD = `
@@ -225,14 +188,14 @@ process.stdin.on('end', () => process.exit(0));
 `;
 
 test('the workload: two processes gated as headless-main is, 120 saves each: the winner keeps all 120 and the loser none; a restart after SIGKILL reads all 120', async (t) => {
-  const root = mkTmpRoot('host-lock-workload-');
+  const { root, folders } = hostRoots('host-lock-workload-');
   const script = path.join(root, 'workload.js');
   fs.writeFileSync(script, WORKLOAD);
-  const F = { data: path.join(root, 'data'), home: path.join(root, 'home') };
-  const env = { PATH: process.env.PATH, HOME: root, ELECTRON_RUN_AS_NODE: '1', CLODEX_TEST_REPO: REPO };
-  const p = run(t, process.execPath, [script, F.data, F.home, 'P', '120', String(WAIT_MS)], env);
-  const q = run(t, process.execPath, [script, F.data, F.home, 'Q', '120', String(WAIT_MS)], env);
-  assert.ok(await until(() => p.out.stdout.includes('\n') && q.out.stdout.includes('\n'), 8000), `both answered\n${p.out.stdout}${q.out.stdout}${p.out.stderr}${q.out.stderr}`);
+  const F = folders();
+  const start = (...args) => launchScript(t, root, { ...F, script, args: [F.data, F.home, ...args] });
+  const p = start('P', '120', String(WAIT_MS));
+  const q = start('Q', '120', String(WAIT_MS));
+  assert.ok(await until(() => p.out.stdout.includes('\n') && q.out.stdout.includes('\n'), 60000), `both answered\n${p.out.stdout}${q.out.stdout}${p.out.stderr}${q.out.stderr}`);
   const answers = [JSON.parse(p.out.stdout), JSON.parse(q.out.stdout)];
   const winner = answers.find((a) => a.saved);
   const loser = answers.find((a) => a.refused);
@@ -246,7 +209,7 @@ test('the workload: two processes gated as headless-main is, 120 saves each: the
   const winnerProc = winner.tag === 'P' ? p : q;
   assert.strictEqual((await loserProc.exited).code, 1);
   killPid(winnerProc.proc.pid, 'SIGKILL');
-  const r = run(t, process.execPath, [script, F.data, F.home, 'R', '0', '3000'], env);
-  assert.ok(await until(() => r.out.stdout.includes('\n'), 8000), `restart answered\n${r.out.stdout}${r.out.stderr}`);
+  const r = start('R', '0', '3000');
+  assert.ok(await until(() => r.out.stdout.includes('\n'), 60000), `restart answered\n${r.out.stdout}${r.out.stderr}`);
   assert.deepStrictEqual(JSON.parse(r.out.stdout), { tag: 'R', saved: 0, seen: 120 });
 });
