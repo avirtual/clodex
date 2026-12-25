@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
+const { classifyNotification } = require('../attention');
 const { parseIntent } = require('../intent-scanner');
 const { mk } = require('./lib/session-fixtures');
 const { initStores } = require('../stores');
@@ -254,6 +255,7 @@ for (const [label, rec, want] of [
   test(`t3218: the inbox note for a ${label} seat's dialog with no stream request points at the terminal`, () => {
     const notes = [];
     const m = mk({
+      classifyNotification,
       getPersistence: () => ({ list: () => [], get: () => rec }),
       getNotifications: () => ({ add: (n) => notes.push(n) }),
     });

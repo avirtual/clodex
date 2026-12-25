@@ -1457,16 +1457,15 @@ for (const [label, feeds, folder] of [
   });
 }
 
-for (const [label, first, second, shown] of [
-  ['the same layout', ADDED_SCREEN('/home/b/one'), ADDED_SCREEN('/home/b/two'), '/home/b/two'],
-  ['a second one with its folder in the footer, cut inside the part both share', ADDED_SCREEN('/home/a/one'), FOOTER_SCREEN, '/home/b/proj/messages'],
+for (const [label, first, a, second, shown] of [
+  ['the same layout', ADDED_SCREEN('/home/b/one'), '/home/b/one', ADDED_SCREEN('/home/b/two'), '/home/b/two'],
+  ['both in the footer layout, the second cut inside the part both share', FOOTER_SCREEN.replace('/home/b/', '/home/a/').replace('proj/messages', 'one'), '/home/a/one', FOOTER_SCREEN, '/home/b/proj/messages'],
 ]) {
   test(`t3218: a question for folder B after folder A (${label}) settles A's note, and the badge and a new note name B`, async () => {
     const r = await bootNoteRig();
     try {
-      const a = /\/home\/\S\/one/.exec(first)[0];
       r.feed([first]);
-      assert.ok(r.s.needsAttention.message.includes(a), 'ENTER: the badge names A');
+      assert.strictEqual(r.s.needsAttention.message, `Claude Code boot dialog (added-folder-trust): ${a} — answer it in the seat terminal`, 'ENTER: the badge names A');
       const ts = r.s.needsAttention.ts;
       const cut = second.indexOf('/home/') + 6;
       r.feed([second.slice(0, cut), second.slice(cut)]);
