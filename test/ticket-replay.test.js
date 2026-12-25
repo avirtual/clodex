@@ -1355,6 +1355,10 @@ for (const [kind, words, text] of STARTUP_QUESTIONS) {
       assert.strictEqual(s._replayTicketsPending, true, 'ENTER: the replay is still owed');
       assert.strictEqual(app2.seen('team-hand'), '', 'nothing was written into the question');
 
+      app2.emit('lead', '\x1b[?2004h');
+      const noticed = await settled(app2, 'lead', /held at a boot dialog/);
+      assert.ok(noticed.includes(`seat team-hand is held at a boot dialog (${kind}): ${words}. Only the operator can answer it`), noticed);
+
       app2.emit('team-hand', REPL_SCREEN);
       assert.strictEqual(s._bootDialog, null);
       assert.strictEqual(s.needsAttention, null);
