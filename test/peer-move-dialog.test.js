@@ -521,7 +521,7 @@ test('a paused box row shows the box chip and opens the menu as paused', async (
   const { h, rows } = await pausedBoxRow({ result: { ok: true } });
   const [row] = rows();
   assert.match(row.innerHTML, /peer-box-chip/);
-  row.listeners.contextmenu[0]({ preventDefault() {} });
+  h.withDom(() => row.listeners.contextmenu[0]({ preventDefault() {} }));
   const menu = h.calls.filter((c) => c.fn === 'showPeerHeaderMenu').map((c) => c.args[0]);
   assert.deepStrictEqual(menu, [{ id: 'b1', label: 'scratch', paused: true, isBox: true }]);
 });
