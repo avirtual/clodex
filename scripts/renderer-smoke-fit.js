@@ -20,6 +20,10 @@ const TICKET_TITLE_CHARS = 120;
 const NAME_CHARS = 64;
 const LONG_SEAT = 'smoke-seat-'.padEnd(NAME_CHARS, 'W');
 const LONG_HINT = 'smokehint'.padEnd(NAME_CHARS, 'm');
+const ROLE_CHARS = 32;
+const LONG_ROLE = 'smoke-role-'.padEnd(ROLE_CHARS, 'W');
+const LONG_ACCOUNT = 'smoke-account-'.padEnd(ROLE_CHARS, 'w');
+const ROLE_NARROW_PX = 500;
 
 function timeForm(ts, now) {
   return new Date(ts).getFullYear() === new Date(now).getFullYear() ? 'day' : 'year';
@@ -63,6 +67,10 @@ function fitCases(now) {
       enabled: true, queued: [], local: { peek: null, pending: [] },
       proxy: { routed: true, hints: [{ id: LONG_HINT, text: 'The merge gate is red.', ttlS: 120, ageS: 0, turnStartOnly: true }] },
     },
+    team: {
+      name: 'smoke-team', root: '/smoke', lead: 'smoke-lead',
+      roles: { lead: {}, [LONG_ROLE]: { dispatch: 'worktree', account: LONG_ACCOUNT } },
+    },
     cases: [
       {
         name: 'Dated inbox row', open: 'inbox', surface: '#inbox-drawer', resize: '#inbox-drawer', narrow: '1px',
@@ -85,8 +93,16 @@ function fitCases(now) {
         targets: [{ label: 'side pane', marker: LONG_SEAT, row: '#side-pane-head', control: '#side-pane-close', cuts: '#side-pane-seat' }],
       },
       {
+        name: 'Pushed file row', open: 'sidePane', seat: 'smoke-seat', file: '/smoke/pushed.md', pushedBy: LONG_SEAT, surface: '#side-pane', resize: '#dock', narrow: `${SIDE_PANE_MIN_PX}px`,
+        targets: [{ label: 'pushed file', marker: LONG_SEAT, row: '.side-file-bar', control: '.file-peek-open[title="Open in the default editor"]', cuts: '.side-file-by' }],
+      },
+      {
         name: 'Selection popover head', open: 'selection', surface: '#selection-popover', resize: '#selection-popover', narrow: `${NARROW_PX}px`,
         targets: [{ label: 'selection popover', marker: LONG_HINT, row: '#selection-popover .sel-head', control: '.sel-meta', cuts: '.sel-title' }],
+      },
+      {
+        name: 'Team role row', open: 'teamRoles', surface: '#team-roles-popover', resize: '#team-roles-popover', narrow: `${ROLE_NARROW_PX}px`,
+        targets: [{ label: 'team role', marker: LONG_ROLE, row: '#team-roles-list .team-role-summary', control: '.team-role-disclose', cuts: '.team-role-key' }],
       },
       {
         name: 'Dated assistant row', open: 'assistant', surface: '#assistant-console', resize: '#assistant-console', narrow: `${NARROW_PX}px`,
@@ -158,7 +174,7 @@ function fitProblems(target, m, now) {
   if (target.control && m.surface && m.time.bottom > m.surface.bottom + TOLERANCE_PX) out.push(`runs ${px(m.time.bottom - m.surface.bottom)}px below its pane`);
   if (target.control && m.surface && m.time.top < m.surface.top - TOLERANCE_PX) out.push(`starts ${px(m.surface.top - m.time.top)}px above its pane`);
   if (!target.control && m.lineTops.length !== 1) out.push(`is not on one line: its text wraps onto ${m.lineTops.length} lines`);
-  if (!target.control && m.overflow > 1) out.push(`is cut off by ${px(m.overflow)}px inside its own box`);
+  if (m.overflow > 1) out.push(`is cut off by ${px(m.overflow)}px inside its own box`);
   if (m.near) {
     const over = Math.min(m.time.right, m.near.box.right) - Math.max(m.time.left, m.near.box.left);
     const down = Math.min(m.time.bottom, m.near.box.bottom) - Math.max(m.time.top, m.near.box.top);

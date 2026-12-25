@@ -1562,8 +1562,8 @@ html, body {
    disclosure. `min-width: 0` on the note is what lets a long seat list ellipsize
    instead of pushing the chips and the disclosure out of the popover. */
 .team-role-summary { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.team-role-summary .team-role-key { flex: 0 0 auto; }
-.team-role-note { flex: 1 1 auto; min-width: 0; color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-role-summary .team-role-key { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-role-note { flex: 1 1 0; min-width: 0; color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-ticket-id { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-tertiary); margin-right: 6px; }
 .team-role-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); }
 .team-role-dot.ok { background: var(--accent); }
@@ -2296,7 +2296,7 @@ body.drawer-dragging #drawer, body.drawer-dragging #work-row { transition: none;
 .side-tab-view.side-tab-inactive { visibility: hidden; }
 .side-file-bar { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11px; }
 .side-file-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
-.side-file-by { flex: none; white-space: nowrap; color: var(--text-dim); }
+.side-file-by { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 .side-file-banner {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   padding: 6px 8px; border-radius: 5px; font-size: 11px;

@@ -131,6 +131,8 @@ test('fitProblems holds a last control to its row and its pane, and asks it for 
     ['inside the tolerance', { time: box(280.4, 300.4, 2, 22) }, []],
     ['under its neighbour', { near: { name: 'name', box: box(100, 275, 4, 18) } }, ['overlaps its neighbour name by 5x14px']],
     ['the name is short', { cut: false }, ['its row does not cut .name, so the case does not test a cut title']],
+    ['1px over its own box', { overflow: 1 }, []],
+    ['squeezed inside its own box', { overflow: 12 }, ['is cut off by 12px inside its own box']],
     ['zero box', { time: box(0, 0, 0, 0) }, ['has a zero-size box (x 0..0 y 0..0), text "×"']],
   ];
   assert.deepStrictEqual(rows.map(([name, m]) => [name, fit.fitProblems(held, { ...holds, ...m }, NOW)]), rows.map(([name, , want]) => [name, want]));
@@ -172,6 +174,17 @@ test('the side pane case names the real head, whose last child is its control', 
   assert.deepStrictEqual([...head[1].matchAll(/ id="([^"]+)"/g)].map((m) => m[1]), ['side-pane-tabs', 'side-pane-seat', 'side-pane-close']);
 });
 
+test('the pushed file case names the row and the local Open button the real file tab makes', () => {
+  const c = fit.fitCases(NOW).cases.find((x) => x.name === 'Pushed file row');
+  const [t] = c.targets;
+  assert.deepStrictEqual([c.open, c.surface, c.resize, c.narrow, t.row, t.control, t.cuts, t.marker], ['sidePane', '#side-pane', '#dock', '320px', '.side-file-bar', '.file-peek-open[title="Open in the default editor"]', '.side-file-by', c.pushedBy]);
+  assert.match(c.pushedBy, /^(?!\.+$)[a-zA-Z0-9._-]{64}$/);
+  const source = read('renderer/file-tab.js');
+  assert.match(source, /const openBtn = button\(doc, 'file-peek-open', 'Open', 'Open in the default editor'\);/);
+  assert.match(source, /bar\.append\(pathEl, byEl, controls\);/);
+  assert.match(read('scripts/renderer-smoke.js'), /\{ pushedBy: \$\{JSON\.stringify\(c\.pushedBy \|\| null\)\} \}/);
+});
+
 test('the selection case finds its head in the rows the real popover makes', async (t) => {
   const f = fit.fitCases(NOW);
   const c = f.cases.find((x) => x.open === 'selection');
@@ -192,11 +205,26 @@ test('the selection case finds its head in the rows the real popover makes', asy
   assert.deepStrictEqual([c.surface, c.targets[0].row, c.targets[0].control, c.targets[0].cuts], ['#selection-popover', '#selection-popover .sel-head', '.sel-meta', '.sel-title']);
 });
 
+test('the team role case gives a key and an account at their length limits and names the real summary line', () => {
+  const f = fit.fitCases(NOW);
+  const c = f.cases.find((x) => x.name === 'Team role row');
+  const [t] = c.targets;
+  assert.deepStrictEqual([c.open, c.surface, c.resize, c.narrow, t.row, t.control, t.cuts], ['teamRoles', '#team-roles-popover', '#team-roles-popover', '500px', '#team-roles-list .team-role-summary', '.team-role-disclose', '.team-role-key']);
+  assert.deepStrictEqual(Object.keys(f.team.roles), ['lead', t.marker]);
+  assert.match(t.marker, /^[a-zA-Z0-9._-]{32}$/);
+  assert.match(f.team.roles[t.marker].account, /^[a-z0-9][a-z0-9-]{31}$/);
+  const { leadResolution, teamStage } = require('../renderer/lib/team-roles');
+  assert.strictEqual(teamStage(leadResolution(f.team.lead, { sessions: [], known: [f.team.lead] })), 'normal');
+  assert.ok(read('scripts/renderer-smoke.js').includes("STUBS['session:reservedNames'] = () => ({ ok: true, names: [fit.team.lead] });"));
+  const popover = read('renderer/popovers/team-roles-popover.js');
+  for (const name of ['team-role-summary', 'team-role-key', 'team-role-disclose']) assert.ok(popover.includes(`.className = '${name}';`), name);
+});
+
 test('the smoke has an opener for every case', () => {
   const smoke = read('scripts/renderer-smoke.js');
   const start = smoke.indexOf('const FIT_OPENERS = {');
   const openers = [...smoke.slice(start, smoke.indexOf('\n};', start)).matchAll(/^ {2}(\w+): \{$/gm)].map((m) => m[1]);
-  assert.deepStrictEqual(openers, ['inbox', 'transcript', 'sidePane', 'selection', 'assistant']);
+  assert.deepStrictEqual(openers, ['inbox', 'transcript', 'sidePane', 'selection', 'teamRoles', 'assistant']);
   assert.deepStrictEqual([...new Set(fit.fitCases(NOW).cases.map((c) => c.open))], openers);
 });
 
@@ -327,7 +355,7 @@ test('every surface and case has its own safe file name', () => {
   const { SURFACES } = require('../scripts/renderer-smoke.js');
   const names = [...SURFACES.map((s) => s.name), ...fit.fitCases(NOW).cases.flatMap((c) => [`${c.name} default`, `${c.name} narrow`])];
   const files = names.map(fit.shotFile);
-  assert.strictEqual(files.length, 27);
+  assert.strictEqual(files.length, 31);
   assert.strictEqual(new Set(files).size, files.length);
   for (const f of files) assert.match(f, /^[a-z0-9-]+\.png$/);
   assert.strictEqual(fit.shotFile('../../Etc/x y'), 'etc-x-y.png');
@@ -351,5 +379,6 @@ test('writeShot overwrites a file, never writes through a link out of the direct
 test('the two names that give way in a head row are cut, not painted over its last control', () => {
   const css = read('renderer/styles.css');
   assert.match(css, /^#side-pane-seat \{ flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; .*white-space: nowrap; \}$/m);
+  assert.match(css, /^\.side-file-by \{ flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; /m);
   assert.match(css, /^\.sel-title \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; /m);
 });

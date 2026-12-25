@@ -200,6 +200,7 @@ function createFileTab({ doc = document, filePath, editable, showOpen, on }) {
     diffBtn.disabled = !diffOk;
     diffBtn.title = diffOk ? 'Uncommitted changes (git, vs HEAD)' : ((diffRes && diffRes.error) || 'Diff unavailable');
     byEl.textContent = tab.pushedBy ? `pushed by ${tab.pushedBy}` : '';
+    byEl.title = byEl.textContent;
     byEl.hidden = !tab.pushedBy;
     pathEl.textContent = tab.deleted ? `${filePath} (deleted)` : filePath;
     body.classList.toggle('hidden', edit);

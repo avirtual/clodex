@@ -384,12 +384,16 @@ const FIT_OPENERS = {
     close: (win) => evalIn(win, "document.getElementById('smoke-transcript').remove()"),
   },
   sidePane: {
-    open: (win, c) => evalIn(win, `sidePane.open(${JSON.stringify(c.seat)}, { kind: 'file', path: '/smoke/notes.md' }); true`),
+    open: (win, c) => evalIn(win, `sidePane.open(${JSON.stringify(c.seat)}, { kind: 'file', path: ${JSON.stringify(c.file || '/smoke/notes.md')} }, { pushedBy: ${JSON.stringify(c.pushedBy || null)} }); true`),
     close: (win) => clickRendered(win, '#side-pane-close'),
   },
   selection: {
     open: (win) => evalIn(win, `require(${JSON.stringify(path.join(ROOT, 'renderer', 'popovers', 'selection-popover.js'))}).initSelectionPopover({ getActiveSession: () => 'smoke-seat' }).openSelectionPopover()`),
     close: (win) => clickRendered(win, '#selection-popover-close'),
+  },
+  teamRoles: {
+    open: (win) => evalIn(win, `require(${JSON.stringify(path.join(ROOT, 'renderer', 'popovers', 'team-roles-popover.js'))}).initTeamRolesPopover({}).openTeamRolesPopover('smoke-team').then(() => true)`),
+    close: (win) => clickRendered(win, '#team-roles-popover-close'),
   },
   assistant: {
     async open(win) {
@@ -425,11 +429,21 @@ async function checkDatedTimes(win) {
   STUBS['file:peek'] = () => fit.peek;
   STUBS['file:diff'] = () => fit.diff;
   STUBS['drawer:inspectSelection'] = () => fit.selection;
+  STUBS['team:get'] = () => ({ ok: true, team: fit.team });
+  STUBS['session:reservedNames'] = () => ({ ok: true, names: [fit.team.lead] });
+  STUBS['team:rolePrompts'] = () => ({ ok: true, prompts: [], all: [], teamOwned: [] });
+  STUBS['team:preflight'] = () => ({ ok: true, findings: [] });
+  STUBS['team:stockRoles'] = () => ({ ok: true, roles: [] });
+  STUBS['team:gather'] = () => ({ ok: true, items: [] });
+  STUBS['team:activity'] = () => ({ ok: false });
+  STUBS['team:trunk'] = () => ({ ok: false });
+  STUBS['team:runner'] = () => ({ ok: false });
   for (const c of fit.cases) {
     openSurface = c.name;
     const opener = FIT_OPENERS[c.open];
     await opener.open(win, c);
     let defaultWidth = null;
+    const styledWidth = await evalIn(win, `document.querySelector(${JSON.stringify(c.resize)}).style.width`);
     for (const at of ['default', 'narrow']) {
       const caseBefore = failures.length;
       if (at === 'narrow') await evalIn(win, `document.querySelector(${JSON.stringify(c.resize)}).style.width = ${JSON.stringify(c.narrow)}; true`);
@@ -444,6 +458,7 @@ async function checkDatedTimes(win) {
       else if (!(m.width < defaultWidth)) fail(`${where}: the surface did not get narrower`, `  its default width is ${defaultWidth}px`);
       if (failures.length === caseBefore) console.log(`ok   ${where}: ${c.targets[0].control ? `the ${targetNoun(c.targets[0])} fits` : `${c.targets.length} dated times fit`}`);
     }
+    await evalIn(win, `document.querySelector(${JSON.stringify(c.resize)}).style.width = ${JSON.stringify(styledWidth)}; true`);
     await opener.close(win);
     openSurface = null;
   }

@@ -115,6 +115,16 @@ test('file-tab: a remote/web viewer shows Save… and Open wired to saveAs/openL
   assert.strictEqual(body.children[0].textContent, 'Binary file (9 bytes) — use Save… or Open.');
 });
 
+test('file-tab: the pushed-by label carries its full text as a title, and none without a pusher', () => {
+  const { v } = tabFor(true);
+  const by = v.el.children[0].children[1];
+  const seat = 'w'.repeat(64);
+  v.render({ view: 'file', pushedBy: seat });
+  assert.deepStrictEqual([by.textContent, by.title, by.hidden], [`pushed by ${seat}`, `pushed by ${seat}`, false]);
+  v.render({ view: 'file', pushedBy: null });
+  assert.deepStrictEqual([by.textContent, by.title, by.hidden], ['', '', true]);
+});
+
 test('file-tab: a local viewer keeps its single Open and the "use Open." note', () => {
   const { v, byText, body } = tabFor(true);
   assert.deepStrictEqual(byText('Save…').map((b) => b.style.display), ['none']);

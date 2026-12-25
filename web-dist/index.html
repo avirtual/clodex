@@ -2073,10 +2073,14 @@ body {
   font-size: 12px;
 }
 .team-role-summary .team-role-key {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .team-role-note {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   color: var(--text-dim);
   font-size: 11px;
@@ -3523,7 +3527,11 @@ body.drawer-dragging #work-row {
   min-width: 0;
 }
 .side-file-by {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-dim);
 }
@@ -50773,6 +50781,7 @@ ${m.body}`;
           diffBtn.disabled = !diffOk;
           diffBtn.title = diffOk ? "Uncommitted changes (git, vs HEAD)" : diffRes && diffRes.error || "Diff unavailable";
           byEl.textContent = tab.pushedBy ? `pushed by ${tab.pushedBy}` : "";
+          byEl.title = byEl.textContent;
           byEl.hidden = !tab.pushedBy;
           pathEl.textContent = tab.deleted ? `${filePath} (deleted)` : filePath;
           body.classList.toggle("hidden", edit);
@@ -53692,6 +53701,7 @@ This starts a NEW conversation \u2014 the current session's history will be clea
           const k = document.createElement("span");
           k.className = "team-role-key";
           k.textContent = summary.key;
+          k.title = summary.key;
           head.appendChild(k);
           const note = document.createElement("span");
           note.className = "team-role-note";

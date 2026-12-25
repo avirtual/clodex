@@ -1126,7 +1126,7 @@ test('a ticket row always carries its title line in full, whether or not it open
   assert.deepStrictEqual(got, [['a single line', false], ['the first line', true], ['y'.repeat(130), true]]);
 });
 
-test('a hidden ticket row stays hidden:the ticket layout applies display only when the row is not tr-hidden', () => {
+test('a hidden ticket row stays hidden: the ticket layout applies display only when the row is not tr-hidden', () => {
   const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'styles.css'), 'utf8');
   assert.match(css, /^\.tr-ticket:not\(\.tr-hidden\) \{[^}]*display: flex/m);
   assert.doesNotMatch(css, /^\.tr-ticket \{[^}]*display:/m);

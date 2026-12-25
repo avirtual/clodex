@@ -581,9 +581,7 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
     return summary.seats.working ? 'ok' : 'idle';
   }
 
-  // Built imperatively — `key` is charset-gated by ROLE_RE but the note carries
-  // SEAT NAMES, and neither may reach an attribute in this nodeIntegration
-  // renderer. Every string below lands as textContent.
+  // Never build this line with innerHTML: the note carries seat names in a nodeIntegration renderer.
   function buildSummaryLine(summary, { res, expanded, owed }) {
     const head = document.createElement('div');
     head.className = 'team-role-summary';
@@ -598,6 +596,7 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
     const k = document.createElement('span');
     k.className = 'team-role-key';
     k.textContent = summary.key;
+    k.title = summary.key;
     head.appendChild(k);
 
     const note = document.createElement('span');
