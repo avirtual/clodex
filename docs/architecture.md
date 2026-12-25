@@ -116,7 +116,7 @@ bundle), whose packaged form is the Docker image under
   `CLODEX_DATA_DIR` (or the platform default; the Electron host honours the same
   variable, via `app.setPath('userData')` before its single-instance lock), a
   pidfile single-instance lock (`headless-lock.js`),
-  log-only `openPath`/`notifyOS` seams, `restartHost` that shuts down and exits
+  log-only `notifyOS` and refusing `openPath` seams, `restartHost` that shuts down and exits
   64 for a supervisor to relaunch, the `headless-restart.js` seams for the agent
   path, and SIGTERM/SIGINT → `engine.shutdown()` →
   exit 0. It restores `DEFAULT_WORKSPACE_ID` (or `CLODEX_WORKSPACES`). Also in

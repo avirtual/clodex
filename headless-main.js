@@ -24,7 +24,7 @@ const { execSync } = require('child_process');
 const { ensureDir } = require('./fs-util');
 const { defaultClodexHome } = require('./clodex-paths');
 const { maskSecrets } = require('./log-mask');
-const { createEngine } = require('./engine');
+const { createEngine, noDesktopOpenPath } = require('./engine');
 const { runningInSandboxBox } = require('./sandbox');
 const { DEFAULT_WORKSPACE_ID } = require('./catalogs');
 
@@ -178,7 +178,7 @@ const engine = createEngine({
   userDataPath,
   log,
   seams: {
-    openPath: (p) => log.info('seam', `openPath (headless no-op): ${p}`),
+    openPath: noDesktopOpenPath(log),
     notifyOS: (opts) => {
       log.info('notify', `${(opts && opts.title) || ''}${opts && opts.body ? ` — ${opts.body}` : ''}`);
       if (webHost) webHost.notify(opts);

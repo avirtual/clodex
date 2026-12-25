@@ -10,6 +10,8 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Web: on a node, a seat's `[agent:file open]` is now refused with a reason that names `[agent:file view]`, and the traffic log shows it as refused. Before, it failed without a reply and the log showed the file as opened.
+- Web: a folder path that does not exist on the node is now reported in the folder prompt, which asks again with the typed text. Before, a mistyped folder was treated as Cancel.
 
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.

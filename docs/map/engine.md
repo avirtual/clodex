@@ -24,7 +24,7 @@ not pass it and gets the default.
 name                      main.js (Electron)                 headless-main.js                        default when omitted
 userDataPath              app.getPath('userData')            CLODEX_DATA_DIR or platform default     (required)
 log                       the main-process log               the headless log                        (required)
-seams.openPath            shell.openPath                     log-only no-op                          no-op
+seams.openPath            shell.openPath                     noDesktopOpenPath(log)                  noDesktopOpenPath(log)
 seams.openExternal        shell.openExternal                 —                                       logs the URL minus query/hash
 seams.notifyOS            new Notification(opts).show()      log line                                no-op
 seams.setAppQuitting      sets main's appQuitting            sets headless appQuitting               no-op

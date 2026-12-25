@@ -858,3 +858,66 @@ test('a taken web port is logged with the port and reason, and the process stays
   assert.match(line, /EADDRINUSE/);
   assert.strictEqual(host.info, null);
 });
+
+async function driveOpenDialog(properties, answers) {
+  const registerHandlers = (deps) => {
+    deps.handle('pick', async () => deps.showOpenDialog({ properties }));
+  };
+  const { host, port } = await startHost({ registerHandlers });
+  try {
+    const c = connect(port);
+    await helloWelcome(c, { workspaceId: 'default' });
+    c.send({ t: 'invoke', id: 40, channel: 'pick', args: [] });
+    const asked = [];
+    for (const answer of answers) {
+      const show = await c.until((m) => m.t === 'dialog-show' || (m.t === 'reply' && m.id === 40));
+      assert.strictEqual(show.t, 'dialog-show', `ENTER: asked ${asked.length} times, then replied`);
+      asked.push(show.opts);
+      c.send({ t: 'dialog-reply', dialogId: show.dialogId, value: answer });
+    }
+    const reply = await c.until((m) => m.t === 'dialog-show' || (m.t === 'reply' && m.id === 40));
+    assert.strictEqual(reply.t, 'reply', 'asked more often than answered');
+    c.close();
+    return { asked, result: reply.value };
+  } finally { host.close(); }
+}
+
+function folderFixture() {
+  const dir = mkTmpRoot('clx-web-pick-');
+  const file = path.join(dir, 'a-file');
+  fs.writeFileSync(file, 'x');
+  return { dir, file, missing: path.join(dir, 'nope') };
+}
+
+test('open dialog: a missing path is re-asked once with its name, then the valid folder returns', async () => {
+  const { dir, missing } = folderFixture();
+  const { asked, result } = await driveOpenDialog(['openDirectory'], [{ path: missing }, { path: dir }]);
+  assert.deepStrictEqual(asked, [
+    { properties: ['openDirectory'] },
+    { properties: ['openDirectory'], error: `no such folder on the node: ${missing}`, value: missing },
+  ]);
+  assert.deepStrictEqual(result, { canceled: false, filePaths: [dir] });
+});
+
+test('open dialog: a missing path then cancel returns canceled', async () => {
+  const { missing } = folderFixture();
+  const { asked, result } = await driveOpenDialog(['openDirectory'], [{ path: missing }, null]);
+  assert.strictEqual(asked.length, 2);
+  assert.deepStrictEqual(result, { canceled: true, filePaths: [] });
+});
+
+test('open dialog: a file for a folder, and a folder for a file, are re-asked', async () => {
+  const { dir, file } = folderFixture();
+  const folder = await driveOpenDialog(['openDirectory'], [{ path: file }, null]);
+  assert.strictEqual(folder.asked[1].error, `not a folder on the node: ${file}`);
+  const wanted = await driveOpenDialog(['openFile'], [{ path: dir }, { path: file }]);
+  assert.strictEqual(wanted.asked[1].error, `not a file on the node: ${dir}`);
+  assert.deepStrictEqual(wanted.result, { canceled: false, filePaths: [file] });
+});
+
+test('open dialog: a valid folder returns at once with no message', async () => {
+  const { dir } = folderFixture();
+  const { asked, result } = await driveOpenDialog(['openDirectory'], [{ path: dir }]);
+  assert.deepStrictEqual(asked, [{ properties: ['openDirectory'] }]);
+  assert.deepStrictEqual(result, { canceled: false, filePaths: [dir] });
+});
