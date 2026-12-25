@@ -16,8 +16,10 @@ decides what that client may read: per client, per team, per verb.
   broadcast or error carries it.
 - Clients and grants are written only through the desktop renderer IPC
   channels `opClients:list`, `opClients:create`, `opClients:revoke`,
-  `opClients:setGrants`, or the local owner command (below). A non-desktop caller (the web frontend) is refused.
+  `opClients:remove`, `opClients:setGrants`, or the local owner command (below). A non-desktop caller (the web frontend) is refused.
   No remote route, clodexctl verb, agent intent or Assistant tool writes them.
+- `opClients:remove` deletes a revoked client's row and its grants; a client
+  that is not revoked is refused. The owner command has no verb for it.
 - A headless node is managed by its owner with a local command on that box,
   which writes the store file directly (no network, no socket):
   `node scripts/operator-client.js --registry <dir> list | create <label> |
@@ -75,7 +77,7 @@ for the two node-level grants).
 | `hello` | none | `{ protocol: 1, node, bootId, version, startedAt, packaged, client: { id, label }, grants, records, inbox }`; each grant is `{ team, verbs, teamId, gone }`, `teamId` the team's identity (`null` when `gone` or not yet bound) |
 | `teams/:team/board` | `board` | the team's tickets |
 | `teams/:team/tickets/:id` | `ticket` | one ticket of that team, else 404 |
-| `teams/:team/activity?since=&until=&kind=&after=` | `board` | `{ activity }`: ticket-loop counts over the window (filed, merged, done without merge, cancelled, escalated, merge-failed, held, parked, spawn-failed, rejected, open now, and the failure event counts) from the ticket store and its archive, then one row per ticket that changed in it, its times as ISO UTC under named keys (`filed_at`, `done_at`, `closed_at`, `merged_at`, `cancelled_at`, `verdict_at` per review round; no `merged_at` without a merge), each REWORK round's first must-fix or `reason not kept`, escalated, failed, held and parked first, then cancelled, then multi-round, capped by bytes with `total`, `truncated` and `next` (the `after` that continues). Default window the last 24 h; over 31 days, an inverted window or a bad time is 400. ticket-activity.js `activityOf` |
+| `teams/:team/activity?since=&until=&kind=&after=` | `board` | `{ activity }`: ticket-loop counts over the window (filed, merged, done without merge, cancelled, escalated, merge-failed, held, parked, spawn-failed, rejected, open now, and the failure event counts) from the ticket store and its archive, then one row per ticket that changed in it, its times as ISO UTC under named keys (`filed_at`, `done_at`, `closed_at`, `merged_at`, `cancelled_at`, `verdict_at` per review round; no `merged_at` without a merge), each REWORK round's first must-fix or `reason not kept`, escalated, failed, held and parked first, then cancelled, then multi-round, capped by bytes with `total`, `truncated` and `next` (the `after` that continues) (when the full rows exceed 11 KB they come in a compact form, `mode: "compact"`, without the named times). Default window the last 24 h; over 31 days, an inverted window or a bad time is 400. ticket-activity.js `activityOf` |
 | `teams/:team/cost?since=&until=` | `board` | `{ cost }`: the team's `cost.jsonl` summed over the window: `usd` tickets, reviews, seats and total, `counts`, the five costliest tickets (`top`), `malformed` lines. ticket-activity.js `costOf` |
 | `teams/:team/releases?since=&until=` | `board` | `{ releases }`: the `vX.Y.Z` tags created in the window in the team root's git repository, read from git on each request, newest first, each `tag`, `tagged_at` and commit `subject`, at most 40, with `total` and `capped`; `none` says why there are none when the root is not a git repository or has no version tags. ticket-activity.js `releasesOf` |
 | `teams/:team` | `team` | the team manifest view for a client token: names, roles, roster and state, no filesystem paths, and `teamId`, the team's identity |
@@ -96,8 +98,8 @@ The suite token is refused here as on every non-suite route.
   remote token in the `Authorization: Bearer` header, or no credential at all on
   a node configured with none) is served as the principal `peer`
   (remote.js `peerForm`). A peer link is unscoped by design: it can already
-  type into any seat on that node, so it gets every team, every read verb, both
-  act verbs and the events of every team.
+  type into any seat on that node, so it gets every team, every read verb, all
+  three act verbs (including `answer_permission`) and the events of every team.
 - Its `hello` answers `client: { id: 'peer', label: 'peer link' }`,
   `unscoped: true`, `grants` listing every team with all verbs and its
   `teamId`, `records` listing every record scope on the node and `inbox: true`.

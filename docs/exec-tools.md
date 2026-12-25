@@ -176,7 +176,7 @@ Teams control plane. `scripts/clodex-team.js`, registry
   under `~/.clodex/teams/` — zero clodex droppings in project repos.
 - `retire` (command → silent success): delivers a `team-retire` envelope to
   the TARGET's own socket. The core (`_handleTeamRetire`) authorizes —
-  requester running, same team root, no self-retire — then disposes of the
+  requester running, same team, no self-retire — then disposes of the
   seat from two facts: a seat whose persistence record carries
   `ephemeral: true` (stamped at spawn by the path that knew — the ticket seat
   and the review reservation), **or whose name matches no manifest role at
@@ -446,10 +446,12 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
 
 ## Known v1 limitations / growth path
 
-- **Invoker identity is self-supplied for monitor and team.** Those tools take
-  the agent's own `agent` name, so the wrong-name footgun stays open there. The
-  runner now passes the invoking seat as `CLODEX_SEAT` to every argv exec child;
-  `clodex-ctl-admin` reads it and takes no `agent` field.
+- **Invoker identity is self-supplied for the team tool's read actions.** Those tools take
+  the agent's own `agent` name. The runner passes the invoking seat as
+  `CLODEX_SEAT` to every argv exec child: `clodex-monitor` and
+  `clodex-team`'s `retire` refuse an `agent` that differs from it, the team
+  tool's other actions take the name as given, and `clodex-ctl-admin` takes no
+  `agent` field.
 - **Delivery is best-effort and ungated.** Waking DMs land via `_deliverMessage`
   directly (the socket path), so monitor events aren't subject to the cost/hold
   DM gate. Fine for status pings; revisit if a tool needs to respect quiet.

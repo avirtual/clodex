@@ -1,7 +1,7 @@
 # Renderer event push surface — the other half of the browser contract
 
 The contract map for every event the main process pushes at a renderer.
-`preload.js` invoke/send is the request half of `window.api` (321 endpoints);
+`preload.js` invoke/send is the request half of `window.api` (322 endpoints);
 THIS is the push half. A browser frontend must receive each of these over WS
 exactly as the Electron renderer receives them over `ipcRenderer.on`.
 
@@ -197,8 +197,8 @@ them.
   screen before its recorder lights),
   `request-open-team-roles` (`name`), `request-open-team-create`,
   `request-open-help` (`name?`, `slug?` — bare from the Help menu's own item,
-  named from its per-page items), `request-toggle-raw-terminal` (View ▸ Raw
-  terminal; the active seat's transcript pane toggles off and on),
+  named from its per-page items), `request-toggle-raw-terminal` (View ▸
+  Screen; the active seat's transcript pane toggles off and on),
   `request-open-discovery`, `request-open-plugins-dialog`,
   `request-open-sandbox-dialog`, `request-open-test-activity` (Window ▸ Test Box Activity…;
   the browser menu bar emits it in-page).

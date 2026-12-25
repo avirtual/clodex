@@ -82,6 +82,7 @@ function otherTeam(c, suite) {
   for (const dir of ['scripts', 'node_modules']) fs.mkdirSync(`${repo.dir}/${dir}`, { recursive: true });
   plantRunner(repo, suite);
   const team = { ...f.team, name: 'beta', lead: 'b-lead', root: repo.dir, dir: mkTmpRoot('clodex-merge-beta-'), testRunner: undefined, mergeLane: undefined };
+  if (f.manifests) f.manifests.beta = team;
   f.seat('b-lead');
   f.tstore.save(repo.dir, [{ ...f.one(), id: 'b1', worktree: { path: `${repo.dir}/wt`, branch: 'tl-1', baseSha: repo.baseSha }, rounds: [1, 2, 3].map((round) => ({ round, headSha: git(repo.dir, ['rev-parse', 'tl-1']) })) }]);
   return { repo, team, row: () => f.tstore.load(repo.dir)[0], merge: () => f.m._queueAutoMerge(team, 'b1', LANDED, ACCEPT) };

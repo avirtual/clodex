@@ -17,6 +17,26 @@ blocks a release.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
+- Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
+- Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
+- Operator assistant: a question or a quoted line that mentions a permission request no longer counts as your answer to it.
+- Security: Codex seats: an intent quoted in a tool's output (a file the agent read, a log) is no longer executed; only the agent's own reply is scanned.
+
+### Security
+
+- clodexctl: an ssh deploy no longer passes the Claude login to the installer's child processes, and a failed aws call no longer prints the deploy script.
+- Peers: a large backlog of messages waiting for another machine is now delivered in parts instead of being lost.
+- Helm nodes: replacing the Claude login now restarts the pod, so the node uses the new login at once instead of keeping the old one until its next restart.
+- Agents are now pointed at the Requests button, the name the control has, when they raise a note for you.
+- Operator Clients: a revoked client can now be removed from the list.
+- Security: Suite runner: a machine can no longer list, read or cancel test jobs another machine submitted.
+- Messaging: a code fence that follows a list marker now quotes the intents inside it, and two long messages to the same agent that begin alike are both delivered.
+- Security: Seats: a seat with protected credentials can no longer read a node's token files or the service files that name them.
+- clodexctl: `patch session` with only `--proxy` or `--restart` no longer erases the session's saved launch arguments (its model and permission mode).
+- **Security:** on a node's web page, opening a file fetched from a peer can no longer run that file as a page with your session; `[agent:file open]` now refuses the same link and script file types a click already refused.
+- Teams: a merge that was already waiting now follows a change of the team's trunk or merge lane, and a test that was already failing on the trunk is recognised when one run was on a test runner and the other on this machine, so a good ticket is no longer sent back or reverted for it.
+- Web page: a malformed address no longer crashes the node (one request could stop the node and every seat on it), and a node whose web port is taken now starts without its web page instead of exiting.
 - Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
 
 ## 5.285.0 — 2026-12-24

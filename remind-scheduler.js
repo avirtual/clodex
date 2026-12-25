@@ -23,7 +23,7 @@
 //     many schedules exist.
 //   * The store is the source of truth; the engine re-reads it on every re-arm
 //     and re-parses each record's verbatim `spec` on demand (parsed cron Sets
-//     never need serializing). No in-memory schedule cache to drift.
+//     never need serializing).
 //   * MISSED FIRES coalesce: on start(), a schedule whose stored nextFireAt is
 //     already past (app was down) fires exactly ONCE, then recomputes forward
 //     from now — never a burst of back-dated fires, and recurring never
@@ -53,6 +53,7 @@ const ONESHOT = new Set(['in', 'at']);
 function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
   return {
     _timer: null,
+    _unsaved: new Map(),
 
     // Re-parse a record's verbatim spec back into a schedule object. Records are
     // validated at add(), so a parse failure here means a hand-edited store file
@@ -68,7 +69,30 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
 
     // Timed records (in/at/every/cron) with a concrete pending fire time.
     _timedPending() {
-      return store.list().filter((r) => typeof r.nextFireAt === 'number');
+      return store.list().map((r) => {
+        const m = this._unsaved.get(r.id);
+        return m ? { ...r, lastFiredAt: m.lastFiredAt, nextFireAt: m.nextFireAt } : r;
+      }).filter((r) => typeof r.nextFireAt === 'number');
+    },
+
+    _persist(id, change) {
+      const ok = change.spent ? store.remove(id) : store.markFired(id, change.lastFiredAt, change.nextFireAt);
+      if (ok !== false) { this._unsaved.delete(id); return; }
+      if (!this._unsaved.has(id)) console.error(`reminder ${id}: its state could not be saved; holding it in memory and retrying`);
+      this._unsaved.set(id, { ...change, retryAt: now() + RETRY_MS });
+    },
+
+    _drop(id) {
+      this._persist(id, { spent: true, lastFiredAt: null, nextFireAt: null });
+    },
+
+    _advance(id, lastFiredAt, nextFireAt) {
+      this._persist(id, { spent: false, lastFiredAt, nextFireAt });
+    },
+
+    _unsavedRows() {
+      if (!this._unsaved.size) return [];
+      return store.list().filter((r) => this._unsaved.has(r.id)).map((r) => [r.id, this._unsaved.get(r.id)]);
     },
 
     // Deliver one schedule and advance its state: recurring recomputes forward
@@ -81,19 +105,19 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
     // spec, we just remove the bad row so the timer stops re-selecting it.
     _fireRecord(rec, nowMs) {
       const sched = this._schedFor(rec);
-      if (!sched) { store.remove(rec.id); return; } // corrupt row → silent drop
+      if (!sched) { this._drop(rec.id); return; } // corrupt row → silent drop
       const status = this._deliver(rec);
-      if (status === 'gone') { store.remove(rec.id); return; }
+      if (status === 'gone') { this._drop(rec.id); return; }
       if (status === 'deferred' || (!RECURRING.has(rec.kind) && (status === 'error' || status === undefined))) {
-        store.markFired(rec.id, typeof rec.lastFiredAt === 'number' ? rec.lastFiredAt : null, nowMs + RETRY_MS);
+        this._advance(rec.id, typeof rec.lastFiredAt === 'number' ? rec.lastFiredAt : null, nowMs + RETRY_MS);
         return;
       }
       if (RECURRING.has(rec.kind)) {
         const next = nextFireAt(sched, nowMs);
-        if (typeof next === 'number') store.markFired(rec.id, nowMs, next);
-        else store.remove(rec.id); // recurring with no reachable next → spent
+        if (typeof next === 'number') this._advance(rec.id, nowMs, next);
+        else this._drop(rec.id); // recurring with no reachable next → spent
       } else {
-        store.remove(rec.id); // one-shot (in/at)
+        this._drop(rec.id); // one-shot (in/at)
       }
     },
 
@@ -101,10 +125,13 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
     // timer first. A delay beyond the setTimeout clamp becomes a re-arm hop.
     _rearm() {
       if (this._timer !== null) { try { clearTimer(this._timer); } catch {} this._timer = null; }
-      const pending = this._timedPending();
-      if (!pending.length) return;
+      const times = [
+        ...this._timedPending().map((r) => r.nextFireAt),
+        ...this._unsavedRows().map(([, m]) => m.retryAt),
+      ];
+      if (!times.length) return;
       const nowMs = now();
-      const nearest = pending.reduce((m, r) => (r.nextFireAt < m ? r.nextFireAt : m), Infinity);
+      const nearest = times.reduce((m, t) => (t < m ? t : m), Infinity);
       const delay = Math.max(0, nearest - nowMs);
       if (delay > MAX_TIMER_MS) {
         this._timer = setTimer(() => { this._timer = null; this._rearm(); }, MAX_TIMER_MS);
@@ -116,6 +143,9 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
     // Timer elapsed: fire everything now due (there may be ties), then re-arm.
     _onTimer() {
       const nowMs = now();
+      for (const [id, m] of this._unsavedRows()) {
+        if (m.retryAt <= nowMs) this._persist(id, m);
+      }
       for (const rec of this._timedPending()) {
         if (rec.nextFireAt <= nowMs) this._fireRecord(rec, nowMs);
       }
@@ -159,6 +189,7 @@ function createRemindScheduler({ now, setTimer, clearTimer, store, deliver }) {
       const norm = (s) => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
       const want = norm(spec);
       const existing = store.listForAgent(agent).find((r) => r.kind === sched.kind
+        && !this._unsaved.get(r.id)?.spent
         && typeof r.spec === 'string' && norm(r.spec) === want && r.body === body
         && (r.by || null) === (by || null)
         && (sched.kind === 'onctx' || sched.kind === 'oncompact'
