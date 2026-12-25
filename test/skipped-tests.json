@@ -72,6 +72,36 @@
     "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
   },
   {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a good node on the session PATH only installs the user-local one and says so",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: an old node on the service path installs although the session has a good one",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a bad pin leaves the seeded user-local node and its links as they were",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a seeded user-local node without node:sqlite is replaced and is the service node",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a downloaded node that does not start says so with its own stderr line",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
     "file": "test/tmp-sweep-behavior.test.js",
     "name": "ENTER: plant() ages a root AFTER filling it, so the fixtures below are really as old as they claim",
     "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
