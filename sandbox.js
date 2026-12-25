@@ -281,6 +281,13 @@ function normalizePorts(rawPorts) {
   return { ports };
 }
 
+function loopbackUrlPort(raw) {
+  try {
+    const url = new URL(raw);
+    return ['127.0.0.1', 'localhost', '[::1]', '0.0.0.0'].includes(url.hostname) ? url.port : null;
+  } catch { return null; }
+}
+
 function samePortPair(a, b) { return a.container === b.container && a.host === b.host; }
 
 function samePortEntry(a, b) {
@@ -997,11 +1004,14 @@ function createSandbox(deps = {}) {
     const next = { ...before, ...(partial || {}) };
     delete next.hasToken;   // derived, file-backed — never persisted to ui-settings
     let portsChanged = false;
+    let addsPorts = false;
+    const priorList = normalizePorts(before.ports).ports || [];
     if (partial && 'ports' in partial) {
       const checked = validatePortsForSave(next.ports, { writer, prior: before.ports });
       if (checked.error) return { ok: false, error: checked.error };
       next.ports = checked.ports;
-      portsChanged = JSON.stringify(normalizePorts(before.ports).ports || []) !== JSON.stringify(next.ports);
+      portsChanged = JSON.stringify(priorList) !== JSON.stringify(next.ports);
+      addsPorts = next.ports.some((p) => !priorList.some((q) => samePortEntry(p, q)));
     }
     if (partial && 'mounts' in partial) {
       const checked = validateMountsForSave(next.mounts);
@@ -1036,12 +1046,49 @@ function createSandbox(deps = {}) {
       const prior = Array.isArray(before.bootstrapHistory) ? before.bootstrapHistory : [];
       next.bootstrapHistory = [...prior, ...rows].slice(-BOOTSTRAP_HISTORY_KEEP);
     }
-    if (writeBoxConfig(next) === false) return { ok: false, error: 'no such sandbox' };
+    if (writeBoxConfig(addsPorts ? { ...next, ports: before.ports } : next) === false) return { ok: false, error: 'no such sandbox' };
+    if (addsPorts) return serialize(() => applyThenSavePorts(priorList, next.ports, writer));
     if (portsChanged) {
       return serialize(async () => (await isRunning() ? applyPortsNow() : null))
         .then((applied) => (applied && !applied.ok ? { ...getConfig(), portsError: applied.error } : getConfig()));
     }
     return getConfig();
+  }
+
+  async function applyThenSavePorts(priorList, wanted, writer) {
+    const current = normalizePorts(getConfig().ports).ports || [];
+    const has = (list, p) => list.some((q) => samePortPair(q, p));
+    const merged = JSON.stringify(current) === JSON.stringify(priorList) ? wanted : [
+      ...current.filter((p) => !has(priorList, p) && !has(wanted, p)),
+      ...wanted.filter((p) => has(current, p) || !has(priorList, p)),
+    ];
+    const checked = validatePortsForSave(merged, { writer, prior: current });
+    if (checked.error) return { ok: false, error: checked.error };
+    let applied = null;
+    if (await isRunning()) {
+      applied = await applyPortsNow(checked.ports);
+      if (!applied.ok) {
+        await applyPortsNow();
+        return { ok: false, error: applied.error };
+      }
+    }
+    const latest = normalizePorts(getConfig().ports).ports || [];
+    const saved = { ...getConfig(), ports: checked.ports.filter((p) => has(latest, p) || !has(current, p)) };
+    delete saved.hasToken;
+    if (writeBoxConfig(saved) === false) return { ok: false, error: 'no such sandbox' };
+    return getConfig();
+  }
+
+  function appHostPorts() {
+    let s = {};
+    try { s = getUiSettings().get() || {}; } catch {}
+    const out = new Map();
+    const add = (raw, what) => { const port = toPortNumber(raw); if (port !== null && !out.has(port)) out.set(port, what); };
+    add(s.wirescopePort, 'API proxy');
+    add(loopbackUrlPort(s.proxyUrl), 'API proxy');
+    add(s.remotePort, 'peer wire');
+    add(env.CLODEX_WEB_PORT, 'web page');
+    return out;
   }
 
   function ownClodexHostPorts() {
@@ -1072,16 +1119,20 @@ function createSandbox(deps = {}) {
     const priorList = normalizePorts(prior).ports || [];
     const clodexHost = ownClodexHostPorts();
     const owners = siblingPortOwners();
+    const appHeld = appHostPorts();
     const listed = new Set(ports.map((p) => p.host));
     const seen = new Set();
     const nextFree = (from) => {
       let p = from + 1;
-      while (p <= 65535 && (owners.has(p) || clodexHost.has(p) || listed.has(p))) p++;
+      while (p <= 65535 && (owners.has(p) || clodexHost.has(p) || appHeld.has(p) || listed.has(p))) p++;
       return p <= 65535 ? p : null;
     };
     for (const p of ports) {
       if (seen.has(p.host)) return { error: `Host port ${p.host} is listed twice.` };
       seen.add(p.host);
+      if (appHeld.has(p.host) && !priorList.some((was) => samePortPair(was, p))) {
+        return { error: `Host port ${p.host} is the app's ${appHeld.get(p.host)} port; pick another host port.` };
+      }
       if (clodexHost.has(p.host)) return { error: `Host port ${p.host} is one of this box's Clodex ports; pick another host port.` };
       if (owners.has(p.host)) {
         const free = nextFree(p.host);
@@ -1144,13 +1195,13 @@ function createSandbox(deps = {}) {
     return parseComposeState((await runCompose(['ps', '--format', 'json'])).stdout) === 'running';
   }
 
-  async function applyPortsNow() {
+  async function applyPortsNow(portList = null) {
     const owner = await foreignOwner();
     if (owner) return foreignError(owner);
-    const ports = normalizePorts(getConfig().ports).ports || [];
+    const ports = portList || normalizePorts(getConfig().ports).ports || [];
     const svc = gatewayServiceName(id);
     const rewrite = async () => {
-      try { await writeComposeFile({ keepPlatform: true, keepBootstrap: true, keepClodexPorts: true }); return null; } catch (e) {
+      try { await writeComposeFile({ keepPlatform: true, keepBootstrap: true, keepClodexPorts: true, portList }); return null; } catch (e) {
         return { ok: false, error: `compose write failed: ${(e && e.message) || e}` };
       }
     };
@@ -1350,7 +1401,7 @@ function createSandbox(deps = {}) {
     return text.includes(`:${BOOTSTRAP_CONTAINER_DIR}:ro`) ? 'restart' : 'rebuild';
   }
 
-  async function writeComposeFile({ keepPlatform = false, keepBootstrap = false, noHooks = false, keepClodexPorts = false } = {}) {
+  async function writeComposeFile({ keepPlatform = false, keepBootstrap = false, noHooks = false, keepClodexPorts = false, portList = null } = {}) {
     const config = getConfig();
     const image = await resolveImageForConfig(config);
     let ownPorts = [];
@@ -1359,7 +1410,7 @@ function createSandbox(deps = {}) {
     if (prior != null) ownPorts = parseOwnPorts(prior);
     const writtenPlatform = prior == null ? null : parseComposePlatform(prior);
     const busy = await buildBusySet(config, ownPorts);
-    const appPorts = normalizePorts(config.ports).ports || [];
+    const appPorts = portList || normalizePorts(config.ports).ports || [];
     for (const p of appPorts) busy.add(p.host);
     const priorMap = keepClodexPorts && prior != null ? parseOwnPortMap(prior) : {};
     const ports = ['web', 'wirescope', 'wire'].every((k) => Number.isInteger(priorMap[k]))

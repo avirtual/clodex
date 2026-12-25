@@ -40,6 +40,7 @@ blocks a release.
 - **Security:** a seat allowed to run clodexctl verbs can no longer make it read a file from this machine and send it to a node.
 - Ticket teardown: `task accept` keeps a worktree that holds untracked files even when git is set to hide them, and one whose checked-out commit is on no branch.
 - **Security:** a lead's `team template-save` keeps the credential sandbox and the disabled tools of the template it replaces and refuses a save that would loosen them; before, a bare save removed both without a word and the next hand started unsandboxed.
+- Team box: `sandbox port add` refuses the ports the app itself listens on and ports under 1024, and a port Docker rejects is no longer kept in the box's settings, where it made every later start fail.
 
 ## 5.285.0 — 2026-12-24
 
