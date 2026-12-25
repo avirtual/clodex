@@ -332,9 +332,10 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOve
     findProjectRoot: (cwd) => (cwd && cwd.startsWith(repo.dir) ? repo.dir : null),
     ...extraDeps,
   };
-  if (bootTeams) {
-    deps.listTeams = () => ['team'];
-    deps.loadManifest = (n) => { if (n !== 'team') throw new Error(`no team ${n}`); return team; };
+  const manifests = bootTeams ? { team } : null;
+  if (manifests) {
+    deps.listTeams = () => Object.keys(manifests);
+    deps.loadManifest = (n) => { if (!manifests[n]) throw new Error(`no team ${n}`); return manifests[n]; };
   }
   const SessionManager = createSessionManager(deps);
   const m = new SessionManager();
@@ -383,7 +384,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOve
 
   const f = {
     pre,
-    m, team, home, tstore, persistence, injected, gated, tags, broadcasts, created, seat, logs, deps,
+    m, team, home, tstore, persistence, injected, gated, tags, broadcasts, created, seat, logs, deps, manifests,
     reminders,
     one: (id = 't1') => tstore.load(team.root).find((t) => t.id === id),
     esc: () => gated.filter((g) => /ESCALATED/.test(g.body)),
@@ -682,6 +683,7 @@ Object.assign(SUITE_STUBS, {
   oldRed: redStub(['old one', 'old two']), oldOne: redStub(['old one']), oldAndNew: redStub(['old one', 'new one']), oldAndOther: redStub(['old one', 'flaky']), oldAndFlake: redStub(['old two', 'old one', 'flicker']),
   many: redStub(manyNames(205)), manyFew: redStub(['old 204']), manyFirst: redStub(['old 3']), many199: redStub(manyNames(199)),
   namesItsPath: 'console.log(`\\u2716 ${process.cwd()}/a.test.js (1.15ms)`);\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  boxPath: 'console.log("\\u2716 /job/tree/a.test.js (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
   uncounted: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 3 pass, 2 fail, 5 tests");\nprocess.exit(1);\n',
   escaped: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("ESCAPES: 1 (new.test.js)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
   cutOff: 'console.log("x".repeat(70000));\nconsole.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exitCode = 1;\n',

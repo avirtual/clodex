@@ -30,6 +30,7 @@ const STAT_ARGS = Object.freeze(['diff', '--stat']);
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const NO_SOURCE = Symbol('no source');
 const retrieve = require('./operator-assistant-retrieve.js');
+const { safeGitArgsFor } = require('./git-safe');
 const { terms } = require('./hint-retrieve.js');
 const { unwrapInjected, RUNTIME_RE } = require('./transcript-records');
 
@@ -694,12 +695,23 @@ function createLocalPorts({
     return outputOf(tail.messages, limit, after, times, speakers);
   }
 
-  function git(cwd, args) {
-    return new Promise((resolve) => {
-      execFile('git', [...args], { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout) => {
-        resolve(err ? null : String(stdout));
-      });
+  async function safeGit(cwd, args, timeout) {
+    let failed = null;
+    const run = (file, argv, opts, cb) => execFile(file, argv, { ...opts, timeout }, (err, stdout, stderr) => {
+      if (err && (err.code !== 1 || err.killed)) failed = err;
+      cb(err, stdout, stderr);
     });
+    try {
+      const argv = await safeGitArgsFor(cwd, args, { run });
+      return await new Promise((resolve) => {
+        execFile('git', argv, { cwd, timeout, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => resolve({ err, stdout, stderr }));
+      });
+    } catch (e) { return { err: failed || e }; }
+  }
+
+  async function git(cwd, args) {
+    const { err, stdout } = await safeGit(cwd, args, GIT_TIMEOUT_MS);
+    return err ? null : String(stdout);
   }
 
   function checkoutOf(team) {
@@ -707,20 +719,15 @@ function createLocalPorts({
     return m && typeof m.root === 'string' && m.root ? m.root : null;
   }
 
-  function releaseGit(root, args) {
-    return new Promise((resolve) => {
-      if (typeof execFile !== 'function') { resolve({ why: RELEASE_WHY.runner }); return; }
-      try {
-        execFile('git', [...args], { cwd: root, timeout: RELEASE_GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
-          if (!err) { resolve({ out: String(stdout).trim() }); return; }
-          const said = `${err.message || ''} ${stderr || ''}`;
-          if (err.killed || err.signal) resolve({ why: RELEASE_WHY.timeout });
-          else if (err.code === 'ENOENT' || /not a git repository/i.test(said)) resolve({ why: RELEASE_WHY.checkout });
-          else if (/no names found|cannot describe/i.test(said)) resolve({ why: RELEASE_WHY.noTag });
-          else resolve({ why: RELEASE_WHY.failed });
-        });
-      } catch { resolve({ why: RELEASE_WHY.failed }); }
-    });
+  async function releaseGit(root, args) {
+    if (typeof execFile !== 'function') return { why: RELEASE_WHY.runner };
+    const { err, stdout, stderr } = await safeGit(root, args, RELEASE_GIT_TIMEOUT_MS);
+    if (!err) return { out: String(stdout).trim() };
+    const said = `${err.message || ''} ${stderr || ''}`;
+    if (err.killed || err.signal) return { why: RELEASE_WHY.timeout };
+    if (err.code === 'ENOENT' || /not a git repository|cannot change to/i.test(said)) return { why: RELEASE_WHY.checkout };
+    if (/no names found|cannot describe/i.test(said)) return { why: RELEASE_WHY.noTag };
+    return { why: RELEASE_WHY.failed };
   }
 
   async function releasedIn(root, sha) {

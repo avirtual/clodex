@@ -65,7 +65,7 @@ test('the peer client reads teams, a board and a ticket, and every failure is a 
     if (mode === 'shape') { res.writeHead(200); return res.end('{"ok":true,"teams":{}}'); }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (req.url === '/api/teams') return res.end(JSON.stringify({ ok: true, teams: [{ name: 'alpha' }] }));
-    if (req.url === '/api/tickets?team=alpha&state=all') return res.end(JSON.stringify({ ok: true, tickets: [{ id: 't1', team: 'alpha', state: 'open' }] }));
+    if (req.url === '/api/tickets?team=alpha&state=all&view=board') return res.end(JSON.stringify({ ok: true, tickets: [{ id: 't1', team: 'alpha', state: 'open' }] }));
     if (req.url === '/api/tickets/t1?team=alpha') return res.end(JSON.stringify({ ok: true, ticket: { id: 't1', team: 'alpha', state: 'open' } }));
     res.writeHead(404);
     return res.end('{"ok":false}');

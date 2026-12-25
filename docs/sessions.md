@@ -210,8 +210,9 @@ that names one deliberately still wins for its seats, except `CLODEX_REMOTE_TOKE
 On a headless node those tokens and `CLAUDE_CODE_OAUTH_TOKEN` are not in `process.env` at all: `takeNodeSecrets`
 (node-secrets.js) removes them at start, and `withSeatLogin` adds the Claude login back for seats, terminal tabs
 and the voice engine. An exec command, a suite run, a plugin or git no longer sees it.
-With no scope vars set anywhere the merge reduces to exactly `{ ...base,
-TERM }`. GUI: Preferences ▸
+With no scope vars set anywhere the merge reduces to `{ ...base, TERM }`
+plus what Clodex always sets (`CLODEX_HOME`, `FORCE_HYPERLINK`, a UTF-8 charset
+fill). GUI: Preferences ▸
 Environment variables (global/workspace editor) + a per-session section in the
 New Session dialog; over the wire, `clodexctl create session --env KEY=VALUE`. The
 per-session env is also EDITABLE after create via the Edit Session dialog's
@@ -404,7 +405,13 @@ with `/` or `~/`; anything else is dropped.
   `env-override.env` and each box's `sandbox*/auth.env`, `sandbox*/box.env` and
   `sandbox*/tokens/*` are read-denied as well,
   with the writers' temp copies: `.ui-settings.json*`, `.env-scopes.json*`,
-  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`. So is
+  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`.
+  So are a node's token folders (`<userData>/tokens` and
+  `~/.config/clodex/tokens`), its service drop-in folder
+  `~/.config/systemd/user/clodex.service.d`, `/run/clodex-tokens`, and the temp
+  copies `sandbox*/auth.env.tmp` and `<data>/teams/*/.sandbox.json.tmp.*`; a
+  token file at a `*_TOKEN_FILE` path you choose yourself is covered only when
+  the template lists it. So is
   the message store there, `dm-store.sqlite` with its `-wal`, `-shm` and
   `-journal` files; a seat reads its own dms with `[agent:dms with …]`.
 - **A narrow write deny.** Writes are otherwise open (`allowWrite: ["/"]`; the
@@ -875,7 +882,7 @@ when the record was rewritten, the origin when the move never got that far.
 
 **Move to a peer** (`manager.moveToPeer(name, peerId, {farCwd})`, IPC
 `session:move-to-peer`) ships the SAME seat to another box. It refuses everything
-local Move refuses plus a codex or bash seat, a seat with no `sessionId`, an
+local Move refuses plus any seat that is not Claude, a seat with no `sessionId`, an
 unknown or un-upgraded peer, a peer whose hello lacks the `import` cap, and a
 missing transcript — all before the pty is touched. The transcript is composed as
 `<claude projects>/<slug of the seat's cwd>/<sessionId>.jsonl`, which is what the
@@ -929,8 +936,8 @@ is repaired.
 The UI half: right-click an agent row ▸ **Move to Peer…**, whose submenu lists
 the peers that are online, carry the `import` cap and are not behind on version —
 no eligible peer leaves the item present but disabled, so the feature is
-discoverable from a box that cannot yet use it. Codex rows do not get the item at
-all (the manager refuses them). Picking a peer opens the peer session dialog in
+discoverable from a box that cannot yet use it. Only Claude rows get the item
+(the manager refuses the others). Picking a peer opens the peer session dialog in
 MOVE mode: the name is locked to the travelling seat, the type row is hidden, the
 far cwd is prefilled and is the one editable field, and a note says what does not
 travel — transcript, memory, messages and reminders do; exec grants and
@@ -1005,7 +1012,10 @@ Restore (`app:restore-sessions`) has four branches: an entry with `archivedAt`
 comes back `{archived:true}` and is **never spawned** (rendered as a dimmed
 archived row); a non-live entry with `exitedAt` comes back `{exited:true}`, also
 never spawned; already-running sessions flush their `pendingOutput` as replay
-(no respawn); cold entries spawn with `--resume`. A cold entry that another
+(no respawn); cold entries spawn with `--resume`. A cold entry with no `type`
+(a ticket seat's record while its worktree is still being made) is not started
+and gets no row; its record is kept, and a later pass restores it once the type
+is set. A cold entry that another
 path starts while the restore is reaching it (live or in `_creating` after the
 resume bake, or when `create()` throws) comes back as the already-running row
 with one info line, never `{failed:true}`; the loop waits out `_creating`

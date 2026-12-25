@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { registerIpcHandlers } = require('../ipc-handlers');
+const { vetFileIntent } = require('../file-touch');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 function fixture(t) {
@@ -100,5 +101,42 @@ for (const [label, value] of [['an empty string', ''], ['undefined', undefined]]
     assert.deepStrictEqual(res, { ok: false, revealed: false, reason: 'no path' });
     assert.deepStrictEqual(f.opened, []);
     assert.deepStrictEqual(f.revealed, []);
+  });
+}
+
+for (const ext of [
+  'app',
+  'command',
+  'tool',
+  'terminal',
+  'workflow',
+  'action',
+  'scpt',
+  'scptd',
+  'applescript',
+  'jar',
+  'pkg',
+  'mpkg',
+  'dmg',
+  'osax',
+  'service',
+  'sh',
+  'zsh',
+  'bash',
+  'py',
+  'rb',
+  'pl',
+  'url',
+  'webloc',
+  'fileloc',
+  'inetloc',
+]) {
+  test(`a .${ext} file is refused by the click and by [agent:file open]`, async (t) => {
+    const f = fixture(t);
+    const p = f.write(`x.${ext}`);
+    assert.deepStrictEqual(await f.open(p), { ok: false, revealed: true, reason: `a .${ext} launcher` });
+    assert.deepStrictEqual(f.opened, []);
+    const vet = vetFileIntent({ sub: 'open', rawPath: p, cwd: f.dir, resolve: path.resolve, extname: path.extname, realpath: fs.realpathSync, stat: fs.statSync });
+    assert.deepStrictEqual(vet, { ok: false, error: `refusing to open a .${ext} (launchable file type) — use [agent:file view] instead` });
   });
 }

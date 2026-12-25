@@ -82,6 +82,7 @@ const streamed = (events) => (res) => {
 const ORDINARY_ROW = {
   cost: 0.021, requests: 1, turns: 1, refusals: 0,
   inputTokens: 1000, outputTokens: 500, cacheReadTokens: 2000, cacheWriteTokens: 400,
+  unpricedRequests: 0,
 };
 
 test('an ordinary streamed reply saves the same row as before', async (t) => {

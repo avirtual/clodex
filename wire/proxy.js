@@ -722,6 +722,7 @@ class WireProxy extends EventEmitter {
       : null;
     let text = '';
     let truncated = false;
+    let newBlock = false;
     // Its own accumulator, never appended to `text`. `text` is what reaches the
     // intent scanner (session-manager.js), so folding thinking in would let an
     // agent REASONING about `[agent:dm ...]` fire it for real. Same cap: a
@@ -743,6 +744,7 @@ class WireProxy extends EventEmitter {
         if (ftools) ftools.onEvent(event, data);
         if (mainUses) mainUses.onEvent(event, data);
         const d = extract(event, data);
+        if (event === 'content_block_start') newBlock = true;
         if (d && d.s) {
           if (d.kind === 'thinking') {
             if (!thinkingTruncated) {
@@ -750,8 +752,10 @@ class WireProxy extends EventEmitter {
               else thinking += d.s;
             }
           } else if (!truncated) {
-            if (text.length + d.s.length > TURN_TEXT_CAP) truncated = true;
-            else text += d.s;
+            const s = newBlock && text && !text.endsWith('\n') ? `\n${d.s}` : d.s;
+            newBlock = false;
+            if (text.length + s.length > TURN_TEXT_CAP) truncated = true;
+            else text += s;
           }
         }
       } catch (e) { fail(e); }

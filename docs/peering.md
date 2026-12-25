@@ -96,7 +96,7 @@ disk is the source of truth — SSE signals "changed", clients refetch.
 
 Endpoints: phone page (`/`), `GET /api/sessions|events`
 (global SSE), `GET /api/resources` (the node's resource/verb document —
-`{ok, version, resources}`, now `version: 5`, filtered to what this node's
+`{ok, version, resources}`, now `version: 9`, filtered to what this node's
 injected callbacks actually serve; advertised as the `resources` cap, which is
 unconditional),
 `GET /api/sessions/:name` (one session, `{ok, session}`; 404 unknown or dead; every
@@ -114,7 +114,7 @@ get is the manifest plus live `activity`), `GET /api/sessions/:name/describe`
 `turnsError`, which a peer on an earlier release ignores), `GET /api/tickets` +
 `/api/tickets/:id` (every team's board, each row tagged with its `team`;
 `?team=NAME` and `?state=open|done|cancelled|all` narrow it, default `all`, any
-other state is a 400 — a ticket id is unique per team, so a bare id that exists
+other state is a 400; `&view=board` answers the board cut of the op protocol — open rows, the newest closed ones, `total` and `truncated`, bounded by bytes (remote.js `boardAnswer`) — a ticket id is unique per team, so a bare id that exists
 on two boards answers 400 `{error:'ambiguous ticket id', candidates}` and
 `?team=` picks one), `GET /api/sandboxes` + `/api/sandboxes/:id` (this node's
 containers — the list is `{id, label}`, the single get adds `state`, `ref`,
@@ -214,7 +214,7 @@ over the wire: read editable args + the box's dialog catalogs, apply an edited
 patch with kill+respawn on `restart:true`) and `GET /api/sessions/:name/skills` +
 `PATCH /api/sessions/:name/skills` (Edit Skills over the wire: read the box's skill
 catalog, persist the disabled/inject sets — a separate `POST /api/sessions/:name/restart`
-applies) — all four under the `args` cap, shipped together — and `POST /api/dm` (optional `ref`, echoed in the response, deduped 10 min per origin+from; a malformed one is a 400; optional `task` envelope `{kind:'done', id:'tN'}` closes that ticket on the board and is answered in the response's `task.reply`, anything else is a 400) +
+applies) — all four under the `args` cap, shipped together — and `POST /api/dm` (optional `ref`, echoed in the response, deduped 10 min per origin+from; a malformed one is a 400; optional `task` envelope `{kind:'done', id:'tN'}` closes that ticket on the board and is answered in the response's `task.reply`, anything else is a 400; a delivery that fails is a 404) +
 `/api/dm/claim` (federation, `dm` cap; a claimed record carries `ref` and `task` when the enqueued one did) and `POST /api/peer/roster` (hub-relay
 federation, `relay` cap — the hub pushes this spoke the roster of agents on its
 OTHER relay-enabled peers; see messaging.md §4a) and the operator inbox —
@@ -832,7 +832,7 @@ is stamped as `identity.box.custom: { fingerprint, label }` and is an input of
 the box `envKey` only when the list is non-empty. The raw list is copied onto
 the runner's own job record at admission (`jobFrom`), and the box starts with
 that copy, so a job queued before a change runs as it was admitted. Nothing
-raw leaves the node: the offer carries `custom` beside `own` (like `slots`),
+raw leaves the node: the offer carries `custom` beside `own` (like `slots`; the offer a node announces to a peer it dials carries no `custom`),
 `get offers` shows it in CUSTOM (the label, or `yes`), the ledger row's
 `remoteEnv` carries `custom`, and a verify decided on such a box adds "on an
 owner-customised box (<label or fingerprint>)" to its notice. A box that
@@ -909,7 +909,7 @@ only when not 90; Preferences ▸ Test runner ▸ Long lane limit;
 slots, exclusive and box-options setters keep it. With the ceiling at 0 a lane
 job is 400 `lanes off`. The runner advertises the ceiling as
 `lanes: { maxMs }` in `GET /api/suite/info` and beside `slots` in its box
-offer (2d), both absent at 0; a home must not send a lane to a runner that
+offer (2d; not in the one it announces to a peer it dials), both absent at 0; a home must not send a lane to a runner that
 does not advertise it. A lane job whose `timeoutMs` is above 36 minutes is
 *extended*: a home (the job's `origin`, cut to 64 characters, or `local`) may
 have one extended job live (awaiting pack, queued, building or running) at a
@@ -1217,9 +1217,11 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   TTL). `route` is an opaque handle, `provenance` is `announce` (a dialer's
   POST) or `hello` (a peer this node dials). Two routes to one installation
   stay two rows; box counts are never summed.
-- **Not an access boundary.** The per-peer list decides who is shown the
-  offer. A dialer's `origin` and `from` are self-asserted, so the list is a
-  display filter, not authorisation. Both routes ride the operator token; a
+- **Not an access boundary for a node that dials in.** The per-peer list decides
+  who is shown the offer. A dialer's `origin` and `from` are self-asserted, so
+  for a dialer the list is a display filter, not authorisation. Under scope
+  `run` the same list is a grant for the peers this node dials, matched by row
+  label (**Run scope**, below). Both routes ride the operator token; a
   suite-scoped token gets the scoped 403 on both and its hello never carries
   `offers`.
 - **Run scope.** `runGrant(offer, peerName, now)` (box-offer.js) answers
@@ -1228,8 +1230,8 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   open (`scheduleOpen`). A closed schedule keeps `serve`, so jobs that already
   exist are still serviced; disabling the offer or unticking the peer clears
   both. A stored `discovery` record loads as `discovery` and grants nothing.
-  Nothing calls `runGrant` yet; suite-runner.js, suite-client.js and remote.js's
-  suite routes never read the offer.
+  peer-wiring.js's suite claimer calls it (§3, "Suite claims"); suite-runner.js,
+  suite-client.js and remote.js's suite routes never read the offer.
 - **Setting the offer.** Preferences ▸ Test boxes ▸ Offer test boxes (both hosts, `enableTestBoxes`): on/off,
   availability `always` or `schedule` with up to 8 windows, and a
   checklist of names: this node's configured peers by label, then the nodes
@@ -1282,7 +1284,7 @@ The pull wire runs the §2c requests in reverse: the lead queues each one as a
 *call* on `suite-desk.js`, a runner that dials the lead claims it, runs it
 locally and posts the answer back. engine.js builds one desk and remote-wiring
 injects it as `suiteDesk`; with it, the non-scoped hello carries the cap
-`suite-pull`. Nothing queues calls yet: team routing comes in a later slice.
+`suite-pull`. The team runner queues calls on it for a node that has only dialed in.
 The runner's side is the claimer (§3, "Suite claims").
 
 - `desk.conn(origin)` offers `suiteAsk(method, path, payload, timeout)` and
@@ -1343,7 +1345,7 @@ answer 501.
 - SSE `suite-mail` `{origin}` on `/api/events` (`notifySuiteMail`) rings when a
   call is queued. It is a doorbell only, separate from `dm-mail`.
 
-**Reads for the Assistant.** `PeerConnection.teams(cb)`, `tickets({team, state}, cb)`, `ticket({team, id}, cb)`, `teamGet(name, cb)` and `transcript(name, {limit}, cb)` wrap `GET /api/teams`, `/api/tickets?team=&state=`, `/api/tickets/:id?team=`, `/api/teams/:name` and `/api/sessions/:name/transcript` through `readJson`, which answers `{ok: true, value}` or `{ok: false, code, error}` with `code` one of `offline` (not connected; no request is made), `timeout`, `unreachable`, `malformed` (a body that is not JSON, not `ok`, or lacks the field), `refused` (401/403), `not found` (404) or `http` (any other non-2xx). A failure is never an empty list. `PeerManager.get(id)` is the lookup by peer row id.
+**Reads for the Assistant.** `PeerConnection.teams(cb)`, `tickets({team, state}, cb)`, `ticket({team, id}, cb)`, `teamGet(name, cb)` and `transcript(name, {limit}, cb)` wrap `GET /api/teams`, `/api/tickets?team=&state=&view=board`, `/api/tickets/:id?team=`, `/api/teams/:name` and `/api/sessions/:name/transcript` through `readJson`, which answers `{ok: true, value}` or `{ok: false, code, error}` with `code` one of `offline` (not connected; no request is made), `timeout`, `unreachable`, `malformed` (a body that is not JSON, not `ok`, or lacks the field), `refused` (401/403), `not found` (404) or `http` (any other non-2xx). A failure is never an empty list. `PeerManager.get(id)` is the lookup by peer row id.
 
 ## 4. Settings reconciliation (peer-wiring.js)
 
@@ -1509,6 +1511,9 @@ anything else leaves it running.
   claims every ~15 s, so the loss is bounded to that window. A record the
   claim would drop is refused at enqueue, so its sender is told, and every
   skipped file is logged on the box with its reason.
-- A box offer is discovery only and its per-peer list is a display filter, not
-  an access boundary (a dialer's name is self-asserted). Suite code never reads
-  `boxOffer` or the offers directory (`test/remote-offers.test.js`).
+- A box offer with scope `discovery` grants nothing, and its per-peer list only
+  filters who is told of it (a dialer's name is self-asserted). With scope `run`
+  the list is an access grant: this machine claims and runs the test jobs of each
+  peer it dials whose row label is on it (§2d "Setting the offer", §3 "Suite
+  claims"). The suite modules never read `boxOffer` or the offers directory
+  (`test/remote-offers.test.js`).

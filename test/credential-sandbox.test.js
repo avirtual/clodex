@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createCliHooks } = require('../cli-hooks');
-const { buildCredentialSandbox } = require('../credential-sandbox');
+const { buildCredentialSandbox, seatTmpDir } = require('../credential-sandbox');
 const { DM_STORE_FILE } = require('../dm-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
@@ -67,11 +67,12 @@ function expectedFilesystem(R, ud) {
     `${R}/cli/contexts.json`, `${R}/teams/*/sandbox.json`, `${R}/boxes`, '/h/.clodex/cli/contexts.json',
     `${R}/run/*/mcp.json`, `${R}/sessions/*/run/mcp.json`, `${R}/peer-outbox/outbox-key`, `${R}/run/.agent-sock.cred`,
     `${R}/sessions/*/seat.json`, `${R}/sessions/*/.seat.json.tmp.*`, `${R}/sessions/*/client-token`, `${R}/accounts/*/.credentials.json`,
-    `${R}/accounts/*/settings.json`, `${R}/accounts/*/settings.json.tmp`, `${R}/monitors/*/*.cred`, `${R}/sessions/*/monitors/*.cred`,
+    `${R}/accounts/*/settings.json`, `${R}/accounts/*/settings.json.tmp`, `${R}/monitors/*/*.cred`, `${R}/sessions/*/monitors/*.cred`, `${R}/teams/*/.sandbox.json.tmp.*`,
     '/h/.claude/.credentials.json', '/h/.claude.json', '/h/.clodent/settings.json',
+    '/h/.config/clodex/tokens', '/h/.config/systemd/user/clodex.service.d', '/run/clodex-tokens',
     ...(ud ? ['/ud/remote.env', '/ud/ui-settings.json*', '/ud/env-scopes.json*', '/ud/sessions.json*', '/ud/wire-hold-entries.json', '/ud/env-override.env',
       '/ud/.ui-settings.json*', '/ud/.env-scopes.json*', '/ud/.sessions.json*', '/ud/.wire-hold-entries.json.tmp.*', '/ud/remote.env.tmp',
-      '/ud/dm-store.sqlite', '/ud/dm-store.sqlite-wal', '/ud/dm-store.sqlite-shm', '/ud/dm-store.sqlite-journal', '/ud/sandbox*/auth.env', '/ud/sandbox*/box.env', '/ud/sandbox*/tokens/*'] : []),
+      '/ud/dm-store.sqlite', '/ud/dm-store.sqlite-wal', '/ud/dm-store.sqlite-shm', '/ud/dm-store.sqlite-journal', '/ud/sandbox*/auth.env', '/ud/sandbox*/auth.env.tmp', '/ud/sandbox*/box.env', '/ud/sandbox*/tokens/*', '/ud/tokens'] : []),
   ];
   const denyWrite = [
     '~/.claude', '~/.claude.json', '~/.zshrc', '~/.zprofile', '~/.zshenv', '~/.zlogin', '~/.zlogout', '~/.bashrc', '~/.bash_profile', '~/.bash_login', '~/.profile',
@@ -106,10 +107,162 @@ test('buildCredentialSandbox: a userDataPath read-denies its token and secret st
     'Read(//ud/dm-store.sqlite-shm)', 'Edit(//ud/dm-store.sqlite-shm)',
     'Read(//ud/dm-store.sqlite-journal)', 'Edit(//ud/dm-store.sqlite-journal)',
     'Read(//ud/sandbox*/auth.env)', 'Edit(//ud/sandbox*/auth.env)',
+    'Read(//ud/sandbox*/auth.env.tmp)', 'Edit(//ud/sandbox*/auth.env.tmp)',
     'Read(//ud/sandbox*/box.env)', 'Edit(//ud/sandbox*/box.env)',
     'Read(//ud/sandbox*/tokens/*)', 'Edit(//ud/sandbox*/tokens/*)',
+    'Read(//ud/tokens/**)', 'Edit(//ud/tokens/**)',
     'Edit(//ud/**)',
   ]);
+});
+
+test('buildCredentialSandbox: the whole deny list for a source-install data dir holds the node token folders and the service drop-ins', () => {
+  const R = seededRoot();
+  const g = buildCredentialSandbox({ registryDir: R, list: [], home: '/h', userDataPath: '/h/.config/clodex' });
+  assert.deepStrictEqual(g.deny, [
+    `Read(/${R}/cli/contexts.json)`,
+    `Edit(/${R}/cli/contexts.json)`,
+    `Read(/${R}/teams/*/sandbox.json)`,
+    `Edit(/${R}/teams/*/sandbox.json)`,
+    `Read(/${R}/boxes/**)`,
+    `Edit(/${R}/boxes/**)`,
+    'Read(//h/.clodex/cli/contexts.json)',
+    'Edit(//h/.clodex/cli/contexts.json)',
+    `Read(/${R}/run/*/mcp.json)`,
+    `Edit(/${R}/run/*/mcp.json)`,
+    `Read(/${R}/sessions/*/run/mcp.json)`,
+    `Edit(/${R}/sessions/*/run/mcp.json)`,
+    `Read(/${R}/peer-outbox/outbox-key)`,
+    `Edit(/${R}/peer-outbox/outbox-key)`,
+    `Read(/${R}/run/.agent-sock.cred)`,
+    `Edit(/${R}/run/.agent-sock.cred)`,
+    `Read(/${R}/sessions/*/seat.json)`,
+    `Edit(/${R}/sessions/*/seat.json)`,
+    `Read(/${R}/sessions/*/.seat.json.tmp.*)`,
+    `Edit(/${R}/sessions/*/.seat.json.tmp.*)`,
+    `Read(/${R}/sessions/*/client-token)`,
+    `Edit(/${R}/sessions/*/client-token)`,
+    `Read(/${R}/accounts/*/.credentials.json)`,
+    `Edit(/${R}/accounts/*/.credentials.json)`,
+    `Read(/${R}/accounts/*/settings.json)`,
+    `Edit(/${R}/accounts/*/settings.json)`,
+    `Read(/${R}/accounts/*/settings.json.tmp)`,
+    `Edit(/${R}/accounts/*/settings.json.tmp)`,
+    `Read(/${R}/monitors/*/*.cred)`,
+    `Edit(/${R}/monitors/*/*.cred)`,
+    `Read(/${R}/sessions/*/monitors/*.cred)`,
+    `Edit(/${R}/sessions/*/monitors/*.cred)`,
+    `Read(/${R}/teams/*/.sandbox.json.tmp.*)`,
+    `Edit(/${R}/teams/*/.sandbox.json.tmp.*)`,
+    'Read(//h/.claude/.credentials.json)',
+    'Edit(//h/.claude/.credentials.json)',
+    'Read(//h/.claude.json)',
+    'Edit(//h/.claude.json)',
+    'Read(//h/.clodent/settings.json)',
+    'Edit(//h/.clodent/settings.json)',
+    'Read(//h/.config/clodex/tokens/**)',
+    'Edit(//h/.config/clodex/tokens/**)',
+    'Read(//h/.config/systemd/user/clodex.service.d/**)',
+    'Edit(//h/.config/systemd/user/clodex.service.d/**)',
+    'Read(//run/clodex-tokens/**)',
+    'Edit(//run/clodex-tokens/**)',
+    'Read(//h/.config/clodex/remote.env)',
+    'Edit(//h/.config/clodex/remote.env)',
+    'Read(//h/.config/clodex/ui-settings.json*)',
+    'Edit(//h/.config/clodex/ui-settings.json*)',
+    'Read(//h/.config/clodex/env-scopes.json*)',
+    'Edit(//h/.config/clodex/env-scopes.json*)',
+    'Read(//h/.config/clodex/sessions.json*)',
+    'Edit(//h/.config/clodex/sessions.json*)',
+    'Read(//h/.config/clodex/wire-hold-entries.json)',
+    'Edit(//h/.config/clodex/wire-hold-entries.json)',
+    'Read(//h/.config/clodex/env-override.env)',
+    'Edit(//h/.config/clodex/env-override.env)',
+    'Read(//h/.config/clodex/.ui-settings.json*)',
+    'Edit(//h/.config/clodex/.ui-settings.json*)',
+    'Read(//h/.config/clodex/.env-scopes.json*)',
+    'Edit(//h/.config/clodex/.env-scopes.json*)',
+    'Read(//h/.config/clodex/.sessions.json*)',
+    'Edit(//h/.config/clodex/.sessions.json*)',
+    'Read(//h/.config/clodex/.wire-hold-entries.json.tmp.*)',
+    'Edit(//h/.config/clodex/.wire-hold-entries.json.tmp.*)',
+    'Read(//h/.config/clodex/remote.env.tmp)',
+    'Edit(//h/.config/clodex/remote.env.tmp)',
+    'Read(//h/.config/clodex/dm-store.sqlite)',
+    'Edit(//h/.config/clodex/dm-store.sqlite)',
+    'Read(//h/.config/clodex/dm-store.sqlite-wal)',
+    'Edit(//h/.config/clodex/dm-store.sqlite-wal)',
+    'Read(//h/.config/clodex/dm-store.sqlite-shm)',
+    'Edit(//h/.config/clodex/dm-store.sqlite-shm)',
+    'Read(//h/.config/clodex/dm-store.sqlite-journal)',
+    'Edit(//h/.config/clodex/dm-store.sqlite-journal)',
+    'Read(//h/.config/clodex/sandbox*/auth.env)',
+    'Edit(//h/.config/clodex/sandbox*/auth.env)',
+    'Read(//h/.config/clodex/sandbox*/auth.env.tmp)',
+    'Edit(//h/.config/clodex/sandbox*/auth.env.tmp)',
+    'Read(//h/.config/clodex/sandbox*/box.env)',
+    'Edit(//h/.config/clodex/sandbox*/box.env)',
+    'Read(//h/.config/clodex/sandbox*/tokens/*)',
+    'Edit(//h/.config/clodex/sandbox*/tokens/*)',
+    'Edit(~/.claude)',
+    'Edit(~/.claude/**)',
+    'Edit(~/.claude.json)',
+    'Edit(~/.claude.json/**)',
+    'Edit(~/.zshrc)',
+    'Edit(~/.zshrc/**)',
+    'Edit(~/.zprofile)',
+    'Edit(~/.zprofile/**)',
+    'Edit(~/.zshenv)',
+    'Edit(~/.zshenv/**)',
+    'Edit(~/.zlogin)',
+    'Edit(~/.zlogin/**)',
+    'Edit(~/.zlogout)',
+    'Edit(~/.zlogout/**)',
+    'Edit(~/.bashrc)',
+    'Edit(~/.bashrc/**)',
+    'Edit(~/.bash_profile)',
+    'Edit(~/.bash_profile/**)',
+    'Edit(~/.bash_login)',
+    'Edit(~/.bash_login/**)',
+    'Edit(~/.profile)',
+    'Edit(~/.profile/**)',
+    'Edit(~/.gitconfig)',
+    'Edit(~/.gitconfig/**)',
+    'Edit(~/.config/git)',
+    'Edit(~/.config/git/**)',
+    'Edit(~/.config/fish)',
+    'Edit(~/.config/fish/**)',
+    'Edit(~/.codex)',
+    'Edit(~/.codex/**)',
+    'Edit(~/.clodent)',
+    'Edit(~/.clodent/**)',
+    'Edit(~/Library/LaunchAgents)',
+    'Edit(~/Library/LaunchAgents/**)',
+    'Edit(~/.ssh)',
+    'Edit(~/.ssh/**)',
+    `Edit(/${R}/cli/**)`,
+    `Edit(/${R}/run/**)`,
+    `Edit(/${R}/sessions/**)`,
+    `Edit(/${R}/teams/**)`,
+    `Edit(/${R}/plugins)`,
+    `Edit(/${R}/plugins/**)`,
+    `Edit(/${R}/operator-clients.json)`,
+    'Edit(//Applications/Clodex.app/**)',
+    'Edit(//h/.config/clodex/**)',
+  ]);
+});
+
+test('buildCredentialSandbox: files under the token folders and the drop-in folder are read-denied, a seat\'s temp folder and worktree are not', () => {
+  const R = seededRoot();
+  const g = buildCredentialSandbox({ registryDir: R, list: [], home: '/h', userDataPath: '/ud', cwd: '/h/work/wt' });
+  const covered = (p) => g.sandbox.filesystem.denyRead.filter((d) => p === d || p.startsWith(`${d}/`));
+  for (const [file, by] of [
+    ['/ud/tokens/claude-token', '/ud/tokens'],
+    ['/h/.config/clodex/tokens/remote-token', '/h/.config/clodex/tokens'],
+    ['/h/.config/systemd/user/clodex.service.d/claude-token.conf', '/h/.config/systemd/user/clodex.service.d'],
+    ['/run/clodex-tokens/web-token', '/run/clodex-tokens'],
+  ]) assert.deepStrictEqual(covered(file), [by], file);
+  const tmp = seatTmpDir({ root: R, name: 's', uid: 501 });
+  for (const p of [`${tmp}/scratch`, '/h/work/wt/index.js']) assert.deepStrictEqual(covered(p), [], p);
 });
 
 test('buildCredentialSandbox: without a userDataPath only the userData entries are left out, the plugin and client-grants denies stay', () => {
@@ -118,7 +271,7 @@ test('buildCredentialSandbox: without a userDataPath only the userData entries a
   const want = expectedFilesystem(R, false);
   assert.deepStrictEqual(g.sandbox.filesystem, want.filesystem);
   assert.deepStrictEqual(g.sandbox.credentials, { files: want.files });
-  assert.strictEqual(g.deny.length, 82);
+  assert.strictEqual(g.deny.length, 90);
 });
 
 test('buildCredentialSandbox: a userData dir holding the registry keeps its file denies but drops the whole-dir write deny', () => {
