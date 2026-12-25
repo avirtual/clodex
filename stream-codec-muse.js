@@ -53,7 +53,8 @@ function requirementKey(requirementId) {
 }
 
 function oneLine(raw, max) {
-  return String(raw).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const flat = String(raw).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return Array.from(flat).slice(0, max).join('');
 }
 
 function failureOf(error) {
@@ -168,7 +169,7 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
         if (!sessionId) return { kind: 'other' };
         if (!params.turnId || params.turnId === turnId) turnId = null;
         const failure = params.terminal === 'failed' ? failureOf(params.error) : null;
-        return { kind: 'result', durationMs: null, costUsd: null, isError: params.terminal === 'failed', ...failure };
+        return { kind: 'result', durationMs: null, costUsd: null, isError: params.terminal === 'failed', ...failure, ...(params.terminal === 'completed' && !params.error ? { numTurns: 1 } : null) };
       }
       case 'item/completed': {
         const item = params.item || {};

@@ -16,15 +16,24 @@ const ERROR_TEXT_MAX = 300;
 const METHOD_NAME_MAX = 100;
 
 function oneLine(raw, max) {
-  return String(raw).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const flat = String(raw).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return Array.from(flat).slice(0, max).join('');
 }
 
 function unsupportedReply(obj) {
   return { id: obj.id, error: { code: -32601, message: `this client does not support the server request ${oneLine(obj.method, METHOD_NAME_MAX)}` } };
 }
 
+function reasonOf(message) {
+  try {
+    const inner = JSON.parse(message).error.message;
+    if (typeof inner === 'string') return inner;
+  } catch {}
+  return message;
+}
+
 function failureOf(error) {
-  const message = error && typeof error.message === 'string' ? error.message : '';
+  const message = error && typeof error.message === 'string' ? reasonOf(error.message) : '';
   return { errorText: oneLine(message, ERROR_TEXT_MAX) || 'turn failed', apiError: true };
 }
 
@@ -183,7 +192,7 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
         const status = params.turn ? params.turn.status : null;
         turnId = null;
         const failure = status === 'failed' ? failureOf(params.turn.error) : null;
-        return { kind: 'result', durationMs: null, costUsd: null, isError: status === 'failed', ...failure };
+        return { kind: 'result', durationMs: null, costUsd: null, isError: status === 'failed', ...failure, ...(status === 'completed' && !params.turn.error ? { numTurns: 1 } : null) };
       }
       case 'item/completed': {
         const item = params.item || {};

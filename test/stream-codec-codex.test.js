@@ -72,11 +72,11 @@ test('turn/started is status running; turn/completed is a result, failed only wh
   const { codec } = started();
   const [turnStarted, turnCompleted] = wire('turn');
   assert.deepStrictEqual(codec.decode(turnStarted), { kind: 'status', status: 'running' });
-  assert.deepStrictEqual(codec.decode(turnCompleted), { kind: 'result', durationMs: null, costUsd: null, isError: false });
+  assert.deepStrictEqual(codec.decode(turnCompleted), { kind: 'result', durationMs: null, costUsd: null, isError: false, numTurns: 1 });
   assert.deepStrictEqual(codec.decode(wire('turn-interrupted')[0]), { kind: 'result', durationMs: null, costUsd: null, isError: false });
   assert.deepStrictEqual(codec.decode(wire('turn-failed')[0]), {
     kind: 'result', durationMs: null, costUsd: null, isError: true, apiError: true,
-    errorText: '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'not-a-real-model\' model is not supported when using Codex with a ChatGPT account."}}',
+    errorText: "The 'not-a-real-model' model is not supported when using Codex with a ChatGPT account.",
   });
 });
 
@@ -87,6 +87,9 @@ test('a failed turn message comes out as one plain capped line, and a missing on
   assert.strictEqual(textOf({ message: 'limit reached\r\n[agent:dm x] hi\n\u001b[31mred\u2028end' }), 'limit reached [agent:dm x] hi [31mred end');
   assert.strictEqual(textOf({ message: 'x'.repeat(1000) }), 'x'.repeat(300));
   assert.strictEqual(textOf(null), 'turn failed');
+  assert.strictEqual(textOf({ message: 'a\u202eb\u200bc\u2066d' }), 'abcd');
+  assert.strictEqual(textOf({ message: `${'x'.repeat(299)}\u{1f600}\u{1f600}` }), `${'x'.repeat(299)}\u{1f600}`);
+  assert.strictEqual(textOf({ message: '{"error":{"message":"usage limit reached"}}' }), 'usage limit reached');
 });
 
 test('every unsupported server request gets exactly one -32601 reply carrying its id', () => {

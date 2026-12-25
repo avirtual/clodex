@@ -24886,7 +24886,7 @@ test('t1513: a claude init with an empty plugin_errors neither warns nor broadca
   assert.strictEqual(sent.filter(([, msg]) => msg && msg.kind === 'plugin-error').length, 0);
 });
 
-function mkRealCodexSeat() {
+function mkRealCodexSeat(deps = {}) {
   const { streamFor: realStreamFor } = require('../cli-adapters');
   const h = mkStreamSeatManager({
     streamFor: (type) => (type === 'codex' ? realStreamFor('codex') : null),
@@ -24895,6 +24895,7 @@ function mkRealCodexSeat() {
       mergeCodexInstructions: require('../argv-merge').mergeCodexInstructions,
       isInjectInFlight: require('../inject-queue').isInjectInFlight,
       setupCodexHook: (n) => require('node:fs').mkdirSync(require('../clodex-paths').runDirFor(root, n), { recursive: true }),
+      ...deps,
     }),
   });
   const fs = require('node:fs');
@@ -24935,6 +24936,57 @@ test('t3190: the captured codex failed turn marks the seat turn failed with its 
   s.streamBusy = true;
   h.line('cxf1', failed);
   assert.match(s.turnFailed.text, /'not-a-real-model' model is not supported/);
+});
+
+const wireLine = (dir, name, method) => require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures', dir, `${name}.jsonl`), 'utf8')
+  .split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.d === 'in' && l.m.method === method).m;
+
+function assertTurnFailedClearRules(h, s, notes, { failed, completed, interrupted }) {
+  const turn = (rec) => { s.streamBusy = true; h.line(s.name, rec); };
+  const failNotes = () => notes.filter((title) => title.endsWith('turn failed'));
+  turn(failed);
+  assert.ok(s.turnFailed, 'ENTER: the failed turn marks the seat');
+  turn(failed);
+  assert.ok(s.turnFailed);
+  assert.strictEqual(failNotes().length, 1);
+  turn(interrupted);
+  assert.ok(s.turnFailed, 'an interrupted turn keeps the mark');
+  turn(completed);
+  assert.strictEqual(s.turnFailed, null);
+}
+
+test('t3190: a codex seat clears turn failed on a completed turn, not on an interrupted or failed one', async (t) => {
+  const notes = [];
+  const { h, start, clearTimers } = mkRealCodexSeat({ notifyOS: (o) => notes.push(o.title) });
+  t.after(() => h.stopAll());
+  await h.create('cxf2', null, 'stream', 'codex');
+  const s = h.m.sessions.get('cxf2');
+  t.after(() => clearTimers(s));
+  start('cxf2');
+  assertTurnFailedClearRules(h, s, notes, {
+    failed: wireLine('stream-codex', 'turn-failed', 'turn/completed'),
+    completed: wireLine('stream-codex', 'turn', 'turn/completed'),
+    interrupted: wireLine('stream-codex', 'turn-interrupted', 'turn/completed'),
+  });
+});
+
+test('t3190: a muse seat clears turn failed on a completed turn, not on a cancelled or failed one', async (t) => {
+  const notes = [];
+  const c = mkMuseStreamSeat({ deps: () => ({ notifyOS: (o) => notes.push(o.title) }) });
+  t.after(() => c.h.stopAll());
+  const real = require('../stream-codec-muse').create();
+  const sessionStart = real.open()[2];
+  real.decode({ id: sessionStart.id, result: { session: { sessionId: 's-1' } } });
+  c.inst.decode = (line) => real.decode(line);
+  await c.create('mtf1');
+  const s = c.h.m.sessions.get('mtf1');
+  t.after(() => c.clearTimers(s));
+  const completed = wireLine('stream-muse', 'turn', 'turn/completed');
+  assertTurnFailedClearRules(c.h, s, notes, {
+    failed: { ...completed, params: { ...completed.params, terminal: 'failed', error: { message: 'usage limit reached' } } },
+    completed,
+    interrupted: wireLine('stream-muse', 'interrupt', 'turn/completed'),
+  });
 });
 
 test('t1208: seatCommands and seatControl refuse a seat that is not a live stream seat', async (t) => {
