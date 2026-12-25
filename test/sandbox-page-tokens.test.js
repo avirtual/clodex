@@ -53,7 +53,7 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   const windows = [];
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
-    manager: {}, persistence: {}, uiSettings: store, surfaceOfSender: (e) => e.surface || 'desktop',
+    manager: { _broadcast() {} }, persistence: {}, uiSettings: store, surfaceOfSender: (e) => e.surface || 'desktop',
     terminalWriteOfSender: (e) => e.surface === 'web',
     getSandboxManager: () => mgr, getSandbox: (id) => {
       const b = mgr.get(id || 'sandbox');

@@ -14,7 +14,7 @@ const { servedBannerView } = require('./lib/served-banner');
 const { placeAboveAnchor } = require('./lib/popover-place');
 const { classifySender } = require('./lib/sender-class');
 const { farCwdGuess, localFromHome } = require('./lib/far-cwd-guess');
-const { sandboxRebuiltLine } = require('./lib/sandbox-view');
+const { sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast } = require('./lib/sandbox-view');
 const { peerOfferLine } = require('./lib/offer-view');
 
 function initPeersUi({
@@ -330,7 +330,9 @@ function initPeersUi({
       const header = document.createElement('div');
       header.className = 'peer-header peer-header-disabled';
       header.dataset.peerUi = '1';
+      const isBox = boxIds.has(id);
       header.innerHTML = `<span class="peer-dot"></span>` +
+        (isBox ? `<span class="peer-box-chip" data-tip="Managed sandbox" aria-label="Managed sandbox">&#9635;</span>` : '') +
         `<span class="peer-label">${esc(hostLabel)}</span>` +
         `<span class="peer-state">paused</span>` +
         `<span class="peer-actions">` +
@@ -339,6 +341,10 @@ function initPeersUi({
       header.querySelector('.peer-enable').addEventListener('click', (e) => {
         e.stopPropagation();
         enablePeer(id);
+      });
+      header.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        window.api.showPeerHeaderMenu({ id, label: hostLabel, paused: true, isBox });
       });
       sessionList.appendChild(header);
     }
@@ -356,6 +362,21 @@ function initPeersUi({
 
   function enablePeer(id) {
     window.api.peerSetDisabled(id, false).catch(() => {});
+  }
+
+  async function deleteBoxFromRow(id, label) {
+    if (!confirm(sandboxDeleteConfirmText(label))) return;
+    let r;
+    try { r = await window.api.sandboxDeleteBox(id); } catch (e) { r = { ok: false, error: (e && e.message) || String(e) }; }
+    const toast = sandboxDeleteToast(label, r);
+    showToast(toast.text, toast.opts);
+    if (toast.failed) return;
+    disabledPeers.delete(String(id));
+    for (const [key, entry] of [...sessions.entries()]) {
+      if (entry.peer && entry.peer.id === id) removeSession(key);
+    }
+    renderPeers();
+    await refreshBoxIds();
   }
 
   function attachPeerSession(id, name) {
@@ -608,6 +629,12 @@ function initPeersUi({
       case 'pause':
         // `name` is the peer's display label here, as for 'restart'.
         disablePeer(id, name || 'peer');
+        break;
+      case 'resume':
+        enablePeer(id);
+        break;
+      case 'deleteBox':
+        await deleteBoxFromRow(id, name || 'sandbox');
         break;
       case 'newSession':
         openPeerSessionDialog(id, name || 'peer');

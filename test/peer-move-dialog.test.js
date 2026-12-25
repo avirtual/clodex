@@ -45,7 +45,7 @@ function mkEl(id, { stubQueries = false } = {}) {
   return el;
 }
 
-function mkPeersUi({ moveSessionToPeer = async () => ({ ok: true }), api: apiOverrides = {} } = {}) {
+function mkPeersUi({ moveSessionToPeer = async () => ({ ok: true }), api: apiOverrides = {}, removeSession } = {}) {
   const els = new Map();
   const byId = (id) => {
     if (!els.has(id)) els.set(id, mkEl(id));
@@ -102,7 +102,7 @@ function mkPeersUi({ moveSessionToPeer = async () => ({ ok: true }), api: apiOve
     return initPeersUi({
       sessions, sessionList,
       getActiveSession: () => null,
-      createTerminal: noop, switchSession: noop, removeSession: noop,
+      createTerminal: noop, switchSession: noop, removeSession: removeSession || noop,
       updateSidebarActive: noop, showToast: (msg, opts) => toasts.push({ msg, opts }), appendIpcEntry: noop,
       remeasureReadonlyPeer: noop,
       peerStatuses, peerTunnels: new Map(), peerWebTunnels: new Map(),
@@ -489,4 +489,66 @@ test('the popover share tick also sets the open Peers dialog row tick', async ()
   try { share.onchange(); } finally { restore(); }
   assert.strictEqual(rowBox.checked, false);
   assert.deepStrictEqual(seen, ['.peer-row[data-peer-id="p1"] .peer-row-share-live']);
+});
+
+async function pausedBoxRow({ result, answer = true }) {
+  const removed = [];
+  const deletes = [];
+  let boxes = [{ id: 'b1', label: 'scratch' }];
+  const h = mkPeersUi({
+    removeSession: (key) => { removed.push(key); h.sessions.delete(key); },
+    api: {
+      sandboxListBoxes: async () => boxes,
+      sandboxDeleteBox: async (id) => { deletes.push(id); if (result.ok) boxes = []; return result; },
+    },
+  });
+  h.sessionList.querySelectorAll = () => { h.sessionList.children.splice(0); return []; };
+  const rows = () => h.sessionList.children.filter((c) => c.className === 'peer-header peer-header-disabled');
+  await new Promise((resolve) => setImmediate(resolve));
+  h.withDom(() => h.handlers.onPeerDisabled('b1', true, 'scratch'));
+  h.sessions.set('a@b1', { peer: { id: 'b1' } });
+  const confirms = [];
+  const run = async () => {
+    const restore = h.install();
+    global.confirm = (text) => { confirms.push(text); return answer; };
+    try { await h.handlers.onPeerContextAction({ action: 'deleteBox', id: 'b1', name: 'scratch' }); }
+    finally { delete global.confirm; restore(); }
+  };
+  return { h, rows, run, removed, deletes, confirms };
+}
+
+test('a paused box row shows the box chip and opens the menu as paused', async () => {
+  const { h, rows } = await pausedBoxRow({ result: { ok: true } });
+  const [row] = rows();
+  assert.match(row.innerHTML, /peer-box-chip/);
+  h.withDom(() => row.listeners.contextmenu[0]({ preventDefault() {} }));
+  const menu = h.calls.filter((c) => c.fn === 'showPeerHeaderMenu').map((c) => c.args[0]);
+  assert.deepStrictEqual(menu, [{ id: 'b1', label: 'scratch', paused: true, isBox: true }]);
+});
+
+test('deleteBox declined makes no call and keeps the row', async () => {
+  const { rows, run, deletes, confirms } = await pausedBoxRow({ result: { ok: true }, answer: false });
+  await run();
+  assert.strictEqual(confirms.length, 1);
+  assert.deepStrictEqual(deletes, []);
+  assert.strictEqual(rows().length, 1);
+});
+
+test('deleteBox success removes the paused row, the box id and the box sessions', async () => {
+  const { h, rows, run, removed, deletes } = await pausedBoxRow({ result: { ok: true } });
+  await run();
+  assert.deepStrictEqual(deletes, ['b1']);
+  assert.deepStrictEqual(removed, ['a@b1']);
+  assert.strictEqual(rows().length, 0);
+  h.withDom(() => h.handlers.onPeerDisabled('b1', true, 'scratch'));
+  assert.doesNotMatch(rows()[0].innerHTML, /peer-box-chip/);
+  assert.deepStrictEqual(h.toasts.map((t) => t.msg), ['Sandbox "scratch" deleted (volumes left behind).']);
+});
+
+test('deleteBox refused keeps the row and its sessions and shows the reason', async () => {
+  const { h, rows, run, removed } = await pausedBoxRow({ result: { ok: false, error: 'Docker is not running' } });
+  await run();
+  assert.strictEqual(rows().length, 1);
+  assert.deepStrictEqual(removed, []);
+  assert.deepStrictEqual(h.toasts.map((t) => t.msg), ['Delete sandbox failed: Docker is not running']);
 });

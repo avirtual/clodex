@@ -31031,6 +31031,14 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
         if (new Set(vals).size !== vals.length) return PORTS_INVALID;
         return null;
       }
+      function sandboxDeleteConfirmText(label) {
+        return `Delete sandbox "${label}"? Its container is stopped and removed, it's dropped from the peer list, and its state folder (~/.clodex/boxes/<id>: seats, tickets, login) is deleted. The project folder is not touched.`;
+      }
+      function sandboxDeleteToast(label, r) {
+        if (!r || r.ok === false) return { failed: true, text: `Delete sandbox failed: ${r && r.error || "unknown error"}`, opts: { kind: "error", duration: 9e3 } };
+        if (r.downError) return { failed: false, text: `Sandbox "${label}" deleted, but stop reported: ${r.downError}`, opts: { kind: "warn", duration: 9e3 } };
+        return { failed: false, text: `Sandbox "${label}" deleted (volumes left behind).`, opts: { kind: "peer-ui" } };
+      }
       var FIXED_SHA_RE = /^[0-9a-f]{7,40}$/i;
       function sandboxRebuiltLine(label, image) {
         if (!image) return `Rebuilt ${label} on the current code.`;
@@ -31114,7 +31122,7 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
       function saveLabel(base, dirty) {
         return dirty ? `${base} \u2022` : base;
       }
-      module.exports = { advancedDirty, saveLabel, bootstrapLineText, bootstrapHistoryRows, limitsLineText, figuresHint, sandboxRebuiltLine, detectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice, foreignNotice, refLineText, openUrl, portsLineText, validatePorts };
+      module.exports = { advancedDirty, saveLabel, bootstrapLineText, bootstrapHistoryRows, limitsLineText, figuresHint, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, detectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice, foreignNotice, refLineText, openUrl, portsLineText, validatePorts };
     }
   });
 
@@ -55890,7 +55898,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
       var { placeAboveAnchor } = require_popover_place();
       var { classifySender } = require_sender_class();
       var { farCwdGuess, localFromHome } = require_far_cwd_guess();
-      var { sandboxRebuiltLine } = require_sandbox_view();
+      var { sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast } = require_sandbox_view();
       var { peerOfferLine } = require_offer_view();
       function initPeersUi({
         sessions,
@@ -56193,10 +56201,15 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
             const header = document.createElement("div");
             header.className = "peer-header peer-header-disabled";
             header.dataset.peerUi = "1";
-            header.innerHTML = `<span class="peer-dot"></span><span class="peer-label">${esc(hostLabel)}</span><span class="peer-state">paused</span><span class="peer-actions"><button class="peer-select peer-enable" data-tip="Resume ${esc(hostLabel)}" aria-label="Resume ${esc(hostLabel)}">&#9654;</button></span>`;
+            const isBox = boxIds.has(id);
+            header.innerHTML = `<span class="peer-dot"></span>` + (isBox ? `<span class="peer-box-chip" data-tip="Managed sandbox" aria-label="Managed sandbox">&#9635;</span>` : "") + `<span class="peer-label">${esc(hostLabel)}</span><span class="peer-state">paused</span><span class="peer-actions"><button class="peer-select peer-enable" data-tip="Resume ${esc(hostLabel)}" aria-label="Resume ${esc(hostLabel)}">&#9654;</button></span>`;
             header.querySelector(".peer-enable").addEventListener("click", (e) => {
               e.stopPropagation();
               enablePeer(id);
+            });
+            header.addEventListener("contextmenu", (e) => {
+              e.preventDefault();
+              window.api.showPeerHeaderMenu({ id, label: hostLabel, paused: true, isBox });
             });
             sessionList.appendChild(header);
           }
@@ -56211,6 +56224,24 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
         function enablePeer(id) {
           window.api.peerSetDisabled(id, false).catch(() => {
           });
+        }
+        async function deleteBoxFromRow(id, label) {
+          if (!confirm(sandboxDeleteConfirmText(label))) return;
+          let r;
+          try {
+            r = await window.api.sandboxDeleteBox(id);
+          } catch (e) {
+            r = { ok: false, error: e && e.message || String(e) };
+          }
+          const toast = sandboxDeleteToast(label, r);
+          showToast(toast.text, toast.opts);
+          if (toast.failed) return;
+          disabledPeers.delete(String(id));
+          for (const [key, entry] of [...sessions.entries()]) {
+            if (entry.peer && entry.peer.id === id) removeSession(key);
+          }
+          renderPeers();
+          await refreshBoxIds();
         }
         function attachPeerSession(id, name) {
           const key = peerKey(id, name);
@@ -56446,6 +56477,12 @@ ${detail}` });
               break;
             case "pause":
               disablePeer(id, name || "peer");
+              break;
+            case "resume":
+              enablePeer(id);
+              break;
+            case "deleteBox":
+              await deleteBoxFromRow(id, name || "sandbox");
               break;
             case "newSession":
               openPeerSessionDialog(id, name || "peer");
@@ -58098,7 +58135,7 @@ ${detail}` });
       var { altChordAction } = require_web_shortcuts();
       var { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require_sidebar_filter_fold();
       var { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier } = require_web_notify();
-      var { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require_sandbox_view();
+      var { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require_sandbox_view();
       var { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require_tool_gate();
       var { bumpDefaultName, teamNamePrefill } = require_name_suggest();
       var { reservedSets, reservedUnion, nameFieldState, createButtonState, paintNameField, applyCreateResult } = require_name_validity();
@@ -67241,18 +67278,15 @@ ${res.stderr}` : "");
         if (sbBusy || !sbCurrentBox) return;
         const box = sbBoxes.find((b) => b.id === sbCurrentBox);
         const label = box && box.label || sbCurrentBox;
-        const ok = confirm(`Delete sandbox "${label}"? Its container is stopped and removed, it's dropped from the peer list, and its state folder (~/.clodex/boxes/<id>: seats, tickets, login) is deleted. The project folder is not touched.`);
+        const ok = confirm(sandboxDeleteConfirmText(label));
         if (!ok) return;
         sbBusy = true;
         sbDeleteBtn.disabled = true;
         try {
           const r = await window.api.sandboxDeleteBox(sbCurrentBox);
-          if (!r || r.ok === false) {
-            showToast(`Delete sandbox failed: ${r && r.error || "unknown error"}`, { kind: "error", duration: 9e3 });
-            return;
-          }
-          if (r.downError) showToast(`Sandbox "${label}" deleted, but stop reported: ${r.downError}`, { kind: "warn", duration: 9e3 });
-          else showToast(`Sandbox "${label}" deleted (volumes left behind).`, { kind: "peer-ui" });
+          const toast = sandboxDeleteToast(label, r);
+          showToast(toast.text, toast.opts);
+          if (toast.failed) return;
           sbBoxes = await window.api.sandboxListBoxes();
           sbCurrentBox = sbBoxes[0] && sbBoxes[0].id || null;
         } finally {

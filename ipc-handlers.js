@@ -2300,10 +2300,12 @@ function registerIpcHandlers(deps) {
     if (!mgr) return { ok: false, error: 'sandbox manager unavailable' };
     return mgr.create(id, label);
   });
-  handle('sandbox:deleteBox', (_e, id) => {
+  handle('sandbox:deleteBox', async (_e, id) => {
     const mgr = getSandboxManager();
     if (!mgr) return { ok: false, error: 'sandbox manager unavailable' };
-    return mgr.remove(id);
+    const r = await mgr.remove(id);
+    if (r && r.ok !== false) manager._broadcast('peer-disabled', String(id), false, String(id));
+    return r;
   });
 
   handle('session:exportMarkdown', async (e, name) => {
@@ -2554,8 +2556,23 @@ function registerIpcHandlers(deps) {
   handle('peer:deployConfig', (_e, id) => deployTargetFor(id));
 
   on('peer:header-menu', (e, st) => {
-    const { id, label, online, canCreate, sev, isBox } = st || {};
+    const { id, label, online, canCreate, sev, isBox, paused } = st || {};
     const template = [];
+    const deleteBoxItems = isBox ? [
+      { type: 'separator' },
+      {
+        label: `Delete Sandbox ${label || 'sandbox'}…`,
+        click: () => e.sender.send('peer:context-action', { action: 'deleteBox', id, name: label }),
+      },
+    ] : [];
+    if (paused) {
+      template.push({
+        label: `Resume ${label || 'peer'}`,
+        click: () => e.sender.send('peer:context-action', { action: 'resume', id, name: label }),
+      }, ...deleteBoxItems);
+      popupMenu(template, e);
+      return;
+    }
     if (canCreate) {
       template.push({
         label: `New Session on ${label || 'peer'}…`,
@@ -2594,6 +2611,7 @@ function registerIpcHandlers(deps) {
       label: `Pause ${label || 'peer'}`,
       click: () => e.sender.send('peer:context-action', { action: 'pause', id, name: label }),
     });
+    template.push(...deleteBoxItems);
     popupMenu(template, e);
   });
 

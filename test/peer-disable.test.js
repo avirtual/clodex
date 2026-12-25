@@ -202,3 +202,21 @@ test('peer:setVisible broadcasts the replaced map to every window', () => {
   handlers.get('peer:setVisible')({}, 'a', null);
   assert.deepEqual(calls.broadcast, [['peer-visible', { b: ['x'] }]]);
 });
+
+test('a successful sandbox:deleteBox broadcasts the row away to every window; a refusal broadcasts nothing', async () => {
+  const { handlers, capture, registerIpcHandlers } = loadHandlers();
+  const broadcast = [];
+  let result = { ok: false, error: 'Docker is not running' };
+  registerIpcHandlers({
+    ...capture,
+    manager: { _broadcast: (...a) => broadcast.push(a) },
+    getSandboxManager: () => ({ remove: async () => result }),
+    log: { info() {}, error() {} },
+  });
+  const del = handlers.get('sandbox:deleteBox');
+  assert.deepStrictEqual(await del({}, 'b1'), { ok: false, error: 'Docker is not running' });
+  assert.deepStrictEqual(broadcast, []);
+  result = { ok: true };
+  assert.deepStrictEqual(await del({}, 'b1'), { ok: true });
+  assert.deepStrictEqual(broadcast, [['peer-disabled', 'b1', false, 'b1']]);
+});
