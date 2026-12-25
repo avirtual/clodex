@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { lineBreakOwed } = require('./fs-util');
 
 const pad = (n) => String(n).padStart(2, '0');
 const round6 = (x) => Math.round(x * 1e6) / 1e6;
@@ -22,7 +23,8 @@ function localDay(now) {
 
 function appendLine(dir, file, obj) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.appendFileSync(path.join(dir, file), `${JSON.stringify(obj)}\n`, { mode: 0o600 });
+  const target = path.join(dir, file);
+  fs.appendFileSync(target, `${lineBreakOwed(target)}${JSON.stringify(obj)}\n`, { mode: 0o600 });
 }
 
 function rev({ core, catalogRev = '', config = {} }) {

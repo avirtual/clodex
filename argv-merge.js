@@ -90,6 +90,9 @@ const MODEL_WINDOWS = [
   [/^claude-sonnet-5-5/, 1_000_000],
   [/^claude-opus-5-6/, 1_000_000],
   [/^claude-sonnet-5-6/, 1_000_000],
+  [/^claude-3-/, 200_000],
+  [/^claude-(opus|sonnet|haiku)-4(?!\d)/, 200_000],
+  [/^claude-(opus|sonnet)-5(-\d{8})?$/, 200_000],
 ];
 
 function effectiveWindowSize(modelId, reported) {
@@ -100,6 +103,26 @@ function effectiveWindowSize(modelId, reported) {
     }
   }
   return reported;
+}
+
+function launchModelId(args) {
+  const list = Array.isArray(args) ? args : [];
+  let model = null;
+  for (let i = 0; i < list.length; i += 1) {
+    const tok = list[i];
+    if (tok === '--model' || tok === '-m') model = list[i + 1] || null;
+    else if (typeof tok === 'string' && tok.startsWith('--model=')) model = tok.slice(8);
+  }
+  return typeof model === 'string' ? model : null;
+}
+
+function windowSize(modelId, reported, launchModel = null) {
+  const listed = effectiveWindowSize(modelId, 0);
+  const bare = (id) => String(id).replace(/^.*claude-/, 'claude-').replace(/\[1m\]$/, '').replace(/-\d{8}(-v\d+(:\d+)?)?$/, '');
+  const launched1m = /\[1m\]$/.test(launchModel || '') && (!listed || bare(launchModel) === bare(modelId));
+  const known = launched1m ? 1_000_000 : listed;
+  if (known) return Math.max(known, reported || 0);
+  return reported > 0 && reported !== 200_000 ? reported : null;
 }
 
 // Parse the statusline ctx side-channel "<pct>\t<used_tokens>\t<window_size>
@@ -114,7 +137,7 @@ function effectiveWindowSize(modelId, reported) {
 // telemetry (model + cost) is absent. `model` is returned alongside it because
 // it is the axis anything priced per-model must key on — the display name is
 // vendor prose and two ids can share one.
-function parseCtxFile(raw, { trustReported = false } = {}) {
+function parseCtxFile(raw, { trustReported = false, launchModel = null } = {}) {
   const parts = String(raw).trim().split('\t');
   const num = (s) => { const n = parseInt(s, 10); return isNaN(n) ? null : n; };
   const flt = (s) => { const n = parseFloat(s); return isNaN(n) ? null : n; };
@@ -124,23 +147,23 @@ function parseCtxFile(raw, { trustReported = false } = {}) {
   const model = (parts[3] || '').trim() || null;
   const cost = flt(parts[4]);
   const modelName = (parts[5] || '').trim() || null;
-  const size = trustReported && reported > 0 ? reported : effectiveWindowSize(model, reported);
-  if (size !== reported && tok != null && size > 0) {
-    pct = Math.round((tok / size) * 100);
+  const size = trustReported && reported > 0 ? reported : windowSize(model, reported, launchModel);
+  if (size !== reported && tok != null) {
+    pct = size > 0 ? Math.round((tok / size) * 100) : null;
   }
   return { pct, tok, size, model, cost, modelName };
 }
 
-function ctxWindowSource(raw, { trustReported = false } = {}) {
+function ctxWindowSource(raw, { trustReported = false, launchModel = null } = {}) {
   const parts = String(raw).trim().split('\t');
   const reported = parseInt(parts[2], 10);
   if (trustReported && reported > 0) return 'cli';
-  const size = effectiveWindowSize((parts[3] || '').trim() || null, isNaN(reported) ? null : reported);
+  const size = windowSize((parts[3] || '').trim() || null, isNaN(reported) ? null : reported, launchModel);
   if (!(size > 0)) return 'default';
   return size === reported ? 'cli' : 'table';
 }
 
 module.exports = {
   mergeClaudeSystemPrompt, mergeCodexInstructions, mergeInstructionBodies,
-  MODEL_WINDOWS, effectiveWindowSize, parseCtxFile, ctxWindowSource,
+  MODEL_WINDOWS, effectiveWindowSize, launchModelId, windowSize, parseCtxFile, ctxWindowSource,
 };

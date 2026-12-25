@@ -9,6 +9,7 @@
   "timeoutMs": 6660000,
   "maxBytes": 1024,
   "replyStderr": true,
+  "runsSeatCode": true,
   "schema": {
     "type": "object",
     "additionalProperties": false,

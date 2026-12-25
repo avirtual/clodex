@@ -67,8 +67,8 @@ function readScript() {
 function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, src = null, claudeToken = null, noWirescope = false } = {}) {
   let line = `export PORT=${shSingleQuote(port)} REPO_URL=${shSingleQuote(repo)} BRANCH=${shSingleQuote(branch)}`;
   if (src) line += ` CLODEX_SRC=${shSingleQuote(src)}`;
-  if (claudeToken) line += ` CLODEX_CLAUDE_TOKEN=${shSingleQuote(claudeToken)}`;
   if (noWirescope) line += ` CLODEX_NO_WIRESCOPE='1'`;
+  if (claudeToken) line += `\nunset CLODEX_CLAUDE_TOKEN; CLODEX_CLAUDE_TOKEN=${shSingleQuote(claudeToken)}`;
   return line + '\n';
 }
 
@@ -788,6 +788,14 @@ function ssmGetInvocationArgs({ commandId, target, region, profile } = {}) {
     '--output', 'json'];
 }
 
+function childFailureDetail(e) {
+  const stderr = String((e && e.stderr) || '').trim();
+  if (stderr) return `: ${stderr}`;
+  if (e && e.signal) return `: killed by ${e.signal}`;
+  if (e && e.code != null) return `: exit code ${e.code}`;
+  return '';
+}
+
 async function runAws(execFn = execFileP, argv, what, code = EXIT.CONNECT) {
   try {
     const { stdout } = await execFn(argv[0], argv.slice(1));
@@ -796,8 +804,7 @@ async function runAws(execFn = execFileP, argv, what, code = EXIT.CONNECT) {
     if (e && (e.code === 'ENOENT' || /ENOENT/.test(e.message || ''))) {
       throw new CliError(EXIT.CONNECT, 'aws CLI not found — is it installed and on PATH?');
     }
-    const stderr = ((e && (e.stderr || e.message)) || '').toString().trim();
-    throw new CliError(code, `aws ${what} failed${stderr ? `: ${stderr}` : ''}`);
+    throw new CliError(code, `aws ${what} failed${childFailureDetail(e)}`);
   }
 }
 
@@ -1325,8 +1332,7 @@ async function runVendor(execFn, argv, what, code = EXIT.CONNECT) {
     if (e && (e.code === 'ENOENT' || /ENOENT/.test(e.message || ''))) {
       throw new CliError(EXIT.CONNECT, `${argv[0]}: command not found — is ${argv[0]} installed and on PATH?`);
     }
-    const stderr = ((e && (e.stderr || e.message)) || '').toString().trim();
-    throw new CliError(code, `${argv[0]} ${what} failed${stderr ? `: ${stderr}` : ''}`);
+    throw new CliError(code, `${argv[0]} ${what} failed${childFailureDetail(e)}`);
   }
 }
 

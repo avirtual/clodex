@@ -28,6 +28,7 @@ function mk() {
   fs.writeFileSync(path.join(root, 'library', 'exec', 'longrun.json'), JSON.stringify(LONG));
   const children = [];
   const infos = [];
+  const kills = [];
   const h = mkManager(root, {
     fireExit: true,
     spawnChild: () => {
@@ -43,6 +44,7 @@ function mk() {
       ...pendingStore,
       isFilenameToken, parseAndValidate,
       INJECT_HOLD_TIMEOUT: 300000,
+      execProc: { kill: (pid, sig) => { kills.push([pid, sig]); return true; }, isAlive: () => false, startTimeOf: () => null },
       log: { info: (_t, m) => infos.push(m), warn() {}, error() {}, debug() {} },
     },
   });
@@ -84,7 +86,7 @@ function mk() {
     assert.ok(!h.m.sessions.has(name), `ENTER: ${name} exited`);
   };
   const ledger = () => JSON.parse(fs.readFileSync(path.join(root, 'exec-runs-inflight.json'), 'utf8')).map((r) => [r.name, r.seq]);
-  return { h, root, children, infos, injected, parked, start, end, compact, landSummary, status, got, gone, ledger };
+  return { h, root, children, infos, kills, injected, parked, start, end, compact, landSummary, status, got, gone, ledger };
 }
 
 test('a run in flight across a prompt-regen compact stays listed and its result reaches the respawned seat', async () => {
@@ -199,13 +201,14 @@ test('a rename moves the records, and a run in flight reports to the new name', 
   } finally { x.h.stop('ry'); x.h.stop(NAME); }
 });
 
-test('a deleted seat drops its runs: no inject, no park, and a new seat under the name starts empty', async () => {
+test('a deleted seat ends its run and drops its runs: no inject, no park, and a new seat under the name starts empty', async () => {
   const x = mk();
   try {
     const s = await x.start();
     await x.h.m.destroy(NAME);
     await x.gone(NAME);
     assert.strictEqual(s._dead, true, 'ENTER: deleted');
+    assert.deepStrictEqual(x.kills, [[4242, 'SIGKILL']]);
     assert.deepStrictEqual(x.h.m.inFlightExecRuns(), []);
     assert.deepStrictEqual(x.ledger(), []);
     const fresh = await spawn(x.h, NAME);
@@ -220,7 +223,7 @@ test('a deleted seat drops its runs: no inject, no park, and a new seat under th
   } finally { x.h.stop(NAME); }
 });
 
-test('a delete that keeps the worktree keeps the record, so the run stays listed and its result is parked', async () => {
+test('a delete that keeps the worktree ends the run but keeps the record, so the run stays listed and what its child still reports is parked', async () => {
   const x = mk();
   try {
     await x.start();
@@ -228,6 +231,7 @@ test('a delete that keeps the worktree keeps the record, so the run stays listed
     const r = await x.h.m.destroy(NAME, { beforeRemove: async () => ({ keep: true, why: 'dirty' }) });
     assert.strictEqual(r.kept, true, 'ENTER: the keep arm ran');
     assert.ok(x.h.persisted.get(NAME).archivedAt, 'ENTER: the record is back, archived');
+    assert.deepStrictEqual(x.kills, [[4242, 'SIGKILL']]);
     assert.deepStrictEqual(x.h.m.inFlightExecRuns(), ['rx run #1 (longrun)']);
     assert.deepStrictEqual(x.ledger(), [['rx', 1]]);
     await x.end();
