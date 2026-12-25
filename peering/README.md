@@ -32,7 +32,7 @@ Electron's ABI and would make `node headless-main.js` fail to load node-pty.
 ### Setup
 
 Toolchain + Claude CLI login are steps 1–2 of the legacy setup below, unchanged
-(Node ≥ 20 / git / a C++ toolchain for node-pty, then the `claude` OAuth once).
+(Node ≥ 22.13 / git / a C++ toolchain for node-pty, then the `claude` OAuth once).
 Then:
 
 ```bash
@@ -213,7 +213,7 @@ Neither is macOS-specific; both are stock apt packages.
 > interactive.
 
 ### 1. Toolchain (as the app user)
-Node ≥ 20, npm, git, and a C/C++ toolchain (make/g++/python3) for node-pty.
+Node ≥ 22.13, npm, git, and a C/C++ toolchain (make/g++/python3) for node-pty.
 On a fresh box these are usually present or a one-line apt install.
 
 ### 2. Claude CLI — user-global, no root

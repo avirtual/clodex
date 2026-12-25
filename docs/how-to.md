@@ -16,10 +16,13 @@ xattr -cr /Applications/Clodex.app
 ```
 
 **From source.** The desktop app is macOS (Apple Silicon or Intel); the
-headless engine and `clodexctl` also run on Linux. Node 20+ for those — it is
-`clodexctl`'s declared floor (`cli/package.json` engines); the desktop app needs
-Node 22.12+, the floor Electron and `@electron/rebuild` declare. `electron-rebuild` is
-not optional: node-pty is native and must match Electron's ABI.
+headless engine and `clodexctl` also run on Linux. `clodexctl` needs Node 20+,
+its declared floor (`cli/package.json` engines). The headless engine needs Node
+22.13+, the first 22.x that loads `node:sqlite` without a flag: on an older
+one it starts without the folder ownership lock and the message store. The
+desktop app builds with Node 22.12+, the floor Electron and `@electron/rebuild`
+declare. `electron-rebuild` is not optional: node-pty is native and must match
+Electron's ABI.
 
 ```sh
 git clone https://github.com/avirtual/clodex && cd clodex && npm run setup && npm start

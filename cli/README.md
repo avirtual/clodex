@@ -639,7 +639,7 @@ clodexctl deploy node mybox --ssm i-… --branch dev --dry-run   # print the arg
 - **The sequence.** Mint a wire token locally → `describe-instance-information`
   preflight (registered + `Online`, or a pointed `EXIT.CONNECT` hint about the
   SSM agent + the `AmazonSSMManagedInstanceCore` role) → `send-command` (a root
-  `AWS-RunShellScript`: prereqs incl. **node ≥ 20** → the pinned installer as the
+  `AWS-RunShellScript`: prereqs incl. **node ≥ 22.13** → the pinned installer as the
   `clodex` user → the token drop-in → an on-box `curl` hello loop) →
   `get-command-invocation` poll (5 s cadence, **10 min budget**;
   `StandardOutputContent` is read partial each tick, so the marker trail

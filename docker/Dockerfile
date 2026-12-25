@@ -90,7 +90,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-venv python3-pip \
       xvfb libnss3 libgbm1 build-essential \
       libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64 libasound2t64 \
- && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+ && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
  && apt-get install -y --no-install-recommends nodejs \
  && rm -rf /var/lib/apt/lists/*
 

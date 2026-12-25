@@ -25,7 +25,6 @@ const COMPOSE_WARN_RE = /if command -v docker >\/dev\/null 2>&1 && ! docker comp
 
 test('buildSsmScript: root wrapper — prereqs+node gate, clodex user, pinned installer, token drop-in, verify', () => {
   const s = D.buildSsmScript({ port: 7900, token: 'deadbeef', repo: 'https://github.com/avirtual/clodex', branch: 'master' });
-  // step 1: prereqs across families + explicit node>=20 gate (its own + the installer's).
   assert.match(s, /::step prereqs/);
   // per-package install loop (one conflicting pkg — curl-minimal on AL2023 — must
   // not sink the rest); families set $PM, the loop skips already-present commands.
@@ -37,8 +36,8 @@ test('buildSsmScript: root wrapper — prereqs+node gate, clodex user, pinned in
   assert.match(s, /for pkg in git curl nodejs npm \$TOOLCHAIN; do/);
   assert.match(s, /gcc-c\+\+\|build-essential\) cmd=g\+\+/);   // skip-if-present maps compiler pkg → g++
   assert.match(s, /command -v "\$cmd" >\/dev\/null 2>&1 && continue/);
-  assert.match(s, /setup_20\.x/);   // NodeSource fallback when packaged node is <20
-  assert.match(s, /NODE_MAJOR" -ge 20 .* \|\| \{ echo "::fail prereqs/);
+  assert.match(s, /rpm\.nodesource\.com\/setup_22\.x/);
+  assert.doesNotMatch(s, /setup_20\.x/);
   // git gate beside the node gate — prereqs must not report ok when git is absent.
   assert.match(s, /command -v git >\/dev\/null 2>&1 \|\| \{ echo "::fail prereqs git-not-found"; exit 1; \}/);
   assert.match(s, /command -v npm >\/dev\/null 2>&1 \|\| \{ echo "::fail prereqs npm-not-found"; exit 1; \}/);
@@ -75,6 +74,37 @@ test('buildSsmScript: root wrapper — prereqs+node gate, clodex user, pinned in
   fs.writeFileSync(f, s);
   try { require('node:child_process').execFileSync('sh', ['-n', f]); } finally { fs.rmSync(f, { force: true }); }
 });
+
+for (const [name, before, after, out, calls] of [
+  ['a node with node:sqlite is kept', 0, 0, '::gate-passed', ''],
+  ['a node without it gets NodeSource 22', 1, 0, '::gate-passed',
+    'curl -fsSL https://deb.nodesource.com/setup_22.x\napt-get install -y nodejs'],
+  ['a node still without it stops the run', 1, 1, '::fail prereqs node-missing-or-too-old-need-22.13+',
+    'curl -fsSL https://deb.nodesource.com/setup_22.x\napt-get install -y nodejs'],
+]) {
+  test(`buildSsmScript prereqs: ${name}`, () => {
+    const s = D.buildSsmScript({ port: 7900, token: 't', repo: 'https://x/y', branch: 'm' });
+    const lines = s.split('\n');
+    const a = lines.findIndex((l) => l.startsWith('if ! node -e '));
+    const b = lines.findIndex((l) => l.includes('::fail prereqs node-missing'));
+    assert.ok(a > 0 && b > a, 'ENTER: the node gate was found in the wrapper');
+    const bin = mkTmpRoot('ssm-node-gate-');
+    const log = path.join(bin, 'calls.log');
+    const rc = path.join(bin, 'probe.rc');
+    const put = (tool, body) => fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    fs.writeFileSync(log, '');
+    fs.writeFileSync(rc, `${before}\n`);
+    put('node', `[ "$1 $2" = "-e require('node:sqlite')" ] || exit 64\nread -r n < '${rc}'\nexit "$n"`);
+    put('curl', `echo "curl $*" >> '${log}'`);
+    put('bash', 'exit 0');
+    put('apt-get', `echo "apt-get $*" >> '${log}'\necho ${after} > '${rc}'`);
+    const r = require('node:child_process').spawnSync('/bin/sh',
+      ['-c', [...lines.slice(a, b + 1), 'echo ::gate-passed'].join('\n')],
+      { env: { PATH: bin }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout.trim(), out, r.stderr);
+    assert.strictEqual(fs.readFileSync(log, 'utf8').trim(), calls);
+  });
+}
 
 test('buildSsmScript: step 0 portcheck fails early when the wire port is held by a non-clodex holder', () => {
   const s = D.buildSsmScript({ port: 7900, token: 'deadbeef', repo: 'https://github.com/avirtual/clodex', branch: 'master' });

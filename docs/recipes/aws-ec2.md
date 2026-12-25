@@ -50,7 +50,7 @@ clodexctl --ctx ec2ssm get sessions  # ready — the deploy saved the context
 ```
 
 It mints a wire token, preflights the instance (registered + `Online`), sends
-one **root** `AWS-RunShellScript` that installs prereqs (incl. node ≥ 20), mints
+one **root** `AWS-RunShellScript` that installs prereqs (incl. node ≥ 22.13), mints
 the `clodex` user, runs the pinned installer as that user (`sudo -iu clodex bash
 -s`), injects the token into the service env, and does an on-box hello check —
 polling to completion (10 min budget) with the `::` marker trail

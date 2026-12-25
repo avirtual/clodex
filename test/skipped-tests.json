@@ -19,7 +19,7 @@
   },
   {
     "file": "test/deploy-ensure-node.test.js",
-    "name": "ensure_node: node >= 20 already on PATH → returns without downloading anything",
+    "name": "ensure_node: a Node 22.13 that loads node:sqlite → returns without downloading anything",
     "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
     "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
   },
@@ -50,6 +50,24 @@
   {
     "file": "test/deploy-ensure-node.test.js",
     "name": "ensure_node: a mac with no node keeps the hard fail (never downloads a Linux tarball)",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a Node v20.11.0 without node:sqlite is named and replaced by the user-local one",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a Node v22.9.0 without node:sqlite is named and replaced by the user-local one",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a pinned Node that cannot load node:sqlite fails by name and leaves the box as it was",
     "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
     "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
   },

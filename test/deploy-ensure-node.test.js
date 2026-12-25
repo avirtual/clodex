@@ -9,7 +9,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { mkTmpRoot, mkTmpDirIn } = require('./lib/tmp-roots');
 
 const SCRIPT = path.join(__dirname, '..', 'peering', 'clodex-deploy.sh');
-const VER = 'v22.9.9';
+const VER = 'v22.13.1';
 const BASH = '/bin/bash';
 const TAR_EXECS_XZ = /GNU tar/.test(spawnSync('tar', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).stdout || '');
 const HAS_XZ = !!spawnSync('/bin/sh', ['-c', 'command -v xz'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).stdout.trim();
@@ -33,27 +33,33 @@ function extractFn(name) {
   return m[0];
 }
 
-function mkMirror(root, { corruptSum = false } = {}) {
+function fakeNode(version, sqlite) {
+  return ['#!/bin/sh', 'case "$1" in',
+    `  -e) [ "$2" = "require('node:sqlite')" ] || exit 64; exit ${sqlite ? 0 : 1};;`,
+    `  *) echo ${version};;`, 'esac', ''].join('\n');
+}
+
+function mkMirror(root, { corruptSum = false, version = VER, sqlite = true } = {}) {
   const mirror = mkTmpDirIn(root, 'mirror-');
   const stage = mkTmpDirIn(root, 'stage-');
-  const pkg = path.join(stage, `node-${VER}-linux-x64`);
+  const pkg = path.join(stage, `node-${version}-linux-x64`);
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(pkg, 'bin', 'node'),
-    `#!/bin/sh\nif [ "$1" = "-p" ]; then echo ${VER.slice(1).split('.')[0]}; else echo ${VER}; fi\n`, { mode: 0o755 });
+    fakeNode(version, sqlite), { mode: 0o755 });
   fs.writeFileSync(path.join(pkg, 'bin', 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fs.writeFileSync(path.join(pkg, 'bin', 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 
-  const verDir = path.join(mirror, VER);
+  const verDir = path.join(mirror, version);
   fs.mkdirSync(verDir, { recursive: true });
-  const tb = `node-${VER}-linux-x64.tar.xz`;
-  execFileSync('tar', ['-cJf', path.join(verDir, tb), '-C', stage, `node-${VER}-linux-x64`], { timeout: 30000, killSignal: 'SIGKILL' });
+  const tb = `node-${version}-linux-x64.tar.xz`;
+  execFileSync('tar', ['-cJf', path.join(verDir, tb), '-C', stage, `node-${version}-linux-x64`], { timeout: 30000, killSignal: 'SIGKILL' });
 
   const digest = corruptSum
     ? '0'.repeat(64)
     : crypto.createHash('sha256').update(fs.readFileSync(path.join(verDir, tb))).digest('hex');
   fs.writeFileSync(path.join(verDir, 'SHASUMS256.txt'), `${digest}  ${tb}\n`);
   fs.writeFileSync(path.join(mirror, 'index.json'),
-    JSON.stringify([{ version: VER, lts: 'Jod' }, { version: 'v20.1.0', lts: false }]));
+    JSON.stringify([{ version, lts: 'Jod' }, { version: 'v20.1.0', lts: false }]));
   return mirror;
 }
 
@@ -70,7 +76,7 @@ function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = 
   fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\n[ "$1" = "-m" ] && echo x86_64 || echo Linux\n', { mode: 0o755 });
   if (nodeOnPath) {
     fs.writeFileSync(path.join(bin, 'node'),
-      `#!/bin/sh\nif [ "$1" = "-p" ]; then echo ${nodeOnPath}; else echo v${nodeOnPath}.0.0; fi\n`, { mode: 0o755 });
+      fakeNode(...nodeOnPath), { mode: 0o755 });
     fs.chmodSync(path.join(bin, 'node'), 0o755);
   }
 
@@ -115,10 +121,10 @@ test('ensure_node: no node on PATH → installs from the mirror, symlinks, ::log
     'the installed node is the one the mirror served');
 });
 
-test('ensure_node: node >= 20 already on PATH → returns without downloading anything', { skip: NO_XZ }, () => {
+test('ensure_node: a Node 22.13 that loads node:sqlite → returns without downloading anything', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-present-');
   const mirror = mkMirror(root);
-  const r = runEnsureNode(root, { mirror, nodeOnPath: '22' });
+  const r = runEnsureNode(root, { mirror, nodeOnPath: ['v22.13.0', true] });
 
   assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stderr}`);
   assert.ok(r.stdout.includes('::after-ensure-node'), 'ENTER: ensure_node returned instead of failing');
@@ -205,11 +211,50 @@ test('ensure_node: a mac with no node keeps the hard fail (never downloads a Lin
     env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: `file://${mirror}` },
   });
   assert.strictEqual(r.status, 1, 'a mac with no node still exits 1');
-  assert.ok(r.stdout.includes('::fail preflight node-not-found-install-node-20+-e.g.-brew-install-node'),
+  assert.ok(r.stdout.includes('::fail preflight node-not-found-install-node-22.12+-e.g.-brew-install-node'),
     `the mac marker points at brew; got: ${JSON.stringify(r.stdout)}`);
 });
 
-function runXzFixture(root, { withXz, nodeOnPath = null }) {
+for (const [version, line] of [
+  ['v20.11.0', '::log node v20.11.0 has no node:sqlite (needs 22.13 or later): installing a user-local one'],
+  ['v22.9.0', '::log node v22.9.0 has no node:sqlite (needs 22.13 or later): installing a user-local one'],
+]) {
+  test(`ensure_node: a Node ${version} without node:sqlite is named and replaced by the user-local one`, { skip: NO_XZ }, () => {
+    const root = mkTmpRoot('ensure-node-nosqlite-');
+    const r = runEnsureNode(root, { mirror: mkMirror(root), nodeOnPath: [version, false] });
+    assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+    assert.deepStrictEqual(r.stdout.trim().split('\n'),
+      [line, '::log node v22.13.1 installed to ~/.local/node', '::after-ensure-node']);
+    assert.strictEqual(
+      execFileSync(path.join(r.home, '.local', 'bin', 'node'), ['-v'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), 'v22.13.1');
+  });
+}
+
+test('ensure_node: a pinned Node that cannot load node:sqlite fails by name and leaves the box as it was', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-pin-');
+  const mirror = mkMirror(root, { version: 'v22.9.0', sqlite: false });
+  const r = runEnsureNode(root, { mirror, version: 'v22.9.0' });
+  assert.strictEqual(r.status, 1, 'the unusable pin exits 1');
+  assert.strictEqual(r.stdout.trim(), '::fail preflight node-cannot-load-node-sqlite-needs-22.13+-got-v22.9.0');
+  assert.deepStrictEqual(fs.readdirSync(path.join(r.home, '.local')), ['bin'], 'the unpacked node was removed');
+  assert.deepStrictEqual(fs.readdirSync(path.join(r.home, '.local', 'bin')), [], 'nothing was linked');
+});
+
+for (const [version, out] of [
+  ['v20.11.0', '::fail preflight node-not-found-install-node-22.12+-e.g.-brew-install-node'],
+  ['v22.11.0', '::fail preflight node-not-found-install-node-22.12+-e.g.-brew-install-node'],
+  ['v22.12.0', '::after-ensure-node'],
+  ['v24.0.0', '::after-ensure-node'],
+]) {
+  test(`ensure_node: a mac with Node ${version} answers as scripts/setup.sh does`, () => {
+    const root = mkTmpRoot('ensure-node-macver-');
+    const r = runXzFixture(root, { withXz: true, nodeOnPath: [version, false], isMac: 1 });
+    assert.strictEqual(r.stdout.trim(), out);
+    assert.strictEqual(r.curlCalled, false, 'a mac never downloads');
+  });
+}
+
+function runXzFixture(root, { withXz, nodeOnPath = null, isMac = 0 }) {
   const bin = mkTmpDirIn(root, 'xzbin-');
   const curlLog = path.join(bin, 'curl.log');
   linkReal(bin, ['grep', 'cut', 'head', 'mktemp', 'rm', 'mkdir', 'mv', 'ln']);
@@ -218,10 +263,10 @@ function runXzFixture(root, { withXz, nodeOnPath = null }) {
   if (withXz) fs.writeFileSync(path.join(bin, 'xz'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   if (nodeOnPath) {
     fs.writeFileSync(path.join(bin, 'node'),
-      `#!/bin/sh\nif [ "$1" = "-p" ]; then echo ${nodeOnPath}; else echo v${nodeOnPath}.0.0; fi\n`, { mode: 0o755 });
+      fakeNode(...nodeOnPath), { mode: 0o755 });
   }
   const program = [
-    'set -uo pipefail', 'IS_MAC=0',
+    'set -uo pipefail', `IS_MAC=${isMac}`,
     'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
     extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"',
   ].join('\n');
@@ -246,9 +291,9 @@ test('ensure_node: a Linux host with no node and no xz fails by name before any 
   assert.strictEqual(r.curlCalled, false, 'curl was never called — nothing was downloaded');
 });
 
-test('ensure_node: node >= 20 on PATH with no xz returns success and never asks for xz', () => {
+test('ensure_node: a Node that loads node:sqlite, with no xz, returns success and never asks for xz', () => {
   const root = mkTmpRoot('ensure-node-noxz-present-');
-  const r = runXzFixture(root, { withXz: false, nodeOnPath: '22' });
+  const r = runXzFixture(root, { withXz: false, nodeOnPath: ['v22.13.0', true] });
   assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
   assert.strictEqual(r.stdout.trim(), '::after-ensure-node',
     `a satisfied box emits no marker at all; got: ${JSON.stringify(r.stdout)}`);
