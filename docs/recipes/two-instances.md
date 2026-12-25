@@ -28,6 +28,27 @@ edit, no build flag.
 | `CLODEX_REMOTE_PORT` | the port the peer wire listens on; wins over the persisted `remotePort` setting and is never written back to it | unset — the persisted setting, else `7900` |
 | `CLODEX_WIRESCOPE_PORT` | the port wirescope listens on; wins over the persisted `wirescopePort` setting and is never written back. A persisted `proxyUrl` pointed at loopback follows it, so routing stays consistent | unset — the persisted setting, else `7800` |
 
+### One host per folder
+
+A second copy on one machine needs BOTH `CLODEX_HOME` and `CLODEX_DATA_DIR` set
+to folders of its own. With either one shared, the second copy refuses to start.
+The guarantee is one cooperating host per supported file system.
+
+On macOS the packaged app's `Clodex` data folder and `npm start`'s `clodex` are
+one folder on a case-insensitive volume, so the two share it.
+
+- **A macOS host and a Docker Desktop container on one shared writable folder is
+  unsupported.** Measured on 25 Dec 2026: both get the lock, in either order,
+  because the lock does not cross the VM's file share.
+- **Two Linux containers on one folder, bind mount or volume, are covered.** The
+  second is refused whether it shares the data folder, the home or both, and
+  after the first is killed the next start takes over at once.
+
+Restoring a backup: stop every host before restoring the stores. Never copy,
+restore or delete the lock and owner files (`.host-data.lock`,
+`.host-data.owner`, `.host-home.lock`, `.host-home.owner`). A refusal is never
+repaired by deleting a lock file.
+
 ## 2. Two headless instances
 
 Instance A:
@@ -170,7 +191,7 @@ needs no downtime window.
   trailing slash leaves two spellings of one root that do not compare equal.
 - **A packaged `.app` launched from Finder inherits no shell environment.** The
   desktop app honours these variables, but only when it is launched from a
-  shell — e.g. `CLODEX_HOME=~/clodex-b
+  shell — e.g. `CLODEX_HOME=~/clodex-b CLODEX_DATA_DIR=~/clodex-b/data
   /Applications/Clodex.app/Contents/MacOS/Clodex`. Otherwise run the two
   instances headless.
 - **Agent names are global per root, not per workspace.** Two instances with

@@ -58,14 +58,15 @@ Configuration is by environment:
   unchanged** — the sessions carry straight over. Set it explicitly to migrate
   from a packaged build or to relocate the data dir. Since this version the
   desktop app honours it too — it moves `userData` before taking the
-  single-instance lock, so a second Clodex can run beside the first — with the
-  same Finder caveat as `CLODEX_HOME` below.
+  single-instance lock — with the same Finder caveat as `CLODEX_HOME` below.
 - **`CLODEX_HOME`** — the registry root: teams, the library, `run/<name>/`,
   memory, messages, projects and `clodex.log`. Defaults to `~/.clodex`. Every
   host reads it (`main.js`, `headless-main.js`, `sandbox.js` and the engine all
   resolve through `defaultClodexHome()`), and each spawned agent's `[agent:exec]`
-  children are given the resolved root, so one setting moves the whole tree —
-  which is how you run **two instances on one box**. Caveat for the desktop app:
+  children are given the resolved root, so one setting moves the whole tree. A
+  second instance on one box needs both this and `CLODEX_DATA_DIR`, see *One
+  host per folder* in
+  [`docs/recipes/two-instances.md`](../docs/recipes/two-instances.md). Caveat for the desktop app:
   a packaged `.app` launched from Finder inherits no shell environment, so the
   override reaches it only when it is launched from a shell.
 - **`CLODEX_LABEL`** — the origin this instance announces to the peers it
@@ -98,7 +99,11 @@ variable in one table, is `docs/recipes/two-instances.md`.
   the folder and the error; `CLODEX_HOST_LOCK=off` starts without the lock, at
   the cost that two copies on one folder erase each other's records), or
   ownership was lost while running, or another headless instance already holds the pidfile
-  (`$CLODEX_DATA_DIR/headless.pid`). The file records the holder's pid on
+  (`$CLODEX_DATA_DIR/headless.pid`). The pidfile is not what keeps two hosts
+  apart: the folder lock is, and the pidfile is a second, headless-only check
+  behind it (see *One host per folder* in
+  [`docs/recipes/two-instances.md`](../docs/recipes/two-instances.md), also for
+  what to leave alone when restoring a backup). The file records the holder's pid on
   line 1 and its identity on line 2 (Linux: boot id + process start time; elsewhere: `ps` start
   time). A file whose pid is gone, or now belongs to another process (for
   example after a hard power-off), is taken over instead; when the identity
