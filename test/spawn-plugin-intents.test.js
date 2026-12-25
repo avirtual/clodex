@@ -24,7 +24,7 @@ function harness(rec, team = null) {
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
     resolveTeam: () => team,
     log: { warn() {}, info() {}, error() {}, debug() {} },
-    getPersistence: () => ({ get: (n) => (n === 'spawner' ? rec : null), setStripLevel() {}, setAutoCompact() {}, setPlugins() {} }),
+    getPersistence: () => ({ get: (n) => (n === 'spawner' ? rec : null), list: () => [], setStripLevel() {}, setAutoCompact() {}, setPlugins() {} }),
     withoutPrivilegedIntentsFor: registry.withoutPrivilegedIntentsFor,
     ensureDir: () => {},
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,

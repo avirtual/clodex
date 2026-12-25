@@ -110,7 +110,7 @@ function sandboxHandlers(home, {
     getSandboxManager: () => (noManager ? null : mgr),
     refreshAppMenu: () => {},
     agentDefaults: { getDefaultDeny: () => [], getStrip: () => 0 },
-    persistence: { setStripLevel: () => {}, get: () => null },
+    persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
     workspaceOfSender: () => 'ws1',
   });
   return { handlers, createArgs, upCalls, mgrCalls, listTeams: real.listTeams };
@@ -129,7 +129,7 @@ function bareHandlers(home, created, { live = [] } = {}) {
     loadManifest,
     refreshAppMenu: () => refreshed.push('refresh'),
     agentDefaults: { getDefaultDeny: () => [], getStrip: () => 0 },
-    persistence: { setStripLevel: () => {}, get: () => null },
+    persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
     workspaceOfSender: () => 'ws1',
   });
   return { handlers, createTeam, loadManifest, listTeams, refreshed };
@@ -262,7 +262,7 @@ test('a failing menu rebuild is never reported as a failed write', async () => {
     loadManifest: () => { throw new Error('unused'); },
     refreshAppMenu: () => { throw new Error('menu rebuild blew up'); },
     agentDefaults: { getDefaultDeny: () => [], getStrip: () => 0 },
-    persistence: { setStripLevel: () => {}, get: () => null },
+    persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
     workspaceOfSender: () => 'ws1',
   });
 

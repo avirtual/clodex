@@ -1,7 +1,7 @@
 // Must not require electron: every native touch rides an injected seam, so web-host registers the same channels.
 
 const { pathFor, fixDirFor, seatDirFor } = require('./clodex-paths');
-const { nameConflict } = require('./session-manager');
+const { caseConflictError, nameConflict } = require('./session-manager');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { stampServedAge } = require('./proxy-util');
 // Required directly, not injected: a second draft predicate would drift from the one the
@@ -161,12 +161,10 @@ function registerIpcHandlers(deps) {
 
   async function spawnFromParams(e, p) {
     const workspaceId = workspaceOfSender(e);
-    const conflict = nameConflict({
-      liveHas: manager.sessions.has(p.name),
-      persistedHas: !!persistence.get(p.name),
-    });
-    if (conflict === 'live') throw Object.assign(new Error(`Session "${p.name}" already exists`), { code: 'ESESSIONEXISTS' });
-    if (conflict === 'persisted') {
+    const conflict = nameConflict(p.name, { live: manager.sessions.keys(), saved: persistence.list() || [] });
+    if (conflict && conflict.name !== p.name) throw new Error(caseConflictError(p.name, conflict.name));
+    if (conflict && conflict.kind === 'live') throw Object.assign(new Error(`Session "${p.name}" already exists`), { code: 'ESESSIONEXISTS' });
+    if (conflict && conflict.kind === 'persisted') {
       throw new Error(`A session named "${p.name}" is archived or saved — unarchive it or pick another name.`);
     }
     const seedTools = (p.disabledTools === undefined) ? agentDefaults.getDefaultDeny() : p.disabledTools;

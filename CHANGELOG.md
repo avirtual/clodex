@@ -64,6 +64,7 @@ blocks a release.
 - Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
 - Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
 - **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
+- Sessions: a new seat whose name differs from an existing one only in upper and lower case is refused; on macOS both used one folder, and deleting one erased the other's memory and messages.
 
 ## 5.285.0 — 2026-12-24
 

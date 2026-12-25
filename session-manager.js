@@ -659,10 +659,24 @@ function clodentVersionOk(stdout) {
   return clodentVersionAtLeast(stdout, ...CLODENT_MIN_VERSION);
 }
 
-function nameConflict({ liveHas, persistedHas }) {
-  if (liveHas) return 'live';
-  if (persistedHas) return 'persisted';
-  return null;
+function nameConflict(name, { live = [], saved = [] } = {}) {
+  const key = String(name).toLowerCase();
+  let folded = null;
+  for (const n of live) {
+    if (n === name) return { kind: 'live', name: n };
+    if (!folded && String(n).toLowerCase() === key) folded = { kind: 'live', name: n };
+  }
+  for (const r of saved) {
+    const n = r && r.name;
+    if (n == null) continue;
+    if (n === name) return { kind: 'persisted', name: n };
+    if (!folded && String(n).toLowerCase() === key) folded = { kind: 'persisted', name: n };
+  }
+  return folded;
+}
+
+function caseConflictError(name, existing) {
+  return `"${name}" differs from the existing seat "${existing}" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name`;
 }
 
 // Not 1: a turn carrying three denied dms would keep an arbitrary one and destroy the rest.
@@ -1838,6 +1852,10 @@ function createSessionManager(deps) {
       if (this.sessions.has(name) || this._creating.has(name)) {
         throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
       }
+      if (mint || !getPersistence().get(name)) {
+        const taken = this._nameConflict(name);
+        if (taken) throw new Error(caseConflictError(name, taken.name));
+      }
       if (isReservedSeatName(name) && !(isCliConfigSeatName(name) && getPersistence().get(name))) throw new Error(reservedSeatError(name));
       if (isReservedSenderName(name) && !getPersistence().get(name)) throw new Error(reservedSenderError(name));
       this._creating.add(name);
@@ -1848,6 +1866,10 @@ function createSessionManager(deps) {
         spawnEnded();
         this._creating.delete(name);
       }
+    }
+
+    _nameConflict(name) {
+      return nameConflict(name, { live: [...this.sessions.keys(), ...this._creating], saved: (getPersistence().list() || []).filter((r) => r && r.name !== name) });
     }
 
     _requireClodentVersion() {
@@ -4929,6 +4951,8 @@ function createSessionManager(deps) {
       }
       if (this.sessions.has(newName)) return { ok: false, error: `${newName} is already a live session` };
       if (getPersistence().get(newName)) return { ok: false, error: `${newName} is already a saved session` };
+      const folded = this._nameConflict(newName);
+      if (folded) return { ok: false, error: caseConflictError(newName, folded.name) };
       for (const dest of [...renameTargets(REGISTRY_DIR, newName), ...this._renameDirs(name, newName).map(([, d]) => d)]) {
         if (pathInUse(fs, dest)) return { ok: false, error: `${newName} already owns ${dest} — a leftover from an earlier seat; clear it first` };
       }
@@ -12083,7 +12107,7 @@ function createSessionManager(deps) {
   // defineProperty, not Object.assign: class methods are non-enumerable and an enumerable graft changes what for-in sees.
   // Ticket state (_ticketWatch, _stallProbing) stays initialised in the constructor; moving it needs a new init call.
   const graftedMethods = {
-    ...createTicketMethods(deps, { ticketsStore, nameConflict, SPEC_CONFIRM_MS, findPeerByOrigin, peerOriginSuffix, SELF_LABEL }),
+    ...createTicketMethods(deps, { ticketsStore, nameConflict, caseConflictError, SPEC_CONFIRM_MS, findPeerByOrigin, peerOriginSuffix, SELF_LABEL }),
     ...createScratchCloneMethods(deps, { SCRATCH_CLONE_CEILING_MS }),
   };
   for (const [k, v] of Object.entries(graftedMethods)) {
@@ -12094,4 +12118,4 @@ function createSessionManager(deps) {
   return SessionManager;
 }
 
-module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };
+module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, caseConflictError, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };
