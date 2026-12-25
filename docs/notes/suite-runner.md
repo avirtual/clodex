@@ -118,3 +118,7 @@ Measured on Docker 29.9.2: a daemon start error naming a missing path (`--device
 
 ## shotsAfter
 A native shots job under `userIsolation` is refused at `submit` (`shots-unsupported`): the helper's `prepare` chowns only `tree`, `home` and `tmp`, so the suite user cannot write `shots`, and its `kill` is the helper's `reap`, which deletes the job dir before anything could be collected.
+
+## TMPDIR
+
+The launch guard in `test/helpers/host-launch.js` refuses every host start whose scratch root lies inside the real Clodex home, so a macOS runner with `isolation: none` that runs this repository's own suite needs its work root (`CLODEX_SUITE_WORK`) outside the Clodex home.

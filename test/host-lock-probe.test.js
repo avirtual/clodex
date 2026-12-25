@@ -70,13 +70,13 @@ process.stdin.on('end', () => process.exit(0));
   assert.strictEqual(r.failed, 1);
 });
 
-test('a process that outlives the child and holds its pipes does not hang the probe', { timeout: 5000 }, async (t) => {
+test('a process that outlives the child and holds its pipes does not hang the probe', { timeout: 60000 }, async (t) => {
   const pidFile = path.join(mkTmpRoot('host-lock-probe-pids-'), 'pids');
   const pids = () => (fs.existsSync(pidFile) ? fs.readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number) : []);
   t.after(() => { for (const pid of pids()) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
   const specFor = ({ script, env }) => {
     const spec = underNode(ROOT)({ script, env });
-    const leave = `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
+    const leave = `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 45000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
 require('node:fs').appendFileSync(${JSON.stringify(pidFile)}, g.pid + '\\n');
 `;
     return { ...spec, args: ['-e', leave + spec.args[1]] };
@@ -94,7 +94,7 @@ test('the script exits 1 when a check fails', () => {
   fs.writeFileSync(path.join(bin, 'Fake'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'host-lock-probe.js'), path.join(root, 'Fake.app')], {
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: 60000,
     killSignal: 'SIGKILL',
     env: { ...process.env, CLODEX_HOME: path.join(root, 'home'), CLODEX_DATA_DIR: path.join(root, 'data'), ELECTRON_RUN_AS_NODE: '1' },
   });

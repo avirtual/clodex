@@ -10,6 +10,7 @@ const { ALLOW_ENV } = require('../inspector-guard');
 const { childSpawnSpec } = require('../electron-child');
 
 const DEADLINE_MS = 30000;
+const EXIT_GRACE_MS = 5000;
 const LISTENING = /Debugger listening on ws:\/\/127\.0\.0\.1:(\d+)\//;
 const DEVTOOLS_LISTENING = /DevTools listening on ws:\/\/127\.0\.0\.1:\d+\//;
 
@@ -37,7 +38,7 @@ function listeningPorts(pid) {
   return r.stdout.split('\n').filter((l) => l.startsWith('n')).map((l) => Number(l.slice(l.lastIndexOf(':') + 1)));
 }
 
-function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions = null }) {
+function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions = null, specFor = childSpawnSpec, graceMs = EXIT_GRACE_MS }) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-inspector-probe-'));
   const script = path.join(work, 'probe-child.js');
   fs.writeFileSync(script, CHILD);
@@ -46,7 +47,7 @@ function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions
   delete env.NODE_OPTIONS;
   if (allow) env[ALLOW_ENV] = '1';
   if (nodeOptions) env.NODE_OPTIONS = nodeOptions;
-  const spec = childSpawnSpec({ execPath, isPackaged, appPath: ROOT, script, extraArgs: args, env });
+  const spec = specFor({ execPath, isPackaged, appPath: ROOT, script, extraArgs: args, env });
 
   return new Promise((resolve, reject) => {
     const child = spawn(spec.command, spec.args, { env: spec.env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -63,6 +64,10 @@ function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions
     const settleIfOpened = () => {
       if (result.ready && !result.ready.guarded && LISTENING.test(result.stderr)) settle();
     };
+    let grace = null;
+    child.on('exit', () => {
+      grace = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, graceMs);
+    });
     child.stdin.on('error', () => {});
     child.stdout.on('data', (d) => {
       stdout += d;
@@ -82,6 +87,7 @@ function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions
     child.on('error', reject);
     child.on('close', (code, signal) => {
       clearTimeout(timer);
+      clearTimeout(grace);
       resolve({ ...result, code, signal });
     });
   }).finally(() => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }));
@@ -181,7 +187,7 @@ async function main(arg) {
   if (failed) process.exitCode = 1;
 }
 
-module.exports = { CASES, runCase, devTarget, withTarget };
+module.exports = { CASES, probeOnce, runCase, devTarget, withTarget };
 
 if (require.main === module) {
   main(process.argv[2]).catch((e) => { console.error(`inspector probe: ${e.message}`); process.exitCode = 1; });
