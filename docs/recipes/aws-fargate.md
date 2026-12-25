@@ -155,6 +155,9 @@ Notes:
   reaps them.
 - Ephemeral storage is fine to start; sessions die with the task. For durable
   session state attach EFS at `/data`.
+- A service on EFS must stop the old task before starting the new one
+  (`MaximumPercent: 100`, `MinimumHealthyPercent: 0`). Otherwise the new task is
+  refused while the old one holds the folders.
 - The execution role needs `secretsmanager:GetSecretValue` on the secret(s) it
   injects (wire token always; oauth token unless §4); the task role needs
   `ssmmessages:*` (for ECS Exec) — and Bedrock invoke permissions if you use §4.
