@@ -145,6 +145,7 @@ function boot(world, opts = {}) {
     claimParkedByKey: require('../pending-store').claimParkedByKey,
     drainPending: () => [], countPending: () => 0, peekPending: () => [],
     hasActivePending: () => false,
+    classifyNotification: require('../attention').classifyNotification,
     isDraftOpen: require('../proxy-util').isDraftOpen,
     // REAL, not a pass-through stub: `held` and `parked` are outcomes the replay
     // must treat differently from `delivered`, so a gate stubbed open would hide
