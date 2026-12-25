@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { limitsLineText, figuresHint, sandboxRebuiltLine, detectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice, foreignNotice, refLineText, openUrl, portsLineText, validatePorts } = require('../renderer/lib/sandbox-view');
+const { limitsLineText, figuresHint, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, detectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice, foreignNotice, refLineText, openUrl, portsLineText, validatePorts } = require('../renderer/lib/sandbox-view');
 
 test('detectNotice: docker not installed → error + install remedy', () => {
   const n = detectNotice({ present: false, running: false });
@@ -537,3 +537,14 @@ for (const [action, verb] of [['rebuildSandbox', 'rebuild'], ['startSandbox', 'u
     assert.deepStrictEqual(calls, [['set', 'workDir,ref,autoStart', 'b'], [verb, 'b']]);
   });
 }
+
+test('the delete confirmation and result toasts read the same for the dialog and the row', () => {
+  assert.strictEqual(sandboxDeleteConfirmText('scratch'), 'Delete sandbox "scratch"? Its container is stopped and removed, it\'s dropped from the peer list, and its state folder (~/.clodex/boxes/<id>: seats, tickets, login) is deleted. The project folder is not touched.');
+  assert.deepStrictEqual(sandboxDeleteToast('scratch', { ok: true }), { failed: false, text: 'Sandbox "scratch" deleted (volumes left behind).', opts: { kind: 'peer-ui' } });
+  assert.deepStrictEqual(sandboxDeleteToast('scratch', { ok: true, downError: 'boom' }), { failed: false, text: 'Sandbox "scratch" deleted, but stop reported: boom', opts: { kind: 'warn', duration: 9000 } });
+  assert.deepStrictEqual(sandboxDeleteToast('scratch', { ok: false, error: 'Docker is not running' }), { failed: true, text: 'Delete sandbox failed: Docker is not running', opts: { kind: 'error', duration: 9000 } });
+  assert.strictEqual(sandboxDeleteToast('scratch', null).text, 'Delete sandbox failed: unknown error');
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
+  assert.ok(source.includes('confirm(sandboxDeleteConfirmText(label))'), 'the dialog asks with the shared text');
+  assert.ok(source.includes('sandboxDeleteToast(label, r)'), 'the dialog toasts with the shared lines');
+});

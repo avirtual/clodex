@@ -91,13 +91,52 @@ test('a label-less peer degrades to "peer" rather than "Pause undefined"', () =>
   assert.strictEqual(find(template, 'Pause').label, 'Pause peer');
 });
 
-test('the paused header owns resume: the menu adds no second resume path', () => {
+test('a live peer\'s menu offers no resume', () => {
   const { open } = rig();
   for (const online of [true, false]) {
     const template = open({ id: 'p1', label: 'thinkpad', online, canCreate: true, sev: 'current' });
     const labels = items(template).map((i) => i.label);
     assert.ok(labels.length > 1, `ENTER: the ${online ? 'online' : 'offline'} menu has items to search`);
     assert.ok(!labels.some((l) => /resume|enable|unpause/i.test(l)),
-      `resume must stay the paused header's ▶ only, got: ${labels.join(' | ')}`);
+      `resume belongs to the paused row only, got: ${labels.join(' | ')}`);
   }
+});
+
+const shape = (t) => t.map((i) => (i.type === 'separator' ? '---' : [i.label, i.enabled !== false]));
+
+test('a live box row, online and offline, ends in an enabled Delete Sandbox; a non-box row has none', () => {
+  const { open } = rig();
+  const online = open({ id: 'b1', label: 'scratch', online: true, canCreate: false, isBox: true, sev: 'current' });
+  assert.deepStrictEqual(shape(online), [
+    ['Restart Clodex on scratch…', true], ['Rebuild scratch', true], '---',
+    ['Pause scratch', true], '---', ['Delete Sandbox scratch…', true],
+  ]);
+  const offline = open({ id: 'b1', label: 'scratch', online: false, canCreate: false, isBox: true });
+  assert.deepStrictEqual(shape(offline), [
+    ['Restart Clodex on scratch…', false], ['Rebuild scratch', false], '---',
+    ['Pause scratch', true], '---', ['Delete Sandbox scratch…', true],
+  ]);
+  const plain = open({ id: 'p1', label: 'thinkpad', online: false, canCreate: false, isBox: false });
+  assert.deepStrictEqual(shape(plain), [['Restart Clodex on thinkpad…', false], '---', ['Pause thinkpad', true]]);
+});
+
+test('a paused row offers exactly Resume, plus Delete Sandbox when it is a box', () => {
+  const { open } = rig();
+  assert.deepStrictEqual(shape(open({ id: 'b1', label: 'scratch', paused: true, isBox: true })), [
+    ['Resume scratch', true], '---', ['Delete Sandbox scratch…', true],
+  ]);
+  assert.deepStrictEqual(shape(open({ id: 'p1', label: 'thinkpad', paused: true, isBox: false })), [['Resume thinkpad', true]]);
+});
+
+test('Resume and Delete Sandbox clicks send their context actions', () => {
+  const { open, sent } = rig();
+  const paused = open({ id: 'b1', label: 'scratch', paused: true, isBox: true });
+  find(paused, 'Resume').click();
+  find(paused, 'Delete').click();
+  find(open({ id: 'b2', label: 'live', online: true, isBox: true }), 'Delete').click();
+  assert.deepStrictEqual(sent, [
+    ['peer:context-action', { action: 'resume', id: 'b1', name: 'scratch' }],
+    ['peer:context-action', { action: 'deleteBox', id: 'b1', name: 'scratch' }],
+    ['peer:context-action', { action: 'deleteBox', id: 'b2', name: 'live' }],
+  ]);
 });

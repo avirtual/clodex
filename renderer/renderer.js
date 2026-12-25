@@ -30,7 +30,7 @@ const { expandTeamRoot, usesTeamRoot } = require('../team-root-expand');
 const { altChordAction } = require('./lib/web-shortcuts');
 const { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require('./lib/sidebar-filter-fold');
 const { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
-const { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require('./lib/sandbox-view');
+const { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require('./lib/sandbox-view');
 const { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require('./lib/tool-gate');
 const { bumpDefaultName, teamNamePrefill } = require('./lib/name-suggest');
 const { reservedSets, reservedUnion, nameFieldState, createButtonState, paintNameField, applyCreateResult } = require('./lib/name-validity');
@@ -9338,18 +9338,15 @@ sbDeleteBtn.addEventListener('click', async () => {
   if (sbBusy || !sbCurrentBox) return;
   const box = sbBoxes.find((b) => b.id === sbCurrentBox);
   const label = (box && box.label) || sbCurrentBox;
-  const ok = confirm(`Delete sandbox "${label}"? Its container is stopped and removed, it's dropped from the peer list, and its state folder (~/.clodex/boxes/<id>: seats, tickets, login) is deleted. The project folder is not touched.`);
+  const ok = confirm(sandboxDeleteConfirmText(label));
   if (!ok) return;
   sbBusy = true;
   sbDeleteBtn.disabled = true;
   try {
     const r = await window.api.sandboxDeleteBox(sbCurrentBox);
-    if (!r || r.ok === false) {
-      showToast(`Delete sandbox failed: ${(r && r.error) || 'unknown error'}`, { kind: 'error', duration: 9000 });
-      return;
-    }
-    if (r.downError) showToast(`Sandbox "${label}" deleted, but stop reported: ${r.downError}`, { kind: 'warn', duration: 9000 });
-    else showToast(`Sandbox "${label}" deleted (volumes left behind).`, { kind: 'peer-ui' });
+    const toast = sandboxDeleteToast(label, r);
+    showToast(toast.text, toast.opts);
+    if (toast.failed) return;
     sbBoxes = await window.api.sandboxListBoxes();
     sbCurrentBox = (sbBoxes[0] && sbBoxes[0].id) || null;
   } finally {

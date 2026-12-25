@@ -148,6 +148,16 @@ function validatePorts(ports) {
   return null;
 }
 
+function sandboxDeleteConfirmText(label) {
+  return `Delete sandbox "${label}"? Its container is stopped and removed, it's dropped from the peer list, and its state folder (~/.clodex/boxes/<id>: seats, tickets, login) is deleted. The project folder is not touched.`;
+}
+
+function sandboxDeleteToast(label, r) {
+  if (!r || r.ok === false) return { failed: true, text: `Delete sandbox failed: ${(r && r.error) || 'unknown error'}`, opts: { kind: 'error', duration: 9000 } };
+  if (r.downError) return { failed: false, text: `Sandbox "${label}" deleted, but stop reported: ${r.downError}`, opts: { kind: 'warn', duration: 9000 } };
+  return { failed: false, text: `Sandbox "${label}" deleted (volumes left behind).`, opts: { kind: 'peer-ui' } };
+}
+
 const FIXED_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
 function sandboxRebuiltLine(label, image) {
@@ -245,4 +255,4 @@ function saveLabel(base, dirty) {
   return dirty ? `${base} •` : base;
 }
 
-module.exports = { advancedDirty, saveLabel, bootstrapLineText, bootstrapHistoryRows, limitsLineText, figuresHint, sandboxRebuiltLine, detectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice, foreignNotice, refLineText, openUrl, portsLineText, validatePorts };
+module.exports = { advancedDirty, saveLabel, bootstrapLineText, bootstrapHistoryRows, limitsLineText, figuresHint, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, detectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice, foreignNotice, refLineText, openUrl, portsLineText, validatePorts };

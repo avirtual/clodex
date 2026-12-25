@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Sandboxes: a sandbox can now be deleted from its row in the peer list (right-click the row, also when it is paused or stopped). Before, Delete was only inside Window ▸ Manage Clodex Sandboxes…, and a paused row offered nothing but Resume.
 
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
