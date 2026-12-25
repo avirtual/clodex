@@ -1004,7 +1004,7 @@ function createSessionManager(deps) {
     getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getDmStore, getNotifications,
     getWorkspaces, readCtxFor,
     getPluginHooks, onAttention, onActivity, onPermissionHold,
-    getUserDataPath, openPath, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
+    getUserDataPath, openPath, hasDesktopApp, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
     suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
   } = deps;
@@ -9877,7 +9877,12 @@ function createSessionManager(deps) {
       }
       logRow(vet.path);
       const win = this.windowForSession(session.name);
-      if (!win) { reply('error: your workspace window is closed — [agent:file open] still works'); return; }
+      if (!win) {
+        reply(hasDesktopApp === false
+          ? 'error: no page of this node is open to show the file in — the file can be viewed once one is'
+          : 'error: your workspace window is closed — [agent:file open] still works');
+        return;
+      }
       win.show();
       win.focus();
       win.webContents.send('session-file-view', session.name, vet.path);

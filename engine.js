@@ -305,6 +305,7 @@ function noDesktopOpenPath(log) {
 function createEngine({ userDataPath, seams = {}, log }) {
   const engineStartedAt = Date.now();
   const openPath = seams.openPath || noDesktopOpenPath(log);
+  const hasDesktopApp = seams.hasDesktopApp ?? Boolean(seams.openPath);
   const openExternalSeam = seams.openExternal || ((url) => { log.info('seam', `openExternal (no host browser): ${String(url).split(/[?#]/)[0]}`); });
   const openRemoteWindow = seams.openRemoteWindow || ((_key, url) => openExternalSeam(url));
   const closeRemoteWindow = seams.closeRemoteWindow || (() => {});
@@ -1486,6 +1487,7 @@ const SessionManager = createSessionManager({
   getSandboxManager: () => sandboxManager,
   getUserDataPath: () => userDataPath,
   openPath,
+  hasDesktopApp,
   notifyOS,
   setAppQuitting,
   relaunchApp: restartHostWhenIdle,
