@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const { createOperatorOps } = require('../operator-ops.js');
 const { createLedger } = require('../operator-assistant-ledger.js');
@@ -57,9 +57,8 @@ const WRITERS = [
   },
 ];
 
-function fixture(t, w, seed) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'torn-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+function fixture(w, seed) {
+  const home = mkTmpRoot('torn-');
   const file = path.join(home, w.file);
   if (seed !== null) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -74,21 +73,21 @@ const badLines = (text) => text.split('\n').filter((l) => {
 });
 
 for (const w of WRITERS) {
-  test(`${w.name}: a record after half a line in ${w.file} survives`, (t) => {
-    const { home, file } = fixture(t, w, TORN);
+  test(`${w.name}: a record after half a line in ${w.file} survives`, () => {
+    const { home, file } = fixture(w, TORN);
     w.write(home);
     assert.ok(w.read(home));
     assert.deepStrictEqual(badLines(fs.readFileSync(file, 'utf8')), [TORN]);
   });
 
-  test(`${w.name}: no blank line in ${w.file} after a complete, empty or missing file`, (t) => {
-    const fresh = fixture(t, w, null);
+  test(`${w.name}: no blank line in ${w.file} after a complete, empty or missing file`, () => {
+    const fresh = fixture(w, null);
     w.write(fresh.home);
     const one = fs.readFileSync(fresh.file, 'utf8');
     assert.ok(w.read(fresh.home));
     assert.match(one, /^\{[^\n]*\}\n$/);
     for (const seed of ['', '{"old":1}\n']) {
-      const { home, file } = fixture(t, w, seed);
+      const { home, file } = fixture(w, seed);
       w.write(home);
       const after = fs.readFileSync(file, 'utf8');
       assert.ok(after.startsWith(seed));
