@@ -10241,7 +10241,7 @@ function createTicketMethods(deps, shared) {
           const branchTip = await gitWorktree.revParse(team.root, branch).catch(() => null);
           const decision = await this._conflictReturnDecision(team, this._loadTicket(team, ticketId) || ticket, { where: 'verify', targetSha, branchTip });
           if (!current(this._loadTicket(team, ticketId))) return;
-          if (!decision.back) {
+          if (!decision.back && decision.why !== 'promotion') {
             const evidence = `${branch} does not merge cleanly into ${target} at ${targetSha || 'its tip'} — conflicting: ${quotedPaths(mc.conflicted)}.\n`
               + `${this._conflictEscalationLines(decision).join('\n') || `Not returned to the hand by itself (${defuseSenderLines(String(decision.why))}).`}`;
             const prior = ticket.conflictHeld;

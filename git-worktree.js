@@ -2002,8 +2002,10 @@ function parseMergeTreeZ(stdout) {
   }
   const messages = [];
   while (parts.length) {
-    const n = Number(parts.shift());
-    if (!Number.isInteger(n) || n < 0 || parts.length < n + 2) return null;
+    const count = parts.shift();
+    if (!/^\d+$/.test(count)) return null;
+    const n = Number(count);
+    if (parts.length < n + 2) return null;
     const paths = parts.splice(0, n);
     const type = parts.shift();
     const text = parts.shift();
@@ -2022,10 +2024,19 @@ async function classifyMergeConflict(cwd, target, tip) {
   if (!target) return { ok: false, error: 'no merge target given' };
   if (!tip) return { ok: false, error: 'no tip given' };
   const r = await git(cwd, ['merge-tree', '--write-tree', '-z', target, tip]);
-  return classifyMergeTreeOutput(r, (oid) => blobIsBinary(cwd, oid));
+  let bases = null;
+  const stageOid = async (stage, file) => {
+    if (!bases) bases = await mergeBase(cwd, target, tip, { all: true });
+    if (!bases.ok) return { ok: false, error: bases.error };
+    const commit = { 1: bases.shas.length === 1 ? bases.sha : null, 2: target, 3: tip }[stage];
+    if (!commit) return { ok: false, error: `${bases.shas.length} merge bases` };
+    const at = await git(cwd, ['rev-parse', '--verify', '-q', `${commit}:${file}`]);
+    return { ok: true, oid: at.ok ? at.stdout.trim() : null };
+  };
+  return classifyMergeTreeOutput(r, (oid) => blobIsBinary(cwd, oid), stageOid);
 }
 
-async function classifyMergeTreeOutput(r, isBinary) {
+async function classifyMergeTreeOutput(r, isBinary, stageOid = async () => ({ ok: false, error: 'no reader for the stages\' provenance' })) {
   const unparsed = (why) => ({ ok: true, ordinary: false, paths: [], kinds: { '(output)': `not parsed: ${why}` } });
   if (r.code === 0) return { ok: true, clean: true, ordinary: false, paths: [], kinds: {} };
   if (r.code !== 1) return { ok: false, code: r.code, error: (r.stderr || r.stdout || '').trim() || `git merge-tree exited ${r.code}` };
@@ -2056,6 +2067,12 @@ async function classifyMergeTreeOutput(r, isBinary) {
       const binary = await isBinary(oid);
       if (binary === null) { mark(file, 'not parsed: a side could not be read'); break; }
       if (binary) { mark(file, 'binary'); break; }
+    }
+    if (kinds[file]) continue;
+    for (const [stage, { oid }] of byStage) {
+      const at = await stageOid(stage, file);
+      if (!at.ok) { mark(file, `not parsed: ${at.error}`); break; }
+      if (at.oid !== oid) { mark(file, 'rename'); break; }
     }
   }
   for (const [p, kind] of said) mark(p, kind);

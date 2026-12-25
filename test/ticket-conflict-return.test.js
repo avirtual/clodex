@@ -195,6 +195,21 @@ test('t3186: the hand\'s re-close of a ticket held for the lead re-runs the chec
   assert.match(handGot(f).join('\n'), /^\[ticket t1 rejected\][\s\S]*resolve base\.txt against master/m);
 });
 
+test('t3186: a promotion whose branch conflicts at verify keeps today\'s behaviour: stopped and cancelled, no hold, no mark, no conflictHeld', async () => {
+  const repo = loop.mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
+  commitOnBranch(repo.dir, 'master', 'base.txt', 'the master version\n');
+  const f = loop.mkLoop({ repo, suite: 'flaky' });
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand', promotion: { staging: 'stage-1' } }]);
+  await f.m._runTicketLoop(f.team, 't1');
+  await new Promise((r) => setImmediate(r));
+  await f.m._promotionTeardown;
+  const t = f.one();
+  assert.deepStrictEqual([t.state, t.verifyHold, t.conflictHeld, t.conflictReturn, t.reworkRound, f.esc().length, f.created.length, loop.runCount(repo), handGot(f)],
+    ['cancelled', undefined, undefined, undefined, undefined, 0, 0, 0, []]);
+  assert.deepStrictEqual(f.gated.filter((g) => g.target === 'lead' && /^\[promotion t1 STOPPED\]/.test(g.body)).length, 1);
+});
+
 test('t3186: CHECK 1d — a mark written at verify makes a later conflict at the merge step escalate', async () => {
   const c = candidateFixture(['green']);
   const used = { at: 1766600000000, where: 'verify', target: 'f'.repeat(40), tip: null, base: c.repo.baseSha, paths: ['base.txt'] };
@@ -296,6 +311,16 @@ const KINDS = [
     side: ({ g }) => g(['rm', '-q', 'd.txt']),
     master: ({ write }) => write('d.txt', 'x2\n'),
   }],
+  ['rename on one side with conflicting edits', { ordinary: false, paths: ['new.txt'], kinds: { 'new.txt': 'rename' } }, {
+    base: ({ write }) => write('old.txt', 'a\nb\nc\nd\ne\nf\ng\nh\n'),
+    side: ({ write }) => write('old.txt', 'a\nB\nc\nd\ne\nf\ng\nh\n'),
+    master: ({ g, write }) => { g(['mv', 'old.txt', 'new.txt']); write('new.txt', 'a\nb2\nc\nd\ne\nf\ng\nh\n'); },
+  }],
+  ['rename on both sides to one name with conflicting edits', { ordinary: false, paths: ['new.txt'], kinds: { 'new.txt': 'rename' } }, {
+    base: ({ write }) => write('old.txt', 'a\nb\nc\nd\ne\nf\ng\nh\n'),
+    side: ({ g, write }) => { g(['mv', 'old.txt', 'new.txt']); write('new.txt', 'a\nB\nc\nd\ne\nf\ng\nh\n'); },
+    master: ({ g, write }) => { g(['mv', 'old.txt', 'new.txt']); write('new.txt', 'a\nb2\nc\nd\ne\nf\ng\nh\n'); },
+  }],
   ['rename/delete', { ordinary: false, paths: ['r2.txt'], kinds: { 'r2.txt': 'rename/delete', 'r.txt': 'rename/delete' } }, {
     base: ({ write }) => write('r.txt', 'r\n'),
     side: ({ g }) => g(['mv', 'r.txt', 'r2.txt']),
@@ -373,6 +398,7 @@ test('t3186: CHECK 2b — output the reader does not fully understand is never o
     ['a stage outside 1-3', `${sha}\u0000100644 ${sha} 4\tf.txt\u0000\u0000`],
     ['a message with a non-numeric path count', `${sha}\u0000100644 ${sha} 1\tf.txt\u0000100644 ${sha} 2\tf.txt\u0000100644 ${sha} 3\tf.txt\u0000\u0000x\u0000f.txt\u0000Auto-merging\u0000Auto-merging f.txt\n\u0000`],
     ['a truncated message', `${sha}\u0000100644 ${sha} 1\tf.txt\u0000100644 ${sha} 2\tf.txt\u0000100644 ${sha} 3\tf.txt\u0000\u00001\u0000f.txt\u0000`],
+    ...[' 1', '0x1', '1e0', ''].map((count) => [`a path count of ${JSON.stringify(count)}`, `${sha}\u0000100644 ${sha} 1\tf.txt\u0000100644 ${sha} 2\tf.txt\u0000100644 ${sha} 3\tf.txt\u0000\u0000${count}\u0000f.txt\u0000Auto-merging\u0000Auto-merging f.txt\n\u0000`]),
   ];
   for (const [what, stdout] of cases) {
     const r = await realGit.classifyMergeTreeOutput({ code: 1, stdout }, never);
@@ -382,7 +408,11 @@ test('t3186: CHECK 2b — output the reader does not fully understand is never o
   const r = await realGit.classifyMergeTreeOutput({ code: 1, stdout: unknownType }, never);
   assert.deepStrictEqual([r.ordinary, r.paths, r.kinds], [false, ['f.txt'], { 'f.txt': 'not parsed: message type "Something new"' }]);
   const plain = `${sha}\u0000100644 ${sha} 1\tf.txt\u0000100644 ${sha} 2\tf.txt\u0000100644 ${sha} 3\tf.txt\u0000\u00001\u0000f.txt\u0000Auto-merging\u0000Auto-merging f.txt\n\u00001\u0000f.txt\u0000CONFLICT (contents)\u0000CONFLICT (content): Merge conflict in f.txt\n\u0000`;
-  assert.deepStrictEqual((await realGit.classifyMergeTreeOutput({ code: 1, stdout: plain }, never)).ordinary, true, 'ENTER: the same shape with known types is ordinary');
+  const same = async () => ({ ok: true, oid: sha });
+  assert.deepStrictEqual((await realGit.classifyMergeTreeOutput({ code: 1, stdout: plain }, never, same)).ordinary, true, 'ENTER: the same shape with known types, each stage found at its path in its commit, is ordinary');
+  assert.deepStrictEqual((await realGit.classifyMergeTreeOutput({ code: 1, stdout: plain }, never)).kinds, { 'f.txt': 'not parsed: no reader for the stages\' provenance' });
+  assert.deepStrictEqual((await realGit.classifyMergeTreeOutput({ code: 1, stdout: plain }, never, async (stage) => ({ ok: true, oid: stage === '3' ? null : sha }))).kinds, { 'f.txt': 'rename' });
+  assert.deepStrictEqual((await realGit.classifyMergeTreeOutput({ code: 1, stdout: plain }, never, async () => ({ ok: false, error: '2 merge bases' }))).kinds, { 'f.txt': 'not parsed: 2 merge bases' });
   assert.deepStrictEqual((await realGit.classifyMergeTreeOutput({ code: 1, stdout: plain }, async () => null)).kinds, { 'f.txt': 'not parsed: a side could not be read' });
   assert.deepStrictEqual((await realGit.classifyMergeTreeOutput({ code: 128, stdout: '', stderr: 'fatal: bad object' }, never)).ok, false);
 });

@@ -467,10 +467,14 @@ would-be merge of the accepted tip onto the trunk cannot be built (in the
 candidate lane's scratch checkout, or by `git merge --no-ff` in the root
 checkout). The one return is taken only for a plain content conflict — every
 conflicted path has all three stages, one file mode (`100644` or `100755`), no
-binary side and no other conflict message naming it — proven by
+binary side, no other conflict message naming it, and each stage's blob found
+at that same path in its own commit (the single merge base, the target, the
+tip), which a rename on either side fails — proven by
 `git merge-tree -z` for the ticket's tip against the exact trunk commit the
 merge was tried on (`classifyMergeConflict` in git-worktree.js), and never for
-a promotion. The ticket gets a persisted `conflictReturn` mark (`at`, `where`
+a promotion: a promotion's conflict at verify is stopped and cancelled with the
+`[promotion <id> STOPPED]` notice as before, and at the merge step it escalates
+`merge: merge`. The ticket gets a persisted `conflictReturn` mark (`at`, `where`
 as `verify` or `merge`, the full target sha, the full accepted tip — null at
 verify — their merge base and the conflicted paths), written in the same save
 as the reject; nothing clears it, not the lead's `task reject`, `respec`,
