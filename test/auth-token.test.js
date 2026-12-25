@@ -66,14 +66,13 @@ test('fromReq: Authorization: Bearer when no query token', () => {
   assert.strictEqual(fromReq(req({ headers: { authorization: 'bearer lower' } })), 'lower');
 });
 
-test('fromReq: clodex_remote_token cookie is the last resort', () => {
+test('fromReq: a cookie is never a token source', () => {
   const { fromReq } = makeTokenGate('x');
-  assert.strictEqual(fromReq(req({ headers: { cookie: 'a=1; clodex_remote_token=fromcookie; b=2' } })), 'fromcookie');
-  // URL-encoded cookie value is decoded.
-  assert.strictEqual(fromReq(req({ headers: { cookie: 'clodex_remote_token=a%20b' } })), 'a b');
+  assert.strictEqual(fromReq(req({ headers: { cookie: 'a=1; clodex_remote_token=fromcookie; b=2' } })), null);
+  assert.strictEqual(fromReq(req({ headers: { cookie: 'clodex_remote_session_7900=fromcookie' } })), null);
 });
 
-test('fromReq: precedence is query → bearer → cookie', () => {
+test('fromReq: precedence is query → bearer; a cookie beside them changes nothing', () => {
   const { fromReq } = makeTokenGate('x');
   const all = req({
     url: '/?token=Q',
@@ -90,7 +89,7 @@ test('fromReq: none present → null', () => {
   assert.strictEqual(fromReq(req({ headers: { authorization: 'Basic zzz', cookie: 'other=1' } })), null);
 });
 
-test('fromReq: a malformed url still falls through to header/cookie', () => {
+test('fromReq: a malformed url still falls through to the header', () => {
   const { fromReq } = makeTokenGate('x');
   // Not really reachable via Node http (url is always at least '/'), but the
   // try/catch must not swallow the header path if URL parsing ever throws.

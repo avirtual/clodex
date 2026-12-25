@@ -13,6 +13,7 @@ const fs = resolveFs();
 const IMAGE_RE = /^sha256:[0-9a-f]{64}$/;
 const MOUNT_REL_RE = /^[A-Za-z0-9._@+/-]+$/;
 const SHARE_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const BOX_TREE = '/job/tree';
 const DEADMAN = 'mkdir -p "$HOME"; exec 3<&0; "$@" </dev/null & pid=$!; { cat <&3 >/dev/null; kill -KILL $$; } & wait $pid; exit $?';
 const BOX_ENV = {
   HOME: '/tmp/home',
@@ -133,14 +134,14 @@ function runArgv({ image, runnerKey, n, uid, gid, jobDir, job, argv, env, shares
   const shareMounts = [];
   for (const s of shares) {
     if (!SHARE_NAME_RE.test(s.name) || String(s.src).includes(',')) throw new Error(`share not mountable: ${JSON.stringify(s.name)}`);
-    shareMounts.push('--mount', `type=bind,src=${s.src},dst=/job/tree/.shares/${s.name},readonly`);
+    shareMounts.push('--mount', `type=bind,src=${s.src},dst=${BOX_TREE}/.shares/${s.name},readonly`);
   }
   const rels = (job.setup && job.depsEntry) ? job.setup.paths : [];
   const mounts = [];
   for (const rel of rels) {
     if (!MOUNT_REL_RE.test(rel)) throw new Error(`setup path not mountable: ${JSON.stringify(rel)}`);
     const src = path.join(job.depsEntry, rel);
-    if (fs.existsSync(src)) mounts.push('--mount', `type=bind,src=${src},dst=/job/tree/${rel},readonly`);
+    if (fs.existsSync(src)) mounts.push('--mount', `type=bind,src=${src},dst=${BOX_TREE}/${rel},readonly`);
   }
   const envArgs = [];
   for (const k of Object.keys(BOX_ENV)) envArgs.push('-e', `${k}=${BOX_ENV[k]}`);
@@ -150,10 +151,10 @@ function runArgv({ image, runnerKey, n, uid, gid, jobDir, job, argv, env, shares
     '--name', `clodex-suite-${runnerKey}-${path.basename(jobDir)}-${n}`,
     '--label', 'clodex.suite=1', '--label', `clodex.suite.runner=${runnerKey}`, '--label', `clodex.suite.job=${job.id}`,
     '--platform', boxPlatform(job.identity), '--pull', 'never', '--init', '--log-driver', 'none',
-    '--entrypoint', '/bin/sh', '--workdir', '/job/tree', '--user', `${uid}:${gid}`,
+    '--entrypoint', '/bin/sh', '--workdir', BOX_TREE, '--user', `${uid}:${gid}`,
     '--network', 'bridge', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--pids-limit', '4096', '--shm-size', '1g',
-    '--mount', `type=bind,src=${path.join(jobDir, 'tree')},dst=/job/tree`,
+    '--mount', `type=bind,src=${path.join(jobDir, 'tree')},dst=${BOX_TREE}`,
     ...(job.shots === true ? ['--mount', `type=bind,src=${path.join(jobDir, 'shots')},dst=/job/shots`] : []),
     ...shareMounts,
     ...mounts,
@@ -478,4 +479,4 @@ function boxIsolation({
   };
 }
 
-module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, dockerArchOf, BOX_ENV, DEADMAN, BUILD_LABEL, ARCH_SPELLINGS, ARCH_REQUIREMENTS };
+module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, dockerArchOf, BOX_ENV, BOX_TREE, DEADMAN, BUILD_LABEL, ARCH_SPELLINGS, ARCH_REQUIREMENTS };

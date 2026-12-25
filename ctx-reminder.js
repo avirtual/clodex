@@ -202,19 +202,18 @@ function ctxReminderFor(tokens, thresholds) {
 }
 
 const CTX_STATUS_STALE_MS = 10 * 60 * 1000;
-const CTX_DEFAULT_WINDOW = 200_000;
 
 function contextStatusOf(rec, nowMs) {
   if (!rec || typeof rec.tok !== 'number' || typeof rec.at !== 'number') {
     return { known: false, reason: 'no context measurement since this session started or last reset', stale: true };
   }
-  const window = rec.size > 0 ? rec.size : CTX_DEFAULT_WINDOW;
+  const window = rec.size > 0 ? rec.size : null;
   const out = {
     known: true,
     used_tokens: rec.tok,
     window,
-    window_source: rec.size > 0 ? rec.source : 'default',
-    used_percentage: Math.round((rec.tok / window) * 1000) / 10,
+    window_source: window ? rec.source : 'unknown',
+    used_percentage: window ? Math.round((rec.tok / window) * 1000) / 10 : null,
     model: rec.model || null,
     measured_at: new Date(rec.at).toISOString(),
     age_s: Math.max(0, Math.floor((nowMs - rec.at) / 1000)),

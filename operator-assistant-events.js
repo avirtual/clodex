@@ -2,7 +2,9 @@
 
 const nodeFs = require('fs');
 const nodePath = require('path');
+const { lineBreakOwed } = require('./fs-util');
 const { callName } = require('./operator-assistant-channel.js');
+const patterns = () => require('./operator-events.js');
 
 const FRONT = 'front';
 const QUEUE_FILE = 'queue.jsonl';
@@ -14,6 +16,7 @@ const TICKET_RE = /^t\d+$/;
 const VERDICTS = Object.freeze(['ACCEPT', 'REWORK']);
 const KINDS = Object.freeze(['ticket-opened', 'ticket-done', 'review-verdict', 'ticket-merged', 'ticket-escalated', 'ticket-held', 'ticket-blocked', 'ticket-unblocked', 'ticket-cancelled']);
 const HOLD_KIND = 'hold';
+const HOST_REF_RE = /^(?:esc|hold)\.\d{1,15}$/;
 const holdText = (e) => (e.handle == null
   ? `[host] Waiting for permission on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}: it can only be answered at that machine.`
   : `[host] Waiting for permission: #${e.handle} on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}.`);
@@ -66,6 +69,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   const ids = new Set();
   const cursor = new Map();
   const surfaced = new Set();
+  const refused = { hold: 0, peer: 0 };
   let seq = 0;
 
   function load() {
@@ -96,9 +100,10 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   function append(line) {
     const out = JSON.parse(redact(JSON.stringify(line)));
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const lead = lineBreakOwed(file, fs);
     const fd = fs.openSync(file, 'a', 0o600);
     try {
-      fs.writeSync(fd, `${JSON.stringify(out)}\n`);
+      fs.writeSync(fd, `${lead}${JSON.stringify(out)}\n`);
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
@@ -144,7 +149,8 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   function addPeer(ev) {
     const kind = ev && KINDS.includes(ev.kind) ? ev.kind : kindOf(ev);
     if (!kind || (kind === 'review-verdict' && !VERDICTS.includes(ev.verdict)) || typeof ev.source !== 'string' || !ev.source || !NAME_RE.test(String(ev.team)) || typeof ev.peer !== 'string' || !ev.peer || !TICKET_RE.test(String(ev.ticket))) return null;
-    const ref = typeof ev.ref === 'string' && ev.ref ? ev.ref : null;
+    const ref = ev.ref == null ? null : ev.ref;
+    if (ref !== null && (typeof ref !== 'string' || !(patterns().CURSOR_RE.test(ref) || HOST_REF_RE.test(ref)))) { refused.peer += 1; return null; }
     const id = ref ? `${ev.source}:${ev.ticket}:${ref}` : `${ev.source}:${ev.ticket}:s${seq + 1}`;
     if (ids.has(id)) return null;
     const member = typeof ev.member === 'string' && ev.member ? ev.member : FRONT;
@@ -167,6 +173,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     if (numbered && (!Number.isSafeInteger(e.handle) || e.handle <= 0)) return null;
     if (e.peer !== undefined && (typeof e.peer !== 'string' || !e.peer)) return null;
     const incarnation = e.incarnation == null ? null : e.incarnation;
+    if (incarnation !== null && (typeof incarnation !== 'string' || !patterns().INCARNATION_RE.test(incarnation))) { refused.hold += 1; return null; }
     const ts = Number.isFinite(e.ts) ? e.ts : null;
     const id = numbered ? `${e.source}:hold:${e.handle}` : `${e.source}:hold:${JSON.stringify(ts === null ? [e.seat, incarnation] : [e.seat, incarnation, ts])}`;
     if (ids.has(id)) return null;
@@ -337,7 +344,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   }
 
   load();
-  return { add, addPeer, addHold, take, commit, counts, waiting, drop, trim };
+  return { add, addPeer, addHold, take, commit, counts, waiting, drop, trim, refused: () => ({ ...refused }) };
 }
 
 function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir = null, fs = nodeFs } = {}) {
@@ -379,6 +386,7 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
     waiting: () => { try { return events.waiting(); } catch (e) { warn('waiting not read', e); return []; } },
     drop: (q) => { try { events.drop(q); } catch (e) { warn('events not dropped', e); } },
     trim: (at) => { try { return events.trim(at); } catch (e) { warn('queue not trimmed', e); return 0; } },
+    refused: () => events.refused(),
     dispose: () => { if (typeof unsubscribe === 'function') unsubscribe(); },
   };
 }

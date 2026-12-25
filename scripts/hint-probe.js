@@ -5,7 +5,7 @@
 // app would do with a given draft — which is why the ranker is imported from
 // hint-retrieve rather than reproduced here.
 //
-// usage: hint-probe.js <agent> "<draft text>" [--proxy=URL] [--route=GLOB]
+// usage: hint-probe.js <agent> "<draft text>" [--proxy=URL] [--token=T] [--route=GLOB]
 //                      [--dry-run] [--max=N] [--loaded=id,id]
 
 const { createMemoryStore } = require('../memory-store');
@@ -66,7 +66,7 @@ async function main() {
   const agent = pos[0];
   const draft = pos.slice(1).join(' ');
   if (!agent || !draft) {
-    console.error('usage: hint-probe.js <agent> "<draft text>" [--route=GLOB] [--dry-run] [--max=N] [--loaded=id,id]');
+    console.error('usage: hint-probe.js <agent> "<draft text>" [--proxy=URL] [--token=T] [--route=GLOB] [--dry-run] [--max=N] [--loaded=id,id]');
     process.exit(64);
   }
 
@@ -119,9 +119,10 @@ async function main() {
 
   const proxy = flags.get('proxy') || 'http://127.0.0.1:7800';
   const route = flags.get('route') || `clodex-${agent}-*`;
+  const token = flags.get('token') || process.env.WIRESCOPE_ENDPOINT_TOKEN || '';
   const res = await fetch(`${proxy}/_hints?agent=${encodeURIComponent(route)}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({
       mode: 'merge',
       // `once` is the one-shot field. An unknown key is accepted and dropped

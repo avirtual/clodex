@@ -2,7 +2,7 @@
 // remote-auth.test.js — the RemoteServer operator-auth gate (remote-auth-plan.md [internal design doc, not in this repo]
 // §2–3). Real HTTP requests against a port-0 server: the 401/200 matrix, the
 // fail-closed 503 on a non-loopback bind with no token, the CLODEX_REMOTE_INSECURE
-// escape hatch, the ?token= → HttpOnly cookie set + replay, and that SSE is gated
+// escape hatch, the ?token= → HttpOnly session cookie set + replay, and that SSE is gated
 // like everything else.
 
 const { test } = require('node:test');
@@ -35,6 +35,10 @@ function req(port, pathname, opts = {}) {
     if (opts.body) r.write(opts.body);
     r.end();
   });
+}
+
+function sessionCookie(res) {
+  return String(res.headers['set-cookie'][0]).split(';')[0];
 }
 
 async function withServer(extra, fn) {
@@ -173,21 +177,21 @@ test('token configured: no credential → 401 + WWW-Authenticate', async () => {
   });
 });
 
-test('token configured: wrong token → 401, correct token → 200 (query, bearer, cookie)', async () => {
+test('token configured: wrong token → 401, correct token → 200 (query, bearer); a token-valued cookie is 401 either way', async () => {
   await withServer({ host: '0.0.0.0', token: 'sekret' }, async (port) => {
     assert.equal((await req(port, '/api/sessions?token=nope')).status, 401, 'wrong query token');
     assert.equal((await req(port, '/api/sessions?token=sekret')).status, 200, 'right query token');
     assert.equal((await req(port, '/api/sessions', { headers: { authorization: 'Bearer sekret' } })).status, 200, 'right bearer');
     assert.equal((await req(port, '/api/sessions', { headers: { authorization: 'Bearer nope' } })).status, 401, 'wrong bearer');
-    assert.equal((await req(port, '/api/sessions', { headers: { cookie: 'clodex_remote_token=sekret' } })).status, 200, 'right cookie');
+    assert.equal((await req(port, '/api/sessions', { headers: { cookie: 'clodex_remote_token=sekret' } })).status, 401, 'old token cookie');
     assert.equal((await req(port, '/api/sessions', { headers: { cookie: 'clodex_remote_token=nope' } })).status, 401, 'wrong cookie');
   });
 });
 
-test('token configured + cookie: a cross-port Origin on the bodyless POST /api/restart is a 403 and never restarts; same-origin and Origin-less pass', async () => {
+test('token configured + session cookie: a cross-port Origin on the bodyless POST /api/restart is a 403 and never restarts; same-origin and Origin-less pass', async () => {
   let restarts = 0;
   await withServer({ host: '127.0.0.1', token: 'sekret', restartApp: () => { restarts += 1; } }, async (port) => {
-    const cookie = 'clodex_remote_token=sekret';
+    const cookie = sessionCookie(await req(port, '/?token=sekret'));
     const cross = await req(port, '/api/restart', { method: 'POST', headers: { cookie, origin: 'http://127.0.0.1:9999' } });
     assert.equal(cross.status, 403);
     assert.match(cross.body, /Origin header does not match this host/);
@@ -201,22 +205,23 @@ test('token configured + cookie: a cross-port Origin on the bodyless POST /api/r
   });
 });
 
-// ── cookie set on the ?token= bookmark hit, then replayed ────────────────────
+// ── session cookie set on the ?token= bookmark hit, then replayed ────────────
 
-test('valid ?token= sets an HttpOnly SameSite=Strict cookie; a later cookie-only request authenticates', async () => {
+test('valid ?token= sets an HttpOnly SameSite=Strict session cookie named by port; a later cookie-only request authenticates', async () => {
   await withServer({ host: '0.0.0.0', token: 'sekret' }, async (port) => {
     const first = await req(port, '/?token=sekret');
     assert.equal(first.status, 200, 'bookmark hit serves the page');
     const setCookie = first.headers['set-cookie'];
     assert.ok(setCookie && setCookie.length, 'a cookie was issued');
     const cookie = setCookie[0];
-    assert.match(cookie, /clodex_remote_token=sekret/);
+    assert.match(cookie, new RegExp(`^clodex_remote_session_${port}=[0-9a-f]{64};`));
+    assert.doesNotMatch(cookie, /sekret/);
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Strict/);
     // No TLS at the edge here → no Secure flag.
     assert.doesNotMatch(cookie, /Secure/);
     // The viewer's later XHR carries only the cookie and is accepted.
-    const replay = await req(port, '/api/sessions', { headers: { cookie: 'clodex_remote_token=sekret' } });
+    const replay = await req(port, '/api/sessions', { headers: { cookie: sessionCookie(first) } });
     assert.equal(replay.status, 200);
   });
 });
