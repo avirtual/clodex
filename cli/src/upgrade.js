@@ -266,7 +266,7 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
   const release = String(dep.release || ctxName);
   const namespace = String(dep.namespace || flags.namespace || D.DEFAULT_HELM_NAMESPACE);
   const kubeContext = dep.kubeContext ? String(dep.kubeContext) : (flags['kube-context'] ? String(flags['kube-context']) : null);
-  if (flags.image && !/@./.test(String(flags.image)) && !refVersion(flags.image)) {
+  if (flags.image != null && !/@./.test(String(flags.image)) && !refVersion(flags.image)) {
     throw new CliError(EXIT.USAGE, `--image needs a tag or a digest on the helm flavor (repo:tag or repo@sha256:…) — "${flags.image}" has neither`);
   }
 
@@ -359,6 +359,9 @@ function lastSetValue(sets, key) {
 // then reports SUCCESS — a silent no-op upgrade, which is worse than a failure
 // because it looks like it worked.
 async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, log }) {
+  if (flags.image != null && !String(flags.image)) {
+    throw new CliError(EXIT.USAGE, '--image needs an image reference — "" is empty');
+  }
   const stackName = String(dep.stack || ctxName);
   const region = flags.region ? String(flags.region) : (dep.region ? String(dep.region) : null);
   const profile = flags.profile ? String(flags.profile) : (dep.profile ? String(dep.profile) : null);
