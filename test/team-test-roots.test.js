@@ -137,6 +137,7 @@ function mkVerbFixture(manifestExtra = {}) {
     refreshAppMenu: () => {},
     setTeamTestRoots: tm.setTeamTestRoots,
     setTeamUnionPaths: tm.setTeamUnionPaths,
+    setTeamRegenPaths: tm.setTeamRegenPaths,
   };
   const SessionManager = createSessionManager(deps);
   const m = new SessionManager();
@@ -287,4 +288,48 @@ test('the shipped clodex-run-tests schema refuses a testRoots payload key, so a 
   const r = parseAndValidate(def, '{"scope":"own","testRoots":["elsewhere"]}');
   assert.strictEqual(r.ok, false);
   assert.match(r.error, /testRoots/);
+});
+
+test('_handleTeamRegenPaths: bare shows none, a set stores file, script and gen/check, bare shows them, off clears', async () => {
+  const f = mkVerbFixture();
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths]'),
+    ['[agent:team] regen paths of team: none (not set — a conflict on a generated file goes back to the hand; [agent:team regen-paths <file>=<npm script> gen:<path>|check:<path> …] sets it)']);
+  fs.mkdirSync(path.join(f.root, 'dist'));
+  fs.mkdirSync(path.join(f.root, 'scripts'));
+  fs.mkdirSync(path.join(f.root, 'test'));
+  fs.writeFileSync(path.join(f.root, 'package.json'), JSON.stringify({ name: 'x', scripts: { 'build:web': 'node scripts/build.js' } }));
+  fs.writeFileSync(path.join(f.root, 'dist', 'index.html'), '<html>');
+  fs.writeFileSync(path.join(f.root, 'scripts', 'build.js'), '');
+  fs.writeFileSync(path.join(f.root, 'test', 'fresh.test.js'), '');
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html=build:web gen:scripts/build.js check:test/fresh.test.js]'),
+    ['[agent:team] regen paths of team set to dist/index.html=build:web gen:scripts/build.js check:test/fresh.test.js — a would-be merge whose conflict is confined to CHANGELOG.md, union-paths and these files is now rebuilt by the named scripts and tested']);
+  assert.deepStrictEqual(disk(f.file).regenPaths, [{ file: 'dist/index.html', script: 'build:web', gen: ['scripts/build.js'], check: ['test/fresh.test.js'] }]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths]'),
+    ['[agent:team] regen paths of team: dist/index.html=build:web gen:scripts/build.js check:test/fresh.test.js (set in team.json; a would-be merge whose conflict is confined to CHANGELOG.md, union-paths and these files is rebuilt by the named scripts and tested)']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths off]'),
+    ['[agent:team] regen paths of team cleared — a conflict on a generated file goes back to the hand']);
+  assert.strictEqual('regenPaths' in disk(f.file), false);
+});
+
+test('_handleTeamRegenPaths: a missing file, a missing script, a file with neither gen: nor check:, a missing gen: file and a non-lead are refused and nothing is written', async () => {
+  const f = mkVerbFixture();
+  fs.mkdirSync(path.join(f.root, 'dist'));
+  fs.writeFileSync(path.join(f.root, 'package.json'), JSON.stringify({ name: 'x', scripts: { 'build:web': 'node build.js' } }));
+  fs.writeFileSync(path.join(f.root, 'dist', 'index.html'), '<html>');
+  fs.writeFileSync(path.join(f.root, 'build.js'), '');
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/nope.html=build:web gen:build.js]'),
+    [`[agent:team] error: regen path "dist/nope.html" is not a file in ${f.root}`]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html=build:nope gen:build.js]'),
+    [`[agent:team] error: "build:nope" is not a script in ${path.join(f.root, 'package.json')}`]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html=build:web]'),
+    ['[agent:team] error: regen path "dist/index.html" names neither gen:<generator> nor check:<freshness test> — a change to one of those on either side keeps the file from being rebuilt, so at least one is required']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html=build:web gen:nope.js]'),
+    [`[agent:team] error: gen path "nope.js" is not a file in ${f.root}`]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths gen:build.js dist/index.html=build:web]'),
+    ['[agent:team] error: "gen:build.js" comes before any <file>=<script> entry']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team regen-paths dist/index.html]'),
+    ['[agent:team] error: "dist/index.html" is not <file>=<npm script>']);
+  assert.deepStrictEqual(await f.verb('hand', '[agent:team regen-paths dist/index.html=build:web gen:build.js]'),
+    ['[agent:team] error: only the team lead (lead) can edit team metadata']);
+  assert.strictEqual('regenPaths' in disk(f.file), false);
 });
