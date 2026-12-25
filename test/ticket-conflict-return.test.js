@@ -25,6 +25,12 @@ const MUST_FIX_PARTS = (tip, target, base) => [
   'a focused assertion for the interaction',
   'If the two changes want contradicting behaviour, stop and ask the lead instead of choosing',
 ];
+const conflict = (c) => {
+  const tip = commitOnBranch(c.repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
+  const target = commitOnBranch(c.repo.dir, 'master', 'base.txt', 'the master version\n');
+  c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t) => (t.id === 't1' ? { ...t, rounds: [1, 2, 3].map((round) => ({ round, headSha: tip })) } : t)));
+  return { tip, target };
+};
 const reAccept = (c, reworkRound) => {
   c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), state: 'done', verdict: 'ACCEPT', closedAt: Date.now(), loopStep: 'review' }]);
   return c.f.m._autoMergeTicket(c.f.team, 't1', { ...LANDED, reworkRound }, ACCEPT);
@@ -38,31 +44,31 @@ const verb = async (c, sub, body = 'again') => {
 
 test('t3186: CHECK 1a, 1b, 3 — the first ordinary conflict after ACCEPT goes back once with the mark and the account; the second escalates and leaves the mark as it was', async () => {
   const c = candidateFixture(['green']);
-  const target = c.operatorCommit('work.txt');
+  const { tip, target } = conflict(c);
   await c.run();
   const t = c.f.one();
   const mark = t.conflictReturn;
   assert.deepStrictEqual([t.state, t.reworkRound, t.sentBackBy, c.f.esc().length, rejNotices(c.f).length, c.f.masterHead(), c.scratch()],
     ['open', 1, SENT_BACK_BY_CONFLICT, 0, 1, target, [1, 0]]);
-  assert.deepStrictEqual({ ...mark, at: typeof mark.at }, { at: 'number', where: 'merge', target, tip: c.repo.tips[1], base: c.repo.baseSha, paths: ['work.txt'] });
+  assert.deepStrictEqual({ ...mark, at: typeof mark.at }, { at: 'number', where: 'merge', target, tip, base: c.repo.baseSha, paths: ['base.txt'] });
   assert.deepStrictEqual(mergeKeys(t), []);
   assert.deepStrictEqual(t.events.filter((e) => e.kind === 'reject').map((e) => e.cause), ['merge conflict after accept']);
   assert.deepStrictEqual(t.reworkReasons.map((r) => [r.round, r.by]), [[1, 'ticket-loop']]);
   const sent = toHand(c.f);
   assert.strictEqual(sent.length, 1, 'ENTER: the hand got exactly one rework delivery');
-  for (const part of [...MUST_FIX_PARTS(c.repo.tips[1], target, c.repo.baseSha), '"work.txt"', `Merge ${target} into your branch`]) assert.ok(sent[0].includes(part), `${part}\n---\n${sent[0]}`);
+  for (const part of [...MUST_FIX_PARTS(tip, target, c.repo.baseSha), '"base.txt"', `Merge ${target} into your branch`]) assert.ok(sent[0].includes(part), `${part}\n---\n${sent[0]}`);
   assert.match(rejNotices(c.f)[0].body, /WHY: sent back by the loop: review accepted tl-1 at/);
 
   await reAccept(c, 1);
   const again = c.f.one();
   assert.deepStrictEqual([again.state, again.reworkRound, again.mergeError, c.f.esc().length, rejNotices(c.f).length, c.f.masterHead()], ['done', 1, 'merge', 1, 1, target]);
-  assert.match(c.f.esc()[0].body, /merge: merge[\s\S]*could not be built \(merge\)[\s\S]*CONFLICT[\s\S]*The one automatic return this ticket gets was used at \S+, at its merge step \(target \w{12}, accepted tip \w{12}; conflicted then: "work\.txt"\)/);
+  assert.match(c.f.esc()[0].body, /merge: merge[\s\S]*could not be built \(merge\)[\s\S]*CONFLICT[\s\S]*The one automatic return this ticket gets was used at \S+, at its merge step \(target \w{12}, accepted tip \w{12}; conflicted then: "base\.txt"\)/);
   assert.deepStrictEqual(again.conflictReturn, mark);
 });
 
 test('t3186: CHECK 1c — the mark survives the lead\'s task reject (open and done), task retry, a new ACCEPT, and a fresh store instance', async () => {
   const c = candidateFixture(['green']);
-  c.operatorCommit('work.txt');
+  conflict(c);
   await c.run();
   const mark = c.f.one().conflictReturn;
   assert.ok(mark, 'ENTER: the return wrote the mark');
@@ -120,7 +126,7 @@ test('t3186: CHECK 1d — a mark written at verify makes a later conflict at the
   const c = candidateFixture(['green']);
   const used = { at: 1766600000000, where: 'verify', target: 'f'.repeat(40), tip: null, base: c.repo.baseSha, paths: ['base.txt'] };
   c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), conflictReturn: used }]);
-  c.operatorCommit('work.txt');
+  conflict(c);
   await c.run();
   const t = c.f.one();
   assert.deepStrictEqual([t.state, t.reworkRound, t.sentBackBy, t.mergeError, c.f.esc().length, rejNotices(c.f).length, t.conflictReturn], ['done', undefined, undefined, 'merge', 1, 0, used]);
@@ -150,7 +156,7 @@ test('t3186: the post lane returns an ordinary conflict the same way and leaves 
 
 test('t3186: a promotion keeps today\'s behaviour, and a return nobody can receive escalates with the reason', async () => {
   const promo = candidateFixture(['green'], { ticketOver: { promotion: { staging: 'stage-1', tip: 'x', base: 'y' } } });
-  promo.operatorCommit('work.txt');
+  conflict(promo);
   await promo.run();
   assert.deepStrictEqual([promo.f.one().state, promo.f.one().conflictReturn, promo.f.one().mergeError, promo.f.esc().length], ['done', undefined, 'merge', 1]);
   assert.match(promo.f.esc()[0].body, /could not be built \(merge\)[\s\S]*a promotion has no hand to send it to/);
@@ -158,11 +164,11 @@ test('t3186: a promotion keeps today\'s behaviour, and a return nobody can recei
   const gone = candidateFixture(['green']);
   gone.f.m.sessions.delete('team-hand');
   gone.f.m._goneHandOf = () => null;
-  gone.operatorCommit('work.txt');
+  conflict(gone);
   await gone.run();
   const t = gone.f.one();
   assert.deepStrictEqual([t.state, t.conflictReturn, t.mergeError, gone.f.esc().length, rejNotices(gone.f).length], ['done', undefined, 'merge', 1, 0]);
-  assert.match(gone.f.esc()[0].body, /merge: merge[\s\S]*the rework could not be sent back: no live seat holds hand to send the rework to\nCONFLICTED: "work\.txt"/);
+  assert.match(gone.f.esc()[0].body, /merge: merge[\s\S]*the rework could not be sent back: no live seat holds hand to send the rework to\nCONFLICTED: "base\.txt"/);
 });
 
 function kindRepo(setup) {
