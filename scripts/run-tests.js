@@ -1078,8 +1078,11 @@ const skipped = fileRows.flatMap((r) => (r.skipped || []).map((s) => ({ file: r.
 const omitted = skipped.filter((s) => s.reason === SANDBOX_SKIP_REASON);
 const unlisted = sweeping && !filters.length ? skipped.filter((s) => s.reason === SANDBOX_SKIP_REASON || !allowedSkips.some((e) => covers(e, s))) : [];
 const noRunnable = omitted.length > 0 && pass === 0 && failed === 0;
+const junitEntries = junitFiles();
+const named = junitEntries.filter((e) => e.file && e.name !== null)
+  .map((e) => ({ file: path.relative(ROOT, e.file).split(path.sep).join('/'), name: e.name }));
 const stalePrefixes = whole && !filters.length
-  ? allowedSkips.filter((e) => e.prefix !== undefined && !skipped.some((s) => covers(e, s)))
+  ? allowedSkips.filter((e) => e.prefix !== undefined && ![...skipped, ...named].some((s) => covers(e, s)))
   : [];
 
 const tests = received + cutShort.length + unlisted.length;
@@ -1191,7 +1194,6 @@ const stale = whole && !filters.length
   ? Object.keys(allow).filter((n) => !seen.has(n))
   : [];
 
-const junitEntries = junitFiles();
 if (whole && !filters.length) recordDurations(junitEntries, runMs);
 recordTimes(junitEntries, allow, whole && !filters.length ? 'full' : 'part', runMs);
 

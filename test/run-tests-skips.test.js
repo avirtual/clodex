@@ -200,6 +200,22 @@ test('skips: a full run reports a prefix entry that matches no skip, and a named
   assert.deepStrictEqual(staleLines(run(files, ['skips.test.js']).out), []);
 });
 
+test('skips: a prefix entry whose tests all ran is not stale, one that names no test of its file is', () => {
+  const r = run({
+    'skips.test.js': `const { test, describe } = require('node:test');
+test("repo's own <hook> & \\"one\\"", () => {});
+describe('grouped', () => { test('nested ran', () => {}); });
+test('skipped one', { skip: 'x' }, () => {});
+`,
+    'other.test.js': "const { test } = require('node:test');\ntest('elsewhere one', () => {});\n",
+    'test/skipped-tests.json': prefixList('repo\'s own <hook> & "', 'nested ', 'group', 'skipped ', 'elsewhere ', 'gone '),
+  });
+  assert.deepStrictEqual([r.code, r.totals[1], staleLines(r.out)], [0, 0, [
+    'STALE SKIP PREFIX: skips.test.js elsewhere ',
+    'STALE SKIP PREFIX: skips.test.js gone ',
+  ]]);
+});
+
 test('skips: an entry with both a name and a prefix, or an empty prefix, refuses the run', () => {
   for (const bad of [{ name: 'a', prefix: 'a' }, { prefix: '' }]) {
     const root = fs.realpathSync(mkTmpRoot('clx-skip-bad-'));

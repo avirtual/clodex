@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Tests: the hook watchdog test that samples a real process tree is listed as a known slow test, so a merge test on a busy machine no longer fails on that test's time alone. A full run no longer reports a skip-list entry as stale when the tests it names ran. The container image build leaves out ticket checkouts kept inside the repo (`.clodex-wt/`).
 
 ## Unreleased
 - Web: `clodexctl web` opens the node's page at `/?via=tunnel`, so links to the node's own loopback are refused with a reason instead of opening a tab that cannot load (add `&wirescope=PORT` after forwarding that port). A forward you made yourself on a port other than the node's own no longer counts as a browser on the node for the peer arrow.

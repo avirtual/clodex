@@ -108,6 +108,11 @@ test('docker/web/Dockerfile installs docker/web/entrypoint.sh as the ENTRYPOINT 
   assert.ok(ignore.indexOf('!docker/web/entrypoint.sh') > ignore.indexOf('docker'));
 });
 
+test('.dockerignore keeps ticket checkouts, dependencies and git history out of the build context', () => {
+  const ignore = fs.readFileSync(path.join(__dirname, '..', '.dockerignore'), 'utf8').split('\n');
+  for (const line of ['.clodex-wt', 'node_modules', '.git']) assert.ok(ignore.includes(line), line);
+});
+
 test('docker/web/Dockerfile evicts the base image node account and pins clodex to uid 1001', () => {
   const user = instructions(DOCKERFILE).find((i) => i.includes('useradd'));
   assert.match(user, /^RUN userdel -r node \\\n && useradd --uid 1001 --create-home --shell \/bin\/bash clodex \\/);

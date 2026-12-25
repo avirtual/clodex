@@ -28,6 +28,7 @@ docker
 .git
 .gitignore
 .claude
+.clodex-wt
 peering
 docs
 test
