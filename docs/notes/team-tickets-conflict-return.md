@@ -8,3 +8,7 @@ The mark check reads a fresh row and the caller's `abandonedWhy` runs inside `_r
 ## _returnByConflict
 
 The mark and the reject share one `ticketsStore.save` in `_rejectTicketFromLoop`: a restart between them would leave a reopened ticket with a second return still owed, or a mark on a ticket never sent back.
+
+## _stampConflictHeld
+
+Written after `fail(…, 'lead')` has escalated, not before: a crash between the two re-escalates the same conflict once at boot, where the other order would hold a ticket the lead was never told about. The lead's `_taskReject` deletes it; a re-close with the same tip and trunk sha is the one repeat it suppresses.

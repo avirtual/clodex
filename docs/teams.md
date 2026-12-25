@@ -493,17 +493,23 @@ block in its scope — the shas, the paths, and two questions the verdict must
 answer per conflicted file: "What behaviour from the target could this
 resolution undo?" and "What accepted ticket behaviour could it silently
 discard?" — and the round opened by the return says the ACCEPT was sent back by
-a merge that could not be built. What still comes to the lead: a second
-conflict on a ticket that carries the mark (`merge: merge` after an ACCEPT, with
-one line saying when and where the one return was used; at verify an escalation
-naming the files and the `[agent:task reject <id>]` that sends it back, with no
-reject, suite or reviewer), a conflict that is not a plain content conflict (a
-modify/delete, a rename, an add/add, a binary file, a mode change, a symlink, a
-submodule, a directory against a file, or merge-tree output the reader does not
-fully understand), each path named with its kind, and a return that cannot be
-delivered (no live seat). A pair's failure to build sends back and escalates
-nobody; each ticket is then built alone and its own conflict, if any, is
-handled as above.
+a merge that could not be built. What still comes to the lead, and to the lead
+only — the hand is not told in these cases: a second conflict on a ticket that
+carries the mark (`merge: merge` after an ACCEPT, with one line saying when and
+where the one return was used; at verify a hold at `verify: merge-check` with
+recovery class `lead`, whose escalation names the files and whose recovery line
+is the one place naming `[agent:task reject <id>] <must-fixes>` as the verb
+that sends it back, with no reject, suite or reviewer), a conflict that is not a
+plain content conflict (a modify/delete, a rename, an add/add, a binary file, a
+mode change, a symlink, a submodule, a directory against a file, or merge-tree
+output the reader does not fully understand), each path named with its kind,
+and a return that cannot be delivered (no live seat). A `lead` hold is the only
+verify hold whose recovery never says to re-close and sends the hand no `HELD`
+notice; the hand's own `task done` on it re-runs the check, and when the same
+branch tip still conflicts with the same trunk commit (`conflictHeld` on the
+row, cleared by the lead's reject) the ticket is held again without a second
+escalation. A pair's failure to build sends back and escalates nobody; each
+ticket is then built alone and its own conflict, if any, is handled as above.
 
 The team's merge lane (below) decides whether a full suite comes before the
 review. Each order is deliberate:
