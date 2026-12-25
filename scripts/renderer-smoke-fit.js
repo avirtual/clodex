@@ -15,7 +15,6 @@ const TIME_FORMS = {
   year: /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}$/,
 };
 const LONG_TEXT = 'check the release notes against the merged branches and list every one that changed a displayed time '.repeat(6).trim();
-
 const TICKET_TITLE_CHARS = 120;
 
 function timeForm(ts, now) {
@@ -69,7 +68,7 @@ function fitCases(now) {
       },
       {
         name: 'Dated ticket row', open: 'transcript', records: tickets, surface: '#smoke-transcript .transcript-pane', resize: '#smoke-transcript', narrow: `${NARROW_PX}px`,
-        targets: headTarget('ticket', { row: '#smoke-transcript .tr-box-head' }),
+        targets: headTarget('ticket', { row: '#smoke-transcript .tr-box-head', cuts: '.tr-box-preview' }),
       },
       {
         name: 'Dated assistant row', open: 'assistant', surface: '#assistant-console', resize: '#assistant-console', narrow: `${NARROW_PX}px`,
@@ -101,6 +100,7 @@ function measureFit(doc, styleOf, surface, targets) {
       const style = styleOf(time);
       const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
       const clamp = t.clamps ? row.querySelector(t.clamps) : null;
+      const cut = t.cuts ? row.querySelector(t.cuts) : null;
       return {
         found: true,
         text: time.textContent,
@@ -112,6 +112,7 @@ function measureFit(doc, styleOf, surface, targets) {
         lineTops: textLineTops(time, lineHeight),
         overflow: time.scrollWidth - time.clientWidth,
         clamped: clamp ? clamp.scrollHeight > clamp.clientHeight : null,
+        cut: cut ? cut.scrollWidth > cut.clientWidth : null,
       };
     }),
   };
@@ -144,12 +145,13 @@ function fitProblems(target, m, now) {
     if (over > TOLERANCE_PX && down > TOLERANCE_PX) out.push(`overlaps its neighbour ${m.near.name} by ${px(over)}x${px(down)}px`);
   }
   if (target.clamps && !m.clamped) out.push(`its row does not clamp ${target.clamps}, so the case does not test a clamped head`);
+  if (target.cuts && !m.cut) out.push(`its row does not cut ${target.cuts}, so the case does not test a cut title`);
   return out;
 }
 
 function fitDetail(m) {
   if (!m.found) return '';
-  return `text "${m.text}"; time ${boxText(m.time)}; row ${boxText(m.row)}; ${m.near ? `neighbour ${m.near.name} ${boxText(m.near.box)}` : 'no neighbour'}; time ${px(m.time.height)}px high; text line tops ${m.lineTops.map(px).join(', ') || 'none'}; line height ${px(m.lineHeight)}px`;
+  return `text "${m.text}"; time ${boxText(m.time)}; row ${boxText(m.row)}; ${m.surface ? `pane ${boxText(m.surface)}; ` : ''}${m.near ? `neighbour ${m.near.name} ${boxText(m.near.box)}` : 'no neighbour'}; time ${px(m.time.height)}px high; text line tops ${m.lineTops.map(px).join(', ') || 'none'}; line height ${px(m.lineHeight)}px`;
 }
 
 function shotsArg(argv) {

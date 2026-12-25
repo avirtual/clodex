@@ -55,6 +55,9 @@ const REPO = (v) => `--repo needs a repository — "${v}" is empty`;
 const BRANCH = (v) => `--branch needs a branch name — "${v}" is empty`;
 const SET_REPO = (v) => `--set image.repository needs a repository — "${v}" is empty`;
 
+const DIGEST = `sha256:${'a'.repeat(64)}`;
+const BARE_DIGEST = `--image is missing its repository on the helm flavor (repo@sha256:…) — "@sha256:${'a'.repeat(64)}" is only a digest`;
+
 const ROWS = [
   [DOCKER, ['--tag', ''], TAG('')],
   [DOCKER, ['--tag='], TAG('')],
@@ -124,6 +127,8 @@ const ROWS = [
   [up('h'), ['--set=image.repository='], SET_REPO('')],
   [up('h'), ['--set', 'image.repository= '], SET_REPO(' ')],
   [up('h'), ['--set', 'image.repository=a', '--set', 'image.repository='], SET_REPO('')],
+  [HELM, ['--set', 'image.repository=,image.tag=1'], SET_REPO('')],
+  [up('h'), ['--image', `@${DIGEST}`], BARE_DIGEST],
 ];
 
 for (const [base, extra, message] of ROWS) {
@@ -158,6 +163,8 @@ const TWICE = ['--param', 'ImageUri=', '--param', 'ImageUri=repo:1'];
 const REPO_TWICE = ['--set', 'image.repository=', '--set', 'image.repository=r'];
 
 const ACCEPTED = [
+  [[...HELM, '--set', 'image.repository=,image.repository=r'], '1.0.0', 'sets', (list) => list.filter((p) => p.includes('image.repository')), ['image.repository=,image.repository=r']],
+  [[...up('h'), '--image', `repo@${DIGEST}`], '1.0.0', 'sets', keyed('image.repository'), ['image.repository=repo']],
   [[...FARGATE, ...FARGATE_NET, ...TWICE], '1.0.0', 'overrides', images, ['ImageUri=', 'ImageUri=repo:1']],
   [[...up('f'), ...FARGATE_NET, ...TWICE, '--use-bedrock'], '1', 'overrides', images, ['ImageUri=repo:1', 'ImageUri=', 'ImageUri=repo:1']],
   [[...HELM, ...REPO_TWICE], '1.0.0', 'sets', keyed('image.repository'), ['image.repository=', 'image.repository=r']],
