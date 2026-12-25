@@ -134,6 +134,10 @@ async function restoreSessionsForWorkspace({
       }));
       continue;
     }
+    if (!entry.type) {
+      log.info('session', `restore ${entry.name}: record has no type yet — not started`);
+      continue;
+    }
     if (isReservedSenderName(entry.name)) log.warn('session', `restoring ${entry.name}: the name is reserved for a system sender — its messages are defused and never marked as the operator's`);
     try {
       // Resume-time bake (opt-in, fail-safe): slim the transcript before

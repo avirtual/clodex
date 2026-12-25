@@ -54,21 +54,21 @@ function httpAsk(port, { method, path, headers = {}, body, bytes }) {
 
 const ROWS = [
   { verb: 'info', method: 'GET', path: '/api/suite/info',
-    call: ['info'], status: 200 },
+    call: ['info', null, { origin: null }], status: 200 },
   { verb: 'poll', method: 'GET', path: '/api/suite/jobs?ids=job-1,job-2&wait=250',
-    call: ['poll', ['job-1', 'job-2'], { wait: 250 }], status: 200 },
+    call: ['poll', ['job-1', 'job-2'], { wait: 250 }, { origin: null }], status: 200 },
   { verb: 'submit', method: 'POST', path: '/api/suite/jobs', body: '{"id":"job-1","treeHash":"abc"}',
     call: ['submit', { id: 'job-1', treeHash: 'abc' }, { origin: null }], status: 200 },
   { verb: 'cancel', method: 'DELETE', path: '/api/suite/jobs/job-1',
-    call: ['cancel', 'job-1'], status: 200 },
+    call: ['cancel', 'job-1', { origin: null }], status: 200 },
   { verb: 'putPack', method: 'PUT', path: '/api/suite/jobs/job-1/pack', headers: { 'content-range': 'bytes 12-15/*' }, bytes: Buffer.from('PACK'),
     call: ['putPack', 'job-1', 12, Buffer.from('PACK')], status: 409 },
   { verb: 'commit', method: 'POST', path: '/api/suite/jobs/job-1/commit', body: '{"bytes":16,"sha256":"ff","extra":1}',
     call: ['commit', 'job-1', { bytes: 16, sha256: 'ff' }], status: 200 },
   { verb: 'output', method: 'GET', path: '/api/suite/jobs/job-1/output?stream=stderr&offset=1&length=2',
-    call: ['output', 'job-1', { stream: 'stderr', offset: 1, length: 2 }], status: 200 },
+    call: ['output', 'job-1', { stream: 'stderr', offset: 1, length: 2 }, { origin: null }], status: 200 },
   { verb: 'shot', method: 'GET', path: '/api/suite/jobs/job-1/shots?i=1&offset=4&length=3',
-    call: ['shot', 'job-1', { i: 1, offset: 4, length: 3 }], status: 200 },
+    call: ['shot', 'job-1', { i: 1, offset: 4, length: 3 }, { origin: null }], status: 200 },
 ];
 
 test('the verb table is exactly the eight suite verbs', () => {
@@ -159,7 +159,7 @@ test('t2539: shot passes i, offset and length as integers, and anything that is 
   const { engine, calls } = stubEngine();
   await suiteDispatch(engine, { method: 'GET', path: '/api/suite/jobs/job-1/shots' });
   await suiteDispatch(engine, { method: 'GET', path: '/api/suite/jobs/job-1/shots?i=abc&offset=-1&length=1.5' });
-  assert.deepStrictEqual(calls, [['shot', 'job-1', { i: NaN }], ['shot', 'job-1', { i: NaN, offset: NaN, length: NaN }]]);
+  assert.deepStrictEqual(calls, [['shot', 'job-1', { i: NaN }, { origin: null }], ['shot', 'job-1', { i: NaN, offset: NaN, length: NaN }, { origin: null }]]);
 });
 
 test('t2539: the peer client logs a shots read under its own route class', () => {

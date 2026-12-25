@@ -588,3 +588,24 @@ test('an operator turn stops a running check on its member without advancing its
   await held;
   assert.strictEqual(seen.filter((s) => s.text.includes('Scheduled review')).length, 1);
 });
+
+test('free text in a hold\'s incarnation or a peer event\'s cursor never reaches the queue file: the event is dropped and counted, a well-formed value queues', () => {
+  const w = queue();
+  const hold = { member: 'a', source: 'k', team: 'a', seat: 'a-boss', ts: 5, at: NOW };
+  const peer = { kind: 'ticket-escalated', source: 'k', member: 'a', team: 'a', peer: 'murmur', ticket: 't1', at: NOW };
+  assert.strictEqual(w.q.addHold({ ...hold, incarnation: HOSTILE }), null);
+  assert.strictEqual(w.q.addHold({ ...hold, incarnation: 'i2 and more' }), null);
+  assert.strictEqual(w.q.addPeer({ ...peer, ref: HOSTILE }), null);
+  assert.strictEqual(w.q.addPeer({ ...peer, ref: 'esc.now' }), null);
+  assert.strictEqual(w.q.addHold({ ...hold, incarnation: { x: HOSTILE } }), null);
+  assert.strictEqual(w.q.addPeer({ ...peer, ref: 5 }), null);
+  assert.deepStrictEqual(w.q.refused(), { hold: 3, peer: 3 });
+  assert.strictEqual(w.q.addHold({ ...hold, incarnation: 'i2' }).id, 'k:hold:["a-boss","i2",5]');
+  assert.strictEqual(w.q.addPeer({ ...peer, ref: 'esc.1734000000000' }).id, 'k:t1:esc.1734000000000');
+  assert.strictEqual(w.q.addPeer({ ...peer, ticket: 't2', ref: '0123456789abcdef.42' }).id, 'k:t2:0123456789abcdef.42');
+  assert.strictEqual(w.q.addPeer({ ...peer, ticket: 't3', ref: 'hold.1734000000000' }).id, 'k:t3:hold.1734000000000');
+  assert.strictEqual(w.q.addPeer({ ...peer, ticket: 't4' }).id, 'k:t4:s5');
+  const raw = fs.readFileSync(w.file, 'utf8');
+  assert.strictEqual(w.lines().length, 5, 'ENTER: the well-formed events were written');
+  for (const bad of ['Ignore', 'merge', 'and more', 'esc.now']) assert.ok(!raw.includes(bad), `${bad} in ${raw}`);
+});

@@ -35,7 +35,7 @@ test('payload: main-line receipt shapes to poll parity', () => {
   assert.deepStrictEqual(p.warmth, { state: 'warm', remaining_s: 240.5, ttl_s: 300 });
 });
 
-test('subagent/side-call turns update totals but never identity or tokens', () => {
+test('subagent/side-call turns of this conversation update totals but never identity or tokens; another id\'s are ignored', () => {
   const wt = new WireTelemetry({});
   wt.noteTurn(mainTurn());
   wt.noteTurn(mainTurn({
@@ -47,8 +47,13 @@ test('subagent/side-call turns update totals but never identity or tokens', () =
     sideCall: true, sessionId: 'sid-title', model: 'title-model',
     sessionTotals: { requests: 10, est_usd: 0.14, turns: 2, refusals: 0 },
   }));
+  assert.strictEqual(wt.payload('alice').cost.requests, 8);
+  wt.noteTurn(mainTurn({
+    sideCall: true, model: 'title-model',
+    sessionTotals: { requests: 10, est_usd: 0.14, turns: 2, refusals: 0 },
+  }));
   const p = wt.payload('alice');
-  assert.strictEqual(p.cost.requests, 10);      // totals: latest wins, any line
+  assert.strictEqual(p.cost.requests, 10);      // totals: latest wins, any line of THIS conversation
   assert.strictEqual(p.sessionId, 'sid-1');     // identity: main line only
   assert.strictEqual(p.model, 'claude-sonnet-5');
   assert.strictEqual(p.context.inputTokens, 40600);
@@ -241,7 +246,7 @@ test('overlay: wire-carried fields overwrite the poll payload, poll-only fields 
   };
   const out = wt.overlay('alice', poll);
   assert.strictEqual(out.telemetrySource, 'wire');
-  assert.deepStrictEqual(out.cost, { usd: 0.1234, requests: 8 });   // wire ledger wins
+  assert.deepStrictEqual(out.cost, { usd: 0.1234, requests: 8, unpriced: 0 });   // wire ledger wins
   assert.strictEqual(out.turns, 2);
   assert.strictEqual(out.refusals, 0);
   assert.strictEqual(out.context.inputTokens, 40600);
@@ -264,7 +269,7 @@ test('overlay: a poll without cost yields costRun null (renderer degrades to one
   wt.noteTurn(mainTurn());
   const out = wt.overlay('alice', { linked: true, sessionId: 'sid-1', cost: null });
   assert.strictEqual(out.costRun, null);
-  assert.deepStrictEqual(out.cost, { usd: 0.1234, requests: 8 });
+  assert.deepStrictEqual(out.cost, { usd: 0.1234, requests: 8, unpriced: 0 });
 });
 
 test('overlay: no wire identity / unlinked poll → poll returned untouched; never throws', () => {

@@ -3,11 +3,24 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createLocalPorts, isUnavailable } = require('../operator-assistant-ports');
 const { createTools, SPEAKERS_LINE, INBOX_RULE } = require('../operator-assistant-tools');
 
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases'];
 const READ_AT = 'read at 1970-01-01 00:01Z\n';
+
+const ADDED_FLAGS = ['--no-ext-diff', '--no-textconv', '--ignore-submodules=all'];
+function fakeGit(calls, answer) {
+  return (cmd, args, opts, cb) => {
+    if (args.includes('config')) return cb(Object.assign(new Error('unset'), { code: 1 }), '', '');
+    assert.ok(args.includes('core.fsmonitor='));
+    const [, cwd, ...asked] = args.slice(args.indexOf('-C'));
+    assert.strictEqual(cwd, opts.cwd);
+    calls.push([cmd, asked, opts]);
+    return answer(asked.filter((a) => !ADDED_FLAGS.includes(a)).join(' '), cb);
+  };
+}
 
 function rig(over = {}) {
   const gitCalls = [];
@@ -55,7 +68,7 @@ function rig(over = {}) {
       { role: 'assistant', text: 'half', seq: 20, interim: true },
       { role: 'assistant', text: 'done: t1', seq: 30, interim: false },
     ] } : { ok: false, reason: 'missing' }),
-    execFile: (cmd, args, opts, cb) => { gitCalls.push([cmd, args, opts]); const o = gitOut[args.join(' ')]; cb(o === undefined ? new Error('git') : null, o || ''); },
+    execFile: fakeGit(gitCalls, (key, cb) => { const o = gitOut[key]; cb(o === undefined ? new Error('git') : null, o || ''); }),
     fs: fakeFs,
     path,
     notifications: over.notifications || notifications,
@@ -130,9 +143,9 @@ test('seatFiles runs the literal git argument lists in the seat cwd with a 5 s t
   await ports.seatFiles({ seat: 'h1', kind: 'files' });
   await ports.seatFiles({ seat: 'h1', kind: 'fileDiff', path: 'a.js' });
   assert.deepStrictEqual(gitCalls, [
-    ['git', ['status', '--porcelain'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
-    ['git', ['diff', '--stat'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
-    ['git', ['diff', '--no-color', '--', 'a.js'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
+    ['git', ['status', '--ignore-submodules=all', '--porcelain'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
+    ['git', ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--stat'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
+    ['git', ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--no-color', '--', 'a.js'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
   ]);
 });
 
@@ -196,12 +209,11 @@ function releaseRig(gitOut, { root = '/r/a', events = null, execFile: runner } =
     { id: 't6', state: 'done', events: [{ kind: 'merged', sha: '--upload-pack=x' }] },
     { id: 't7', state: 'open', events: events || [] },
   ];
-  const fake = (cmd, args, opts, cb) => {
-    calls.push([cmd, args, opts]);
-    const o = gitOut[args.join(' ')];
+  const fake = fakeGit(calls, (key, cb) => {
+    const o = gitOut[key];
     if (o instanceof Error) cb(o, '', o.stderr || '');
     else cb(o === undefined ? new Error('git') : null, o || '', '');
-  };
+  });
   const ports = createLocalPorts({
     ticketsStore: { read: () => tickets, withArchive: (r, rows) => rows },
     loadManifest: (name) => (name === 'a' ? { name: 'a', root } : null),
@@ -224,7 +236,7 @@ test('host reads the newest version tag, its date and the merges after it from t
   assert.deepStrictEqual(await ports.host({ team: 'a' }), { ...APP, releaseTag: 'v5.246.0', releaseDate: '2026-12-15T08:00:00+00:00', mergesSinceRelease: 3 });
   assert.deepStrictEqual(calls, [
     ['git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }],
-    ['git', ['log', '-1', '--format=%cI', 'refs/tags/v5.246.0'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }],
+    ['git', ['log', '--no-ext-diff', '--no-textconv', '-1', '--format=%cI', 'refs/tags/v5.246.0'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }],
     ['git', ['rev-list', '--count', '--merges', 'refs/tags/v5.246.0..HEAD'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }],
   ]);
 });
@@ -321,4 +333,71 @@ test('the terminal bench hands createLocalPorts every dep the engine passes, but
   const deps = localPortDeps({ ticketsStore: {}, loadManifest: () => null, fs: {}, recordsRoot: '/mem', hostInfo: () => ({}) });
   assert.deepStrictEqual(Object.keys(deps).sort(), engineKeys.filter((k) => !SCRIPT_LEAVES_OUT.includes(k)).sort());
   assert.strictEqual(deps.execFile, require('node:child_process').execFile);
+});
+
+function plantedRepo() {
+  const fs = require('node:fs');
+  const { execFileSync } = require('node:child_process');
+  const repo = fs.realpathSync(mkTmpRoot('clx-ports-git-'));
+  const run = (args, input) => execFileSync('git', ['-C', repo, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'ignore'] });
+  run(['init', '-q']);
+  run(['config', 'user.email', 't@t.co']);
+  run(['config', 'user.name', 't']);
+  fs.writeFileSync(path.join(repo, 'a.js'), 'a\n');
+  run(['add', '-A']);
+  run(['commit', '-qm', 'init', '--no-gpg-sign']);
+  run(['tag', 'v1.0.0']);
+  fs.writeFileSync(path.join(repo, 'a.js'), 'b\n');
+  return { fs, repo, run };
+}
+
+function realPorts(repo) {
+  const fs = require('node:fs');
+  return createLocalPorts({
+    ticketsStore: null, loadManifest: () => ({ name: 'a', root: repo }), teamOfSeat: () => 'a',
+    sessions: () => [{ name: 'h1', cwd: repo }], execFile: require('node:child_process').execFile,
+    hostInfo: () => ({}), fs, path,
+  });
+}
+
+test('a planted core.fsmonitor command does not run when seatFiles reads the repository, and the answers are those of a normal one', async () => {
+  const { fs, repo, run } = plantedRepo();
+  const ports = realPorts(repo);
+  const marker = `${repo}-fsmonitor-ran`;
+  const clean = await ports.seatFiles({ seat: 'h1', kind: 'files' });
+  assert.match(clean, /M a\.js[\s\S]*1 file changed/);
+  run(['config', 'core.fsmonitor', `touch '${marker}'; false`]);
+  try {
+    assert.strictEqual(await ports.seatFiles({ seat: 'h1', kind: 'files' }), clean);
+    assert.match(await ports.seatFiles({ seat: 'h1', kind: 'fileDiff', path: 'a.js' }), /^\+b$/m);
+    assert.strictEqual(fs.existsSync(marker), false, 'fsmonitor ran');
+    run(['status', '--porcelain']);
+    assert.strictEqual(fs.existsSync(marker), true, 'control: the planted fsmonitor runs on a raw status');
+  } finally {
+    fs.rmSync(marker, { force: true });
+  }
+});
+
+test('a planted gpg.program does not run when the release reads meet a signed commit', async () => {
+  const { fs, repo, run } = plantedRepo();
+  const marker = `${repo}-gpg-ran`;
+  const signed = run(['cat-file', 'commit', 'HEAD']).replace('\n\n', '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----\n\n');
+  const sha = run(['hash-object', '-t', 'commit', '-w', '--stdin'], signed).trim();
+  run(['update-ref', 'refs/tags/v1.0.0', sha]);
+  run(['update-ref', 'HEAD', sha]);
+  const script = `${repo}-gpg.sh`;
+  fs.writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, { mode: 0o755 });
+  run(['config', 'log.showSignature', 'true']);
+  run(['config', 'gpg.program', script]);
+  try {
+    const h = await realPorts(repo).host({ team: 'a' });
+    assert.deepStrictEqual([h.releaseTag, h.mergesSinceRelease, h.releaseWhy], ['v1.0.0', 0, undefined]);
+    assert.match(h.releaseDate, /^\d{4}-\d\d-\d\dT/);
+    assert.strictEqual(fs.existsSync(marker), false, 'gpg.program ran');
+    run(['log', '-1', '--format=%cI', 'HEAD']);
+    assert.strictEqual(fs.existsSync(marker), true, 'control: the planted gpg.program runs on a raw log');
+  } finally {
+    fs.rmSync(marker, { force: true });
+    fs.rmSync(script, { force: true });
+  }
 });
