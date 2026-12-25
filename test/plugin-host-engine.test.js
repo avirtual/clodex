@@ -1558,3 +1558,13 @@ test('seatBins lists each registered manifest seatBin; verb defaults to the plug
     ]);
   } finally { intentRegistry._resetPluginRows(); }
 });
+
+test('_host plugins.installFromSource hands the loader the commit that was shown', async () => {
+  const seen = [];
+  const loader = {
+    installFromSource: async (...args) => { seen.push(args); return { ok: false, error: 'nope' }; },
+  };
+  const { engine } = makeHost({ manager: makeManager(), loader: fakeLoader(loader) });
+  await engine.dispatch('_host', 'plugins.installFromSource', ['owner/repo', 'abc1234'], 'desktop');
+  assert.deepStrictEqual(seen, [['owner/repo', 'abc1234']]);
+});

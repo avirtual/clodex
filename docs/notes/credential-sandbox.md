@@ -22,3 +22,9 @@ EPERM where `/private/tmp/...` connected.
 
 `allowWrite: ['/']` is there because the sandbox's default confines writes to the cwd and temp dir, which would
 break worktree commits (they write the main checkout's `.git`).
+
+## nodeSecretDirs
+
+The node installers write under `$HOME/.config` whatever `CLODEX_DATA_DIR` or `XDG_CONFIG_HOME` say, so these paths
+are built from the home dir, not the data dir. The drop-in folder holds the token itself on a checkout without
+`node-secrets.js`.

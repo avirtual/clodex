@@ -1120,6 +1120,10 @@ function digest(res, wallMs, note, advisoryNote) {
   const pass = Number(totals[1]);
   const fail = Number(totals[2]);
   const tests = Number(totals[3]);
+  let skipped = 0;
+  const SKIPPED_RE = /^SKIPPED: (\d+)$/gm;
+  for (let m = SKIPPED_RE.exec(stdout); m; m = SKIPPED_RE.exec(stdout)) skipped = Number(m[1]);
+  const skipNote = skipped ? `, ${skipped} skipped` : '';
 
   if (tests === 0) {
     const at = keptFor(`0/0, exit ${code}`, false);
@@ -1136,7 +1140,7 @@ function digest(res, wallMs, note, advisoryNote) {
     }
     const slow = advised.slice(0, 3).join('') + (advised.length > 3 ? `; +${advised.length - 3} more` : '');
     if (hasLane) laneGreen(stdout, pass, fail, tests, wallMs);
-    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${breakdown}`, 0, undefined, slow);
+    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${skipNote}${breakdown}`, 0, undefined, slow);
   }
 
   const SLOW_RE = /^SLOW: (?:(\d+)ms (.+)|(stale allowlist entry .+))$/gm;
@@ -1163,7 +1167,7 @@ function digest(res, wallMs, note, advisoryNote) {
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wallShow(wallMs)})${at}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wallShow(wallMs)})${skipNote}${at}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
     180,
   );
