@@ -2136,7 +2136,11 @@ class RemoteServer {
         if (!NAME_RE.test(origin)) return this._json(res, 400, { ok: false, error: 'bad origin' });
         Promise.resolve()
           .then(() => this._claimDms(origin))
-          .then((messages) => this._json(res, 200, { ok: true, messages: Array.isArray(messages) ? messages : [] }))
+          .then((messages) => {
+            const waiting = this._listDmOrigins ? this._listDmOrigins() : null;
+            const more = Array.isArray(waiting) && waiting.includes(origin);
+            this._json(res, 200, { ok: true, messages: Array.isArray(messages) ? messages : [], ...(more ? { more: true } : {}) });
+          })
           .catch((e) => this._json(res, 500, { ok: false, error: e.message }));
       });
     }

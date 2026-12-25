@@ -21,7 +21,7 @@
 // produced no summary, or a throw inside the escape analysis all exit non-zero
 // with the reason on stderr.
 
-const { spawnSync, execFileSync } = require('child_process');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -33,6 +33,12 @@ const LEDGER_PATH_MAX = 300;
 const IDENTITY_PS_TIMEOUT_MS = 2000;
 const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
 const UTC_PREFIX = 'utc:';
+const SUPERVISE = '--supervise-run';
+const KILL_GRACE_MS = 5000;
+const SUPERVISE_BACKSTOP_MS = 10000;
+const SUPERVISE_POLL_MS = 100;
+const TEST_EXTS = ['js', 'mjs', 'cjs'];
+const TEST_FILE_RE = new RegExp(`\\.test\\.(?:${TEST_EXTS.join('|')})$`);
 
 function parseStatStartTime(line) {
   const s = String(line || '');
@@ -83,6 +89,67 @@ function usableIdentity(recorded, platform = process.platform) {
 if (require.main !== module) {
   if (!require.main) require('events').defaultMaxListeners = 20;
   module.exports = Object.assign(fileTimesReporter, { parseJunit, durationRows, renderDurations, renderTimes, slowListedFiles, suiteFiles, assignShards, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock });
+  return;
+}
+
+function descendantPids(rootPid) {
+  const children = new Map();
+  try {
+    for (const line of runPs(['-A', '-o', 'pid=,ppid=']).split('\n')) {
+      const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid).push(pid);
+    }
+  } catch {}
+  const found = [...(children.get(rootPid) || [])];
+  for (let i = 0; i < found.length; i++) found.push(...(children.get(found[i]) || []));
+  return found;
+}
+
+function superviseRun([marker, limitMs, graceMs, ...args]) {
+  const child = spawn(process.execPath, args, { stdio: 'inherit' });
+  const tree = new Set([child.pid]);
+  const sweep = () => { for (const pid of descendantPids(process.pid)) tree.add(pid); };
+  const signalTree = (sig) => {
+    let alive = 0;
+    for (const pid of tree) {
+      if (!(pid > 0)) continue;
+      try { process.kill(pid, sig); alive++; } catch {}
+    }
+    return alive;
+  };
+  let timedOut = false;
+  const limit = setTimeout(() => {
+    timedOut = true;
+    fs.writeFileSync(marker, '');
+    sweep();
+    child.kill('SIGTERM');
+    const killAt = Date.now() + Number(graceMs);
+    setInterval(() => {
+      const ended = child.exitCode !== null || child.signalCode !== null;
+      if (Date.now() < killAt && !(ended && [...tree].every((pid) => pid === child.pid || !isAlive(pid)))) return;
+      sweep();
+      child.kill('SIGKILL');
+      if (ended) tree.delete(child.pid);
+      signalTree('SIGKILL');
+      process.exit(1);
+    }, SUPERVISE_POLL_MS);
+  }, Number(limitMs));
+  child.on('error', (e) => { console.error(`run-tests: could not start node --test: ${e.message}`); process.exit(1); });
+  child.on('exit', (code, signal) => {
+    if (timedOut) return;
+    clearTimeout(limit);
+    if (signal) process.kill(process.pid, signal);
+    else process.exit(code);
+  });
+}
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+if (process.argv[2] === SUPERVISE) {
+  superviseRun(process.argv.slice(3));
   return;
 }
 
@@ -283,12 +350,15 @@ function countEvent(rows, type, data, cwd) {
   if (!data || !data.file) return;
   const isProcess = data.nesting === 0 && typeof data.name === 'string' && path.resolve(cwd, data.name) === data.file;
   if (type === 'test:dequeue' && isProcess && !rows.has(data.file)) {
-    rows.set(data.file, { ms: null, summary: null, bodies: emptyCounts(), process: emptyCounts() });
+    rows.set(data.file, { ms: null, summary: null, bodies: emptyCounts(), process: emptyCounts(), skipped: [] });
   }
   const row = rows.get(data.file);
   if (!row) return;
   if (type === 'test:complete' && isProcess) row.ms = data.details.duration_ms;
-  if (type === 'test:pass' || type === 'test:fail') countPoint(isProcess ? row.process : row.bodies, type, data);
+  if (type === 'test:pass' || type === 'test:fail') {
+    countPoint(isProcess ? row.process : row.bodies, type, data);
+    if (data.skip !== undefined && !isProcess) row.skipped.push({ name: data.name, reason: typeof data.skip === 'string' ? data.skip : '' });
+  }
   if (type === 'test:summary') {
     const c = data.counts;
     row.summary = { pass: c.passed, fail: c.failed + c.cancelled, tests: c.tests };
@@ -303,7 +373,7 @@ async function* fileTimesReporter(source) {
   }
   yield JSON.stringify([...rows].map(([file, r]) => {
     const inside = r.summary || r.bodies;
-    const cutShort = file.endsWith('.test.js') && r.summary === null && r.process.fail === 0;
+    const cutShort = TEST_FILE_RE.test(file) && r.summary === null && r.process.fail === 0;
     return {
       file: path.relative(cwd, file).split(path.sep).join('/'),
       ms: r.ms === null ? null : Math.round(r.ms),
@@ -311,6 +381,7 @@ async function* fileTimesReporter(source) {
       fail: inside.fail + r.process.fail + (cutShort ? 1 : 0),
       tests: inside.tests + r.process.tests + (cutShort ? 1 : 0),
       cutShort: cutShort ? r.bodies.tests : null,
+      skipped: r.skipped,
     };
   }));
 }
@@ -332,7 +403,10 @@ function recordTimes(entries, allow, scope, wallMs) {
   try {
     const slow = slowListedFiles(entries, allow, ROOT);
     const files = fileRows
-      .map(({ cutShort, ...r }) => ({ ...r, slowListed: slow.has(r.file) }))
+      .map(({ cutShort, skipped, ...r }) => {
+        const extra = unlisted.filter((s) => s.file === r.file).length;
+        return { ...r, fail: r.fail + extra, tests: r.tests + extra, slowListed: slow.has(r.file) };
+      })
       .sort((a, b) => (b.ms || 0) - (a.ms || 0) || (a.file < b.file ? -1 : 1));
     const head = gitAt(['rev-parse', 'HEAD']);
     const doc = {
@@ -370,7 +444,7 @@ if (showTimes) {
 }
 
 function suiteFiles(root) {
-  const exts = process.features.typescript ? 'js,mjs,cjs,ts,mts,cts' : 'js,mjs,cjs';
+  const exts = (process.features.typescript ? [...TEST_EXTS, 'ts', 'mts', 'cts'] : TEST_EXTS).join(',');
   return fs.globSync(`**/{test,test/**/*,test-*,*[._-]test}.{${exts}}`, { cwd: root, exclude: (name) => name === 'node_modules' })
     .map((f) => f.split(path.sep).join('/'))
     .sort();
@@ -707,6 +781,13 @@ function releaseLock() {
 // suite deadlock against itself.
 const sweeping = !passthrough.some((a) => !a.startsWith('-'));
 const whole = sweeping && !shard;
+const FILTER_FLAGS = ['--test-name-pattern', '--test-skip-pattern', '--test-only'];
+// Both spellings: node accepts `--flag=value` and `--flag value`, and produces
+// the same invisible-miss from either, so matching only the `=` form would close
+// half the door.
+const filters = passthrough.filter(
+  (a) => FILTER_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)),
+);
 let ledgerKilled = null;
 const ledgerQueuedAt = Date.now();
 if (sweeping || process.env.CLODEX_TEST_LOCK === '1') { acquireLock(); lockHeld = true; }
@@ -886,8 +967,14 @@ const perTestMs = Number(process.env.CLODEX_TEST_PER_TEST_MS) > 0
   ? Number(process.env.CLODEX_TEST_PER_TEST_MS)
   : PER_TEST_MS;
 
+const killGraceMs = Number(process.env.CLODEX_TEST_KILL_GRACE_MS) > 0
+  ? Number(process.env.CLODEX_TEST_KILL_GRACE_MS)
+  : KILL_GRACE_MS;
+const timedOutMarker = path.join(tmpDir, 'timed-out');
+
 const runStart = Date.now();
 const run = spawnSync(process.execPath, [
+  __filename, SUPERVISE, timedOutMarker, String(runTimeoutMs), String(killGraceMs),
   '--test',
   `--test-timeout=${perTestMs}`,
   `--test-reporter=${reporter}`, '--test-reporter-destination=stdout',
@@ -895,10 +982,10 @@ const run = spawnSync(process.execPath, [
   '--test-reporter=junit', `--test-reporter-destination=${junitFile}`,
   `--test-reporter=${require('url').pathToFileURL(__filename).href}`, `--test-reporter-destination=${timesFile}`,
   ...passthrough, ...(shard ? shard.files : []),
-], { cwd: ROOT, stdio: 'inherit', env: childEnv, timeout: runTimeoutMs, killSignal: 'SIGTERM' });
+], { cwd: ROOT, stdio: 'inherit', env: childEnv, timeout: runTimeoutMs + killGraceMs + SUPERVISE_BACKSTOP_MS, killSignal: 'SIGKILL' });
 const runMs = Date.now() - runStart;
 
-if (run.error && run.error.code === 'ETIMEDOUT') {
+if (fs.existsSync(timedOutMarker) || (run.error && run.error.code === 'ETIMEDOUT')) {
   let partial = '';
   try { partial = fs.readFileSync(tapFile, 'utf8'); } catch {}
   const inFlight = [...partial.matchAll(/^# Interrupted while running: (.+?) at \S+:\d+:\d+$/gm)].map((m) => m[1]);
@@ -942,8 +1029,24 @@ try {
   die(`the per-file results are unreadable (${e.message}) — cannot tell whether a file was cut short`);
 }
 const cutShort = fileRows.filter((r) => r.cutShort !== null);
-const tests = received + cutShort.length;
-const fail = failed + (counter('cancelled') || 0) + cutShort.length;
+
+const SKIP_FILE = path.join(ROOT, 'test', 'skipped-tests.json');
+let allowedSkips = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(SKIP_FILE, 'utf8'));
+  if (!Array.isArray(raw) || raw.some((e) => !e || typeof e.file !== 'string' || typeof e.name !== 'string')) {
+    die('test/skipped-tests.json must be an array of { file, name, reason, when } entries');
+  }
+  allowedSkips = raw;
+} catch (e) {
+  if (e.code !== 'ENOENT') die(`test/skipped-tests.json is not valid JSON: ${e.message}`);
+}
+const listedSkips = new Set(allowedSkips.map((e) => `${e.file}\n${e.name}`));
+const skipped = fileRows.flatMap((r) => (r.skipped || []).map((s) => ({ file: r.file, ...s })));
+const unlisted = sweeping && !filters.length ? skipped.filter((s) => !listedSkips.has(`${s.file}\n${s.name}`)) : [];
+
+const tests = received + cutShort.length + unlisted.length;
+const fail = failed + (counter('cancelled') || 0) + cutShort.length + unlisted.length;
 
 if (whole) recordRunMs(runMs);
 
@@ -975,13 +1078,6 @@ if (whole) recordRunMs(runMs);
 // Ruling: exiting non-zero on a filtered run that executed nothing is correct
 // even when someone was deliberately narrowing a run. A green over a run that
 // never happened is what this whole wrapper exists to prevent.
-const FILTER_FLAGS = ['--test-name-pattern', '--test-skip-pattern', '--test-only'];
-// Both spellings: node accepts `--flag=value` and `--flag value`, and produces
-// the same invisible-miss from either, so matching only the `=` form would close
-// half the door.
-const filters = passthrough.filter(
-  (a) => FILTER_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)),
-);
 // `fail === 0` is not a softening: a run with failures already exits non-zero,
 // so it cannot be a false green, and blaming the filter there would misattribute
 // a real failure to a mistyped pattern.
@@ -1199,6 +1295,17 @@ for (const r of cutShort) {
   console.log(`✖ ${r.file} (${r.ms || 0}ms)`);
 }
 
+console.log(`SKIPPED: ${skipped.length}`);
+for (const s of skipped) console.log(`SKIP: ${s.file} ${s.name} — ${s.reason || '(no reason given)'}`);
+for (const s of unlisted) {
+  console.log(`UNLISTED SKIP: ${s.file} ${s.name}`);
+  console.log(`✖ ${s.file} ${s.name} (0ms)`);
+}
+if (unlisted.length) {
+  console.log('UNLISTED SKIP — a full run allows only the skips listed in test/skipped-tests.json '
+    + '(file, name, reason, when); make the test run here or list it with the condition it waits on');
+}
+
 if (shard) console.log(`\nSHARD: ${shard.label}, ${shard.files.length} files`);
 console.log(`\nTOTALS: ${pass} pass, ${fail} fail, ${tests} tests`);
 ledgerTotals = { pass, fail, tests };
@@ -1229,5 +1336,5 @@ if (enforced.length || stale.length) {
 // Node already exits non-zero on an escape it could attribute to a file; it
 // does NOT when the file had a real failure to report instead. Either way the
 // escape is a failure, so it decides the exit code here too.
-if (escapes.length || cutShort.length) process.exit(run.status || 1);
+if (escapes.length || cutShort.length || unlisted.length) process.exit(run.status || 1);
 process.exit(run.status === null ? 1 : run.status);

@@ -15,3 +15,9 @@ read at or past the threshold delivers only while armed and then sets
 threshold sets it back to true. The latch, not deletion, stops a re-fire on every
 ctx read above the threshold. `fireNow` delivers without touching `armed`. Only a
 `'gone'` deliver result removes the record.
+
+## _persist
+
+A fire whose save fails is held in memory (`_unsaved`) and the save retried every
+`RETRY_MS`. The mark does not survive a restart: with the file still unwritable a
+one-shot may be delivered once more at launch. That is accepted.

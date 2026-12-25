@@ -339,7 +339,13 @@ if [ "$measure" != "$root" ] && [ ! -e "$measure/node_modules" ] \
 fi
 
 wall_start=$(date '+%s' 2>/dev/null)
-out=$(node --test --test-reporter=tap 2>&1)
+guard=$root/scripts/run-tests.js
+times=
+set --
+if [ -f "$guard" ] && times=$(mktemp "${TMPDIR:-/tmp}/clx-digest.XXXXXX"); then
+  set -- --test-reporter-destination=stdout --test-reporter="$guard" --test-reporter-destination="$times"
+fi
+out=$(node --test --test-reporter=tap "$@" 2>&1)
 code=$?
 wall_end=$(date '+%s' 2>/dev/null)
 
@@ -362,6 +368,20 @@ wall_show=$(awk -v ms="$wall_ms" 'BEGIN {
 pass=$(printf '%s\n' "$out" | awk '$1=="#" && $2=="pass" {n=$3} END{print n+0}')
 tests=$(printf '%s\n' "$out" | awk '$1=="#" && $2=="tests" {n=$3} END{print n+0}')
 fail=$(printf '%s\n' "$out" | awk '$1=="#" && $2=="fail" {n=$3} END{print n+0}')
+
+cut=
+if [ -n "$times" ]; then
+  if [ -s "$times" ]; then
+    cut=$(tr '}' '\n' < "$times" | awk '/"cutShort":[0-9]/ && match($0, /"file":"[^"]*"/) {
+      printf "CUT SHORT: %s; ", substr($0, RSTART + 8, RLENGTH - 9) }')
+    n=$(tr '}' '\n' < "$times" | awk '/"cutShort":[0-9]/ {n++} END{print n+0}')
+  else
+    cut='CUT SHORT check gave no result; '
+    n=1
+  fi
+  [ "$tests" -eq 0 ] || { tests=$((tests + n)); fail=$((fail + n)); }
+  rm -f "$times"
+fi
 
 # THE EVIDENCE, NOT JUST THE VERDICT. Everything above reduces `$out` to counts
 # and names and then drops it on exit — assertion text, diff, stack and anything
@@ -523,6 +543,6 @@ names=$(printf '%s\n' "$out" | awk 'sub(/^[ \t]*not ok [0-9]+ - /, "") {printf "
 # one that overruns the cap — that has the most evidence worth pointing at.
 at=
 save_failing_output tap && at=" ($keep_show)"
-printf '%.180s\n' "[$tree] $pass/$tests green, $fail failing$at ($wall_show): $names" 1>&2
+printf '%.180s\n' "[$tree] $pass/$tests green, $fail failing$at ($wall_show): $cut$names" 1>&2
 [ "$code" -eq 0 ] && exit 1
 exit "$code"

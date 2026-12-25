@@ -90,18 +90,21 @@ function ipc(t, surface) {
   return { clients, file, call: (ch, ...a) => handlers.get(ch)({ id: 'sender' }, ...a) };
 }
 
-test('the four opClients channels refuse a non-desktop caller and write nothing', (t) => {
+test('the five opClients channels refuse a non-desktop caller and write nothing', (t) => {
   for (const surface of ['web', undefined]) {
     const f = ipc(t, surface);
     const seeded = f.clients.create({ label: 'seed' });
+    const gone = f.clients.create({ label: 'gone' });
+    f.clients.revoke(gone.id);
     const before = fs.readFileSync(f.file, 'utf8');
     const refusal = { ok: false, error: 'operator clients are managed from the desktop app only' };
     assert.deepStrictEqual([
       f.call('opClients:list'),
       f.call('opClients:create', { label: 'web' }),
       f.call('opClients:revoke', seeded.id),
+      f.call('opClients:remove', gone.id),
       f.call('opClients:setGrants', seeded.id, [{ team: 'a', verbs: ['board'] }]),
-    ], [refusal, refusal, refusal, refusal], String(surface));
+    ], [refusal, refusal, refusal, refusal, refusal], String(surface));
     assert.strictEqual(fs.readFileSync(f.file, 'utf8'), before);
   }
 });
@@ -200,4 +203,44 @@ test('a write by another store instance on the same file fires the listeners on 
   off();
   assert.strictEqual(timers.cleared.length, 1);
   assert.strictEqual(timers.cleared[0], timers.started[0]);
+});
+
+test('remove refuses a client that is not revoked and leaves the file as it was', (t) => {
+  const { clients, file } = store(t);
+  const { id, token } = clients.create({ label: 'live' });
+  const before = fs.readFileSync(file, 'utf8');
+  assert.deepStrictEqual(clients.remove(id), { ok: false, error: 'revoke the client before removing it' });
+  assert.deepStrictEqual(clients.remove('opc-0000000000000000'), { ok: false, error: 'no such client' });
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+  assert.strictEqual(clients.identify(token).id, id);
+});
+
+test('remove deletes a revoked row with its grants, keeps the rest, and the token stays dead beside a same-named client', (t) => {
+  const { clients, file } = store(t);
+  const future = { id: 'opc-00000000000000ff', label: 'later', hash: 'a'.repeat(64), created: 1, revoked: null, grants: [{ team: 'a', verbs: ['future_verb'] }] };
+  fs.writeFileSync(file, JSON.stringify({ v: 1, clients: [future] }));
+  const old = clients.create({ label: 'phone' });
+  clients.setGrants(old.id, [{ team: 'a', verbs: ['board'] }]);
+  clients.revoke(old.id);
+  assert.deepStrictEqual(clients.remove(old.id), { ok: true });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).clients, [future]);
+  const again = clients.create({ label: 'phone' });
+  assert.strictEqual(clients.identify(again.token).id, again.id, 'ENTER: the new client authenticates');
+  assert.strictEqual(clients.identify(old.token), null);
+  assert.strictEqual(clients.allows(old.id, 'a', 'board'), false);
+});
+
+test('remove refuses an unparsable or unreadable store and leaves it untouched', (t) => {
+  const { clients, file } = store(t);
+  const { id } = clients.create({ label: 'x' });
+  clients.revoke(id);
+  const refusal = { ok: false, error: 'operator-clients.json is unreadable; refusing to overwrite it' };
+  const broken = fs.readFileSync(file, 'utf8').slice(0, -4);
+  fs.writeFileSync(file, broken);
+  assert.deepStrictEqual(clients.remove(id), refusal);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), broken);
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  assert.deepStrictEqual(clients.remove(id), refusal);
+  assert.ok(fs.statSync(file).isDirectory());
 });

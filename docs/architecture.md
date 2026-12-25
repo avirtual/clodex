@@ -43,7 +43,7 @@ Conventions:
   never `require('electron')` — electron-touching behavior injects as seam
   functions, which is what makes them unit-testable. **`engine.js` assembles
   the entire electron-free module graph** and only the host-adapter layer
-  (`main.js`, `app-menus.js`, `ipc-handlers.js`, `preload.js`) imports
+  (`main.js`, `app-menus.js`, `preload.js`) imports
   electron. `test/electron-boundary.test.js` pins that allowed set — shrinking
   it is welcome, growing it needs a documented ruling. See *Engine and host
   adapters* below.
@@ -252,7 +252,7 @@ bundle), whose packaged form is the Docker image under
   `idleDecision` (the idle sweep's verdict), `pickMaxAwakeVictim`, and
   `briefPathFor`. SessionManager's `sleep`/`wake`/`_assistantSweep` and
   cli-hooks' `writeClaudeDigestFile` are its callers.
-- **operator-client.js** `createOperatorClient` — the client half of the operator protocol: a per-node token store (`op-tokens.json`, 0600), reads, acts resolved by outcome lookup when the reply is lost, and an event-stream reader that resumes from its cursor and surfaces `gap`; not wired yet; see [operator-protocol.md](operator-protocol.md).
+- **operator-client.js** `createOperatorClient` — the client half of the operator protocol: a per-node token store (`op-tokens.json`, 0600), reads, acts resolved by outcome lookup when the reply is lost, and an event-stream reader that resumes from its cursor and surfaces `gap`; engine.js builds it over the peer connections; see [operator-protocol.md](operator-protocol.md).
 - **operator-clients.js** `createOperatorClients` — the operator-client credential store (sha256 of each `opc_` token, client x team x verb grants) behind `/api/op/v1/*`; see [operator-protocol.md](operator-protocol.md).
 - **operator-events.js** `createOperatorEvents` — the in-memory ring (last 500, per-boot cursor) of ticket, seat-attention and permission-hold events behind `/api/op/v1/events`; see [operator-protocol.md](operator-protocol.md).
 - **permission-holds.js** `streamHoldRow`, `holdFingerprint` — the row `/api/op/v1/holds` lists for a pending permission request and the fingerprint an `answer_permission` act must match; see [operator-protocol.md](operator-protocol.md).
@@ -492,8 +492,8 @@ bundle), whose packaged form is the Docker image under
   mirror and answers `incomplete` when prerequisites are missing; `materialize`
   checks it out with the hand's HEAD and index and proves the tree hash with
   `treeHashOf`. Shells git through `git-worktree.js`'s `git` (`buildPack` spawns it
-  with `git-safe.js`'s `safeGitArgsFor`); no caller yet; in
-  SCANNED_MODULES. The mirror side also keeps `refs/keep/*` (`keepRefs`),
+  with `git-safe.js`'s `safeGitArgsFor`); required by suite-client.js and
+  suite-runner.js; in SCANNED_MODULES. The mirror side also keeps `refs/keep/*` (`keepRefs`),
   answers `have` (`mirrorHave`, `mirrorHolds`) and repacks (`gcMirror`).
 - **resolve-fs.js** — `resolveFs(load)`: `original-fs` under Electron, `fs`
   under node, so a walk over a job tree or deps cache sees an `.asar` archive
@@ -505,7 +505,7 @@ bundle), whose packaged form is the Docker image under
   `spawn`, `kill`, `attach`, `seal`, `reap`, `clear`). `runArgv` builds the
   `docker run -i --rm --init` line with the stdin dead-man wrapper and read-only
   deps mounts; `clear(label)` is the only cleanup primitive and throws when
-  Docker cannot confirm an empty list. Not wired yet. `suite-snapshot.js`
+  Docker cannot confirm an empty list. `suite-snapshot.js`
   `detachTree` repacks a job tree off its mirror's alternates. In
   SCANNED_MODULES.
 - **workspace-delete.js** — the Delete Workspace… confirm copy and the kept-worktrees message, shared by
@@ -519,7 +519,7 @@ bundle), whose packaged form is the Docker image under
   limits, spawn, now, log, timers, onActivity})` returns `info`, `activity`, `submit`, `putPack`,
   `commit`, `poll`, `output`, `shot`, `cancel`, plus `tick`/`start`/`close`. Job records
   and outputs (and a shots job's `shots/`) live under `<root>/suite-runner/jobs/<id>/` (never `run/`);
-  mirrors, deps cache entries and job trees under `<work>`. One slot, queue
+  mirrors, deps cache entries and job trees under `<work>`. `slots` jobs at once (default one), queue
   order post-merge → verify → hand, FIFO within a kind; a job not polled for
   the lease is cancelled; restart turns setup/running into `runner-restart`.
   Each job is rebuilt with `suite-snapshot.js`, gets its declared setup from a
@@ -548,7 +548,7 @@ bundle), whose packaged form is the Docker image under
   in chunks (resuming from the runner's `have`), commits, long-polls and reads
   the output through `PeerConnection.suiteAsk` / `suitePut`, and returns
   `{res, unknown, record}`; it writes the `where:'remote'` start and end records
-  of `logs/suite-runs.jsonl`. Built in engine.js; no routing policy yet. In
+  of `logs/suite-runs.jsonl`. Built in engine.js; team-tickets.js decides what is routed to it. In
   SCANNED_MODULES.
 - **suite-shots.js** — the source side of a hand run's returned screenshots.
   `confineShots(dir, roots)` keeps the destination inside the measured tree or
@@ -578,7 +578,7 @@ bundle), whose packaged form is the Docker image under
   `customName`). Read by stores.js, ipc-handlers.js, remote-wiring.js,
   suite-box.js, suite-runner.js, suite-client.js, box-offer.js and team-tickets.js.
 - **box-offer.js** — pure validation of the `boxOffer` ui-setting (a
-  discovery-only offer to host test boxes for named peers): `sanitizeBoxOffer`
+  offer to host test boxes for named peers, scope `discovery` or `run`): `sanitizeBoxOffer`
   (whole record or null), `offerFromEnv` (`CLODEX_BOX_OFFER`), `scheduleOpen`,
   `offerEntry` / `wireEntry` (the announce entry, unfiltered / per peer),
   `sanitizeWireOffers` and `warnStoredOffer`. Read by stores.js, remote.js,
@@ -800,6 +800,7 @@ not by size:
   rather than shelling out to git — `resolveTeam` runs on every roster render and
   ticket resolution, and a subprocess there would make membership a latency
   problem.
+- **team-delete-text.js** — the Delete Team… dialog copy, shared by the desktop menu and the web page.
 - **team-delete.js** — the in-use check and the gated delete behind `Delete Team…`.
   One body, two callers: the Teams menu reaches it through `getTeams()` (the main
   process has no IPC to itself) and the renderer through `team:delete`, which
@@ -890,8 +891,8 @@ not by size:
   suffix — because the value reaches a spawn's argv, so the brackets are legal
   ONLY in that trailing position and a stem containing one is still refused. The
   suffix is lowercase-only because `argv-merge.js` matches `/\[1m\]$/` case-
-  sensitively, so an accepted `[1M]` would keep a 200k denominator. Three of the
-  aliases now resolve to `[1m]` ids, and the alias is the only way to reach one:
+  sensitively, so an accepted `[1M]` would keep a 200k denominator. All four
+  aliases resolve to `[1m]` ids, and the alias is the only way to reach one:
   a bracketed id typed into the kv is unreachable, since the intent's family
   regex stops at the first `]` and delivers a truncated `claude-opus-5[1m` the
   allowlist then refuses — which is why the aliases exist.
@@ -1994,7 +1995,7 @@ and are not, which is why the judgement worth testing is pushed down here.
   `mountAssistantConsole`, which mounts nothing when `window.api` has no
   Assistant methods.
 - **operator-clients-dialog.js** — Window ▸ Operator Clients…: lists, creates and
-  revokes operator clients and edits each one's per-team grants, record scopes and
+  revokes operator clients, removes revoked ones, and edits each one's per-team grants, record scopes and
   inbox flag through the `opClients:*` channels. The created key lives only in
   the open dialog and is dropped when its panel or the dialog closes.
 - **ticket-step-row.js** — `paintTicketStep(item, step, now)`: the ticket-loop
