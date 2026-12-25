@@ -327,7 +327,8 @@ function spillAckLine(ev, filePath) {
   return `[clodex] the ${ev.bytes} B of prose you wrote after your last intent were removed from your retained transcript to save context; they reached the operator's log and were filed at ${filePath}.`;
 }
 const { previewLine } = require('./body-preview');
-const { isReplyable, hhmm } = require('./open-requests');
+const { isReplyable } = require('./open-requests');
+const { dayClock } = require('./day-clock');
 const { createMemoryLoad } = require('./memory-load');
 const { foldDraft, HOLD_MAX_MS: HINT_HOLD_MAX_MS } = require('./hint-arm');
 const { didGrow, parsePsRows, descendantPids } = require('./stall-evidence');
@@ -8697,7 +8698,7 @@ function createSessionManager(deps) {
         return { ok: false, code: 'gone', error: `${rec.from} is no longer running` };
       }
       this._lastOperatorInputAt = Date.now();
-      const body = `${reply}\n> replying to your shout from ${hhmm(rec.createdAt)}: ${previewLine(rec.body, 120)}`;
+      const body = `${reply}\n> replying to your shout from ${dayClock(rec.createdAt)}: ${previewLine(rec.body, 120)}`;
       try {
         this._deliverMessage(rec.from, 'user', body, 'dm', tag);
       } catch (e) {

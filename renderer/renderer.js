@@ -2167,6 +2167,7 @@ function createStreamSeatPane(name, wrapperEl, seat) {
   const pull = (force = false) => {
     if (pulling || disposed) return;
     if (!force && !wrapperEl.classList.contains('visible')) return;
+    transcriptRowsFor(document, paneEl, rowsCtx).repaint();
     pulling = true;
     Promise.resolve(window.api.transcriptPull(name, rev)).then((res) => {
       pulling = false;
@@ -5597,6 +5598,8 @@ setInterval(() => {
   // than only when a payload arrives — the case it exists for is payloads
   // NOT arriving.
   refreshQuotaChip();
+  const shownSeat = activeSession ? sessions.get(activeSession) : null;
+  if (shownSeat && shownSeat.liveSplit) shownSeat.liveSplit.repaint();
 }, 1000);
 
 (() => {

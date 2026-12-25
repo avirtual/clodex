@@ -416,3 +416,17 @@ test('a row marks the app, a peer, a plugin and the Assistant; an agent or an ol
   const heads = h.list.find('inbox-item-head');
   assert.deepStrictEqual(heads.map((head) => head.find('inbox-author').map((e) => e.textContent)), rows.map(([, mark]) => (mark ? [mark] : [])));
 });
+
+test('a note read four days ago carries the date of the read', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: new Date(2026, 8, 28, 12, 0).getTime() });
+  const at = new Date(2026, 8, 24, 10, 42).getTime();
+  const h = harness({ snapshot: () => ({
+    at, open: 0, blindSeats: [], requests: [], shouts: [], resolved: { items: [], hasMore: false },
+    other: [{ id: 'old', from: 'seat-a', body: 'b', createdAt: at, readAt: at }],
+  }) });
+  h.drawer.openDrawer();
+  await flush();
+  const ago = h.list.find('inbox-ago');
+  assert.strictEqual(ago.length, 1, 'ENTER: the resolved or other row is rendered');
+  assert.ok(ago[0].textContent.endsWith(' · read 24 Sep 10:42'), ago[0].textContent);
+});

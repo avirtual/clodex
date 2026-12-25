@@ -134,7 +134,8 @@ test('replyToNote refuses a gone seat (absent, dead, clone, streamless stream) a
   }
 });
 
-test('replyToNote delivers the operator dm first, then stamps the note, and stamps operator input', () => {
+test('replyToNote delivers the operator dm first, then stamps the note, and stamps operator input', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 1, 12, 0).getTime() });
   const note = shout();
   const { m, delivered, order } = rig({ notes: [note] });
   m.sessions.set('alice', { name: 'alice', agentType: 'claude' });
@@ -167,4 +168,12 @@ test('replyToNote: a stamp failure after delivery reports ok with a warning', ()
   store.markReplied = () => { throw new Error('disk full'); };
   assert.deepStrictEqual(m.replyToNote('n1', 'go ahead'),
     { ok: true, id: 'n1', repliedAt: null, warn: 'delivered, but the note could not be marked resolved' });
+});
+
+test('replyToNote dates the quoted time of a shout from four days ago', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 25, 12, 0).getTime() });
+  const { m, delivered } = rig({ notes: [shout({ createdAt: new Date(2026, 11, 21, 14, 5).getTime() })] });
+  m.sessions.set('alice', { name: 'alice', agentType: 'claude' });
+  m.replyToNote('n1', 'go ahead');
+  assert.strictEqual(delivered[0][2], 'go ahead\n> replying to your shout from 21 Dec 14:05: need a decision');
 });

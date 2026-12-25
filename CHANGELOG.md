@@ -22,6 +22,7 @@ blocks a release.
 - clodexctl: `upgrade node --image` without a tag or a digest is now refused on Helm (it rendered the invalid reference `repo:`), the warning about a digest in a `--values` file appears only when a file on that run sets one and names the file, and the target line shows the digest when `--set image.digest` wins over `--image repo:tag`.
 - Installer: on Linux the Node check now looks where the service will look (the unit's own PATH), so a newer Node that only the deploy session can see (nvm, for example) no longer passes while the service runs an older one. A downloaded Node that cannot start on the box (an older glibc, for example) now says so instead of blaming its version.
 - Nodes: a headless node whose console output is closed under it (the reader of its stdout or stderr went away) no longer dies on the next log line. It notes the closed stream once in `clodex.log` and keeps logging to the file.
+- Inbox and transcripts: a time from another day now shows its date (`21 Dec 14:05`) in the Requests inbox, in a seat's transcript rows and in the line a seat gets when the operator replies to its shout. Until now these showed hours and minutes only.
 
 ## 5.287.0 — 2026-12-25
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.

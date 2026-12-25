@@ -6321,7 +6321,7 @@ body.web-frontend #sidebar-header {
 .inbox-item.request:hover { background: var(--surface-hover); }
 .inbox-item.unread { background: var(--accent-soft); }
 .inbox-item.unread:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.inbox-item-head { gap: var(--sp-2); margin-bottom: 2px; }
+.inbox-item-head { flex-wrap: wrap; gap: var(--sp-2); margin-bottom: 2px; }
 .inbox-from { font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary); }
 
 .inbox-item.unread .inbox-from { color: var(--text-primary); }
@@ -6336,7 +6336,7 @@ body.web-frontend #sidebar-header {
   vertical-align: 1px;
 }
 .inbox-ws { font-size: 10px; background: var(--surface-selected); color: var(--text-tertiary); border-radius: var(--radius-sm); padding: 0 5px; line-height: 16px; }
-.inbox-ago { font-size: var(--fs-xs); color: var(--text-tertiary); }
+.inbox-ago { flex: none; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-tertiary); }
 .inbox-body { font-size: var(--fs-sm); color: var(--text-secondary); }
 .inbox-load-older { border-color: var(--border-strong); border-radius: var(--radius-md); color: var(--text-secondary); font-size: var(--fs-sm); }
 
@@ -6484,7 +6484,7 @@ body.web-frontend #sidebar-header {
 .tr-unverified .tr-sender-glyph { background: var(--warn-soft); color: var(--warn); }
 .tr-unverified .tr-sender-name { color: var(--warn); }
 .tr-sender-name { font-family: var(--font-mono); font-size: 0.9em; color: var(--text-tertiary); margin-right: var(--sp-2); }
-.tr-time { color: var(--text-tertiary); font-size: var(--fs-xs); white-space: nowrap; }
+.tr-time { flex: none; color: var(--text-tertiary); font-size: var(--fs-xs); white-space: nowrap; }
 
 .tr-prose { white-space: pre-wrap; padding: var(--sp-1) 0; }
 .tr-thinking { padding: var(--sp-1) 0; color: var(--text-tertiary); }

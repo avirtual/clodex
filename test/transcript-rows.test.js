@@ -252,7 +252,8 @@ test('a two-paragraph inbound renders the badge once, on the head with the first
   assert.deepStrictEqual(card.childNodes[0].childNodes.map((n) => n.data ?? n.textContent), ['second para']);
 });
 
-test('a prompt head carries its local clock time; a boundary reads its token drop; an API error is an error notice', () => {
+test('a prompt head carries its local clock time; a boundary reads its token drop; an API error is an error notice', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 12, 0).getTime() });
   const ts = new Date(2026, 8, 24, 10, 42).getTime();
   const m = mount();
   m.render([
@@ -1332,7 +1333,8 @@ test('runs: an expander click re-anchors scroll the same as a mode switch', () =
 
 const midAsk = (state) => ({ id: 'q1', kind: 'prompt', ts: new Date(2026, 8, 27, 10, 42).getTime(), turn: 1, text: 'hi', source: 'mid-turn', state });
 
-test('a mid-turn prompt row reads mid-turn, its text, its time and delivered, and carries tr-prompt-mid', () => {
+test('a mid-turn prompt row reads mid-turn, its text, its time and delivered, and carries tr-prompt-mid', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 27, 12, 0).getTime() });
   const m = mount();
   m.render([ask('p1', 1), midAsk('delivered')]);
   const row = rowIn(m, 'q1');
@@ -1354,7 +1356,8 @@ test('a mid-turn prompt that turns read rebuilds its row and the state reads ✓
 
 const queuedAsk = (state) => ({ id: 'queued:1', kind: 'prompt', ts: new Date(2026, 8, 27, 10, 43).getTime(), turn: 1, text: 'hi', source: 'mid-turn', state });
 
-test('a queued mid-turn prompt row reads mid-turn, its text, its time and queued', () => {
+test('a queued mid-turn prompt row reads mid-turn, its text, its time and queued', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 27, 12, 0).getTime() });
   const m = mount();
   m.render([ask('p1', 1), queuedAsk('queued')]);
   const row = rowIn(m, 'queued:1');
@@ -1679,7 +1682,8 @@ test('dm card: a 20-char and a 300-char single-line body render the same shape',
   assert.deepStrictEqual(findCls(sub, 'intent-card-inline'), []);
 });
 
-test('dm card: a mid-turn dm and the turn\'s closing dm get the same head classes and a tr-time', () => {
+test('dm card: a mid-turn dm and the turn\'s closing dm get the same head classes and a tr-time', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 8, 12, 0).getTime() });
   const t1 = new Date(2026, 9, 8, 9, 5).getTime();
   const t2 = new Date(2026, 9, 8, 10, 42).getTime();
   const m = mount({ mode: 'conversation' });
@@ -2311,4 +2315,28 @@ test('clodent 0.10.0 toolUseResult fields reach the row summary for Read, Grep, 
     return [name, summaryParts(records[0]).map(([s]) => s).join('')];
   });
   assert.deepStrictEqual(got, cases.map(([name, , , want]) => [name, want]));
+});
+
+test('a row from four days ago carries its dated time', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 28, 12, 0).getTime() });
+  const m = mount();
+  m.render([{ ...prompt, ts: new Date(2026, 8, 24, 10, 42).getTime() }]);
+  const [head] = m.pane.childNodes[0].childNodes;
+  assert.deepStrictEqual(head.childNodes.map((n) => [n.className, n.textContent]).pop(), ['tr-time', '24 Sep 10:42']);
+});
+
+test('a row drawn on its own day gains its date when the same pane renders or repaints days later', (t) => {
+  const ts = new Date(2026, 8, 24, 10, 42).getTime();
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 12, 0).getTime() });
+  const m = mount();
+  const { rows } = m;
+  const times = () => findCls(m.pane, 'tr-time').map((n) => n.textContent);
+  rows.render([{ ...prompt, ts }]);
+  assert.deepStrictEqual(times(), ['10:42']);
+  t.mock.timers.setTime(new Date(2026, 8, 28, 12, 0).getTime());
+  rows.render([{ ...prompt, ts }, { ...prompt, id: 'later', turn: 2, ts: new Date(2026, 8, 28, 11, 0).getTime() }]);
+  assert.deepStrictEqual(times(), ['24 Sep 10:42', '11:00']);
+  t.mock.timers.setTime(new Date(2026, 8, 29, 12, 0).getTime());
+  rows.repaint();
+  assert.deepStrictEqual(times(), ['24 Sep 10:42', '28 Sep 11:00']);
 });

@@ -612,6 +612,9 @@ function createLiveSplitView(terminal, wrapperEl, { isEligible, platform = () =>
       evaluate();
       layout();
     },
+    repaint() {
+      if (!disposed) transcriptRowsFor(document, paneEl, rowsCtx).repaint();
+    },
     setTurnRunning(activity, since) {
       turnRunning = activity === 'thinking';
       working = turnRunning || activity === 'attention' ? { state: activity, since, text: turnRunning ? (working && working.text) || 'Working' : null } : null;

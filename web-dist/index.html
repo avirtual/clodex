@@ -9188,6 +9188,7 @@ body.web-frontend #sidebar-header {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .inbox-item-head {
+  flex-wrap: wrap;
   gap: var(--sp-2);
   margin-bottom: 2px;
 }
@@ -9218,6 +9219,8 @@ body.web-frontend #sidebar-header {
   line-height: 16px;
 }
 .inbox-ago {
+  flex: none;
+  white-space: nowrap;
   font-size: var(--fs-xs);
   color: var(--text-tertiary);
 }
@@ -9575,6 +9578,7 @@ body.web-frontend #sidebar-header {
   margin-right: var(--sp-2);
 }
 .tr-time {
+  flex: none;
   color: var(--text-tertiary);
   font-size: var(--fs-xs);
   white-space: nowrap;
@@ -35161,10 +35165,28 @@ ${m[2].replace(/^\r?\n/, "")}`;
     }
   });
 
+  // day-clock.js
+  var require_day_clock = __commonJS({
+    "day-clock.js"(exports, module) {
+      "use strict";
+      var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      function dayClock(ts, now = /* @__PURE__ */ new Date()) {
+        const d = typeof ts === "number" || typeof ts === "string" || ts instanceof Date ? new Date(ts) : null;
+        if (!d || !Number.isFinite(d.getTime())) return "";
+        const clock = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        const sameYear = d.getFullYear() === now.getFullYear();
+        if (sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return clock;
+        return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? "" : ` ${d.getFullYear()}`} ${clock}`;
+      }
+      module.exports = { dayClock };
+    }
+  });
+
   // open-requests.js
   var require_open_requests = __commonJS({
     "open-requests.js"(exports, module) {
       "use strict";
+      var { dayClock } = require_day_clock();
       var AGENT_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
       var ORIGIN_TAIL_RE = /^[^@\s]+$/;
       var DEFAULT_LIMIT = 30;
@@ -35203,15 +35225,11 @@ ${m[2].replace(/^\r?\n/, "")}`;
         resolved.sort(newestFirst);
         return { shouts, other, resolved };
       }
-      function hhmm(ts) {
-        const d = new Date(Number(ts) || 0);
-        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-      }
-      function coverageText({ open = 0, at = 0, blindSeats = [] } = {}) {
+      function coverageText({ open = 0, at = 0, blindSeats = [] } = {}, now = /* @__PURE__ */ new Date()) {
         const n = Number(open) || 0;
         const head = n > 0 ? `Showing ${n} open request${n === 1 ? "" : "s"}` : "No open requests for you";
         const blind = Array.isArray(blindSeats) && blindSeats.length ? ` \xB7 approval prompts on ${blindSeats.join(", ")} (terminal-mode seats report none)` : "";
-        return `${head} \xB7 last update ${hhmm(at)} \xB7 ${NOT_SHOWN}${blind}`;
+        return `${head} \xB7 last update ${dayClock(at, now)} \xB7 ${NOT_SHOWN}${blind}`;
       }
       function clampLimit(limit) {
         const raw = limit == null ? NaN : Number(limit);
@@ -35303,7 +35321,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         }
         return { summary, snapshot, count };
       }
-      module.exports = { noteKind, isReplyable, annotate, partitionNotes, coverageText, hhmm, createOpenRequests };
+      module.exports = { noteKind, isReplyable, annotate, partitionNotes, coverageText, createOpenRequests };
     }
   });
 
@@ -35312,7 +35330,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
     "renderer/inbox-drawer.js"(exports, module) {
       var { fmtAgo } = require_format();
       var { scanLinks } = require_path_scan();
-      var { coverageText, hhmm } = require_open_requests();
+      var { coverageText } = require_open_requests();
+      var { dayClock } = require_day_clock();
       var REFRESH_MS = 3e4;
       function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
         const drawer = document.getElementById("inbox-drawer");
@@ -35438,7 +35457,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
             kind: req.kind || "permission",
             from: String(req.name),
             wsLabel,
-            ago: `since ${hhmm(req.ts)} \xB7 ${fmtAgo(req.ts)}`
+            ago: `since ${dayClock(req.ts)} \xB7 ${fmtAgo(req.ts)}`
           });
           if (req.pending > 1) head.insertBefore(span("inbox-pending", `${req.pending} dialogs`), head.lastChild);
           el.appendChild(head);
@@ -35529,7 +35548,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
             const raiser = note.raisedBy && note.raisedBy.seat;
             if (by.onBehalf && raiser) who += ` on behalf of ${raiser}`;
           }
-          let text = `${label} by ${who} \xB7 ${hhmm(note.closedAt)}`;
+          let text = `${label} by ${who} \xB7 ${dayClock(note.closedAt)}`;
           if (by.kind === "seat" && note.closedReason) text += ` \xB7 the agent's claim: "${note.closedReason}"`;
           return text;
         }
@@ -35555,7 +35574,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           const askClosed = asked && note.closedAt != null;
           el.className = "inbox-item" + (note.readAt == null ? " unread" : "") + (askClosed ? " ask-closed" : "");
           rows.set(note.id, el);
-          const resolvedMeta = note.readAt == null ? "" : note.repliedAt ? `replied ${hhmm(note.repliedAt)}` : `read ${hhmm(note.readAt)}`;
+          const resolvedMeta = note.readAt == null ? "" : note.repliedAt ? `replied ${dayClock(note.repliedAt)}` : `read ${dayClock(note.readAt)}`;
           const head = rowHead({
             kind: note.kind === "shout" ? "shout" : "",
             author: note.author,
@@ -39287,6 +39306,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
       var { renderMarkdown } = require_render_markdown();
       var { cleanLine } = require_intent_scanner();
       var { STAND_INS } = require_spill_stand_ins();
+      var { dayClock } = require_day_clock();
       var OUTPUT_LINE_CAP = 400;
       var CLAMP_LINES = 2;
       var CLAMP_CHARS = 240;
@@ -39308,8 +39328,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if (node.className !== next) node.className = next;
       }
       function recSig(r) {
-        if (!r.images) return JSON.stringify(r);
-        return JSON.stringify({ ...r, images: r.images.map((i) => i.n + ":" + (i.bytes || i.data.length)) });
+        const rec = r.images ? { ...r, images: r.images.map((i) => i.n + ":" + (i.bytes || i.data.length)) } : r;
+        return `${JSON.stringify(rec)}|${clock(r.ts)}`;
       }
       function el(doc, tag, cls, text) {
         const node = doc.createElement(tag);
@@ -39615,9 +39635,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         }
       }
       function clock(ts) {
-        if (typeof ts !== "number") return "";
-        const d = new Date(ts);
-        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        return typeof ts === "number" ? dayClock(ts) : "";
       }
       function bytesText(n) {
         if (n < 1024) return `${n} B`;
@@ -40318,6 +40336,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         let mode = deps.mode === "conversation" ? "conversation" : "internals";
         let lastRecords = [];
         let thinkingShown = true;
+        let renderedDay = null;
         let working = null;
         let workingEl = null;
         let workingTimer = null;
@@ -40541,6 +40560,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         function render(records, source) {
           const all = Array.isArray(records) ? records : [];
           thinkingShown = deps.showThinking() !== false;
+          renderedDay = (/* @__PURE__ */ new Date()).toDateString();
           const list = !thinkingShown ? all.filter((r) => !r || r.kind !== "thinking") : all;
           if (source != null) {
             if (lastSource != null && source !== lastSource) {
@@ -40630,7 +40650,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
           restore(anchor);
         }
         function repaint() {
-          if (deps.showThinking() !== false === thinkingShown) return;
+          const sameDay = renderedDay == null || renderedDay === (/* @__PURE__ */ new Date()).toDateString();
+          if (sameDay && deps.showThinking() !== false === thinkingShown) return;
           const anchor = anchorOf();
           render(lastRecords);
           restore(anchor);
@@ -41607,6 +41628,9 @@ ${m[2].replace(/^\r?\n/, "")}`;
             transcriptRowsFor(document, paneEl, rowsCtx).repaint();
             evaluate();
             layout();
+          },
+          repaint() {
+            if (!disposed) transcriptRowsFor(document, paneEl, rowsCtx).repaint();
           },
           setTurnRunning(activity, since) {
             turnRunning = activity === "thinking";
@@ -47830,6 +47854,7 @@ void main() {
     "renderer/lib/assistant-console.js"(exports, module) {
       "use strict";
       var { OPERATOR_GLYPH } = require_sender_class();
+      var { dayClock } = require_day_clock();
       var REQUIRED_METHODS = ["opAssistantState", "opAssistantLog", "opAssistantSend"];
       var ACTIVITY_KINDS = ["job", "act", "held", "left", "throttled", "route", "review"];
       var LOG_PAGE = 200;
@@ -48289,14 +48314,8 @@ void main() {
           proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale }))
         };
       }
-      var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
       function localTime(iso, now = /* @__PURE__ */ new Date()) {
-        const d = new Date(iso);
-        if (!Number.isFinite(d.getTime())) return "";
-        const clock = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-        const sameYear = d.getFullYear() === now.getFullYear();
-        if (sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return clock;
-        return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? "" : ` ${d.getFullYear()}`} ${clock}`;
+        return dayClock(iso, now);
       }
       function entriesOf(r) {
         return r && Array.isArray(r.entries) ? r.entries : [];
@@ -60300,6 +60319,7 @@ ${detail}` });
         const pull = (force = false) => {
           if (pulling || disposed) return;
           if (!force && !wrapperEl.classList.contains("visible")) return;
+          transcriptRowsFor(document, paneEl, rowsCtx).repaint();
           pulling = true;
           Promise.resolve(window.api.transcriptPull(name, rev)).then((res) => {
             pulling = false;
@@ -63529,6 +63549,8 @@ Click for live activity`;
         for (const el of sessionList.querySelectorAll(".session-item[data-loop]")) paintTicketStep(el, ticketSteps.get(el.dataset.name) || null, Date.now());
         tickProxyBar();
         refreshQuotaChip();
+        const shownSeat = activeSession ? sessions.get(activeSession) : null;
+        if (shownSeat && shownSeat.liveSplit) shownSeat.liveSplit.repaint();
       }, 1e3);
       (() => {
         const bar = document.getElementById("proxy-bar");

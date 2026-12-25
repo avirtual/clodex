@@ -2124,3 +2124,19 @@ test('a slash command that starts a clodent turn does not turn the streamed repl
     assert.deepStrictEqual(outputs, []);
   } finally { m.view.dispose(); m.restore(); mock.timers.reset(); }
 });
+
+test('repaint dates an idle terminal pane row once the day has changed, with no new record', async () => {
+  mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 12, 0).getTime() });
+  let m = null;
+  try {
+    const records = [{ ...HEAD, ts: new Date(2026, 8, 24, 10, 42).getTime() }];
+    m = mountView({ pullTranscript: () => ({ ok: true, rev: 1, records }) });
+    m.write();
+    await settle();
+    const time = () => findByClass(m.pane.childNodes, 'tr-time').textContent;
+    assert.strictEqual(time(), '10:42');
+    mock.timers.setTime(new Date(2026, 8, 28, 12, 0).getTime());
+    m.view.repaint();
+    assert.strictEqual(time(), '24 Sep 10:42');
+  } finally { if (m) { m.view.dispose(); m.restore(); } mock.timers.reset(); }
+});

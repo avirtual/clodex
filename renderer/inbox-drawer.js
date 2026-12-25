@@ -1,6 +1,7 @@
 const { fmtAgo } = require('./lib/format');
 const { scanLinks } = require('./lib/path-scan');
-const { coverageText, hhmm } = require('../open-requests');
+const { coverageText } = require('../open-requests');
+const { dayClock } = require('../day-clock');
 
 const REFRESH_MS = 30000;
 
@@ -145,7 +146,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
       kind: req.kind || 'permission',
       from: String(req.name),
       wsLabel,
-      ago: `since ${hhmm(req.ts)} · ${fmtAgo(req.ts)}`,
+      ago: `since ${dayClock(req.ts)} · ${fmtAgo(req.ts)}`,
     });
     if (req.pending > 1) head.insertBefore(span('inbox-pending', `${req.pending} dialogs`), head.lastChild);
     el.appendChild(head);
@@ -241,7 +242,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
       const raiser = note.raisedBy && note.raisedBy.seat;
       if (by.onBehalf && raiser) who += ` on behalf of ${raiser}`;
     }
-    let text = `${label} by ${who} · ${hhmm(note.closedAt)}`;
+    let text = `${label} by ${who} · ${dayClock(note.closedAt)}`;
     if (by.kind === 'seat' && note.closedReason) text += ` · the agent's claim: "${note.closedReason}"`;
     return text;
   }
@@ -272,7 +273,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
     rows.set(note.id, el);
     const resolvedMeta = note.readAt == null
       ? ''
-      : note.repliedAt ? `replied ${hhmm(note.repliedAt)}` : `read ${hhmm(note.readAt)}`;
+      : note.repliedAt ? `replied ${dayClock(note.repliedAt)}` : `read ${dayClock(note.readAt)}`;
     const head = rowHead({
       kind: note.kind === 'shout' ? 'shout' : '',
       author: note.author,

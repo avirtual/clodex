@@ -304,3 +304,15 @@ test('the 1 s tick re-classifies subagent rows', () => {
   assert.ok(tick.includes('refreshQuotaChip()'), 'ENTER: it is the block that refreshes the quota chip');
   assert.match(tick, /applySubagents\(/);
 });
+
+test('both transcript panes are repainted without a new record, so a row gains its date on a later day', () => {
+  const pane = SRC.match(/function createStreamSeatPane\(name, wrapperEl, seat\) \{[\s\S]*?\n\}\n/);
+  assert.ok(pane, 'ENTER: createStreamSeatPane is still found by this anchor');
+  const guardAt = pane[0].indexOf("if (!force && !wrapperEl.classList.contains('visible')) return;");
+  const repaintAt = pane[0].indexOf('transcriptRowsFor(document, paneEl, rowsCtx).repaint();', guardAt);
+  const pullAt = pane[0].indexOf('window.api.transcriptPull(name, rev)');
+  assert.ok(guardAt > 0 && repaintAt > guardAt && pullAt > repaintAt, 'the stream pane repaints after the visibility guard and before the pull');
+  const tick = SRC.match(/\nsetInterval\(\(\) => \{\n  for \(const name of proxyState\.keys\(\)\)[\s\S]*?\n\}, 1000\);\n/);
+  assert.ok(tick, 'ENTER: the badge interval is still found by this anchor');
+  assert.ok(tick[0].includes('if (shownSeat && shownSeat.liveSplit) shownSeat.liveSplit.repaint();'), 'the shown terminal seat repaints on the badge tick');
+});
