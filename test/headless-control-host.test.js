@@ -146,6 +146,8 @@ test('a foreground node removes a leftover record and socket, opens none of its 
     code: 1, stdout: '',
     stderr: NONE + (known ? `the node on this folder (pid ${known}) was not started with --background: stop it from its own terminal or service\n` : ''),
   });
+  assert.deepStrictEqual(shape(await askHost(t, root, F, '--status')), shape(r));
+  assert.doesNotMatch(host.out.stdout, /engine\.shutdown/);
   assert.strictEqual(host.out.closed, false);
   assert.strictEqual(alive(host.proc.pid), true);
 });

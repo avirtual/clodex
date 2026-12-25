@@ -47,16 +47,19 @@ async function node(t) {
     stop: () => { stops.push('stop'); },
     setTimer: timers.setTimer, clearTimer: timers.clearTimer,
   });
-  t.after(() => control.release());
+  t.after(() => { talking.forEach((s) => s.destroy()); control.release(); });
   await control.opened;
   control.publish();
   const record = JSON.parse(fs.readFileSync(folders.record, 'utf8'));
   return { control, timers, stops, record, folders, given };
 }
 
+const talking = new Set();
+
 function talk(socket, bytes) {
   const sock = net.connect(socket);
   const heard = { text: '', closed: false, sock };
+  talking.add(sock);
   sock.setEncoding('utf8');
   sock.on('data', (d) => { heard.text += d; });
   sock.on('error', () => {});
@@ -104,7 +107,7 @@ test('the socket is mode 0600 in the tick that creates it, with no umask set, an
     mode = fs.lstatSync(folders.socket).mode & 0o777;
     after = process.umask();
   } finally { process.umask(before); }
-  t.after(() => control.release());
+  t.after(() => { talking.forEach((s) => s.destroy()); control.release(); });
   await control.opened;
   assert.deepStrictEqual({ mode, after }, { mode: 0o600, after: 0 });
 });
