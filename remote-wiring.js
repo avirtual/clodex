@@ -26,6 +26,7 @@ const { isClaimEntry, isReservedSeatName, reservedSeatError, heldDir: pendingHel
 // server-side (drops invalid/denied/newline keys) before it reaches create().
 const { sanitizeFlat } = require('./env-scopes');
 const { nodeSecret } = require('./node-secrets');
+const { nodeSecretReadDeny, deniedRead } = require('./credential-sandbox');
 const { redactUrl, hasUrlCredentials } = require('./url-credentials');
 const { createSeatImport } = require('./seat-import');
 // The peer-terminal grant (t219). A pure leaf shared with peer-client and the
@@ -434,12 +435,18 @@ function createRemoteWiring(deps) {
   function ticketRows() {
     let names;
     try { names = listTeams(); } catch { return []; }
-    const out = [];
+    const boards = new Map();
     for (const team of names) {
       let root;
       try { root = loadManifest(team).root; } catch { continue; }
+      if (!boards.has(root)) boards.set(root, []);
+      boards.get(root).push(team);
+    }
+    const out = [];
+    for (const [root, teams] of boards) {
+      const sole = teams.length === 1 ? teams[0] : null;
       for (const t of ticketsStore.withArchive(root, ticketsStore.read(root))) {
-        if (t && t.id) out.push({ ...t, team });
+        if (t && t.id) out.push({ ...t, team: teams.includes(t.team) ? t.team : (names.includes(t.team) ? null : sole) });
       }
     }
     return out;
@@ -1334,6 +1341,12 @@ function createRemoteWiring(deps) {
             const src = durable && fs.existsSync(durable) ? durable : p;
             const r = realpathNearest(fs, path, src);
             if (!r.ok) return { ok: false, code: 'unreadable', error: r.error };
+            const secrets = nodeSecretReadDeny({ registryDir: REGISTRY_DIR, userDataPath: getUserDataPath ? getUserDataPath() : null, home: os.homedir(), fsImpl: fs });
+            let native = null;
+            if (fs.realpathSync && typeof fs.realpathSync.native === 'function') { try { native = fs.realpathSync.native(src); } catch { native = null; } }
+            if ([path.resolve(p), src, r.real, native].some((at) => deniedRead(at, secrets))) {
+              return { ok: false, code: 'outside', error: 'that file holds a node credential and is never served over the phone-access server' };
+            }
             const roots = remoteReadRoots({ fs, path, REGISTRY_DIR, MSG_DIR }, target, name);
             if (!roots.some((root) => r.real === root || r.real.startsWith(root + path.sep))) {
               return { ok: false, code: 'outside', error: 'path is outside what this seat may read over the phone-access server' };

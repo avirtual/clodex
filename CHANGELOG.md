@@ -69,6 +69,7 @@ blocks a release.
 - Reviews: a verdict now counts only for the commit and the round its reviewer was given. An ACCEPT that arrived after a reject could merge a newer commit nobody had reviewed.
 - Assistant: removing a peer now also removes the token the Assistant had stored for it.
 - Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
+- Operator clients: a client token now reads only the tickets of the team it is scoped to, also when two teams share a folder, and the seat-files read never returns a node's token file.
 
 ## 5.285.0 — 2026-12-24
 
