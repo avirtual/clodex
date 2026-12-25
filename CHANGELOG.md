@@ -20,6 +20,7 @@ blocks a release.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
+- Stores: an accounts, cost or settings file that cannot be read is now moved aside or left untouched, and never overwritten. Before, adding an account or saving a cost could erase everything in a damaged file.
 
 ## 5.285.0 — 2026-12-24
 
