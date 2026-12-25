@@ -1411,6 +1411,73 @@ for (const [label, chunks] of [
   });
 }
 
+async function bootNoteRig() {
+  const world = mkWorld();
+  await assigned(world);
+  const notes = [];
+  const store = {
+    add: (n) => { const rec = { ...n, id: `n${notes.length + 1}`, closed: null }; notes.push(rec); return rec; },
+    hostHandled: (id, how) => { notes.find((n) => n.id === id).closed = how; },
+  };
+  const app = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue, getNotifications: () => store } });
+  const s = await app.spawn('team-hand');
+  world.persistence.upsert({ name: 'team-hand', ticketId: 't1' });
+  const dms = [];
+  const deliver = app.m._gatedDeliver;
+  app.m._gatedDeliver = (...a) => { dms.push(a[2]); return deliver.apply(app.m, a); };
+  const stamps = new Set();
+  const feed = (chunks) => { for (const c of chunks) { app.emit('team-hand', c); if (s._bootDialogTs) stamps.add(s._bootDialogTs); } };
+  return { app, s, dms, stamps, feed, noted: () => notes.filter((n) => n.kind === 'permission').map((n) => [n.body, n.closed]) };
+}
+
+const BOOT_NOTE = (folder) => `Seat team-hand (ticket t1) cannot start: a Claude Code boot dialog is up in its terminal${folder ? `: ${folder}` : ''}. Answer it in that terminal; nothing is typed into it, and it holds the ticket until you do.`;
+const ADDED_SCREEN = (p) => ` Adding a new directory:\r\n \x1b[1m${p}\x1b[22m\r\n This session hasn't worked here before.\r\n ❯ No, exit\r\n   Yes, add it\r\n Enter to confirm · Esc to cancel\r\n`;
+const FOOTER_SCREEN = " This session hasn't worked here before.\r\n ❯ No, exit\r\n   Yes, add it\r\n Adding: \x1b[1m/home/b/\x1b[22m\r\n\x1b[1mproj/messages\x1b[22m\r\n Enter to confirm · Esc to cancel\r\n";
+const REPAINT = '   No, exit\r\n ❯ Yes, add it\r\n Enter to confirm · Esc to cancel\r\n';
+const LONG_FOLDER = '/home/b/clients/northwind/services/billing/importer/messages';
+const FOOTER_CUT = FOOTER_SCREEN.indexOf('proj/messages') + 2;
+
+for (const [label, feeds, folder] of [
+  ['one character at a time', [...ADDED_SCREEN('/home/b/proj')], '/home/b/proj'],
+  ['one character at a time, the folder in the footer', [...FOOTER_SCREEN], null],
+  ['in two chunks that cut the footer folder', [FOOTER_SCREEN.slice(0, FOOTER_CUT), FOOTER_SCREEN.slice(FOOTER_CUT)], '/home/b/pr'],
+  ['and then its options repainted until the folder is cut out of view', [ADDED_SCREEN(LONG_FOLDER), ...Array(60).fill(REPAINT)], LONG_FOLDER],
+]) {
+  test(`t3218: a folder question painted ${label} is one dialog: one note, one lead dm, one timestamp`, async (t) => {
+    const r = await bootNoteRig();
+    try {
+      let clock = Date.now();
+      t.mock.method(Date, 'now', () => ++clock);
+      r.feed(feeds);
+      t.mock.reset();
+      assert.strictEqual(r.dms.length, 1, r.dms.join('\n'));
+      assert.strictEqual(r.stamps.size, 1);
+      assert.deepStrictEqual(r.noted().map(([body]) => body), [BOOT_NOTE(folder)]);
+    } finally { r.app.stop(); }
+  });
+}
+
+for (const [label, first, second, shown] of [
+  ['the same layout', ADDED_SCREEN('/home/b/one'), ADDED_SCREEN('/home/b/two'), '/home/b/two'],
+  ['a second one with its folder in the footer, cut inside the part both share', ADDED_SCREEN('/home/a/one'), FOOTER_SCREEN, '/home/b/proj/messages'],
+]) {
+  test(`t3218: a question for folder B after folder A (${label}) settles A's note, and the badge and a new note name B`, async () => {
+    const r = await bootNoteRig();
+    try {
+      const a = /\/home\/\S\/one/.exec(first)[0];
+      r.feed([first]);
+      assert.ok(r.s.needsAttention.message.includes(a), 'ENTER: the badge names A');
+      const ts = r.s.needsAttention.ts;
+      const cut = second.indexOf('/home/') + 6;
+      r.feed([second.slice(0, cut), second.slice(cut)]);
+      assert.strictEqual(r.s.needsAttention.message, `Claude Code boot dialog (added-folder-trust): ${shown} — answer it in the seat terminal`);
+      assert.ok(r.s.needsAttention.ts > ts);
+      assert.deepStrictEqual(r.noted(), [[BOOT_NOTE(a), 'Closed: its dialog alert cleared.'], [BOOT_NOTE(shown), null]]);
+      assert.strictEqual(r.app.seen('team-hand'), '', 'nothing was written into either question');
+    } finally { r.app.stop(); }
+  });
+}
+
 test('t3203: a late resume SessionStart does not release the resume question, and does release the bypass one', async () => {
   const world = mkWorld();
   const app = boot(world, { deps: { bootDrainSettleMs: 30, INJECT_BOOT_MAXWAIT: 60_000, InjectQueue: FastQueue } });

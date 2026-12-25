@@ -364,6 +364,11 @@ function isExtSender(name) {
   return typeof name === 'string' && name.startsWith('ext:') && EXT_NAME_RE.test(name.slice(4));
 }
 
+function sameBootFolder(a, b) {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return long.startsWith(short) || long.endsWith(short);
+}
+
 function execBinIn(argv, binDir, bins) {
   const i = nodePath.basename(String(argv[0])) === 'env' ? 1 : 0;
   const j = /^node(\.exe)?$/.test(nodePath.basename(String(argv[i]))) || argv[i] === process.execPath ? i + 1 : i;
@@ -1782,7 +1787,7 @@ function createSessionManager(deps) {
           const names = seats.map((s) => s.name);
           const shown = names.length > 8 ? `${names.slice(0, 8).join(', ')}, +${names.length - 8} more` : (names.join(', ') || 'none');
           const win = QUOTA_WINDOW_LONG[c.window] || `${c.window} window`;
-          const at = typeof c.reset === 'number' ? new Date(c.reset * 1000).toTimeString().slice(0, 5) : '?';
+          const at = (typeof c.reset === 'number' && dayClock(c.reset * 1000, new Date(nowMs))) || '?';
           const left = typeof c.reset === 'number' ? fmtQuotaReset(c.reset - nowMs / 1000) : null;
           const resets = `resets ${at}${left ? ` (in ${left})` : ''}`;
           const body = c.threshold >= 100
@@ -6795,11 +6800,12 @@ function createSessionManager(deps) {
           });
           return;
         }
+        const where = request ? 'Allow or deny it in the attention view' : "Answer it in that seat's terminal";
         const record = {
           from: HOST_NOTE_FROM, author: 'host', workspaceId: session.workspaceId || null, kind: 'permission',
           body: (ticketId
-            ? `Seat ${session.name} (ticket ${ticketId}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it holds the ticket until you do.`
-            : `Seat ${session.name} (spawned by ${owner.lead}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it waits until you do.`)
+            ? `Seat ${session.name} (ticket ${ticketId}) is waiting on a permission dialog: ${attn.message || '(no message)'}. ${where}; it holds the ticket until you do.`
+            : `Seat ${session.name} (spawned by ${owner.lead}) is waiting on a permission dialog: ${attn.message || '(no message)'}. ${where}; it waits until you do.`)
             + (pending ? `\nIts lead can answer it: [agent:permit ${session.name} ${pending.id} allow] or [agent:permit ${session.name} ${pending.id} deny]` : ''),
         };
         if (request && session._permLeadTold === request.id) {
@@ -7219,8 +7225,11 @@ function createSessionManager(deps) {
         this._settleBootNotes(session);
         return;
       }
-      const changed = !!session._bootDialog && session._bootDialog.kind !== dialog.kind;
+      const shown = session._bootDialogPath || null;
+      const folder = dialog.path ? dialog.path.split('\x1b')[0] : null;
+      const changed = !!session._bootDialog && (session._bootDialog.kind !== dialog.kind || (!!shown && !!folder && !sameBootFolder(shown, folder)));
       const opened = !session._bootDialog || changed;
+      if (opened || (folder && folder.length > (shown || '').length)) session._bootDialogPath = folder;
       if (opened) {
         if (changed) this._settleBootNotes(session);
         session._bootDialogTs = Math.max(Date.now(), (session._bootDialogTs || 0) + 1);

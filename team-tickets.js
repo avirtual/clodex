@@ -14785,6 +14785,22 @@ function createTicketMethods(deps, shared) {
       });
     },
 
+    _stallDialog(seat, now) {
+      const attn = seat && seat.needsAttention;
+      if (!attn || attn.kind !== 'permission') return null;
+      const source = attn.source || null;
+      const pending = source !== 'screen' && seat.streamPermissions ? [...seat.streamPermissions.values()] : [];
+      const own = pending.filter((p) => p.ts === attn.ts).pop() || null;
+      const request = own || pending[pending.length - 1] || null;
+      const shown = request && !own
+        ? { message: `${request.displayName || request.toolName || 'a tool'}${request.preview ? `: ${request.preview}` : ''}`, ts: request.ts }
+        : attn;
+      return {
+        message: shown.message, age: humanizeAge(now - shown.ts), source, stream: !!request,
+        permit: request && seat._permRelayed && seat._permRelayed.has(request.id) ? { seat: seat.name, id: request.id } : null,
+      };
+    },
+
     async _sweepTeamTickets(team, now, { unstamped = true } = {}) {
       const stallMs = (typeof team.watchdogMs === 'number' && team.watchdogMs > 0) ? team.watchdogMs : TICKET_STALL_MS;
       const own = this._ownRowFilter(team);
@@ -14938,9 +14954,7 @@ function createTicketMethods(deps, shared) {
               // wakeAge, not the raw field, so an earlier episode's wake is not reported as evidence.
               wake: wakeAge > 0 ? { age: humanizeAge(now - after.wakeAt) } : null,
               apiError: ev.apiError,
-              dialog: wakeSeat && wakeSeat.needsAttention && wakeSeat.needsAttention.kind === 'permission'
-                ? { message: wakeSeat.needsAttention.message, age: humanizeAge(now - wakeSeat.needsAttention.ts), source: wakeSeat.needsAttention.source || null }
-                : null,
+              dialog: this._stallDialog(wakeSeat, now),
               compacting: wakeSeat && wakeSeat.compacting ? { age: humanizeAge(now - wakeSeat.compacting.since) } : null,
               parkedDms: seatNow ? this.pendingCountFor(seatNow) : null,
               seat: seatNow || null,

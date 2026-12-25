@@ -237,8 +237,12 @@ function formatStallBody({ ticketId, who, age, repeat = 0, tool = null, commits 
       return `${lead} held at a Claude Code boot dialog since ${dialog.age} — ${msg}. `
         + 'Only the operator can answer it, in the seat terminal; it is in their inbox, and nothing is typed into it until then.';
     }
+    const permit = dialog.permit ? `[agent:permit ${dialog.permit.seat} ${String(dialog.permit.id).replace(/\s+/g, ' ')}` : null;
+    let answer = 'Only the operator can answer it, in the seat terminal.';
+    if (permit) answer = `Answer: ${permit} allow] or ${permit} deny]; the Requests list in the attention view still works.`;
+    else if (dialog.stream) answer = 'Only the operator can answer it (Requests list in the attention view).';
     return `${lead} waiting on a permission dialog since ${dialog.age} — ${msg}. `
-      + 'Only the operator can answer it (Requests list in the attention view). Deny leaves the hand to report the refusal; a respec is yours if the command was wrong.';
+      + `${answer} Deny leaves the hand to report the refusal; a respec is yours if the command was wrong.`;
   }
   const head = repeat > 0
     ? `[ticket ${ticketId}] STILL stalled (repeat ${repeat}): ${who} quiet ${age}`

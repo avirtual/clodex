@@ -954,9 +954,20 @@ test('t1908: a permission dialog replaces the quiet head and the verdict with th
   });
   assert.strictEqual(body,
     '[ticket t1] stalled: hand waiting on a permission dialog since 31m — Bash: node scripts/x.js. '
-    + 'Only the operator can answer it (Requests list in the attention view). Deny leaves the hand to report the refusal; a respec is yours if the command was wrong.');
+    + 'Only the operator can answer it, in the seat terminal. Deny leaves the hand to report the refusal; a respec is yours if the command was wrong.');
   assert.ok(!/wedged|quiet/.test(body), 'the pending-tool verdict is gone');
 });
+
+for (const [label, dialog, answer] of [
+  ['a stream request the lead was not told about', { stream: true, permit: null }, 'Only the operator can answer it (Requests list in the attention view).'],
+  ['a stream request relayed to the lead', { stream: true, permit: { seat: 'team-hand-1', id: 'req-1' } }, 'Answer: [agent:permit team-hand-1 req-1 allow] or [agent:permit team-hand-1 req-1 deny]; the Requests list in the attention view still works.'],
+  ['no stream request', { stream: false, permit: null }, 'Only the operator can answer it, in the seat terminal.'],
+]) {
+  test(`t3218: the stall body for ${label} says where that dialog is answered`, () => {
+    assert.strictEqual(formatStallBody({ ticketId: 't1', who: 'hand', age: '31m', dialog: { message: 'Bash: ls', age: '31m', source: null, ...dialog } }),
+      `[ticket t1] stalled: hand waiting on a permission dialog since 31m — Bash: ls. ${answer} Deny leaves the hand to report the refusal; a respec is yours if the command was wrong.`);
+  });
+}
 
 test('t1908: dialog null leaves the evidence body byte-identical', () => {
   const body = formatStallBody({
@@ -997,7 +1008,7 @@ test('t1911: the dialog branch still wins over compacting', () => {
   const body = t1911({ compacting: { age: '4m' }, dialog: { message: 'Bash: node scripts/x.js', age: '31m' } });
   assert.strictEqual(body,
     '[ticket t1] stalled: hand waiting on a permission dialog since 31m — Bash: node scripts/x.js. '
-    + 'Only the operator can answer it (Requests list in the attention view). Deny leaves the hand to report the refusal; a respec is yours if the command was wrong.');
+    + 'Only the operator can answer it, in the seat terminal. Deny leaves the hand to report the refusal; a respec is yours if the command was wrong.');
 });
 
 test('t1912: parked dms are counted after the verdict, singular and plural', () => {

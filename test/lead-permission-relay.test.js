@@ -247,6 +247,26 @@ for (const [label, spawnedBy, live, want] of [
   });
 }
 
+for (const [label, rec, want] of [
+  ['ticket', { ticketId: 't9' }, "Seat kid (ticket t9) is waiting on a permission dialog: An MCP server needs your input. Answer it in that seat's terminal; it holds the ticket until you do."],
+  ['spawned', { spawnedBy: 'L' }, "Seat kid (spawned by L) is waiting on a permission dialog: An MCP server needs your input. Answer it in that seat's terminal; it waits until you do."],
+]) {
+  test(`t3218: the inbox note for a ${label} seat's dialog with no stream request points at the terminal`, () => {
+    const notes = [];
+    const m = mk({
+      getPersistence: () => ({ list: () => [], get: () => rec }),
+      getNotifications: () => ({ add: (n) => notes.push(n) }),
+    });
+    m.sessions.set('L', { name: 'L' });
+    m._teamOfOrNull = () => ({ name: 'tm', lead: 'L' });
+    m._broadcast = () => {};
+    m._sendToSession = () => {};
+    m.windowForSession = () => null;
+    m._onAttention({ name: 'kid' }, { notification_type: 'elicitation_dialog', message: 'An MCP server needs your input' });
+    assert.deepStrictEqual(notes.map((n) => n.body), [want]);
+  });
+}
+
 test('a seat spawned by a non-lead gets no relay, and its spawner\'s permit is refused', async () => {
   const r = mkSpawnedRig('H');
   assert.deepStrictEqual(r.dms, []);
