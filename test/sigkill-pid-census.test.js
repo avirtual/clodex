@@ -297,6 +297,10 @@ const CENSUS = [
     why: 'suite-lock holder liveness; a lying probe waits for a lock instead of stealing it',
   },
   {
+    file: 'scripts/clodex-run-tests.js', pid: 'pid', sig: '0', count: 1, probe: true,
+    why: 'suite-lock holder liveness for the worker count of an unlocked run; a lying probe only changes how many workers it starts',
+  },
+  {
     file: 'session-manager.js', pid: 'pid', sig: '0', count: 1, probe: true,
     why: 'pidAlive over a monitor state file at restore; it returns false for a non-positive pid before probing, so a broadcast pid reads as killed',
   },
