@@ -35,6 +35,7 @@ blocks a release.
 - Security: Seats: a seat with protected credentials can no longer read a node's token files or the service files that name them.
 - clodexctl: `patch session` with only `--proxy` or `--restart` no longer erases the session's saved launch arguments (its model and permission mode).
 - **Security:** on a node's web page, opening a file fetched from a peer can no longer run that file as a page with your session; `[agent:file open]` now refuses the same link and script file types a click already refused.
+- Teams: a merge that was already waiting now follows a change of the team's trunk or merge lane, and a test that was already failing on the trunk is recognised when one run was on a test runner and the other on this machine, so a good ticket is no longer sent back or reverted for it.
 
 ## 5.285.0 — 2026-12-24
 

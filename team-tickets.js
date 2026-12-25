@@ -56,7 +56,7 @@ const teamBox = require('./team-box');
 const teamStaging = require('./team-staging');
 const { hostTestRoots } = require('./own-test-selection');
 const { loopWork } = require('./loop-stall');
-const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS } = require('./suite-box');
+const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS, BOX_TREE } = require('./suite-box');
 const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
 
@@ -122,8 +122,7 @@ const firstRed = ({ first }) => `it FAILED on this host (${first.summary}, FAILI
 const UNVERIFIED_CAUSES = Object.freeze({
   'red-then-other': (f) => `${firstRed(f)} and the second run of the same commit failed with no failing test in common (${f.suite.summary}, FAILING: ${redNames(f.suite)}), so the failure is not confirmed`,
   'red-then-undecided': (f) => `${firstRed(f)} and the second run did not decide: ${UNVERIFIED_CAUSES[f.again](f)}; one failure on this host does not revert a merge`,
-  'trunk-red': ({ suite, first, failing, before, merge, target }) => {
-    const once = first ? [...new Set([...first.failingNames, ...suite.failingNames])].filter((n) => !failing.includes(n)) : [];
+  'trunk-red': ({ first, failing, once = [], before, merge, target }) => {
     return `trunk already red: ${capNames(failing)}. ${target} was red before this merge: the last suite result for ${sha12(merge.headBefore)}, the commit it was merged onto (${isoTime(before.at)}, recorded with ${before.ticket}), already failed every test ${first ? 'that failed in both runs' : 'that fails now'}, so the merge was not reverted`
       + (before.where ? `. That result is from a run${before.where}` : '')
       + (once.length ? `. Failed in only one of the two runs, so not confirmed: ${capNames(once)}` : '');
@@ -1442,6 +1441,16 @@ function createTicketMethods(deps, shared) {
       try { return loadManifest(name) || null; } catch { return null; }
     },
 
+    _teamNow(queued) {
+      let now = null;
+      let threw = false;
+      try { now = typeof loadManifest === 'function' ? loadManifest(queued.name) || null : null; } catch { threw = true; }
+      if (now) return now.root === queued.root ? { team: now, gone: null } : { team: queued, gone: `now has the root ${now.root}, not ${queued.root}` };
+      let folderGone = false;
+      try { folderGone = typeof teamsDir === 'string' && fs.existsSync(teamsDir) && !fs.existsSync(path.join(teamsDir, queued.name)); } catch { folderGone = false; }
+      return { team: queued, gone: threw && folderGone ? 'was deleted' : null };
+    },
+
     _teamsOf(session) {
       const cwd = session && session.cwd;
       if (!cwd || typeof teamsOfCwd !== 'function') return [];
@@ -2209,7 +2218,8 @@ function createTicketMethods(deps, shared) {
       return [...(Array.isArray(this._mergeHeld) ? this._mergeHeld : []), ...(this._mergeAway instanceof Set ? this._mergeAway : [])];
     },
 
-    async _mergesWaiting(team, target) {
+    async _mergesWaiting(queued, target) {
+      const { team } = this._teamNow(queued);
       const turns = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.of && h.team === team.name);
       if (!target) return [];
       const targets = await Promise.all(turns.map((h) => gitWorktree.mergeTargetFor(team, this._loadTicket(team, h.ticketId))));
@@ -3203,7 +3213,8 @@ function createTicketMethods(deps, shared) {
 
     // `retry` is a parameter, not manager state: two tickets can wait on one lock and would
     // share a field's attempt count and deadline.
-    async _autoMergeTicket(team, ticketId, landedOn, verdictText, retry = null, seat = null) {
+    async _autoMergeTicket(queued, ticketId, landedOn, verdictText, retry = null, seat = null) {
+      const { team, gone } = this._teamNow(queued);
       let deferred = false;
       const abandonedWhy = () => this._mergeAbandonedWhy(team, ticketId, landedOn);
       const holdForRestart = () => {
@@ -3233,6 +3244,10 @@ function createTicketMethods(deps, shared) {
       let claimed = false;
       let busy = null;
       try {
+        if (gone) {
+          log.info('ticket', `auto-merge for ${ticketId} ABANDONED: team "${team.name}" ${gone} while the merge waited — nothing was merged and nobody is left to tell`);
+          return;
+        }
         const ticket = this._loadTicket(team, ticketId);
         if (!ticket) return;
         if (ticket.state !== 'done') return;
@@ -3878,7 +3893,7 @@ function createTicketMethods(deps, shared) {
         try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return p; }
       };
       const to = real(root);
-      const spellings = [...new Set([checkout, real(checkout), root, to])].sort((a, b) => b.length - a.length);
+      const spellings = [...new Set([checkout, real(checkout), root, to, BOX_TREE])].sort((a, b) => b.length - a.length);
       const any = new RegExp(`(?:${spellings.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-]|\\.\\w)`, 'g');
       return (names || []).map((n) => n.replace(any, () => to));
     },
@@ -3994,8 +4009,9 @@ function createTicketMethods(deps, shared) {
         if (two.verdict === 'green') return { outcome: 'green', built, suite: two.suite, first: one.suite, firstKept: one.kept };
         if (two.code === 'restart' || two.code === 'trunk-moved') return { outcome: two.code };
         two.kept = await this._keepCandidateOutput(ctx, two.suite);
-        const seen = new Set(one.suite.failingNames || []);
-        const common = one.verdict === 'red' && two.verdict === 'red' ? (two.suite.failingNames || []).filter((n) => seen.has(n)) : [];
+        const atRoot = (s) => this._checkoutNames(s.failingNames, built.dir, team.root);
+        const seen = new Set(atRoot(one.suite));
+        const common = one.verdict === 'red' && two.verdict === 'red' ? atRoot(two.suite).filter((n) => seen.has(n)) : [];
         const both = { built, first: one.suite, firstKept: one.kept, suite: two.suite, kept: two.kept, common };
         if (common.length) return { outcome: 'red', ...both };
         const slow = one.code === 'slow-only' && two.code === 'slow-only' ? two.suite.slow.filter((n) => one.suite.slow.includes(n)) : null;
@@ -4276,6 +4292,7 @@ function createTicketMethods(deps, shared) {
         if (expect !== merge.sha || !alone) { await undecided('red-reverify', { bound }); return; }
 
         let common = [];
+        let once = [];
         if (suite.decidedBy !== 'box' && !ctx.forceHome && (suite.fallback || trigger === 'boot')) {
           first = suite;
           this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} post-merge suite red on this host (${defuseSenderLines(failingOf(first))}) — measured once more before a revert` });
@@ -4292,8 +4309,11 @@ function createTicketMethods(deps, shared) {
             if (again.ok && kept && kept.ok) first.keptAt = kept.path;
             if (again.ok || !(kept && kept.ok)) kept = again;
           }
-          const names = new Set(first.failingNames || []);
-          common = said.verdict === 'red' ? (suite.failingNames || []).filter((n) => names.has(n)) : [];
+          const ofFirst = this._checkoutNames(first.failingNames, site, site);
+          const ofSecond = this._checkoutNames(suite.failingNames, site, site);
+          const names = new Set(ofFirst);
+          common = said.verdict === 'red' ? ofSecond.filter((n) => names.has(n)) : [];
+          once = [...new Set([...ofFirst, ...ofSecond])].filter((n) => !common.includes(n));
           if (!common.length) {
             await undecided(said.verdict === 'red' ? 'red-then-other' : 'red-then-undecided', { bound, again: said.code });
             return;
@@ -4314,7 +4334,7 @@ function createTicketMethods(deps, shared) {
         }
         const onRecord = this._checkoutNames(before.failing, site, site);
         if (failing.length && [first, suite].every((s) => !s || s.namesComplete) && this._checkoutNames(failing, site, site).every((n) => onRecord.includes(n))) {
-          await undecided('trunk-red', { bound, failing, before });
+          await undecided('trunk-red', { bound, failing, before, once });
           return;
         }
         const preNote = measured ? `\nNo suite result for ${target} at ${sha12(merge.headBefore)}, the commit it was merged onto, was on record, so the suite ran there before the revert${measured.where ? `,${measured.where}` : ''}: ${pre.summary}${before.failing.length ? `, FAILING: ${redNames(pre)}` : ''}.` : '';
@@ -4433,7 +4453,7 @@ function createTicketMethods(deps, shared) {
       return left && (mergeHold.mine(left) || !mergeHold.ownerLive(left)) ? `The merge hold on ${shortRef(key.ref)} could not be ended (${r.error}), so the next merge onto it waits: [agent:task unhold ${((left.merges || [])[0] || {}).ticket || '<id>'}] <reason> ends it.` : null;
     },
 
-    async _keepUnverifiedMerge(ctx, { code, expect, suite = null, first = null, again = null, kept = null, bound = null, holder = null, rev = null, error = null, failing = [], before = null, pre = null, why = null }) {
+    async _keepUnverifiedMerge(ctx, { code, expect, suite = null, first = null, again = null, kept = null, bound = null, holder = null, rev = null, error = null, failing = [], once = [], before = null, pre = null, why = null }) {
       const { team, ticket, key, merge, target, site, trigger } = ctx;
       const ticketId = ticket.id;
       const now = Date.now();
@@ -4442,7 +4462,7 @@ function createTicketMethods(deps, shared) {
       const elapsedMs = Math.max(0, now - (merge.mergedAt || now));
       const route = postMergeRoute(suite);
       const tip = await gitWorktree.revParse(site, `refs/heads/${target}`).catch(() => null);
-      const facts = { suite: suite || {}, first, again, merge, kept, bound: bound || {}, holder, rev, error, failing, before, why, target, site, root: team.root, tip, expect, limit };
+      const facts = { suite: suite || {}, first, again, merge, kept, bound: bound || {}, holder, rev, error, failing, once, before, why, target, site, root: team.root, tip, expect, limit };
       const detail = UNVERIFIED_CAUSES[code](facts);
       const reverted = !!(rev && rev.ok);
       const runOf = (s, as, was) => ({
