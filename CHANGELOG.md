@@ -27,6 +27,7 @@ blocks a release.
 - Sidebar: a seat that falls asleep while the window is open keeps its row, marked asleep.
 - Headless nodes: the log file is now rotated while the node runs, not only at start, so a node that runs for weeks keeps at most two log files of about 5 MB each.
 - Headless nodes: the record a background-started node keeps in its data folder is on the list of files a sandboxed seat cannot read and the phone-access server will not serve.
+- Headless nodes: a node started with `--background` keeps running and answering when the terminal that started it is closed, and `--stop` ends it in under a second (measured on macOS with scratch folders, under Node and under Electron run as Node).
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.
