@@ -11,7 +11,7 @@ const launchNonce = takeLaunchNonce(process.env);
 // — those are Electron-frontend concerns the engine does not need to run.
 //
 // Exit codes: 0 = clean SIGTERM/SIGINT/SIGHUP teardown · 1 = refused (pidfile held, a folder
-// another Clodex holds or whose ownership cannot be established, or ownership lost) · 64 = restart requested — a supervisor does the
+// another Clodex holds or whose ownership cannot be established, or ownership lost) · 2 = unknown option · 64 = restart requested — a supervisor does the
 // relaunch; see docs/notes/headless-restart.md for who may ask for one.
 //
 // node-pty ABI caveat: the dev checkout's node-pty is built against Electron's
@@ -68,7 +68,7 @@ function defaultUserDataPath() {
 ensureDir(userDataPath);
 
 // ── Ops log ── clodex.log in the registry root (same file the Electron host
-// uses), mirrored to stdout/stderr so `journalctl -u clodex` / `docker logs` see it.
+// uses), mirrored to stdout/stderr in a foreground start so `journalctl -u clodex` / `docker logs` see it.
 const REGISTRY_DIR = defaultClodexHome();
 const LOG_FILE = path.join(REGISTRY_DIR, 'clodex.log');
 const LOG_ROTATE_BYTES = 5 * 1024 * 1024;

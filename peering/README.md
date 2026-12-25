@@ -117,6 +117,7 @@ variable in one table, is `docs/recipes/two-instances.md`.
   cannot be read, a live pid still refuses. A bare-pid file, or one whose
   identity line is in the other platform's form, is taken over only when that
   pid's command line is readable and does not name `headless-main`.
+- **2** — an option other than `--background`; nothing was started.
 - **64** — restart requested: the phone/menu restart over the peer wire, or an
   agent emitting `[agent:reboot]` (which waits for every session to go idle
   first, so no seat is killed mid-turn). The process shuts down cleanly and
