@@ -30,6 +30,9 @@ async function runRunner({
   if (allowRaw !== null) fs.writeFileSync(path.join(root, 'test', 'slow-tests.json'), allowRaw);
   else if (allow) fs.writeFileSync(path.join(root, 'test', 'slow-tests.json'), JSON.stringify(allow, null, 2));
   for (const [rel, body] of Object.entries(files)) {
+    assert.ok(!body.includes(CLOCK) || (body.startsWith(CLOCK) && !body.includes('Atomics.wait')),
+      `ENTER: ${rel} sets its durations through CLOCK, which node reads once, when node:test loads: `
+      + 'it must come first, and a real sleep in the same file would measure 0ms');
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), body);
   }
@@ -254,11 +257,6 @@ test('slow gate: test/slow-tests.json carries the instance-label engine entry ve
     'the value is the mechanism the test genuinely waits on, which is what the next reader judges');
 });
 
-// The durations of these fixtures are set, not slept: node's test runner reads
-// its clock from `process.hrtime.bigint`, once, when `node:test` is loaded. So a
-// re-run measures 0ms however loaded the machine is. CLOCK must precede the
-// first `require('node:test')` of its file; after it, the file's real sleeps
-// count for nothing, so a `sleeper` cannot share a file with these.
 const CLOCK = "if (!global.tick) {\n  let now = 0n;\n  process.hrtime.bigint = () => now;\n"
   + '  global.tick = (ms) => { now += BigInt(ms) * 1000000n; };\n}\n';
 

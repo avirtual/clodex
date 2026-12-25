@@ -1085,10 +1085,8 @@ function captureRealTap({ fillers = 0, bigDiff = false, escape = false } = {}) {
     // Each filler is one more `# Subtest:` diagnostic line, which is how the
     // real suite drowns the diagnostics buffer.
     const fill = (from, to) => `for (let i = ${from}; i <= ${to}; i++) test('filler ' + i, () => {});`;
-    // The mid-stream marker needs half the fillers before it and half after, so
-    // that it lands in the window a middle-drop discards: a marker at the head
-    // of the stream survives that drop and would demonstrate nothing about
-    // eviction.
+    // The mid-stream marker needs half the fillers on each side of it: that is
+    // the window a middle-drop discards, and the head of the stream is not.
     //
     // Two files, because inside one file the place of a print is a race: the
     // child writes `console.log` straight to its stdout, while its test events
