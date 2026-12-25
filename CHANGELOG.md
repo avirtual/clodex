@@ -60,6 +60,7 @@ blocks a release.
 - Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
 - API proxy: its status, admin and control pages now need a token that only Clodex holds, and the proxy no longer attaches the Codex login file to requests. A test box on the same machine could reach both.
 - Exec commands: a run now ends when its wrapper dies, when its seat is deleted or accepted, and when the app quits; after a crash the next start ends a run it left behind before telling the seat to start again.
+- Monitors: a persistent monitor started moments before its seat is removed now ends with it.
 - Tests: a seat's own test run now uses the same runtime as the merge test, so a test cannot pass for the hand and hang the merge. A test run's child processes now end when the run is stopped.
 
 ## 5.285.0 — 2026-12-24
