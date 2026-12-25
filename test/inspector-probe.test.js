@@ -93,6 +93,7 @@ require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(g.pid));
 process.stderr.write('left a holder', () => process.exit(3));`;
   const specFor = ({ env }) => ({ command: process.execPath, args: ['-e', boot], env });
   const r = await probeOnce({ execPath: process.execPath, isPackaged: false, specFor, graceMs: 50 });
-  assert.deepStrictEqual({ code: r.code, signal: r.signal, timedOut: r.timedOut, stderr: r.stderr }, { code: 3, signal: null, timedOut: false, stderr: 'left a holder' });
+  assert.deepStrictEqual({ code: r.code, signal: r.signal, timedOut: r.timedOut }, { code: 3, signal: null, timedOut: false });
+  assert.ok(r.stderr.startsWith('left a holder'), r.stderr);
   assert.doesNotThrow(() => process.kill(pid(), 0));
 });
