@@ -2089,3 +2089,15 @@ test('listTickets: a row only in a team\'s archive is listed with its team', () 
   assert.deepStrictEqual(rows.filter((r) => r.id === 't50'),
     [{ id: 't50', state: 'done', assignee: 'hand', title: 'alpha archived', team: 'alpha' }]);
 });
+
+test('sessionRow: the ctx file is parsed with the seat\'s launch model', () => {
+  const { deps } = makeDeps();
+  const seen = [];
+  deps.fs = { ...deps.fs, readFileSync: (p, ...rest) => (String(p).endsWith('ctx') ? 'raw' : fs.readFileSync(p, ...rest)) };
+  deps.parseCtxFile = (raw, opts) => { seen.push(opts.launchModel); return null; };
+  deps.manager.sessions = new Map([
+    ['s1', { name: 's1', type: 'claude', cwd: '/w/s1', workspaceId: 'ws-alpha', _launchModel: 'claude-haiku-5-5[1m]' }],
+  ]);
+  captureOptions(deps).getSessions();
+  assert.deepStrictEqual(seen, ['claude-haiku-5-5[1m]']);
+});

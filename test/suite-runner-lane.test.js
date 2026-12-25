@@ -125,17 +125,33 @@ test('a 128-character item, 16 items and a job at exactly the ceiling are accept
   assert.deepStrictEqual([r.ok, r.state], [true, 'awaiting-pack']);
 });
 
-test('a job without a lane at 37 minutes is still refused, and at 36 its command is the plain one', async (t) => {
+test('a job without a lane at 91 minutes is refused, and at 90 its command is the plain one', async (t) => {
   const f = await fixture(t);
-  assert.deepStrictEqual(await f.runner.submit(f.body('p37', { timeoutMs: 37 * MIN })), { ok: false, status: 400, error: 'bad timeoutMs' });
-  await f.upload(f.body('p36', { files: ['test/a.test.js'], timeoutMs: 36 * MIN }));
-  await f.spawned(['p36']);
-  const call = f.calls.find((c) => c.job === 'p36');
+  assert.deepStrictEqual(await f.runner.submit(f.body('p91', { timeoutMs: 91 * MIN })), { ok: false, status: 400, error: 'bad timeoutMs' });
+  const up = await f.upload(f.body('p90', { files: ['test/a.test.js'], timeoutMs: 90 * MIN }));
+  assert.strictEqual(up.ok, true, `ENTER: the 90-minute job was accepted (${JSON.stringify(up)})`);
+  await f.spawned(['p90']);
+  const call = f.calls.find((c) => c.job === 'p90');
   assert.deepStrictEqual([call.cmd, ...call.args], [process.execPath, 'scripts/run-tests.js', '--reporter=dot', 'test/a.test.js']);
-  assert.ok(f.pending.some((h) => h.ms === 2160000));
-  f.held.get('p36').finish(0);
-  const done = await waitState(f.runner, 'p36', 'done');
+  assert.ok(f.pending.some((h) => h.ms === 5400000));
+  f.held.get('p90').finish(0);
+  const done = await waitState(f.runner, 'p90', 'done');
   assert.strictEqual('lane' in done.record, false);
+});
+
+test('t3127: an 80-minute job without a lane keeps its 80-minute kill timer, is not extended, and info advertises the 90-minute maximum', async (t) => {
+  const f = await fixture(t, { runnerOver: { slots: 2 } });
+  assert.strictEqual((await f.runner.info()).limits.maxTimeoutMs, 5400000);
+  await f.upload(f.body('o1'));
+  await f.spawned(['o1']);
+  assert.strictEqual((await f.upload(f.body('g80', { files: ['test/a.test.js'], timeoutMs: 80 * MIN, exclusive: true }))).state, 'queued');
+  assert.strictEqual((await f.runner.poll(['g80'])).jobs[0].state, 'queued', 'an exclusive no-lane job waits for the slot: it is not extended');
+  f.held.get('o1').finish(0);
+  await f.spawned(['g80']);
+  assert.ok(f.pending.some((h) => h.ms === 4800000), 'the run timer is the job timeoutMs, not clamped to 36 minutes');
+  assert.strictEqual(f.pending.some((h) => h.ms === 2160000), false);
+  f.held.get('g80').finish(0);
+  await waitState(f.runner, 'g80', 'done');
 });
 
 test('a ceiling of 0 refuses lane jobs with lanes off and advertises no lanes; the default advertises 90 minutes', async (t) => {

@@ -917,12 +917,12 @@ function createPluginHostEngine(deps) {
       finally { if (timer) clearTimeout(timer); }
       return { ok: true, updates: Array.isArray(fresh) ? fresh : cached() };
     },
-    'plugins.installFromSource': async (spec) => {
+    'plugins.installFromSource': async (spec, commit) => {
       const loader = getLoader && getLoader();
       if (!loader) return errorEnvelope('no plugin loader');
       let r;
       try {
-        r = await loader.installFromSource(String(spec || ''));
+        r = await loader.installFromSource(String(spec || ''), String(commit || ''));
       } catch (e) { return errorEnvelope(String((e && e.message) || e)); }
       if (!r.ok) return errorEnvelope(r.error);
       try { rescanAndAnnounce(loader); return { ok: true, ...r }; }

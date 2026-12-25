@@ -20,6 +20,44 @@ blocks a release.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
+- Operator assistant: a question or a quoted line that mentions a permission request no longer counts as your answer to it.
+- Security: Codex seats: an intent quoted in a tool's output (a file the agent read, a log) is no longer executed; only the agent's own reply is scanned.
+
+### Security
+
+- clodexctl: an ssh deploy no longer passes the Claude login to the installer's child processes, and a failed aws call no longer prints the deploy script.
+- Peers: a large backlog of messages waiting for another machine is now delivered in parts instead of being lost.
+- Helm nodes: replacing the Claude login now restarts the pod, so the node uses the new login at once instead of keeping the old one until its next restart.
+- Agents are now pointed at the Requests button, the name the control has, when they raise a note for you.
+- Operator Clients: a revoked client can now be removed from the list.
+- Security: Suite runner: a machine can no longer list, read or cancel test jobs another machine submitted.
+- Messaging: a code fence that follows a list marker now quotes the intents inside it, and two long messages to the same agent that begin alike are both delivered.
+- Security: Seats: a seat with protected credentials can no longer read a node's token files or the service files that name them.
+- clodexctl: `patch session` with only `--proxy` or `--restart` no longer erases the session's saved launch arguments (its model and permission mode).
+- **Security:** on a node's web page, opening a file fetched from a peer can no longer run that file as a page with your session; `[agent:file open]` now refuses the same link and script file types a click already refused.
+- Teams: a merge that was already waiting now follows a change of the team's trunk or merge lane, and a test that was already failing on the trunk is recognised when one run was on a test runner and the other on this machine, so a good ticket is no longer sent back or reverted for it.
+- Web page: a malformed address no longer crashes the node (one request could stop the node and every seat on it), and a node whose web port is taken now starts without its web page instead of exiting.
+- **Security:** a seat allowed to run clodexctl verbs can no longer make it read a file from this machine and send it to a node.
+- Ticket teardown: `task accept` keeps a worktree that holds untracked files even when git is set to hide them, and one whose checked-out commit is on no branch.
+- **Security:** a lead's `team template-save` keeps the credential sandbox and the disabled tools of the template it replaces and refuses a save that would loosen them; before, a bare save removed both without a word and the next hand started unsandboxed.
+- Team box: `sandbox port add` refuses the ports the app itself listens on and ports under 1024, and a port Docker rejects is no longer kept in the box's settings, where it made every later start fail.
+- Operator assistant: reading the board of a team with a long ticket history on another machine no longer fails as unreadable; the board answer now carries the open tickets and the most recent closed ones.
+- Peers: a request with a wrong-typed body can no longer crash the app.
+- **Security:** the Assistant's git reads ignore commands planted in a repository's git config, as the rest of the app already did.
+- Cost: a seat's total, and its ticket's, no longer lose everything spent before a context clear; requests on a model with no known price are counted and shown as "at least" instead of adding $0 unnoticed.
+- Plugins: a ref can no longer point the fetch at another repository, and install refuses when the fetched commit is not the one that was shown.
+- Worktrees: starting a ticket no longer unregisters other live worktrees whose folders it cannot see; that broke git in a team box's trees when the desktop started a ticket, and the reverse.
+- Docs: the plugin pages now say that a plugin is trusted code running with the app's full access; three passages suggested a plugin could not reach a key.
+- Web page: a save from a node's web page no longer clears fields the dialog left untouched (the system prompt, and the effort, intents, plugins, env, exec commands, MCP servers and skills of a hidden section).
+- Sandboxes: Delete while Docker is not running now keeps the row and says to start Docker, instead of dropping the row and leaving the container behind.
+- Sessions: a restore that runs while a ticket seat is still being created no longer starts a bare shell under that seat's name.
+- Suite runner: a team's `runner run:<minutes>` may now be up to 90 (was 36), so a full suite that needs more than 36 minutes on a runner can pass the merge gate. Both machines need this version: an older runner still stops a run at 36 minutes, and the home now says so instead of sending the run.
+- Context: a seat on a 1M model that is missing from the window table is no longer shown with a 200k window.
+- Logs: a record written after a crash in the middle of a line is no longer lost with the broken line (the Assistant's ledger, events and routing logs, and the operator log).
+- Phone page: the browser cookie is now a random session id instead of the node's wire token, and its name includes the node's port. Another service on the same host name no longer receives the token, and two nodes on one host listening on different ports no longer sign each other out. A phone is asked for the token once after the upgrade, and that sign-in removes the old cookie from the browser.
+- Seats: stopping a headless seat now also ends commands it started in another process group, and a monitor ends when its seat is deleted.
+- Teams: a roster file that exists but cannot be opened is no longer replaced by a new one at start, which removed seats bound by hand.
+- Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
 - Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
 
 ## 5.285.0 — 2026-12-24

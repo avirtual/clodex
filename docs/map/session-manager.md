@@ -247,7 +247,8 @@
 | `_assistantSweep` | idle-clear every live non-clone stream seat, then sleep every assistant one `idleDecision` calls idle | none | `_idleClearTick` `idleDecision` `sleep` | session-manager.test.js |
 | `_idleClearTicketBound` | whether an open ticket on the seat's team board is bound to it; an unreadable board counts as bound | none | `_teamOfOrNull` `_openTicketsFor` | session-manager.test.js |
 | `_idleClearTick` | clear a seat with a valid `idleClear` once `idleClearDecision` says so, stamping `lastClear` | `s._idleCleared`, `s._idleClearSkip`, `lastClear` | `idleClearDecision` `seatControl` `_idleClearTicketBound` | session-manager.test.js |
-| `_stopForRespawn` | the record-keeping stop shared by rename, move and moveToPeer: stream kill, or captured-pid SIGKILL timer plus descendant reap | none (the process only) | `sigkillPid` `reapPtyDescendants` | unpinned |
+| `_stopStream` | stop a headless seat: reap the CLI's descendants in any process group, then stream kill | `s._streamStopping` | `reapPtyDescendants` | stream-stop-reap.test.js |
+| `_stopForRespawn` | the record-keeping stop shared by rename, move and moveToPeer: `_stopStream`, or captured-pid SIGKILL timer plus descendant reap | none (the process only) | `_stopStream` `sigkillPid` `reapPtyDescendants` | unpinned |
 | `rename` | give a seat a new name: refuse ticket/assignee seats and collisions, stop it, move name-keyed state, respawn with --resume | `this._movingNames`, `s._moving`, sessions.json key, seat dirs, pending/<name>, library/memory-loadlog/<name>.jsonl, team lead pointer, roster row | `_stopForRespawn` `_waitForExit` `rehomeOrphans` `_claimEntries` `_renameDirs` `renameSeatRow` `create` | session-rename.test.js |
 
 ### Invariants

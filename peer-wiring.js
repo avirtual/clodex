@@ -312,7 +312,7 @@ function createPeerWiring(deps) {
   // Peers whose web view may be popped in the operator's browser on first up.
   // A TOKEN-GATED box is deliberately absent: web-host.js answers an
   // unauthenticated request with a bare 401 (no login form, no redirect) and the
-  // token can only ride ?token= / Bearer / a cookie — none of which a freshly
+  // token can only ride ?token= / Bearer — neither of which a freshly
   // opened tab carries. Popping one would hand the operator a dead end they
   // cannot fix from the browser, so the tunnel opens and the URL is reported
   // instead. Keyed by peer id and set at open time, because tokenGated is a fact

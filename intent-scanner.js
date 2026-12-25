@@ -12,7 +12,9 @@
 // so indentation is also stripped here; column-1 enforcement is the caller's).
 // It then unwraps symmetric markdown emphasis (stripEmphasis).
 
+const { createHash } = require('crypto');
 const { parseWithRegistry } = require('./intent-registry');
+const { FILED_SRC } = require('./spill-grammar');
 
 const ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
 const PREFIX_CHARS = new Set(' \t\u23FA\u2B24\u25CF\u2022\u25B6\u25B7\u25BA\u25B9\u25CB\u25CF\u25C9\u25CE\u25C6\u25C7\u25A0\u25A1\u25AA\u25AB\u2605\u2606\u2192\u27F6\u2500\u2501\u00B7\u2023\u2219\u226B\u00BB');
@@ -91,34 +93,56 @@ function parseIntent(rawLine) {
 // parse, no body boundary, no near-miss bounce. Only LINE-anchored fences
 // count: inline backticks are already safe (all intent regexes are
 // ^-anchored, mid-line never fires), so there is no character-level backtick
-// counting. CommonMark rules, pragmatically: an opener is 3+ backticks or
-// tildes after optional indentation; the closer must
-// use the opener's char, run at least as long, and carry nothing but
-// whitespace — anything else is fence CONTENT (``` inside a ~~~ block stays
-// literal). An unclosed fence runs to end of turn: correct markdown
-// semantics, and the failure mode (a real intent below swallowed as quoted
-// text) is visible in the rendered output, unlike the misfire it replaces.
-function fencedLines(lines) {
+// counting. An opener is 3+ backticks or tildes after FENCE_LEAD (the
+// decorators cleanLine strips, then list markers, which an intent never fires
+// behind) or after an intent head, whose line stays unfenced so the intent
+// fires with the fence as its body, unless the line is a spill stub whose body
+// was filed; the closer must use the opener's char, run at least as long and
+// carry only whitespace — anything else is fence CONTENT (``` inside a ~~~
+// block stays literal). An unclosed fence runs to end of turn; openFenceAt tells the caller what it hid.
+const FENCE_LEAD = `^[${[...PREFIX_CHARS].map((c) => c.replace(/[\\\]^-]/g, '\\$&')).join('')}]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*`;
+const FENCE_RE = new RegExp(`${FENCE_LEAD}(\`{3,}|~{3,})(.*)$`);
+const HEAD_FENCE_RE = new RegExp(`${FENCE_LEAD}\\[agent:[^\\]]*\\][ \\t]+(\`{3,}|~{3,})(.*)$`);
+const FILED_TAIL_RE = new RegExp(`${FILED_SRC}\\s*$`);
+
+function fenceOf(m) {
+  if (!m || (m[1][0] === '`' && m[2].includes('`'))) return null;
+  return { ch: m[1][0], len: m[1].length, rest: m[2] };
+}
+
+function scanFences(lines) {
   const fenced = new Array(lines.length).fill(false);
-  let open = null; // { ch, len } of the current opener
+  let open = null;
+  let openAt = -1;
   for (let k = 0; k < lines.length; k++) {
-    const m = lines[k].match(/^\s*(`{3,}|~{3,})(.*)$/);
-    if (m && !(m[1][0] === '`' && m[2].includes('`'))) {
-      const ch = m[1][0];
+    const f = fenceOf(lines[k].match(FENCE_RE));
+    if (f) {
       if (!open) {
-        open = { ch, len: m[1].length };
+        open = f;
+        openAt = k;
         fenced[k] = true;
         continue;
       }
-      if (ch === open.ch && m[1].length >= open.len && !m[2].trim()) {
+      if (f.ch === open.ch && f.len >= open.len && !f.rest.trim()) {
         open = null;
         fenced[k] = true;
         continue;
       }
+    } else if (!open) {
+      const h = fenceOf(lines[k].match(HEAD_FENCE_RE));
+      if (h && !FILED_TAIL_RE.test(h.rest)) { open = h; openAt = k; continue; }
     }
     if (open) fenced[k] = true;
   }
-  return fenced;
+  return { fenced, openAt: open ? openAt : -1 };
+}
+
+function fencedLines(lines) {
+  return scanFences(lines).fenced;
+}
+
+function openFenceAt(lines) {
+  return scanFences(lines).openAt;
 }
 
 // Near-miss detector for the silent-drop bounce: a line that LOOKS like an
@@ -139,7 +163,7 @@ function looksLikeIntent(rawLine) {
 // Stable identity of one intent occurrence for the wire-vs-jsonl shadow
 // differ (both paths see the same assistant text, so the same intent hashes
 // to the same key on both sides). Body capped so a huge dm doesn't bloat
-// the shadow log's keys.
+// the shadow log's keys; past 200 chars a hash of the whole body follows.
 // Every field that DISCRIMINATES one emission from another, in a fixed order.
 // Read as a list, never `||`-chained: a chain short-circuits on the first
 // truthy one, so for any verb carrying a `sub` the id/name/target behind it
@@ -167,8 +191,9 @@ function shadowIntentKey(agent, intent) {
   // `text` = the synthesized `unknown` intent's raw line: without it every
   // near-miss in a turn would collapse to one dedupe key and only the first
   // distinct typo would bounce.
-  const body = (intent.body || intent.path || intent.text || '').trim().slice(0, 200);
+  const full = (intent.body || intent.path || intent.text || '').trim();
+  const body = full.length <= 200 ? full : `${full.slice(0, 200)}#${createHash('sha1').update(full).digest('hex')}`;
   return `${agent}|${intent.type}|${head}|${body}`;
 }
 
-module.exports = { ANSI_RE, PREFIX_CHARS, cleanLine, parseIntent, fencedLines, looksLikeIntent, shadowIntentKey };
+module.exports = { ANSI_RE, PREFIX_CHARS, cleanLine, parseIntent, fencedLines, openFenceAt, looksLikeIntent, shadowIntentKey };
