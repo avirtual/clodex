@@ -217,6 +217,8 @@ const SCANNED_MODULES = [
   'engine.js',
   'headless-main.js',
   'headless-lock.js',
+  'host-folder-lock.js',
+  'host-folder-lock-holder.js',
   'sandbox.js',
   'sandbox-port-forwarder.js',
   'box-files.js',

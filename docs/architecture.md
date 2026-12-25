@@ -114,8 +114,10 @@ bundle), whose packaged form is the Docker image under
 - **headless-main.js** — the **headless adapter**, `node headless-main.js`. No
   Electron, no Xvfb, no windows/tray/ipc: `userDataPath` from
   `CLODEX_DATA_DIR` (or the platform default; the Electron host honours the same
-  variable, via `app.setPath('userData')` before its single-instance lock), a
-  pidfile single-instance lock (`headless-lock.js`),
+  variable, via `app.setPath('userData')` before its single-instance lock), the
+  folder ownership take (`host-folder-lock.js`, directly after `takeNodeSecrets`
+  and before anything that starts a child or opens a store; a refusal exits 1
+  with one line), a pidfile single-instance lock (`headless-lock.js`),
   log-only `openPath`/`notifyOS` seams, `restartHost` that shuts down and exits
   64 for a supervisor to relaunch, the `headless-restart.js` seams for the agent
   path, and SIGTERM/SIGINT → `engine.shutdown()` →
@@ -197,6 +199,17 @@ bundle), whose packaged form is the Docker image under
   `parseInt` still reads the pid), so a pid reused
   by another process after a reboot is taken over rather than refusing.
   fs, the signal-0 probe and the identity / command-line readers are injected.
+- **host-folder-lock.js** — one cooperating host per supported file system:
+  `takeHostFolders` starts `host-folder-lock-holder.js` (a child that holds
+  `.host-data.lock` in the data folder and `.host-home.lock` in the Clodex home
+  under a `node:sqlite` `BEGIN EXCLUSIVE` until its stdin ends) and waits
+  synchronously for its one JSON line. Only `held` lets the host start; `busy`
+  and every other failure refuse, `unsupported` (no `node:sqlite`) and
+  `CLODEX_HOST_LOCK=off` (consumed from the host's environment, never inherited)
+  start degraded with a warning. The `.host-*.owner` files beside the locks only
+  word the refusal (`refusalLine`). A holder that dies is taken again at once;
+  `onLost` fires when that fails. The host holds no lock itself, so its own
+  reads of the lock file cannot drop it.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one
