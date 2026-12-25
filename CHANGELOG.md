@@ -79,6 +79,7 @@ blocks a release.
 - Reviews: an ACCEPT that is conditional, or that lists blocking items under a heading the loop did not know, is no longer merged as a clean ACCEPT; the lead is told which line stopped it.
 - Reminders: an on-context reminder no longer fires again on every check when the reminders file cannot be written.
 - Ticket loop: `[agent:team regen-paths]` names files a script builds; a merge conflict confined to them is rebuilt by that script in the would-be merge and tested, instead of going back to a hand.
+- Ticket loop: merges that waited for a test run to finish now come back together and in the order they first waited, so `merge-batch` forms pairs and no ticket loses its turn; a merge escalated after an hour behind the test lock can be retried with `task retry`.
 
 ## 5.285.0 — 2026-12-24
 
