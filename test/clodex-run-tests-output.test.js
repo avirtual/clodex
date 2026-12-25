@@ -253,7 +253,7 @@ test('the worker count is reduced only for a lock whose recorded pid is alive', 
 });
 
 test('an unlocked run beside a live lock holder passes the flag and says so; no other run does', () => {
-  const root = mkRoot(`require('fs').writeFileSync('argv.json', JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(${JSON.stringify(GREEN)});\n`);
+  const root = mkRoot(`require('fs').writeFileSync('argv.json', JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(${JSON.stringify(GREEN)});\nif (process.env.STUB_SLOW) { process.stdout.write('SLOW: 9000ms a slow one\\n'); process.exitCode = 1; }\n`);
   try {
     fs.writeFileSync(path.join(root, 'test', 'suite-runner.test.js'), '');
     const preload = path.join(root, 'cores.js');
@@ -278,5 +278,7 @@ test('an unlocked run beside a live lock holder passes the flag and says so; no 
       argv: ['--reporter=dot', 'test/wirescope-env-gate.test.js'],
       line: `[${leaf}] named: 1 file: 1/1 green (<WALL>)`,
     }, 'locked run');
+    const slow = runLocal(root, '{"files":["test/x.test.js"]}', { NODE_OPTIONS: `--require=${preload}`, STUB_SLOW: '1' });
+    assert.ok(slow.digest.startsWith(`[${leaf}] named: 1 file: 1/1 green, 0 failing (4 workers: suite lock held) (<KEEP>) — SLOW GATE`), slow.digest);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
