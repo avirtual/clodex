@@ -14,18 +14,15 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
-- Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
+- Tests: a hung test run is now ended at the run timeout, and the one-line test digest also fails a file whose results were cut short.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
-- Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Reminders: a timed reminder (`in`, `at`, `every`, `cron`) no longer fires in a loop when the reminders file cannot be written.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
 - Messaging: an intent written at the start of a later text block of a Claude response is no longer missed.
 - Operator assistant: a question or a quoted line that mentions a permission request no longer counts as your answer to it.
 - Security: Codex seats: an intent quoted in a tool's output (a file the agent read, a log) is no longer executed; only the agent's own reply is scanned.
-
-### Security
-
-- clodexctl: an ssh deploy no longer passes the Claude login to the installer's child processes, and a failed aws call no longer prints the deploy script.
+- Security: clodexctl: an ssh deploy no longer passes the Claude login to the installer's child processes, and a failed aws call no longer prints the deploy script.
 - Peers: a large backlog of messages waiting for another machine is now delivered in parts instead of being lost.
 - Helm nodes: replacing the Claude login now restarts the pod, so the node uses the new login at once instead of keeping the old one until its next restart.
 - Agents are now pointed at the Requests button, the name the control has, when they raise a note for you.
@@ -40,7 +37,7 @@ blocks a release.
 - **Security:** a seat allowed to run clodexctl verbs can no longer make it read a file from this machine and send it to a node.
 - Ticket teardown: `task accept` keeps a worktree that holds untracked files even when git is set to hide them, and one whose checked-out commit is on no branch.
 - **Security:** a lead's `team template-save` keeps the credential sandbox and the disabled tools of the template it replaces and refuses a save that would loosen them; before, a bare save removed both without a word and the next hand started unsandboxed.
-- Team box: `sandbox port add` refuses the ports the app itself listens on and ports under 1024, and a port Docker rejects is no longer kept in the box's settings, where it made every later start fail.
+- Team box: `sandbox port add` refuses the ports the app itself listens on and ports under 1024, and on a running box a port Docker rejects is no longer kept in the box's settings, where it made every later start fail.
 - Operator assistant: reading the board of a team with a long ticket history on another machine no longer fails as unreadable; the board answer now carries the open tickets and the most recent closed ones.
 - Peers: a request with a wrong-typed body can no longer crash the app.
 - **Security:** the Assistant's git reads ignore commands planted in a repository's git config, as the rest of the app already did.
