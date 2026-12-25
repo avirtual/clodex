@@ -17,6 +17,12 @@ The node never closes the connection of an accepted stop. Its end is what
 `askBackgroundNode` takes as proof that this process ended; a close from the node
 itself would turn that proof into a claim.
 
+## askBackgroundNode
+
+A node removes its record and pid file before its process ends, so `--stop`
+reads the pid file before it sends the request and asks `holder` about that text;
+the pid probe is used only when the holder could not name the node then.
+
 ## release
 
 Runs after `engine.shutdown()` and before the process ends, so the record is gone

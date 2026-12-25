@@ -224,17 +224,24 @@ const AT_ACK = `const real = process.emit; process.emit = function (name, m, ...
   require('node:fs').writeFileSync(process.env.CLODEX_TEST_PID, String(process.pid)); process.kill(process.pid, 'SIGTERM'); return true;
 };
 `;
-test('SIGTERM after the launcher\'s ack and before the node has read it: the node ends through its own stop, nothing is left, the launcher says so', async (t) => {
-  const { root, folders } = backgroundRoots();
-  const F = folders();
-  const preload = path.join(root, 'sigterm.js');
-  const pidFile = path.join(root, 'node-pid');
-  fs.writeFileSync(preload, AT_ACK);
-  const r = await launchHeadlessBackground(t, root, { ...F, extra: { NODE_OPTIONS: `--require ${JSON.stringify(preload)}`, CLODEX_TEST_PID: pidFile } }).exited;
-  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
-  assert.strictEqual(await until(() => !alive(pid), 10000), true);
-  assert.match(fs.readFileSync(path.join(F.home, 'clodex.log'), 'utf8'), /SIGTERM — engine\.shutdown\(\), killing all sessions$/m);
-  assert.deepStrictEqual(left(F), []);
-  assert.strictEqual(r.code, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /^background start failed: /);
-});
+const AT_RECORD = `const fs = require('node:fs'); const real = fs.renameSync; fs.renameSync = (from, to) => {
+  real(from, to);
+  if (String(to).endsWith('.node-record.json')) { fs.writeFileSync(process.env.CLODEX_TEST_PID, String(process.pid)); process.kill(process.pid, 'SIGTERM'); }
+};
+`;
+for (const [moment, hook] of [['before the node has read it', AT_ACK], ['while the node writes its record', AT_RECORD]]) {
+  test(`SIGTERM after the launcher's ack, ${moment}: the node ends through its own stop, nothing is left, the launcher says so`, async (t) => {
+    const { root, folders } = backgroundRoots();
+    const F = folders();
+    const preload = path.join(root, 'sigterm.js');
+    const pidFile = path.join(root, 'node-pid');
+    fs.writeFileSync(preload, hook);
+    const r = await launchHeadlessBackground(t, root, { ...F, extra: { NODE_OPTIONS: `--require ${JSON.stringify(preload)}`, CLODEX_TEST_PID: pidFile } }).exited;
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.strictEqual(await until(() => !alive(pid), 10000), true);
+    assert.match(fs.readFileSync(path.join(F.home, 'clodex.log'), 'utf8'), /SIGTERM — engine\.shutdown\(\), killing all sessions$/m);
+    assert.deepStrictEqual(left(F), []);
+    assert.strictEqual(r.code, 1, `${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /^background start failed: /);
+  });
+}

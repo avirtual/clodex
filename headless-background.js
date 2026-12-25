@@ -213,7 +213,7 @@ function capOutput(streams, limit = OUTPUT_LIMIT_BYTES) {
   }
 }
 
-function joinLaunch(nonce, { proc = process, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+function joinLaunch(nonce, { proc = process, setTimer = setTimeout, clearTimer = clearTimeout, defer = setImmediate } = {}) {
   if (!nonce || typeof proc.send !== 'function') return null;
   let state = 'starting';
   const send = (message, done = () => {}) => {
@@ -260,7 +260,7 @@ function joinLaunch(nonce, { proc = process, setTimer = setTimeout, clearTimer =
       try { publish(); } catch (e) { broken('the record of the node could not be written', e); return; }
       state = 'over';
       clearTimer(timer);
-      send({ type: 'running' }, () => { if (proc.connected) proc.disconnect(); });
+      defer(() => defer(() => send({ type: 'running' }, () => { if (proc.connected) proc.disconnect(); })));
     });
     if (!proc.connected) { channelClosed(); return Promise.resolve(); }
     const restored = new Promise((resolve) => {

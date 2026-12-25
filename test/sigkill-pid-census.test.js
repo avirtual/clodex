@@ -265,6 +265,10 @@ const CENSUS = [
     why: "the generated pending drain's pid_alive over a claim dir's tag; rehome_orphans skips a non-positive tag before probing",
   },
   {
+    file: 'headless-control.js', pid: 'pid', sig: '0', count: 1, probe: true,
+    why: 'the default probe of --stop; parseRecord passes only a positive integer, and a lying probe only changes whether the stop is reported as ended',
+  },
+  {
     file: 'headless-lock.js', pid: 'pid', sig: '0', count: 1, probe: true,
     why: 'single-instance pidfile; parseLock passes only a positive integer, and a lying probe refuses to start rather than starting twice',
   },

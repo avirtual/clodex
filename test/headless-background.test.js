@@ -201,7 +201,7 @@ test('launcher: a child that cannot be started is a failure with the reason', as
   assert.deepStrictEqual(l.err, ['background start failed: could not start /bin/node: ENOENT', 'no node was left running']);
 });
 
-function joined({ connected = true, opened = Promise.resolve(), publish = () => {}, restore = Promise.resolve(REPORT.restore), listeners = Promise.resolve(REPORT.listeners) } = {}) {
+function joined({ connected = true, opened = Promise.resolve(), publish = () => {}, restore = Promise.resolve(REPORT.restore), listeners = Promise.resolve(REPORT.listeners), defer = (fn) => fn() } = {}) {
   const timers = fakeTimers();
   const stream = () => ({ writes: [], write(s) { this.writes.push(s); return true; } });
   const proc = Object.assign(new EventEmitter(), {
@@ -210,7 +210,7 @@ function joined({ connected = true, opened = Promise.resolve(), publish = () => 
     disconnect() { this.connected = false; this.emit('disconnect'); },
   });
   const stops = [];
-  const half = joinLaunch(NONCE, { proc, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const half = joinLaunch(NONCE, { proc, setTimer: timers.setTimer, clearTimer: timers.clearTimer, defer });
   const announce = () => half.announce({
     listeners, restore, opened, publish, stop: (why) => stops.push(why), restoreWaitMs: 15000, ackWaitMs: 10000,
     report: (rows, restored) => ({ ...REPORT, listeners: rows, restore: restored }),
@@ -225,6 +225,19 @@ test('child: ready carries the nonce and the report; the ack makes it confirm, d
   c.proc.emit('message', { type: 'ack', nonce: NONCE });
   assert.deepStrictEqual(c.proc.sent.slice(1), [{ type: 'running', nonce: NONCE }]);
   assert.deepStrictEqual({ connected: c.proc.connected, stops: c.stops, waits: c.timers.waits() }, { connected: false, stops: [], waits: [] });
+});
+
+test('child: the confirmation waits two turns after the record, so a signal taken meanwhile stops the node first', async () => {
+  const queued = [];
+  const c = joined({ defer: (fn) => queued.push(fn) });
+  await c.announce();
+  c.proc.emit('message', { type: 'ack', nonce: NONCE });
+  const seen = () => ({ sent: c.proc.sent.map((m) => m.type), queued: queued.length, connected: c.proc.connected });
+  assert.deepStrictEqual(seen(), { sent: ['ready'], queued: 1, connected: true });
+  queued.shift()();
+  assert.deepStrictEqual(seen(), { sent: ['ready'], queued: 1, connected: true });
+  queued.shift()();
+  assert.deepStrictEqual(seen(), { sent: ['ready', 'running'], queued: 0, connected: false });
 });
 
 test('child: an ack with another nonce is no ack, and no ack in time stops the node once', async () => {
