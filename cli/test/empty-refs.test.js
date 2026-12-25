@@ -14,16 +14,16 @@ const CONTEXTS = {
   s: { ssh: 'u@b', webPort: 7901, token: 't', deploy: { flavor: 'ssh', host: 'u@b' } },
 };
 
-async function cli(argv) {
+async function cli(argv, { execFn, version = '1.0.0' } = {}) {
   const contextsFile = path.join(mkTmpRoot('clodexctl-empty-ref-'), 'contexts.json');
   fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: CONTEXTS }));
   const calls = [];
   let probes = 0;
   let stderr = '';
-  const probe = async () => { probes += 1; return { app: 'clodex', version: '1.0.0' }; };
+  const probe = async () => { probes += 1; return { app: 'clodex', version }; };
   const code = await run(argv, {
     stdout: () => {}, stderr: (s) => (stderr += s), env: {}, contextsFile,
-    execFn: async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return { stdout: '' }; },
+    execFn: execFn || (async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return { stdout: '' }; }),
     spawnFn: (cmd, args) => {
       calls.push([cmd, ...args].join(' '));
       const child = new EventEmitter();
@@ -43,10 +43,17 @@ async function cli(argv) {
 const DOCKER = ['deploy', 'node', 'x', '--docker'];
 const FARGATE = ['deploy', 'node', 'x', '--fargate', '--region', 'us-west-2', '--use-bedrock'];
 const up = (ctx) => ['upgrade', 'node', ctx];
+const SSH = ['deploy', 'node', 'x', '--ssh', 'u@b'];
+const SSM = ['deploy', 'node', 'x', '--ssm', 'i-0abc', '--region', 'us-west-2'];
+const HELM = ['deploy', 'node', 'x', '--helm'];
 
 const TAG = (v) => `--tag needs a tag — "${v}" is empty`;
 const IMAGE = (v) => `--image needs an image reference — "${v}" is empty`;
 const PARAM = (v) => `--param ImageUri needs an image reference — "${v}" is empty`;
+
+const REPO = (v) => `--repo needs a repository — "${v}" is empty`;
+const BRANCH = (v) => `--branch needs a branch name — "${v}" is empty`;
+const SET_REPO = (v) => `--set image.repository needs a repository — "${v}" is empty`;
 
 const ROWS = [
   [DOCKER, ['--tag', ''], TAG('')],
@@ -79,6 +86,44 @@ const ROWS = [
   [up('f'), ['--param', 'ImageUri=repo:1', '--param', 'ImageUri='], PARAM('')],
   [up('s'), ['--tag='], TAG('')],
   [up('s'), ['--image='], IMAGE('')],
+  [SSH, ['--repo', ''], REPO('')],
+  [SSH, ['--repo='], REPO('')],
+  [SSH, ['--repo', ' '], REPO(' ')],
+  [SSH, ['--branch', ''], BRANCH('')],
+  [SSH, ['--branch='], BRANCH('')],
+  [SSH, ['--branch', ' '], BRANCH(' ')],
+  [SSM, ['--repo', ''], REPO('')],
+  [SSM, ['--repo='], REPO('')],
+  [SSM, ['--repo', ' '], REPO(' ')],
+  [SSM, ['--branch', ''], BRANCH('')],
+  [SSM, ['--branch='], BRANCH('')],
+  [SSM, ['--branch', ' '], BRANCH(' ')],
+  [up('s'), ['--repo', ''], REPO('')],
+  [up('s'), ['--repo='], REPO('')],
+  [up('s'), ['--repo', ' '], REPO(' ')],
+  [up('s'), ['--branch', ''], BRANCH('')],
+  [up('s'), ['--branch='], BRANCH('')],
+  [up('s'), ['--branch', ' '], BRANCH(' ')],
+  [up('h'), ['--repo', ''], REPO('')],
+  [up('h'), ['--repo='], REPO('')],
+  [up('h'), ['--repo', ' '], REPO(' ')],
+  [up('h'), ['--branch', ''], BRANCH('')],
+  [up('h'), ['--branch='], BRANCH('')],
+  [up('h'), ['--branch', ' '], BRANCH(' ')],
+  [up('f'), ['--repo', ''], REPO('')],
+  [up('f'), ['--repo='], REPO('')],
+  [up('f'), ['--repo', ' '], REPO(' ')],
+  [up('f'), ['--branch', ''], BRANCH('')],
+  [up('f'), ['--branch='], BRANCH('')],
+  [up('f'), ['--branch', ' '], BRANCH(' ')],
+  [HELM, ['--set', 'image.repository='], SET_REPO('')],
+  [HELM, ['--set=image.repository='], SET_REPO('')],
+  [HELM, ['--set', 'image.repository= '], SET_REPO(' ')],
+  [HELM, ['--set', 'image.repository=a', '--set', 'image.repository='], SET_REPO('')],
+  [up('h'), ['--set', 'image.repository='], SET_REPO('')],
+  [up('h'), ['--set=image.repository='], SET_REPO('')],
+  [up('h'), ['--set', 'image.repository= '], SET_REPO(' ')],
+  [up('h'), ['--set', 'image.repository=a', '--set', 'image.repository='], SET_REPO('')],
 ];
 
 for (const [base, extra, message] of ROWS) {
@@ -88,5 +133,44 @@ for (const [base, extra, message] of ROWS) {
     assert.strictEqual(r.probes, 0);
     assert.ok(r.stderr.includes(message), r.stderr);
     assert.strictEqual(r.code, EXIT.USAGE);
+  });
+}
+
+function vendor(seen) {
+  return async (cmd, args) => {
+    const j = [cmd, ...args].join(' ');
+    if (j.includes('upgrade --install')) { seen.sets = args.filter((a, i) => args[i - 1] === '--set'); return { stdout: 'ok' }; }
+    if (j.includes('cloudformation deploy')) { seen.overrides = args.slice(args.indexOf('--parameter-overrides') + 1); return { stdout: 'ok' }; }
+    if (j.includes('describe-stacks')) return { stdout: JSON.stringify({ Stacks: [{ StackStatus: 'CREATE_COMPLETE', Parameters: [] }] }) };
+    if (j.includes('get-caller-identity')) return { stdout: '{}' };
+    if (j.includes('get-secret-value')) return { stdout: 'b'.repeat(48) };
+    if (j.includes('get secret')) return { stdout: Buffer.from('tok').toString('base64') };
+    if (j.includes('get values')) return { stdout: '{}' };
+    if (j.includes('current-context')) return { stdout: 'kc' };
+    return { stdout: '' };
+  };
+}
+
+const FARGATE_NET = ['--subnets', 'subnet-a', '--security-group', 'sg-1'];
+const images = (list) => list.filter((p) => p.startsWith('ImageUri='));
+const keyed = (key) => (list) => list.filter((p) => p.startsWith(`${key}=`));
+const TWICE = ['--param', 'ImageUri=', '--param', 'ImageUri=repo:1'];
+const REPO_TWICE = ['--set', 'image.repository=', '--set', 'image.repository=r'];
+
+const ACCEPTED = [
+  [[...FARGATE, ...FARGATE_NET, ...TWICE], '1.0.0', 'overrides', images, ['ImageUri=', 'ImageUri=repo:1']],
+  [[...up('f'), ...FARGATE_NET, ...TWICE, '--use-bedrock'], '1', 'overrides', images, ['ImageUri=repo:1', 'ImageUri=', 'ImageUri=repo:1']],
+  [[...HELM, ...REPO_TWICE], '1.0.0', 'sets', keyed('image.repository'), ['image.repository=', 'image.repository=r']],
+  [[...up('h'), ...REPO_TWICE, '--tag', '999.0.1'], '999.0.1', 'sets', keyed('image.repository'), ['image.repository=', 'image.repository=r']],
+  [[...HELM, '--set', 'image.tag='], '1.0.0', 'sets', keyed('image.tag'), ['image.tag=']],
+  [[...up('h'), '--set', 'image.tag=', '--tag', '999.0.1'], '999.0.1', 'sets', keyed('image.tag'), ['image.tag=', 'image.tag=999.0.1']],
+];
+
+for (const [argv, version, field, pick, handed] of ACCEPTED) {
+  test(`${argv.map((a) => JSON.stringify(a)).join(' ')} reaches the vendor command`, async () => {
+    const seen = {};
+    const r = await cli(argv, { execFn: vendor(seen), version });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.deepStrictEqual(pick(seen[field]), handed);
   });
 }

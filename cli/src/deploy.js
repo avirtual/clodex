@@ -197,6 +197,7 @@ function parsePortOr(v) {
 async function deployVerb({ printer, flags, args, io = {} }) {
   const ctxName = args[0];
   if (!NAME_RE.test(String(ctxName || ''))) throw new CliError(EXIT.USAGE, `bad node name "${ctxName}" — use ${NAME_RE.source}`);
+  refuseEmptySource(flags);
   const dest = flags.ssh ? String(flags.ssh) : null;
   if (!dest) throw new CliError(EXIT.USAGE, 'deploy node --ssh needs an ssh destination (e.g. --ssh user@host)');
   if (!DEST_RE.test(dest)) throw new CliError(EXIT.USAGE, `bad ssh destination "${dest}" — use user@host / host / IP (set a port in ~/.ssh/config, not host:port)`);
@@ -445,6 +446,16 @@ function refuseEmptyRef(value, needs) {
 function refuseEmptyParamImage(param) {
   const last = [].concat(param || []).map(String).filter((p) => p.startsWith('ImageUri=')).pop();
   refuseEmptyRef(last && last.slice('ImageUri='.length), '--param ImageUri needs an image reference');
+}
+
+function refuseEmptySource(flags) {
+  refuseEmptyRef(flags.repo, '--repo needs a repository');
+  refuseEmptyRef(flags.branch, '--branch needs a branch name');
+}
+
+function refuseEmptySetRepository(set) {
+  const last = [].concat(set || []).flatMap((s) => String(s).split(/(?<!\\),/)).filter((p) => p.startsWith('image.repository=')).pop();
+  refuseEmptyRef(last && last.slice('image.repository='.length), '--set image.repository needs a repository');
 }
 
 async function deployDockerVerb({ printer, flags, args, io = {} }) {
@@ -1004,6 +1015,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
   const name = args[0];
   if (!name) throw new CliError(EXIT.USAGE, 'deploy node --ssm needs a node name (e.g. deploy node mybox --ssm i-…)');
   if (!NAME_RE.test(name)) throw new CliError(EXIT.USAGE, `bad node name "${name}" — use ${NAME_RE.source}`);
+  refuseEmptySource(flags);
   const target = flags.ssm ? String(flags.ssm) : null;
   if (!target) throw new CliError(EXIT.USAGE, 'deploy node --ssm needs an instance (e.g. --ssm i-INSTANCE)');
 
@@ -1361,6 +1373,7 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
   if (!HELM_RELEASE_RE.test(name)) {
     throw new CliError(EXIT.USAGE, `bad release name "${name}" — helm release names are DNS-1123: lowercase letters/digits/hyphens, start+end alphanumeric, max 53 chars (no dots or underscores; it doubles as the ctx name unless --ctx names one)`);
   }
+  refuseEmptySetRepository(flags.set);
   const ctxName = flags.ctx ? String(flags.ctx) : name;
   if (!NAME_RE.test(ctxName)) throw new CliError(EXIT.USAGE, `bad --ctx "${ctxName}" — use ${NAME_RE.source}`);
   const namespace = flags.namespace ? String(flags.namespace) : DEFAULT_HELM_NAMESPACE;
@@ -2025,7 +2038,7 @@ module.exports = {
   DEFAULT_REPO, DEFAULT_BRANCH, DEFAULT_PORT, DEPLOY_TIMEOUT_MS, SSH_DEPLOY_ARGS, SSH_EXIT, NAME_RE, DEST_RE, REF_RE,
   shSingleQuote, scriptPath, readScript, buildPreamble, readClaudeToken, buildTokenDropinScript, parseMarker, sshDeployArgs,
   runDeploy, probeHello, deployVerb, deliverClaudeToken,
-  refuseEmptyRef, refuseEmptyParamImage,
+  refuseEmptyRef, refuseEmptyParamImage, refuseEmptySource, refuseEmptySetRepository,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
   normalizeDockerHost, dockerHostToSshDest, dockerRunArgs, runDocker, pollHello, deployDockerVerb,

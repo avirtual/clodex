@@ -138,6 +138,8 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
   D.refuseEmptyRef(flags.tag, '--tag needs a tag');
   D.refuseEmptyRef(flags.image, '--image needs an image reference');
   D.refuseEmptyParamImage(flags.param);
+  D.refuseEmptySource(flags);
+  D.refuseEmptySetRepository(flags.set);
 
   // Context selection mirrors `web [ctx]`: a positional, else --ctx, else the
   // current one. Resolved against the FILE only — env/flag overrides describe a

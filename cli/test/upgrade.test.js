@@ -869,22 +869,6 @@ test('fargate --image: an untagged reference is still accepted', async () => {
   assert.strictEqual(r.code, EXIT.OK);
 });
 
-test('fargate --image: an empty reference is refused before aws or the node is asked', async () => {
-  for (const image of [['--image', ''], ['--image=']]) {
-    const calls = [];
-    let probes = 0;
-    const r = await cli(['upgrade', 'node', 'clodex-node', ...image], {
-      contextsFile: tmpCtxFile(FARGATE_CTX()),
-      execFn: async (cmd, args) => { calls.push([cmd, ...args]); return { stdout: '' }; },
-      probeVersion: async () => { probes += 1; return '5.285.0'; }, sleepFn: async () => {},
-    });
-    assert.ok(r.stderr.includes('--image needs an image reference — "" is empty'), r.stderr);
-    assert.strictEqual(r.code, EXIT.USAGE);
-    assert.deepStrictEqual(calls, []);
-    assert.strictEqual(probes, 0);
-  }
-});
-
 async function fargateParamRun(params, { running, after }) {
   const rec = {};
   const res = await cli(['upgrade', 'node', 'clodex-node', ...params.flatMap((p) => ['--param', p])], {
