@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- Tickets: `[agent:task add <role> done:report]` files one report-only ticket on a team that otherwise merges code: its task-folder artifacts are reviewed cold, and no suite or merge runs. `done:code` does the reverse on a report team.
+- Tickets: a report-only ticket on a role with its own work tree now gets its own tree, and its `done` is refused if the tree holds a commit or a changed file, instead of the seat working in the shared checkout.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
