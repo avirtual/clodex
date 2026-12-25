@@ -252,7 +252,7 @@ test('token-configured host: a valid token with a foreign Origin is refused at t
     assert.equal((await helloWelcome(bare, { workspaceId: 'default', token: 'secret' })).t, 'welcome');
     bare.close();
     const post = (origin) => new Promise((resolve, reject) => {
-      const headers = { Cookie: 'clodex_remote_token=secret' };
+      const headers = { Authorization: 'Bearer secret' };
       if (origin) headers.Origin = origin;
       const r = http.request({ host: '127.0.0.1', port, path: '/', method: 'POST', headers }, (res) => {
         let body = '';

@@ -18,7 +18,7 @@ blocks a release.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
-- Phone page: the browser cookie is now a random session id instead of the node's wire token, and its name includes the node's port. Another service on the same host name no longer receives the token, and two nodes on one host no longer sign each other out. A phone is asked for the token once after the upgrade.
+- Phone page: the browser cookie is now a random session id instead of the node's wire token, and its name includes the node's port. Another service on the same host name no longer receives the token, and two nodes on one host listening on different ports no longer sign each other out. A phone is asked for the token once after the upgrade, and that sign-in removes the old cookie from the browser.
 
 ## 5.285.0 — 2026-12-24
 

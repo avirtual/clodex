@@ -46,7 +46,7 @@ function bearerOf(req) {
 const PHONE_SESSIONS_FILE = 'phone-sessions.json';
 const PHONE_SESSIONS_MAX = 50;
 const PHONE_SESSION_COOKIE = 'clodex_remote_session_';
-const sha256Hex = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
+const sessionMac = (token, id) => crypto.createHmac('sha256', String(token)).update(String(id), 'utf8').digest('hex');
 
 function phoneSessionCookieOf(req, port) {
   const cookie = (req.headers && req.headers['cookie']) || '';
@@ -378,7 +378,8 @@ class RemoteServer {
     this._resizePending = new Map(); // name -> { cols, rows, timer }
     this._resizeLast = new Map();    // name -> 'colsxrows' last flushed
     this._gate = makeTokenGate(token);
-    this._phoneTokenHash = this._gate.configured ? sha256Hex(token) : null;
+    this._phoneMac = this._gate.configured ? (id) => sessionMac(token, id) : null;
+    this._phoneWarn = typeof warn === 'function' ? warn : () => {};
     this._suiteGate = makeTokenGate(suiteToken);
     this._suiteRunner = suiteRunner || null;
     this._suiteRunnerError = typeof suiteRunnerError === 'function' ? suiteRunnerError : () => null;
@@ -935,15 +936,22 @@ class RemoteServer {
     if (!q) return;
     const proto = String((req.headers && req.headers['x-forwarded-proto']) || '');
     const secure = /https/i.test(proto) ? '; Secure' : '';
-    const id = crypto.randomBytes(32).toString('hex');
-    this._phoneSessionAdd(sha256Hex(id));
-    res.setHeader('Set-Cookie', `${PHONE_SESSION_COOKIE}${this._port}=${id}; HttpOnly; SameSite=Strict; Path=/${secure}`);
+    const cookies = [];
+    if (!this._phoneSessionSignedIn(req)) {
+      const id = crypto.randomBytes(32).toString('hex');
+      this._phoneSessionAdd(this._phoneMac(id));
+      cookies.push(`${PHONE_SESSION_COOKIE}${this._port}=${id}; HttpOnly; SameSite=Strict; Path=/${secure}`);
+    }
+    if (/(?:^|;\s*)clodex_remote_token=/.test((req.headers && req.headers['cookie']) || '')) {
+      cookies.push(`clodex_remote_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict${secure}`);
+    }
+    if (cookies.length) res.setHeader('Set-Cookie', cookies);
   }
 
   _phoneSessionSignedIn(req) {
     const id = phoneSessionCookieOf(req, this._port);
     if (!id) return false;
-    return hashListHas(this._phoneSessionList(), sha256Hex(id));
+    return hashListHas(this._phoneSessionList(), this._phoneMac(id));
   }
 
   _phoneSessionList() {
@@ -957,21 +965,27 @@ class RemoteServer {
     if (stat) {
       let rec = null;
       try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
-      if (rec && rec.token === this._phoneTokenHash && Array.isArray(rec.sessions)) list = rec.sessions.filter((h) => typeof h === 'string');
+      if (rec && Array.isArray(rec.sessions)) list = rec.sessions.filter((h) => typeof h === 'string');
     }
     this._phoneSessions = { stamp, list };
     return list;
   }
 
-  _phoneSessionAdd(hash) {
-    const list = this._phoneSessionList().concat(hash).slice(-PHONE_SESSIONS_MAX);
+  _phoneSessionAdd(mac) {
+    const list = this._phoneSessionList().concat(mac).slice(-PHONE_SESSIONS_MAX);
     const file = this._phoneSessionsFile;
     if (!file) { this._phoneSessions = list; return; }
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify({ token: this._phoneTokenHash, sessions: list }), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-    this._phoneSessions = null;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify({ sessions: list }), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+      this._phoneSessions = null;
+    } catch (e) {
+      this._phoneSessionsFile = null;
+      this._phoneSessions = list;
+      this._phoneWarn(`phone sessions: cannot write ${file} (${(e && e.code) || e}); sessions are kept in memory until restart`);
+    }
   }
 
   _liveSessions() {
