@@ -156,10 +156,11 @@ test('the loop\'s run and a seat\'s own run start the runner on the same binary 
   fsReal.writeFileSync(pathReal.join(repo.dir, 'wt', 'scripts', 'run-tests.js'), PROBE);
   const loopProbe = pathReal.join(repo.dir, 'loop-probe.json');
   process.env.T3165_PROBE = loopProbe;
-  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
-  await f.m._runTicketLoop(f.team, 't1');
-  await new Promise((r) => setImmediate(r));
-  delete process.env.T3165_PROBE;
+  try {
+    f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+    await f.m._runTicketLoop(f.team, 't1');
+    await new Promise((r) => setImmediate(r));
+  } finally { delete process.env.T3165_PROBE; }
   assert.ok(fsReal.existsSync(loopProbe), 'ENTER: the loop\'s runner ran and wrote its probe');
   const loop = JSON.parse(fsReal.readFileSync(loopProbe, 'utf8'));
   assert.strictEqual(loop.asNode, '1', 'ENTER: the loop sets the flag to the literal the seat side is compared against');
@@ -180,7 +181,7 @@ test('the loop\'s run and a seat\'s own run start the runner on the same binary 
     assert.ok(fsReal.existsSync(seatProbe), `ENTER: the seat's runner ran and wrote its probe: ${r.stderr}`);
     const seat = JSON.parse(fsReal.readFileSync(seatProbe, 'utf8'));
     assert.deepStrictEqual([seat.execPath, seat.asNode], [loop.execPath, loop.asNode],
-      'the seat\'s run must start the runner exactly as the loop\'s does: the host binary passed as CLODEX_NODE, with ELECTRON_RUN_AS_NODE set to 1 by the bin, not whatever it inherited');
+      'the seat\'s run must start the runner exactly as the loop\'s does, ELECTRON_RUN_AS_NODE set to 1 by the bin, not the `true` it inherited; the execPath half is one binary on both sides here and is pinned by the shim case in test/clodex-run-tests-bin.test.js');
   } finally { fsReal.rmSync(seatRoot, { recursive: true, force: true }); }
 });
 

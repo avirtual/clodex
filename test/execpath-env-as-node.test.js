@@ -25,8 +25,14 @@ const calleeName = (c) => (c.type === 'Identifier' ? c.name : c.type === 'Member
 const isExecPath = (n) => n.type === 'MemberExpression' && !n.computed && n.object.name === 'process' && n.property.name === 'execPath';
 const keyName = (p) => p.key && (p.key.name || p.key.value);
 
-function inlineEnvsWithoutFlag(source) {
-  const ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'script', allowHashBang: true, allowReturnOutsideFunction: true, locations: true });
+function inlineEnvsWithoutFlag(source, file = '<inline>') {
+  const sourceType = file.endsWith('.mjs') ? 'module' : 'script';
+  let ast;
+  try {
+    ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType, allowHashBang: true, allowReturnOutsideFunction: true, locations: true });
+  } catch (e) {
+    throw new Error(`${file}: ${e.message}`);
+  }
   const hits = [];
   walk(ast, (n) => {
     if (n.type !== 'CallExpression' || !SPAWNERS.has(calleeName(n.callee))) return;
@@ -70,7 +76,7 @@ test('every test file that starts process.execPath with an env written in the ca
   for (const f of ['test/ticket-loop-verify-suite-runner.test.js', 'cli/test/load-smoke.test.js']) {
     assert.ok(files.some((p) => path.relative(ROOT, p) === f), `ENTER: the scan covered ${f}`);
   }
-  const offenders = files.flatMap((file) => inlineEnvsWithoutFlag(fs.readFileSync(file, 'utf8'))
+  const offenders = files.flatMap((file) => inlineEnvsWithoutFlag(fs.readFileSync(file, 'utf8'), path.relative(ROOT, file))
     .map((line) => `${path.relative(ROOT, file)}:${line}`));
   assert.deepStrictEqual(offenders, [], 'under the desktop host process.execPath is the Electron binary: an env that drops the flag starts an app that never exits — add ELECTRON_RUN_AS_NODE: \'1\' to that env literal');
 });

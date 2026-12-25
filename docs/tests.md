@@ -113,21 +113,27 @@ value it inherited. The wrapper's own `process.execPath` is never the runtime:
 under `/usr/bin/env node` it is PATH node.
 
 The wrapper spawns the runner `detached`, into its own process group, and ends
-that group on SIGTERM, SIGINT or SIGHUP (SIGKILL after 1.5 s) and at its own
-exit; both of its spawns are asynchronous because a `spawnSync` would hold the
-signal handlers until the child returned. The runner's supervisor
-(`superviseRun`) ends `node --test` and the file children on the same signals,
-re-raising the signal on itself afterwards so the runner reads a signalled
-child as before, and when its parent pid changes, polled every 500 ms
-(`SUPERVISE_PARENT_POLL_MS`): a SIGKILLed runner forwards nothing, and
-`node --test` under pid 1 keeps no time limit (five such parents, 7 to 22
-hours old, were counted on one host). A run waiting for the suite lock sits in
-`Atomics.wait` and cannot be signalled, so `createSuiteLock` reads `orphaned`
-at the top of every `step` (`acquireLock` passes `process.ppid !== <ppid at
-start>`) and the waiter leaves the queue and exits 1; without it the orphan
-takes the lock when its turn comes (`test/run-tests-process-groups.test.js`).
-A SIGKILL to the wrapper is the one case nothing forwards: a runner
-mid-`spawnSync` then finishes on its own 20-minute limit.
+that group on SIGTERM, SIGINT or SIGHUP (SIGKILL after `GROUP_KILL_GRACE_MS`,
+3 s in the outer wrapper and 1.5 s in a re-exec'd one, so the outer wait
+outlasts the inner escalation), when the child exits, and at its own exit;
+both of its spawns are asynchronous because a `spawnSync` would hold the
+signal handlers until the child returned. The handlers arm on the first
+`spawnGrouped`, never at load: `team-tickets.js` and `own-test-selection.js`
+require the file for its exports, and a load-time SIGTERM handler would exit
+the host before `terminate()` ran. A re-exec'd wrapper
+(`CLODEX_RUN_TESTS_REEXEC=1`) also polls its parent pid every
+`PARENT_POLL_MS` and ends its group when the outer wrapper is gone. The
+runner's supervisor (`superviseRun`) ends `node --test` and the file children
+on the same signals, re-raising the signal on itself afterwards so the runner
+reads a signalled child as before, when its parent pid changes, and when the
+wrapper named by `CLODEX_TEST_WRAPPER_PID` no longer answers `kill(pid, 0)`,
+polled every 500 ms (`SUPERVISE_PARENT_POLL_MS`): a SIGKILLed wrapper or
+runner forwards nothing, and `node --test` under pid 1 keeps no time limit
+(five such parents, 7 to 22 hours old, were counted on one host). For the same
+reason `createSuiteLock` reads `orphaned` at the top of every `step`
+(`acquireLock` passes `process.ppid !== <ppid at start>`) and a waiter whose
+wrapper is gone leaves the queue and exits 1; without it the orphan takes the
+lock when its turn comes (`test/run-tests-process-groups.test.js`).
 
 ## A slow test is timed on its own before it fails
 

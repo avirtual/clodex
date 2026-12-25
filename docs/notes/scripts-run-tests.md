@@ -38,7 +38,7 @@ A live pid is stale only on positive evidence: an `identity` file that differs f
 
 `CLODEX_TEST_LOCK_NOTE_FD` names an fd `scripts/clodex-run-tests.js` maps to its
 own stderr, so the queued line reaches the dispatcher's pipe while the wrapper
-is still blocked in `spawnSync`; the exec status ping carries the latest stderr
+is still waiting on the runner; the exec status ping carries the latest stderr
 line.
 
 ## sweeping
@@ -110,7 +110,7 @@ test/test-digest-lock.test.js, so a wedged run ends in this runner's own
 `TIMEOUT after <m>m in <file>` line rather than be killed from outside with no
 file named. The file is from node's SIGTERM `# Interrupted while running:` tap
 line, or the given one for a one-file run killed before node wrote it.
-`CLODEX_TEST_RUN_TIMEOUT_MS` overrides it for the runner's own tests. `superviseRun` enforces it because `spawnSync` sends one signal and cannot escalate, and a `node --test` parent that lost part of a child's output can spin without running its SIGTERM handler. The test tree stays in the runner's process group (walked through `ps`, not detached), so an outer `kill(-pgid)` still takes it.
+`CLODEX_TEST_RUN_TIMEOUT_MS` overrides it for the runner's own tests. `superviseRun` enforces it because `spawnSync` sends one signal and cannot escalate, and a `node --test` parent that lost part of a child's output can spin without running its SIGTERM handler. The test tree stays in the runner's process group (walked through `ps`, not detached), so the wrapper's `kill(-pgid)` takes it; a SIGKILLed wrapper is caught by the supervisor's `CLODEX_TEST_WRAPPER_PID` poll.
 
 ## fileTimesReporter
 
