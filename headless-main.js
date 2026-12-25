@@ -14,10 +14,10 @@ const launchNonce = takeLaunchNonce(process.env);
 // another Clodex holds or whose ownership cannot be established, or ownership lost) · 2 = unknown option, or options that exclude each other · 3 = --stop ran out of its wait · 64 = restart requested — a supervisor does the
 // relaunch; see docs/notes/headless-restart.md for who may ask for one.
 //
-// node-pty ABI caveat: the dev checkout's node-pty is built against Electron's
-// ABI, so `node headless-main.js` in THIS tree fails to load it. Run it on a
-// scratch clone with `npm rebuild` (Node ABI) or on a spoke — never rebuild
-// node_modules in the working checkout (it breaks `npm start`).
+// node-pty is built on N-API, so the dev checkout's electron-rebuilt binary also loads under
+// plain Node (measured on macOS arm64, Node 25.8.1, Electron 43.0.0; Linux and other versions
+// not measured). Run `npm rebuild` on a scratch clone only, never rebuild node_modules in a
+// tree the desktop app uses.
 
 const os = require('os');
 const path = require('path');
