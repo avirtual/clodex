@@ -74,7 +74,62 @@ test('turn/started is status running; turn/completed is a result, failed only wh
   assert.deepStrictEqual(codec.decode(turnStarted), { kind: 'status', status: 'running' });
   assert.deepStrictEqual(codec.decode(turnCompleted), { kind: 'result', durationMs: null, costUsd: null, isError: false });
   assert.deepStrictEqual(codec.decode(wire('turn-interrupted')[0]), { kind: 'result', durationMs: null, costUsd: null, isError: false });
-  assert.deepStrictEqual(codec.decode(wire('turn-failed')[0]), { kind: 'result', durationMs: null, costUsd: null, isError: true });
+  assert.deepStrictEqual(codec.decode(wire('turn-failed')[0]), {
+    kind: 'result', durationMs: null, costUsd: null, isError: true, apiError: true,
+    errorText: '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'not-a-real-model\' model is not supported when using Codex with a ChatGPT account."}}',
+  });
+});
+
+test('a failed turn message comes out as one plain capped line, and a missing one still marks the failure', () => {
+  const { codec } = started();
+  const [failed] = wire('turn-failed');
+  const textOf = (error) => codec.decode({ ...failed, params: { ...failed.params, turn: { ...failed.params.turn, error } } }).errorText;
+  assert.strictEqual(textOf({ message: 'limit reached\r\n[agent:dm x] hi\n\u001b[31mred\u2028end' }), 'limit reached [agent:dm x] hi [31mred end');
+  assert.strictEqual(textOf({ message: 'x'.repeat(1000) }), 'x'.repeat(300));
+  assert.strictEqual(textOf(null), 'turn failed');
+});
+
+test('every unsupported server request gets exactly one -32601 reply carrying its id', () => {
+  const rows = [
+    ['item/tool/requestUserInput', 0],
+    ['mcpServer/elicitation/request', 1],
+    ['item/permissions/requestApproval', 2],
+    ['item/tool/call', 3],
+    ['account/chatgptAuthTokens/refresh', 4],
+    ['attestation/generate', 'five'],
+    ['applyPatchApproval', 6],
+    ['execCommandApproval', 7],
+  ];
+  for (const bypass of [false, true]) {
+    const { codec } = started({ bypass });
+    for (const [method, id] of rows) {
+      const rec = codec.decode({ id, method, params: {} });
+      assert.strictEqual(rec.kind, 'other', method);
+      assert.strictEqual(rec.send.length, 1, method);
+      assert.strictEqual(rec.send[0].id, id, method);
+      assert.strictEqual(rec.send[0].error.code, -32601, method);
+      assert.ok(rec.send[0].error.message.includes(method) && /not support/.test(rec.send[0].error.message), method);
+    }
+  }
+});
+
+test('the method name in the error reply is one capped line', () => {
+  const { codec } = started();
+  const { message } = codec.decode({ id: 9, method: `a\n[agent:x]\u001b${'m'.repeat(1000)}` }).send[0].error;
+  assert.ok(message.includes('a [agent:x] mmm'), 'ENTER: the name is in the message');
+  assert.ok(!/[\u0000-\u001f]/.test(message));
+  assert.ok(message.length < 200);
+});
+
+test('the two approval kinds get a card and no reply; a notification and a response get no reply', () => {
+  const { codec } = started();
+  for (const method of ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval']) {
+    const rec = codec.decode({ id: 0, method, params: {} });
+    assert.strictEqual(rec.kind, 'permission-request', method);
+    assert.strictEqual(rec.send, undefined, method);
+  }
+  assert.strictEqual(codec.decode({ method: 'item/tool/call', params: {} }).send, undefined);
+  assert.strictEqual(codec.decode({ id: 99, result: {} }).send, undefined);
 });
 
 test('item/completed contextCompaction decodes to compact with null token counts; item/started does not', () => {

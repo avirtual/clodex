@@ -14,6 +14,8 @@ blocks a release.
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
 - Release: the pty leak probe now counts terminal handles on Linux too, and reports that it cannot see, instead of `ok`, when a terminal it holds open is missing from the count. Before, it looked for a handle name only macOS uses, so on Linux it always printed `ok`.
+- Codex stream seats: a server request the app does not support now gets an error reply at once. Before, it got no answer and the turn waited until someone interrupted it.
+- Codex and Muse stream seats: a failed turn (an unknown model, a usage limit) now shows its reason as a failed turn. Before, the seat went idle as if the turn had finished.
 
 ## 5.286.0 — 2026-12-25
 

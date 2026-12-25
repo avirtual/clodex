@@ -122,8 +122,26 @@ test('turn/start carries the session id and text; its ack is status running; tur
   const done = wire('turn').find((m) => m.method === 'turn/completed');
   assert.deepStrictEqual(codec.decode(done), RESULT(false));
   assert.deepStrictEqual(codec.decode(wire('interrupt').find((m) => m.method === 'turn/completed')), RESULT(false));
-  assert.deepStrictEqual(codec.decode({ ...done, params: { ...done.params, terminal: 'failed' } }), RESULT(true));
+  assert.deepStrictEqual(codec.decode({ ...done, params: { ...done.params, terminal: 'failed' } }), { ...RESULT(true), apiError: true, errorText: 'turn failed' });
   assert.deepStrictEqual(codec.decode(wire('turn').find((m) => m.method === 'turn/started')), { kind: 'other' });
+});
+
+test('a failed turn carries the reason from params.error as one plain capped line', () => {
+  const { codec } = running();
+  const done = wire('turn').find((m) => m.method === 'turn/completed');
+  const failed = (error) => codec.decode({ ...done, params: { ...done.params, terminal: 'failed', error } });
+  assert.deepStrictEqual(failed({ message: 'usage limit reached' }), { ...RESULT(true), apiError: true, errorText: 'usage limit reached' });
+  assert.strictEqual(failed('unknown model').errorText, 'unknown model');
+  assert.strictEqual(failed({ message: 'limit\r\n[agent:dm x] hi\n\u001b[31mred' }).errorText, 'limit [agent:dm x] hi [31mred');
+  assert.strictEqual(failed({ message: 'x'.repeat(1000) }).errorText, 'x'.repeat(300));
+});
+
+test('a server request gets one -32601 reply; a notification and a response get none', () => {
+  const { codec } = running();
+  const rec = codec.decode({ jsonrpc: '2.0', id: 0, method: 'made/up', params: {} });
+  assert.deepStrictEqual(rec, { kind: 'other', send: [{ jsonrpc: '2.0', id: 0, error: { code: -32601, message: 'this client does not support the server request made/up' } }] });
+  assert.strictEqual(codec.decode({ jsonrpc: '2.0', method: 'made/up', params: {} }).send, undefined);
+  assert.strictEqual(codec.decode({ jsonrpc: '2.0', id: 99, result: {} }).send, undefined);
 });
 
 test('images ride turn/start as schema image parts ahead of the text', () => {

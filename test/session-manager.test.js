@@ -24923,6 +24923,20 @@ test('t1208: seatCommands on a codex seat offers the three controls, and seatCon
   assert.deepStrictEqual(h.m.seatControl('scx1', 'compact'), { ok: false, error: 'a compact is already in flight' });
 });
 
+test('t3190: the captured codex failed turn marks the seat turn failed with its reason', async (t) => {
+  const { h, start, clearTimers } = mkRealCodexSeat();
+  t.after(() => h.stopAll());
+  await h.create('cxf1', null, 'stream', 'codex');
+  const s = h.m.sessions.get('cxf1');
+  t.after(() => clearTimers(s));
+  start('cxf1');
+  const [failed] = require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures', 'stream-codex', 'turn-failed.jsonl'), 'utf8')
+    .split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.d === 'in').map((l) => l.m);
+  s.streamBusy = true;
+  h.line('cxf1', failed);
+  assert.match(s.turnFailed.text, /'not-a-real-model' model is not supported/);
+});
+
 test('t1208: seatCommands and seatControl refuse a seat that is not a live stream seat', async (t) => {
   const h = mkStreamSeatManager();
   t.after(() => h.stopAll());

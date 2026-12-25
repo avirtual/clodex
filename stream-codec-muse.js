@@ -7,6 +7,8 @@ const TURN_ERRORS = new Set(['session/start', 'turn/start', 'session/compact']);
 const SESSION_REQUESTS = new Set(['session/start', 'session/resume']);
 const CONTEXT_TEXTS = new Set(['/compact', '/clear']);
 const APPROVAL_ALREADY_RESOLVED = -32051;
+const ERROR_TEXT_MAX = 300;
+const METHOD_NAME_MAX = 100;
 
 function uuidv7(now = Date.now(), bytes = crypto.randomBytes(16)) {
   const b = Buffer.from(bytes);
@@ -49,6 +51,20 @@ function choicesOf(params) {
 function requirementKey(requirementId) {
   if (requirementId && typeof requirementId === 'object' && requirementId.sourceIndex !== undefined) return String(requirementId.sourceIndex);
   return JSON.stringify(requirementId === undefined ? null : requirementId);
+}
+
+function oneLine(raw, max) {
+  return String(raw).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function unsupportedReply(obj) {
+  return { jsonrpc: '2.0', id: obj.id, error: { code: -32601, message: `this client does not support the server request ${oneLine(obj.method, METHOD_NAME_MAX)}` } };
+}
+
+function failureOf(error) {
+  const raw = typeof error === 'string' ? error : error && error.message;
+  const message = typeof raw === 'string' ? raw : '';
+  return { errorText: oneLine(message, ERROR_TEXT_MAX) || 'turn failed', apiError: true };
 }
 
 function transcriptPathOf(session, home) {
@@ -156,7 +172,8 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
       case 'turn/completed':
         if (!sessionId) return { kind: 'other' };
         if (!params.turnId || params.turnId === turnId) turnId = null;
-        return { kind: 'result', durationMs: null, costUsd: null, isError: params.terminal === 'failed' };
+        const failure = params.terminal === 'failed' ? failureOf(params.error) : null;
+        return { kind: 'result', durationMs: null, costUsd: null, isError: params.terminal === 'failed', ...failure };
       case 'item/completed': {
         const item = params.item || {};
         if (item.kind !== 'compaction' || !sessionId) return { kind: 'other' };
@@ -234,7 +251,7 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
   const decode = (obj) => {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { kind: 'other' };
     const hasId = obj.id !== undefined && obj.id !== null;
-    if (hasId && typeof obj.method === 'string') return { kind: 'other' };
+    if (hasId && typeof obj.method === 'string') return { kind: 'other', send: [unsupportedReply(obj)] };
     if (hasId) return dropApprovals(onResponse(obj));
     if (typeof obj.method === 'string') return dropApprovals(onNotification(obj));
     return { kind: 'other' };
