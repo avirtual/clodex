@@ -36,7 +36,7 @@ function fitCases(now) {
     ...at.map(({ tag, ts }, i) => ({ id: `smoke-prompt-${tag}`, kind: 'prompt', ts, turn: i + 3, source: 'typed', text: `smoke-prompt-${tag} ${LONG_TEXT}` })),
   ];
   const cards = at.map(({ tag, ts }, i) => {
-    const text = `[agent:dm clodex-release-lead-with-a-long-name] smoke-card-${tag} the branch is green and waits for your word on the merge`;
+    const text = `[agent:task done t3216] smoke-card-${tag} the branch is green on the full suite and waits for your word on the merge\n[agent:end]`;
     return { id: `smoke-card-${tag}`, kind: 'assistant', ts, turn: i + 1, text, segments: segmentsOf(text) };
   });
   const activity = at.map(({ tag, ts }) => ({
