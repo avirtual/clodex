@@ -7,7 +7,7 @@ const path = require('node:path');
 const { until } = require('./lib/poll');
 const { killPid } = require('./lib/kill-pid');
 const { REPO, ELECTRON_SKIP, hostRoots, launchHeadless, launchElectronChild } = require('./helpers/host-launch');
-const { takeHostFolders, LOCK_FILES, HOST_LOCK_FILE_NAMES, UNKNOWN_ADVICE } = require('../host-folder-lock');
+const { takeHostFolders, LOCK_FILES, UNKNOWN_ADVICE } = require('../host-folder-lock');
 
 const CHILD = path.join(__dirname, 'helpers', 'desktop-lock-child.js');
 const { version: VERSION } = require('../package.json');
