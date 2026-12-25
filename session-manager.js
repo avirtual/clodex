@@ -995,7 +995,7 @@ function createSessionManager(deps) {
     startTimeOf: streamSeatLib.kernelStartTime,
   };
   const execProc = deps.execProc || {
-    kill: killExecGroup,
+    kill: (pid, sig) => (Number.isInteger(pid) && pid > 1 ? streamSeatLib.groupKill(pid, sig) : false),
     isAlive: streamSeatLib.isAlive,
     startTimeOf: streamSeatLib.kernelStartTime,
   };
@@ -6148,6 +6148,7 @@ function createSessionManager(deps) {
 
     async killAll() {
       setAppQuitting(true);
+      this._endExecRunsOnQuit();
       for (const s of this.sessions.values()) {
         s._shuttingDown = true;
       }
@@ -6158,7 +6159,6 @@ function createSessionManager(deps) {
         if (s.pty && Number.isInteger(s.pty.pid)) reapFromSnapshot({ rows, ptyPid: s.pty.pid, name, log, killPid });
         try { s.pty.kill(); } catch {}
       }
-      this._endExecRunsOnQuit();
       this.killVoiceEngine();
     }
 
