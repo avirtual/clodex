@@ -53,6 +53,44 @@ and a payload field would let the seat choose its own wake policy.
 The command runs in its own process group (`detached: true`), so a signal it sends to its own group never
 reaches the host, and the timeout SIGKILLs that whole group — every process the command started that stayed in it.
 
+`runsSeatCode` (boolean) declares that the def runs code the seat supplies. The app
+starts every exec child outside the seat's credential sandbox (sessions.md
+`protectCredentials`), so without the declaration a sandboxed seat could read a
+denied file through `clodex-monitor`'s `command` or a test the seat wrote. For a
+declaring def called by a seat whose record carries `protectCredentials`, the
+dispatcher builds the seat's `buildCredentialSandbox` result once more
+(`_execSeatWrap`) and, on macOS where that result has a `sandbox` block, hands the
+child `CLODEX_SEAT_WRAP`: a JSON `{argv, env}` where `argv` is a
+`/usr/bin/sandbox-exec -p <profile>` prefix denying the sandbox's `denyRead` and
+`denyWrite` paths (each at its given and real spelling, a glob as a regex) and
+`env` names the variables the sandbox unsets plus `CLODEX_CLIENT_TOKEN` and
+`CLODEX_AGENT_CRED`, whose values are the contents of files the seat is denied
+(`exec-seat-wrap.js`, `EXEC_SECRET_ENV`). The child, not
+the dispatcher, applies it, because the launcher itself must still write under
+`<data>/monitors` and read the watcher's `.cred`, both denied to the seat: the
+monitor wraps its `/bin/sh -c command`, `clodex-run-tests` wraps the measured
+tree's runner and its re-exec of the tree's `scripts/clodex-run-tests.js`, and each
+strips `CLODEX_SEAT_WRAP` and the named variables from that child's env. The
+variable is consumed, never passed on, because macOS refuses a `sandbox-exec`
+inside another whose profile has any deny rule (`sandbox_apply: Operation not
+permitted`): a wrapped runner cannot start a second wrapper, so a test that
+starts one itself fails under a sandboxed seat's `clodex-run-tests` and under its
+own sandboxed shell alike. No wrapper is built off macOS (a Linux seat's CLI
+sandbox uses bubblewrap; nothing equivalent is handed down) or inside a box,
+where `buildCredentialSandbox` writes no `sandbox` block. Only file and env
+rules are handed down: the wrapped code keeps the open network and unix sockets
+the exec child has (the seat's own shell allows only its intent socket), and
+`/bin/ps` cannot be executed under any deny-bearing `sandbox-exec` profile
+(measured; `pgrep`, `lsof`, `sample` and `launchctl` run). A `clodex-run-tests`
+call routed to the team's test runner executes the seat's tree on the runner
+with no wrapper; the box is that run's perimeter. The declaration is read from
+the def the dispatcher resolves: an operator-edited library copy (`seedRoot`
+never overwrites one) or a team's `teams/<team>/exec/<cmd>.json` shadow must
+carry `runsSeatCode: true` itself or the command runs unwrapped. The stock
+`clodex-monitor` and `clodex-run-tests` declare it; the deploy and ctl defs do
+not, since they run with the operator's credentials by design, and a def without
+the declaration is spawned with the argv and env it had before.
+
 That makes exec an excellent **control plane** and a useless **data plane** —
 which is the exact split most "tools" want. The trick, for any tool that
 produces ongoing output, is to run the real work in a **detached worker** and
@@ -139,6 +177,10 @@ one file). Registry: `~/.clodex/library/exec/clodex-monitor.json`.
   sweeps any accumulated passive ticks along with it. If the agent is gone
   (6 straight delivery failures) the watcher kills the target and exits rather
   than orphaning itself.
+- **The monitor ends with its seat**: the watcher polls for the seat folder
+  (`~/.clodex/sessions/<agent>/`, every 2s) and, once it is gone, ends the
+  command's process group and exits without a DM. A quiet command needs this,
+  since delivery failures are only counted when there is something to deliver.
 - **Firehose auto-stop** (built-in parity): more than 30 notifications in a
   rolling minute kills the monitor with a waking "too noisy — restart with a
   tighter filter" event.
@@ -176,7 +218,7 @@ Teams control plane. `scripts/clodex-team.js`, registry
   under `~/.clodex/teams/` — zero clodex droppings in project repos.
 - `retire` (command → silent success): delivers a `team-retire` envelope to
   the TARGET's own socket. The core (`_handleTeamRetire`) authorizes —
-  requester running, same team root, no self-retire — then disposes of the
+  requester running, same team, no self-retire — then disposes of the
   seat from two facts: a seat whose persistence record carries
   `ephemeral: true` (stamped at spawn by the path that knew — the ticket seat
   and the review reservation), **or whose name matches no manifest role at
@@ -385,6 +427,7 @@ overwrites the edited file.
 | attach, port-forward, web, exec, input | operator-only | not tier verbs |
 | logs --follow | operator-only | `logs` is not a tier verb |
 | `--import` | operator-only | operator-only on this tier |
+| `--filename`, `-f` on `patch`, `--token-file` (they read a file from this machine) | operator-only | not accepted |
 | `--ctx --url --token --ssh --remote-port --tunnel` | refused: they would re-target the context | refused, with `--ssm --host --src --repo --claude-token-file --env-file --ssh-opt --profile --region --target --token-file` |
 | deploy, undeploy, upgrade | operator-only | the tier's purpose |
 
@@ -446,10 +489,12 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
 
 ## Known v1 limitations / growth path
 
-- **Invoker identity is self-supplied for monitor and team.** Those tools take
-  the agent's own `agent` name, so the wrong-name footgun stays open there. The
-  runner now passes the invoking seat as `CLODEX_SEAT` to every argv exec child;
-  `clodex-ctl-admin` reads it and takes no `agent` field.
+- **Invoker identity is self-supplied for the team tool's read actions.** Those tools take
+  the agent's own `agent` name. The runner passes the invoking seat as
+  `CLODEX_SEAT` to every argv exec child: `clodex-monitor` and
+  `clodex-team`'s `retire` refuse an `agent` that differs from it, the team
+  tool's other actions take the name as given, and `clodex-ctl-admin` takes no
+  `agent` field.
 - **Delivery is best-effort and ungated.** Waking DMs land via `_deliverMessage`
   directly (the socket path), so monitor events aren't subject to the cost/hold
   DM gate. Fine for status pings; revisit if a tool needs to respect quiet.
@@ -601,6 +646,6 @@ reply and returns it inline too, like term and ctl.
 enabled. It maps to `[agent:context status]` (`CONTEXT_STATUS_TOOL`, intent-registry.js) and
 answers in the same call with `contextStatusOf` (ctx-reminder.js) over the seat's last ctx
 record: `used_tokens`, `window` (the corrected window), `window_source` (`cli`, `table`,
-`default`), `used_percentage` of `window`, `model`, `measured_at`, `age_s`, and `stale: true`
+`unknown`; `window` and `used_percentage` are null when unknown), `used_percentage` of `window`, `model`, `measured_at`, `age_s`, and `stale: true`
 past 10 minutes; `{"known": false, "reason", "stale": true}` with no record. Any caller,
 main or subagent: the tool is `anyCaller`, so the socket skips the identity stamp.

@@ -76,6 +76,19 @@ test('cut short: a file that exits the process after its tests is red even when 
   assert.deepStrictEqual(files.map((f) => f.tests).reduce((a, b) => a + b), r.totals[2], 'the times record adds up to TOTALS');
 });
 
+for (const [file, body] of [
+  ['exits.test.mjs', `import { test, after } from 'node:test';\n${EXIT_LINE}test('one', () => {});\n`],
+  ['exits.test.cjs', `const { test, after } = require('node:test');\n${EXIT_LINE}test('one', () => {});\n`],
+]) {
+  test(`cut short: a ${path.extname(file)} test file that exits early is reported cut short like a .js one`, () => {
+    const r = run({ [file]: body, 'normal.test.js': NORMAL });
+    assert.strictEqual(r.code, 1);
+    assert.deepStrictEqual(named(r.out), [file]);
+    assert.match(r.out, new RegExp(`^✖ ${file.replace(/\./g, '\\.')} \\(\\d+ms\\)$`, 'm'));
+    assert.deepStrictEqual(r.totals, [3, 1, 4]);
+  });
+}
+
 test('cut short: files that end on their own stay green, a filtered-out one and a helper without tests included', () => {
   const files = { 'normal.test.js': NORMAL, 'other.test.js': "require('node:test').test('other', () => {});\n", 'test-helper.js': '' };
   const full = run(files);

@@ -3,7 +3,7 @@
 // Electron, no main.js module state — so every JSON store can route its
 // durability through one audited choke point and be unit-tested against a
 // temp dir.
-// Seam: plain named functions taking explicit paths (no injected deps).
+// Seam: plain named functions taking explicit paths.
 // Gotcha: atomicWriteFileSync fsyncs BOTH the temp file and the parent dir —
 // the rename only becomes durable once the directory entry is flushed.
 
@@ -69,4 +69,20 @@ function readJsonSafe(p) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
 }
 
-module.exports = { ensureDir, atomicWriteFileSync, writeAllSync, readJsonSafe };
+function lineBreakOwed(file, io = fs) {
+  let fd;
+  try {
+    fd = io.openSync(file, 'r');
+    const { size } = io.fstatSync(fd);
+    if (!size) return '';
+    const last = Buffer.alloc(1);
+    io.readSync(fd, last, 0, 1, size - 1);
+    return last[0] === 0x0a ? '' : '\n';
+  } catch {
+    return '';
+  } finally {
+    if (fd !== undefined) { try { io.closeSync(fd); } catch {} }
+  }
+}
+
+module.exports = { ensureDir, atomicWriteFileSync, writeAllSync, readJsonSafe, lineBreakOwed };

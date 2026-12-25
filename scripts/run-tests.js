@@ -37,6 +37,8 @@ const SUPERVISE = '--supervise-run';
 const KILL_GRACE_MS = 5000;
 const SUPERVISE_BACKSTOP_MS = 10000;
 const SUPERVISE_POLL_MS = 100;
+const TEST_EXTS = ['js', 'mjs', 'cjs'];
+const TEST_FILE_RE = new RegExp(`\\.test\\.(?:${TEST_EXTS.join('|')})$`);
 
 function parseStatStartTime(line) {
   const s = String(line || '');
@@ -348,12 +350,15 @@ function countEvent(rows, type, data, cwd) {
   if (!data || !data.file) return;
   const isProcess = data.nesting === 0 && typeof data.name === 'string' && path.resolve(cwd, data.name) === data.file;
   if (type === 'test:dequeue' && isProcess && !rows.has(data.file)) {
-    rows.set(data.file, { ms: null, summary: null, bodies: emptyCounts(), process: emptyCounts() });
+    rows.set(data.file, { ms: null, summary: null, bodies: emptyCounts(), process: emptyCounts(), skipped: [] });
   }
   const row = rows.get(data.file);
   if (!row) return;
   if (type === 'test:complete' && isProcess) row.ms = data.details.duration_ms;
-  if (type === 'test:pass' || type === 'test:fail') countPoint(isProcess ? row.process : row.bodies, type, data);
+  if (type === 'test:pass' || type === 'test:fail') {
+    countPoint(isProcess ? row.process : row.bodies, type, data);
+    if (data.skip !== undefined && !isProcess) row.skipped.push({ name: data.name, reason: typeof data.skip === 'string' ? data.skip : '' });
+  }
   if (type === 'test:summary') {
     const c = data.counts;
     row.summary = { pass: c.passed, fail: c.failed + c.cancelled, tests: c.tests };
@@ -368,7 +373,7 @@ async function* fileTimesReporter(source) {
   }
   yield JSON.stringify([...rows].map(([file, r]) => {
     const inside = r.summary || r.bodies;
-    const cutShort = file.endsWith('.test.js') && r.summary === null && r.process.fail === 0;
+    const cutShort = TEST_FILE_RE.test(file) && r.summary === null && r.process.fail === 0;
     return {
       file: path.relative(cwd, file).split(path.sep).join('/'),
       ms: r.ms === null ? null : Math.round(r.ms),
@@ -376,6 +381,7 @@ async function* fileTimesReporter(source) {
       fail: inside.fail + r.process.fail + (cutShort ? 1 : 0),
       tests: inside.tests + r.process.tests + (cutShort ? 1 : 0),
       cutShort: cutShort ? r.bodies.tests : null,
+      skipped: r.skipped,
     };
   }));
 }
@@ -397,7 +403,10 @@ function recordTimes(entries, allow, scope, wallMs) {
   try {
     const slow = slowListedFiles(entries, allow, ROOT);
     const files = fileRows
-      .map(({ cutShort, ...r }) => ({ ...r, slowListed: slow.has(r.file) }))
+      .map(({ cutShort, skipped, ...r }) => {
+        const extra = unlisted.filter((s) => s.file === r.file).length;
+        return { ...r, fail: r.fail + extra, tests: r.tests + extra, slowListed: slow.has(r.file) };
+      })
       .sort((a, b) => (b.ms || 0) - (a.ms || 0) || (a.file < b.file ? -1 : 1));
     const head = gitAt(['rev-parse', 'HEAD']);
     const doc = {
@@ -435,7 +444,7 @@ if (showTimes) {
 }
 
 function suiteFiles(root) {
-  const exts = process.features.typescript ? 'js,mjs,cjs,ts,mts,cts' : 'js,mjs,cjs';
+  const exts = (process.features.typescript ? [...TEST_EXTS, 'ts', 'mts', 'cts'] : TEST_EXTS).join(',');
   return fs.globSync(`**/{test,test/**/*,test-*,*[._-]test}.{${exts}}`, { cwd: root, exclude: (name) => name === 'node_modules' })
     .map((f) => f.split(path.sep).join('/'))
     .sort();
@@ -772,6 +781,13 @@ function releaseLock() {
 // suite deadlock against itself.
 const sweeping = !passthrough.some((a) => !a.startsWith('-'));
 const whole = sweeping && !shard;
+const FILTER_FLAGS = ['--test-name-pattern', '--test-skip-pattern', '--test-only'];
+// Both spellings: node accepts `--flag=value` and `--flag value`, and produces
+// the same invisible-miss from either, so matching only the `=` form would close
+// half the door.
+const filters = passthrough.filter(
+  (a) => FILTER_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)),
+);
 let ledgerKilled = null;
 const ledgerQueuedAt = Date.now();
 if (sweeping || process.env.CLODEX_TEST_LOCK === '1') { acquireLock(); lockHeld = true; }
@@ -1013,8 +1029,29 @@ try {
   die(`the per-file results are unreadable (${e.message}) — cannot tell whether a file was cut short`);
 }
 const cutShort = fileRows.filter((r) => r.cutShort !== null);
-const tests = received + cutShort.length;
-const fail = failed + (counter('cancelled') || 0) + cutShort.length;
+
+const SKIP_FILE = path.join(ROOT, 'test', 'skipped-tests.json');
+let allowedSkips = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(SKIP_FILE, 'utf8'));
+  const titled = (e) => [e.name, e.prefix].filter((v) => v !== undefined);
+  if (!Array.isArray(raw) || raw.some((e) => !e || typeof e.file !== 'string'
+    || titled(e).length !== 1 || typeof titled(e)[0] !== 'string' || !titled(e)[0])) {
+    die('test/skipped-tests.json must be an array of { file, name or prefix, reason, when } entries');
+  }
+  allowedSkips = raw;
+} catch (e) {
+  if (e.code !== 'ENOENT') die(`test/skipped-tests.json is not valid JSON: ${e.message}`);
+}
+const covers = (e, s) => e.file === s.file && (e.prefix === undefined ? s.name === e.name : s.name.startsWith(e.prefix));
+const skipped = fileRows.flatMap((r) => (r.skipped || []).map((s) => ({ file: r.file, ...s })));
+const unlisted = sweeping && !filters.length ? skipped.filter((s) => !allowedSkips.some((e) => covers(e, s))) : [];
+const stalePrefixes = whole && !filters.length
+  ? allowedSkips.filter((e) => e.prefix !== undefined && !skipped.some((s) => covers(e, s)))
+  : [];
+
+const tests = received + cutShort.length + unlisted.length;
+const fail = failed + (counter('cancelled') || 0) + cutShort.length + unlisted.length;
 
 if (whole) recordRunMs(runMs);
 
@@ -1046,13 +1083,6 @@ if (whole) recordRunMs(runMs);
 // Ruling: exiting non-zero on a filtered run that executed nothing is correct
 // even when someone was deliberately narrowing a run. A green over a run that
 // never happened is what this whole wrapper exists to prevent.
-const FILTER_FLAGS = ['--test-name-pattern', '--test-skip-pattern', '--test-only'];
-// Both spellings: node accepts `--flag=value` and `--flag value`, and produces
-// the same invisible-miss from either, so matching only the `=` form would close
-// half the door.
-const filters = passthrough.filter(
-  (a) => FILTER_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)),
-);
 // `fail === 0` is not a softening: a run with failures already exits non-zero,
 // so it cannot be a false green, and blaming the filter there would misattribute
 // a real failure to a mistyped pattern.
@@ -1270,6 +1300,18 @@ for (const r of cutShort) {
   console.log(`✖ ${r.file} (${r.ms || 0}ms)`);
 }
 
+console.log(`SKIPPED: ${skipped.length}`);
+for (const s of skipped) console.log(`SKIP: ${s.file} ${s.name} — ${s.reason || '(no reason given)'}`);
+for (const s of unlisted) {
+  console.log(`UNLISTED SKIP: ${s.file} ${s.name}`);
+  console.log(`✖ ${s.file} ${s.name} (0ms)`);
+}
+for (const e of stalePrefixes) console.log(`STALE SKIP PREFIX: ${e.file} ${e.prefix}`);
+if (unlisted.length) {
+  console.log('UNLISTED SKIP — a full run allows only the skips listed in test/skipped-tests.json '
+    + '(file, name, reason, when); make the test run here or list it with the condition it waits on');
+}
+
 if (shard) console.log(`\nSHARD: ${shard.label}, ${shard.files.length} files`);
 console.log(`\nTOTALS: ${pass} pass, ${fail} fail, ${tests} tests`);
 ledgerTotals = { pass, fail, tests };
@@ -1300,5 +1342,5 @@ if (enforced.length || stale.length) {
 // Node already exits non-zero on an escape it could attribute to a file; it
 // does NOT when the file had a real failure to report instead. Either way the
 // escape is a failure, so it decides the exit code here too.
-if (escapes.length || cutShort.length) process.exit(run.status || 1);
+if (escapes.length || cutShort.length || unlisted.length) process.exit(run.status || 1);
 process.exit(run.status === null ? 1 : run.status);

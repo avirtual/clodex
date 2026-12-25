@@ -2036,3 +2036,54 @@ test('an accept answering MERGE FAILED records no merge while the loop\'s revert
   assert.doesNotMatch(msg, /recorded as merged/);
   assert.deepStrictEqual(mergedEvents(f), []);
 });
+
+const gitAt = (dir, args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
+
+const landedSeat = (t) => {
+  const f = mkFixture(t);
+  f.seat('lead');
+  const wt = f.worktreeSeat('team-hand-t1', 'landed', { ephemeral: true });
+  doneTicket(f, { assignee: 'team-hand-t1', branch: 'landed' });
+  return { f, wt };
+};
+
+test('t3141: an untracked file keeps the tree when status.showUntrackedFiles=no hides it', async (t) => {
+  const { f, wt } = landedSeat(t);
+  gitAt(f.repoDir, ['config', 'status.showUntrackedFiles', 'no']);
+  fsReal.writeFileSync(pathReal.join(wt, 'report.txt'), 'never added\n');
+  assert.strictEqual(gitAt(wt, ['status', '--porcelain']), '', 'ENTER: the setting hides the file');
+
+  const msg = await accept(f, 't1');
+
+  assert.strictEqual(exists(pathReal.join(wt, 'report.txt')), true, 'the untracked file survives');
+  assert.match(msg, /has uncommitted work/);
+  assert.ok(branches(f).includes('landed'));
+});
+
+test('t3141: a detached HEAD holding a commit on no branch keeps the tree and names the reason', async (t) => {
+  const { f, wt } = landedSeat(t);
+  gitAt(wt, ['checkout', '-q', '--detach']);
+  fsReal.writeFileSync(pathReal.join(wt, 'extra.txt'), 'extra\n');
+  gitAt(wt, ['add', 'extra.txt']);
+  gitAt(wt, ['commit', '-q', '-m', 'extra']);
+  const sha = gitAt(wt, ['rev-parse', 'HEAD']);
+  assert.strictEqual(gitAt(f.repoDir, ['for-each-ref', '--contains', sha]), '', 'ENTER: no ref holds it');
+
+  const msg = await accept(f, 't1');
+
+  assert.strictEqual(exists(pathReal.join(wt, 'extra.txt')), true, 'the tree is kept');
+  assert.match(msg, /ARCHIVED, not retired/);
+  assert.ok(msg.includes(`commit ${sha.slice(0, 8)}`), msg);
+  assert.match(msg, /is on no branch/);
+  assert.match(msg, /branch landed was KEPT \(the accept above is unfinished\)/);
+});
+
+test('t3141: a detached HEAD at a merged commit is still removed', async (t) => {
+  const { f, wt } = landedSeat(t);
+  gitAt(wt, ['checkout', '-q', '--detach']);
+
+  const msg = await accept(f, 't1');
+
+  assert.strictEqual(exists(wt), false, msg);
+  assert.match(msg, /retired and its worktree removed/);
+});

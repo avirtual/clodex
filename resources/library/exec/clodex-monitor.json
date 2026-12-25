@@ -4,6 +4,7 @@
   "timeoutMs": 15000,
   "maxBytes": 8192,
   "replyStderr": true,
+  "runsSeatCode": true,
   "schema": {
     "type": "object",
     "additionalProperties": false,

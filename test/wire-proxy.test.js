@@ -6,6 +6,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { WireProxy, lastUserPrompt } = require('../wire/proxy');
+const { createSessionManager } = require('../session-manager');
+const { fencedLines, parseIntent, looksLikeIntent } = require('../intent-scanner');
+const { bodyModeFor } = require('../intent-registry');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 // Synthetic Anthropic SSE turn: usage on message_start, an intent split
@@ -909,4 +912,77 @@ test('a relay agent is forwarded byte for byte and leaves no turn, hold or sessi
 
   proxy.unregisterAgent('assistant-1');
   assert.equal((await request(proxy.port, route, REQUEST_BODY)).status, 401);
+});
+
+function blockSse(blocks) {
+  const lines = [];
+  const ev = (type, data) => lines.push(`event: ${type}`, `data: ${JSON.stringify({ type, ...data })}`, '');
+  ev('message_start', { message: { id: 'msg_blocks', usage: { input_tokens: 1 } } });
+  blocks.forEach(([type, ...parts], index) => {
+    ev('content_block_start', { index, content_block: { type } });
+    for (const part of parts) {
+      const delta = type === 'text' ? { type: 'text_delta', text: part }
+        : type === 'thinking' ? { type: 'thinking_delta', thinking: part }
+          : { type: 'input_json_delta', partial_json: part };
+      ev('content_block_delta', { index, delta });
+    }
+    ev('content_block_stop', { index });
+  });
+  ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } });
+  ev('message_stop', {});
+  return `${lines.join('\n')}\n`;
+}
+
+async function turnTextOf(t, blocks) {
+  const sse = blockSse(blocks);
+  const up = await startFakeUpstream(sse);
+  t.after(() => up.server.close());
+  const proxy = new WireProxy({ upstreams: { anthropic: `http://127.0.0.1:${up.port}` } });
+  await proxy.listen();
+  t.after(() => proxy.close());
+  const events = collect(proxy, ['turn.completed', 'stream-end']);
+  const res = await request(proxy.port, '/agent/tester/v1/messages', REQUEST_BODY);
+  assert.ok(await whenEvent(events, 'stream-end'), 'stream finished');
+  return { text: events['turn.completed'][0].text, sent: Buffer.from(sse, 'utf8'), got: res.body };
+}
+
+function intentsOf(text) {
+  const SessionManager = createSessionManager({
+    fencedLines, parseIntent, looksLikeIntent, bodyModeFor, execBodyCap: 65536,
+  });
+  return SessionManager.prototype._extractIntents.call({}, text)
+    .map(({ type, target, body }) => ({ type, target, body }));
+}
+
+test('turn text: an intent opening the second text block is dispatched once, and the client bytes are the upstream bytes', async (t) => {
+  const { text, sent, got } = await turnTextOf(t, [['text', 'Sending it now.'], ['text', '[agent:dm bob] hello']]);
+  assert.equal(text, 'Sending it now.\n[agent:dm bob] hello');
+  assert.deepEqual(intentsOf(text), [{ type: 'dm', target: 'bob', body: 'hello' }]);
+  assert.ok(got.equals(sent));
+});
+
+test('turn text: tool_use and thinking blocks are a boundary and their content stays out of the scan', async (t) => {
+  for (const between of [['tool_use', '{"command":"ls"}'], ['thinking', '[agent:dm eve] no']]) {
+    const { text } = await turnTextOf(t, [['text', 'Looking.'], between, ['text', '[agent:dm bob] hello']]);
+    assert.equal(text, 'Looking.\n[agent:dm bob] hello', between[0]);
+  }
+});
+
+test('turn text: the line break is per block, never per delta, and none is added where the text already ends with one', async (t) => {
+  const split = await turnTextOf(t, [['text', 'One.'], ['text', '[agent:d', 'm bob] hel', 'lo']]);
+  assert.equal(split.text, 'One.\n[agent:dm bob] hello');
+  const ended = await turnTextOf(t, [['text', 'One.\n'], ['text', 'Two.']]);
+  assert.equal(ended.text, 'One.\nTwo.');
+  const leading = await turnTextOf(t, [['thinking', 'hm'], ['text', 'Two.']]);
+  assert.equal(leading.text, 'Two.');
+});
+
+test('turn text: a dm body closed in a later block spans the boundary', async (t) => {
+  const { text } = await turnTextOf(t, [['text', '[agent:dm bob] one'], ['text', 'two\n[agent:end]']]);
+  assert.deepEqual(intentsOf(text), [{ type: 'dm', target: 'bob', body: 'one\ntwo' }]);
+});
+
+test('turn text: a dm body never closed keeps only its first line, so the next block is not glued into it', async (t) => {
+  const { text } = await turnTextOf(t, [['text', '[agent:dm bob] one'], ['text', 'two']]);
+  assert.deepEqual(intentsOf(text), [{ type: 'dm', target: 'bob', body: 'one' }]);
 });

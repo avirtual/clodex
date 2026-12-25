@@ -82,9 +82,17 @@ function decode(v) {
   return out;
 }
 
+const keepUndefined = (_k, v) => (v === undefined ? { $type: 'undefined' } : v);
+function restoreUndefined(v) {
+  if (v === null || typeof v !== 'object') return v;
+  if (v.$type === 'undefined' && Object.keys(v).length === 1) return undefined;
+  for (const k of Object.keys(v)) v[k] = restoreUndefined(v[k]);
+  return v;
+}
+
 function frameSend(frame) {
   if (socketOpen && ws && ws.readyState === WebSocket.OPEN) {
-    try { ws.send(JSON.stringify(frame)); return; } catch { /* fall through to queue */ }
+    try { ws.send(JSON.stringify(frame, frame.args ? keepUndefined : undefined)); return; } catch { /* fall through to queue */ }
   }
   outbox.push(frame);
 }
@@ -304,7 +312,7 @@ function onMessage(raw) {
       const p = pending.get(frame.id);
       if (!p) return;
       pending.delete(frame.id);
-      if (frame.ok) p.resolve(frame.value);
+      if (frame.ok) p.resolve(restoreUndefined(frame.value));
       else p.reject(new Error(frame.error || `invoke failed: ${frame.id}`));
       break;
     }

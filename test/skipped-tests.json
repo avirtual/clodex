@@ -1,0 +1,278 @@
+[
+  {
+    "file": "test/suite-box-live.test.js",
+    "name": "suite box live: needs CLODEX_TEST_BOX_IMAGE naming a local image with node and git",
+    "reason": "CLODEX_TEST_BOX_IMAGE is not set",
+    "when": "runs only with CLODEX_TEST_BOX_IMAGE naming a local container image; skips on every unattended run"
+  },
+  {
+    "file": "test/term-remote-shell.test.js",
+    "name": "zsh → /bin/sh (a POSIX sh, as dash on Debian): refused by name with D;2, and nothing of the agent's typed",
+    "reason": "/bin/sh here is bash 3.2, not a POSIX sh",
+    "when": "runs where /bin/sh is a POSIX sh such as dash (Debian, the box image); skips on macOS, whose /bin/sh is bash 3.2"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: no node on PATH → installs from the mirror, symlinks, ::log line",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: node >= 20 already on PATH → returns without downloading anything",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a re-run adopts the user-local node it installed and never touches the mirror",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch, nothing linked",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: an unsupported arch fails by name rather than guessing a tarball",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: with no CLODEX_NODE_VERSION it picks the first v22.x out of index.json",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/deploy-ensure-node.test.js",
+    "name": "ensure_node: a mac with no node keeps the hard fail (never downloads a Linux tarball)",
+    "reason": "GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked",
+    "when": "runs where tar can unpack .tar.xz (macOS, or linux with xz installed); skips on the box image, which has GNU tar and no xz"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "ENTER: plant() ages a root AFTER filling it, so the fixtures below are really as old as they claim",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "ENTER: the scratch parent satisfies the per-user-temp gate, or every case below is only testing a refusal",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a bare invocation removes nothing — dry-run is the default, not an option",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "--yes removes an aged child of the suite root and spares everything else",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "--older-than widens the age gate but never reaches a root younger than it",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a symlinked suite root is refused, not followed",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "no suite root means nothing to remove, not an error",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a root whose INNER directory blocks removal is still counted as a survivor",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/tmp-sweep-behavior.test.js",
+    "name": "a root that cannot be removed is reported, not fatal, and the rest of the batch still goes",
+    "reason": "no per-user temp dir from `getconf DARWIN_USER_TEMP_DIR`, and the script refuses every TMPDIR outside one",
+    "when": "macOS only: the swept per-user temp dir comes from getconf DARWIN_USER_TEMP_DIR; skips on linux"
+  },
+  {
+    "file": "test/electron-child-dispatch.test.js",
+    "name": "a valid child flag boots the binary straight into the script with electron handed in",
+    "reason": "Linux without DISPLAY",
+    "when": "needs a display: on Linux, DISPLAY must be set"
+  },
+  {
+    "file": "test/electron-child-dispatch.test.js",
+    "name": "a malformed child flag exits 2 with one stderr line and never boots Clodex",
+    "reason": "Linux without DISPLAY",
+    "when": "needs a display: on Linux, DISPLAY must be set"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "prefix": "a hook in the repo's own config does not run on ",
+    "reason": "git older than 2.54",
+    "when": "needs git 2.54 or newer, which is what runs hooks from config"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "an included file that a merge brings in cannot arm a hook for the automatic gc that follows",
+    "reason": "git older than 2.54",
+    "when": "needs git 2.54 or newer, which is what runs hooks from config"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "prefix": "an included file that a merge brings in cannot arm a hook or a filter for the git that merge starts next: ",
+    "reason": "git older than 2.54",
+    "when": "needs git 2.54 or newer, which is what runs hooks from config"
+  },
+  {
+    "file": "test/git-safe-config-hooks.test.js",
+    "name": "a hook in the operator's global config still runs, and one whose name the repo reuses does not",
+    "reason": "git older than 2.54",
+    "when": "needs git 2.54 or newer, which is what runs hooks from config"
+  },
+  {
+    "file": "test/git-safe-lookup-free.test.js",
+    "name": "no listed command, and no log or version read made without a lookup, fires any hook event even in raw git",
+    "reason": "git older than 2.54",
+    "when": "needs git 2.54 or newer, which is what runs hooks from config"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: SIGUSR1 opens no port and the process survives",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: SIGUSR1 opens the inspector when CLODEX_ALLOW_INSPECTOR=1, and children do not inherit it",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --inspect is refused",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: NODE_OPTIONS=--inspect is refused, or ignored by the packaged app",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --remote-debugging-port is refused before Chromium opens a port",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --remote-debugging-pipe is refused",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/inspector-probe.test.js",
+    "name": "dev Electron through main.js: --remote-debugging-port works when CLODEX_ALLOW_INSPECTOR=1",
+    "reason": "the desktop app is macOS only",
+    "when": "needs the macOS desktop app"
+  },
+  {
+    "file": "test/mcp-codex-env-probe.test.js",
+    "name": "codexMcpArgs against a real Codex stdio child: values reach the child, argv carries names only",
+    "reason": "codex is not on PATH",
+    "when": "needs the codex CLI on PATH"
+  },
+  {
+    "file": "test/seat-import.test.js",
+    "name": "begin refuses a differently-cased path into Clodex data on a case-insensitive volume",
+    "reason": "case-sensitive filesystem",
+    "when": "needs a case-insensitive volume"
+  },
+  {
+    "file": "test/session-manager-muse.test.js",
+    "name": "t1105: two seats 2 s apart — the earlier seat kept writing after the later one spawned; each links its own file by creation time",
+    "reason": "utimes to a past mtime left the birthtime unchanged: not APFS",
+    "when": "needs an APFS volume"
+  },
+  {
+    "file": "test/stores.test.js",
+    "name": "templates: a case-only rename keeps exactly one template, under the new casing",
+    "reason": "case-sensitive filesystem",
+    "when": "needs a case-insensitive volume"
+  },
+  {
+    "file": "test/term-remote-shell.test.js",
+    "name": "zsh → /bin/sh (bash older than 4.4, as on macOS): refused by name with D;3, and nothing of the agent's typed",
+    "reason": "/bin/sh here is not bash, not a bash older than 4.4",
+    "when": "needs /bin/sh to be a bash older than 4.4, as on macOS"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "bash parses the whole install line",
+    "reason": "no bash on this machine",
+    "when": "needs bash at /opt/homebrew/bin/bash or /usr/local/bin/bash; the test looks nowhere else"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "a far ksh answers D;2;nest=1 and installs no hooks",
+    "reason": "no ksh on this machine",
+    "when": "needs ksh at /bin/ksh or /usr/bin/ksh"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "a far bash32 answers D;3;nest=1 and installs no hooks",
+    "reason": "/bin/bash here is bash 5.2, not a bash older than 4.4",
+    "when": "needs /bin/bash to be older than 4.4, as on macOS"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "a real far bash installs the hooks: the next command reports a tagged C and D;0",
+    "reason": "no bash 4.4+ on this machine",
+    "when": "needs bash 4.4 or newer at /opt/homebrew/bin/bash or /usr/local/bin/bash; the test looks nowhere else"
+  },
+  {
+    "file": "test/term-shim.test.js",
+    "name": "installing twice then running one command emits exactly ONE tagged C for it",
+    "reason": "no bash 4.4+ on this machine",
+    "when": "needs bash 4.4 or newer at /opt/homebrew/bin/bash or /usr/local/bin/bash; the test looks nowhere else"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "a real shell under `all`: the report is queued, tagged, and revocable",
+    "reason": "your terminal runs a shell Clodex does not shim, and only zsh and bash report command results back",
+    "when": "needs $SHELL to be zsh or bash 4.4 or newer"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "a real shell under `asked`: the command runs, and nothing is disclosed",
+    "reason": "your terminal runs a shell Clodex does not shim, and only zsh and bash report command results back",
+    "when": "needs $SHELL to be zsh or bash 4.4 or newer"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "turning the firehose off bites a LIVE shell, with no reopen",
+    "reason": "your terminal runs a shell Clodex does not shim, and only zsh and bash report command results back",
+    "when": "needs $SHELL to be zsh or bash 4.4 or newer"
+  },
+  {
+    "file": "test/terminal-reports-pref.test.js",
+    "name": "a real shell under `off` has no marks, so the agent is refused",
+    "reason": "your terminal runs a shell Clodex does not shim, and only zsh and bash report command results back",
+    "when": "needs $SHELL to be zsh or bash 4.4 or newer"
+  }
+]

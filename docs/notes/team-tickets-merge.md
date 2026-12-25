@@ -80,6 +80,22 @@ the first ticket still has a merge to make: `_retakeMergeTurn` runs before it go
 A pair's rows are settled one by one. `batch.sha`, the tested commit, decides whether
 the pair landed; the row's own `sha` is only its merge, whose tree no suite ran on alone.
 
+## _teamNow
+
+Deletion is positive evidence: `loadManifest` threw AND `teamsDir` exists without the
+team's folder. A throw alone is also an EMFILE or a folder briefly unreadable, and the
+abandoned merge is never requeued, so a manifest with bad JSON or a transient read error
+merges with the object the turn was queued with. A manifest that reads but names another
+root is the same name on another board, where ticket ids mean other tickets: nothing merges.
+On either the merge is abandoned with a log line only — its lead is gone — and the `finally`
+of `_autoMergeTicket` clears the row's waiting stamps on the shared board.
+
+## _checkoutNames
+
+`BOX_TREE` is where `suite-box.js` mounts the tree in a runner box, so a failing
+name a box run printed holds that prefix where a home run holds the checkout path;
+run 1 against run 2 and either against the trunk record must compare through here.
+
 ## _requeueLockWaits
 
 Measured 2026-12-24 with `merge-batch 2` on: every merge test takes the root's

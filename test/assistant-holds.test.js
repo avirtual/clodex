@@ -288,3 +288,60 @@ test('the phone and the desk do not authorize each other: a block delivered only
   assert.strictEqual((await answer(r, job('allow #1', e(3)), 1, 'allow')).status, 'not shown');
   assert.deepStrictEqual(r.sent, []);
 });
+
+test('only a plain instruction answers: questions, conditions, negations, quoted text and mixed words send nothing, each with its own reason', async () => {
+  const refused = [
+    ['what happens if I allow #1?', 'allow', 'not asked', 'question'],
+    ['should I approve #1?', 'allow', 'not asked', 'question'],
+    ['who can allow #1?', 'allow', 'not asked', 'question'],
+    ['no idea, what is #1 about?', 'deny', 'not asked', 'question'],
+    ['yes, tell me more about it', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['is there a reason to refuse #1?', 'deny', 'not asked', 'question'],
+    ['wait before you allow #1', 'allow', 'not asked', 'sets a condition'],
+    ['the log says "allow #1", why?', 'allow', 'not asked', 'question'],
+    ['allow #1 if the tests pass', 'allow', 'not asked', 'sets a condition'],
+    ['unless it writes to disk, approve #1', 'allow', 'not asked', 'sets a condition'],
+    ['once the lead agrees, allow #1', 'allow', 'not asked', 'sets a condition'],
+    ['do not approve #1', 'allow', 'unclear', 'negates'],
+    ['never allow #1', 'allow', 'unclear', 'negates'],
+    ['not yet, allow #1 later', 'allow', 'unclear', 'negates'],
+    ['he wrote: allow #1', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['allow\n> allow #1 (pasted)', 'allow', 'not asked', 'quoted or pasted text'],
+    ["someone said 'allow #1' in the log", 'allow', 'not asked', 'quoted or pasted text'],
+    ['allow #1 and deny #1', 'allow', 'unclear', 'both allow and deny'],
+    ['allow #1 but deny #2', 'allow', 'unclear', 'both allow and deny'],
+    ['allow #1 it is fine', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['@alice: allow #1', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['allow #1...', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['#1allow', 'allow', 'not asked', 'does not say to allow or deny'],
+  ];
+  for (const [said, a, status, reason] of refused) {
+    const r = rig();
+    r.holds.sync(SRC, [row('r1', FA)]);
+    r.holds.shown(1, e(2), 'mm');
+    const out = await answer(r, job(said, e(3)), 1, a);
+    assert.strictEqual(out.status, status, said);
+    assert.ok(out.error.includes(reason), `${said} -> ${out.error}`);
+    assert.deepStrictEqual(r.sent, [], said);
+  }
+  const accepted = [
+    ['allow #1', 1, 'allow'], ['deny 2', 2, 'deny'], ['yes, approve request 1', 1, 'allow'], ['Request 1: reject it', 1, 'deny'],
+    ['approve #1', 1, 'allow'], ['refuse #2', 2, 'deny'], ['ok, go ahead with #1', 1, 'allow'], ['Deny #2!', 2, 'deny'],
+    ['number 2: allow', 2, 'allow'], ['please allow #1 now', 1, 'allow'], ['allow #1 and #2', 1, 'allow'], ['@clodex allow #1', 1, 'allow'], ['@clodex/core allow #1', 1, 'allow'], ['@a @b deny 2', 2, 'deny'], ['allow #1, please', 1, 'allow'],
+  ];
+  for (const [said, handle, a] of accepted) {
+    const r = rig();
+    r.holds.sync(SRC, [row('r1', FA), row('r2', FB)]);
+    r.holds.shown(1, e(2), 'mm');
+    r.holds.shown(2, e(3), 'mm');
+    assert.strictEqual((await answer(r, job(said, e(4)), handle, a)).status, 'delivered', said);
+    assert.deepStrictEqual(r.sent, [['alpha-hand', handle === 1 ? 'r1' : 'r2', handle === 1 ? FA : FB, a]], said);
+  }
+  for (const [said, a] of [['yes', 'allow'], ['no', 'deny'], ['go ahead', 'allow'], ['allow it', 'allow'], ['refuse that one', 'deny'], ['approve this request', 'allow']]) {
+    const r = rig();
+    r.holds.sync(SRC, [row('r1', FA)]);
+    r.holds.shown(1, e(2), 'mm');
+    assert.strictEqual((await answer(r, job(said, e(3)), 1, a)).status, 'delivered', said);
+    assert.deepStrictEqual(r.sent, [['alpha-hand', 'r1', FA, a]], said);
+  }
+});

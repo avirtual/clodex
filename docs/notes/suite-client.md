@@ -19,3 +19,6 @@ Equals suite-runner.js `NAMED_BOX_WAIT_MS`: a runner answers `probing` after tha
 
 A runner from before `jobEnv` refuses the whole job over a `CLODEX_` name, which
 would send every merge suite home until that runner is updated.
+
+## UNADVERTISED_MAX_TIMEOUT_MS
+A runner whose info has no `limits.maxTimeoutMs` is 5.285.0 or older and kills a no-lane job at 36 min (its `DEFAULT_LIMITS.maxTimeoutMs` then); the home counts it as 36 and sends no longer job rather than let the runner clamp it.
