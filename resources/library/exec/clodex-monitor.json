@@ -1,6 +1,6 @@
 {
   "argv": ["/usr/bin/env", "node", "${CLODEX_BIN}/clodex-monitor.js"],
-  "description": "Long AND quiet commands: runs without blocking your turn. Output waits for your next turn; `wake:true` wakes you on each burst; the command's exit always wakes you. start needs command or ws; stop needs the `id` from list; `agent` is your OWN name.",
+  "description": "Long AND quiet commands. Output waits for your next turn; `wake:true` wakes per burst; the command's exit always wakes you. start needs command or ws; stop needs the `id`; `agent` is your OWN name.",
   "timeoutMs": 15000,
   "maxBytes": 8192,
   "replyStderr": true,

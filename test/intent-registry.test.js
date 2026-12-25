@@ -1599,7 +1599,7 @@ test('dm: the dm core row owns the tool, its schema is closed, it logs only the 
   const { DM_TOOL, TERM_EXEC_TOOL } = registry;
   assert.strictEqual(registry.toolRowFor('dm'), registry.rowFor('dm'));
   assert.deepStrictEqual(DM_TOOL.inputSchema, { type: 'object', properties: { to: { type: 'string' }, target: { type: 'string' }, body: { type: 'string' } }, required: ['body'], additionalProperties: false });
-  assert.deepStrictEqual(DM_TOOL.logKeys, ['to', 'target']);
+  assert.deepStrictEqual(DM_TOOL.logKeys, ['to']);
   assert.strictEqual(DM_TOOL.subagentOk, true);
   assert.strictEqual(DM_TOOL.subagentOnly, true);
   assert.ok(DM_TOOL.description.startsWith('Subagents only'));
@@ -1639,7 +1639,7 @@ test('subagentCatalogFor lists term_exec only for a seat whose intents name term
   const listedRead = { name: 'term_read', description: TERM_READ_TOOL.description, inputSchema: TERM_READ_TOOL.inputSchema, logKeys: [] };
   assert.deepStrictEqual(registry.subagentCatalogFor({ intents: ['term'] }), { tools: [listed, listedRead], briefs: [] });
   const { DM_TOOL } = registry;
-  const listedDm = { name: 'dm', description: DM_TOOL.description, inputSchema: DM_TOOL.inputSchema, logKeys: ['to', 'target'] };
+  const listedDm = { name: 'dm', description: DM_TOOL.description, inputSchema: DM_TOOL.inputSchema, logKeys: ['to'] };
   const { EXEC_TOOL } = registry;
   const listedExec = { name: 'exec', description: EXEC_TOOL.description, inputSchema: EXEC_TOOL.inputSchema, logKeys: ['command'] };
   const { CONTEXT_STATUS_TOOL } = registry;

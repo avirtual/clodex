@@ -620,7 +620,7 @@ for (const [removed, what] of [[true, 'is removed ends with its command'], [fals
 }
 
 test('the description says what the script does: output waits, wake:true wakes on each burst, the exit always wakes', async () => {
-  assert.ok(EXEC_DEF.description.includes('Output waits for your next turn; `wake:true` wakes you on each burst; the command\'s exit always wakes you.'),
+  assert.ok(EXEC_DEF.description.includes('Output waits for your next turn; `wake:true` wakes per burst; the command\'s exit always wakes you.'),
     EXEC_DEF.description);
   const net = require('net');
   const run = async (extra) => {
