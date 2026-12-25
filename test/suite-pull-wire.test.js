@@ -558,5 +558,5 @@ test('a named hand run on the pull wire runs scripts/run-tests.js --reporter=dot
   }), RUN_MS, 'the pull run to conclude');
   assert.strictEqual(out.unknown, null, `run unknown: ${out.unknown}`);
   assert.deepStrictEqual(sp.argvs, [['scripts/run-tests.js', '--reporter=dot', 'test/b.test.js', 'test/a.test.js']]);
-  assert.deepStrictEqual([out.record.scope, out.record.named], ['own', 2]);
+  assert.deepStrictEqual([out.record.scope, out.record.named], ['files', 2]);
 });

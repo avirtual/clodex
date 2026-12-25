@@ -108,7 +108,7 @@ test('job body: a run without shots sends exactly the old body, a run with shots
   asked.host.onMessage(ask(asked.dir, { shots: asked.out }));
   assert.strictEqual((await asked.done).unknown, null, 'ENTER: the shots run concluded');
   const base = {
-    id: 'run-1', attempt: 1, repoKey: undefined, kind: 'hand', scope: 'own', team: 'tm', ticket: null, seat: 'hand-1',
+    id: 'run-1', attempt: 1, repoKey: undefined, kind: 'hand', scope: 'files', team: 'tm', ticket: null, seat: 'hand-1',
     snap: undefined, treeHash: TREE, indexTree: undefined, sha: HEAD, branch: undefined, trunk: undefined, refs: undefined, candidates: undefined,
     files: ['test/x.test.js'], flags: {}, env: {}, setup: null, timeoutMs: plain.st.bodies[0].timeoutMs, full: false,
   };
