@@ -168,7 +168,7 @@ test('fail closed: unsupported and the override each give ok with degraded and o
   assert.strictEqual(other[OVERRIDE_VAR], undefined, 'consumed whatever its value');
 });
 
-test('isolated holder (a): the owning process opening and closing the lock file by name, symlink and hard link does not drop the lock', (t) => {
+test('isolated holder (a): the owning process opening and closing the lock file by name, symlink and hard link does not drop the lock', async (t) => {
   const root = mkRoot();
   const f = folders(root);
   const a = take(f);
@@ -187,12 +187,10 @@ test('isolated holder (a): the owning process opening and closing the lock file 
       fs.readFileSync(p);
     }
   }
-  const b = take({ data: f.data, home: path.join(root, 'home-b') });
-  t.after(() => { if (b.ok) b.release(); });
-  assert.deepStrictEqual({ ok: b.ok, why: b.why, folder: b.folder }, { ok: false, why: 'busy', folder: f.data });
-  const c = take({ data: path.join(root, 'data-c'), home: f.home });
-  t.after(() => { if (c.ok) c.release(); });
-  assert.deepStrictEqual({ ok: c.ok, why: c.why, folder: c.folder }, { ok: false, why: 'busy', folder: f.home });
+  const b = await child(t, TAKER, [MODULE, 'hold', f.data, path.join(root, 'home-b'), String(WAIT)]).next(1);
+  assert.deepStrictEqual({ ok: b.ok, why: b.why }, { ok: false, why: 'busy' }, 'another process is still refused the data folder');
+  const c = await child(t, TAKER, [MODULE, 'hold', path.join(root, 'data-c'), f.home, String(WAIT)]).next(1);
+  assert.deepStrictEqual({ ok: c.ok, why: c.why }, { ok: false, why: 'busy' }, 'another process is still refused the home');
 });
 
 test('isolated holder (b): SIGKILL of the owning process frees the folders for a waiting taker', async (t) => {
