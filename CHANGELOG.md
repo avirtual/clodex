@@ -65,6 +65,7 @@ blocks a release.
 - Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
 - **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
 - Sessions: a new seat whose name differs from an existing one only in upper and lower case is refused; on macOS both used one folder, and deleting one erased the other's memory and messages.
+- Cost: replies that are not streamed, streams cut before their end and keep-warm pings are now counted; before, each was booked as zero.
 
 ## 5.285.0 — 2026-12-24
 
