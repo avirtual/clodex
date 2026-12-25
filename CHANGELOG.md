@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Assistant: when it is turned off and its settings file cannot be written, it says that it is off until the next restart instead of that nothing changed; a refused command shows the service's own sentence.
 
 ## Unreleased
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.

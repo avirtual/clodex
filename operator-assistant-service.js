@@ -1646,6 +1646,7 @@ function createService({
       acting: modeFrom(config.acting, stop),
       busy: turns > 0,
       scopes: config.enabled ? scopes() : [],
+      members: config.enabled ? Object.keys(members.view().members) : [],
       spend,
       next: null,
       procs: { worker },
@@ -1807,7 +1808,10 @@ function createService({
       await switchBackend();
     }
     if ('phone' in patch || 'acting' in patch || patch.enabled === true) phoneNotify();
-    if (patch.enabled === false) disable();
+    if (patch.enabled === false) {
+      const off = disable();
+      if (off.ok === false) return off;
+    }
     return { ok: true, problems: [] };
   }
 
@@ -1844,8 +1848,15 @@ function createService({
     const g = guard({ write: true });
     if (g) return g;
     teardown();
-    if (writeConfig({ enabled: false })) config = { ...config, enabled: false };
-    return { ok: true };
+    let why;
+    try {
+      const notWritten = writeConfig({ enabled: false });
+      if (!notWritten) return { ok: true };
+      why = notWritten.detail;
+    } catch (e) { why = String((e && e.message) || e); }
+    config = { ...config, enabled: false };
+    configFault = `this could not be saved, so a restart turns it on again (${why})`;
+    return redact(refuse('off-unsaved', `it is off now, but ${configFault}`));
   }
 
   function compare({ by, days = null } = {}) {

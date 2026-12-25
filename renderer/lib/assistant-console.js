@@ -265,7 +265,7 @@ function rowOf(e, ctx = {}) {
       return base(e, ctx, { chip: e.thread || '', text: e.text || '', lines: [line('decline', `${e.thread} says this is not its topic`)], actions });
     }
     case 'refused':
-      return base(e, ctx, { chip: e.thread || '', text: `Refused: ${refusalText(e)}`, cls: 'refused' });
+      return base(e, ctx, { chip: e.thread || '', text: `Refused: ${e.text || refusalText(e)}`, cls: 'refused' });
     case 'error':
       return base(e, ctx, { chip: e.thread || '', text: `Error: ${e.text || e.detail || e.message || ''}`, cls: 'refused' });
     case 'aborted':
@@ -418,6 +418,9 @@ function threadOptions(state) {
     if (s.scope.toLowerCase() === FRONT) continue;
     out.push({ value: s.scope, label: `@${s.scope}` });
     for (const slug of (Array.isArray(s.slugs) ? s.slugs : [])) out.push({ value: `${s.scope}/${slug}`, label: `@${s.scope}/${slug}` });
+  }
+  for (const id of (state && Array.isArray(state.members) ? state.members : [])) {
+    if (id.toLowerCase() !== FRONT && !out.some((o) => o.value === id)) out.push({ value: id, label: `@${id}` });
   }
   const current = state && state.current;
   if (current && !out.some((o) => o.value === current)) out.push({ value: current, label: `@${current}` });
@@ -768,7 +771,8 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function applySetting(key, name, patch) {
     return call('opAssistantSetConfig', patch).then((r) => {
-      const text = r && r.ok === false ? `${name} not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
+      const why = r && r.ok === false ? (r.problems || []).join('; ') || refusalText(r) : '';
+      const text = !why ? '' : r.code === 'off-unsaved' ? `${name}: ${r.detail}` : `${name} not changed: ${why}`;
       clearRowRefusals();
       refusal.textContent = settingsOpen ? '' : text;
       if (settingsOpen) rowRefusals[key].textContent = text;

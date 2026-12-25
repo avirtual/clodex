@@ -8,7 +8,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createService } = require('../operator-assistant-service.js');
 const { createActs } = require('../operator-assistant-acts.js');
-const { rowOf, rowsOf, threadOptions } = require('../renderer/lib/assistant-console');
+const { rowOf, rowsOf, threadOptions, needsText } = require('../renderer/lib/assistant-console');
 
 const REPO = path.join(__dirname, '..');
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
@@ -64,7 +64,8 @@ test('every entry the service writes is drawn by the console: no unknown entry a
     for (const [view, list] of Object.entries(views)) {
       for (const row of rowsOf(list, { timeOf })) assert.doesNotMatch(shownText(row), /unknown entry|undefined|\bnull\b/, `${view}: ${row.kind}`);
     }
-    assert.ok(!JSON.stringify(rowsOf(views.log, { timeOf })).includes(KEY));
+    const refused = rowsOf(views.log, { timeOf }).filter((r) => r.kind === 'refused').map((r) => r.text);
+    assert.deepStrictEqual(refused, ['Refused: /challenge needs words: say what I should argue against.']);
   } finally {
     w.svc.dispose();
   }
@@ -125,6 +126,12 @@ test('a dry send and a refused send name their cause too, and a refusal before a
       [to, 'cause: you: "@clodex ask it"', 'would do (dry)'],
       [to, 'cause: you: "@clodex send the key"', 'the message contains a credential; not sent', 'refused (by secret)'],
     ]);
+    const log = w.svc.log({ limit: 200 }).entries;
+    const activity = w.svc.activity({ limit: 200 }).entries;
+    assert.ok(log.some((e) => e.kind === 'operator' && /send the key/.test(e.text)) && w.pushed.length, 'ENTER: the run that sends the key is in the lists');
+    for (const [view, value] of Object.entries({ rows: rowsOf(log, { timeOf }), activityRows: rowsOf(activity, { timeOf }), log, activity, pushed: w.pushed })) {
+      assert.ok(!JSON.stringify(value).includes(KEY), view);
+    }
   } finally {
     w.svc.dispose();
   }
@@ -204,6 +211,45 @@ test('a choice that cannot be saved is refused and leaves the topic as it was', 
     const r = await w.svc.setCurrent('loose');
     assert.deepStrictEqual([r.ok, r.code], [false, 'error']);
     assert.strictEqual(w.svc.state().current, 'clodex');
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+const UNSAVED = [
+  ['the write fails', (home) => fs.mkdirSync(path.join(home, 'config.json.tmp')), /EISDIR/],
+  ['config.json cannot be read', (home) => { fs.rmSync(path.join(home, 'config.json')); fs.mkdirSync(path.join(home, 'config.json')); }, /config\.json cannot be opened \(EISDIR\)/],
+];
+
+for (const [name, breakIt, cause] of UNSAVED) {
+  test(`turning it off when ${name} says it is off now and that a restart turns it on again`, async () => {
+    const w = world();
+    try {
+      assert.strictEqual((await w.svc.send({ text: '/topics' })).ok, true);
+      assert.ok(fs.existsSync(path.join(w.home, 'service.lock')), 'ENTER: the service holds its lock');
+      breakIt(w.home);
+      const r = await w.svc.setConfig({ enabled: false });
+      assert.deepStrictEqual([r.ok, r.code], [false, 'off-unsaved']);
+      assert.match(r.detail, /^it is off now, but this could not be saved, so a restart turns it on again \(/);
+      assert.match(r.detail, cause);
+      const st = w.svc.state();
+      assert.deepStrictEqual([st.enabled, st.readOnly, fs.existsSync(path.join(w.home, 'service.lock'))], [false, false, false]);
+      assert.match(needsText(st), /^The Assistant is off: this could not be saved, so a restart turns it on again \(/);
+      assert.strictEqual((await w.svc.send({ text: '/topics' })).code, 'disabled');
+      assert.strictEqual((await w.svc.setConfig({ enabled: false })).code, 'disabled');
+    } finally {
+      w.svc.dispose();
+    }
+  });
+}
+
+test('a member with no records stays in the topic list after another topic is chosen', async () => {
+  const w = world();
+  try {
+    fs.writeFileSync(path.join(w.home, 'members.json'), JSON.stringify({ v: 1, rev: 1, members: { bare: { label: 'bare', sources: [] } } }));
+    assert.deepStrictEqual(await w.svc.setCurrent('bare'), { ok: true, current: 'bare' });
+    assert.deepStrictEqual(await w.svc.setCurrent('loose'), { ok: true, current: 'loose' });
+    assert.deepStrictEqual(threadOptions(w.svc.state()).map((o) => o.value), ['front', 'clodex', 'loose', 'bare']);
   } finally {
     w.svc.dispose();
   }
