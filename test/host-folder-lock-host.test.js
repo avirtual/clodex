@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { until } = require('./lib/poll');
 const { killPid } = require('./lib/kill-pid');
-const { REPO, HEADLESS, hostRoots, launchHeadless, launchScript } = require('./helpers/host-launch');
+const { HEADLESS, hostRoots, launchHeadless, launchScript } = require('./helpers/host-launch');
 const { LOCK_FILES, OWNER_FILES, HOST_LOCK_FILE_NAMES, OVERRIDE_VAR, OVERRIDE_WARNING, UNKNOWN_ADVICE } = require('../host-folder-lock');
 
 const WAIT_MS = 400;

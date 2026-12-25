@@ -53,6 +53,7 @@ const SCANNED_MODULES = [
   'git-safe.js',
   'browser-launch.js',
   'dev-reload.js',
+  'desktop-host-lock.js',
   'single-flight.js',
   'assistant-sleep.js',
   'operator-assistant-pool.js',
