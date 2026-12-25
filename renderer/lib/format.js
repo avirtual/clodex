@@ -104,8 +104,17 @@ function forgetConfirmText(head, entry) {
   return `${head} It isn't running — this removes the saved entry. ${tree}, unless it has uncommitted work (then nothing is removed).`;
 }
 
+function asleepLabel(wakeOn) {
+  const on = Array.isArray(wakeOn) ? wakeOn : ['message'];
+  const by = [
+    ...(on.includes('message') ? ['a message from its program'] : []),
+    ...(on.includes('reminder') ? ['a reminder'] : []),
+  ];
+  return `asleep — click to wake${by.length ? `; ${by.join(' or ')} wakes it too` : ''}`;
+}
+
 module.exports = {
   esc, baseName, fmtTokens, fmtCountdown, fmtMinutes, fmtAgo,
-  fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, num, int, forgetConfirmText,
+  fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, num, int, forgetConfirmText, asleepLabel,
 };
 

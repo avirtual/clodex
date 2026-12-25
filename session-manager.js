@@ -221,7 +221,7 @@ const { findRepoRoot } = require('./project-root');
 const { atomicWriteFileSync } = require('./fs-util');
 const { createStoreJson } = require('./store-json');
 const { withClaudeConfigLock } = require('./claude-config-lock');
-const { composeBrief, idleDecision, idleClearAfterMs, idleClearDecision, briefPathFor, clientTokenPathFor, pickMaxAwakeVictim, splitTurnText, BRIEF_TAIL, BRIEF_MAX_BYTES } = require('./assistant-sleep');
+const { composeBrief, idleDecision, idleClearAfterMs, idleClearDecision, briefPathFor, clientTokenPathFor, pickMaxAwakeVictim, splitTurnText, wakeOnOf, BRIEF_TAIL, BRIEF_MAX_BYTES } = require('./assistant-sleep');
 const { idleCandidates } = require('./idle-pause');
 const { tailMessages } = require('./transcript');
 const { isAgentType, adapterFor, accountEnvKey, runsClaudeHooks, streamFor: adapterStreamFor, hasBypass, hasReadOnlyCap, postureOf, resolveModelId, resolveEffort } = require('./cli-adapters');
@@ -4714,6 +4714,7 @@ function createSessionManager(deps) {
       p.upsert({ name, asleepAt: now, sleepReason: reason, cost: { ...cost, awakeMs: (cost.awakeMs || 0) + (awokeAt ? Math.max(0, now - awokeAt) : 0) } });
       p.clearSessionId(name);
       log.info('session', `sleep ${name} (${reason})`);
+      this._sendToSession(name, 'session:context-action', { action: 'retired', name, disposition: 'archive', cause: 'asleep', wakeOn: wakeOnOf(entry) });
       await this.archive(name);
       return { ok: true, state: 'asleep' };
     }

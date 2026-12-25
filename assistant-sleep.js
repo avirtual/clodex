@@ -106,4 +106,9 @@ function pickMaxAwakeVictim(rows, maxAwake) {
   return victim ? victim.name : null;
 }
 
-module.exports = { BRIEF_MAX_BYTES, BRIEF_TAIL, briefPathFor, clientTokenPathFor, composeBrief, idleClearAfterMs, idleClearDecision, idleDecision, IDLE_CLEAR_MIN_MS, pickMaxAwakeVictim, splitTurnText };
+function wakeOnOf(entry) {
+  const list = entry && entry.sleep && entry.sleep.wakeOn;
+  return Array.isArray(list) ? list.filter((w) => typeof w === 'string') : ['message'];
+}
+
+module.exports = { BRIEF_MAX_BYTES, BRIEF_TAIL, briefPathFor, clientTokenPathFor, composeBrief, idleClearAfterMs, idleClearDecision, idleDecision, IDLE_CLEAR_MIN_MS, pickMaxAwakeVictim, splitTurnText, wakeOnOf };

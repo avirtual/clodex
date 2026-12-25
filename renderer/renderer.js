@@ -10,7 +10,7 @@ const { paintTicketStep } = require('./lib/ticket-step-row');
 const { PendingInput } = require('../peer-input-queue');
 const { versionSeverity, updateApplies, releaseAgeInfo, quotaChips, shapeQuota, isHumanPtyInput, proxyReceivedAt } = require('../proxy-util');
 const { STRIP_LEVELS, SEV_LINE, CTX_CAT_LABELS, COST_SPINE, COST_CONTENT, BUST_FAULT, REP_BUCKET_COLOR, REP_BUCKET_LABEL, REP_CAT_COLOR } = require('./lib/constants');
-const { esc, baseName, fmtTokens, fmtCountdown, fmtMinutes, fmtAgo, fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, forgetConfirmText } = require('./lib/format');
+const { esc, baseName, fmtTokens, fmtCountdown, fmtMinutes, fmtAgo, fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, forgetConfirmText, asleepLabel } = require('./lib/format');
 const { renderDiffHtml, costStackBlock, bustRow, genuineBustWeight, genuineBustCount } = require('./lib/render-html');
 const { effortOptions } = require('./lib/effort-options');
 const { renderMarkdown } = require('./lib/render-markdown');
@@ -756,9 +756,9 @@ function addArchivedSessionToSidebar(entry) {
     <div class="session-info">
       <div class="session-name">${esc(displayName)}</div>
       <div class="session-meta">
-        <span class="session-archived-label">${entry.movedTo
+        <span class="session-archived-label"${entry.asleepAt && !entry.movedTo ? ` data-tip="${esc(asleepLabel(entry.wakeOn))}"` : ''}>${entry.movedTo
           ? `moved to ${esc(entry.movedTo.peerLabel)} — click to resume a copy here`
-          : entry.archiveCause === 'idle' ? 'paused after being idle — click to resume' : 'archived — click to resume'}</span>
+          : entry.asleepAt ? asleepLabel(entry.wakeOn) : entry.archiveCause === 'idle' ? 'paused after being idle — click to resume' : 'archived — click to resume'}</span>
       </div>
     </div>
     <button class="session-close" data-tip="Delete archived session">&times;</button>
@@ -1253,7 +1253,7 @@ window.api.onSessionMoveProgress(({ name, phase, bytes, total, files, fileIndex 
     : head);
 });
 
-window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, noWire, ephemeral, io, disposition, cause, background, clone, peerId, peerLabel, envKeys, workspaceId, workspaceName }) => {
+window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, noWire, ephemeral, io, disposition, cause, wakeOn, background, clone, peerId, peerLabel, envKeys, workspaceId, workspaceName }) => {
   switch (action) {
     case 'editArgs':
       openArgsDialog(name);
@@ -1318,6 +1318,10 @@ window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, no
       if (disposition === 'discard') break;
       const item = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
       if (!item) break;
+      if (cause === 'asleep') {
+        archivingSessions.set(name, { ...archivedRowEntry(name, item), asleepAt: Date.now(), wakeOn });
+        break;
+      }
       archivingSessions.set(name, { ...archivedRowEntry(name, item), ...(cause === 'idle' ? { archiveCause: 'idle' } : {}) });
       break;
     }
