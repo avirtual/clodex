@@ -30,6 +30,9 @@ test('fitProblems passes a time that fits and names each way it does not', () =>
     ['a 30.8px box, one text line', { time: { left: 200, right: 260, top: 82, bottom: 112.8, width: 60, height: 30.8 }, lineHeight: 15.4, lineTops: [82] }, []],
     ['a 30.8px box, two text lines', { time: { left: 200, right: 260, top: 82, bottom: 112.8, width: 60, height: 30.8 }, lineHeight: 15.4, lineTops: [82, 97.4] }, ['is not on one line: its text wraps onto 2 lines']],
     ['a 15.4px box, one text line', { time: { left: 200, right: 260, top: 82, bottom: 97.4, width: 60, height: 15.4 }, lineHeight: 15.4, lineTops: [82] }, []],
+    ['no overflow in its box', { overflow: 0 }, []],
+    ['1px over its box', { overflow: 1 }, []],
+    ['12px over its box', { overflow: 12 }, ['is cut off by 12px inside its own box']],
     ['no text rectangle', { lineTops: [] }, ['has no text on screen: no text rectangle in its box (x 200..260 y 0..14), text "21 Dec 14:05"']],
     ['over its neighbour', { near: { name: 'tr-head-text', box: box(0, 230) } }, ['overlaps its neighbour tr-head-text by 30x14px']],
     ['neighbour on the line above', { near: { name: 'from', box: box(0, 230, -14, 0) } }, []],
@@ -80,6 +83,14 @@ test('measureFit counts the lines of the text, not the height of its box', () =>
   assert.deepStrictEqual(got, rows);
 });
 
+test('measureFit reports how far the content of a time overflows its own box', () => {
+  const time = { textContent: '21 Dec 14:05', className: 'time', scrollWidth: 72, clientWidth: 60, getBoundingClientRect: () => box(200, 260) };
+  const row = { textContent: 'x 21 Dec 14:05', querySelector: () => time, getBoundingClientRect: () => box(0, 300) };
+  const doc = { querySelector: () => row, querySelectorAll: () => [row], createRange: () => ({ selectNodeContents() {}, getClientRects: () => [box(200, 260)] }) };
+  const m = fit.measureFit(doc, () => ({ lineHeight: '14px', fontSize: '11px' }), '.surface', [target]);
+  assert.strictEqual(m.targets[0].overflow, 12);
+});
+
 function select(root, selector) {
   const parts = selector.split(' ');
   const has = (n, part) => (part.startsWith('#') ? n.id === part.slice(1) : String(n.className).split(' ').includes(part.slice(1)));
@@ -117,7 +128,7 @@ test('the transcript cases find their times in the rows the real builder makes',
   const now = Date.now();
   const { cases } = fit.fitCases(now);
   const transcript = cases.filter((c) => c.open === 'transcript');
-  assert.deepStrictEqual(transcript.map((c) => c.name), ['Dated transcript head', 'Dated transcript card'], 'ENTER: both transcript cases');
+  assert.deepStrictEqual(transcript.map((c) => c.name), ['Dated transcript head', 'Dated transcript card', 'Dated ticket row'], 'ENTER: the three transcript cases');
   const { createTranscriptRows } = require('../renderer/transcript-rows');
   const { dayClock } = require('../day-clock');
   for (const c of transcript) {
@@ -128,7 +139,7 @@ test('the transcript cases find their times in the rows the real builder makes',
     root.childNodes[0].id = 'smoke-transcript';
     pane.className = 'transcript-pane transcript-pane-full';
     createTranscriptRows(doc, pane, { mode: 'internals' }).render(c.records);
-    const near = c.name === 'Dated transcript head' ? 'tr-head-text' : 'intent-card-inline';
+    const near = { 'Dated transcript head': 'tr-head-text', 'Dated transcript card': 'intent-card-inline', 'Dated ticket row': 'tr-box-preview' }[c.name];
     assertCase(root, c, now, c.targets.map((t) => dayClock(t.ts)), near);
   }
 });
@@ -175,7 +186,7 @@ test('the assistant case names rows the real console draws with a dated time', (
   assert.deepStrictEqual(c.targets.map((x, i) => rows[i].head.includes(x.marker)), [true, true]);
 });
 
-test('the narrow widths are the floors the app allows', () => {
+test("the narrow widths follow the drawer's minimum and the window minimum less the default sidebar", () => {
   assert.strictEqual(fit.WINDOW_MIN_PX, 600);
   assert.strictEqual(fit.NARROW_PX, 380);
   assert.deepStrictEqual([...new Set([...read('main.js').matchAll(/minWidth: (\d+)/g)].map((m) => m[1]))], ['600']);
@@ -206,7 +217,7 @@ test('every surface and case has its own safe file name', () => {
   const { SURFACES } = require('../scripts/renderer-smoke.js');
   const names = [...SURFACES.map((s) => s.name), ...fit.fitCases(NOW).cases.flatMap((c) => [`${c.name} default`, `${c.name} narrow`])];
   const files = names.map(fit.shotFile);
-  assert.strictEqual(files.length, 21);
+  assert.strictEqual(files.length, 23);
   assert.strictEqual(new Set(files).size, files.length);
   for (const f of files) assert.match(f, /^[a-z0-9-]+\.png$/);
   assert.strictEqual(fit.shotFile('../../Etc/x y'), 'etc-x-y.png');

@@ -38,6 +38,10 @@ function fitCases(now) {
     const text = `[agent:task done t3216] smoke-card-${tag} the branch is green on the full suite and waits for your word on the merge\n[agent:end]`;
     return { id: `smoke-card-${tag}`, kind: 'assistant', ts, turn: i + 1, text, segments: segmentsOf(text) };
   });
+  const tickets = at.map(({ tag, ts }, i) => ({
+    id: `smoke-ticket-${tag}`, kind: 'inbound', ts, turn: i + 1, from: 'clodex-team', ticket: { id: 't3216', tag: null },
+    text: `[ticket t3216] smoke-ticket-${tag} check the release notes against the merged branches before the merge`,
+  }));
   const activity = at.map(({ tag, ts }) => ({
     id: `smoke-act-${tag}`, kind: 'act', at: new Date(ts).toISOString(), role: 'watch', team: 'clodex', verb: 'message_lead', target: `clodex-lead-smoke-act-${tag}`,
     args: { text: 'The merge gate is red; which branch goes first?' }, state: 'done',
@@ -60,6 +64,10 @@ function fitCases(now) {
       {
         name: 'Dated transcript card', open: 'transcript', records: cards, surface: '#smoke-transcript .transcript-pane', resize: '#smoke-transcript', narrow: `${NARROW_PX}px`,
         targets: headTarget('card', { row: '#smoke-transcript .intent-card-head' }),
+      },
+      {
+        name: 'Dated ticket row', open: 'transcript', records: tickets, surface: '#smoke-transcript .transcript-pane', resize: '#smoke-transcript', narrow: `${NARROW_PX}px`,
+        targets: headTarget('ticket', { row: '#smoke-transcript .tr-box-head' }),
       },
       {
         name: 'Dated assistant row', open: 'assistant', surface: '#assistant-console', resize: '#assistant-console', narrow: `${NARROW_PX}px`,
@@ -99,6 +107,7 @@ function measureFit(doc, styleOf, surface, targets) {
         near: near ? { name: near.className || near.tagName, box: boxOf(near) } : null,
         lineHeight,
         lineTops: textLineTops(time, lineHeight),
+        overflow: time.scrollWidth - time.clientWidth,
         clamped: clamp ? clamp.scrollHeight > clamp.clientHeight : null,
       };
     }),
@@ -123,6 +132,7 @@ function fitProblems(target, m, now) {
   if (m.time.right > m.row.right + TOLERANCE_PX) out.push(`runs ${px(m.time.right - m.row.right)}px past the right edge of its row`);
   if (m.time.left < m.row.left - TOLERANCE_PX) out.push(`starts ${px(m.row.left - m.time.left)}px left of its row`);
   if (m.lineTops.length !== 1) out.push(`is not on one line: its text wraps onto ${m.lineTops.length} lines`);
+  if (m.overflow > 1) out.push(`is cut off by ${px(m.overflow)}px inside its own box`);
   if (m.near) {
     const over = Math.min(m.time.right, m.near.box.right) - Math.max(m.time.left, m.near.box.left);
     const down = Math.min(m.time.bottom, m.near.box.bottom) - Math.max(m.time.top, m.near.box.top);
