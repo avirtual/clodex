@@ -8,6 +8,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
+const { reducedWorkers } = require(SCRIPT);
 const GREEN = 'TOTALS: 1 pass, 0 fail, 1 tests\n';
 const WALL = /\(\d+m \d{2}s(?:, [^)]+)?\)/;
 
@@ -32,9 +33,9 @@ function env(root) {
 const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '';
 const wall = (s) => s.replace(WALL, '(<WALL>)').replace(/~\/\.clodex\/test-failures\/@none\/[0-9a-f-]{36}\.txt/, '<KEEP>');
 
-function runLocal(root, payload) {
-  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: env(root), input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
-  return { code: r.status, digest: wall(lastLine(r.stderr)) };
+function runLocal(root, payload, extra = {}) {
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: { ...env(root), ...extra }, input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+  return { code: r.status, digest: wall(lastLine(r.stderr)), raw: lastLine(r.stderr) };
 }
 
 function runPool(root, payload, reply) {
@@ -214,5 +215,68 @@ test('a pool note cut away for the slow clause gets back the room the slow cut l
     const r = await runPool(root, '{}', remote({ note, stdout: `${slow}${GREEN}` }));
     assert.strictEqual(r.code, 0);
     assert.strictEqual(r.digest, `[${path.basename(root)}] 1/1 green (<WALL>) — SLOW(advisory): test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.js 9123ms — SLOW(advisory):… (runner r1) (pool: skipped MacBook-Pro-3: no box for…`);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+const lockPid = (root, text) => {
+  const dir = path.join(root, '.test-digest.lock');
+  fs.mkdirSync(dir, { recursive: true });
+  if (text !== null) fs.writeFileSync(path.join(dir, 'pid'), text);
+  return dir;
+};
+
+const throws = (code) => () => { throw Object.assign(new Error(code), { code }); };
+
+test('the worker count is reduced only for a lock whose recorded pid is alive', () => {
+  const root = mkRoot('');
+  try {
+    const asked = [];
+    const lockDir = lockPid(root, '4242\n');
+    const live = (pid) => { asked.push(pid); };
+    assert.deepStrictEqual([
+      reducedWorkers({ lockDir, cores: 14, kill: live }),
+      reducedWorkers({ lockDir, cores: 4, kill: live }),
+      reducedWorkers({ lockDir, cores: 2, kill: live }),
+      reducedWorkers({ lockDir, cores: 14, kill: throws('EPERM') }),
+      reducedWorkers({ lockDir, cores: 14, kill: throws('ESRCH') }),
+      asked,
+    ], [4, 2, 1, 4, null, [4242, 4242, 4242]]);
+    const none = (dir) => reducedWorkers({ lockDir: dir, cores: 14, kill: live });
+    assert.deepStrictEqual([
+      none(path.join(root, 'absent')),
+      none(lockPid(root, 'abc')),
+      none(lockPid(root, '0')),
+      none(lockPid(root, '-1')),
+      asked.length,
+    ], [null, null, null, null, 3]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an unlocked run beside a live lock holder passes the flag and says so; no other run does', () => {
+  const root = mkRoot(`require('fs').writeFileSync('argv.json', JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(${JSON.stringify(GREEN)});\n`);
+  try {
+    fs.writeFileSync(path.join(root, 'test', 'suite-runner.test.js'), '');
+    const preload = path.join(root, 'cores.js');
+    fs.writeFileSync(preload, "require('os').availableParallelism = () => 14;\n");
+    const run = (file) => {
+      const r = runLocal(root, JSON.stringify({ files: [file] }), { NODE_OPTIONS: `--require=${preload}` });
+      const argv = JSON.parse(read(path.join(root, 'argv.json')));
+      return { argv, line: r.raw.replace(/\(\dm \d{2}s/, '(<WALL>') };
+    };
+    const leaf = path.basename(root);
+    const plain = { argv: ['--reporter=dot', 'test/x.test.js'], line: `[${leaf}] named: 1 file: 1/1 green (<WALL>)` };
+
+    assert.deepStrictEqual(run('test/x.test.js'), plain, 'no lock');
+    lockPid(root, String(spawnSync(process.execPath, ['-e', ''], { timeout: 30000, killSignal: 'SIGKILL' }).pid));
+    assert.deepStrictEqual(run('test/x.test.js'), plain, 'dead holder');
+    lockPid(root, String(process.pid));
+    assert.deepStrictEqual(run('test/x.test.js'), {
+      argv: ['--reporter=dot', '--test-concurrency=4', 'test/x.test.js'],
+      line: `[${leaf}] named: 1 file: 1/1 green (<WALL>, 4 workers: suite lock held)`,
+    });
+    assert.deepStrictEqual(run('test/wirescope-env-gate.test.js'), {
+      argv: ['--reporter=dot', 'test/wirescope-env-gate.test.js'],
+      line: `[${leaf}] named: 1 file: 1/1 green (<WALL>)`,
+    }, 'locked run');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
