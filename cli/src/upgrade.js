@@ -266,6 +266,9 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
   const release = String(dep.release || ctxName);
   const namespace = String(dep.namespace || flags.namespace || D.DEFAULT_HELM_NAMESPACE);
   const kubeContext = dep.kubeContext ? String(dep.kubeContext) : (flags['kube-context'] ? String(flags['kube-context']) : null);
+  if (flags.image && !/@./.test(String(flags.image)) && !refVersion(flags.image)) {
+    throw new CliError(EXIT.USAGE, `--image needs a tag or a digest on the helm flavor (repo:tag or repo@sha256:…) — "${flags.image}" has neither`);
+  }
 
   try {
     await D.runVendor(execFn, D.helmStatusArgs({ name: release, namespace, kubeContext }), 'status', EXIT.USAGE);
@@ -289,7 +292,9 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
     pin = at >= 0
       ? [`image.repository=${ref.slice(0, at)}`, `image.digest=${ref.slice(at + 1)}`, 'image.tag=']
       : [`image.repository=${withTag(ref, '').replace(/:$/, '')}`, `image.tag=${refVersion(ref) || ''}`, ...(setDigest ? [] : ['image.digest='])];
-    toRef = ref; toVersion = refVersion(ref); targetLine = `${ref} (--image)`;
+    const digestWins = at < 0 && setDigest;
+    toRef = digestWins ? setDigest : ref; toVersion = refVersion(ref);
+    targetLine = digestWins ? digestLine : `${ref} (--image)`;
   } else if (flags.tag) {
     toVersion = String(flags.tag); toRef = setDigest || toVersion;
     pin = [`image.tag=${toVersion}`, ...(setDigest ? [] : ['image.digest='])];
@@ -309,8 +314,11 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
 
   const from = await probeFrom({ entry, io, log, warnings: [] });
   const sets = pin ? [...userSets, ...pin] : userSets;
-  const fileDigestNote = flags.values && pin && pin.includes('image.digest=')
-    ? ['a digest in your --values file is overridden by the tag on this run — to deploy by digest, pass --set image.digest=…']
+  const digestFile = pin && pin.includes('image.digest=')
+    ? [].concat(flags.values || []).map(String).filter((f) => setsDigest(f, io)).pop()
+    : null;
+  const fileDigestNote = digestFile
+    ? [`your --values file ${digestFile} sets image.digest, and the tag on this run overrides it — to deploy by digest, pass --set image.digest=…`]
     : [];
 
   return {
@@ -327,6 +335,13 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
       args: [release], io,
     }),
   };
+}
+
+function setsDigest(file, io) {
+  const readFile = io.readFile || ((f) => fs.readFileSync(f, 'utf8'));
+  let text;
+  try { text = String(readFile(file)); } catch { return false; }
+  return text.split('\n').some((line) => !/^\s*#/.test(line) && /\bdigest["']?\s*:\s*["']?[a-z0-9]+:[0-9a-f]{32,}/i.test(line));
 }
 
 function lastSetValue(sets, key) {

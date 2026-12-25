@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- clodexctl: `upgrade node --image` without a tag or a digest is now refused on Helm (it rendered the invalid reference `repo:`), the warning about a digest in a `--values` file appears only when a file on that run sets one and names the file, and the target line shows the digest when `--set image.digest` wins over `--image repo:tag`.
 
 ## Unreleased
 - Assistant: on its activity, conversation and members pages a time from another day now shows its date (`21 Dec 21:33`), and its year when it is from another year. Until now every row showed hours and minutes only, so a four-day-old failure read as today's.

@@ -467,7 +467,7 @@ const VERB_REGISTRY = [
     flags: [
       ['--cut-jobs', 'upgrade even while the node runs suite jobs (they are cut)'],
       ['--tag T', 'target version [helm/fargate] — beats the packaged pin AND a carried image.tag'],
-      ['--image URI', 'full image reference, incl. a repo@sha256:… digest [helm/fargate]'],
+      ['--image URI', 'full image reference, incl. a repo@sha256:… digest [helm/fargate]; on helm it needs a tag or a digest'],
       ['--force', 're-run even when already at the target; run an implicit downgrade that is otherwise refused [helm/fargate]; also repairs a node that is not answering [ssh/ssm]'],
       ['--dry-run', 'print the plan and the flavor\'s own dry-run; touch nothing'],
       ['--branch B', 'the version knob for the source-installed flavors [ssh/ssm]'],

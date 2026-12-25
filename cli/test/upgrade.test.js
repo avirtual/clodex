@@ -642,11 +642,11 @@ test('suite jobs: an idle runner and a disabled one both upgrade without a notic
 
 const answers = (v) => async () => ({ app: 'clodex', version: v });
 
-async function helmRun(extra, { running, after = running, priorValues = null } = {}) {
+async function helmRun(extra, { running, after = running, priorValues = null, io = {} } = {}) {
   const rec = {};
   const res = await cli(['upgrade', 'node', 'mynode', ...extra], {
     contextsFile: tmpCtxFile(HELM_CTX()), execFn: fakeK8s(rec, { priorValues }),
-    probeVersion: reports(running), probeHelm: answers(after),
+    probeVersion: reports(running), probeHelm: answers(after), ...io,
   });
   const sets = (rec.helmArgs || []).filter((a, i) => rec.helmArgs[i - 1] === '--set');
   return { ...res, rec, sets };
@@ -783,12 +783,88 @@ test('helm digest: --image repo:tag clears a carried digest unless this run sets
 });
 
 test('helm digest: clearing the digest with a --values file says so once', async () => {
-  const note = /WARNING: a digest in your --values file is overridden by the tag on this run — to deploy by digest, pass --set image\.digest=…/g;
-  const count = async (extra, after) => ((await helmRun(extra, { running: '1.0.0', after })).stdout.match(note) || []).length;
-  assert.strictEqual(await count(['--tag', '5.287.0', '--values', 'v.yaml'], '5.287.0'), 1);
-  assert.strictEqual(await count(['--image', 'my.ecr/clodex:5.287.0', '--values', 'v.yaml'], '5.287.0'), 1);
-  assert.strictEqual(await count(['--tag', '5.287.0'], '5.287.0'), 0);
-  assert.strictEqual(await count(['--tag', '5.287.0', '--values', 'v.yaml', '--set', 'image.digest=sha256:def'], '5.287.0'), 0);
+  const hex = 'a'.repeat(64);
+  const dir = mkTmpRoot('clodexctl-up-v-');
+  const file = (name, text) => {
+    const f = path.join(dir, name);
+    if (text !== null) fs.writeFileSync(f, text);
+    return f;
+  };
+  const sets = file('sets.yaml', `image:\n  digest: sha256:${hex}\n`);
+  const tagOnly = file('tag.yaml', 'image:\n  tag: 5.1.0\n');
+  const empty = file('empty.yaml', 'image:\n  digest: ""\n');
+  const commented = file('commented.yaml', `image:\n  # digest: sha256:${hex}\n`);
+  const missing = file('missing.yaml', null);
+  const notes = async (extra, files) => {
+    const values = files.flatMap((f) => ['--values', f]);
+    const r = await helmRun([...extra, ...values], { running: '1.0.0', after: '5.287.0' });
+    return r.stdout.split('\n').map((l) => l.trim()).filter((l) => l.includes('your --values file'));
+  };
+  const note = (f) => `WARNING: your --values file ${f} sets image.digest, and the tag on this run overrides it — to deploy by digest, pass --set image.digest=…`;
+  const tag = ['--tag', '5.287.0'];
+  assert.deepStrictEqual(await notes(tag, [sets]), [note(sets)]);
+  assert.deepStrictEqual(await notes(['--image', 'my.ecr/clodex:5.287.0'], [sets]), [note(sets)]);
+  assert.deepStrictEqual(await notes(tag, [tagOnly]), []);
+  assert.deepStrictEqual(await notes(tag, [empty]), []);
+  assert.deepStrictEqual(await notes(tag, [commented]), []);
+  assert.deepStrictEqual(await notes(tag, [missing]), []);
+  assert.deepStrictEqual(await notes(tag, [sets, tagOnly]), [note(sets)]);
+  const later = file('later.yaml', `image: { digest: "sha256:${hex}" }\n`);
+  assert.deepStrictEqual(await notes(tag, [sets, later]), [note(later)]);
+  assert.deepStrictEqual(await notes([...tag, '--set', 'image.digest=sha256:def'], [sets]), []);
+  const seam = await helmRun([...tag, '--values', 'seam.yaml'], {
+    running: '1.0.0', after: '5.287.0', io: { readFile: () => `image:\n  digest: sha256:${hex}\n` },
+  });
+  assert.ok(seam.stdout.includes(note('seam.yaml')), seam.stdout);
+});
+
+test('helm --image: a ref with neither tag nor digest is refused before helm or the node is asked', async () => {
+  for (const ref of ['my.ecr/clodex', 'localhost:5000/clodex']) {
+    const calls = [];
+    let probes = 0;
+    const r = await helmRun(['--image', ref], {
+      running: '5.285.0',
+      io: {
+        execFn: async (cmd, args) => { calls.push([cmd, ...args]); return { stdout: '' }; },
+        probeVersion: async () => { probes += 1; return '5.285.0'; },
+      },
+    });
+    assert.ok(r.stderr.includes(`--image needs a tag or a digest on the helm flavor (repo:tag or repo@sha256:…) — "${ref}" has neither`), r.stderr);
+    assert.strictEqual(r.code, EXIT.USAGE, ref);
+    assert.deepStrictEqual(calls, [], ref);
+    assert.strictEqual(probes, 0, ref);
+  }
+});
+
+test('helm --image: a registry port with a tag splits at the tag', async () => {
+  const r = await helmRun(['--image', 'localhost:5000/clodex:5.287.0'], { running: '5.285.0', after: '5.287.0' });
+  assert.ok(r.sets.includes('image.repository=localhost:5000/clodex'), r.sets.join(' '));
+  assert.ok(r.sets.includes('image.tag=5.287.0'), r.sets.join(' '));
+  assert.strictEqual(r.code, EXIT.OK);
+});
+
+test('helm --image: repo:tag with --set image.digest names the digest as the target', async () => {
+  const extra = ['--image', 'my.ecr/clodex:5.287.0', '--set', 'image.digest=sha256:bb22'];
+  const r = await helmRun(extra, { running: '5.285.0' });
+  assert.match(r.stdout, /target:  sha256:bb22 \(your --set image\.digest — a digest names no version, so nothing is compared\)/);
+  assert.strictEqual(r.code, EXIT.OK);
+  const j = await helmRun([...extra, '-o', 'json'], { running: '5.285.0' });
+  assert.match(j.stdout, /"target": ?"sha256:bb22"/);
+  assert.match(j.stdout, /"to": ?null/);
+});
+
+test('helm --image: repo@digest wins over a --set image.digest', async () => {
+  const r = await helmRun(['--image', 'my.ecr/clodex@sha256:aa11', '--set', 'image.digest=sha256:bb22'], { running: '5.285.0' });
+  assert.deepStrictEqual(r.sets.filter((s) => s.startsWith('image.digest=')), ['image.digest=sha256:bb22', 'image.digest=sha256:aa11']);
+});
+
+test('fargate --image: an untagged reference is still accepted', async () => {
+  const rec = {};
+  const r = await cli(['upgrade', 'node', 'clodex-node', '--image', 'my.ecr/clodex', '--dry-run'], {
+    contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params: PRIOR_PARAMS }),
+    probeVersion: reports('5.285.0'), sleepFn: async () => {},
+  });
+  assert.match(r.stdout, /target:  my\.ecr\/clodex \(--image\)/);
 });
 
 async function fargateParamRun(params, { running, after }) {
@@ -825,4 +901,6 @@ test('help upgrade: describes the refusal, the warning and the post-run failure'
   assert.ok(text.includes('A named downgrade runs with a warning.'), text);
   assert.ok(text.includes('After a helm or fargate run, a node that answers another version than the target fails the upgrade.'), text);
   assert.ok(text.includes('run an implicit downgrade that is otherwise refused'), text);
+  const node = (await cli(['help', 'upgrade', 'node'])).stdout.replace(/\s+/g, ' ');
+  assert.ok(node.includes('on helm it needs a tag or a digest'), node);
 });
