@@ -1,6 +1,6 @@
 # How to: run, build and drive Clodex
 
-Task-oriented recipes for the command line. The README pitches the product and
+Task-oriented recipes for the command line and the app. The README pitches the product and
 `docs/recipes/` goes deep on one platform each; this page answers "I have the
 repo or the DMG — how do I do X?" Replace ALL-CAPS placeholders; every command
 here is one the source actually runs.
@@ -361,15 +361,15 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 1. **Teams** menu ▸ **Delete Team…** ▸ the team (desktop and web page).
 2. Read the dialog `Delete team "<name>"?`: it names the folder being removed, the project that stays and any saved seats.
 3. Press **Delete**, or **Cancel** to keep the team.
-4. Deleted: the team's manifest, prompts and templates. Saved seats on the team become plain sessions.
-5. Kept: the project, ticket history, task artifacts and every seat's session record.
-6. A sandboxed team also loses its box, the box state and its peer entry.
-7. A team with live seats or tickets in flight is refused (`Team "<name>" is in use`): retire the seats, accept or cancel the tickets, then delete.
+4. An ordinary team, deleted: the team's manifest, prompts and templates. Saved seats on the team become plain sessions.
+5. An ordinary team, kept: the project, ticket history, task artifacts and every seat's session record.
+6. A sandboxed team: the box goes with everything in it (its seats, their session records, messages and the ticket history) and its peer entry; only the project stays. A team moved into a box later keeps its history on this machine; the dialog says which case applies.
+7. A team with live seats or tickets in flight on this machine is refused (`Team "<name>" is in use`): retire the seats, accept or cancel the tickets, then delete.
 8. A manifest that does not load: seats and tickets are not checked, and the dialog says what goes.
 
 ### The Assistant (desktop only)
 
-1. Click **Assistant** above the session list, then **Enable**. It starts with **Acting** on **Dry**.
+1. Click **Assistant** above the session list, then **Enable**. The first time, it starts with **Acting** on **Dry**.
 2. Choose who pays: **Settings** ▸ **Backend** ▸ **API account** or **Claude plan** (scheduled checks are off on the plan).
 3. Add a member: **Members** tab ▸ type a **new member id** ▸ **Add member**.
 4. Give it a team: in that member's block, pick the team ▸ **Add team**.
@@ -381,18 +381,18 @@ More: [operator-assistant.md](operator-assistant.md).
 
 1. Select the seat, then **⚙ session ▾** ▸ **🕘 History…** (desktop and web page).
 2. Click a conversation and confirm. The seat restarts on it; the current one stays in the list.
-3. By session id instead: **+** (New Session) ▸ **Resume from session ID** (**Find…** helps pick one) ▸ **Create**.
+3. By session id instead: **+** (New Session) ▸ **Advanced** ▸ **Resume from session ID** (**Find…** helps pick one) ▸ **Create**.
 4. To branch and leave the original untouched, also tick **Fork instead of resume**.
 
 ### Memories and reminders
 
-1. Turn the plugins on: **Plugins** menu ▸ **Manage Plugins…** ▸ tick **Memory Viewer** and **Reminders**.
+1. Turn the plugins on: **Plugins** menu ▸ **Manage Plugins…** ▸ tick **Memory Viewer** and **Reminders** (desktop only; once on, both also show on the web page).
 2. Memories: **◈ Memories** at the foot of the sidebar, then pick the agent.
 3. Edit: **✎** ▸ **Save**. Delete: **✕** and confirm (desktop only).
-4. Pin a directive: **+ directive**, tick **operator-pinned**, **Save**. **📌** pins or unpins an existing memory.
-5. Reminders: **⏲ Reminders** at the foot of the sidebar; **All Seats** shows every seat's.
+4. Pin a directive: **+ directive** ▸ type it, leave **operator-pinned** ticked ▸ **Save**. **📌** pins or unpins an existing memory.
+5. Reminders: **⏲ Reminders** at the foot of the sidebar; **All Seats** shows every seat's in this workspace.
 6. Add: choose the seat, type when and the text, then **+ reminder**.
-7. On a row, **Fire** delivers it now and **Cancel** removes it.
+7. On a row, **Fire** delivers it now and **Cancel** removes it. After **Fire**, a one-time reminder is gone.
 
 ## Where next
 
