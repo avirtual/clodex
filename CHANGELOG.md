@@ -28,6 +28,7 @@ blocks a release.
 - Messages: a dm to another machine whose connection is cut after it was sent is reported as "may have arrived", like a timeout, and the notice says that the 10 minutes for a safe repeat count from the first send.
 - Notices: when a seat's waiting notices pass the limit of 20, the upgrade note is kept and the oldest other notice is dropped.
 - Assistant: when it is turned off and its settings file cannot be written, it says that it is off until the next restart instead of that nothing changed; a refused command shows the service's own sentence.
+- Tickets board: the questions for Close and Cancel say that no checks, review or merge will run and that the seat, its branch and its folder stay.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.

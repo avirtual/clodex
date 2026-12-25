@@ -437,8 +437,8 @@ const CONTEXT_STATUS_TOOL = Object.freeze({
 const DM_TOOL = Object.freeze({
   name: 'dm',
   description: 'Subagents only: send a direct message to another Clodex seat on this host as yourself. The recipient sees you as <seat>/<name> and can reply to that name. Local seats only, never urgent, at most 10 per minute; a refusal comes back as text and will not succeed on retry. A main agent should write the [agent:dm <seat>] intent in its reply instead; a main call is still delivered, once, with a reminder.',
-  inputSchema: { type: 'object', properties: { to: { type: 'string' }, target: { type: 'string' }, body: { type: 'string' } }, required: ['body'], additionalProperties: false },
-  logKeys: ['to'],
+  inputSchema: { type: 'object', properties: { to: { type: 'string', description: 'the seat name' }, target: { type: 'string', description: 'another name for to' }, body: { type: 'string' } }, required: ['body'], additionalProperties: false },
+  logKeys: ['to', 'target'],
   subagentOk: true,
   subagentOnly: true,
   brief: 'To message another Clodex seat use the `dm` MCP tool (to, body); replies arrive as notes after your next tool call, prefixed [dm <nonce> from <seat>].',

@@ -797,6 +797,15 @@ test('the sweep retires an accepted hand whose turn end was missed, once it has 
   assert.deepStrictEqual(f.archived, [HAND]);
 });
 
+test('a ticket closed on the board with a leftover ACCEPT keeps its hand', () => {
+  const { f } = readyIdle();
+  patch(f, { verdict: 'ACCEPT', loopStep: null, closedBy: 'viewer' });
+  const now = Date.now();
+  f.m.sessions.get(HAND).activityTs = now - 61_000;
+  f.m._sweepFinishedHands(f.team, now);
+  assert.deepStrictEqual(f.archived, []);
+});
+
 for (const step of ['verify', 'review']) {
   test(`a hand gone cold in ${step} is retired by the ticket sweep and keeps its tree and branch`, async () => {
     const { world, f } = readyIdle();

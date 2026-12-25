@@ -622,9 +622,11 @@ test('the dm tool lists name/description/inputSchema only and mcp.log names the 
     assert.deepStrictEqual(await list(s), [{ name: 'dm', description: DM_TOOL.description, inputSchema: DM_TOOL.inputSchema }]);
     const ident = 'sub.ageneral-purpose-0123456789abcdef.general-purpose.1111111111111111.aaaaaaaaaaaaaaaa';
     await s.handle(call(1, { to: 'bob', body: 'SENTINELBODY', ident }, 'dm'));
+    await s.handle(call(2, { target: 'carol', body: 'SENTINELBODY', ident }, 'dm'));
     const lines = fs.readFileSync(path.join(seat.root, 'mcp.log'), 'utf8').split('\n').filter(Boolean);
-    assert.strictEqual(lines.length, 1);
-    assert.match(lines[0], /^\S+ dm bob ok \d+ms$/);
+    assert.strictEqual(lines.length, 2);
+    assert.match(lines[0], /^\S+ dm bob - ok \d+ms$/);
+    assert.match(lines[1], /^\S+ dm - carol ok \d+ms$/);
     assert.ok(!lines[0].includes('SENTINELBODY') && !lines[0].includes('sub.'), lines[0]);
   } finally { await seat.close(); }
 });

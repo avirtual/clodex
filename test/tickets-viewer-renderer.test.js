@@ -1517,6 +1517,23 @@ test('close and cancel CONFIRM first, and do nothing when declined', async () =>
   }
 });
 
+test('the Close and Cancel questions say what they skip and what stays', async () => {
+  const want = {
+    Close: 'Close t1 as done?\n\ndo the thing\n\nNo checks, review or merge will run. The seat, its branch and its folder stay.',
+    Cancel: 'Cancel t1?\n\ndo the thing\n\nCancelled tickets are not counted as done. The seat, its branch and its folder stay.',
+  };
+  for (const [label, question] of Object.entries(want)) {
+    await withConfirm(false, (asked) => withDom(crudAnswers(), async ({ root, settle }) => {
+      buttonLabelled(root, label).click();
+      await settle();
+      assert.deepStrictEqual(asked, [question]);
+    }));
+  }
+  await withDom(crudAnswers(), async ({ root }) => {
+    assert.equal(buttonLabelled(root, 'Close').title, 'Mark this ticket done without review or merge');
+  });
+});
+
 test('a failed write is reported and does NOT close the editor', async () => {
   await withDom(crudAnswers({ add: { ok: false, error: 'refusing to write: tickets.json is not valid JSON' } }),
     async ({ root, toasts, settle }) => {
