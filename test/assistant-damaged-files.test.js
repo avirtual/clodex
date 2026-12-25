@@ -33,13 +33,13 @@ function home(configBytes) {
   return { root, dir };
 }
 
-function service(dir, { fsImpl = fs, warned = [] } = {}) {
+function service(dir, { fsImpl = fs, warned = [], clock = { t: AT } } = {}) {
   const root = path.dirname(dir);
   return createService({
     home: dir, accountDir: path.join(root, 'acct'), bin: FAKE, recordsRoot: path.join(root, 'rec'), records,
     ports: { local: { board: async () => [], seatTeam: () => null } },
     deliverAsOperator: () => ({ ok: true }), resolveLead: async () => null, ticketOf: async () => null,
-    now: () => AT, fs: fsImpl, log: { warn: (tag, text) => warned.push([tag, text]), info() {}, error() {} },
+    now: () => clock.t, fs: fsImpl, log: { warn: (tag, text) => warned.push([tag, text]), info() {}, error() {} },
     readClodentVersion: () => '0.11.3', routerOptions: { ask: null },
     supervisorOptions: { env: { PATH: process.env.PATH } },
     lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'utc:start-111', cmdline: () => null },
@@ -96,6 +96,28 @@ test('after the refusal, enabling again starts with default settings, writes con
   const st = svc.state();
   assert.strictEqual(st.enabled, true);
   assert.strictEqual(st.configFault, null);
+  svc.dispose();
+});
+
+test('a file put back damaged between two Enable clicks is moved again and refused with the new reason; only a third click starts', async () => {
+  const { dir } = home(CUT);
+  const warned = [];
+  const clock = { t: AT };
+  const svc = service(dir, { warned, clock });
+  assert.deepStrictEqual(svc.enable(), { ok: false, code: 'config', detail: MOVED_REASON });
+  clock.t = new Date('2026-12-25T02:05:00.000Z');
+  const second = 'config.json.bad-2026-12-25T02-05-00-000Z';
+  const secondReason = `config.json could not be read and was moved to ${second}; its settings are reset. Enable again to start with default settings`;
+  fs.writeFileSync(path.join(dir, 'config.json'), CUT);
+  assert.deepStrictEqual(svc.enable(), { ok: false, code: 'config', detail: secondReason });
+  assert.deepStrictEqual(listing(dir), [`config.json.bad-${STAMP}`, second]);
+  assert.strictEqual(fs.readFileSync(path.join(dir, `config.json.bad-${STAMP}`), 'utf8'), CUT);
+  assert.strictEqual(fs.readFileSync(path.join(dir, second), 'utf8'), CUT);
+  assert.deepStrictEqual(warned, [['assistant-service', MOVED_REASON], ['assistant-service', secondReason]]);
+  assert.strictEqual(svc.state().configFault, secondReason);
+  assert.deepStrictEqual(svc.enable(), { ok: true, readOnly: false, holder: null });
+  assert.deepStrictEqual(onDisk(dir), { v: 1, enabled: true });
+  assert.strictEqual(svc.state().configFault, null);
   svc.dispose();
 });
 

@@ -108,7 +108,7 @@ function createService({
   const lockArgs = { fs, file: lockFile, cmdline: () => null, ...lockOptions };
 
   let configFault = null;
-  let faultShown = false;
+  let faultShown = null;
   let config = readConfig();
   if (configFault && log) log.warn('assistant-service', configFault);
   let locked = false;
@@ -961,7 +961,7 @@ function createService({
   function readConfigFile() {
     let raw;
     try { raw = fs.readFileSync(configFile, 'utf8'); } catch (e) {
-      if (e && e.code !== 'ENOENT') return { fault: `${CONFIG_FILE} cannot be opened (${e.code}); nothing is saved until it can be read` };
+      if (e && e.code !== 'ENOENT') return { fault: `${CONFIG_FILE} cannot be opened (${(e && e.code) || e}); nothing is saved until it can be read` };
       const moved = movedConfigs();
       return moved.length ? { onDisk: {}, fault: movedFault(moved[moved.length - 1]) } : { onDisk: {} };
     }
@@ -994,7 +994,7 @@ function createService({
     fs.renameSync(tmp, configFile);
     config = { ...config, ...next, ...force };
     configFault = null;
-    faultShown = false;
+    faultShown = null;
     return null;
   }
 
@@ -1809,9 +1809,11 @@ function createService({
 
   function enable() {
     if (disposed) return refuse('disposed', 'the assistant service is disposed');
-    if (configFault) {
+    if (configFault && !config.enabled) {
+      const had = configFault;
       config = readConfig();
-      if (configFault && !faultShown) { faultShown = true; return refuse('config', configFault); }
+      if (configFault && configFault !== had && log) log.warn('assistant-service', configFault);
+      if (configFault && faultShown !== configFault) { faultShown = configFault; return refuse('config', configFault); }
     }
     if (!config.enabled) {
       const notWritten = writeConfig({ enabled: true });
