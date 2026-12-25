@@ -27,7 +27,7 @@ function appWith(holderSource) {
 async function probe(appPath, opts = {}) {
   const lines = [];
   const seen = [];
-  const failed = await runProbe({ specFor: underNode(appPath, seen), log: (l) => lines.push(l), ...opts });
+  const failed = await runProbe({ specFor: underNode(appPath, seen), log: (l) => lines.push(l), lockWaitMs: 500, ...opts });
   return { failed, lines, seen, verdicts: lines.filter((l) => !l.startsWith(' ')).map((l) => l.slice(0, 4).trim()) };
 }
 

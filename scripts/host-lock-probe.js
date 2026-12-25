@@ -26,7 +26,7 @@ exports.run = ({ app }) => {
   const commands = {
     take: () => {
       const lock = require(path.join(app.getAppPath(), 'host-folder-lock.js'));
-      const r = lock.takeHostFolders({ userDataPath: data, home, kind: 'probe', version: '0' });
+      const r = lock.takeHostFolders({ userDataPath: data, home, kind: 'probe', version: '0', timeoutMs: Number(process.env.CLODEX_PROBE_LOCK_WAIT_MS) || undefined });
       if (r.release) held = r;
       const holderPid = r.holderPid ? r.holderPid() : 0;
       say({ ok: r.ok, why: r.why, degraded: r.degraded, code: r.code, message: r.message, holderPid, holderAlive: alive(holderPid) });
@@ -93,7 +93,7 @@ function startHost({ spec, deadlineMs }) {
 const held = (a) => a.ok === true && !a.degraded && a.holderPid > 0 && a.holderAlive === true;
 const busy = (a) => a.ok === false && a.why === 'busy' && !a.degraded;
 
-async function runProbe({ target, specFor, env = process.env, deadlineMs = DEADLINE_MS, log = console.log }) {
+async function runProbe({ target, specFor, env = process.env, deadlineMs = DEADLINE_MS, lockWaitMs = 0, log = console.log }) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-hostlock-probe-'));
   const hosts = [];
   let failed = 0;
@@ -103,6 +103,7 @@ async function runProbe({ target, specFor, env = process.env, deadlineMs = DEADL
     const childEnv = { ...env, CLODEX_DATA_DIR: path.join(work, 'data'), CLODEX_HOME: path.join(work, 'home') };
     delete childEnv[OVERRIDE_VAR];
     delete childEnv.NODE_OPTIONS;
+    childEnv.CLODEX_PROBE_LOCK_WAIT_MS = String(lockWaitMs);
     const spec = specFor
       ? specFor({ script, env: childEnv })
       : childSpawnSpec({ ...target, appPath: ROOT, script, env: childEnv });
