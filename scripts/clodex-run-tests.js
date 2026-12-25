@@ -812,10 +812,14 @@ function omittedNote(stdout) {
   const names = [];
   const OMIT_RE = /^OMIT: (\S+) (.+)$/gm;
   for (let m = OMIT_RE.exec(stdout); m; m = OMIT_RE.exec(stdout)) names.push(m[2]);
-  if (!names.length) return { count: 0, note: '', short: '', none: false };
-  const shown = wordCut(names.join('; '), 900);
+  if (!names.length) return { count: 0, note: '', short: '', brief: '', names: '', none: false };
+  let shown = names[0];
+  let fit = 1;
+  while (fit < names.length && `${shown}; ${names[fit]}`.length <= 900) shown = `${shown}; ${names[fit++]}`;
+  const list = ` (ps cannot start): ${shown}${fit < names.length ? `; +${names.length - fit} more` : ''}`;
   const short = `, ${names.length} omitted in the seat sandbox`;
-  return { count: names.length, note: `${short} (ps cannot start): ${shown}`, short, none: /^NO RUNNABLE TESTS:/m.test(stdout) };
+  const brief = `, ${names.length} omitted (sandbox)`;
+  return { count: names.length, note: `${short}${list}`, short, brief, names: list, none: /^NO RUNNABLE TESTS:/m.test(stdout) };
 }
 
 function teamEnvOf(env) {
@@ -1148,7 +1152,6 @@ function digest(res, wallMs, note, advisoryNote) {
   for (let m = SKIPPED_RE.exec(stdout); m; m = SKIPPED_RE.exec(stdout)) skipped = Number(m[1]);
   const omitted = omittedNote(stdout);
   const plainSkips = skipped - omitted.count > 0 ? `, ${skipped - omitted.count} skipped` : '';
-  const skipNote = plainSkips + omitted.note;
 
   if (tests === 0) {
     const at = keptFor(`0/0, exit ${code}`, false);
@@ -1169,7 +1172,7 @@ function digest(res, wallMs, note, advisoryNote) {
     }
     const slow = advised.slice(0, 3).join('') + (advised.length > 3 ? `; +${advised.length - 3} more` : '');
     if (hasLane) laneGreen(stdout, pass, fail, tests, wallMs);
-    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${skipNote}${breakdown}`, 0, undefined, slow);
+    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${plainSkips}${omitted.short}${breakdown}`, 0, undefined, slow + omitted.names);
   }
 
   const SLOW_RE = /^SLOW: (?:(\d+)ms (.+)|(stale allowlist entry .+))$/gm;
@@ -1183,7 +1186,7 @@ function digest(res, wallMs, note, advisoryNote) {
       const shown = slow.slice(0, 3).join('; ') + (slow.length > 3 ? `; +${slow.length - 3} more` : '');
       const at = keptFor(`${pass}/${tests} green, 0 failing — slow gate`, false);
       emit(
-        `[${LEAF}] ${TAG}${pass}/${tests} green, 0 failing${at} — SLOW GATE (not a test failure): ${shown}`
+        `[${LEAF}] ${TAG}${pass}/${tests} green, 0 failing${omitted.short}${at} — SLOW GATE (not a test failure): ${shown}`
         + ' — a test outside your diff tripping the bar is box load: do not re-run, name it in your report',
         exitCode,
       );
@@ -1196,7 +1199,7 @@ function digest(res, wallMs, note, advisoryNote) {
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wallShow(wallMs)})${plainSkips}${omitted.short}${at}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${wallShow(wallMs)})${plainSkips}${at}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
     180,
   );

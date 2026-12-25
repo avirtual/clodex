@@ -53,9 +53,9 @@ test('seatWrapped: the wrapped child learns it is sandboxed, an unwrapped child 
 });
 
 test('omittedNote: reads the OMIT lines into a count, the names and the no-runnable flag', () => {
-  assert.deepStrictEqual(omittedNote('SKIPPED: 0\nTOTALS: 3 pass, 0 fail, 3 tests\n'), { count: 0, note: '', short: '', none: false });
+  assert.deepStrictEqual(omittedNote('SKIPPED: 0\nTOTALS: 3 pass, 0 fail, 3 tests\n'), { count: 0, note: '', short: '', brief: '', names: '', none: false });
   const out = `OMITTED: 2 (${REASON})\nOMIT: test/a.test.js alpha one\nOMIT: test/b.test.js beta two\nTOTALS: 1 pass, 0 fail, 3 tests\n`;
-  assert.deepStrictEqual(omittedNote(out), { count: 2, note: ', 2 omitted in the seat sandbox (ps cannot start): alpha one; beta two', short: ', 2 omitted in the seat sandbox', none: false });
+  assert.deepStrictEqual(omittedNote(out), { count: 2, note: ', 2 omitted in the seat sandbox (ps cannot start): alpha one; beta two', short: ', 2 omitted in the seat sandbox', brief: ', 2 omitted (sandbox)', names: ' (ps cannot start): alpha one; beta two', none: false });
   assert.strictEqual(omittedNote(`${out}NO RUNNABLE TESTS: every selected test was omitted\n`).none, true);
 });
 
@@ -134,17 +134,17 @@ test('a skipped-tests.json that lists the sandbox reason refuses the run', () =>
     'omits.test.js': OMITS,
     'test/skipped-tests.json': [{ file: 'omits.test.js', name: 'needs ps', reason: REASON, when: 'never' }],
   }, ['omits.test.js']);
-  assert.strictEqual(r.totals, null, 'nothing ran');
+  assert.strictEqual(r.totals, null, 'no TOTALS line');
   assert.notStrictEqual(r.code, 0);
   assert.match(r.err, /skipped-tests\.json may not list "seat sandbox: ps cannot start"/);
 });
 
 const FAKE_SANDBOX = `const { spawnSync } = require('node:child_process');
-const r = spawnSync(process.argv[2], process.argv.slice(3), { stdio: 'inherit' });
+const r = spawnSync(process.argv[2], process.argv.slice(3), { stdio: 'inherit', timeout: 30000, killSignal: 'SIGKILL' });
 process.exit(r.status === null ? 1 : r.status);
 `;
 
-function runDigest(stubRunner, wrapped) {
+function runDigest(stubRunner, wrapped, payload = {}) {
   const root = fs.realpathSync(mkTmpRoot('clx-sbx-digest-'));
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(path.join(root, 'test'));
@@ -156,7 +156,7 @@ function runDigest(stubRunner, wrapped) {
   if (wrapped) env.CLODEX_SEAT_WRAP = JSON.stringify({ argv: [process.execPath, path.join(root, 'fake-sandbox.js')], env: ['SECRET_TOKEN'] });
   env.SECRET_TOKEN = 'fake-secret';
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'clodex-run-tests.js')],
-    { encoding: 'utf8', cwd: root, input: JSON.stringify({ files: ['test/stub.test.js'] }), timeout: 60000, killSignal: 'SIGKILL', env });
+    { encoding: 'utf8', cwd: root, input: JSON.stringify({ files: ['test/stub.test.js'], ...payload }), timeout: 60000, killSignal: 'SIGKILL', env });
   const lines = String(r.stderr || '').split('\n').filter((l) => l.trim());
   const seen = fs.existsSync(path.join(root, 'stub-saw.json')) ? JSON.parse(fs.readFileSync(path.join(root, 'stub-saw.json'), 'utf8')) : null;
   return { status: r.status, digest: lines[lines.length - 1] || '', seen };
@@ -195,5 +195,28 @@ test('clodex-run-tests: a red wrapped run still names the omitted tests beside t
     'process.exit(1);',
   ].join('\n'), true);
   assert.strictEqual(r.status, 1);
-  assert.match(r.digest, /1\/3 green, 1 failing \([^)]*\), 1 omitted in the seat sandbox \(\//, 'the red line keeps the count and leaves its room to the kept path and the failing names');
+  assert.match(r.digest, /1\/3 green, 1 failing \([^)]*\) \(\//, 'the kept path comes first on the 180-char red line');
+  assert.doesNotMatch(r.digest, /alpha one/, 'the red line never spends its room on omitted names');
+  if (r.digest.length < 180) assert.match(r.digest, /\), 1 omitted \(sandbox\): beta two$/);
+});
+
+test('clodex-run-tests: with output asked for, a green run keeps the omitted count and the output note; the names give way first', () => {
+  const omits = Array.from({ length: 12 }, (_, i) => `OMIT: test/a.test.js omitted test number ${i + 1} with a name long enough to matter`);
+  const r = runDigest(stub([`OMITTED: 12 (${REASON})`, ...omits, 'SKIPPED: 12', 'TOTALS: 30 pass, 0 fail, 42 tests']), true, { output: 'out/digest.txt' });
+  assert.strictEqual(r.status, 0);
+  assert.match(r.digest, /30\/42 green \([^)]*\), 12 omitted in the seat sandbox/);
+  assert.match(r.digest, / \(output out\/digest\.txt, \d+ B\)$/, 'the output note survives the omitted names');
+  assert.ok(r.digest.length <= 200 + 60, `the reply line stays near REPLY_LINE_MAX: ${r.digest.length}`);
+  const bare = runDigest(stub([`OMITTED: 12 (${REASON})`, ...omits, 'SKIPPED: 12', 'TOTALS: 30 pass, 0 fail, 42 tests']), true);
+  assert.match(bare.digest, /12 omitted in the seat sandbox \(ps cannot start\): omitted test number 1 with a name long enough to matter; .*omitted test number 12 with a name long enough to matter$/, 'with nothing competing every name is shown');
+});
+
+test('omittedNote: past 900 characters of names the rest are counted, never silently dropped', () => {
+  const names = Array.from({ length: 40 }, (_, i) => `OMIT: test/a.test.js test number ${i + 1} padded to about forty characters.`);
+  const note = omittedNote(`${names.join('\n')}\nTOTALS: 1 pass, 0 fail, 41 tests\n`);
+  assert.strictEqual(note.count, 40);
+  const more = /; \+(\d+) more$/.exec(note.note);
+  assert.ok(more, `ENTER: the note ends with a +N more: ${note.note.slice(-60)}`);
+  const shown = note.names.replace(/; \+\d+ more$/, '').split('; ').length;
+  assert.deepStrictEqual([shown + Number(more[1]), shown < 40], [40, true]);
 });

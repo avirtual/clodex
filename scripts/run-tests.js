@@ -952,12 +952,12 @@ delete childEnv.CLODEX_TEST_LOCK_NOTE_FD;
 delete childEnv.CLODEX_TEST_LOCK_MERGE;
 delete childEnv.CLODEX_TEST_SLOW_ADVISORY;
 delete childEnv.CLODEX_TEST_SLOW_RETIME;
-if (sweeping && !filters.length) delete childEnv.CLODEX_SEAT_SANDBOXED;
 delete childEnv.CLODEX_TEST_RETIME_CAP;
 delete childEnv.CLAUDE_CONFIG_DIR;
 for (const k of ['CLODEX_SUITE_LEDGER', 'CLODEX_SUITE_KIND', 'CLODEX_SUITE_TICKET', 'CLODEX_SUITE_TEAM', 'CLODEX_SUITE_SEAT', 'CLODEX_SUITE_RUN_ID', 'CLODEX_SUITE_ROUTE', 'CLODEX_SUITE_OVERRIDE', 'CLODEX_SUITE_NAMED']) {
   delete childEnv[k];
 }
+if (sweeping && !filters.length) delete childEnv.CLODEX_SEAT_SANDBOXED;
 
 const RUN_TIMEOUT_MS = 20 * 60 * 1000;
 const runTimeoutMs = Number(process.env.CLODEX_TEST_RUN_TIMEOUT_MS) > 0
