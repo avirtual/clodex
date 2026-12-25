@@ -108,6 +108,8 @@ function descendantPids(rootPid) {
 }
 
 function superviseRun([marker, limitMs, graceMs, ...args]) {
+  const wrapper = Number(process.env.CLODEX_TEST_WRAPPER_PID) > 0 ? Number(process.env.CLODEX_TEST_WRAPPER_PID) : null;
+  delete process.env.CLODEX_TEST_WRAPPER_PID;
   const child = spawn(process.execPath, args, { stdio: 'inherit' });
   const tree = new Set([child.pid]);
   const sweep = () => { for (const pid of descendantPids(process.pid)) tree.add(pid); };
@@ -148,10 +150,10 @@ function superviseRun([marker, limitMs, graceMs, ...args]) {
     });
   }
   const parent = process.ppid;
-  const wrapper = Number(process.env.CLODEX_TEST_WRAPPER_PID) > 0 ? Number(process.env.CLODEX_TEST_WRAPPER_PID) : null;
   setInterval(() => {
-    if (ending || (process.ppid === parent && (wrapper === null || isAlive(wrapper)))) return;
-    endTree('SIGTERM', () => process.exit(1));
+    if (ending) return;
+    if (wrapper !== null && !isAlive(wrapper)) process.kill(0, 'SIGKILL');
+    if (process.ppid !== parent) endTree('SIGTERM', () => process.exit(1));
   }, SUPERVISE_PARENT_POLL_MS).unref();
   child.on('error', (e) => { console.error(`run-tests: could not start node --test: ${e.message}`); process.exit(1); });
   child.on('exit', (code, signal) => {
@@ -994,6 +996,7 @@ const killGraceMs = Number(process.env.CLODEX_TEST_KILL_GRACE_MS) > 0
 const timedOutMarker = path.join(tmpDir, 'timed-out');
 
 const runStart = Date.now();
+const runParent = process.ppid;
 const run = spawnSync(process.execPath, [
   __filename, SUPERVISE, timedOutMarker, String(runTimeoutMs), String(killGraceMs),
   '--test',
@@ -1199,7 +1202,7 @@ if (retime && timed.length) {
   const files = junitEntries;
   const deadline = runStart + runTimeoutMs;
   sample.forEach((o, i) => {
-    if (Date.now() >= deadline) { expired.push(o); return; }
+    if (Date.now() >= deadline || process.ppid !== runParent) { expired.push(o); return; }
     const { alone, why } = retimeAlone(o, i, files, deadline);
     if (why) untimed.push({ o, why });
     else if (alone <= slowLimit) load.push({ o, alone });

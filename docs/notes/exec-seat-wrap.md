@@ -18,3 +18,8 @@ wrapper strip `CLODEX_SEAT_WRAP` from the wrapped child so nothing downstream tr
 Measured on macOS 27.3: under any `sandbox-exec` profile holding a deny rule, `execvp` of `/bin/ps` fails with
 `Operation not permitted` while `pgrep`, `lsof`, `sample`, `launchctl`, `git` and `node` run; a test that walks the
 process tree with `ps` cannot pass under the wrapper.
+
+The wrap command must exec its argument in place and keep the pid namespace: the suite lock's `orphaned`, the re-exec'd
+`clodex-run-tests` parent poll and the supervisor's `kill(CLODEX_TEST_WRAPPER_PID, 0)` all take the wrapped child's
+parent to be the wrapper and its pids to be the wrapper's. A forking or pid-unsharing wrap either hides a SIGKILLed
+wrapper or ends every run at the first poll.

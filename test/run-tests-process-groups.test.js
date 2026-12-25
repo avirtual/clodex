@@ -18,10 +18,20 @@ const HANG = [
   "'use strict';",
   "const { spawn } = require('child_process');",
   "const fs = require('fs');",
-  "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });",
-  'fs.writeFileSync(process.env.PIDS_FILE, JSON.stringify({ child: process.pid, grand: g.pid }));',
+  "const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', CHILD_PID: String(process.pid) };",
+  "if (process.env.ORPHAN_JS) spawn(process.execPath, [process.env.ORPHAN_JS], { stdio: 'ignore', env });",
+  "else { const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env }); fs.writeFileSync(process.env.PIDS_FILE, JSON.stringify({ child: process.pid, grand: g.pid, wrapperPid: process.env.CLODEX_TEST_WRAPPER_PID || null })); }",
   "if (process.env.CHILD_EXITS === '1') { console.log('TOTALS: 1 pass, 0 fail, 1 tests'); process.exit(0); }",
   'setInterval(() => {}, 1000);',
+].join('\n');
+
+const ORPHAN = [
+  "'use strict';",
+  "const { spawn } = require('child_process');",
+  "const fs = require('fs');",
+  "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });",
+  'g.unref();',
+  'fs.writeFileSync(process.env.PIDS_FILE, JSON.stringify({ child: Number(process.env.CHILD_PID), grand: g.pid, orphaner: process.pid, wrapperPid: process.env.CLODEX_TEST_WRAPPER_PID || null }));',
 ].join('\n');
 
 const PARENT = [
@@ -54,6 +64,7 @@ function mkBox() {
   fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), HANG);
   fs.writeFileSync(path.join(root, 'hang.js'), HANG);
   fs.writeFileSync(path.join(root, 'parent.js'), PARENT);
+  fs.writeFileSync(path.join(root, 'orphan.js'), ORPHAN);
   const pidsFile = path.join(root, 'pids.json');
   const read = () => { try { return JSON.parse(fs.readFileSync(pidsFile, 'utf8')); } catch { return null; } };
   const pids = async () => {
@@ -70,7 +81,13 @@ function mkBox() {
     for (const pid of started) { try { killPid(pid, 'SIGKILL'); } catch {} }
     fs.rmSync(root, { recursive: true, force: true });
   };
-  return { root, pidsFile, pids, done, track: (child) => { if (child.pid > 0) started.push(child.pid); return child; } };
+  const noPsDir = () => {
+    const dir = path.join(root, 'no-ps');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'ps'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    return dir;
+  };
+  return { root, pidsFile, pids, done, noPsDir, track: (child) => { if (child.pid > 0) started.push(child.pid); return child; } };
 }
 
 const allGone = (list) => until(() => list.every((pid) => !alive(pid)), GONE_MS);
@@ -89,11 +106,12 @@ function startWrapper(box, extra = {}) {
   return { child, exit: exited(child), stderr: () => stderr };
 }
 
-for (const sig of ['SIGTERM', 'SIGHUP']) {
-  test(`wrapper: ${sig} to clodex-run-tests ends its runner and the runner's grandchild`, async () => {
+const WRAP = { argv: ['/usr/bin/env'], env: [] };
+for (const [sig, extra] of [['SIGTERM', {}], ['SIGHUP', {}], ['SIGTERM', { CLODEX_SEAT_WRAP: JSON.stringify(WRAP) }]]) {
+  test(`wrapper: ${sig} to clodex-run-tests ends its runner and the runner's grandchild${extra.CLODEX_SEAT_WRAP ? ', the runner started through a seat wrap' : ''}`, async () => {
     const box = mkBox();
     try {
-      const w = startWrapper(box);
+      const w = startWrapper(box, extra);
       const { child, grand } = await box.pids();
       killPid(w.child.pid, sig);
       assert.ok(await allGone([child, grand]), `the runner (${child}) and its grandchild (${grand}) must both be gone within ${GONE_MS}ms of ${sig}`);
@@ -177,19 +195,26 @@ test('supervisor: when its parent is SIGKILLed the supervisor ends its tree and 
   } finally { box.done(); }
 });
 
-test('supervisor: when the wrapper named by CLODEX_TEST_WRAPPER_PID is SIGKILLed the supervisor ends its tree, its own parent still alive', async () => {
-  const box = mkBox();
-  try {
-    const wrapper = box.track(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env: cleanEnv({}) }));
-    const sup = box.track(spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
-      cwd: box.root, stdio: 'ignore', env: cleanEnv({ PIDS_FILE: box.pidsFile, CLODEX_TEST_WRAPPER_PID: String(wrapper.pid) }),
-    }));
-    const { child, grand } = await box.pids();
-    assert.ok(alive(sup.pid), 'ENTER: the supervisor is alive while the wrapper it watches is');
-    killPid(wrapper.pid, 'SIGKILL');
-    assert.ok(await allGone([sup.pid, child, grand]), `the supervisor (${sup.pid}), node --test (${child}) and its file child (${grand}) must all be gone within ${GONE_MS}ms of the wrapper's death`);
-  } finally { box.done(); }
-});
+for (const [how, noPs, orphan] of [['ps usable', false, false], ['ps unusable, as under a seat sandbox', true, false], ['ps usable, the grandchild orphaned to pid 1 by a double fork', false, true]]) {
+  test(`supervisor: when the wrapper named by CLODEX_TEST_WRAPPER_PID is SIGKILLed the supervisor ends its group, its own parent still alive (${how})`, async () => {
+    const box = mkBox();
+    try {
+      const wrapper = box.track(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env: cleanEnv({}) }));
+      const env = cleanEnv({ PIDS_FILE: box.pidsFile, CLODEX_TEST_WRAPPER_PID: String(wrapper.pid) });
+      if (noPs) env.PATH = `${box.noPsDir()}${path.delimiter}${env.PATH}`;
+      if (orphan) env.ORPHAN_JS = path.join(box.root, 'orphan.js');
+      const sup = box.track(spawn(process.execPath, [RUNNER, '--supervise-run', path.join(box.root, 'marker'), '600000', '3000', path.join(box.root, 'hang.js')], {
+        cwd: box.root, stdio: 'ignore', env, detached: true,
+      }));
+      const { child, grand, orphaner, wrapperPid } = await box.pids();
+      assert.strictEqual(wrapperPid, null, 'ENTER: node --test does not inherit CLODEX_TEST_WRAPPER_PID');
+      if (orphan) assert.ok(await until(() => !alive(orphaner), GONE_MS), 'ENTER: the grandchild\'s parent has exited, so no parent-pid walk from the supervisor reaches it');
+      assert.ok(alive(sup.pid), 'ENTER: the supervisor is alive while the wrapper it watches is');
+      killPid(wrapper.pid, 'SIGKILL');
+      assert.ok(await allGone([sup.pid, child, grand]), `the supervisor (${sup.pid}), node --test (${child}) and its file child (${grand}) must all be gone within ${GONE_MS}ms of the wrapper's death`);
+    } finally { box.done(); }
+  });
+}
 
 test('lock waiter: a run queued for the suite lock leaves the queue and exits non-zero when its parent pid changes', async () => {
   const box = mkBox();

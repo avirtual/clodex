@@ -125,9 +125,14 @@ the host before `terminate()` ran. A re-exec'd wrapper
 `PARENT_POLL_MS` and ends its group when the outer wrapper is gone. The
 runner's supervisor (`superviseRun`) ends `node --test` and the file children
 on the same signals, re-raising the signal on itself afterwards so the runner
-reads a signalled child as before, when its parent pid changes, and when the
+reads a signalled child as before, and when its parent pid changes; when the
 wrapper named by `CLODEX_TEST_WRAPPER_PID` no longer answers `kill(pid, 0)`,
-polled every 500 ms (`SUPERVISE_PARENT_POLL_MS`): a SIGKILLed wrapper or
+polled every 500 ms (`SUPERVISE_PARENT_POLL_MS`), it SIGKILLs its own process
+group instead, the one `clodex-run-tests` made with `detached: true`: the
+tree sweep walks `ps`, which cannot run under a seat's `sandbox-exec` profile
+(`docs/notes/exec-seat-wrap.md`), so a swept list there is empty and would
+leave the file children alive. The supervisor takes the variable out of its
+env before `node --test` starts, so no test inherits it. A SIGKILLed wrapper or
 runner forwards nothing, and `node --test` under pid 1 keeps no time limit
 (five such parents, 7 to 22 hours old, were counted on one host). For the same
 reason `createSuiteLock` reads `orphaned` at the top of every `step`

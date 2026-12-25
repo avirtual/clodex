@@ -205,6 +205,11 @@ const CENSUS = [
     why: 'the supervisor re-raises the signal it ended its tree for; process.pid is always positive',
   },
   {
+    file: 'scripts/run-tests.js', pid: '0', sig: "'SIGKILL'", count: 1,
+    guard: "if (wrapper !== null && !isAlive(wrapper)) process.kill(0, 'SIGKILL');",
+    why: 'the one deliberate group signal: the supervisor is the leader of the group clodex-run-tests made with detached:true, its wrapper (CLODEX_TEST_WRAPPER_PID, taken out of the env before node --test starts) is gone, and ps cannot sweep the tree under a seat sandbox; the pid is the literal 0, never a parsed value',
+  },
+  {
     file: 'scripts/clodex-run-tests.js', pid: '-pid', sig: 'sig', count: 1,
     guard: 'if (child.pid > 0) groups.add(child.pid);',
     why: 'killGroup is reached only through `groups`, which receives a spawned child\'s positive pid and is the gate for the exit-time kill of that child\'s group',
