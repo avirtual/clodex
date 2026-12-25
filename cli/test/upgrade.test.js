@@ -798,6 +798,7 @@ test('helm digest: clearing the digest with a --values file says so once', async
   const notes = async (extra, files) => {
     const values = files.flatMap((f) => ['--values', f]);
     const r = await helmRun([...extra, ...values], { running: '1.0.0', after: '5.287.0' });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
     return r.stdout.split('\n').map((l) => l.trim()).filter((l) => l.includes('your --values file'));
   };
   const note = (f) => `WARNING: your --values file ${f} sets image.digest, and the tag on this run overrides it — to deploy by digest, pass --set image.digest=…`;
@@ -819,7 +820,7 @@ test('helm digest: clearing the digest with a --values file says so once', async
 });
 
 test('helm --image: a ref with neither tag nor digest is refused before helm or the node is asked', async () => {
-  for (const ref of ['my.ecr/clodex', 'localhost:5000/clodex']) {
+  for (const ref of ['my.ecr/clodex', 'localhost:5000/clodex', '']) {
     const calls = [];
     let probes = 0;
     const r = await helmRun(['--image', ref], {
@@ -865,6 +866,23 @@ test('fargate --image: an untagged reference is still accepted', async () => {
     probeVersion: reports('5.285.0'), sleepFn: async () => {},
   });
   assert.match(r.stdout, /target:  my\.ecr\/clodex \(--image\)/);
+  assert.strictEqual(r.code, EXIT.OK);
+});
+
+test('fargate --image: an empty reference is refused before aws or the node is asked', async () => {
+  for (const image of [['--image', ''], ['--image=']]) {
+    const calls = [];
+    let probes = 0;
+    const r = await cli(['upgrade', 'node', 'clodex-node', ...image], {
+      contextsFile: tmpCtxFile(FARGATE_CTX()),
+      execFn: async (cmd, args) => { calls.push([cmd, ...args]); return { stdout: '' }; },
+      probeVersion: async () => { probes += 1; return '5.285.0'; }, sleepFn: async () => {},
+    });
+    assert.ok(r.stderr.includes('--image needs an image reference — "" is empty'), r.stderr);
+    assert.strictEqual(r.code, EXIT.USAGE);
+    assert.deepStrictEqual(calls, []);
+    assert.strictEqual(probes, 0);
+  }
 });
 
 async function fargateParamRun(params, { running, after }) {

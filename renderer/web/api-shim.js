@@ -27,8 +27,7 @@ const { updateNotice, createWebNotifier } = require('../lib/web-notify');
 const PARAMS = new URLSearchParams(location.search);
 const TOKEN = PARAMS.get('token') || null;
 const WORKSPACE = PARAMS.get('workspace') || 'default';
-// A local port-forward to the BOX'S wirescope, put here by the viewer's own
-// Clodex when it opened this page through a peer tunnel (t443). A PORT, not a
+// A local port-forward to the BOX'S wirescope. A PORT, not a
 // base: the forward is on the viewer's loopback by construction, so this can
 // only ever compose a 127.0.0.1 origin — a crafted value cannot re-point
 // dashboard links somewhere else.
@@ -203,8 +202,7 @@ function isLoopbackHost(hostname) {
 // answer it: a tab opened through a peer web-view forward is served from
 // `127.0.0.1:<pinned>` on the VIEWER's machine, so it looks exactly like a tab
 // opened on the box. Those two are the cases with opposite answers, so the
-// discriminator has to be explicit — `peer-wiring.js` marks the tunnelled tab it
-// opens (`pageUrl`), and this reads that mark.
+// discriminator has to be explicit.
 //
 // The engine also stamps `viewerOnHost` into the welcome frame from the socket's
 // peer address, so a same-machine tab reached as 0.0.0.0 or `box.local` counts
