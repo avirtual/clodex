@@ -30,7 +30,7 @@ const { OUTPUT_UNREAD_NOTICE, mergeRunEnv, phaseEnv, localPhaseEnv, localPhaseDr
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
-  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
+  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, normalizeRegenPaths, REGEN_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
   TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
 } = require('./team-manifest');
 const {
@@ -3527,7 +3527,7 @@ function createTicketMethods(deps, shared) {
         const record = {
           base, tip, sha: run.built.sha, tree: run.built.tree, target, branch, reviewRound: ctx.rounds, startedAt,
           landedOn: { reviewRound: ctx.rounds, reworkRound: landedOn.reworkRound ?? null },
-          merged: Object.fromEntries(['unioned', 'unionedPaths', 'rehomed', 'rehomeFailed'].filter((k) => run.built[k]).map((k) => [k, run.built[k]])),
+          merged: Object.fromEntries(['unioned', 'unionedPaths', 'regenerated', 'rehomed', 'rehomeFailed'].filter((k) => run.built[k]).map((k) => [k, run.built[k]])),
           suite: { ...this._suiteProvenance(run.suite), summary: `${run.suite.summary}${this._suiteWhere(run.suite)}${run.scratch ? `, in scratch checkout ${run.scratch.dir}` : ''}`, notes: this._candidateNotes(run) },
         };
         if (rebuilds) record.rebuilds = rebuilds;
@@ -3679,7 +3679,7 @@ function createTicketMethods(deps, shared) {
       const names = both.map((x) => x.ticketId).join(' and ');
       return this._inCandidateScratch(team, ticketId, async (dir) => {
         const built = await gitWorktree.buildMergeCandidate({
-          repoTop: team.root, base, tips: both.map((x) => ({ tip: x.tip, message: this._mergeMessage(x.ticket, x.branch, x.rounds) })), dir, unionPaths: team.unionPaths || [],
+          repoTop: team.root, base, tips: both.map((x) => ({ tip: x.tip, message: this._mergeMessage(x.ticket, x.branch, x.rounds) })), dir, unionPaths: team.unionPaths || [], ...this._regenBuild(team),
         });
         if (!built.ok) {
           const at = both.find((x) => x.tip === built.tip);
@@ -3974,7 +3974,7 @@ function createTicketMethods(deps, shared) {
       const restarting = () => !!(deps.hostHold && deps.hostHold.active());
       const tell = (body) => this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} ${body}` });
       return this._inCandidateScratch(team, ticketId, async (dir) => {
-        const built = await gitWorktree.buildMergeCandidate({ repoTop: team.root, base, tip, message: this._mergeMessage(ticket, branch, rounds), dir, unionPaths: team.unionPaths || [] });
+        const built = await gitWorktree.buildMergeCandidate({ repoTop: team.root, base, tip, message: this._mergeMessage(ticket, branch, rounds), dir, unionPaths: team.unionPaths || [], ...this._regenBuild(team) });
         if (!built.ok) return { outcome: 'unbuilt', step: built.step, error: built.error };
         for (const w of this._linkSetupPaths(team, dir)) log.warn('worktree', `merge candidate checkout ${dir}: ${w}`);
         if (abandonedWhy()) return { outcome: 'abandoned' };
@@ -4560,7 +4560,7 @@ function createTicketMethods(deps, shared) {
         const mergedTip = await gitWorktree.revParse(team.root, `${merged.sha}^2`).catch(() => null);
         const branchTip = await gitWorktree.revParse(team.root, branch).catch(() => null);
         this._notifyMergeLanded(team, ticketId, {
-          branch, target, sha: merged.sha, rounds, summary: suite ? `${suite.summary}${this._suiteWhere(suite)}` : null, changelog, unioned: merged.unioned, unionedPaths: merged.unionedPaths, rehomed: merged.rehomed, rehomeFailed: merged.rehomeFailed, closeOut, mergedTip, branchTip,
+          branch, target, sha: merged.sha, rounds, summary: suite ? `${suite.summary}${this._suiteWhere(suite)}` : null, changelog, unioned: merged.unioned, unionedPaths: merged.unionedPaths, regenerated: merged.regenerated, rehomed: merged.rehomed, rehomeFailed: merged.rehomeFailed, closeOut, mergedTip, branchTip,
           slow: slowPass ? suite.slow.filter((n) => !mergeSlowOwned.includes(n)) : null,
           slowOwned: slowPass ? mergeSlowOwned : null, late: suite ? this._suiteLateRed(suite) : null, envLine: suite ? envDroppedLine(suite.envDropped) : null, staged, heldLine: held, testedFirst: !!ctx.candidate, testedWith: ctx.with, restarted: !!ctx.restarted,
         });
@@ -4595,7 +4595,7 @@ function createTicketMethods(deps, shared) {
       }
     },
 
-    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, unionedPaths = null, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null, staged = false, heldLine = null, testedFirst = false, testedWith = null, restarted = false }) {
+    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, unionedPaths = null, regenerated = null, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null, staged = false, heldLine = null, testedFirst = false, testedWith = null, restarted = false }) {
       try {
         const into = target || gitWorktree.mergeTargetForSync(team, this._loadTicket(team, ticketId));
         const testedText = testedWith ? `tested before the merge, together with ${testedWith.ticket}, at ${sha12(testedWith.sha)}` : `tested before the merge at ${sha12(sha)}`;
@@ -4630,7 +4630,7 @@ function createTicketMethods(deps, shared) {
               + `The loop could not close it out: ${wideLine(closeOutDetail(ticketId, (closeOut && closeOut.text) || 'it did not run'))}`;
         const quiet = closedOutOk && !closeOut.already
           && !(mergedTip && branchTip && mergedTip !== branchTip)
-          && !(slow && slow.length) && !(slowOwned && slowOwned.length) && !unioned && !(unionedPaths && unionedPaths.length) && !rehomed && !rehomeFailed && !stamp && !bypassed && !late && !envLine && !heldLine
+          && !(slow && slow.length) && !(slowOwned && slowOwned.length) && !unioned && !(unionedPaths && unionedPaths.length) && !(regenerated && regenerated.length) && !rehomed && !rehomeFailed && !stamp && !bypassed && !late && !envLine && !heldLine
           && measured && (changelog.touched === true || changelog.present === false);
         const unchecked = `No cold review and no suite on ${into} after the merge: staging tickets are checked when the branch is.`;
         const body = quiet
@@ -4653,6 +4653,7 @@ function createTicketMethods(deps, shared) {
           ...(slow && slow.length ? [`slow gate tripped by tests outside this diff: ${defuseSenderLines(wideLine(slow.join('; ')))}`] : []),
           ...(unioned ? [`${unioned} conflicted with a bullet another ticket merged first; the loop kept BOTH (the earlier one above this ticket's). Read ## Unreleased once before the next release.`] : []),
           ...(unionedPaths && unionedPaths.length ? [`${defuseSenderLines(unionedPaths.join(', '))} conflicted with a change another ticket merged first; the file(s) are on the team's union-paths, so the loop kept BOTH sides (the earlier ticket's first).`] : []),
+          ...(regenerated && regenerated.length ? [`${defuseSenderLines(regenerated.map((r) => `${r.file} (rebuilt by npm run ${r.script})`).join(', '))} conflicted with a change another ticket merged first; the file(s) are on the team's regen-paths, so the loop rebuilt them in the would-be merge and the suite ran on the result.`] : []),
           ...(rehomed ? [`${rehomed.file}: a release stamped the section this branch wrote into, so the loop moved its ${rehomed.lines} added line(s) under the current ## Unreleased, after the bullets already there.`] : []),
           ...(rehomeFailed ? [`CHANGELOG.md: this branch's added line(s) are still under a release heading stamped after it was cut — the loop could not move them under ## Unreleased (${defuseSenderLines(oneLine(rehomeFailed))}). Move them by hand before the next release.`] : []),
           ...(stamp ? [`Verify suite was re-measured. First run: ${defuseSenderLines(oneLine(stamp.first)) || 'unrecorded'} (${defuseSenderLines(wideLine(stamp.firstFailing)) || 'no names recorded'}).`] : []),
@@ -5244,6 +5245,10 @@ function createTicketMethods(deps, shared) {
             this._handleTeamUnionPaths(team, intent, reply);
             return;
           }
+          case 'regen-paths': {
+            this._handleTeamRegenPaths(team, intent, reply);
+            return;
+          }
           case 'done': {
             this._handleTeamDone(team, intent, reply);
             return;
@@ -5282,7 +5287,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           default:
-            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | done | merge-lane | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
+            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | regen-paths | done | merge-lane | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
         }
       } catch (err) {
         reply(`error: ${err.message}`);
@@ -5800,6 +5805,65 @@ function createTicketMethods(deps, shared) {
       }
       const m = deps.setTeamUnionPaths(team.name, picked);
       reply(`union paths of ${team.name} set to ${m.unionPaths.join(' ')} — a merge conflict confined to CHANGELOG.md and these files is now resolved by keeping both sides`);
+    },
+
+    _regenBuild(team) {
+      const routed = !!(team.testRunner && team.testRunner.peer && team.testRunner.gate === 'on');
+      const regenPaths = !routed && Array.isArray(team.regenPaths) ? team.regenPaths : [];
+      if (!regenPaths.length) return {};
+      return { regenPaths, regenRun: { link: (dir) => this._linkWorktreeNodeModules(team.root, dir), env: withoutHostCredentials(process.env) } };
+    },
+
+    _handleTeamRegenPaths(team, intent, reply) {
+      const tokens = Array.isArray(intent.paths) ? intent.paths : [];
+      const show = (e) => `${e.file}=${e.script}${(e.gen || []).map((p) => ` gen:${p}`).join('')}${(e.check || []).map((p) => ` check:${p}`).join('')}`;
+      if (!tokens.length) {
+        reply(team.regenPaths
+          ? `regen paths of ${team.name}: ${team.regenPaths.map(show).join(' ')} (set in team.json; a would-be merge whose conflict is confined to CHANGELOG.md, union-paths and these files is rebuilt by the named scripts and tested)`
+          : `regen paths of ${team.name}: none (not set — a conflict on a generated file goes back to the hand; [agent:team regen-paths <file>=<npm script> gen:<path>|check:<path> …] sets it)`);
+        return;
+      }
+      if (tokens.length === 1 && tokens[0] === 'off') {
+        deps.setTeamRegenPaths(team.name, null);
+        reply(`regen paths of ${team.name} cleared — a conflict on a generated file goes back to the hand`);
+        return;
+      }
+      let scripts = null;
+      try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(team.root, 'package.json'), 'utf8'));
+        scripts = pkg && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
+      } catch (e) {
+        reply(`error: regen-paths needs a readable package.json in ${team.root} to check the scripts against (${e.message})`);
+        return;
+      }
+      const isFile = (rel) => { try { return fs.lstatSync(path.join(team.root, rel)).isFile(); } catch { return false; } };
+      const entries = [];
+      for (const t of tokens) {
+        const m = t.match(/^(gen|check):(.+)$/);
+        if (m) {
+          const cur = entries[entries.length - 1];
+          if (!cur) { reply(`error: "${t.slice(0, 80)}" comes before any <file>=<script> entry`); return; }
+          const n = normalizeUnionPaths([m[2]]);
+          if (!n) { reply(`error: ${m[1]} path "${m[2].slice(0, 80)}" is not a repo-relative file — at most 200 characters, no .., empty or dot segment, no whitespace, no glob character and no leading / or -`); return; }
+          if (!isFile(n[0])) { reply(`error: ${m[1]} path "${n[0]}" is not a file in ${team.root}`); return; }
+          (cur[m[1]] = cur[m[1]] || []).push(n[0]);
+          continue;
+        }
+        const eq = t.indexOf('=');
+        if (eq < 1 || eq === t.length - 1) { reply(`error: "${t.slice(0, 80)}" is not <file>=<npm script>`); return; }
+        const n = normalizeUnionPaths([t.slice(0, eq)]);
+        if (!n) { reply(`error: regen path "${t.slice(0, eq).slice(0, 80)}" is not a repo-relative file — at most 200 characters, no .., empty or dot segment, no whitespace, no glob character and no leading / or -`); return; }
+        if (!isFile(n[0])) { reply(`error: regen path "${n[0]}" is not a file in ${team.root}`); return; }
+        const script = t.slice(eq + 1);
+        if (typeof scripts[script] !== 'string') { reply(`error: "${script.slice(0, 80)}" is not a script in ${path.join(team.root, 'package.json')}`); return; }
+        entries.push({ file: n[0], script });
+      }
+      if (entries.length > REGEN_PATHS_MAX) { reply(`error: regen-paths takes 1 to ${REGEN_PATHS_MAX} files — got ${entries.length}`); return; }
+      const bare = entries.find((e) => !e.gen && !e.check);
+      if (bare) { reply(`error: regen path "${bare.file}" names neither gen:<generator> nor check:<freshness test> — a change to one of those on either side keeps the file from being rebuilt, so at least one is required`); return; }
+      if (!normalizeRegenPaths(entries)) { reply(`error: regen-paths refused — a file is repeated, or a gen/check path is the file itself`); return; }
+      const m = deps.setTeamRegenPaths(team.name, entries);
+      reply(`regen paths of ${team.name} set to ${m.regenPaths.map(show).join(' ')} — a would-be merge whose conflict is confined to CHANGELOG.md, union-paths and these files is now rebuilt by the named scripts and tested`);
     },
 
     _handleTeamDone(team, intent, reply) {
