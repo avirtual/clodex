@@ -106,7 +106,12 @@ host) and the digest names that runtime after the wall time, as in
 `3/3 green (0m 04s, Clodex as node)`, so a test cannot pass for the hand under
 PATH node and hang the merge under Electron
 (`test/ticket-loop-verify-suite-runner.test.js` compares the two spawns,
-`test/clodex-run-tests-bin.test.js` the binary chosen).
+`test/clodex-run-tests-bin.test.js` the binary chosen). Electron reads
+`ELECTRON_RUN_AS_NODE` by presence, not value, so those fixtures hand the
+wrapper `ELECTRON_RUN_AS_NODE=true` and tell the `1` the wrapper sets from the
+value it inherited. The wrapper's own `process.execPath` is never the runtime:
+under `/usr/bin/env node` it is PATH node, and `docs/notes/scripts-run-tests.md`
+(`superviseRun`, `createSuiteLock`) has the process facts.
 
 The wrapper puts the runner in its own process group and ends that group on
 SIGTERM, SIGINT or SIGHUP and at its own exit; the runner's supervisor

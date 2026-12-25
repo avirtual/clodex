@@ -117,11 +117,3 @@ assembles — `path.join(__dirname, '..', 'scripts', 'x.js')`, a name built from
 variable — is matched by neither, and no pattern work closes that without
 executing the test. Hence `OWN_SCANNERS` unconditionally: the repo-wide checks
 are the floor under a selection rule that cannot be complete.
-
-## runtimeFor
-
-The runner is started on `CLODEX_NODE` (the exec dispatcher passes the host's `process.execPath`, the same binary `_runTicketSuite` in team-tickets.js spawns) with `ELECTRON_RUN_AS_NODE: '1'`, never on this wrapper's own `process.execPath`: the wrapper runs under `/usr/bin/env node`, so a test that passed for the hand on PATH node started a real Electron app in the merge test (t3096, 17 minutes of a stuck merge queue). Electron reads the flag by presence, not value, which is why a fixture can hand the wrapper `ELECTRON_RUN_AS_NODE=true` and still tell the wrapper's own `'1'` apart from the inherited one. The label is the binary's basename: `node`, or `<name> as node` for anything else.
-
-## spawnGrouped
-
-The runner is `detached` into its own process group so `killGroups` can end runner, supervisor and every `node --test` child without the wrapper signalling itself; the cost is that a SIGKILL to the wrapper reaches nothing below it, which the runner's parent-pid checks (`createSuiteLock` `orphaned`, `superviseRun`) cover for a queued run and for the supervisor, but not for a runner mid-`spawnSync`. `spawnSync` would hold the signal handlers until the child returned, so both spawns are asynchronous and the top-level flow returns when `reexecInMeasured` hands over.

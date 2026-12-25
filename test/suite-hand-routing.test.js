@@ -421,7 +421,7 @@ const PREFIX = {
   slow: '3/3 green, 0 failing (<KEEP>) — SLOW GATE (not a test failure): test/slow.test.js 7001ms',
 };
 
-const wall = (s) => String(s).replace(/\d+m \d{2}s(?:, node)?/g, '<WALL>').replace(/~\/\.clodex\/test-failures\/@none\/[A-Za-z0-9._-]+\.txt/g, '<KEEP>');
+const wall = (s) => String(s).replace(/\d+m \d{2}s(?:, [^)]+)?/g, '<WALL>').replace(/~\/\.clodex\/test-failures\/@none\/[A-Za-z0-9._-]+\.txt/g, '<KEEP>');
 const stamps = (s) => String(s).replace(/^# (start|when|run): .*$/gm, '# $1: <STAMP>');
 
 for (const name of Object.keys(CAPTURED)) {
@@ -547,7 +547,7 @@ test('t2462: a local answer naming dropped env hands them to the runner and adds
   assert.strictEqual(r.code, 0, 'ENTER: the local run went green');
   assert.deepStrictEqual(r.ran.env, { CLODEX_SUITE_ENV_DROPPED: '{"envDropped":[{"name":"PATH","why":"reserved"},{"name":"LD_X","why":"bad value"}],"envDroppedCut":true}' });
   assert.strictEqual(r.lines.length, 2, r.lines.join('\n'));
-  assert.match(r.lines[0], /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s, node\)$/);
+  assert.match(r.lines[0], /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s, [^)]+\)$/);
   assert.strictEqual(r.lines[1], 'team env not applied here: PATH (reserved), LD_X (bad value), …');
 });
 
@@ -557,7 +557,7 @@ test('t2462: a local answer with no envDropped gives the runner no dropped varia
   assert.strictEqual(r.code, 0, 'ENTER: the local run went green');
   assert.deepStrictEqual(r.ran.env, { CLODEX_SUITE_ENV_DROPPED: null });
   assert.strictEqual(r.lines.length, 1, r.lines.join('\n'));
-  assert.match(r.lines[0], /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s, node\)$/);
+  assert.match(r.lines[0], /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s, [^)]+\)$/);
 });
 
 test('local:true: the request carries it, and the runner gets the route and override to record; its env has no channel variable', async () => {
@@ -1695,7 +1695,7 @@ test('t2604: a local run accepts alone and its digest does not mention it', asyn
   assert.deepStrictEqual(m, await plain.done);
   const root = mkRoot(CAPTURED.green);
   const r = await runWithHost(root, '{"alone": false}', path.join(root, 'h'), () => [m]);
-  assert.match(r.digest, /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s, node\)$/);
+  assert.match(r.digest, /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s, [^)]+\)$/);
   assert.notStrictEqual(r.ran, null, 'the local runner ran');
 });
 

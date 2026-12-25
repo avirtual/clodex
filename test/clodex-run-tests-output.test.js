@@ -9,7 +9,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
 const GREEN = 'TOTALS: 1 pass, 0 fail, 1 tests\n';
-const WALL = /\(\d+m \d{2}s(?:, node)?\)/;
+const WALL = /\(\d+m \d{2}s(?:, [^)]+)?\)/;
 
 function mkRoot(stub) {
   const root = fs.realpathSync(mkTmpRoot('crt-output-'));

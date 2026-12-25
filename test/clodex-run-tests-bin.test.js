@@ -123,7 +123,7 @@ function keptIndices(kept, re) {
 // up exactly what they exist to pin: a line that lost its counts, its tree
 // marker or its failing names would still pass.
 const WALL = '<WALL>';
-const WALL_RE = '\\d+m \\d{2}s, node';
+const WALL_RE = '\\d+m \\d{2}s, [^)]+';
 
 function assertDigest(actual, expected, message) {
   const pattern = expected
@@ -177,9 +177,17 @@ test('runtime: the runner starts on the host\'s CLODEX_NODE binary with ELECTRON
     assert.deepStrictEqual([rec.shim, rec.asNode], [shim, '1'],
       'the runner was started through CLODEX_NODE, the binary the loop\'s own run uses on this host, with the flag the bin sets itself rather than the one it inherited');
 
-    const plain = await run(root, '{}', { env: { ELECTRON_RUN_AS_NODE: 'true' } });
-    assertDigest(plain.digest, `[${path.basename(root)}] 3/3 green (${WALL})`, 'without CLODEX_NODE the runtime is this node and the digest says so');
-    assert.deepStrictEqual([stubRecord(root).shim, stubRecord(root).asNode], [null, '1']);
+    const plainNode = path.join(root, 'bin', 'node');
+    fs.copyFileSync(shim, plainNode);
+    const plain = await run(root, '{}', { env: { CLODEX_NODE: plainNode, ELECTRON_RUN_AS_NODE: 'true' } });
+    assert.match(plain.digest, new RegExp(`^\\[${path.basename(root)}\\] 3/3 green \\(\\d+m \\d{2}s, node\\)$`),
+      'a binary named node is named plainly, with no "as node"');
+    assert.deepStrictEqual([stubRecord(root).shim, stubRecord(root).asNode], [plainNode, '1']);
+
+    const own = await run(root, '{}', { env: { ELECTRON_RUN_AS_NODE: 'true' } });
+    assert.deepStrictEqual([stubRecord(root).shim, stubRecord(root).asNode], [null, '1'],
+      'without CLODEX_NODE the runner starts on the bin\'s own runtime, still with the flag the bin sets');
+    assert.strictEqual(own.code, 0);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }));
 
