@@ -338,6 +338,7 @@ const LOUD = [
   ['rehomed', { rehomed: { file: 'CHANGELOG.md', lines: 2 } }, 'CHANGELOG.md: a release stamped the section this branch wrote into, so the loop moved its 2 added line(s) under the current ## Unreleased'],
   ['rehome failed', { rehomeFailed: 'amending the merge commit failed: hook said no' }, 'still under a release heading stamped after it was cut — the loop could not move them under ## Unreleased (amending the merge commit failed: hook said no)'],
   ['union paths', { unionedPaths: ['data/list.json', 'docs/log.md'] }, "data/list.json, docs/log.md conflicted with a change another ticket merged first; the file(s) are on the team's union-paths, so the loop kept BOTH sides (the earlier ticket's first)."],
+  ['regen paths', { regenerated: [{ file: 'web-dist/index.html', script: 'build:web' }] }, "web-dist/index.html (rebuilt by npm run build:web) conflicted with a change another ticket merged first; the file(s) are on the team's regen-paths, so the loop rebuilt them in the would-be merge and the suite ran on the result."],
   ['team env dropped',{ envLine: 'team env not applied here: PATH (reserved)' }, '\nteam env not applied here: PATH (reserved)\n'],
   ['stamp', { ticket: { suiteRemeasured: { first: '1 failing', firstFailing: 'x' } } }, 're-measured'],
   ['accepted by someone else', { closeOut: { ok: true, closedOut: true, already: true, text: 'ticket t1 accepted — lead accepted it while the post-merge suite ran' } }, 'Closed out: lead accepted it'],

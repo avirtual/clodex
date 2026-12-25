@@ -305,6 +305,11 @@ const CENSUS = [
     why: '_reapRunner\'s liveness check, behind its own `> 0` and own-pid refusal; a lying probe skips a kill the runner would have needed',
   },
   {
+    file: 'git-worktree.js', pid: '-child.pid', sig: "'SIGKILL'", count: 1,
+    guard: 'if (child.pid > 0)',
+    why: "runNpmScript's time-limit kill of the detached npm run's process group; a failed spawn leaves child.pid undefined",
+  },
+  {
     file: 'wirescope-supervisor.js', pid: 'rec.pid', sig: '0', count: 1, probe: true,
     why: '_survivorPid\'s own liveness check, which now runs AFTER the `> 0` refusal above it',
   },

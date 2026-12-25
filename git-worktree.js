@@ -15,6 +15,7 @@ const { execFile, execFileSync, spawn } = require('child_process');
 const { safeGitArgs, safeGitArgsFor } = require('./git-safe');
 const { isDeepStrictEqual } = require('util');
 const { loopWork } = require('./loop-stall');
+const { withoutHostCredentials } = require('./env-scopes');
 
 const FETCH_TIMEOUT_MS = 60_000;
 const REGISTRATION_TIMEOUT_MS = 30_000;
@@ -1065,22 +1066,24 @@ async function commitResolvedMerge(repo, messageFile, headBefore, no, files = ['
   return { ok: true, sha, moved: true, headBefore };
 }
 
-async function unionChangelogConflict(repo, messageFile, headBefore, unionPaths = []) {
+async function unionChangelogConflict(repo, messageFile, headBefore, unionPaths = [], regenPaths = []) {
   const conflicted = await git(repo, ['diff', '--name-only', '--diff-filter=U']);
   if (!conflicted.ok) return { ok: false, reason: `could not list the conflicted paths: ${(conflicted.stderr || '').trim() || `exit ${conflicted.code}`}` };
   const paths = (conflicted.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
   if (paths.length === 0) return { ok: false, reason: 'the merge failed with no conflicted path, so there is no content conflict to resolve' };
   const no = (reason) => ({ ok: false, conflict: true, reason });
   const listed = new Set(Array.isArray(unionPaths) ? unionPaths : []);
-  if (!listed.size && (paths.length !== 1 || paths[0] !== 'CHANGELOG.md')) {
+  const regen = new Map((Array.isArray(regenPaths) ? regenPaths : []).filter((r) => r && typeof r.file === 'string').map((r) => [r.file, r]));
+  if (!listed.size && !regen.size && (paths.length !== 1 || paths[0] !== 'CHANGELOG.md')) {
     return no(`the conflict is not CHANGELOG.md alone (conflicted: ${paths.join(', ')})`);
   }
-  const outside = paths.filter((p) => p !== 'CHANGELOG.md' && !listed.has(p));
+  const outside = paths.filter((p) => p !== 'CHANGELOG.md' && !listed.has(p) && !regen.has(p));
   if (outside.length) {
-    return no(`${outside.join(', ')} conflicted and ${outside.length === 1 ? 'is' : 'are'} neither CHANGELOG.md nor on the team's union-paths (conflicted: ${paths.join(', ')})`);
+    return no(`${outside.join(', ')} conflicted and ${outside.length === 1 ? 'is' : 'are'} neither CHANGELOG.md nor on the team's union-paths${regen.size ? ' or regen-paths' : ''} (conflicted: ${paths.join(', ')})`);
   }
   const resolved = [];
   const failed = [];
+  const taken = [];
   let changelog = null;
   for (const file of paths) {
     if (file === 'CHANGELOG.md') {
@@ -1089,21 +1092,184 @@ async function unionChangelogConflict(repo, messageFile, headBefore, unionPaths 
       resolved.push({ file, text: changelog.text });
       continue;
     }
+    if (regen.has(file)) {
+      const r = await regenTakeSide(repo, file, regen.get(file));
+      if (r.ok) { resolved.push({ file, text: null }); taken.push({ file, script: regen.get(file).script }); } else failed.push(r.reason);
+      continue;
+    }
     const r = await resolveListedConflict(repo, file);
     if (r.ok) resolved.push({ file, text: r.text });
     else failed.push(`${file}: ${r.reason}`);
   }
   if (failed.length) return no(failed.join('; '));
-  for (const { file, text } of resolved) fs.writeFileSync(path.join(repo, file), text);
+  for (const { file, text } of resolved) if (text != null) fs.writeFileSync(path.join(repo, file), text);
   const done = await commitResolvedMerge(repo, messageFile, headBefore, no, resolved.map((r) => r.file));
   if (!done.ok) return done;
-  const unionedPaths = resolved.map((r) => r.file).filter((f) => f !== 'CHANGELOG.md');
+  const unionedPaths = resolved.map((r) => r.file).filter((f) => f !== 'CHANGELOG.md' && !regen.has(f));
   return {
     ...done,
     ...(changelog && changelog.unioned ? { unioned: 'CHANGELOG.md' } : {}),
     ...(changelog && changelog.rehomed ? { rehomed: changelog.rehomed } : {}),
     ...(unionedPaths.length ? { unionedPaths } : {}),
+    ...(taken.length ? { regen: taken } : {}),
   };
+}
+
+async function regenTakeSide(repo, file, entry) {
+  const no = (reason) => ({ ok: false, reason: `${file}: ${reason}` });
+  const staged = await git(repo, ['ls-files', '-u', '-z', '--', `:(literal)${file}`]);
+  if (!staged.ok) return no(`could not read the stage modes: ${(staged.stderr || '').trim() || `exit ${staged.code}`}`);
+  const stages = new Map((staged.stdout || '').split('\0').filter(Boolean).map((l) => { const [mode, , n] = l.split('\t')[0].split(' '); return [n, mode]; }));
+  const missing = ['1', '2', '3'].filter((n) => !stages.has(n));
+  if (missing.length) return no(`not a plain content conflict (stage ${missing.join(', ')} missing: a delete, rename or add on one side), so it is not rebuilt`);
+  const modes = [...new Set(stages.values())];
+  if (modes.length !== 1 || !['100644', '100755'].includes(modes[0])) return no(`not a plain content conflict (stage modes ${modes.join(', ')}), so it is not rebuilt`);
+  const sides = await regenSidesGuard(repo, entry);
+  if (!sides.ok) return no(sides.reason);
+  const co = await git(repo, ['checkout', '--ours', '--', `:(literal)${file}`]);
+  if (!co.ok) return no(`could not take the trunk side: ${(co.stderr || co.stdout || '').trim() || `exit ${co.code}`}`);
+  return { ok: true };
+}
+
+async function regenSidesGuard(repo, entry) {
+  const mb = await git(repo, ['merge-base', 'HEAD', 'MERGE_HEAD']);
+  const base = mb.ok ? mb.stdout.trim() : '';
+  if (!base) return { ok: false, reason: 'HEAD and MERGE_HEAD have no merge base, so the sides cannot be checked for generator changes' };
+  for (const [side, label] of [['HEAD', 'the trunk side'], ['MERGE_HEAD', 'the branch side']]) {
+    const r = await regenRangeGuard(repo, base, side, entry, label);
+    if (!r.ok) return r;
+  }
+  return { ok: true };
+}
+
+async function regenRangeGuard(repo, from, to, entry, label) {
+  const no = (reason) => ({ ok: false, reason });
+  const named = [...(entry.gen || []), ...(entry.check || [])];
+  const d = await git(repo, ['diff', '--name-only', from, to, '--', 'package.json', ...named.map((p) => `:(literal)${p}`)]);
+  if (!d.ok) return no(`could not diff ${label} from ${from.slice(0, 12)}: ${(d.stderr || '').trim() || `exit ${d.code}`}`);
+  const changed = (d.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const guarded = changed.filter((p) => p !== 'package.json');
+  if (guarded.length) return no(`${label} changed ${guarded.join(', ')}, which the regen-paths setting names as the generator or freshness test of ${entry.file}, so it is not rebuilt`);
+  if (changed.includes('package.json')) {
+    const before = await scriptHooksAt(repo, from, entry.script);
+    const after = await scriptHooksAt(repo, to, entry.script);
+    if (!before.ok) return no(`package.json at ${from.slice(0, 12)}: ${before.reason}`);
+    if (!after.ok) return no(`package.json on ${label}: ${after.reason}`);
+    if (!isDeepStrictEqual(before.value, after.value)) return no(`${label} changed the "${entry.script}" script or its pre/post hooks in package.json, so ${entry.file} is not rebuilt`);
+  }
+  return { ok: true };
+}
+
+async function scriptHooksAt(repo, rev, name) {
+  const s = await git(repo, ['show', `${rev}:package.json`]);
+  if (!s.ok) return { ok: false, reason: (s.stderr || '').trim() || `exit ${s.code}` };
+  try {
+    const pkg = JSON.parse(s.stdout);
+    const sc = pkg && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
+    return { ok: true, value: [sc[`pre${name}`], sc[name], sc[`post${name}`]] };
+  } catch (e) {
+    return { ok: false, reason: `does not parse as JSON (${e.message})` };
+  }
+}
+
+const REGEN_TIMEOUT_MS = 120_000;
+
+async function candidateState(dir) {
+  const at = await git(dir, ['rev-parse', 'HEAD', 'HEAD^1', 'HEAD^2']);
+  if (!at.ok) return { ok: false, reason: `could not read HEAD and its parents: ${(at.stderr || '').trim() || `exit ${at.code}`}` };
+  const st = await git(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=normal']);
+  if (!st.ok) return { ok: false, reason: `could not read the status: ${(st.stderr || '').trim() || `exit ${st.code}`}` };
+  const entries = [];
+  const parts = (st.stdout || '').split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    const xy = parts[i].slice(0, 2);
+    const file = parts[i].slice(3);
+    if (!(xy === '??' && (file === 'node_modules' || file === 'node_modules/'))) entries.push({ xy, file });
+    if (parts[i][0] === 'R' || parts[i][0] === 'C') i++;
+  }
+  return { ok: true, heads: at.stdout.trim(), entries };
+}
+
+function runNpmScript(dir, script, { env, timeoutMs }) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn('npm', ['run', script], { cwd: dir, env: env || withoutHostCredentials(process.env), stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+    } catch (e) {
+      resolve({ ok: false, reason: `npm run ${script} could not start: ${e.message}` });
+      return;
+    }
+    let stderr = '';
+    let settled = false;
+    const done = (r) => { if (!settled) { settled = true; resolve(r); } };
+    const timer = setTimeout(() => {
+      if (child.pid > 0) { try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {} } }
+      done({ ok: false, reason: `npm run ${script} passed its ${timeoutMs}ms time limit and was killed` });
+    }, timeoutMs);
+    child.stderr.on('data', (d) => { if (stderr.length < SINK_STDERR_CAP) stderr += d; });
+    child.on('error', (e) => { clearTimeout(timer); done({ ok: false, reason: `npm run ${script} could not start: ${e.message}` }); });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code !== 0) done({ ok: false, reason: `npm run ${script} exited ${code == null ? signal : code}: ${stderr.trim().split('\n').slice(-3).join(' | ')}` });
+      else done({ ok: true });
+    });
+  });
+}
+
+async function regenerateCandidate({ dir, regen, regenPaths = [], link = null, env = null, timeoutMs = REGEN_TIMEOUT_MS }) {
+  const no = (reason) => ({ ok: false, reason });
+  const scripts = [...new Set(regen.map((r) => r.script))];
+  const scriptOf = new Map([...regenPaths.filter((e) => scripts.includes(e.script)), ...regen].map((e) => [e.file, e.script]));
+  const declared = [...scriptOf.keys()];
+  for (const r of regen) {
+    if (r.at === undefined) continue;
+    const head = await git(dir, ['rev-parse', 'HEAD']);
+    if (!head.ok) return no(`could not read HEAD: ${(head.stderr || '').trim() || `exit ${head.code}`}`);
+    if (head.stdout.trim() === r.at) continue;
+    const entry = regenPaths.find((e) => e.file === r.file) || r;
+    const later = await regenRangeGuard(dir, r.at, 'HEAD', entry, 'a later tip');
+    if (!later.ok) return { ...no(later.reason), later: true };
+  }
+  if (typeof link === 'function') {
+    const w = link(dir);
+    if (w) return no(`the candidate checkout has no dependencies and the loop never runs an install (${w})`);
+  }
+  let pkg;
+  try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch (e) { return no(`package.json in the candidate could not be read: ${e.message}`); }
+  const any = (d) => !!d && typeof d === 'object' && Object.keys(d).length > 0;
+  if ((any(pkg.dependencies) || any(pkg.devDependencies)) && !fs.existsSync(path.join(dir, 'node_modules'))) {
+    return no('the candidate checkout has no node_modules and the loop never runs an install');
+  }
+  const sc = pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
+  const absent = scripts.filter((s) => typeof sc[s] !== 'string');
+  if (absent.length) return no(`package.json in the candidate has no script ${absent.map((s) => `"${s}"`).join(', ')}`);
+  const before = await candidateState(dir);
+  if (!before.ok) return no(before.reason);
+  if (before.entries.length) return no(`the candidate checkout is not clean before the rebuild: ${before.entries.map((e) => `${e.xy.trim() || '??'} ${e.file}`).join(', ')}`);
+  for (const script of scripts) {
+    const r = await runNpmScript(dir, script, { env, timeoutMs });
+    if (!r.ok) return no(r.reason);
+  }
+  const after = await candidateState(dir);
+  if (!after.ok) return no(after.reason);
+  if (after.heads !== before.heads) return no('HEAD or its parents moved while the script ran');
+  const stray = after.entries.filter((e) => !(declared.includes(e.file) && ['M ', ' M', 'MM'].includes(e.xy)));
+  if (stray.length) return no(`the script changed more than the declared file(s): ${stray.map((e) => `${e.xy.trim() || '??'} ${e.file}`).join(', ')}`);
+  const changed = new Set(after.entries.map((e) => e.file));
+  const rebuilt = declared.filter((f) => changed.has(f) || regen.some((r) => r.file === f)).map((file) => ({ file, script: scriptOf.get(file) }));
+  for (const { file } of rebuilt) {
+    const add = await git(dir, ['add', '--', `:(literal)${file}`]);
+    if (!add.ok) return no(`\`git add ${file}\` failed: ${(add.stderr || add.stdout || '').trim() || `exit ${add.code}`}`);
+  }
+  const ci = await git(dir, ['commit', '--amend', '--no-edit', '--allow-empty']);
+  if (!ci.ok) return no(`the amend failed: ${(ci.stderr || ci.stdout || '').trim() || `exit ${ci.code}`}`);
+  const at = await git(dir, ['rev-parse', 'HEAD', 'HEAD^{tree}', 'HEAD^1', 'HEAD^2']);
+  if (!at.ok) return no(`could not read the amended commit: ${(at.stderr || '').trim() || `exit ${at.code}`}`);
+  const [sha, tree, first, second] = at.stdout.trim().split('\n');
+  const [, p1, p2] = before.heads.split('\n');
+  if (first !== p1 || second !== p2) return no(`the amended commit's parents are ${first} and ${second}, not ${p1} and ${p2}`);
+  return { ok: true, sha, tree, rebuilt };
 }
 
 async function changelogResolution(repo, no) {
@@ -1570,7 +1736,7 @@ async function finishListed(text, ext) {
 // are needed because `--no-ff` on an already-merged branch prints "Already up
 // to date", exits 0, and creates NO commit — reading `ok` alone would report a
 // merge that never happened.
-async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [] } = {}) {
+async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [], regenPaths = [] } = {}) {
   const repo = await repoToplevel(cwd);
   if (!repo) return { ok: false, sha: null, moved: false, error: 'not a git repository' };
   if (!branch) return { ok: false, sha: null, moved: false, error: 'no branch given' };
@@ -1580,7 +1746,7 @@ async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [] } = {}) {
   const r = await git(repo, ['merge', '--no-ff', '--no-edit', '-F', String(messageFile), branch]);
   if (!r.ok) {
     const output = `${r.stdout || ''}${r.stderr || ''}`.trim() || `git merge exited ${r.code}`;
-    const union = await unionChangelogConflict(repo, messageFile, headBefore, unionPaths)
+    const union = await unionChangelogConflict(repo, messageFile, headBefore, unionPaths, regenPaths)
       .catch((e) => ({ ok: false, reason: e && e.message ? e.message : String(e) }));
     if (union.ok) return union;
     const ab = await git(repo, ['merge', '--abort']);
@@ -1589,7 +1755,8 @@ async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [] } = {}) {
     // genuinely half-applied merge does.
     const mh = await git(repo, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']);
     const wedged = mh.ok && !!mh.stdout.trim();
-    const label = unionPaths && unionPaths.length ? 'union-paths union' : 'CHANGELOG-only union';
+    const kinds = [unionPaths && unionPaths.length ? 'union-paths union' : '', regenPaths && regenPaths.length ? 'regen-paths rebuild' : ''].filter(Boolean);
+    const label = kinds.length ? kinds.join(' and ') : 'CHANGELOG-only union';
     const base = union.conflict ? `${output}\n(${label} not applied: ${union.reason})` : output;
     return {
       ok: false, sha: null, moved: false, aborted: ab.ok, wedged, headBefore,
@@ -1618,16 +1785,17 @@ const MERGE_NOTE_JOINS = {
   unionedPaths: (a, b) => [...new Set([...a, ...b])],
   rehomed: (a, b) => ({ ...a, lines: a.lines + b.lines }),
   rehomeFailed: (a, b) => `${a}; ${b}`,
+  regen: (a, b) => [...a, ...b.filter((x) => !a.some((y) => y.file === x.file))],
 };
 
-async function mergeTipInCandidate({ repo, dir, onto, tip, message, unionPaths }) {
+async function mergeTipInCandidate({ repo, dir, onto, tip, message, unionPaths, regenPaths }) {
   const no = (step, error, conflicts = []) => ({ ok: false, step, conflicts, error });
   const msgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-candidate-msg-'));
   let merged;
   try {
     const messageFile = path.join(msgDir, 'message');
     fs.writeFileSync(messageFile, String(message));
-    merged = await mergeNoFf(dir, tip, messageFile, { unionPaths });
+    merged = await mergeNoFf(dir, tip, messageFile, { unionPaths, regenPaths });
   } finally {
     fs.rmSync(msgDir, { recursive: true, force: true });
   }
@@ -1644,20 +1812,41 @@ async function mergeTipInCandidate({ repo, dir, onto, tip, message, unionPaths }
   return { ok: true, sha, tree, merged };
 }
 
-async function mergeInCandidate({ repo, dir, base, tips, unionPaths }) {
+async function mergeInCandidate({ repo, dir, base, tips, unionPaths, regenPaths, regenRun }) {
   const co = await checkoutDetached({ repoTop: repo, dir, ref: base });
   if (!co.ok) return { ok: false, step: 'checkout', conflicts: [], error: co.error };
   const merges = [];
   const notes = {};
   let last = { sha: base };
+  let regenTip = null;
   for (const { tip, message } of tips) {
-    last = await mergeTipInCandidate({ repo, dir, onto: last.sha, tip, message, unionPaths });
+    last = await mergeTipInCandidate({ repo, dir, onto: last.sha, tip, message, unionPaths, regenPaths });
     if (!last.ok) return { ...last, tip };
     const own = Object.fromEntries(Object.keys(MERGE_NOTE_JOINS).filter((k) => last.merged[k]).map((k) => [k, last.merged[k]]));
+    if (own.regen) { regenTip = tip; own.regen = own.regen.map((r) => ({ ...r, at: last.sha })); }
     merges.push({ tip, sha: last.sha, ...own });
     for (const [k, note] of Object.entries(own)) notes[k] = notes[k] ? MERGE_NOTE_JOINS[k](notes[k], note) : note;
   }
-  return { ok: true, sha: last.sha, tree: last.tree, base, tip: merges[merges.length - 1].tip, dir, ...notes, merges };
+  const { regen, ...kept } = notes;
+  let regenerated = null;
+  if (regen && regen.length) {
+    const re = await regenerateCandidate({ dir, regen, regenPaths, ...(regenRun || {}) }).catch((e) => ({ ok: false, reason: e && e.message ? e.message : String(e) }));
+    if (!re.ok) return { ok: false, step: 'merge', conflicts: regen.map((r) => r.file), error: `${regen.map((r) => r.file).join(', ')} conflicted and the regen-paths rebuild was not applied: ${re.reason}`, tip: re.later ? tips[tips.length - 1].tip : regenTip };
+    last = { ...last, sha: re.sha, tree: re.tree };
+    merges[merges.length - 1].sha = re.sha;
+    const claimed = new Set();
+    let lastRegen = null;
+    for (const m of merges) {
+      if (!m.regen) continue;
+      m.regenerated = re.rebuilt.filter((r) => m.regen.some((own) => own.file === r.file));
+      m.regenerated.forEach((r) => claimed.add(r.file));
+      delete m.regen;
+      lastRegen = m;
+    }
+    lastRegen.regenerated.push(...re.rebuilt.filter((r) => !claimed.has(r.file)));
+    regenerated = re.rebuilt;
+  }
+  return { ok: true, sha: last.sha, tree: last.tree, base, tip: merges[merges.length - 1].tip, dir, ...kept, ...(regenerated ? { regenerated } : {}), merges };
 }
 
 async function buildMergeCandidate({ tips = null, tip, message, ...how } = {}) {
@@ -1666,7 +1855,7 @@ async function buildMergeCandidate({ tips = null, tip, message, ...how } = {}) {
   return built.ok ? { ...built, tip: at } : built;
 }
 
-async function buildCandidateOf(tips, { repoTop, base, dir = null, unionPaths = [] }) {
+async function buildCandidateOf(tips, { repoTop, base, dir = null, unionPaths = [], regenPaths = [], regenRun = null }) {
   const no = (step, error) => ({ ok: false, step, conflicts: [], error });
   if (!FULL_SHA_RE.test(String(base || ''))) return no('input', `the trunk sha must be a full commit id, got ${base}`);
   if (!Array.isArray(tips) || !tips.length || tips.length > CANDIDATE_TIPS_MAX) return no('input', `a candidate takes 1 to ${CANDIDATE_TIPS_MAX} branch tips, got ${Array.isArray(tips) ? tips.length : typeof tips}`);
@@ -1688,7 +1877,7 @@ async function buildCandidateOf(tips, { repoTop, base, dir = null, unionPaths = 
   } catch (e) {
     return no('scratch', e.message);
   }
-  const built = await mergeInCandidate({ repo, dir: dest, base, tips, unionPaths })
+  const built = await mergeInCandidate({ repo, dir: dest, base, tips, unionPaths, regenPaths, regenRun })
     .catch((e) => no('merge', e && e.message ? e.message : String(e)));
   if (!built.ok) await removeMergeCandidate({ repoTop: repo, dir: dest });
   return built;
