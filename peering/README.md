@@ -215,6 +215,8 @@ Neither is macOS-specific; both are stock apt packages.
 ### 1. Toolchain (as the app user)
 Node ≥ 22.13, npm, git, and a C/C++ toolchain (make/g++/python3) for node-pty.
 On a fresh box these are usually present or a one-line apt install.
+The installer checks Node against the service's PATH, not the deploy session's;
+set `CLODEX_SERVICE_PATH` to that PATH when a drop-in changes it.
 
 ### 2. Claude CLI — user-global, no root
 ```bash

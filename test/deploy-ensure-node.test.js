@@ -33,19 +33,20 @@ function extractFn(name) {
   return m[0];
 }
 
-function fakeNode(version, sqlite) {
+function fakeNode(version, sqlite, startError = null) {
   return ['#!/bin/sh', 'case "$1" in',
+    ...(startError === null ? [] : [`  -v) printf '%s\\n' ${startError.map((l) => `'${l}'`).join(' ')} >&2; exit 1;;`]),
     `  -e) [ "$2" = "require('node:sqlite')" ] || exit 64; exit ${sqlite ? 0 : 1};;`,
     `  *) echo ${version};;`, 'esac', ''].join('\n');
 }
 
-function mkMirror(root, { corruptSum = false, version = VER, sqlite = true } = {}) {
+function mkMirror(root, { corruptSum = false, version = VER, sqlite = true, startError = null } = {}) {
   const mirror = mkTmpDirIn(root, 'mirror-');
   const stage = mkTmpDirIn(root, 'stage-');
   const pkg = path.join(stage, `node-${version}-linux-x64`);
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(pkg, 'bin', 'node'),
-    fakeNode(version, sqlite), { mode: 0o755 });
+    fakeNode(version, sqlite, startError), { mode: 0o755 });
   fs.writeFileSync(path.join(pkg, 'bin', 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fs.writeFileSync(path.join(pkg, 'bin', 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 
@@ -63,7 +64,7 @@ function mkMirror(root, { corruptSum = false, version = VER, sqlite = true } = {
   return mirror;
 }
 
-function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = null } = {}) {
+function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = null, servicePath = null, after = [] } = {}) {
   if (!home) home = mkTmpDirIn(root, 'home-');
   const bin = mkTmpDirIn(root, 'pathbin-');
   linkReal(bin, ['curl', 'grep', 'cut', 'head', 'mktemp', 'rm', 'mkdir', 'tar', 'xz', 'mv', 'ln', 'sha256sum', 'sed', 'cat']);
@@ -87,6 +88,7 @@ function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = 
     extractFn('ensure_node'),
     'ensure_node',
     'echo "::after-ensure-node"',
+    ...after,
   ].join('\n');
 
   const r = spawnSync(BASH, ['-c', program], {
@@ -96,10 +98,11 @@ function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = 
       HOME: home,
       PATH: bin,
       CLODEX_NODE_DIST_URL: `file://${mirror}`,
+      CLODEX_SERVICE_PATH: servicePath ? servicePath(home, bin) : `${home}/.local/bin:${bin}`,
       ...(version === false ? {} : { CLODEX_NODE_VERSION: version }),
     },
   });
-  return { ...r, home };
+  return { ...r, home, bin };
 }
 
 test('ensure_node: no node on PATH → installs from the mirror, symlinks, ::log line', { skip: NO_XZ }, () => {
@@ -175,10 +178,11 @@ test('ensure_node: an unsupported arch fails by name rather than guessing a tarb
     'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
     extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"',
   ].join('\n');
+  const home = mkTmpDirIn(root, 'home-');
   const r = spawnSync(BASH, ['-c', program], {
     timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
-    env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: `file://${mirror}` },
+    env: { HOME: home, PATH: bin, CLODEX_NODE_DIST_URL: `file://${mirror}`, CLODEX_SERVICE_PATH: `${home}/.local/bin:${bin}` },
   });
   assert.strictEqual(r.status, 1, 'an unsupported arch exits 1');
   assert.ok(r.stdout.includes('::fail preflight node-unsupported-arch-ppc64le'),
@@ -205,10 +209,11 @@ test('ensure_node: a mac with no node keeps the hard fail (never downloads a Lin
     'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
     extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"',
   ].join('\n');
+  const home = mkTmpDirIn(root, 'home-');
   const r = spawnSync(BASH, ['-c', program], {
     timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
-    env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: `file://${mirror}` },
+    env: { HOME: home, PATH: bin, CLODEX_NODE_DIST_URL: `file://${mirror}`, CLODEX_SERVICE_PATH: `${home}/.local/bin:${bin}` },
   });
   assert.strictEqual(r.status, 1, 'a mac with no node still exits 1');
   assert.ok(r.stdout.includes('::fail preflight node-not-found-install-node-22.12+-e.g.-brew-install-node'),
@@ -254,7 +259,7 @@ for (const [version, out] of [
   });
 }
 
-function runXzFixture(root, { withXz, nodeOnPath = null, isMac = 0 }) {
+function runXzFixture(root, { withXz, nodeOnPath = null, isMac = 0, servicePath = null }) {
   const bin = mkTmpDirIn(root, 'xzbin-');
   const curlLog = path.join(bin, 'curl.log');
   linkReal(bin, ['grep', 'cut', 'head', 'mktemp', 'rm', 'mkdir', 'mv', 'ln']);
@@ -265,6 +270,7 @@ function runXzFixture(root, { withXz, nodeOnPath = null, isMac = 0 }) {
     fs.writeFileSync(path.join(bin, 'node'),
       fakeNode(...nodeOnPath), { mode: 0o755 });
   }
+  const home = mkTmpDirIn(root, 'home-');
   const program = [
     'set -uo pipefail', `IS_MAC=${isMac}`,
     'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
@@ -273,9 +279,12 @@ function runXzFixture(root, { withXz, nodeOnPath = null, isMac = 0 }) {
   const r = spawnSync(BASH, ['-c', program], {
     timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
-    env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: 'https://mirror.invalid' },
+    env: {
+      HOME: home, PATH: bin, CLODEX_NODE_DIST_URL: 'https://mirror.invalid',
+      CLODEX_SERVICE_PATH: servicePath || `${home}/.local/bin:${bin}`,
+    },
   });
-  return { ...r, curlCalled: fs.existsSync(curlLog) };
+  return { ...r, home, curlCalled: fs.existsSync(curlLog) };
 }
 
 test('ensure_node: a Linux host with no node and no xz fails by name before any download', () => {
@@ -298,6 +307,166 @@ test('ensure_node: a Node that loads node:sqlite, with no xz, returns success an
   assert.strictEqual(r.stdout.trim(), '::after-ensure-node',
     `a satisfied box emits no marker at all; got: ${JSON.stringify(r.stdout)}`);
   assert.strictEqual(r.curlCalled, false, 'curl was never called');
+});
+
+function mkNodeDir(root, version, sqlite) {
+  const dir = mkTmpDirIn(root, 'svc-');
+  fs.writeFileSync(path.join(dir, 'node'), fakeNode(version, sqlite), { mode: 0o755 });
+  return dir;
+}
+
+function seedUserNode(root) {
+  const home = mkTmpDirIn(root, 'home-');
+  const dest = path.join(home, '.local', 'node', 'bin');
+  const links = path.join(home, '.local', 'bin');
+  fs.mkdirSync(dest, { recursive: true });
+  fs.mkdirSync(links, { recursive: true });
+  for (const b of ['node', 'npm', 'npx']) {
+    fs.writeFileSync(path.join(dest, b), fakeNode('v20.11.0', false), { mode: 0o755 });
+    fs.symlinkSync(path.join(dest, b), path.join(links, b));
+  }
+  return home;
+}
+
+const OLD_LINE = '::log node v20.11.0 has no node:sqlite (needs 22.13 or later): installing a user-local one';
+const INSTALLED_LINE = '::log node v22.13.1 installed to ~/.local/node';
+const WHICH = ['command -v node'];
+
+test('ensure_node: a good node on the session PATH only installs the user-local one and says so', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-session-only-');
+  const empty = mkTmpDirIn(root, 'svc-');
+  const r = runEnsureNode(root, {
+    mirror: mkMirror(root), nodeOnPath: ['v22.14.0', true],
+    servicePath: (home) => `${home}/.local/bin:${empty}`, after: WHICH,
+  });
+  assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    `::log node ${r.bin}/node is not on the service's PATH: installing a user-local one`,
+    INSTALLED_LINE, '::after-ensure-node', `${r.home}/.local/bin/node`,
+  ]);
+});
+
+test('ensure_node: the service node wins over another good node first on the session PATH', () => {
+  const root = mkTmpRoot('ensure-node-both-good-');
+  const svc = mkNodeDir(root, 'v22.15.0', true);
+  const r = runEnsureNode(root, {
+    mirror: path.join(root, 'no-mirror'), nodeOnPath: ['v22.14.0', true],
+    servicePath: (home) => `${home}/.local/bin:${svc}`, after: WHICH,
+  });
+  assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    `::log using the service's node ${svc}/node (the session's PATH named another one)`,
+    '::after-ensure-node', `${svc}/node`,
+  ]);
+});
+
+test('ensure_node: a service node with a session that has none is put on PATH with no line', () => {
+  const root = mkTmpRoot('ensure-node-service-only-');
+  const svc = mkNodeDir(root, 'v22.15.0', true);
+  const r = runEnsureNode(root, {
+    mirror: path.join(root, 'no-mirror'),
+    servicePath: (home) => `${home}/.local/bin:${svc}`, after: WHICH,
+  });
+  assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['::after-ensure-node', `${svc}/node`]);
+});
+
+test('ensure_node: an old node on the service path installs although the session has a good one', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-svc-old-');
+  const svc = mkNodeDir(root, 'v20.11.0', false);
+  const r = runEnsureNode(root, {
+    mirror: mkMirror(root), nodeOnPath: ['v22.14.0', true],
+    servicePath: (home) => `${home}/.local/bin:${svc}`,
+  });
+  assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [OLD_LINE, INSTALLED_LINE, '::after-ensure-node']);
+});
+
+test('ensure_node: the same good node on both, reached through a link, installs nothing and says nothing', () => {
+  const root = mkTmpRoot('ensure-node-same-');
+  const svc = mkNodeDir(root, 'v22.15.0', true);
+  const session = mkTmpDirIn(root, 'session-');
+  fs.symlinkSync(path.join(svc, 'node'), path.join(session, 'node'));
+  const home = mkTmpDirIn(root, 'home-');
+  const program = [
+    'set -uo pipefail', 'IS_MAC=0',
+    'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
+    extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"', 'command -v node',
+  ].join('\n');
+  const r = spawnSync(BASH, ['-c', program], {
+    timeout: 30000, killSignal: 'SIGKILL',
+    encoding: 'utf8',
+    env: { HOME: home, PATH: session, CLODEX_SERVICE_PATH: `${home}/.local/bin:${svc}` },
+  });
+  assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['::after-ensure-node', `${session}/node`]);
+});
+
+test("ensure_node: the default service path is the unit's own PATH", () => {
+  const unit = fs.readFileSync(path.join(__dirname, '..', 'peering', 'clodex.service'), 'utf8');
+  const unitPath = unit.match(/^Environment=PATH=(.*)$/m);
+  const scriptPath = extractFn('ensure_node').match(/\$\{CLODEX_SERVICE_PATH:-(\$HOME\/\.local\/bin:[^}]*)\}/);
+  assert.ok(unitPath && scriptPath, 'ENTER: both PATH values were found');
+  assert.strictEqual(scriptPath[1], unitPath[1].replace(/%h/g, '$HOME'));
+});
+
+test('ensure_node: a bad pin leaves the seeded user-local node and its links as they were', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-pin-seeded-');
+  const home = seedUserNode(root);
+  const seeded = path.join(home, '.local', 'node', 'bin', 'node');
+  const before = fs.readFileSync(seeded, 'utf8');
+  const mirror = mkMirror(root, { version: 'v22.9.0', sqlite: false });
+  const r = runEnsureNode(root, { mirror, version: 'v22.9.0', home });
+  assert.deepStrictEqual(r.stdout.trim().split('\n'),
+    [OLD_LINE, '::fail preflight node-cannot-load-node-sqlite-needs-22.13+-got-v22.9.0']);
+  assert.strictEqual(fs.readFileSync(seeded, 'utf8'), before);
+  for (const b of ['node', 'npm', 'npx']) {
+    assert.strictEqual(fs.readlinkSync(path.join(home, '.local', 'bin', b)), path.join(home, '.local', 'node', 'bin', b));
+  }
+  assert.strictEqual(fs.existsSync(path.join(home, '.local', 'node.new')), false);
+});
+
+test('ensure_node: a seeded user-local node without node:sqlite is replaced and is the service node', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-replace-');
+  const home = seedUserNode(root);
+  const mirror = mkMirror(root);
+  const r = runEnsureNode(root, { mirror, home, after: WHICH });
+  assert.deepStrictEqual(r.stdout.trim().split('\n'),
+    [OLD_LINE, INSTALLED_LINE, '::after-ensure-node', `${home}/.local/bin/node`]);
+  for (const b of ['node', 'npm', 'npx']) {
+    assert.strictEqual(fs.readlinkSync(path.join(home, '.local', 'bin', b)), path.join(home, '.local', 'node', 'bin', b));
+  }
+  assert.strictEqual(
+    execFileSync(path.join(home, '.local', 'bin', 'node'), ['-v'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), 'v22.13.1');
+  const again = runEnsureNode(root, { mirror: path.join(root, 'no-mirror'), home });
+  assert.strictEqual(again.stdout.trim(), '::after-ensure-node');
+});
+
+test('ensure_node: a downloaded node that does not start says so with its own stderr line', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-nostart-');
+  const home = seedUserNode(root);
+  const seeded = path.join(home, '.local', 'node', 'bin', 'node');
+  const before = fs.readFileSync(seeded, 'utf8');
+  const mirror = mkMirror(root, { startError: [`GLIBC_2.28 not found ${'x'.repeat(179)}CUT`, 'second line'] });
+  const r = runEnsureNode(root, { mirror, home });
+  assert.strictEqual(r.status, 1);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    OLD_LINE,
+    `::log the downloaded node v22.13.1 does not start on this box: GLIBC_2.28 not found ${'x'.repeat(179)}`,
+    '::fail preflight node-v22.13.1-does-not-start-on-this-box',
+  ]);
+  assert.strictEqual(fs.existsSync(path.join(home, '.local', 'node.new')), false);
+  assert.strictEqual(fs.readFileSync(seeded, 'utf8'), before);
+});
+
+test('ensure_node: a service path without ~/.local/bin and no good node fails before any download', () => {
+  const root = mkTmpRoot('ensure-node-lacks-');
+  const svc = mkTmpDirIn(root, 'svc-');
+  const r = runXzFixture(root, { withXz: true, servicePath: svc });
+  assert.strictEqual(r.status, 1);
+  assert.strictEqual(r.stdout.trim(), '::fail preflight service-path-lacks-home-local-bin');
+  assert.strictEqual(r.curlCalled, false);
+  assert.strictEqual(fs.existsSync(path.join(r.home, '.local')), false);
 });
 
 function extractRange(startRe, endRe) {

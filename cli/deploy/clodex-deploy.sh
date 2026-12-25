@@ -88,18 +88,36 @@ can_sudo() {
 ensure_node() {
   local probe="require('node:sqlite')" found="" major="" minor=""
   [ -x "$HOME/.local/bin/node" ] && { export PATH="$HOME/.local/bin:$PATH"; hash -r 2>/dev/null || true; }
-  if command -v node >/dev/null 2>&1; then
-    found="$(node -v 2>/dev/null)"
-    if [ "$IS_MAC" = "1" ]; then
-      major="${found#v}"; minor="${major#*.}"; major="${major%%.*}"; minor="${minor%%.*}"
-      if [ "$major" -gt 22 ] 2>/dev/null; then return 0; fi
-      if [ "$major" = "22" ] && [ "$minor" -ge 12 ] 2>/dev/null; then return 0; fi
-    else
-      if node -e "$probe" >/dev/null 2>&1; then return 0; fi
+  local svcpath="${CLODEX_SERVICE_PATH:-$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
+  local svc="" session=""
+  if [ "$IS_MAC" != "1" ]; then
+    svc="$(PATH="$svcpath" command -v node 2>/dev/null)"
+    session="$(command -v node 2>/dev/null)"
+    if [ -n "$svc" ]; then
+      if "$svc" -e "$probe" >/dev/null 2>&1; then
+        if [ ! "$session" -ef "$svc" ]; then
+          export PATH="${svc%/*}:$PATH"
+          hash -r 2>/dev/null || true
+          [ -z "$session" ] || echo "::log using the service's node $svc (the session's PATH named another one)"
+        fi
+        return 0
+      fi
+      found="$("$svc" -v 2>/dev/null)"
       echo "::log node ${found:-of unknown version} has no node:sqlite (needs 22.13 or later): installing a user-local one"
+    elif [ -n "$session" ]; then
+      echo "::log node $session is not on the service's PATH: installing a user-local one"
     fi
+  elif command -v node >/dev/null 2>&1; then
+    found="$(node -v 2>/dev/null)"
+    major="${found#v}"; minor="${major#*.}"; major="${major%%.*}"; minor="${minor%%.*}"
+    if [ "$major" -gt 22 ] 2>/dev/null; then return 0; fi
+    if [ "$major" = "22" ] && [ "$minor" -ge 12 ] 2>/dev/null; then return 0; fi
   fi
   [ "$IS_MAC" = "1" ] && fail preflight "node-not-found-install-node-22.12+-e.g.-brew-install-node"
+  case ":${CLODEX_SERVICE_PATH:-$HOME/.local/bin}:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) fail preflight "service-path-lacks-home-local-bin";;
+  esac
   local dist="${CLODEX_NODE_DIST_URL:-https://nodejs.org/dist}"
   local machine; machine="$(uname -m)"
   local narch=""
@@ -132,6 +150,13 @@ ensure_node() {
     || { rm -rf "$tmp"; fail preflight "node-install-failed"; }
   tar -xJf "$tmp/$tb" -C "$dest.new" --strip-components=1 \
     || { rm -rf "$tmp" "$dest.new"; fail preflight "node-install-failed"; }
+  local starterr
+  starterr="$("$dest.new/bin/node" -v 2>&1 >/dev/null)" || {
+    starterr="${starterr%%$'\n'*}"
+    echo "::log the downloaded node $ver does not start on this box: ${starterr:0:200}"
+    rm -rf "$tmp" "$dest.new"
+    fail preflight "node-$ver-does-not-start-on-this-box"
+  }
   "$dest.new/bin/node" -e "$probe" >/dev/null 2>&1 \
     || { rm -rf "$tmp" "$dest.new"; fail preflight "node-cannot-load-node-sqlite-needs-22.13+-got-$ver"; }
   rm -rf "$dest"
