@@ -233,6 +233,9 @@ function validateExecDef(entry, name) {
   if ('replyStderr' in entry && typeof entry.replyStderr !== 'boolean') {
     return { ok: false, error: 'replyStderr: must be a boolean' };
   }
+  if ('runsSeatCode' in entry && typeof entry.runsSeatCode !== 'boolean') {
+    return { ok: false, error: 'runsSeatCode: must be a boolean' };
+  }
   if ('wake' in entry && !['always', 'error', 'never'].includes(entry.wake)) {
     return { ok: false, error: "wake: must be 'always', 'error' or 'never'" };
   }

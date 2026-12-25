@@ -451,6 +451,24 @@ with `/` or `~/`; anything else is dropped.
   The Read/Edit deny rules stay.
 - **Opting a path out.** The operator removes a path from the template's list,
   e.g. `~/.aws` for a hand that runs terraform.
+- **Exec children.** The app starts exec children outside this sandbox. An exec
+  def with `runsSeatCode: true` (the stock `clodex-monitor` and
+  `clodex-run-tests`) gets the seat's file rules handed down for the code the
+  seat supplies — the monitor `command`, the measured tree's test runner and
+  `scripts/clodex-run-tests.js` — as a `sandbox-exec` profile built from the
+  same `buildCredentialSandbox` result (`exec-seat-wrap.js`, env
+  `CLODEX_SEAT_WRAP`); the same denied variables, `CLODEX_CLIENT_TOKEN` and
+  `CLODEX_AGENT_CRED` are unset for that code. Only the file and env rules are
+  handed down — no network or unix-socket limit, so an `SSH_AUTH_SOCK` the
+  watcher fills in reaches a monitor command. The app-owned launcher and
+  watcher stay outside it: they write under `<data>/monitors` and read the
+  watcher's `.cred`, which the seat is denied. Where no `sandbox` block is
+  written (inside a box) or off macOS (Linux, no bubblewrap wrapper is built)
+  the child gets no wrapper, and a `clodex-run-tests` run routed to the team's
+  test runner is unwrapped on the runner. A def without the declaration
+  (deploy and ctl commands need the operator's credentials) runs as before,
+  as does an edited or team copy of a stock def that lacks it. See
+  `docs/exec-tools.md`.
 
 This is Claude-seat credential hardening, not a laptop security boundary.
 Codex and bash seats are outside it. A seat with open network and readable
