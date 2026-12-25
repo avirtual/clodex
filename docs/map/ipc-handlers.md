@@ -185,7 +185,7 @@
 | `handle:proxy:report` | the proxy's report for a session | none | fetchProxyReport | unpinned |
 | `handle:proxy:bust` | asks the proxy to bust the session's cache | proxy session | fetchProxyBust | unpinned |
 | `handle:proxy:subagentFeed` | rows of one subagent's wire feed after the caller's seq, cursor advancing to the store head | seat subagentStore (read) | subagent-ring.feedSince | unpinned |
-| `handle:app:openExternal` | opens an http(s) url in the external browser, except a url on the managed proxy's origin (`ProxyClient.endpointAuth`), which opens in the wirescope window so the control-page token never enters a browser url; any other scheme is dropped | none | openExternal, openWirescopeWindow, ProxyClient | test/wirescope-endpoint-token.test.js (source) |
+| `handle:app:openExternal` | opens an http(s) url in the external browser, except a url on the managed proxy's origin (`ProxyClient.endpointAuth`), which opens in the wirescope window so the control-page token never enters a browser url; any other scheme is dropped | none | openExternal, openWirescopeWindow, ProxyClient | test/wirescope-endpoint-token.test.js |
 | `handle:app:openWirescope` | opens the wirescope window on a url | none | openWirescopeWindow | unpinned |
 | `handle:proxy:hold` | arms a proxy-side keep-warm hold, reporting armed vs skipped | proxy session | ProxyClient.hold, proxyPoller.snapshot | unpinned |
 | `handle:wire:hold` | arms, arms perpetually or disarms in-process keep-warm and persists the deadline or always flag | sessions.json holdUntil and keepWarmAlways | manager._holdKeeper.arm, persistence.setHoldUntil, persistence.setKeepWarmAlways | wire-hold-ipc.test.js keepwarm-restart-preserve.test.js preserve-census.test.js |

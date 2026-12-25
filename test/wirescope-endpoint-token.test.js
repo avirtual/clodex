@@ -247,10 +247,10 @@ test('_spawn arms ProxyClient for the spawned port only', () => {
   }
 });
 
-test('source: the web view gets a tokened dashboard url; an armed-origin ⌘-click opens the Clodex window; that window sends the header', () => {
+test('source: the web view gets a tokened dashboard url; an armed-origin app:openExternal opens the Clodex window; that window sends the header', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.ok(read('web-host.js').includes('openWirescopeWindow: (url) => openExternal(engine.ProxyClient.endpointTokenUrl(url)),'));
-  assert.ok(read('ipc-handlers.js').includes('if (ProxyClient.endpointAuth(url)) openWirescopeWindow(url);\n    else openExternal(url);'));
+  assert.ok(read('ipc-handlers.js').includes("handle('app:openExternal', (_e, url) => {\n    if (typeof url !== 'string' || !/^https?:\\/\\//i.test(url)) return;\n    if (ProxyClient.endpointAuth(url)) openWirescopeWindow(url);\n    else openExternal(url);"));
   const main = read('main.js');
   assert.ok(main.includes('session.fromPartition(WIRESCOPE_PARTITION).webRequest.onBeforeSendHeaders('));
   assert.ok(main.includes('engine.ProxyClient.headerAllowed(top, details.url) ? engine.ProxyClient.endpointAuth(details.url) : null'));
