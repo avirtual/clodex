@@ -295,9 +295,16 @@ function createOpAssistant({
   }
 }
 
+function noDesktopOpenPath(log) {
+  return (p) => {
+    log.info('seam', `openPath (no desktop app): ${p}`);
+    return Promise.resolve(`this node has no desktop app to open "${p}" with — [agent:file view ${p}] shows it in the web page`);
+  };
+}
+
 function createEngine({ userDataPath, seams = {}, log }) {
   const engineStartedAt = Date.now();
-  const openPath = seams.openPath || (() => {});
+  const openPath = seams.openPath || noDesktopOpenPath(log);
   const openExternalSeam = seams.openExternal || ((url) => { log.info('seam', `openExternal (no host browser): ${String(url).split(/[?#]/)[0]}`); });
   const openRemoteWindow = seams.openRemoteWindow || ((_key, url) => openExternalSeam(url));
   const closeRemoteWindow = seams.closeRemoteWindow || (() => {});
@@ -2807,4 +2814,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, noDesktopOpenPath, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
