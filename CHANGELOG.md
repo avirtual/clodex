@@ -66,6 +66,7 @@ blocks a release.
 - **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
 - Sessions: a new seat whose name differs from an existing one only in upper and lower case is refused; on macOS both used one folder, and deleting one erased the other's memory and messages.
 - Cost: replies that are not streamed, streams cut before their end and keep-warm pings are now counted; before, each was booked as zero.
+- Reviews: a verdict now counts only for the commit and the round its reviewer was given. An ACCEPT that arrived after a reject could merge a newer commit nobody had reviewed.
 
 ## 5.285.0 — 2026-12-24
 

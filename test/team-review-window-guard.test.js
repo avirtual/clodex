@@ -262,7 +262,7 @@ test("the loop's own call is NOT refused for a ticket in verify", () => {
   // the "verdict lands nowhere" this ticket is about.
   assert.deepStrictEqual(r.spawned[0], {
     name: 'team-reviewer-1-r1', ephemeral: true, reviewFor: 'lead', reviewTicket: 't1',
-    wireLabel: 'team.t1.review-r1',
+    wireLabel: 'team.t1.review-r1', reviewRound: 1, reviewReworkRound: 0, reviewHead: null,
     // t673: the template that spawned, for the review cost row's A/B grouping.
     reviewerTemplate: 'clodex-team-reviewer',
   });

@@ -247,7 +247,7 @@ test('team-review with a ticketId seeds reviewTicket ALONGSIDE reviewFor, not in
   // dropped `reviewFor`, and losing reviewFor is exactly the regression §2's
   // constraint forbids — review-done's own guard would then reject the seat.
   assert.deepStrictEqual(rec, {
-    name: rec.name, ephemeral: true, reviewFor: 'lead', reviewTicket: 't1',
+    name: rec.name, ephemeral: true, reviewFor: 'lead', reviewTicket: 't1', reviewRound: 1, reviewReworkRound: 0, reviewHead: null,
     wireLabel: rec.wireLabel,
     // t673: the template that spawned, for the review cost row's A/B grouping.
     reviewerTemplate: 'clodex-team-reviewer',
