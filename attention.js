@@ -20,6 +20,7 @@
 
 const PERMISSION_RE = /needs your (permission|approval)|permission to (use|run)|requesting permission|approval required/i;
 const IDLE_RE = /waiting for (your )?input/i;
+const DIALOG_TYPES = new Set(['permission_prompt', 'elicitation_dialog', 'worker_permission_prompt', 'agent_needs_input']);
 
 // entry: parsed Notification-hook stdin JSON ({ message, title?, ... }).
 // Unparseable/empty input classifies as 'other' — an unknown notification is
@@ -29,7 +30,7 @@ function classifyNotification(entry) {
   const msg = (entry && typeof entry.message === 'string') ? entry.message : '';
   const title = (entry && typeof entry.title === 'string') ? entry.title : '';
   const text = `${title} ${msg}`;
-  if (entry && entry.notification_type === 'permission_prompt') return 'permission';
+  if (entry && DIALOG_TYPES.has(entry.notification_type)) return 'permission';
   if (PERMISSION_RE.test(text)) return 'permission';
   if (IDLE_RE.test(text)) return 'idle';
   return 'other';
@@ -38,13 +39,20 @@ function classifyNotification(entry) {
 const BOOT_DIALOGS = [
   { kind: 'added-folder-trust', option: 'Yes,addit', title: 'Addinganewdirectory:', body: "Thissessionhasn'tworkedherebefore", footer: 'Adding:' },
   { kind: 'folder-trust', option: 'Yes,Itrustthisfolder', title: 'Accessingworkspace:', body: 'Quicksafetycheck', footer: null },
+  { kind: 'bypass-permissions', options: ['No,exit', 'Yes,Iaccept'], marks: ['ClaudeCoderunninginBypassPermissionsmode', 'Byproceeding,youacceptallresponsibility'], words: 'it asks to accept Bypass Permissions mode' },
+  { kind: 'resume-summary', options: ['Resumefromsummary', 'Resumefullsessionas-is'], marks: ['Resumingthefullsession', 'Resumingfromasummary'], words: 'it asks whether to resume from a summary or in full' },
+  { kind: 'api-key', options: ['Yes', 'No(recommended)'], marks: ['DetectedacustomAPIkeyinyourenvironment', 'DoyouwanttousethisAPIkey?'], words: 'it asks whether to use the API key in its environment' },
+  { kind: 'external-imports', options: ['Yes,allowexternalimports', 'No,disableexternalimports'], marks: ['AllowexternalCLAUDE.mdfileimports?', 'importsfilesoutsidethecurrentworkingdirectory'], words: 'it asks whether to allow external CLAUDE.md imports' },
 ];
+const TRUST_DIALOGS = BOOT_DIALOGS.filter((d) => d.option);
+const BOOT_QUESTIONS = BOOT_DIALOGS.filter((d) => d.options);
 const VARIANT_OPTIONS = ['Yes,addit', 'Yes,movehere', 'Yes,trustitandapplythem', 'Yes,Itrustthisfolder'];
 const VARIANT_NO = ['No,exit', 'No,stayput', 'No,leaveitout', 'No,keepthemoff'];
 const VARIANT_TITLES = ['Nowinanewdirectory:', 'Addinganewdirectory:', 'Movingtoanewdirectory:', 'Accessingworkspace:'];
 const VARIANT_BODIES = ["Thissessionhasn'tworkedherebefore", 'Itssettingsdeclareprojectpermissionrules', 'Quicksafetycheck'];
 const BOOT_FRAME_MAX = 2000;
 const BOOT_TAIL_MAX = 600;
+const OPTION_GAP_MAX = 120;
 const BOX_RULE_RE = /─{8}/;
 const PATH_TAIL_RE = /[~/][^─│╭╮╰╯❯]*$/;
 
@@ -72,13 +80,35 @@ function bootDialogPath(d, frame, tail) {
 
 function classifyBootScreen(text) {
   const s = String(text == null ? '' : text).replace(/\s+/g, '').replace(/’/g, "'");
+  const question = lastQuestion(s);
+  const trust = lastOf(s, VARIANT_OPTIONS);
+  if (question && (!trust || question.at > trust.at)) return { kind: question.d.kind, path: null, words: question.d.words };
   let hit = null;
-  for (const d of BOOT_DIALOGS) {
+  for (const d of TRUST_DIALOGS) {
     const at = s.lastIndexOf(d.option);
     if (at >= 0 && (!hit || at > hit.at)) hit = { d, at };
   }
   const known = hit && classifyKnown(s, hit);
   return known || classifyVariant(s);
+}
+
+function lastQuestion(s) {
+  let best = null;
+  for (const d of BOOT_QUESTIONS) {
+    const at = questionAt(s, d);
+    if (at >= 0 && (!best || at > best.at)) best = { d, at };
+  }
+  return best;
+}
+
+function questionAt(s, d) {
+  const spots = d.options.map((w) => ({ at: s.lastIndexOf(w), end: s.lastIndexOf(w) + w.length })).sort((a, b) => a.at - b.at);
+  const [first, last] = spots;
+  if (first.at < 0 || last.at - first.end > OPTION_GAP_MAX) return -1;
+  const tail = s.slice(last.end);
+  if (tail.length > BOOT_TAIL_MAX || BOX_RULE_RE.test(tail)) return -1;
+  const frame = s.slice(Math.max(0, first.at - BOOT_FRAME_MAX), first.at);
+  return d.marks.some((w) => frame.includes(w)) ? last.at : -1;
 }
 
 function classifyKnown(s, { d, at }) {
@@ -121,7 +151,7 @@ function classifyVariant(s) {
 
 function bootDialogNote(dialog) {
   if (dialog && dialog.codex) return `Codex's own startup prompt (${codexPromptLabel(dialog.codex)}) is up in its terminal`;
-  return `a Claude Code boot dialog is up in its terminal${dialog && dialog.path ? `: ${dialog.path}` : ''}`;
+  return `a Claude Code boot dialog is up in its terminal${dialog && (dialog.path || dialog.words) ? `: ${dialog.path || dialog.words}` : ''}`;
 }
 
 const CODEX_OSC = '\x1b]7501;';

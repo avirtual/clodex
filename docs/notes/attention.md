@@ -1,5 +1,15 @@
 # attention.js
 
+## BOOT_QUESTIONS
+
+Wording read from the string pool of the installed Claude Code 2.1.358 binary (never started, never seen on a screen): the warning, "By proceeding…", "Yes, I accept"; "Resume from summary (instant, recommended)", "Resuming the full session uses…", "Resume full session as-is"; "Detected a custom API key in your environment", "Do you want to use this API key?", "No ("; "Allow external CLAUDE.md file imports?" and its two options. "No, exit" is from the `split-states/trust` captures; "recommended" after "No (" and the option order are assumed, so the order is not relied on.
+A match needs both options near each other with one of the texts above them. It ends when a prompt box rule or more than `BOOT_TAIL_MAX` characters follow the options, or when a later dialog is drawn.
+"No composer on screen" is not used as a sign of a dialog: the `/model` picker and the plan approval in `test/fixtures/split-states` are numbered lists with no composer.
+
+## DIALOG_TYPES
+
+Claude Code hook docs (read 2026-12-25): `elicitation_dialog` is an MCP form open for six seconds; `agent_needs_input` is a background session waiting while agent view is open, a teammate's terminal setup question, or auto mode's charge notice. `worker_permission_prompt` is in the 2.1.358 binary and not in those docs.
+
 ## VARIANT_OPTIONS
 
 Strings read from the Claude Code 2.1.332 bundle, never seen on a boot screen: titles "Now in a new directory:" and "Moving to a new directory:", options "Yes, move here" and "Yes, trust it and apply them", "No" labels "No, stay put", "No, leave it out" and "No, keep them off", body "Its settings declare project permission rules". Seen on a boot screen in 2.1.326: "Adding a new directory:", "No, exit", "Yes, add it" (`test/fixtures/boot-dialogs`); "Accessing workspace:" / "Yes, I trust this folder" from the `split-states/trust` captures.

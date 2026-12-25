@@ -7201,6 +7201,7 @@ function createSessionManager(deps) {
 
     _onBootSessionStart(session) {
       if (!session || !session._bootScreenWatch) return;
+      if (session._bootDialog && session._bootDialog.kind === 'resume-summary') return;
       session._bootScreenText = '';
       if (session._bootDialog) log.info('session', `${session.name}: SessionStart fired with a boot dialog hold up — releasing it`);
       this._scanBootScreen(session);
@@ -7234,8 +7235,8 @@ function createSessionManager(deps) {
       this._noteBootDialogToLead(session, dialog, false);
       if (session.needsAttention && session.needsAttention.kind === 'permission') return;
       this._setAttention(session, {
-        kind: 'permission', source: 'screen', ts: session._bootDialogTs, path: dialog.path,
-        message: `Claude Code boot dialog (${dialog.kind})${dialog.path ? `: ${dialog.path}` : ''} — answer it in the seat terminal`,
+        kind: 'permission', source: 'screen', ts: session._bootDialogTs, path: dialog.path, ...(dialog.words ? { words: dialog.words } : {}),
+        message: `Claude Code boot dialog (${dialog.kind})${dialog.path || dialog.words ? `: ${dialog.path || dialog.words}` : ''} — answer it in the seat terminal`,
       });
     }
 
@@ -7439,7 +7440,7 @@ function createSessionManager(deps) {
         const team = typeof this._teamOfOrNull === 'function' ? this._teamOfOrNull(session) : null;
         if (!team || !team.lead || team.lead === session.name) return;
         sent.add(dialog.kind);
-        const head = `[team ${team.name}] seat ${session.name} is held at a boot dialog (${dialog.kind}): ${dialog.path || '(path not read)'}.`;
+        const head = `[team ${team.name}] seat ${session.name} is held at a boot dialog (${dialog.kind}): ${dialog.path || dialog.words || '(path not read)'}.`;
         const body = recovered
           ? `${head} Clodex added that directory at this spawn and its trust entry was lost: re-seeded and respawned once.`
           : `${head} Only the operator can answer it; it is in their inbox.`;

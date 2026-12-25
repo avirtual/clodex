@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - Assistant: on its activity, conversation and members pages a time from another day now shows its date (`21 Dec 21:33`), and its year when it is from another year. Until now every row showed hours and minutes only, so a four-day-old failure read as today's.
+- Claude seats: a startup question other than folder trust (accept Bypass Permissions mode, resume from summary, use this API key, allow external CLAUDE.md imports) now shows the seat as blocked and holds waiting messages, as do an MCP form, a teammate's permission request and an agent that needs input. Before, a waiting message and its Enter could answer the open question.
 
 ## 5.287.0 — 2026-12-25
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
