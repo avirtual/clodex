@@ -256,7 +256,7 @@ test('the worker count is reduced only for a lock whose recorded pid is alive', 
 test('an unlocked run beside a live lock holder passes the flag and says so; no other run does', () => {
   const root = mkRoot(`require('fs').writeFileSync('argv.json', JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(${JSON.stringify(GREEN)});\nif (process.env.STUB_SLOW) { process.stdout.write('SLOW: 9000ms a slow one\\n'); process.exitCode = 1; }\n`);
   try {
-    fs.writeFileSync(path.join(root, 'test', 'suite-runner.test.js'), '');
+    fs.writeFileSync(path.join(root, 'test', 'wirescope-env-gate.test.js'), '');
     const preload = path.join(root, 'cores.js');
     fs.writeFileSync(preload, "require('os').availableParallelism = () => 14;\n");
     const run = (file) => {
