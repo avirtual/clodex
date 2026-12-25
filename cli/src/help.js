@@ -213,7 +213,7 @@ const VERB_REGISTRY = [
     ],
     examples: ['clodexctl web', 'clodexctl web mybox', 'clodexctl web work --port 9000 --no-open'],
     notes: [
-      'Opens a FOREGROUND tunnel to the node\'s web-GUI port (saved ctx webPort, else wire-port+1), prints http://127.0.0.1:PORT, and pops your browser (best-effort; skipped under --no-open or a non-TTY stdout — the URL is always printed). Holds until Ctrl-C (exit 0).',
+      'Opens a FOREGROUND tunnel to the node\'s web-GUI port (saved ctx webPort, else wire-port+1), prints http://127.0.0.1:PORT/?via=tunnel, and pops your browser (best-effort; skipped under --no-open or a non-TTY stdout — the URL is always printed). Holds until Ctrl-C (exit 0).',
       'A keep-alive probe rides the tunnel: a node that stops answering ends the hold with exit 3 instead of serving a zombie tab.',
       'Same tunnel machinery as port-forward — a url (direct) context has no tunnel to ride → usage error.',
     ],
