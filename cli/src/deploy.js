@@ -438,10 +438,21 @@ async function pollHello(ctx, { spawnFn, timeoutMs = DOCKER_VERIFY_TIMEOUT_MS, p
   }
 }
 
+function refuseEmptyRef(value, needs) {
+  if (value != null && !String(value).trim()) throw new CliError(EXIT.USAGE, `${needs} — "${value}" is empty`);
+}
+
+function refuseEmptyParamImage(param) {
+  const last = [].concat(param || []).map(String).filter((p) => p.startsWith('ImageUri=')).pop();
+  refuseEmptyRef(last && last.slice('ImageUri='.length), '--param ImageUri needs an image reference');
+}
+
 async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const name = args[0];
   if (!name) throw new CliError(EXIT.USAGE, 'deploy node --docker needs a node name (e.g. deploy node mybox --docker)');
   if (!NAME_RE.test(name)) throw new CliError(EXIT.USAGE, `bad node name "${name}" — use ${NAME_RE.source}`);
+  refuseEmptyRef(flags.tag, '--tag needs a tag');
+  refuseEmptyRef(flags.image, '--image needs an image reference');
 
   const port = flags.port != null ? parsePortOr(flags.port) : DEFAULT_PORT;
   const tag = flags.tag ? String(flags.tag) : DOCKER_DEFAULT_TAG;
@@ -1802,6 +1813,8 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   if (!FARGATE_STACK_RE.test(stackName)) {
     throw new CliError(EXIT.USAGE, `bad stack name "${stackName}" — a CloudFormation stack name: start with a letter, then letters/digits/hyphens, max 128 (it doubles as the ctx name, the default cluster, and the secret prefix)`);
   }
+  refuseEmptyRef(flags.image, '--image needs an image reference');
+  refuseEmptyParamImage(flags.param);
   const region = flags.region ? String(flags.region) : null;
   const profile = flags.profile ? String(flags.profile) : null;
   const cluster = flags.cluster ? String(flags.cluster) : stackName;
@@ -2012,6 +2025,7 @@ module.exports = {
   DEFAULT_REPO, DEFAULT_BRANCH, DEFAULT_PORT, DEPLOY_TIMEOUT_MS, SSH_DEPLOY_ARGS, SSH_EXIT, NAME_RE, DEST_RE, REF_RE,
   shSingleQuote, scriptPath, readScript, buildPreamble, readClaudeToken, buildTokenDropinScript, parseMarker, sshDeployArgs,
   runDeploy, probeHello, deployVerb, deliverClaudeToken,
+  refuseEmptyRef, refuseEmptyParamImage,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
   normalizeDockerHost, dockerHostToSshDest, dockerRunArgs, runDocker, pollHello, deployDockerVerb,

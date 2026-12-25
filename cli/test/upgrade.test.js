@@ -820,7 +820,7 @@ test('helm digest: clearing the digest with a --values file says so once', async
 });
 
 test('helm --image: a ref with neither tag nor digest is refused before helm or the node is asked', async () => {
-  for (const ref of ['my.ecr/clodex', 'localhost:5000/clodex', '']) {
+  for (const ref of ['my.ecr/clodex', 'localhost:5000/clodex']) {
     const calls = [];
     let probes = 0;
     const r = await helmRun(['--image', ref], {

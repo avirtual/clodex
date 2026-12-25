@@ -135,6 +135,9 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
   const emit = (o) => printer.json(o);
   const log = (s) => { if (!json) printer.line(s); };
   const dryRun = !!flags['dry-run'];
+  D.refuseEmptyRef(flags.tag, '--tag needs a tag');
+  D.refuseEmptyRef(flags.image, '--image needs an image reference');
+  D.refuseEmptyParamImage(flags.param);
 
   // Context selection mirrors `web [ctx]`: a positional, else --ctx, else the
   // current one. Resolved against the FILE only — env/flag overrides describe a
@@ -359,9 +362,6 @@ function lastSetValue(sets, key) {
 // then reports SUCCESS — a silent no-op upgrade, which is worse than a failure
 // because it looks like it worked.
 async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, log }) {
-  if (flags.image != null && !String(flags.image)) {
-    throw new CliError(EXIT.USAGE, '--image needs an image reference — "" is empty');
-  }
   const stackName = String(dep.stack || ctxName);
   const region = flags.region ? String(flags.region) : (dep.region ? String(dep.region) : null);
   const profile = flags.profile ? String(flags.profile) : (dep.profile ? String(dep.profile) : null);
