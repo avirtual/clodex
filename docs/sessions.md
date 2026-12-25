@@ -1205,8 +1205,10 @@ is migrated into them) store reusable session configs. Base fields
 (`id/name/type/cwd/extraArgs`) plus the config subset snapshotted by the
 session context menu's **Export as Template…** (agent sessions only):
 `proxy/agents/denyBuiltins/disabledTools/disabledSkills/injectSkills` and the
-opt-out fields `stripLevel/autoCompact` (present only when non-default). The
-store is schemaless (`save` keeps the prior file's non-`EDITOR_OWNED` keys and
+opt-out fields `stripLevel/autoCompact` (present only when non-default), an
+assistant seat's `class/sleep`, and of `env` only the keys `filterTemplateEnv`
+admits (the ones a template spawn applies). The
+store is schemaless (`save`, and `saveByName` for Save as Template, keep the prior file's non-`EDITOR_OWNED` keys and
 writes the rest minus `id`), so the fields are additive
 — an old `{id,name,type,cwd,extraArgs}` template loads fine (missing config =
 clodex defaults at spawn). A template carries NO per-session identity
@@ -1214,8 +1216,10 @@ clodex defaults at spawn). A template carries NO per-session identity
 Model isn't a field — it rides `extraArgs` (`--model X`), captured verbatim.
 Spawn a matching session via `[agent:spawn name:X template:Y]`
 (`_handleSpawnIntent`) or by selecting it in the New Session dialog, which
-applies the full config to the form so Create threads it through
-`session:create` verbatim. `Y` resolves TWO ways off one apply seam: a bare
+applies the config to the form; Create sends the form plus the template's name in
+`session:create`, and `spawnFromParams` applies `class`, `sleep` (with the awake
+limit) and the filtered `env` from its own copy of that template, an env line typed
+in the form winning. A box placement does not send the name. `Y` resolves TWO ways off one apply seam: a bare
 token is a **library name** (case-insensitive exact; ambiguous/missing →
 error), while a `Y` containing `/` or starting with `~`/`.` is a **JSON file
 path** (expanded, resolved against the spawner's cwd, read + parsed; ENOENT /

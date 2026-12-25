@@ -8,7 +8,7 @@ const { stampServedAge } = require('./proxy-util');
 // inject queue gates deliveries on.
 const { isDraftOpen } = require('./proxy-util');
 const { STOCK_ROLE_DEFS, RESERVED_ROLE_KEYS, defaultLeadSeat } = require('./team-manifest');
-const { REVIEWER_PROMPT_PREFIX } = require('./team-tickets');
+const { REVIEWER_PROMPT_PREFIX, filterTemplateEnv } = require('./team-tickets');
 const { resolveAccountLabel } = require('./accounts');
 const { teamPreflight } = require('./team-preflight');
 const {
@@ -159,6 +159,15 @@ function registerIpcHandlers(deps) {
     catch (err) { log?.error?.('menu', `${channel}: menu rebuild after a landed write failed: ${err.message}`); }
   }
 
+  const cappedCreates = new Set();
+
+  function pickedTemplate(p) {
+    if (!p.template || p.type === 'bash') return null;
+    const tpl = teamTemplateList().find((t) => t && !t.team && t.name === p.template);
+    if (!tpl) throw new Error(`Template "${p.template}" was not found — pick a template again.`);
+    return tpl;
+  }
+
   async function spawnFromParams(e, p) {
     const workspaceId = workspaceOfSender(e);
     const conflict = nameConflict(p.name, { live: manager.sessions.keys(), saved: persistence.list() || [] });
@@ -170,15 +179,41 @@ function registerIpcHandlers(deps) {
     const seedTools = (p.disabledTools === undefined) ? agentDefaults.getDefaultDeny() : p.disabledTools;
     const seedSkills = (p.disabledSkills === undefined) ? agentDefaults.getDefaultSkillDeny() : p.disabledSkills;
     const seedBuiltins = (p.denyBuiltins === undefined) ? agentDefaults.getDefaultBuiltinDeny() : p.denyBuiltins;
-    const session = await manager.create(p.name, p.type, p.cwd, p.extraArgs, p.resumeId || null, workspaceId, p.systemPromptBody || null, !!p.fork, restoreProxy(p.proxy ?? null), p.agents || [], seedBuiltins || [], seedTools || [], seedSkills || [], p.injectSkills || [], p.systemPromptFile || null, p.appendPromptFiles || [], Array.isArray(p.execCommands) ? p.execCommands : [], Array.isArray(p.intents) ? p.intents : null, (p.env && typeof p.env === 'object') ? p.env : null, true, p.noWire === true, Array.isArray(p.plugins) ? p.plugins : null, null, null, p.io === 'stream' ? 'stream' : 'pty', (typeof p.effort === 'string' && p.effort.trim()) ? p.effort.trim() : null, null, Array.isArray(p.mcpServers) ? p.mcpServers.map(String) : []);
+    const tpl = pickedTemplate(p);
+    const { sessionEnv: tplEnv, dropped, badType } = filterTemplateEnv(tpl && tpl.env);
+    const typedEnv = (p.env && typeof p.env === 'object') ? p.env : null;
+    const env = tplEnv ? { ...tplEnv, ...typedEnv } : typedEnv;
+    const cap = tpl && tpl.class === 'assistant' && Number(tpl.sleep && tpl.sleep.maxAwake) > 0 ? Number(tpl.sleep.maxAwake) : 0;
+    let session;
+    if (cap) {
+      if (cappedCreates.has(p.name)) throw Object.assign(new Error(`Session "${p.name}" already exists`), { code: 'ESESSIONEXISTS' });
+      cappedCreates.add(p.name);
+    }
+    let awakeHeld = false;
+    try {
+      if (cap) {
+        if (await manager.makeAwakeRoom(tpl.name, cap, p.name)) throw new Error('at capacity — retry in 30s');
+        awakeHeld = true;
+      }
+      session = await manager.create(p.name, p.type, p.cwd, p.extraArgs, p.resumeId || null, workspaceId, p.systemPromptBody || null, !!p.fork, restoreProxy(p.proxy ?? null), p.agents || [], seedBuiltins || [], seedTools || [], seedSkills || [], p.injectSkills || [], p.systemPromptFile || null, p.appendPromptFiles || [], Array.isArray(p.execCommands) ? p.execCommands : [], Array.isArray(p.intents) ? p.intents : null, env, true, p.noWire === true, Array.isArray(p.plugins) ? p.plugins : null, null, null, p.io === 'stream' ? 'stream' : 'pty', (typeof p.effort === 'string' && p.effort.trim()) ? p.effort.trim() : null, null, Array.isArray(p.mcpServers) ? p.mcpServers.map(String) : [], (tpl && tpl.class) || null);
+      if (tpl) manager._applyTemplatePersistence(p.name, { name: tpl.name, class: tpl.class, sleep: tpl.sleep });
+    } finally {
+      if (awakeHeld) manager.releaseAwakeRoom(tpl.name, p.name);
+      if (cap) cappedCreates.delete(p.name);
+    }
     const seedStrip = (p.stripLevel === undefined || p.stripLevel === null) ? agentDefaults.getStrip(p.name) : p.stripLevel;
     if (seedStrip === 1 || seedStrip === 2) persistence.setStripLevel(p.name, seedStrip);
+    const notes = [
+      ...(dropped.length ? [`Template "${tpl.name}": env keys not allowed, dropped: ${dropped.join(', ')}.`] : []),
+      ...(badType.length ? [`Template "${tpl.name}": env keys [${badType.join(', ')}] are allowed but their values are not strings — dropped.`] : []),
+    ];
+    if (notes.length) session = { ...session, warnings: [...((session && session.warnings) || []), ...notes] };
     return { ok: true, session };
   }
 
-  handle('session:create', async (e, name, type, cwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire, plugins, io, effort, mcpServers) => {
+  handle('session:create', async (e, name, type, cwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire, plugins, io, effort, mcpServers, template) => {
     try {
-      return await spawnFromParams(e, { name, type, cwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire, plugins, io, effort, mcpServers });
+      return await spawnFromParams(e, { name, type, cwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire, plugins, io, effort, mcpServers, template });
     } catch (err) {
       return { ok: false, error: err.message };
     }
@@ -654,7 +689,7 @@ function registerIpcHandlers(deps) {
   });
   handle('templates:saveByName', (_e, template) => {
     let t;
-    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && String(row.name).toLowerCase() === String(template.name).toLowerCase())); }
+    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && String(row.name).toLowerCase() === String(template.name).toLowerCase()), { keepUnowned: true }); }
     catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
     return { ok: true, template: pageTemplates([t])[0], templates: pageTemplates(templates.list()) };
@@ -720,6 +755,12 @@ function registerIpcHandlers(deps) {
     if (typeof entry.effort === 'string' && entry.effort) t.effort = entry.effort;
     if (Array.isArray(entry.plugins)) t.plugins = [...entry.plugins];
     if (Array.isArray(entry.mcpServers) && entry.mcpServers.length) t.mcpServers = [...entry.mcpServers];
+    if (entry.class === 'assistant') {
+      t.class = 'assistant';
+      if (entry.sleep && typeof entry.sleep === 'object') t.sleep = { ...entry.sleep };
+    }
+    const { sessionEnv } = filterTemplateEnv(entry.env);
+    if (sessionEnv) t.env = sessionEnv;
     try { templates.saveByName(t); }
     catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();

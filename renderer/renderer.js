@@ -4231,6 +4231,7 @@ async function doCreate() {
           systemPromptFile, appendPromptFiles, intents, noWire, plugins, effort } = cfg;
   const io = capsFor(type).streamIo && inputStreamIo && inputStreamIo.checked ? 'stream' : 'pty';
   const env = collectDialogEnv();
+  const template = inputTemplate.value || null;
 
   const supportsPrompts = isAgentType(type);
   const systemPromptBody = null;
@@ -4312,7 +4313,7 @@ async function doCreate() {
     // could abandon the managed wirescope when the port stops matching).
     if (typeof proxy === 'string') window.api.setSettings({ lastCustomProxyUrl: proxy });
     const teamOn = teamToggle && teamToggle.checked && teamRow && teamRow.style.display !== 'none';
-    const seatParams = { name, type, cwd: spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire: noWire === true, plugins, io, effort: effort || null, mcpServers };
+    const seatParams = { name, type, cwd: spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire: noWire === true, plugins, io, effort: effort || null, mcpServers, template };
     let result;
     if (teamOn && dialogTeamMode === 'create') {
       const teamName = slugifyTeamName(teamNameInput.value.trim() || pathBasename(cwd));
@@ -4324,7 +4325,7 @@ async function doCreate() {
       const prompt = (teamRoleSelect && teamRoleSelect.value === 'hand') ? null : ((teamRolePromptSelect && teamRolePromptSelect.value) || null);
       result = await window.api.teamJoin({ team: dialogTeamName, role, prompt, ...seatParams });
     } else {
-      result = await window.api.createSession(name, type, spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire === true, plugins, io, effort || null, mcpServers);
+      result = await window.api.createSession(name, type, spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire === true, plugins, io, effort || null, mcpServers, template);
     }
     if (!applyCreateResult(nameFieldEls(), result)) {
       if (worktree) {
