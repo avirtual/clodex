@@ -21,6 +21,8 @@ blocks a release.
 - Messages: the dm tool that subagents use accepts `target` as another name for `to`.
 - Exec commands: the description of `clodex-monitor` now matches what it does (output waits for the next turn unless `wake` is set; the command's exit always wakes the seat).
 - Teams: a lead created from a stock Claude lead template can use `[agent:probe]`, which its prompt already taught. Leads that exist keep the grants they have.
+- Assistant: the console shows a command's reply as text, names where a message was sent and what started it, and the project list changes the topic.
+- Assistant: the console's Settings has a button that turns the Assistant off, scheduled checks included.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.

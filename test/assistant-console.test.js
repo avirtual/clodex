@@ -174,19 +174,19 @@ const JOB = {
 
 test('an act row shows cause, evidence, reason, outcome and the job cost', () => {
   const act = {
-    id: 'e-20261214-0042', at: '2026-12-14T02:15:31Z', kind: 'act', job: 'j-20261214-0007', role: 'watch', team: 'clodex', node: '',
-    verb: 'answer_note', target: 'clodex', args: { id: 'n-881', text: 'Yes, 160 KB is final.' }, reason: 'answer_from_record',
-    disposition: 'reports', key: 'k', cause: ['f-20261214-0031'],
+    id: 'e-20261214-0042', at: '2026-12-14T02:15:31Z', kind: 'act', job: 'j-20261214-0007',
+    verb: 'answer_note', to: { node: '', team: 'clodex', seat: 'clodex-lead' }, payload: 'Yes, 160 KB is final.', reason: 'answer_from_record',
+    disposition: 'reports', trigger: 'e-20261214-0040',
     evidence: { records: ['clodex-20261213-a1b2'], reads: ['ticket t2687 02:15Z'], newestRecordAt: '2026-12-13T23:15:31Z' },
     twin: "clodexctl dm clodex 'Yes, 160 KB is final.'", state: 'delivered', delivered: 'injected', reply: 'pending',
   };
   const rows = rowsOf([act, JOB], { timeOf });
   assert.deepStrictEqual(rows[0], {
     id: 'e-20261214-0042', kind: 'act', time: '02:15', chip: 'clodex',
-    head: 'watch · clodex · answer_note → clodex', text: 'Yes, 160 KB is final.',
+    head: 'answer_note → clodex-lead on team clodex, this machine', text: 'Yes, 160 KB is final.',
     lines: [
       { cls: 'twin', text: "clodexctl dm clodex 'Yes, 160 KB is final.'" },
-      { cls: 'cause', text: 'cause: f-20261214-0031' },
+      { cls: 'cause', text: 'cause: e-20261214-0040' },
       { cls: 'evidence', text: 'evidence: records clodex-20261213-a1b2 · read ticket t2687 02:15Z · newest record 3 h old' },
       { cls: 'reason', text: 'answer_from_record · reports · answered 1, left 1' },
       { cls: 'outcome', text: 'delivered (injected, reply pending)' },
@@ -197,9 +197,9 @@ test('an act row shows cause, evidence, reason, outcome and the job cost', () =>
   assert.deepStrictEqual(rows[1].lines, [{ cls: 'cost', text: '0.0112 USD · 18.4 s · rev a1b2c3d4' }, { cls: 'evidence', text: 'read: ticket t2687' }]);
 });
 
-test('a refused act names its gate; a relay names him', () => {
-  const row = rowOf({ id: 'e-9', at: '2026-12-14T03:00:00Z', kind: 'act', role: 'watch', team: 'avh', verb: 'message_lead', target: 'avh-lead', args: { text: 'ping' }, cause: 'relay', state: 'refused', gate: 'off' }, { timeOf });
-  assert.deepStrictEqual(row.lines, [{ cls: 'cause', text: 'cause: his relay' }, { cls: 'outcome', text: 'refused (by off)' }]);
+test('a refused act names its gate, and a long message that started it is cut', () => {
+  const row = rowOf({ id: 'e-9', at: '2026-12-14T03:00:00Z', kind: 'act', verb: 'message_lead', to: { node: '', team: 'avh', seat: 'avh-lead' }, trigger: 'e-8', asked: 'x'.repeat(201), state: 'refused', gate: 'off' }, { timeOf });
+  assert.deepStrictEqual(row.lines, [{ cls: 'cause', text: `cause: you: "${'x'.repeat(200)}…"` }, { cls: 'outcome', text: 'refused (by off)' }]);
   assert.strictEqual(row.cls, 'refused');
 });
 
@@ -943,8 +943,8 @@ test('the header row holds the tabs, the summary, Stop and Settings, and the set
 
 test('the panel has one row per setting the state carries, and no Backend row in the web build', async () => {
   const full = { ...planState(), models: MODELS };
-  assert.deepStrictEqual(rowsShown(await mounted(full)), ['Acting', 'Model for your questions', 'Backend', 'Reachable from the phone']);
-  assert.deepStrictEqual(rowsShown(await mounted({ ...full, models: undefined, backend: null })), ['Acting', 'Reachable from the phone']);
+  assert.deepStrictEqual(rowsShown(await mounted(full)), ['Acting', 'Model for your questions', 'Backend', 'Reachable from the phone', 'Turn off']);
+  assert.deepStrictEqual(rowsShown(await mounted({ ...full, models: undefined, backend: null })), ['Acting', 'Reachable from the phone', 'Turn off']);
   const web = await mounted(full, {}, { web: true });
   assert.deepStrictEqual(rowsShown(web), ['Acting', 'Model for your questions', 'Reachable from the phone']);
   assert.strictEqual(web.one('assistant-summary').textContent, 'Acting dry · Lighter');
@@ -1056,4 +1056,63 @@ test('Preferences has one Assistant row, hidden without a usable console, whose 
   const src = fs.readFileSync(path.join(REPO, 'renderer/renderer.js'), 'utf8');
   assert.match(src, /prefsAssistantRow\.hidden = !\(assistantConsole && assistantConsole\.isAvailable\(\)\);/);
   assert.match(src, /getElementById\('prefs-assistant-open'\)\.addEventListener\('click', \(\) => \{\n  closePrefs\(\);\n  assistantConsole\.openSettings\(\);\n\}\);/);
+});
+
+const offButtons = (h) => ['assistant-off-ask', 'assistant-off-yes', 'assistant-off-no', 'assistant-off-text'].map((c) => !h.one(c).hidden);
+
+test('Turn off the Assistant asks first, says the scheduled checks stop too, and sends enabled false only on the second button', async () => {
+  const state = planState();
+  const h = await mounted(state, { opAssistantSetConfig: (patch) => { state.enabled = patch.enabled; return { ok: true, problems: [] }; } });
+  const sent = () => h.calls.filter((c) => c[0] === 'opAssistantSetConfig').map((c) => c[1]);
+  h.c.openSettings();
+  assert.strictEqual(h.one('assistant-off-ask').textContent, 'Turn off the Assistant');
+  assert.deepStrictEqual(offButtons(h), [true, false, false, false]);
+  h.one('assistant-off-ask').fire('click');
+  assert.deepStrictEqual(offButtons(h), [false, true, true, true]);
+  assert.match(h.one('assistant-off-text').textContent, /the scheduled checks stop too/);
+  h.one('assistant-off-no').fire('click');
+  await flush();
+  assert.deepStrictEqual([offButtons(h), sent()], [[true, false, false, false], []]);
+  h.one('assistant-off-ask').fire('click');
+  h.c.hide();
+  h.c.openSettings();
+  assert.deepStrictEqual(offButtons(h), [true, false, false, false], 'the question is not left open behind a closed panel');
+  h.one('assistant-off-ask').fire('click');
+  h.one('assistant-off-yes').fire('click');
+  await flush();
+  assert.deepStrictEqual(sent(), [{ enabled: false }]);
+  assert.deepStrictEqual([h.one('assistant-settings').hidden, h.one('assistant-enable').hidden, h.one('assistant-needs-text').textContent], [true, false, 'The Assistant is disabled.']);
+});
+
+test('a refused turn-off is said in its own row; the web build has no such row', async () => {
+  const h = await mounted(planState(), { opAssistantSetConfig: () => ({ ok: false, code: 'read-only', detail: 'another assistant service holds it' }) });
+  h.c.openSettings();
+  h.one('assistant-off-yes').fire('click');
+  await flush();
+  assert.strictEqual(findAll(h.one('assistant-off'), (n) => n.classes().has('assistant-refusal'))[0].textContent, 'Assistant not changed: read only: another assistant service holds it');
+  const web = await mounted(planState(), {}, { web: true });
+  assert.deepStrictEqual(findAll(web.root, (n) => /assistant-off/.test(n.className)), []);
+});
+
+test('the project picker sends the choice, shows the topic the service then reports, and says a refusal', async () => {
+  const state = { ...planState(), current: 'front', scopes: [{ scope: 'clodex', count: 1 }, { scope: 'loose', count: 1 }] };
+  const h = await mounted(state, {
+    opAssistantSetCurrent: (topic) => {
+      if (topic === 'gone') return { ok: false, code: 'unknown-thread', detail: 'there is no project or topic named "gone"' };
+      state.current = topic;
+      return { ok: true, current: topic };
+    },
+  });
+  const sel = h.one('assistant-thread');
+  const said = () => findAll(h.root, (n) => n.className === 'assistant-refusal')[0].textContent;
+  const shown = () => sel.children.find((o) => o.value === sel.value).textContent;
+  const pick = async (topic) => { sel.value = topic; sel.fire('change'); await flush(); return [shown(), said()]; };
+  assert.strictEqual(shown(), 'General assistant');
+  assert.deepStrictEqual(await pick('gone'), ['General assistant', 'Topic not changed: there is no project or topic named "gone"']);
+  assert.deepStrictEqual(await pick('loose'), ['@loose', '']);
+  state.current = 'clodex/core';
+  h.c.onChanged({ entries: [], state: true });
+  await flush();
+  assert.strictEqual(shown(), '@clodex/core');
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'opAssistantSetCurrent').map((c) => c[1]), ['gone', 'loose']);
 });

@@ -109,7 +109,7 @@ Fixtures, under `test/fixtures/assistant-boards/` (team `clodex`):
 ## Not yet
 
 - Without `--tools`, answers only: it proposes and sends nothing to a lead. With `--tools`, acts stay dry.
-- No pane in the app and no stop file; a question about two topics gets two answers, never a joined one.
+- A question about two topics gets two answers, never a joined one.
 - The record store is read as it is; nothing here writes records.
 
 ## Checking the router
