@@ -32,6 +32,7 @@ blocks a release.
 - Operator Clients: a revoked client can now be removed from the list.
 - Security: Suite runner: a machine can no longer list, read or cancel test jobs another machine submitted.
 - Messaging: a code fence that follows a list marker now quotes the intents inside it, and two long messages to the same agent that begin alike are both delivered.
+- Security: Seats: a seat with protected credentials can no longer read a node's token files or the service files that name them.
 
 ## 5.285.0 — 2026-12-24
 

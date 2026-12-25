@@ -405,7 +405,13 @@ with `/` or `~/`; anything else is dropped.
   `env-override.env` and each box's `sandbox*/auth.env`, `sandbox*/box.env` and
   `sandbox*/tokens/*` are read-denied as well,
   with the writers' temp copies: `.ui-settings.json*`, `.env-scopes.json*`,
-  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`. So is
+  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`.
+  So are a node's token folders (`<userData>/tokens` and
+  `~/.config/clodex/tokens`), its service drop-in folder
+  `~/.config/systemd/user/clodex.service.d`, `/run/clodex-tokens`, and the temp
+  copies `sandbox*/auth.env.tmp` and `<data>/teams/*/.sandbox.json.tmp.*`; a
+  token file at a `*_TOKEN_FILE` path you choose yourself is covered only when
+  the template lists it. So is
   the message store there, `dm-store.sqlite` with its `-wal`, `-shm` and
   `-journal` files; a seat reads its own dms with `[agent:dms with …]`.
 - **A narrow write deny.** Writes are otherwise open (`allowWrite: ["/"]`; the
