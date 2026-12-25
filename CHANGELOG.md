@@ -46,6 +46,7 @@ blocks a release.
 - **Security:** the Assistant's git reads ignore commands planted in a repository's git config, as the rest of the app already did.
 - Cost: a seat's total, and its ticket's, no longer lose everything spent before a context clear; requests on a model with no known price are counted and shown as "at least" instead of adding $0 unnoticed.
 - Plugins: a ref can no longer point the fetch at another repository, and install refuses when the fetched commit is not the one that was shown.
+- Worktrees: starting a ticket no longer unregisters other live worktrees whose folders it cannot see; that broke git in a team box's trees when the desktop started a ticket, and the reverse.
 
 ## 5.285.0 — 2026-12-24
 
