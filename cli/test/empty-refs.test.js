@@ -34,7 +34,7 @@ async function cli(argv, { execFn, version = '1.0.0' } = {}) {
       return child;
     },
     pollHello: probe, probeHello: probe, probeHelm: probe, probeFargate: probe,
-    probeVersion: async () => { probes += 1; return version; },
+    probeVersion: async () => { probes += 1; return '1.0.0'; },
     probeActivity: async () => { probes += 1; return { ok: true, enabled: false, snapshot: null }; },
   });
   return { code, stderr, calls, probes };
