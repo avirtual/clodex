@@ -5199,6 +5199,7 @@ function createTicketMethods(deps, shared) {
             const corePrivileged = typeof withoutPrivilegedIntentsFor === 'function'
               ? savedIntents.filter((t) => !pluginRowFor(t) && !withoutPrivilegedIntentsFor([t]).length) : [];
             reply(`template "${stem}" saved to ${res.file}${res.mcpIgnored ? ': mcpServers is operator-set; the stored list is unchanged' : ''}`
+              + (res.kept ? `; kept ${res.kept.join(', ')} from the template it replaces` : '')
               + (execNamed.length ? `; stripped ${execNamed.join(', ')}, ${whyStripped} — the stored values are unchanged` : '')
               + ((res.stripped || []).includes('grantable') ? '; grantable is operator-only and was ignored' : '')
               + ((res.stripped || []).includes('extraArgs') ? '; extraArgs was ignored: it must be an array of strings' : '')
@@ -7302,7 +7303,7 @@ function createTicketMethods(deps, shared) {
         } catch {}
         this._refreshAppMenuQuietly();
       };
-      return { ok: true, undo, clause: ` — template "${name}" derived from ${stem} with --model ${id} (${res.file})` };
+      return { ok: true, undo, clause: ` — template "${name}" derived from ${stem} with --model ${id} (${res.file})${res.kept ? `; kept ${res.kept.join(', ')}` : ''}` };
     },
 
     _deriveRoleEffortTemplate(team, name, intent) {
@@ -7352,7 +7353,7 @@ function createTicketMethods(deps, shared) {
         this._refreshAppMenuQuietly();
       };
       const what = effort ? `effort ${effort}` : 'no effort (the CLI default)';
-      return { ok: true, undo, reserved: RESERVED_ROLE_KEYS.has(name), clause: ` — template "${name}" derived from ${stem} with ${what} (${res.file})` };
+      return { ok: true, undo, reserved: RESERVED_ROLE_KEYS.has(name), clause: ` — template "${name}" derived from ${stem} with ${what} (${res.file})${res.kept ? `; kept ${res.kept.join(', ')}` : ''}` };
     },
 
     _refreshAppMenuQuietly() {
