@@ -43,3 +43,15 @@ only if that rename succeeds.
 ## discoverRoot
 
 An unmet `requires` does `continue` without `note(...)`: a problems row would put the plugin back in the dialog the skip exists to keep it out of. `validateCandidate` refuses the same case by name because an install that then vanishes is worse than a refusal.
+
+## watchLateFailures
+
+`uncaughtExceptionMonitor` is the one process event a listener can join without changing what happens next: the hosts' own `uncaughtException` handlers and the default crash still run. The `WeakSet` is there because main.js's handler rethrows, and a second sighting of the same error must not be a second strike.
+
+## pluginOfStack
+
+Frames carry the realpath of the module (`require` resolves symlinks), so the match is against `resolveDir(rec.dir, true)`, not `rec.dir`; under macOS's `/var` → `/private/var` link the plain dir never matched.
+
+## loadOne
+
+The `_loading` mark is written before the require and removed in `finally`; a mark still present at the next `loadAll` is the only trace a hang, a `process.exit` or a crash leaves, so `countUnfinishedLoad` must run before any plugin is loaded. A late throw restores the strikes the successful load had just cleared (`loadedAt[id].cleared`), or the count could never pass one.

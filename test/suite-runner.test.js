@@ -46,16 +46,35 @@ let near = null;
 const nearOnce = () => (near ||= buildNear());
 test.after(async () => { if (near) releaseSnapshot((await near).snap); });
 
-async function packOnce(snap, have) {
-  const { packs } = await nearOnce();
+async function buildLinkedNear() {
+  const root = mkTmpRoot('suite-runner-linked-');
+  const outside = path.join(root, 'home');
+  fs.mkdirSync(path.join(outside, 'keys'), { recursive: true });
+  fs.writeFileSync(path.join(outside, 'keys', 'id'), 'secret\n');
+  const repo = path.join(root, 'near');
+  fs.mkdirSync(repo);
+  g(repo, 'init', '-q', '-b', 'master');
+  fs.writeFileSync(path.join(repo, 'package.json'), '{"name":"linked"}\n');
+  fs.symlinkSync(outside, path.join(repo, 'link'));
+  g(repo, 'add', '.');
+  g(repo, 'commit', '-q', '-m', 'one');
+  return { repo, outside, snap: await snapshotTree(repo), packs: new Map() };
+}
+
+let linkedNear = null;
+const linkedNearOnce = () => (linkedNear ||= buildLinkedNear());
+test.after(async () => { if (linkedNear) releaseSnapshot((await linkedNear).snap); });
+
+async function packOnce({ snap, packs }, have) {
   const key = [...have].sort().join(' ');
   if (!packs.has(key)) packs.set(key, buildPack(snap, { have }).then((p) => fs.readFileSync(p.file)));
   return packs.get(key);
 }
 
-async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {}) {
+async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver, near: nearIn } = {}) {
   const root = mkTmpRoot('suite-runner-');
-  const { repo, snap: built } = await nearOnce();
+  const nearObj = await (nearIn || nearOnce());
+  const { repo, snap: built } = nearObj;
   const snap = structuredClone(built);
   const work = path.join(root, 'work');
   fs.mkdirSync(work);
@@ -99,7 +118,7 @@ async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {})
   const upload = async (b) => {
     const r = await runner.submit(b);
     if (r.state !== 'awaiting-pack') return r;
-    const pack = await packOnce(snap, r.have);
+    const pack = await packOnce(nearObj, r.have);
     assert.strictEqual((await runner.putPack(b.id, 0, pack)).ok, true);
     return runner.commit(b.id, { bytes: pack.length, sha256: sha256(pack) });
   };
@@ -787,6 +806,62 @@ test('deps cache: a miss runs setup once and seals the entry, a hit links it and
     ['reap', 'd2', [entry]],
   ]);
   assert.strictEqual(mode(`${entry}.json`), '600');
+}));
+
+const REFUSED_LINK = (rel, part) => `suite-runner: setup path ${JSON.stringify(rel)} refused: ${JSON.stringify(part)} is a symbolic link\n`;
+const LINKED_SETUP = { run: 'npm ci', key: ['package.json'], paths: ['node_modules'], timeoutMs: 60000 };
+
+async function linkedFixture(t, onSetup = () => {}) {
+  const near = await linkedNearOnce();
+  const restored = [];
+  const f = await fixture(t, {
+    near,
+    onSpawn: (c) => {
+      if (c.cmd === '/bin/sh') {
+        fs.mkdirSync(path.join(c.opts.cwd, 'node_modules'));
+        fs.writeFileSync(path.join(c.opts.cwd, 'node_modules', 'x.txt'), 'built\n');
+        onSetup(c);
+      } else {
+        const p = path.join(c.opts.cwd, 'node_modules');
+        restored.push([c.job, fs.lstatSync(p).isSymbolicLink(), fs.readFileSync(path.join(p, 'x.txt'), 'utf8')]);
+      }
+      c.child.finish(0);
+    },
+  });
+  const stderrOf = async (id) => (await f.runner.output(id, { stream: 'stderr' })).text;
+  const run = async (id, setup) => {
+    await (id === 'first' ? f.upload(f.body(id, 'hand', { setup })) : f.runner.submit(f.body(id, 'hand', { setup })));
+    const job = await waitState(f.runner, id, 'done');
+    return [job.reason, job.exit, await stderrOf(id)];
+  };
+  const calls = () => f.calls.map((c) => [c.job, c.cmd === '/bin/sh' ? 'setup' : 'test']);
+  return { f, near, restored, run, calls, outside: listing(near.outside) };
+}
+
+test('t3131 native miss: a setup path through a symlink in the uploaded tree, or through a link the setup step made, fails setup and moves nothing from behind the link', ahead(async (t) => {
+  const { near, run, calls, outside } = await linkedFixture(t, (c) => {
+    if (c.job === 'made') fs.symlinkSync(near.outside, path.join(c.opts.cwd, 'made'));
+  });
+  assert.strictEqual(outside['keys/id'].text, 'secret\n', 'ENTER: the folder behind the link holds the file');
+  assert.deepStrictEqual(await run('first', { ...LINKED_SETUP, paths: ['link/keys'] }), ['setup-failed', null, REFUSED_LINK('link/keys', 'link')]);
+  assert.deepStrictEqual(await run('made', { ...LINKED_SETUP, run: 'npm ci --made', paths: ['made/keys'] }), ['setup-failed', null, REFUSED_LINK('made/keys', 'made')]);
+  assert.deepStrictEqual(calls(), [['first', 'setup'], ['made', 'setup']]);
+  assert.deepStrictEqual(fs.readdirSync(path.join(near.outside, 'keys')), ['id']);
+  assert.deepStrictEqual(listing(near.outside), outside);
+}));
+
+test('t3131 native hit: a cached entry restored through a symlink in the tree is refused before anything is removed, while an honest node_modules entry caches and restores', ahead(async (t) => {
+  const { f, near, restored, run, calls, outside } = await linkedFixture(t);
+  assert.deepStrictEqual(await run('first', LINKED_SETUP), [null, { code: 0, signal: null }, ''], 'ENTER: an honest node_modules entry seals on a miss');
+  const repoDeps = path.join(f.work, 'deps', f.snap.repoKey);
+  const markers = fs.readdirSync(repoDeps).filter((n) => n.endsWith('.json'));
+  assert.strictEqual(markers.length, 1);
+  fs.mkdirSync(path.join(repoDeps, markers[0].slice(0, -'.json'.length), 'link', 'keys'), { recursive: true });
+  assert.deepStrictEqual(await run('hit', { ...LINKED_SETUP, paths: ['link/keys'] }), ['setup-failed', null, REFUSED_LINK('link/keys', 'link')]);
+  assert.deepStrictEqual(await run('again', LINKED_SETUP), [null, { code: 0, signal: null }, '']);
+  assert.deepStrictEqual(calls(), [['first', 'setup'], ['first', 'test'], ['again', 'test']]);
+  assert.deepStrictEqual(restored, [['first', true, 'built\n'], ['again', true, 'built\n']]);
+  assert.deepStrictEqual(listing(near.outside), outside);
 }));
 
 test('a runner closes every deps entry and marker it finds at start', ahead(async (t) => {

@@ -40,7 +40,8 @@
 | `isStaleRegistration` | whether a blocking agent.json may be force-cleaned: its pid is dead or is our own pid (the fixed-pid Docker case) | none (pure) | none | session-manager.test.js |
 | `exitDisposition` | `{expected, dropRecord, stampExited}` for a process exit, from agentType and the kill/shutdown/archive/move flags | none (pure) | none | session-move.test.js |
 | `missingToolOnExit` | names the missing binary when an exit looks like node-pty's silent execvp failure (unexpected code 1, no signal, within 5s) | none (pure) | none | diag-tools.test.js |
-| `nameConflict` | live, persisted or null for a name being minted at the spawn front door | none (pure) | none | session-manager.test.js ipc-handlers-team.test.js |
+| `nameConflict` | {kind, name} of the live or saved seat holding a name being minted, exact match first and then one differing only in case, or null | none (pure) | none | session-manager.test.js ipc-handlers-team.test.js |
+| `caseConflictError` | the one refusal sentence for a name that differs from an existing seat only in case, naming that seat in its own spelling | none (pure) | none | session-manager.test.js |
 | `deniedBodyDisposition` | spill, note or none for the body of an intent the gate refused, with the label used in the report | none (pure) | none | session-manager.test.js |
 | `findPeerByOrigin` | the peer advertised under a DM origin (`peerOriginSuffix`), else the one whose label, then id, then host matches, case-insensitively | none (pure) | relay-protocol.peerOriginSuffix | relay-roster-intake.test.js session-manager.test.js |
 | `seatRelFiles` | a name-sorted list of relative regular-file paths under a seat dir, the file list for a move-to-peer shipment | none (reads fs) | none | unpinned |
@@ -50,7 +51,7 @@
 - `exitDisposition` folds `_userKilled`, `_shuttingDown`, `_archived` and `_moving` into `expected`, and its `dropRecord === !agentType && !expected` is the natural-exit record gate, so only a bash shell that exits on its own loses its record.
 - `sigkillPid` exists for its `> 0` guard alone, because -1 signals the whole desktop and 0 the app's own process group.
 - `reapFromSnapshot` refuses any pty that is not a direct child of the owner pid, so a stale or stubbed pid (or pid 1) never reaps someone else's tree.
-- `nameConflict` guards only the mint front door, and the resume paths (restore, unarchive, restart, move) deliberately bypass it.
+- `nameConflict` runs at every mint door (`create` with `mint` true, `spawnFromParams`, `_validateSeatName`) and in `rename`; `_nameConflict` drops the name's own record, since the loop mints write a stub before `create`. With `mint` false `create` runs it only for a name not in persistence, so the resume paths (restore, unarchive, restart, move) re-create their own records unrefused, and two records differing only in case both restore.
 - `deniedBodyDisposition` defaults to note, so a verb nobody classified reports its destroyed body instead of dropping it silently.
 
 ### Hazards
@@ -130,7 +131,7 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `create` | public spawn entry: rejects a live or reserved duplicate name, reserves xdg-overlay names in `_creating`, and delegates to `_createReserved` | `this._creating` | _createReserved, cli-adapters.adapterFor | session-manager.test.js create-mint-census.test.js createdat-restart.test.js session-move.test.js |
+| `create` | public spawn entry: rejects a live or reserved duplicate name and, for a mint or a name not in persistence, one differing from any other seat only in case, reserves xdg-overlay names in `_creating`, and delegates to `_createReserved` | `this._creating` | _nameConflict, _createReserved, cli-adapters.adapterFor | session-manager.test.js create-mint-census.test.js createdat-restart.test.js session-move.test.js |
 | `_createReserved` | the one spawn body: builds argv and env per agent type, spawns the pty or stream seat, registers the socket, records the live session and persistence, wires watchers and exit | `this.sessions`, `sessions.json`, run/<name>/ agent.json, `s.pendingOutput` | _sendToSession, _parkStreamOutbox (in onProcExit, before _cleanup), _cleanup, exitDisposition, _ensureWire | unpinned |
 
 ### Invariants

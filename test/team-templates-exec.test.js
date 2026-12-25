@@ -182,7 +182,7 @@ function shapeManager({ templatesList = [], resolveTeam = () => null, fsImpl = f
     resolveTeam,
     log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({
-      get: (n) => (n === 'lead' ? { name: 'lead', extraArgs: [] } : null),
+      get: (n) => (n === 'lead' ? { name: 'lead', extraArgs: [] } : null), list: () => [],
       setStripLevel() {}, setAutoCompact() {},
     }),
     getTemplates: () => ({ list: () => templatesList }),
@@ -277,7 +277,7 @@ function spawnHarness({ listAllTemplates = () => [], resolveTeam = () => null } 
     path,
     resolveTeam,
     log: { warn() {}, info() {}, error() {}, debug() {} },
-    getPersistence: () => ({ get: () => null, setStripLevel() {}, setAutoCompact() {} }),
+    getPersistence: () => ({ get: () => null, list: () => [], setStripLevel() {}, setAutoCompact() {} }),
     getTemplates: () => ({ list: () => [] }),
     listAllTemplates,
     withoutPrivilegedIntentsFor: (x) => x,

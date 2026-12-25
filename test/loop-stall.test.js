@@ -187,7 +187,7 @@ test('an IPC handler registered through registerIpcHandlers runs under its chann
 test('a seat spawn and a seat end are spans, closed on a failed spawn too', async () => {
   const { mk } = require('./lib/session-fixtures');
   const { loopWork } = require('../loop-stall');
-  const m = mk({ getPersistence: () => ({ get: () => null }) });
+  const m = mk({ getPersistence: () => ({ list: () => [], get: () => null }) });
   const spans = [];
   const real = loopWork.span;
   loopWork.span = (label, log) => { const end = real(label, log); spans.push(`${label} start`); return () => { spans.push(`${label} end`); end(); }; };

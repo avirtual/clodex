@@ -36,7 +36,7 @@ function harness({ remembered = 0 } = {}) {
       sessions: new Map(),
       create: async (...args) => { calls.push(args); return { name: args[0] }; },
     },
-    persistence: { get: () => null, setStripLevel: (...a) => stripSeeds.push(a) },
+    persistence: { list: () => [], get: () => null, setStripLevel: (...a) => stripSeeds.push(a) },
     agentDefaults: {
       getStrip: () => remembered,
       getDefaultDeny: () => TOOL_DEFAULT.slice(),
@@ -114,7 +114,7 @@ test('settings:get serves all three sets, so the renderer caches can be filled',
     handle: (ch, fn) => handlers.set(ch, fn),
     on: () => {},
     manager: { sessions: new Map(), create: async () => ({}) },
-    persistence: { get: () => null },
+    persistence: { list: () => [], get: () => null },
     agentDefaults: {
       getStrip: () => 0,
       getDefaultDeny: () => TOOL_DEFAULT.slice(),
@@ -141,7 +141,7 @@ test('the two setters store what they are given and answer with the stored list'
     handle: (ch, fn) => handlers.set(ch, fn),
     on: () => {},
     manager: { sessions: new Map() },
-    persistence: { get: () => null },
+    persistence: { list: () => [], get: () => null },
     agentDefaults: {
       setDefaultSkillDeny: (l) => { stored.skills = l; },
       getDefaultSkillDeny: () => stored.skills,
