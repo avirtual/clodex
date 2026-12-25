@@ -1004,7 +1004,7 @@ function createSessionManager(deps) {
     getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getDmStore, getNotifications,
     getWorkspaces, readCtxFor,
     getPluginHooks, onAttention, onActivity, onPermissionHold,
-    getUserDataPath, openPath, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
+    getUserDataPath, openPath, hasDesktopApp, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
     suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
   } = deps;
@@ -9858,18 +9858,31 @@ function createSessionManager(deps) {
         resolve: path.resolve, extname: path.extname,
         realpath: fs.realpathSync, stat: fs.statSync,
       });
-      this._broadcast('ipc-message', {
+      const logRow = (outcome) => this._broadcast('ipc-message', {
         type: 'file', from: session.name, to: session.name,
-        body: `file ${sub} ${rawPath} → ${vet.ok ? vet.path : `REFUSED: ${vet.error}`}`,
+        body: `file ${sub} ${rawPath} → ${outcome}`,
       });
-      if (!vet.ok) { reply(`error: ${vet.error}`); return; }
+      if (!vet.ok) { logRow(`REFUSED: ${vet.error}`); reply(`error: ${vet.error}`); return; }
       times.push(now);
       if (sub === 'open') {
-        openPath(vet.path).then((err) => { if (err) reply(`error: ${err}`); }).catch(() => {});
+        const settle = (error) => {
+          logRow(error ? `REFUSED: ${error}` : vet.path);
+          if (error) reply(`error: ${error}`);
+        };
+        new Promise((resolve) => resolve(openPath(vet.path))).then(
+          (result) => settle(result === '' ? '' : String(result || `could not open "${vet.path}": the opener returned no result`)),
+          (err) => settle(`could not open "${vet.path}": ${(err && err.message) || err}`),
+        ).catch(() => {});
         return;
       }
+      logRow(vet.path);
       const win = this.windowForSession(session.name);
-      if (!win) { reply('error: your workspace window is closed — [agent:file open] still works'); return; }
+      if (!win) {
+        reply(hasDesktopApp === false
+          ? 'error: no page of this node is open to show the file in — the file can be viewed once one is'
+          : 'error: your workspace window is closed — [agent:file open] still works');
+        return;
+      }
       win.show();
       win.focus();
       win.webContents.send('session-file-view', session.name, vet.path);

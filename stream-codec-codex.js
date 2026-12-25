@@ -12,6 +12,30 @@ const DEFAULT_DECISIONS = ['accept', 'decline', 'cancel'];
 const TURN_REQUESTS = new Set(['turn/start', 'thread/compact/start']);
 const THREAD_REQUESTS = new Set(['thread/start', 'thread/resume']);
 const CONTEXT_TEXTS = new Set(['/compact', '/clear']);
+const ERROR_TEXT_MAX = 300;
+const METHOD_NAME_MAX = 100;
+
+function oneLine(raw, max) {
+  const flat = String(raw).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return Array.from(flat).slice(0, max).join('');
+}
+
+function unsupportedReply(obj) {
+  return { id: obj.id, error: { code: -32601, message: `this client does not support the server request ${oneLine(obj.method, METHOD_NAME_MAX)}` } };
+}
+
+function reasonOf(message) {
+  try {
+    const inner = JSON.parse(message).error.message;
+    if (typeof inner === 'string') return inner;
+  } catch {}
+  return message;
+}
+
+function failureOf(error) {
+  const message = error && typeof error.message === 'string' ? reasonOf(error.message) : '';
+  return { errorText: oneLine(message, ERROR_TEXT_MAX) || 'turn failed', apiError: true };
+}
 
 function transcriptPathOf(thread, home) {
   const p = typeof thread.path === 'string' ? thread.path : '';
@@ -127,7 +151,7 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
 
   const onServerRequest = (obj) => {
     const toolName = APPROVAL_TOOLS[obj.method];
-    if (!toolName) return { kind: 'other' };
+    if (!toolName) return { kind: 'other', send: [unsupportedReply(obj)] };
     if (bypass) return { kind: 'other', toolName, send: [{ id: obj.id, result: { decision: 'decline' } }] };
     const params = obj.params || {};
     const decisions = Array.isArray(params.availableDecisions) ? params.availableDecisions : DEFAULT_DECISIONS;
@@ -167,7 +191,8 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
       case 'turn/completed': {
         const status = params.turn ? params.turn.status : null;
         turnId = null;
-        return { kind: 'result', durationMs: null, costUsd: null, isError: status === 'failed' };
+        const failure = status === 'failed' ? failureOf(params.turn.error) : null;
+        return { kind: 'result', durationMs: null, costUsd: null, isError: status === 'failed', ...failure, ...(status === 'completed' && !params.turn.error ? { numTurns: 1 } : null) };
       }
       case 'item/completed': {
         const item = params.item || {};

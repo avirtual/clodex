@@ -14,6 +14,11 @@ blocks a release.
 ## Unreleased
 - Tests: a run of named test files is now recorded as a files run. Before, it was recorded as the hand's own-scope run, which it is not.
 - Release: the pty leak probe now counts terminal handles on Linux too, and reports that it cannot see, instead of `ok`, when a terminal it holds open is missing from the count. Before, it looked for a handle name only macOS uses, so on Linux it always printed `ok`.
+- Web: on a node, a seat's `[agent:file open]` is now refused with a reason that names `[agent:file view]`, and the traffic log shows it as refused. Before, it failed without a reply and the log showed the file as opened.
+- Web: a folder path that does not exist on the node is now reported in the folder prompt, which asks again with the typed text. Before, a mistyped folder was treated as Cancel.
+- Codex stream seats: a server request the app does not support now gets an error reply at once. Before, it got no answer and the turn waited until someone interrupted it.
+- Codex and Muse stream seats: a failed turn (an unknown model, a usage limit) now shows its reason as a failed turn. Before, the seat went idle as if the turn had finished.
+- Web: on a node with no page open, `[agent:file view]` no longer tells the agent that `[agent:file open]` still works. It says that no page is open to show the file in.
 - Headless nodes: a node now refuses to start on a data folder or a Clodex home that another running node holds, or whose ownership it cannot establish, and says which folder and why. Before, two nodes started at the same instant both got in and erased each other's records.
 
 ## 5.286.0 — 2026-12-25

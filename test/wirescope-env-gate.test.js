@@ -19,6 +19,7 @@ const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { createWirescopeSupervisor, wirescopeEnvGate } = require('../wirescope-supervisor');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { skipWithoutPs } = require('./lib/seat-sandbox');
 const { usableIdentity: realUsableIdentity } = require('../headless-lock');
 
 // ── pure: wirescopeEnvGate matrix ────────────────────────────────────────────
@@ -548,7 +549,8 @@ function fakeListener(env) {
   });
 }
 
-test('reclaim smoke: a real listener carrying our WARMTH_DB is adopted through the real lsof/ps', async () => {
+test('reclaim smoke: a real listener carrying our WARMTH_DB is adopted through the real lsof/ps', async (t) => {
+  if (skipWithoutPs(t)) return;
   const userData = mkTmpRoot('ws-gate-');
   const { child, port } = await fakeListener({ WARMTH_DB: path.join(userData, 'wirescope', 'warmth.sqlite') });
   try {
