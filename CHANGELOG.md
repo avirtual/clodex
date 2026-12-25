@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 - Web: `clodexctl web` opens the node's page at `/?via=tunnel`, so links to the node's own loopback are refused with a reason instead of opening a tab that cannot load (add `&wirescope=PORT` after forwarding that port). A forward you made yourself on a port other than the node's own no longer counts as a browser on the node for the peer arrow.
 - Release checks: the renderer smoke test now checks that a time carrying a date still fits its row in the Requests inbox, in transcript rows and on the Assistant pages, and `--shots DIR` makes it write a screenshot of every surface it opens.
+- Installer: when the service's PATH lists another Node ahead of `~/.local/bin` and that Node cannot run Clodex, the install stops with `service-path-prefers-another-node` before downloading anything. Before, it installed a Node the service never used, and did so again on every run.
 
 ## 5.288.0 — 2026-12-25
 - Assistant: on its activity, conversation and members pages a time from another day now shows its date (`21 Dec 21:33`), and its year when it is from another year. Until now every row showed hours and minutes only, so a four-day-old failure read as today's.
