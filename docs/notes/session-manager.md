@@ -118,8 +118,3 @@ Every type's name goes into `_creating` before the first await and leaves it onl
 ## ctxWatcher
 
 The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanupSeat` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
-
-## _scanBootScreen
-
-A folder question in a short window has its folder only in the `Adding:` footer, below the options, so it classifies before the folder is whole: a chunk cut there reads `/home/b/pr`, and `/home/b/projEnterto` until "Enter to confirm" is complete. An options-only repaint pushes the title out of `BOOT_FRAME_MAX` and cuts the folder from the left.
-`_bootDialogPath` therefore keeps the longest folder seen for the open dialog, and a prefix or a suffix of it is the same dialog (`sameBootFolder`). Limit: a second question for a parent or child of the first folder is not told apart, and a note raised on a cut folder keeps the cut text.
