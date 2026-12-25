@@ -35,7 +35,8 @@ function extractFn(name) {
 
 function fakeNode(version, sqlite, startError = null) {
   return ['#!/bin/sh', 'case "$1" in',
-    ...(startError === null ? [] : [`  -v) printf '%s\\n' ${startError.map((l) => `'${l}'`).join(' ')} >&2; exit 1;;`]),
+    ...(startError === null ? [] : [startError.length === 0 ? '  -v) exit 1;;'
+      : `  -v) printf '%s\\n' ${startError.map((l) => `'${l}'`).join(' ')} >&2; exit 1;;`]),
     `  -e) [ "$2" = "require('node:sqlite')" ] || exit 64; exit ${sqlite ? 0 : 1};;`,
     `  *) echo ${version};;`, 'esac', ''].join('\n');
 }
@@ -399,7 +400,7 @@ for (const [name, spelled] of [['', (d) => d], [' spelled with a trailing slash'
     });
     assert.strictEqual(r.status, 1, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
     assert.deepStrictEqual(r.stdout.trim().split('\n'), [
-      OLD_LINE,
+      '::log node v20.11.0 has no node:sqlite (needs 22.13 or later)',
       `::log the service's PATH finds ${svc}/node before ~/.local/bin, and that node cannot run Clodex: put ~/.local/bin first or remove that node`,
       PREFERS,
     ]);
@@ -407,6 +408,19 @@ for (const [name, spelled] of [['', (d) => d], [' spelled with a trailing slash'
     assert.strictEqual(fs.existsSync(path.join(r.home, '.local')), false);
   });
 }
+
+test('ensure_node: an earlier service entry that links to the user-local node does not stop the install', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-linked-');
+  const home = seedUserNode(root);
+  const lead = mkTmpDirIn(root, 'lead-');
+  fs.symlinkSync(path.join(home, '.local', 'bin', 'node'), path.join(lead, 'node'));
+  const r = runEnsureNode(root, {
+    mirror: mkMirror(root), home,
+    servicePath: () => `${lead}:${home}/.local/bin`,
+  });
+  assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [OLD_LINE, INSTALLED_LINE, '::after-ensure-node']);
+});
 
 test('ensure_node: a node that appears ahead of ~/.local/bin during the install fails after the links', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-backstop-');
@@ -503,6 +517,16 @@ test('ensure_node: a downloaded node that does not start and writes nothing says
   assert.strictEqual(r.status, 1);
   assert.deepStrictEqual(r.stdout.trim().split('\n'), [
     '::log the downloaded node v22.13.1 does not start on this box: no error text',
+    '::fail preflight node-v22.13.1-does-not-start-on-this-box',
+  ]);
+});
+
+test('ensure_node: error text that begins with a blank line is still logged', { skip: NO_XZ }, () => {
+  const root = mkTmpRoot('ensure-node-nostart-blank-');
+  const r = runEnsureNode(root, { mirror: mkMirror(root, { startError: ['', 'Fatal error in X'] }) });
+  assert.strictEqual(r.status, 1);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), [
+    '::log the downloaded node v22.13.1 does not start on this box: Fatal error in X',
     '::fail preflight node-v22.13.1-does-not-start-on-this-box',
   ]);
 });
