@@ -7,7 +7,7 @@ const { readerFor, sniffReader } = require('../transcript-readers');
 const { createJsonlWatcher } = require('../jsonl-watcher');
 
 const NONE = {
-  text: '', isReply: false, rid: '', turnStart: false, turnEnd: false, interrupted: false,
+  text: '', isReply: false, kind: 'other', rid: '', turnStart: false, turnEnd: false, interrupted: false,
   inert: false, sessionEnd: false, compactSummary: false, prompt: '', command: '',
 };
 
@@ -107,7 +107,7 @@ test('muse expand: an unparsable child is dropped, the parsable sibling kept', (
 test('muse classify table', () => {
   const { classify } = readerFor('muse');
   const rows = [
-    ['assistant_message_committed', MUSE_MESSAGE, { ...NONE, text: 'echo: say hello', isReply: true, rid: '6dd5822f-966f-49a1-b35c-a2ba6d3f9996' }],
+    ['assistant_message_committed', MUSE_MESSAGE, { ...NONE, text: 'echo: say hello', isReply: true, kind: 'reply', rid: '6dd5822f-966f-49a1-b35c-a2ba6d3f9996' }],
     ['terminal completed', MUSE_TERMINAL_COMPLETED, { ...NONE, turnEnd: true }],
     ['terminal cancelled', MUSE_TERMINAL_CANCELLED, { ...NONE, turnEnd: true, interrupted: true }],
     ['started', MUSE_STARTED, { ...NONE, turnStart: true }],
@@ -132,19 +132,21 @@ test('claude classify table', () => {
   const { classify } = readerFor('claude');
   const rows = [
     ['assistant end_turn text', { type: 'assistant', requestId: 'r1', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'all done' }] } },
-      { ...NONE, text: 'all done', isReply: true, rid: 'r1', turnEnd: true }],
+      { ...NONE, text: 'all done', isReply: true, kind: 'reply', rid: 'r1', turnEnd: true }],
     ['assistant tool_use text', { type: 'assistant', requestId: 'r2', message: { stop_reason: 'tool_use', content: [{ type: 'text', text: 'working' }, { type: 'tool_use', name: 'Bash', input: {} }] } },
-      { ...NONE, text: 'working', isReply: true, rid: 'r2' }],
+      { ...NONE, text: 'working', isReply: true, kind: 'reply', rid: 'r2' }],
     ['assistant tool_use textless', { type: 'assistant', requestId: 'r3', message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'Bash', input: {} }] } },
-      { ...NONE, isReply: true, rid: 'r3', inert: true }],
+      { ...NONE, isReply: true, kind: 'tool_call', rid: 'r3', inert: true }],
+    ['assistant thinking only', { type: 'assistant', requestId: 'r5', message: { content: [{ type: 'thinking', thinking: 'hm' }] } },
+      { ...NONE, isReply: true, kind: 'reasoning', rid: 'r5', inert: true }],
     ['user prompt string', { type: 'user', message: { content: 'hi there' } }, { ...NONE, prompt: 'hi there' }],
     ['user prompt blocks', { type: 'user', message: { content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] } }, { ...NONE, prompt: 'a\nb' }],
-    ['user tool_result', { type: 'user', message: { content: [{ type: 'tool_result', content: 'out' }] } }, { ...NONE }],
+    ['user tool_result', { type: 'user', message: { content: [{ type: 'tool_result', content: 'out' }] } }, { ...NONE, kind: 'tool_output' }],
     ['user interrupt', { type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
       { ...NONE, interrupted: true, prompt: '[Request interrupted by user]' }],
     ['compact summary', { type: 'user', isCompactSummary: true, message: { content: 'summary text' } }, { ...NONE, compactSummary: true, prompt: 'summary text' }],
     ['sidechain assistant end_turn', { type: 'assistant', isSidechain: true, requestId: 'r4', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'sub' }] } },
-      { ...NONE, text: 'sub', isReply: true, rid: 'r4' }],
+      { ...NONE, text: 'sub', isReply: true, kind: 'reply', rid: 'r4' }],
     ['summary entry', { type: 'summary', summary: 'x' }, { ...NONE }],
   ];
   for (const [label, rec, want] of rows) assert.deepStrictEqual(classify(rec), want, label);
@@ -153,16 +155,19 @@ test('claude classify table', () => {
 test('codex classify table', () => {
   const { classify } = readerFor('codex');
   const rows = [
-    ['agent_message', { type: 'event_msg', payload: { type: 'agent_message', message: 'all done' } }, { ...NONE, text: 'all done', isReply: true }],
-    ['agent_message with id', { type: 'event_msg', payload: { type: 'agent_message', id: 'm1', message: 'x' } }, { ...NONE, text: 'x', isReply: true, rid: 'm1' }],
+    ['agent_message', { type: 'event_msg', payload: { type: 'agent_message', message: 'all done' } }, { ...NONE, text: 'all done', isReply: true, kind: 'reply' }],
+    ['agent_message with id', { type: 'event_msg', payload: { type: 'agent_message', id: 'm1', message: 'x' } }, { ...NONE, text: 'x', isReply: true, kind: 'reply', rid: 'm1' }],
     ['task_complete', { type: 'event_msg', payload: { type: 'task_complete' } }, { ...NONE, turnEnd: true }],
     ['token_count', { type: 'event_msg', payload: { type: 'token_count', info: {} } }, { ...NONE, inert: true }],
     ['token_usage_record', { type: 'token_usage_record', usage: {} }, { ...NONE, inert: true }],
     ['user_message', { type: 'event_msg', payload: { type: 'user_message', message: 'q' } }, { ...NONE, prompt: 'q' }],
-    ['function_call_output', { type: 'response_item', payload: { type: 'function_call_output', output: 'ls out' } }, { ...NONE, text: 'ls out' }],
-    ['response_item function_call', { type: 'response_item', payload: { type: 'function_call', name: 'shell' } }, { ...NONE, inert: true }],
+    ['function_call_output', { type: 'response_item', payload: { type: 'function_call_output', output: 'ls out' } }, { ...NONE, text: 'ls out', kind: 'tool_output' }],
+    ['response_item function_call', { type: 'response_item', payload: { type: 'function_call', name: 'shell' } }, { ...NONE, kind: 'tool_call', inert: true }],
+    ['response_item custom_tool_call_output', { type: 'response_item', payload: { type: 'custom_tool_call_output', output: 'patched' } }, { ...NONE, kind: 'tool_output', inert: true }],
+    ['response_item reasoning', { type: 'response_item', payload: { type: 'reasoning', summary: [{ type: 'summary_text', text: 'plan' }] } }, { ...NONE, kind: 'reasoning', inert: true }],
+    ['agent_reasoning', { type: 'event_msg', payload: { type: 'agent_reasoning', text: 'plan' } }, { ...NONE, kind: 'reasoning' }],
     ['response_item assistant message', { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'reply' }] } },
-      { ...NONE, text: 'reply', isReply: true }],
+      { ...NONE, text: 'reply', isReply: true, kind: 'reply' }],
     ['response_item user message', { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'ask' }] } },
       { ...NONE, inert: true, prompt: 'ask' }],
     ['session_meta', { type: 'session_meta', payload: { id: 's1' } }, { ...NONE, rid: 's1' }],

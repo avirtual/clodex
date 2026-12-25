@@ -35,10 +35,10 @@ test('buildPreamble: single-quote-escaped exports; CLODEX_SRC only when set', ()
   assert.match(withSrc, /REPO_URL='r'\\''x'/);   // embedded quote escaped
 });
 
-test('buildPreamble: claudeToken (ssh flavor) adds a single-quote-escaped CLODEX_CLAUDE_TOKEN export', () => {
+test('buildPreamble: claudeToken (ssh flavor) adds a single-quote-escaped CLODEX_CLAUDE_TOKEN assignment', () => {
   const p = D.buildPreamble({ port: 7900, repo: 'https://h/r', branch: 'master', claudeToken: "tok'v" });
   assert.match(p, /CLODEX_CLAUDE_TOKEN='tok'\\''v'/);   // embedded quote escaped
-  // no claudeToken → the export is absent (unchanged behavior).
+  // no claudeToken → the assignment is absent (unchanged behavior).
   assert.doesNotMatch(D.buildPreamble({ port: 7900, repo: 'r', branch: 'm' }), /CLODEX_CLAUDE_TOKEN/);
 });
 

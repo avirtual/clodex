@@ -65,8 +65,9 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
   rule out a permission dialog, and the injected Enter would answer it.
   A once-per-session WARN flags heavy non-wire-routed sessions.
 - On fire: inject the `/compact` slash command with `bypassHold` (a bare
-  slash command must never sit in the turn-batch queue). The in-flight
-  guard + 5min valve (`COMPACT_INFLIGHT_TIMEOUT`) bound the window. The
+  slash command must never sit in the turn-batch queue). It is skipped
+  while a compact is already in flight, but does not arm that in-flight guard
+  itself. The
   fire is ops-logged with the context size; transient suppression
   reason-class transitions go to the **shadow** log
   (`autocompact-suppressed`), not clodex.log. clodex.log keeps only the
@@ -151,7 +152,7 @@ crossing per window per threshold crossed upward — 80, 95 and 100 (100 is
 utilization ≥ 1.0 or a `rejected` window or top-level status) — deduped in the
 entry's `notified` map on `(window, threshold, reset)`, so a reset re-arms it and
 a repeat reading does not. `_noteQuotaCrossings` (session-manager.js) adds each
-as an inbox note from `clodex` naming the reset and the seats on the account; an
+as an inbox note from `Clodex (app)` naming the reset and the seats on the account; an
 exhaustion also dms each lead of a team with a live seat on it, once per
 `(account, reset)`. A 429 carries no headers and never produces a note.
 
@@ -244,7 +245,7 @@ false` with `encoding` `crlf` or `non-utf8` on text the Edit tab must not
 rewrite) plus `image` (a media type; then `content` is the whole file as
 base64, `offset`/`length` ignored) and, on failure,
 `{ok:false, code, error}`. Confinement of `filePeek`/`fileDiff` lives in the
-remote query path only, so the direct IPC and the peer drawer are unchanged. `peerProxyView` is
+remote query path only, so the direct IPC is unchanged; the peer file drawer goes over the query path and is confined. `peerProxyView` is
 the owner-side trim: no capabilities cross the wire, and no base/sessionId unless
 `CLODEX_WIRESCOPE_PUBLIC_URL` is set (then the public base and the real sessionId do), plus a computed `queries[]` advertising which
 popovers the owner will answer.
@@ -294,6 +295,7 @@ popovers the owner will answer.
   intents, autocompact decisions, peer transitions, crashes). Logging must
   never throw into callers — it wraps the PTY and the crash net.
 - **Submit nudge** (session-manager.js `_armSubmitNudge`): `inject` log lines `submit nudge for <seat>` (Enter sent) and WARN `submit nudge exhausted for <seat>` (stuck); per-seat counters `submitNudges: { fired, exhausted }` on the session row, `(nudged N)` in `[agent:who]` for the last hour.
+- **Lifetime totals** (wire-telemetry.js `WireTelemetry`, `<userData>/wire-totals.json`): one row per conversation id, `cost, requests, turns, refusals, unpricedRequests, inputTokens…`, each the base loaded at start plus the in-process ledger for that id (`_lifetime`). A context clear changes the seat's id: `noteTurn` books the left conversation's row into `_dropped` before switching, so the seat's total (`team-cost.js sumSessions` over its `sessionIds`) keeps what was spent before the clear; a side call carrying the new id before the first main turn is skipped rather than written under the old id. `unpricedRequests` is wire/billing.js `bump`'s `unpriced_requests` carried through the row, `sumSessions`, `perSession`, COST.json, the three ledger rows (`unpriced`) and `rollupTeam`'s `unpriced.requests` (`unpriced.byTicket` per ticket); a count above zero means the dollars are a floor, and `clodex-team cost` says `at least`.
 
 ## 6b. In-process keep-warm holds (wire/hold.js `HoldKeeper`)
 
@@ -371,7 +373,7 @@ outcome (warm hit or cold re-cache, tokens, TTL slide), a failed ping,
 and the disarm — also broadcast a `keepwarm` ipc-message row into the IPC
 traffic tab. Skipped ticks get no row: the poll runs every 60s and
 declines most of them, so a row per tick would be noise, not signal.
-- **Spill filing** (wire/spill.js → session-manager `wire.on('spill')`): shadow records `wire-spill` per filed body, a prose spill gets the agent a `[clodex] … filed at …` notice on its next prompt while an intent body gets no notice and its transcript stand-in is the intent head followed by a runtime note (the first two bodies of a session are exempt and ride in full), and the filing also lands as a `spill` ipc-message row in the IPC traffic tab (`clodex → <agent>`, with the file path clickable) so the operator sees every spill without reading the shadow log; the transcript keeps `<head> [<title> — ]<size> filed at <path>` in the body's place, the same path, and clodex.log's `intent` line names it too. The tee holds `task add/respec/reject/done`, `dm` and `shout`; a `context compact|clear|reload` handoff is never spilled, because a body the triggering action discards is never carried forward, so there is nothing to save.
+- **Spill filing** (wire/spill.js → session-manager `wire.on('spill')`): shadow records `wire-spill` per filed body, a prose spill gets the agent a `[clodex] … filed at …` notice on its next prompt while an intent body gets no notice and its transcript stand-in is the intent head followed by a runtime note (the first two bodies of a session are exempt and ride in full), and the filing also lands as a `spill` ipc-message row in the IPC traffic tab (`clodex → <agent>`, with the file path clickable) so the operator sees every spill without reading the shadow log; the transcript keeps `<head> [<title> — ]<size> filed at <path>` in the body's place, the same path, and clodex.log's `intent` line names it too. The tee holds `task add/respec/reject/done`, `dm`, `sub` and `shout`; a `context compact|clear|reload` handoff is never spilled, because a body the triggering action discards is never carried forward, so there is nothing to save.
 - **Prompt regeneration** (session-manager `_handleContextIntent` clear arm, `_compactRegen`): shadow records `prompt-regen-at-clear` {agent, bytes} when a `[agent:context clear]` on a seat with a pending instruction change cold-respawns it on a regenerated prompt, and `prompt-regen-at-compact` {agent, bytes} when a compact summary landing on such a seat respawns it with `--resume` and a fresh bake; bytes is the regenerated realIpc size. `prompt-refresh-error` {agent, error} when the predicate could not assemble the prompt.
 - **Spill-stub cut** (wire/spill-cut.js): shadow records `wire-spill-cut` (agent, reqId, lines/blocks/messages/placeholders counts; `placeholders` is the subset of `messages` — pointer-only, no head to render — kept as a third-person placeholder behind a `role:"system"` row rather than dropped) per edited request, plus `wire-spill-cut-error` (agent, reqId, error) when the editor throws and the request is forwarded uncut; one `intent` line each in clodex.log, no PTY injection. An expanded body stays expanded on later requests until a cold boundary (session id change, compact completion, or an idle the cache did not survive (warmth store says not-warm; an unknown verdict keeps the set)), and only the first two bodies after a cold boundary are ever expanded; a Clodex restart is not a cold boundary: the set is persisted per agent in userData/wire-spill-shown.json and reloaded with its lastAt, and the event carries `sticky` and `expanded` counts.
 

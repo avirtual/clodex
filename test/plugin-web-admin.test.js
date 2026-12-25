@@ -100,6 +100,7 @@ offer:get
 offer:set
 opClients:create
 opClients:list
+opClients:remove
 opClients:revoke
 opClients:setGrants
 peer:attach

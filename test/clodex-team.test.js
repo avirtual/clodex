@@ -919,6 +919,29 @@ test('cost target: one ticket, its hand and each review round', async () => {
   assert.match(missing.err, /t555: nothing booked/, missing.err);
 });
 
+test('cost: rows with requests on a model with no known price make the figures "at least"', async () => {
+  const home = mkHome();
+  const proj = path.join(home, 'proj');
+  mkTeam(home, 'proj', proj, { lead: 'lead', roles: { lead: {}, hand: {} } });
+  reg(home, 'alead', proj);
+  mkLedger(home, 'proj', [
+    ...COST_LEDGER,
+    { kind: 'ticket', ticket: 't910', team: 'proj', role: 'hand', seat: 'h4', attribution: 'seat', usd: 2, requests: 3, unpriced: 1, at: Date.parse('2026-07-05T00:00:00Z') },
+    { kind: 'review', ticket: 't910', team: 'proj', round: 1, seat: 'r4', verdict: 'ACCEPT', usd: 0, unpriced: 2, at: Date.parse('2026-07-06T00:00:00Z') },
+  ]);
+
+  const r = await launch(home, { action: 'cost', agent: 'alead' }, 'proj');
+  assert.strictEqual(r.code, 0, r.err);
+  assert.match(r.err, /team proj: at least \$53\.74 since 2026-07-01/, `the total is a floor: ${r.err}`);
+  assert.match(r.err, /3 requests on a model with no known price/, `and the count is shown: ${r.err}`);
+
+  const hit = await launch(home, { action: 'cost', agent: 'alead', target: 't910' }, 'proj');
+  assert.strictEqual(hit.err, 't910: $2.00 hand (3 req) + $0.00 review r1 = at least $2.00 (at least: 3 requests on a model with no known price)');
+
+  const priced = await launch(home, { action: 'cost', agent: 'alead', target: 't803' }, 'proj');
+  assert.strictEqual(priced.err, 't803: $21.64 hand (218 req) + $3.10 review r1 = $24.74');
+});
+
 test('cost: a team that has spent nothing yet is not an error, and not $0', async () => {
   const home = mkHome();
   const proj = path.join(home, 'proj');

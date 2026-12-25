@@ -212,7 +212,7 @@ const REVIEWED = [
   ['child of an exec command or a suite run: already stripped', 'scripts/clodex-ctl-admin.js', `env: childEnv(process.env), encoding: 'utf8', timeout: 8000,`],
   ['child of an exec command or a suite run: already stripped', 'scripts/clodex-monitor.js', 'const commandEnv = { ...process.env };'],
   ['child of an exec command or a suite run: already stripped', 'scripts/clodex-monitor.js', 'const { CLODEX_AGENT_CRED: agentCred, ...watcherEnv } = process.env;'],
-  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-run-tests.js', `env: { ...ledgerEnv({ ...process.env, ...teamEnv, CLODEX_RUN_TESTS_REEXEC: '1' }), ...routeEnv },`],
+  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-run-tests.js', `const wrapped = seatWrapped([process.execPath, theirs], { ...ledgerEnv({ ...process.env, ...teamEnv, CLODEX_RUN_TESTS_REEXEC: '1' }), ...routeEnv });`],
   ['child of an exec command or a suite run: already stripped', 'scripts/clodex-run-tests.js', `...ledgerEnv({ ...process.env, ...teamEnv }, process.env.CLODEX_RUN_TESTS_REEXEC === '1'),`],
   ['child of an exec command or a suite run: already stripped', 'scripts/clodex-team.js', `encoding: 'utf8', timeout: 2000, env: { ...process.env, LC_ALL: 'C' },`],
   ['developer script, run by hand', 'scripts/electron-smoke.js', `env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },`],

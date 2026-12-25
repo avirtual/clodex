@@ -16,7 +16,7 @@ the app side in ClodexKit. Both sides build against this file.
     (`engine.js` `fetchSessionFiles`, `session.fileTouches`).
   - `filePeek` args `{path}` → `{ok, size, mtime, truncated, binary, content, editable, encoding?}` —
     first 512 KB (`file-edit.js` `PEEK_MAX_BYTES`) as UTF-8, `content: null` when
-    binary. Reads ANY absolute path.
+    binary. Reads only under the seat's allowed roots (§3); any other path is `outside`.
   - `fileDiff` args `{path}` → git diff of that path in the seat's repo.
 - Four writers put pointers into a seat's transcript, into two directories:
   - `~/.clodex/spill/<seat>/<16hex>.md` — long intent bodies filed by the wire
@@ -107,7 +107,8 @@ POST /api/sessions/:name/query   {kind: "filePeek", args: {path, offset?, length
 - `image` (a media type: `image/png`, `image/jpeg`, `image/gif`, `image/webp`)
   is set when the file's magic bytes name an image. Then `content` is the whole
   file as base64 (or `null` over `IMAGE_MAX_BYTES`, 4 MiB), `binary` is `true`,
-  `offset` is `0`, `length` is the whole-file length, and the request's
+  `offset` is `0`, `length` is the whole-file length (`0` when `content` is
+  `null`), and the request's
   `offset`/`length` are ignored.
 - `raw: true` (a literal JSON `true`) answers any file as a base64 byte chunk:
   `content` holds `length` bytes from `offset` (clamped to `RAW_CHUNK_MAX`,
@@ -149,9 +150,10 @@ filings. The same root drives the directory listing that seeds `filed` on
 resume (section 1).
 
 Anything else is `outside`. The check runs on the resolved real path, so a
-symlink planted inside cwd pointing at `~/.ssh` is refused. Desktop peer
-behaviour (the peer file drawer over the peer link) is unchanged — confinement
-is applied in the remote query path, not in `fetchFilePeek` itself.
+symlink planted inside cwd pointing at `~/.ssh` is refused. Confinement is
+applied in the remote query path, not in `fetchFilePeek` itself, so the desktop's
+local file tab is unchanged; the peer file drawer goes over the peer link's
+query and is confined too.
 
 ### 4. Live signal on `/api/events`
 

@@ -4,6 +4,7 @@ const nodeFs = require('fs');
 const nodePath = require('path');
 const nodeCrypto = require('crypto');
 
+const { lineBreakOwed } = require('./fs-util');
 const { createLedger, localDay } = require('./operator-assistant-ledger.js');
 
 const ROUTER_NAME = 'router';
@@ -192,7 +193,7 @@ function createRouting({
   function append(line) {
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      fs.appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+      fs.appendFileSync(file, `${lineBreakOwed(file, fs)}${JSON.stringify(line)}\n`, { mode: 0o600 });
     } catch (e) {
       if (log) log.warn('assistant-routing', `route line not written: ${(e && e.message) || e}`);
     }

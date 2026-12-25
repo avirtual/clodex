@@ -131,6 +131,7 @@ class WireTelemetry {
       outputTokens: add(b && b.outputTokens, t.output_tokens),
       cacheReadTokens: add(b && b.cacheReadTokens, t.cache_read_tokens),
       cacheWriteTokens: add(b && b.cacheWriteTokens, t.cache_write_tokens),
+      unpricedRequests: ((b && b.unpricedRequests) || 0) + (t.unpriced_requests || 0),
     };
   }
 
@@ -206,9 +207,15 @@ class WireTelemetry {
         this._agents.set(t.agent, a);
       }
       a.ts = Date.now();
-      // Totals snapshot: latest wins, whatever line it rode in on.
+      const aside = !!(t.sideCall || isSubagentRole(t.role));
+      const switching = !!(t.sessionId && a.sessionId && t.sessionId !== a.sessionId);
+      if (switching && aside) return;
+      if (switching) {
+        if (a.totals) this._dropped.set(a.sessionId, { ...this._lifetime(a), ts: Date.now() });
+        a.totals = null;
+      }
       if (t.sessionTotals) a.totals = t.sessionTotals;
-      if (t.sideCall || isSubagentRole(t.role)) return;
+      if (aside) return;
       if (t.sessionId) a.sessionId = t.sessionId;
       if (t.model) a.model = t.model;
       const tok = t.billing && t.billing.tokens;
@@ -278,7 +285,7 @@ class WireTelemetry {
         linked: true,
         sessionId: a.sessionId,
         model: a.model,
-        cost: { usd: lt.cost, requests: lt.requests },
+        cost: { usd: lt.cost, requests: lt.requests, unpriced: lt.unpricedRequests || 0 },
         turns: lt.turns,
         refusals: lt.refusals || 0,
         context: { inputTokens: a.inputTokens },

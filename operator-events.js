@@ -93,4 +93,4 @@ function createOperatorEvents({ crypto, now = Date.now, ringSize = RING_SIZE, bo
   return { pushTicket, pushAttention, pushHold, since, on, parseCursor, cursor: () => cursorOf(seq), bootId: boot };
 }
 
-module.exports = { createOperatorEvents, RING_SIZE, SEAT_ATTENTION, HOLD, HOLD_RESOLVED, CURSOR_RE };
+module.exports = { createOperatorEvents, RING_SIZE, SEAT_ATTENTION, HOLD, HOLD_RESOLVED, CURSOR_RE, INCARNATION_RE };
