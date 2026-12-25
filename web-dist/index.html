@@ -14342,10 +14342,17 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         for (const k of Object.keys(v)) out[k] = decode(v[k]);
         return out;
       }
+      var keepUndefined = (_k, v) => v === void 0 ? { $type: "undefined" } : v;
+      function restoreUndefined(v) {
+        if (v === null || typeof v !== "object") return v;
+        if (v.$type === "undefined" && Object.keys(v).length === 1) return void 0;
+        for (const k of Object.keys(v)) v[k] = restoreUndefined(v[k]);
+        return v;
+      }
       function frameSend(frame) {
         if (socketOpen && ws && ws.readyState === WebSocket.OPEN) {
           try {
-            ws.send(JSON.stringify(frame));
+            ws.send(JSON.stringify(frame, frame.args ? keepUndefined : void 0));
             return;
           } catch {
           }
@@ -14509,7 +14516,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             const p = pending.get(frame.id);
             if (!p) return;
             pending.delete(frame.id);
-            if (frame.ok) p.resolve(frame.value);
+            if (frame.ok) p.resolve(restoreUndefined(frame.value));
             else p.reject(new Error(frame.error || `invoke failed: ${frame.id}`));
             break;
           }
@@ -36258,6 +36265,9 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if ("replyStderr" in entry && typeof entry.replyStderr !== "boolean") {
           return { ok: false, error: "replyStderr: must be a boolean" };
         }
+        if ("runsSeatCode" in entry && typeof entry.runsSeatCode !== "boolean") {
+          return { ok: false, error: "runsSeatCode: must be a boolean" };
+        }
         if ("wake" in entry && !["always", "error", "never"].includes(entry.wake)) {
           return { ok: false, error: "wake: must be 'always', 'error' or 'never'" };
         }
@@ -36717,7 +36727,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
       });
       var CONTEXT_STATUS_TOOL = Object.freeze({
         name: "context_status",
-        description: "This seat's context use from the CLI's last measurement, as JSON: used_tokens, window (the window Clodex uses for warnings and `remind on context`), window_source (cli, table or default), used_percentage of that window, model, measured_at, age_s, and stale: true when the figure is over 10 minutes old. {\"known\": false} when nothing has been measured yet.",
+        description: "This seat's context use from the CLI's last measurement, as JSON: used_tokens, window (the window Clodex uses for warnings and `remind on context`), window_source (cli, table or unknown), used_percentage of that window (both null with the window when it is unknown), model, measured_at, age_s, and stale: true when the figure is over 10 minutes old. {\"known\": false} when nothing has been measured yet.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         logKeys: [],
         anyCaller: true,
@@ -50838,6 +50848,7 @@ ${m.body}`;
         stripState
       } = require_side_pane_tabs();
       var { fetchWhole } = require_file_fetch();
+      var BLOB_IMAGE_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
       function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFiles, focusTerminal, doc = document, win = window }) {
         const pane = doc.getElementById("side-pane");
         const strip = doc.getElementById("side-pane-tabs");
@@ -51023,7 +51034,7 @@ ${m.body}`;
             return;
           }
           if (isWeb) {
-            const url = win.URL.createObjectURL(new win.Blob([got.bytes], { type: got.image || "application/octet-stream" }));
+            const url = win.URL.createObjectURL(new win.Blob([got.bytes], { type: BLOB_IMAGE_TYPES.has(got.image) ? got.image : "application/octet-stream" }));
             const opened = mode === "open" && win.open(url, "_blank");
             if (!opened) {
               const a = doc.createElement("a");
@@ -66339,7 +66350,7 @@ ${res.stderr}` : "");
             }
           } else {
             try {
-              r = await window.api.pluginInvoke("_host", "plugins.installFromSource", [resolved.spec]);
+              r = await window.api.pluginInvoke("_host", "plugins.installFromSource", [resolved.spec, resolved.commit]);
             } catch {
             }
           }

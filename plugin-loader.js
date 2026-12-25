@@ -935,11 +935,15 @@ function createPluginLoader(deps) {
     };
   }
 
-  async function installFromSource(spec) {
+  async function installFromSource(spec, commit) {
     const parsed = source.parseSourceSpec(spec);
     if (!parsed.ok) return parsed;
     const r = await fetchAndValidate(parsed);
     if (!r.ok) return r;
+    if (commit && !commitsMatch(r.commit, commit)) {
+      rmQuiet(r.work);
+      return { ok: false, error: `the source now resolves to ${r.commit}, not the ${commit} that was shown — nothing was installed; resolve it again` };
+    }
     const id = r.manifest.id;
     const root = ensureUserRoot();
     if (!root) { rmQuiet(r.work); return { ok: false, error: 'no user plugin root configured' }; }

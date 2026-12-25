@@ -20,6 +20,7 @@ const { validateExecDef } = require('./exec-schema');
 const { discoverMcpSources, normaliseDiscovered, resolveMcpEntry, secretRefs, digestShape, mcpDigest, codexExpressible, museExpressible } = require('./mcp-plan');
 const { validateSeatImages } = require('./seat-images');
 const { imageMediaType } = require('./file-peek');
+const { FILE_INTENT_DENY_EXT } = require('./file-touch');
 const { pathToFileURL } = require('node:url');
 const { randomBytes } = require('node:crypto');
 const { validateSeatFiles } = require('./seat-files');
@@ -79,11 +80,6 @@ function recentCwdsFor(settings, wsId) {
   if (wsId === 'default' && Array.isArray(settings.recentCwds)) return settings.recentCwds;
   return [];
 }
-
-const LAUNCHER_EXTS = new Set([
-  '.app', '.command', '.terminal', '.tool', '.workflow', '.scpt', '.applescript', '.pkg', '.mpkg', '.dmg',
-  '.sh', '.zsh', '.bash', '.py', '.rb', '.pl', '.jar', '.url', '.webloc', '.fileloc', '.inetloc',
-]);
 
 function bytesBuffer(bytes) {
   if (bytes instanceof Uint8Array) return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -1013,7 +1009,9 @@ function registerIpcHandlers(deps) {
   });
 
   handle('app:openExternal', (_e, url) => {
-    if (typeof url === 'string' && /^https?:\/\//i.test(url)) openExternal(url);
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
+    if (ProxyClient.endpointAuth(url)) openWirescopeWindow(url);
+    else openExternal(url);
   });
 
   handle('app:openWirescope', (_e, url, backgroundColor) => {
@@ -1266,7 +1264,7 @@ function registerIpcHandlers(deps) {
     const ext = path.extname(resolved).toLowerCase();
     return st.isSymbolicLink() ? 'a symlink'
       : st.isDirectory() ? 'a directory'
-        : LAUNCHER_EXTS.has(ext) ? `a ${ext} launcher`
+        : FILE_INTENT_DENY_EXT.has(ext.slice(1)) ? `a ${ext} launcher`
           : (st.mode & 0o111) ? 'an executable'
             : null;
   };

@@ -12,7 +12,7 @@ const { makeTokenGate, isLoopbackHost, originRefusal, originMismatch } = require
 const { isClientToken, READ_VERBS: OP_READ_VERBS, ACT_VERBS: OP_ACT_VERBS } = require('./operator-clients');
 const { statusText: opStatusText, OP_RE, TEXT_MAX: OP_TEXT_MAX } = require('./operator-ops');
 const { FINGERPRINT_RE: HOLD_FINGERPRINT_RE } = require('./permission-holds');
-const { ticketTitle } = require('./tickets-store');
+const { ticketTitle, ticketInFlight } = require('./tickets-store');
 const { BOX_ID_RE } = require('./sandbox');
 const { maskSecrets } = require('./log-mask');
 const { IMPORT_CHUNK_MAX } = require('./seat-import');
@@ -41,6 +41,28 @@ function decodeSeg(s) {
 function bearerOf(req) {
   const m = /^Bearer\s+(.+)$/i.exec((req.headers && req.headers['authorization']) || '');
   return m ? m[1] : null;
+}
+
+const PHONE_SESSIONS_FILE = 'phone-sessions.json';
+const PHONE_SESSIONS_MAX = 50;
+const PHONE_SESSION_COOKIE = 'clodex_remote_session_';
+const sessionMac = (token, id) => crypto.createHmac('sha256', String(token)).update(String(id), 'utf8').digest('hex');
+
+function phoneSessionCookieOf(req, port) {
+  const cookie = (req.headers && req.headers['cookie']) || '';
+  const re = new RegExp(`(?:^|;\\s*)${PHONE_SESSION_COOKIE}${port}=([^;]+)`);
+  const m = re.exec(cookie);
+  return m ? m[1] : null;
+}
+
+function hashListHas(list, hex) {
+  const probe = Buffer.from(hex, 'utf8');
+  let hit = false;
+  for (const h of list) {
+    const b = Buffer.from(String(h), 'utf8');
+    if (b.length === probe.length && crypto.timingSafeEqual(b, probe)) hit = true;
+  }
+  return hit;
 }
 
 function peerForm(req, provided) {
@@ -163,6 +185,104 @@ function opTeamView(row) {
   for (const k of OP_TEAM_FIELDS) if (row && row[k] !== undefined) out[k] = row[k];
   return out;
 }
+
+const BOARD_FIELDS = Object.freeze(['id', 'team', 'state', 'assignee', 'role', 'spec', 'report', 'events', 'reworkReasons', 'createdAt', 'startedAt', 'closedAt', 'acceptedAt', 'closedOut', 'mergeWaiting', 'loopStep', 'round', 'reworkRound', 'verdict', 'parked']);
+const BOARD_STUB_FIELDS = Object.freeze(['id', 'team', 'state', 'assignee', 'parked']);
+const BOARD_MERGE_WAITS = Object.freeze(['suite-in-flight', 'queued', 'testing-candidate', 'merging', 'trunk-held']);
+const BOARD_RECENT_CLOSED = 40;
+const BOARD_MAX_BYTES = 768 * 1024;
+const BOARD_RESERVE_BYTES = 256;
+const BOARD_TEXT_KEEP = 8 * 1024;
+const BOARD_TEXT_FLOOR = 256;
+const BOARD_TAIL_KEEP = 3;
+const BOARD_ROW_OVERHEAD = 512;
+const BOARD_CUT_MARK = '… [cut]';
+
+function boardRow(t) {
+  const out = {};
+  for (const k of BOARD_FIELDS) if (t[k] !== undefined) out[k] = t[k];
+  return out;
+}
+
+function boardClosed(t) {
+  if (t.state === 'cancelled') return true;
+  if (t.state !== 'done') return false;
+  if (t.closedOut) return true;
+  return !ticketInFlight(t) && !BOARD_MERGE_WAITS.includes(t.mergeWaiting);
+}
+
+function headBytesOf(text, cap) {
+  const s = String(text);
+  if (Buffer.byteLength(s) <= cap) return s;
+  return Buffer.from(s).subarray(0, cap).toString('utf8').replace(/\uFFFD$/, '') + BOARD_CUT_MARK;
+}
+
+function cutBoardText(row, keep, tail = Infinity) {
+  const out = { ...row };
+  for (const k of ['spec', 'report']) if (typeof out[k] === 'string') out[k] = headBytesOf(out[k], keep);
+  if (Array.isArray(out.events) && out.events.length > tail) out.events = out.events.slice(-tail);
+  if (Array.isArray(out.reworkReasons)) {
+    out.reworkReasons = out.reworkReasons.slice(-tail).map((r) => (r && typeof r === 'object' && typeof r.reason === 'string' ? { ...r, reason: headBytesOf(r.reason, keep) } : r));
+  }
+  return out;
+}
+
+function stubBoardRow(row) {
+  const out = {};
+  for (const k of BOARD_STUB_FIELDS) if (row[k] !== undefined) out[k] = row[k];
+  if (typeof row.spec === 'string') out.spec = headBytesOf(row.spec.split('\n')[0], BOARD_TEXT_FLOOR);
+  return out;
+}
+
+function closedStamp(t) {
+  for (const k of ['closedAt', 'acceptedAt', 'createdAt']) {
+    const v = t[k];
+    const n = typeof v === 'number' ? v : (typeof v === 'string' ? Date.parse(v) : NaN);
+    if (Number.isFinite(n)) return n;
+  }
+  return 0;
+}
+
+const boardSizeOf = (row) => Buffer.byteLength(JSON.stringify(row)) + 1;
+const boardSizeSum = (rows) => rows.reduce((n, row) => n + boardSizeOf(row), 0);
+
+function fitOpenRows(open, budget) {
+  let rows = open;
+  let used = boardSizeSum(rows);
+  if (used <= budget) return { rows, used };
+  const keep = Math.max(BOARD_TEXT_FLOOR, Math.min(BOARD_TEXT_KEEP, Math.floor((budget / open.length - BOARD_ROW_OVERHEAD) / (3 + BOARD_TAIL_KEEP))));
+  rows = open.map((row) => cutBoardText(row, keep, BOARD_TAIL_KEEP));
+  used = boardSizeSum(rows);
+  if (used <= budget) return { rows, used };
+  rows = rows.map(stubBoardRow);
+  used = boardSizeSum(rows);
+  while (used > budget && rows.length) used -= boardSizeOf(rows.pop());
+  return { rows, used };
+}
+
+function boardAnswer(rows, { maxBytes = BOARD_MAX_BYTES, recent = BOARD_RECENT_CLOSED } = {}) {
+  const all = (rows || []).filter((t) => t && typeof t === 'object');
+  const open = [];
+  const closed = [];
+  for (const t of all) (boardClosed(t) ? closed : open).push(boardRow(t));
+  closed.sort((a, b) => closedStamp(b) - closedStamp(a));
+  const budget = maxBytes - BOARD_RESERVE_BYTES;
+  const fitted = fitOpenRows(open, budget);
+  const tickets = fitted.rows.slice();
+  let used = fitted.used;
+  let kept = 0;
+  for (const row of closed) {
+    if (kept >= recent) break;
+    let n = boardSizeOf(row);
+    let out = row;
+    if (used + n > budget) { out = cutBoardText(row, BOARD_TEXT_KEEP, BOARD_TAIL_KEEP); n = boardSizeOf(out); }
+    if (used + n > budget) continue;
+    used += n;
+    kept += 1;
+    tickets.push(out);
+  }
+  return { tickets, total: all.length, truncated: all.length - tickets.length };
+}
 const TESTJOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DM_CLIENT_RE = /^[a-z][a-z0-9-]{0,15}$/;
 const DM_REF_MAX = 128;
@@ -226,10 +346,13 @@ class RemoteServer {
                 getAssistant,
                 opEvents, opEventsPingMs,
                 startedAt, packaged,
-                suiteRunner, suiteRunnerError, suiteDesk, suiteToken, token, insecure }) {
+                suiteRunner, suiteRunnerError, suiteDesk, suiteToken, token, insecure, clodexHome }) {
     this._port = port;
+    this._phoneSessionsFile = clodexHome ? path.join(clodexHome, PHONE_SESSIONS_FILE) : null;
+    this._phoneSessions = null;
     this._host = host || '127.0.0.1';
     this._basePath = resolveRemoteBasePath(basePath, warn);
+    this._warn = typeof warn === 'function' ? warn : null;
     this._pagePath = pagePath;
     this._getSessions = getSessions;
     this._getSession = getSession || ((name) => (this._getSessions() || []).find(s => s && s.name === name) || null);
@@ -354,6 +477,8 @@ class RemoteServer {
     this._resizePending = new Map(); // name -> { cols, rows, timer }
     this._resizeLast = new Map();    // name -> 'colsxrows' last flushed
     this._gate = makeTokenGate(token);
+    this._phoneMac = this._gate.configured ? (id) => sessionMac(token, id) : null;
+    this._phoneWarn = typeof warn === 'function' ? warn : () => {};
     this._suiteGate = makeTokenGate(suiteToken);
     this._suiteRunner = suiteRunner || null;
     this._suiteRunnerError = typeof suiteRunnerError === 'function' ? suiteRunnerError : () => null;
@@ -830,8 +955,7 @@ class RemoteServer {
   // This box's wirescope, for a peer that wants to FORWARD to it (t443) — the
   // same validate-or-null shape as _webHost, and null for the same reason: a
   // consumer that cannot learn the port must get no forward, never a guessed
-  // 7800. Wirescope carries no token of its own, so there is no gate field to
-  // report; the forward's reachability IS the boundary.
+  // 7800.
   _wirescope() {
     if (!this._getWirescopeInfo) return null;
     let info;
@@ -880,12 +1004,16 @@ class RemoteServer {
         req.suiteScoped = true;
         return true;
       }
+      if (provided == null && this._phoneSessionSignedIn(req)) {
+        req.opPeer = false;
+        return true;
+      }
       return this._unauthorized(res);
     }
     // Bookmark path: a valid ?token= seeds an HttpOnly cookie so the viewer's
     // later XHR + EventSource authenticate without page JS ever touching the
     // token (EventSource can't set headers — the cookie is the mechanism).
-    if (this._gate.configured) this._maybeSetTokenCookie(req, res);
+    if (this._gate.configured) this._maybeSetSessionCookie(req, res);
     req.opPeer = peerForm(req, provided);
     return true;
   }
@@ -900,13 +1028,62 @@ class RemoteServer {
     return false;
   }
 
-  _maybeSetTokenCookie(req, res) {
+  _maybeSetSessionCookie(req, res) {
     let q = null;
     try { q = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch { /* keep null */ }
     if (!q) return;
     const proto = String((req.headers && req.headers['x-forwarded-proto']) || '');
     const secure = /https/i.test(proto) ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `clodex_remote_token=${encodeURIComponent(q)}; HttpOnly; SameSite=Strict; Path=/${secure}`);
+    const cookies = [];
+    if (!this._phoneSessionSignedIn(req)) {
+      const id = crypto.randomBytes(32).toString('hex');
+      this._phoneSessionAdd(this._phoneMac(id));
+      cookies.push(`${PHONE_SESSION_COOKIE}${this._port}=${id}; HttpOnly; SameSite=Strict; Path=/${secure}`);
+    }
+    if (/(?:^|;\s*)clodex_remote_token=/.test((req.headers && req.headers['cookie']) || '')) {
+      cookies.push(`clodex_remote_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict${secure}`);
+    }
+    if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  }
+
+  _phoneSessionSignedIn(req) {
+    const id = phoneSessionCookieOf(req, this._port);
+    if (!id) return false;
+    return hashListHas(this._phoneSessionList(), this._phoneMac(id));
+  }
+
+  _phoneSessionList() {
+    const file = this._phoneSessionsFile;
+    if (!file) return this._phoneSessions || (this._phoneSessions = []);
+    let stat = null;
+    try { stat = fs.statSync(file); } catch { stat = null; }
+    const stamp = stat ? `${stat.mtimeMs}:${stat.size}` : 'absent';
+    if (this._phoneSessions && this._phoneSessions.stamp === stamp) return this._phoneSessions.list;
+    let list = [];
+    if (stat) {
+      let rec = null;
+      try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
+      if (rec && Array.isArray(rec.sessions)) list = rec.sessions.filter((h) => typeof h === 'string');
+    }
+    this._phoneSessions = { stamp, list };
+    return list;
+  }
+
+  _phoneSessionAdd(mac) {
+    const list = this._phoneSessionList().concat(mac).slice(-PHONE_SESSIONS_MAX);
+    const file = this._phoneSessionsFile;
+    if (!file) { this._phoneSessions = list; return; }
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify({ sessions: list }), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+      this._phoneSessions = null;
+    } catch (e) {
+      this._phoneSessionsFile = null;
+      this._phoneSessions = list;
+      this._phoneWarn(`phone sessions: cannot write ${file} (${(e && e.code) || e}); sessions are kept in memory until restart`);
+    }
   }
 
   _liveSessions() {
@@ -1133,7 +1310,7 @@ class RemoteServer {
     }
     if (verb === 'board' || verb === 'ticket') {
       if (!this._listTickets) return this._json(res, 501, { ok: false, error: 'tickets not available' });
-      if (verb === 'board') return this._json(res, 200, { ok: true, team, tickets: this._ticketRows(team) });
+      if (verb === 'board') return this._json(res, 200, { ok: true, team, ...boardAnswer(this._ticketRows(team)) });
       if (!TICKET_ID_RE.test(sub[1])) return this._json(res, 400, { ok: false, error: 'bad ticket id' });
       const hits = this._ticketHits(sub[1], team);
       if (!hits.length) return this._json(res, 404, { ok: false, error: 'Ticket not found' });
@@ -1649,7 +1826,7 @@ class RemoteServer {
       chunks.push(chunk);
     });
     req.on('error', () => { over = true; });
-    req.on('end', () => { if (!over) cb(Buffer.concat(chunks, total)); });
+    req.on('end', () => { if (!over) this._bodyCall(req, res, () => cb(Buffer.concat(chunks, total))); });
   }
 
   _handleImportBegin(req, res) {
@@ -2303,6 +2480,7 @@ class RemoteServer {
       }
       let tickets = this._ticketRows(team);
       if (state !== 'all') tickets = tickets.filter((t) => t && t.state === state);
+      if (url.searchParams.get('view') === 'board') return this._json(res, 200, { ok: true, ...boardAnswer(tickets) });
       return this._json(res, 200, { ok: true, tickets });
     }
     if (req.method === 'GET' && p.startsWith('/api/tickets/')) {
@@ -2589,7 +2767,19 @@ class RemoteServer {
       }
       chunks.push(chunk);
     });
-    req.on('end', () => { if (!over) cb(Buffer.concat(chunks).toString('utf8')); });
+    req.on('end', () => { if (!over) this._bodyCall(req, res, () => cb(Buffer.concat(chunks).toString('utf8'))); });
+  }
+
+  _bodyCall(req, res, fn) {
+    try { fn(); } catch (e) {
+      let route = '';
+      try { route = new URL(req.url, 'http://localhost').pathname; } catch { route = ''; }
+      const frame = String((e && e.stack) || '').split('\n').find((l) => /^\s+at .*:\d+:\d+\)?$/.test(l));
+      const at = frame ? ` at ${frame.trim().replace(/^at /, '').replace(/^.*\(([^()]*)\)$/, '$1')}` : '';
+      if (this._warn) this._warn(`${req.method} ${route}: body handler threw ${e && e.name ? e.name : 'Error'}${at}`);
+      if (res.headersSent) { try { res.end(); } catch {} return; }
+      this._json(res, 500, { ok: false, error: 'request failed' });
+    }
   }
 
   _json(res, code, obj) {
@@ -2602,5 +2792,5 @@ class RemoteServer {
 module.exports = {
   RemoteServer, RESOURCES, resolveRemoteBasePath, coerceRemoteBasePath, resolveRemoteBasePathSetting,
   REMOTE_BASE_PATH_ENV, DEFAULT_REMOTE_BASE_PATH, readLogTail, NODE_LOG_MAX_LINES,
-  IMPORT_CHUNK_MAX, DM_MAX_BODY,
+  IMPORT_CHUNK_MAX, DM_MAX_BODY, boardAnswer, BOARD_MAX_BYTES, BOARD_RECENT_CLOSED,
 };

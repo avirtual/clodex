@@ -561,3 +561,45 @@ for (const { title, message } of [
     assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
   });
 }
+
+function typelessFixture(record) {
+  const created = [];
+  const manager = {
+    sessions: new Map(),
+    async create(name, type) { created.push([name, type]); manager.sessions.set(name, {}); },
+    resumeCwdOf: (e) => e.cwd,
+    pendingCountFor: () => 0,
+    teamNameFor: () => null,
+  };
+  const persistence = fakePersistence([record]);
+  const run = () => restoreSessionsForWorkspace({
+    workspaceId: 'ws1', persistence, manager, ...noopDeps,
+    log: { error: () => {}, info: () => {} },
+  });
+  return { created, persistence, run };
+}
+
+test('a record with no type is not started and stays in persistence', async () => {
+  const record = { name: 'hand', label: 'H', ticketId: 't1' };
+  const { created, persistence, run } = typelessFixture(record);
+
+  const out = await run();
+
+  assert.deepStrictEqual(created, []);
+  assert.deepStrictEqual(out, []);
+  assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
+  assert.deepStrictEqual(persistence.listForWorkspace('ws1'), [record]);
+});
+
+test('a skipped record is restored by a later pass once its type is set', async () => {
+  const record = { name: 'hand', ticketId: 't1' };
+  const { created, run } = typelessFixture(record);
+  await run();
+
+  record.type = 'claude';
+  record.cwd = '/w/t';
+  const out = await run();
+
+  assert.deepStrictEqual(created, [['hand', 'claude']]);
+  assert.deepStrictEqual(out.map((r) => [r.name, r.type, r.cwd]), [['hand', 'claude', '/w/t']]);
+});

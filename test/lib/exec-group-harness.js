@@ -33,7 +33,7 @@ function mkExecHarness(entry, cmd = 'grp') {
   m._broadcast = () => {};
   const session = { name: 'seat', agentType: 'claude', cwd: REGISTRY_DIR };
   const run = () => m._handleExecIntent(session, cmd, '{}');
-  return { run, replies, REGISTRY_DIR };
+  return { run, replies, REGISTRY_DIR, m, session };
 }
 
 const waitFor = async (pred, ms = 3000) => {

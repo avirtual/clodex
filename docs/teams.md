@@ -57,6 +57,11 @@ strips the rest and names each one; holding a grant implies being able to grant 
 Ticket and review seats the lead dispatches get the same clamp at spawn, so a revoked grant or a hand-edited
 template file never reaches them; flags that only narrow a seat (`--disallowedTools`, `--permission-mode plan|default|dontAsk`, the seat's read-only cap) are always kept, a posture flag also when the lead holds the bypass flag, and the dispatch ack
 names every drop. A `role-set lead` onto a template granting more than the lead's seat holds is refused.
+`protectCredentials` and `disabledTools` are never removed or shortened by a seat's save: where the
+template of that stem (the team's copy, else the library one it shadows) carries one, a save that
+does not name it keeps it and the reply says so, and a save naming a value that is not a list or
+drops an entry is refused. Adding entries is accepted. Only the operator loosens them, in the app or
+by editing the file. A `model:` or `effort:` derive follows the same rule.
 Any other saver's `template-save` strips them all and keeps the stored values; a `model:` or
 `effort:` derive copies the base template's exec grants and flags but not its
 `mcpServers`. Reviewer seats load no `mcpServers`. An `[agent:spawn]` child gets
@@ -95,6 +100,13 @@ lists the rows and any quarantined file. A seat is on one roster at a time: a
 bind refuses a seat another team holds, naming that team and role. A malformed
 `roster.json`, or a row naming a role team.json no longer has, is renamed
 `roster.json.bad-<ts>` and every seat it named is on no team until bound again.
+A `roster.json` that exists but cannot be opened is left as it is: one error is
+logged with the team's name, no roster is synthesised for it at start, and the
+file is read again on each use. Until it reads, its rows are unknown:
+`[agent:team roster]` lists none, a bind on that team is refused (a new ticket
+seat or a name-inferred seat gets no row), and unbind, rename, delete and the
+stale-row prune leave the file alone. A seat it names may resolve by cwd or be
+bound by another team meanwhile.
 
 With that file alone you have a working loop: the lead writes a ticket with
 `[agent:task add hand] <spec>`, `[agent:task start <id>]` mints a branch and a
@@ -1009,6 +1021,7 @@ On the merged arm, what goes depends on the seat and the tree:
 |---|---|---|---|
 | loop-minted seat, tree clean (or no tree recorded) | retired, record dropped (kept only if the seat had already exited and the removal then failed) | removed | deleted only if still at the commit judged merged — refused if that removal failed or the branch moved |
 | loop-minted seat, tree dirty after the seat exited | stopped, record kept as archived | kept | kept |
+| loop-minted seat, checked-out commit on no local branch and not in the merged commit | stopped, record kept as archived | kept | kept |
 | loop-minted seat, tree unreadable after the seat exited | stopped, record kept as archived | kept | delete attempted — usually refused |
 | standing assignee, or no record — tree never inspected | untouched | kept | delete attempted — usually refused |
 | loop-minted seat holding another open ticket | untouched | kept | kept |
@@ -1152,6 +1165,9 @@ only reports. `rebuild` always recreates the container (a restart even at an
 unchanged sha); `up` on a running box changes nothing and says so. Lead-only,
 like every `[agent:team …]` verb, and refused with `sandboxes are not enabled
 on this host` where the host has no sandbox support.
+A team's repository is mounted writable in its box, so the box can change the
+repository's git config and hooks; the app's own git calls ignore config-driven
+commands, a plain `git` typed in that folder does not.
 `up` starts the existing image and never rebuilds it. The image carries the commit
 it was built from as a label; when that differs from the ref's commit, or the image
 has no label, the reply reads `image is from <sha|unknown>, ref is at <sha>: run
@@ -1275,9 +1291,15 @@ a `ports` list, edited in the Sandboxes panel's Ports rows:
   `localhost:<host>`), `http` or `https` (shown as a link).
 - The app must bind `0.0.0.0` inside the box; a server bound to `127.0.0.1`
   there is unreachable from the gateway.
-- Saves are refused, never bumped, when a host port is listed twice, is one of
-  this box's Clodex host ports, or is published by another started box (the refusal
-  names that box and suggests the next free host port).
+- Saves are refused, never bumped, when a host port is under 1024, is listed
+  twice, is one of this box's Clodex host ports, is one of the app's own (the API
+  proxy's, the peer wire's, or the web page's `CLODEX_WEB_PORT`), or is published
+  by another started box (the refusal names that box and suggests the next free
+  host port).
+- A save that adds or changes an entry on a running box is stored only after
+  Docker accepted it. On a refusal the old list stays and is applied again, and
+  the reply carries Docker's reason. A stopped box stores the list unchecked
+  against Docker.
 - The ports are published by a separate gateway service, `<box>-ports`, in the
   box's compose file. Saving while the box runs recreates only that gateway
   (`docker compose up -d --no-deps <box>-ports`, or `rm -sf` when the list
@@ -1513,9 +1535,15 @@ to run; past either it is cancelled and reported unknown.
 
 `[agent:team runner run:<minutes>|off]` (lead only, a runner must be set)
 stores `testRunner.runMs`: how long one suite may run on a runner, whole
-minutes from 1 to 36; anything else is refused naming the range, and `off`
+minutes from 1 to 90; anything else is refused naming the range, and `off`
 returns to the 21-minute default. A hand-written value outside that range is
-dropped with a warning and the rest of `testRunner` is kept. Gate runs
+dropped with a warning and the rest of `testRunner` is kept. The runner has
+its own maximum for a job with no lane, advertised as `limits.maxTimeoutMs` in
+its info answer (90 minutes; a runner that advertises none is older and stops
+at 36) and shown as `run max` on the bare line. When `runMs` is above it the
+home sends no job and does not shorten the run: the run is undecided with a
+reason naming the runner, its maximum and the team's setting, so
+`fallback:home|hold` applies as for any other undecided run. Gate runs
 (shadow, box decide and a reroute of either) then send it as the job's
 `timeoutMs` and grow their budget, and the box guard, by `runMs` minus 21
 minutes when it is longer; with no key the job body is unchanged. Hand runs
@@ -1534,11 +1562,11 @@ the 25-minute build budget. A box hand run that the runner cannot serve in the
 box (`runner has no box: …`, `runner has no share …`, `box mismatch: …`) prints
 `result unknown — …` naming the runner and is never run natively; a boxed
 result's digest appends `(box <isolation>, image <id12>)` after the runner.
-The home suite's kill timer does not change. A runner whose own
-`maxTimeoutMs` is lower refuses the job; that reads `runner refused the job:
-bad timeoutMs — the job asked for <n>ms, the runner's ceiling is <m>ms`, or
-`… the runner's ceiling is lower and its info route does not report it` when
-the runner's info carries no `maxTimeoutMs`, class `outcome-unknown`.
+The home suite's kill timer does not change. A runner that still answers
+`bad timeoutMs` to a `timeoutMs` at or under the maximum the home counted for
+it (a runner older than the 36-minute limit) reads `runner refused the job:
+bad timeoutMs — the job asked for <n>ms, the runner's ceiling is lower and its
+info route does not report it`, class `outcome-unknown`.
 `[agent:team runner hand-env:KEY=VALUE]` (repeatable on one head line) merges
 into `testRunner.handEnv`, `hand-env:KEY=` drops one key and `hand-env:off`
 clears all; `verify-env:` and `merge-env:` do the same for `testRunner.verifyEnv`
