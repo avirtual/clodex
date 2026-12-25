@@ -305,6 +305,11 @@ const CENSUS = [
     why: '_reapRunner\'s liveness check, behind its own `> 0` and own-pid refusal; a lying probe skips a kill the runner would have needed',
   },
   {
+    file: 'host-folder-lock.js', pid: 'run.pid', sig: "'SIGKILL'", count: 1,
+    guard: 'if (run.pid > 0)',
+    why: "killHolder's kill of the lock holder child after a non-held answer or on release; the pid is read from the worker's shared flag, 0 until the spawn succeeded",
+  },
+  {
     file: 'git-worktree.js', pid: '-child.pid', sig: "'SIGKILL'", count: 1,
     guard: 'if (child.pid > 0)',
     why: "runNpmScript's time-limit kill of the detached npm run's process group; a failed spawn leaves child.pid undefined",
