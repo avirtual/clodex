@@ -3,12 +3,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('node:child_process');
 
 const fit = require('../scripts/renderer-smoke-fit');
 const { fakeDocument } = require('./lib/fake-dom');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { rowsOf } = require('../renderer/lib/assistant-console');
 
 const ROOT = path.join(__dirname, '..');
@@ -171,7 +171,7 @@ test('--shots takes a directory and a missing one stops the run', () => {
     [['--shots', '--x'], { dir: null, error: '--shots needs a directory: --shots DIR' }],
   ];
   assert.deepStrictEqual(rows.map(([argv]) => [argv, fit.shotsArg(argv)]), rows);
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'renderer-smoke.js'), '--shots'], { encoding: 'utf8', timeout: 5000 });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'renderer-smoke.js'), '--shots'], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
   assert.deepStrictEqual([r.status, r.stderr], [1, 'renderer-smoke: --shots needs a directory: --shots DIR\n']);
 });
 
@@ -186,9 +186,8 @@ test('every surface and case has its own safe file name', () => {
   assert.throws(() => fit.shotFile('../'), /no file name/);
 });
 
-test('writeShot overwrites a file, never writes through a link out of the directory, and refuses an empty capture', (t) => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-shots-'));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+test('writeShot overwrites a file, never writes through a link out of the directory, and refuses an empty capture', () => {
+  const base = mkTmpRoot('smoke-shots-');
   const dir = path.join(base, 'out');
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(base, 'outside'), 'keep');
