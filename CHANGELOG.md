@@ -68,6 +68,7 @@ blocks a release.
 - Cost: replies that are not streamed, streams cut before their end and keep-warm pings are now counted; before, each was booked as zero.
 - Reviews: a verdict now counts only for the commit and the round its reviewer was given. An ACCEPT that arrived after a reject could merge a newer commit nobody had reviewed.
 - Assistant: removing a peer now also removes the token the Assistant had stored for it.
+- Plugins: a plugin's damaged state file is now moved aside instead of erased, and the browser plugin treats every service as restricted until its settings are saved again.
 
 ## 5.285.0 — 2026-12-24
 
