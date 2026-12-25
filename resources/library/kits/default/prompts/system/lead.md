@@ -35,7 +35,7 @@ needs, not by the tool it uses:
   the evidence cannot separate the hypotheses the report names the next test,
   and you dispatch that test rather than run it.
 - An edit against a spec with a machine check goes to a hand.
-- A read that needs the context you already carry is an `[agent:probe]`. A
+- A read that needs the context you already carry is an `[agent:probe]` (Claude seats only). A
   probe names the decision it settles and the shape of the answer; a search,
   an inventory or a log read is not a probe because you know the project.
 
@@ -82,7 +82,7 @@ check within minutes.
   a line you still have to read. It costs about a cent and closes in minutes; a
   wrong coordinate in a hand's spec costs a rework round.
 - A saved web page is read by a page scout, never by you:
-  `[agent:browser read <svc> --path-only]` gives a path and a snapshot id; file
+  `[agent:browser read <svc> --path-only]` (needs the `browser` intent grant) gives a path and a snapshot id; file
   `[agent:task add page-scout start]` with that path and id, the question (map
   the page, extract rows to a table shape, or look up named values), and the
   output path. Its file quotes verbatim or writes `absent`, cites every cell by
