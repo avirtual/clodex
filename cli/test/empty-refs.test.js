@@ -229,3 +229,9 @@ test('a non-empty --kube-context passes the blank check and reaches the helm ver
   assert.strictEqual(r.code, EXIT.OK, r.stderr);
   assert.strictEqual(r.stderr, '');
 });
+
+test('an empty --box-args-label is still accepted: patch goes on to dial the context', async () => {
+  const r = await cli(['patch', 'testjobs', '--box-args-label', ''], { current: 'h' });
+  assert.ok(r.calls.some((c) => c.startsWith('kubectl ') && c.includes('svc/h')), r.stderr);
+  assert.ok(!r.stderr.includes('is empty'), r.stderr);
+});
