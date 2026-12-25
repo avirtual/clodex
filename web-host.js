@@ -395,7 +395,9 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   function serveExports(req, res, rel) {
     let decoded;
     try { decoded = decodeURIComponent(rel); } catch { res.writeHead(400).end('bad path'); return; }
-    const file = path.join(exportsDir, sanitizeBasename(decoded));
+    const base = sanitizeBasename(decoded);
+    if (decoded.includes('\0') || base === '.' || base === '..') { res.writeHead(400).end('bad path'); return; }
+    const file = path.join(exportsDir, base);
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404).end('not found'); return; }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': contentDisposition(path.basename(file)) });
@@ -420,7 +422,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     });
   }
 
-  const server = http.createServer((req, res) => {
+  function handleRequest(req, res) {
     let pathname = '/';
     try { pathname = new URL(req.url, 'http://localhost').pathname; } catch { /* keep default */ }
     // Unauthenticated liveness probe — exempt from the token gate so a compose
@@ -435,13 +437,28 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     if (!checkToken(tokenFromReq(req))) { res.writeHead(401).end('unauthorized'); return; }
     if (pathname.startsWith('/exports/')) return serveExports(req, res, pathname.slice('/exports/'.length));
     return serveStatic(req, res, pathname);
+  }
+
+  const server = http.createServer((req, res) => {
+    try { handleRequest(req, res); } catch (err) {
+      log.error('web', `request failed: ${err.message}`);
+      if (res.headersSent) res.destroy();
+      else res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('internal error');
+    }
   });
 
   // Manual upgrade so the token gate runs before the WS handshake completes.
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
-    if (refusing || foreignOrigin(req) || !checkToken(tokenFromReq(req))) { socket.destroy(); return; }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+    let upgraded = false;
+    try {
+      if (refusing || foreignOrigin(req) || !checkToken(tokenFromReq(req))) { socket.destroy(); return; }
+      wss.handleUpgrade(req, socket, head, (ws) => { upgraded = true; wss.emit('connection', ws, req); });
+    } catch (err) {
+      log.error('web', `upgrade failed: ${err.message}`);
+      if (upgraded) socket.destroy();
+      else socket.end('HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    }
   });
 
   wss.on('connection', (ws, req) => {
@@ -483,6 +500,11 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     checkForUpdate(true);
     updateTimer = setInterval(() => checkForUpdate(true), UPDATE_CHECK_INTERVAL);
   }
+
+  server.on('error', (err) => {
+    if (server.listening) log.error('web', `web server: ${err.message}`);
+    else log.error('web', `web page did not start on port ${port}: ${err.message}; the node runs on without it`);
+  });
 
   const listenArgs = host ? [port, host] : [port];
   server.listen(...listenArgs, () => log.info('web', `web host listening on ${host || '*'}:${port}${token ? ' (token required)' : refusing ? ' (REFUSING: no token on a non-loopback bind)' : !isLoopbackHost(host) ? ' (INSECURE: no token on a non-loopback bind)' : ' (localhost-trust)'}`));

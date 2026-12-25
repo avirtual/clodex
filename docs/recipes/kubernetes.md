@@ -45,7 +45,13 @@ env — makes the opt-out explicit on any node.)
 ## 2. Manifest
 
 `clodex-node.yaml` — a StatefulSet so `/data` (sessions, transcripts)
-survives restarts:
+survives restarts.
+
+This hand-written manifest passes both tokens as plain pod variables, which a
+`kubectl exec` shell receives. The chart (`cli/deploy/helm/clodex`) mounts them
+as 0600 files and passes `CLODEX_REMOTE_TOKEN_FILE` /
+`CLAUDE_CODE_OAUTH_TOKEN_FILE` instead: prefer it, or copy its init container
+and `_FILE` variables from `templates/statefulset.yaml`.
 
 ```yaml
 apiVersion: apps/v1

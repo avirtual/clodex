@@ -57,6 +57,11 @@ strips the rest and names each one; holding a grant implies being able to grant 
 Ticket and review seats the lead dispatches get the same clamp at spawn, so a revoked grant or a hand-edited
 template file never reaches them; flags that only narrow a seat (`--disallowedTools`, `--permission-mode plan|default|dontAsk`, the seat's read-only cap) are always kept, a posture flag also when the lead holds the bypass flag, and the dispatch ack
 names every drop. A `role-set lead` onto a template granting more than the lead's seat holds is refused.
+`protectCredentials` and `disabledTools` are never removed or shortened by a seat's save: where the
+template of that stem (the team's copy, else the library one it shadows) carries one, a save that
+does not name it keeps it and the reply says so, and a save naming a value that is not a list or
+drops an entry is refused. Adding entries is accepted. Only the operator loosens them, in the app or
+by editing the file. A `model:` or `effort:` derive follows the same rule.
 Any other saver's `template-save` strips them all and keeps the stored values; a `model:` or
 `effort:` derive copies the base template's exec grants and flags but not its
 `mcpServers`. Reviewer seats load no `mcpServers`. An `[agent:spawn]` child gets
@@ -76,8 +81,10 @@ through whole only when the spawner holds the `team-create` intent (which is how
 `[agent:team create]` spawns its lead); from any other seat they are intersected
 with the spawner's own, and the reply warns when `clodex-team` is lost. A team created before that stem was recorded on the
 role has no `lead.template` line and reaches `clodex-team-lead` by default. Want
-another shape: set `lead.template` in the app's team editor, or pass an explicit
-`template:` on the spawn, which always wins.
+another shape: pass an explicit `template:` on the spawn, which always wins, edit
+the template the lead row names (its **Open** button in the app's team editor;
+the row itself is read-only there), or set `roles.lead.template` in `team.json`
+by hand.
 
 A seat's team and role are a row in the team's `roster.json`. The loop writes the
 row for every seat it mints, `team create` and `set-lead` write the lead's, and a
@@ -166,9 +173,16 @@ copies. Create and role-add copy the role's stock template to
 `templates/<role>.json` in the team dir and point the role at it, so a team edits
 its own file; the library copy is what the NEXT team starts from. The role's
 stock system prompt is copied the same way, to `prompts/system/<role>.md`. Both
-copies are the team's fork and stop receiving upstream fixes; a team that wants
-the library's current version deletes its copy — from the Prompts drawer's Team
-group for a prompt — so the role's stem falls back to the library. The Library
+copies are the team's fork and stop receiving upstream fixes. A team that wants
+the library's current version first repoints the role at a stem the library
+holds, then deletes its copy (from the Prompts drawer's Team group for a
+prompt). Without the repoint the role still names its own stem (`hand`), which
+the library does not have, and its seats boot without the role prompt. The stock
+stems are `clodex-team-<role>`: for the hand, `[agent:team role-set hand
+prompt:clodex-team-hand template:clodex-team-hand]` or the role's editor. The
+`lead` and `reviewer` rows take neither there (bar the reviewer's template), so
+edit `team.json`. On a `default`-kit team those stems are the `clodex` profile,
+since kit folders are not searched at boot. The Library
 menu lists both kinds under a **Team &lt;name&gt;** heading too, below the library
 rows and above the plugin ones, and a row there opens the team's copy in the
 editor rather than the library file it was forked from.
@@ -194,8 +208,9 @@ and the role keeps naming the stem. What fills the rest of the directory is
 A kit is a team directory in miniature, under `~/.clodex/library/kits/<kit>/`:
 `kit.json` (a description and a `roles` map shaped exactly like `team.json`'s),
 plus `templates/`, `prompts/system/` and optionally `exec/`.
-Two ship. `default` builds the team on your own Claude Code — plugins and
-builtin agents left as you have them, but every skill off and the hand's 35
+Two ship. `default` builds the team on your own Claude Code — the hand
+keeps your plugins and builtin agents, the lead and scouts load no Clodex plugins
+and deny a few builtin agents, with every skill off and the hand's 35
 tools (plan mode among them) off. `clodex` is the aggressive ticket-loop profile
 the stock templates used to impose on every team: 35 tools off, every skill off,
 no plan mode. Both kits seed a fourth role, `scout`, a one-shot Haiku 5.5 lookup
@@ -314,7 +329,9 @@ in `~/.clodex/teams/<team>/exec/<name>.json` or `~/.clodex/library/exec/<name>.j
 is still the capability: a def under either directory only shapes what an
 already-granted name does.
 
-Clodex ships three definitions and seeds them on first run:
+Clodex ships seven definitions and seeds them on first run; the three a team
+uses most (the others are `clodex-ctl-read`, `clodex-ctl-seats`,
+`clodex-ctl-admin` and `clodex-records`):
 
 | Command | Portable? |
 |---|---|
@@ -430,7 +447,7 @@ schema vocabulary.
 
 `timeoutMs` above is a placeholder, not a recommendation. A command that runs a
 whole test suite needs far more than two minutes — the shipped
-`clodex-run-tests` sits at thirty-six — and the failure it prevents is not the one it
+`clodex-run-tests` sits at 111 minutes — and the failure it prevents is not the one it
 looks like: the wrapper is killed at the ceiling while the work carries on, so a
 run that SUCCEEDED loses its report and keeps holding whatever lock it took.
 
@@ -506,6 +523,13 @@ The runner contract `_runTicketSuite` holds a runner to:
 - optional failure lines name the failing tests: `✖ <test name> (<n>ms)`, `not ok <n> - <test name>`, `FAIL <test name>`, `FAILED: <test name>` or `✗ <test name>`.
 - optional `SLOW: <n>ms <test name>` lines name tests over the time budget.
 - stderr is ignored for the summary.
+- the runner takes the suite lock itself; Clodex takes none. It is handed
+  `CLODEX_TEST_LOCK_DIR` (the team root's `.test-digest.lock`, also when it
+  measures a worktree). On a run with no file arguments, or with
+  `CLODEX_TEST_LOCK=1`, create that directory with a plain `mkdir` (it fails
+  while another run holds it), write your pid to `pid` inside it so a dead holder
+  can be recognised, wait up to `CLODEX_TEST_LOCK_WAIT_MS` if it is held, and
+  remove it on exit.
 
 If that file is not there, `_runTicketSuite` reports "could not run" — and
 could-not-run is treated as **an escalation, never a rejection**. The hand is
@@ -529,9 +553,10 @@ lap for a judgement call. Nothing rejects work for the absence of tests.
 > `verify` into a manifest yet; nothing reads it. Until it lands, the runner
 > path above is the whole story.
 
-**The suite runs under a box-wide lock, and that is deliberate.** Two suite runs
-on one machine can rewrite files under each other, so `scripts/test-digest.sh`
-locks at the team ROOT even when it is measuring a worktree. The consequence is
+**The suite runs under a lock at the team root, and that is deliberate.** Two
+suite runs in one project can rewrite files under each other, so the runner is
+expected to lock at the team ROOT even when it is measuring a worktree (the
+runner contract above; this repo's `scripts/run-tests.js` does). The consequence is
 worth stating plainly, because it looks like a bug the first time it bites: a
 hand verifying its own branch holds the lock for the whole run, so an unrelated
 ticket's merge can arrive to find the tree busy.
@@ -989,6 +1014,7 @@ On the merged arm, what goes depends on the seat and the tree:
 |---|---|---|---|
 | loop-minted seat, tree clean (or no tree recorded) | retired, record dropped (kept only if the seat had already exited and the removal then failed) | removed | deleted only if still at the commit judged merged — refused if that removal failed or the branch moved |
 | loop-minted seat, tree dirty after the seat exited | stopped, record kept as archived | kept | kept |
+| loop-minted seat, checked-out commit on no local branch and not in the merged commit | stopped, record kept as archived | kept | kept |
 | loop-minted seat, tree unreadable after the seat exited | stopped, record kept as archived | kept | delete attempted — usually refused |
 | standing assignee, or no record — tree never inspected | untouched | kept | delete attempted — usually refused |
 | loop-minted seat holding another open ticket | untouched | kept | kept |
@@ -1293,9 +1319,9 @@ at once on a running box. Each reply is the entry's row, e.g.
 verbatim. `list` prints every row, and `[agent:team sandbox status]` adds the
 same rows (or `ports: none`) after its status line. The intent is loopback-only:
 `allInterfaces` is panel-only, and the intent can neither set it nor change or
-remove an entry that carries it. The intent is desktop-only for now: like
-`sandbox up` it is refused inside the box, so a lead seated there dms a desktop
-seat or asks the operator, who uses the panel. Label words may not contain `:`, which the parser reads as a key.
+remove an entry that carries it. Unlike `sandbox up`, which is refused
+inside the box, `sandbox port` from a lead seated there is relayed to the desktop
+Clodex that owns the box (see above). Label words may not contain `:`, which the parser reads as a key.
 
 ### Box definition
 
@@ -1304,8 +1330,8 @@ lead-owned like the rest of the team dir, so no hand's branch changes it. The bo
 is a plain container the tests run in; it does not contain Clodex, so any image
 will do, and stages feed each other through `COPY --from=`. A file may still
 build on the Clodex base with `ARG CLODEX_BASE` and `FROM ${CLODEX_BASE}`, as
-`init` generates. The check is a form check (a lint) and nothing builds the file
-yet: it refuses a file with no `FROM`, `# syntax=` and `# escape=`, `COPY`/`ADD`
+`init` generates. The check is a form check (a lint) and builds nothing (a suite
+runner with box builds on does that): it refuses a file with no `FROM`, `# syntax=` and `# escape=`, `COPY`/`ADD`
 without `--from=` (there is no build context: the definition is one file),
 secret and ssh mounts, secret-looking lines (in `RUN` heredocs too), and a file
 over the cap. A box definition is at most 64 KiB and 1000 lines, on both the team
@@ -1750,8 +1776,8 @@ agree/disagree counts render from team.json at once, and reachability reads
 "checking" until `team:runnerReach` (the verb's reach probe) answers; an
 answer for an older refresh, a later set or a closed popover is dropped. It
 sets through `_handleTeamRunner`, so its refusals and warnings are the verb's
-text; `hands` and `gate` are disabled until a peer is set, `gate:on` is not
-offered, and `setup`/`env` are shown as set in team.json, not edited.
+text; `hands` and `gate` are disabled until a peer is set, `gate` offers `off`,
+`shadow` and `on`, and `setup`/`env` are shown as set in team.json, not edited.
 
 `[agent:team runner gate:off|shadow|on]` (lead only, a peer must be set) sets the
 gate mode; `gate:on` is refused while the team has no box definition
@@ -2051,9 +2077,10 @@ A remote-worked ticket runs the same verify, cold review, suite and merge on the
    using `${TEAM_ROOT}` so they travel.
 5. Start the lead seat and open a ticket. `[agent:spawn name:<name>-lead
    cwd:<root>]` with no `template:` boots it on the lead role's template, stock
-   `clodex-team-lead` (`claude-opus-5-6[1m]`, every skill off, the team,
-   monitor and run-tests execs granted, `spawn` on, privileged intents off); set
-   `lead.template` in the team editor or pass `template:` for another shape.
+   `clodex-team-lead` or the default kit's `lead` (`claude-opus-5-6[1m]`, every skill off, the team,
+   monitor and run-tests execs granted, `spawn` on, privileged intents off); pass
+   `template:`, edit that template (the lead row's **Open** button in the team
+   editor) or set `roles.lead.template` in `team.json` by hand for another shape.
 
 Steps 1 and 5 are the team. Steps 2–4 are the content — yours to decide, though
 a lead granted the intents below can write step 2 for you.
@@ -2061,19 +2088,21 @@ a lead granted the intents below can write step 2 for you.
 An agent can do step 1 instead of you, if you granted it the privileged
 `team-create` intent (Settings ▸ the seat's intent checklist — off by default):
 `[agent:team create <name> root:<abs-path> [lead:<seat>]]` writes the same
-manifest `Create Team…` does. The root must already exist and belong to no other
-team; the lead defaults to `<name>-lead` and names a seat that does not exist yet.
+manifest `Create Team…` does. The root must belong to no other team; its parent
+folder must exist, and a missing last folder is created and made a git repo, so
+check the spelling; the lead defaults to `<name>-lead` and names a seat that does not exist yet.
 The manifest it writes is not an empty one: `lead`, `hand`, `scout`,
 `page-scout` and `reviewer` are already in it, the hand per-ticket (`dispatch: worktree`). Give the intent a body — the kickstart brief,
 closed by `[agent:end]` — and the brief is
 saved as `prompts/append/team-project.md`, the stem the stock lead and hand
 templates compose at boot: step 2 is then already done,
 and a brief that cannot be saved leaves no team behind. With a brief the create
-also spawns the lead itself, in the root, on `clodex-team-lead`, needing no
+also spawns the lead itself, in the root, on the lead role's template (`lead` in
+the default kit, `clodex-team-lead` in the clodex kit), needing no
 `spawn` grant of its own, and tells it on its first turn whether the root is new
 or one it is taking over; a lead name already in use is refused before anything is
 written, and a spawn that fails leaves the team on disk with the retry command in
-the reply. If `clodex-team-lead` is not installed the seat still boots, but bare —
+the reply. If that template is not installed the seat still boots, but bare —
 the brief composes only through that template — and the reply says it was NOT
 briefed rather than claiming otherwise. `mode:interview` on a create with a brief
 says those words came from the operator rather than from a finished spec: the
@@ -2164,10 +2193,10 @@ no key. The default never travels as a flag, since clodent before 0.8.1 exits
 on an unknown option but ignores an unknown settings key.
 
 `lead` and `reviewer` are operator-owned topology: every role verb refuses them
-except an `account:`-only `role-set`, so a team you meant to run solo still
+except a `role-set` carrying only `account:` (or, for the reviewer, `effort:`
+and `account:`), so a team you meant to run solo still
 carries a reviewer definition — harmless, and the roster renders it as not
-addressable until a seat exists. The account is the one carve-out because the
-reviewer's seats are the ephemeral ones the field exists for: a patch that names
+addressable until a seat exists. Those are the only carve-outs: a patch naming
 any other key still bounces, and so does an `account:` that rides in beside a
 brief. `cwd:` names a
 directory that must already exist under the root; Clodex never creates it.

@@ -441,14 +441,17 @@ class PeerConnection {
     this._emit('peer-state', this.id, this.status());
   }
 
-// Both the hello-tick path and the SSE doorbell can fire for the same mail:
-// the whole-dir rename-claim is atomic, so the loser emits nothing.
   _claimAndEmit() {
+    if (this._dmClaiming) { this._dmClaimAgain = true; return; }
+    this._dmClaiming = true;
     this.claimDms((resp) => {
+      this._dmClaiming = false;
+      const again = this._dmClaimAgain;
+      this._dmClaimAgain = false;
       if (!resp || !resp.ok) return this._reportClaimFailure(resp && resp.error);
-      if (Array.isArray(resp.messages) && resp.messages.length) {
-        this._emit('peer-dms', this.id, resp.messages);
-      }
+      const got = Array.isArray(resp.messages) && resp.messages.length > 0;
+      if (got) this._emit('peer-dms', this.id, resp.messages);
+      if (!this._stopped && (again || (got && resp.more === true))) this._claimAndEmit();
     });
   }
 

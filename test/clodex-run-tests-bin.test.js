@@ -207,6 +207,40 @@ test('a red run: the failing NAMES ride the digest and the exit code survives', 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }));
 
+test('the digest carries the runner\'s skip count on a green and on a red run, and nothing when no test skipped', ahead(async () => {
+  const root = mkRoot();
+  try {
+    writeStub(root, {
+      body: [
+        "console.log('SKIPPED: 2');",
+        "console.log('SKIP: test/a.test.js needs docker — docker is not installed');",
+        "console.log('SKIP: test/b.test.js mac only — not darwin');",
+        "console.log('TOTALS: 3 pass, 0 fail, 5 tests');",
+      ].join('\n'),
+      exit: 0,
+    });
+    const green = await run(root, '{}');
+    assertDigest(green.digest, `[${path.basename(root)}] 3/5 green (${WALL}), 2 skipped`);
+    assert.strictEqual(green.code, 0);
+    writeStub(root, {
+      body: [
+        "console.log('SKIPPED: 1');",
+        "console.log('SKIP: test/a.test.js needs docker — docker is not installed');",
+        "console.log('UNLISTED SKIP: test/a.test.js needs docker');",
+        "console.log('✖ test/a.test.js needs docker (0ms)');",
+        "console.log('TOTALS: 3 pass, 1 fail, 5 tests');",
+      ].join('\n'),
+      exit: 1,
+    });
+    const red = await run(root, '{}');
+    assertDigest(red.digest, `[${path.basename(root)}] 3/5 green, 1 failing (${WALL}), 1 skipped (${KEEP_SHOW}): test/a.test.js needs docker`);
+    assert.strictEqual(red.code, 1);
+    writeStub(root, { body: "console.log('SKIPPED: 0');\nconsole.log('TOTALS: 3 pass, 0 fail, 3 tests');", exit: 0 });
+    const none = await run(root, '{}');
+    assertDigest(none.digest, `[${path.basename(root)}] 3/3 green (${WALL})`, 'zero skips add nothing to the line');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}));
+
 const SLOW_GATE_BODY = [
   "console.log('SLOW: 7400ms alpha waits on a real timer');",
   "console.log('SLOW: inject the clock or constant through a seam, or list the test in "

@@ -1601,12 +1601,15 @@ function createSuiteRunner({
       ? { definitionHash: want.definitionHash, rev: want.rev } : null;
     const boxAnswer = named ? await namedBoxState(named, origin) : await boxState(null);
     const slotsHeld = onDrained ? 'draining' : fenced ? 'fenced' : maintenance ? 'maintenance' : aloneActive() ? 'alone' : null;
+    const visible = visibleTo(origin);
+    const shown = (job) => (visible(job) ? job.id : null);
+    const running = active.size ? [...active.keys()].map((id) => jobs.get(id)).find(visible) : null;
     return {
       ok: true, bootId, env, isolation: isoState, box: boxAnswer,
       shares: held.map(({ name, version }) => ({ name, version })),
       limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax },
       jobEnv: [...MERGE_ENV_KEYS],
-      queue: { running: active.size ? active.keys().next().value : null, queued: queue().map((j) => j.id) },
+      queue: { running: running ? running.id : null, queued: queue().map(shown) },
       slots: { total: slotTotal, inUse: slotsHeld ? slotTotal : active.size, ...(slotsHeld && active.size < slotTotal ? { held: slotsHeld } : {}) },
       pending: [...jobs.values()].filter((j) => j.state === 'awaiting-pack' || (j.state === 'build' && !active.has(j.id))).length,
       exclusive: exclusiveMode,
@@ -1794,29 +1797,40 @@ function createSuiteRunner({
     }
   }
 
-  async function poll(ids, { wait = 0 } = {}) {
+  function visibleTo(origin) {
+    const known = typeof origin === 'string' && origin ? origin.slice(0, 64) : null;
+    return (job) => !!job && (known == null || job.origin === known);
+  }
+
+  function ownJob(id, origin) {
+    const job = jobs.get(id);
+    return visibleTo(origin)(job) ? job : undefined;
+  }
+
+  async function poll(ids, { wait = 0 } = {}, { origin = null } = {}) {
     const list = [...new Set((ids || []).map(String))].filter((id) => ID_RE.test(id));
-    touch(list);
-    const before = list.map((id) => (jobs.get(id) || {}).state).join(',');
-    const settled = list.some((id) => !jobs.has(id) || jobs.get(id).state === 'done');
+    const mine = list.filter((id) => ownJob(id, origin));
+    touch(mine);
+    const before = mine.map((id) => jobs.get(id).state).join(',');
+    const settled = list.some((id) => !ownJob(id, origin) || jobs.get(id).state === 'done');
     if (wait > 0 && list.length && !settled) {
       await new Promise((resolve) => {
         const w = { ids: new Set(list) };
         const timer = timers.setTimeout(() => w.wake(), Math.min(wait, lim.waitMax));
         w.wake = () => { timers.clearTimeout(timer); waiters.delete(w); resolve(); };
         waiters.add(w);
-        if (list.map((id) => (jobs.get(id) || {}).state).join(',') !== before) w.wake();
+        if (mine.map((id) => (jobs.get(id) || {}).state).join(',') !== before) w.wake();
       });
-      touch(list);
+      touch(mine);
     }
     return {
       ok: true, bootId,
-      jobs: list.map((id) => (jobs.has(id) ? view(jobs.get(id)) : { id, state: 'gone' })),
+      jobs: list.map((id) => (ownJob(id, origin) ? view(jobs.get(id)) : { id, state: 'gone' })),
     };
   }
 
-  async function output(id, { stream = 'stdout', offset = 0, length = lim.peekMax } = {}) {
-    const job = jobs.get(id);
+  async function output(id, { stream = 'stdout', offset = 0, length = lim.peekMax } = {}, { origin = null } = {}) {
+    const job = ownJob(id, origin);
     if (!job) return fail(404, 'no such job');
     if (stream !== 'stdout' && stream !== 'stderr') return fail(400, 'bad stream');
     const s = readSlice(id, stream, offset, length, false);
@@ -1824,8 +1838,8 @@ function createSuiteRunner({
     return { ok: true, total: s.total, offset: s.offset, text: s.text };
   }
 
-  async function shot(id, { i, offset = 0, length = SHOT_CHUNK_MAX } = {}) {
-    const job = jobs.get(id);
+  async function shot(id, { i, offset = 0, length = SHOT_CHUNK_MAX } = {}, { origin = null } = {}) {
+    const job = ownJob(id, origin);
     if (!job) return fail(404, 'no such job');
     if (job.shots !== true) return fail(400, 'job asked for no shots');
     if (job.state !== 'done' || !job.shotSet) return fail(409, `job is ${job.state}`, { state: job.state });
@@ -1884,8 +1898,8 @@ function createSuiteRunner({
     }
   }
 
-  async function cancel(id) {
-    await stop(String(id), 'cancelled');
+  async function cancel(id, { origin = null } = {}) {
+    if (ownJob(String(id), origin)) await stop(String(id), 'cancelled');
     return { ok: true };
   }
 
