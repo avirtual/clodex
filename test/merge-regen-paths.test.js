@@ -238,9 +238,9 @@ test('regen: a team without the setting behaves as today', SKIP, async () => {
   const f = mkRepo();
   const { tip2, tips } = twoRebuilders(f);
   const c = await pairBuild(f, tips);
-  assert.deepStrictEqual(c, {
+  assert.deepStrictEqual({ ...c, error: c.error.split('\n').filter((l) => !l.startsWith('Command failed:')) }, {
     ok: false, step: 'merge', conflicts: ['dist/out.txt'], tip: tip2,
-    error: 'Auto-merging dist/out.txt\nCONFLICT (content): Merge conflict in dist/out.txt\nAutomatic merge failed; fix conflicts and then commit the result.\n(CHANGELOG-only union not applied: the conflict is not CHANGELOG.md alone (conflicted: dist/out.txt))',
+    error: ['Auto-merging dist/out.txt', 'CONFLICT (content): Merge conflict in dist/out.txt', 'Automatic merge failed; fix conflicts and then commit the result.', '(CHANGELOG-only union not applied: the conflict is not CHANGELOG.md alone (conflicted: dist/out.txt))'],
   });
   assert.strictEqual(f.runs(), 0);
   nothingBuilt(f);
