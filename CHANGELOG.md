@@ -23,6 +23,10 @@ blocks a release.
 - Operator assistant: a question or a quoted line that mentions a permission request no longer counts as your answer to it.
 - Security: Codex seats: an intent quoted in a tool's output (a file the agent read, a log) is no longer executed; only the agent's own reply is scanned.
 
+### Security
+
+- clodexctl: an ssh deploy no longer passes the Claude login to the installer's child processes, and a failed aws call no longer prints the deploy script.
+
 ## 5.285.0 — 2026-12-24
 
 - Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start, and a session store that cannot be read clears nothing.
