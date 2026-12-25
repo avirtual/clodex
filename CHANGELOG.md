@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
 - Tickets: the warning that a reply spoke of a ticket while nothing was filed no longer appears after `[agent:task start]` or `[agent:task assign]`.
 - Requests: `[agent:shout resolve]` on a plain note is refused with a sentence that says a plain note is never open.
