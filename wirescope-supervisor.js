@@ -475,7 +475,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
 
     // Spawn uvicorn from the resolved source with the venv's python.
     // DETACHED + stderr-to-logfile + pidfile: the managed instance deliberately
-    // OUTLIVES the GUI, so the warmth ledger and prefix caches keep continuity
+    // OUTLIVES the GUI, so the warmth ledger keeps continuity
     // across app restarts; the next launch re-recognizes it via the pidfile and
     // the Traffic optimization toggle can still stop it. Nothing may tie its
     // stdio to the Electron process — parent exit would break the pipe under it.
