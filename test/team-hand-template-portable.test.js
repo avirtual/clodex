@@ -282,7 +282,7 @@ function joinFixture({ existingHand }) {
     // manager.create, which is where the spawn is counted.
     workspaceOfSender: () => 'default',
     nameConflict: () => null,
-    persistence: { get: () => null, setStripLevel() {}, setAutoCompact() {} },
+    persistence: { list: () => [], get: () => null, setStripLevel() {}, setAutoCompact() {} },
     agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [], getStrip: () => 0 },
     manager: {
       sessions: new Map(),

@@ -41,6 +41,24 @@ seat that already carries one of those names still restores (`create`
 lets a persisted record through), renames away, and is served by the
 per-session peer routes; `.claims` stays refused everywhere.
 
+**Names that differ only in case.** A seat's folders are keyed by its name,
+and macOS and Windows volumes fold case, so `Alice` beside `alice` shares one
+`sessions/<seat>/` and deleting either erases the other's memory and messages.
+`nameConflict` (session-manager.js) is the one check: given the live names and
+the saved records it returns the holder of a name — an exact match first, else
+one that differs only in case — in that holder's own spelling, and
+`caseConflictError` is the one refusal sentence. Every path that mints a NEW
+name runs it: `create` on every call with `mint` true (the ticket loop's seat
+and reviewer mints, `[agent:spawn]`, deploy-fix, the peer front door — see
+`test/create-mint-census.test.js`), `spawnFromParams`, `[agent:spawn]`
+(`_validateSeatName`) and `rename` (to). The loop mints write a stub record
+under the new name before `create`, so the check drops the name's own record
+and is keyed on `mint`, not on the record's absence; with `mint` false `create`
+runs it only for a name not yet in persistence, so a restore, unarchive, restart
+or move is never refused, and two records that already differ only in case both
+restore (`test/session-manager.test.js`). A case-only rename of a seat's own
+name is refused like a same-name rename.
+
 `create()` builds argv per type:
 
 - **claude** — `mergeClaudeSystemPrompt` (argv-merge.js) merges the append
@@ -451,6 +469,24 @@ with `/` or `~/`; anything else is dropped.
   The Read/Edit deny rules stay.
 - **Opting a path out.** The operator removes a path from the template's list,
   e.g. `~/.aws` for a hand that runs terraform.
+- **Exec children.** The app starts exec children outside this sandbox. An exec
+  def with `runsSeatCode: true` (the stock `clodex-monitor` and
+  `clodex-run-tests`) gets the seat's file rules handed down for the code the
+  seat supplies — the monitor `command`, the measured tree's test runner and
+  `scripts/clodex-run-tests.js` — as a `sandbox-exec` profile built from the
+  same `buildCredentialSandbox` result (`exec-seat-wrap.js`, env
+  `CLODEX_SEAT_WRAP`); the same denied variables, `CLODEX_CLIENT_TOKEN` and
+  `CLODEX_AGENT_CRED` are unset for that code. Only the file and env rules are
+  handed down — no network or unix-socket limit, so an `SSH_AUTH_SOCK` the
+  watcher fills in reaches a monitor command. The app-owned launcher and
+  watcher stay outside it: they write under `<data>/monitors` and read the
+  watcher's `.cred`, which the seat is denied. Where no `sandbox` block is
+  written (inside a box) or off macOS (Linux, no bubblewrap wrapper is built)
+  the child gets no wrapper, and a `clodex-run-tests` run routed to the team's
+  test runner is unwrapped on the runner. A def without the declaration
+  (deploy and ctl commands need the operator's credentials) runs as before,
+  as does an edited or team copy of a stock def that lacks it. See
+  `docs/exec-tools.md`.
 
 This is Claude-seat credential hardening, not a laptop security boundary.
 Codex and bash seats are outside it. A seat with open network and readable
@@ -587,6 +623,12 @@ empty before its watch opens, and every reader treats an empty file as an absent
 one. A new side-channel file needs its own row in the `ctxWatcher` list; stream
 seats derive the same numbers from the assistant usage of each turn (no ctxwarn
 file).
+
+The window (`windowSize`, argv-merge.js) is the `MODEL_WINDOWS` row for the
+model; a `--model …[1m]` launch argument gives 1M to a model the table lacks,
+and to the listed model that argument names. Otherwise a CLI report other than
+200k is taken as is, and the window is unknown: no percentage, and percentage
+reminders do not fire. A clodent-reported window is trusted as before.
 
 **Codex startup prompts.** A codex PTY seat's output is scanned for Codex's own
 state sequence, OSC 7501 (`scanCodexState`, attention.js, fed from the pty data
@@ -803,7 +845,7 @@ worktree-removal failure is toasted by the renderer, and the kept record's row b
 | Delete (right-click "Delete Session…") | removed (+ worktree; see `destroy()`) | killed (SIGKILL fallback 5s, cleared when the pty exits); worktree removal awaited, failure toasted; keep-warm hold disarmed; `sessions/<name>/` + its legacy links removed (`removeSeat`), `pending/<name>` removed and held injects (a stream seat's queued outbox too) dropped when the seat is deleted, re-parked to `pending/<name>` when it is kept | tab removed; an archived row with ✕ when the record is kept |
 | CLI exits on its own (agent) | entry kept, `exitedAt` stamped (cleared on the next spawn) | dead; not respawned by restore | exited row "exited (code N) — click to resume" (click = resume via `--resume`, with `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1` so a turn cut off mid-flight continues, and a tool that was mid-run when the CLI died has no result and may run again; ✕ = forget) |
 | Natural exit (bash) | removed only on a genuinely natural exit (see above) | dead | tab removed |
-| App quit | kept | all killed (`killAll`, `_shuttingDown`) | windows closed |
+| App quit | kept | all killed (`killAll`, `_shuttingDown`); the process group of every recorded running exec run is SIGKILLed; a run that outlives a crash is ended at the next start when its pid is alive with the recorded start time (`deliverLostExecRuns`) | windows closed |
 | Restore after a host restart | kept | respawned (`--resume`); a stream seat whose CLI exits before init with its own no-session line for that id (clodent `clodent: no session <id>`, claude `No conversation found with session ID: <id>`, `resumeRefusedOnExit`) is respawned once as a fresh conversation (`_respawnAfterRefusedResume`), and a failure of that respawn is a failed row (retry / forget), the record kept; its clodex-monitor watches whose watcher died are reported once to the seat as a `reboot` DM and dropped from the registry (`deliverLostMonitors`), nothing re-run | tab rebuilt |
 | Restore failure | kept, returned `{failed:true}` | never spawned | failed ghost tab (retry / forget) |
 | Restore (archived) | kept | never spawned | dimmed archived row (click = resume) |
@@ -1222,6 +1264,9 @@ persistence.
 - A restart (`restartSession`, `applySessionArgs`, `_coldRespawn`) stops the process with
   `kill(name, { respawn: true })`: the record stays and the team hears no
   `retired`, so a quit while the old process exits cannot lose the seat.
+- Stopping a headless seat (`_stopStream`, and `killAll` on quit) reaps the
+  CLI's descendants from a process snapshot before the stream is killed, as the
+  terminal path does, so a command in another process group ends too.
 - `session:forget` refuses a running seat (`{ ok: false, error: 'running' }`):
   the ✕ on a stale row never drops a live seat's record or seat files.
 - A restart that throws re-upserts the entry — a session must never vanish

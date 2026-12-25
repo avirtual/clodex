@@ -148,7 +148,7 @@ const { withSeatLogin } = require('./node-secrets');
 const { redactUrl, shownLabel } = require('./url-credentials');
 const { seatBinsFor, materializeSeatBins, seatBinEnv } = require('./bin-materialize');
 const voiceEngineSpec = require('./voice-engine');
-const { effectiveWindowSize, ctxWindowSource } = require('./argv-merge');
+const { launchModelId, windowSize, ctxWindowSource } = require('./argv-merge');
 const { contextStatusOf } = require('./ctx-reminder');
 const { CTRLU_SETTLE_MS } = require('./inject-queue');
 const { agentDir: pendingAgentDir, claimsDir: pendingClaimsDir, isReservedSeatName, isCliConfigSeatName, reservedSeatError, claimTag, rehomeOrphans, parkBacklog, CLAIM_TAG_RE, LEGACY_CLAIM_RE, hideParked, revealParked, heldNames, heldDir: pendingHeldDir } = require('./pending-store');
@@ -334,7 +334,9 @@ const { classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CO
 const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require('./permission-holds');
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
-const { removeSeatTmp } = require('./credential-sandbox');
+const { removeSeatTmp, buildCredentialSandbox } = require('./credential-sandbox');
+const { seatWrapFor } = require('./exec-seat-wrap');
+const { runningInSandboxBox } = require('./sandbox');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
 const { performance } = require('perf_hooks');
 const { watchSeatFiles } = require('./seat-file-watch');
@@ -657,10 +659,24 @@ function clodentVersionOk(stdout) {
   return clodentVersionAtLeast(stdout, ...CLODENT_MIN_VERSION);
 }
 
-function nameConflict({ liveHas, persistedHas }) {
-  if (liveHas) return 'live';
-  if (persistedHas) return 'persisted';
-  return null;
+function nameConflict(name, { live = [], saved = [] } = {}) {
+  const key = String(name).toLowerCase();
+  let folded = null;
+  for (const n of live) {
+    if (n === name) return { kind: 'live', name: n };
+    if (!folded && String(n).toLowerCase() === key) folded = { kind: 'live', name: n };
+  }
+  for (const r of saved) {
+    const n = r && r.name;
+    if (n == null) continue;
+    if (n === name) return { kind: 'persisted', name: n };
+    if (!folded && String(n).toLowerCase() === key) folded = { kind: 'persisted', name: n };
+  }
+  return folded;
+}
+
+function caseConflictError(name, existing) {
+  return `"${name}" differs from the existing seat "${existing}" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name`;
 }
 
 // Not 1: a turn carrying three denied dms would keep an arbitrary one and destroy the rest.
@@ -1006,6 +1022,11 @@ function createSessionManager(deps) {
   const loadStreamCodec = deps.loadStreamCodec || ((id) => require(`./${id}`));
   const streamProc = deps.streamProc || {
     kill: streamSeatLib.groupKill,
+    isAlive: streamSeatLib.isAlive,
+    startTimeOf: streamSeatLib.kernelStartTime,
+  };
+  const execProc = deps.execProc || {
+    kill: (pid, sig) => (Number.isInteger(pid) && pid > 1 ? streamSeatLib.groupKill(pid, sig) : false),
     isAlive: streamSeatLib.isAlive,
     startTimeOf: streamSeatLib.kernelStartTime,
   };
@@ -1831,6 +1852,10 @@ function createSessionManager(deps) {
       if (this.sessions.has(name) || this._creating.has(name)) {
         throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
       }
+      if (mint || !getPersistence().get(name)) {
+        const taken = this._nameConflict(name);
+        if (taken) throw new Error(caseConflictError(name, taken.name));
+      }
       if (isReservedSeatName(name) && !(isCliConfigSeatName(name) && getPersistence().get(name))) throw new Error(reservedSeatError(name));
       if (isReservedSenderName(name) && !getPersistence().get(name)) throw new Error(reservedSenderError(name));
       this._creating.add(name);
@@ -1841,6 +1866,10 @@ function createSessionManager(deps) {
         spawnEnded();
         this._creating.delete(name);
       }
+    }
+
+    _nameConflict(name) {
+      return nameConflict(name, { live: [...this.sessions.keys(), ...this._creating], saved: (getPersistence().list() || []).filter((r) => r && r.name !== name) });
     }
 
     _requireClodentVersion() {
@@ -2392,7 +2421,7 @@ function createSessionManager(deps) {
           fs.writeFileSync(instructionsPath, teamBlock ? `${codexBody}\n\n${teamBlock}\n` : codexBody, { mode: 0o600 });
           args.push('-c', `model_instructions_file=${instructionsPath}`);
           if (proxyBase && !args.some(a => a.startsWith('openai_base_url='))) {
-            args.push('-c', `openai_base_url=${proxyBase}/agent/${proxyAgent || name}/openai/v1`);
+            args.push('-c', `openai_base_url=${proxyBase}/agent/${proxyAgent || name}/openai`);
           }
           if (streamIo) {
             args.unshift(...streamSpec.argv({ resumeId, sessionId: null, fork, ...streamCtx }));
@@ -2633,6 +2662,7 @@ function createSessionManager(deps) {
         spawnedAt: Date.now(),
         createdAt,
         agentType, lineBuffer: '', watcher: null,
+        _launchModel: launchModelId(extraArgs),
         sessionId: resumeId || null,
         accountDir: seatConfigDir || accountDir || null,
         forked: !!fork,
@@ -2905,9 +2935,9 @@ function createSessionManager(deps) {
             if (!raw) return;
             const fresh = raw !== lastRaw;
             lastRaw = raw;
-            const trust = { trustReported: agentType === 'clodent' };
+            const trust = { trustReported: agentType === 'clodent', launchModel: session._launchModel };
             const c = parseCtxFile(raw, trust);
-            if (c.pct != null) {
+            if (c.pct != null || c.tok != null) {
               if (fresh) this._noteCtx(session, { ...c, windowSource: ctxWindowSource(raw, trust) });
               const warnPath = pathFor(REGISTRY_DIR, name, 'ctxwarn');
               // Gate on the CTX_THRESHOLD_MIN floor, not the shipped nudge: sanitizeThresholdPair drops rows below it, so this skips the
@@ -3166,6 +3196,31 @@ function createSessionManager(deps) {
       return owner;
     }
 
+    _execSeatWrap(entry, session, seatRec) {
+      if (!entry || entry.runsSeatCode !== true || !seatRec || !Array.isArray(seatRec.protectCredentials)) return null;
+      const applied = seatRec.mcpApplied && Array.isArray(seatRec.mcpApplied.names) ? seatRec.mcpApplied.names : [];
+      const mcpLib = applied.length ? this._mcpLibraryRows() : [];
+      const mcpSecretNames = [...new Set(mcpLib.filter((r) => applied.includes(r.name)).flatMap((r) => secretRefs(r.entry)))]
+        .filter((n) => !MCP_AMBIENT_ENV.has(n));
+      let scopedEnv = {};
+      try {
+        const store = getEnvScopes && getEnvScopes();
+        const all = store ? store.all() : { global: {}, workspaces: {} };
+        scopedEnv = mergeSessionEnv({
+          base: {},
+          global: all.global,
+          workspace: (all.workspaces && all.workspaces[session.workspaceId]) || null,
+          session: seatRec.env && typeof seatRec.env === 'object' ? seatRec.env : null,
+          overrideFile: path.join(getUserDataPath(), 'env-override.env'),
+        });
+      } catch { scopedEnv = {}; }
+      const home = os.homedir();
+      const guard = buildCredentialSandbox({
+        registryDir: REGISTRY_DIR, list: seatRec.protectCredentials, seatSocket: pathFor(REGISTRY_DIR, session.name, 'intentSocket'), home, inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd: session.cwd || null, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, scopedEnv.CLODENT_HOME],
+      });
+      return seatWrapFor({ guard, home });
+    }
+
     _execOwnerGone(owner) {
       if (this._execOwners.get(owner.name) !== owner) return true;
       const live = this.sessions.has(owner.name);
@@ -3182,7 +3237,20 @@ function createSessionManager(deps) {
       const owner = this._execOwners.get(name);
       if (!owner) return;
       this._execOwners.delete(name);
-      if (owner.runs.some((r) => r.state === 'running')) this._writeExecLedger();
+      const running = owner.runs.filter((r) => r.state === 'running');
+      for (const r of running) execProc.kill(r.pid, 'SIGKILL');
+      if (running.length) this._writeExecLedger();
+    }
+
+    _endExecRunsOnQuit() {
+      for (const { run } of this._runningExecRuns()) execProc.kill(run.pid, 'SIGKILL');
+    }
+
+    _reapLostExecRun(r) {
+      const alive = r.pid > 0 && !!execProc.isAlive(r.pid);
+      const decision = streamReap.reapDecision({ record: { startTime: r.startTime }, alive, startTime: alive ? execProc.startTimeOf(r.pid) : null });
+      if (decision === 'kill') execProc.kill(r.pid, 'SIGKILL');
+      return decision;
     }
 
     _moveExecRuns(name, newName) {
@@ -3250,7 +3318,7 @@ function createSessionManager(deps) {
       try {
         const rows = this._loadLostExecRuns().slice();
         for (const { name, run: r } of this._runningExecRuns()) {
-          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt });
+          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt, startTime: Number.isFinite(r.startTime) ? r.startTime : null });
         }
         const file = this._execLedgerPath();
         const tmp = `${file}.${process.pid}.tmp`;
@@ -3267,6 +3335,8 @@ function createSessionManager(deps) {
       const keep = [];
       let delivered = 0;
       for (const r of pending) {
+        const reaped = this._reapLostExecRun(r);
+        if (reaped !== 'dead') log.info('intent', `exec run #${r.seq} (${r.cmd}) of ${r.name}: pid ${r.pid} ${reaped === 'kill' ? 'ended before the lost notice' : 'alive with another start time, left alone'}`);
         const target = this.sessions.get(r.name);
         if (!target || target._dead) {
           let entry = null;
@@ -3664,6 +3734,7 @@ function createSessionManager(deps) {
         timer.unref?.();
         s._controlAcks.set(obj.request_id, (rec) => {
           clearTimeout(timer);
+          if (rec.ok) s._launchModel = model;
           resolve(rec.ok ? { ok: true } : { ok: false, error: rec.error || 'set_model failed', ...(rec.errorCode ? { errorCode: rec.errorCode } : {}) });
         });
         this._streamSend(s, obj);
@@ -3717,8 +3788,8 @@ function createSessionManager(deps) {
       if (typeof rec.tok !== 'number' || rec.tok <= 0) return;
       if (s.ctxInfo && s.ctxInfo.tok === rec.tok) return;
       const model = rec.model || s.streamModel || null;
-      const tableSize = effectiveWindowSize(model, 0);
-      const size = s._streamWindow || tableSize || 200_000;
+      const tableSize = windowSize(model, 0, s._launchModel);
+      const size = s._streamWindow || tableSize;
       const pct = size > 0 ? Math.round((rec.tok / size) * 100) : null;
       const cost = s._costSeen && typeof s._costSeen.usd === 'number' ? s._costSeen.usd : null;
       const windowSource = s._streamWindow ? 'cli' : tableSize ? 'table' : 'default';
@@ -4449,7 +4520,7 @@ function createSessionManager(deps) {
       else s._respawning = true;
       if (!respawn) this._dropExecRuns(name);
       this._bindHold(name);
-      if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
+      if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty.pid;
       s._sigkillTimer = setTimeout(() => { if (s._dead) return; sigkillPid(ptyPid, name, log, killPid); }, 5000);
       await reapPtyDescendants({ ptyPid, name, log, childProcess, killPid });
@@ -4563,7 +4634,7 @@ function createSessionManager(deps) {
       if (cause && via === 'idle') getPersistence().setArchived(name, true, 'idle');
       else getPersistence().setArchived(name, true);
       s._archived = true;
-      if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
+      if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty.pid;
       s._sigkillTimer = setTimeout(() => { if (s._dead) return; sigkillPid(ptyPid, name, log, killPid); }, 5000);
       await reapPtyDescendants({ ptyPid, name, log, childProcess, killPid });
@@ -4828,8 +4899,15 @@ function createSessionManager(deps) {
       return true;
     }
 
+    async _stopStream(s, name) {
+      const stream = s.stream;
+      s._streamStopping = true;
+      if (stream.pid > 0) await reapPtyDescendants({ ptyPid: stream.pid, name, log, childProcess, killPid });
+      stream.kill();
+    }
+
     async _stopForRespawn(s, name) {
-      if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
+      if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty && s.pty.pid;
       if (ptyPid) s._sigkillTimer = setTimeout(() => { if (s._dead) return; sigkillPid(ptyPid, name, log, killPid); }, 5000);
       await reapPtyDescendants({ ptyPid, name, log, childProcess, killPid });
@@ -4873,6 +4951,8 @@ function createSessionManager(deps) {
       }
       if (this.sessions.has(newName)) return { ok: false, error: `${newName} is already a live session` };
       if (getPersistence().get(newName)) return { ok: false, error: `${newName} is already a saved session` };
+      const folded = this._nameConflict(newName);
+      if (folded) return { ok: false, error: caseConflictError(newName, folded.name) };
       for (const dest of [...renameTargets(REGISTRY_DIR, newName), ...this._renameDirs(name, newName).map(([, d]) => d)]) {
         if (pathInUse(fs, dest)) return { ok: false, error: `${newName} already owns ${dest} — a leftover from an earlier seat; clear it first` };
       }
@@ -6143,13 +6223,19 @@ function createSessionManager(deps) {
 
     async killAll() {
       setAppQuitting(true);
+      this._endExecRunsOnQuit();
       for (const s of this.sessions.values()) {
         s._shuttingDown = true;
       }
       const rows = psSnapshotSync(childProcess);
       for (const [name] of this.sessions) {
         const s = this.sessions.get(name);
-        if (s.stream) { s._streamStopping = true; s.stream.kill(); continue; }
+        if (s.stream) {
+          s._streamStopping = true;
+          reapFromSnapshot({ rows, ptyPid: s.stream.pid, name, log, killPid });
+          s.stream.kill();
+          continue;
+        }
         if (s.pty && Number.isInteger(s.pty.pid)) reapFromSnapshot({ rows, ptyPid: s.pty.pid, name, log, killPid });
         try { s.pty.kill(); } catch {}
       }
@@ -9446,6 +9532,11 @@ function createSessionManager(deps) {
       const timeoutMs = ((typeof entry.timeoutMs === 'number' && entry.timeoutMs > 0) ? entry.timeoutMs : 10000)
         + (handTr ? handExecSlackMs(handTr) : 0) + (ceilingRunMs != null ? Math.max(0, ceilingRunMs - HAND_RUN_MS) : 0) + handQueueExtra
         + (handBox && typeof handBox.definition === 'string' ? HAND_QUEUE_MS + handQueueExtra + BUILD_BUDGET_MS : 0);
+      let seatWrap = null;
+      try { seatWrap = this._execSeatWrap(entry, session, seatRec); } catch (e) {
+        fail(`seat sandbox could not be built (${(e && e.message) || e})`);
+        return;
+      }
       setImmediate(() => {
         let child;
         try {
@@ -9466,6 +9557,7 @@ function createSessionManager(deps) {
               CLODEX_SUITE_TEST_ROOTS: suiteChannel && execTeam && Array.isArray(execTeam.testRoots) ? JSON.stringify(execTeam.testRoots) : '',
               CLODEX_CLIENT_TOKEN: clientToken,
               CLODEX_AGENT_CRED: agentSockWriterArgv(argv, CLODEX_BIN) ? (AGENT_SOCK_CRED || '') : '',
+              ...(seatWrap ? { CLODEX_SEAT_WRAP: JSON.stringify(seatWrap) } : {}),
             },
             stdio: suiteChannel ? ['pipe', 'ignore', 'pipe', 'ipc'] : ['pipe', 'ignore', 'pipe'],
           });
@@ -9512,6 +9604,7 @@ function createSessionManager(deps) {
         const clamp = clampReplyBody
           || ((s, n) => String(s == null ? '' : s).trim().slice(0, n));
         let done = false;
+        let timedOut = false;
         let stderr = '';
         let stderrTruncated = false;
         let stderrLine = '';
@@ -9531,7 +9624,7 @@ function createSessionManager(deps) {
           runTag = `run #${seq} `;
           statusKey = execStatusKey(cmd, seq, startedAt);
           record = {
-            seq, cmd, pid: child.pid, startedAt, endedAt: null, state: 'running', tail: '', ceilingMin,
+            seq, cmd, pid: child.pid, startedAt, startTime: execProc.startTimeOf(child.pid), endedAt: null, state: 'running', tail: '', ceilingMin,
           };
           runs.push(record);
           while (runs.length > EXEC_RUN_RECORD_CAP) runs.shift();
@@ -9578,6 +9671,7 @@ function createSessionManager(deps) {
           fn();
         };
         const timer = setTimeout(() => {
+          timedOut = true;
           if (!killExecGroup(child.pid, 'SIGKILL')) { try { child.kill('SIGKILL'); } catch {} }
           if (suiteHost) suiteHost.cancel();
           // Ceilings under 1s print in ms: Math.round would state them as 0s, which reads as a reporter bug.
@@ -9608,6 +9702,7 @@ function createSessionManager(deps) {
             if (stderr.length > stderrCap) { stderr = stderr.slice(0, stderrCap); stderrTruncated = true; }
           });
         }
+        child.on('exit', (code, signal) => { if (signal && !timedOut) execProc.kill(child.pid, 'SIGKILL'); });
         child.on('error', (e) => finish(() => {
           const body = `${runTag}run failed (${e.message})`;
           endRun('failed', body);
@@ -12012,7 +12107,7 @@ function createSessionManager(deps) {
   // defineProperty, not Object.assign: class methods are non-enumerable and an enumerable graft changes what for-in sees.
   // Ticket state (_ticketWatch, _stallProbing) stays initialised in the constructor; moving it needs a new init call.
   const graftedMethods = {
-    ...createTicketMethods(deps, { ticketsStore, nameConflict, SPEC_CONFIRM_MS, findPeerByOrigin, peerOriginSuffix, SELF_LABEL }),
+    ...createTicketMethods(deps, { ticketsStore, nameConflict, caseConflictError, SPEC_CONFIRM_MS, findPeerByOrigin, peerOriginSuffix, SELF_LABEL }),
     ...createScratchCloneMethods(deps, { SCRATCH_CLONE_CEILING_MS }),
   };
   for (const [k, v] of Object.entries(graftedMethods)) {
@@ -12023,4 +12118,4 @@ function createSessionManager(deps) {
   return SessionManager;
 }
 
-module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };
+module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, caseConflictError, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };

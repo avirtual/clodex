@@ -795,6 +795,7 @@ function createTicketMethods(deps, shared) {
     ticketsStore,
     // Passed in rather than required, so its export keeps its home and no require cycle forms.
     nameConflict,
+    caseConflictError,
     // Derived core-side; re-deriving it here would put the same default in two files.
     SPEC_CONFIRM_MS,
     findPeerByOrigin,
@@ -844,6 +845,8 @@ function createTicketMethods(deps, shared) {
         }
         return { ok: false, error: `name taken "${name}"` };
       }
+      const folded = nameConflict(name, { live: this.sessions.keys(), saved: getPersistence().list() || [] });
+      if (folded) return { ok: false, error: caseConflictError(name, folded.name) };
       return { ok: true };
     },
 
@@ -5965,7 +5968,9 @@ function createTicketMethods(deps, shared) {
         ? `, box ready ${flat(be.platform)}/${flat(be.arch)} image ${flat(id12 || null)} key ${flat(be.envKey)}`
         : b.state === 'building' || b.state === 'can-build' || b.state === 'probing' ? `, box ${b.state}: ${flat(b.why)}`
           : `, box unavailable${sighted ? ` since ${runnerBoxSince(sighted.since)}` : ''}: ${flat(b.why)}`;
-      return `queue ${queue}, env ${flat(e.runner)} ${flat(e.platform)}/${flat(e.arch)} node ${flat(e.node)} key ${flat(e.envKey)}${box}`;
+      const lim = (r.info && r.info.limits) || {};
+      const runMax = Number.isFinite(lim.maxTimeoutMs) ? `, run max ${lim.maxTimeoutMs / TEST_RUNNER_RUN_STEP_MS} min` : '';
+      return `queue ${queue}, env ${flat(e.runner)} ${flat(e.platform)}/${flat(e.arch)} node ${flat(e.node)} key ${flat(e.envKey)}${runMax}${box}`;
     },
 
     _runnerClockNow() { return Date.now(); },

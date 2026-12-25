@@ -10,7 +10,7 @@ const { git } = require('./git-worktree');
 const { resolveFs } = require('./resolve-fs');
 const { boxFingerprint } = require('./team-box');
 const { customName, BOX_ARGS_FAILED } = require('./box-args');
-const { restamp, dockerArchOf } = require('./suite-box');
+const { restamp, dockerArchOf, setupPathIn } = require('./suite-box');
 const { collectShots, readShot, SHOT_CHUNK_MAX, SHOT_LIMITS } = require('./suite-shots-store');
 
 const fs = resolveFs();
@@ -66,7 +66,8 @@ const DEFAULT_LIMITS = {
   keepCount: 50,
   treeCap: 2 * 1024 ** 3,
   timeoutMs: 21 * MIN,
-  maxTimeoutMs: 36 * MIN,
+  maxTimeoutMs: 90 * MIN,
+  extendedMs: 36 * MIN,
   setupTimeoutMs: 15 * MIN,
   outputMax: 64 * 1024 ** 2,
   peekMax: 1024 ** 2,
@@ -348,9 +349,8 @@ function noneIsolation({ user = os.userInfo().username, kill = process.kill.bind
     },
     async seal(jobDir, entry, rels) {
       const tree = path.join(jobDir, 'tree');
-      for (const rel of rels) {
-        const from = path.join(tree, rel);
-        const to = path.join(entry, rel);
+      const pairs = rels.map((rel) => [setupPathIn(tree, rel, io), setupPathIn(entry, rel, io)]);
+      for (const [from, to] of pairs) {
         if (!io.existsSync(from)) continue;
         io.mkdirSync(path.dirname(to), { recursive: true });
         io.renameSync(from, to);
@@ -549,7 +549,7 @@ function createSuiteRunner({
   const slotTotal = slotCount(slots);
   const exclusiveMode = exclusive === 'ignore' ? 'ignore' : 'honour';
   const laneMaxMs = laneCeilingMs(laneMaxMinutes);
-  const extended = (job) => Boolean(job.lane) && job.timeoutMs > lim.maxTimeoutMs;
+  const extended = (job) => Boolean(job.lane) && job.timeoutMs > lim.extendedMs;
   const alone = (job) => exclusiveMode === 'honour' && job.exclusive === true && !extended(job);
   const repo = enclosingRepo(work);
   if (repo) throw new Error(`the work root is inside the git repository ${repo}; choose a work folder outside any repository`);
@@ -1187,10 +1187,9 @@ function createSuiteRunner({
   }
 
   function linkDeps(deps, tree, rels) {
-    for (const rel of rels) {
-      const target = path.join(deps.entry, rel);
+    const pairs = rels.map((rel) => [setupPathIn(deps.entry, rel), setupPathIn(tree, rel)]);
+    for (const [target, at] of pairs) {
       if (!fs.existsSync(target)) continue;
-      const at = path.join(tree, rel);
       fs.mkdirSync(path.dirname(at), { recursive: true });
       forceRemove(at);
       fs.symlinkSync(target, at);
@@ -1609,7 +1608,7 @@ function createSuiteRunner({
     return {
       ok: true, bootId, env, isolation: isoState, box: boxAnswer,
       shares: held.map(({ name, version }) => ({ name, version })),
-      limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax },
+      limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax, maxTimeoutMs: lim.maxTimeoutMs },
       jobEnv: [...MERGE_ENV_KEYS],
       queue: { running: running ? running.id : null, queued: queue().map(shown) },
       slots: { total: slotTotal, inUse: slotsHeld ? slotTotal : active.size, ...(slotsHeld && active.size < slotTotal ? { held: slotsHeld } : {}) },

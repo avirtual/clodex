@@ -51,6 +51,20 @@ blocks a release.
 - Web page: a save from a node's web page no longer clears fields the dialog left untouched (the system prompt, and the effort, intents, plugins, env, exec commands, MCP servers and skills of a hidden section).
 - Sandboxes: Delete while Docker is not running now keeps the row and says to start Docker, instead of dropping the row and leaving the container behind.
 - Sessions: a restore that runs while a ticket seat is still being created no longer starts a bare shell under that seat's name.
+- Suite runner: a team's `runner run:<minutes>` may now be up to 90 (was 36), so a full suite that needs more than 36 minutes on a runner can pass the merge gate. Both machines need this version: an older runner still stops a run at 36 minutes, and the home now says so instead of sending the run.
+- Context: a seat on a 1M model that is missing from the window table is no longer shown with a 200k window.
+- Logs: a record written after a crash in the middle of a line is no longer lost with the broken line (the Assistant's ledger, events and routing logs, and the operator log).
+- Phone page: the browser cookie is now a random session id instead of the node's wire token, and its name includes the node's port. Another service on the same host name no longer receives the token, and two nodes on one host listening on different ports no longer sign each other out. A phone is asked for the token once after the upgrade, and that sign-in removes the old cookie from the browser.
+- Seats: stopping a headless seat now also ends commands it started in another process group, and a monitor ends when its seat is deleted.
+- Teams: a roster file that exists but cannot be opened is no longer replaced by a new one at start, which removed seats bound by hand.
+- Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
+- API proxy: its status, admin and control pages now need a token that only Clodex holds, and the proxy no longer attaches the Codex login file to requests. A test box on the same machine could reach both.
+- Exec commands: a run now ends when its wrapper dies, when its seat is deleted or accepted, and when the app quits; after a crash the next start ends a run it left behind before telling the seat to start again.
+- Monitors: a persistent monitor started moments before its seat is removed now ends with it.
+- Plugins: a plugin that hangs, exits or crashes while loading is now held back after repeated failed launches, as one that throws already was; before, the app could not start again until the plugin's folder was removed by hand.
+- Security: Operator assistant: a replaced API key is masked at once, tool results are masked before the model sees them, and client tokens are masked in the log and in threads.
+- **Security:** suite runner: a project whose setup paths pass through a link can no longer make the runner delete, move or expose a folder outside its own job.
+- Sessions: a new seat whose name differs from an existing one only in upper and lower case is refused; on macOS both used one folder, and deleting one erased the other's memory and messages.
 - Reviews: an ACCEPT that is conditional, or that lists blocking items under a heading the loop did not know, is no longer merged as a clean ACCEPT; the lead is told which line stopped it.
 
 ## 5.285.0 — 2026-12-24
