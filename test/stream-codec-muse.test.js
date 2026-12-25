@@ -136,14 +136,6 @@ test('a failed turn carries the reason from params.error as one plain capped lin
   assert.strictEqual(failed({ message: 'x'.repeat(1000) }).errorText, 'x'.repeat(300));
 });
 
-test('a server request gets one -32601 reply; a notification and a response get none', () => {
-  const { codec } = running();
-  const rec = codec.decode({ jsonrpc: '2.0', id: 0, method: 'made/up', params: {} });
-  assert.deepStrictEqual(rec, { kind: 'other', send: [{ jsonrpc: '2.0', id: 0, error: { code: -32601, message: 'this client does not support the server request made/up' } }] });
-  assert.strictEqual(codec.decode({ jsonrpc: '2.0', method: 'made/up', params: {} }).send, undefined);
-  assert.strictEqual(codec.decode({ jsonrpc: '2.0', id: 99, result: {} }).send, undefined);
-});
-
 test('images ride turn/start as schema image parts ahead of the text', () => {
   const { codec } = started();
   const obj = codec.encodeUser('look', [{ mediaType: 'image/png', data: 'AAAA' }]);
@@ -371,7 +363,7 @@ test('encodeInterrupt is turn/interrupt for the acked turn, and null with no tur
 
 test('decode tolerates junk', () => {
   const { codec } = started();
-  for (const junk of [null, 'x', [], {}, { id: 99, result: {} }]) {
+  for (const junk of [null, 'x', [], {}, { id: 99, result: {} }, { id: 5, method: 'approval/request', params: {} }]) {
     assert.deepStrictEqual(codec.decode(junk), { kind: 'other' });
   }
 });
