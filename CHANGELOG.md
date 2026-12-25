@@ -25,6 +25,7 @@ blocks a release.
 - Assistant: the console's Settings has a button that turns the Assistant off, scheduled checks included.
 - Sessions: a program-controlled seat made in the New Session form keeps its template's class, sleep rule and environment, and exporting such a seat as a template keeps them too.
 - Sidebar: a seat that falls asleep while the window is open keeps its row, marked asleep.
+- Headless nodes: the log file is now rotated while the node runs, not only at start, so a node that runs for weeks keeps at most two log files of about 5 MB each.
 
 ## 5.291.0 — 2026-12-25
 - clodexctl: an empty or blank value for one of these flags is refused before the command runs, with a message that names the flag: `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip`, `--target`. Before, for most of them an empty value was treated as if the flag had not been typed, so `deploy node --helm --kube-context "$KCTX"` with the variable not set used kubectl's current context.

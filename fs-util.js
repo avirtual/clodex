@@ -85,4 +85,23 @@ function lineBreakOwed(file, io = fs) {
   }
 }
 
-module.exports = { ensureDir, atomicWriteFileSync, writeAllSync, readJsonSafe, lineBreakOwed };
+function createLogRotation({ file, limit }) {
+  let size = null;
+  function start() {
+    try {
+      size = fs.statSync(file).size;
+      if (size > limit) {
+        fs.renameSync(file, `${file}.1`);
+        size = 0;
+      }
+    } catch { size = 0; }
+  }
+  function wrote(text) {
+    if (size === null) return;
+    size += Buffer.byteLength(text);
+    if (size > limit) start();
+  }
+  return { start, wrote };
+}
+
+module.exports = { ensureDir, atomicWriteFileSync, writeAllSync, readJsonSafe, lineBreakOwed, createLogRotation };

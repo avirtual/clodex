@@ -23,7 +23,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const { execSync } = require('child_process');
-const { ensureDir } = require('./fs-util');
+const { ensureDir, createLogRotation } = require('./fs-util');
 const { defaultClodexHome } = require('./clodex-paths');
 const { askBackgroundNode, clearLeftovers, controlFolders, openControl } = require('./headless-control');
 
@@ -78,17 +78,16 @@ ensureDir(userDataPath);
 const REGISTRY_DIR = defaultClodexHome();
 const LOG_FILE = path.join(REGISTRY_DIR, 'clodex.log');
 const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
+const logRotation = createLogRotation({ file: LOG_FILE, limit: LOG_ROTATE_BYTES });
 function initLog() {
-  try {
-    ensureDir(REGISTRY_DIR);
-    const st = fs.statSync(LOG_FILE);
-    if (st.size > LOG_ROTATE_BYTES) { try { fs.renameSync(LOG_FILE, `${LOG_FILE}.1`); } catch {} }
-  } catch { /* first run / unrotatable — writes create it */ }
+  try { ensureDir(REGISTRY_DIR); } catch {}
+  logRotation.start();
 }
 function writeLog(level, tag, message, fileOnly) {
   const line = `${new Date().toISOString()}  ${level}  [${tag}]  ${maskSecrets(message)}\n`;
   try { fs.appendFileSync(LOG_FILE, line); }
   catch { try { ensureDir(REGISTRY_DIR); fs.appendFileSync(LOG_FILE, line); } catch {} }
+  logRotation.wrote(line);
   const out = level === 'ERROR' ? process.stderr : process.stdout;
   if (fileOnly || out.consoleClosed) return;
   try { out.write(line); } catch (e) { out.emit('error', e); }
