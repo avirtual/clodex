@@ -21,6 +21,13 @@ the one answer with `receiveMessageOnPort`. The child's exit after `held`
 reaches the main thread as a worker message, so loss is seen only while the
 event loop runs; a retake blocks the loop again for at most the same bound.
 
+Hand-over, measured on an M-series Mac with a real Electron main: a take
+started at the exit event of the previous host was held after 77 ms when that
+host quit normally and after 80 ms when it was killed with SIGKILL, the
+holder's own start included. The default 5000 ms wait therefore covers
+`restartClodex`, the dev reload and `[agent:reboot]`; the desktop sets no
+longer one. The desktop side is in `docs/notes/desktop-host-lock.md`.
+
 Data folder first, home second: a `busy` on the home has already taken the
 data folder, and the holder's exit on any non-`held` answer is the rollback
 (`killHolder` is the belt for a holder that prints and then does not exit).

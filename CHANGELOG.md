@@ -23,6 +23,7 @@ blocks a release.
 - Sandboxes: a sandbox can now be deleted from its row in the peer list (right-click the row, also when it is paused or stopped). Before, Delete was only inside Window ▸ Manage Clodex Sandboxes…, and a paused row offered nothing but Resume.
 - Ticket loop: an accepted ticket whose merge can no longer be built because the trunk changed the same lines now goes back to its hand by itself, once per ticket, naming the accepted commit, the trunk commit and the conflicting files; the next review is asked what the resolution could undo on either side. Before, every such conflict escalated to the lead. A second conflict on the same ticket, and a conflict that is not a plain content conflict (a rename, a delete, a binary file, a mode change), still escalate.
 - Seats: when a seat's CLI exits with an error within ten seconds of starting (a flag it refuses, a model it does not know, a version too old), the notice now carries the CLI's last lines of output instead of only the exit code.
+- **Hosts: the desktop app takes the folder ownership lock too.** A second Clodex that shares the data folder or the Clodex home with a running one, desktop or headless, now refuses to start. The desktop shows a dialog naming the folder and its owner, with Try Again and Quit.
 
 ## 5.286.0 — 2026-12-25
 

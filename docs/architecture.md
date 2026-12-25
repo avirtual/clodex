@@ -97,7 +97,7 @@ bundle), whose packaged form is the Docker image under
   `getUserDataPath` seam was dropped (the engine derives `userDataPath` from
   its own param). `userDataPath` is a plain constructor arg, not a seam.
 - **main.js** — the **desktop adapter**. Its `whenReady`
-  resolves `userDataPath` (`app.getPath('userData')`), builds the electron
+  first takes the folder ownership lock (`desktop-host-lock.js`), then resolves `userDataPath` (`app.getPath('userData')`), builds the electron
   seams (`shell.openPath`, `Notification`, `app.relaunch`, the tray/menu
   refreshers), calls `createEngine`, then stacks the desktop-only layer on top:
   windows (`createWindow`, `workspaceOfSender`, `openWirescopeWindow`), tray +
@@ -209,7 +209,16 @@ bundle), whose packaged form is the Docker image under
   start degraded with a warning. The `.host-*.owner` files beside the locks only
   word the refusal (`refusalLine`). A holder that dies is taken again at once;
   `onLost` fires when that fails. The host holds no lock itself, so its own
-  reads of the lock file cannot drop it.
+  reads of the lock file cannot drop it. Both hosts take it: `headless-main.js`
+  directly, `main.js` through `desktop-host-lock.js`.
+- **desktop-host-lock.js** — the desktop's side of that lock.
+  `createDesktopHostLock({ app, dialog, takeHostFolders, … })` returns `take()`,
+  the first statement of `whenReady`, and `held()`, which the `second-instance`
+  handler asks before it opens a window. A refusal shows a native dialog with
+  Try Again (takes again) and Quit (`app.exit(1)`); a lost holder logs one line
+  and exits 1. The loser of the single-instance lock takes nothing.
+  `consumeOverride` removes `CLODEX_HOST_LOCK` from `process.env` at module
+  load, before the login-shell probe starts.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one
