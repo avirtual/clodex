@@ -420,9 +420,10 @@ test('--stop: the pid file is read before the stop, so the holder is asked about
   fs.writeFileSync(file, '4242\nutc:A');
   p.act = ((act) => (sock) => { fs.unlinkSync(file); act(sock); })(p.act);
   const read = [];
-  const holder = (o) => { read.push(o.fs.readFileSync(o.file)); return null; };
+  const holder = (o) => { read.push(o.fs.readFileSync(o.file)); return read.length < 2 ? 4242 : null; };
   assert.strictEqual((await client(p.given, 'stop', { holder })).code, 0);
-  assert.deepStrictEqual(read, ['4242\nutc:A']);
+  assert.strictEqual(fs.existsSync(file), false, 'ENTER: the pid file is gone');
+  assert.deepStrictEqual(read, ['4242\nutc:A', '4242\nutc:A']);
 });
 
 test('--stop: exit 3 with the pid when the wait runs out', async (t) => {
