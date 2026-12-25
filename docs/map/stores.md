@@ -70,7 +70,7 @@
 - Dropping launch from `sanitizeRebootNotice` makes every notice look legacy, so the requesting launch delivers its own reboot notice.
 - The 80 and 400 bounds in `sanitizeSpeakRate` duplicate speaker.js on purpose; changing one side owes the other.
 
-## Shared primitives: the factory and the unreadable-file refusal — initStores … initStores
+## Shared primitives: the factory — initStores … initStores
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|

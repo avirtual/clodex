@@ -91,7 +91,6 @@ class WireTelemetry {
     this._dropped = new Map();
     this._saveTimer = null;
     this._persistUnreadable = false;
-    this._persistRefusedLogged = false;
     if (persist) this._persistUnreadable = !this._reloadBase();
   }
 
@@ -143,13 +142,7 @@ class WireTelemetry {
 
   _save() {
     if (this._persistUnreadable) {
-      if (!this._reloadBase()) {
-        if (!this._persistRefusedLogged) {
-          this._persistRefusedLogged = true;
-          console.error('wire-totals.json could not be read; cost totals this launch are not persisted');
-        }
-        return;
-      }
+      if (!this._reloadBase()) return;
       this._persistUnreadable = false;
     }
     try {

@@ -1358,8 +1358,8 @@ accept teardown removes.
   confined to a directory Clodex owns. Positive because a charset regex is not
   containment: `.` and `..` pass `/^[a-zA-Z0-9._-]{1,64}$/`. Pure leaf, no I/O.
 - **fs-util.js** — filesystem primitives (ensureDir etc.).
-- **store-json.js** — `createStoreJson({fs, log})`: the one reader every
-  whole-file JSON store goes through (`readStoreJson(file, isShape)`,
+- **store-json.js** — `createStoreJson({fs, log})`: the reader for the stores
+  listed here (`readStoreJson(file, isShape)`,
   `quarantine`, `refuseUnreadable`). The rule: a file that exists but does not
   parse or fails its shape predicate is moved to a dated `.corrupt-` sibling and
   logged once; a file that cannot be opened (a permission error) is left in

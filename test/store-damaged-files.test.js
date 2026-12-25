@@ -32,9 +32,9 @@ function freshStores(userData, registryDir) {
   });
 }
 
-function storesRow(file, good, wrong, load, save, expectGood) {
+function storesRow(file, good, wrong, load, save, expectGood, recovered) {
   return {
-    file, good, wrong, expectGood,
+    file, good, wrong, expectGood, recovered,
     open(root) {
       const userData = path.join(root, 'ud');
       const registryDir = path.join(root, 'reg');
@@ -62,6 +62,10 @@ const ROWS = [
     load: (ctx) => ctx.accounts.list().map((a) => a.label),
     save: (ctx) => ctx.accounts.add({ label: 'sub-3', plan: 'max', configDir: '/tmp/sub-3' }),
     expectGood: ['default', 'sub-2'],
+    recovered: (json) => {
+      assert.deepStrictEqual(json.accounts[0], JSON.parse(ROWS[0].good).accounts[0]);
+      assert.deepStrictEqual(json.accounts.map((a) => a.label), ['sub-2', 'sub-3']);
+    },
   },
   {
     file: 'wire-totals.json',
@@ -83,29 +87,46 @@ const ROWS = [
       ctx.wt._save();
     },
     expectGood: { 'sid-1': { cost: 5, requests: 50, turns: 9, refusals: 0, ts: 1 } },
+    recovered: (json) => {
+      assert.deepStrictEqual(json.sessions['sid-1'], { cost: 5, requests: 50, turns: 9, refusals: 0, ts: 1 });
+      assert.deepStrictEqual(Object.keys(json.sessions).sort(), ['sid-1', 'sid-9']);
+    },
   },
   storesRow('workspaces.json', '[{"id":"w1","name":"One","bounds":null}]', '{"x":1}',
     (s) => s.workspaces._load(), (s) => s.workspaces.upsert({ id: 'w2', name: 'Two', bounds: null }),
-    [{ id: 'w1', name: 'One', bounds: null }]),
+    [{ id: 'w1', name: 'One', bounds: null }],
+    (json) => assert.deepStrictEqual(json, [{ id: 'w1', name: 'One', bounds: null }, { id: 'w2', name: 'Two', bounds: null }])),
   storesRow('reminders.json', '[{"id":"r1","agent":"a","kind":"in","spec":"1m","body":"x","nextFireAt":null,"createdAt":1,"lastFiredAt":null}]', '{"x":1}',
     (s) => s.reminders._load(), (s) => s.reminders.add({ agent: 'b', kind: 'in', spec: '1m' }),
-    [{ id: 'r1', agent: 'a', kind: 'in', spec: '1m', body: 'x', nextFireAt: null, createdAt: 1, lastFiredAt: null }]),
+    [{ id: 'r1', agent: 'a', kind: 'in', spec: '1m', body: 'x', nextFireAt: null, createdAt: 1, lastFiredAt: null }],
+    (json) => {
+      assert.deepStrictEqual(json[0], { id: 'r1', agent: 'a', kind: 'in', spec: '1m', body: 'x', nextFireAt: null, createdAt: 1, lastFiredAt: null });
+      assert.deepStrictEqual(json.map((r) => r.agent), ['a', 'b']);
+    }),
   storesRow('notifications.json', '[{"id":"n1","from":"a","workspaceId":null,"body":"hi","ts":1,"read":false}]', '{"x":1}',
     (s) => s.notifications._load(), (s) => s.notifications.add({ from: 'b', body: 'yo' }),
-    [{ id: 'n1', from: 'a', workspaceId: null, body: 'hi', ts: 1, read: false }]),
+    [{ id: 'n1', from: 'a', workspaceId: null, body: 'hi', ts: 1, read: false }],
+    (json) => {
+      assert.deepStrictEqual(json[0], { id: 'n1', from: 'a', workspaceId: null, body: 'hi', ts: 1, read: false });
+      assert.deepStrictEqual(json.map((n) => n.from), ['a', 'b']);
+    }),
   storesRow('agent-defaults.json', '{"alice":{"strip":2}}', '[1]',
     (s) => s.agentDefaults._load(), (s) => s.agentDefaults.setStrip('bob', 1),
-    { alice: { strip: 2 } }),
+    { alice: { strip: 2 } },
+    (json) => assert.deepStrictEqual(json, { alice: { strip: 2 }, bob: { strip: 1 } })),
   storesRow('ui-settings.json', '{"theme":"light","sidebarFolded":true}', '[1]',
     (s) => { const u = s.uiSettings._load(); return { theme: u.theme, sidebarFolded: u.sidebarFolded }; },
     (s) => s.uiSettings.set({ sidebarFolded: false }),
-    { theme: 'light', sidebarFolded: true }),
+    { theme: 'light', sidebarFolded: true },
+    (json) => assert.deepStrictEqual({ theme: json.theme, sidebarFolded: json.sidebarFolded }, { theme: 'light', sidebarFolded: false })),
   storesRow('env-scopes.json', '{"global":{"K":{"value":"v","secret":true}},"workspaces":{},"seeded":[]}', '[1]',
     (s) => s.envScopes._load(), (s) => s.envScopes.set('global', 'K2', 'v2', false),
-    { global: { K: { value: 'v', secret: true } }, workspaces: {}, seeded: [] }),
+    { global: { K: { value: 'v', secret: true } }, workspaces: {}, seeded: [] },
+    (json) => assert.deepStrictEqual(json, { global: { K: { value: 'v', secret: true }, K2: { value: 'v2', secret: false } }, workspaces: {}, seeded: [] })),
   storesRow('skills-seen.json', '["a","b"]', '{"x":1}',
     (s) => s.skillsSeen.list(), (s) => s.skillsSeen.record(['c']),
-    ['a', 'b']),
+    ['a', 'b'],
+    (json) => assert.deepStrictEqual(json, ['a', 'b', 'c'])),
 ];
 
 const DAMAGE = [
@@ -126,14 +147,16 @@ function captureConsole(t) {
 
 function denyRead(t, file) {
   fs.chmodSync(file, 0o000);
-  t.after(() => { try { fs.chmodSync(file, 0o600); } catch {} });
-  if (!isRoot) return;
   const orig = fs.readFileSync;
-  fs.readFileSync = function (p, ...rest) {
-    if (p === file) { const e = new Error(`EACCES: permission denied, open '${file}'`); e.code = 'EACCES'; throw e; }
-    return orig.call(this, p, ...rest);
-  };
-  t.after(() => { fs.readFileSync = orig; });
+  if (isRoot) {
+    fs.readFileSync = function (p, ...rest) {
+      if (p === file) { const e = new Error(`EACCES: permission denied, open '${file}'`); e.code = 'EACCES'; throw e; }
+      return orig.call(this, p, ...rest);
+    };
+  }
+  const undo = () => { fs.readFileSync = orig; try { fs.chmodSync(file, 0o600); } catch {} };
+  t.after(undo);
+  return undo;
 }
 
 function openRow(t, row) {
@@ -155,13 +178,19 @@ for (const row of ROWS) {
       const ctx = openRow(t, row);
       const original = Buffer.from(dmg.body(row));
       fs.writeFileSync(ctx.file, original);
+      let allow = null;
       if (dmg.kind === 'unreadable') {
-        denyRead(t, ctx.file);
+        allow = denyRead(t, ctx.file);
         assert.throws(() => fs.readFileSync(ctx.file), /EACCES|EPERM/, 'ENTER: the file is unreadable');
       }
 
       row.load(ctx);
-      try { row.save(ctx); } catch {}
+      if (dmg.moved) {
+        row.save(ctx);
+        assert.ok(fs.existsSync(ctx.file), 'the save after a quarantine writes a fresh store');
+      } else {
+        try { row.save(ctx); } catch {}
+      }
       row.load(ctx);
       try { row.save(ctx); } catch {}
 
@@ -171,8 +200,12 @@ for (const row of ROWS) {
         assert.deepStrictEqual(fs.readFileSync(copies[0]), original, 'the dated copy holds the original bytes');
       } else {
         assert.deepStrictEqual(copies, [], 'an unreadable file is not moved');
-        fs.chmodSync(ctx.file, 0o600);
+        allow();
         assert.deepStrictEqual(fs.readFileSync(ctx.file), original, 'the unreadable file is left byte-for-byte');
+        row.load(ctx);
+        row.save(ctx);
+        row.recovered(JSON.parse(fs.readFileSync(ctx.file, 'utf-8')));
+        assert.deepStrictEqual(movedCopies(ctx, row), [], 'a file that reads again is not moved');
       }
       const named = lines.filter((l) => l.includes(row.file));
       assert.ok(named.length >= 1, `ENTER: the log names ${row.file}: ${JSON.stringify(lines)}`);
@@ -194,3 +227,32 @@ for (const row of ROWS) {
     assert.deepStrictEqual(movedCopies(ctx2, row), [], 'a good file is never moved');
   });
 }
+
+test('wire-totals.json: a launch that could not read the ledger folds the saved base into a pruned seat once it reads again', (t) => {
+  captureConsole(t);
+  const row = ROWS[1];
+  const ctx = openRow(t, row);
+  const saved = {
+    version: 1,
+    sessions: {
+      'sid-1': { cost: 5, requests: 50, turns: 9, refusals: 0, ts: 1 },
+      'sid-2': { cost: 7, requests: 70, turns: 3, refusals: 1, ts: 2 },
+    },
+  };
+  fs.writeFileSync(ctx.file, JSON.stringify(saved));
+  const allow = denyRead(t, ctx.file);
+  const wt = new WireTelemetry({ persist: ctx.persist });
+  assert.deepStrictEqual(Object.fromEntries(wt._lifetimeBase), {}, 'ENTER: the launch saw no base');
+  wt.noteTurn({ ...mainTurn(), sessionId: 'sid-1' });
+  clearTimeout(wt._saveTimer); wt._saveTimer = null;
+  wt.prune(new Set());
+  allow();
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(ctx.file, 'utf-8')), saved, 'the refused saves left the ledger alone');
+  wt._save();
+  const after = JSON.parse(fs.readFileSync(ctx.file, 'utf-8'));
+  const sid1 = after.sessions['sid-1'];
+  assert.deepStrictEqual({ cost: sid1.cost, requests: sid1.requests, turns: sid1.turns }, { cost: 5.5, requests: 51, turns: 10 });
+  assert.deepStrictEqual(after.sessions['sid-2'], saved.sessions['sid-2']);
+  wt._save();
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(ctx.file, 'utf-8')), after, 'a second save repeats the same numbers');
+});

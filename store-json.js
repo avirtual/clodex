@@ -18,7 +18,6 @@ function createStoreJson({ fs = require('fs'), log = console } = {}) {
       }
       return { state: 'unreadable' };
     }
-    unreadableLogged.delete(file);
     let value;
     try {
       value = JSON.parse(text);
@@ -26,6 +25,7 @@ function createStoreJson({ fs = require('fs'), log = console } = {}) {
       return { state: quarantine(file, 'could not be parsed') };
     }
     if (isShape && !isShape(value)) return { state: quarantine(file, 'has the wrong shape') };
+    unreadableLogged.delete(file);
     return { state: 'ok', value };
   }
 
@@ -40,6 +40,7 @@ function createStoreJson({ fs = require('fs'), log = console } = {}) {
       }
       return 'unreadable';
     }
+    unreadableLogged.delete(file);
     quarantinedFiles.add(file);
     log.warn(`${nodePath.basename(file)} ${why}; moved aside to ${dest}`);
     return 'quarantined';

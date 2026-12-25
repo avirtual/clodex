@@ -1026,7 +1026,7 @@ them too early; the `initStores` return is the list. JSON stores under
 userData, derived by
 `grep -n "path.join(userDataPath, '" stores.js`: sessions, workspaces,
 agent-defaults, ui-settings, reminders, notifications, env-scopes, plus
-migration-only prompts.json and templates.json. Every one of them, and
+migration-only prompts.json and templates.json. Every one that is rewritten from its own read, and
 `accounts.json` and `wire-totals.json` outside this module, reads through
 store-json.js's `readStoreJson`: a file that exists but does not parse or has
 the wrong shape is moved aside as `<file>.corrupt-<time>` and logged once; a

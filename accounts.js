@@ -365,6 +365,7 @@ function createAccounts(deps = {}) {
     if (RESERVED_LABELS.has(want)) throw new Error(`"${want}" is reserved and cannot be added`);
     if (!PLANS.has(plan)) throw new Error(`invalid plan "${plan}" — one of ${[...PLANS].join('|')}`);
     const rows = load();
+    if (registryUnreadable) refuseUnreadable(registryFile);
     if (rows.some((a) => a.label === want)) throw new Error(`account "${want}" already exists`);
     let dir = configDir ? String(configDir) : '';
     if (dir && !path.isAbsolute(dir)) throw new Error(`configDir must be absolute, got "${dir}"`);
