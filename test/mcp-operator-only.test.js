@@ -112,7 +112,7 @@ function spawnHarness(tpl, { rec = null, where = 'library' } = {}) {
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
     log: { warn() {}, info() {}, error() {}, debug() {} },
-    getPersistence: () => ({ list: () => [rec], get: (n) => (n === 'lead' ? rec : null), setStripLevel() {}, setAutoCompact() {} }),
+    getPersistence: () => ({ list: () => [], get: (n) => (n === 'lead' ? rec : null), setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
