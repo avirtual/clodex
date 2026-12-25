@@ -10206,7 +10206,7 @@ function createTicketMethods(deps, shared) {
                 return;
               }
               const rejected = this._rejectTicketFromLoop(team, ticketId,
-                `\`done\` refused: ${evidence}\n\nNothing was removed, reset or stashed. Move what is worth keeping into the task folder, clear the tree yourself, then close the ticket again; a second \`done\` with the tree not clean goes to the lead.`,
+                `\`done\` refused: ${evidence}\n\nNothing was removed, reset or stashed. Move what is worth keeping into the task folder, clear the tree yourself, and send \`done\` once more; a second one over an unclean tree goes to the lead.`,
                 { cause: 'work tree not clean', treeReturn: { at: Date.now(), round } });
               if (!rejected.ok) fail(REPORT_TREE_STEP, `${evidence}\n\nIt could not be sent back: ${rejected.error}`, REPORT_TREE_TRIED, rejected.reopened ? 'reopened' : 'hand');
               return;

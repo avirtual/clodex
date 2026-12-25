@@ -172,8 +172,13 @@ for (const [kind, found] of [
       assert.strictEqual(git(f.root, ['rev-parse', branch]), tip, `${when}: the branch tip`);
       assert.strictEqual(git(tree, ['status', '--porcelain']), status, `${when}: the index and the files`);
     };
+    const rides = [];
+    f.m._deliverRide = (target, sender, body) => { rides.push(body); return { parked: true }; };
     f.doneBy();
     await until(() => f.to(seat, /`done` refused/).length, 'the refusal');
+    assert.strictEqual(rides.length, 1, 'the lead is told, without a wake');
+    assert.match(rides[0], /what was found is on the record/);
+    assert.ok(!rides[0].includes('failing test names'), rides[0]);
     const refusal = f.to(seat, /`done` refused/)[0].body;
     assert.match(refusal, found);
     assert.match(refusal, /Nothing was removed, reset or stashed/);
@@ -275,6 +280,7 @@ test('_closeOutReportTree: work left in the tree during the review holds the ACC
   f.doneBy();
   await until(() => f.reviews.length, 'the review');
   dirty.untracked(tree);
+  f.m.sessions.get(seat).lastMainStop = 1;
   f.verdict(ACCEPT);
   await until(() => f.esc().length, 'the hold');
   assert.match(f.esc()[0].body, /verify: report tree/);
@@ -302,6 +308,58 @@ test('_closeOutReportTree: a reject that lands while the tree is read leaves the
   assert.strictEqual(f.one('t1').acceptedAt, undefined);
   assert.ok(fs.existsSync(tree));
   assert.ok(f.m.sessions.has(f.one('t1').assignee));
+});
+
+test('_closeOutMergedTicket: a report tree forked from a branch the trunk does not hold is still removed at its fork point', async () => {
+  const f = mkFixture();
+  git(f.root, ['checkout', '-q', '-b', 'side']);
+  git(f.root, ['commit', '-q', '--allow-empty', '-m', 'not on master']);
+  f.add('hand done:report start');
+  await until(() => f.m.sessions.has(f.one('t1').assignee), 'the seat');
+  const { path: tree, branch } = f.one('t1').worktree;
+  f.doneBy();
+  await until(() => f.reviews.length, 'the review');
+  f.verdict(ACCEPT);
+  await until(() => f.one('t1').acceptedAt, 'the close-out');
+  assert.strictEqual(f.one('t1').closedOut, true);
+  assert.ok(!fs.existsSync(tree));
+  assert.strictEqual(git(f.root, ['branch', '--list', branch]), '');
+});
+
+test('_closeOutMergedTicket: a tree uncommittedIn calls changed at the moment of removal is kept', async () => {
+  let reads = 0;
+  const f = await started({ gitOver: { uncommittedIn: async (d) => {
+    reads += 1;
+    return reads < 3 ? realWorktree.uncommittedIn(d) : { ok: true, staged: [], changed: ['sub'], untracked: [] };
+  } } });
+  const tree = f.one('t1').worktree.path;
+  f.doneBy();
+  await until(() => f.reviews.length, 'the review');
+  f.verdict(ACCEPT);
+  await until(() => f.to('lead', /did not finish/).length, 'the notice');
+  assert.match(f.to('lead', /did not finish/)[0].body, /has uncommitted work/);
+  assert.ok(fs.existsSync(path.join(tree, 'base.txt')));
+});
+
+test('_adoptSeatBranch: a report ticket whose record lost its tree is still held to the clean tree of its seat', async () => {
+  const f = await started();
+  const { path: tree, branch } = f.one('t1').worktree;
+  const { worktree, ...bare } = f.one('t1');
+  assert.ok(worktree, 'ENTER: it had one');
+  f.tstore.save(f.root, [bare]);
+  dirty.untracked(tree);
+  f.doneBy();
+  await until(() => f.to(bare.assignee, /`done` refused/).length || f.reviews.length, 'an answer');
+  assert.strictEqual(f.reviews.length, 0);
+  assert.strictEqual(f.one('t1').worktree.branch, branch);
+});
+
+test('_treeRuleText: the remote seat line and the task add prompt row carry the mode too', () => {
+  const f = mkFixture();
+  const wt = { path: path.join(f.root, '.clodex-wt', 'b'), branch: 'b' };
+  assert.match(f.m._boxWorkInLine(f.team, { done: 'report', worktree: wt }, 'hand@box'), /commit nothing and leave no changed or untracked file/);
+  assert.match(f.m._boxWorkInLine(f.team, { done: 'code', worktree: wt }, 'hand@box'), /Commit to b as you go, never push, do not merge\./);
+  assert.ok(require('../ipc-prompt').buildIpcPrompt(null).includes('position-free modifiers park, start, dup, done:report)'));
 });
 
 test('_landReportAccept: a close-out that throws reaches the lead with the verb that finishes it', async () => {
@@ -334,6 +392,8 @@ test('_resumeOrphanedVerify: an accepted report whose close-out a restart cut sh
   f.verdict(ACCEPT);
   const saved = f.rows();
   assert.strictEqual(saved[0].verdict, 'ACCEPT', 'ENTER: the verdict is on disk and the close-out never ran');
+  f.m._sweepFinishedHands(f.team, Date.now());
+  assert.deepStrictEqual(f.archived, [], 'the sweep leaves the hand to the close-out');
   const landed = [];
   f.m._landReportAccept = (team, id) => { landed.push(id); return land(team, id); };
 
