@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.286.0 — 2026-12-25
+
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
 - Tests: a hung test run is now ended at the run timeout, and the one-line test digest also fails a file whose results were cut short.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
