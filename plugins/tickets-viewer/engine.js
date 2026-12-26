@@ -335,7 +335,19 @@ function resolveTaskDir({ taskDir, projectDir, projectsRoot: root, homedir }) {
   }
   abs = stripFileTail(path.resolve(abs));
   if (!root) return null;
-  return confineUnder(root, abs);
+  return fileParentDir(root, confineUnder(root, abs));
+}
+
+function fileParentDir(root, p) {
+  const segs = path.relative(path.resolve(root), p).split(path.sep);
+  const i = segs.indexOf('tasks');
+  if (i < 0 || segs.length - i < 3) return p;
+  try {
+    if (!fs.lstatSync(p).isFile()) return p;
+  } catch (_) {
+    return p;
+  }
+  return path.dirname(p);
 }
 
 // The WORDING is the deliverable: most live pointers are relative, the repo carries

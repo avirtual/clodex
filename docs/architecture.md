@@ -833,9 +833,9 @@ not by size:
   been SIGKILLed and the dirt was its corpse.
 - **team-cost.js** — cost attribution: the per-ticket records (`COST.json`,
   `REVIEW-COST.jsonl`) and the per-team ledger rolled up from
-  `~/.clodex/teams/<team>/cost.jsonl`. Pure leaf: no fs, no git, no electron —
+  `~/.clodex/teams/<team>/cost.jsonl`. A leaf: no git, no electron, no file read —
   the ledger reader takes an injected `readFile`, and callers pass every other
-  input already read.
+  input already read. Its one file-system call is the `lstat` in `resolveTaskDir`.
 - **team-tickets.js** — the teams/tickets half of the SessionManager class:
   board verbs, seat shaping/spawn, spec delivery, review/verdict/auto-merge, the
   ticket loop + suite, watchdog/stall sweep, team role editing, retire. It
