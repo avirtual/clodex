@@ -77,7 +77,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 | `referencedSpillNames` | every spill or seat-image filename still named by a parked delivery, so the sweep can exempt it | reads `pending/` | pending-store.allParkedTexts | unpinned |
 | `linksToSeatDir` | true only when a `messages/` entry is a symlink resolving to that seat's own messages dir | none (reads fs) | none | unpinned |
 | `sweepSpilledMessages` | deletes spill and image files older than their age limits under `messages/<recipient>/`, sparing parked references | `~/.clodex/messages/` | referencedSpillNames, linksToSeatDir | messaging-spill-receipt.test.js seat-layout.test.js |
-| `sweepSeatMessages` | the production binding of `sweepSpilledMessages`: 30 min for bodies, 24 h for images | `~/.clodex/messages/` | sweepSpilledMessages | messaging-spill-receipt.test.js |
+| `sweepSeatMessages` | the production binding of `sweepSpilledMessages`: 24 h for bodies and images | `~/.clodex/messages/` | sweepSpilledMessages | messaging-spill-receipt.test.js |
 
 ### Invariants
 

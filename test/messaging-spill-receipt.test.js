@@ -5,7 +5,7 @@
 // A dm body over MSG_SPILL_THRESHOLD is delivered as a POINTER to a file in
 // ~/.clodex/messages/ (session-manager._buildDeliveryText); a held delivery
 // parks that pointer, and the parked record carries no other copy of the body.
-// Parking has no expiry, the spill file had one (MSG_MAX_AGE, 30 min), so a
+// Parking has no expiry, the spill file had one (MSG_MAX_AGE), so a
 // delivery parked longer arrived pointing at a deleted file — silently, because
 // nothing re-reads the file at delivery.
 
@@ -19,7 +19,7 @@ const { sweepSpilledMessages, sweepSeatMessages } = require('./lib/engine-isolat
 const { parkDelivery, drainPending, allParkedTexts } = require('../pending-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
-const MAX_AGE = 1800;            // seconds — mirrors engine.MSG_MAX_AGE
+const MAX_AGE = 1800;
 const NOW = 1_800_000_000_000;   // fixed clock, so nothing depends on wall time
 const OLD = NOW - (MAX_AGE + 60) * 1000;
 const FRESH = NOW - 60 * 1000;
@@ -177,13 +177,24 @@ test('t1265: an unreferenced seat image younger than imgMaxAgeSec survives a swe
   assert.strictEqual(fs.existsSync(img), true);
 });
 
-test('sweepSeatMessages keeps an unreferenced image past MSG_MAX_AGE but under IMG_MAX_AGE, and collects text of the same age', () => {
+test('sweepSeatMessages keeps a text, an image and a file attachment at 23 hours', () => {
   const { msgDir, pendingDir } = tmpDirs();
-  const img = spill(msgDir, 'alice', 'img-1700000000000-1.png', OLD);
-  const txt = spill(msgDir, 'alice', 'msg-55910-41.txt', OLD);
+  const at = NOW - 23 * 3600 * 1000;
+  const txt = spill(msgDir, 'alice', 'msg-55910-41.txt', at);
+  const img = spill(msgDir, 'alice', 'img-1700000000000-1.png', at);
+  const file = spill(msgDir, 'alice', 'file-1700000000000-1-report.pdf', at);
   sweepSeatMessages(msgDir, pendingDir, NOW);
-  assert.strictEqual(fs.existsSync(txt), false, 'ENTER: a text spill file of this age is collected by the same call');
+  assert.strictEqual(fs.existsSync(txt), true, 'a 23-hour-old message file is kept');
   assert.strictEqual(fs.existsSync(img), true);
+  assert.strictEqual(fs.existsSync(file), true);
+});
+
+test('sweepSeatMessages collects a message file at 25 hours', () => {
+  const { msgDir, pendingDir } = tmpDirs();
+  const txt = spill(msgDir, 'alice', 'msg-55910-42.txt', NOW - 25 * 3600 * 1000);
+  assert.strictEqual(fs.existsSync(txt), true, 'ENTER: the file is there before the sweep');
+  sweepSeatMessages(msgDir, pendingDir, NOW);
+  assert.strictEqual(fs.existsSync(txt), false);
 });
 
 test('t1265: a seat image older than imgMaxAgeSec is collected', () => {
@@ -249,15 +260,6 @@ for (const [ch, want] of [['é', 6400], ['a', 3200]]) {
     assert.strictEqual(Number(ptr[1]), want);
   });
 }
-
-test('seat file attachments: older than MSG_MAX_AGE but younger than IMG_MAX_AGE survive sweepSeatMessages beside a collected text of the same age', () => {
-  const { msgDir, pendingDir } = tmpDirs();
-  const file = spill(msgDir, 'alice', 'file-1700000000000-1-report.pdf', OLD);
-  const txt = spill(msgDir, 'alice', 'msg-55910-42.txt', OLD);
-  sweepSeatMessages(msgDir, pendingDir, NOW);
-  assert.strictEqual(fs.existsSync(txt), false, 'ENTER: a text spill file of this age is collected by the same call');
-  assert.strictEqual(fs.existsSync(file), true);
-});
 
 test('seat file attachments older than IMG_MAX_AGE are collected', () => {
   const { msgDir, pendingDir } = tmpDirs();

@@ -30,7 +30,7 @@ at the ~/.clodex root precisely so it survives the `rm -rf` of `run/<name>/` on
 exit, and it is deliberately NOT removed by forget/delete/team-delete — a
 re-minted name reuses the dir and content-addressing makes that harmless.
 `engine.js`'s `sweepSpilledMessages` must never be pointed here: it deletes by
-30-minute age. A future sweep would be mtime-age >= 90 days over the whole root,
+24-hour age. A future sweep would be mtime-age >= 90 days over the whole root,
 one policy, recorded beside that function.
 
 ## AGENT_RE

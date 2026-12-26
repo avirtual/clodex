@@ -6898,8 +6898,7 @@ function createSessionManager(deps) {
           if (session._dead) return;
           const text = this._handoffText(session, cont);
           this._injectText(session, text, { bypassHold: true });
-          const delay = text.length > LONG_TEXT_THRESHOLD ? LONG_TEXT_DELAY : SHORT_TEXT_DELAY;
-          setTimeout(() => this._releaseCompactGuard(session), delay + 200);
+          setTimeout(() => this._releaseCompactGuard(session), this._settleDelayFor(session, text) + 200);
         }, COMPACT_CONTINUATION_DELAY);
       } else {
         this._releaseCompactGuard(session);
@@ -11975,6 +11974,10 @@ function createSessionManager(deps) {
       };
     }
 
+    _settleDelayFor(session, text) {
+      return session.agentType === 'codex' || text.length > LONG_TEXT_THRESHOLD ? LONG_TEXT_DELAY : SHORT_TEXT_DELAY;
+    }
+
     _injectQueueFor(session) {
       if (!session._injectPtyQueue) {
         // Claude seats wait for the mode-2004 edge plus BOOT_DRAIN_SETTLE_MS: text and Enter written before
@@ -11984,7 +11987,8 @@ function createSessionManager(deps) {
           reviewGate: claudeShape,
           onDefanged: (t) => log.warn('inject', `defanged teammate-message tag in ${(/^\[agent:[a-z-]+(?: [^\]\r\n]+)?\]/.exec(t) || ['inject'])[0]} body for ${session.name}`),
           write: (bytes) => { if (!session.pty) return; if (session._assistantTaken) session._assistantTaken.written = true; if (!session.firstInputAt) session.firstInputAt = Date.now(); try { session.pty.write(bytes); } catch {} this._armSubmitNudge(session, bytes); },
-          settleMsFor: (t) => (t.length > LONG_TEXT_THRESHOLD ? LONG_TEXT_DELAY : SHORT_TEXT_DELAY),
+          settleMsFor: (t) => this._settleDelayFor(session, t),
+          bracketOneLine: session.agentType === 'codex',
           quietMs: INJECT_QUIET_MS,
           maxWaitMs: INJECT_QUIET_MAXWAIT,
           lastHumanInputAt: () => session.lastUserInputTs || 0,

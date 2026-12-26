@@ -904,7 +904,7 @@ test('an ad-hoc review is unchanged — it still gets the FULL verdict, not a su
 
 // ── t332 r1 MF1: the full verdict body has a DURABLE home ───────────────────
 //
-// A spill is swept by age (MSG_MAX_AGE = 30 min), so a pointer at one is dead
+// A spill is swept by age (MSG_MAX_AGE), so a pointer at one is dead
 // by morning — which is precisely the unattended overnight case this ticket
 // exists to serve. The body goes in the ticket's task dir, beside the diff.
 

@@ -1425,7 +1425,7 @@ test('t170 the denial bounce is fully rendered and never advises a retry', async
   assert.strictEqual(f.last(),
     '[agent:dm] the dm intent is disabled for this session — this capability is off for this seat; '
     + 'retrying will bounce the same way, and only the operator can turn it on (Edit Session → Intents). '
-    + `Your dm body (21 bytes) is saved for the next 30 minutes and then swept: ${f.spills[0].path} — copy it out before then`);
+    + `Your dm body (21 bytes) is saved for the next 1440 minutes and then swept: ${f.spills[0].path} — copy it out before then`);
   // t166's sites tell the sender to fix the input and retry. Here retrying is
   // guaranteed to bounce identically, so that advice would be a loop with no exit.
   assert.doesNotMatch(f.last(), /try again|retry it|re-fire|re-emit/i,
@@ -1592,7 +1592,7 @@ test('t170 a FAILED spill names no path and does not spend the budget', async ()
   // would let a transient error consume an allowance that cost no bytes.
   boom = false;
   for (let i = 0; i < 3; i++) await f.m._handleIntent('a', { type: 'dm', target: 'b', body: `retry ${i}` });
-  assert.match(f.last(), /is saved for the next 30 minutes/,
+  assert.match(f.last(), /is saved for the next 1440 minutes/,
     'the third post-failure spill still succeeds — the failure did not spend an allowance');
 });
 
@@ -8334,7 +8334,7 @@ for (const [label, sender, intent, bounceRe, opts = {}] of T166_SITES) {
 // are exempt, and a promptly-delivered bounce is never parked). A sender that drops
 // its own copy on an unqualified "saved" loses the payload to a timer, so the
 // deadline has to be in the sentence the sender reads — and derived from the real
-// constant, since a hardcoded "30 minutes" would drift the moment the sweep changes.
+// constant, since a hardcoded number would drift the moment the sweep changes.
 test('t166 the success line names the sweep deadline, derived from MSG_MAX_AGE', () => {
   const f = mkSpillTasks({ MSG_MAX_AGE: 600 });
   f.seat('lead'); f.seat('team-hand');
@@ -8342,15 +8342,15 @@ test('t166 the success line names the sweep deadline, derived from MSG_MAX_AGE',
   assert.match(f.bounce(/can open a ticket/), /saved for the next 10 minutes and then swept/,
     'the deadline must track the injected constant, not a number written into the string');
 
-  // And the DEFAULT fixture must render the number a user actually sees: 30, from
-  // engine.js's MSG_MAX_AGE = 1800. Pinned as a literal because engine.js does not
+  // And the DEFAULT fixture must render the number a user actually sees: 1440, from
+  // engine.js's MSG_MAX_AGE = 24 * 3600. Pinned as a literal because engine.js does not
   // export it and cannot be required here. Without this, the fixture default could
   // be set to any token value and the 16 site rows would still pass, which is the
   // fixture-cannot-reach-the-modelled-state defect one level up.
   const d = mkSpillTasks();
   d.seat('lead'); d.seat('team-hand');
   d.m._handleTask(d.seat('team-hand'), { type: 'task', sub: 'add', who: null, id: null, body: 'the spec' });
-  assert.match(d.bounce(/can open a ticket/), /saved for the next 30 minutes and then swept/,
+  assert.match(d.bounce(/can open a ticket/), /saved for the next 1440 minutes and then swept/,
     'the harness default must be the production MSG_MAX_AGE, or the site rows assert a sentence no user sees');
 });
 
@@ -16254,6 +16254,48 @@ test('T35 wiring: a claude seat with the boot latch already set injects immediat
   const { s, writes } = bootSession({ _bootReadySeen: true });
   await m._injectQueueFor(s).enqueue('scope');
   assert.deepStrictEqual(writes, ['\x15', 'scope', '\r']);
+});
+
+function mkSettle() {
+  const { InjectQueue } = require('../inject-queue');
+  const sleeps = [];
+  const records = [];
+  class Q extends InjectQueue {
+    constructor(o) { super({ ...o, ctrlUSettleMs: 7, sleep: async (ms) => { sleeps.push(ms); } }); }
+  }
+  const m = mkBoot({ InjectQueue: Q, LONG_TEXT_THRESHOLD: 200, LONG_TEXT_DELAY: 1000, SHORT_TEXT_DELAY: 50 });
+  m._shadowLog = (r) => records.push(r);
+  m._armSubmitNudge = () => {};
+  return { m, sleeps, records };
+}
+
+const POINTER = 'x'.repeat(139);
+
+test('t3352: a one-line delivery to a codex seat is bracketed and waits 1000 ms before Enter', async () => {
+  const { m, sleeps, records } = mkSettle();
+  const { s, writes } = bootSession({ agentType: 'codex', _pasteModeOn: true });
+  await m._injectQueueFor(s).enqueue(POINTER);
+  assert.deepStrictEqual(writes, ['\x15', '\x1b[200~' + POINTER + '\x1b[201~', '\r']);
+  assert.deepStrictEqual(sleeps, [7, 1000]);
+  const rec = records.find((r) => r.type === 'inject-written');
+  assert.strictEqual(rec.bracketed, true);
+  assert.strictEqual(rec.settleMs, 1000);
+});
+
+test('t3352: a codex seat with paste mode off writes the line bare and still waits 1000 ms', async () => {
+  const { m, sleeps } = mkSettle();
+  const { s, writes } = bootSession({ agentType: 'codex' });
+  await m._injectQueueFor(s).enqueue(POINTER);
+  assert.deepStrictEqual(writes, ['\x15', POINTER, '\r']);
+  assert.deepStrictEqual(sleeps, [7, 1000]);
+});
+
+test('t3352: the same line to a claude seat stays bare and waits 50 ms', async () => {
+  const { m, sleeps } = mkSettle();
+  const { s, writes } = bootSession({ _bootReadySeen: true, _pasteModeOn: true });
+  await m._injectQueueFor(s).enqueue(POINTER);
+  assert.deepStrictEqual(writes, ['\x15', POINTER, '\r']);
+  assert.deepStrictEqual(sleeps, [7, 50]);
 });
 
 test('t1963: a claude seat built by mkBoot escalates an exhausted submit nudge instead of throwing on log.warn', async () => {

@@ -460,6 +460,29 @@ test('InjectQueue: single-line text is never wrapped, even with paste mode on', 
   assert.deepStrictEqual(writes, ['\x15', 'one line only', '\r']);
 });
 
+for (const row of [
+  { name: 'a one-line text is bracketed with paste mode on', paste: true, text: 'one line only', out: '\x1b[200~one line only\x1b[201~' },
+  { name: 'a one-line text is bare with paste mode off', paste: false, text: 'one line only', out: 'one line only' },
+  { name: 'a slash command is bare', paste: true, text: '/compact', out: '/compact' },
+  { name: 'a multi-line text is bracketed', paste: true, text: 'a\nb', out: '\x1b[200~a\rb\x1b[201~' },
+]) {
+  test(`InjectQueue bracketOneLine: ${row.name}`, async () => {
+    const events = [];
+    const q = new InjectQueue({
+      write: (bytes) => { events.push(bytes); },
+      settleMsFor: () => 33,
+      sleep: async (ms) => { events.push(ms); },
+      quietMs: 0, maxWaitMs: 0, ctrlUSettleMs: 0,
+      lastHumanInputAt: () => 0,
+      isDead: () => false,
+      bracketedPaste: () => row.paste,
+      bracketOneLine: true,
+    });
+    await q.enqueue(row.text);
+    assert.deepStrictEqual(events, ['\x15', 0, row.out, 33, '\r']);
+  });
+}
+
 test('InjectQueue: paste mode off (or absent) flattens a multi-line text to one line', async () => {
   const writes = [];
   const q = new InjectQueue({

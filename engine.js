@@ -103,7 +103,7 @@ const SPILL_NAME_RE = new RegExp(SEAT_MESSAGE_NAME_PATTERN, 'g');
 const SEAT_IMAGE_FILE_RE = new RegExp(`^${SEAT_IMAGE_FILE_PATTERN}$`);
 const SEAT_FILE_FILE_RE = new RegExp(`^${SEAT_FILE_FILE_PATTERN}$`);
 const IMG_MAX_AGE = 24 * 3600;
-const MSG_MAX_AGE = 1800;
+const MSG_MAX_AGE = 24 * 3600;
 
 function referencedSpillNames(pendingDir) {
   const refs = new Set();
