@@ -1421,6 +1421,9 @@ Self-contained island; peer terminals live in the core sessions Map keyed
   update, Pause, Delete Sandbox (boxes). Pause is enabled offline too — the ⓘ
   button that used to be the only entry point renders solely when
   `online && version`. A paused row's menu: Resume, and Delete Sandbox (boxes).
+- Names: a seat (row, peer bar, toasts) reads `name@<origin>`, the address
+  agents use (`status().origin`, from `peerOriginSuffix`). The header shows the
+  name the node gives itself, with `@<origin>` beside it when the two differ.
 - **Fold state**: `view.expandedPeers` in the WORKSPACE record, via
   `workspace:setView` — so it is per-workspace, and the merge in
   `workspaces.setView` keeps it clear of the sidebar view keys renderer.js
@@ -1448,7 +1451,7 @@ Self-contained island; peer terminals live in the core sessions Map keyed
 - Back-exports to core — the `initPeersUi` return, which is the list:
   `typeToTakeControl`, `renderPeerBar`, `forgetControlMirror`,
   `openPeerSession`, `openPeerSessionDialog`, `closePeerSessionDialog`,
-  `peerDisplayHost`, `peerHideFromList`,
+  `peerAddress`, `peerHideFromList`,
   `ensurePeerSessionVisible`, `openPeerArgs`.
 
 ## 7. Deploy wizard (peer-deploy.js + ssh-run.js)

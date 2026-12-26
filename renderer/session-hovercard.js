@@ -111,6 +111,8 @@ function initSessionHovercard({ sessionList, proxyState, ctxPct, ctxTokens, prox
     const ctx = contextText(name, p && p.linked ? p : null);
     if (ctx) rows.push(statRow('context', esc(ctx)));
     if (AGENT_TYPES.has(type)) rows.push(statRow('effort', esc(item.dataset.effort || 'default')));
+    if (item.dataset.team) rows.push(statRow('team', esc(item.dataset.team)));
+    if (item.dataset.account) rows.push(statRow('account', esc(item.dataset.account)));
     if (AGENT_TYPES.has(type)) {
       const mcp = [item.dataset.mcp, item.dataset.mcpUnmanaged ? 'unmanaged' : '', item.dataset.mcp && item.dataset.mcpStale ? 'changed since spawn' : '']
         .filter(Boolean).join(' · ');

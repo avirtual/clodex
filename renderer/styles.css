@@ -5843,6 +5843,7 @@ body.web-frontend #sidebar-header {
 .peer-dot { width: 6px; height: 6px; }
 
 .peer-label { font-weight: 600; color: var(--text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peer-origin { flex: 0 99999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-tertiary); font-size: var(--fs-xs); font-weight: 400; letter-spacing: normal; text-transform: none; }
 .peer-count { font-weight: 500; opacity: 1; color: var(--text-tertiary); }
 .peer-state { font-style: normal; color: var(--text-tertiary); }
 .peer-actions { gap: 0; opacity: 0; width: 0; margin-left: 0; overflow: hidden; transition: opacity var(--dur) var(--ease); }

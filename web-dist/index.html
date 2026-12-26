@@ -8270,6 +8270,18 @@ body.web-frontend #sidebar-header {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.peer-origin {
+  flex: 0 99999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
 .peer-count {
   font-weight: 500;
   opacity: 1;
@@ -46443,6 +46455,8 @@ void main() {
           const ctx = contextText(name, p && p.linked ? p : null);
           if (ctx) rows.push(statRow("context", esc(ctx)));
           if (AGENT_TYPES.has(type)) rows.push(statRow("effort", esc(item.dataset.effort || "default")));
+          if (item.dataset.team) rows.push(statRow("team", esc(item.dataset.team)));
+          if (item.dataset.account) rows.push(statRow("account", esc(item.dataset.account)));
           if (AGENT_TYPES.has(type)) {
             const mcp = [item.dataset.mcp, item.dataset.mcpUnmanaged ? "unmanaged" : "", item.dataset.mcp && item.dataset.mcpStale ? "changed since spawn" : ""].filter(Boolean).join(" \xB7 ");
             if (mcp) rows.push(statRow("mcp", esc(mcp)));
@@ -56054,6 +56068,9 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
         function peerDisplayHost(st) {
           return st && (st.host || st.label) || "peer";
         }
+        function peerAddress(st) {
+          return st && st.origin || peerDisplayHost(st);
+        }
         const shellShareChip = document.getElementById("shell-share-chip");
         async function refreshShellAllowed() {
           let s = null;
@@ -56182,11 +56199,14 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
             }
             const nameSev = state.needsUpgrade ? " peer-sev-major" : sev === "patch" || sev === "minor" || sev === "major" ? ` peer-sev-${sev}` : "";
             const hostLabel = peerDisplayHost(st);
+            const address = peerAddress(st);
+            const showAddress = address !== hostLabel;
+            if (showAddress) header.dataset.tip = `address @${address}${header.dataset.tip ? ` \xB7 ${header.dataset.tip}` : ""}`;
             const canCreate = peerSupportsCreate(st);
             const off = st.online ? "" : "disabled";
             const isBox = boxIds.has(id);
             const webView = isBox ? { show: false } : webViewAffordance({ status: st, tunnel: tun, webTunnel: peerWebTunnels.get(id) });
-            header.innerHTML = `<span class="peer-caret">&#9662;</span><span class="peer-dot ${st.online ? "online" : ""}"></span>` + (isBox ? `<span class="peer-box-chip" data-tip="Managed sandbox" aria-label="Managed sandbox">&#9635;</span>` : "") + `<span class="peer-label${nameSev}">${esc(hostLabel)}</span>` + (!expanded && rows.length ? `<span class="peer-count">${rows.length}</span>` : "") + `<span class="peer-state">${esc(stateText)}</span><span class="peer-actions">` + (canCreate ? `<button class="peer-select peer-new" data-tip="New session on ${esc(hostLabel)}" aria-label="New session on ${esc(hostLabel)}" ${off}>&#65291;</button>` : "") + (isBox && !window.__CLODEX_WEB__ ? `<button class="peer-select peer-web" data-tip="Open ${esc(hostLabel)}\u2019s web UI" aria-label="Open ${esc(hostLabel)} web UI" ${off}>&#8599;</button>` : "") + (webView.show ? `<button class="peer-select peer-webview peer-webview-${webView.phase}" data-tip="${esc(webView.tip)}" aria-label="${esc(webView.tip)}" ${webView.enabled ? "" : "disabled"}>&#8599;</button>` : "") + `<button class="peer-select peer-restart" data-tip="Restart Clodex on ${esc(hostLabel)}" aria-label="Restart Clodex on ${esc(hostLabel)}" ${off}>&#8635;</button><button class="peer-select peer-eye" data-tip="Choose which sessions to show" aria-label="Choose which sessions to show">&#9678;</button>` + (st.online && st.version ? `<button class="peer-select peer-info peer-sev-${sev}" data-tip="Peer identity & version" aria-label="Peer identity">&#9432;</button>` : "") + `</span>`;
+            header.innerHTML = `<span class="peer-caret">&#9662;</span><span class="peer-dot ${st.online ? "online" : ""}"></span>` + (isBox ? `<span class="peer-box-chip" data-tip="Managed sandbox" aria-label="Managed sandbox">&#9635;</span>` : "") + `<span class="peer-label${nameSev}">${esc(hostLabel)}</span>` + (showAddress ? `<span class="peer-origin">@${esc(address)}</span>` : "") + (!expanded && rows.length ? `<span class="peer-count">${rows.length}</span>` : "") + `<span class="peer-state">${esc(stateText)}</span><span class="peer-actions">` + (canCreate ? `<button class="peer-select peer-new" data-tip="New session on ${esc(hostLabel)}" aria-label="New session on ${esc(hostLabel)}" ${off}>&#65291;</button>` : "") + (isBox && !window.__CLODEX_WEB__ ? `<button class="peer-select peer-web" data-tip="Open ${esc(hostLabel)}\u2019s web UI" aria-label="Open ${esc(hostLabel)} web UI" ${off}>&#8599;</button>` : "") + (webView.show ? `<button class="peer-select peer-webview peer-webview-${webView.phase}" data-tip="${esc(webView.tip)}" aria-label="${esc(webView.tip)}" ${webView.enabled ? "" : "disabled"}>&#8599;</button>` : "") + `<button class="peer-select peer-restart" data-tip="Restart Clodex on ${esc(hostLabel)}" aria-label="Restart Clodex on ${esc(hostLabel)}" ${off}>&#8635;</button><button class="peer-select peer-eye" data-tip="Choose which sessions to show" aria-label="Choose which sessions to show">&#9678;</button>` + (st.online && st.version ? `<button class="peer-select peer-info peer-sev-${sev}" data-tip="Peer identity & version" aria-label="Peer identity">&#9432;</button>` : "") + `</span>`;
             header.querySelector(".peer-eye").addEventListener("click", (e) => {
               e.stopPropagation();
               openPeerSelectPopover(id, e.currentTarget);
@@ -56246,7 +56266,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
               item.innerHTML = `
         <span class="session-chip" data-type="remote">@</span>
         <div class="session-info">
-          <div class="session-name">${esc(s.name)}<span class="peer-suffix">@${esc(peerDisplayHost(st))}</span></div>
+          <div class="session-name">${esc(s.name)}<span class="peer-suffix">@${esc(peerAddress(st))}</span></div>
           <div class="session-meta">
             ${cwdLabel ? `<span class="session-cwd">${cwdLabel}</span>` : ""}
             <span class="session-badges">
@@ -56420,7 +56440,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
           if (main) main.classList.add("has-peer-bar");
           const st = peerStatuses.get(entry.peer.id);
           const online = !!(st && st.online);
-          const host = peerDisplayHost(st);
+          const address = peerAddress(st);
           let stateText, btn = "";
           if (!online) {
             stateText = "peer offline \u2014 reconnecting when it wakes";
@@ -56435,7 +56455,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
             btn = '<button id="peer-control-btn">Take control</button>';
           }
           const errText = entry.peer.controlError ? `<span class="peer-bar-error">${esc(entry.peer.controlError)}</span>` : "";
-          peerBar.innerHTML = `<span class="peer-bar-name">${esc(entry.peer.name)}@${esc(host)}</span><span class="peer-bar-state">${stateText}</span>${errText}${btn}`;
+          peerBar.innerHTML = `<span class="peer-bar-name">${esc(entry.peer.name)}@${esc(address)}</span><span class="peer-bar-state">${stateText}</span>${errText}${btn}`;
           peerBar.classList.remove("hidden");
           const b = document.getElementById("peer-control-btn");
           if (b) b.addEventListener("click", togglePeerControl);
@@ -56816,7 +56836,7 @@ ${detail}` });
             spec.present(key, args);
             return;
           }
-          const disp = `${name}@${peerDisplayHost(peerStatuses.get(id))}`;
+          const disp = `${name}@${peerAddress(peerStatuses.get(id))}`;
           showToast(`${disp}: ${spec.label} \u2014 ${spec.detail(args)}`, {
             kind: "peer-ui",
             onClick: () => {
@@ -57291,7 +57311,7 @@ ${detail}` });
           openPeerSession,
           openPeerSessionDialog,
           closePeerSessionDialog,
-          peerDisplayHost,
+          peerAddress,
           peerHideFromList,
           ensurePeerSessionVisible,
           openPeerArgs,
@@ -63625,7 +63645,7 @@ Click for live activity`;
           warmWarned.add(name);
           const mins = Math.max(1, Math.round(remaining / 60));
           const entry = sessions.get(name);
-          const disp = entry && entry.peer ? `${entry.peer.name}@${peerDisplayHost(peerStatuses.get(entry.peer.id))}` : name;
+          const disp = entry && entry.peer ? `${entry.peer.name}@${peerAddress(peerStatuses.get(entry.peer.id))}` : name;
           showToast(`${disp}: cache going cold in ~${mins} min.`, { kind: "warm", name });
         }
       }
@@ -64048,7 +64068,7 @@ Click for live activity`;
         openPeerSession,
         openPeerSessionDialog,
         closePeerSessionDialog,
-        peerDisplayHost,
+        peerAddress,
         peerHideFromList,
         ensurePeerSessionVisible,
         openPeerArgs

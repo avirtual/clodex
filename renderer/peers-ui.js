@@ -63,6 +63,8 @@ function initPeersUi({
 
   function peerDisplayHost(st) { return (st && (st.host || st.label)) || 'peer'; }
 
+  function peerAddress(st) { return (st && st.origin) || peerDisplayHost(st); }
+
   // Does THIS box serve peer terminals? Read from SETTINGS, not from any peer's
   // hello: it is what we serve, and a peer cannot be asked whether we let it in.
   //
@@ -202,6 +204,9 @@ function initPeersUi({
       }
       const nameSev = state.needsUpgrade ? ' peer-sev-major' : (sev === 'patch' || sev === 'minor' || sev === 'major') ? ` peer-sev-${sev}` : '';
       const hostLabel = peerDisplayHost(st);
+      const address = peerAddress(st);
+      const showAddress = address !== hostLabel;
+      if (showAddress) header.dataset.tip = `address @${address}${header.dataset.tip ? ` · ${header.dataset.tip}` : ''}`;
       const canCreate = peerSupportsCreate(st);
       const off = st.online ? '' : 'disabled';
       const isBox = boxIds.has(id);
@@ -212,6 +217,7 @@ function initPeersUi({
         `<span class="peer-dot ${st.online ? 'online' : ''}"></span>` +
         (isBox ? `<span class="peer-box-chip" data-tip="Managed sandbox" aria-label="Managed sandbox">&#9635;</span>` : '') +
         `<span class="peer-label${nameSev}">${esc(hostLabel)}</span>` +
+        (showAddress ? `<span class="peer-origin">@${esc(address)}</span>` : '') +
         ((!expanded && rows.length) ? `<span class="peer-count">${rows.length}</span>` : '') +
         `<span class="peer-state">${esc(stateText)}</span>` +
         `<span class="peer-actions">` +
@@ -282,7 +288,7 @@ function initPeersUi({
         item.innerHTML = `
         <span class="session-chip" data-type="remote">@</span>
         <div class="session-info">
-          <div class="session-name">${esc(s.name)}<span class="peer-suffix">@${esc(peerDisplayHost(st))}</span></div>
+          <div class="session-name">${esc(s.name)}<span class="peer-suffix">@${esc(peerAddress(st))}</span></div>
           <div class="session-meta">
             ${cwdLabel ? `<span class="session-cwd">${cwdLabel}</span>` : ''}
             <span class="session-badges">
@@ -463,7 +469,7 @@ function initPeersUi({
     if (main) main.classList.add('has-peer-bar');
     const st = peerStatuses.get(entry.peer.id);
     const online = !!(st && st.online);
-    const host = peerDisplayHost(st);
+    const address = peerAddress(st);
     let stateText, btn = '';
     if (!online) {
       stateText = 'peer offline — reconnecting when it wakes';
@@ -480,7 +486,7 @@ function initPeersUi({
     const errText = entry.peer.controlError
       ? `<span class="peer-bar-error">${esc(entry.peer.controlError)}</span>` : '';
     peerBar.innerHTML =
-      `<span class="peer-bar-name">${esc(entry.peer.name)}@${esc(host)}</span>` +
+      `<span class="peer-bar-name">${esc(entry.peer.name)}@${esc(address)}</span>` +
       `<span class="peer-bar-state">${stateText}</span>${errText}${btn}`;
     peerBar.classList.remove('hidden');
     const b = document.getElementById('peer-control-btn');
@@ -891,7 +897,7 @@ function initPeersUi({
     if (!spec) return;                          // unknown/stale kind — ignore gracefully
     const args = evt.args || {};
     if (getActiveSession() === key) { spec.present(key, args); return; }
-    const disp = `${name}@${peerDisplayHost(peerStatuses.get(id))}`;
+    const disp = `${name}@${peerAddress(peerStatuses.get(id))}`;
     showToast(`${disp}: ${spec.label} — ${spec.detail(args)}`, {
       kind: 'peer-ui',
       onClick: () => { if (sessions.has(key)) { switchSession(key); spec.present(key, args); } },
@@ -1436,7 +1442,7 @@ function initPeersUi({
 
   return {
     typeToTakeControl, renderPeerBar, forgetControlMirror,
-    openPeerSession, openPeerSessionDialog, closePeerSessionDialog, peerDisplayHost, peerHideFromList,
+    openPeerSession, openPeerSessionDialog, closePeerSessionDialog, peerAddress, peerHideFromList,
     ensurePeerSessionVisible, openPeerArgs, openPeerInfoPopover,
   };
 }

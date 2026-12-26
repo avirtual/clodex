@@ -6,7 +6,8 @@ const https = require('https');
 const fs = require('fs');
 const { URL } = require('url');
 const { redactUrl, shownLabel, hasUrlCredentials } = require('./url-credentials');
-const { RELAY_ENVELOPE_V } = require('./relay-protocol');
+const { RELAY_ENVELOPE_V, peerOriginSuffix } = require('./relay-protocol');
+const { AGENT_NAME_RE } = require('./catalogs');
 const { withoutExecGrants } = require('./session-args');
 const { makeWatchdog, STALE_MS } = require('./cli/src/sse-guard');
 const { makeSseDecoder, MAX_BUFFER_BYTES } = require('./cli/src/sse-frame');
@@ -312,6 +313,7 @@ class PeerConnection {
       needsUpgrade: this.needsUpgrade,
       canImport: this._hasCap('import'),
       host: this.hello ? this.hello.host : null,
+      origin: peerOriginSuffix({ label: this.label, host: this.hello ? this.hello.host : null, id: this.id }, AGENT_NAME_RE),
       version: this.hello ? this.hello.version : null,
       caps: this.hello ? this.hello.caps : [],
       platform: this.hello ? this.hello.platform : null,

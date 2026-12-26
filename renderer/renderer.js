@@ -5612,7 +5612,7 @@ function checkWarmthCooldown(name) {
     const mins = Math.max(1, Math.round(remaining / 60));
     const entry = sessions.get(name);
     const disp = entry && entry.peer
-      ? `${entry.peer.name}@${peerDisplayHost(peerStatuses.get(entry.peer.id))}`
+      ? `${entry.peer.name}@${peerAddress(peerStatuses.get(entry.peer.id))}`
       : name;
     showToast(`${disp}: cache going cold in ~${mins} min.`, { kind: 'warm', name });
   }
@@ -6067,7 +6067,7 @@ voiceCore.start();
 
 const {
   typeToTakeControl, renderPeerBar, forgetControlMirror,
-  openPeerSession, openPeerSessionDialog, closePeerSessionDialog, peerDisplayHost, peerHideFromList,
+  openPeerSession, openPeerSessionDialog, closePeerSessionDialog, peerAddress, peerHideFromList,
   ensurePeerSessionVisible, openPeerArgs,
 } = initPeersUi({
   sessions, sessionList, getActiveSession: () => activeSession,
