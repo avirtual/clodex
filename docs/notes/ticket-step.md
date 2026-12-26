@@ -3,14 +3,17 @@
 ## stepText
 
 `since` is non-null only for a text that ends in its age; the trailing
-parenthesis is replaced on that promise, so `stopped: … (verify: suite)` must keep
-`since: null`.
+parenthesis is replaced on that promise. `ticketStep` appends the age itself, so
+`stopped: … (verify: suite) (5m)` keeps the step name, and a step whose start is
+missing or unreadable must keep `since: null`.
 
 ## readSuiteLock
 
 The names in `.test-digest.lock.queue` are written by `createSuiteLock` in
 `scripts/run-tests.js`. A pid file is written just before the rename that takes the
-lock, so its mtime is when that run started.
+lock, so its mtime is when that run started; in a queue entry it is when that run
+began to wait. Only the merge lane queues at rank 0, one run at a time, so the
+first rank 0 entry is the run of the merge in hand.
 
 ## suiteStep
 
@@ -24,10 +27,16 @@ run takes no lock. A branch older than the queue waits without a place.
 A delivered escalation clears `loopStep` and leaves only its event. Closing a held
 ticket again records no event, hence the comparison with `verifyPhase.since`.
 
+## queuedSince
+
+`lastActivityAt` is rewritten every 30 s while a merge waits for the suite lock, so
+it is not a start.
+
 ## mergeStep
 
 `mergeWaiting: 'merging'` is stamped after the merge commit exists and before the
-hold record says `verifying`.
+hold record says `verifying`. A merge test on a runner reads as running while its
+first ask waits for a slot: nothing on the row says so.
 
 ## lastEscalation
 

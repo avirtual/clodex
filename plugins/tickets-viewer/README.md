@@ -98,6 +98,10 @@ deliberately not in that section — they are counted in the trailer instead. Th
 window, the cap and the done-only rule are core's, mirrored from
 `[agent:task list]` so the two do not define "recently closed" differently.
 
+A done ticket the loop has not closed out comes first in that section, outside
+the window and the cap, as long as its current step started in the last 14 days.
+Its row says what it waits on and since when. This part is the viewer's own.
+
 ## Empty is not broken
 
 A team with no open tickets and a team whose `tickets.json` could not be read

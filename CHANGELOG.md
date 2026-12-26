@@ -28,6 +28,8 @@ blocks a release.
 - Teams: creating a team in a new work tree while the awake limit is full no longer removes that work tree.
 - Sessions over HTTP: creating a seat from a template now answers with `warnings` that name every template env key that was dropped, and says when the request's own `env` is ignored because a template is named. Before, both were silent.
 - Templates: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is now an allowed template env key.
+- Tickets pane: a ticket that is done and not yet closed out stays listed whatever its place in the list, and says what it waits on and since when (for example "accepted: waiting on t1's merge (12m)"); a merge test that waits for the suite lock no longer reads as running.
+- Tickets pane: two states that showed nothing are named: a rework that could not be sent to a hand, and a merge whose close-out needs the lead.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
