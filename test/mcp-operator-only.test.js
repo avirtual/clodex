@@ -80,7 +80,7 @@ test('part 2: teamTemplateSave without operator lands no mcpServers and keeps th
 test('part 2: the doors — the GUI passes operator, the intent and derive paths do not', () => {
   const ipc = fs.readFileSync(path.join(ROOT, 'ipc-handlers.js'), 'utf8');
   const tt = fs.readFileSync(path.join(ROOT, 'team-tickets.js'), 'utf8');
-  assert.ok(ipc.includes('teamTemplateSave(teamFileDeps, team, stem, body, { operator: true })'));
+  assert.ok(ipc.includes('teamTemplateSave(teamFileDeps, team, stem, body, { operator: true, overPrior: overPriorTemplate })'));
   const calls = tt.match(/teamTemplateSave\([^;]*\);/g) || [];
   assert.strictEqual(calls.length, 3, 'ENTER: the intent save and both derive paths');
   for (const c of calls) assert.ok(!c.includes('operator'), c);

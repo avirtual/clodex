@@ -145,7 +145,7 @@
 | `_read` | one parsed template, or null for a refused name, a missing file or bad JSON | registryDir/library/templates/<name>.json | _file | path-confine.test.js |
 | `_write` | writes one template at mode 0600 with its id dropped and its name stamped | registryDir/library/templates/<name>.json | ensureDir, _file | unpinned |
 | `save` | edit-save with rename-in-place: throws without a string name; carries forward only non-editor-owned keys of the prior file named by a string id, then removes the old name | registryDir/library/templates/*.json | _read, _write, _sameFile | stores.test.js |
-| `saveByName` | overwrites the case-insensitively matching template, keeping its original filename casing; `keepUnowned` (Save as Template, not an export) also keeps the prior file's non-`EDITOR_OWNED` keys | registryDir/library/templates/*.json | _write | stores.test.js app-menus-plugins.test.js |
+| `saveByName` | overwrites the case-insensitively matching template, keeping its original filename casing; `keepUnowned` (Save as Template, not an export) also keeps the prior file's non-`EDITOR_OWNED` keys, or takes them from `seed()` when there is no file; `keepTools` (the New Session form, which has no tools control) also keeps `tools` | registryDir/library/templates/*.json | _write | stores.test.js app-menus-plugins.test.js form-template-policy.test.js |
 
 ### Invariants
 - `_file` confines the suffixed basename, because the suffix is what becomes a path.

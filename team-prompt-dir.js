@@ -231,7 +231,7 @@ function teamTemplateSave(deps, team, stem, body, opts = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.type !== 'string') {
     return { ok: false, error: 'a template body must be an object with a string type' };
   }
-  let out = body;
+  let out = opts && opts.operator === true && opts.overPrior ? opts.overPrior(priorTemplate(deps, file), body) : body;
   let mcpIgnored = false;
   const stripped = [];
   let keptFields = [];

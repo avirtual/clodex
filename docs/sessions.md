@@ -1212,8 +1212,8 @@ session context menu's **Export as Template…** (agent sessions only):
 opt-out fields `stripLevel/autoCompact` (present only when non-default), an
 assistant seat's `class/sleep`, and of `env` only the keys `filterTemplateEnv`
 admits (the ones a template spawn applies). The
-store is schemaless (`save`, and `saveByName` for Save as Template, keep the prior file's non-`EDITOR_OWNED` keys and
-write the rest minus `id`), so the fields are additive
+store is schemaless (`save`, `saveByName` for Save as Template, and the team and plugin template editors keep the prior file's non-`EDITOR_OWNED` keys; under a new name Save as Template takes them from the picked template).
+They write the rest minus `id`, so the fields are additive
 — an old `{id,name,type,cwd,extraArgs}` template loads fine (missing config =
 clodex defaults at spawn). A template carries NO per-session identity
 (`proxyAgent`, minted fresh per spawn) and NO prompt refs (clodex defaults).
@@ -1222,7 +1222,7 @@ Spawn a matching session via `[agent:spawn name:X template:Y]`
 (`_handleSpawnIntent`) or by selecting it in the New Session dialog, which
 applies the config to the form; Create sends the form plus the template's name in
 `session:create`, and `spawnFromParams` applies `class`, `sleep` (with the awake
-limit) and the filtered `env` from its own copy of that template, an env line typed
+limit), `idleClear` and the filtered `env` from its own copy of that template, an env line typed
 in the form winning. A box placement does not send the name. `Y` resolves TWO ways off one apply seam: a bare
 token is a **library name** (case-insensitive exact; ambiguous/missing →
 error), while a `Y` containing `/` or starting with `~`/`.` is a **JSON file

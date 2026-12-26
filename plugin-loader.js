@@ -1291,7 +1291,7 @@ function createPluginLoader(deps) {
     templates: (stem) => ['templates', `${stem}.json`],
   };
 
-  function writeBundleFile(id, kind, stem, body) {
+  function writeBundleFile(id, kind, stem, body, { overPrior = null } = {}) {
     const rel = BUNDLE_FILE_PATHS[String(kind)];
     if (!rel) return { ok: false, error: `unknown bundle kind: ${kind}` };
     const name = String(stem || '');
@@ -1319,7 +1319,8 @@ function createPluginLoader(deps) {
     const file = path.join(rec.dir, relPath);
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, String(body ?? ''), { mode: 0o600 });
+      const text = String(body ?? '');
+      fs.writeFileSync(file, overPrior && fs.existsSync(file) ? overPrior(fs.readFileSync(file, 'utf8'), text) : text, { mode: 0o600 });
     } catch (e) {
       return { ok: false, error: `could not write ${file} — ${(e && e.message) || e}` };
     }

@@ -20,7 +20,7 @@ const { maskSecrets } = require('./log-mask');
 const { resolveAccountLabel, accountMissingError } = require('./accounts');
 const { trackedSessionIds: entrySessionIds } = require('./session-info');
 const { hostNotice } = require('./host-stamp');
-const { idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
+const { idleClearAfterMs, IDLE_CLEAR_MIN_MS, NO_STREAM_NO_SLEEP } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
 const { mergeMark, flakeMark, heldLines } = require('./merge-hold');
 const { ticketStep, stepText, stepHold, readSuiteLock } = require('./ticket-step');
@@ -1196,7 +1196,8 @@ function createTicketMethods(deps, shared) {
             + inheritedNote
             + (envDropped.length ? ` — env keys not allowed, dropped: ${envDropped.join(', ')}` : '')
             + (envClamped.length ? ` — env ${envClamped.join(', ')} is neither ${spawner.name}'s own value nor a registered account dir, dropped` : '')
-            + (envBadType.length ? ` — env keys [${envBadType.join(', ')}] are allowed but their values are not strings — dropped (quote the value in the template)` : ''));
+            + (envBadType.length ? ` — env keys [${envBadType.join(', ')}] are allowed but their values are not strings — dropped (quote the value in the template)` : '')
+            + (tpl && tpl.class === 'assistant' && tpl.io !== 'stream' ? ` — NOTE: ${NO_STREAM_NO_SLEEP}` : ''));
         } catch (err) {
           log.error('intent', `spawn by ${spawner.name} → ${name} failed: ${err.message}`);
           if (this.sessions.has(name)) {

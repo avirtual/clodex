@@ -1246,7 +1246,7 @@ function initStores(userDataPath, {
     // Case-insensitive scan that overwrites the matching EXACT filename, keeping
     // its original casing — otherwise a case-sensitive FS ends up holding both
     // Foo.json and foo.json.
-    saveByName(template, { keepUnowned = false } = {}) {
+    saveByName(template, { keepUnowned = false, keepTools = false, seed = null } = {}) {
       const wanted = (template.name || '').toLowerCase();
       let target = template.name;
       try {
@@ -1257,7 +1257,9 @@ function initStores(userDataPath, {
           }
         }
       } catch { /* dir absent → first save under template.name */ }
-      const body = keepUnowned ? this._overPrior(this._read(target), template) : template;
+      const prior = keepUnowned ? (this._read(target) || (seed ? seed() : null)) : null;
+      const body = keepUnowned ? this._overPrior(prior, template) : template;
+      if (keepTools && prior && prior.tools !== undefined && !('tools' in template)) body.tools = prior.tools;
       this._write(target, body);
       return { ...body, name: target, id: target };
     },
