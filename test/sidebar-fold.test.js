@@ -79,6 +79,28 @@ test('the failed and archived row builders stamp the same monogram', () => {
   assert.equal(archived({ name: 'Codex', type: 'codex', cwd: '/p' }).dataset.monogram, 'C');
 });
 
+test('a local row takes the note of the empty list with it and lands above the peer block', () => {
+  const rows = [];
+  const node = (name, extra = {}) => ({ name, className: '', dataset: {}, remove() { rows.splice(rows.indexOf(this), 1); }, ...extra });
+  const sessionList = {
+    querySelector: (sel) => (sel === '[data-peer-ui]' ? rows.find((r) => r.dataset.peerUi) || null : null),
+    querySelectorAll: (sel) => rows.filter((r) => `.${r.className}` === sel),
+    appendChild: (el) => rows.push(el),
+    insertBefore: (el, ref) => rows.splice(rows.indexOf(ref), 0, el),
+  };
+  const insert = new Function('sessionList', `${sliceFn('insertLocalSessionRow')}; return insertLocalSessionRow;`)(sessionList);
+  const note = () => node('note', { className: 'session-empty-note' });
+
+  rows.push(note());
+  insert(node('first'));
+  assert.deepStrictEqual(rows.map((r) => r.name), ['first']);
+
+  rows.length = 0;
+  rows.push(note(), node('peer', { dataset: { peerUi: '1' } }));
+  insert(node('first'));
+  assert.deepStrictEqual(rows.map((r) => r.name), ['first', 'peer']);
+});
+
 function loadFoldIife({ stored = {}, settings = {} } = {}) {
   const start = rendererSrc.indexOf('(function initSidebarResize()');
   assert.ok(start >= 0, 'ENTER: initSidebarResize was not found');

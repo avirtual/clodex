@@ -58923,6 +58923,7 @@ ${detail}` });
         return { claude: "A", codex: "C", clodent: "D", muse: "M", bash: "\u203A_", remote: "@" }[type] || (type ? type[0].toUpperCase() : "?");
       }
       function insertLocalSessionRow(item) {
+        sessionList.querySelectorAll(".session-empty-note").forEach((el) => el.remove());
         const firstPeer = sessionList.querySelector("[data-peer-ui]");
         if (firstPeer) sessionList.insertBefore(item, firstPeer);
         else sessionList.appendChild(item);

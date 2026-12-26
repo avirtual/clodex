@@ -673,6 +673,7 @@ function typeGlyph(type, backend) {
 // at the END of sessionList on every peer render, so appending a new local row naively
 // lands it BELOW the peers.
 function insertLocalSessionRow(item) {
+  sessionList.querySelectorAll('.session-empty-note').forEach((el) => el.remove());
   const firstPeer = sessionList.querySelector('[data-peer-ui]');
   if (firstPeer) sessionList.insertBefore(item, firstPeer);
   else sessionList.appendChild(item);

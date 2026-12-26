@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Tickets: a ticket whose path names an existing file now uses that file's folder, whatever the file's ending. Before, only six endings were recognised, and a ticket that named another file stopped at its review with a write error, after the work was done.
+- Sidebar: the first session's row no longer appears under the note "No sessions yet." and then jumps up. The note now goes the moment the row is added.
 
 ## 5.299.0 — 2026-12-26
 
