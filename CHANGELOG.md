@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Teams: a seat template that sets Claude's permission mode to `manual` keeps that flag when a lead spawns the seat. Claude renamed the mode `default` to `manual`; before, only the old name was kept, and the new one was removed as if it granted something.
+- Web page: the browser now raises a notice for an agent's shout and for a seat in another workspace that needs you, as the desktop does. A click on a "needs you" notice brings the page forward and opens Requests. A direct message no longer raises a browser notice; the row still pulses.
 
 ## 5.302.0 — 2026-12-26
 

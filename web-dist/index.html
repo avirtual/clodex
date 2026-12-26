@@ -14292,12 +14292,19 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           tag: `clx-attn-${name}`
         };
       }
-      function mentionNotice(name, mtype) {
-        return {
-          title: name,
-          body: mtype === "dm" ? "sent you a direct message" : "mentioned you",
-          tag: `clx-mention-${name}`
-        };
+      function shoutNotice(from, body) {
+        return { title: from, body: body || "wants your attention", tag: `clx-shout-${from}` };
+      }
+      function attentionFromBody(body) {
+        const m = /^([^:]*): ([\s\S]*)$/.exec(body || "");
+        if (!m) return { kind: "other", message: "" };
+        return { kind: m[1], message: m[2] === "(no message)" ? "" : m[2] };
+      }
+      function recordNotice(msg, { rowNames, focused }) {
+        if (!msg || !msg.from) return null;
+        if (msg.type === "notify") return shoutNotice(msg.from, msg.body);
+        if (msg.type !== "attention" || focused || rowNames.includes(msg.from)) return null;
+        return attentionNotice(msg.from, attentionFromBody(msg.body));
       }
       function finishedNotice(name, id) {
         return { title: `${name} finished`, body: "Agent completed a turn.", tag: `clx-finished-${name}-${id}` };
@@ -14335,7 +14342,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         };
         return { ensurePermission, raise };
       }
-      module.exports = { attentionNotice, mentionNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };
+      module.exports = { attentionNotice, shoutNotice, recordNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };
     }
   });
 
@@ -58312,7 +58319,7 @@ ${detail}` });
       var { expandTeamRoot, usesTeamRoot } = require_team_root_expand();
       var { altChordAction } = require_web_shortcuts();
       var { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require_sidebar_filter_fold();
-      var { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier } = require_web_notify();
+      var { attentionNotice, recordNotice, finishedNotice, badgeTitle, createWebNotifier } = require_web_notify();
       var { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require_sandbox_view();
       var { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require_tool_gate();
       var { bumpDefaultName, teamNamePrefill } = require_name_suggest();
@@ -63034,7 +63041,7 @@ ${detail}` });
         if (attn) {
           el.dataset.attention = attn.kind;
           el.dataset.attentionMsg = attn.message || "";
-          if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(attentionNotice(name, attn));
+          if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(attentionNotice(name, attn), openRequestsFromNotice);
         } else {
           delete el.dataset.attention;
           delete el.dataset.attentionMsg;
@@ -64024,20 +64031,26 @@ Click for live activity`;
         sessionTypeOf,
         barPopovers
       });
-      window.api.onSessionMention((name, mtype) => {
+      window.api.onSessionMention((name) => {
         const el = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
         if (!el) return;
         el.classList.remove("mention-pulse");
         void el.offsetWidth;
         el.classList.add("mention-pulse");
         setTimeout(() => el.classList.remove("mention-pulse"), 2e3);
-        if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(mentionNotice(name, mtype));
       });
+      function openRequestsFromNotice() {
+        window.focus();
+        inboxDrawer.openDrawer();
+      }
       window.api.onSessionFinished((name, id) => {
-        webNotifier.raise(finishedNotice(name, id), () => {
-          window.focus();
-          inboxDrawer.openDrawer();
-        });
+        webNotifier.raise(finishedNotice(name, id), openRequestsFromNotice);
+      });
+      window.api.onIpcMessage((msg) => {
+        if (!window.__CLODEX_WEB__) return;
+        const rowNames = Array.from(sessionList.querySelectorAll("[data-name]"), (el) => el.dataset.name);
+        const notice = recordNotice(msg, { rowNames, focused: document.hasFocus() });
+        if (notice) webNotifier.raise(notice, openRequestsFromNotice);
       });
       var refreshSelectionBadge = () => {
       };
