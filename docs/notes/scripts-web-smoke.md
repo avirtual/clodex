@@ -15,7 +15,7 @@ The text goes in as one `Input.insertText`, so xterm gets it as text input and o
 
 ## deleteSession
 
-The step requires the empty list's note (`LIST_NOTE`) to be gone before the row is measured. A row below the note moves up by 49 px when the note goes, and a right-click aimed at the old place lands on the list itself, so the page asks for no menu.
+The step requires the empty list's note (`LIST_NOTE`) to be gone before the row is measured. The page removes the note when it adds a row; this wait only names the cause if that breaks.
 
 ## PHONE
 

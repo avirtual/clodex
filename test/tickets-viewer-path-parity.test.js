@@ -437,7 +437,8 @@ test('viewer resolveTaskDir agrees with core on what is on disk, not only on the
   const projectDir = path.join(projectsRoot, 'p-1234abcd');
   const at = (rel) => path.join(projectDir, rel);
   fs.mkdirSync(at('tasks/smoke/dir.out'), { recursive: true });
-  for (const f of ['tasks/smoke/x.out', 'tasks/smoke/RESULTS', 'tasks/top.out']) fs.writeFileSync(at(f), 'x');
+  fs.mkdirSync(at('tasks/smoke/tasks'), { recursive: true });
+  for (const f of ['tasks/smoke/x.out', 'tasks/smoke/RESULTS', 'tasks/top.out', 'tasks/smoke/tasks/deep.out']) fs.writeFileSync(at(f), 'x');
   fs.writeFileSync(path.join(home, 'outside.out'), 'x');
   fs.symlinkSync(at('tasks/smoke/x.out'), at('tasks/smoke/link.out'));
 
@@ -449,6 +450,7 @@ test('viewer resolveTaskDir agrees with core on what is on disk, not only on the
     ['tasks/smoke/absent.out', 'tasks/smoke/absent.out'],
     ['tasks/smoke/link.out', 'tasks/smoke/link.out'],
     ['tasks/top.out', 'tasks/top.out'],
+    ['tasks/smoke/tasks/deep.out', 'tasks/smoke/tasks'],
   ]) {
     assert.strictEqual(viewer.resolveTaskDir({ taskDir, ...env }), at(want), `viewer: ${taskDir}`);
     assert.strictEqual(coreCost.resolveTaskDir({ taskDir, ...env }), at(want), `core: ${taskDir}`);
