@@ -257,7 +257,13 @@ function createOpAssistant({
       },
       ticketOf: (q) => local.ticket(q),
       hasTeam: (team) => !!manifestOf(team),
-      listTeams,
+      listTeams: listTeams && (() => {
+        const names = listTeams();
+        if (!names.length && teamsDir) {
+          try { fsImpl.readdirSync(teamsDir); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+        }
+        return names;
+      }),
       teamStamp: (team) => { if (!teamsDir) return null; const ms = fsImpl.statSync(path.join(teamsDir, team)).birthtimeMs; return Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : null; },
       leadOf: (team) => { const m = manifestOf(team); return m && typeof m.lead === 'string' ? m.lead : null; },
       seatCursor: (seat) => {

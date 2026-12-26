@@ -190,7 +190,7 @@ test('no tool reaches the members table: members, membersApply and membersDismis
   assert.strictEqual((await tools.handle({ generation: 1 }, { tool: 'membersApply', args: {} })).status, 'unknown tool');
 });
 
-function world({ calls = [], acting = 'dry', ticketOf = async () => null, seatTeam = () => null } = {}) {
+function world({ calls = [], acting = 'dry', ticketOf = async () => null, seatTeam = () => null, extra = {} } = {}) {
   const root = mkTmpRoot('amem-svc-');
   const home = path.join(root, 'h');
   const accountDir = path.join(root, 'acct');
@@ -221,6 +221,7 @@ function world({ calls = [], acting = 'dry', ticketOf = async () => null, seatTe
     createSupervisor: (o) => createSupervisor(o),
     supervisorOptions: { env: { PATH: process.env.PATH } },
     lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'utc:start-111', cmdline: () => null },
+    ...extra,
   };
   const svc = createService(opts);
   const replies = () => {
@@ -301,6 +302,46 @@ test('the general assistant proposes a team for a project that has none, and tha
     await w.svc.send({ text: '@loose I want a darker map' });
     await w.svc.send({ text: '@clodex I want a darker map' });
     assert.deepStrictEqual(at().slice(before).map((m) => [/for (\w+)\./.exec(m.turn_context)[1], m.turn_context.includes('has no team and therefore no lead')]), [['loose', true], ['clodex', false]]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+async function hostLinesOf(w, text) {
+  await w.svc.send({ text });
+  const turns = fs.readFileSync(path.join(w.home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).in).filter((m) => m && typeof m.turn_context === 'string');
+  assert.strictEqual(turns.length, 1, 'ENTER: one turn ran');
+  return turns[0].turn_context.split('\n').filter((l) => l.startsWith('[host] '));
+}
+
+test('a damaged members table gives a member with no team no line about its team', async () => {
+  const w = world();
+  try {
+    fs.writeFileSync(path.join(w.home, 'members.json'), '{ damaged');
+    assert.strictEqual(w.svc.members().invalid, true, 'ENTER: the table is damaged');
+    assert.deepStrictEqual(await hostLinesOf(w, '@loose I want a darker map'), []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a failed listing of local teams gives a member no line about its team', async () => {
+  const w = world({ extra: { listTeams: () => { throw new Error('unlisted'); } } });
+  try {
+    assert.deepStrictEqual(await hostLinesOf(w, '@clodex I want a darker map'), []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a member whose project has a team of its name that is not assigned is told so, and where the operator assigns it', async () => {
+  const names = ['clodex', 'other'];
+  const w = world({ extra: { listTeams: () => names, hasTeam: () => true } });
+  try {
+    assert.strictEqual((await w.svc.membersApply({ rev: 0, change: { kind: 'rename-label', id: 'clodex', label: 'Clodex' } })).ok, true);
+    names.push('loose');
+    assert.deepStrictEqual(w.svc.members().unassigned.map((u) => u.team), ['loose', 'other'], 'ENTER: the team exists and nobody holds it');
+    assert.deepStrictEqual(await hostLinesOf(w, '@loose I want a darker map'), ['[host] A team named loose exists and is not assigned to the project loose yet, so nobody can be asked or told anything on it this turn. When the operator\'s message would need its lead, tell them exactly that: a team named loose exists and is not assigned to this project yet, and they assign it in the Assistant\'s Members tab. Do not say that a message was refused or not allowed.']);
   } finally {
     w.svc.dispose();
   }

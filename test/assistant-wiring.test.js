@@ -9,6 +9,7 @@ const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { pathFor } = require('../clodex-paths');
 const { createService: createOpAssistantService } = require('../operator-assistant-service');
+const { createTeamManifest } = require('../team-manifest');
 const { createEngine, createOpAssistant, OP_ASSISTANT_CHANGED } = require('./lib/engine-isolation');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { createWebHost } = require('../web-host');
@@ -265,6 +266,21 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   w.manager.sessions.set('b', { activityState: 'idle' });
   w.manager.sessions.set('c', { _dead: true });
   assert.deepStrictEqual(['a', 'b', 'c', 'none'].map(got.seatState), ['busy', 'idle', 'gone', 'gone']);
+});
+
+test('the team listing handed to the service throws when the teams folder cannot be read, and is empty when it is missing', () => {
+  const w = world();
+  const home = path.join(w.registryDir, 'clodex-home');
+  const teamsDir = path.join(home, 'teams');
+  let code = 'EACCES';
+  const fsImpl = { ...fs, readdirSync: (p, o) => { if (p === teamsDir) throw Object.assign(new Error(`${code} teams`), { code }); return fs.readdirSync(p, o); } };
+  const { listTeams } = createTeamManifest({ fs: fsImpl, clodexHome: home });
+  assert.deepStrictEqual(listTeams(), [], 'ENTER: the app\'s own listing swallows the read error');
+  let got = null;
+  createOpAssistant(w.deps({ fs: fsImpl, listTeams, teamsDir, createService: (o) => { got = o; return { dispose() {} }; } }));
+  assert.throws(() => got.listTeams(), { code: 'EACCES' });
+  code = 'ENOENT';
+  assert.deepStrictEqual(got.listTeams(), []);
 });
 
 test('localHolds reads the manager\'s hold rows for the team, with a role lookup that names the seat\'s team', () => {

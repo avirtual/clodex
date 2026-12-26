@@ -167,13 +167,15 @@ function createMembers({
 
   function liveTeams() {
     let list = [];
-    try { list = teams() || []; } catch { list = []; }
+    let unlisted = false;
+    try { list = teams() || []; } catch { unlisted = true; }
     const n = node();
     const out = new Map();
     for (const t of list) {
       if (!t || !label(t.name) || out.has(t.name)) continue;
       out.set(t.name, { node: n.id, nodeGen: n.gen, team: teamIdOf(t.name, t.stamp) });
     }
+    out.unlisted = unlisted;
     return out;
   }
 
@@ -253,7 +255,7 @@ function createMembers({
     const peerUnassigned = [...peerLive.entries()].filter(([k]) => !owner.has(k)).map(([key, s]) => ({ name: s.name, key, node: s.node, peerLabel: s.peerLabel, online: s.online }))
       .sort((x, y) => (`${x.peerLabel}\u0000${x.name}` < `${y.peerLabel}\u0000${y.name}` ? -1 : 1));
     const peerNodes = [...seen.live.values()].map((p) => ({ id: p.id, label: p.label, online: p.online, gen: p.gen, teams: p.teams }));
-    return { rev: t.rev, file: t.file, invalid: t.invalid, members, owner, live, unassigned, peerLive, peerUnassigned, peerNodes, bumped: seen.bumped };
+    return { rev: t.rev, file: t.file, invalid: t.invalid, unlisted: live.unlisted, members, owner, live, unassigned, peerLive, peerUnassigned, peerNodes, bumped: seen.bumped };
   }
 
   function teamsOf(id, v = view()) {
