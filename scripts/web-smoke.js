@@ -133,6 +133,7 @@ function runWindow() {
   const url = `http://127.0.0.1:${port}/`;
   const failures = [];
   let openSurface = null;
+  let done = false;
   const fail = (what, detail) => {
     if (openSurface) what = `${what} (while ${openSurface} open)`;
     failures.push(what);
@@ -141,6 +142,12 @@ function runWindow() {
 
   app.disableHardwareAcceleration();
   app.setPath('userData', profile);
+  app.on('before-quit', () => {
+    if (done) return;
+    done = true;
+    console.error('info the window was told to quit before it had a verdict');
+    app.exit(1);
+  });
 
   async function run() {
     const win = new BrowserWindow({
@@ -164,7 +171,6 @@ function runWindow() {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
 
     await win.loadURL('about:blank');
-    let done = false;
     wc.debugger.attach('1.3');
     wc.debugger.on('detach', (_e, reason) => { if (!done) fail('error listeners lost', `  ${reason}`); });
     wc.debugger.on('message', (_e, method, params) => {
@@ -202,8 +208,6 @@ function runWindow() {
       const end = await inPage(pageState);
       if (end.banner) fail('connection banner', `  ${end.banner}`);
     }
-    done = true;
-    win.destroy();
   }
 
   async function openSurfaces(inPage, waitVisible) {
@@ -233,6 +237,8 @@ function runWindow() {
   app.whenReady().then(run)
     .catch((e) => fail(e.message, e.stack))
     .then(() => {
+      if (done) return;
+      done = true;
       if (failures.length) console.error(`\nweb-smoke: ${failures.length} failure(s): ${failures.join(', ')}`);
       app.exit(failures.length ? 1 : 0);
     });
