@@ -18,6 +18,8 @@ blocks a release.
 - Headless nodes: a node started with `--background` that is stopped while it is still starting is reported as a failed start, not as started.
 - Docs: 11 statements about teams and tickets that disagreed with the code are corrected (README.md, docs/teams.md, docs/sessions.md, plugins/tickets-viewer/README.md, renderer/index.html).
 - Sessions: saving a program-controlled seat's template under a new name keeps its class, sleep and environment settings, and creating a team with a missing template is refused before the team is written.
+- Tickets: `[agent:task add <role> done:report]` files one report-only ticket on a team that otherwise merges code: its task-folder artifacts are reviewed cold, and no suite or merge runs. `done:code` does the reverse on a report team.
+- Tickets: a report-only ticket on a role with its own work tree now gets its own tree, and its `done` is refused if the tree holds a commit or a changed file, instead of the seat working in the shared checkout.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.

@@ -146,9 +146,12 @@ function parseIntentLegacy(rawLine) {
       // rule below — a shape change that lands in only one copy stops the
       // differential covering the verb at all.
       const rvTok = /^reviewer:(.+)$/;
+      const dnTok = /^done:/i;
+      const dn = argToks.filter((t) => dnTok.test(t)).map((t) => t.slice(5));
+      const done = dn.length ? { done: dn[0], ...(dn.length > 1 ? { doneRepeated: true } : {}) } : {};
       const reviewer = (argToks.find((t) => rvTok.test(t)) || '').replace(/^reviewer:/, '') || null;
-      const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && t !== 'staging' && !rvTok.test(t));
-      return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, ...(staging ? { staging: true } : {}), reviewer, body };
+      const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && t !== 'staging' && !dnTok.test(t) && !rvTok.test(t));
+      return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, ...(staging ? { staging: true } : {}), ...done, reviewer, body };
     }
     if (sub === 'assign') return { type: 'task', sub, id: argToks[0] || null, who: argToks[1] || null, body: '' };
     // t80: list carries an optional state filter from the bracket. Updated here

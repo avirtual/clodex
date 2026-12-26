@@ -2221,8 +2221,18 @@ qualifies as the artifact; an empty set holds the ticket at `verify: artifact`. 
 ticket is accepted and a one-shot seat archived; changed under review, it is held at `verify: artifact` naming both
 digests, and the hand's next `task done` re-reviews. The policy is pinned on each ticket when it is filed, so
 `[agent:team done code|report]` (lead only; bare shows it) or `done:report` on `team create` affects only tickets filed
-afterwards; `task list` marks report rows `[report]`. A report ticket mints no tree even on a `worktree` role: its seat is a
-one-shot spawn in the shared checkout. Give each report ticket its own task dir — another ticket's file landing in a
+afterwards; `task list` marks report rows `[report]`. One ticket can differ from the team: `[agent:task add <role> done:report]`
+files a report ticket on a `code` team and `done:code` a code ticket on a `report` team (position-free like `park`; refused
+at filing with any other value, given twice, together with `staging`, or on a solo board). The mode survives reject, respec
+and assign.
+
+A report ticket on a `worktree` role gets its own branch and tree like a code ticket, by the token and by the team setting
+alike; `spawn` and `standing` roles are unchanged. Such a tree must be clean at `task done`: 0 commits past the fork point,
+nothing staged, no changed tracked file, no untracked file that is not ignored. The first unclean `done` goes back to the
+hand as a rework round listing what was found (once per ticket); every later one escalates to the lead, held at
+`verify: report tree`, as does a tree git cannot read. The tree is read again after an ACCEPT: clean, tree and branch are
+removed with no merge; not clean, the ticket is held the same way. The loop never removes, resets or stashes anything in a
+tree that is not clean. Give each report ticket its own task dir — another ticket's file landing in a
 shared one during review reads as a change and holds the ACCEPT.
 
 `[agent:team watchdog <ms>]` (lead only) sets the team's watchdog interval
