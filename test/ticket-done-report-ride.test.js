@@ -297,6 +297,7 @@ const EARLY_ROW = 'delivering 1 waiting notice early — a ticket was held again
 for (const [name, parked, flushed, left] of [
   ['this ticket\'s done ride', [['t', 'done']], 1, 0],
   ['only another ticket\'s done ride', [['tl-other', 'done']], 0, 1],
+  ['another ticket\'s ACCEPT ride parked first, then this ticket\'s done ride', [['tl-other', 'ACCEPT'], ['t', 'done']], 2, 0],
   ['this ticket\'s ACCEPT and REWORK rides, no done ride', [['t', 'ACCEPT'], ['t', 'REWORK']], 0, 2],
 ]) {
   test(`held again on the same conflict, parked: ${name}: ${flushed} early flush, ${left} left parked`, async () => {
@@ -314,19 +315,19 @@ for (const [name, parked, flushed, left] of [
     const pending = path.join(f.home, 'pending');
     const passive = () => { try { return fs.readdirSync(path.join(pending, 'lead')).filter((n) => n.endsWith('.passive.json')).length; } catch { return 0; } };
     for (const [ticket, kind] of parked) {
-      const ride = f.m._deliverRide('lead', 'team-hand', REPORT_TEXT, { tag: `[ticket ${ticket} ${kind}]`, ticket: ticket === 't' ? id : ticket, kind });
+      const ride = f.m._deliverRide('lead', 'team-hand', kind === 'done' ? REPORT_TEXT : 'the other notice', { tag: `[ticket ${ticket} ${kind}]`, ticket: ticket === 't' ? id : ticket, kind });
       assert.strictEqual(ride.ride, true, 'ENTER: the notice is parked as a ride');
     }
-    assert.strictEqual(f.m._hasParkedRide('lead', id, 'done'), flushed === 1);
+    assert.strictEqual(f.m._hasParkedRide('lead', id, 'done'), flushed > 0);
     await f.m._runTicketLoop(f.team, id);
     await new Promise((r) => setImmediate(r));
     assert.ok(f.broadcasts.some((b) => /held again, not escalated twice/.test(b.msg && b.msg.body)), 'ENTER: the repeat-hold branch ran');
     const rows = f.broadcasts.map((b) => b.msg).filter((msg) => msg && /^ride-/.test(msg.kind));
-    assert.deepStrictEqual(rows.map((msg) => [msg.kind, msg.to, msg.body]), flushed ? [['ride-early', 'lead', EARLY_ROW]] : []);
+    assert.deepStrictEqual(rows.map((msg) => [msg.kind, msg.to, msg.body]), flushed ? [['ride-early', 'lead', EARLY_ROW.replace('1 waiting notice', flushed === 1 ? '1 waiting notice' : `${flushed} waiting notices`)]] : []);
     const lines = f.logs.map((l) => String(l.msg || l)).filter((l) => l.includes('notice-ride-'));
-    assert.strictEqual(lines.length, flushed, lines.join('\n'));
+    assert.strictEqual(lines.length, flushed ? 1 : 0, lines.join('\n'));
     if (flushed) assert.match(lines[0], new RegExp(`notice-ride-early lead ${id} age=\\d+$`));
-    assert.deepStrictEqual([f.injected.filter((t) => t.includes(REPORT_TEXT)).length, f.injected.length, passive(), f.esc().length], [flushed, flushed, left, 0]);
+    assert.deepStrictEqual([f.injected.filter((t) => t.includes(REPORT_TEXT)).length, f.injected.length, passive(), f.esc().length], [flushed ? 1 : 0, flushed ? 1 : 0, left, 0]);
   });
 }
 
