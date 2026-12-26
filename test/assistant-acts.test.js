@@ -494,6 +494,8 @@ test('the line above his words claims a request only where one is read and not t
     ['I want blue, tell the lead', NEUTRAL_LINE, false],
     ['Tell the lead to ship. Actually no, don\'t.', NEUTRAL_LINE, false],
     ['Don\'t tell anyone yet. Tell the lead that blue is out.', NEUTRAL_LINE, false],
+    ['Can you tell the rides app is down?', NEUTRAL_LINE, false],
+    ['Can you tell the lead is busy?', NEUTRAL_LINE, false],
   ];
   const got = [];
   for (const [sentence] of rows) got.push([sentence, ...await lineAbove(sentence)]);

@@ -392,7 +392,7 @@ function mayBind(sentence) {
 function asksForSend(sentence) {
   if (typeof sentence !== 'string') return false;
   const read = readSend(sentence, NO_ROSTER);
-  return read.asked && read.why !== 'retracted' && read.why !== 'negated';
+  return !!read.send && read.why !== 'retracted' && read.why !== 'negated';
 }
 
 function contextOf(roster) {
