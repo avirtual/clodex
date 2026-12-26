@@ -12,7 +12,7 @@
 //
 // Returns null for anything that isn't a bound Alt chord, else one of:
 //   { type: 'new' }                        Alt+T          — new session (dialog)
-//   { type: 'close' }  Alt+W — close active session ; { type: 'find' }  Alt+F
+//   { type: 'close' }  Alt+W — close active session ; { type: 'find' }  Alt+Shift+F
 //   { type: 'switch', index }              Alt+1..9       — nth session (0-based)
 //   { type: 'cycle', dir: 'next'|'prev' }  Alt+Shift+] / Alt+Shift+[ ; { type: 'help' } Alt+Shift+/
 
@@ -29,11 +29,11 @@ function altChordAction(e, platform = pagePlatform()) {
     if (code === 'BracketRight') return { type: 'cycle', dir: 'next' };
     if (code === 'BracketLeft') return { type: 'cycle', dir: 'prev' };
     if (code === 'Slash') return { type: 'help' };
+    if (code === 'KeyF') return { type: 'find' };
     return null;
   }
   if (code === 'KeyT') return { type: 'new' };
   if (code === 'KeyW') return { type: 'close' };
-  if (code === 'KeyF') return { type: 'find' };
   const m = /^Digit([1-9])$/.exec(code);
   if (!m) return null;
   if (/Mac/i.test(platform) && ASCII_PUNCTUATION.test(e.key || '')) return null;

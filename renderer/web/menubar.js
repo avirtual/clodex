@@ -133,7 +133,7 @@ function buildMenus(ctx) {
         { label: 'Copy', run: () => edit('copy') },
         { label: 'Select All', run: () => edit('selectAll') },
         { sep: true },
-        { label: 'Find in Terminal', accel: `${ACCEL_ALT}F`, run: () => find() },
+        { label: 'Find in Terminal', accel: `${ACCEL_ALT}⇧F`, run: () => find() },
       ],
     },
     {

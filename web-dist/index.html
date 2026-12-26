@@ -13640,7 +13640,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               { label: "Copy", run: () => edit("copy") },
               { label: "Select All", run: () => edit("selectAll") },
               { sep: true },
-              { label: "Find in Terminal", accel: `${ACCEL_ALT}F`, run: () => find() }
+              { label: "Find in Terminal", accel: `${ACCEL_ALT}\u21E7F`, run: () => find() }
             ]
           },
           {
@@ -30930,11 +30930,11 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
           if (code === "BracketRight") return { type: "cycle", dir: "next" };
           if (code === "BracketLeft") return { type: "cycle", dir: "prev" };
           if (code === "Slash") return { type: "help" };
+          if (code === "KeyF") return { type: "find" };
           return null;
         }
         if (code === "KeyT") return { type: "new" };
         if (code === "KeyW") return { type: "close" };
-        if (code === "KeyF") return { type: "find" };
         const m = /^Digit([1-9])$/.exec(code);
         if (!m) return null;
         if (/Mac/i.test(platform) && ASCII_PUNCTUATION.test(e.key || "")) return null;

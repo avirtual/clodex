@@ -71,7 +71,7 @@ process yourself, run `CLODEX_ALLOW_INSPECTOR=1 npm start -- --inspect`.
 | `⌘⇧A` | New agent type |
 | `⌘⇧S` | New skill |
 
-In the browser GUI the same chords ride Alt: `⌥T`, `⌥W`, `⌥1` … `⌥9`, `⌥F` (Find in the terminal), `⌥⇧]` / `⌥⇧[`, and `⌥⇧/` for Help. On a Mac, Option with a digit that types a character such as `[` or `{` sends the character to the terminal instead.
+In the browser GUI the same chords ride Alt: `⌥T`, `⌥W`, `⌥1` … `⌥9`, `⌥⇧F` (Find in the terminal), `⌥⇧]` / `⌥⇧[`, and `⌥⇧/` for Help. On a Mac, Option with a digit that types a character such as `[` or `{` sends the character to the terminal instead.
 
 **Voice**
 

@@ -570,7 +570,7 @@ test('both chord handlers route Cmd+W/Alt+W through the shared guard', () => {
   }
 });
 
-test('Cmd+F, Alt+F and the menu row share one find condition', () => {
+test('Cmd+F, Alt+Shift+F and the menu row share one find condition', () => {
   const src = read('renderer/renderer.js');
   const cmd = src.match(/if \(!e\.metaKey \|\| e\.altKey \|\| e\.ctrlKey\) return;[\s\S]*?\n\}, true\);/)[0];
   const web = src.match(/const action = altChordAction\(e\);[\s\S]*?\n\}, true\);/)[0];

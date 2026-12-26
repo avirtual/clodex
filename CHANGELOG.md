@@ -14,7 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Sidebar: a subagent's row no longer shows while its parent session is hidden by the filter. Before, a subagent that started under a hidden session stayed visible until the list was next redrawn.
-- Web page: on a Mac, Option with a digit no longer switches session when that key types a character on the keyboard's layout, such as `[` or `{` on a German one; the character reaches the terminal. Alt+F opens Find in the terminal, and the Edit menu has a Find in Terminal row. Before, only Cmd+F opened it, which a Windows or Linux browser cannot send.
+- Web page: on a Mac, Option with a digit no longer switches session when that key types a character on the keyboard's layout, such as `[` or `{` on a German one; the character reaches the terminal. Alt+Shift+F opens Find in the terminal, and the Edit menu has a Find in Terminal row. Before, only Cmd+F opened it, which a Windows or Linux browser cannot send.
 - Web page: the Copy buttons (the drawer's selection copy, the login command, the diagnostics banner, a sandbox port's address) fall back to the browser's older copy command where the browser gives no clipboard, as on a page served over plain http from another host name. A copy that fails now says so. Before, they threw or did nothing there.
 
 ## 5.301.0 — 2026-12-26
