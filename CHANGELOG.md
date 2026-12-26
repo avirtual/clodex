@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.299.0 — 2026-12-26
+
 - Phone page: the session list no longer shows a shell session. A message sent to one from the page was always refused.
 - Release check: a node's web page is now opened before every release, as the desktop window already was. A throwaway node is started, its page is loaded, each dialog the page offers is opened and closed, and any error stops the release.
 - Release check: the web page check now also runs a session through the page. It creates a shell session on the throwaway node, types a command, reads the output from the page and deletes the session.
