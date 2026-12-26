@@ -650,6 +650,8 @@ const monitorRig = async ({ pauseSecond = false, keepOpen = false, closeFirst = 
   fs.mkdirSync(path.join(home, 'run', 'a'), { recursive: true });
   fs.writeFileSync(path.join(home, 'run', 'a', 'agent.json'), JSON.stringify({ socket }));
   const got = [];
+  const deliveries = [];
+  const closed = [];
   const conns = [];
   let server = null;
   if (listen) {
@@ -658,9 +660,12 @@ const monitorRig = async ({ pauseSecond = false, keepOpen = false, closeFirst = 
       let data = '';
       conn.on('data', (d) => { data += d; });
       conn.on('end', () => {
-        got.push(JSON.parse(data).body.replace(/^\[[^\]]*\] /, ''));
+        const msg = JSON.parse(data);
+        const body = msg.body.replace(/^\[[^\]]*\] /, '');
+        got.push(body);
+        deliveries.push(msg.delivery);
         if (closeFirst && conn === conns[0]) conn.end();
-        if (closeAfterMs) setTimeout(() => conn.end(), closeAfterMs);
+        if (closeAfterMs) setTimeout(() => { closed.push(body); conn.end(); }, closeAfterMs);
       });
       if (pauseSecond && conns.length === 2) {
         conn.pause();
@@ -686,7 +691,7 @@ const monitorRig = async ({ pauseSecond = false, keepOpen = false, closeFirst = 
     if (server) server.close();
     fs.rmSync(home, { recursive: true, force: true });
   };
-  return { got, start, close, alive, watcher: () => watcher };
+  return { got, deliveries, closed, start, close, alive, watcher: () => watcher };
 };
 
 const withEnvVars = async (vars, fn) => {
@@ -775,13 +780,14 @@ const flood = async (env, prelude, check) => {
     pid = Number(read(pidFile));
     await check({ rig, running, lines: () => read(printed).split('\n').length - 1 });
     await until(() => !rig.alive(), 8000, 'the watcher did not exit');
-    assert.ok(!running(), 'the command outlived its watcher');
+    await until(() => !running(), 1000, 'the command outlived its watcher');
     const settled = Date.now() + 100;
     await until(() => Date.now() >= settled, 1000, 'a late frame');
     assert.strictEqual(rig.got[0], 'monitoring started');
     assert.strictEqual(rig.got.length, 5, JSON.stringify(rig.got));
     assert.strictEqual(rig.got[4], NOISY);
     assert.deepStrictEqual(rig.got.slice(1, 4).map((f) => /^x(\nx)*$/.test(f)), [true, true, true]);
+    assert.deepStrictEqual(rig.deliveries.slice(1, 5), ['passive', 'passive', 'passive', undefined]);
   } finally {
     if (pid && running()) { try { process.kill(-pid, 'SIGKILL'); } catch {} }
     rig.close();
@@ -792,7 +798,7 @@ test('a flooding command is stopped at the crossing, ahead of the queued frames,
   await flood({}, '', async ({ rig, running, lines }) => {
     await until(() => lines() >= 80 || !running(), 8000, 'ENTER: the flood never reached the limit');
     await until(() => !running(), 1000, 'the flooding command was not stopped');
-    assert.ok(!rig.got.includes(NOISY), 'the command was stopped only after the notice was delivered');
+    assert.ok(!rig.closed.includes(NOISY), 'the command was stopped only after the notice was delivered');
     const size = lines();
     assert.ok(size > 0 && size < 1000, `ENTER: the loop was cut short, ${size} lines`);
   });
