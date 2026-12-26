@@ -111,6 +111,17 @@ test('host: one inbox note per crossing with the literal body head, none on a 42
   assert.deepStrictEqual(h.dms, [], 'no lead dm below exhaustion');
 });
 
+test('host: the quota notice to a lead is delivered unquoted on a host with a seat named clodex', () => {
+  const h = mkHost();
+  const texts = [];
+  h.m.sessions.set('clodex', { name: 'clodex', agentType: 'claude', type: 'claude' });
+  h.m._deliverMessage = (to, from, body, kind) => { texts.push(h.m._buildDeliveryText(h.m.sessions.get(to), from, body, kind)); };
+  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, [...h.m.sessions.values()], '5-hour window', '19:00');
+  assert.strictEqual(texts.length, 1, 'ENTER: the lead got the notice');
+  assert.match(texts[0], /^\[agent:from team\] \[quota\] account opsguru: /);
+  assert.ok(!texts[0].includes('│'), texts[0]);
+});
+
 test('host: exhaustion notes and dms each lead once per (account, reset), naming the seats', () => {
   const h = mkHost();
   h.respond(0.60);
@@ -123,7 +134,7 @@ test('host: exhaustion notes and dms each lead once per (account, reset), naming
   assert.match(h.notes[2].body, /Seats on this account will fail until then: lead, team-hand-1\.$/);
   assert.ok(h.notes.every((n) => !n.body.includes('codex')), 'a codex seat is not on the Claude plan');
   assert.deepStrictEqual(h.dms, [{
-    to: 'lead', from: 'clodex', kind: 'dm',
+    to: 'lead', from: 'team', kind: 'dm',
     body: '[quota] account opsguru: 5-hour window exhausted, resets 19:00 — seats on it (lead, team-hand-1) will fail until then; move the role ([agent:team role-set <role> account:<other>]) or wait.',
   }]);
   h.respond(1.0);
