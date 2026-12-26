@@ -37,6 +37,7 @@ function harness(t, { defs = { digest: LONG }, ledger, client = null, suite = fa
   let nextPid = 4242;
   const SessionManager = createSessionManager({
     knownSkillNames: () => [],
+    intentEnabledForSeat: () => true,
     REGISTRY_DIR, isFilenameToken, parseAndValidate, fs, path, os: tmpHomeOs(),
     resolveTeam: () => null,
     setAppQuitting: () => {},
@@ -126,7 +127,7 @@ test('{"seq":1} is accepted: SIGTERM to the group, a passive answer, one traffic
   assert.deepStrictEqual(h.rows, [{ type: 'exec', from: 'a', to: 'stop', body: 'run #1 (digest)' }]);
   assert.deepStrictEqual(h.infos, ['exec stop by a: run #1 (digest)']);
   assert.deepStrictEqual(h.misfires, []);
-  assert.match(h.status(), /run #1 digest stopping 0m 00s so far, ceiling 7m\./);
+  assert.match(h.status(), /run #1 digest stopping 0m 00s so far, ceiling 7m Do not poll/);
   assert.deepStrictEqual(h.m.inFlightExecRuns(), ['a run #1 (digest)'], 'a stopping run still holds a restart');
   h.end(child, null, 'SIGTERM');
 });

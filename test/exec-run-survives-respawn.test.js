@@ -305,5 +305,6 @@ test('a name reused after a delete has no run to stop', async () => {
     x.h.m._handleExecIntent(x.h.m.sessions.get(NAME), 'stop', '{"seq":1}');
     assert.strictEqual(x.injected.at(-1).text, '[agent:exec] stop: no run #1 on this seat.');
     assert.deepStrictEqual(x.kills, ended);
+    x.children[0].emit('close', null, 'SIGKILL');
   } finally { x.h.stop(NAME); }
 });
