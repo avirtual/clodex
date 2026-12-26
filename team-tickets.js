@@ -171,6 +171,15 @@ function mergeHoldLine(record, now) {
 }
 
 const MERGE_WAITS = Object.freeze(['suite-in-flight', 'queued', 'testing-candidate', 'merging', 'trunk-held']);
+
+function doneReportRides({ team, ticket, session, intent, reentry }) {
+  if (reentry || intent.now || session.remote || team.doneReport === 'wake') return false;
+  if (!(team.roles && team.roles.reviewer)) return false;
+  if (ticket.done === 'report') return true;
+  const wt = ticket.worktree;
+  return reviewsBeforeSuite(team) && !ticket.staging && !!(wt && wt.branch && wt.baseSha);
+}
+
 const mergeIsWaiting = (t) => !!t && MERGE_WAITS.includes(t.mergeWaiting) && t.state === 'done' && !t.closedOut
   && t.verdict === 'ACCEPT' && !!(t.worktree && t.worktree.branch);
 const isoTime = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : 'an unrecorded time');
@@ -7711,6 +7720,11 @@ function createTicketMethods(deps, shared) {
         this._injectText(session, `[agent:task] ${msg}${stale}`, { parkable: true });
       };
       const ack = (msg) => this._taskAck(session, `[agent:task] ${msg}${stale}`);
+      if (intent.sub === 'done' && intent.extra) {
+        const report = String(intent.body == null ? '' : intent.body).trim();
+        reply(`error: done does not take the word "${intent.extra}" — after the ticket id only \`now\` is accepted (deliver the report to the lead at once); ticket kept open, report NOT delivered${this._spillRejectedPayload(session, 'task done', report)}`);
+        return;
+      }
       if (intent.sub === 'done' && intent.board && intent.board !== SELF_LABEL) {
         const report = String(intent.body == null ? '' : intent.body).trim();
         if (!report) { reply('error: done needs a report — [agent:task done <id>] <what you did>'); return; }
@@ -10007,9 +10021,13 @@ function createTicketMethods(deps, shared) {
       // Names the role the ticket was filed under, not the delivery-time pin: a seat name sends the reader chasing a seat instead of the role they filed against.
       if (!isAssignee && !isLead) { reply(`error: only ticket ${intent.id}'s assignee (${ticket.role || ticket.assignee || 'unassigned'}) or the team lead (${team.lead}) can close it${this._spillRejectedPayload(session, 'task done', report)}`); return; }
       const lead = team.lead;
+      let delivery;
       if (!isLead) {
         const tag = `[ticket ${ticket.id} ${reentry ? 're-verifying' : 'done'}]`;
-        const r = this._gatedDeliver(lead, session.name, `${tag} ${report}`, false, tag);
+        const r = doneReportRides({ team, ticket, session, intent, reentry })
+          ? this._deliverRide(lead, session.name, `${tag} ${report}`, { tag, ticket: ticket.id, kind: 'done' })
+          : this._gatedDeliver(lead, session.name, `${tag} ${report}`, false, tag);
+        delivery = r && r.ride ? 'ride' : 'wake';
         const kept = reentry ? `ticket stays held at "${heldAt}" (${holdRecoveryText(ticket.verifyHold && ticket.verifyHold.recovery, ticket.id, ticket.verifyHold && ticket.verifyHold.holdWhy).trim()})` : 'ticket kept open';
         // Spilled like every other rejecting return, and more needed here: this one tells the sender to wait on an unreachable lead, an interval that can outlive its context.
         if (r && r.error) { reply(`error: ${r.error} — report NOT delivered, ${kept}; re-fire [agent:task done ${ticket.id}] once ${lead} is reachable${this._spillRejectedPayload(session, 'task done', report)}`); return; }
@@ -10026,7 +10044,7 @@ function createTicketMethods(deps, shared) {
       ticket.reportedBy = session.name;
       const reportedAt = reentry ? Date.now() : ticket.closedAt;
       const roundNo = (Number(ticket.reviewRound) || 0) + 1;
-      if (!reentry) recordEvent(ticket, { at: ticket.closedAt, kind: 'done', by: session.name, round: roundNo });
+      if (!reentry) recordEvent(ticket, { at: ticket.closedAt, kind: 'done', by: session.name, round: roundNo, delivery });
       if (!reentry) this._dropLoopWatch(team, ticket.id);
       if (!Array.isArray(ticket.rounds)) ticket.rounds = [];
       const lastRound = ticket.rounds[ticket.rounds.length - 1];

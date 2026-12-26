@@ -36627,10 +36627,13 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if (sub === "done") {
           const tok = argToks[0] || null;
           const at = tok ? tok.indexOf("@") : -1;
+          const words = argToks.slice(1);
+          const extra = words.find((t) => t !== "now");
+          const rest = { ...words.includes("now") ? { now: true } : {}, ...extra ? { extra } : {}, body };
           if (at > 0 && AGENT_NAME_RE.test(tok.slice(at + 1))) {
-            return { type: "task", sub, id: tok.slice(0, at), who: null, board: tok.slice(at + 1), body };
+            return { type: "task", sub, id: tok.slice(0, at), who: null, board: tok.slice(at + 1), ...rest };
           }
-          return { type: "task", sub, id: tok, who: null, board: null, body };
+          return { type: "task", sub, id: tok, who: null, board: null, ...rest };
         }
         return { type: "task", sub, id: argToks[0] || null, who: null, body };
       }

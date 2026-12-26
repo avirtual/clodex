@@ -543,6 +543,17 @@ review. Each order is deliberate:
   result line of the report; when there is none, or it is not green, it says that
   instead, and the review goes on.
 
+At `task done` in the `review-first` lane, and on a report ticket in any lane,
+the hand's report does not wake the lead: it rides to the lead's next turn, at
+the latest 30 minutes after the close (`_deliverRide`), and is on the board at
+once. It wakes the lead when the hand closes with `[agent:task done <id> now]`,
+and also in the other two lanes, on a staging ticket, on a ticket with no branch
+or base on its record, on a re-verify, for a remote seat, on a team with no
+`reviewer` role, for a lead that cannot take a ride, and with
+`"doneReport": "wake"` in team.json. Any other word after the id is refused, and
+the ticket stays open. The ticket's `done` event says which it was in
+`delivery` (`ride` or `wake`).
+
 The reviewer carries its
 scope in its system prompt, and the branch's diff (with the round's delta, when
 there is one) rides its first turn as an attachment rather than as a path it
@@ -1555,7 +1566,8 @@ branch, so the record carries branch, tree and base as a clean start would, and
 its record, from a seat of a worktree-dispatch role whose cwd is a worktree of
 the team root on a branch named for the ticket id (`<id>` or `<id>-…`), adopts
 that branch and is verified as normal; any other ticket with no branch on its
-record closes without review.
+record closes without review. Either way the report of such a ticket wakes the
+lead at once, unless it is a report ticket.
 
 Where a ticket tree goes: by default beside the root, as `<root>-<branch>`. With
 `worktrees: in-root` in team.json, or when unset inside a sandbox box, it goes
@@ -2247,7 +2259,7 @@ A seat or reviewer spawn the loop makes for a ticket (first dispatch, `task assi
 
 `[agent:task retry <id>]` (lead only, no body) re-runs the step a ticket escalated at before any verdict for its round: `review: spawn` spawns the reviewer again on the recorded branch, head and diff, and a verify hold whose check could not run (recovery `infra`) re-enters verify; after an ACCEPT in the `candidate` or `review-first` lane, `merge: trunk-moved`, `merge: root-suite`, `merge: trunk-red` and `merge: candidate-undecided` queue the merge again with no rebuild used, on the same ACCEPT, and `merge: suite-in-flight` (a merge that gave up waiting for the test lock, in any lane) queues it again with its wait counted from zero; the loop then carries on by itself (verdict, merge, post-merge suite). Those escalation notices end with `To run this step again: [agent:task retry <id>]`. A branch head that moved since the review diff was written, or a round with no diff recorded, re-runs from verify instead, and the ack says so. It refuses a ticket that is not escalated, a step it does not cover (naming the verb that applies: `task verify` or `task unhold` for `merge: unverified`, `task accept`/`task reject` for a merge failure other than those five, `task verify` for `verify: box`, the hold's own recovery for other verify holds), a branch or tree that is gone, and a ticket whose reviewer or verify is already running. It records a `retry` event (`by`, `step`, and `from: 'verify'` when it re-ran verify) and tears nothing down.
 
-The ticket watch is separate from that watchdog: `watchdogMs` measures how long a seat has been quiet, while `watchMs` (team.json, default 60 min) is wall-clock time since the step. On every `task start`, `task assign` and lead rework round (a reject or a follow-up reject), the loop drops any earlier watch it set for that ticket and arms one `for <id> in <N>m` reminder on the lead, stored with `by: 'ticket-loop'`, so a seat that stays busy without closing still reaches the lead. `task done` drops that watch and leaves the lead's own `for <id>` reminders alone; accept and cancel drop every reminder bound to the ticket. The watch is re-armed on every re-delivery of the work, the lead's or the loop's own (a review REWORK, a suite-red or slow-gate reopen).
+The ticket watch is separate from that watchdog: `watchdogMs` measures how long a seat has been quiet, while `watchMs` (team.json, default 60 min) is wall-clock time since the step. On every `task start`, `task assign` and lead rework round (a reject or a follow-up reject), the loop drops any earlier watch it set for that ticket and arms one `for <id> in <N>m` reminder on the lead, stored with `by: 'ticket-loop'`, so a seat that stays busy without closing still reaches the lead. `doneReport` (team.json, `"ride"` or `"wake"`, default `"ride"`; no verb sets it, any other value is dropped with a warning) decides whether a hand's report rides to the lead's next turn when the review is the next step, or always wakes the lead. `task done` drops that watch and leaves the lead's own `for <id>` reminders alone; accept and cancel drop every reminder bound to the ticket. The watch is re-armed on every re-delivery of the work, the lead's or the loop's own (a review REWORK, a suite-red or slow-gate reopen).
 
 The lead's team roster spells out the reachable actions for whatever roles exist,
 so you do not have to teach it the vocabulary.

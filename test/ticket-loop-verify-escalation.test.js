@@ -352,7 +352,7 @@ test('t1273: add, start, done, verdict, accept each append one event, in order',
   assert.deepStrictEqual(events.map(({ at, ...rest }) => rest), [
     { kind: 'add', by: 'lead' },
     { kind: 'start', by: 'lead', to: 'team-hand' },
-    { kind: 'done', by: 'team-hand', round: 1 },
+    { kind: 'done', by: 'team-hand', round: 1, delivery: 'wake' },
     { kind: 'verdict', by: 'rev', verdict: 'ACCEPT', round: 1 },
     { kind: 'accept', by: 'lead', closedOut: true },
   ]);
