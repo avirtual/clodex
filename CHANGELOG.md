@@ -10,9 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Reminders: `[agent:remind cancel for <ticket>]` cancels the reminders you bound to that ticket and names them.
-- Tickets: the note that a template's grants were dropped is said once for a lead and a set of grants, not on every dispatch.
-- Tickets: `task accept` on a report-only ticket held for a commit no longer advises merging it.
 
 ## Unreleased
 - Docs: 12 statements that disagreed with the code are corrected (README.md, docs/at-a-glance.md, docs/exec-tools.md, docs/sessions.md, plugins/README.md, plugins/what-plugins-can-do.md, plugins/git-branches/README.md, plugins/tickets-viewer/README.md, renderer/index.html).
@@ -23,6 +20,9 @@ blocks a release.
 - Sessions: saving a program-controlled seat's template under a new name keeps its class, sleep and environment settings, and creating a team with a missing template is refused before the team is written.
 - Tickets: `[agent:task add <role> done:report]` files one report-only ticket on a team that otherwise merges code: its task-folder artifacts are reviewed cold, and no suite or merge runs. `done:code` does the reverse on a report team.
 - Tickets: a report-only ticket on a role with its own work tree now gets its own tree, and its `done` is refused if the tree holds a commit or a changed file, instead of the seat working in the shared checkout.
+- Reminders: `[agent:remind cancel for <ticket>]` cancels the reminders you bound to that ticket and names them.
+- Tickets: the note that a template's grants were dropped is said once for a lead and a set of grants, not on every dispatch.
+- Tickets: `task accept` on a report-only ticket held for a commit no longer advises merging it.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.
