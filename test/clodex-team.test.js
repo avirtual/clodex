@@ -1036,6 +1036,27 @@ test('t1355: _taskListText names the verify phase of a done ticket the loop stil
   assert.strictEqual(row('t9'), 't9 [done] hand closed 1s ago — t9 (merge waiting: queued)');
 });
 
+test('_taskListText marks a done row that is stopped and needs the lead, once', () => {
+  const home = mkHome();
+  const proj = path.join(home, 'proj');
+  mkTeam(home, 'proj', proj, { lead: 'lead', roles: { lead: {}, hand: {} } });
+  const now = 10_000_000;
+  const d = (id, over) => ({ id, state: 'done', role: 'hand', title: id, openedAt: now - 60000, closedAt: now - 1000, ...over });
+  const escalated = { kind: 'escalated', at: now - 240000, step: 'review: spawn' };
+  mkTicketRegistry(home, proj, [
+    d('t1', { events: [escalated] }),
+    d('t2', { events: [escalated], mergeError: 'merge' }),
+  ]);
+  const team = { name: 'proj', root: proj, lead: 'lead' };
+  const m = new (createSessionManager({ fs, path, REGISTRY_DIR: home, knownSkillNames: () => [] }))();
+  for (const filter of ['open', 'done']) {
+    const lines = m._taskListText(team, filter, now).split('\n');
+    const row = (id) => lines.find((l) => l.startsWith(`${id} [done]`));
+    assert.ok(row('t1').endsWith(' — t1 !! STOPPED: needs the lead (review: spawn) (4m)'), row('t1'));
+    assert.ok(row('t2').endsWith(' — t2 !! MERGE FAILED: merge'), row('t2'));
+  }
+});
+
 test('t2382: _taskListText names the stamped reason of a box hold on both row shapes, and leaves another hold as it was', () => {
   const home = mkHome();
   const proj = path.join(home, 'proj');
