@@ -217,7 +217,7 @@ test('a natural exit that lands before the stop: its result stands, nothing is s
   child.stderr.emit('data', '811/811 green\n');
   child.emit('exit', 0, null);
   h.send('a', 'stop', '{"seq":1}');
-  assert.deepStrictEqual(h.said(), ['[agent:exec] stop: run #1 already ended; its result follows.']);
+  assert.deepStrictEqual(h.said(), ['[agent:exec] stop: run #1: its process already exited; the result follows when its output closes.']);
   child.emit('close', 0, null);
   h.send('a', 'stop', '{"seq":1}');
   assert.deepStrictEqual(h.said().slice(1), ['[agent:exec] digest: run #1 811/811 green', '[agent:exec] stop: run #1 already ended (ok).']);
@@ -230,7 +230,7 @@ test('a leader whose exit is recorded on the child but not yet announced is not 
   const child = await h.start();
   child.exitCode = 0;
   h.send('a', 'stop', '{"seq":1}');
-  assert.deepStrictEqual(h.said(), ['[agent:exec] stop: run #1 already ended; its result follows.']);
+  assert.deepStrictEqual(h.said(), ['[agent:exec] stop: run #1: its process already exited; the result follows when its output closes.']);
   assert.deepStrictEqual(h.kills, []);
   h.end(child, 0);
 });
@@ -311,6 +311,27 @@ test('a run restored as lost after a host restart is refused as lost', async (t)
   assert.deepStrictEqual(h.kills, []);
 });
 
+test('a run that was stopping when the host died comes back as being stopped, never as one to re-emit', async (t) => {
+  const h = harness(t);
+  const child = await h.start();
+  await h.start();
+  h.send('a', 'stop', '{"seq":1}');
+  const ledger = JSON.parse(fs.readFileSync(path.join(h.REGISTRY_DIR, 'exec-runs-inflight.json'), 'utf8'));
+  assert.deepStrictEqual(ledger, [
+    { name: 'a', seq: 1, cmd: 'digest', pid: 4242, startedAt: 0, startTime: null, stopping: true },
+    { name: 'a', seq: 2, cmd: 'digest', pid: 4243, startedAt: 0, startTime: null },
+  ]);
+  h.end(child, null, 'SIGTERM');
+  t.mock.timers.reset();
+  const next = harness(t, { ledger });
+  assert.strictEqual(next.m.deliverLostExecRuns(), 2);
+  assert.deepStrictEqual(next.said(), [
+    '[agent:exec] run #1 (digest) lost to a host restart while it was being stopped',
+    '[agent:exec] run #2 (digest) lost to a host restart; re-emit it',
+  ]);
+  assert.match(next.status(), /run #1 digest lost at 0m 00s: run #1 \(digest\) lost to a host restart while it was being stopped/);
+});
+
 test('a long run outlives 20 newer ones: still listed by status and still stoppable', async (t) => {
   const h = harness(t);
   const first = await h.start();
@@ -352,15 +373,15 @@ function fakeClient({ submit = 'now', cancelAnswer = async () => ({ ok: true }) 
     held: () => false,
     run(opts) {
       f.runs += 1;
-      return new Promise((resolve) => {
-        f.finish = resolve;
-        f.accept = () => { jobs.set('job-1', 'queued'); opts.onSubmitted({ jobId: 'job-1', attempt: 1 }); };
+      return new Promise((resolve, reject) => {
+        Object.assign(f, { finish: resolve, fail: reject });
+        f.accept = (jobId = 'job-1') => { jobs.set(jobId, 'queued'); opts.onSubmitted({ jobId, attempt: 1 }); };
         if (submit === 'now') f.accept();
       });
     },
     cancel(peer, jobId) {
       cancels.push([peer, jobId]);
-      return cancelAnswer().then((r) => { if (r.ok) jobs.delete(jobId); return r; });
+      return cancelAnswer(jobId).then((r) => { if (r.ok) jobs.delete(jobId); return r; });
     },
   };
   return f;
@@ -462,6 +483,110 @@ test('a suite run whose runner result already arrived cancels nothing and names 
   await turns();
   assert.deepStrictEqual(f.cancels, []);
   assert.deepStrictEqual(h.said(), [STOPPED]);
+});
+
+const HELD = 'a restart is waiting on this host, so no new suite run starts here';
+const NEVER_SUBMITTED = [
+  ['the snapshot failed', { unknown: 'snapshot failed: not a git repository' }, STOPPED],
+  ['the runner refused the job', { unknown: 'runner refused the job: bad files' }, STOPPED],
+  ['it was withdrawn while the host holds', { unknown: `runner runner-1: job not started; withdrawn: ${HELD}`, hostHeld: true }, STOPPED],
+  ['it was cancelled before the submit', { unknown: 'cancelled by the caller before submit' }, STOPPED],
+  ['the runner was unreachable', { unknown: 'runner unreachable' }, UNCONFIRMED],
+  ['the client failed', { unknown: 'client error: socket hang up' }, UNCONFIRMED],
+  ['the client threw', null, UNCONFIRMED],
+];
+for (const [name, out, line] of NEVER_SUBMITTED) {
+  test(`a stopped suite run with no submit, ${name}: ${line === STOPPED ? 'no runner job is named' : 'the submit may have landed, so not confirmed'}`, async (t) => {
+    const f = fakeClient({ submit: 'later' });
+    const h = harness(t, { client: f.client, suite: true });
+    const child = await h.start();
+    await h.ask(child);
+    assert.strictEqual(f.runs, 1, 'ENTER: the client is running');
+    h.send('a', 'stop', '{"seq":1}');
+    h.end(child, null, 'SIGTERM');
+    await turns();
+    assert.deepStrictEqual(h.said(), []);
+    if (out) f.finish(out); else f.fail(new Error('boom'));
+    await turns();
+    assert.deepStrictEqual(f.cancels, []);
+    assert.deepStrictEqual(h.said(), [line]);
+  });
+}
+
+const BOTH_CANCELS = [['p1', 'job-1'], ['p1', 'job-1-2']];
+const never = () => new Promise(() => {});
+for (const [name, second, line] of [['is unanswered', never, UNCONFIRMED], ['is answered', async () => ({ ok: true }), CANCELLED]]) {
+  test(`a stop during the submit of a retry: the stale job id is confirmed, the cancel of the new one ${name}`, async (t) => {
+    const f = fakeClient({ cancelAnswer: (id) => (id === 'job-1' ? Promise.resolve({ ok: true }) : second()) });
+    const h = harness(t, { client: f.client, suite: true });
+    const child = await h.start();
+    await h.ask(child);
+    h.send('a', 'stop', '{"seq":1}');
+    await turns();
+    assert.deepStrictEqual(f.cancels, [['p1', 'job-1']], 'ENTER: the stale id was cancelled and answered');
+    f.accept('job-1-2');
+    await turns();
+    assert.deepStrictEqual(f.cancels, BOTH_CANCELS);
+    h.end(child, null, 'SIGTERM');
+    t.mock.timers.tick(10000);
+    assert.deepStrictEqual(h.said(), [line]);
+    t.mock.timers.tick(600000);
+    assert.deepStrictEqual(h.said(), [line]);
+  });
+}
+
+test('the answer for a stale job id that arrives after the retry was submitted does not confirm the new job', async (t) => {
+  let stale;
+  const f = fakeClient({ cancelAnswer: (id) => (id === 'job-1' ? new Promise((r) => { stale = r; }) : never()) });
+  const h = harness(t, { client: f.client, suite: true });
+  const child = await h.start();
+  await h.ask(child);
+  h.send('a', 'stop', '{"seq":1}');
+  f.accept('job-1-2');
+  stale({ ok: true });
+  h.end(child, null, 'SIGTERM');
+  await turns();
+  assert.deepStrictEqual([f.cancels, h.said()], [BOTH_CANCELS, []]);
+  t.mock.timers.tick(10000);
+  assert.deepStrictEqual(h.said(), [UNCONFIRMED]);
+});
+
+test('a retry submitted after the result was delivered: its job is cancelled too, and the seat hears nothing more', async (t) => {
+  const f = fakeClient({ cancelAnswer: async (id) => ({ ok: id === 'job-1' }) });
+  const h = harness(t, { client: f.client, suite: true });
+  const child = await h.start();
+  await h.ask(child);
+  h.send('a', 'stop', '{"seq":1}');
+  h.end(child, null, 'SIGTERM');
+  await turns();
+  assert.deepStrictEqual(h.said(), [CANCELLED], 'ENTER: the result was delivered');
+  f.accept('job-1-2');
+  await turns();
+  t.mock.timers.tick(600000);
+  assert.deepStrictEqual(f.cancels, BOTH_CANCELS);
+  assert.deepStrictEqual(h.said(), [CANCELLED]);
+  assert.match(h.status(), /run #1 stopped by the seat; runner job cancelled/);
+});
+
+test('the time limit arriving while the stop waits for the runner: no signal to a group without its leader, one result', async (t) => {
+  const f = fakeClient({ cancelAnswer: never });
+  const h = harness(t, { client: f.client, suite: true });
+  const child = await h.start();
+  await h.ask(child);
+  const limit = h.m._execOwnerFor('a').runs[0].ceilingMin * 60000;
+  t.mock.timers.tick(limit - 5000);
+  h.send('a', 'stop', '{"seq":1}');
+  h.end(child, null, 'SIGTERM');
+  await turns();
+  const kills = [[4242, 'SIGTERM'], [4242, 'SIGKILL']];
+  assert.deepStrictEqual([h.kills, h.said()], [kills, []], 'ENTER: the leader is gone and the result waits for the runner');
+  t.mock.timers.tick(4999);
+  assert.deepStrictEqual(h.said(), []);
+  t.mock.timers.tick(1);
+  assert.deepStrictEqual(h.said(), [UNCONFIRMED], 'the limit ends the wait before its 10 s are over');
+  t.mock.timers.tick(60000);
+  assert.deepStrictEqual(h.kills, kills);
+  assert.deepStrictEqual(h.said(), [UNCONFIRMED]);
 });
 
 test('a stop with the real suite client while it waits for an unreachable runner: no job existed, so none is named', async (t) => {

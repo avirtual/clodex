@@ -4,7 +4,7 @@ const EXEC_STOP_CMD = 'stop';
 const EXEC_STOP_GRACE_MS = 10 * 1000;
 const EXEC_STOP_CONFIRM_MS = 10 * 1000;
 const EXEC_STOP_REFUSAL = 'refused: the payload must be exactly {"seq":N}, N the run\'s number (a whole number from 1)';
-const BEFORE_SUBMIT = 'cancelled by the caller before submit';
+const SUBMIT_MAY_HAVE_LANDED = /^(?:runner unreachable|client error)/;
 const RUNNER_CANCEL_TEXT = { none: '', cancelled: '; runner job cancelled', unconfirmed: '; runner cancel not confirmed' };
 
 function parseStopSeq(rawBody) {
@@ -32,7 +32,7 @@ function stopRefusedBy(run, seq, live) {
   if (run.state === 'stopping') return `run #${seq} is already stopping.`;
   if (run.state === 'lost') return `run #${seq} was lost at a host restart; there is nothing to stop.`;
   if (run.state !== 'running') return `run #${seq} already ended (${run.state}).`;
-  if (!live) return `run #${seq} already ended; its result follows.`;
+  if (!live) return `run #${seq}: its process already exited; the result follows when its output closes.`;
   return null;
 }
 
@@ -41,6 +41,8 @@ function watchRunnerCancel(client) {
   let submitted = false;
   let sent = false;
   let asked = false;
+  let jobId = null;
+  let cancels = 0;
   let verdict = null;
   const waiters = [];
   const decide = (v) => {
@@ -52,22 +54,30 @@ function watchRunnerCancel(client) {
     running = true;
     submitted = false;
     let out = null;
+    const onSubmitted = (s) => {
+      submitted = true;
+      if (s.jobId !== jobId) verdict = null;
+      jobId = s.jobId;
+      opts.onSubmitted(s);
+    };
     try {
-      out = await client.run({ ...opts, onSubmitted: (s) => { submitted = true; opts.onSubmitted(s); } });
+      out = await client.run({ ...opts, onSubmitted });
       return out;
     } finally {
       running = false;
-      if (asked && !sent) decide(!submitted && out && out.unknown === BEFORE_SUBMIT ? 'none' : 'unconfirmed');
+      if (asked && !sent) decide(submitted || !out || SUBMIT_MAY_HAVE_LANDED.test(out.unknown) ? 'unconfirmed' : 'none');
     }
   };
   const cancel = async (...args) => {
     sent = true;
+    cancels += 1;
+    const nth = cancels;
     let r = null;
     try {
       r = await client.cancel(...args);
       return r;
     } finally {
-      decide(r && r.ok === true ? 'cancelled' : 'unconfirmed');
+      if (nth === cancels) decide(r && r.ok === true ? 'cancelled' : 'unconfirmed');
     }
   };
   return {
