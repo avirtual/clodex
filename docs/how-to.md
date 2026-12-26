@@ -137,7 +137,7 @@ Its phone page, a simple chat view, is on the wire port:
 `http://127.0.0.1:<port>/?token=<token>`, where `<port>` is `CLODEX_REMOTE_PORT` and
 `<token>` is the value you gave `CLODEX_REMOTE_TOKEN` (run `echo $CLODEX_REMOTE_TOKEN` in
 the shell where you set it, before you start the node, to see it). The first visit signs that
-browser in; later ones do not need the token.
+browser in; later ones do not need the token. Its session list shows agent sessions, not shell sessions.
 
 - On the desktop app: **Preferences…** ▸ **Phone access** ▸ tick **Enable phone access** ▸ **Save**. Open it again to read the address, `Serving on http://127.0.0.1:<port>`.
 - The desktop token is one you make up: type it in the same section ▸ **Save Token**. Keep a copy, it is never shown again.

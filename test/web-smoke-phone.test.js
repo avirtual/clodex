@@ -53,10 +53,10 @@ test('the script only reads the phone page: no restart, no send, no POST', () =>
   ], 'a phone step gets no way to press or type');
 });
 
-test('the one allowed error of the phone page is the 404 for the Assistant, as a defect', () => {
+test('the one allowed error of the phone page is the 404 for the Assistant, as expected', () => {
   const missing = 'Failed to load resource: the server responded with a status of 404 (Not Found)';
   const seen = (text, url, allowed = PHONE_ALLOWED_ERRORS) => pageFailure('Log.entryAdded', { entry: { level: 'error', source: 'network', text, url } }, allowed);
-  assert.deepStrictEqual(PHONE_ALLOWED_ERRORS.map((a) => a.reason.slice(0, 8)), ['defect: ']);
+  assert.deepStrictEqual(PHONE_ALLOWED_ERRORS.map((a) => a.reason.split(' ')[0]), ['expected:']);
   assert.strictEqual(seen(missing, 'http://127.0.0.1:41003/api/assistant/snapshot'), null);
   assert.strictEqual(seen(missing, 'http://127.0.0.1:41003/api/assistant/snapshot', []).what, 'resource failed to load');
   assert.strictEqual(seen(missing, 'http://127.0.0.1:41003/api/sessions').what, 'resource failed to load');
