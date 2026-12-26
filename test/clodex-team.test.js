@@ -334,8 +334,8 @@ function listingFacts(text) {
     // gets dropped from both renderings, and parity goes green over a board
     // neither side showed. Captured into the fact, or a marker on one side only
     // would reduce away.
-    const row = line.match(/^(t\d+) \[([^\]]+)\] (\S+) (closed )?(\S+)( ago)? — (.*)$/);
-    if (row) { facts.push(`${row[1]}|${row[2]}|${row[3]}|${row[4] ? 'closed' : 'open-age'}|${row[7]}`); continue; }
+    const row = line.match(/^(t\d+) \[([^\]]+)\](.*?) (\S+) (closed \d+[smhd] ago|\d+[smhd]) — (.*)$/);
+    if (row) { facts.push(`${row[1]}|${row[2]}|${row[3].trim()}|${row[4]}|${row[5].startsWith('closed ') ? 'closed' : 'open-age'}|${row[6]}`); continue; }
     // The window is CAPTURED, not just matched past. Matching `\d+h` and
     // discarding it made a leaf at 20h and an intent at 24h reduce to identical
     // facts, so parity stayed green over two boards that were not the same.
@@ -425,7 +425,7 @@ function parityBoard() {
     // one row is what makes the sequence observable.
     { id: 't1', title: 'still going', assignee: 'team-hand-9', role: 'hand', state: 'open', openedAt: now - 40 * HOUR, closedAt: null,
       respecs: [{ at: now - 3 * HOUR, by: 'lead', title: 'first cut' }, { at: now - 2 * HOUR, by: 'lead', title: 'second cut' }],
-      mergeError: 'clean-tree' },
+      mergeError: 'clean-tree', done: 'report', staging: true },
     { id: 't2', title: 'old close', assignee: 'team-hand-9', role: 'hand', state: 'done', openedAt: now - 40 * HOUR, closedAt: now - 30 * HOUR },
     // Respec'd and cancelled: carried so the explicit-`cancelled` filter run
     // compares a marked row too (that path renders every shown ticket through
@@ -441,8 +441,18 @@ function parityBoard() {
     // a carrier here the two implementations render t16 identically whether or
     // not both copy the mark.
     { id: 't16', title: 'held back', assignee: 'hand', state: 'open', parked: true, parkedBy: 'cap', parkedCap: '3/3', openedAt: now - 40 * HOUR, closedAt: null,
-      mergeWaiting: 'suite-in-flight' },
+      mergeWaiting: 'suite-in-flight', promotion: true, verifyHold: { step: 'verify: box' }, boxHoldReason: 'no share' },
   ];
+  const MIN = 60 * 1000;
+  const hold = { step: 'verify: box', at: now - 4 * MIN };
+  const marked = {
+    4: { loopStep: 'verify', verifyHold: hold, boxRetry: { attempts: 1, nextAt: now - MIN, lastEndedAt: now - MIN, inFlight: false, notAdmitted: { reason: 'runner busy', at: now - MIN } } },
+    5: { loopStep: 'verify', boxRetry: { attempts: 0, nextAt: now, lastEndedAt: now - 5 * MIN, inFlight: true, run: { state: 'running', since: now - 4 * MIN, runner: 'box-a' } } },
+    6: { loopStep: 'verify', verifyHold: hold, boxHoldReason: 'runner unreachable', boxRetry: { attempts: 3, nextAt: now + HOUR, lastEndedAt: now - MIN, unconfirmed: { jobId: 'j1', peer: 'box-a' }, inFlight: false } },
+    7: { events: [{ kind: 'escalated', at: now - 4 * MIN, step: 'review: spawn' }], done: 'report', staging: true, unreviewed: true },
+    8: { loopStep: 'verify', verifyPhase: { phase: 'suite', since: now - 4 * MIN, run: 1 }, promotion: true },
+    9: { loopStep: 'verify', verifyHold: hold, boxHoldReason: 'runner unreachable', boxRetry: { attempts: 2, nextAt: now + HOUR, lastEndedAt: now - MIN, inFlight: false } },
+  };
   for (let i = 0; i < 12; i++) {
     rows.push({
       id: `t${i + 4}`, title: `recent ${i}`, assignee: 'hand', state: 'done',
@@ -484,6 +494,7 @@ function parityBoard() {
       ...(i === 4 ? { mergeWaiting: 'queued', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
       ...(i === 5 ? { mergeWaiting: 'testing-candidate', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
       ...(i === 6 ? { mergeWaiting: 'testing-candidate', mergeCandidate: { batch: { tickets: ['t9', 't10'] } } } : {}),
+      ...marked[i],
     });
   }
   return rows;
@@ -553,8 +564,48 @@ test('listing parity: the two implementations RENDER the same board (t100 — no
   assert.ok(mine.some((f) => /^t6\|.*\(merge waiting: suite-in-flight\) !! MERGE FAILED: suite-red/.test(f)),
     `ENTER: merge-waiting then merge-error, adjacent on ONE row: ${mine.join(' / ')}`);
 
+  const enter = (fact) => assert.ok(mine.includes(fact), `ENTER: ${fact} is not in: ${mine.join(' / ')}`);
+  enter('t11|done|[report] [staging] [unreviewed]|hand|closed|recent 7 !! STOPPED: needs the lead (review: spawn) (4m)');
+  enter('t12|done|[promotion] in verify: suite run 1 (4m)|hand|closed|recent 8');
+  enter('t13|done|held: box — runner unreachable (auto retry 3/6)|hand|closed|recent 9');
+  enter('t10|done|held: box — runner unreachable (auto retry 4/6, waiting: box job j1 not confirmed cancelled)|hand|closed|recent 6 (accepted: tested together with t9)');
+  enter('t8|done|, due, not admitted: runner busy|hand|closed|recent 4 (merge waiting: queued)');
+  enter('t9|done|in verify: review round 1 (auto retry 1/6 running on box-a for 4m)|hand|closed|recent 5 (accepted: testing its merge, suite at home (3m of 41 min))');
+  enter('t1|open|[report] [staging]|hand|open-age|still going (respec\'d ×2) !! MERGE FAILED: clean-tree');
+  enter('t16|open parked|[promotion] held: box — no share|hand|open-age|held back (parked: cap 3/3) (merge waiting: suite-in-flight)');
+
   assert.deepStrictEqual(theirs, mine,
     'the two listing implementations drifted — the exec pull and [agent:task list] now disagree about the board');
+});
+
+test('listing parity: the STOPPED mark follows the same ticket-step rules in both implementations', async () => {
+  const home = mkHome();
+  const proj = path.join(home, 'proj');
+  mkTeam(home, 'proj', proj, { lead: 'lead', roles: { lead: {}, hand: {} } });
+  reg(home, 'alead', proj);
+  const now = Date.now();
+  const at = now - 4 * 60 * 1000;
+  const d = (id, over) => ({ id, state: 'done', role: 'hand', title: id, openedAt: now - HOUR, closedAt: now - HOUR, ...over });
+  const escalated = { kind: 'escalated', at, step: 'review: spawn' };
+  mkTicketRegistry(home, proj, [
+    d('t1', { events: [escalated, { kind: 'retry', at: at + 1 }] }),
+    d('t2', { events: [escalated], verifyPhase: { phase: 'suite', since: at + 1 } }),
+    d('t3', { events: [escalated], closedOut: true }),
+    d('t4', { mergedAt: at }),
+    d('t5', { events: [escalated], mergeError: 'unverified' }),
+    d('t6', { verifyHold: {} }),
+    d('t7', { events: [{ kind: 'escalated', at }] }),
+  ]);
+
+  const r = await launch(home, { action: 'tickets', agent: 'alead', filter: 'done' }, 'proj');
+  assert.strictEqual(r.code, 0, `tickets exits 0: ${r.err}`);
+  const mine = listingFacts(intentListing(home, proj, 'proj', 'done'));
+  assert.deepStrictEqual(mine.filter((f) => f.includes('STOPPED')).map((f) => f.split('|').pop()), [
+    't4 !! STOPPED: merged, close-out needs the lead (4m)',
+    't6 !! STOPPED: needs the lead (verify)',
+    't7 !! STOPPED: needs the lead (the loop) (4m)',
+  ], `ENTER: ${mine.join(' / ')}`);
+  assert.deepStrictEqual(listingFacts(r.err), mine);
 });
 
 // The duplicated constants, compared at source. The behavioural parity tests

@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- The `clodex-team` tickets listing marks what `[agent:task list]` marks: a ticket that is stopped and needs its lead, a ticket in verify, a test-box hold with its reason and next retry, and report, staging, promotion and unreviewed tickets.
 
 ## 5.297.0 — 2026-12-26
 
