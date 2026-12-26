@@ -403,6 +403,21 @@ function oldestDueRide(root, name) {
   return best;
 }
 
+function hasParkedRide(root, name, ticket, kind) {
+  let files;
+  try {
+    rehomeOrphans(root, name);
+    files = fs.readdirSync(agentDir(root, name));
+  } catch { return false; }
+  return files.some((f) => {
+    if (f.startsWith('.') || !f.endsWith('.passive.json')) return false;
+    try {
+      const { ride } = JSON.parse(fs.readFileSync(path.join(agentDir(root, name), f), 'utf8'));
+      return !!ride && ride.ticket === ticket && ride.kind === kind;
+    } catch { return false; }
+  });
+}
+
 function parkedTexts(root, name) {
   return storeDirs(root, name).flatMap(parkedTextsIn);
 }
@@ -543,4 +558,4 @@ function claimParkedByKey(root, name, key, field = 'key') {
   return { ids, claimed, dms };
 }
 
-module.exports = { isClaimEntry, parkDelivery, drainPending, parkedDms, hideParked, revealParked, heldNames, heldDir, isHeld, rehomeOrphans, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, parkBacklog, oldestDueRide, parkedTexts, allParkedTexts, parkIdInUse, claimParkedById, claimParkedByKey, agentDir, claimsDir, CLAIM_STALE_MS, RESERVED_SEAT_NAMES, LEGACY_CLAIM_RE, CLAIM_TAG_RE, claimTag, isReservedSeatName, isCliConfigSeatName, reservedSeatError };
+module.exports = { isClaimEntry, parkDelivery, drainPending, parkedDms, hideParked, revealParked, heldNames, heldDir, isHeld, rehomeOrphans, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, parkBacklog, oldestDueRide, hasParkedRide, parkedTexts, allParkedTexts, parkIdInUse, claimParkedById, claimParkedByKey, agentDir, claimsDir, CLAIM_STALE_MS, RESERVED_SEAT_NAMES, LEGACY_CLAIM_RE, CLAIM_TAG_RE, claimTag, isReservedSeatName, isCliConfigSeatName, reservedSeatError };

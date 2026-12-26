@@ -10354,7 +10354,7 @@ function createTicketMethods(deps, shared) {
               this._stampVerifyHold(team, ticketId, { step: 'verify: merge-check', at: Date.now(), evidence, recovery: 'lead' });
               this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: same merge conflict as the hold escalated at ${isoTime(prior.at)} — held again, not escalated twice` });
               log.info('ticket', `ticket ${ticketId} verify: the conflict of ${sha12(branchTip)} against ${sha12(targetSha)} holds it again; its escalation at ${isoTime(prior.at)} stands`);
-              if (latestDoneRode(ticket)) {
+              if (this._hasParkedRide(team.lead, ticketId, 'done')) {
                 try { this._flushDueRides(this.sessions.get(team.lead), Date.now(), { early: true }); } catch (e) { log.error('ticket', `ride flush for ${team.lead} failed: ${e.message}`); }
               }
               return;
