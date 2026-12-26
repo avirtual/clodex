@@ -463,7 +463,7 @@ function ticketRoleNote(info, now) {
   if (live.length === 1) {
     const s = live[0];
     if (!s.ticket) return String(s.seat);
-    return `${onTicket(s)} (${s.step === 'verify' ? 'in review' : s.step === 'held' ? 'held' : 'working'})`;
+    return `${onTicket(s)} (${s.step === 'review' ? 'in review' : s.step === 'verify' ? 'being checked' : s.step === 'held' ? 'held' : 'working'})`;
   }
   if (live.length > 1) return `${live.length} seats: ${live.map(onTicket).join(', ')}`;
   const open = (info && Array.isArray(info.open)) ? info.open : [];

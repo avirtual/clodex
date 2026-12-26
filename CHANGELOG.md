@@ -13,6 +13,9 @@ blocks a release.
 
 ## Unreleased
 
+- Team popover: the reviewer line shows a review while one runs (it showed one during the suite check and none during the review), and a hand's line names its ticket through the review.
+- Tickets: the text board marks a ticket that is stopped and needs the lead, and `task retry` on a rework that was not sent names the verb that sends it.
+
 ## 5.293.0 — 2026-12-26
 - Docs: 12 statements that disagreed with the code are corrected (README.md, docs/at-a-glance.md, docs/exec-tools.md, docs/sessions.md, plugins/README.md, plugins/what-plugins-can-do.md, plugins/git-branches/README.md, plugins/tickets-viewer/README.md, renderer/index.html).
 - Docs: the how-to page covers deleting a team, turning the Assistant on and off, putting a seat back on an earlier conversation, and a seat's memories and reminders.

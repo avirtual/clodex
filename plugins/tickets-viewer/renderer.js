@@ -915,8 +915,9 @@ module.exports.activate = (rhost) => {
       // Below the open list and visually quieter — present when wanted, never
       // competing with open work for the top of the pane.
       if (res.recent.length) {
+        const keptPast = res.recent.some((t) => t.closedAt != null && res.now - t.closedAt >= res.counts.recentWindowMs);
         const head = el('div', 'tv-section-head tv-section-quiet',
-          `Recently closed (last ${humanizeAge(res.counts.recentWindowMs)})`);
+          `Recently closed (last ${humanizeAge(res.counts.recentWindowMs)})${keptPast ? ' and unfinished' : ''}`);
         if (res.counts.recentOver > 0) {
           head.appendChild(el('span', 'tv-stall-count', `+${res.counts.recentOver} more`));
         }

@@ -2009,6 +2009,49 @@ test('a rework that no hand could take is dated on the board as stopped, and a r
   }
 });
 
+test('a rework that reopened the ticket but reached no seat leaves it open and stopped', async () => {
+  const f = mkVerdict();
+  openTicket(f, 'tasks/verdict-routing — fix the route');
+  const rec = spawnReviewer(f, 'scope', { ticketId: 't1' });
+  const deliver = f.m._gatedDeliver;
+  const tried = [];
+  f.m._gatedDeliver = function (target, ...rest) {
+    if (target !== 'team-hand') return deliver.call(this, target, ...rest);
+    tried.push(target);
+    return { error: 'gone' };
+  };
+  const stopsFrom = f.one('t1').events.length;
+
+  await f.m._handleReviewDone(f.m.sessions.get(rec.name), reworkVerdict('- the guard is inverted'));
+
+  const row = f.one('t1');
+  assert.deepStrictEqual(tried, ['team-hand'], 'ENTER: the rework was tried and failed');
+  assert.deepStrictEqual([row.state, row.reworkRound, row.loopStep], ['open', 1, undefined]);
+  const stops = row.events.slice(stopsFrom).filter((e) => e.kind === 'escalated');
+  assert.deepStrictEqual(stops.map((e) => [e.by, e.step]), [['ticket-loop', 'rework not sent']]);
+  assert.deepStrictEqual(ticketStep(row, null, null, stops[0].at + 240000), { code: 'stopped', text: 'stopped: needs the lead (rework not sent) (4m)', since: stops[0].at });
+});
+
+test('a rework that was not sent: retry names task reject, and reject reopens the done ticket', async () => {
+  const f = mkVerdict();
+  openTicket(f, 'tasks/verdict-routing — fix the route');
+  const rec = spawnReviewer(f, 'scope', { ticketId: 't1' });
+  f.m.sessions.delete('team-hand');
+  await f.m._handleReviewDone(f.m.sessions.get(rec.name), reworkVerdict('- the guard is inverted'));
+  f.m.sessions.delete(rec.name);
+  assert.strictEqual(f.one('t1').state, 'done', 'ENTER: the ticket is still done');
+  const replies = [];
+  f.m._injectText = (_s, text) => { replies.push(text); };
+  const before = f.injected.length;
+
+  f.m._handleTask(f.seat('lead'), { type: 'task', sub: 'retry', id: 't1', who: null, body: '' });
+  const said = [...replies, ...f.injected.slice(before).map((i) => JSON.stringify(i))].join('\n');
+  assert.match(said, /The REWORK verdict is on the ticket but no hand has it: \[agent:task reject t1\] <must-fixes> sends it to a fresh hand on the same branch and tree\./);
+
+  f.m._handleTask(f.seat('lead'), { type: 'task', sub: 'reject', id: 't1', who: null, body: 'the guard is inverted' });
+  assert.deepStrictEqual([f.one('t1').state, f.one('t1').reworkRound], ['open', 1]);
+});
+
 test('t906: an ACCEPT is untouched — the brief lines are REWORK-only', async () => {
   const f = mkVerdict();
   openTicket(f, 'tasks/verdict-routing — fix the route');

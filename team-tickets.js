@@ -1294,11 +1294,17 @@ function createTicketMethods(deps, shared) {
       const landedAt = (t) => (t.acceptedAt != null ? t.acceptedAt : (t.closedAt != null ? t.closedAt : null));
 
       const stepOf = this._ticketStepReader(team);
+      const inReview = (t) => {
+        if (t.state !== 'done') return false;
+        const step = stepOf(t);
+        return !!step && step.code === 'review' && step.text.startsWith('in review');
+      };
       const seatTicket = (seatName) => {
         const loop = this._seatTicketStep(tickets, seatName, tickets.find((t) => t.assignee === seatName && t.state === 'open'), stepOf);
         for (const t of tickets) {
           if (t.assignee !== seatName) continue;
           if (t.state === 'open') return { ticket: t.id, step: 'working', ticketStep: loop };
+          if (inReview(t)) return { ticket: t.id, step: 'review', ticketStep: loop };
           if (t.state === 'done' && t.loopStep === 'verify') return { ticket: t.id, step: t.verifyHold ? 'held' : 'verify', ticketStep: loop };
         }
         return { ticket: null, step: null, ticketStep: loop };
@@ -1339,7 +1345,7 @@ function createTicketMethods(deps, shared) {
 
       const reviewer = { live: [], last: null };
       for (const t of tickets) {
-        if (t.loopStep !== 'verify' || t.verifyHold) continue;
+        if (!inReview(t)) continue;
         const landedRounds = Number(t.reviewRound) || 0;
         const round = landedRounds + 1;
         const num = /^t?(\d+)$/.exec(String(t.id));
@@ -12252,6 +12258,7 @@ function createTicketMethods(deps, shared) {
       if (step.startsWith('merge:')) return `A merge failure is not re-run by this verb: merge the branch yourself and then [agent:task accept ${id}], or send it back with [agent:task reject ${id}] <must-fixes>.`;
       if (hold && hold.step === step) return holdRecoveryText(hold.recovery, id);
       if (step === 'spec-undelivered' || step === 'redirect-undelivered') return `[agent:task assign ${id} <who>] dispatches it to a live seat again.`;
+      if (step === 'rework not sent') return `The REWORK verdict is on the ticket but no hand has it: [agent:task reject ${id}] <must-fixes> sends it to a fresh hand on the same branch and tree.`;
       return 'The escalation notice names what is owed for that step.';
     },
 
@@ -14427,6 +14434,12 @@ function createTicketMethods(deps, shared) {
       };
       // Shaped unlike the parenthetical marks beside it on purpose: "needs me" must be told apart from "waiting its turn" without reading words.
       const mergeErrorMark = (t) => (t.mergeError && t.mergeError !== 'unverified' ? ` !! MERGE FAILED: ${t.mergeError}` : '');
+      const stepOf = this._ticketStepReader(team, now);
+      const stoppedMark = (t) => {
+        if (t.state !== 'done' || mergeErrorMark(t)) return '';
+        const step = stepOf(t);
+        return step && step.code === 'stopped' ? ` !! STOPPED: ${step.text.slice('stopped: '.length)}` : '';
+      };
       const capMark = (t) => (t.parked && t.parkedBy === 'cap' ? ` (parked: cap ${t.parkedCap || '?'})` : '');
       const retryMark = (t) => {
         const s = boxRetryState(t, now);
@@ -14436,7 +14449,7 @@ function createTicketMethods(deps, shared) {
       };
       const boxHoldMark = (t) => (t.boxHoldReason ? ` held: box — ${t.boxHoldReason}${t.boxRetry ? ` (auto retry ${t.boxRetry.attempts + 1}/${BOX_RETRY_MAX}${t.boxRetry.unconfirmed ? `, waiting: box job ${t.boxRetry.unconfirmed.jobId} not confirmed cancelled` : retryMark(t)})` : ''}` : retryMark(t));
       const row = (t) =>
-        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${flakyMark(t)}`;
+        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${stoppedMark(t)}${flakyMark(t)}`;
       const reportMark = (t) => (t.done === 'report' ? ' [report]' : '');
       const stagingMark = (t) => (t.staging ? ' [staging]' : t.promotion ? ' [promotion]' : '');
       const unreviewedMark = (t) => (t.state === 'done' && t.unreviewed ? ' [unreviewed]' : '');
@@ -14450,7 +14463,7 @@ function createTicketMethods(deps, shared) {
         return ` in verify: review round ${(Number(t.reviewRound) || 0) + 1}`;
       };
       const closedRow = (t) =>
-        `${t.id} [${t.state}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+        `${t.id} [${t.state}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${stoppedMark(t)}`;
       const lines = shown.map(row);
       const head = filter === 'open' ? `tickets on ${team.name}` : `tickets on ${team.name} [${filter}]`;
       const closed = filter === 'open' ? tickets.filter((t) => t.state !== 'open') : [];
@@ -14474,8 +14487,7 @@ function createTicketMethods(deps, shared) {
       return `${head}:\n${lines.join('\n')}${recentBlock}${heldBlock}${tail}${othersLine}`;
     },
 
-    _ticketStepReader(team) {
-      const now = Date.now();
+    _ticketStepReader(team, now = Date.now()) {
       let facts = null;
       return (t) => {
         if (t.state === 'done' && !facts) facts = { holds: mergeHold ? mergeHold.held(team.root, now) : [], lock: readSuiteLock(team.root, { fs, isAlive }) };
