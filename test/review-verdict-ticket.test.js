@@ -2013,6 +2013,7 @@ test('a rework that reopened the ticket but reached no seat leaves it open and s
   const f = mkVerdict();
   openTicket(f, 'tasks/verdict-routing — fix the route');
   const rec = spawnReviewer(f, 'scope', { ticketId: 't1' });
+  f.tstore.save(f.team.root, f.tstore.load(f.team.root).map((t) => ({ ...t, state: 'done', loopStep: 'review', closedAt: Date.now() })));
   const deliver = f.m._gatedDeliver;
   const tried = [];
   f.m._gatedDeliver = function (target, ...rest) {
@@ -2036,6 +2037,7 @@ test('a rework that was not sent: retry names task reject, and reject reopens th
   const f = mkVerdict();
   openTicket(f, 'tasks/verdict-routing — fix the route');
   const rec = spawnReviewer(f, 'scope', { ticketId: 't1' });
+  f.tstore.save(f.team.root, f.tstore.load(f.team.root).map((t) => ({ ...t, state: 'done', loopStep: 'review', closedAt: Date.now() })));
   f.m.sessions.delete('team-hand');
   await f.m._handleReviewDone(f.m.sessions.get(rec.name), reworkVerdict('- the guard is inverted'));
   f.m.sessions.delete(rec.name);

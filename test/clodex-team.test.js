@@ -1049,10 +1049,10 @@ test('t2382: _taskListText names the stamped reason of a box hold on both row sh
   const team = { name: 'proj', root: proj, lead: 'lead' };
   const m = new (createSessionManager({ fs, path, REGISTRY_DIR: home, knownSkillNames: () => [] }))();
   const row = (filter, id) => m._taskListText(team, filter, now).split('\n').find((l) => l.startsWith(`${id} [done]`));
-  assert.strictEqual(row('open', 't1'), 't1 [done] held: box — no share hand closed 1s ago — t1');
-  assert.strictEqual(row('open', 't2'), 't2 [done] hand closed 1s ago — t2');
-  assert.strictEqual(row('done', 't1'), 't1 [done] held: box — no share hand 1m — t1');
-  assert.strictEqual(row('done', 't2'), 't2 [done] hand 1m — t2');
+  assert.strictEqual(row('open', 't1'), 't1 [done] held: box — no share hand closed 1s ago — t1 !! STOPPED: needs the lead (verify: box) (3h)');
+  assert.strictEqual(row('open', 't2'), 't2 [done] hand closed 1s ago — t2 !! STOPPED: needs the lead (verify: diff) (3h)');
+  assert.strictEqual(row('done', 't1'), 't1 [done] held: box — no share hand 1m — t1 !! STOPPED: needs the lead (verify: box) (3h)');
+  assert.strictEqual(row('done', 't2'), 't2 [done] hand 1m — t2 !! STOPPED: needs the lead (verify: diff) (3h)');
 });
 
 test('t2383: _taskListText appends the next automatic retry to a box hold that has one', () => {
@@ -1070,7 +1070,7 @@ test('t2383: _taskListText appends the next automatic retry to a box hold that h
   const m = new (createSessionManager({ fs, path, REGISTRY_DIR: home, knownSkillNames: () => [] }))();
   const row = (filter, id) => m._taskListText(team, filter, now).split('\n').find((l) => l.startsWith(`${id} [done]`));
   assert.strictEqual(row('open', 't1'), 't1 [done] held: box — runner unreachable (auto retry 3/6) hand closed 1s ago — t1');
-  assert.strictEqual(row('open', 't2'), 't2 [done] held: box — runner unreachable hand closed 1s ago — t2');
+  assert.strictEqual(row('open', 't2'), 't2 [done] held: box — runner unreachable hand closed 1s ago — t2 !! STOPPED: needs the lead (verify: box) (3h)');
   assert.strictEqual(row('done', 't1'), 't1 [done] held: box — runner unreachable (auto retry 3/6) hand 1m — t1');
 });
 

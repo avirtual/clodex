@@ -918,7 +918,7 @@ test('team:activity reports a HELD verify as no reviewer round, and a round with
   const d = mkActivityDoor({
     tickets: [
       { id: 't1', state: 'done', role: 'hand', title: 'held', loopStep: 'verify', reviewRound: 1, verifyHold: 'suite red' },
-      { id: 't2', state: 'done', role: 'hand', title: 'cold', loopStep: 'review', reviewRound: 3 },
+      { id: 't2', state: 'done', role: 'hand', title: 'cold', loopStep: 'verify', verifyPhase: { phase: 'reviewer', since: NOW - 1000 }, reviewRound: 3 },
     ],
     sessions: [],
   });
@@ -926,7 +926,7 @@ test('team:activity reports a HELD verify as no reviewer round, and a round with
     const res = d.activity();
     assert.deepStrictEqual(res.reviewer.live, [{ ticket: 't2', round: 4, seat: null }],
       'a held ticket is at verify and is NOT going to produce a reviewer');
-    assert.strictEqual(res.counts.verify, 2, 'both are still counted as past the hand');
+    assert.strictEqual(res.counts.verify, 2, 'both are still counted as sitting in verify');
   } finally { d.cleanup(); }
 });
 
