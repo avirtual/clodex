@@ -570,6 +570,26 @@ test('both chord handlers route Cmd+W/Alt+W through the shared guard', () => {
   }
 });
 
+test('Cmd+F, Alt+F and the menu row share one find condition', () => {
+  const src = read('renderer/renderer.js');
+  const cmd = src.match(/if \(!e\.metaKey \|\| e\.altKey \|\| e\.ctrlKey\) return;[\s\S]*?\n\}, true\);/)[0];
+  const web = src.match(/const action = altChordAction\(e\);[\s\S]*?\n\}, true\);/)[0];
+  assert.match(cmd, /if \(canFindInTerminal\(\)\) \{/);
+  assert.match(web, /action\.type === 'find'\) \{\s*findInTerminalFromWeb\(\);/);
+  assert.ok(web.indexOf('if (overlaysOpen) return;') < web.indexOf("action.type === 'find'"));
+  assert.match(src, /document\.addEventListener\('clodex-find', findInTerminalFromWeb\);/);
+
+  const at = src.indexOf('function canFindInTerminal() {');
+  const end = src.indexOf("document.addEventListener('clodex-find'", at);
+  assert.ok(at > 0 && end > at, 'ENTER: the shared condition is found');
+  for (const [activeSession, up, opened] of [['s', false, 1], [null, false, 0], ['s', true, 0]]) {
+    let opens = 0;
+    new Function('activeSession', 'assistantConsole', 'openSearch', `${src.slice(at, end)}\nfindInTerminalFromWeb();`)(
+      activeSession, { isUp: () => up }, () => { opens++; });
+    assert.strictEqual(opens, opened, `session ${activeSession}, console up ${up}`);
+  }
+});
+
 test('renderer.js hands the guard BOTH probes, not just the id lookup', () => {
   // Found by mutation: dropping `byClass` from the probes object left all 21
   // subjects green, because every one of them builds its own probes and so

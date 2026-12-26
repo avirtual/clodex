@@ -44,6 +44,22 @@ test('missing Alt, or a competing modifier, classifies as nothing', () => {
   assert.equal(altChordAction(ev('KeyT', { alt: false })), null, 'no Alt → not ours');
   assert.equal(altChordAction(ev('KeyT', { meta: true })), null, 'Cmd+Alt is the desktop realm');
   assert.equal(altChordAction(ev('KeyT', { ctrl: true })), null, 'Ctrl+Alt is not a chord');
-  assert.equal(altChordAction(ev('KeyF')), null, 'unbound letters classify as nothing');
+  assert.equal(altChordAction(ev('KeyG')), null, 'unbound letters classify as nothing');
   assert.equal(altChordAction(null), null, 'a null event is safe');
+});
+
+test('a Mac Option+digit that types ASCII punctuation passes through to the terminal', () => {
+  assert.equal(altChordAction(ev('Digit5', { key: '[' }), 'MacIntel'), null);
+  assert.equal(altChordAction(ev('Digit8', { key: '{' }), 'MacIntel'), null);
+  assert.deepEqual(altChordAction(ev('Digit5', { key: '∞' }), 'MacIntel'), { type: 'switch', index: 4 });
+});
+
+test('off a Mac, Alt+digit switches whatever e.key says', () => {
+  assert.deepEqual(altChordAction(ev('Digit5', { key: '5' }), 'Win32'), { type: 'switch', index: 4 });
+  assert.deepEqual(altChordAction(ev('Digit1', { key: '&' }), 'Win32'), { type: 'switch', index: 0 });
+});
+
+test('Alt+F finds; Alt+Shift+F is unbound', () => {
+  assert.deepEqual(altChordAction(ev('KeyF')), { type: 'find' });
+  assert.equal(altChordAction(ev('KeyF', { shift: true })), null);
 });

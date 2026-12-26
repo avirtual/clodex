@@ -8,15 +8,21 @@
 // Classification is by e.code, NOT e.key: on macOS the Option/Alt key composes
 // characters (Option+T → "†", Option+1 → "¡"), so e.key is the composed glyph,
 // not "t"/"1". e.code is the physical key ("KeyT", "Digit1", "BracketRight"),
-// unaffected by composition or keyboard layout.
+// unaffected by composition or keyboard layout. e.key is read only for Mac digits.
 //
 // Returns null for anything that isn't a bound Alt chord, else one of:
 //   { type: 'new' }                        Alt+T          — new session (dialog)
-//   { type: 'close' }                      Alt+W          — close active session
+//   { type: 'close' }  Alt+W — close active session ; { type: 'find' }  Alt+F
 //   { type: 'switch', index }              Alt+1..9       — nth session (0-based)
 //   { type: 'cycle', dir: 'next'|'prev' }  Alt+Shift+] / Alt+Shift+[ ; { type: 'help' } Alt+Shift+/
 
-function altChordAction(e) {
+function pagePlatform() {
+  return typeof navigator !== 'undefined' ? navigator.platform || '' : '';
+}
+
+const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
+
+function altChordAction(e, platform = pagePlatform()) {
   if (!e || !e.altKey || e.metaKey || e.ctrlKey) return null;
   const code = e.code || '';
   if (e.shiftKey) {
@@ -27,9 +33,11 @@ function altChordAction(e) {
   }
   if (code === 'KeyT') return { type: 'new' };
   if (code === 'KeyW') return { type: 'close' };
+  if (code === 'KeyF') return { type: 'find' };
   const m = /^Digit([1-9])$/.exec(code);
-  if (m) return { type: 'switch', index: parseInt(m[1], 10) - 1 };
-  return null;
+  if (!m) return null;
+  if (/Mac/i.test(platform) && ASCII_PUNCTUATION.test(e.key || '')) return null;
+  return { type: 'switch', index: parseInt(m[1], 10) - 1 };
 }
 
 module.exports = { altChordAction };
