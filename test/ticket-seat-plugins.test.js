@@ -430,8 +430,9 @@ test('the dropped-grants note is said once for an opener and a set of grants', a
     assert.ok(await w.until(() => w.spawns.length > before && said.some((t) => /spawned |ticket t\d+ → /.test(t))), `no spawn: ${said.join('\n')}`);
     return notes();
   };
+  let n = 0;
   const hand = () => spawned(() => {
-    w.m._handleTask(w.lead, { type: 'task', sub: 'add', who: 'hand', id: null, body: 'shaped work' });
+    w.m._handleTask(w.lead, { type: 'task', sub: 'add', who: 'hand', id: null, body: `shaped work ${++n}` });
     const ts = w.tstore.load(w.repo);
     for (const t of ts) t.taskDir = t.taskDir || path.join(clodexPaths.projectDirFor(w.home, w.repo), 'tasks', `${t.id}-fixture`, 'SPEC.md');
     w.tstore.save(w.repo, ts);
