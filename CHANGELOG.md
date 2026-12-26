@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Web page: a sandboxed team is listed as "name — sandboxed" in the Teams menu, as on the desktop. Before, it looked like any other team and a click opened the roles editor.
 
 ## Unreleased
 

@@ -493,8 +493,14 @@ function buildTeamsMenu(ctx) {
       const deletable = [];
       for (const name of names) {
         let ok = false;
-        try { const g = await ctx.teamGet(name); ok = !!(g && g.ok); } catch { ok = false; }
-        if (ok) rows.push({ label: name, run: () => ctx.emit('request-open-team-roles', name) });
+        let sandboxed = false;
+        try {
+          const g = await ctx.teamGet(name);
+          ok = !!(g && g.ok);
+          sandboxed = ok && !!g.team && g.team.sandboxed === true;
+        } catch { ok = false; }
+        if (sandboxed) rows.push({ label: `${name} — sandboxed`, disabled: true });
+        else if (ok) rows.push({ label: name, run: () => ctx.emit('request-open-team-roles', name) });
         else rows.push({ label: `${name} — not loaded`, disabled: true });
         deletable.push({ label: ok ? name : `${name} — not loaded`, run: () => confirmDeleteTeam(ctx, name) });
       }

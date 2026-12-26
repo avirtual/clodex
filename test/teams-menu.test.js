@@ -921,6 +921,27 @@ test('the web Teams menu mirrors the desktop, including the never-null rule', as
   for (const [ch] of emits) assert.ok(ON_CHANNELS.has(ch), `${ch} is a real on-channel`);
 });
 
+test('the web Teams menu lists a sandboxed team as sandboxed, with no roles-editor row', async () => {
+  const replies = {
+    plain: { ok: true, team: { sandboxed: false } },
+    boxed: { ok: true, team: { sandboxed: true } },
+    broken: { ok: false, error: 'bad' },
+  };
+  const emits = [];
+  const menu = buildWebTeamsMenu({
+    emit: (ch, ...a) => emits.push([ch, ...a]),
+    teamNames: async () => ({ ok: true, names: ['plain', 'boxed', 'broken'] }),
+    teamGet: async (name) => replies[name],
+  });
+  const all = await menu.items();
+  const rows = all.slice(0, all.findIndex((r) => r.sep));
+  assert.deepStrictEqual(rows.map((r) => r.label), ['plain', 'boxed — sandboxed', 'broken — not loaded']);
+  assert.strictEqual(rows[1].disabled, true);
+  assert.strictEqual(rows[1].run, undefined);
+  rows[0].run();
+  assert.deepStrictEqual(emits, [['request-open-team-roles', 'plain']]);
+});
+
 test('the web Teams menu re-reads on every open, so a new team is never missing', async () => {
   let names = ['one'];
   let broken = new Set();
