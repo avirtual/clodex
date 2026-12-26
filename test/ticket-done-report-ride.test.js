@@ -45,6 +45,7 @@ function mkLoop({ ticket = {}, team: teamOver = {}, roles = {}, leadType = 'clau
     loadManifest: () => team,
     oldestActiveParkTs: ps.oldestActiveParkTs,
     oldestDueRide: ps.oldestDueRide,
+    shouldHoldDm: require('../proxy-util').shouldHoldDm,
     MSG_SPILL_THRESHOLD: 3072,
     spillToFile: (from, body, to) => { spills.push({ from, body, to }); return `/spill/${to}-${spills.length}.md`; },
     log: { info: (_c, msg) => infos.push(msg), warn: () => {}, error: () => {}, debug: () => {} },
