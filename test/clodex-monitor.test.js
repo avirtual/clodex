@@ -643,7 +643,7 @@ test('the description says what the script does: output waits, wake:true wakes o
   assert.deepStrictEqual(await run({ wake: true }), [['burst', 'wake'], ['monitoring started', 'wake'], ['target exited (code 0)', 'wake']]);
 });
 
-const monitorRig = async ({ pauseSecond = false, keepOpen = false, closeFirst = false, listen = true } = {}) => {
+const monitorRig = async ({ pauseSecond = false, keepOpen = false, closeFirst = false, listen = true, closeAfterMs = 0 } = {}) => {
   const net = require('net');
   const home = mkTmpRoot('clodex-mon-');
   const socket = path.join(home, 's');
@@ -653,13 +653,14 @@ const monitorRig = async ({ pauseSecond = false, keepOpen = false, closeFirst = 
   const conns = [];
   let server = null;
   if (listen) {
-    server = net.createServer({ allowHalfOpen: keepOpen }, (conn) => {
+    server = net.createServer({ allowHalfOpen: keepOpen || closeAfterMs > 0 }, (conn) => {
       conns.push(conn);
       let data = '';
       conn.on('data', (d) => { data += d; });
       conn.on('end', () => {
         got.push(JSON.parse(data).body.replace(/^\[[^\]]*\] /, ''));
         if (closeFirst && conn === conns[0]) conn.end();
+        if (closeAfterMs) setTimeout(() => conn.end(), closeAfterMs);
       });
       if (pauseSecond && conns.length === 2) {
         conn.pause();
@@ -755,4 +756,48 @@ test('with no listener the watcher of an ended command exits', async () => {
     fs.writeFileSync(gate, '');
     rig.close();
   }
+});
+
+const NOISY = 'too noisy (>3 notifications/min) — monitor stopped; restart with a tighter filter';
+
+const flood = async (env, prelude, check) => {
+  const rig = await monitorRig({ closeAfterMs: 300 });
+  const dir = mkTmpRoot('clodex-mon-');
+  const pidFile = path.join(dir, 'pid');
+  const printed = path.join(dir, 'printed');
+  const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf-8') : '');
+  let pid = 0;
+  const running = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  try {
+    await withEnvVars({ CMON_FIREHOSE_MAX: '3', ...env }, () => rig.start(
+      `${prelude}echo $$ > ${JSON.stringify(pidFile)}; i=0; while [ $i -lt 1000 ]; do echo x; echo x >> ${JSON.stringify(printed)}; sleep 0.005; i=$((i+1)); done`));
+    await until(() => read(pidFile).trim(), 3000, 'ENTER: the target never wrote its pid');
+    pid = Number(read(pidFile));
+    await check({ rig, running, lines: () => read(printed).split('\n').length - 1 });
+    await until(() => !rig.alive(), 8000, 'the watcher did not exit');
+    assert.ok(!running(), 'the command outlived its watcher');
+    const settled = Date.now() + 100;
+    await until(() => Date.now() >= settled, 1000, 'a late frame');
+    assert.strictEqual(rig.got[0], 'monitoring started');
+    assert.strictEqual(rig.got.length, 5, JSON.stringify(rig.got));
+    assert.strictEqual(rig.got[4], NOISY);
+    assert.deepStrictEqual(rig.got.slice(1, 4).map((f) => /^x(\nx)*$/.test(f)), [true, true, true]);
+  } finally {
+    if (pid && running()) { try { process.kill(-pid, 'SIGKILL'); } catch {} }
+    rig.close();
+  }
+};
+
+test('a flooding command is stopped at the crossing, ahead of the queued frames, and one notice ends the watch', async () => {
+  await flood({}, '', async ({ rig, running, lines }) => {
+    await until(() => lines() >= 80 || !running(), 8000, 'ENTER: the flood never reached the limit');
+    await until(() => !running(), 1000, 'the flooding command was not stopped');
+    assert.ok(!rig.got.includes(NOISY), 'the command was stopped only after the notice was delivered');
+    const size = lines();
+    assert.ok(size > 0 && size < 1000, `ENTER: the loop was cut short, ${size} lines`);
+  });
+});
+
+test('a flooding command that traps SIGTERM gets one notice and is gone after the kill grace', async () => {
+  await flood({ CMON_KILL_GRACE_MS: '1500' }, 'trap "" TERM; ', async () => {});
 });

@@ -199,6 +199,7 @@ async function runWatcher() {
   // into some future turn's context).
   const FIREHOSE_MAX_PER_MIN = parseInt(process.env.CMON_FIREHOSE_MAX || '30', 10); // env override is for tests
   let deliveryTimes = [];
+  let noisy = false;
   const flush = () => {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     if (!pending.length) return;
@@ -209,8 +210,9 @@ async function runWatcher() {
     deliveryTimes = deliveryTimes.filter((t) => now - t < 60000);
     deliveryTimes.push(now);
     if (deliveryTimes.length > FIREHOSE_MAX_PER_MIN && !shuttingDown) {
-      notify(`too noisy (>${FIREHOSE_MAX_PER_MIN} notifications/min) — monitor stopped; restart with a tighter filter`, { wake: true })
-        .then(async () => { try { await killTarget(); } catch {} cleanupState(agent, id); process.exit(0); });
+      noisy = true;
+      killTarget();
+      shutdown(`too noisy (>${FIREHOSE_MAX_PER_MIN} notifications/min) — monitor stopped; restart with a tighter filter`);
       return;
     }
     notify(text);
@@ -219,7 +221,7 @@ async function runWatcher() {
     if (pending.length >= FLUSH_MAX_LINES) return flush();
     if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_IDLE_MS);
   };
-  const pushLine = (line) => { if (line.length) { pending.push(line); armFlush(); } };
+  const pushLine = (line) => { if (!noisy && line.length) { pending.push(line); armFlush(); } };
 
   let killTarget;
   let killing = null;

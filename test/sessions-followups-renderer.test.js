@@ -77,6 +77,18 @@ test('the empty pane names sleeping or archived rows, and only then', () => {
   assert.match(fnSrc('refreshSidebarView'), /\n  paintEmptyState\(\);\n/);
 });
 
+test('a repaint while the sidebar is held repaints the empty pane first', () => {
+  const calls = [];
+  const paint = run({
+    paintEmptyState: () => calls.push('empty'),
+    sessionList: { querySelectorAll: () => { calls.push('rows'); return []; } },
+    rowsToReveal: () => [],
+    rowPasses: () => true,
+  }, `${fnSrc('paintSidebarRows')}\nreturn paintSidebarRows;`);
+  paint();
+  assert.deepStrictEqual(calls, ['empty', 'rows']);
+});
+
 test('a picked template says so in the Mode hint; a hand edit does not', async () => {
   const hints = extract(/\n(const MODE_HINTS = \{[\s\S]*?\n\};)\n/, 'MODE_HINTS');
   const picker = extract(/\n(inputTemplate\.addEventListener\('change'[\s\S]*?setModeSelect\('custom'\);\n(?:  if \(modeHint\)[^\n]*\n)?)/, 'the template picker head');
