@@ -143,6 +143,70 @@ test('accounts omitted entirely → no throw, the generic notice', () => {
 
 // ---- the wiring ----
 
+test('two failed copies inside the window still give the old texts back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const had = {
+    d: global.document, w: global.window,
+    n: Object.getOwnPropertyDescriptor(globalThis, 'navigator'),
+  };
+  const clicks = new Map();
+  const ids = ['update-banner', 'update-text', 'diag-banner', 'diag-text', 'diag-actions', 'auth-banner', 'auth-text', 'auth-cmd'];
+  const nodes = new Map(ids.map((id) => {
+    const node = el(id);
+    node.addEventListener = (type, fn) => { if (type === 'click') clicks.set(id, fn); };
+    return [id, node];
+  }));
+  t.after(() => {
+    global.document = had.d;
+    global.window = had.w;
+    Object.defineProperty(globalThis, 'navigator', had.n);
+  });
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+  global.document = {
+    getElementById: (id) => nodes.get(id) || null,
+    createElement: () => ({ style: {}, setAttribute() {}, focus() {}, select() {} }),
+    addEventListener() {},
+    getSelection: () => null,
+    body: { appendChild() {}, removeChild() {} },
+    execCommand: () => false,
+  };
+  global.window = {
+    api: {
+      openUpdate() {},
+      getUpdateInfo: async () => null,
+      onUpdateAvailable() {},
+      getDiagnostics: async () => ({ warning: 'the warning', summary: 's', helperPath: 'h' }),
+      toolsCheck: async () => null,
+    },
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const { refreshAuthBanner } = initBanners({});
+  refreshAuthBanner([stalled(true)]);
+  await settle();
+  const diagText = nodes.get('diag-text');
+  const authCmd = nodes.get('auth-cmd');
+  authCmd.dataset.tip = 'the tip';
+  assert.strictEqual(diagText.textContent, 'the warning', 'ENTER: the diagnostics warning is showing');
+
+  clicks.get('diag-banner')();
+  clicks.get('auth-cmd')();
+  await settle();
+  t.mock.timers.tick(800);
+  clicks.get('diag-banner')();
+  clicks.get('auth-cmd')();
+  await settle();
+  assert.strictEqual(diagText.textContent, 'Could not copy');
+  assert.strictEqual(authCmd.dataset.tip, 'Could not copy');
+  t.mock.timers.tick(1499);
+  assert.strictEqual(diagText.textContent, 'Could not copy');
+  t.mock.timers.tick(1);
+  assert.strictEqual(diagText.textContent, 'the warning');
+  assert.strictEqual(authCmd.dataset.tip, 'the tip');
+  t.mock.timers.tick(5000);
+  assert.strictEqual(diagText.textContent, 'the warning');
+  assert.strictEqual(authCmd.dataset.tip, 'the tip');
+});
+
 function el(id) {
   const e = {
     id, textContent: '', dataset: {}, classes: new Set(['hidden']),

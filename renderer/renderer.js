@@ -76,6 +76,7 @@ const { createVoiceMirror, engineObserved } = require('./voice-mirror');
 const { attachTriggerSubmit, createPtyVoiceDraft, VOICE_QUIET_MS, VOICE_RELEASE_MS } = require('./lib/composer-voice');
 const { ptyComposerWrites, expandAttachChips, ptyImagePasteHandler, listenScreenImagePaste, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip } = require('./lib/pty-composer');
 const { readImageFile, readAttachFile, clipboardImages } = require('./lib/clipboard-images');
+const { copyText } = require('./lib/copy-text');
 const { SEAT_FILE_MAX, splitAttachable, rejectedNotice, attachPicker, attachButton } = require('./lib/attach-files');
 const { SEAT_IMAGE_MAX } = require('../seat-images');
 const { createMenuMirror } = require('./lib/menu-mirror');
@@ -8886,7 +8887,11 @@ function updateAppPortChips() {
     copy.className = 'secondary';
     copy.textContent = `Copy ${target}`;
     copy.title = rec.url ? 'Copy host:port' : 'Docker is not local: this port is published on the Docker host, not on localhost';
-    copy.addEventListener('click', () => { navigator.clipboard.writeText(target).catch(() => {}); });
+    const say = (message) => {
+      copy.textContent = message;
+      setTimeout(() => { copy.textContent = `Copy ${target}`; }, 1500);
+    };
+    copy.addEventListener('click', () => { copyText(target).then(() => say('Copied'), () => say('Could not copy')); });
     cell.appendChild(copy);
   });
 }
