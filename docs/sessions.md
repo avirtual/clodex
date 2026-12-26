@@ -1212,8 +1212,8 @@ session context menu's **Export as Template…** (agent sessions only):
 opt-out fields `stripLevel/autoCompact` (present only when non-default), an
 assistant seat's `class/sleep`, and of `env` only the keys `filterTemplateEnv`
 admits (the ones a template spawn applies). The
-store is schemaless (`save`, `saveByName` for Save as Template, and the team and plugin template editors keep the prior file's non-`EDITOR_OWNED` keys; under a new name Save as Template takes them from the picked template;
-they write the rest minus `id`, so the fields are additive
+store is schemaless (`save`, `saveByName` for Save as Template, and the team and plugin template editors keep the prior file's non-`EDITOR_OWNED` keys; under a new name Save as Template takes them from the picked template).
+They write the rest minus `id`, so the fields are additive
 — an old `{id,name,type,cwd,extraArgs}` template loads fine (missing config =
 clodex defaults at spawn). A template carries NO per-session identity
 (`proxyAgent`, minted fresh per spawn) and NO prompt refs (clodex defaults).

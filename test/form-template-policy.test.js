@@ -8,6 +8,7 @@ const path = require('node:path');
 const { createSessionManager } = require('../session-manager');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { initStores } = require('../stores');
+const { createTeamManifest, matchSeatRole } = require('../team-manifest');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
 const SLEEP = { idleMs: 30000, maxAwake: 1, wakeOn: ['reminder'], briefTail: 3 };
@@ -61,8 +62,8 @@ function harness(tplRow = TPL, extra = {}) {
     ...extra,
   }, { get: (t, k) => (k in t ? t[k] : () => () => {}) });
   registerIpcHandlers(deps);
-  const form = (name, { template = 'prog', env = null, type = 'claude', io = 'stream' } = {}) => handlers['session:create'](
-    {}, name, type, '/form-cwd', [], null, null, false, null, [], [], [], [], [], 0, null, [], [], null, env, false, null, io, null, [], template);
+  const form = (name, { template = 'prog', env = null, type = 'claude', io = 'stream', cwd = '/form-cwd' } = {}) => handlers['session:create'](
+    {}, name, type, cwd, [], null, null, false, null, [], [], [], [], [], 0, null, [], [], null, env, false, null, io, null, [], template);
   const wire = (name) => new Promise((resolve) => m._handleSpawnIntent(
     { name: 'wire', type: 'claude', cwd: os.tmpdir(), proxy: null }, { name, template: 'prog' }, { operator: true, onReply: resolve }));
   return { m, handlers, persistence, templates, creates, releases, form, wire, rows };
@@ -216,16 +217,23 @@ test('team:create with a template that is gone is refused before the team is wri
   assert.deepStrictEqual(teams, ['desk']);
 });
 
-test('team:create at capacity says that the team was created and how to add its lead seat', async () => {
-  const teams = [];
-  const h = harness(TPL, { createTeam: (t) => { teams.push(t.name); } });
+test('team:create at capacity says that the team was created, and following its advice makes the lead seat', async () => {
+  const tm = createTeamManifest({ fs, clodexHome: mkTmpRoot('clx-form-tpl-home-') });
+  const cwd = fs.realpathSync(mkTmpRoot('clx-form-tpl-team-'));
+  const h = harness(TPL, { createTeam: tm.createTeam });
   assert.strictEqual((await h.form('one')).ok, true, 'ENTER: the only awake place is taken');
-  const res = await h.handlers['team:create']({}, { teamName: 'desk', name: 'boss', type: 'claude', cwd: '/w', template: 'prog', io: 'stream' });
+  const res = await h.handlers['team:create']({}, { teamName: 'desk', name: 'boss', type: 'claude', cwd, template: 'prog', io: 'stream' });
   assert.deepStrictEqual(res, {
     ok: false,
-    error: 'Team "desk" was created, but its lead seat "boss" was not: at capacity. In 30s, join the team in the same folder with a seat named "boss".',
+    error: 'Team "desk" was created, but its lead seat "boss" was not: at capacity. In 30s, open New Session, pick template "prog", then set the same folder, name it "boss" and leave Join team unticked; it becomes the lead.',
   });
-  assert.deepStrictEqual(teams, ['desk']);
+  assert.strictEqual(h.persistence.get('boss'), null);
+  h.m.sessions.delete('one');
+  const [, template, name] = res.error.match(/pick template "([^"]+)".* name it "([^"]+)"/);
+  assert.strictEqual((await h.form(name, { template, cwd })).ok, true);
+  assert.deepStrictEqual(policyOf(h, 'boss'), { class: 'assistant', sleep: SLEEP, template: 'prog', env: ENV_KEYS });
+  const team = tm.teamOf({ name: 'boss', cwd });
+  assert.deepStrictEqual([team.name, matchSeatRole(team, 'boss')], ['desk', 'lead']);
 });
 
 test('Save as Template under a new name takes from the picked template every key the form does not send', () => {

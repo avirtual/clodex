@@ -1322,7 +1322,7 @@ function createPluginLoader(deps) {
       const text = String(body ?? '');
       fs.writeFileSync(file, overPrior && fs.existsSync(file) ? overPrior(fs.readFileSync(file, 'utf8'), text) : text, { mode: 0o600 });
     } catch (e) {
-      return { ok: false, error: `could not write ${file}— ${(e && e.message) || e}` };
+      return { ok: false, error: `could not write ${file} — ${(e && e.message) || e}` };
     }
     logIt(`${rec.id}: wrote ${relPath}`);
     return { ok: true, id: rec.id, file };
