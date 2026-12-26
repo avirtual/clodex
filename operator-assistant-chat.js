@@ -75,6 +75,7 @@ const ASK_WORDS = { message_lead: 'ask its lead', request_status: 'ask for a tic
 const andList = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words.join(''));
 const HOLD_MAX = 12;
 const noTeamLine = (member) => `[host] The project ${member} has no team and therefore no lead: nobody can be asked or told anything on it this turn. When the operator's message would need its lead, tell them exactly that: ${member} has no team, so it has no lead. Do not say that a message was refused or not allowed.`;
+const waitingTeamLine = (member) => `[host] A team named ${member} exists and is not assigned to the project ${member} yet, so nobody can be asked or told anything on it this turn. When the operator's message would need its lead, tell them exactly that: a team named ${member} exists and is not assigned to this project yet, and they assign it in the Assistant's Members tab. Do not say that a message was refused or not allowed.`;
 const sourceName = (h) => `team ${h.team} ${h.peer === undefined ? 'here' : `on ${h.peer}`}`;
 
 const COMMANDS = [
@@ -244,7 +245,7 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
-  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, waitingHolds = null, models = null,
+  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, unassignedOf = () => false, waitingHolds = null, models = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -375,6 +376,13 @@ function createConversation({
     } catch { return false; }
   }
 
+  function noHoldLine(member) {
+    if (!holdsNone(member)) return null;
+    let waiting = false;
+    try { waiting = unassignedOf(member) === true; } catch { return null; }
+    return waiting ? waitingTeamLine(member) : noTeamLine(member);
+  }
+
   function holdState(h, readOnly, off) {
     if (readOnly) return 'read only this turn';
     if (h.live === false || h.stale === true || h.replaced === true) return 'read only';
@@ -391,7 +399,7 @@ function createConversation({
     if (!job.seedOf || job.seedOf === FRONT) return null;
     const member = job.seedOf.split('/')[0];
     const held = holdingsOf(member);
-    if (!held.length) return holdsNone(member) ? noTeamLine(member) : null;
+    if (!held.length) return noHoldLine(member);
     const readOnly = !job.mandate.verbs.some((v) => ASK_WORDS[v]);
     let off = false;
     try { off = acting() === 'off'; } catch { off = false; }
