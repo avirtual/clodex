@@ -489,12 +489,15 @@ async function lineAbove(sentence) {
 }
 
 test('the line above his words claims a request only where one is read and not taken back; every other copy gets the plain line', async () => {
-  for (const [sentence, line, sendAsked] of [
+  const rows = [
     ['Tell the rides lead that the weekend price goes away next month.', ASKED_LINE, true],
     ['I want blue, tell the lead', NEUTRAL_LINE, false],
     ['Tell the lead to ship. Actually no, don\'t.', NEUTRAL_LINE, false],
     ['Don\'t tell anyone yet. Tell the lead that blue is out.', NEUTRAL_LINE, false],
-  ]) assert.deepStrictEqual(await lineAbove(sentence), [line, sendAsked], sentence);
+  ];
+  const got = [];
+  for (const [sentence] of rows) got.push([sentence, ...await lineAbove(sentence)]);
+  assert.deepStrictEqual(got, rows);
 });
 
 test('a withheld copy tells the lead only that the Assistant left his message out, not that he asked for it', async () => {
