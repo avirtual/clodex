@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.303.0 — 2026-12-27
+
 - Teams: a seat template that sets Claude's permission mode to `manual` keeps that flag when a lead spawns the seat. Claude renamed the mode `default` to `manual`; before, only the old name was kept, and the new one was removed as if it granted something.
 - Web page: the browser now raises a notice for an agent's shout and for a seat in another workspace that needs you, as the desktop does. A click on a "needs you" notice brings the page forward and opens Requests. A direct message no longer raises a browser notice; the row still pulses.
 - Web page: a file dropped on an agent's terminal view is now uploaded to the seat and its path typed at the prompt, as on the desktop. Before, the page only asked you to switch to the composer view.
