@@ -8,3 +8,6 @@ The 2500 ms limit runs from submission, not from when the router process takes t
 
 ## startRouter
 The router process is spawned at service start and has no idle stop, because the 2500 ms limit in `submit` would otherwise include a process start for the first message.
+
+## byRouter
+Member ids handed to `submit` are plain scopes, so the one scope in `named` is the member id.
