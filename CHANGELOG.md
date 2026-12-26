@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Sidebar: a subagent's row no longer shows while its parent session is hidden by the filter. Before, a subagent that started under a hidden session stayed visible until the list was next redrawn.
+
 ## 5.301.0 — 2026-12-26
 
 - Proxy: the bundled wirescope is v0.6.92. The CLI's "no visible output" line no longer reaches the API from an agent's main conversation, as a live request or in its history, whoever wrote the turn before it. Before, a line that followed a person's message or a resumed seat stayed in the history. A session that still carries such a line rewrites part of its cache once.

@@ -414,8 +414,7 @@ const TICKET_BRANCH_RE = /^t\d+(-[a-zA-Z0-9._-]+)?$/;
 // `real` is injected (fs.realpathSync at the call site) because git prints
 // canonical paths while a record carries the path as created — on macOS
 // /tmp vs /private/tmp — and a raw string compare misses the match, reporting
-// a live tree as an orphan. Injected rather than required so the module stays
-// a pure leaf; absent, it degrades to path.resolve.
+// a live tree as an orphan. Absent, it degrades to path.resolve.
 function orphanedCheckouts({ worktrees, records, real = null }) {
   const canon = typeof real === 'function' ? real : ((p) => path.resolve(p));
   const claimed = new Set();
