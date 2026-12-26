@@ -3360,7 +3360,7 @@ function createSessionManager(deps) {
       try {
         const rows = this._loadLostExecRuns().slice();
         for (const { name, run: r } of this._runningExecRuns()) {
-          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt, startTime: Number.isFinite(r.startTime) ? r.startTime : null });
+          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt, startTime: Number.isFinite(r.startTime) ? r.startTime : null, ...(r.state === 'stopping' ? { stopping: true } : {}) });
         }
         const file = this._execLedgerPath();
         const tmp = `${file}.${process.pid}.tmp`;
@@ -3388,7 +3388,7 @@ function createSessionManager(deps) {
           continue;
         }
         const runs = this._execOwnerFor(r.name).runs;
-        const body = `run #${r.seq} (${r.cmd}) lost to a host restart; re-emit it`;
+        const body = `run #${r.seq} (${r.cmd}) lost to a host restart${r.stopping === true ? ' while it was being stopped' : '; re-emit it'}`;
         if (!runs.some((x) => x && x.seq === r.seq)) {
           const now = Date.now();
           runs.push({
@@ -9779,6 +9779,7 @@ function createSessionManager(deps) {
         const stopRun = () => {
           stopped = true;
           record.state = 'stopping';
+          this._writeExecLedger();
           clearInterval(statusTimer);
           signalRun('SIGTERM');
           if (runnerCancel) runnerCancel.ask();
