@@ -10,6 +10,7 @@ const { spillDirFor } = require('./intent-spill');
 const { durableMessageCopyOf } = require('./file-resolve');
 const { planRemoteRestart } = require('./restart-waiter');
 const { createTicketsStore } = require('./tickets-store');
+const { templateEnvNotes } = require('./team-tickets');
 const { createOperatorOps } = require('./operator-ops');
 const { ledgerPicks } = require('./suite-client');
 const { sanitizeSuiteRunner } = require('./stores');
@@ -526,9 +527,9 @@ function createRemoteWiring(deps) {
         60000,
       );
       if (typeof timer.unref === 'function') timer.unref();
-      const onReply = (msg) => {
+      const onReply = (msg, data) => {
         const reply = String(msg || '');
-        if (/^ok: spawned/.test(reply)) finish(onOk(reply));
+        if (/^ok: spawned/.test(reply)) finish(onOk(reply, data));
         else finish({ ok: false, error: reply });
       };
       manager._handleSpawnIntent(
@@ -612,9 +613,10 @@ function createRemoteWiring(deps) {
     if (full) return full;
     let out;
     try {
-      out = await spawnViaHandler({ name, ...(rawCwd ? { cwd: rawCwd } : {}), template }, rawCwd || os.homedir(), (reply) => {
+      out = await spawnViaHandler({ name, ...(rawCwd ? { cwd: rawCwd } : {}), template }, rawCwd || os.homedir(), (reply, data) => {
         const m = /\((\w+)\)/.exec(reply);
-        return { ok: true, name, type: m ? m[1] : 'claude', template };
+        const notes = data ? templateEnvNotes((tpl && tpl.name) || template, data.dropped, data.badType) : [];
+        return { ok: true, name, type: m ? m[1] : 'claude', template, ...(notes.length ? { warnings: notes } : {}) };
       }, 'template spawn', cap ? { awakeHeld: true } : {});
     } finally { if (cap) manager.releaseAwakeRoom(tpl.name || null, name); }
     if (out.ok) notifySessions();
@@ -1037,9 +1039,13 @@ function createRemoteWiring(deps) {
           if (typeof b.template === 'string' && b.template.trim()) {
             const made = await spawnFromTemplate(name, b.template.trim(), rawCwd, mode);
             if (!made.ok) return made;
-            if (clientToken != null) return storeCreateToken(name, clientToken, made);
+            const ignored = Object.keys(sanitizeFlat(b.env)).sort();
+            const answer = ignored.length
+              ? { ...made, warnings: [...(made.warnings || []), `env in the request is ignored when a template is named: ${ignored.join(', ')}`] }
+              : made;
+            if (clientToken != null) return storeCreateToken(name, clientToken, answer);
             clearStaleClientToken(name);
-            return made;
+            return answer;
           }
           if (typeof b.team === 'string' && b.team.trim()) {
             if (clientToken != null) return { ok: false, code: 400, error: 'client token: not accepted for a team-lead create' };

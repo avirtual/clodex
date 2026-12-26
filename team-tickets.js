@@ -443,6 +443,7 @@ const REVIEWER_ENV_ALLOWLIST = new Set([
   'CLODEX_SPAWNER_HINT',
   'CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS',
   'CLODENT_HOME',
+  'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
 ]);
 
 const SEAT_HOME_ENV_KEYS = ['CLODENT_HOME', 'CLAUDE_CONFIG_DIR'];
@@ -459,6 +460,13 @@ function filterTemplateEnv(rawEnv) {
     }
   }
   return { sessionEnv: Object.keys(env).length ? env : null, dropped, badType };
+}
+
+function templateEnvNotes(label, dropped, badType) {
+  return [
+    ...(dropped.length ? [`Template "${label}": env keys not allowed, dropped: ${dropped.join(', ')}.`] : []),
+    ...(badType.length ? [`Template "${label}": env keys [${badType.join(', ')}] are allowed but their values are not strings — dropped.`] : []),
+  ];
 }
 
 const ticketCloseVerb = (id) => `[agent:task done ${id}]`;
@@ -901,7 +909,7 @@ function createTicketMethods(deps, shared) {
 
     _handleSpawnIntent(spawner, intent, opts = {}) {
       const reply = typeof opts.onReply === 'function'
-        ? (msg) => opts.onReply(msg)
+        ? (msg, data) => opts.onReply(msg, data)
         : (msg) => {
           if (/^error:/.test(msg)) this.recordMisfire(spawner, 'bounce', intent, msg);
           this._injectText(spawner, `[agent:spawn] ${msg}`, { parkable: true });
@@ -1188,6 +1196,8 @@ function createTicketMethods(deps, shared) {
             type: 'spawn', from: spawner.name, to: name, body: `spawn → ${name} @ ${where}` + (tpl ? ` (template ${tplLabel})` : ''),
           });
           log.info('intent', `spawn by ${spawner.name} → ${name} (${type}) @ ${where}` + (tpl ? ` via template "${tplLabel}"` : ''));
+          const envLost = [...envDropped, ...envBadType];
+          if (envLost.length) log.warn('intent', `spawn by ${spawner.name} → ${name}: template env keys dropped: ${envLost.join(', ')}`);
           const promptWarn = (spawned && spawned.missingPrompt) ? ` — WARNING: ${spawned.missingPrompt}` : '';
           reply(`ok: spawned "${name}" (${type}) @ ${where}` + (tpl ? ` via template "${tplLabel}"` : '')
             + leadNote
@@ -1201,7 +1211,8 @@ function createTicketMethods(deps, shared) {
             + (envDropped.length ? ` — env keys not allowed, dropped: ${envDropped.join(', ')}` : '')
             + (envClamped.length ? ` — env ${envClamped.join(', ')} is neither ${spawner.name}'s own value nor a registered account dir, dropped` : '')
             + (envBadType.length ? ` — env keys [${envBadType.join(', ')}] are allowed but their values are not strings — dropped (quote the value in the template)` : '')
-            + (tpl && tpl.class === 'assistant' && tpl.io !== 'stream' ? ` — NOTE: ${NO_STREAM_NO_SLEEP}` : ''));
+            + (tpl && tpl.class === 'assistant' && tpl.io !== 'stream' ? ` — NOTE: ${NO_STREAM_NO_SLEEP}` : ''),
+            { dropped: envDropped, badType: envBadType });
         } catch (err) {
           log.error('intent', `spawn by ${spawner.name} → ${name} failed: ${err.message}`);
           if (this.sessions.has(name)) {
@@ -14244,7 +14255,7 @@ function createTicketMethods(deps, shared) {
       if (seatName && remoteTree) {
         const kept = `the remote seat ${seatName} is not retired by accept; its tree ${remoteTree} was KEPT`;
         if (downgrade && downgrade.kind === 'dirty') {
-          parts.push(`${kept} — it has uncommitted work that a removal would have deleted. Commit or clear that tree, then `
+          parts.push(`${kept} — it has uncommitted work that a removal would have deleted. ${reportTree ? 'Clear' : 'Commit or clear'} that tree, then `
             + `[agent:task accept ${ticket.id}] again to finish the cleanup`);
         } else if (unreachedWhy) {
           parts.push(`${kept} — ${unreachedWhy}`);
@@ -14265,7 +14276,7 @@ function createTicketMethods(deps, shared) {
         } else if (downgrade && downgrade.kind === 'dirty') {
           // A second accept is not refused here (state stays `done`, a downgrade never stamps `loopClosedOut`), so the recovery is the same verb again.
           parts.push(`${kept} — ${downgrade.path} has uncommitted work `
-            + 'that a removal would have deleted. Commit or clear that tree, then '
+            + `that a removal would have deleted. ${reportTree ? 'Clear' : 'Commit or clear'} that tree, then `
             + `[agent:task accept ${ticket.id}] again to finish the cleanup`);
         } else if (unreachedWhy) {
           parts.push(`${kept} — ${downgrade.path}: ${unreachedWhy}`);
@@ -15245,4 +15256,4 @@ function createTicketMethods(deps, shared) {
   };
 }
 
-module.exports = { createTicketMethods, ticketCloseLine, ticketCloseVerb, ticketTaskDirLine, ignoreCwdDir, REVIEWER_PROMPT_PREFIX, filterTemplateEnv };
+module.exports = { createTicketMethods, ticketCloseLine, ticketCloseVerb, ticketTaskDirLine, ignoreCwdDir, REVIEWER_PROMPT_PREFIX, filterTemplateEnv, templateEnvNotes };

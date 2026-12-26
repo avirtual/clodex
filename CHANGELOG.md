@@ -24,6 +24,8 @@ blocks a release.
 - Reminders: `[agent:remind cancel for <ticket>]` cancels the reminders you bound to that ticket and names them.
 - Tickets: the note that a template's grants were dropped is said once for a lead and a set of grants, not on every dispatch.
 - Tickets: `task accept` on a report-only ticket held for a commit no longer advises merging it.
+- Sessions over HTTP: creating a seat from a template now answers with `warnings` that name every template env key that was dropped, and says when the request's own `env` is ignored because a template is named. Before, both were silent.
+- Templates: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is now an allowed template env key.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.

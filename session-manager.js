@@ -9303,14 +9303,12 @@ function createSessionManager(deps) {
       if (parsed.kind === 'cancel' && parsed.ticket) {
         const bound = sched.listForAgent(who).filter((r) => r.ticket && String(r.ticket).toLowerCase() === parsed.ticket);
         const gone = bound.filter((r) => sched.cancel(who, r.id)).map((r) => r.id);
-        const kept = bound.filter((r) => r.by === 'operator').map((r) => r.id);
-        const note = kept.length ? ` — ${kept.join(', ')} set by the operator, cancel from the Reminders panel` : '';
         if (gone.length) {
           log.info('intent', `remind cancel for ${parsed.ticket} by ${who}: ${gone.join(', ')}`);
-          reply(`cancelled ${gone.length} reminder(s) bound to ${parsed.ticket}: ${gone.join(', ')}${note}`);
+          reply(`cancelled ${gone.length} reminder(s) bound to ${parsed.ticket}: ${gone.join(', ')}`);
           this._broadcast('ipc-message', { type: 'remind', from: who, to: who, body: `cancel for ${parsed.ticket}: ${gone.join(', ')}` });
         } else {
-          const e = `no reminder bound to ${parsed.ticket}${note}`;
+          const e = `no reminder bound to ${parsed.ticket}`;
           this.recordMisfire(session, 'bounce', intent, e);
           reply(e);
           this._broadcast('ipc-message', { type: 'remind', from: who, to: who, body: `err: ${e}` });

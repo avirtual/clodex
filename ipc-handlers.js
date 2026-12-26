@@ -8,7 +8,7 @@ const { stampServedAge } = require('./proxy-util');
 // inject queue gates deliveries on.
 const { isDraftOpen } = require('./proxy-util');
 const { STOCK_ROLE_DEFS, RESERVED_ROLE_KEYS, defaultLeadSeat } = require('./team-manifest');
-const { REVIEWER_PROMPT_PREFIX, filterTemplateEnv } = require('./team-tickets');
+const { REVIEWER_PROMPT_PREFIX, filterTemplateEnv, templateEnvNotes } = require('./team-tickets');
 const { idleClearAfterMs, NO_STREAM_NO_SLEEP } = require('./assistant-sleep');
 const { resolveAccountLabel } = require('./accounts');
 const { teamPreflight } = require('./team-preflight');
@@ -226,8 +226,7 @@ function registerIpcHandlers(deps) {
     const seedStrip = (p.stripLevel === undefined || p.stripLevel === null) ? agentDefaults.getStrip(p.name) : p.stripLevel;
     if (seedStrip === 1 || seedStrip === 2) persistence.setStripLevel(p.name, seedStrip);
     const notes = [
-      ...(dropped.length ? [`Template "${tpl.name}": env keys not allowed, dropped: ${dropped.join(', ')}.`] : []),
-      ...(badType.length ? [`Template "${tpl.name}": env keys [${badType.join(', ')}] are allowed but their values are not strings — dropped.`] : []),
+      ...(tpl ? templateEnvNotes(tpl.name, dropped, badType) : []),
       ...(tpl && tpl.class === 'assistant' && p.io !== 'stream' ? [`Template "${tpl.name}": ${NO_STREAM_NO_SLEEP}.`] : []),
     ];
     if (notes.length) session = { ...session, warnings: [...((session && session.warnings) || []), ...notes] };

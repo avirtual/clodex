@@ -360,6 +360,7 @@ test('_closeOutMergedTicket: a tree uncommittedIn calls changed at the moment of
   await until(() => f.to('lead', /did not finish/).length, 'the notice');
   assert.match(f.to('lead', /did not finish/)[0].body, /has uncommitted work/);
   assert.ok(fs.existsSync(path.join(tree, 'base.txt')));
+  assert.match(f.to('lead', /did not finish/)[0].body, /deleted\. Clear that tree, then \[agent:task accept t1\] again/);
 });
 
 test('_adoptSeatBranch: a report ticket whose record lost its tree is still held to the clean tree of its seat', async () => {

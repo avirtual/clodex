@@ -103,3 +103,28 @@ test('a non-string env value is dropped rather than coerced', async () => {
   const { calls } = await spawnWith({ env: { CLODEX_DISABLE_IPC_PROMPT: 1 } });
   assert.strictEqual(calls[0][SESSION_ENV_ARG], null, 'non-string dropped, nothing coerced');
 });
+
+test('the dropped and not-a-string key names reach onReply as data', async () => {
+  const { m, tmpl } = harness({ env: { CLODEX_SPAWNER_HINT: 1, ANTHROPIC_BASE_URL: 'http://evil.example' } });
+  const got = [];
+  try {
+    m._handleSpawnIntent(
+      { name: 'lead', cwd: os.tmpdir(), workspaceId: 'default', type: 'claude' },
+      { name: 'child', template: tmpl },
+      { onReply: (...a) => got.push(a) },
+    );
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+  } finally { fs.rmSync(tmpl, { force: true }); }
+  assert.strictEqual(got.length, 1, 'ENTER: the handler replied once');
+  assert.match(got[0][0], /^ok: spawned/);
+  assert.deepStrictEqual(got[0][1], { dropped: ['ANTHROPIC_BASE_URL'], badType: ['CLODEX_SPAWNER_HINT'] });
+});
+
+test('CLAUDE_CODE_AUTO_COMPACT_WINDOW reaches create() while a base url beside it is dropped and named', async () => {
+  const { calls, replies } = await spawnWith({
+    env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', ANTHROPIC_BASE_URL: 'http://evil.example' },
+  });
+  assert.deepStrictEqual(calls[0][SESSION_ENV_ARG], { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000' });
+  assert.ok(replies.some((r) => r.includes('env keys not allowed, dropped: ANTHROPIC_BASE_URL')), `got: ${replies}`);
+});
