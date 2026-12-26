@@ -497,6 +497,12 @@ test('the line above his words claims a request only where one is read and not t
   ]) assert.deepStrictEqual(await lineAbove(sentence), [line, sendAsked], sentence);
 });
 
+test('a withheld copy tells the lead only that the Assistant left his message out, not that he asked for it', async () => {
+  const { acts, calls } = rig();
+  await acts.run({ job: job({ sentence: 'I might drop the gust alarm, but I am only musing. What does it catch?' }), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'What does the gust alarm catch?', own_words: 'withhold' } });
+  assert.deepStrictEqual(calls.map((c) => c[1]), ['What does the gust alarm catch?\n\n(The operator\'s own message to the Assistant is not copied here: the Assistant left it out.)']);
+});
+
 test('known misread: an imperative wish that names no seat reads as a request for a message', async () => {
   assert.deepStrictEqual(await lineAbove('notify riders when the car arrives'), [ASKED_LINE, true]);
 });
