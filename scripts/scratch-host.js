@@ -17,6 +17,7 @@ function headlessSpec(root, { data, home, waitMs = 400, extra = {}, args = [] })
     env: {
       PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR || '/tmp', ELECTRON_RUN_AS_NODE: '1',
       CLODEX_HOME: home, CLODEX_DATA_DIR: data, SHELL: shellStub(root), CLODEX_HOST_LOCK_WAIT_MS: String(waitMs),
+      CLODEX_WIRESCOPE: 'off',
       ...extra,
     },
   };

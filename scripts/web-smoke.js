@@ -78,9 +78,13 @@ function pageFailure(method, params, allowed = ALLOWED_CONSOLE_ERRORS) {
   return null;
 }
 
+function noVerdictLine(how) {
+  return how === 0 || how === 1 ? null : `FAIL the window ended without a verdict (${how})`;
+}
+
 const windowed = process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE;
 if (require.main !== module && !windowed) {
-  module.exports = { SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure };
+  module.exports = { SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine };
   return;
 }
 
@@ -315,6 +319,8 @@ async function check(kids, base, electron) {
     page.exited,
     node.exited.then((h) => { throw new Error(`the node ended during the check (${h})`); }),
   ]);
+  const lost = noVerdictLine(how);
+  if (lost) console.log(lost);
   return how === 0;
 }
 
