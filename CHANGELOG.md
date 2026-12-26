@@ -28,6 +28,8 @@ blocks a release.
 - Teams: creating a team in a new work tree while the awake limit is full no longer removes that work tree.
 - Sessions over HTTP: creating a seat from a template now answers with `warnings` that name every template env key that was dropped, and says when the request's own `env` is ignored because a template is named. Before, both were silent.
 - Templates: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is now an allowed template env key.
+- Sessions: saving a seat's settings with restart on a sleeping seat no longer starts it outside the wake path (its row stayed "asleep" and the awake limit was skipped); the change is stored and applies at the next wake.
+- Teams: when a team is created but its lead seat is not, the message names the team's folder, and the new work tree is kept for every such failure, not only at the awake limit.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.

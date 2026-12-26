@@ -236,7 +236,7 @@ test('team:create at capacity says that the team was created, and following its 
   const res = await h.handlers['team:create']({}, { teamName: 'desk', name: 'boss', type: 'claude', cwd, template: 'prog', io: 'stream' });
   assert.deepStrictEqual(res, {
     ok: false,
-    error: 'Team "desk" was created, but its lead seat "boss" was not: at capacity. In 30s, open New Session, pick template "prog", then set the same folder, name it "boss" and leave Join team unticked; it becomes the lead.',
+    error: 'Team "desk" was created, but its lead seat "boss" was not: at capacity. In 30s, open New Session, pick template "prog", then set the folder ' + cwd + ', leave Git worktree unticked, name it "boss" and leave Join team unticked; it becomes the lead.',
     teamCreated: true,
   });
   assert.strictEqual(h.persistence.get('boss'), null);
@@ -246,6 +246,15 @@ test('team:create at capacity says that the team was created, and following its 
   assert.deepStrictEqual(policyOf(h, 'boss'), { class: 'assistant', sleep: SLEEP, template: 'prog', env: ENV_KEYS });
   const team = tm.teamOf({ name: 'boss', cwd });
   assert.deepStrictEqual([team.name, matchSeatRole(team, 'boss')], ['desk', 'lead']);
+});
+
+test('team:create says that the team was created when the lead seat fails for another reason', async () => {
+  const teams = [];
+  const h = harness(TPL, { createTeam: ({ name }) => teams.push(name) });
+  h.m.failCreate = true;
+  const res = await h.handlers['team:create']({}, { teamName: 'desk', name: 'boss', type: 'claude', cwd: '/w', template: 'prog', io: 'stream' });
+  assert.deepStrictEqual(teams, ['desk'], 'ENTER: the team was written');
+  assert.deepStrictEqual(res, { ok: false, error: 'Team "desk" was created, but its lead seat "boss" was not: spawn broke', teamCreated: true });
 });
 
 test('Save as Template under a new name takes from the picked template every key the form does not send', () => {

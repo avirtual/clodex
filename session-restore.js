@@ -234,6 +234,10 @@ async function restoreSessionsForWorkspace({
   return restored;
 }
 
+function isAsleepAssistant(entry) {
+  return !!(entry && entry.class === 'assistant' && entry.archivedAt && entry.asleepAt);
+}
+
 module.exports = {
-  restoreSessionsForWorkspace, liveSnapshotFor, archivedSnapshotFor, exitedSnapshotFor, stampConfigFlags,
+  isAsleepAssistant, restoreSessionsForWorkspace, liveSnapshotFor, archivedSnapshotFor, exitedSnapshotFor, stampConfigFlags,
 };

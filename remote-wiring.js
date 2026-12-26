@@ -26,6 +26,7 @@ const { isClaimEntry, isReservedSeatName, reservedSeatError, heldDir: pendingHel
 // Env scopes cross the wire on a create body — never trust the client: sanitize
 // server-side (drops invalid/denied/newline keys) before it reaches create().
 const { sanitizeFlat } = require('./env-scopes');
+const { isAsleepAssistant } = require('./session-restore');
 const { nodeSecret } = require('./node-secrets');
 const { nodeSecretReadDeny, deniedRead } = require('./credential-sandbox');
 const { redactUrl, hasUrlCredentials } = require('./url-credentials');
@@ -1039,7 +1040,7 @@ function createRemoteWiring(deps) {
           if (typeof b.template === 'string' && b.template.trim()) {
             const made = await spawnFromTemplate(name, b.template.trim(), rawCwd, mode);
             if (!made.ok) return made;
-            const ignored = Object.keys(sanitizeFlat(b.env)).sort();
+            const ignored = b.env && typeof b.env === 'object' && !Array.isArray(b.env) ? Object.keys(b.env).sort() : [];
             const answer = ignored.length
               ? { ...made, warnings: [...(made.warnings || []), `env in the request is ignored when a template is named: ${ignored.join(', ')}`] }
               : made;
@@ -1171,7 +1172,7 @@ function createRemoteWiring(deps) {
           name = String(name || '').trim();
           const entry = getPersistence().get(name);
           const wsId = (entry && entry.workspaceId) || DEFAULT_WORKSPACE_ID;
-          if (entry && entry.class === 'assistant' && entry.archivedAt && entry.asleepAt) {
+          if (isAsleepAssistant(entry)) {
             const w = await wakeOnce(name, 'operator');
             if (!w || !w.ok) return { ok: false, code: w && w.code ? w.code : 503, error: (w && w.error) || 'wake failed', ...(w && w.retryAfterMs ? { retryAfterMs: w.retryAfterMs } : {}) };
             notifySessions();

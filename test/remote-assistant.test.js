@@ -266,8 +266,8 @@ test('createSession: the template env keys the handler dropped come back as warn
 
 test('createSession: a request env beside a template is named as ignored, by key only', async () => {
   const h = makeDeps();
-  assert.deepStrictEqual(await captureOptions(h.deps).createSession({ name: 'avh-7', template: 't1', cwd: '/w', env: { ZZ_B: 'x', ZZ_A: 'y' } }),
-    { ok: true, name: 'avh-7', type: 'claude', template: 't1', warnings: ['env in the request is ignored when a template is named: ZZ_A, ZZ_B'] });
+  assert.deepStrictEqual(await captureOptions(h.deps).createSession({ name: 'avh-7', template: 't1', cwd: '/w', env: { ZZ_B: 'x', ZZ_A: 'y', ZZ_C: 'a\nb' } }),
+    { ok: true, name: 'avh-7', type: 'claude', template: 't1', warnings: ['env in the request is ignored when a template is named: ZZ_A, ZZ_B, ZZ_C'] });
   assert.deepStrictEqual(h.spawnCalls.map((c) => c.intent), [{ name: 'avh-7', cwd: '/w', template: 't1' }]);
 });
 

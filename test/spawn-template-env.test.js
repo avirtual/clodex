@@ -27,12 +27,13 @@ const TPL_LIB = path.join(mkTmpRoot('clx-tpl-env-'), 'library', 'templates');
 function harness(tpl) {
   const calls = [];
   const replies = [];
+  const warns = [];
   const SessionManager = createSessionManager({
     knownSkillNames: () => [],
     os: tmpHomeOs(),
     fs,
     path,
-    log: { warn() {}, info() {}, error() {}, debug() {} },
+    log: { warn: (...a) => warns.push(a.join(' ')), info() {}, error() {}, debug() {} },
     getPersistence: () => ({ get: () => null, list: () => [], setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},
@@ -54,7 +55,7 @@ function harness(tpl) {
   // `type` is what makes a file a template object at all (the loader rejects
   // one without it), so every fixture carries it.
   fs.writeFileSync(tmpl, JSON.stringify({ type: 'claude', cwd: os.tmpdir(), ...tpl }));
-  return { m, calls, replies, tmpl };
+  return { m, calls, replies, warns, tmpl };
 }
 
 const SESSION_ENV_ARG = 18; // 0-based index of sessionEnv in create()'s signature
@@ -105,7 +106,7 @@ test('a non-string env value is dropped rather than coerced', async () => {
 });
 
 test('the dropped and not-a-string key names reach onReply as data', async () => {
-  const { m, tmpl } = harness({ env: { CLODEX_SPAWNER_HINT: 1, ANTHROPIC_BASE_URL: 'http://evil.example' } });
+  const { m, warns, tmpl } = harness({ env: { CLODEX_SPAWNER_HINT: 1, ANTHROPIC_BASE_URL: 'http://evil.example' } });
   const got = [];
   try {
     m._handleSpawnIntent(
@@ -119,6 +120,8 @@ test('the dropped and not-a-string key names reach onReply as data', async () =>
   assert.strictEqual(got.length, 1, 'ENTER: the handler replied once');
   assert.match(got[0][0], /^ok: spawned/);
   assert.deepStrictEqual(got[0][1], { dropped: ['ANTHROPIC_BASE_URL'], badType: ['CLODEX_SPAWNER_HINT'] });
+  const named = warns.filter((w) => w.includes('ANTHROPIC_BASE_URL') && w.includes('CLODEX_SPAWNER_HINT'));
+  assert.deepStrictEqual([named.length, warns.filter((w) => w.includes('evil.example')).length], [1, 0]);
 });
 
 test('CLAUDE_CODE_AUTO_COMPACT_WINDOW reaches create() while a base url beside it is dropped and named', async () => {
