@@ -302,7 +302,7 @@ async function startNode(kids, base) {
 
 async function check(kids, base, electron) {
   const { node, webPort } = await startNode(kids, base);
-  const { ELECTRON_RUN_AS_NODE, ...env } = process.env;
+  const env = Object.fromEntries(['HOME', 'PATH', 'TMPDIR', 'DISPLAY'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   const profile = path.join(base, 'profile');
   const page = startChild(kids, 'window', electron, [__filename, String(webPort), profile], { env, stdio: 'inherit' });
   const how = await Promise.race([
