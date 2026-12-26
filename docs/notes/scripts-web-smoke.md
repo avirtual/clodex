@@ -5,6 +5,14 @@
 A node on empty folders has `proxyEnabled` true and `proxyUrl` on port 7800, so without `CLODEX_WIRESCOPE` off it adopts or starts the operator's proxy. `CLODEX_WIRESCOPE_PORT` is still needed: `wirescope.status()`, which Preferences calls, probes the port whatever the gate says.
 `CLODEX_SUITE_RUNNER` is on because the page offers Test Box Activity only while the test runner is on; the failing `docker` first on the PATH keeps the Sandbox dialog and the runner off the operator's containers.
 
+`SHELL` is `SESSION_SHELL` in place of the stub of `scripts/scratch-host.js`, which prints the marker and exits, so a session on it ends at once. The node's whole environment is the one `headlessSpec` builds: `HOME` is the run's temp folder and `ENV` is unset, so the `/bin/sh` a session gets, interactive and no login shell, reads no start file of the operator.
+
+## JOURNEY
+
+It proves that the page can create a `bash` session, that keys reach the shell (the script reads `TYPED_FILE` from disk), that the shell's output is drawn (a row reads `SHOWN_PROOF` exactly) and that a delete by the row's menu ends the shell process. It does not prove an agent session, a second window, a reload or reconnect with a live session, a remote page, or a page with a token.
+The rows are read from `.xterm-rows`, which only xterm's DOM renderer fills. A fresh node has the WebGL terminal off; with it on, the terminal is a canvas and `renderedRows` finds nothing.
+The text goes in as one `Input.insertText`, so xterm gets it as text input and only Enter as a key press. Mouse presses are debugger events with a real hit test, so a control covered by another element fails the step.
+
 ## runWindow
 
 Electron ends with exit code 0 when it is told to quit or its last window closes, so without the `before-quit` handler a window that ended early would read as a green check.

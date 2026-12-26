@@ -1,0 +1,50 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { JOURNEY, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF } = require('../scripts/web-smoke.js');
+
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-smoke.js'), 'utf8');
+const sh = (cwd, args, opts = {}) => execFileSync('/bin/sh', args, { cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd }, encoding: 'utf8', ...opts });
+
+test('the journey has the steps written here, in this order', () => {
+  assert.deepStrictEqual(JOURNEY.map((s) => s.name), [
+    'fill in New Session', 'press Create', 'type a command', 'read its output', 'delete the session', 'shell process gone',
+  ]);
+  for (const s of JOURNEY) assert.strictEqual(typeof s.run, 'function', s.name);
+});
+
+test('the session shell answers the login-shell probe and otherwise becomes /bin/sh', () => {
+  const dir = mkTmpRoot('web-journey-');
+  const file = path.join(dir, 'session-shell');
+  fs.writeFileSync(file, SESSION_SHELL);
+  const probe = 'printf __CLODEX_PATH__%s__CLODEX_PATH__ "$PATH"';
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'headless-main.js'), 'utf8').includes(`-ilc '${probe}'`), 'ENTER: the probe is the one headless-main.js runs');
+  assert.strictEqual(sh(dir, [file, '-ilc', probe]), '__CLODEX_PATH__/usr/bin:/bin__CLODEX_PATH__');
+  assert.strictEqual(sh(dir, [file], { input: 'echo "ran $((1+1))"\n' }), 'ran 2\n');
+  assert.deepStrictEqual(SESSION_SHELL.match(/exec .*/g), ['exec /bin/sh']);
+});
+
+test('the typed command holds neither proof, and a shell that runs it gives both', () => {
+  assert.deepStrictEqual([TYPED_PROOF, SHOWN_PROOF, TYPED_FILE], ['smoke-42', 'shown-42', 'typed.txt']);
+  assert.ok(TYPED_COMMAND.includes('$((6*7))'), 'ENTER: the command computes');
+  assert.ok(!TYPED_COMMAND.includes('smoke-42') && !TYPED_COMMAND.includes('shown-42') && !TYPED_COMMAND.includes('42'));
+  const dir = mkTmpRoot('web-journey-');
+  assert.strictEqual(sh(dir, [], { input: `${TYPED_COMMAND}\n` }), 'shown-42\n');
+  assert.match(fs.readFileSync(path.join(dir, 'typed.txt'), 'utf8'), /^smoke-42 [1-9]\d*\n$/);
+});
+
+test('the script drives the page, it calls no session api', () => {
+  assert.ok(SRC.includes("send('Input.insertText'") && SRC.includes("send('Input.dispatchKeyEvent'"), 'ENTER: the script sends keys');
+  assert.doesNotMatch(SRC, /writeToSession|createSession|killSession|seatSend|window\.api/);
+});
+
+test('the only session type the script creates is a plain shell', () => {
+  assert.deepStrictEqual(SRC.match(/\['#input-type', [^\]]*\]/g), ["['#input-type', 'bash']"]);
+  const check = SRC.indexOf("if (type !== 'bash') throw new Error(");
+  assert.ok(check > 0 && check < SRC.indexOf("await press('#btn-create')"), 'the type is read back before Create');
+});

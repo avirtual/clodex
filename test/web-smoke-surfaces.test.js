@@ -75,21 +75,31 @@ test('each menu entry the smoke picks fires the channel its row names', async ()
 
 test('no web menu entry opens an excluded surface', async () => {
   const { ctx, rec } = recordingCtx();
+  ctx.api.suiteRunnerActivity = async () => ({ enabled: true, snapshot: null });
+  ctx.api.helpIndex = async () => ({ ok: true, sections: [{ title: 'Guide', pages: [{ title: 'First', name: 'first' }] }] });
+  ctx.pluginStatus = async () => ({ ok: true, plugins: [{ id: 'p', name: 'P', enabled: true }], problems: [] });
+  ctx.teamNames = async () => ({ names: ['shop'] });
+  ctx.teamGet = async () => ({ ok: true });
+  ctx.teamDeleteCheck = async (name) => ({ ok: false, error: `checked ${name}` });
+  const boxes = [];
+  ctx.messageBox = async (opts) => { boxes.push(opts.detail); return 0; };
   const labels = [];
   const walk = async (rows) => {
     for (const r of rows) {
+      if (r.label) labels.push(r.label);
       if (r.run) await r.run();
       if (r.submenu) await walk(await r.submenu());
     }
   };
-  for (const m of buildMenus(ctx)) {
-    const rows = await m.items();
-    for (const r of rows) if (r.label) labels.push(r.label);
-    await walk(rows);
-  }
+  for (const m of [...buildMenus(ctx), buildPluginsMenu(await ctx.pluginStatus(), ctx)]) await walk(await m.items());
   await new Promise((r) => setImmediate(r));
   const channels = rec.emits.map((e) => e[0]);
   assert.ok(channels.includes('request-open-new-dialog'), 'ENTER: the web rows were run');
+  assert.ok(channels.includes('request-open-plugins-dialog'), 'ENTER: the Plugins menu was run');
+  assert.ok(channels.includes('request-open-test-activity'), 'ENTER: the Test Box Activity row was run');
+  assert.ok(rec.emits.some((e) => e[0] === 'request-open-team-roles' && e[1] === 'shop'), 'ENTER: the team row was run');
+  assert.deepStrictEqual(boxes, ['checked shop'], 'ENTER: the Delete Team submenu was run');
+  assert.ok(rec.emits.some((e) => e[0] === 'request-open-help' && e[1] === 'first'), 'ENTER: the Help submenu was run');
   assert.ok(!channels.includes('request-open-operator-clients'), 'no row opens Operator Clients');
   assert.ok(labels.includes('Preferences…'), 'ENTER: the web rows were read');
   assert.deepStrictEqual(labels.filter((l) => /operator client|assistant/i.test(l)), []);
@@ -98,10 +108,11 @@ test('no web menu entry opens an excluded surface', async () => {
 
 test('the node gets this run\'s own folders and ports, loopback only, no token and no proxy', () => {
   const root = mkTmpRoot('web-smoke-');
-  const extra = nodeExtras({ webPort: 41001, proxyPort: 41002, bin: '/scratch/bin' });
+  const extra = nodeExtras({ webPort: 41001, proxyPort: 41002, bin: '/scratch/bin', shell: '/scratch/session-shell' });
   const { PATH, ...rest } = extra;
   assert.deepStrictEqual(rest, {
     CLODEX_WEB_PORT: '41001', CLODEX_WEB_HOST: '127.0.0.1', CLODEX_WIRESCOPE: 'off', CLODEX_WIRESCOPE_PORT: '41002', CLODEX_SUITE_RUNNER: '1',
+    SHELL: '/scratch/session-shell',
   });
   assert.ok(PATH.startsWith(`/scratch/bin${path.delimiter}`), 'the failing docker is found first');
   assert.strictEqual(wirescopeEnvGate(extra), 'disabled by CLODEX_WIRESCOPE');
@@ -111,6 +122,7 @@ test('the node gets this run\'s own folders and ports, loopback only, no token a
     'CLODEX_WIRESCOPE', 'CLODEX_WIRESCOPE_PORT', 'ELECTRON_RUN_AS_NODE', 'HOME', 'PATH', 'SHELL', 'TMPDIR',
   ]);
   assert.strictEqual(env.HOME, root);
+  assert.strictEqual(env.SHELL, '/scratch/session-shell');
 });
 
 test('a folder outside the temp folder of the run is named, a link that leaves it too', () => {
