@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Web page: a sandboxed team is listed as "name — sandboxed" in the Teams menu, as on the desktop. Before, it looked like any other team and a click opened the roles editor.
 
 ## Unreleased
 
@@ -20,6 +19,7 @@ blocks a release.
 - Assistant: its instructions now tell it to pass on a wish, a correction or a decision you state about one project to that team's lead in the same turn and to report the answer; before, it did so only for a request or a question its records could not answer. A message it sends to a lead now carries your own words below its wording. With the router off, a message that names exactly one project goes to that project's role.
 - Assistant: it no longer passes on a thought you call undecided, a hypothetical, words you quote from someone else or anything you ask it to keep to itself, and it asks which team you mean when a statement names two. The copy of your words below its message now says whether you asked for the message or the Assistant passed it on unasked, and is left out, with a line saying so, when you asked to keep part of what you said back. With the router off, a project name under three characters or a project without a team no longer takes the message.
 - Messaging: a long message to a Codex seat is now submitted. Before, a message over 3 KB was typed into the seat's input box and left there with a new line under it, because Enter followed too closely for Codex to take it as a submit; the same held for any one-line delivery of up to 200 characters. A message file is now kept for 24 hours instead of 30 minutes, so a seat that reads late still finds it.
+- Web page: a sandboxed team is listed as "name — sandboxed" in the Teams menu, as on the desktop. Before, it looked like any other team and a click opened the roles editor.
 
 ## 5.302.0 — 2026-12-26
 
