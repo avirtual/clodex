@@ -1592,7 +1592,7 @@ test('t170 a FAILED spill names no path and does not spend the budget', async ()
   // would let a transient error consume an allowance that cost no bytes.
   boom = false;
   for (let i = 0; i < 3; i++) await f.m._handleIntent('a', { type: 'dm', target: 'b', body: `retry ${i}` });
-  assert.match(f.last(), /is saved for the next 30 minutes/,
+  assert.match(f.last(), /is saved for the next 1440 minutes/,
     'the third post-failure spill still succeeds — the failure did not spend an allowance');
 });
 

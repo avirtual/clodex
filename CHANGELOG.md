@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Messaging: a long message to a Codex seat is now submitted. Before, a message over 3 KB was typed into the seat's input box and left there with a new line under it, because Enter followed too closely for Codex to take it as a submit; the same held for any one-line delivery of up to 200 characters. A message file is now kept for 24 hours instead of 30 minutes, so a seat that reads late still finds it.
 
 ## Unreleased
 
@@ -18,6 +17,7 @@ blocks a release.
 - Web page: the browser now raises a notice for an agent's shout and for a seat in another workspace that needs you, as the desktop does. A click on a "needs you" notice brings the page forward and opens Requests. A direct message no longer raises a browser notice; the row still pulses.
 - Web page: a file dropped on an agent's terminal view is now uploaded to the seat and its path typed at the prompt, as on the desktop. Before, the page only asked you to switch to the composer view.
 - Assistant: its instructions now tell it to pass on a wish, a correction or a decision you state about one project to that team's lead in the same turn and to report the answer; before, it did so only for a request or a question its records could not answer. A message it sends to a lead now carries your own words below its wording. With the router off, a message that names exactly one project goes to that project's role.
+- Messaging: a long message to a Codex seat is now submitted. Before, a message over 3 KB was typed into the seat's input box and left there with a new line under it, because Enter followed too closely for Codex to take it as a submit; the same held for any one-line delivery of up to 200 characters. A message file is now kept for 24 hours instead of 30 minutes, so a seat that reads late still finds it.
 
 ## 5.302.0 — 2026-12-26
 
