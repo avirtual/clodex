@@ -1011,8 +1011,6 @@ test('roleSummaries: a live seat past done reads its step in words', () => {
 });
 
 test('roleSummaries: a live seat at the review step reads "in review", not "working"', () => {
-  // The two steps have different answers to "should I wait for it": a seat in
-  // verify is done and being checked, and calling that "working" invites a nudge.
   const act = ACT_ROLES({ dispatch: 'worktree', live: [{ seat: 'shop-hand-783', ticket: 't783', step: 'review' }], open: [], last: null });
   const out = roleSummaries(WT, [], { activity: act, now: NOW });
   assert.strictEqual(out[0].note, 'shop-hand-783 on t783 (in review)');

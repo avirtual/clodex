@@ -1300,10 +1300,11 @@ function createTicketMethods(deps, shared) {
         return !!step && step.code === 'review' && step.text.startsWith('in review');
       };
       const seatTicket = (seatName) => {
-        const loop = this._seatTicketStep(tickets, seatName, tickets.find((t) => t.assignee === seatName && t.state === 'open'), stepOf);
+        const open = tickets.find((t) => t.assignee === seatName && t.state === 'open');
+        const loop = this._seatTicketStep(tickets, seatName, open, stepOf);
+        if (open) return { ticket: open.id, step: 'working', ticketStep: loop };
         for (const t of tickets) {
           if (t.assignee !== seatName) continue;
-          if (t.state === 'open') return { ticket: t.id, step: 'working', ticketStep: loop };
           if (inReview(t)) return { ticket: t.id, step: 'review', ticketStep: loop };
           if (t.state === 'done' && t.loopStep === 'verify') return { ticket: t.id, step: t.verifyHold ? 'held' : 'verify', ticketStep: loop };
         }

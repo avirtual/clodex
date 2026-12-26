@@ -998,6 +998,21 @@ test('team:activity shows a reviewer row and a review hand line only while the s
   }
 });
 
+test('team:activity puts a seat on its open ticket over an older one still past done', () => {
+  for (const loopStep of ['review', 'verify']) {
+    const d = mkActivityDoor({
+      tickets: [
+        { id: 't1', state: 'done', role: 'hand', assignee: 'shop-hand-1', title: 'one', openedAt: 1, loopStep },
+        { id: 't2', state: 'open', role: 'hand', assignee: 'shop-hand-1', title: 'two', openedAt: 2 },
+      ],
+      sessions: [{ name: 'shop-hand-1', agentType: 'claude' }],
+    });
+    try {
+      assert.deepStrictEqual(d.activity().roles.hand.live, [{ seat: 'shop-hand-1', ticket: 't2', step: 'working', ticketStep: WORKING }]);
+    } finally { d.cleanup(); }
+  }
+});
+
 test('team:activity names a HELD verify as held, not as in review', () => {
   const d = mkActivityDoor({
     tickets: [{ id: 't1', state: 'done', role: 'hand', assignee: 'shop-hand-1', title: 'held', loopStep: 'verify',
