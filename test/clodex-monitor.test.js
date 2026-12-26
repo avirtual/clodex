@@ -642,3 +642,96 @@ test('the description says what the script does: output waits, wake:true wakes o
   assert.deepStrictEqual(await run({}), [['burst', 'passive'], ['monitoring started', 'passive'], ['target exited (code 0)', 'wake']]);
   assert.deepStrictEqual(await run({ wake: true }), [['burst', 'wake'], ['monitoring started', 'wake'], ['target exited (code 0)', 'wake']]);
 });
+
+const monitorRig = async ({ pauseSecond = false, keepOpen = false, listen = true } = {}) => {
+  const net = require('net');
+  const home = mkTmpRoot('clodex-mon-');
+  const socket = path.join(home, 's');
+  fs.mkdirSync(path.join(home, 'run', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'run', 'a', 'agent.json'), JSON.stringify({ socket }));
+  const got = [];
+  const conns = [];
+  let server = null;
+  if (listen) {
+    server = net.createServer({ allowHalfOpen: keepOpen }, (conn) => {
+      conns.push(conn);
+      let data = '';
+      conn.on('data', (d) => { data += d; });
+      conn.on('end', () => got.push(JSON.parse(data).body.replace(/^\[[^\]]*\] /, '')));
+      if (pauseSecond && conns.length === 2) {
+        conn.pause();
+        setTimeout(() => conn.resume(), 300);
+      }
+    });
+    await new Promise((resolve) => server.listen(socket, resolve));
+  }
+  const monDir = path.join(home, 'monitors', 'a');
+  let watcher = 0;
+  const alive = () => { try { process.kill(watcher, 0); return true; } catch { return false; } };
+  const start = async (command) => {
+    const r = await launchMon(home, { action: 'start', agent: 'a', command });
+    assert.strictEqual(r.code, 0, r.err);
+    try {
+      const state = fs.readdirSync(monDir).find((f) => f.endsWith('.json'));
+      watcher = JSON.parse(fs.readFileSync(path.join(monDir, state), 'utf-8')).pid;
+    } catch {}
+  };
+  const close = () => {
+    if (watcher && alive()) { try { process.kill(watcher, 'SIGKILL'); } catch {} }
+    for (const c of conns) c.destroy();
+    if (server) server.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  };
+  return { got, start, close, alive, watcher: () => watcher };
+};
+
+const withEnvVars = async (vars, fn) => {
+  Object.assign(process.env, vars);
+  try { return await fn(); } finally { for (const k of Object.keys(vars)) delete process.env[k]; }
+};
+
+test('a command that ends at once: the output arrives before the exit, though its connection is read late', async () => {
+  const rig = await monitorRig({ pauseSecond: true });
+  try {
+    await rig.start('echo one');
+    await until(() => rig.got.length === 3, 5000, 'three frames');
+    assert.deepStrictEqual(rig.got, ['monitoring started', 'one', 'target exited (code 0)']);
+  } finally { rig.close(); }
+});
+
+test('three bursts of output arrive in the order printed, though the first is read late', async () => {
+  const rig = await monitorRig({ pauseSecond: true });
+  const burst = (from) => Array.from({ length: 20 }, (_, i) => String(from + i)).join('\n');
+  try {
+    await rig.start('seq 1 60');
+    await until(() => rig.got.length === 5, 5000, 'five frames');
+    assert.deepStrictEqual(rig.got, ['monitoring started', burst(1), burst(21), burst(41), 'target exited (code 0)']);
+  } finally { rig.close(); }
+});
+
+test('a receiver that never closes: written frames count as delivered and the monitor keeps sending', async () => {
+  const rig = await monitorRig({ keepOpen: true });
+  try {
+    await withEnvVars({ CMON_CLOSE_WAIT_MS: '50' }, () => rig.start('seq 1 160'));
+    await until(() => rig.got.length === 10, 5000, 'ten frames');
+    assert.strictEqual(rig.got[9], 'target exited (code 0)');
+  } finally { rig.close(); }
+});
+
+test('a receiver that never closes: the watcher stops waiting at its shutdown bound', async () => {
+  const rig = await monitorRig({ keepOpen: true });
+  try {
+    await withEnvVars({ CMON_CLOSE_WAIT_MS: '60000', CMON_SHUTDOWN_WAIT_MS: '300' }, () => rig.start('echo one'));
+    assert.ok(rig.watcher() > 0, 'ENTER: the watcher pid was read');
+    await until(() => !rig.alive(), 4000, 'the watcher did not exit');
+    assert.deepStrictEqual(rig.got, ['monitoring started'], 'ENTER: the first frame was still waiting for its close');
+  } finally { rig.close(); }
+});
+
+test('with no listener the watcher of an ended command exits', async () => {
+  const rig = await monitorRig({ listen: false });
+  try {
+    await rig.start('echo one');
+    await until(() => !rig.watcher() || !rig.alive(), 5000, 'the watcher did not exit');
+  } finally { rig.close(); }
+});

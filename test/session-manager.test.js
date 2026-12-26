@@ -17855,7 +17855,8 @@ test('create: a refused create delivers to the victim it refused to displace (t5
 
     assert.strictEqual(await Transport.send(sock, { hello: 'still there' }), true,
       'a dm to the refused-against agent must still be accepted after the refusal');
-    await new Promise(r => setTimeout(r, 50));   // let the server drain the frame
+    const until = Date.now() + 5000;
+    while (got.length !== 1 && Date.now() < until) await new Promise((r) => setImmediate(r));
     assert.deepStrictEqual(got, [{ hello: 'still there' }],
       'and it must actually REACH the agent — an unlinked-inode server accepts nothing, so this is the end-to-end form of (a)');
   } finally {
