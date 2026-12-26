@@ -565,7 +565,9 @@ test('a settings save on a sleeping peer seat returns before the reload offer', 
   });
   await h.withDom(() => h.handlers.onPeerContextAction({ action: 'editArgs', id: 'p1', name: 't1' }));
   assert.ok(source, 'ENTER: the peer args source reached the dialog');
-  const res = await h.withDom(() => source.save({ restart: true, disabledSkills: [], injectSkills: [] }));
+  const restore = h.install();
+  let res;
+  try { res = await source.save({ restart: true, disabledSkills: [], injectSkills: [] }); } finally { restore(); }
   assert.deepStrictEqual(res, { ok: true, restarted: false, asleep: true });
   assert.deepStrictEqual(h.calls.map((c) => c.fn).filter((f) => f === 'peerSetSessionSkills' || f === 'confirmPeerReload'), ['peerSetSessionSkills']);
 });
