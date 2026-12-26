@@ -258,6 +258,7 @@ function registerIpcHandlers(deps) {
         error: written && err.code === 'EATCAPACITY'
           ? `Team "${teamName}" was created, but its lead seat "${p.name}" was not: at capacity. In 30s, open New Session, pick template "${p.template}", then set the same folder, name it "${p.name}" and leave Join team unticked; it becomes the lead.`
           : err.message,
+        ...(written && err.code === 'EATCAPACITY' ? { teamCreated: true } : {}),
       };
     }
     if (written) refreshAppMenu();

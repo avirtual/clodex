@@ -24,6 +24,8 @@ blocks a release.
 - Reminders: `[agent:remind cancel for <ticket>]` cancels the reminders you bound to that ticket and names them.
 - Tickets: the note that a template's grants were dropped is said once for a lead and a set of grants, not on every dispatch.
 - Tickets: `task accept` on a report-only ticket held for a commit no longer advises merging it.
+- Several messages now name menus and commands that exist: the empty exec command list (Library ▸ Exec Commands), the busy-terminal refusal (Preferences ▸ Traffic optimization), the runner's work folder refusal (Preferences ▸ Test boxes), `clodexctl attach` without a terminal (`exec`), and the help line of `deploy --src`.
+- Teams: creating a team in a new work tree while the awake limit is full no longer removes that work tree.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.

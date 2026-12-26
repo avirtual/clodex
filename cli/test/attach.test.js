@@ -493,7 +493,7 @@ test('attach: non-TTY stdin/stdout → USAGE with a scripting hint', T, async (t
   tty.tty.isInTTY = false;
   const { code, stderr } = await attachCli('bash', [], port, tty.tty);
   assert.strictEqual(code, 2);
-  assert.match(stderr, /attach needs a terminal/);
+  assert.match(stderr, /attach needs a terminal — use `exec` or `logs` for scripting/);
 });
 
 test('attach: detach exits 0 and kills the tunnel child (real proxy child)', T, async (t) => {

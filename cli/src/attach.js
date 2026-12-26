@@ -98,9 +98,9 @@ async function attach({ client, ctx, flags, args, io = {} }) {
   const ctxLabel = (ctx && ctx.name) || 'context';
   const clientLabel = `clodexctl@${os.hostname()}`;
 
-  // 1. Preconditions — attach is for a human at a keyboard; scripting uses run/logs.
+  // 1. Preconditions — attach is for a human at a keyboard; scripting uses exec/logs.
   if (!term.isInTTY || !term.isOutTTY) {
-    throw new CliError(EXIT.USAGE, 'attach needs a terminal — use `run` or `logs` for scripting');
+    throw new CliError(EXIT.USAGE, 'attach needs a terminal — use `exec` or `logs` for scripting');
   }
   await R.requireResource(client, 'sessions', 'get', R.ctxLabel(ctx, flags), 'attach');
 

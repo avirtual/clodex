@@ -297,7 +297,7 @@ test('the rollback is guarded, so a plain-cwd create never asks to remove a work
   const block = src.indexOf('if (!applyCreateResult(nameFieldEls(), result)) {');
   const rollback = src.indexOf('window.api.removeWorktree(worktree.path', block);
   assert.ok(rollback > block, 'the rollback is missing from the create-failure block');
-  const guard = src.lastIndexOf('if (worktree) {', rollback);
+  const guard = src.lastIndexOf('if (worktree && !(result && result.teamCreated)) {', rollback);
   assert.ok(guard > block && guard < rollback,
     'without an if (worktree) in the block, a session spawned in a plain cwd would hand removeWorktree a null');
 });

@@ -13,9 +13,7 @@ A stop is carried out only when its answer was written without an error: a node
 that was busy may read the request after its client gave up and told the operator
 that nothing was stopped.
 
-The node never closes the connection of an accepted stop. Its end is what
-`askBackgroundNode` takes as proof that this process ended; a close from the node
-itself would turn that proof into a claim.
+The node never closes the connection of an accepted stop.
 
 ## askBackgroundNode
 

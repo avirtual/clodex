@@ -105,14 +105,14 @@ test('engine keeps the old wording when the busy refusal carries no name', () =>
     'and nothing is backticked: an empty backtick pair reads as our bug, not as "we do not know which"');
 });
 
-test('the Settings sentence rides ONLY a refusal flagged remoteOffer', () => {
+test('the Preferences sentence rides ONLY a refusal flagged remoteOffer', () => {
   reports('all');
   const offered = refusal({ ok: false, code: 'busy', running: 'ssh host', remoteOffer: true });
-  assert.match(offered, /switches on remote terminal commands in Settings ▸ Terminal/,
+  assert.match(offered, /switches on remote terminal commands in Preferences ▸ Traffic optimization/,
     'the agent is told what to ask for, which is the only thing that can unblock it');
 
   const plain = refusal({ ok: false, code: 'busy', running: 'vim notes.txt' });
-  assert.ok(!plain.includes('Settings ▸ Terminal'),
+  assert.ok(!plain.includes('Preferences ▸ Traffic optimization'),
     'an unrecognised program is not a pref away from working, and saying so would send the operator to flip a switch that changes nothing');
 });
 

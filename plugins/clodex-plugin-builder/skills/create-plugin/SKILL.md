@@ -57,7 +57,7 @@ send the scout to the section:
 | Per-seat visibility, `scope`, capability grants | §2.1 |
 | The engine `host` object | §4 |
 | Session hooks, the turn-text feed | §4 (`sessions`) |
-| Any UI at all — seven slots, one subsection each | §6 |
+| Any UI at all — eight slots, one subsection each | §6 |
 | A button plus an overlay plus reading files | §6.3, §6.7, §8 |
 | An `[agent:…]` verb | §7, then `host.intents` in §4 |
 | Talking between your halves | §8 (`invoke`) |
@@ -252,8 +252,9 @@ restart after you add the table.
 (Not to be confused with the manifest's `surfaces` table above: that says which
 *transports* may call a method; these are the *places* a plugin may draw.)
 
-Seven slots: status-bar action, status-bar segment, sidebar footer button,
-session row badge, session menu provider, settings panel, full overlay. You
+Eight slots: status-bar action, status-bar segment, sidebar footer button,
+session row badge, session menu provider, settings panel, full overlay, side
+pane. You
 supply data and callbacks; the host draws. Ask the scout for the exact spec of
 the ones you use. Two behaviours that surprise people:
 

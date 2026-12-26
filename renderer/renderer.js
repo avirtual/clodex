@@ -4332,7 +4332,7 @@ async function doCreate() {
       result = await window.api.createSession(name, type, spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire === true, plugins, io, effort || null, mcpServers, template);
     }
     if (!applyCreateResult(nameFieldEls(), result)) {
-      if (worktree) {
+      if (worktree && !(result && result.teamCreated)) {
         const rm = await window.api.removeWorktree(worktree.path, worktree.base !== null ? { repo: worktree.repo, deleteBranch: worktree.branch } : null);
         if (!rm || !rm.ok) showToast(`Session was not created and its worktree could not be removed: ${worktree.path} (${(rm && rm.error) || 'unknown error'})`, { kind: 'error', duration: 10000 });
         else if (rm.branchError) showToast(`Session was not created; worktree removed but branch ${worktree.branch} was kept: ${rm.branchError}`, { kind: 'error', duration: 10000 });

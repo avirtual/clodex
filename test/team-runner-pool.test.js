@@ -425,7 +425,7 @@ test('t2362: the popover runner row shows the member count and the per-member li
   (function walk(n) { all.push(n); for (const c of n.childNodes) walk(c); })(wrap);
   const pool = all.filter((n) => n.dataset && n.dataset.runner === 'pool');
   assert.strictEqual(pool.length, 1);
-  assert.strictEqual(textOf(pool[0]), '2 runners; a gate job goes to the attached one with the most free slots — [agent:team runner add <peer>] and [agent:team runner rm <peer>] edit the pool\nrunner-1, wire push — offline\nlaptop, wire pull — attached, queue 0');
+  assert.strictEqual(textOf(pool[0]), '2 runners; a gate job goes to the attached one with the fewest slots in use — [agent:team runner add <peer>] and [agent:team runner rm <peer>] edit the pool\nrunner-1, wire push — offline\nlaptop, wire pull — attached, queue 0');
   assert.deepStrictEqual(pool[0].childNodes.map((c) => c.nodeType), [3], 'text only, no control');
   const single = buildRunnerField(doc, { ...info, members: undefined, poolLines: undefined });
   assert.strictEqual(single.childNodes.some((n) => n.dataset && n.dataset.runner === 'pool'), false);

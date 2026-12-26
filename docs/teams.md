@@ -72,9 +72,9 @@ spawner's `protectCredentials` (a Codex or Muse child that would inherit a non-e
 `--read-only`: `--permission-mode` is a privileged flag, refused when the spawner's args lack it.
 A seat-spawned child also inherits its spawner's `disabledTools`, `denyBuiltins` and `shellDeny` on top of the template's, and the spawn reply names the tools and agents added beyond the template (shell rules by count only); the operator door inherits none.
 
-The dialog also has **Run this team in a sandbox box** (see *Team sandbox*).
+The `Create Team…` dialog also has **Run this team in a sandbox box** (see *Team sandbox*).
 In the New Session dialog, ticking the **Team** box with no team at the working
-directory creates one, with the session as its lead. With one there, it joins as a
+directory creates one, with the session as its lead. With exactly one there, it joins as a
 custom role (an append prompt from your library), or creates a second team sharing
 the root. Joining as `hand` works only when that role's `dispatch` is `standing`;
 the default `worktree` hand is refused, because tickets mint its seats. Neither

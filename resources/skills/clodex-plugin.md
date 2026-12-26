@@ -44,7 +44,7 @@ with a `hostApi` mismatch, you read docs for a different host.
 | An `[agent:…]` verb | §7, then `host.intents` in §4 |
 | Anything touching the filesystem, sessions or network | §4 (the engine `host`) |
 | A viewer: a button, an overlay, and reading files | §6.3, §6.7, §8, and the `fsScope` part of §4 (§4.2) — the commonest shape there is |
-| Any UI at all | §6 — seven named slots, pick yours, read that subsection |
+| Any UI at all | §6 — eight named slots, pick yours, read that subsection |
 | A full application surface inside Clodex | §6.7 (overlay) |
 | Talking between your two halves | §8 (`invoke`) |
 | A plugin that should be invisible to most seats | §2.1 (scope) |

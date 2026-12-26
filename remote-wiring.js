@@ -209,7 +209,7 @@ function startSuiteRunner(opts, { log, onActivity = null, load =() => require('.
     runner.start();
     return { runner, error: null };
   } catch (e) {
-    const error = `runner mode is off: ${e.message} (work root ${opts.work}; set the work folder in Preferences ▸ Test runner, or CLODEX_SUITE_WORK, to a folder this node can create and write)`;
+    const error = `runner mode is off: ${e.message} (work root ${opts.work}; set the work folder in Preferences ▸ Test boxes, or CLODEX_SUITE_WORK, to a folder this node can create and write)`;
     log.error('suite-runner', error);
     return { runner: null, error };
   }
