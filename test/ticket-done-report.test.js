@@ -300,12 +300,14 @@ test('_closeOutReportTree: a reject that lands while the tree is read leaves the
   await until(() => f.reviews.length, 'the review');
   const real = f.m._reportTreeState.bind(f.m);
   let read = false;
+  dirty.untracked(tree);
   f.m._reportTreeState = async (...a) => { const r = await real(...a); f.say('[agent:task reject t1] name the players'); read = true; return r; };
   f.verdict(ACCEPT);
   await until(() => read, 'the reject inside the read');
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(f.one('t1').state, 'open');
   assert.strictEqual(f.one('t1').acceptedAt, undefined);
+  assert.deepStrictEqual([f.one('t1').loopStep, f.one('t1').verifyHold, f.esc()], [undefined, undefined, []], 'no hold lands on a reopened ticket');
   assert.ok(fs.existsSync(tree));
   assert.ok(f.m.sessions.has(f.one('t1').assignee));
 });
