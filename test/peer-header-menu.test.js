@@ -109,12 +109,12 @@ test('a live box row, online and offline, ends in an enabled Delete Sandbox; a n
   const online = open({ id: 'b1', label: 'scratch', online: true, canCreate: false, isBox: true, sev: 'current' });
   assert.deepStrictEqual(shape(online), [
     ['Restart Clodex on scratch…', true], ['Rebuild scratch', true], '---',
-    ['Pause scratch (keeps running)', true], '---', ['Delete Sandbox scratch…', true],
+    ['Pause scratch (only disconnects)', true], '---', ['Delete Sandbox scratch…', true],
   ]);
   const offline = open({ id: 'b1', label: 'scratch', online: false, canCreate: false, isBox: true });
   assert.deepStrictEqual(shape(offline), [
     ['Restart Clodex on scratch…', false], ['Rebuild scratch', false], '---',
-    ['Pause scratch (keeps running)', true], '---', ['Delete Sandbox scratch…', true],
+    ['Pause scratch (only disconnects)', true], '---', ['Delete Sandbox scratch…', true],
   ]);
   const plain = open({ id: 'p1', label: 'thinkpad', online: false, canCreate: false, isBox: false });
   assert.deepStrictEqual(shape(plain), [['Restart Clodex on thinkpad…', false], '---', ['Pause thinkpad', true]]);
@@ -141,10 +141,12 @@ test('Resume and Delete Sandbox clicks send their context actions', () => {
   ]);
 });
 
-test('a sandbox Pause says the sandbox keeps running; a plain peer Pause does not', () => {
+test('a sandbox Pause says it only disconnects; a plain peer Pause does not', () => {
   const { open } = rig();
   const box = open({ id: 'b1', label: 'scratch', online: true, isBox: true });
-  assert.strictEqual(find(box, 'Pause').label, 'Pause scratch (keeps running)');
+  assert.strictEqual(find(box, 'Pause').label, 'Pause scratch (only disconnects)');
   const plain = open({ id: 'p1', label: 'thinkpad', online: true, isBox: false });
   assert.strictEqual(find(plain, 'Pause').label, 'Pause thinkpad');
+  const unnamed = open({ id: 'b1', online: true, isBox: true });
+  assert.strictEqual(find(unnamed, 'Pause').label, 'Pause sandbox (only disconnects)');
 });
