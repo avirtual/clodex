@@ -115,7 +115,7 @@ function shownMessages(messages, limit, after, speakers = false) {
 }
 
 const DM_LINE_RE = /^\s*\[agent:dm ([^\s\]]+)(?: urgent)?\][ \t]?/;
-const DONE_LINE_RE = /^\s*\[agent:task done ([^\s\]]+)\][ \t]?/;
+const DONE_LINE_RE = /^\s*\[agent:task done ([^\s\]]+)(?: now)?\][ \t]?/;
 const FROM_LINE_RE = /^\s*\[agent:from ([^\s\]]+)\][ \t]?/;
 const INTENT_LINE_RE = /^\s*\\?\[agent:[a-z]/;
 const END_LINE_RE = /^\s*\[agent:end\]\s*$/;

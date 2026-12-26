@@ -289,6 +289,8 @@ function reviewsBeforeSuite(team) {
   return mergeLaneOf(team) === 'review-first';
 }
 
+const DONE_REPORT_VALUES = ['ride', 'wake'];
+
 const MERGE_BATCH_MAX = 2;
 
 function mergeBatchOf(team) {
@@ -856,6 +858,15 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     const watchMs = (typeof rawWatch === 'number' && Number.isFinite(rawWatch) && rawWatch > 0)
       ? Math.min(WATCHDOG_MAX_MS, Math.max(WATCH_MIN_MS, rawWatch))
       : null;
+    const doneReport = DONE_REPORT_VALUES.includes(m.doneReport) ? m.doneReport : null;
+    if (m.doneReport != null && !doneReport) {
+      droppedFields.push({ role: null, field: 'doneReport', status: 'invalid', remedy: null });
+      const seen = `invalid|${file}|doneReport`;
+      if (!warnedDrops.has(seen)) {
+        warnedDrops.add(seen);
+        console.warn(`team "${name}": doneReport is invalid and ignored; a done report rides — it must be ${DONE_REPORT_VALUES.join(' or ')} (${file})`);
+      }
+    }
     const kit = (typeof m.kit === 'string' && !badStem(m.kit) && TEAM_STEM_RE.test(m.kit)) ? m.kit : LEGACY_KIT;
     const trunk = normalizeTrunk(m.trunk);
     const stagingRaw = normalizeTrunk(m.staging);
@@ -964,7 +975,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       }
     }
     const rosterState = readRoster(name, roles, lead);
-    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), ...(mergeBatch ? { mergeBatch } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(regenPaths ? { regenPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
+    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), ...(doneReport ? { doneReport } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), ...(mergeBatch ? { mergeBatch } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(regenPaths ? { regenPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
     return { team, rosterState };
   }
 

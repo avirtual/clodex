@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Ticket loop: in the review-first lane, and on a report ticket, a hand's done report no longer wakes the lead by itself. It rides to the lead's next turn, the way the verdict notice already does, and arrives at the latest 30 minutes after the close; the report is on the board at once. A hand that needs the lead first closes with `[agent:task done <id> now]`; any other extra word on `task done` is now refused instead of dropped. `"doneReport": "wake"` in team.json keeps the old delivery.
+
 ## 5.294.0 — 2026-12-26
 
 - Sessions: Export as Template confirms the save and names the env keys it left out of the template.

@@ -177,9 +177,10 @@ for (const [kind, found] of [
     f.m._deliverRide = (target, sender, body) => { rides.push(body); return { parked: true }; };
     f.doneBy();
     await until(() => f.to(seat, /`done` refused/).length, 'the refusal');
-    assert.strictEqual(rides.length, 1, 'the lead is told, without a wake');
-    assert.match(rides[0], /what was found is on the record/);
-    assert.ok(!rides[0].includes('failing test names'), rides[0]);
+    assert.strictEqual(rides.length, 2, 'the lead is told, without a wake: the done report, then the rejection');
+    assert.strictEqual(rides[0], '[ticket t1 done] three players flagged');
+    assert.match(rides[1], /what was found is on the record/);
+    assert.ok(!rides[1].includes('failing test names'), rides[1]);
     const refusal = f.to(seat, /`done` refused/)[0].body;
     assert.match(refusal, found);
     assert.match(refusal, /Nothing was removed, reset or stashed/);

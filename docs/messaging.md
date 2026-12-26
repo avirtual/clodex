@@ -315,10 +315,13 @@ inject queue to empty (capped at `INJECT_BOOT_MAXWAIT` past the edge), so a spaw
      the pty inject queue and the stream outbox (`_dropSuperseded`); re-parks
      from those queues keep the key on disk.
   4. **Ride park** (`_deliverRide`) — a passive park for a lead notice that
-     owes the lead nothing because a waking follow-up is guaranteed: an ACCEPT
+     asks nothing of the lead: an ACCEPT
      whose merge is queued or whose ticket is a report ticket, a REWORK already
      dispatched to the hand, a loop rejection (`_verdictOwesLeadNothing`,
-     `_notifyLeadOfLoopRejection`). The payload carries `due` (`RIDE_MAX_MS`,
+     `_notifyLeadOfLoopRejection`), and a hand's done report when the review is
+     the next step (`doneReportRides`; `[agent:task done <id> now]` wakes). The
+     report and the verdict stay two parks, each with its own head line, and one
+     drain carries both. The payload carries `due` (`RIDE_MAX_MS`,
      30 min) and `ride: {ticket, kind}`, so the deadline survives a restart.
      `_sweepTickets` calls `_flushDueRides` for each team lead every 60 s: past
      `due` and with no inject hold, the whole directory goes as one turn

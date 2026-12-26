@@ -195,7 +195,9 @@ lives in a worktree: `[agent:spawn name:<seat> cwd:<repo> worktree:<branch>]`.
   ticket into verify and the reviewer appears about a minute later. One you
   spawn in that window is a second, unattached reviewer whose verdict lands on
   no ticket. A hand's report is your cue to read the diff, never to dispatch a
-  review.
+  review. In the `review-first` lane and on a report ticket it does not wake
+  you: it comes with your next turn, at the latest 30 minutes after the close,
+  and is on the board at once.
 - `[agent:team-review] <scope>` is the escape hatch for when no ticket in
   verify can carry the review — one that escalated before review, say. A
   second opinion on a reviewed ticket is a rework round: `task reject`. Work

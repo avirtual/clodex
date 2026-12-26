@@ -131,7 +131,9 @@ Do not sweep the whole file: your scope is your hunks.
 ## Reporting
 
 - Close the ticket with `[agent:task done <id>]` and the report as its body:
-  one intent, at the end.
+  one intent, at the end. If the lead must act on it before the review ends (a
+  blocker, a question, a deviation that needs a ruling), close with
+  `[agent:task done <id> now]`.
 - Report shape, in this order: branch@sha on base (ancestor confirmed);
   `git diff --stat`; the `own:` digest line verbatim, and the
   `clodex-check-syntax` line when that command is granted; the comment-delta
