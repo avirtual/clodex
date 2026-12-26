@@ -135,7 +135,8 @@ the `127.0.0.1` address there.
 
 Its phone page, a simple chat view, is on the wire port:
 `http://127.0.0.1:<port>/?token=<token>`, where `<port>` is `CLODEX_REMOTE_PORT` and
-`<token>` is the value you gave `CLODEX_REMOTE_TOKEN`. The first visit signs that
+`<token>` is the value you gave `CLODEX_REMOTE_TOKEN` (`echo $CLODEX_REMOTE_TOKEN` in
+the shell that started the node prints it). The first visit signs that
 browser in; later ones do not need the token.
 
 - On the desktop app: **Preferences…** ▸ **Phone access** ▸ tick **Enable phone access** ▸ **Save**. Open it again to read the address, `Serving on http://127.0.0.1:<port>`.
@@ -394,7 +395,7 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 ### See what a seat has cost and how full its context is
 
 1. Select the seat and read the bar at the bottom: `🧠` is the context (tokens used, window size, percent; a Codex seat can show a count of messages instead) and `~$` is the estimated cost.
-2. Click either figure for its breakdown. A Claude seat's row in the sidebar shows the percent too.
+2. Where a figure can be clicked, a click opens its breakdown. A Claude seat's row in the sidebar shows the percent too.
 3. For the totals, point at the seat's row and click **i** (Session info): `this run`, `this conversation` and `this agent, all time`.
 4. A new seat shows nothing until it has had a turn or two.
 
@@ -402,20 +403,20 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 
 1. Right-click the seat ▸ **Rename…**, or double-click its name.
 2. Type the new name (letters, digits, `.`, `_`, `-`) and press Enter; Esc cancels.
-3. The seat restarts under the new name and keeps its conversation. A seat with an open ticket is refused: close or reassign the ticket first.
+3. The seat restarts under the new name and keeps its conversation. A seat with an open ticket is refused: close or reassign the ticket first. A seat made for one ticket cannot be renamed.
 
 ### File a ticket
 
 1. With a team: select the lead seat and ask it, for example `file a ticket to fix the login page and start it`. The lead writes the ticket and starts a seat on it.
 2. By hand: **▤ Tickets** at the foot of the sidebar ▸ pick the project ▸ **+ New ticket**.
-3. Type the spec; its first line becomes the title. Choose a running seat under **Assign to**, or leave `unassigned (backlog)`, then press **Open ticket**.
+3. Type the spec; its first line becomes the title. Leave `unassigned (backlog)`, or choose a running seat under **Assign to**, then press **Open ticket**. On a team's project, a ticket with a seat chosen also needs a line that names its folder, `tasks/<name>`; without it nothing is filed.
 4. A ticket filed by hand goes to that seat as it is. It gets no branch of its own; for that, ask the lead.
 
 ### See what a merge is waiting for
 
 1. **▤ Tickets** at the foot of the sidebar ▸ pick the project ▸ **Board**. A ticket that is done but not merged is under `Recently closed`.
 2. Its row says what it waits on, and in brackets for how long: `accepted: waiting on <ticket>'s merge`, `accepted: waiting for the suite lock` or `accepted: testing its merge`. These go on by themselves.
-3. `stopped: needs the lead` and `merge not verified` do not: ask the lead seat to look at the ticket.
+3. `stopped: needs the lead` and `merge not verified` do not: ask the lead seat to look at the ticket. Nor does `accepted: waiting on <ticket>'s unverified merge`: ask the lead about the ticket it names.
 4. **Feed** lists what has happened so far, newest first.
 
 ### Add a second account and put a seat on it
@@ -425,7 +426,7 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 3. For an API key, choose the plan **api** and paste the key in the field that appears before you press **Add**, or press **Set key…** on the row later.
 4. A new seat: **+** (New Session) ▸ **Advanced** ▸ **Environment variables** ▸ **Account**.
 5. A seat you have: right-click ▸ **Edit Session…** ▸ **Environment variables** ▸ **Account** ▸ tick **Restart session now** ▸ **Save**.
-6. Many at once: in **Accounts**, choose a model in **Move seats on model**, then press **Move** on the account's row. Every running Claude seat on that model restarts on that account.
+6. Many at once: in **Accounts**, choose a model in **Move seats on model**, then press **Move** on the account's row and confirm. Every running Claude seat on that model restarts on that account.
 
 ### Send a message to a seat on another machine
 
