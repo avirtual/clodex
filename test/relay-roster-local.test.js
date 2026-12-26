@@ -151,3 +151,26 @@ test('peer-wiring: a sharing row learns the hub\'s own names without relay, and 
     assert.deepStrictEqual(computeRoster('muted'), [{ name: 'worker', origin: 'remote-linux', type: 'claude' }]);
   });
 });
+
+test('peer-wiring: the share tick decides whether a peer\'s list holds a local seat', () => {
+  const rows = [
+    { shareAgents: false, expected: [{ name: 'worker', origin: 'remote-linux', type: 'claude' }] },
+    {
+      shareAgents: true,
+      expected: [{ name: 'worker', origin: 'remote-linux', type: 'claude' }, { name: 'alpha', origin: 'hub', type: 'claude' }],
+    },
+  ];
+  for (const { shareAgents, expected } of rows) {
+    withStubbedPeerClient((captured) => {
+      const { computeRoster } = makeWiring(captured, {
+        peers: [
+          { id: 'p1', label: 'ios', url: 'http://ios', relayAllowed: true, shareAgents },
+          { id: 'rl', label: 'remote-linux', url: 'http://rl', relayAllowed: true },
+        ],
+        sessions: [{ name: 'alpha', type: 'claude' }],
+        statuses: [{ id: 'rl', label: 'remote-linux', online: true, caps: ['dm'], sessions: [{ name: 'worker', type: 'claude' }] }],
+      });
+      assert.deepStrictEqual(computeRoster('p1'), expected, `shareAgents: ${shareAgents}`);
+    });
+  }
+});

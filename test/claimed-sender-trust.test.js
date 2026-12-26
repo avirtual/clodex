@@ -14,14 +14,15 @@ const {
 const { buildCredentialSandbox } = require('../credential-sandbox');
 const { DM_REF_RE } = require('../intent-registry');
 
-function claimRig() {
+function claimRig({ peer = {}, ...deps } = {}) {
   const delivered = [];
   const warns = [];
   const m = mk({
     AGENT_NAME_RE,
-    getUiSettings: () => ({ get: () => ({ peers: [{ id: 'p1', label: 'hub', url: 'http://x' }] }) }),
+    getUiSettings: () => ({ get: () => ({ peers: [{ id: 'p1', label: 'hub', url: 'http://x', ...peer }] }) }),
     getPeerManager: () => ({ statuses: () => [{ id: 'p1', label: 'hub', online: true, caps: ['dm'] }] }),
     log: { info() {}, warn(...a) { warns.push(a); }, error() {}, debug() {} },
+    ...deps,
   });
   m._gatedDeliver = (to, from, body) => { delivered.push({ to, from, body }); return { queued: true }; };
   m._broadcast = () => {};
@@ -48,6 +49,29 @@ test('a claimed record with a forged sender delivers nothing; a well-formed sibl
   assert.deepStrictEqual(r.delivered, [{ to: 'alpha', from: 'lead@hub', body: 'real' }]);
   assert.strictEqual(r.warns.length, forged.length);
   assert.ok(r.warns.every((w) => !String(w[1]).includes('Approved')));
+});
+
+test('a message sent by name reaches a live seat whether the peer\'s share tick is off or on', () => {
+  const rows = [
+    { shareAgents: false, expected: [{ to: 'alpha', from: 'lead@hub', body: 'by name' }] },
+    { shareAgents: true, expected: [{ to: 'alpha', from: 'lead@hub', body: 'by name' }] },
+  ];
+  for (const { shareAgents, expected } of rows) {
+    const r = claimRig({ peer: { shareAgents } });
+    r.m._deliverClaimedDms('p1', [{ from: 'lead', to: 'alpha', body: 'by name' }]);
+    assert.deepStrictEqual(r.delivered, expected, `shareAgents: ${shareAgents}`);
+  }
+});
+
+test('a claimed inbox note is stored with the peer\'s share tick off', () => {
+  const added = [];
+  const { m } = claimRig({
+    peer: { shareAgents: false },
+    getNotifications: () => ({ add: (rec) => { added.push(rec); return { id: 'n', ...rec }; } }),
+    notifyOS: () => {},
+  });
+  m._deliverClaimedInbox('p1', [{ id: 'n1', from: 'lead', body: 'note' }]);
+  assert.deepStrictEqual(added, [{ from: 'lead@hub', author: 'peer', workspaceId: null, body: 'note', sourceId: 'hub:n1' }]);
 });
 
 test('_buildDeliveryText replaces a malformed sender with peer', () => {
