@@ -141,7 +141,7 @@ const windowed = process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE;
 if (require.main !== module && !windowed) {
   module.exports = {
     SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine,
-    PHONE, PHONE_SIZE, PHONE_TITLE, PHONE_EMPTY_LIST, PHONE_ALLOWED_ERRORS, within, pageLine,
+    PHONE, PHONE_SIZE, PHONE_TITLE, PHONE_EMPTY_LIST, PHONE_ALLOWED_ERRORS, within, pageLine, missedTarget,
     JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF,
   };
   return;
@@ -216,6 +216,11 @@ function pageLine({ menus, focus, visibility }, phone) {
   return `.clx-menu: ${open}; document.hasFocus()=${focus}; visibilityState=${visibility}; phone window: ${phone}`;
 }
 
+async function missedTarget(inPage, phone, target, why) {
+  const state = await inPage(menuState).then((s) => pageLine(s, phone), (e) => e.message);
+  return `${target} cannot be pressed after ${SURFACE_BOUND_MS}ms: ${why}; ${state}`;
+}
+
 function setFields(values) {
   for (const [sel, value] of values) {
     const el = document.querySelector(sel);
@@ -283,8 +288,14 @@ async function pressCreate({ inPage, press, waitVisible }) {
   const type = await inPage(fieldValue, '#input-type');
   if (type !== 'bash') throw new Error(`refusing to create a ${type} session`);
   await press('#btn-create');
+  let rowSeen = false;
   const seen = await until(CREATE_BOUND_MS, async () => {
     const row = await inPage(rootVisible, SESSION_ROW);
+    if (row && !rowSeen) {
+      rowSeen = true;
+      const note = await inPage(textOf, LIST_NOTE);
+      if (note !== null) throw new Error(`the session list still reads "${note}" beside the new row`);
+    }
     const terminal = await inPage(rootVisible, SESSION_TERMINAL);
     return { ok: row && terminal, row, terminal };
   });
@@ -409,7 +420,7 @@ function runWindow() {
     const send = (method, params) => within(INPUT_BOUND_MS, `${method} not taken`, wc.debugger.sendCommand(method, params), lost);
     const press = async (sel, text = null, button = 'left') => {
       const at = await until(SURFACE_BOUND_MS, () => inPage(pointOf, sel, text));
-      if (!at.ok) throw new Error(`${text || sel} cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}; ${pageLine(await inPage(menuState), phoneNow())}`);
+      if (!at.ok) throw new Error(await missedTarget(inPage, phoneNow(), text || sel, at.why));
       const spot = { x: at.x, y: at.y, button, clickCount: 1 };
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot });

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF, pageLine } = require('../scripts/web-smoke.js');
+const { JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF, pageLine, missedTarget } = require('../scripts/web-smoke.js');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-smoke.js'), 'utf8');
 const sh = (cwd, args, opts = {}) => execFileSync('/bin/sh', args, { cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL', ...opts });
@@ -61,7 +61,26 @@ test('a press without a target names the menus, the focus and the phone window',
     '.clx-menu: none; document.hasFocus()=true; visibilityState=visible; phone window: open');
   assert.strictEqual(pageLine({ menus: [['Rename…', 'Delete Session…']], focus: false, visibility: 'hidden' }, 'closed'),
     '.clx-menu: open with [["Rename…","Delete Session…"]]; document.hasFocus()=false; visibilityState=hidden; phone window: closed');
-  assert.ok(SRC.includes('cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}; ${pageLine(await inPage(menuState), phoneNow())}`'));
+  assert.ok(SRC.includes('if (!at.ok) throw new Error(await missedTarget(inPage, phoneNow(), text || sel, at.why));'));
+});
+
+test('a press without a target keeps the target and the reason when the page state cannot be read', async () => {
+  const state = { menus: [], focus: true, visibility: 'visible' };
+  assert.strictEqual(await missedTarget(async () => state, 'open', 'Delete', 'not on the page'),
+    'Delete cannot be pressed after 5000ms: not on the page; .clx-menu: none; document.hasFocus()=true; visibilityState=visible; phone window: open');
+  assert.strictEqual(await missedTarget(async () => { throw new Error('the page does not answer'); }, 'open', 'Delete', 'disabled'),
+    'Delete cannot be pressed after 5000ms: disabled; the page does not answer');
+});
+
+test('the create step fails when the row appears beside the note of the empty list', async () => {
+  const trip = (note) => ({
+    press: async () => {},
+    waitVisible: async () => true,
+    inPage: async (fn) => ({ fieldValue: 'bash', rootVisible: true, textOf: note })[fn.name],
+  });
+  await JOURNEY[1].run(trip(null));
+  await assert.rejects(JOURNEY[1].run(trip('No sessions yet.')),
+    { message: 'the session list still reads "No sessions yet." beside the new row' });
 });
 
 test('the last step fails when no shell pid reached it', async () => {

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Sidebar: the first session's row no longer appears under the note "No sessions yet." and then jumps up. The note now goes the moment the row is added.
+
 ## 5.299.0 — 2026-12-26
 
 - Phone page: the session list no longer shows a shell session. A message sent to one from the page was always refused.
