@@ -21,8 +21,7 @@ its declared floor (`cli/package.json` engines). The headless engine needs Node
 22.13+, the first 22.x that loads `node:sqlite` without a flag: on an older
 one it starts without the folder ownership lock and the message store. The
 desktop app builds with Node 22.12+, the floor Electron and `@electron/rebuild`
-declare. `electron-rebuild` is not optional: node-pty is native and must match
-Electron's ABI.
+declare. `electron-rebuild` is not optional.
 
 ```sh
 git clone https://github.com/avirtual/clodex && cd clodex && npm run setup && npm start
@@ -392,7 +391,7 @@ More: [operator-assistant.md](operator-assistant.md).
 4. Pin a directive: **+ directive** ▸ type it, leave **operator-pinned** ticked ▸ **Save**. **📌** pins or unpins an existing memory.
 5. Reminders: **⏲ Reminders** at the foot of the sidebar; **All Seats** shows every seat's in this workspace.
 6. Add: choose the seat, type when and the text, then **+ reminder**.
-7. On a row, **Fire** delivers it now and **Cancel** removes it. After **Fire**, a one-time reminder is gone.
+7. On a row, **Fire** delivers it now and **Cancel** removes it. Once delivered, a one-time reminder is gone.
 
 ## Where next
 

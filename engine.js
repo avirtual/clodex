@@ -2432,7 +2432,7 @@ function termExec(workspaceId, seat, command, onResult) {
     case 'busy': {
       const shown = termRefusalName(r.running);
       const offer = r.remoteOffer
-        ? ' — running commands inside it is possible if your operator switches on remote terminal commands in Settings ▸ Terminal'
+        ? ' — running commands inside it is possible if your operator switches on remote terminal commands in Preferences ▸ Traffic optimization'
         : '';
       if (!shown) return { ok: false, error: `your terminal is busy — a command is running, or a full-screen program (an editor, a pager, a REPL) has it. Typing now would go into that program, not the shell.${offer}` };
       const inside = sanitizeName(r.inside);

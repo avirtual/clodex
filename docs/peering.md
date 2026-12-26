@@ -1456,8 +1456,8 @@ Self-contained island; peer terminals live in the core sessions Map keyed
 `sshRun`: one-shot `ssh … bash -s`, key-auth only (BatchMode), TOFU host
 keys, exit 255 = ssh-layer failure. `probePeer` classifies a host without a
 tunnel (ssh-fail / no-listener / not-clodex / hello-ok). `clodex-deploy.sh`
-is an idempotent one-shot — **re-running it IS the update path** (apt deps
-checked including t64 aliases, clone-or-reset, build, systemd --user unit,
+is an idempotent one-shot — **re-running it IS the update path** (node-pty build
+toolchain checked, clone-or-reset, build, systemd --user unit,
 verify-by-hello). It never prompts for sudo: exit 42 + the exact commands
 to run. `resolveDeployFolder` is the one precedence rule: live
 self-reported `srcDir` (hello) > persisted guess > script default — a

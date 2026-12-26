@@ -288,7 +288,7 @@ function collectMayGrant(container, cls = 'may-grant') {
 function renderExecChecklist(container, enabledSet, mayGrantSet = null) {
   container.innerHTML = '';
   if (!execLibCache.length) {
-    container.innerHTML = '<span class="hint-text">No exec commands in library — register some via File ▸ Exec Commands….</span>';
+    container.innerHTML = '<span class="hint-text">No exec commands in library — register some via Library ▸ Exec Commands.</span>';
     return [];
   }
   for (const c of execLibCache) {

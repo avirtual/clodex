@@ -383,7 +383,7 @@ const VERB_REGISTRY = [
     flags: [
       ['--port N', 'wire port on the box (default 7900)'],
       ['--repo URL --branch B', 'source to install (default: the public Clodex repo, master) [ssh/ssm]'],
-      ['--src DIR', 'push a local source tree instead of cloning [ssh]'],
+      ['--src DIR', 'clone folder on the target (default ~/wb-wrap-ui); nothing is pushed [ssh]'],
       ['--region R --profile P', 'AWS selectors [ssm]'],
       ['--image I / --tag T', 'container image / tag [docker]'],
       ['--env-file F', 'secrets file; node tokens in it are mounted as files [docker]'],

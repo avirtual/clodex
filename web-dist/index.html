@@ -33802,7 +33802,7 @@ ${String(body || "").trim()}
       function renderExecChecklist(container, enabledSet, mayGrantSet = null) {
         container.innerHTML = "";
         if (!execLibCache.length) {
-          container.innerHTML = '<span class="hint-text">No exec commands in library \u2014 register some via File \u25B8 Exec Commands\u2026.</span>';
+          container.innerHTML = '<span class="hint-text">No exec commands in library \u2014 register some via Library \u25B8 Exec Commands.</span>';
           return [];
         }
         for (const c of execLibCache) {
@@ -52639,7 +52639,7 @@ This starts a NEW conversation \u2014 the current session's history will be clea
       }
       function runnerPoolText(info) {
         if (!info || !(info.members > 1)) return null;
-        const head = `${info.members} runners; a gate job goes to the attached one with the most free slots \u2014 [agent:team runner add <peer>] and [agent:team runner rm <peer>] edit the pool`;
+        const head = `${info.members} runners; a gate job goes to the attached one with the fewest slots in use \u2014 [agent:team runner add <peer>] and [agent:team runner rm <peer>] edit the pool`;
         const lines = Array.isArray(info.poolLines) ? info.poolLines : [];
         return [head, ...lines].join("\n");
       }
@@ -62462,7 +62462,7 @@ ${detail}` });
             result = await window.api.createSession(name, type, spawnCwd, extraArgs, systemPromptBody, resumeId, fork, proxy, agents, denyBuiltins, disabledTools, disabledSkills, injectSkills, stripLevel, systemPromptFile, appendPromptFiles, execCommands, intents, env, noWire === true, plugins, io, effort || null, mcpServers, template);
           }
           if (!applyCreateResult(nameFieldEls(), result)) {
-            if (worktree) {
+            if (worktree && !(result && result.teamCreated)) {
               const rm = await window.api.removeWorktree(worktree.path, worktree.base !== null ? { repo: worktree.repo, deleteBranch: worktree.branch } : null);
               if (!rm || !rm.ok) showToast(`Session was not created and its worktree could not be removed: ${worktree.path} (${rm && rm.error || "unknown error"})`, { kind: "error", duration: 1e4 });
               else if (rm.branchError) showToast(`Session was not created; worktree removed but branch ${worktree.branch} was kept: ${rm.branchError}`, { kind: "error", duration: 1e4 });

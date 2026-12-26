@@ -20,7 +20,7 @@ function runnerStateLine(info) {
 
 function runnerPoolText(info) {
   if (!info || !(info.members > 1)) return null;
-  const head = `${info.members} runners; a gate job goes to the attached one with the most free slots — [agent:team runner add <peer>] and [agent:team runner rm <peer>] edit the pool`;
+  const head = `${info.members} runners; a gate job goes to the attached one with the fewest slots in use — [agent:team runner add <peer>] and [agent:team runner rm <peer>] edit the pool`;
   const lines = Array.isArray(info.poolLines) ? info.poolLines : [];
   return [head, ...lines].join('\n');
 }

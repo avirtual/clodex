@@ -175,21 +175,22 @@ test('Save as Template under an existing name keeps class, sleep and env, and dr
 
 const rendererSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
 
-function runDoCreate({ picked, teamMode = null }) {
+function runDoCreate({ picked, teamMode = null, replies = {}, worktree = false }) {
   const start = rendererSrc.indexOf('async function doCreate() {');
   const end = rendererSrc.indexOf('\nfunction submitDialog()', start);
   assert.ok(start >= 0 && end > start, 'ENTER: doCreate found');
   const sent = [];
-  const api = new Proxy({}, { get: (_t, verb) => async (...a) => { sent.push([verb, a]); return { ok: true, session: {} }; } });
+  const api = new Proxy({}, { get: (_t, verb) => async (...a) => { sent.push([verb, a]); return replies[verb] || { ok: true, session: {} }; } });
   const known = {
     window: { api }, inputTemplate: { value: picked },
     inputName: { value: 's', style: {} }, inputResume: { value: '' }, inputFork: { checked: false },
-    inputStreamIo: null, inputWorktree: null, createInFlight: false,
+    inputStreamIo: null, inputWorktree: worktree ? { checked: true } : null, createInFlight: false,
+    worktreeRow: { style: {} }, inputWorktreeBranch: { value: 'b', style: {} }, inputWorktreeBase: { value: '' },
     teamToggle: { checked: !!teamMode }, teamRow: { style: {} }, dialogTeamMode: teamMode, dialogTeamName: 'desk',
     teamNameInput: { value: 'desk' }, teamShareRootInput: null, teamShareNewInput: null, teamRoleSelect: null, teamRolePromptSelect: null,
     collectFormConfig: () => ({ type: 'claude', cwd: '/w', extraArgs: [], proxy: null, mcpServers: ['m'] }),
     collectDialogEnv: () => null, capsFor: () => ({}), isAgentType: () => true, usesTeamRoot: () => false,
-    currentPlacement: () => 'host', refreshNameValidity: () => ({ ok: true }), applyCreateResult: () => true,
+    currentPlacement: () => 'host', refreshNameValidity: () => ({ ok: true }), applyCreateResult: (_els, res) => res.ok,
     slugifyTeamName: (s) => s, roleKeyForJoin: () => 'hand',
   };
   const env = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => (k in t ? t[k] : (k === Symbol.unscopables ? undefined : () => [])) });
@@ -203,6 +204,16 @@ test('the form sends the picked template by name on all three create doors, and 
   assert.strictEqual((await runDoCreate({ picked: '' })).find(([v]) => v === 'createSession')[1][24], null);
   assert.strictEqual((await runDoCreate({ picked: 'prog', teamMode: 'create' })).find(([v]) => v === 'teamCreate')[1][0].template, 'prog');
   assert.strictEqual((await runDoCreate({ picked: 'prog', teamMode: 'join' })).find(([v]) => v === 'teamJoin')[1][0].template, 'prog');
+});
+
+test('a failed team create removes its new work tree only when no team was written', async () => {
+  const run = (reply) => runDoCreate({
+    picked: '', teamMode: 'create', worktree: true,
+    replies: { createWorktree: { ok: true, path: '/wt', branch: 'b' }, teamCreate: reply, removeWorktree: { ok: true } },
+  });
+  const verbs = async (reply) => (await run(reply)).map(([v]) => v).filter((v) => ['createWorktree', 'teamCreate', 'removeWorktree'].includes(v));
+  assert.deepStrictEqual(await verbs({ ok: false, error: 'refused' }), ['createWorktree', 'teamCreate', 'removeWorktree']);
+  assert.deepStrictEqual(await verbs({ ok: false, error: 'at capacity', teamCreated: true }), ['createWorktree', 'teamCreate']);
 });
 
 const row = (h, name) => h.templates.list().find((t) => t.name === name);
@@ -226,6 +237,7 @@ test('team:create at capacity says that the team was created, and following its 
   assert.deepStrictEqual(res, {
     ok: false,
     error: 'Team "desk" was created, but its lead seat "boss" was not: at capacity. In 30s, open New Session, pick template "prog", then set the same folder, name it "boss" and leave Join team unticked; it becomes the lead.',
+    teamCreated: true,
   });
   assert.strictEqual(h.persistence.get('boss'), null);
   h.m.sessions.delete('one');
