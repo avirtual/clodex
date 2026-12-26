@@ -5956,8 +5956,7 @@ window.api.onSessionFinished((name, id) => {
   webNotifier.raise(finishedNotice(name, id), openRequestsFromNotice);
 });
 
-window.api.onIpcMessage((msg) => {
-  if (!window.__CLODEX_WEB__) return;
+if (window.__CLODEX_WEB__) window.api.onIpcMessage((msg) => {
   const rowNames = Array.from(sessionList.querySelectorAll('[data-name]'), (el) => el.dataset.name);
   const notice = recordNotice(msg, { rowNames, focused: document.hasFocus() });
   if (notice) webNotifier.raise(notice, openRequestsFromNotice);
