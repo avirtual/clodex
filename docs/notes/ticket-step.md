@@ -44,3 +44,8 @@ An escalation of an open ticket (`spec-undelivered`, `redirect-undelivered`) end
 a board event, not with seat activity: `_escalateTicket` itself stamps
 `lastActivityAt` just after the event. A seat that starts late keeps reading stopped
 until its `done` or a lead verb, as in `openEscalation`.
+
+## ticketStep
+
+A merge that lands after its ticket was rejected still stamps `mergedAt`, which can be
+later than the next `closedAt`; `loopStep` is what says that a new round is running.

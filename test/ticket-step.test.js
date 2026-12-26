@@ -75,6 +75,8 @@ const TABLE = [
   ['merged and not closed out', done({ mergedAt: ago(3), events: [{ kind: 'done', at: ago(60) }, { kind: 'merged', at: ago(3) }] }), null, FREE, 'stopped', 'stopped: merged, close-out needs the lead (3m)', ago(3)],
   ['its close-out threw', done({ mergedAt: ago(3), events: [{ kind: 'merged', at: ago(3) }, escalated('accept: close-out', 2)] }), null, FREE, 'stopped', 'stopped: needs the lead (accept: close-out) (2m)', ago(2)],
   ['done again after an earlier merge', done({ closedAt: ago(2), mergedAt: ago(30) }), null, FREE, 'done', 'done', null],
+  ['checked again after the merge its reject overtook', suite({ mergedAt: ago(3) }), null, FREE, 'checking', 'checking: suite running (11m)', ago(11)],
+  ['reviewed again after the merge its reject overtook', done({ loopStep: 'review', reviewRound: 1, mergedAt: ago(2) }), null, FREE, 'review', 'in review, round 2 (3m)', ago(3)],
   ['a rework that was not sent', done({ verdict: 'REWORK', reviewedAt: ago(4), events: [{ kind: 'verdict', at: ago(4) }, escalated('rework not sent', 4)] }), null, FREE, 'stopped', 'stopped: needs the lead (rework not sent) (4m)', ago(4)],
   ['a REWORK about to be sent', done({ verdict: 'REWORK', reviewedAt: ago(4), events: [{ kind: 'verdict', at: ago(4) }] }), null, FREE, 'done', 'done', null],
 ];

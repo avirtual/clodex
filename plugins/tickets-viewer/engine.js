@@ -1292,7 +1292,7 @@ function ticketStep(t, hold, lock, now) {
   if (merge) return merge;
   const stop = stoppedAt(t);
   if (stop) return stopped(stop);
-  if (Number.isFinite(t.mergedAt) && t.mergedAt > (Number(t.closedAt) || 0)) return step('stopped', 'stopped: merged, close-out needs the lead', t.mergedAt);
+  if (!t.loopStep && Number.isFinite(t.mergedAt) && t.mergedAt > (Number(t.closedAt) || 0)) return step('stopped', 'stopped: merged, close-out needs the lead', t.mergedAt);
   const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
   if (t.loopStep === 'verify' || t.loopStep === 'review') {
     if (vp && vp.phase === 'suite') return suiteStep(t, vp, lock, step);
