@@ -215,6 +215,11 @@ const CENSUS = [
     why: 'killGroup is reached only through `groups`, which receives a spawned child\'s positive pid and is the gate for the exit-time kill of that child\'s group',
   },
   {
+    file: 'scripts/web-smoke.js', pid: 'pid', sig: '0', count: 1,
+    guard: 'if (!(pid > 0)) return false;',
+    why: 'a liveness probe of the shell of the session the script made; the pid is read from a file that shell wrote',
+  },
+  {
     file: 'session-manager.js', pid: 'pid', sig: 'sig', count: 2,
     guard: 'if (!(pid > 0)) {',
     why: "defaultKillPid, called only from sigkillPid after its refusal (12ec89d); and killExecGroup's ESRCH fallback to the leader, behind its own `pid > 1` refusal",

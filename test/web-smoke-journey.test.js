@@ -9,7 +9,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const { JOURNEY, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF } = require('../scripts/web-smoke.js');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-smoke.js'), 'utf8');
-const sh = (cwd, args, opts = {}) => execFileSync('/bin/sh', args, { cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd }, encoding: 'utf8', ...opts });
+const sh = (cwd, args, opts = {}) => execFileSync('/bin/sh', args, { cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL', ...opts });
 
 test('the journey has the steps written here, in this order', () => {
   assert.deepStrictEqual(JOURNEY.map((s) => s.name), [

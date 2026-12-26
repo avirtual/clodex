@@ -208,6 +208,7 @@ async function until(boundMs, probe) {
 }
 
 function processLives(pid) {
+  if (!(pid > 0)) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
 }
 
