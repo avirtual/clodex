@@ -850,7 +850,7 @@ function createSuiteClient({
       ? [...ctx.attempts.map((a) => ({ ...a })), { runner: ctx.where, jobId: ctx.jobId, outcome: out.lost ? 'lost' : outcome }] : null;
     if (attempts) record.attempts = attempts;
     appendLedger(record);
-    return { res, unknown, record, ...(out.refused && unknown ? { refused: true } : {}), ...(unknown && ctx.unanswered.size ? { submitMayHaveLanded: true } : {}),...(attempts ? { attempts, rerouted: { from: attempts[0].runner, to: ctx.where } } : {}) };
+    return { res, unknown, record, ...(out.refused && unknown ? { refused: true } : {}), ...(unknown && ctx.unanswered.size ? { submitMayHaveLanded: true } : {}), ...(attempts ? { attempts, rerouted: { from: attempts[0].runner, to: ctx.where } } : {}) };
   }
 
   const shadows = new Map();
