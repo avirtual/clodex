@@ -81,7 +81,7 @@ test('Edit carries the commands script can perform, Paste is absent, and View �
   for (const row of edit) if (row.run) row.run();
   assert.deepEqual(rec.edits, ['undo', 'redo', 'cut', 'copy', 'selectAll']);
   assert.equal(rec.finds, 1);
-  assert.match(edit.find((r) => r.label === 'Find in Terminal').accel, /^(⌥|Alt\+)F$/);
+  assert.match(edit.find((r) => r.label === 'Find in Terminal').accel, /^(⌥|Alt\+)⇧F$/);
   (await rowsOf('View')).find((r) => r.label === 'Reload').run();
   assert.equal(rec.reloads, 1);
 });

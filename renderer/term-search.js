@@ -4,7 +4,7 @@
 // FACTORY (R2): search operates on the active terminal, so `sessions` (the live
 // Map) and getActiveSession (activeSession is a reassignable let) come in as
 // factory params — the only cross-island reach-ins. Returns the handles
-// renderer.js still calls: openSearch (Cmd+F), closeSearch + isSearchOpen (the
+// renderer.js still calls: openSearch, closeSearch + isSearchOpen (the
 // switch-session teardown), and setSearchInfo (createSession's SearchAddon
 // onDidChangeResults callback writes the match counter through it).
 //

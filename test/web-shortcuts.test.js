@@ -54,12 +54,23 @@ test('a Mac Option+digit that types ASCII punctuation passes through to the term
   assert.deepEqual(altChordAction(ev('Digit5', { key: '∞' }), 'MacIntel'), { type: 'switch', index: 4 });
 });
 
+test('with no platform argument the page\'s navigator.platform decides', () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { platform: 'MacIntel' }, configurable: true });
+  try {
+    assert.equal(altChordAction(ev('Digit5', { key: '[' })), null);
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'navigator', old);
+    else delete globalThis.navigator;
+  }
+});
+
 test('off a Mac, Alt+digit switches whatever e.key says', () => {
   assert.deepEqual(altChordAction(ev('Digit5', { key: '5' }), 'Win32'), { type: 'switch', index: 4 });
   assert.deepEqual(altChordAction(ev('Digit1', { key: '&' }), 'Win32'), { type: 'switch', index: 0 });
 });
 
-test('Alt+F finds; Alt+Shift+F is unbound', () => {
-  assert.deepEqual(altChordAction(ev('KeyF')), { type: 'find' });
-  assert.equal(altChordAction(ev('KeyF', { shift: true })), null);
+test('Alt+Shift+F finds; Alt+F is left to the shell', () => {
+  assert.equal(altChordAction(ev('KeyF')), null);
+  assert.deepEqual(altChordAction(ev('KeyF', { shift: true })), { type: 'find' });
 });
