@@ -14,6 +14,7 @@ It needs clodent 0.11.3 or newer and the API account's key. Options:
 | `--account-dir <dir>` | `~/.clodex/accounts/api` | where `settings.json` holds `env.ANTHROPIC_API_KEY` |
 | `--home <dir>` | `~/.clodex/assistant` | where the log, ledger and topic files live |
 | `--records <dir>` | `~/.clodex/memory` | the record store, `<scope>/records/<id>.md` |
+| `--backend <plan\|api>` | `api` | the account the model requests run on; `plan` needs `--tools <team>` and `--home` |
 | `--no-router` | off | ask no router: a message goes to the member that last answered within 10 minutes when it names no project, else to `front` |
 
 ## Asking

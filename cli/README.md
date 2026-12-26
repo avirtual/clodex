@@ -418,11 +418,13 @@ same channel the GUI's xterm and `exec` use) — arrow keys, ESC sequences, and
 any ASCII control input work; raw non-UTF-8 byte streams are not guaranteed to
 round-trip losslessly.
 
-**`web` — the node's GUI in your browser.** Every deployed node runs the web
-frontend on a loopback-only port (the installer enables it on wire-port+1 and
-`deploy` saves it as the ctx's `webPort`). `web` opens a foreground tunnel to it
-over the SAME transport the context already carries — no new credentials, no
-published ports on the box — prints the URL, and pops your browser:
+**`web` — the node's GUI in your browser.** Every deployed node except a
+`--docker` one runs the web frontend on a loopback-only port (wire-port+1 on ssh
+and SSM, 8080 by default on helm and Fargate; `deploy` saves it as the ctx's
+`webPort`). `web` opens a foreground tunnel to that port over the SAME transport
+the context already carries — no new credentials, no published ports on the box —
+prints the URL, and pops your browser. A `--docker` node publishes the wire port
+alone, so `web` does not reach it:
 
 | Verb | Mechanism | Notes |
 |---|---|---|

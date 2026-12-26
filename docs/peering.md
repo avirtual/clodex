@@ -333,6 +333,9 @@ but **peer-visible** (attach/control/create work; DM and query don't).
   handler. The shipped one for game assistants is `clodex-assistant`; an
   assistant template with `sleep.maxAwake` first makes room like a wake does,
   else answers `503 {ok:false, code:503, error:'at capacity', retryAfterMs:30000}`.
+- A program that creates or drives a seat this way holds the node's token, when
+  one is set, and that token opens every seat on this node. An operator client token is refused
+  on every route outside `/api/op/v1`.
 - `CLODEX_REMOTE_CREATE=template` on the host refuses every create that names no
   template: `403 {ok:false, code:403, error:'create: this host accepts template creates only'}`.
   It also accepts only templates of `class: 'assistant'`, else
@@ -665,8 +668,8 @@ for box jobs; a tag or any other string invalidates the record, and null or
 absent is stored as no key. Preferences ▸ Test boxes ▸ Test runner edits it through the
 `suiteRunner:get` / `suiteRunner:set` IPC, registered under the
 `enableTestBoxes` seam on both hosts, so the browser view of a headless node
-(operator token) can make it a runner; `settings:set` drops the key, and no intent, clodexctl
-command or remote route writes it. Each env var, when set, wins over its field:
+(operator token) can make it a runner; `settings:set` drops the key, and no intent writes it;
+clodexctl and the remote routes change only its slots, exclusive rule and box options (below). Each env var, when set, wins over its field:
 `CLODEX_SUITE_RUNNER=1` forces on (any other value forces nothing),
 `CLODEX_SUITE_ISOLATION` forces isolation, `CLODEX_SUITE_WORK` forces the work
 root, `CLODEX_SUITE_BOX_IMAGE` forces the box image (a value that is not an
@@ -749,7 +752,7 @@ through the same quit guard as Quit; a cancelled quit leaves the app running wit
 session-name grammar and unique, `path` absolute, `version` matching
 `^[A-Za-z0-9._-]{1,64}$`. An invalid list drops only `shares`;
 `suiteRunner:set` refuses a record whose list would be dropped. Edited in
-Preferences ▸ Test runner ▸ Shared folders, through the same IPC. `info`
+Preferences ▸ Test boxes ▸ Test runner ▸ Shared folders, through the same IPC. `info`
 answers `shares: [{ name, version }]`, never a path. A box job's submit may
 carry `shares: [{ share, version }]` (400 `bad shares` when malformed); at job
 start, after setup and before the test command, `shareMounts` in suite-runner.js
@@ -927,9 +930,9 @@ advertise it stops at 36 minutes, and a home sends such a runner no longer job);
 lane job may ask up to the runner's lane ceiling and runs for exactly what it
 asked (no clamp), and asking more is 400 `bad timeoutMs`. The ceiling is the
 owner's `suiteRunner.laneMaxMinutes` (whole minutes 0 to 240, default 90, stored
-only when not 90; Preferences ▸ Test runner ▸ Long lane limit;
+only when not 90; Preferences ▸ Test boxes ▸ Test runner ▸ Long lane limit;
 `CLODEX_SUITE_LANE_MAX_MINUTES` wins over it, a value that is not a whole number
-0 to 240 forcing 0). Like the other runner fields it is written only by
+0 to 240 forcing 0). It is written only by
 `suiteRunner:set`: no intent, clodexctl verb or remote route sets it, and the
 slots, exclusive and box-options setters keep it. With the ceiling at 0 a lane
 job is 400 `lanes off`. The runner advertises the ceiling as
@@ -1055,7 +1058,7 @@ with `box: true` and no definition, or a lead on an older version, sends no
 
 **Building a missing image.** The `suiteRunner` record takes an optional
 `buildBoxes` (boolean, absent = false; any other value drops only that key),
-set by Preferences ▸ Test runner ▸ "Build box images that teams ask for" and
+set by Preferences ▸ Test boxes ▸ Test runner ▸ "Build box images that teams ask for" and
 written only through `suiteRunner:set`. Off, everything above holds byte for
 byte. On, a named box job that carries `box.definition` is handled so:
 

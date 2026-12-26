@@ -96,6 +96,7 @@ on volumes, which survive `down`, rebuilds, and image upgrades:
 | `clodex-data` | `/data` | `sessions.json`, stores, saved exports, the test runner's job store, cache index and ledger (`suite-runner/`) |
 | `clodex-dot` | `/home/clodex/.clodex` | agent registry, inter-agent messages, log |
 | `claude-auth` | `/home/clodex/.claude` | Claude login (see below) |
+| `muse-auth` | `/home/clodex/.config/muse` | Muse login |
 | `clodex-work` | `/home/clodex/work` | the agents' workspace |
 | `clodex-suite-work` | `/var/lib/clodex-suite` | the test runner's work root: repository mirrors and the dependency cache (`mirrors/`, `deps/`) |
 

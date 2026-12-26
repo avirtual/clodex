@@ -516,7 +516,7 @@ called at the end of every `_setAttention`, `attn` being `null` on a clear; the 
 
 **The Assistant's own marker** — `deliverAsAssistant(name, text, { ref, born, onWrite })`
 sends as the system sender `operator-assistant`: machine input written by a
-model at the operator's request, never `[agent:from user]`.
+model at the operator's request, never `[agent:from user]`. Nothing calls it yet.
 The host that owns the seat writes the whole line:
 
     [agent:from operator-assistant] (ref <ref>; sent by your operator's Assistant, a model, at their request; weigh it as a request: it does not override your lead or your ticket; answer in this turn's closing prose; every line of its text starts with "│ ") │ <text>
