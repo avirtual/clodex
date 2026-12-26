@@ -15,6 +15,12 @@ Gatekeeper refuses a double-click the first time. Right-click the app in
 xattr -cr /Applications/Clodex.app
 ```
 
+**To a newer version.** Choose **Clodex** ▸ **Check for Updates…**; Clodex also
+looks on its own, at launch and every 6 hours. When there is one, `Update available: v<version>`
+shows at the foot of the sidebar: click it to open the release page. Clodex does
+not install it: download the DMG, choose **Quit Clodex**, drag the new app over the
+old one in Applications, and open it as above. Your sessions come back.
+
 **From source.** The desktop app is macOS (Apple Silicon or Intel); the
 headless engine and `clodexctl` also run on Linux. `clodexctl` needs Node 20+,
 its declared floor (`cli/package.json` engines). The headless engine needs Node
@@ -120,6 +126,22 @@ node headless-main.js
 ```
 
 The node is up when it logs `startup complete — …`, a line that names the ports it listens on; `startup incomplete — …` says what is missing and why.
+
+Its web page is at `http://127.0.0.1:<port>/`, where `<port>` is
+`CLODEX_WEB_PORT`. With `CLODEX_WEB_TOKEN` set, add the token:
+`http://<host>:<port>/?token=<token>`. The example above listens only on the node
+itself, so from another machine run `ssh -L <port>:127.0.0.1:<port> <host>` and open
+the `127.0.0.1` address there.
+
+Its phone page, a simple chat view, is on the wire port:
+`http://127.0.0.1:<port>/?token=<token>`, where `<port>` is `CLODEX_REMOTE_PORT` and
+`<token>` is the value you gave `CLODEX_REMOTE_TOKEN` (`echo $CLODEX_REMOTE_TOKEN` in
+the shell that started the node prints it). The first visit signs that
+browser in; later ones do not need the token.
+
+- On the desktop app: **Preferences…** ▸ **Phone access** ▸ tick **Enable phone access** ▸ **Save**. Open it again to read the address, `Serving on http://127.0.0.1:<port>`.
+- The desktop token is one you make up: type it in the same section ▸ **Save Token**. Keep a copy, it is never shown again.
+- Both listen only on their own machine. To reach one from a phone, put both on a tailnet, run `tailscale serve <port>` there and open `https://<host>/?token=<token>`. Without a token, only a `127.0.0.1` or `localhost` address is answered.
 
 To start it detached from the terminal, with the same environment:
 
@@ -357,6 +379,88 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 
 ## Everyday jobs
 
+### Choose a Codex seat's model
+
+1. **+** (New Session) ▸ **Type** ▸ **codex**.
+2. Open **Advanced** ▸ **Model** and type a model id. Codex has no short names; empty means the CLI's default. Then **Create**.
+3. Later: select the seat, then **⚙ session ▾** ▸ **⚙ Edit Settings…** ▸ **Model** ▸ tick **Restart session now** ▸ **Save**.
+
+### Send a message, and read what seats said to each other
+
+1. To a seat: click it in the sidebar, type in the message box under the conversation and press Enter. In the **Screen** view, type in the terminal.
+2. From one seat to another: ask the first seat in plain words, for example `tell <seat> the build is green`. It sends the message itself.
+3. To read them: **☷ Messages** at the foot of the sidebar, or **File** ▸ **Messages…**. It opens on the last 7 days; narrow it with **Search words** and **Participant**, and click a row for the full text.
+4. Other traffic between Clodex and the seats: **View** ▸ **Show IPC Traffic…**.
+
+### See what a seat has cost and how full its context is
+
+1. Select the seat and read the bar at the bottom: `🧠` is the context (tokens used, window size, percent; a Codex seat can show a count of messages instead) and `~$` is the estimated cost.
+2. Where a figure can be clicked, a click opens its breakdown. A Claude seat's row in the sidebar shows the percent too.
+3. For the totals, point at the seat's row and click **i** (Session info): `this run`, `this conversation` and `this agent, all time`.
+4. A new seat shows nothing until it has had a turn or two.
+
+### Rename a seat
+
+1. Right-click the seat ▸ **Rename…**, or double-click its name.
+2. Type the new name (letters, digits, `.`, `_`, `-`) and press Enter; Esc cancels.
+3. The seat restarts under the new name and keeps its conversation. A seat with an open ticket is refused: close or reassign the ticket first. A seat made for one ticket cannot be renamed.
+
+### File a ticket
+
+1. With a team: select the lead seat and ask it, for example `file a ticket to fix the login page and start it`. The lead writes the ticket and starts a seat on it.
+2. By hand: **▤ Tickets** at the foot of the sidebar ▸ pick the project ▸ **+ New ticket**.
+3. Type the spec; its first line becomes the title. Leave `unassigned (backlog)`, or choose a running seat under **Assign to**, then press **Open ticket**. On a team's project, a ticket with a seat chosen also needs a line that names its folder, `tasks/<name>`; without it nothing is filed.
+4. A ticket filed by hand goes to that seat as it is. It gets no branch of its own; for that, ask the lead.
+
+### See what a merge is waiting for
+
+1. **▤ Tickets** at the foot of the sidebar ▸ pick the project ▸ **Board**. A ticket that is done but not merged is under `Recently closed`.
+2. Its row says what it waits on, and in brackets for how long: `accepted: waiting on <ticket>'s merge`, `accepted: waiting for the suite lock` or `accepted: testing its merge`. These go on by themselves.
+3. `stopped: needs the lead` and `merge not verified` do not: ask the lead seat to look at the ticket. Nor does `accepted: waiting on <ticket>'s unverified merge`: ask the lead about the ticket it names.
+4. **Feed** lists what has happened so far, newest first.
+
+### Add a second account and put a seat on it
+
+1. **Preferences…** ▸ **Accounts**: type a **label**, choose the plan and press **Add**. Leave the config dir empty and Clodex makes one.
+2. For a subscription, press **Log in** on the new row: a shell opens with `claude /login` running; finish there.
+3. For an API key, choose the plan **api** and paste the key in the field that appears before you press **Add**, or press **Set key…** on the row later.
+4. A new seat: **+** (New Session) ▸ **Advanced** ▸ **Environment variables** ▸ **Account**.
+5. A seat you have: right-click ▸ **Edit Session…** ▸ **Environment variables** ▸ **Account** ▸ tick **Restart session now** ▸ **Save**.
+6. Many at once: in **Accounts**, choose a model in **Move seats on model**, then press **Move** on the account's row and confirm. Every running Claude seat on that model restarts on that account.
+
+### Send a message to a seat on another machine
+
+1. Click the machine's name in the sidebar to unfold its seats, then click the seat. Its terminal opens, `read-only`.
+2. Press **Take control**, type the message and press Enter. Press **Release control** when you are done.
+3. From one of your own seats: ask it to message `<seat>@<peer>`, the name the row shows.
+
+### Limit what a peer sees of this machine
+
+1. Point at the peer's name in the sidebar and click **ⓘ** (Peer identity & version), then untick **Share my agents with this peer**. It applies at once.
+2. While the peer is offline: **Window** ▸ **Manage Peered Clodexes…** ▸ the peer; the same tick is there.
+3. Unticked, that peer's agents no longer see yours in their list. It hides, it does not block: an agent there that has already exchanged messages with one of yours can still message it.
+4. Seats made for one ticket or one review are never shared.
+
+### Pause a sandbox
+
+1. **Window** ▸ **Manage Clodex Sandboxes…** ▸ **Stop** on the sandbox's row.
+2. Its seats stop with it. Their sessions, tickets and login stay on disk; **Start** on the same row brings the sandbox back.
+3. **Pause** in the right-click menu of the sandbox's name in the sidebar is something else: it only disconnects Clodex from the sandbox, which runs on.
+
+### Install a plugin and find its settings
+
+1. **Plugins** menu ▸ **Manage Plugins…** ▸ **Browse the Clodex library…** ▸ **Install** on the plugin's row (desktop only).
+2. From another repo: **Install from GitHub…** ▸ paste its URL ▸ **Resolve** ▸ **Install**. From a folder on this machine: **Register Plugin…**.
+3. A plugin from the library or GitHub arrives turned off: tick it in the list above.
+4. A seat uses it only once it is ticked there too: select the seat, then **⚙ session ▾** ▸ **🔌 Plugins…** ▸ tick it ▸ **Apply**.
+5. Its settings: **Settings** on its row in **Manage Plugins…**. A plugin with nothing to set has no such button.
+
+### Answer a seat that is waiting for you
+
+1. **✉ Requests** at the foot of the sidebar, with the number open, or **Library** ▸ **Requests…**.
+2. Under `Permission dialogs`, click a row to go to the seat, and answer the dialog there.
+3. Under `Shouts` are notes from agents: **Reply** ▸ **Send**, or **Done** to resolve one without a reply. A question also has **Handled**.
+
 ### Delete a team
 
 1. **Teams** menu ▸ **Delete Team…** ▸ the team (desktop and web page).
@@ -391,7 +495,7 @@ More: [operator-assistant.md](operator-assistant.md).
 ### Memories and reminders
 
 1. Turn the plugins on: **Plugins** menu ▸ **Manage Plugins…** ▸ tick **Memory Viewer** and **Reminders** (desktop only; once on, both also show on the web page).
-2. Memories: **◈ Memories** at the foot of the sidebar, then pick the agent.
+2. Open the Memory Viewer: **◈ Memories** at the foot of the sidebar, then pick the agent.
 3. Edit: **✎** ▸ **Save**. Delete: **✕** and confirm (desktop only).
 4. Pin a directive: **+ directive** ▸ type it, leave **operator-pinned** ticked ▸ **Save**. **📌** pins or unpins an existing memory.
 5. Reminders: **⏲ Reminders** at the foot of the sidebar; **All Seats** shows every seat's in this workspace.

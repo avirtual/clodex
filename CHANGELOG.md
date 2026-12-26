@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- User guide: the how-to page now says how to choose a Codex seat's model, send a message and read what seats said to each other, see a seat's cost and context, rename a seat, file a ticket, see what a merge is waiting for, add a second account, message a seat on another machine, limit what a peer sees, open a hand-started node's web page, open the phone page, pause a sandbox, install a plugin and find its settings, find the Requests inbox, and update the desktop app.
+
 ## 5.297.0 — 2026-12-26
 
 - `[agent:exec stop] {"seq":N}` ends one of a seat's own running exec runs (the number is in the start acknowledgement and in `[agent:exec status]`). It needs no grant. A test run sent to a runner is cancelled there, so the slot is free again. A stopped run is not undone. An exec definition named `stop` can no longer be reached.
