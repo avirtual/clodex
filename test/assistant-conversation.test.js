@@ -274,9 +274,9 @@ function dryActs(mode = 'dry') {
   return { acts, appended, delivered };
 }
 
-const ASK = 'ask the lead of t5 for a status update';
+const ASK = 'ask the lead of t5 for its status';
 
-test('front hands "ask the lead of t5 for a status update" to a: one project job on his literal words, one dry request_status, one answer, current a', async () => {
+test('front hands "ask the lead of t5 for its status" to a: one project job on his literal words, one dry request_status, one answer, current a', async () => {
   const { acts, appended, delivered } = dryActs();
   const { conv, entries, plan, turns, tools } = setup({ acts });
   let handed = null;
