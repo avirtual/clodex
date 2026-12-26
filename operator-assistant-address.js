@@ -389,6 +389,12 @@ function mayBind(sentence) {
   return typeof sentence === 'string' && readSend(sentence, NO_ROSTER).asked;
 }
 
+function asksForSend(sentence) {
+  if (typeof sentence !== 'string') return false;
+  const read = readSend(sentence, NO_ROSTER);
+  return !!read.send && read.why !== 'retracted' && read.why !== 'negated';
+}
+
 function contextOf(roster) {
   const r = roster && typeof roster === 'object' ? roster : {};
   if (![r.rows, r.nodes, r.unread].every(Array.isArray)) return null;
@@ -533,4 +539,4 @@ function recheckSeat(to, roster) {
   return Object.freeze({ ok: true, to });
 }
 
-module.exports = { bindSeat, recheckSeat, mayBind, WHY };
+module.exports = { bindSeat, recheckSeat, mayBind, asksForSend, WHY };

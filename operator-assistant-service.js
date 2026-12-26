@@ -936,13 +936,8 @@ function createService({
   };
   const secretIn = (v) => redact(v) !== v;
   const refuse = (code, detail) => ({ ok: false, code, detail });
-  const unlabelled = (e) => {
-    if (e.kind !== 'act' || typeof e.asked !== 'boolean') return e;
-    const { asked: _asked, ...shown } = e;
-    return shown;
-  };
   const push = (entry) => {
-    try { broadcast(redact(unlabelled(entry))); } catch (e) { if (log) log.warn('assistant-service', `broadcast failed: ${(e && e.message) || e}`); }
+    try { broadcast(redact(entry)); } catch (e) { if (log) log.warn('assistant-service', `broadcast failed: ${(e && e.message) || e}`); }
     phoneSaw(entry);
   };
   const phoneFile = path.join(home, PHONE_FILE);
@@ -1679,7 +1674,7 @@ function createService({
 
   function withAsked(rows, all) {
     const said = new Map(all.filter((e) => e.kind === 'operator' && typeof e.text === 'string').map((e) => [e.id, e.text]));
-    return rows.map((e) => (e.kind === 'act' && said.has(e.trigger) ? { ...e, asked: said.get(e.trigger) } : unlabelled(e)));
+    return rows.map((e) => (e.kind === 'act' && said.has(e.trigger) ? { ...e, asked: said.get(e.trigger) } : e));
   }
 
   function logView({ before = null, limit = LOG_LIMIT } = {}) {

@@ -374,7 +374,7 @@ test('the list of held teams in a refusal stops at eight and counts the rest', a
 });
 
 test('a peer gets the operator\'s own words below the message; one its 16 KB limit would refuse goes out with the line that says they are too long', async () => {
-  const head = 'The operator\'s own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant\'s wording):';
+  const head = 'The operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):';
   const long = '(The operator\'s own message to the Assistant is too long to copy here.)';
   const said = 'sort the kites by wind\nbecause gusts matter';
   const quoted = '> sort the kites by wind\n> because gusts matter';
@@ -408,14 +408,14 @@ test('a peer gets the operator\'s own words below the message; one its 16 KB lim
 });
 
 test('a peer gets the withheld line in place of his words, the heading that says he asked, and nothing at all for another own_words value', async () => {
-  const held = '(The operator\'s own message to the Assistant is not copied here: the Assistant reports that the operator asked to keep part of it back.)';
+  const held = '(The operator\'s own message to the Assistant is not copied here: the Assistant left it out.)';
   const said = 'tell the lead to sort the kites by wind; the gusts stay with you';
   const send = (r, args) => r.acts.run(msg({ job: job({ sentence: said }), args: { peer: 'murmur', team: 'a', text: 'hi', ...args } }));
   for (const [text, sent] of [['hi', `hi\n\n${held}`], ['x'.repeat(16384 - 2 - held.length), `${'x'.repeat(16384 - 2 - held.length)}\n\n${held}`], ['x'.repeat(16384 - 1 - held.length), 'x'.repeat(16384 - 1 - held.length)]]) {
     const r = rig();
     assert.strictEqual((await send(r, { text, own_words: 'withhold' })).status, 'delivered');
     assert.deepStrictEqual(r.acted.map(([, a]) => a.text), [sent]);
-    assert.deepStrictEqual([r.journal[0][1].source, r.journal[0][1].asked], ['withheld', true]);
+    assert.deepStrictEqual([r.journal[0][1].source, r.journal[0][1].sendAsked], ['withheld', true]);
     assert.ok(!JSON.stringify([r.acted, r.journal]).includes('gusts'));
   }
   const asked = rig();

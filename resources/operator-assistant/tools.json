@@ -195,7 +195,7 @@
         "team": { "type": "string", "description": "Team name; may be omitted when only one of your teams fits." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "text": { "type": "string", "description": "The message, sent verbatim. Clodex adds the operator's own words below it; do not paste them." },
-        "own_words": { "type": "string", "enum": ["withhold"], "description": "Set to withhold when the operator asked to keep part of what they said back: Clodex then leaves their words out and says so in one line. Omit it otherwise." }
+        "own_words": { "type": "string", "enum": ["withhold"], "description": "Set to withhold in two cases: the operator asked to keep part of what they said back; or your message is only a question you need answered about a thought they have not decided, and then the question does not mention the thought. Clodex then leaves their words out and says so in one line. Omit it otherwise." }
       },
       "required": ["text"],
       "additionalProperties": false
@@ -240,7 +240,7 @@
   },
   {
     "name": "hand_over",
-    "description": "Hand the operator's message, unchanged, to one project's own thread, which answers it with its own tools and acts; that project becomes the current topic. Use it when he asks for something to be done on a project, or states a wish, a correction or a decision about that project. Ends your turn: after it, write nothing more. Once per message. Front only.",
+    "description": "Hand the operator's message, unchanged, to one project's own thread, which answers it with its own tools and acts; that project becomes the current topic. Use it when he asks for something to be done on a project, or states a wish, a correction or a decision about that project, or takes one back. Ends your turn: after it, write nothing more. Once per message. Front only.",
     "inputSchema": {
       "type": "object",
       "properties": {

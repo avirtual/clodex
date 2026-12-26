@@ -14,10 +14,6 @@ The mandate is set on a prototype view of the conversation's job, not on the job
 
 Only an `operator` job of a member that covers at least one live local team gets `request_status` and `message_lead`; a `challenge` gets the reads, `front` gets the reads over `'*'`, and a scope with no local team gets an empty verb list, so every call is `not in mandate`.
 
-## unlabelled
-
-An act's log line holds `asked` as a boolean; a row of the views holds `asked` as the operator's text (`withAsked`), and the console draws it as such. The boolean is taken off before a row leaves the service.
-
 ## secretIn
 
 `secretIn` is true when `redact` changes the value. `redact` re-reads the key file on every use (`loadSecret`: one small file read, so a key replaced while the app runs is matched from the next call) and keeps every key seen since the service started, so text produced under the old key stays masked and the acts gate and the entry redaction match on the same set.

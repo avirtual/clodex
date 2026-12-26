@@ -5,7 +5,7 @@ const fs = require('fs');
 const { appendDurable, readDurable, createOplog } = require('./operator-assistant-oplog');
 const { ticketTitle } = require('./tickets-store');
 const { fence, SEAT_VERB: SEAT } = require('./operator-assistant-replies');
-const { mayBind } = require('./operator-assistant-address');
+const { asksForSend } = require('./operator-assistant-address');
 const { defuseSenderLines } = require('./review-gate');
 const { TEXT_MAX: PEER_TEXT_MAX } = require('./operator-ops');
 
@@ -65,8 +65,8 @@ const SECRET_REASON ='the message contains a credential; not sent';
 const OWN_WORDS_MAX = 4000;
 const WITHHOLD = 'withhold';
 const OWN_WORDS_ASKED = 'The operator\'s own words to the Assistant, copied by Clodex. They ask for a message to be sent (the text above is the Assistant\'s wording):';
-const OWN_WORDS_UNASKED = 'The operator\'s own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant\'s wording):';
-const OWN_WORDS_WITHHELD = '(The operator\'s own message to the Assistant is not copied here: the Assistant reports that the operator asked to keep part of it back.)';
+const OWN_WORDS_HEAD = 'The operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):';
+const OWN_WORDS_WITHHELD = '(The operator\'s own message to the Assistant is not copied here: the Assistant left it out.)';
 const OWN_WORDS_LONG = '(The operator\'s own message to the Assistant is too long to copy here.)';
 const OWN_WORDS_SECRET = '(The operator\'s own message to the Assistant is not copied here: it reads as holding a secret.)';
 const HEAD_IN_TEXT = /^[^\p{L}\p{N}\n]*the operator['\u2019]s own words to the assistant,? copied by clodex/imu;
@@ -85,19 +85,19 @@ function textFault(text, args) {
 function withOwnWords(job, text, { secretIn = null, limit = Infinity, own = undefined } = {}) {
   const said = job && typeof job.sentence === 'string' ? job.sentence.trim() : '';
   if (!said) return { sent: text, source: 'none' };
-  const asked = mayBind(said);
+  const sendAsked = asksForSend(said);
   const fits = (s) => Buffer.byteLength(s) <= limit;
   if (own === WITHHOLD) {
     const held = `${text}\n\n${OWN_WORDS_WITHHELD}`;
-    return { sent: fits(held) ? held : text, source: 'withheld', asked };
+    return { sent: fits(held) ? held : text, source: 'withheld', sendAsked };
   }
   const secret = !!secretIn && secretIn(said);
   const copied = !secret && Buffer.byteLength(said) <= OWN_WORDS_MAX;
-  const head = asked ? OWN_WORDS_ASKED : OWN_WORDS_UNASKED;
+  const head = sendAsked ? OWN_WORDS_ASKED : OWN_WORDS_HEAD;
   const full = `${text}\n\n${secret ? OWN_WORDS_SECRET : copied ? `${head}\n${quoteOwnWords(said)}` : OWN_WORDS_LONG}`;
-  if (fits(full)) return { sent: full, source: secret ? 'secret' : copied ? 'copied' : 'long', asked };
+  if (fits(full)) return { sent: full, source: secret ? 'secret' : copied ? 'copied' : 'long', sendAsked };
   const short = `${text}\n\n${OWN_WORDS_LONG}`;
-  return { sent: fits(short) ? short : text, source: 'long', asked };
+  return { sent: fits(short) ? short : text, source: 'long', sendAsked };
 }
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
@@ -284,7 +284,7 @@ function createActs({
     const e = { kind: 'act', state, op: r.op, verb, job: job.id == null ? null : job.id, mandate, trigger: job.trigger == null ? null : job.trigger, to: r.to, payload: r.payload, disposition };
     if (r.subject) e.subject = r.subject;
     if (r.source) e.source = r.source;
-    if (r.asked !== undefined) e.asked = r.asked;
+    if (r.sendAsked !== undefined) e.sendAsked = r.sendAsked;
     if (ref) e.ref = ref;
     return e;
   }

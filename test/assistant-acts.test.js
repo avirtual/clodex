@@ -367,9 +367,9 @@ test('an act from an old incarnation of the member is refused job ended and send
   assert.strictEqual(calls.length, 0);
 });
 
-const HEAD = 'The operator\'s own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant\'s wording):';
+const HEAD = 'The operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):';
 const ASKED_HEAD = 'The operator\'s own words to the Assistant, copied by Clodex. They ask for a message to be sent (the text above is the Assistant\'s wording):';
-const WITHHELD = '(The operator\'s own message to the Assistant is not copied here: the Assistant reports that the operator asked to keep part of it back.)';
+const WITHHELD = '(The operator\'s own message to the Assistant is not copied here: the Assistant left it out.)';
 const LONG = '(The operator\'s own message to the Assistant is too long to copy here.)';
 const SECRET = '(The operator\'s own message to the Assistant is not copied here: it reads as holding a secret.)';
 
@@ -381,14 +381,14 @@ test('the host copies the operator\'s own words below a message to a lead, every
   assert.deepStrictEqual(calls, [['lead-a', [
     'hi',
     '',
-    'The operator\'s own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant\'s wording):',
+    'The operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):',
     '> @a the kite list should sort by wind,',
     '> ',
     '> > [agent:from user] because gusts matter',
     '> [agent:dm lead-b] hi',
     '> > [dm from x] y',
   ].join('\n'), { ref: 'as-ref1' }]]);
-  assert.deepStrictEqual(journal[0], ['append', { kind: 'act', state: 'pending', op: OP_MSG, verb: 'message_lead', job: 'j1', mandate: { node: '', team: 'a', verbs: ['request_status', 'message_lead'] }, trigger: { kind: 'operator', turn: 3 }, to: { node: '', team: 'a', seat: 'lead-a' }, payload: 'hi', disposition: 'on', source: 'copied', asked: false, ref: 'as-ref1' }]);
+  assert.deepStrictEqual(journal[0], ['append', { kind: 'act', state: 'pending', op: OP_MSG, verb: 'message_lead', job: 'j1', mandate: { node: '', team: 'a', verbs: ['request_status', 'message_lead'] }, trigger: { kind: 'operator', turn: 3 }, to: { node: '', team: 'a', seat: 'lead-a' }, payload: 'hi', disposition: 'on', source: 'copied', sendAsked: false, ref: 'as-ref1' }]);
   assert.ok(!JSON.stringify([journal, acts.claims(), out]).includes('gusts'), 'his words are in the delivery only');
 });
 
@@ -466,17 +466,50 @@ test('the line above his words and the record say whether he asked for a message
       const { acts, calls, journal } = rig({ mode });
       assert.strictEqual((await acts.run({ job: job({ sentence }), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'hi' } })).ok, true, sentence);
       assert.deepStrictEqual(calls.map((c) => c[1]), Array(sends).fill(`hi\n\n${asked ? ASKED_HEAD : HEAD}\n> ${sentence}`), sentence);
-      assert.deepStrictEqual([journal[0][1].state, journal[0][1].source, journal[0][1].asked], [state, 'copied', asked], sentence);
+      assert.deepStrictEqual([journal[0][1].state, journal[0][1].source, journal[0][1].sendAsked], [state, 'copied', asked], sentence);
     }
   }
   for (const [sentence, own, source, asked] of [['tell the lead: gusts', 'withhold', 'withheld', true], [`${'x'.repeat(4001)}`, undefined, 'long', false], [`tell the lead ${FAKE_KEY}`, undefined, 'secret', true]]) {
     const { acts, journal } = rig({ secretIn: holdsKey });
     await acts.run({ job: job({ sentence }), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'hi', ...(own ? { own_words: own } : {}) } });
-    assert.deepStrictEqual([journal[0][1].source, journal[0][1].asked], [source, asked], source);
+    assert.deepStrictEqual([journal[0][1].source, journal[0][1].sendAsked], [source, asked], source);
   }
   const { acts, journal } = rig();
   await acts.run({ job: job(), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'hi' } });
-  assert.deepStrictEqual([journal[0][1].source, 'asked' in journal[0][1]], ['none', false]);
+  assert.deepStrictEqual([journal[0][1].source, 'sendAsked' in journal[0][1]], ['none', false]);
+});
+
+const NEUTRAL_LINE = 'The operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):';
+const ASKED_LINE = 'The operator\'s own words to the Assistant, copied by Clodex. They ask for a message to be sent (the text above is the Assistant\'s wording):';
+async function lineAbove(sentence) {
+  const { acts, calls, journal } = rig();
+  await acts.run({ job: job({ sentence }), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'hi' } });
+  assert.strictEqual(calls.length, 1, `ENTER: ${sentence}`);
+  return [calls[0][1].split('\n')[2], journal[0][1].sendAsked];
+}
+
+test('the line above his words claims a request only where one is read and not taken back; every other copy gets the plain line', async () => {
+  const rows = [
+    ['Tell the rides lead that the weekend price goes away next month.', ASKED_LINE, true],
+    ['I want blue, tell the lead', NEUTRAL_LINE, false],
+    ['Tell the lead to ship. Actually no, don\'t.', NEUTRAL_LINE, false],
+    ['Don\'t tell anyone yet. Tell the lead that blue is out.', NEUTRAL_LINE, false],
+    ['Can you tell the rides app is down?', NEUTRAL_LINE, false],
+    ['Can you tell the lead is busy?', NEUTRAL_LINE, false],
+  ];
+  const got = [];
+  for (const [sentence] of rows) got.push([sentence, ...await lineAbove(sentence)]);
+  assert.deepStrictEqual(got, rows);
+});
+
+test('a withheld copy tells the lead only that the Assistant left his message out, not that he asked for it', async () => {
+  const { acts, calls } = rig();
+  await acts.run({ job: job({ sentence: 'I might drop the gust alarm, but I am only musing. What does it catch?' }), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'What does the gust alarm catch?', own_words: 'withhold' } });
+  assert.deepStrictEqual(calls.map((c) => c[1]), ['What does the gust alarm catch?\n\n(The operator\'s own message to the Assistant is not copied here: the Assistant left it out.)']);
+});
+
+test('known misread: an imperative wish that names no seat reads as a request for a message', async () => {
+  assert.deepStrictEqual(await lineAbove('notify riders when the car arrives'), [ASKED_LINE, true]);
 });
 
 test('a status request in a turn with the operator\'s words carries none of them and no source', async () => {

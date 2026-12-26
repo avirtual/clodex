@@ -115,7 +115,7 @@ test('the row of a send names the seat, the team, the machine, the words and the
     const labels = [];
     for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl'))) {
       const lines = fs.readFileSync(path.join(dir, f), 'utf8').split('\n');
-      for (const l of lines.filter(Boolean).map((x) => JSON.parse(x))) if (l.verb === 'message_lead') labels.push(l.asked);
+      for (const l of lines.filter(Boolean).map((x) => JSON.parse(x))) if (l.verb === 'message_lead') labels.push(l.sendAsked);
       fs.writeFileSync(path.join(dir, f), lines.filter((l) => !l || JSON.parse(l).kind !== 'operator').join('\n'));
     }
     assert.deepStrictEqual(labels, [true], 'ENTER: the log line holds the label');
