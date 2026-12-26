@@ -31,9 +31,9 @@ function fence(text) {
   return String(text).replace(/<{3,}|>{3,}/g, (m) => m.split('').join(' '));
 }
 
-function needlesOf(question) {
+function needlesOf(question, bytes) {
   const q = String(question == null ? '' : question);
-  return [`[agent:from user] ${Array.from(q).slice(0, NEEDLE_CHARS).join('')}`, `[agent:from user] Message (${Buffer.byteLength(q)} bytes)`];
+  return [`[agent:from user] ${Array.from(q).slice(0, NEEDLE_CHARS).join('')}`, `[agent:from user] Message (${Number.isSafeInteger(bytes) ? bytes : Buffer.byteLength(q)} bytes)`];
 }
 
 function seatNeedle(ref) {
@@ -203,7 +203,7 @@ function createReplies({
       return at < 0 ? null : { file: cur.file, bytes: start + at };
     }
     let hit = -1;
-    for (const n of needlesOf(p.question)) {
+    for (const n of needlesOf(p.question, p.bytes)) {
       const i = buf.indexOf(Buffer.from(JSON.stringify(n).slice(1, -1), 'utf8'));
       if (i >= 0 && (hit < 0 || i < hit)) hit = i;
     }
@@ -230,14 +230,14 @@ function createReplies({
     return true;
   }
 
-  function register({ op, ref, verb, team, seat, born, thread, replyTo = null, question, written = false, parked = false }) {
+  function register({ op, ref, verb, team, seat, born, thread, replyTo = null, question, bytes, written = false, parked = false }) {
     const prior = verb === SEAT_VERB ? null : [...rows.values()].find((x) => !toSeat(x) && x.seat === seat);
     if (prior && prior.op !== op) {
       rows.delete(prior.op);
       settle(prior.op, supersededText(prior));
       line(prior, 'superseded');
     }
-    const p = { op, ref, verb, team, seat, thread, replyTo, question: String(question == null ? '' : question), sentAt: now(), deliveredAt: null, cursor: null, parked: false, idleSeen: false, tries: 0 };
+    const p = { op, ref, verb, team, seat, thread, replyTo, question: String(question == null ? '' : question), sentAt: now(), deliveredAt: null, cursor: null, parked: false, idleSeen: false, tries: 0, ...(Number.isSafeInteger(bytes) ? { bytes } : {}) };
     if (toSeat(p)) Object.assign(p, { born, found: false, deliveredAt: written ? p.sentAt : null, parked: !written && parked });
     else if (written) mark(p, p.sentAt);
     else if (parked) { p.parked = true; p.cursor = cursorAt(seat); }

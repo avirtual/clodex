@@ -21,7 +21,7 @@ const RECENT_MAX = 3;
 const TOPICS_MAX = 12;
 const ROUTES_FILE = 'routes.jsonl';
 const GENERALIST = 'front';
-const HOW = Object.freeze(['address', 'router', 'source', 'check', 'recency', 'fallback']);
+const HOW = Object.freeze(['address', 'router', 'source', 'check', 'named', 'recency', 'fallback']);
 const CONFIDENCE = Object.freeze(['high', 'low']);
 const LABEL_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const PEER_TEAM_RE = /^(?!\.+ )[a-zA-Z0-9._-]{1,64} on (?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
@@ -141,6 +141,7 @@ function byRouter({ verdict, named, last, now }) {
     if (verdict.member !== GENERALIST) return { member: verdict.member, how: 'router', confidence: 'low', lowTaken: true };
     return front('fallback', verdict.confidence);
   }
+  if (named.size === 1) return { member: [...named][0], how: 'named', confidence: null };
   if (verdict.state === 'invalid') return front('fallback');
   if (!named.size && last && safe(MEMBER_RE, last.member) && now - last.at <= RECENCY_MS) return { member: last.member, how: 'recency', confidence: null };
   return front('fallback');
