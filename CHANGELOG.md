@@ -15,6 +15,7 @@ blocks a release.
 
 - Release check: a node's web page is now opened before every release, as the desktop window already was. A throwaway node is started, its page is loaded, each dialog the page offers is opened and closed, and any error stops the release.
 - Release check: the web page check now also runs a session through the page. It creates a shell session on the throwaway node, types a command, reads the output from the page and deletes the session.
+- Release check: the phone page of the throwaway node is opened too, and its connection and session list are read. Nothing is sent from it.
 
 ## 5.298.0 — 2026-12-26
 - The `clodex-team` tickets listing marks what `[agent:task list]` marks: a ticket that is stopped and needs its lead, a ticket in verify, a test-box hold with its reason and next retry, and report, staging, promotion and unreviewed tickets.

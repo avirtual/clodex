@@ -13,6 +13,16 @@ It proves that the page can create a `bash` session, that keys reach the shell (
 The rows are read from `.xterm-rows`, which only xterm's DOM renderer fills. A fresh node has the WebGL terminal off; with it on, the terminal is a canvas and `renderedRows` finds nothing.
 The text goes in as one `Input.insertText`, so xterm gets it as text input and only Enter as a key press. Mouse presses are debugger events with a real hit test, so a control covered by another element fails the step.
 
+## PHONE
+
+It proves that the node's phone page (`renderer/remote.html`, on the wire port) loads without a script error, that its event stream opens and that its first session list is drawn. It is read-only: the steps get no way to press or type, and the script sends no POST to the wire port. It does not prove an open chat, a send, a restart, the Assistant row, or a page with a token.
+The list is empty only because the session of `JOURNEY` is deleted by then: `/api/sessions` has no type filter, so a live shell session is listed on the phone page too.
+`PHONE_ALLOWED_ERRORS` holds the one error a node without an Assistant logs; any other error on the page fails the step.
+
+## ANSWER_BOUND_MS
+
+It must stay above `SURFACE_BOUND_MS`, which `pickMenu` can spend inside the page before it answers. The wait for the first screen does not use it, because that wait has its own `WELCOME_BOUND_MS`.
+
 ## runWindow
 
 Electron ends with exit code 0 when it is told to quit or its last window closes, so without the `before-quit` handler a window that ended early would read as a green check.
