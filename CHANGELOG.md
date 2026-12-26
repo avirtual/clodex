@@ -19,6 +19,7 @@ blocks a release.
 - A quota notice to a team lead is now sent as `team`. It was sent as `clodex`, and on a host with a seat of that name it arrived looking like that seat's message.
 - `[agent:who]` names the team of a local seat that is on another team than the asker's: `crypto-lead (idle 12m, team crypto-app)`.
 - `scratch` can no longer be taken as a seat name: it is the sender name of a probe's summary.
+- A seat created with an account in the New Session dialog shows the account on its row at once. Before, the row and its hover card had no account for up to 30 seconds.
 
 ## 5.295.0 — 2026-12-26
 

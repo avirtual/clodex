@@ -4376,6 +4376,7 @@ async function doCreate() {
     markSeatIo(name, result.session && result.session.io);
     createTerminal(name);
     addSessionToSidebar(name, type, spawnCwd, null, (result.session && result.session.backend) || null, (result.session && result.session.team) || null, (result.session && result.session.noWire) === true);
+    refreshSidebarMeta({ includePr: false });
     refreshSeatMcp(name);
     // Manual, so it focuses as it always has — unless the operator has a line
     // open in the session they were on, which vetoes regardless of provenance.

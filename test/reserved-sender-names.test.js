@@ -40,7 +40,9 @@ for (const name of ['alpha', 'loop', 'watchdog', 'users', 'loop-x', 'shop-lead']
 
 test('rename refuses a reserved sender name', async () => {
   const m = mk({ getPersistence: () => ({ list: () => [], get: (n) => (n === 'alpha' ? { name: 'alpha' } : null) }) });
-  assert.deepStrictEqual(await m.rename('alpha', 'user'), { ok: false, error: '"user" is reserved for a system sender' });
+  for (const name of ['user', 'scratch']) {
+    assert.deepStrictEqual(await m.rename('alpha', name), { ok: false, error: `"${name}" is reserved for a system sender` });
+  }
 });
 
 test('rename refuses operator-assistant', async () => {
