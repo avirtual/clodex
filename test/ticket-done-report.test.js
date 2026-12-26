@@ -336,8 +336,11 @@ test('_closeOutMergedTicket: a report tree held for a commit is not advised to b
   await until(() => f.reviews.length, 'the review');
   git(tree, ['commit', '-q', '--allow-empty', '-m', 'unreviewed']);
   f.verdict(ACCEPT);
-  await until(() => f.to('lead', /NOT merged/).length, 'the notice').catch((e) => { console.log(f.to('lead', /./).map((g) => g.body), f.injected.slice(-4)); throw e; });
-  const body = f.to('lead', /NOT merged/)[0].body;
+  await until(() => f.esc().length, 'the hold');
+  assert.match(f.esc()[0].body, /1 commit past the fork point/, 'ENTER: the tree is held for the commit');
+  f.say('[agent:task accept t1]');
+  await until(() => f.injected.some((t) => /NOT merged/.test(t)), 'the reply');
+  const body = f.injected.find((t) => /NOT merged/.test(t));
   assert.match(body, /worktree and branch were KEPT\. This ticket merges nothing: move the commit to a code ticket or drop it, then \[agent:task accept t1\] again/);
   assert.doesNotMatch(body, /Merge it/);
   assert.ok(fs.existsSync(tree));

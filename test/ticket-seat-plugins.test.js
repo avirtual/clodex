@@ -424,6 +424,7 @@ test('the dropped-grants note is said once for an opener and a set of grants', a
     const before = w.spawns.length;
     act();
     assert.ok(await w.until(() => w.spawns.length > before && said.some((t) => /spawned |ticket t\d+ → /.test(t))), `no spawn: ${said.join('\n')}`);
+    console.log(said.join('\n').slice(0, 1500));
     return notes();
   };
   const hand = () => spawned(() => {
