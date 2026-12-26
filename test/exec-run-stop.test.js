@@ -7,7 +7,8 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
 const { createSessionManager } = require('../session-manager');
-const { createSuiteClient } = require('../suite-client');
+const { createSuiteClient, boxVerdict } = require('../suite-client');
+const { watchRunnerCancel } = require('../exec-stop');
 const { isFilenameToken, parseAndValidate } = require('../exec-schema');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { mkExecHarness, waitFor } = require('./lib/exec-group-harness');
@@ -375,7 +376,13 @@ function fakeClient({ submit = 'now', cancelAnswer = async () => ({ ok: true }) 
       f.runs += 1;
       return new Promise((resolve, reject) => {
         Object.assign(f, { finish: resolve, fail: reject });
-        f.accept = (jobId = 'job-1') => { jobs.set(jobId, 'queued'); opts.onSubmitted({ jobId, attempt: 1 }); };
+        let begun = null;
+        f.begin = (jobId) => { begun = jobId; if (opts.onJob) opts.onJob({ jobId, attempt: 1 }); };
+        f.accept = (jobId = 'job-1') => {
+          if (begun !== jobId) f.begin(jobId);
+          jobs.set(jobId, 'queued');
+          opts.onSubmitted({ jobId, attempt: 1 });
+        };
         if (submit === 'now') f.accept();
       });
     },
@@ -491,8 +498,9 @@ const NEVER_SUBMITTED = [
   ['the runner refused the job', { unknown: 'runner refused the job: bad files' }, STOPPED],
   ['it was withdrawn while the host holds', { unknown: `runner runner-1: job not started; withdrawn: ${HELD}`, hostHeld: true }, STOPPED],
   ['it was cancelled before the submit', { unknown: 'cancelled by the caller before submit' }, STOPPED],
-  ['the runner was unreachable', { unknown: 'runner unreachable' }, UNCONFIRMED],
-  ['the client failed', { unknown: 'client error: socket hang up' }, UNCONFIRMED],
+  ['the runner was unreachable', { unknown: 'runner unreachable', submitMayHaveLanded: true }, UNCONFIRMED],
+  ['the runner was unreachable before any submit', { unknown: 'runner unreachable: status 0' }, STOPPED],
+  ['the client failed', { unknown: 'client error: socket hang up', submitMayHaveLanded: true }, UNCONFIRMED],
   ['the client threw', null, UNCONFIRMED],
 ];
 for (const [name, out, line] of NEVER_SUBMITTED) {
@@ -551,21 +559,94 @@ test('the answer for a stale job id that arrives after the retry was submitted d
   assert.deepStrictEqual(h.said(), [UNCONFIRMED]);
 });
 
-test('a retry submitted after the result was delivered: its job is cancelled too, and the seat hears nothing more', async (t) => {
-  const f = fakeClient({ cancelAnswer: async (id) => ({ ok: id === 'job-1' }) });
+async function stopInRetrySubmit(t) {
+  const f = fakeClient();
+  const h = harness(t, { client: f.client, suite: true });
+  const child = await h.start();
+  await h.ask(child);
+  f.begin('job-1-2');
+  h.send('a', 'stop', '{"seq":1}');
+  h.end(child, null, 'SIGTERM');
+  await turns();
+  assert.deepStrictEqual(f.cancels, [['p1', 'job-1']], 'ENTER: the stale id was cancelled and answered while the POST of job-1-2 is in flight');
+  return { f, h };
+}
+
+test('the stale id is confirmed after the leader died and the retry submit is never answered: not confirmed', async (t) => {
+  const { f, h } = await stopInRetrySubmit(t);
+  t.mock.timers.tick(9999);
+  assert.deepStrictEqual(h.said(), []);
+  t.mock.timers.tick(1);
+  assert.deepStrictEqual(h.said(), [UNCONFIRMED]);
+  f.accept('job-1-2');
+  await turns();
+  t.mock.timers.tick(600000);
+  assert.deepStrictEqual(f.cancels, BOTH_CANCELS);
+  assert.deepStrictEqual(h.said(), [UNCONFIRMED], 'a late answer adds no second result');
+  assert.match(h.status(), /run #1 stopped by the seat; runner cancel not confirmed/);
+});
+
+test('the same, and the retry is accepted and its cancel confirmed before delivery: cancelled', async (t) => {
+  const { f, h } = await stopInRetrySubmit(t);
+  assert.deepStrictEqual(h.said(), []);
+  f.accept('job-1-2');
+  await turns();
+  assert.deepStrictEqual(f.cancels, BOTH_CANCELS);
+  assert.deepStrictEqual(h.said(), [CANCELLED]);
+});
+
+for (const [name, out, line] of [
+  ['the retry submit was never answered', { unknown: 'runner unreachable', submitMayHaveLanded: true }, UNCONFIRMED],
+  ['the retry was never submitted, so the job it had is the confirmed one', { unknown: 'cancelled by the caller before submit' }, CANCELLED],
+]) {
+  test(`the same, and the run ends: ${name}`, async (t) => {
+    const { f, h } = await stopInRetrySubmit(t);
+    assert.deepStrictEqual(h.said(), []);
+    f.finish(out);
+    await turns();
+    assert.deepStrictEqual(h.said(), [line]);
+  });
+}
+
+test('a run that ends before the runner answers its cancel waits for that answer', async (t) => {
+  let answer;
+  const f = fakeClient({ cancelAnswer: () => new Promise((r) => { answer = r; }) });
   const h = harness(t, { client: f.client, suite: true });
   const child = await h.start();
   await h.ask(child);
   h.send('a', 'stop', '{"seq":1}');
   h.end(child, null, 'SIGTERM');
+  f.finish({ unknown: 'cancelled on runner' });
   await turns();
-  assert.deepStrictEqual(h.said(), [CANCELLED], 'ENTER: the result was delivered');
-  f.accept('job-1-2');
+  assert.deepStrictEqual(h.said(), []);
+  answer({ ok: true });
   await turns();
-  t.mock.timers.tick(600000);
-  assert.deepStrictEqual(f.cancels, BOTH_CANCELS);
   assert.deepStrictEqual(h.said(), [CANCELLED]);
-  assert.match(h.status(), /run #1 stopped by the seat; runner job cancelled/);
+});
+
+for (const [name, submit, out] of [
+  ['an accepted job', 'now', { unknown: 'runner unreachable' }],
+  ['a submit nobody answered', 'later', { unknown: 'runner unreachable', submitMayHaveLanded: true }],
+]) {
+  test(`a stop that comes after the run lost the runner with ${name}: not confirmed`, async (t) => {
+    const f = fakeClient({ submit });
+    const h = harness(t, { client: f.client, suite: true });
+    const child = await h.start();
+    await h.ask(child);
+    f.finish(out);
+    await turns();
+    h.send('a', 'stop', '{"seq":1}');
+    h.end(child, null, 'SIGTERM');
+    await turns();
+    assert.deepStrictEqual([f.cancels, h.said()], [[], [UNCONFIRMED]]);
+  });
+}
+
+test('the wrapped client still calls the onJob of its caller', async () => {
+  const seen = [];
+  const w = watchRunnerCancel({ run: async (o) => { o.onJob({ jobId: 'job-1', attempt: 1 }); return { unknown: null }; } });
+  await w.client.run({ onJob: (j) => seen.push(j), onSubmitted() {} });
+  assert.deepStrictEqual(seen, [{ jobId: 'job-1', attempt: 1 }]);
 });
 
 test('the time limit arriving while the stop waits for the runner: no signal to a group without its leader, one result', async (t) => {
@@ -607,6 +688,54 @@ test('a stop with the real suite client while it waits for an unreachable runner
   assert.deepStrictEqual([...new Set(asked)], ['GET /api/suite/info']);
   assert.deepStrictEqual(h.said(), [STOPPED]);
 });
+
+const BEFORE_SUBMIT = 'cancelled by the caller before submit';
+const INFO = { status: 200, body: { ok: true, limits: {}, env: {} } };
+const NO_ANSWER = { status: 0, body: null, error: 'socket hang up' };
+const POOL_STOPS = [
+  ['during the first POST, which then gets no answer', 'p1 POST /api/suite/jobs', NO_ANSWER, ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs'], true, UNCONFIRMED],
+  ['during the info call of the second runner, after a POST with no answer', 'p2 GET /api/suite/info', INFO,
+    ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs', 'p2 GET /api/suite/info'], true, UNCONFIRMED],
+  ['during the first POST, which the runner then refuses', 'p1 POST /api/suite/jobs', { status: 409, body: { ok: false, error: 'bad files' } }, ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs'], false, STOPPED],
+  ['during the first POST, which a runner restart then settles', 'p1 POST /api/suite/jobs', { status: 404, body: { ok: false, reason: 'runner-restart' } }, ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs'], true, UNCONFIRMED],
+  ['during the first info call, before any POST', 'p1 GET /api/suite/info', INFO, ['p1 GET /api/suite/info'], false, STOPPED],
+  ['during the first info call, which then gets no answer', 'p1 GET /api/suite/info', NO_ANSWER, ['p1 GET /api/suite/info'], false, STOPPED],
+];
+for (const [name, at, answer, calls, landed, line] of POOL_STOPS) {
+  test(`a stop with a runner pool ${name}: ${line === STOPPED ? 'no runner job is named' : 'not confirmed'}`, async (t) => {
+    const asked = [];
+    const outs = [];
+    let release = null;
+    const conn = (peer) => ({
+      suiteAsk(method, url) {
+        const call = `${peer} ${method} ${url}`;
+        asked.push(call);
+        if (call === at) return new Promise((r) => { release = () => r(answer); });
+        return Promise.resolve(method === 'GET' ? INFO : NO_ANSWER);
+      },
+    });
+    const real = createSuiteClient({
+      getPeerManager: () => ({ get: conn }),
+      snapshot: { snapshotTree: async () => ({ treeHash: 'a'.repeat(40), head: 'b'.repeat(40), headTree: 'c'.repeat(40), tmpDir: null }), releaseSnapshot() {} },
+      randomUUID: () => 'run-1', sleep: () => never(),
+    });
+    const client = { ...real, run: async (o) => { const out = await real.run(o); outs.push(out); return out; } };
+    const h = harness(t, { client, suite: true });
+    h.m._handRunners = async () => ({ chosen: 'runner-1', repick: async () => ({ peer: 'p2', wire: 'push', name: 'runner-2' }) });
+    const child = await h.start();
+    await h.ask(child);
+    assert.ok(release, `ENTER: the client waits in ${at}`);
+    h.send('a', 'stop', '{"seq":1}');
+    h.end(child, null, 'SIGTERM');
+    await turns();
+    assert.deepStrictEqual(h.said(), []);
+    release();
+    await turns();
+    assert.deepStrictEqual(asked, calls);
+    assert.deepStrictEqual(outs.map((o) => [o.unknown, o.record.reason, boxVerdict(o).fallbackCode, o.submitMayHaveLanded === true]), [[BEFORE_SUBMIT, BEFORE_SUBMIT, 'outcome-unknown', landed]]);
+    assert.deepStrictEqual(h.said(), [line]);
+  });
+}
 
 test('a real child that traps SIGTERM and its grandchild are gone after a stop', async () => {
   const h = mkExecHarness({

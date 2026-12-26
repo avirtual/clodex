@@ -621,8 +621,8 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   answers from the seat's run records (last 3 runs, newest first, or one via
   `{"seq":N}`) without a grant and without spawning; a registry def named
   `status` is shadowed by it and unreachable. A run in flight at a host restart
-  is reported to its seat as lost and must be re-emitted; the relaunch gate
-  waits for each in-flight run up to 10 minutes, counted from the later of the
+  is reported to its seat as lost; it must be re-emitted unless it was being
+  stopped; the relaunch gate waits for each in-flight run up to 10 minutes, counted from the later of the
   restart request and that run's start. The run records are kept per seat
   name on the manager (`_execOwnerFor`), so a respawn (compact, clear, reload,
   restart, move) keeps them and the run's status lines and result go to whichever

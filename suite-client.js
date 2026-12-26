@@ -275,7 +275,7 @@ function createSuiteClient({
       signal: opts.signal && typeof opts.signal.addEventListener === 'function' ? opts.signal : null,
       failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, exclusiveFrom: opts.exclusiveFrom === 'call' ? 'call' : null, shadow: opts.shadow === true, shots: opts.shots === true, arch: dockerArchOf(opts.arch),
       shares: box && Array.isArray(shares) ? shares.map(({ share, version }) => ({ share, version })) : [],
-      lostAfterMs: typeof opts.reroute === 'function' || laneOpt(opts.lane) ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false,
+      lostAfterMs: typeof opts.reroute === 'function' || laneOpt(opts.lane) ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false, unanswered: new Set(),
       lane: laneOpt(opts.lane),
       pick: opts.pick && typeof opts.pick === 'object' ? opts.pick : null,
       requeue: typeof opts.requeue === 'function' && kind !== 'post-merge' ? opts.requeue : null, moveAt: null, moved: [], fallback: null, moving: null,
@@ -510,7 +510,12 @@ function createSuiteClient({
     ctx.queuedAt = now();
     if (ctx.shouldStop()) return { unknown: 'cancelled by the caller before submit' };
     if (withheld(ctx)) return { held: true };
-    const sub = await ask(ctx, (c) => c.suiteAsk('POST', '/api/suite/jobs', body), progress, ctx.failFast ? 1 : Infinity);
+    const post = (c) => {
+      ctx.unanswered.add(jobId);
+      return c.suiteAsk('POST', '/api/suite/jobs', body);
+    };
+    const sub = await ask(ctx, post, progress, ctx.failFast ? 1 : Infinity);
+    if (!sub.unreachable && !restarted(sub)) ctx.unanswered.delete(jobId);
     if (sub.body && sub.body.error === LANE_BUSY) return { unknown: `this team already has a long run on ${ctx.where}`, refused: true };
     if (sub.unreachable) return { unknown: 'runner unreachable' };
     if (restarted(sub)) return { retry: 'runner-restart' };
@@ -845,7 +850,7 @@ function createSuiteClient({
       ? [...ctx.attempts.map((a) => ({ ...a })), { runner: ctx.where, jobId: ctx.jobId, outcome: out.lost ? 'lost' : outcome }] : null;
     if (attempts) record.attempts = attempts;
     appendLedger(record);
-    return { res, unknown, record, ...(out.refused && unknown ? { refused: true } : {}), ...(attempts ? { attempts, rerouted: { from: attempts[0].runner, to: ctx.where } } : {}) };
+    return { res, unknown, record, ...(out.refused && unknown ? { refused: true } : {}), ...(unknown && ctx.unanswered.size ? { submitMayHaveLanded: true } : {}), ...(attempts ? { attempts, rerouted: { from: attempts[0].runner, to: ctx.where } } : {}) };
   }
 
   const shadows = new Map();
