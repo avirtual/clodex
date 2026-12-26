@@ -21,6 +21,10 @@ const TYPED_BOUND_MS = 5000;
 const OUTPUT_BOUND_MS = 5000;
 const DELETE_BOUND_MS = 10000;
 const SHELL_GONE_BOUND_MS = 5000;
+const ANSWER_BOUND_MS = 10000;
+const PHONE_LOAD_BOUND_MS = 10000;
+const PHONE_DOT_BOUND_MS = 5000;
+const PHONE_LIST_BOUND_MS = 5000;
 const TOP_MENUS = ['File', 'Edit', 'View', 'Window', 'Help'];
 
 const SURFACES = [
@@ -54,6 +58,16 @@ const JOURNEY = [
   { name: 'shell process gone', run: shellGone },
 ];
 
+const PHONE_SIZE = { width: 390, height: 844 };
+const PHONE_TITLE = 'Clodex';
+const PHONE_EMPTY_LIST = 'No agent sessions running';
+
+const PHONE = [
+  { name: 'load the page and read its title', run: readPhoneTitle },
+  { name: 'the connection dot turns on', run: phoneConnected },
+  { name: 'the session list is empty', run: phoneListEmpty },
+];
+
 const WEB_EXCLUSIONS = {
   'Operator Clients': 'not offered: the web menu bar has no entry for it, only the desktop menu does',
   'Assistant Settings': 'not offered: a headless node runs no Assistant (enableOpAssistant is off), so the page keeps the Assistant entry hidden',
@@ -61,6 +75,12 @@ const WEB_EXCLUSIONS = {
 };
 
 const ALLOWED_CONSOLE_ERRORS = [];
+const PHONE_ALLOWED_ERRORS = [
+  {
+    pattern: /^Failed to load resource: [^\n]* 404 [^\n]*\nhttp:\/\/127\.0\.0\.1:\d+\/api\/assistant\/snapshot$/,
+    reason: 'defect: renderer/remote.html loadAssistant asks for the Assistant on every connect, and a node without one answers 404, which the browser logs as an error',
+  },
+];
 
 function outsideFolder(base, folders) {
   const root = fs.realpathSync(base);
@@ -69,10 +89,13 @@ function outsideFolder(base, folders) {
   }).map(([name]) => name);
 }
 
-function nodeExtras({ webPort, proxyPort, bin, shell }) {
+function nodeExtras({ webPort, proxyPort, wirePort, bin, shell }) {
   return {
     CLODEX_WEB_PORT: String(webPort),
     CLODEX_WEB_HOST: '127.0.0.1',
+    CLODEX_REMOTE_ENABLE: '1',
+    CLODEX_REMOTE_PORT: String(wirePort),
+    CLODEX_REMOTE_HOST: '127.0.0.1',
     CLODEX_WIRESCOPE: 'off',
     CLODEX_WIRESCOPE_PORT: String(proxyPort),
     CLODEX_SUITE_RUNNER: '1',
@@ -99,6 +122,7 @@ function pageFailure(method, params, allowed = ALLOWED_CONSOLE_ERRORS) {
   }
   if (method === 'Log.entryAdded' && params.entry.level === 'error') {
     const { source, text, url } = params.entry;
+    if (allowed.some((a) => a.pattern.test(`${text}\n${url || ''}`))) return null;
     return { what: source === 'network' ? 'resource failed to load' : `browser error (${source})`, detail: `  ${text}${url ? `\n  ${url}` : ''}` };
   }
   return null;
@@ -112,6 +136,7 @@ const windowed = process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE;
 if (require.main !== module && !windowed) {
   module.exports = {
     SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine,
+    PHONE, PHONE_SIZE, PHONE_TITLE, PHONE_EMPTY_LIST, PHONE_ALLOWED_ERRORS, within,
     JOURNEY, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF,
   };
   return;
@@ -188,6 +213,16 @@ function fieldValue(sel) {
   return document.querySelector(sel).value;
 }
 
+function textOf(sel) {
+  const el = document.querySelector(sel);
+  return el && el.textContent;
+}
+
+function hasClass(sel, name) {
+  const el = document.querySelector(sel);
+  return !!el && el.classList.contains(name);
+}
+
 function renderedRows(sel) {
   return [...document.querySelectorAll(`${sel} .xterm-rows > div`)]
     .map((e) => e.textContent.replace(/\u00a0/g, ' ').trimEnd()).filter(Boolean);
@@ -196,6 +231,12 @@ function renderedRows(sel) {
 function holdsFocus(sel) {
   const el = document.querySelector(sel);
   return !!el && el.contains(document.activeElement);
+}
+
+async function within(boundMs, late, ...waits) {
+  let timer;
+  const limit = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${late} after ${boundMs}ms`)), boundMs); });
+  try { return await Promise.race([...waits, limit]); } finally { clearTimeout(timer); }
 }
 
 async function until(boundMs, probe) {
@@ -279,10 +320,28 @@ async function shellGone({ pid }) {
   if (!seen.ok) throw new Error(`process ${pid} still lives ${SHELL_GONE_BOUND_MS}ms after the delete`);
 }
 
+async function readPhoneTitle({ load, inPage }) {
+  await load(PHONE_LOAD_BOUND_MS);
+  const title = await inPage(textOf, '#title');
+  if (title !== PHONE_TITLE) throw new Error(`#title reads ${JSON.stringify(title)}, not "${PHONE_TITLE}"`);
+}
+
+async function phoneConnected({ inPage }) {
+  const seen = await until(PHONE_DOT_BOUND_MS, async () => ({ ok: await inPage(hasClass, '#conn-dot', 'on') }));
+  if (!seen.ok) throw new Error(`#conn-dot is not on after ${PHONE_DOT_BOUND_MS}ms`);
+}
+
+async function phoneListEmpty({ inPage }) {
+  const seen = await until(PHONE_LIST_BOUND_MS, async () => {
+    const text = await inPage(textOf, '#list');
+    return { ok: text === PHONE_EMPTY_LIST, text };
+  });
+  if (!seen.ok) throw new Error(`#list reads ${JSON.stringify(seen.text)}, not "${PHONE_EMPTY_LIST}", after ${PHONE_LIST_BOUND_MS}ms`);
+}
+
 function runWindow() {
   const { app, BrowserWindow } = require('electron');
-  const [port, profile, work] = process.argv.slice(-3);
-  const url = `http://127.0.0.1:${port}/`;
+  const [port, wirePort, profile, work] = process.argv.slice(-4);
   const failures = [];
   let openSurface = null;
   let done = false;
@@ -301,9 +360,9 @@ function runWindow() {
     app.exit(1);
   });
 
-  async function run() {
+  async function openPage(url, size, allowed, where = '') {
     const win = new BrowserWindow({
-      width: 1400, height: 900, show: false,
+      ...size, show: false,
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
     });
     const wc = win.webContents;
@@ -311,7 +370,8 @@ function runWindow() {
       wc.on('render-process-gone', (_e, d) => reject(new Error(`render process gone: reason=${d.reason} exitCode=${d.exitCode}`)));
     });
     lost.catch(() => {});
-    const inPage = (fn, ...args) => Promise.race([wc.executeJavaScript(`(${fn})(...${JSON.stringify(args)})`), lost]);
+    const evaluate = (fn, ...args) => Promise.race([wc.executeJavaScript(`(${fn})(...${JSON.stringify(args)})`), lost]);
+    const inPage = (fn, ...args) => within(ANSWER_BOUND_MS, 'the page does not answer', evaluate(fn, ...args));
     const waitVisible = async (sel, want) => {
       const until = Date.now() + SURFACE_BOUND_MS;
       while (Date.now() < until) {
@@ -320,10 +380,7 @@ function runWindow() {
       }
       return false;
     };
-    const send = (method, params) => Promise.race([
-      wc.debugger.sendCommand(method, params), lost,
-      sleep(INPUT_BOUND_MS).then(() => { throw new Error(`${method} not taken after ${INPUT_BOUND_MS}ms`); }),
-    ]);
+    const send = (method, params) => within(INPUT_BOUND_MS, `${method} not taken`, wc.debugger.sendCommand(method, params), lost);
     const press = async (sel, text = null, button = 'left') => {
       const at = await until(SURFACE_BOUND_MS, () => inPage(pointOf, sel, text));
       if (!at.ok) throw new Error(`${text || sel} cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}`);
@@ -336,24 +393,29 @@ function runWindow() {
 
     await win.loadURL('about:blank');
     wc.debugger.attach('1.3');
-    wc.debugger.on('detach', (_e, reason) => { if (!done) fail('error listeners lost', `  ${reason}`); });
+    wc.debugger.on('detach', (_e, reason) => { if (!done) fail(`error listeners lost${where}`, `  ${reason}`); });
     wc.debugger.on('message', (_e, method, params) => {
-      const f = pageFailure(method, params);
-      if (f) fail(f.what, f.detail);
+      const f = pageFailure(method, params, allowed);
+      if (f) fail(`${f.what}${where}`, f.detail);
     });
     await wc.debugger.sendCommand('Runtime.enable');
     await wc.debugger.sendCommand('Log.enable');
     let loads = 0;
-    wc.on('did-navigate', () => { loads += 1; if (loads > 1) fail('the page loaded again during the check'); });
+    wc.on('did-navigate', () => { loads += 1; if (loads > 1) fail(`the page loaded again during the check${where}`); });
+    const load = (boundMs) => within(boundMs, 'the page did not load', win.loadURL(url), lost);
+    return { load, evaluate, inPage, waitVisible, send, press };
+  }
 
-    await Promise.race([win.loadURL(url), lost]);
+  async function run() {
+    const { load, evaluate, inPage, waitVisible, send, press } = await openPage(`http://127.0.0.1:${port}/`, { width: 1400, height: 900 }, ALLOWED_CONSOLE_ERRORS);
+    await load(WELCOME_BOUND_MS);
     console.log('ok   the web page loaded');
 
     const deadline = Date.now() + WELCOME_BOUND_MS;
     let state = { menus: [], sidebar: false, banner: null };
     const past = () => state.menus.length > 0 && state.sidebar && !state.banner;
     while (Date.now() < deadline && !failures.length) {
-      state = await inPage(pageState);
+      state = await evaluate(pageState);
       if (past()) break;
       await sleep(100);
     }
@@ -366,7 +428,11 @@ function runWindow() {
       else console.log(`ok   welcome received, sidebar drawn, menu bar: ${state.menus.join(', ')}`);
     }
     if (!failures.length) await openSurfaces(inPage, waitVisible);
-    if (!failures.length) await runJourney({ inPage, waitVisible, press, send, work });
+    if (!failures.length) await runSteps('journey', JOURNEY, { inPage, waitVisible, press, send, work });
+    if (!failures.length) {
+      const phone = await openPage(`http://127.0.0.1:${wirePort}/`, PHONE_SIZE, PHONE_ALLOWED_ERRORS, ' on the phone page');
+      await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });
+    }
 
     await sleep(500);
     if (!failures.length) {
@@ -399,14 +465,14 @@ function runWindow() {
     }
   }
 
-  async function runJourney(trip) {
-    for (const step of JOURNEY) {
+  async function runSteps(group, steps, trip) {
+    for (const step of steps) {
       const before = failures.length;
       let seen = null;
       try { await step.run(trip); } catch (e) { seen = e.message; }
       if (!seen && failures.length > before) seen = 'the page raised an error';
-      if (seen) { fail(`journey: ${step.name}: ${seen}`); return; }
-      console.log(`ok   journey: ${step.name}`);
+      if (seen) { fail(`${group}: ${step.name}: ${seen}`); return; }
+      console.log(`ok   ${group}: ${step.name}`);
     }
   }
 
@@ -462,8 +528,8 @@ async function startNode(kids, base) {
   fs.writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\necho "Cannot connect to the Docker daemon: hidden from the web smoke" >&2\nexit 1\n', { mode: 0o755 });
   const shell = path.join(base, 'session-shell');
   fs.writeFileSync(shell, SESSION_SHELL, { mode: 0o755 });
-  const [webPort, proxyPort] = await freePorts(2);
-  const spec = headlessSpec(base, { ...F, extra: nodeExtras({ webPort, proxyPort, bin, shell }) });
+  const [webPort, proxyPort, wirePort] = await freePorts(3);
+  const spec = headlessSpec(base, { ...F, extra: nodeExtras({ webPort, proxyPort, wirePort, bin, shell }) });
   const outside = outsideFolder(base, { CLODEX_HOME: spec.env.CLODEX_HOME, CLODEX_DATA_DIR: spec.env.CLODEX_DATA_DIR });
   if (outside.length) throw new Error(`refusing to start the node: ${outside.join(' and ')} not below the temp folder of this run`);
 
@@ -481,16 +547,16 @@ async function startNode(kids, base) {
     setTimeout(() => reject(new Error(`the node was not up after ${NODE_START_MS}ms`)), NODE_START_MS).unref();
   });
   console.log(`ok   node: ${await up}`);
-  return { node, webPort };
+  return { node, webPort, wirePort };
 }
 
 async function check(kids, base, electron) {
-  const { node, webPort } = await startNode(kids, base);
+  const { node, webPort, wirePort } =await startNode(kids, base);
   const env = Object.fromEntries(['HOME', 'PATH', 'TMPDIR', 'DISPLAY'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   const profile = path.join(base, 'profile');
   const work = path.join(base, 'work');
   fs.mkdirSync(work);
-  const page = startChild(kids, 'window', electron, [__filename, String(webPort), profile, work],{ env, stdio: 'inherit' });
+  const page = startChild(kids, 'window', electron, [__filename, String(webPort), String(wirePort), profile, work], { env, stdio: 'inherit' });
   const how = await Promise.race([
     page.exited,
     node.exited.then((h) => { throw new Error(`the node ended during the check (${h})`); }),
