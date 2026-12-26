@@ -317,6 +317,7 @@ for (const [name, parked, flushed, left] of [
       const ride = f.m._deliverRide('lead', 'team-hand', REPORT_TEXT, { tag: `[ticket ${ticket} ${kind}]`, ticket: ticket === 't' ? id : ticket, kind });
       assert.strictEqual(ride.ride, true, 'ENTER: the notice is parked as a ride');
     }
+    assert.strictEqual(f.m._hasParkedRide('lead', id, 'done'), flushed === 1);
     await f.m._runTicketLoop(f.team, id);
     await new Promise((r) => setImmediate(r));
     assert.ok(f.broadcasts.some((b) => /held again, not escalated twice/.test(b.msg && b.msg.body)), 'ENTER: the repeat-hold branch ran');
