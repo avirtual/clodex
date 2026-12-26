@@ -507,6 +507,7 @@ function releasedBase() {
     '.gitignore': 'dist/\n',
     'scripts/electron-smoke.js': '',
     'scripts/renderer-smoke.js': '',
+    'scripts/web-smoke.js': '',
     'scripts/inspector-probe.js': '',
     'scripts/pty-leak-probe.js': 'require("fs").appendFileSync(process.env.FAKE_STATE + "/calls", "pty-leak-probe.js " + process.argv.slice(2).join(" ") + "\\n");\n',
     'scripts/host-lock-probe.js': 'require("fs").appendFileSync(process.env.FAKE_STATE + "/calls", "host-lock-probe.js " + process.argv.slice(2).join(" ") + "\\n");\n',

@@ -10,9 +10,9 @@ const { until } = require('../lib/poll');
 const { killPid } = require('../lib/kill-pid');
 const { childSpawnSpec } = require('../../electron-child');
 const { liveHolder } = require('../../headless-lock');
+const { HEADLESS, headlessSpec } = require('../../scripts/scratch-host');
 
 const REPO = path.join(__dirname, '..', '..');
-const HEADLESS = path.join(REPO, 'headless-main.js');
 const KILL_AFTER_MS = 240000;
 const WAIT_FOR_MS = 90000;
 const CLOSE_AFTER_EXIT_MS = 3000;
@@ -95,22 +95,7 @@ function launch(t, { command, args, env, killAfterMs = KILL_AFTER_MS, runnerEnv 
   };
 }
 
-function shellStub(root) {
-  const file = path.join(root, 'login-shell');
-  fs.writeFileSync(file, '#!/bin/sh\nif [ -n "$CLODEX_TEST_ENV_OUT" ]; then env > "$CLODEX_TEST_ENV_OUT"; fi\nprintf __CLODEX_PATH__%s__CLODEX_PATH__ "$PATH"\n', { mode: 0o755 });
-  return file;
-}
-
-function launchHeadless(t, root, { data, home, waitMs = 400, extra = {}, args = [] }) {
-  return launch(t, {
-    command: process.execPath, args: [HEADLESS, ...args],
-    env: {
-      PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR || '/tmp', ELECTRON_RUN_AS_NODE: '1',
-      CLODEX_HOME: home, CLODEX_DATA_DIR: data, SHELL: shellStub(root), CLODEX_HOST_LOCK_WAIT_MS: String(waitMs),
-      ...extra,
-    },
-  });
-}
+const launchHeadless = (t, root, opts) => launch(t, headlessSpec(root, opts));
 
 const askHost = (t, root, F, command, extra = {}) => launchHeadless(t, root, { ...F, extra, args: [command] }).exited;
 

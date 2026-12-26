@@ -113,10 +113,12 @@ step "Electron runtime smoke (wire/)"
 run node scripts/electron-smoke.js || die "electron smoke failed — wire/ uses something Electron's runtime lacks"
 
 # Renderer startup smoke: the unit suite reasons about the renderer as text and
-# so shipped v5.5.0 with a renderer that threw on load and drew nothing. This
-# step is the only one that opens a window.
+# so shipped v5.5.0 with a renderer that threw on load and drew nothing.
 step "Renderer smoke (index.html startup and menu dialogs)"
 run node scripts/renderer-smoke.js || die "renderer smoke failed — the renderer throws on startup, never renders the sidebar, or a menu dialog fails on open, or a dated time or a head row's last control does not fit its row"
+
+step "Web page smoke (a node's page and its dialogs)"
+run node scripts/web-smoke.js || die "web page smoke failed — a throwaway node did not start, or the page it serves throws, never gets past its first screen, or a dialog the page offers fails to open or close"
 
 step "Inspector probe (SIGUSR1 and --inspect against main.js)"
 run node scripts/inspector-probe.js || die "inspector probe failed — another local process can open a debugger in the app's main process"
