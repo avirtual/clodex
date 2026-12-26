@@ -63,7 +63,7 @@ On packaged macOS builds, persistent state lives in `~/Library/Application Suppo
 ## Docs
 
 - [docs/how-to.md](docs/how-to.md): run, build, deploy, and drive it from a terminal.
-- [docs/how-to.md, Everyday jobs](docs/how-to.md): delete a team, the Assistant, earlier conversations, memories and reminders.
+- [docs/how-to.md, Everyday jobs](docs/how-to.md): Codex models, messages between seats, cost and context, renaming a seat, tickets, merge waits, a second account, seats on other machines, peer limits, pausing a sandbox, plugins, waiting seats, deleting a team, the Assistant, earlier conversations, memories and reminders.
 - [docs/architecture.md](docs/architecture.md): the module map.
 - [docs/peering.md](docs/peering.md): peers, and assistant seats created from the `clodex-assistant` template.
 - [docs/teams.md](docs/teams.md): standing up a team and what your project must supply.

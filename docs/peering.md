@@ -1424,8 +1424,9 @@ Self-contained island; peer terminals live in the core sessions Map keyed
   icon strip — ＋ new session (create cap), ↻ restart Clodex, ◎ visibility
   popover (works offline), ⓘ identity popover (version/platform/caps/age +
   Update + Pause). Right-click menu: new session, restart, rebuild (boxes),
-  update, Pause, Delete Sandbox (boxes). Pause is enabled offline too — the ⓘ
-  button that used to be the only entry point renders solely when
+  update, Pause (`Pause <name> (keeps running)` on a box), Delete Sandbox
+  (boxes). Pause is enabled offline too — the ⓘ button that used to be the only
+  entry point renders solely when
   `online && version`. A paused row's menu: Resume, and Delete Sandbox (boxes).
 - Names: a seat (row, peer bar, toasts) reads `name@<origin>`, the address
   agents use (`status().origin`, from `peerOriginSuffix`). The header shows the
