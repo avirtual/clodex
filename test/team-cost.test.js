@@ -11,6 +11,9 @@
 // the operator's own trees.
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const tc = require('../team-cost');
 const { parseAgentPath } = require('../wire/route');
 const { AGENT_NAME_RE } = require('../catalogs');
@@ -387,6 +390,37 @@ test('resolveTaskDir drops a file-shaped tail — a lead names the SPEC, not the
       '/home/u/.clodex/projects/wb-wrap-ui-5bc8ce0a/tasks/audit',
       `.${ext} is a spec file the lead named instead of the dir`);
   }
+});
+
+test('resolveTaskDir: a path that names an existing file means its folder, whatever the ending', () => {
+  const home = mkTmpRoot('taskdir-file-');
+  const projectsRoot = path.join(home, 'projects');
+  const projectDir = path.join(projectsRoot, 'p-1234abcd');
+  const at = (rel) => path.join(projectDir, rel);
+  for (const d of ['tasks/smoke', 'tasks/smoke/dir.out', 'tasks/smoke/tasks']) fs.mkdirSync(at(d), { recursive: true });
+  for (const f of ['tasks/smoke/x.out', 'tasks/smoke/RESULTS', 'tasks/smoke/tasks/deep.out', 'tasks/top.out', 'loose.out']) fs.writeFileSync(at(f), 'x');
+  fs.writeFileSync(path.join(home, 'outside.out'), 'x');
+  fs.symlinkSync(at('tasks/smoke/x.out'), at('tasks/smoke/link.out'));
+
+  const rows = [
+    ['an existing file', 'tasks/smoke/x.out', 'tasks/smoke'],
+    ['an existing file with no ending', 'tasks/smoke/RESULTS', 'tasks/smoke'],
+    ['a file under a nested folder named tasks', 'tasks/smoke/tasks/deep.out', 'tasks/smoke/tasks'],
+    ['an existing folder with a file-like name', 'tasks/smoke/dir.out', 'tasks/smoke/dir.out'],
+    ['a name that does not exist', 'tasks/smoke/absent.out', 'tasks/smoke/absent.out'],
+    ['a path below a file, where lstat fails', 'tasks/smoke/x.out/sub', 'tasks/smoke/x.out/sub'],
+    ['a symbolic link to a file', 'tasks/smoke/link.out', 'tasks/smoke/link.out'],
+    ['a file directly in tasks/', 'tasks/top.out', 'tasks/top.out'],
+    ['a file outside tasks/', 'loose.out', 'loose.out'],
+  ];
+  const env = { projectDir, projectsRoot, homedir: home };
+  for (const [what, taskDir, want] of rows) {
+    assert.strictEqual(tc.resolveTaskDir({ taskDir, ...env }), at(want), what);
+  }
+  assert.throws(() => tc.resolveTaskDir({ taskDir: 'tasks/../../../outside.out', ...env }),
+    { message: 'invalid taskDir segment: ..' }, 'an existing file outside the projects root is still refused');
+  assert.strictEqual(fs.readFileSync(at('tasks/smoke/x.out'), 'utf8'), 'x');
+  assert.strictEqual(fs.existsSync(at('tasks/smoke/absent.out')), false, 'the resolver creates nothing');
 });
 
 test('resolveTaskDir refuses to escape the projects root — taskDir is agent-written', () => {

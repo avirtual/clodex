@@ -6,3 +6,8 @@
 `resolved: false` says the LEDGER could not be summed, which is not a statement
 about which model billed, so nulling a model the wire watched bill would drop
 the one field that separates a template's effect from its model's in the A/B.
+
+## fileParentDir
+
+Runs only on a path `confineUnder` has admitted. `lstat`, not `stat`: a symbolic
+link never counts as a file, so its target decides nothing.

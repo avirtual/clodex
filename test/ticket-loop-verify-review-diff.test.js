@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fsReal = require('node:fs');
 const pathReal = require('node:path');
+const { projectDirFor } = require('../clodex-paths');
 const { assertTicketDepsCovered } = require('./lib/loop-fixture-deps');
 const {
   git, mkRepo, commitOnBranch, mkLoop, rounds,
@@ -96,6 +97,24 @@ test('the materialized diff is written, non-empty, and named in the scope', asyn
   // satisfy a length check and give the reviewer nothing.
   assert.match(body, /\+the work/, 'the diff carries the added line');
   assert.match(body, /work\.txt/);
+});
+
+test('a ticket whose path names an existing .out file gets its review diff in that file\'s folder', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo, ticketOver: { taskDir: 'tasks/web-smoke/master-runs.out' } });
+  const folder = pathReal.join(projectDirFor(f.deps.REGISTRY_DIR, f.team.root), 'tasks', 'web-smoke');
+  const named = pathReal.join(folder, 'master-runs.out');
+  fsReal.mkdirSync(folder, { recursive: true });
+  fsReal.writeFileSync(named, 'the runs\n');
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+
+  await f.m._runTicketLoop(f.team, 't1');
+  await new Promise((r) => setImmediate(r));
+
+  assert.deepStrictEqual(f.esc(), [], 'nothing escalates');
+  assert.deepStrictEqual(f.diffFile(), [pathReal.join(folder, 'review-t1-r1.diff')]);
+  assert.strictEqual(fsReal.readFileSync(named, 'utf8'), 'the runs\n', 'the named file is untouched');
 });
 
 test('round 2 writes a DELTA diff of prevHead..branch and names it in the scope', async () => {

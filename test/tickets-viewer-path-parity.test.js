@@ -431,6 +431,34 @@ test('viewer resolveTaskDir agrees with core team-cost, refusals included', () =
     'a relative pointer resolves under the project artifact dir, with the spec file dropped');
 });
 
+test('viewer resolveTaskDir agrees with core on what is on disk, not only on the name', () => {
+  const home = mkTmpRoot('parity-taskdir-file-');
+  const projectsRoot = path.join(home, 'projects');
+  const projectDir = path.join(projectsRoot, 'p-1234abcd');
+  const at = (rel) => path.join(projectDir, rel);
+  fs.mkdirSync(at('tasks/smoke/dir.out'), { recursive: true });
+  for (const f of ['tasks/smoke/x.out', 'tasks/smoke/RESULTS', 'tasks/top.out']) fs.writeFileSync(at(f), 'x');
+  fs.writeFileSync(path.join(home, 'outside.out'), 'x');
+  fs.symlinkSync(at('tasks/smoke/x.out'), at('tasks/smoke/link.out'));
+
+  const env = { projectDir, projectsRoot, homedir: home };
+  for (const [taskDir, want] of [
+    ['tasks/smoke/x.out', 'tasks/smoke'],
+    ['tasks/smoke/RESULTS', 'tasks/smoke'],
+    ['tasks/smoke/dir.out', 'tasks/smoke/dir.out'],
+    ['tasks/smoke/absent.out', 'tasks/smoke/absent.out'],
+    ['tasks/smoke/link.out', 'tasks/smoke/link.out'],
+    ['tasks/top.out', 'tasks/top.out'],
+  ]) {
+    assert.strictEqual(viewer.resolveTaskDir({ taskDir, ...env }), at(want), `viewer: ${taskDir}`);
+    assert.strictEqual(coreCost.resolveTaskDir({ taskDir, ...env }), at(want), `core: ${taskDir}`);
+  }
+  for (const side of [viewer, coreCost]) {
+    assert.throws(() => side.resolveTaskDir({ taskDir: 'tasks/../../../outside.out', ...env }),
+      { message: 'invalid taskDir segment: ..' });
+  }
+});
+
 test('viewer ticketTaskDirLine agrees with core team-tickets byte for byte', () => {
   const dir = path.join(PARITY_PROJECT_DIR, 'tasks', 'thing');
 

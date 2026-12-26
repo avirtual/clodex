@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Tickets: a ticket whose path names an existing file now uses that file's folder, whatever the file's ending. Before, only six endings were recognised, and a ticket that named another file stopped at its review with a write error, after the work was done.
+
 ## 5.299.0 — 2026-12-26
 
 - Phone page: the session list no longer shows a shell session. A message sent to one from the page was always refused.

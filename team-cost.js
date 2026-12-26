@@ -1,17 +1,18 @@
 'use strict';
 
-// team-cost.js — cost attribution, per ticket and per team. Pure leaf: no fs, no
-// git, no electron — the team ledger's reader takes an injected readFile rather
-// than requiring one. Every function is a projection of what it is handed.
+// team-cost.js — cost attribution, per ticket and per team. A leaf: no git, no
+// electron, and no file is read — the team ledger's reader takes an injected
+// readFile. Every function but resolveTaskDir is a projection of what it is handed.
 //
 // Exists because the redesign's governing claim is cost-at-equal-quality, and
 // a claim measured only AFTER the change is narrative. The baseline has to be
 // collectable before the resolver and the packer land.
 //
-// `path` and path-confine are the only requires, and both are pure leaves —
-// keep it that way: the whole point of this module is that the rollup shapes
-// are testable without booting an Electron main process.
+// Keep the requires to node builtins and pure leaves: the whole point of this
+// module is that the rollup shapes are testable without booting an Electron
+// main process.
 
+const fs = require('fs');
 const path = require('path');
 const { confineOrThrow } = require('./path-confine');
 
@@ -98,7 +99,19 @@ function resolveTaskDir({ taskDir, projectDir, projectsRoot, homedir }) {
   }
   abs = stripFileTail(path.resolve(abs));
   if (!projectsRoot) return null;
-  return confineUnder(projectsRoot, abs);
+  return fileParentDir(projectsRoot, confineUnder(projectsRoot, abs));
+}
+
+function fileParentDir(root, p) {
+  const segs = path.relative(path.resolve(root), p).split(path.sep);
+  const i = segs.indexOf('tasks');
+  if (i < 0 || segs.length - i < 3) return p;
+  try {
+    if (!fs.lstatSync(p).isFile()) return p;
+  } catch (_) {
+    return p;
+  }
+  return path.dirname(p);
 }
 
 // A lead routinely writes the SPEC file as the task pointer
