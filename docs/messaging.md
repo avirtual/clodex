@@ -316,7 +316,8 @@ inject queue to empty (capped at `INJECT_BOOT_MAXWAIT` past the edge), so a spaw
      from those queues keep the key on disk.
   4. **Ride park** (`_deliverRide`) — a passive park for a lead notice that
      asks nothing of the lead: an ACCEPT
-     whose merge is queued or whose ticket is a report ticket, a REWORK already
+     whose merge is queued or whose ticket is a report ticket whose done report
+     did not ride, a REWORK already
      dispatched to the hand, a loop rejection (`_verdictOwesLeadNothing`,
      `_notifyLeadOfLoopRejection`), and a hand's done report when the review is
      the next step (`doneReportRides`; `[agent:task done <id> now]` wakes). The

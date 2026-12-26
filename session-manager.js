@@ -12074,11 +12074,11 @@ function createSessionManager(deps) {
       return { ride: true, due };
     }
 
-    _flushDueRides(target, now = Date.now()) {
+    _flushDueRides(target, now = Date.now(), { early = false } = {}) {
       if (!target || target._dead || !runsClaudeHooks(target.agentType)) return null;
       if (typeof oldestDueRide !== 'function') return null;
       const ride = oldestDueRide(PENDING_DIR, target.name);
-      if (!ride || ride.due > now) return null;
+      if (!ride || (!early && ride.due > now)) return null;
       if (this._injectHoldReason(target)) return null;
       const age = Math.round((now - (ride.at || ride.due - RIDE_MAX_MS)) / 1000);
       log.info('inject', `notice-ride-cap ${target.name} ${ride.ticket || '-'} age=${age}`);
