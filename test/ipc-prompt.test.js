@@ -737,6 +737,7 @@ test('t81: the three false statements are GONE from the section', () => {
   assert.ok(/returns nothing on success/.test(p), 'the short-run truth stated instead');
   assert.ok(/acknowledges its start with a run number/.test(p), 'and the long-run truth');
   assert.ok(p.includes('[agent:exec status] {}'), 'the query that answers "is my run alive" is named');
+  assert.ok(p.includes('[agent:exec stop] {"seq":N}'), 'and the way to end one of its own runs');
   assert.match(p, /Never poll or re-emit a live run: end your turn, and the result wakes you/,
     'and that the answer arrives on its own, so the query is not a loop to spin');
   assert.ok(/stdout is never returned to you/.test(p), 'stdout-dropped stated');

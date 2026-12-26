@@ -74,12 +74,12 @@ function execRunStatusReply(execRuns, rawBody, now) {
   const clipped = shown.map(() => false);
   const headOf = (r, i) => {
     const head = `run #${r.seq} ${cmds[i]}${clipped[i] ? '…' : ''} ${r.state} `;
-    if (r.state === 'running') {
+    if (execRunOpen(r)) {
       return `${head}${execElapsedLabel(now - r.startedAt)} so far, ceiling ${r.ceilingMin}m`;
     }
     return `${head}at ${execElapsedLabel((r.endedAt == null ? now : r.endedAt) - r.startedAt)}`;
   };
-  const tails = shown.map((r) => (r.state === 'running' ? '' : String(r.tail || '')));
+  const tails = shown.map((r) => (execRunOpen(r) ? '' : String(r.tail || '')));
   const render = () => `status: ${shown.map((r, i) => {
     const h = headOf(r, i);
     return tails[i] ? `${h}: ${tails[i]}` : h;
@@ -819,6 +819,7 @@ function ctlRefusal(tokens, parsed) {
 const intentReplyScope = new AsyncLocalStorage();
 const streamSeatLib = require('./stream-seat');
 const streamReap = require('./stream-reap');
+const { EXEC_STOP_CMD, EXEC_STOP_GRACE_MS, EXEC_STOP_CONFIRM_MS, EXEC_STOP_REFUSAL, RUNNER_CANCEL_TEXT, parseStopSeq, execRunOpen, execRunHeld, trimExecRuns, stopRefusedBy, watchRunnerCancel } = require('./exec-stop');
 
 function dmContentKey(senderTag, body) {
   return require('crypto').createHash('sha256')
@@ -3225,7 +3226,7 @@ function createSessionManager(deps) {
     _execOwnerFor(name) {
       const held = this._execOwners.get(name);
       if (held && !this._execOwnerGone(held)) return held;
-      const owner = { name, born: this._bornFor(name), runs: [] };
+      const owner = { name, born: this._bornFor(name), runs: [], live: new Map() };
       this._execOwners.set(name, owner);
       return owner;
     }
@@ -3271,13 +3272,13 @@ function createSessionManager(deps) {
       const owner = this._execOwners.get(name);
       if (!owner) return;
       this._execOwners.delete(name);
-      const running = owner.runs.filter((r) => r.state === 'running');
-      for (const r of running) execProc.kill(r.pid, 'SIGKILL');
+      const running = owner.runs.filter(execRunOpen);
+      for (const r of running) if (execRunHeld(owner, r)) execProc.kill(r.pid, 'SIGKILL');
       if (running.length) this._writeExecLedger();
     }
 
     _endExecRunsOnQuit() {
-      for (const { run } of this._runningExecRuns()) execProc.kill(run.pid, 'SIGKILL');
+      for (const { run, held } of this._runningExecRuns()) if (held) execProc.kill(run.pid, 'SIGKILL');
     }
 
     _reapLostExecRun(r) {
@@ -3293,14 +3294,14 @@ function createSessionManager(deps) {
       if (!owner) { this._execOwners.delete(newName); return; }
       owner.name = newName;
       this._execOwners.set(newName, owner);
-      if (owner.runs.some((r) => r.state === 'running')) this._writeExecLedger();
+      if (owner.runs.some(execRunOpen)) this._writeExecLedger();
     }
 
     _runningExecRuns() {
       const out = [];
       for (const owner of [...this._execOwners.values()]) {
         if (this._execOwnerGone(owner)) { this._execOwners.delete(owner.name); continue; }
-        for (const r of owner.runs) if (r.state === 'running') out.push({ name: owner.name, run: r });
+        for (const r of owner.runs) if (execRunOpen(r)) out.push({ name: owner.name, run: r, held: execRunHeld(owner, r) });
       }
       return out;
     }
@@ -3395,7 +3396,7 @@ function createSessionManager(deps) {
             endedAt: now, state: 'lost', tail: body, ceilingMin: 0,
           });
           runs.sort((a, b) => a.seq - b.seq);
-          while (runs.length > EXEC_RUN_RECORD_CAP) runs.shift();
+          trimExecRuns(runs, EXEC_RUN_RECORD_CAP);
         }
         if (Number.isFinite(r.startedAt)) this._dropSuperseded(target, execStatusKey(r.cmd, r.seq, r.startedAt));
         this._injectText(target, `[agent:exec] ${body}`, { parkable: true });
@@ -9500,6 +9501,23 @@ function createSessionManager(deps) {
         reply(execRunStatusReply(owner.runs, rawBody, Date.now()));
         return;
       }
+      if (cmd === EXEC_STOP_CMD) {
+        const seq = parseStopSeq(rawBody);
+        if (seq === null) {
+          fail(EXEC_STOP_REFUSAL, 'schema');
+          return;
+        }
+        const run = owner.runs.find((r) => r && r.seq === seq);
+        const handle = owner.live.get(seq);
+        const refusal = stopRefusedBy(run, seq, !!handle && handle.alive());
+        if (refusal) { reply(`${cmd}: ${refusal}`); return; }
+        handle.stop();
+        const text = `${cmd}: run #${seq} (${run.cmd}) is stopping; its result follows. What it already did is not undone.`;
+        if (!(capture && capture(`[agent:exec] ${text}`))) notice(text, handle.statusKey);
+        log.info('intent', `exec stop by ${who}: run #${seq} (${run.cmd})`);
+        this._broadcast('ipc-message', { type: 'exec', from: who, to: cmd, body: `run #${seq} (${run.cmd})` });
+        return;
+      }
 
       if (!isFilenameToken(cmd)) {
         fail('invalid command id', 'exec-refused');
@@ -9635,6 +9653,7 @@ function createSessionManager(deps) {
           return;
         }
         let suiteHost = null;
+        let runnerCancel = null;
         if (suiteChannel && typeof child.send === 'function') {
           let seatTicket = null;
           if (execTeam) {
@@ -9642,8 +9661,10 @@ function createSessionManager(deps) {
               seatTicket = ticketsStore.load(execTeam.root).find((t) => t && t.state === 'open' && t.assignee === who) || null;
             } catch { seatTicket = null; }
           }
+          const suiteClient = typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;
+          if (suiteClient) runnerCancel = watchRunnerCancel(suiteClient);
           suiteHost = createChannelHost({
-            client: typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null,
+            client: runnerCancel ? runnerCancel.client : null,
             team: execTeam,
             seat: who,
             ticket: seatTicket ? String(seatTicket.id) : null,
@@ -9674,6 +9695,10 @@ function createSessionManager(deps) {
           || ((s, n) => String(s == null ? '' : s).trim().slice(0, n));
         let done = false;
         let timedOut = false;
+        let stopped = false;
+        let leaderGone = false;
+        let graceTimer = null;
+        let confirmTimer = null;
         let stderr = '';
         let stderrTruncated = false;
         let stderrLine = '';
@@ -9696,7 +9721,7 @@ function createSessionManager(deps) {
             seq, cmd, pid: child.pid, startedAt, startTime: execProc.startTimeOf(child.pid), endedAt: null, state: 'running', tail: '', ceilingMin,
           };
           runs.push(record);
-          while (runs.length > EXEC_RUN_RECORD_CAP) runs.shift();
+          trimExecRuns(runs, EXEC_RUN_RECORD_CAP);
           this._writeExecLedger();
 
           const statusEveryMs = (typeof entry.statusEveryMs === 'number'
@@ -9731,16 +9756,54 @@ function createSessionManager(deps) {
           this._writeExecLedger();
         };
 
-        const finish = (fn) => {
-          if (done) return;
+        const leaderAlive = () => !leaderGone && child.exitCode == null && child.signalCode == null;
+        const signalRun = (sig) => {
+          if (!execProc.kill(child.pid, sig)) { try { child.kill(sig); } catch {} }
+        };
+        const endStopped = (runnerVerdict) => finish(() => {
+          const body = `${runTag}stopped by the seat${RUNNER_CANCEL_TEXT[runnerVerdict]}`;
+          endRun('stopped', body);
+          reply(`${cmd}: ${body}`);
+          log.info('intent', `exec ${cmd} by ${who}: ${body}`);
+          this._broadcast('ipc-message', { type: 'exec', from: who, to: cmd, body });
+        }, true);
+        const leaderEnded = () => {
+          leaderGone = true;
+          clearTimeout(graceTimer);
+          if (record) owner.live.delete(record.seq);
+          if (!stopped || done || confirmTimer) return;
+          if (!runnerCancel) { endStopped('none'); return; }
+          confirmTimer = setTimeout(() => endStopped('unconfirmed'), EXEC_STOP_CONFIRM_MS);
+          runnerCancel.whenKnown(endStopped);
+        };
+        const stopRun = () => {
+          stopped = true;
+          record.state = 'stopping';
+          clearInterval(statusTimer);
+          signalRun('SIGTERM');
+          if (runnerCancel) runnerCancel.ask();
+          if (suiteHost) suiteHost.cancel();
+          graceTimer = setTimeout(() => { if (leaderAlive()) signalRun('SIGKILL'); }, deps.execStopGraceMs || EXEC_STOP_GRACE_MS);
+        };
+        if (record) owner.live.set(record.seq, { statusKey, alive: leaderAlive, stop: stopRun });
+
+        const finish = (fn, byStop = false) => {
+          if (done || stopped !== byStop) return;
           done = true;
           clearTimeout(timer);
+          clearTimeout(confirmTimer);
           if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
           if (statusKey) this._dropSuperseded(session._dead ? this.sessions.get(owner.name) || { name: owner.name } : session, statusKey);
           fn();
         };
         const timer = setTimeout(() => {
           timedOut = true;
+          if (stopped) {
+            clearTimeout(graceTimer);
+            if (leaderAlive()) signalRun('SIGKILL');
+            endStopped(runnerCancel ? runnerCancel.verdict() || 'unconfirmed' : 'none');
+            return;
+          }
           if (!killExecGroup(child.pid, 'SIGKILL')) { try { child.kill('SIGKILL'); } catch {} }
           if (suiteHost) suiteHost.cancel();
           // Ceilings under 1s print in ms: Math.round would state them as 0s, which reads as a reporter bug.
@@ -9771,7 +9834,11 @@ function createSessionManager(deps) {
             if (stderr.length > stderrCap) { stderr = stderr.slice(0, stderrCap); stderrTruncated = true; }
           });
         }
-        child.on('exit', (code, signal) => { if (signal && !timedOut) execProc.kill(child.pid, 'SIGKILL'); });
+        child.on('exit', (code, signal) => {
+          if ((signal || stopped) && !timedOut) execProc.kill(child.pid, 'SIGKILL');
+          leaderEnded();
+        });
+        child.on('close', leaderEnded);
         child.on('error', (e) => finish(() => {
           const body = `${runTag}run failed (${e.message})`;
           endRun('failed', body);

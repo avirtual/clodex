@@ -272,3 +272,39 @@ test('an untracked run whose seat lost its record by any other route parks nothi
     assert.ok(x.infos.includes('exec quick by rx: ok (the result had no recipient)'));
   } finally { x.h.stop(NAME); }
 });
+
+test('a rename moves the stop: the new name ends the run, a new seat under the old name cannot', async () => {
+  const x = mk();
+  const stop = (name) => {
+    x.h.m._handleExecIntent(x.h.m.sessions.get(name), 'stop', '{"seq":1}');
+    return x.injected.at(-1);
+  };
+  try {
+    await x.start();
+    const r = await x.h.m.rename(NAME, 'ry');
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    await spawn(x.h, NAME);
+    assert.strictEqual(stop(NAME).text, '[agent:exec] stop: no run #1 on this seat.');
+    assert.deepStrictEqual(x.kills, []);
+    stop('ry');
+    assert.deepStrictEqual(x.kills, [[4242, 'SIGTERM']]);
+    x.children[0].emit('exit', 143, null);
+    assert.deepStrictEqual(x.got('[agent:exec] longrun: run #1 stopped by the seat'), [x.h.m.sessions.get('ry')]);
+  } finally { x.h.stop('ry'); x.h.stop(NAME); }
+});
+
+test('a name reused after a delete has no run to stop', async () => {
+  const x = mk();
+  try {
+    await x.start();
+    await x.h.m.destroy(NAME);
+    await x.gone(NAME);
+    const ended = [[4242, 'SIGKILL']];
+    assert.deepStrictEqual(x.kills, ended, 'ENTER: the delete ended the run');
+    await spawn(x.h, NAME);
+    x.h.m._handleExecIntent(x.h.m.sessions.get(NAME), 'stop', '{"seq":1}');
+    assert.strictEqual(x.injected.at(-1).text, '[agent:exec] stop: no run #1 on this seat.');
+    assert.deepStrictEqual(x.kills, ended);
+    x.children[0].emit('close', null, 'SIGKILL');
+  } finally { x.h.stop(NAME); }
+});

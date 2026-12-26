@@ -396,6 +396,11 @@ bundle), whose packaged form is the Docker image under
   `dead` from liveness + a start-time match) and `reapBeforeResume`, which
   applies it (SIGTERM the group, wait, SIGKILL) before a stream seat resumes,
   so two processes never write one transcript.
+- **exec-stop.js** — the pure half of `[agent:exec stop]`: the payload rule, the plain
+  answer for a run that cannot be stopped, the eviction rule for run records, and
+  `watchRunnerCancel`, which wraps the suite client so a stop learns whether the
+  runner confirmed the cancel. The state machine of a run is in session-manager.js
+  (`_handleExecIntent`).
 - **session-discovery.js** — scans for adoptable external agent processes
   (opt-in startup discovery), excluding Clodex's own `livePids`; in
   SCANNED_MODULES.
