@@ -15,9 +15,7 @@ The text goes in as one `Input.insertText`, so xterm gets it as text input and o
 
 ## deleteSession
 
-The empty list's note must be gone before the row is measured. A new row is drawn below the note (`LIST_NOTE`); up to 250 ms later the page's list redraw (`createSidebarHold`) removes the note and the row moves up by its 49 px, from y 251 to 202. A right-click aimed at the old place lands on the list itself, so the page asks for no menu.
-Measured on ten traced runs: the redraw came 0.18 to 0.28 s after the click on the terminal, the right-click 0.22 to 0.26 s after it, and the one run in which the redraw fell between measuring and clicking (1 to 2 ms) failed. Without the phone steps the right-click would come at about 0.06 s, before the redraw.
-The wait comes before the pointer reaches the list: while the pointer is over the list, the redraw keeps the note.
+The step requires the empty list's note (`LIST_NOTE`) to be gone before the row is measured. A row below the note moves up by 49 px when the note goes, and a right-click aimed at the old place lands on the list itself, so the page asks for no menu.
 
 ## PHONE
 
