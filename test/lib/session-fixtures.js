@@ -80,7 +80,7 @@ function mk(overrides = {}) {
     // The PRODUCTION value (engine.js), not a token: the spill bounce divides by it,
     // so an unset seam renders "NaN minutes" — a sentence no user can ever see, which
     // every assertion about that bounce would still pass against.
-    MSG_MAX_AGE: 1800,
+    MSG_MAX_AGE: 86400,
     // Real pure leaf, and deliberately NOT guarded for truthiness at the call
     // site: _handleTermIntent asks it whether the seat has a terminal at all, so
     // an unwired seam must throw rather than wave every session type through to

@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Messaging: a long message to a Codex seat is now submitted. Before, a message over 3 KB was typed into the seat's input box and left there with a new line under it, because Enter followed too closely for Codex to take it as a submit; the same held for any one-line delivery of up to 200 characters. A message file is now kept for 24 hours instead of 30 minutes, so a seat that reads late still finds it.
 
 ## Unreleased
 

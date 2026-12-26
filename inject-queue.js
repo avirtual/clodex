@@ -64,8 +64,9 @@ class InjectQueue {
   // ready(): a BOOT gate, not a liveness gate — the caller latches it.
   // readyMaxWaitMs / maxWaitMs: caps so a seat that never signals ready, or an
   // operator who walked away mid-draft, cannot strand a delivery.
-  constructor({ write, settleMsFor, quietMs, maxWaitMs, lastHumanInputAt, isDead, now, sleep, onCapFire, ctrlUSettleMs, bracketedPaste, ready, readyMaxWaitMs, readyPollMs, onReadyCapFire, pasteMaxWaitMs, onPasteCapFire, hintHeld, speaking, blocked, onSubmitted, onWritten, onUndelivered, reviewGate, onDefanged }) {
+  constructor({ write, settleMsFor, quietMs, maxWaitMs, lastHumanInputAt, isDead, now, sleep, onCapFire, ctrlUSettleMs, bracketedPaste, ready, readyMaxWaitMs, readyPollMs, onReadyCapFire, pasteMaxWaitMs, onPasteCapFire, hintHeld, speaking, blocked, onSubmitted, onWritten, onUndelivered, reviewGate, onDefanged, bracketOneLine }) {
     this._write = write;
+    this._bracketOneLine = !!bracketOneLine;
     this._onDefanged = typeof onDefanged === 'function' ? onDefanged : null;
     this._reviewGate = !!reviewGate;
     this._onSubmitted = typeof onSubmitted === 'function' ? onSubmitted : null;
@@ -258,7 +259,7 @@ class InjectQueue {
     const pasteOn = this._pasteOn();
     if (!pasteOn && !forceBracket) text = text.replace(/\n/g, ' ⏎ ');
     let out = text.replace(/\n/g, '\r');               // the text (\n→\r)
-    const bracketed = text.includes('\n');
+    const bracketed = text.includes('\n') || (this._bracketOneLine && pasteOn && !text.startsWith('/'));
     if (bracketed) out = PASTE_START + out + PASTE_END;
     this._write(out);
     const settleMs = this._settleMsFor(text);

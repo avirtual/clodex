@@ -10,7 +10,7 @@ const { createFiledRing } = require('../filed-ring');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SEAT = 'hand-one';
-const PAST_SWEEP = Date.now() + 2 * 3600 * 1000;
+const PAST_SWEEP = Date.now() + 25 * 3600 * 1000;
 
 function mkEngine() {
   const tmp = mkTmpRoot('clodex-spill-');
@@ -43,7 +43,7 @@ test('a spilled dm lands in messages/<seat>/ AND spill/<seat>/messages/ under th
   assert.strictEqual(fs.readFileSync(durable, 'utf8'), fs.readFileSync(handOff, 'utf8'), 'both copies carry the same bytes');
 
   sweep();
-  assert.strictEqual(fs.existsSync(handOff), false, 'ENTER: the 30-minute sweep still collects the hand-off copy');
+  assert.strictEqual(fs.existsSync(handOff), false, 'ENTER: the sweep still collects the hand-off copy');
   assert.strictEqual(fs.existsSync(durable), true, 'the durable copy is never swept');
   assert.match(fs.readFileSync(durable, 'utf8'), /^From: lead\n[\s\S]*durable-dm-body/);
 });
@@ -84,7 +84,7 @@ test('a rejected ticket body names its transcript-literal messages/ path with it
   const [entry] = session.filedRing.list();
   assert.match(entry.path, new RegExp(`^${path.join(registryDir, 'messages', SEAT)}/msg-\\d+-\\d+\\.txt$`));
   const durable = path.join(registryDir, 'spill', SEAT, 'messages', path.basename(entry.path));
-  assert.strictEqual(suffix, ` — your task add body (${Buffer.byteLength(body)} bytes) is saved at ${entry.path} (swept after 30 minutes; a permanent copy stays at ${durable})`);
+  assert.strictEqual(suffix, ` — your task add body (${Buffer.byteLength(body)} bytes) is saved at ${entry.path} (swept after 1440 minutes; a permanent copy stays at ${durable})`);
   sweep();
   assert.match(fs.readFileSync(suffix.match(/a permanent copy stays at (\S+)\)$/)[1], 'utf8'), /rejected-spec/, 'the path the seat was told survives the sweep');
   assert.strictEqual(fs.existsSync(entry.path), false, 'ENTER: the sweep removed the messages/ original');
@@ -103,7 +103,7 @@ test('a denied dm body names its transcript-literal messages/ path, its sweep de
   assert.strictEqual(path.dirname(entry.path), path.join(registryDir, 'messages', SEAT));
   const durable = path.join(registryDir, 'spill', SEAT, 'messages', path.basename(entry.path));
   assert.ok(fs.existsSync(durable), 'ENTER: a durable copy exists');
-  assert.ok(suffix.endsWith(`. Your dm body (${Buffer.byteLength(body)} bytes) is saved at ${entry.path} (swept after 30 minutes; a permanent copy stays at ${durable})`), suffix);
+  assert.ok(suffix.endsWith(`. Your dm body (${Buffer.byteLength(body)} bytes) is saved at ${entry.path} (swept after 1440 minutes; a permanent copy stays at ${durable})`), suffix);
 });
 
 test('a durable copy left by an earlier launch with the same pid is never overwritten: the spill takes the next free name', () => {
