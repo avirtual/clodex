@@ -396,7 +396,7 @@ test('an unparseable or misplaced binding bounces LOUDLY, never arms unbound', (
     ['for xyz in 1h', /invalid ticket id "xyz"/],
     ['for 42 in 1h', /invalid ticket id "42"/],
     ['for t42 list', /cannot be combined with "list"/],
-    ['for t42 cancel abc', /cannot be combined with "cancel"/],
+    ['for t42 cancel abc', /cannot be combined with "cancel".*use "cancel for t42"$/],
     ['for t42 in bogus', /bad duration/],
     ['for t42 nonsense 5', /unknown remind form/],
   ];
