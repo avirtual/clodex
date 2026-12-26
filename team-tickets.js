@@ -12259,7 +12259,7 @@ function createTicketMethods(deps, shared) {
       if (step.startsWith('merge:')) return `A merge failure is not re-run by this verb: merge the branch yourself and then [agent:task accept ${id}], or send it back with [agent:task reject ${id}] <must-fixes>.`;
       if (hold && hold.step === step) return holdRecoveryText(hold.recovery, id);
       if (step === 'spec-undelivered' || step === 'redirect-undelivered') return `[agent:task assign ${id} <who>] dispatches it to a live seat again.`;
-      if (step === 'rework not sent') return `The REWORK verdict is on the ticket but no hand has it: [agent:task reject ${id}] <must-fixes> sends it to a fresh hand on the same branch and tree.`;
+      if (step === 'rework not sent') return `The REWORK verdict is on the ticket but no hand has it: [agent:task reject ${id}] <must-fixes> sends it to the ticket's hand, or to a fresh one on the same branch and tree when that hand is gone. If the reply names no seat, [agent:task assign ${id} <who>] delivers it.`;
       return 'The escalation notice names what is owed for that step.';
     },
 
@@ -14455,7 +14455,7 @@ function createTicketMethods(deps, shared) {
       const stagingMark = (t) => (t.staging ? ' [staging]' : t.promotion ? ' [promotion]' : '');
       const unreviewedMark = (t) => (t.state === 'done' && t.unreviewed ? ' [unreviewed]' : '');
       const verifyMark = (t) => {
-        if (t.state !== 'done' || t.verifyHold || (t.loopStep !== 'verify' && t.loopStep !== 'review')) return '';
+        if (t.state !== 'done' || t.verifyHold || (t.loopStep !== 'verify' && t.loopStep !== 'review') || stoppedMark(t)) return '';
         const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
         const age = vp && typeof vp.since === 'number' ? ` (${humanizeAge(now - vp.since)})` : '';
         if (vp && vp.phase === 'suite') return `${Number(vp.run) === 2 ? ` in verify: re-measuring${age}` : ` in verify: suite run 1${age}`}${homeSuiteMark(vp.home, now)}`;

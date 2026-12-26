@@ -45,7 +45,7 @@ function mkEl(id, { stubQueries = false } = {}) {
   return el;
 }
 
-function mkPeersUi({ moveSessionToPeer = async () => ({ ok: true }), api: apiOverrides = {}, removeSession } = {}) {
+function mkPeersUi({ moveSessionToPeer = async () => ({ ok: true }), api: apiOverrides = {}, removeSession, openArgsDialog } = {}) {
   const els = new Map();
   const byId = (id) => {
     if (!els.has(id)) els.set(id, mkEl(id));
@@ -112,7 +112,7 @@ function mkPeersUi({ moveSessionToPeer = async () => ({ ok: true }), api: apiOve
       peerFilesCount: new Map(), filesUnseen: new Map(),
       applyCtxBadge: noop, applyWarmBadge: noop, renderProxyBar: noop,
       openFilePeek: noop, isFilesPopoverForKey: () => false,
-      openArgsDialog: noop, openSkillsPopover: noop,
+      openArgsDialog: openArgsDialog || noop, openSkillsPopover: noop,
       moveSessionToPeer,
     });
   });
@@ -551,4 +551,23 @@ test('deleteBox refused keeps the row and its sessions and shows the reason', as
   assert.strictEqual(rows().length, 1);
   assert.deepStrictEqual(removed, []);
   assert.deepStrictEqual(h.toasts.map((t) => t.msg), ['Delete sandbox failed: Docker is not running']);
+});
+
+test('a settings save on a sleeping peer seat returns before the reload offer', async () => {
+  let source = null;
+  const h = mkPeersUi({
+    openArgsDialog: (_name, s) => { source = s; },
+    api: {
+      peerSetSessionArgs: async () => ({ ok: true, asleep: true }),
+      peerSetSessionSkills: async () => ({ ok: true }),
+      confirmPeerReload: async () => false,
+    },
+  });
+  await h.withDom(() => h.handlers.onPeerContextAction({ action: 'editArgs', id: 'p1', name: 't1' }));
+  assert.ok(source, 'ENTER: the peer args source reached the dialog');
+  const restore = h.install();
+  let res;
+  try { res = await source.save({ restart: true, disabledSkills: [], injectSkills: [] }); } finally { restore(); }
+  assert.deepStrictEqual(res, { ok: true, restarted: false, asleep: true });
+  assert.deepStrictEqual(h.calls.map((c) => c.fn).filter((f) => f === 'peerSetSessionSkills' || f === 'confirmPeerReload'), ['peerSetSessionSkills']);
 });

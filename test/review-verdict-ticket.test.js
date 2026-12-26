@@ -2048,7 +2048,7 @@ test('a rework that was not sent: retry names task reject, and reject reopens th
 
   f.m._handleTask(f.seat('lead'), { type: 'task', sub: 'retry', id: 't1', who: null, body: '' });
   const said = [...replies, ...f.injected.slice(before).map((i) => JSON.stringify(i))].join('\n');
-  assert.match(said, /The REWORK verdict is on the ticket but no hand has it: \[agent:task reject t1\] <must-fixes> sends it to a fresh hand on the same branch and tree\./);
+  assert.match(said, /The REWORK verdict is on the ticket but no hand has it: \[agent:task reject t1\] <must-fixes> sends it to the ticket's hand, or to a fresh one on the same branch and tree when that hand is gone\. If the reply names no seat, \[agent:task assign t1 <who>\] delivers it\./);
 
   f.m._handleTask(f.seat('lead'), { type: 'task', sub: 'reject', id: 't1', who: null, body: 'the guard is inverted' });
   assert.deepStrictEqual([f.one('t1').state, f.one('t1').reworkRound], ['open', 1]);

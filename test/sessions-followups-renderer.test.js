@@ -65,7 +65,7 @@ test('the empty pane names sleeping or archived rows, and only then', () => {
   const title = {};
   const hint = {};
   const paint = run({
-    sessionList: { querySelector: (sel) => { assert.strictEqual(sel, '.session-item.archived'); return dormant ? {} : null; } },
+    sessionList: { querySelector: (sel) => { assert.strictEqual(sel, '.session-item.archived, .session-item.exited, .session-item.failed'); return dormant ? {} : null; } },
     emptyState: { querySelectorAll: () => [title, hint] },
   }, `${fnSrc('paintEmptyState')}\nreturn paintEmptyState;`);
   paint();
@@ -100,8 +100,12 @@ test('a picked template says so in the Mode hint; a hand edit does not', async (
 
 test('a popover restart does nothing for a seat that is asleep', async () => {
   const calls = [];
+  const toasts = [];
   const row = { dataset: { asleep: '1' } };
+  const archivingSessions = new Map();
   const restartOrFailRow = run({
+    archivingSessions,
+    showToast: (msg, opts) => toasts.push([msg, opts]),
     sessionList: { querySelector: () => row },
     CSS: { escape: (s) => s },
     window: { api: { restartSession: async (n) => { calls.push(n); return { ok: true }; } } },
@@ -109,7 +113,13 @@ test('a popover restart does nothing for a seat that is asleep', async () => {
   }, `${fnSrc('restartOrFailRow')}\nreturn restartOrFailRow;`);
   assert.deepStrictEqual(await restartOrFailRow('s'), { ok: true, restarted: false, asleep: true });
   assert.deepStrictEqual(calls, []);
+  const said = ['s is asleep, so it was not restarted. Wake it first.', { duration: 10000, name: 's' }];
+  assert.deepStrictEqual(toasts, [said]);
   delete row.dataset.asleep;
+  archivingSessions.set('s', { asleepAt: 1 });
+  assert.deepStrictEqual(await restartOrFailRow('s'), { ok: true, restarted: false, asleep: true });
+  assert.deepStrictEqual([calls, toasts], [[], [said, said]]);
+  archivingSessions.set('s', {});
   await restartOrFailRow('s');
   assert.deepStrictEqual(calls, ['s']);
   assert.match(fnSrc('addArchivedSessionToSidebar'), /\n  if \(entry\.asleepAt && !entry\.movedTo\) item\.dataset\.asleep = '1';\n/);
@@ -134,4 +144,18 @@ test('app start with only archived seats paints the pane before the sidebar meta
   await restoreSessions();
   assert.strictEqual(rows.length, 1, 'ENTER: the archived row was added');
   assert.deepStrictEqual(atInit, ['No session is open']);
+});
+
+test('forgetting a failed row repaints the sidebar and the empty pane', () => {
+  assert.match(fnSrc('addFailedSessionToSidebar'), /\n      item\.remove\(\);\n      refreshSidebarView\(\);\n/);
+});
+
+test('an args save on an asleep seat says when the change applies', () => {
+  const tail = extract(/\n  (if \(res\.restarted\) \{\n    if \(source\) [\s\S]*?\n  \})\n\}\);\n/, 'the args-save restart tail');
+  const toasts = [];
+  run({
+    res: { ok: true, asleep: true }, restart: true, source: null, name: 's', snap: {},
+    showToast: (msg, opts) => toasts.push([msg, opts]),
+  }, tail);
+  assert.deepStrictEqual(toasts, [['Saved. This seat is asleep; the change applies when it next wakes.', { duration: 10000, name: 's' }]]);
 });

@@ -880,7 +880,7 @@ test('team:activity never keys roles by "reviewer", and never by a role the mani
   } finally { d.cleanup(); }
 });
 
-// The round a ticket at `verify` is IN is one ahead of the field: the mint reads
+// The round a ticket is IN is one ahead of the field: the mint reads
 // `reviewRound + 1` and the bump happens when the verdict lands. A row that read
 // the field as stored would name a seat one round behind the one on the box —
 // null forever on the first round, and the PREVIOUS round's seat after that.
