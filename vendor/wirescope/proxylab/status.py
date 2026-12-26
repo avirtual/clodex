@@ -208,6 +208,8 @@ def _identity():
                           "servers": sorted(transforms_mod.STRIP_MCP_SERVERS)},
             "swallow_empty_nudge": transforms_mod.SWALLOW_EMPTY_NUDGE,
             "nudge_forwarded": True,
+            "strip_answered_nudge": {"mode": transforms_mod.STRIP_ANSWERED_NUDGE,
+                                     "pattern": transforms_mod.MACHINE_INPUT_STATE},
         },
         "endpoints": {
             "identity": "/_identity",
@@ -507,6 +509,8 @@ def _status_snapshot(session=None, all_sessions=False, limit=None,
                      "nudge_swallowed": dict(transforms_mod._NUDGE_SWALLOWED),
                      "nudge_forwarded": {a: dict(r) for a, r in
                                          transforms_mod._NUDGE_FORWARDED.items()},
+                     "nudge_history": {a: dict(r) for a, r in
+                                       transforms_mod._NUDGE_HISTORY.items()},
                      "hold_config": {"margin_s": hold_mod.WARMTH_HOLD_MARGIN,
                                      "interval_s": hold_mod.WARMTH_HOLD_INTERVAL,
                                      "max_hours": hold_mod.WARMTH_HOLD_MAX_HOURS,
