@@ -1,4 +1,4 @@
-// term-search.js — the Cmd+F find-in-terminal overlay. Owns the search bar DOM
+// term-search.js — the find-in-terminal overlay. Owns the search bar DOM
 // and its listeners, and drives the active terminal's xterm SearchAddon.
 //
 // FACTORY (R2): search operates on the active terminal, so `sessions` (the live
