@@ -4,7 +4,7 @@
 // a pointer to `npx electron-rebuild`; click copies details for a bug report),
 // and auth (the proxy can no longer refresh the Claude login).
 //
-// Mostly self-contained: window.api / navigator + an injected openInstallSession
+// Mostly self-contained: window.api / lib/copy-text + an injected openInstallSession
 // (so the both-CLIs-missing banner can offer Install buttons). Returns the
 // setters its callers drive: refreshDiagBanner (createSession re-runs it after a
 // spawn failure) and refreshAuthBanner (renderer.js, off the proxy sweep).
@@ -14,6 +14,7 @@
 
 const { agentInstallButtons } = require('./lib/tool-gate');
 const { loginOwedView } = require('./lib/login-owed');
+const { copyText } = require('./lib/copy-text');
 
 function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
   // ---- Update banner ----
@@ -95,11 +96,12 @@ function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
   // Clicking copies the full details so users can paste them into a bug report.
   diagBanner.addEventListener('click', () => {
     if (!diagDetails) return;
-    navigator.clipboard.writeText(diagDetails).then(() => {
+    const say = (message) => {
       const prev = diagText.textContent;
-      diagText.textContent = 'Copied diagnostics to clipboard';
+      diagText.textContent = message;
       setTimeout(() => { diagText.textContent = prev; }, 1500);
-    }).catch(() => {});
+    };
+    copyText(diagDetails).then(() => say('Copied diagnostics to clipboard'), () => say('Could not copy'));
   });
 
   const authBanner = document.getElementById('auth-banner');
@@ -110,11 +112,12 @@ function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
   if (authCmd) {
     authCmd.addEventListener('click', () => {
       if (!authCommand) return;
-      navigator.clipboard.writeText(authCommand).then(() => {
+      const say = (message) => {
         const prev = authCmd.dataset.tip;
-        authCmd.dataset.tip = 'Copied';
+        authCmd.dataset.tip = message;
         setTimeout(() => { authCmd.dataset.tip = prev; }, 1500);
-      }).catch(() => {});
+      };
+      copyText(authCommand).then(() => say('Copied'), () => say('Could not copy'));
     });
   }
 

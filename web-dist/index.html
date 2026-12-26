@@ -34412,12 +34412,59 @@ ${m[2].replace(/^\r?\n/, "")}`;
     }
   });
 
+  // renderer/lib/copy-text.js
+  var require_copy_text = __commonJS({
+    "renderer/lib/copy-text.js"(exports, module) {
+      "use strict";
+      function copyByCommand(text, doc) {
+        const focused = doc.activeElement;
+        const selection = doc.getSelection();
+        const ranges = [];
+        for (let i = 0; selection && i < selection.rangeCount; i++) ranges.push(selection.getRangeAt(i));
+        const area = doc.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.left = "-9999px";
+        area.style.top = "0";
+        doc.body.appendChild(area);
+        try {
+          area.focus({ preventScroll: true });
+          area.select();
+          return doc.execCommand("copy") === true;
+        } catch {
+          return false;
+        } finally {
+          doc.body.removeChild(area);
+          if (focused && focused.focus) focused.focus({ preventScroll: true });
+          if (selection) {
+            selection.removeAllRanges();
+            for (const range of ranges) selection.addRange(range);
+          }
+        }
+      }
+      function copyText(text, { nav = navigator, doc = document } = {}) {
+        const fallback = () => {
+          if (!copyByCommand(text, doc)) throw new Error("the browser gave no clipboard");
+        };
+        const clipboard = nav.clipboard;
+        if (!clipboard || typeof clipboard.writeText !== "function") {
+          return new Promise((resolve) => resolve(fallback()));
+        }
+        return new Promise((resolve) => resolve(clipboard.writeText(text))).then(() => {
+        }, fallback);
+      }
+      module.exports = { copyText };
+    }
+  });
+
   // renderer/drawer-host.js
   var require_drawer_host = __commonJS({
     "renderer/drawer-host.js"(exports, module) {
       var ARM_DEBOUNCE_MS = 300;
       var { attachSplitter } = require_splitter();
       var { clampPx } = require_split();
+      var { copyText } = require_copy_text();
       var DRAWER_MIN_H = 120;
       var DRAWER_MAX_FRACTION = 0.7;
       var TAB_IDS = Object.freeze(["log", "activity", "console", "ctl", "term"]);
@@ -34822,7 +34869,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           armGen++;
           peekOn = null;
           peekLabel = "";
-          const clip = navigator.clipboard.writeText(text).then(() => null, (e) => e && e.message ? e.message : String(e));
+          const clip = copyText(text).then(() => null, (e) => e && e.message ? e.message : String(e));
           const wire = name && window.api.drawerArmSelection ? window.api.drawerArmSelection(name, { text, tab: activeId, attach: true }).catch((e) => ({ armed: false, reason: e && e.message ? e.message : String(e) })) : Promise.resolve({ armed: false, reason: "no active session" });
           const [clipErr, res] = await Promise.all([clip, wire]);
           if (clipErr) {
@@ -41796,6 +41843,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
     "renderer/banners.js"(exports, module) {
       var { agentInstallButtons } = require_tool_gate();
       var { loginOwedView } = require_login_owed();
+      var { copyText } = require_copy_text();
       function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
         const updateBanner = document.getElementById("update-banner");
         const updateText = document.getElementById("update-text");
@@ -41861,14 +41909,14 @@ helper=${d.helperPath}`;
         }
         diagBanner.addEventListener("click", () => {
           if (!diagDetails) return;
-          navigator.clipboard.writeText(diagDetails).then(() => {
+          const say = (message) => {
             const prev = diagText.textContent;
-            diagText.textContent = "Copied diagnostics to clipboard";
+            diagText.textContent = message;
             setTimeout(() => {
               diagText.textContent = prev;
             }, 1500);
-          }).catch(() => {
-          });
+          };
+          copyText(diagDetails).then(() => say("Copied diagnostics to clipboard"), () => say("Could not copy"));
         });
         const authBanner = document.getElementById("auth-banner");
         const authText = document.getElementById("auth-text");
@@ -41877,14 +41925,14 @@ helper=${d.helperPath}`;
         if (authCmd) {
           authCmd.addEventListener("click", () => {
             if (!authCommand) return;
-            navigator.clipboard.writeText(authCommand).then(() => {
+            const say = (message) => {
               const prev = authCmd.dataset.tip;
-              authCmd.dataset.tip = "Copied";
+              authCmd.dataset.tip = message;
               setTimeout(() => {
                 authCmd.dataset.tip = prev;
               }, 1500);
-            }).catch(() => {
-            });
+            };
+            copyText(authCommand).then(() => say("Copied"), () => say("Could not copy"));
           });
         }
         function refreshAuthBanner(proxyEntries, accounts) {
@@ -58307,6 +58355,7 @@ ${detail}` });
       var { attachTriggerSubmit, createPtyVoiceDraft, VOICE_QUIET_MS, VOICE_RELEASE_MS } = require_composer_voice();
       var { ptyComposerWrites, expandAttachChips, ptyImagePasteHandler, listenScreenImagePaste, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip } = require_pty_composer();
       var { readImageFile, readAttachFile, clipboardImages } = require_clipboard_images();
+      var { copyText } = require_copy_text();
       var { SEAT_FILE_MAX, splitAttachable, rejectedNotice, attachPicker, attachButton } = require_attach_files();
       var { SEAT_IMAGE_MAX } = require_seat_images();
       var { createMenuMirror } = require_menu_mirror();
@@ -66907,9 +66956,14 @@ ${res.stderr}` : "");
           copy.className = "secondary";
           copy.textContent = `Copy ${target}`;
           copy.title = rec.url ? "Copy host:port" : "Docker is not local: this port is published on the Docker host, not on localhost";
+          const say = (message) => {
+            copy.textContent = message;
+            setTimeout(() => {
+              copy.textContent = `Copy ${target}`;
+            }, 1500);
+          };
           copy.addEventListener("click", () => {
-            navigator.clipboard.writeText(target).catch(() => {
-            });
+            copyText(target).then(() => say("Copied"), () => say("Could not copy"));
           });
           cell.appendChild(copy);
         });

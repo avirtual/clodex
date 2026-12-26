@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Sidebar: a subagent's row no longer shows while its parent session is hidden by the filter. Before, a subagent that started under a hidden session stayed visible until the list was next redrawn.
+- Web page: the Copy buttons (the drawer's selection copy, the login command, the diagnostics banner, a sandbox port's address) fall back to the browser's older copy command where the browser gives no clipboard, as on a page served over plain http from another host name. A copy that fails now says so. Before, they threw or did nothing there.
 
 ## 5.301.0 — 2026-12-26
 

@@ -71,6 +71,7 @@ const ARM_DEBOUNCE_MS = 300;
 
 const { attachSplitter } = require('./splitter');
 const { clampPx } = require('./lib/split');
+const { copyText } = require('./lib/copy-text');
 
 const DRAWER_MIN_H = 120;
 const DRAWER_MAX_FRACTION = 0.7;
@@ -618,7 +619,7 @@ function createDrawerHost({ refitActiveTerminal, getActiveSession, getSeatType =
     // Both legs are started before either is awaited: the clipboard write must
     // not wait on a proxy round trip, and a proxy that is down must not cost the
     // operator the copy.
-    const clip = navigator.clipboard.writeText(text).then(() => null, (e) => (e && e.message ? e.message : String(e)));
+    const clip = copyText(text).then(() => null, (e) => (e && e.message ? e.message : String(e)));
     const wire = (name && window.api.drawerArmSelection)
       ? window.api.drawerArmSelection(name, { text, tab: activeId, attach: true })
         .catch((e) => ({ armed: false, reason: e && e.message ? e.message : String(e) }))
