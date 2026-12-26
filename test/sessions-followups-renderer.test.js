@@ -79,7 +79,7 @@ test('the empty pane names sleeping or archived rows, and only then', () => {
 
 test('a picked template says so in the Mode hint; a hand edit does not', async () => {
   const hints = extract(/\n(const MODE_HINTS = \{[\s\S]*?\n\};)\n/, 'MODE_HINTS');
-  const picker = extract(/\n(inputTemplate\.addEventListener\('change'[\s\S]*?setModeSelect\('custom'\);\n[^\n]*\n)/, 'the template picker head');
+  const picker = extract(/\n(inputTemplate\.addEventListener\('change'[\s\S]*?setModeSelect\('custom'\);\n(?:  if \(modeHint\)[^\n]*\n)?)/, 'the template picker head');
   const modeHint = { textContent: '' };
   let pick = null;
   const setModeSelect = run({
