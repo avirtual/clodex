@@ -461,6 +461,93 @@ test('waiter: a run still in flight 10 minutes after arming no longer holds the 
   assert.match(logs.warn[0], /abandoning: hand-1 run #3 \(clodex-run-tests\)/);
 });
 
+const ARMED_AT = 1_000_000;
+const minute = (m) => ARMED_AT + m * 60_000;
+const RUN_BEFORE = { text: 'hand-1 run #3 (clodex-run-tests)', startedAt: minute(-5) };
+const RUN_DURING = { text: 'lead run #1 (clodex-run-tests)', startedAt: minute(22) };
+const ABANDONING = 'restart proceeding past the 10m exec-run ceiling — abandoning: ';
+
+function perRunWaiter(extra = {}) {
+  let runs = [];
+  let jobs = [];
+  const logs = { info: [], warn: [] };
+  const log = { info: (_t, m) => logs.info.push(m), warn: (_t, m) => logs.warn.push(m) };
+  const w = freshWaiter(ARMED_AT, { inFlightRuns: () => runs, suiteJobs: () => jobs, held: () => true, log, ...extra });
+  w.setSessions(IDLE);
+  return {
+    ...w, logs,
+    setRuns: (r) => { runs = r; },
+    setJobs: (j) => { jobs = j; },
+    until: (m) => w.clock.advance(minute(m) - w.clock.now()),
+    blockerNames: () => w.waiter.state().blockers.map((b) => b.name),
+  };
+}
+
+function waitJoinedByRunAt22(runs, extra) {
+  const w = perRunWaiter(extra);
+  w.setJobs([{ id: 'j1', team: 'other' }]);
+  w.setRuns(runs.filter((r) => r !== RUN_DURING));
+  w.waiter.arm();
+  w.until(22);
+  w.setRuns(runs);
+  w.until(23);
+  w.setJobs([]);
+  w.until(25);
+  return w;
+}
+
+for (const [label, run] of [
+  ['started 5 minutes before the arming', RUN_BEFORE],
+  ['with no start time', { text: 'hand-1 run #3 (clodex-run-tests)' }],
+]) {
+  test(`t3305: a run ${label} holds at 9 minutes and is abandoned at 10`, () => {
+    const { waiter, events, logs, setRuns, until, blockerNames } = perRunWaiter();
+    setRuns([run]);
+    waiter.arm();
+    until(9);
+    assert.deepStrictEqual(events, []);
+    assert.deepStrictEqual(blockerNames(), ['hand-1 run #3']);
+    until(10);
+    assert.deepStrictEqual(blockerNames(), [], 'no longer a blocker at 10m');
+    until(10.2);
+    assert.deepStrictEqual(events, ['restart']);
+    assert.deepStrictEqual(logs.warn, [`${ABANDONING}hand-1 run #3 (clodex-run-tests)`]);
+  });
+}
+
+test('t3305: a run started 22 minutes into the wait holds until 32, then the warn names it', () => {
+  const { events, logs, until, blockerNames } = waitJoinedByRunAt22([RUN_DURING]);
+  assert.deepStrictEqual(events, [], 'the host is quiet since 23m, the run is 3 minutes old');
+  assert.deepStrictEqual(blockerNames(), ['lead run #1']);
+  until(31.9);
+  assert.deepStrictEqual(events, []);
+  assert.deepStrictEqual(blockerNames(), ['lead run #1']);
+  until(32.2);
+  assert.deepStrictEqual(events, ['restart']);
+  assert.deepStrictEqual(logs.warn, [`${ABANDONING}lead run #1 (clodex-run-tests)`]);
+});
+
+test('t3305: beside a run past its 10 minutes, the one started at 22 still holds, and only the run left at the restart is warned about', () => {
+  const { events, logs, setRuns, until, blockerNames } = waitJoinedByRunAt22([RUN_BEFORE, RUN_DURING]);
+  assert.deepStrictEqual(events, []);
+  assert.deepStrictEqual(blockerNames(), ['lead run #1']);
+  assert.deepStrictEqual(logs.warn, [], 'nothing is abandoned while the restart waits');
+  setRuns([RUN_BEFORE]);
+  until(25.5);
+  assert.deepStrictEqual(events, ['restart']);
+  assert.deepStrictEqual(logs.warn, [`${ABANDONING}hand-1 run #3 (clodex-run-tests)`]);
+});
+
+test('t3305: the 30-minute drop names the run started at 22, not the one past its 10 minutes', () => {
+  const dropped = [];
+  const { events, until } = waitJoinedByRunAt22([RUN_BEFORE, RUN_DURING], {
+    held: null, notify: (_asked, _why, wait) => dropped.push(wait.blockers.map((b) => b.name)),
+  });
+  until(30);
+  assert.deepStrictEqual(events, [], 'the drop never forces a restart');
+  assert.deepStrictEqual(dropped, [['lead run #1']]);
+});
+
 function suiteGatedWaiter() {
   let jobs = [];
   const seen = [];

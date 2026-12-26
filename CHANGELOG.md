@@ -19,6 +19,7 @@ blocks a release.
 - A quota notice to a team lead is now sent as `team`. It was sent as `clodex`, and on a host with a seat of that name it arrived looking like that seat's message.
 - `[agent:who]` names the team of a local seat that is on another team than the asker's: `crypto-lead (idle 12m, team crypto-app)`.
 - `scratch` can no longer be taken as a seat name: it is the sender name of a probe's summary.
+- A restart that is waiting no longer kills a command an agent started during the wait: each run now holds it for up to 10 minutes of its own. Before, the 10 minutes were counted from the restart request, so a run started later was killed as soon as the host went quiet.
 
 ## 5.295.0 — 2026-12-26
 

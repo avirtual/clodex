@@ -336,6 +336,17 @@ function createIdleWaiter({
     } catch { return []; }
   }
 
+  function readRuns(t) {
+    let runs = [];
+    try {
+      runs = (inFlightRuns() || []).map((r) => (r && typeof r === 'object' ? { text: String(r.text), startedAt: r.startedAt } : { text: String(r) }));
+    } catch { runs = []; }
+    const heldSince = (r) => (Number.isFinite(r.startedAt) ? Math.max(armedAt, r.startedAt) : armedAt);
+    const holds = (r) => isMergeHold(r.text) || t - heldSince(r) < runCapMs;
+    const texts = (list) => list.map((r) => r.text);
+    return { holding: texts(runs.filter(holds)), pastCap: texts(runs.filter((r) => !holds(r))) };
+  }
+
   function tick() {
     timer = null; // consumed; re-armed at the tail unless we fire/give up
     const t = now();
@@ -344,14 +355,13 @@ function createIdleWaiter({
     if (t - armedAt >= capNow()) {
       quietSince = null;
       const asked = requesterNames();
-      let held = [];
-      try { held = inFlightRuns() || []; } catch { held = []; }
+      const { holding, pastCap } = readRuns(t);
       const capSessions = Array.from(getSessions());
       const capTyping = t - lastInputAt() < operatorQuietMs;
       const capJobs = liveSuiteJobs();
-      const sessionsBusy = classifyRestart(capSessions).busy > 0 || held.length > 0 || capTyping;
+      const sessionsBusy = classifyRestart(capSessions).busy > 0 || holding.length > 0 || pastCap.length > 0 || capTyping;
       track(t, currentBlockers({
-        sessions: capSessions, teamOf, runs: t - armedAt >= runCapMs ? held.filter(isMergeHold) : held, jobs: capJobs, typing: capTyping,
+        sessions: capSessions, teamOf, runs: holding, jobs: capJobs, typing: capTyping,
       }));
       const wait = { blockers: snapshot('dropped').blockers, at: t, waitedMs: t - armedAt };
       try { notify(asked, { suiteJobs: capJobs, sessionsBusy }, wait); } catch {}
@@ -364,11 +374,7 @@ function createIdleWaiter({
     const { busy } = classifyRestart(sessions);
     const jobs = liveSuiteJobs();
     const suiteHold = jobs.length > 0;
-    let runs = [];
-    try { runs = inFlightRuns() || []; } catch { runs = []; }
-    const execRuns = runs.filter((r) => !isMergeHold(r));
-    const runsPastCap = execRuns.length > 0 && t - armedAt >= runCapMs;
-    const holding = runsPastCap ? runs.filter(isMergeHold) : runs;
+    const { holding, pastCap } = readRuns(t);
     const runsHold = holding.length > 0;
     if (runsHold) {
       const key = holding.join(', ');
@@ -391,8 +397,8 @@ function createIdleWaiter({
         quietSince = null;
         emit('fired');
         requests = [];
-        if (runsPastCap && log) {
-          try { log.warn('app', `restart proceeding past the ${Math.round(runCapMs / 60_000)}m exec-run ceiling — abandoning: ${execRuns.join(', ')}`); } catch {}
+        if (pastCap.length > 0 && log) {
+          try { log.warn('app', `restart proceeding past the ${Math.round(runCapMs / 60_000)}m exec-run ceiling — abandoning: ${pastCap.join(', ')}`); } catch {}
         }
         restart();
         return;

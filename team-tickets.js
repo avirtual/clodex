@@ -2411,7 +2411,7 @@ function createTicketMethods(deps, shared) {
     },
 
     inFlightRestartHolds() {
-      return [...this.inFlightExecRuns(), ...this.inFlightMerges()];
+      return [...this.inFlightExecHolds(),...this.inFlightMerges()];
     },
 
     async _waitAtBoot(pending) {

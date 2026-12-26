@@ -74,17 +74,19 @@ function harness({ ledger, persisted = ['a'] } = {}) {
 const DEAD_RUN = { name: 'a', seq: 3, cmd: 'digest', pid: 2147483000, startedAt: 1000 };
 
 test('a live tracked run is written to the ledger and leaves it when it ends', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_320_000 });
   const { m, session, children, readLedger, cleanup } = harness();
   try {
     m._handleExecIntent(session, 'digest', '{}');
     await settle();
     assert.deepStrictEqual(readLedger().map((r) => [r.name, r.seq, r.cmd]), [['a', 1, 'digest']]);
     assert.deepStrictEqual(m.inFlightExecRuns(), ['a run #1 (digest)']);
+    assert.deepStrictEqual(m.inFlightRestartHolds(), [{ text: 'a run #1 (digest)', startedAt: 1_320_000 }]);
     children[0].emit('exit', 0, null);
     children[0].emit('close', 0, null);
     assert.deepStrictEqual(readLedger(), []);
     assert.deepStrictEqual(m.inFlightExecRuns(), []);
+    assert.deepStrictEqual(m.inFlightRestartHolds(), []);
   } finally { cleanup(); }
 });
 
