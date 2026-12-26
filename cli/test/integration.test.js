@@ -557,3 +557,13 @@ test('connect failure: unreachable port → exit 3', async () => {
   assert.strictEqual(code, 3);
   assert.match(stderr, /cannot reach the engine/);
 });
+
+test('patch session --arg --restart on a sleeping seat says the change waits for the next wake', async (t) => {
+  const { server, seen } = stub((req, res) => { res.writeHead(200); res.end(JSON.stringify({ ok: true, restarted: false, asleep: true })); });
+  t.after(() => server.close());
+  const port = await listen(server);
+  const { code, stdout } = await cli(['patch', 'session', 'b', '--arg', '--x', '--restart'], port);
+  assert.strictEqual(code, 0);
+  assert.deepStrictEqual(seen.find((s) => s.method === 'PATCH').body, { extraArgs: ['--x'], restart: true });
+  assert.strictEqual(stdout, 'args applied to b\nSaved. This seat is asleep; the change applies when it next wakes.\n');
+});

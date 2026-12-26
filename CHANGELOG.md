@@ -13,6 +13,9 @@ blocks a release.
 
 ## Unreleased
 
+- Sessions: Export as Template confirms the save and names the env keys it left out of the template.
+- The empty main pane no longer says "No sessions yet" beside sleeping or archived seats, and New Session's Mode hint no longer says "set by hand" after a template was picked.
+
 ## 5.293.0 — 2026-12-26
 - Docs: 12 statements that disagreed with the code are corrected (README.md, docs/at-a-glance.md, docs/exec-tools.md, docs/sessions.md, plugins/README.md, plugins/what-plugins-can-do.md, plugins/git-branches/README.md, plugins/tickets-viewer/README.md, renderer/index.html).
 - Docs: the how-to page covers deleting a team, turning the Assistant on and off, putting a seat back on an earlier conversation, and a seat's memories and reminders.

@@ -750,6 +750,7 @@ function addArchivedSessionToSidebar(entry) {
   item.dataset.io = seatIoKind(entry.io);
   if (entry.effort) item.dataset.effort = entry.effort;
   if (entry.posture && entry.posture !== 'default') item.dataset.posture = entry.posture;
+  if (entry.asleepAt && !entry.movedTo) item.dataset.asleep = '1';
   const displayName = entry.label || entry.name;
   item.innerHTML = `
     <span class="session-chip" data-type="${esc(entry.type)}"${entry.backend ? ` data-backend="${esc(entry.backend)}"` : ''}>${typeGlyph(entry.type, entry.backend)}</span>
@@ -1102,7 +1103,9 @@ async function setArgsOrFailRow(name, snap, restart, args) {
 // metadata first because the kill+respawn wipes the tab via session-exit (same
 // dance as the Edit Session save path).
 async function restartOrFailRow(name, opts, failLabel = 'Restart failed') {
-  const snap = rowSnapshot(name, sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`));
+  const item = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
+  if (item && item.dataset.asleep) return { ok: true, restarted: false, asleep: true };
+  const snap = rowSnapshot(name, item);
   const res = opts ? await window.api.restartSession(name, opts) : await window.api.restartSession(name);
   if (!res || !res.ok) {
     const error = (res && res.error) || 'unknown error';
@@ -1343,7 +1346,11 @@ window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, no
         window.api.exportTemplate(name, tn).then((res) => {
           if (!res || !res.ok) {
             alert(`Export as template failed: ${res && res.error ? res.error : 'unknown error'}`);
+            return;
           }
+          const leftOut = res.leftOut || [];
+          const note = leftOut.length ? ` Env keys left out (not allowed in a template): ${leftOut.join(', ')}.` : '';
+          showToast(`Template "${tn}" saved.${note}`, { duration: leftOut.length ? 12000 : 5000 });
         });
       });
       break;
@@ -1570,8 +1577,18 @@ function compareRows(a, b) {
   return vb - va; // recency/created: newest first
 }
 
+function paintEmptyState() {
+  const dormant = !!sessionList.querySelector('.session-item.archived');
+  const [title, hint] = emptyState.querySelectorAll('p');
+  title.textContent = dormant ? 'No session is open' : 'No sessions yet';
+  hint.innerHTML = dormant
+    ? 'Click a row in the sidebar to wake or resume it, or <strong>+</strong> to create one'
+    : 'Click <strong>+</strong> to create one';
+}
+
 function refreshSidebarView() {
   sidebarHold.settle();
+  paintEmptyState();
   const firstPeer = sessionList.querySelector('[data-peer-ui]');
   const rows = [...sessionList.querySelectorAll('.session-item')].filter(
     (el) => !el.dataset.peerUi && !el.classList.contains('peer-item') && !el.classList.contains('session-child'));
@@ -3478,6 +3495,7 @@ const MODE_HINTS = {
   optimized: 'Starts from your default tools, skills and agents (Preferences) — by default the core harness: read, edit, search, shell, web, subagents, skills. Open Advanced to enable more for this session.',
   standard: 'Keeps every tool, skill and agent the CLI ships with.',
   custom: 'These fields were set by hand. Open Advanced to see them.',
+  template: 'These fields come from the template you picked. Open Advanced to see them.',
 };
 
 function defaultSessionMode(settings) {
@@ -4046,6 +4064,7 @@ inputTemplate.addEventListener('change', async () => {
   formPersisted = formPersistedOf(t);
   formRendered = {};
   setModeSelect('custom');
+  if (modeHint) modeHint.textContent = MODE_HINTS.template;
   inputType.value = t.type;
   inputCwd.value = resolved.cwd;
   {

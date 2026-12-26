@@ -790,12 +790,12 @@ function registerIpcHandlers(deps) {
       t.class = 'assistant';
       if (entry.sleep && typeof entry.sleep === 'object') t.sleep = { ...entry.sleep };
     }
-    const { sessionEnv } = filterTemplateEnv(entry.env);
+    const { sessionEnv, dropped, badType } = filterTemplateEnv(entry.env);
     if (sessionEnv) t.env = sessionEnv;
     try { templates.saveByName(t); }
     catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
-    return { ok: true, templates: pageTemplates(templates.list()) };
+    return { ok: true, leftOut: [...dropped, ...badType], templates: pageTemplates(templates.list()) };
   });
 
   handle('prompts:list', (_e, kind) => (listAllPrompts ? listAllPrompts(kind) : promptLibrary.list(kind)));
