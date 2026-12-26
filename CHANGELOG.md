@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.295.0 — 2026-12-26
+
 - Ticket loop: in the review-first lane, and on a report ticket, a hand's done report no longer wakes the lead by itself. It rides to the lead's next turn, the way the verdict notice already does, and arrives at the latest 30 minutes after the close; the report is on the board at once. A hand that needs the lead first closes with `[agent:task done <id> now]`; any other extra word on `task done` is now refused instead of dropped. `"doneReport": "wake"` in team.json keeps the old delivery.
 - Ticket loop: when a report ticket's done report rode, its ACCEPT now wakes the lead and carries the report in the same turn; before, both waited for the lead's next turn. A ticket held again on the same merge conflict delivers a riding report at once to an idle lead. A lead blocked on a permission dialog gets a riding report only after the dialog is answered, which can be later than 30 minutes.
 
