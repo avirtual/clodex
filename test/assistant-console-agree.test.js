@@ -97,7 +97,7 @@ test('the row of a send names the seat, the team, the machine, the words and the
   const asked = '@clodex ask the lead if the gate is green';
   try {
     assert.strictEqual((await w.svc.send({ text: asked })).ok, true);
-    assert.deepStrictEqual(w.delivered, [['clodex-lead', `Is the merge gate green?\n\nThe operator's own words to the Assistant, copied by Clodex (the text above is the Assistant's wording):\n> ${asked}`]], 'ENTER: the message was sent');
+    assert.deepStrictEqual(w.delivered, [['clodex-lead', `Is the merge gate green?\n\nThe operator's own words to the Assistant, copied by Clodex. They ask for a message to be sent (the text above is the Assistant's wording):\n> ${asked}`]], 'ENTER: the message was sent');
     const log = w.svc.log({}).entries;
     const op = log.find((e) => e.kind === 'operator');
     const act = log.find((e) => e.kind === 'act');
@@ -111,6 +111,16 @@ test('the row of a send names the seat, the team, the machine, the words and the
         lines: [{ cls: 'cause', text: `cause: you: "${asked}"` }, { cls: 'outcome', text: 'delivered' }],
       });
     }
+    const dir = path.join(w.home, 'log');
+    const labels = [];
+    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl'))) {
+      const lines = fs.readFileSync(path.join(dir, f), 'utf8').split('\n');
+      for (const l of lines.filter(Boolean).map((x) => JSON.parse(x))) if (l.verb === 'message_lead') labels.push(l.asked);
+      fs.writeFileSync(path.join(dir, f), lines.filter((l) => !l || JSON.parse(l).kind !== 'operator').join('\n'));
+    }
+    assert.deepStrictEqual(labels, [true], 'ENTER: the log line holds the label');
+    const orphan = w.svc.log({}).entries.filter((e) => e.kind === 'act');
+    assert.deepStrictEqual(orphan.map((e) => ['asked' in e, rowOf(e, { timeOf }).lines[0].text]), [[false, `cause: ${op.id}`]], 'with his message gone from the log, the label is not drawn as his words');
   } finally {
     w.svc.dispose();
   }

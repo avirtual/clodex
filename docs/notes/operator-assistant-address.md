@@ -5,7 +5,7 @@
 `roster` is `{ rows, nodes, unread }`: every seat of every machine the Assistant can reach, not only the asking member's. A row is `{ node, source, team, seat, born, kind, lead, held }`, with `kind` one of `persistent`, `ephemeral`, `assistant` and `held` true only when the asking member covers the team. A node is `{ id, label, local }`. `unread` lists `{ node, label }` for each source that could not be read; leaving a source out of it turns "not known" into "not there" and lets a same-named seat bind.
 
 ## mayBind
-Answers without a roster, so the caller reads peers only for a message that could ask for a send. It never answers false for a message `bindSeat` binds.
+Answers without a roster, so the caller reads peers only for a message that could ask for a send. It never answers false for a message `bindSeat` binds. The act gate also takes it as the label above the operator's copied words.
 
 ## recheckSeat
 Compares the exact node, name, team source and creation stamp of an earlier binding. It does not look at the sentence again and never returns another seat.

@@ -14,6 +14,12 @@
       { "id": "front" },
       { "id": "clodex", "project": "clodex", "team": "clodex", "topics": ["assistant", "test-runners", "releases", "records", "team-process", "peers", "attachments", "ui", "sessions", "storage", "browser"], "newest": "2026-12-14T09:00:00Z", "records": 275 },
       { "id": "avh", "project": "avh", "team": "avh", "topics": ["ride-xp", "driver-payouts", "dispatch", "pricing"], "newest": "2026-12-13T08:30:00Z", "records": 60 }
+    ],
+    "short": [
+      { "id": "front" },
+      { "id": "go", "project": "go", "team": "golf" },
+      { "id": "avh", "project": "avh", "team": "avh" },
+      { "id": "rides", "project": "rides" }
     ]
   },
   "rows": [
@@ -39,6 +45,12 @@
     { "label": "router error result and the sentence names a project", "sentence": "and avh?", "last": ["clodex", 1], "router": "error", "expect": "avh", "how": "named", "today": "clodex" },
     { "label": "invalid router output and the sentence names a project", "sentence": "and avh?", "last": ["clodex", 1], "router": "avh, I think", "expect": "avh", "how": "named", "today": "clodex" },
     { "label": "router absent and the sentence names two projects", "sentence": "compare the cameras and avh boards", "last": ["clodex", 1], "router": "absent", "expect": "front", "how": "fallback", "today": "clodex" },
+    { "label": "router absent and the one named project has no team", "home": "short", "sentence": "let rides handle the night shift", "last": ["avh", 1], "router": "absent", "expect": "front", "how": "fallback", "today": "avh" },
+    { "label": "invalid router output and the one named project has no team", "home": "short", "sentence": "let rides handle the night shift", "last": ["avh", 1], "router": "rides, I think", "expect": "front", "how": "fallback", "today": "avh" },
+    { "label": "router absent and a two-letter project name inside an ordinary sentence", "home": "short", "sentence": "you can go ahead with the plan", "last": ["avh", 1], "router": "absent", "expect": "front", "how": "fallback", "today": "avh" },
+    { "label": "router absent and a two-letter project name beside a longer one", "home": "short", "sentence": "go and look at avh", "last": ["go", 1], "router": "absent", "expect": "avh", "how": "named", "today": "go" },
+    { "label": "router absent and the team of a two-letter project", "home": "short", "sentence": "how is golf doing?", "last": ["avh", 1], "router": "absent", "expect": "go", "how": "named", "today": "avh" },
+    { "label": "router absent, a project without a team and one with a team", "home": "short", "sentence": "compare rides and avh", "last": ["avh", 1], "router": "absent", "expect": "front", "how": "fallback", "today": "avh" },
     { "label": "router absent, unambiguous continuation", "sentence": "go on", "last": ["avh", 1], "router": "absent", "expect": "avh", "how": "recency", "today": "avh" },
     { "label": "router error result, continuation", "sentence": "go on", "last": ["cameras", 4], "router": "error", "expect": "cameras", "how": "recency", "today": "cameras" },
     { "label": "a project named in capitals", "sentence": "ask the lens people on CAMERAS", "last": ["clodex", 1], "router": "{\"member\":\"cameras\",\"confidence\":\"high\"}", "expect": "cameras", "how": "router", "today": "clodex" },

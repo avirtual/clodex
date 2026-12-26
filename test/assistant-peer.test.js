@@ -280,7 +280,7 @@ test('Members lists a connected peer\'s teams as assignable peer teams; only the
       { team: 'beta', key: keyOf({ ...PEER_SRC, team: 'beta@0' }), node: PEER, peer: 'murmur', online: true },
     ]);
     assert.deepStrictEqual(v.members.map((m) => [m.id, m.sources]), [['mm', []]]);
-    await w.svc.send({ text: '@front let mm cover alpha on murmur and beta' });
+    await w.svc.send({ text: 'let mm cover alpha on murmur and beta' });
     assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['propose_assignment', 'not assignable'], ['propose_assignment', 'not assignable']]);
     assert.deepStrictEqual(w.svc.members().proposals, []);
     const change = { kind: 'add-source', id: 'mm', team: 'alpha', peer: PEER };

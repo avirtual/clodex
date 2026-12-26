@@ -56,7 +56,7 @@ test('the replay set: every row reaches its labelled member by its labelled rule
   assert.deepStrictEqual(got, REPLAY.rows.map((r) => [r.label, r.expect, r.how]));
   assert.ok(REPLAY.rows.length >= 14);
   for (const how of ['router', 'check', 'named', 'recency', 'fallback']) assert.ok(got.some((g) => g[2] === how), `ENTER: a row decided by ${how}`);
-  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 28);
+  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 34);
   for (const home of ['one', 'two']) assert.ok(REPLAY.rows.filter((r) => r.home === home && r.expect !== 'front').length >= 4, `ENTER: unnamed work questions reach a project member in the ${home}-project home`);
   assert.strictEqual(got.filter((g, i) => g[1] !== REPLAY.rows[i].expect).length, 0);
   assert.strictEqual(Math.max(...ms.filter((x) => x !== null)), 4000);
