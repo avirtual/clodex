@@ -730,8 +730,11 @@ test('a receiver that never closes: the watcher stops waiting at its shutdown bo
 
 test('with no listener the watcher of an ended command exits', async () => {
   const rig = await monitorRig({ listen: false });
+  const gate = path.join(mkTmpRoot('clodex-mon-'), 'go');
   try {
-    await rig.start('echo one');
-    await until(() => !rig.watcher() || !rig.alive(), 5000, 'the watcher did not exit');
+    await rig.start(`while [ ! -e ${JSON.stringify(gate)} ]; do sleep 0.02; done; echo one`);
+    assert.ok(rig.watcher() > 0 && rig.alive(), 'ENTER: the watcher is running');
+    fs.writeFileSync(gate, '');
+    await until(() => !rig.alive(), 5000, 'the watcher did not exit');
   } finally { rig.close(); }
 });
