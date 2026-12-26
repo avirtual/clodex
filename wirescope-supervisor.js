@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const { isEnvTruthy, teeBlindBackend } = require('./claude-env');
+const { MACHINE_INPUT_RE } = require('./system-senders');
 
 const LOG_TAIL_BYTES = 64 * 1024;
 const LOG_ROTATE_BYTES = 16 * 1024 * 1024;
@@ -511,6 +512,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
             // re-admit via [wirescope:keep-tools EndConversation].
             STRIP_TOOLS_GLOBAL: process.env.STRIP_TOOLS_GLOBAL ?? 'EndConversation',
             STRIP_MCP_SERVERS: process.env.STRIP_MCP_SERVERS ?? 'claude_design',
+            WIRESCOPE_MACHINE_INPUT_RE: process.env.WIRESCOPE_MACHINE_INPUT_RE ?? MACHINE_INPUT_RE,
             ENDPOINT_TOKEN: this._endpointToken,
             CODEX_AUTH_FILE: CODEX_AUTH_FILE_ABSENT,
           },

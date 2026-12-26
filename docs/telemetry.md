@@ -428,6 +428,11 @@ content, unlike the main renderer). Settings: `proxyEnabled` (default on),
 `[wirescope:*]` spawn directives are **not handled in this repo** — they
 are a proxy-side concept; the nearest in-repo trace is the supervisor's
 `WS_OMIT_DEFAULT=useremail` env default.
+The supervisor also sets `WIRESCOPE_MACHINE_INPUT_RE`, which tells the proxy
+which input texts Clodex itself wrote; the default is
+`\[agent:(?!from (?:user|operator-assistant)\b)`. An exported value replaces it,
+an empty one switches it off, and a proxy version that does not read the
+variable is unaffected.
 
 ## 8. Main-process stall line (loop-stall.js)
 
