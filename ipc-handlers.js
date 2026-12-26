@@ -2680,7 +2680,7 @@ function registerIpcHandlers(deps) {
     }
     template.push({ type: 'separator' });
     template.push({
-      label: isBox ? `Pause ${label || 'sandbox'} (keeps running)` : `Pause ${label || 'peer'}`,
+      label: isBox ? `Pause ${label || 'sandbox'} (only disconnects)` : `Pause ${label || 'peer'}`,
       click: () => e.sender.send('peer:context-action', { action: 'pause', id, name: label }),
     });
     template.push(...deleteBoxItems);

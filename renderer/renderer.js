@@ -6953,7 +6953,7 @@ function renderRemoteTokenState(hasToken, envOverride = false) {
   }
   prefsRemoteTokenState.textContent = hasToken
     ? 'A token is configured ✓ — paste a new one to replace it, or Clear to remove.'
-    : 'No token set — unless the app was started with CLODEX_REMOTE_INSECURE=1, the page answers at most requests addressed to this machine itself (localhost), and a phone cannot open it until a token is set.';
+    : 'No token set — unless the app was started with CLODEX_REMOTE_INSECURE=1, the page answers at most requests addressed to this machine itself (localhost), and a phone cannot open it directly until a token is set.';
   prefsRemoteTokenState.style.color = hasToken ? 'var(--ok, #3fb950)' : 'var(--warn, #d9a55b)';
 }
 
