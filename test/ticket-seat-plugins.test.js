@@ -435,6 +435,8 @@ test('the dropped-grants note is said once for an opener and a set of grants', a
     w.m._handleTask(w.lead, { type: 'task', sub: 'start', who: null, id: ts[ts.length - 1].id, body: '' });
   });
   try {
+    const probe = w.m.resolveSeatShape(w.team, 'reviewer', 'review', { name: 'lead' });
+    console.log('PROBE', JSON.stringify({ i: probe.intents, g: probe.grantDropped, p: probe.plugins, raw: probe.tpl && probe.tpl.intents }), require('../intent-registry').pluginRowFor('zz-pick') ? 'row' : 'norow');
     const review = (opts) => spawned(() => w.m._handleTeamReview(w.lead, 'review the branch', opts));
     assert.deepStrictEqual(await review({ onReply: (t) => said.push(String(t)) }), ['template grants zz-pick, which lead']);
     assert.deepStrictEqual(await review(), ['template grants zz-pick, which lead'], 'a reply the lead never saw does not count');
