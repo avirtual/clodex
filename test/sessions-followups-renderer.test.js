@@ -83,6 +83,7 @@ test('a repaint while the sidebar is held repaints the empty pane first', () => 
     paintEmptyState: () => calls.push('empty'),
     sessionList: { querySelectorAll: () => { calls.push('rows'); return []; } },
     rowsToReveal: () => [],
+    rowPasses: () => true,
   }, `${fnSrc('paintSidebarRows')}\nreturn paintSidebarRows;`);
   paint();
   assert.deepStrictEqual(calls, ['empty', 'rows']);
