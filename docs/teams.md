@@ -1159,7 +1159,7 @@ only the merged arm removes anything:
 | `NOT accepted — the post-merge suite has not answered yet` | the merge is on the trunk and its suite is still running; a failing test reverts it | no, and nothing is touched — accept again after the MERGED or MERGE FAILED notice |
 | `accepted — no ticket branch recorded` | worked in the shared checkout, so there is no tree or ref to remove; a one-shot seat is archived, unless it holds another open ticket (archived when that one closes); any other seat left as it is | yes |
 | `accepted, but the merge check could NOT run` | git could not answer; treated as not merged | no — accept again once it can |
-| `accepted, but branch X is NOT merged into` | the branch is not in the trunk | no — merge it, then accept again |
+| `accepted, but branch X is NOT merged into` | the branch is not in the trunk | no — merge it, then accept again; on a report-only ticket move the commit to a code ticket or drop it instead |
 | `stamped this ticket MERGE FAILED at` | the branch is an ancestor, but the loop gave up at a merge step, so that proves nothing | yes; the mark is cleared on every step. On `unverified` (and `revert-blocked` on an older row) the branch is already in the trunk, so a second accept is the one thing not to do before the trunk is verified |
 | `accepted — merged into`, `accepted — branch X has 0 commits beyond`, or `is an ancestor of` with no `MERGE FAILED` clause | merged: the matrix below | yes |
 

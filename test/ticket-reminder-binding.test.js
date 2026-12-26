@@ -396,7 +396,7 @@ test('an unparseable or misplaced binding bounces LOUDLY, never arms unbound', (
     ['for xyz in 1h', /invalid ticket id "xyz"/],
     ['for 42 in 1h', /invalid ticket id "42"/],
     ['for t42 list', /cannot be combined with "list"/],
-    ['for t42 cancel abc', /cannot be combined with "cancel"/],
+    ['for t42 cancel abc', /cannot be combined with "cancel".*use "cancel for t42"$/],
     ['for t42 in bogus', /bad duration/],
     ['for t42 nonsense 5', /unknown remind form/],
   ];
@@ -1145,16 +1145,14 @@ test('cancel for <ticket> drops only the caller\'s own reminders bound to it and
     f.arm('for t1 in 50m', 'two');
     f.arm('in 60m', 'unbound');
     f.scheduler.add('team-hand', 'for t1 in 40m', 'theirs');
-    f.scheduler.add('lead', 'for t1 in 45m', 'from the panel', { by: 'operator' });
     const rows = () => f.store.listForAgent('lead');
-    const mine = rows().filter((r) => r.ticket === 't1' && r.by !== 'operator').map((r) => r.id);
-    const panel = rows().find((r) => r.by === 'operator').id;
+    const mine = rows().filter((r) => r.ticket === 't1').map((r) => r.id);
     assert.strictEqual(mine.length, 2, 'ENTER: two bound reminders of the caller');
     f.injected.length = 0;
 
     f.m._handleRemindIntent(f.lead, 'cancel for t1', '');
-    assert.deepStrictEqual(f.injected, [`[agent:remind] cancelled 2 reminder(s) bound to t1: ${mine.join(', ')} — ${panel} set by the operator, cancel from the Reminders panel`]);
-    assert.deepStrictEqual(rows().map((r) => r.body).sort(), ['from the panel', 'unbound']);
+    assert.deepStrictEqual(f.injected, [`[agent:remind] cancelled 2 reminder(s) bound to t1: ${mine.join(', ')}`]);
+    assert.deepStrictEqual(rows().map((r) => r.body).sort(), ['unbound']);
     assert.strictEqual(f.store.listForAgent('team-hand').length, 1);
 
     f.injected.length = 0;

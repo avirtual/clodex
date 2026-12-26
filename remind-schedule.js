@@ -18,7 +18,7 @@
 //   cron <m h dom mon dow>  recurring — 5-field, subset: * fixed */step a-b a,b
 //   on compact | on context <N>k|<N>|<N>%  event — compact rendezvous / ctx size, not a timer
 //   list               management  — enumerate this agent's schedules
-//   cancel <id>        management   — drop one schedule by id
+//   cancel <id> | cancel for <ticketId>   management — drop by id or ticket
 //
 // parseRemindSpec returns { ok: true, kind, … } or { ok: false, error }; the
 // error string is what the handler bounces loudly (exec's tone). nextFireAt
@@ -183,7 +183,8 @@ function parseRemindSpec(spec) {
   // list/cancel are management commands with no record to bind, so a binding on
   // one is a mistake that would otherwise be silently discarded.
   if (ticket && (head === 'list' || head === 'cancel')) {
-    return err(`"for ${ticket}" cannot be combined with "${head}" — a ticket binding belongs on a schedule`);
+    const hint = head === 'cancel' ? `; use "cancel for ${ticket}"` : '';
+    return err(`"for ${ticket}" cannot be combined with "${head}" — a ticket binding belongs on a schedule${hint}`);
   }
   // Attach the binding to whatever the schedule arms return. Written as a
   // conditional spread at each return site would repeat it seven times; wrapping

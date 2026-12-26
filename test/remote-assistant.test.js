@@ -38,7 +38,7 @@ function makeDeps(overrides = {}) {
     _handleSpawnIntent: (spawner, intent, opts = {}) => {
       spawnCalls.push({ spawner, intent });
       spawnOpts.push(Object.keys(opts).filter((k) => k !== 'onReply').reduce((o, k) => ({ ...o, [k]: opts[k] }), {}));
-      setImmediate(() => opts.onReply(overrides.spawnReply || `ok: spawned "${intent.name}" (claude) @ ${intent.cwd} via template "${intent.template}"`));
+      setImmediate(() => opts.onReply(overrides.spawnReply || `ok: spawned "${intent.name}" (claude) @ ${intent.cwd} via template "${intent.template}"`, overrides.spawnData));
     },
     wake: async (name, opts) => {
       wakeCalls.push([name, opts]);
@@ -244,6 +244,31 @@ test('createSession: a template body spawns through the handler; a path-shaped t
   assert.deepStrictEqual(await captureOptions(taken.deps).createSession({ name: 'avh-7', template: 'avh-assistant', cwd: '/w' }),
     { ok: false, error: 'name taken "avh-7"' });
   assert.deepStrictEqual(taken.spawnCalls, []);
+});
+
+test('createSession: the template env keys the handler dropped come back as warnings, and a clean create has none', async () => {
+  const h = makeDeps({ spawnData: { dropped: ['ANTHROPIC_BASE_URL', 'ZZ_NEW_KEY'], badType: ['CLODENT_HOME'] }, templates: { t1: { name: 'Tpl One' } } });
+  assert.deepStrictEqual(await captureOptions(h.deps).createSession({ name: 'avh-7', template: 't1', cwd: '/w', client: { token: 'a'.repeat(32) } }), {
+    ok: true, name: 'avh-7', type: 'claude', template: 't1', clientToken: false,
+    warnings: [
+      'Template "Tpl One": env keys not allowed, dropped: ANTHROPIC_BASE_URL, ZZ_NEW_KEY.',
+      'Template "Tpl One": env keys [CLODENT_HOME] are allowed but their values are not strings — dropped.',
+      'client token not stored',
+    ],
+  });
+  const plain = makeDeps({ spawnData: { dropped: ['ZZ_NEW_KEY'], badType: [] } });
+  assert.deepStrictEqual(await captureOptions(plain.deps).createSession({ name: 'avh-7', template: 't1', cwd: '/w' }),
+    { ok: true, name: 'avh-7', type: 'claude', template: 't1', warnings: ['Template "t1": env keys not allowed, dropped: ZZ_NEW_KEY.'] });
+  const clean = makeDeps({ spawnData: { dropped: [], badType: [] } });
+  assert.deepStrictEqual(await captureOptions(clean.deps).createSession({ name: 'avh-7', template: 't1', cwd: '/w' }),
+    { ok: true, name: 'avh-7', type: 'claude', template: 't1' });
+});
+
+test('createSession: a request env beside a template is named as ignored, by key only', async () => {
+  const h = makeDeps();
+  assert.deepStrictEqual(await captureOptions(h.deps).createSession({ name: 'avh-7', template: 't1', cwd: '/w', env: { ZZ_B: 'x', ZZ_A: 'y' } }),
+    { ok: true, name: 'avh-7', type: 'claude', template: 't1', warnings: ['env in the request is ignored when a template is named: ZZ_A, ZZ_B'] });
+  assert.deepStrictEqual(h.spawnCalls.map((c) => c.intent), [{ name: 'avh-7', cwd: '/w', template: 't1' }]);
 });
 
 test('killSession: an assistant record is destroyed with its vetted transcripts and pending dir; a plain seat is destroyed', async () => {
