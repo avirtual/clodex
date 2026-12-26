@@ -643,7 +643,7 @@ test('the description says what the script does: output waits, wake:true wakes o
   assert.deepStrictEqual(await run({ wake: true }), [['burst', 'wake'], ['monitoring started', 'wake'], ['target exited (code 0)', 'wake']]);
 });
 
-const monitorRig = async ({ pauseSecond = false, keepOpen = false, listen = true } = {}) => {
+const monitorRig = async ({ pauseSecond = false, keepOpen = false, closeFirst = false, listen = true } = {}) => {
   const net = require('net');
   const home = mkTmpRoot('clodex-mon-');
   const socket = path.join(home, 's');
@@ -657,7 +657,10 @@ const monitorRig = async ({ pauseSecond = false, keepOpen = false, listen = true
       conns.push(conn);
       let data = '';
       conn.on('data', (d) => { data += d; });
-      conn.on('end', () => got.push(JSON.parse(data).body.replace(/^\[[^\]]*\] /, '')));
+      conn.on('end', () => {
+        got.push(JSON.parse(data).body.replace(/^\[[^\]]*\] /, ''));
+        if (closeFirst && conn === conns[0]) conn.end();
+      });
       if (pauseSecond && conns.length === 2) {
         conn.pause();
         setTimeout(() => conn.resume(), 300);
@@ -718,13 +721,25 @@ test('a receiver that never closes: written frames count as delivered and the mo
   } finally { rig.close(); }
 });
 
-test('a receiver that never closes: the watcher stops waiting at its shutdown bound', async () => {
+test('a receiver that never closes: at the shutdown bound the queued output is dropped and the exit is still sent', async () => {
   const rig = await monitorRig({ keepOpen: true });
   try {
-    await withEnvVars({ CMON_CLOSE_WAIT_MS: '60000', CMON_SHUTDOWN_WAIT_MS: '300' }, () => rig.start('echo one'));
+    await withEnvVars({ CMON_CLOSE_WAIT_MS: '60000', CMON_SHUTDOWN_WAIT_MS: '300', CMON_FINAL_WAIT_MS: '100' }, () => rig.start('echo one'));
     assert.ok(rig.watcher() > 0, 'ENTER: the watcher pid was read');
-    await until(() => !rig.alive(), 4000, 'the watcher did not exit');
-    assert.deepStrictEqual(rig.got, ['monitoring started'], 'ENTER: the first frame was still waiting for its close');
+    await until(() => !rig.alive() && rig.got.length >= 2, 4000, 'the watcher did not exit with its exit frame sent');
+    assert.deepStrictEqual(rig.got, ['monitoring started', 'target exited (code 0)']);
+  } finally { rig.close(); }
+});
+
+test('an exit frame already in flight at the shutdown bound is not sent twice', async () => {
+  const rig = await monitorRig({ keepOpen: true, closeFirst: true });
+  try {
+    await withEnvVars({ CMON_CLOSE_WAIT_MS: '60000', CMON_SHUTDOWN_WAIT_MS: '300', CMON_FINAL_WAIT_MS: '100' }, () => rig.start('true'));
+    assert.ok(rig.watcher() > 0, 'ENTER: the watcher pid was read');
+    await until(() => !rig.alive() && rig.got.length >= 2, 4000, 'the watcher did not exit');
+    const settled = Date.now() + 100;
+    await until(() => Date.now() >= settled, 1000, 'a late frame');
+    assert.deepStrictEqual(rig.got, ['monitoring started', 'target exited (code 0)']);
   } finally { rig.close(); }
 });
 
@@ -736,5 +751,8 @@ test('with no listener the watcher of an ended command exits', async () => {
     assert.ok(rig.watcher() > 0 && rig.alive(), 'ENTER: the watcher is running');
     fs.writeFileSync(gate, '');
     await until(() => !rig.alive(), 5000, 'the watcher did not exit');
-  } finally { rig.close(); }
+  } finally {
+    fs.writeFileSync(gate, '');
+    rig.close();
+  }
 });

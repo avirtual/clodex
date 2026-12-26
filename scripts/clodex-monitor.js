@@ -167,8 +167,14 @@ async function runWatcher() {
     sendTail = sendTail.then(() => deliver(text, opts));
     return sendTail;
   };
-  const deliver = async (text, { wake = false } = {}) => {
-    const ok = await sendDm(socketPath, 'monitor', `[${label}] ${text}`, !(wake || wakeAll), cred);
+  const send = (text, wake) => sendDm(socketPath, 'monitor', `[${label}] ${text}`, !(wake || wakeAll), cred);
+  let finalStarted = false;
+  let abandoned = false;
+  const deliver = async (text, { wake = false, final = false } = {}) => {
+    if (abandoned) return;
+    if (final) finalStarted = true;
+    const ok = await send(text, wake);
+    if (abandoned) return;
     deadDeliveries = ok ? 0 : deadDeliveries + 1;
     // Six straight failures ≈ the agent is gone. Tear the whole monitor down.
     if (deadDeliveries >= 6) {
@@ -219,6 +225,8 @@ async function runWatcher() {
   let killing = null;
   const KILL_GRACE_MS = parseInt(process.env.CMON_KILL_GRACE_MS || '2000', 10);
   const SHUTDOWN_WAIT_MS = parseInt(process.env.CMON_SHUTDOWN_WAIT_MS || '10000', 10);
+  const FINAL_WAIT_MS = parseInt(process.env.CMON_FINAL_WAIT_MS || '2000', 10);
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let timer = null;
   // Once-guard: a stop/timeout kills the target, whose own exit event would
   // otherwise call shutdown a second time and double-notify.
@@ -231,7 +239,11 @@ async function runWatcher() {
     shuttingDown = true;
     if (timer) clearTimeout(timer);
     flush();
-    await Promise.race([notify(why, { wake }), new Promise((resolve) => setTimeout(resolve, SHUTDOWN_WAIT_MS))]);
+    await Promise.race([notify(why, { wake, final: true }), pause(SHUTDOWN_WAIT_MS)]);
+    if (!finalStarted) {
+      abandoned = true;
+      await Promise.race([send(why, wake), pause(FINAL_WAIT_MS)]);
+    }
     if (killing) await killing;
     cleanupState(agent, id);
     process.exit(0);
