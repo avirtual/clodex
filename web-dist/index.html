@@ -30433,7 +30433,7 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
         "operator-assistant": "\u25C7"
       };
       var SYSTEM_SENDERS = /* @__PURE__ */ new Set([...Object.keys(SYSTEM_SENDER_GLYPHS), "clodex", "user"]);
-      var RESERVED_SENDER_NAMES = /* @__PURE__ */ new Set([...SYSTEM_SENDERS, "relay", "ctl-admin", "peer", "ext"]);
+      var RESERVED_SENDER_NAMES = /* @__PURE__ */ new Set([...SYSTEM_SENDERS, "relay", "ctl-admin", "peer", "ext", "scratch"]);
       var RESERVED_SENDER_SUFFIX_RE = /-(loop|watchdog)$/;
       var HOST_NOTE_FROM = "Clodex (app)";
       function isReservedSenderName(name) {
@@ -31394,7 +31394,7 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
       var RESERVED_SEAT_NAMES = /* @__PURE__ */ new Set([".claims", ".claude", "claude.md", "claude.local.md", ".mcp.json"]);
       var LEGACY_CLAIM_RE = /^\.resend\.|\.draining\.[a-z]+\.\d+$/i;
       var isReservedSeatName = (name) => RESERVED_SEAT_NAMES.has(String(name).toLowerCase()) || LEGACY_CLAIM_RE.test(String(name));
-      var RESERVED_SENDER_NAMES = /* @__PURE__ */ new Set(["reminder", "reboot", "ticket-loop", "ticket-watchdog", "monitor", "memory", "exec", "terminal", "team", "clodex-team", "wirescope", "deploy-fix", "permission", "operator-assistant", "clodex", "user", "relay", "ctl-admin", "peer", "ext"]);
+      var RESERVED_SENDER_NAMES = /* @__PURE__ */ new Set(["reminder", "reboot", "ticket-loop", "ticket-watchdog", "monitor", "memory", "exec", "terminal", "team", "clodex-team", "wirescope", "deploy-fix", "permission", "operator-assistant", "clodex", "user", "relay", "ctl-admin", "peer", "ext", "scratch"]);
       var RESERVED_SENDER_SUFFIX_RE = /-(loop|watchdog)$/;
       var isReservedSenderName = (name) => RESERVED_SENDER_NAMES.has(String(name).toLowerCase()) || RESERVED_SENDER_SUFFIX_RE.test(String(name).toLowerCase());
       var INVALID_BORDER = "#e94560";

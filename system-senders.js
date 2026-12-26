@@ -19,7 +19,7 @@ const SYSTEM_SENDER_GLYPHS = {
 
 const SYSTEM_SENDERS = new Set([...Object.keys(SYSTEM_SENDER_GLYPHS), 'clodex', 'user']);
 
-const RESERVED_SENDER_NAMES = new Set([...SYSTEM_SENDERS, 'relay', 'ctl-admin', 'peer', 'ext']);
+const RESERVED_SENDER_NAMES = new Set([...SYSTEM_SENDERS, 'relay', 'ctl-admin', 'peer', 'ext', 'scratch']);
 const RESERVED_SENDER_SUFFIX_RE = /-(loop|watchdog)$/;
 
 const HOST_NOTE_FROM = 'Clodex (app)';
