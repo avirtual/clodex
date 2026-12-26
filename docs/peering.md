@@ -702,8 +702,8 @@ minutes after the later of the wait's arming and the run's own start; a ticket
 merge and its post-merge suite hold for as long as they are in flight, however
 late they began. A run that begins late in the wait may therefore still be
 holding when the 30-minute cap (45 when held) arrives, so the restart is
-dropped with its notice and must be asked for again. A drop names them, capped
-at 10 then "+N more", in the desktop notification or headless log
+dropped with its notice and must be asked for again. A drop names the blockers,
+capped at 10 then "+N more", in the desktop notification or headless log
 (`giveUpBody`) and in the requester's `[agent:reboot] reboot DROPPED — sessions
 stayed busy for 30m: …` line (45m when the wait held the host). At 10 minutes
 the requester gets one passive progress line. Arm, a blocker-set change (at
