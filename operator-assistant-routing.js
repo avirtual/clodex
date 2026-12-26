@@ -100,16 +100,21 @@ const sourceNamed = (text, label) => new RegExp(`(?<![A-Za-z0-9_'\u2019-])${esca
 const peerParts = (team) => (PEER_TEAM_RE.test(team) ? team.split(' on ') : []);
 const SOURCE_MIN = 3;
 
-function namedProjects(sentence, members) {
+function namedProjects(sentence, members, min = 1) {
   const text = String(sentence || '');
   const hits = new Set();
   for (const m of members) {
     if (m.kind !== 'project') continue;
     for (const label of new Set([scopeOf(m.id), m.project, ...(m.team || [])].filter(Boolean))) {
-      if (namesIn(text, label)) hits.add(scopeOf(m.id));
+      if (label.length >= min && namesIn(text, label)) hits.add(scopeOf(m.id));
     }
   }
   return hits;
+}
+
+function namedWithTeam(sentence, members) {
+  const hits = [...namedProjects(sentence, members, SOURCE_MIN)];
+  return hits.length === 1 && members.some((m) => scopeOf(m.id) === hits[0] && m.team) ? hits[0] : null;
 }
 
 function heldPeerSource(sentence, members) {
@@ -133,7 +138,7 @@ function heldPeerSource(sentence, members) {
   return held.size === 1 ? [...held][0] : null;
 }
 
-function byRouter({ verdict, named, last, now }) {
+function byRouter({ verdict, named, direct, last, now }) {
   const front = (how, confidence = null) => ({ member: GENERALIST, how, confidence });
   if (verdict.state === 'ok') {
     if (named.size > 1 || (named.size === 1 && !named.has(scopeOf(verdict.member)))) return front('check', verdict.confidence);
@@ -141,16 +146,16 @@ function byRouter({ verdict, named, last, now }) {
     if (verdict.member !== GENERALIST) return { member: verdict.member, how: 'router', confidence: 'low', lowTaken: true };
     return front('fallback', verdict.confidence);
   }
-  if (named.size === 1) return { member: [...named][0], how: 'named', confidence: null };
+  if (direct) return { member: direct, how: 'named', confidence: null };
   if (verdict.state === 'invalid') return front('fallback');
   if (!named.size && last && safe(MEMBER_RE, last.member) && now - last.at <= RECENCY_MS) return { member: last.member, how: 'recency', confidence: null };
   return front('fallback');
 }
 
-function decide({ verdict, named, held = null, last, now }) {
+function decide({ verdict, named, direct = null, held = null, last, now }) {
   const confident = verdict.state === 'ok' && verdict.confidence === 'high' && verdict.member !== GENERALIST;
   if (held && !(confident && scopeOf(verdict.member) !== scopeOf(held))) return { member: held, how: 'source', confidence: verdict.state === 'ok' ? verdict.confidence : null };
-  const d = byRouter({ verdict, named, last, now });
+  const d = byRouter({ verdict, named, direct, last, now });
   return held ? { ...d, sourceSkipped: held } : d;
 }
 
@@ -225,6 +230,7 @@ function createRouting({
     const at = clock();
     const snap = { members: directory(members), recent: recent.map((x) => ({ ...x })), last: last ? { ...last } : null, pending: pending.map((x) => ({ ...x })), waiting: waiting.map((x) => ({ ...x })) };
     const named = namedProjects(sentence, snap.members);
+    const direct = namedWithTeam(sentence, snap.members);
     const held = heldPeerSource(sentence, snap.members);
     const input = routerInput({ members: snap.members, recent: snap.recent, pending: snap.pending, waiting: snap.waiting, message: sentence, now: at });
     const decided = new Promise((resolve) => {
@@ -234,7 +240,7 @@ function createRouting({
         if (settled) return;
         settled = true;
         if (timer) clearTimer(timer);
-        const d = decide({ verdict, named, held, last: snap.last, now: at });
+        const d = decide({ verdict, named, direct, held, last: snap.last, now: at });
         resolve({ ...d, routerMs: verdict.why === 'absent' ? null : clock() - at, routerUsd: usd === undefined ? null : usd, verdict: verdict.state, input });
       };
       if (!ask) { finish({ state: 'failed', why: 'absent' }); return; }

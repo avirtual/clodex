@@ -15,7 +15,7 @@ It needs clodent 0.11.3 or newer and the API account's key. Options:
 | `--home <dir>` | `~/.clodex/assistant` | where the log, ledger and topic files live |
 | `--records <dir>` | `~/.clodex/memory` | the record store, `<scope>/records/<id>.md` |
 | `--backend <plan\|api>` | `api` | the account the model requests run on; `plan` needs `--tools <team>` and `--home` |
-| `--no-router` | off | ask no router: a message that names exactly one project goes to it, one that names none goes to the member that last answered within 10 minutes, and any other goes to `front` |
+| `--no-router` | off | ask no router: a message that names exactly one project goes to it when it holds a team and the name has three characters or more, one that names none goes to the member that last answered within 10 minutes, and any other goes to `front` |
 
 ## Asking
 

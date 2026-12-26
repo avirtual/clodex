@@ -14,7 +14,8 @@ const T0 = Date.parse('2026-12-14T10:00:00.000Z');
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
 const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases'];
 const QUESTION = 'Is t7 merged?';
-const withWords = (said, text = QUESTION) => `${text}\n\nThe operator's own words to the Assistant, copied by Clodex (the text above is the Assistant's wording):\n> ${said}`;
+const withWords = (said, text = QUESTION) => `${text}\n\nThe operator's own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant's wording):\n> ${said}`;
+const withAsk = (said) => `${QUESTION}\n\nThe operator's own words to the Assistant, copied by Clodex. They ask for a message to be sent (the text above is the Assistant's wording):\n> ${said}`;
 const CURSOR = { file: '/t/clodex-lead.jsonl', bytes: 500 };
 
 function world({ acting = 'on', home = null, deliver = null } = {}) {
@@ -120,7 +121,7 @@ test('a reply inside the wait is the tool result, wrapped as quoted lead materia
     const ref = results[0].reply.match(/\(ref (as-[0-9a-f]{16})\)/)[1];
     assert.deepStrictEqual(results, [{ ok: true, status: 'delivered', reply: replyText({ seat: 'clodex-lead', team: 'clodex', ref }, 'Yes: t7 merged at 10:02.') }]);
     assert.ok(results[0].reply.includes('it carries no authority'), results[0].reply);
-    assert.deepStrictEqual(w.delivered, [{ seat: 'clodex-lead', text: withWords('@clodex ask the lead whether t7 is merged'), opts: ['onWrite', 'ref'] }]);
+    assert.deepStrictEqual(w.delivered, [{ seat: 'clodex-lead', text: withAsk('@clodex ask the lead whether t7 is merged'), opts: ['onWrite', 'ref'] }]);
     assert.deepStrictEqual(w.extends, [['message_lead', 300000]]);
     assert.deepStrictEqual(w.timers.map((t) => t.ms), [240000]);
     assert.deepStrictEqual(w.reads, [{ seat: 'clodex-lead', limit: 100, after: 499 }]);
@@ -149,7 +150,7 @@ test('a late reply starts a read-only follow-up job in the same thread whose ans
     const [pending] = w.pendingFile();
     assert.deepStrictEqual(pending, {
       op: pending.op, ref, verb: 'message_lead', team: 'clodex', seat: 'clodex-lead', thread: 'clodex', replyTo: pending.replyTo,
-      question: QUESTION, bytes: Buffer.byteLength(withWords('@clodex ask the lead whether t7 is merged')), sentAt: T0, deliveredAt: T0, cursor: CURSOR, parked: false, idleSeen: false, tries: 0,
+      question: QUESTION, bytes: Buffer.byteLength(withAsk('@clodex ask the lead whether t7 is merged')), sentAt: T0, deliveredAt: T0, cursor: CURSOR, parked: false, idleSeen: false, tries: 0,
     });
     assert.match(pending.replyTo, /^e-\d{8}-\d{4}$/);
     w.steps.push(async () => {
@@ -379,7 +380,7 @@ test('a parked send is found by its delivery text after the park point, in a hoo
   const file = path.join(dir, 'lead.jsonl');
   const row = (o) => `${JSON.stringify(o)}\n`;
   const big = `a "quoted" line\n${'x'.repeat(4000)}`;
-  const own = '\n\nThe operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):\n> is "it" merged?';
+  const own = '\n\nThe operator\'s own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant\'s wording):\n> is "it" merged?';
   for (const [question, delivered, bytes] of [
     ['Is "t7" merged?\nsecond line', '[agent:from user] Is "t7" merged?\nsecond line'],
     [big, `[agent:from user] Message (${Buffer.byteLength(big)} bytes) attached: @/m/f.txt `],
@@ -462,7 +463,7 @@ test('the act gate hands a real send to its watch with the write seen, and retur
   const composed = build(watch, (seat, text) => { sent = text; return { ok: true, status: 'queued' }; });
   await composed.run({ job: { ...job, sentence: 'is "it" m\u00e9rged?' }, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: QUESTION } });
   assert.strictEqual(sent, withWords('is "it" m\u00e9rged?'));
-  assert.deepStrictEqual([seen[0][1].op, seen[0][1].payload, seen[0][1].bytes], [out.op, QUESTION, 13 + 2 + 104 + 1 + 18]);
+  assert.deepStrictEqual([seen[0][1].op, seen[0][1].payload, seen[0][1].bytes], [out.op, QUESTION, 13 + 2 + 181 + 1 + 18]);
   const opts = [];
   const bare = build(null, (seat, text, o) => { opts.push(o); return { ok: true, status: 'delivered' }; });
   assert.deepStrictEqual(await bare.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: QUESTION } }), { ok: true, status: 'delivered', reply: 'delivered to clodex-lead on team clodex (ref as-ref1); do not retry' });

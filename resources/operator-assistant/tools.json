@@ -194,7 +194,8 @@
       "properties": {
         "team": { "type": "string", "description": "Team name; may be omitted when only one of your teams fits." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
-        "text": { "type": "string", "description": "The message, sent verbatim. Clodex adds the operator's own words below it; do not paste them." }
+        "text": { "type": "string", "description": "The message, sent verbatim. Clodex adds the operator's own words below it; do not paste them." },
+        "own_words": { "type": "string", "enum": ["withhold"], "description": "Set to withhold when the operator asked to keep part of what they said back: Clodex then leaves their words out and says so in one line. Omit it otherwise." }
       },
       "required": ["text"],
       "additionalProperties": false

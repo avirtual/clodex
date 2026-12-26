@@ -17,6 +17,7 @@ blocks a release.
 - Web page: the browser now raises a notice for an agent's shout and for a seat in another workspace that needs you, as the desktop does. A click on a "needs you" notice brings the page forward and opens Requests. A direct message no longer raises a browser notice; the row still pulses.
 - Web page: a file dropped on an agent's terminal view is now uploaded to the seat and its path typed at the prompt, as on the desktop. Before, the page only asked you to switch to the composer view.
 - Assistant: its instructions now tell it to pass on a wish, a correction or a decision you state about one project to that team's lead in the same turn and to report the answer; before, it did so only for a request or a question its records could not answer. A message it sends to a lead now carries your own words below its wording. With the router off, a message that names exactly one project goes to that project's role.
+- Assistant: it no longer passes on a thought you call undecided, a hypothetical, words you quote from someone else or anything you ask it to keep to itself, and it asks which team you mean when a statement names two. The copy of your words below its message now says whether you asked for the message or the Assistant passed it on unasked, and is left out, with a line saying so, when you asked to keep part of what you said back. With the router off, a project name under three characters or a project without a team no longer takes the message.
 
 ## 5.302.0 — 2026-12-26
 
