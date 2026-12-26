@@ -5,10 +5,13 @@ const assert = require('node:assert');
 const { dropToTerminal } = require('../renderer/lib/terminal-drop');
 
 function harness({ reply, reject, style = 'claude', files }) {
-  const calls = { uploads: [], writes: [], toasts: [] };
+  const calls = { reads: [], uploads: [], writes: [], toasts: [] };
   const done = dropToTerminal({
     files,
-    read: async (f) => (f.bad ? null : { name: f.name, size: 3, mediaType: 'text/plain', data: f.data }),
+    read: async (f) => {
+      calls.reads.push(f.name);
+      return f.bad ? null : { name: f.name, size: 3, mediaType: 'text/plain', data: f.data };
+    },
     upload: async (list) => {
       calls.uploads.push(list);
       if (reject) throw new Error('socket closed');
@@ -66,4 +69,17 @@ test('an unreadable file is left out of the upload', async () => {
   const c = await harness({ files: [{ name: 'd', bad: true }, ...ONE], reply: { ok: true, paths: ['/u/a'] } });
   assert.deepStrictEqual(c.uploads, [[{ name: 'a.txt', data: 'AAAA' }]]);
   assert.deepStrictEqual(c.writes, ['@/u/a ']);
+});
+
+test('a file over 10 MB refuses the whole drop before any read', async () => {
+  const c = await harness({ files: [...ONE, { name: 'core.dump', size: 10485761, data: 'AAAA' }], reply: { ok: true, paths: PATHS } });
+  assert.deepStrictEqual(c.toasts, ['file larger than 10 MB: core.dump']);
+  assert.deepStrictEqual([c.reads, c.uploads, c.writes], [[], [], []]);
+});
+
+test('a six-file drop is refused before any read', async () => {
+  const files = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ name, data: 'AAAA' }));
+  const c = await harness({ files, reply: { ok: true, paths: PATHS } });
+  assert.deepStrictEqual(c.toasts, ['at most 5 files per message']);
+  assert.deepStrictEqual([c.reads, c.uploads, c.writes], [[], [], []]);
 });
