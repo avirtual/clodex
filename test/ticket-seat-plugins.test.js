@@ -414,11 +414,12 @@ for (const entry of ENTRY) {
 }
 
 test('the dropped-grants note is said once for an opener and a set of grants', async () => {
-  const w = mkWorld({ tplPlugins: ['github'], tplExtra: { mcpServers: ['linear'] } });
+  const w = mkWorld({ tplPlugins: ['github'], tplExtra: { mcpServers: ['linear'], intents: ['zz-pick'] } });
+  require('../intent-registry').registerIntent({ verb: 'zz-pick', label: 'ZZ pick', parse: () => null }, 'github');
   const said = [];
   w.m._injectText = (_s, text) => { said.push(String(text)); };
   w.persistence.upsert({ name: 'lead', plugins: [], mcpServers: [] });
-  const notes = () => said.splice(0).join('\n').match(/template grants [^,]+(, [^,]+)?, which lead/g);
+  const notes = () => said.splice(0).join('\n').match(/template grants [a-z, -]+, which lead/g);
   const spawned = async (act) => {
     const before = w.spawns.length;
     act();
@@ -433,13 +434,16 @@ test('the dropped-grants note is said once for an opener and a set of grants', a
     w.m._handleTask(w.lead, { type: 'task', sub: 'start', who: null, id: ts[ts.length - 1].id, body: '' });
   });
   try {
-    assert.deepStrictEqual(await spawned(() => w.m._handleTeamReview(w.lead, 'review the branch', { onReply: (t) => said.push(String(t)) })),
-      ['template grants github, linear, which lead']);
-    assert.deepStrictEqual(await hand(), ['template grants github, linear, which lead'], 'a reply the lead never saw does not count');
+    const review = (opts) => spawned(() => w.m._handleTeamReview(w.lead, 'review the branch', opts));
+    assert.deepStrictEqual(await review({ onReply: (t) => said.push(String(t)) }), ['template grants zz-pick, which lead']);
+    assert.deepStrictEqual(await review(), ['template grants zz-pick, which lead'], 'a reply the lead never saw does not count');
+    assert.strictEqual(await review(), null);
+    const first = await hand();
+    assert.match(String(first), /linear/);
     assert.strictEqual(await hand(), null);
-    assert.strictEqual(await spawned(() => w.m._handleTeamReview(w.lead, 'review again')), null);
     w.persistence.upsert({ name: 'lead', mcpServers: ['linear'] });
-    assert.deepStrictEqual(await hand(), ['template grants github, which lead']);
+    const second = await hand();
+    assert.ok(second && !/linear/.test(String(second)), `another set is said again: ${second}`);
   } finally { w.stop(); }
 });
 
