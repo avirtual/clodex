@@ -366,6 +366,7 @@ const RENDERER_SCANNED_MODULES = [
   // one would ship green without this.
   'renderer/intent-highlight.js',
   'renderer/lib/term-webgl.js',
+  'renderer/lib/terminal-drop.js',
   'renderer/lib/voice-submit.js',
   'renderer/lib/live-split.js',
   'renderer/lib/menu-rows.js',

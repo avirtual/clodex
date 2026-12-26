@@ -57,6 +57,7 @@ const { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTra
 const { isToolInstallSession } = require('../tool-doctor');
 const { SANDBOX_PLACEMENT_CWD, showPlacementSelector, nextCwd: placementNextCwd, richFieldsGreyed } = require('./lib/placement');
 const { dropText } = require('./lib/drop-paths');
+const { dropToTerminal } = require('./lib/terminal-drop');
 const { composerReadlineEdit, composerHeightFor, isAttachKey } = require('./lib/composer-keys');
 const { slashQuery, filterCommands, slashMenuKey } = require('./lib/composer-slash');
 const { turnSeg, reqSeg, costSeg } = require('./lib/turn-stat');
@@ -2850,7 +2851,18 @@ terminalContainer.addEventListener('drop', (e) => {
   if (window.__CLODEX_WEB__ || !window.require) {
     const sink = entry && entry.attachPickedFiles && (entry.stream || ptyComposerShown(entry)) ? entry.attachPickedFiles : null;
     if (sink) sink(files);
-    else if (entry && entry.attachPickedFiles) showToast('Switch to the composer view to attach files.', { kind: 'peer-ui' });
+    else if (entry && entry.attachPickedFiles && !entry.peer && isAgentType(sessionTypeOf(activeSession))) {
+      const name = activeSession;
+      const refocus = () => { if (activeSession === name && entry.terminal) entry.terminal.focus(); };
+      dropToTerminal({
+        files,
+        read: (f) => readAttachFile(f, FileReader),
+        upload: (list) => window.api.seatFileUpload(name, list),
+        write: (text) => { window.api.writeToSession(name, text); refocus(); },
+        toast: (msg) => showToast(msg, { kind: 'error', name }),
+        style: sessionTypeOf(name) === 'claude' ? 'claude' : 'shell',
+      });
+    }
     else showToast('Dropping files needs the desktop app — browsers don’t expose file paths.', { kind: 'peer-ui' });
     return;
   }

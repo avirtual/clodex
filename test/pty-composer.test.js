@@ -639,7 +639,11 @@ test('both composers mount the paperclip and the web drop on terminalContainer a
   assert.match(drop, /if \(window\.__CLODEX_WEB__ \|\| !window\.require\) \{\n\s*const sink = /u);
   assert.match(drop, /if \(sink\) sink\(files\);/u);
   assert.match(drop, /const sink = entry && entry\.attachPickedFiles && \(entry\.stream \|\| ptyComposerShown\(entry\)\) \? entry\.attachPickedFiles : null;/u);
-  assert.match(drop, /else if \(entry && entry\.attachPickedFiles\) showToast\('Switch to the composer view to attach files\.'/u);
+  assert.match(drop, /else if \(entry && entry\.attachPickedFiles && !entry\.peer && isAgentType\(sessionTypeOf\(activeSession\)\)\) \{\n\s*const name = activeSession;[\s\S]*?dropToTerminal\(\{/u);
+  const call = drop.slice(drop.indexOf('dropToTerminal({'), drop.indexOf('\n      });'));
+  assert.match(call, /upload: \(list\) => window\.api\.seatFileUpload\(name, list\),/u);
+  assert.match(call, /style: sessionTypeOf\(name\)/u);
+  assert.doesNotMatch(call, /activeSession/u);
   assert.match(drop, /else showToast\('Dropping files needs the desktop app/u);
   assert.match(drop, /if \(!entry\) return;\n {2}if \(entry\.stream\) \{ entry\.attachPickedFiles\(files\); return; \}/u);
   assert.match(stream, /items\.filter\(\(it\) => it\.kind === 'file'\)/u);

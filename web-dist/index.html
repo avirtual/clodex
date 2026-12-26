@@ -33317,6 +33317,34 @@ Allow?`;
     }
   });
 
+  // renderer/lib/terminal-drop.js
+  var require_terminal_drop = __commonJS({
+    "renderer/lib/terminal-drop.js"(exports, module) {
+      "use strict";
+      var { dropText } = require_drop_paths();
+      async function dropToTerminal({ files, read, upload, write, toast, style }) {
+        const readable = (await Promise.all(Array.from(files, (f) => read(f)))).filter(Boolean);
+        if (!readable.length) {
+          toast("No readable file.");
+          return;
+        }
+        let reply;
+        try {
+          reply = await upload(readable.map(({ name, data }) => ({ name, data })));
+        } catch {
+          reply = null;
+        }
+        if (!reply || !reply.ok) {
+          toast(reply && reply.error || "File upload failed.");
+          return;
+        }
+        const text = dropText(reply.paths, style);
+        if (text) write(text);
+      }
+      module.exports = { dropToTerminal };
+    }
+  });
+
   // renderer/lib/composer-keys.js
   var require_composer_keys = __commonJS({
     "renderer/lib/composer-keys.js"(exports, module) {
@@ -58355,6 +58383,7 @@ ${detail}` });
       var { isToolInstallSession } = require_tool_doctor();
       var { SANDBOX_PLACEMENT_CWD, showPlacementSelector, nextCwd: placementNextCwd, richFieldsGreyed } = require_placement();
       var { dropText } = require_drop_paths();
+      var { dropToTerminal } = require_terminal_drop();
       var { composerReadlineEdit, composerHeightFor, isAttachKey } = require_composer_keys();
       var { slashQuery, filterCommands, slashMenuKey } = require_composer_slash();
       var { turnSeg, reqSeg, costSeg } = require_turn_stat();
@@ -61151,8 +61180,23 @@ ${detail}` });
         if (window.__CLODEX_WEB__ || !window.require) {
           const sink = entry && entry.attachPickedFiles && (entry.stream || ptyComposerShown(entry)) ? entry.attachPickedFiles : null;
           if (sink) sink(files);
-          else if (entry && entry.attachPickedFiles) showToast("Switch to the composer view to attach files.", { kind: "peer-ui" });
-          else showToast("Dropping files needs the desktop app \u2014 browsers don\u2019t expose file paths.", { kind: "peer-ui" });
+          else if (entry && entry.attachPickedFiles && !entry.peer && isAgentType(sessionTypeOf(activeSession))) {
+            const name = activeSession;
+            const refocus = () => {
+              if (activeSession === name && entry.terminal) entry.terminal.focus();
+            };
+            dropToTerminal({
+              files,
+              read: (f) => readAttachFile(f, FileReader),
+              upload: (list) => window.api.seatFileUpload(name, list),
+              write: (text2) => {
+                window.api.writeToSession(name, text2);
+                refocus();
+              },
+              toast: (msg) => showToast(msg, { kind: "error", name }),
+              style: sessionTypeOf(name) === "claude" ? "claude" : "shell"
+            });
+          } else showToast("Dropping files needs the desktop app \u2014 browsers don\u2019t expose file paths.", { kind: "peer-ui" });
           return;
         }
         if (!entry) return;
