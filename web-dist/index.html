@@ -13966,13 +13966,16 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             const deletable = [];
             for (const name of names) {
               let ok = false;
+              let sandboxed = false;
               try {
                 const g = await ctx.teamGet(name);
                 ok = !!(g && g.ok);
+                sandboxed = ok && !!g.team && g.team.sandboxed === true;
               } catch {
                 ok = false;
               }
-              if (ok) rows.push({ label: name, run: () => ctx.emit("request-open-team-roles", name) });
+              if (sandboxed) rows.push({ label: `${name} \u2014 sandboxed`, disabled: true });
+              else if (ok) rows.push({ label: name, run: () => ctx.emit("request-open-team-roles", name) });
               else rows.push({ label: `${name} \u2014 not loaded`, disabled: true });
               deletable.push({ label: ok ? name : `${name} \u2014 not loaded`, run: () => confirmDeleteTeam(ctx, name) });
             }
