@@ -57015,6 +57015,7 @@ ${detail}` });
                 const rs = await window.api.peerSetSessionSkills(id, name, disabledSkills, injectSkills);
                 if (!rs || !rs.ok) return rs;
               }
+              if (r.asleep) return { ok: true, restarted: false, asleep: true };
               if (hasSkills && restart) {
                 if (!await window.api.confirmPeerReload(name, label)) return { ok: true, restarted: false };
                 await restartPeerSessionWithReattach(id, name, true);
@@ -68728,6 +68729,8 @@ ${res.stderr}` : "");
             rebuildLiveRow(name, { ...snap, account: snapAccount, noWire: noWire !== void 0 ? noWire : snap.noWire, effort: effort !== void 0 ? effort || null : snap.effort }, { io: res.io, backend: res.backend, noWire: res.noWire });
             switchSession(name);
           }
+        } else if (res.asleep && restart) {
+          showToast("Saved. This seat is asleep; the change applies when it next wakes.", { duration: 1e4, name });
         }
       });
       ({
