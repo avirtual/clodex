@@ -460,14 +460,15 @@
       row.addEventListener('click', openAssistant);
       listEl.appendChild(row);
     }
-    if (!sessions.length) {
+    const agents = sessions.filter(s => s.type !== 'bash');
+    if (!agents.length) {
       const d = document.createElement('div');
       d.className = 'empty';
       d.textContent = 'No agent sessions running';
       listEl.appendChild(d);
       return;
     }
-    for (const s of sessions) {
+    for (const s of agents) {
       const row = document.createElement('div');
       row.className = 'session-row';
       const dot = document.createElement('div');

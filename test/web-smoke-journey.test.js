@@ -6,16 +6,27 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { JOURNEY, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF } = require('../scripts/web-smoke.js');
+const { JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF } = require('../scripts/web-smoke.js');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-smoke.js'), 'utf8');
 const sh = (cwd, args, opts = {}) => execFileSync('/bin/sh', args, { cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL', ...opts });
 
 test('the journey has the steps written here, in this order', () => {
   assert.deepStrictEqual(JOURNEY.map((s) => s.name), [
-    'fill in New Session', 'press Create', 'type a command', 'read its output', 'delete the session', 'shell process gone',
+    'fill in New Session', 'press Create', 'type a command', 'read its output',
   ]);
-  for (const s of JOURNEY) assert.strictEqual(typeof s.run, 'function', s.name);
+  assert.deepStrictEqual(JOURNEY_END.map((s) => s.name), ['delete the session', 'shell process gone']);
+  assert.deepStrictEqual(SRC.match(/^.*(?:const trip =|runSteps\(').*$/gm).map((l) => l.trim()), [
+    'const trip = { inPage, waitVisible, press, send, work };',
+    "if (!failures.length) await runSteps('journey', JOURNEY, trip);",
+    "await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });",
+    "if (!failures.length) await runSteps('journey', JOURNEY_END, trip);",
+  ], 'the phone page is read while the shell session lives, and both journey halves share the pid');
+  for (const s of [...JOURNEY, ...JOURNEY_END]) assert.strictEqual(typeof s.run, 'function', s.name);
+});
+
+test('the last step fails when no shell pid reached it', async () => {
+  await assert.rejects(JOURNEY_END[1].run({}), { message: 'no shell pid was read' });
 });
 
 test('the session shell answers the login-shell probe and otherwise becomes /bin/sh', () => {

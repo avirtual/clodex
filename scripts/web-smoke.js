@@ -54,6 +54,9 @@ const JOURNEY = [
   { name: 'press Create', run: pressCreate },
   { name: 'type a command', run: typeCommand },
   { name: 'read its output', run: readOutput },
+];
+
+const JOURNEY_END = [
   { name: 'delete the session', run: deleteSession },
   { name: 'shell process gone', run: shellGone },
 ];
@@ -78,7 +81,7 @@ const ALLOWED_CONSOLE_ERRORS = [];
 const PHONE_ALLOWED_ERRORS = [
   {
     pattern: /^Failed to load resource: [^\n]* 404 [^\n]*\nhttp:\/\/127\.0\.0\.1:\d+\/api\/assistant\/snapshot$/,
-    reason: 'defect: renderer/remote.html loadAssistant asks for the Assistant on every connect, and a node without one answers 404, which the browser logs as an error',
+    reason: 'expected: renderer/remote.html loadAssistant asks for the Assistant on every connect, and a node whose Assistant is not on for the phone answers 404 by design, which the browser logs as an error',
   },
 ];
 
@@ -89,7 +92,7 @@ function outsideFolder(base, folders) {
   }).map(([name]) => name);
 }
 
-function nodeExtras({ webPort, proxyPort, wirePort, bin, shell }) {
+function nodeExtras({ webPort, proxyPort, wirePort, bin, shell, suiteWork }) {
   return {
     CLODEX_WEB_PORT: String(webPort),
     CLODEX_WEB_HOST: '127.0.0.1',
@@ -99,6 +102,7 @@ function nodeExtras({ webPort, proxyPort, wirePort, bin, shell }) {
     CLODEX_WIRESCOPE: 'off',
     CLODEX_WIRESCOPE_PORT: String(proxyPort),
     CLODEX_SUITE_RUNNER: '1',
+    CLODEX_SUITE_WORK: suiteWork,
     SHELL: shell,
     PATH: `${bin}${path.delimiter}${process.env.PATH}`,
   };
@@ -137,7 +141,7 @@ if (require.main !== module && !windowed) {
   module.exports = {
     SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine,
     PHONE, PHONE_SIZE, PHONE_TITLE, PHONE_EMPTY_LIST, PHONE_ALLOWED_ERRORS, within,
-    JOURNEY, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF,
+    JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF,
   };
   return;
 }
@@ -316,6 +320,7 @@ async function deleteSession({ inPage, press }) {
 }
 
 async function shellGone({ pid }) {
+  if (!(pid > 0)) throw new Error('no shell pid was read');
   const seen = await until(SHELL_GONE_BOUND_MS, () => ({ ok: !processLives(pid) }));
   if (!seen.ok) throw new Error(`process ${pid} still lives ${SHELL_GONE_BOUND_MS}ms after the delete`);
 }
@@ -428,11 +433,13 @@ function runWindow() {
       else console.log(`ok   welcome received, sidebar drawn, menu bar: ${state.menus.join(', ')}`);
     }
     if (!failures.length) await openSurfaces(inPage, waitVisible);
-    if (!failures.length) await runSteps('journey', JOURNEY, { inPage, waitVisible, press, send, work });
+    const trip = { inPage, waitVisible, press, send, work };
+    if (!failures.length) await runSteps('journey', JOURNEY, trip);
     if (!failures.length) {
       const phone = await openPage(`http://127.0.0.1:${wirePort}/`, PHONE_SIZE, PHONE_ALLOWED_ERRORS, ' on the phone page');
       await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });
     }
+    if (!failures.length) await runSteps('journey', JOURNEY_END, trip);
 
     await sleep(500);
     if (!failures.length) {
@@ -529,8 +536,9 @@ async function startNode(kids, base) {
   const shell = path.join(base, 'session-shell');
   fs.writeFileSync(shell, SESSION_SHELL, { mode: 0o755 });
   const [webPort, proxyPort, wirePort] = await freePorts(3);
-  const spec = headlessSpec(base, { ...F, extra: nodeExtras({ webPort, proxyPort, wirePort, bin, shell }) });
-  const outside = outsideFolder(base, { CLODEX_HOME: spec.env.CLODEX_HOME, CLODEX_DATA_DIR: spec.env.CLODEX_DATA_DIR });
+  const suiteWork = make('suite-work');
+  const spec = headlessSpec(base, { ...F, extra: nodeExtras({ webPort, proxyPort, wirePort, bin, shell, suiteWork }) });
+  const outside = outsideFolder(base, { CLODEX_HOME: spec.env.CLODEX_HOME, CLODEX_DATA_DIR: spec.env.CLODEX_DATA_DIR, CLODEX_SUITE_WORK: spec.env.CLODEX_SUITE_WORK });
   if (outside.length) throw new Error(`refusing to start the node: ${outside.join(' and ')} not below the temp folder of this run`);
 
   const node = startChild(kids, 'node', spec.command, spec.args, { env: spec.env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -551,7 +559,7 @@ async function startNode(kids, base) {
 }
 
 async function check(kids, base, electron) {
-  const { node, webPort, wirePort } =await startNode(kids, base);
+  const { node, webPort, wirePort } = await startNode(kids, base);
   const env = Object.fromEntries(['HOME', 'PATH', 'TMPDIR', 'DISPLAY'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   const profile = path.join(base, 'profile');
   const work = path.join(base, 'work');

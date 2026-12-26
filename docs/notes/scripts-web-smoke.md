@@ -16,12 +16,12 @@ The text goes in as one `Input.insertText`, so xterm gets it as text input and o
 ## PHONE
 
 It proves that the node's phone page (`renderer/remote.html`, on the wire port) loads without a script error, that its event stream opens and that its first session list is drawn. It is read-only: the steps get no way to press or type, and the script sends no POST to the wire port. It does not prove an open chat, a send, a restart, the Assistant row, or a page with a token.
-The list is empty only because the session of `JOURNEY` is deleted by then: `/api/sessions` has no type filter, so a live shell session is listed on the phone page too.
+The phone steps run between `JOURNEY` and `JOURNEY_END`, so the shell session is alive: `/api/sessions` has no type filter, and an empty list proves that the page leaves `bash` sessions out.
 `PHONE_ALLOWED_ERRORS` holds the one error a node without an Assistant logs; any other error on the page fails the step.
 
 ## ANSWER_BOUND_MS
 
-It must stay above `SURFACE_BOUND_MS`, which `pickMenu` can spend inside the page before it answers. The wait for the first screen does not use it, because that wait has its own `WELCOME_BOUND_MS`.
+It must stay above `SURFACE_BOUND_MS`, which `pickMenu` can spend inside the page before it answers. The wait for the first screen does not use it: that loop checks its `WELCOME_BOUND_MS` deadline only between answers, so a page that never answers there runs to `OVERALL_MS`.
 
 ## runWindow
 

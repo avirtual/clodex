@@ -108,12 +108,13 @@ test('no web menu entry opens an excluded surface', async () => {
 
 test('the node gets this run\'s own folders and ports, loopback only, no token and no proxy', () => {
   const root = mkTmpRoot('web-smoke-');
-  const extra = nodeExtras({ webPort: 41001, proxyPort: 41002, wirePort: 41003, bin: '/scratch/bin', shell: '/scratch/session-shell' });
+  const extra = nodeExtras({ webPort: 41001, proxyPort: 41002, wirePort: 41003, bin: '/scratch/bin', shell: '/scratch/session-shell', suiteWork: '/scratch/suite-work' });
   const { PATH, ...rest } = extra;
   assert.deepStrictEqual(rest, {
     CLODEX_WEB_PORT: '41001', CLODEX_WEB_HOST: '127.0.0.1',
     CLODEX_REMOTE_ENABLE: '1', CLODEX_REMOTE_PORT: '41003', CLODEX_REMOTE_HOST: '127.0.0.1',
-    CLODEX_WIRESCOPE: 'off',CLODEX_WIRESCOPE_PORT: '41002', CLODEX_SUITE_RUNNER: '1',
+    CLODEX_WIRESCOPE: 'off', CLODEX_WIRESCOPE_PORT: '41002', CLODEX_SUITE_RUNNER: '1',
+    CLODEX_SUITE_WORK: '/scratch/suite-work',
     SHELL: '/scratch/session-shell',
   });
   assert.ok(PATH.startsWith(`/scratch/bin${path.delimiter}`), 'the failing docker is found first');
@@ -121,7 +122,7 @@ test('the node gets this run\'s own folders and ports, loopback only, no token a
   const { env } = headlessSpec(root, { data: path.join(root, 'd'), home: path.join(root, 'h'), extra });
   assert.deepStrictEqual(Object.keys(env).sort(), [
     'CLODEX_DATA_DIR', 'CLODEX_HOME', 'CLODEX_HOST_LOCK_WAIT_MS',
-    'CLODEX_REMOTE_ENABLE', 'CLODEX_REMOTE_HOST', 'CLODEX_REMOTE_PORT', 'CLODEX_SUITE_RUNNER', 'CLODEX_WEB_HOST', 'CLODEX_WEB_PORT',
+    'CLODEX_REMOTE_ENABLE', 'CLODEX_REMOTE_HOST', 'CLODEX_REMOTE_PORT', 'CLODEX_SUITE_RUNNER', 'CLODEX_SUITE_WORK', 'CLODEX_WEB_HOST', 'CLODEX_WEB_PORT',
     'CLODEX_WIRESCOPE', 'CLODEX_WIRESCOPE_PORT', 'ELECTRON_RUN_AS_NODE', 'HOME', 'PATH', 'SHELL', 'TMPDIR',
   ]);
   assert.strictEqual(env.HOME, root);
@@ -143,7 +144,7 @@ test('a folder outside the temp folder of the run is named, a link that leaves i
 test('the script takes neither folder from its own environment and checks both before the node starts', () => {
   const src = read('scripts/web-smoke.js');
   assert.deepStrictEqual(src.match(/^.*CLODEX_(?:HOME|DATA_DIR).*$/gm).map((l) => l.trim()), [
-    'const outside = outsideFolder(base, { CLODEX_HOME: spec.env.CLODEX_HOME, CLODEX_DATA_DIR: spec.env.CLODEX_DATA_DIR });',
+    'const outside = outsideFolder(base, { CLODEX_HOME: spec.env.CLODEX_HOME, CLODEX_DATA_DIR: spec.env.CLODEX_DATA_DIR, CLODEX_SUITE_WORK: spec.env.CLODEX_SUITE_WORK });',
   ]);
   assert.doesNotMatch(read('scripts/scratch-host.js'), /process\.env\.CLODEX_/);
   const at = ['if (outside.length) throw new Error(', "startChild(kids, 'node', "].map((s) => src.indexOf(s));
