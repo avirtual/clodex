@@ -1457,6 +1457,12 @@ async def handler(request: Request) -> Response:
         nudge_pre = None
         record["nudge_pre_error"] = repr(e)
     try:
+        nudge = nudge_pre and transforms_mod._nudge_swallow_decision(
+            nudge_pre, writer_mod._session_ids(obj)[0])
+    except Exception as e:
+        nudge = None
+        record["nudge_decision_error"] = repr(e)
+    try:
         nudge_seen = transforms_mod._nudge_seen(obj, upstream_path)
         nudge_streamed = nudge_seen and obj.get("stream") is True
     except Exception as e:
@@ -1495,6 +1501,7 @@ async def handler(request: Request) -> Response:
             try:
                 nudge_strip = transforms_mod._strip_answered_nudges(
                     obj, upstream_path, routed=m is not None,
+                    strip_trailing=nudge_pre is not None and not nudge,
                     main_line=lambda: (
                         meta_mod._transient_kind(obj, request_class=request_class) is None
                         and not agent_id and not writer_mod._billing_is_subagent(obj)
@@ -2042,7 +2049,6 @@ async def handler(request: Request) -> Response:
         return StreamingResponse(iter([blob]), status_code=200,
                                  media_type="text/event-stream")
 
-    nudge = transforms_mod._nudge_swallow_decision(nudge_pre, session_id)
     if nudge:
         msg_id = f"msg_nudgeswallow_{n:06d}"
         blob = transforms_mod._synth_empty_end_turn_sse(model, msg_id)
@@ -2066,11 +2072,13 @@ async def handler(request: Request) -> Response:
             reason = transforms_mod._nudge_forward_reason(
                 nudge_pre, session_id, routed=m is not None,
                 subagent=writer_mod._is_subagent_role(role), streamed=nudge_streamed)
+            line = ("removed" if nudge_strip and nudge_strip["trailing"] == "removed"
+                    and "transform_error" not in record else "kept")
             transforms_mod._nudge_count_forwarded(agent, reason)
             writer_mod._enqueue_json(out_dir / f"{stem}.request.json",
-                                     {**record, "nudge_forwarded": {"reason": reason}})
-            print(f"[nudge-forward] #{n} {agent}/{role} forwarded the CLI's "
-                  f"no-visible-output nudge upstream (reason={reason})", flush=True)
+                                     {**record, "nudge_forwarded": {"reason": reason, "line": line}})
+            print(f"[nudge-forward] #{n} {agent}/{role} forwarded a request with the CLI's "
+                  f"no-visible-output nudge upstream (reason={reason}, line={line})", flush=True)
         except Exception as e:
             print(f"[nudge-forward] #{n} {agent}/{role} count failed: {e!r}; "
                   f"forward unaffected", flush=True)
@@ -2078,7 +2086,7 @@ async def handler(request: Request) -> Response:
     if nudge_strip and nudge_strip["new"] and not keepwarm and "transform_error" not in record:
         try:
             transforms_mod._nudge_count_history(agent, nudge_strip["new"])
-            print(f"[nudge-strip] #{n} {agent}/{role} new answered no-visible-output line "
+            print(f"[nudge-strip] #{n} {agent}/{role} new no-visible-output line "
                   f"in the history: {nudge_strip['new']}", flush=True)
         except Exception as e:
             print(f"[nudge-strip] #{n} {agent}/{role} count failed: {e!r}; "

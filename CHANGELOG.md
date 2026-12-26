@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Proxy: the bundled wirescope is v0.6.92. The CLI's "no visible output" line no longer reaches the API from an agent's main conversation, as a live request or in its history, whoever wrote the turn before it. Before, a line that followed a person's message or a resumed seat stayed in the history. A session that still carries such a line rewrites part of its cache once.
+
 ## 5.300.0 — 2026-12-26
 
 - Tickets: a ticket whose path names an existing file now uses that file's folder, whatever the file's ending. Before, only six endings were recognised, and a ticket that named another file stopped at its review with a write error, after the work was done.

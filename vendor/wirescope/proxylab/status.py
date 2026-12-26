@@ -208,8 +208,7 @@ def _identity():
                           "servers": sorted(transforms_mod.STRIP_MCP_SERVERS)},
             "swallow_empty_nudge": transforms_mod.SWALLOW_EMPTY_NUDGE,
             "nudge_forwarded": True,
-            "strip_answered_nudge": {"mode": transforms_mod.STRIP_ANSWERED_NUDGE,
-                                     "pattern": transforms_mod.MACHINE_INPUT_STATE},
+            "strip_answered_nudge": {"mode": transforms_mod.STRIP_ANSWERED_NUDGE},
         },
         "endpoints": {
             "identity": "/_identity",
