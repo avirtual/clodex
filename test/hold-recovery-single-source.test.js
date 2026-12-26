@@ -881,7 +881,7 @@ test('the stamp is read in the ticket loop, the assistant tools, tickets-store.j
   assert.strictEqual(/\brecovery\b/.test(assistantSrc), false, 'the assistant tools must not read or print a hold\'s recovery class: that sentence is holdRecoveryText\'s');
   const stepReads = fs.readFileSync(path.join(root, 'ticket-step.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold'));
   assert.ok(stepReads.length >= 1, 'ENTER: ticket-step.js reads the stamp');
-  assert.deepStrictEqual(stepReads.flatMap((l) => l.match(/verifyHold\.\w+/g)), ['verifyHold.step'], 'a step names where the ticket is held and never how to recover it');
+  assert.deepStrictEqual(stepReads.flatMap((l) => l.match(/verifyHold\.\w+/g)), ['verifyHold.step', 'verifyHold.at'], 'a step names where and since when the ticket is held and never how to recover it');
   assert.deepStrictEqual(fs.readFileSync(path.join(root, 'plugins', 'tickets-viewer', 'engine.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold')), stepReads);
   const storeReads = fs.readFileSync(path.join(root, 'tickets-store.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold'));
   assert.ok(storeReads.length >= 1, 'ENTER: tickets-store.js reads the stamp');

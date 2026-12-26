@@ -138,6 +138,7 @@ function mkVerdict(extra = {}) {
     MSG_MAX_AGE: 1800,
     termAvailableFor: require('../drawer-avail').termAvailableFor,
     REGISTRY_DIR: home,
+    ticketsStore: tstore,
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     resolveTeam: (cwd) => (cwd && cwd.startsWith('/proj') ? team : null),
     findProjectRoot: (cwd) => (cwd && cwd.startsWith('/proj') ? '/proj' : null),

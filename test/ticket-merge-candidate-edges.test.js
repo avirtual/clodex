@@ -113,7 +113,7 @@ test('t3024: _retryMerge — at the rebuild cap the lead gets the cap, the base 
   const { body } = c.f.esc()[0];
   const last = c.built[3];
   for (const part of ['3 rebuilds is its limit', last.base.slice(0, 12), last.tip.slice(0, 12), 'The ACCEPT stands', '[agent:task retry t1]']) assert.ok(body.includes(part), `${part}\n${body}`);
-  assert.deepStrictEqual([c.built.length, c.f.esc().length, c.f.one().state, c.f.one().verdict, stepOf(c)], [4, 1, 'done', 'ACCEPT', 'stopped: needs the lead']);
+  assert.deepStrictEqual([c.built.length, c.f.esc().length, c.f.one().state, c.f.one().verdict, stepOf(c)], [4, 1, 'done', 'ACCEPT', 'stopped: needs the lead (merge: trunk-moved)']);
   assert.match(await verb(c, 'retry'), /the merge of tl-1 is queued again/);
   await c.f.m._mergeChain;
   assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().closedOut, c.f.one().mergeError, c.f.esc().length], [6, (c.built[5] || {}).sha, true, undefined, 1]);
