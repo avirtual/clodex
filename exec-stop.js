@@ -4,7 +4,6 @@ const EXEC_STOP_CMD = 'stop';
 const EXEC_STOP_GRACE_MS = 10 * 1000;
 const EXEC_STOP_CONFIRM_MS = 10 * 1000;
 const EXEC_STOP_REFUSAL = 'refused: the payload must be exactly {"seq":N}, N the run\'s number (a whole number from 1)';
-const SUBMIT_MAY_HAVE_LANDED = /^(?:runner unreachable|client error)/;
 const RUNNER_CANCEL_TEXT = { none: '', cancelled: '; runner job cancelled', unconfirmed: '; runner cancel not confirmed' };
 
 function parseStopSeq(rawBody) {
@@ -38,53 +37,69 @@ function stopRefusedBy(run, seq, live) {
 
 function watchRunnerCancel(client) {
   let running = false;
-  let submitted = false;
-  let sent = false;
   let asked = false;
-  let jobId = null;
-  let cancels = 0;
+  let current = null;
+  let landed = null;
+  let unsure = false;
+  let resultKnown = true;
   let verdict = null;
+  const answers = new Map();
   const waiters = [];
   const decide = (v) => {
     if (verdict !== null) return;
     verdict = v;
     for (const fn of waiters.splice(0)) fn(v);
   };
+  const settle = () => {
+    const currentLanded = landed !== null && landed === current;
+    if (running && !currentLanded) return;
+    const answer = answers.get(landed);
+    if (unsure && !currentLanded) decide('unconfirmed');
+    else if (answer) decide(answer);
+    else if (answer === undefined && !running) decide(landed !== null && !resultKnown ? 'unconfirmed' : 'none');
+  };
+  const attempt = (jobId) => {
+    if (jobId !== current) verdict = null;
+    current = jobId;
+  };
   const run = async (opts) => {
     running = true;
-    submitted = false;
     let out = null;
+    const onJob = (j) => {
+      attempt(j.jobId);
+      if (opts.onJob) opts.onJob(j);
+    };
     const onSubmitted = (s) => {
-      submitted = true;
-      if (s.jobId !== jobId) verdict = null;
-      jobId = s.jobId;
+      attempt(s.jobId);
+      landed = s.jobId;
       opts.onSubmitted(s);
     };
     try {
-      out = await client.run({ ...opts, onSubmitted });
+      out = await client.run({ ...opts, onJob, onSubmitted });
       return out;
     } finally {
       running = false;
-      if (asked && !sent) decide(submitted || !out || SUBMIT_MAY_HAVE_LANDED.test(out.unknown) ? 'unconfirmed' : 'none');
+      unsure = !out || out.submitMayHaveLanded === true;
+      resultKnown = !!out && !out.unknown;
+      if (asked) settle();
     }
   };
-  const cancel = async (...args) => {
-    sent = true;
-    cancels += 1;
-    const nth = cancels;
+  const cancel = async (peer, jobId, ...rest) => {
+    answers.set(jobId, null);
     let r = null;
     try {
-      r = await client.cancel(...args);
+      r = await client.cancel(peer, jobId, ...rest);
       return r;
     } finally {
-      if (nth === cancels) decide(r && r.ok === true ? 'cancelled' : 'unconfirmed');
+      answers.set(jobId, r && r.ok === true ? 'cancelled' : 'unconfirmed');
+      settle();
     }
   };
   return {
     client: Object.create(client, { run: { value: run }, cancel: { value: cancel } }),
     ask() {
       asked = true;
-      if (!running && !sent) decide('none');
+      if (!running) settle();
     },
     verdict: () => verdict,
     whenKnown(fn) {
