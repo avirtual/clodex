@@ -216,45 +216,6 @@ function pageLine({ menus, focus, visibility }, phone) {
   return `.clx-menu: ${open}; document.hasFocus()=${focus}; visibilityState=${visibility}; phone window: ${phone}`;
 }
 
-function record() {
-  const trace = (window.webSmokeTrace = []);
-  const add = (what) => trace.push([Date.now(), what]);
-  const name = (n) => (n && n.nodeType === 1 ? `${n.tagName.toLowerCase()}${n.id ? `#${n.id}` : ''}.${[...n.classList].join('.')}${n.closest('.session-item') ? ' in the row' : ''}` : String(n && n.nodeName));
-  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'contextmenu', 'pointercancel']) {
-    window.addEventListener(type, (e) => add(`page event ${type} button=${e.button} at ${e.clientX},${e.clientY} on ${name(e.target)}`), true);
-  }
-  window.addEventListener('contextmenu', (e) => add(`page event contextmenu after the handlers of the page prevented=${e.defaultPrevented}`));
-  for (const type of ['focus', 'blur']) window.addEventListener(type, (e) => { if (e.target === window) add(`page event window ${type}`); }, true);
-  document.addEventListener('visibilitychange', () => add(`page event visibility ${document.visibilityState}`), true);
-  const watch = (root, cls, opts) => new MutationObserver((list) => {
-    for (const m of list) {
-      for (const n of m.addedNodes) if (n.classList && n.classList.contains(cls)) add(`page ${cls} added, ${n.querySelectorAll('.clx-menu-item').length} menu rows`);
-      for (const n of m.removedNodes) if (n.classList && n.classList.contains(cls)) add(`page ${cls} removed`);
-    }
-  }).observe(root, { childList: true, ...opts });
-  watch(document.body, 'clx-menu');
-  watch(document.querySelector('#session-list'), 'session-item', { subtree: true });
-}
-
-function recorded(sel) {
-  const row = document.querySelector(sel);
-  const box = row && row.getBoundingClientRect();
-  return { trace: window.webSmokeTrace || [], row: box && [box.left, box.top, box.width, box.height].map(Math.round), focus: document.hasFocus(), visibility: document.visibilityState };
-}
-
-function wireLine(method, params) {
-  if (method === 'Network.webSocketCreated') return 'wire socket created';
-  if (method === 'Network.webSocketClosed') return 'wire socket closed';
-  const m = /^Network\.webSocketFrame(Sent|Received)$/.exec(method);
-  if (!m) return null;
-  let frame;
-  try { frame = JSON.parse(params.response.payloadData); } catch { return null; }
-  if (frame.t === 'visible') return `wire ${m[1]} visible=${frame.visible}`;
-  if (['menu-show', 'menu-pick', 'dialog-show', 'dialog-reply'].includes(frame.t)) return `wire ${m[1]} ${frame.t}`;
-  if (/^session:context-/.test(frame.channel || '')) return `wire ${m[1]} ${frame.t} ${frame.channel}`;
-  return null;
-}
-
 function setFields(values) {
   for (const [sel, value] of values) {
     const el = document.querySelector(sel);
@@ -409,8 +370,6 @@ function runWindow() {
   let openSurface = null;
   let done = false;
   let phoneWindow = null;
-  const trace = [];
-  const mark = (what) => trace.push([Date.now(), what]);
   const phoneNow = () => (!phoneWindow ? 'not opened' : phoneWindow.isDestroyed() ? 'closed' : 'open');
   const fail = (what, detail) => {
     if (openSurface) what = `${what} (while ${openSurface} open)`;
@@ -451,12 +410,10 @@ function runWindow() {
     const press = async (sel, text = null, button = 'left') => {
       const at = await until(SURFACE_BOUND_MS, () => inPage(pointOf, sel, text));
       if (!at.ok) throw new Error(`${text || sel} cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}; ${pageLine(await inPage(menuState), phoneNow())}`);
-      mark(`script press ${button} ${text || sel} at ${at.x},${at.y}${where}`);
       const spot = { x: at.x, y: at.y, button, clickCount: 1 };
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot });
-      mark('script press done');
     };
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
 
@@ -464,16 +421,11 @@ function runWindow() {
     wc.debugger.attach('1.3');
     wc.debugger.on('detach', (_e, reason) => { if (!done) fail(`error listeners lost${where}`, `  ${reason}`); });
     wc.debugger.on('message', (_e, method, params) => {
-      const line = where ? null : wireLine(method, params);
-      if (line) mark(line);
       const f = pageFailure(method, params, allowed);
       if (f) fail(`${f.what}${where}`, f.detail);
     });
     await wc.debugger.sendCommand('Runtime.enable');
     await wc.debugger.sendCommand('Log.enable');
-    if (!where) await wc.debugger.sendCommand('Network.enable');
-    for (const type of ['focus', 'blur', 'show', 'hide']) win.on(type, () => mark(`window ${type}${where}`));
-    for (const type of ['focus', 'blur', 'context-menu']) wc.on(type, () => mark(`contents ${type}${where}`));
     let loads = 0;
     wc.on('did-navigate', () => { loads += 1; if (loads > 1) fail(`the page loaded again during the check${where}`); });
     const load = (boundMs) => within(boundMs, 'the page did not load', win.loadURL(url), lost);
@@ -501,7 +453,6 @@ function runWindow() {
       if (missing.length) fail('menu bar', `  missing ${missing.join(', ')}; it shows ${state.menus.join(', ')}`);
       else console.log(`ok   welcome received, sidebar drawn, menu bar: ${state.menus.join(', ')}`);
     }
-    if (!failures.length) await inPage(record);
     if (!failures.length) await openSurfaces(inPage, waitVisible);
     const trip = { inPage, waitVisible, press, send, work };
     if (!failures.length) await runSteps('journey', JOURNEY, trip);
@@ -510,16 +461,7 @@ function runWindow() {
       phoneWindow = phone.win;
       await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });
     }
-    if (!failures.length) {
-      const was = await inPage(recorded, SESSION_ROW);
-      mark(`script before the delete: row=[${was.row}] focus=${was.focus} visibility=${was.visibility}`);
-      await runSteps('journey', JOURNEY_END, trip);
-    }
-    const now = await inPage(recorded, SESSION_ROW);
-    const all = [...trace, ...now.trace].sort((a, b) => a[0] - b[0]);
-    const from = all.slice(Math.max(0, all.findIndex((l) => l[1].includes('.xterm-screen'))));
-    for (const [at, what] of from) console.log(`trace ${((at - from[0][0]) / 1000).toFixed(3)} ${what}`);
-    console.log(`trace end row=[${now.row}] focus=${now.focus} visibility=${now.visibility}`);
+    if (!failures.length) await runSteps('journey', JOURNEY_END, trip);
 
     await sleep(500);
     if (!failures.length) {
@@ -560,7 +502,6 @@ function runWindow() {
       if (!seen && failures.length > before) seen = 'the page raised an error';
       if (seen) { fail(`${group}: ${step.name}: ${seen}`); return; }
       console.log(`ok   ${group}: ${step.name}`);
-      mark(`script step ok: ${step.name}`);
     }
   }
 
