@@ -46,7 +46,7 @@ on the built DMG), and the renderer smoke test
 `scripts/renderer-smoke.js`, which loads the renderer in a hidden window, opens
 each menu dialog and fails on any error raised, and also checks that a dated time and the last control of a head row stay inside their row, and the web page smoke
 `scripts/web-smoke.js`, which starts a throwaway node and does the same with the
-dialogs its web page offers), bumps the version, builds the
+dialogs its web page offers, then creates, uses and deletes a shell session through the page), bumps the version, builds the
 arm64 DMG, mounts it and proves the packaged app can spawn a shell through node-pty (the DMG pty
 probe, `scripts/dmg-pty-probe.sh`) and gives the pseudo-terminal back when the
 shell ends (the pty leak probe, `scripts/pty-leak-probe.js --dmg`) and can take, refuse and hand over the

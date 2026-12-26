@@ -14,6 +14,13 @@ const NODE_STOP_MS = 5000;
 const WELCOME_BOUND_MS = 45000;
 const SURFACE_BOUND_MS = 5000;
 const DWELL_MS = 1200;
+const INPUT_BOUND_MS = 5000;
+const CREATE_BOUND_MS = 10000;
+const PROMPT_BOUND_MS = 5000;
+const TYPED_BOUND_MS = 5000;
+const OUTPUT_BOUND_MS = 5000;
+const DELETE_BOUND_MS = 10000;
+const SHELL_GONE_BOUND_MS = 5000;
 const TOP_MENUS = ['File', 'Edit', 'View', 'Window', 'Help'];
 
 const SURFACES = [
@@ -27,6 +34,24 @@ const SURFACES = [
   { name: 'Preferences', channel: 'request-open-preferences', menu: ['File', 'Preferences…'], root: '#prefs-overlay', close: '#btn-prefs-cancel', dwellMs: 1800 },
   { name: 'Help', channel: 'request-open-help', menu: ['Help', 'Clodex Help'], root: '#help-overlay', close: '#help-close' },
   { name: 'Messages', channel: 'request-open-messages', menu: ['File', 'Messages…'], root: '.messages-overlay', close: '.messages-overlay [data-act="close"]' },
+];
+
+const SESSION_NAME = 'web-smoke';
+const SESSION_ROW = `.session-item[data-name="${SESSION_NAME}"]`;
+const SESSION_TERMINAL = `#terminal-container .terminal-wrapper.visible[data-name="${SESSION_NAME}"]`;
+const SESSION_SHELL = '#!/bin/sh\nif [ "$1" = -ilc ]; then\n  printf __CLODEX_PATH__%s__CLODEX_PATH__ "$PATH"\nelse\n  exec /bin/sh\nfi\n';
+const TYPED_FILE = 'typed.txt';
+const TYPED_COMMAND = `printf 'smoke-%s %s\\n' $((6*7)) $$ > "$PWD/${TYPED_FILE}"; printf 'shown-%s\\n' $((6*7))`;
+const TYPED_PROOF = 'smoke-42';
+const SHOWN_PROOF = 'shown-42';
+
+const JOURNEY = [
+  { name: 'fill in New Session', run: fillNewSession },
+  { name: 'press Create', run: pressCreate },
+  { name: 'type a command', run: typeCommand },
+  { name: 'read its output', run: readOutput },
+  { name: 'delete the session', run: deleteSession },
+  { name: 'shell process gone', run: shellGone },
 ];
 
 const WEB_EXCLUSIONS = {
@@ -44,13 +69,14 @@ function outsideFolder(base, folders) {
   }).map(([name]) => name);
 }
 
-function nodeExtras({ webPort, proxyPort, bin }) {
+function nodeExtras({ webPort, proxyPort, bin, shell }) {
   return {
     CLODEX_WEB_PORT: String(webPort),
     CLODEX_WEB_HOST: '127.0.0.1',
     CLODEX_WIRESCOPE: 'off',
     CLODEX_WIRESCOPE_PORT: String(proxyPort),
     CLODEX_SUITE_RUNNER: '1',
+    SHELL: shell,
     PATH: `${bin}${path.delimiter}${process.env.PATH}`,
   };
 }
@@ -84,7 +110,10 @@ function noVerdictLine(how) {
 
 const windowed = process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE;
 if (require.main !== module && !windowed) {
-  module.exports = { SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine };
+  module.exports = {
+    SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine,
+    JOURNEY, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF,
+  };
   return;
 }
 
@@ -131,9 +160,128 @@ function clickClose(sel) {
   return !!b;
 }
 
+function pointOf(sel, text) {
+  const el = [...document.querySelectorAll(sel)].find((e) => text === null || e.textContent.trim() === text);
+  if (!el) return { why: 'not on the page' };
+  if (el.disabled) return { why: 'disabled' };
+  const box = el.getBoundingClientRect();
+  const x = Math.round(box.left + box.width / 2);
+  const y = Math.round(box.top + box.height / 2);
+  const hit = document.elementFromPoint(x, y);
+  if (!hit) return { why: `outside the window at ${x},${y}` };
+  if (!el.contains(hit)) return { why: `covered by ${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ''}` };
+  return { ok: true, x, y };
+}
+
+function setFields(values) {
+  for (const [sel, value] of values) {
+    const el = document.querySelector(sel);
+    if (!el || el.offsetParent === null) return `${sel} is not shown`;
+    el.value = value;
+    for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, { bubbles: true }));
+    if (el.value !== value) return `${sel} does not take ${value}`;
+  }
+  return null;
+}
+
+function fieldValue(sel) {
+  return document.querySelector(sel).value;
+}
+
+function renderedRows(sel) {
+  return [...document.querySelectorAll(`${sel} .xterm-rows > div`)]
+    .map((e) => e.textContent.replace(/\u00a0/g, ' ').trimEnd()).filter(Boolean);
+}
+
+function holdsFocus(sel) {
+  const el = document.querySelector(sel);
+  return !!el && el.contains(document.activeElement);
+}
+
+async function until(boundMs, probe) {
+  const end = Date.now() + boundMs;
+  for (;;) {
+    const seen = await probe();
+    if (seen.ok || Date.now() >= end) return seen;
+    await sleep(50);
+  }
+}
+
+function processLives(pid) {
+  if (!(pid > 0)) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+
+async function fillNewSession({ inPage, waitVisible, work }) {
+  const refused = await inPage(pickMenu, 'File', 'New Session…', SURFACE_BOUND_MS);
+  if (refused) throw new Error(refused);
+  if (!await waitVisible('#dialog-overlay', true)) throw new Error(`the dialog is not visible after ${SURFACE_BOUND_MS}ms`);
+  const bad = await inPage(setFields, [['#input-type', 'bash'], ['#input-cwd', work], ['#input-name', SESSION_NAME]]);
+  if (bad) throw new Error(bad);
+}
+
+async function pressCreate({ inPage, press, waitVisible }) {
+  const type = await inPage(fieldValue, '#input-type');
+  if (type !== 'bash') throw new Error(`refusing to create a ${type} session`);
+  await press('#btn-create');
+  const seen = await until(CREATE_BOUND_MS, async () => {
+    const row = await inPage(rootVisible, SESSION_ROW);
+    const terminal = await inPage(rootVisible, SESSION_TERMINAL);
+    return { ok: row && terminal, row, terminal };
+  });
+  if (!seen.ok) throw new Error(`after ${CREATE_BOUND_MS}ms: row=${seen.row} terminal=${seen.terminal}`);
+  if (!await waitVisible('#dialog-overlay', false)) throw new Error(`the dialog is still open after ${SURFACE_BOUND_MS}ms`);
+}
+
+async function typeCommand(trip) {
+  const { inPage, press, send, work } = trip;
+  const prompt = await until(PROMPT_BOUND_MS, async () => ({ ok: (await inPage(renderedRows, SESSION_TERMINAL)).length > 0 }));
+  if (!prompt.ok) throw new Error(`the terminal shows no prompt after ${PROMPT_BOUND_MS}ms`);
+  await press(`${SESSION_TERMINAL} .xterm-screen`);
+  if (!await inPage(holdsFocus, SESSION_TERMINAL)) throw new Error('a click on the terminal does not focus it');
+  await send('Input.insertText', { text: TYPED_COMMAND });
+  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...enter });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+  const file = path.join(work, TYPED_FILE);
+  const seen = await until(TYPED_BOUND_MS, () => {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    return { ok: !!text && text.endsWith('\n'), text };
+  });
+  if (!seen.ok) {
+    const rows = await inPage(renderedRows, SESSION_TERMINAL);
+    throw new Error(`${TYPED_FILE} is ${seen.text === null ? 'not there' : 'not complete'} after ${TYPED_BOUND_MS}ms; the terminal shows ${JSON.stringify(rows.slice(-4))}`);
+  }
+  const [proof, pid] = seen.text.trim().split(' ');
+  if (proof !== TYPED_PROOF) throw new Error(`${TYPED_FILE} holds "${proof}", not "${TYPED_PROOF}"`);
+  if (!/^[1-9]\d*$/.test(pid) || !processLives(Number(pid))) throw new Error(`no live shell process ${pid}`);
+  trip.pid = Number(pid);
+}
+
+async function readOutput({ inPage }) {
+  const seen = await until(OUTPUT_BOUND_MS, async () => {
+    const rows = await inPage(renderedRows, SESSION_TERMINAL);
+    return { ok: rows.includes(SHOWN_PROOF), rows };
+  });
+  if (!seen.ok) throw new Error(`no row reads "${SHOWN_PROOF}" after ${OUTPUT_BOUND_MS}ms; the terminal shows ${JSON.stringify(seen.rows.slice(-4))}`);
+}
+
+async function deleteSession({ inPage, press }) {
+  await press(SESSION_ROW, null, 'right');
+  await press('.clx-menu .clx-menu-item', 'Delete Session…');
+  await press('.clx-modal .clx-modal-btns button', 'Delete');
+  const seen = await until(DELETE_BOUND_MS, async () => ({ ok: !await inPage(rootVisible, SESSION_ROW) }));
+  if (!seen.ok) throw new Error(`the row is still there after ${DELETE_BOUND_MS}ms`);
+}
+
+async function shellGone({ pid }) {
+  const seen = await until(SHELL_GONE_BOUND_MS, () => ({ ok: !processLives(pid) }));
+  if (!seen.ok) throw new Error(`process ${pid} still lives ${SHELL_GONE_BOUND_MS}ms after the delete`);
+}
+
 function runWindow() {
   const { app, BrowserWindow } = require('electron');
-  const [port, profile] = process.argv.slice(-2);
+  const [port, profile, work] = process.argv.slice(-3);
   const url = `http://127.0.0.1:${port}/`;
   const failures = [];
   let openSurface = null;
@@ -172,6 +320,18 @@ function runWindow() {
       }
       return false;
     };
+    const send = (method, params) => Promise.race([
+      wc.debugger.sendCommand(method, params), lost,
+      sleep(INPUT_BOUND_MS).then(() => { throw new Error(`${method} not taken after ${INPUT_BOUND_MS}ms`); }),
+    ]);
+    const press = async (sel, text = null, button = 'left') => {
+      const at = await until(SURFACE_BOUND_MS, () => inPage(pointOf, sel, text));
+      if (!at.ok) throw new Error(`${text || sel} cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}`);
+      const spot = { x: at.x, y: at.y, button, clickCount: 1 };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot });
+    };
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
 
     await win.loadURL('about:blank');
@@ -206,6 +366,7 @@ function runWindow() {
       else console.log(`ok   welcome received, sidebar drawn, menu bar: ${state.menus.join(', ')}`);
     }
     if (!failures.length) await openSurfaces(inPage, waitVisible);
+    if (!failures.length) await runJourney({ inPage, waitVisible, press, send, work });
 
     await sleep(500);
     if (!failures.length) {
@@ -235,6 +396,17 @@ function runWindow() {
       await sleep(100);
       openSurface = null;
       if (failures.length === before) console.log(`ok   ${s.name} opened, ran ${dwell}ms, closed`);
+    }
+  }
+
+  async function runJourney(trip) {
+    for (const step of JOURNEY) {
+      const before = failures.length;
+      let seen = null;
+      try { await step.run(trip); } catch (e) { seen = e.message; }
+      if (!seen && failures.length > before) seen = 'the page raised an error';
+      if (seen) { fail(`journey: ${step.name}: ${seen}`); return; }
+      console.log(`ok   journey: ${step.name}`);
     }
   }
 
@@ -288,8 +460,10 @@ async function startNode(kids, base) {
   const F = { home: make('home'), data: make('data') };
   const bin = make('bin');
   fs.writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\necho "Cannot connect to the Docker daemon: hidden from the web smoke" >&2\nexit 1\n', { mode: 0o755 });
+  const shell = path.join(base, 'session-shell');
+  fs.writeFileSync(shell, SESSION_SHELL, { mode: 0o755 });
   const [webPort, proxyPort] = await freePorts(2);
-  const spec = headlessSpec(base, { ...F, extra: nodeExtras({ webPort, proxyPort, bin }) });
+  const spec = headlessSpec(base, { ...F, extra: nodeExtras({ webPort, proxyPort, bin, shell }) });
   const outside = outsideFolder(base, { CLODEX_HOME: spec.env.CLODEX_HOME, CLODEX_DATA_DIR: spec.env.CLODEX_DATA_DIR });
   if (outside.length) throw new Error(`refusing to start the node: ${outside.join(' and ')} not below the temp folder of this run`);
 
@@ -314,13 +488,15 @@ async function check(kids, base, electron) {
   const { node, webPort } = await startNode(kids, base);
   const env = Object.fromEntries(['HOME', 'PATH', 'TMPDIR', 'DISPLAY'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   const profile = path.join(base, 'profile');
-  const page = startChild(kids, 'window', electron, [__filename, String(webPort), profile], { env, stdio: 'inherit' });
+  const work = path.join(base, 'work');
+  fs.mkdirSync(work);
+  const page = startChild(kids, 'window', electron, [__filename, String(webPort), profile, work],{ env, stdio: 'inherit' });
   const how = await Promise.race([
     page.exited,
     node.exited.then((h) => { throw new Error(`the node ended during the check (${h})`); }),
   ]);
   const lost = noVerdictLine(how);
-  if (lost) console.log(lost);
+  if (lost && !kids.ending) console.error(lost);
   return how === 0;
 }
 
