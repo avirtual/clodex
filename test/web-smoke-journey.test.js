@@ -16,10 +16,17 @@ test('the journey has the steps written here, in this order', () => {
     'fill in New Session', 'press Create', 'type a command', 'read its output',
   ]);
   assert.deepStrictEqual(JOURNEY_END.map((s) => s.name), ['delete the session', 'shell process gone']);
-  assert.deepStrictEqual(SRC.match(/^.*runSteps\('.*$/gm).map((l) => l.match(/runSteps\('\w+', \w+/)[0]), [
-    "runSteps('journey', JOURNEY", "runSteps('phone', PHONE", "runSteps('journey', JOURNEY_END",
-  ], 'the phone page is read while the shell session lives');
+  assert.deepStrictEqual(SRC.match(/^.*(?:const trip =|runSteps\(').*$/gm).map((l) => l.trim()), [
+    'const trip = { inPage, waitVisible, press, send, work };',
+    "if (!failures.length) await runSteps('journey', JOURNEY, trip);",
+    "await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });",
+    "if (!failures.length) await runSteps('journey', JOURNEY_END, trip);",
+  ], 'the phone page is read while the shell session lives, and both journey halves share the pid');
   for (const s of [...JOURNEY, ...JOURNEY_END]) assert.strictEqual(typeof s.run, 'function', s.name);
+});
+
+test('the last step fails when no shell pid reached it', async () => {
+  await assert.rejects(JOURNEY_END[1].run({}), { message: 'no shell pid was read' });
 });
 
 test('the session shell answers the login-shell probe and otherwise becomes /bin/sh', () => {

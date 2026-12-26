@@ -320,6 +320,7 @@ async function deleteSession({ inPage, press }) {
 }
 
 async function shellGone({ pid }) {
+  if (!(pid > 0)) throw new Error('no shell pid was read');
   const seen = await until(SHELL_GONE_BOUND_MS, () => ({ ok: !processLives(pid) }));
   if (!seen.ok) throw new Error(`process ${pid} still lives ${SHELL_GONE_BOUND_MS}ms after the delete`);
 }
@@ -432,12 +433,13 @@ function runWindow() {
       else console.log(`ok   welcome received, sidebar drawn, menu bar: ${state.menus.join(', ')}`);
     }
     if (!failures.length) await openSurfaces(inPage, waitVisible);
-    if (!failures.length) await runSteps('journey', JOURNEY, { inPage, waitVisible, press, send, work });
+    const trip = { inPage, waitVisible, press, send, work };
+    if (!failures.length) await runSteps('journey', JOURNEY, trip);
     if (!failures.length) {
       const phone = await openPage(`http://127.0.0.1:${wirePort}/`, PHONE_SIZE, PHONE_ALLOWED_ERRORS, ' on the phone page');
       await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });
     }
-    if (!failures.length) await runSteps('journey', JOURNEY_END, { inPage, waitVisible, press, send, work });
+    if (!failures.length) await runSteps('journey', JOURNEY_END, trip);
 
     await sleep(500);
     if (!failures.length) {

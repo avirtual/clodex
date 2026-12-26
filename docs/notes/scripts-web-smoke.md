@@ -9,8 +9,6 @@ A node on empty folders has `proxyEnabled` true and `proxyUrl` on port 7800, so 
 
 ## JOURNEY
 
-`JOURNEY_END` holds its last two steps and runs after `PHONE`.
-
 It proves that the page can create a `bash` session, that keys reach the shell (the script reads `TYPED_FILE` from disk), that the shell's output is drawn (a row reads `SHOWN_PROOF` exactly) and that a delete by the row's menu ends the shell process. It does not prove an agent session, a second window, a reload or reconnect with a live session, a remote page, or a page with a token.
 The rows are read from `.xterm-rows`, which only xterm's DOM renderer fills. A fresh node has the WebGL terminal off; with it on, the terminal is a canvas and `renderedRows` finds nothing.
 The text goes in as one `Input.insertText`, so xterm gets it as text input and only Enter as a key press. Mouse presses are debugger events with a real hit test, so a control covered by another element fails the step.
