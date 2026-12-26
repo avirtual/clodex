@@ -338,7 +338,7 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-replies.js** `createReplies` (the reply watch: a lead's reply to a
   sent act, collected at the lead's next turn end, waited for in the turn or answered late);
   **operator-assistant-events.js** `createPool` (the ticket-event queue: per-member durable queue under `events/`, routing to a scope or `front`, the per-turn events block and its `inspected`/`surfaced` cursors);
-  **operator-assistant-routing.js** `createRouting` (which member answers an operator message: the router process input and its strict reply, the host checks and the 10-minute recency rule, submission order, `log/routes.jsonl`);
+  **operator-assistant-routing.js** `createRouting` (which member answers an operator message: the router process input and its strict reply, the host checks, the named-project rule for a router that gave no answer and the 10-minute recency rule, submission order, `log/routes.jsonl`);
   **operator-assistant-members.js** `createMembers` (which local teams each project member covers: `members.json` with its revision, the computed default, `node.json`, source keys and the six changes);
   **operator-assistant-holds.js** `createHolds` (the permission request numbers of the teams a member holds: `holds.json`, bindings, the shown entry, and the rule that decides which request an operator message answers) and `createPermits` (the act gate's view of it);
   **operator-assistant-address.js** `bindSeat` (pure: the one persistent seat an operator sentence asks to send to, or a refusal with its reason) and `recheckSeat` (the same seat, not a replacement);

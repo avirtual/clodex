@@ -5,6 +5,8 @@ const fs = require('fs');
 const { appendDurable, readDurable, createOplog } = require('./operator-assistant-oplog');
 const { ticketTitle } = require('./tickets-store');
 const { fence, SEAT_VERB: SEAT } = require('./operator-assistant-replies');
+const { defuseSenderLines } = require('./review-gate');
+const { TEXT_MAX: PEER_TEXT_MAX } = require('./operator-ops');
 
 const ACT_VERBS = Object.freeze(['request_status', 'message_lead', SEAT, 'answer_permission']);
 const SEND_VERBS = new Set(['request_status', 'message_lead', SEAT]);
@@ -59,6 +61,27 @@ const machineRead = (assigned, team, peer) => {
   return { args: { peer: on[0].peer, team: on[0].team } };
 };
 const SECRET_REASON ='the message contains a credential; not sent';
+const OWN_WORDS_MAX = 4000;
+const OWN_WORDS_HEAD = 'The operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):';
+const OWN_WORDS_LONG = '(The operator\'s own message to the Assistant is too long to copy here.)';
+const OWN_WORDS_SECRET = '(The operator\'s own message to the Assistant is not copied here: it reads as holding a secret.)';
+const HEAD_IN_TEXT = /^[^\p{L}\p{N}\n]*the operator['\u2019]s own words to the assistant,? copied by clodex/imu;
+const HEAD_REASON = 'the text holds the line Clodex itself writes above the operator\'s own words; leave it out; nothing was sent';
+const LINE_ENDS = /\r\n|[\n\v\f\r\x85\u2028\u2029]/g;
+
+const quoteOwnWords = (said) => defuseSenderLines(said.replace(LINE_ENDS, '\n')).split('\n').map((l) => `> ${l}`).join('\n');
+
+function withOwnWords(job, text, { secretIn = null, limit = Infinity } = {}) {
+  const said = job && typeof job.sentence === 'string' ? job.sentence.trim() : '';
+  if (!said) return { sent: text, source: 'none' };
+  const fits = (s) => Buffer.byteLength(s) <= limit;
+  const secret = !!secretIn && secretIn(said);
+  const copied = !secret && Buffer.byteLength(said) <= OWN_WORDS_MAX;
+  const full = `${text}\n\n${secret ? OWN_WORDS_SECRET : copied ? `${OWN_WORDS_HEAD}\n${quoteOwnWords(said)}` : OWN_WORDS_LONG}`;
+  if (fits(full)) return { sent: full, source: secret ? 'secret' : copied ? 'copied' : 'long' };
+  const short = `${text}\n\n${OWN_WORDS_LONG}`;
+  return { sent: fits(short) ? short : text, source: 'long' };
+}
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
 const NOT_SENT_CODES = new Set(['unknown', 'seat-refused', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched', 'peer-no-token', 'peer-denied', 'peer-refused', 'peer-unreached', 'peer-unauthorized', 'peer-malformed', 'peer-not-found', 'peer-replaced', 'peer-gone', 'bad-ref', 'replaced', 'not-persistent', 'marker-taken', 'withdrawn']);
@@ -236,12 +259,14 @@ function createActs({
     }
     const text = String(args.text == null ? '' : args.text);
     if (!text.trim()) return { refusal: refuse('invalid', 'text must not be empty') };
+    if (HEAD_IN_TEXT.test(text)) return { refusal: refuse('invalid', HEAD_REASON) };
     return { to, payload: text, op: operationId(verb, [...dest, String(job.id || ''), sha(text)]), subject: null };
   }
 
   function entryOf(job, mandate, verb, r, state, disposition, ref) {
     const e = { kind: 'act', state, op: r.op, verb, job: job.id == null ? null : job.id, mandate, trigger: job.trigger == null ? null : job.trigger, to: r.to, payload: r.payload, disposition };
     if (r.subject) e.subject = r.subject;
+    if (r.source) e.source = r.source;
     if (ref) e.ref = ref;
     return e;
   }
@@ -281,6 +306,7 @@ function createActs({
     }
     if (r.refusal) return gateRefusal(job, verb, r.refusal);
     if (secretIn && secretIn(r.payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to: r.to });
+    if (verb === 'message_lead') Object.assign(r, withOwnWords(job, r.payload, { secretIn }));
 
     return serial(() => {
       const last = precheck(job, generation, verb, incarnation, r.to);
@@ -328,7 +354,7 @@ function createActs({
         }
         return refuse(after.refusal.status, `${after.refusal.error}: claimed, not dispatched; nothing was sent`);
       }
-      return dispatchLocal({ job, verb, r, ref, turnKey, deliver: (opts) => deliverAsOperator(r.to.seat, r.payload, opts) });
+      return dispatchLocal({ job, verb, r, ref, turnKey, deliver: (opts) => deliverAsOperator(r.to.seat, r.source ? r.sent : r.payload, opts) });
     });
   }
 
@@ -359,7 +385,7 @@ function createActs({
     sentTo(job, r.to, true, verb);
     if (!watch) return sent;
     try {
-      watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, job, written: early === 'injected' || outcome.state === 'delivered', parked: early === 'parked' });
+      watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, ...(r.source && r.source !== 'none' ? { bytes: Buffer.byteLength(r.sent) } : {}), job, written: early === 'injected' || outcome.state === 'delivered', parked: early === 'parked' });
     } catch (e) {
       if (log) log.warn('assistant-acts', `reply watch for ${r.op} not registered: ${(e && e.message) || e}`);
       return sent;
@@ -477,10 +503,12 @@ function createActs({
     } else {
       payload = String(args.text == null ? '' : args.text);
       if (!payload.trim()) return gateRefusal(job, verb, refuse('invalid', 'text must not be empty'));
+      if (HEAD_IN_TEXT.test(payload)) return gateRefusal(job, verb, refuse('invalid', HEAD_REASON));
       parts = [String(job.id || ''), sha(payload)];
     }
     const r = { to, payload, subject, op: operationId(verb, ['peer', src.node, src.team, ...parts]) };
     if (secretIn && secretIn(payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to });
+    if (verb === 'message_lead') Object.assign(r, withOwnWords(job, payload, { secretIn, limit: PEER_TEXT_MAX }));
     const entry = typeof gate.link.confirm === 'function' ? await confirmed(gate.link.confirm, src) : 'ok';
     if (entry !== 'ok') return gateRefusal(job, verb, peerReply(verb, to, peerOutcome({ ok: false, code: entry })), { to });
     const recheck = () => {
@@ -549,7 +577,7 @@ function createActs({
       const final = recheck();
       if (final.refusal) return halted(r.op, final.refusal, () => { if (claimed.marked) asked.delete(turnKey); });
       try {
-        res = await claimed.client.act(to.team, { op: r.op, verb, ...(verb === 'request_status' ? { ticket: args.ticket } : { text: payload }) });
+        res = await claimed.client.act(to.team, { op: r.op, verb, ...(verb === 'request_status' ? { ticket: args.ticket } : { text: r.sent }) });
       } catch {
         res = { ok: false, code: 'error' };
       }

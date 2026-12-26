@@ -97,7 +97,7 @@ test('the row of a send names the seat, the team, the machine, the words and the
   const asked = '@clodex ask the lead if the gate is green';
   try {
     assert.strictEqual((await w.svc.send({ text: asked })).ok, true);
-    assert.deepStrictEqual(w.delivered, [['clodex-lead', 'Is the merge gate green?']], 'ENTER: the message was sent');
+    assert.deepStrictEqual(w.delivered, [['clodex-lead', `Is the merge gate green?\n\nThe operator's own words to the Assistant, copied by Clodex (the text above is the Assistant's wording):\n> ${asked}`]], 'ENTER: the message was sent');
     const log = w.svc.log({}).entries;
     const op = log.find((e) => e.kind === 'operator');
     const act = log.find((e) => e.kind === 'act');

@@ -188,13 +188,13 @@
   },
   {
     "name": "message_lead",
-    "description": "Send your text to a team's lead as the operator: a message the operator asked for, or one self-contained question when your records and live reads do not answer the operator's question about that project. At most one per turn. Never retry a result.",
+    "description": "Send your text to a team's lead as the operator: a message the operator asked for, a wish, a correction or a decision the operator states about that project, or one self-contained question when your records and live reads do not answer the operator's question about that project. At most one per turn. Never retry a result.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "team": { "type": "string", "description": "Team name; may be omitted when only one of your teams fits." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
-        "text": { "type": "string", "description": "The message, sent verbatim." }
+        "text": { "type": "string", "description": "The message, sent verbatim. Clodex adds the operator's own words below it; do not paste them." }
       },
       "required": ["text"],
       "additionalProperties": false
@@ -239,7 +239,7 @@
   },
   {
     "name": "hand_over",
-    "description": "Hand the operator's message, unchanged, to one project's own thread, which answers it with its own tools and acts; that project becomes the current topic. Use it when he asks for something to be done on a project. Ends your turn: after it, write nothing more. Once per message. Front only.",
+    "description": "Hand the operator's message, unchanged, to one project's own thread, which answers it with its own tools and acts; that project becomes the current topic. Use it when he asks for something to be done on a project, or states a wish, a correction or a decision about that project. Ends your turn: after it, write nothing more. Once per message. Front only.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -1227,9 +1227,9 @@ function createService({
   function watchOf() {
     if (!watching) return null;
     return {
-      sent: ({ op, ref, verb, to, payload, job, written, parked }) => {
+      sent: ({ op, ref, verb, to, payload, bytes, job, written, parked }) => {
         if (!replies) return;
-        replies.register({ op, ref, verb, team: to.team, seat: to.seat, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, written, parked });
+        replies.register({ op, ref, verb, team: to.team, seat: to.seat, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, bytes, written, parked });
       },
       written: (op) => { if (replies) replies.written(op); },
       parked: (op) => { if (replies) replies.parked(op); },

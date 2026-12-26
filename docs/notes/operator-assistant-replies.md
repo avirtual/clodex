@@ -18,7 +18,7 @@ A `message_seat` watch that ends with its line never seen calls `withdraw(seat, 
 
 ## findWrite
 
-A parked send (`onWrite('parked')`: busy, typing or ctx-held Claude seat) is drained from the park file with no closure, so no `injected` ever comes. The park cursor is taken at park time and each turn end scans the transcript bytes after it for the JSON-escaped delivery text (`needlesOf`). Both drain paths carry it verbatim: the hook drain as a `hook_additional_context` attachment line, the idle-edge drain as a typed user row; a spilled body carries `Message (N bytes)`. The matching line's offset becomes the cursor.
+A parked send (`onWrite('parked')`: busy, typing or ctx-held Claude seat) is drained from the park file with no closure, so no `injected` ever comes. The park cursor is taken at park time and each turn end scans the transcript bytes after it for the JSON-escaped delivery text (`needlesOf`). Both drain paths carry it verbatim: the hook drain as a `hook_additional_context` attachment line, the idle-edge drain as a typed user row; a spilled body carries `Message (N bytes)`, where N is `bytes` when the act gate added the operator's words below the question. The matching line's offset becomes the cursor.
 
 ## register
 

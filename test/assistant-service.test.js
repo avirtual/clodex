@@ -1118,7 +1118,7 @@ test('a stopped turn that already sent to a lead: the send stands and the stoppe
     await g.reached(1);
     assert.strictEqual((await stopOf(svc, 'sent-0001')).status, 'stopped');
     await pw.until(() => svc.phoneSnapshot().busy.length === 0);
-    assert.deepStrictEqual(w.delivered.map((d) => [d.seat, d.text]), [['clodex-lead', 'please look']]);
+    assert.deepStrictEqual(w.delivered.map((d) => [d.seat, d.text]), [['clodex-lead', 'please look\n\nThe operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):\n> @clodex ask the lead']]);
     assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => e.sent), [['clodex']]);
     const row = svc.phoneSnapshot().entries.find((e) => e.stopped);
     assert.deepStrictEqual([row.requestId, row.text], ['sent-0001', 'Stopped. It had already sent a message to the lead of clodex; that message stays sent.']);
