@@ -206,6 +206,11 @@ test('_verdictOwesLeadNothing: one route per verdict row', () => {
   const rows = [
     { ticket: { mergeWaiting: 'queued' }, verdict: 'ACCEPT', dispatch: null, rides: true },
     { ticket: { done: 'report' }, verdict: 'ACCEPT', dispatch: null, rides: true },
+    { ticket: { done: 'report', events: [{ kind: 'done', delivery: 'wake' }] }, verdict: 'ACCEPT', dispatch: null, rides: true },
+    { ticket: { done: 'report', events: [{ kind: 'done', delivery: 'ride' }] }, verdict: 'ACCEPT', dispatch: null, rides: false },
+    { ticket: { done: 'report', events: [{ kind: 'done', delivery: 'ride' }, { kind: 'done', delivery: 'wake' }] }, verdict: 'ACCEPT', dispatch: null, rides: true },
+    { ticket: { done: 'report', events: [{ kind: 'done', delivery: 'wake' }, { kind: 'done', delivery: 'ride' }, { kind: 'retry' }] }, verdict: 'ACCEPT', dispatch: null, rides: false },
+    { ticket: { mergeWaiting: 'queued', events: [{ kind: 'done', delivery: 'ride' }] }, verdict: 'ACCEPT', dispatch: null, rides: true },
     { ticket: {}, verdict: 'ACCEPT', dispatch: null, rides: false },
     { ticket: {}, verdict: 'REWORK', dispatch: { ok: true }, rides: true },
     { ticket: {}, verdict: 'REWORK', dispatch: { ok: false }, rides: false },

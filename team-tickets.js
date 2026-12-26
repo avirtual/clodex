@@ -180,6 +180,11 @@ function doneReportRides({ team, ticket, session, intent, reentry }) {
   return reviewsBeforeSuite(team) && !ticket.staging && !!(wt && wt.branch && wt.baseSha);
 }
 
+function latestDoneRode(ticket) {
+  const done = ((ticket && ticket.events) || []).filter((e) => e.kind === 'done').pop();
+  return !!done && done.delivery === 'ride';
+}
+
 const mergeIsWaiting = (t) => !!t && MERGE_WAITS.includes(t.mergeWaiting) && t.state === 'done' && !t.closedOut
   && t.verdict === 'ACCEPT' && !!(t.worktree && t.worktree.branch);
 const isoTime = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : 'an unrecorded time');
@@ -2248,7 +2253,7 @@ function createTicketMethods(deps, shared) {
         const team = this._teamOfOrNull(session);
         ticket = team ? this._loadTicket(team, ticketId) : null;
       } catch { ticket = null; }
-      return !!(ticket && (ticket.mergeWaiting === 'queued' || ticket.done === 'report'));
+      return !!(ticket && (ticket.mergeWaiting === 'queued' || (ticket.done === 'report' && !latestDoneRode(ticket))));
     },
 
     // The merge chain is process-wide, not per team: the suite binds real ports, so two
@@ -10349,6 +10354,9 @@ function createTicketMethods(deps, shared) {
               this._stampVerifyHold(team, ticketId, { step: 'verify: merge-check', at: Date.now(), evidence, recovery: 'lead' });
               this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: same merge conflict as the hold escalated at ${isoTime(prior.at)} — held again, not escalated twice` });
               log.info('ticket', `ticket ${ticketId} verify: the conflict of ${sha12(branchTip)} against ${sha12(targetSha)} holds it again; its escalation at ${isoTime(prior.at)} stands`);
+              if (latestDoneRode(ticket)) {
+                try { this._flushDueRides(this.sessions.get(team.lead), Date.now(), { early: true }); } catch (e) { log.error('ticket', `ride flush for ${team.lead} failed: ${e.message}`); }
+              }
               return;
             }
             fail('verify: merge-check', evidence, 'ran mergeCheck(target, branch); no suite, no reviewer, no reject', 'lead');

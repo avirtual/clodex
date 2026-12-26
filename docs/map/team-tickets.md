@@ -132,7 +132,7 @@
 | `_writeReviewCost` | prices one review round and appends it to the ticket's review-cost artifact and the team ledger before the reviewer is torn down | task dir review-cost file, team ledger file | _seatLedger, _ticketDiffDest, _appendTeamLedger | review-cost-durable.test.js team-cost-wiring.test.js |
 | `_dispatchReworkFromVerdict` | turns a REWORK verdict into a rework hand-off carrying the must-fix list and saved verdict path, returning ok false instead of throwing | tickets.json (via the reject) | _rejectTicketFromLoop | unpinned |
 | `_notifyLeadOfVerdict` | tells the lead a verdict landed as a short summary plus the saved verdict path, after the verdict is durable | task dir verdict file, lead inbox | _writeVerdictBody, _verdictBriefLines, _verdictOwesLeadNothing, _deliverRide, _gatedDeliver | merged-notice-owes-accept.test.js ticket-marker-surface.test.js lead-notice-ride.test.js |
-| `_verdictOwesLeadNothing` | true for an ACCEPT whose ticket has a merge queued or is a report ticket, and for a REWORK whose dispatch reached the hand: the notice rides instead of waking | none | _teamOfOrNull, _loadTicket | lead-notice-ride.test.js |
+| `_verdictOwesLeadNothing` | true for an ACCEPT whose ticket has a merge queued or is a report ticket whose done report did not ride, and for a REWORK whose dispatch reached the hand: the notice rides instead of waking | none | _teamOfOrNull, _loadTicket | lead-notice-ride.test.js |
 
 ### Invariants
 - `_writeReviewCost` takes the seat record as an argument captured before the reap and never re-resolves it by name.
