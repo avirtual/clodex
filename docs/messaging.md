@@ -329,11 +329,12 @@ inject queue to empty (capped at `INJECT_BOOT_MAXWAIT` past the edge), so a spaw
      (`ride-cap`); `oldestActiveParkTs` counts an overdue ride as active, so an
      armed park cap flushes it too. A repeated merge-conflict hold, while this
      ticket's done ride is still parked, calls `_flushDueRides` with `early`,
-     before `due`, and logs `notice-ride-early <seat> <ticket> age=<s>`. A target without the hooks, dead, behind a
-     dialog, or a park that throws wakes through `_gatedDeliver`. ESCALATED,
-     HELD, OWED, MERGED, urgent, permission, watchdog and quota notices never
-     ride. Logs `notice-ride <seat> <ticket> <kind>` and
-     `notice-ride-cap <seat> <ticket> age=<s>` at info.
+      before `due`, and logs `notice-ride-early <seat> <ticket> age=<s>`. A
+      target without the hooks, dead, behind a dialog, or a park that throws
+      wakes through `_gatedDeliver`. ESCALATED, HELD, OWED, MERGED, urgent,
+      permission, watchdog and quota notices never ride. Logs `notice-ride
+      <seat> <ticket> <kind>` and `notice-ride-cap <seat> <ticket> age=<s>` at
+      info.
 - **Resend**: cost/cold-hold parks mint a 5-char base36 id (unique across
   all pending dirs) and the bounce notice teaches `[agent:resend <id>]`.
   Resend claims by single-file rename (ENOENT = already delivered = success)
@@ -605,6 +606,8 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
   lists ALL local agent sessions regardless of workspace (not just the
   sender's) — parity with that cross-workspace federated listing, and every
   listed name is a valid dm handle since the session map is globally keyed.
+  A local agent on a team other than the asker's has `team <name>` as the last
+  item in its parentheses.
   A dialed node also lists the dialer's own agents when the dialer's row for
   it shares them (`shareAgents`, ticked "Share my agents with this peer";
   `peerSharesAgents` falls back to `relayAllowed` on a row without the key),

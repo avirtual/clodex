@@ -60,6 +60,8 @@ process yourself, run `CLODEX_ALLOW_INSPECTOR=1 npm start -- --inspect`.
 | `⌘⇧]` / `⌘⇧[` | Next / previous session |
 | `⌘F` | Find in terminal |
 | `⌘⇧B` | IPC traffic log |
+| `⌘B` | Fold / unfold the sidebar |
+| `⌘⇧T` | Screen |
 | `⌘⇧A` | New agent type |
 | `⌘⇧S` | New skill |
 
@@ -373,6 +375,9 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 3. Add a member: **Members** tab ▸ type a **new member id** ▸ **Add member**.
 4. Give it a team: in that member's block, pick the team ▸ **Add team**.
 5. Turn it off: **Settings** ▸ **Turn off the Assistant** ▸ **Turn off**. Conversations and settings are kept.
+
+An assistant seat is something else: it comes from an assistant-class template
+such as `clodex-assistant`, can sleep when idle and wakes on a message.
 
 More: [operator-assistant.md](operator-assistant.md).
 

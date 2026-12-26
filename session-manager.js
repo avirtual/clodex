@@ -1825,7 +1825,7 @@ function createSessionManager(deps) {
       }
       for (const [lead, names] of byLead) {
         if (!this.sessions.has(lead)) continue;
-        this._deliverMessage(lead, 'clodex',
+        this._deliverMessage(lead, 'team',
           `[quota] account ${c.account}: ${win} exhausted, resets ${at} — seats on it (${names.join(', ')}) will fail until then; `
           + 'move the role ([agent:team role-set <role> account:<other>]) or wait.', 'dm');
       }
@@ -8343,15 +8343,18 @@ function createSessionManager(deps) {
           break;
         }
         case 'who': {
+          const teamNameOf = (s) => { try { const t = this._teamOf(s); return (t && t.name) || null; } catch { return null; } };
+          const askerTeam = session ? teamNameOf(session) : null;
+          const otherTeam = (s) => { const t = teamNameOf(s); return t && t !== askerTeam ? `team ${t}` : null; };
           const localAgents = Array.from(this.sessions.values())
             .filter(s => s.agentType && !s.clone && !s._assistant)
-            .map(s => ({ name: s.name, label: this.ctxHoldState(s.name) || peerStatusLabel({
+            .map(s => ({ name: s.name, label: [this.ctxHoldState(s.name) || peerStatusLabel({
               state: s.activityState || 'idle',
               idleMs: Date.now() - (s.activityTs || Date.now()),
               payload: this._proxyPoller ? this._proxyPoller.snapshot(s.name) : null,
               attention: this._codexHolds(s) ? 'permission' : s.needsAttention ? s.needsAttention.kind : null, dialog: s._codexPrompt ? codexPromptLabel(s._codexPrompt.id) : null,
               agentType: s.agentType, turnFailed: !!s.turnFailed,
-            }), nudged: this._submitNudgesRecent(s), waiting: countPending(PENDING_DIR, s.name) }));
+            }), otherTeam(s)].filter(Boolean).join(', '), nudged: this._submitNudgesRecent(s), waiting: countPending(PENDING_DIR, s.name) }));
           const externalNames = (await registry.listPeers())
             .map(p => p.name)
             .filter(n => !this.sessions.has(n))
@@ -12077,7 +12080,7 @@ function createSessionManager(deps) {
       return { ride: true, due };
     }
 
-    _flushDueRides(target, now = Date.now(), { early = false } = {}) {
+    _flushDueRides(target, now = Date.now(), { early = false, ticket = null } = {}) {
       if (!target || target._dead || !runsClaudeHooks(target.agentType)) return null;
       if (typeof oldestDueRide !== 'function') return null;
       const ride = oldestDueRide(PENDING_DIR, target.name);
@@ -12085,7 +12088,7 @@ function createSessionManager(deps) {
       if (this._injectHoldReason(target)) return null;
       const age = Math.round((now - (ride.at || ride.due - RIDE_MAX_MS)) / 1000);
       const kind = early ? 'ride-early' : 'ride-cap';
-      log.info('inject', `notice-${kind} ${target.name} ${ride.ticket || '-'} age=${age}`);
+      log.info('inject', `notice-${kind} ${target.name} ${(early && ticket) || ride.ticket || '-'} age=${age}`);
       return this._flushParkedNow(target, claimTag('ride'), kind);
     }
 

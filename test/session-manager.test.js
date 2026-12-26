@@ -1092,6 +1092,33 @@ test('_executeCompact: shared body stashes continuation, injects, arms guard + v
   clearTimeout(s._injectHoldTimer);
 });
 
+for (const [row, asker, want] of [
+  ['another team, with a status label', 'alpha', '[agent:peers] crypto-lead (idle 12m, team crypto-app), desk@lab'],
+  ['another team, no status label', 'alpha', '[agent:peers] crypto-lead (team crypto-app), desk@lab'],
+  ['the asker\'s own team', 'crypto', '[agent:peers] crypto-lead (idle 12m), desk@lab'],
+  ['a seat on no team', 'alpha', '[agent:peers] crypto-lead (idle 12m), desk@lab'],
+  ['an asker on no team', null, '[agent:peers] crypto-lead (idle 12m, team crypto-app), desk@lab'],
+]) {
+  test(`who names another team: ${row}`, async () => {
+    const injected = [];
+    const teams = { '/c': { name: 'crypto-app', root: '/secret-root', lead: 'crypto-lead' }, '/al': { name: 'alpha-team' } };
+    const m = mk({
+      registry: { listPeers: () => [] },
+      peerStatusLabel: () => (row === 'another team, no status label' ? '' : 'idle 12m'),
+      getPeerManager: () => ({ statuses: () => [{ online: true, caps: ['dm'], label: 'lab', sessions: [{ name: 'desk', type: 'claude' }] }] }),
+      resolveTeam: (cwd) => teams[cwd] || null,
+    });
+    m._injectText = (s, text) => injected.push(text);
+    const askerCwd = { alpha: '/al', crypto: '/c' }[asker] || '/none';
+    m.sessions.set('a', { name: 'a', agentType: 'claude', cwd: askerCwd });
+    m.sessions.set('crypto-lead', { name: 'crypto-lead', agentType: 'claude', cwd: row === 'a seat on no team' ? '/none' : '/c' });
+
+    await m._handleIntent('a', { type: 'who' });
+
+    assert.deepStrictEqual(injected, [want]);
+  });
+}
+
 // --- who lists all local agents, every workspace (federated-peer parity) -----
 // who already surfaces `name@peer` agents from other Clodexes to every
 // workspace, so it must also list same-Clodex agents in a different LOCAL

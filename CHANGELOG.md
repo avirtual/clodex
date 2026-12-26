@@ -16,6 +16,9 @@ blocks a release.
 - Ticket loop: the early delivery on a repeated merge-conflict hold now runs only when that ticket's own report is still waiting, and its traffic row no longer calls itself a ride cap.
 - Sidebar: a peer seat's row, the peer bar and the peer toasts now show the address agents use (`worker@lab`). A peer's header shows that address beside the node's own name when the two differ. Before, the window showed only the node's own name, while agents wrote the label typed when the peer was added.
 - The session hover card shows the seat's team and account.
+- A quota notice to a team lead is now sent as `team`. It was sent as `clodex`, and on a host with a seat of that name it arrived looking like that seat's message.
+- `[agent:who]` names the team of a local seat that is on another team than the asker's: `crypto-lead (idle 12m, team crypto-app)`.
+- `scratch` can no longer be taken as a seat name: it is the sender name of a probe's summary.
 
 ## 5.295.0 — 2026-12-26
 
