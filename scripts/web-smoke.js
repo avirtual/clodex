@@ -140,7 +140,7 @@ const windowed = process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE;
 if (require.main !== module && !windowed) {
   module.exports = {
     SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine,
-    PHONE, PHONE_SIZE, PHONE_TITLE, PHONE_EMPTY_LIST, PHONE_ALLOWED_ERRORS, within,
+    PHONE, PHONE_SIZE, PHONE_TITLE, PHONE_EMPTY_LIST, PHONE_ALLOWED_ERRORS, within, pageLine,
     JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF,
   };
   return;
@@ -200,6 +200,19 @@ function pointOf(sel, text) {
   if (!hit) return { why: `outside the window at ${x},${y}` };
   if (!el.contains(hit)) return { why: `covered by ${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ''}` };
   return { ok: true, x, y };
+}
+
+function menuState() {
+  return {
+    menus: [...document.querySelectorAll('.clx-menu')].map((m) => [...m.querySelectorAll('.clx-menu-item')].map((e) => e.textContent.trim())),
+    focus: document.hasFocus(),
+    visibility: document.visibilityState,
+  };
+}
+
+function pageLine({ menus, focus, visibility }, phone) {
+  const open = menus.length ? `open with ${JSON.stringify(menus)}` : 'none';
+  return `.clx-menu: ${open}; document.hasFocus()=${focus}; visibilityState=${visibility}; phone window: ${phone}`;
 }
 
 function setFields(values) {
@@ -350,6 +363,8 @@ function runWindow() {
   const failures = [];
   let openSurface = null;
   let done = false;
+  let phoneWindow = null;
+  const phoneNow = () => (!phoneWindow ? 'not opened' : phoneWindow.isDestroyed() ? 'closed' : 'open');
   const fail = (what, detail) => {
     if (openSurface) what = `${what} (while ${openSurface} open)`;
     failures.push(what);
@@ -388,7 +403,7 @@ function runWindow() {
     const send = (method, params) => within(INPUT_BOUND_MS, `${method} not taken`, wc.debugger.sendCommand(method, params), lost);
     const press = async (sel, text = null, button = 'left') => {
       const at = await until(SURFACE_BOUND_MS, () => inPage(pointOf, sel, text));
-      if (!at.ok) throw new Error(`${text || sel} cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}`);
+      if (!at.ok) throw new Error(`${text || sel} cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}; ${pageLine(await inPage(menuState), phoneNow())}`);
       const spot = { x: at.x, y: at.y, button, clickCount: 1 };
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot });
@@ -408,7 +423,7 @@ function runWindow() {
     let loads = 0;
     wc.on('did-navigate', () => { loads += 1; if (loads > 1) fail(`the page loaded again during the check${where}`); });
     const load = (boundMs) => within(boundMs, 'the page did not load', win.loadURL(url), lost);
-    return { load, evaluate, inPage, waitVisible, send, press };
+    return { win, load, evaluate, inPage, waitVisible, send, press };
   }
 
   async function run() {
@@ -437,6 +452,7 @@ function runWindow() {
     if (!failures.length) await runSteps('journey', JOURNEY, trip);
     if (!failures.length) {
       const phone = await openPage(`http://127.0.0.1:${wirePort}/`, PHONE_SIZE, PHONE_ALLOWED_ERRORS, ' on the phone page');
+      phoneWindow = phone.win;
       await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });
     }
     if (!failures.length) await runSteps('journey', JOURNEY_END, trip);
