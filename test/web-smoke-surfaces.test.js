@@ -10,7 +10,7 @@ const { buildMenus, buildPluginsMenu } = require('../renderer/web/menubar');
 const { wirescopeEnvGate } = require('../wirescope-supervisor');
 const { headlessSpec } = require('../scripts/scratch-host');
 const desktop = require('../scripts/renderer-smoke.js').SURFACES;
-const { SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure } = require('../scripts/web-smoke.js');
+const { SURFACES, WEB_EXCLUSIONS, ALLOWED_CONSOLE_ERRORS, outsideFolder, nodeExtras, pageFailure, noVerdictLine } = require('../scripts/web-smoke.js');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -74,9 +74,23 @@ test('each menu entry the smoke picks fires the channel its row names', async ()
 });
 
 test('no web menu entry opens an excluded surface', async () => {
-  const { ctx } = recordingCtx();
+  const { ctx, rec } = recordingCtx();
   const labels = [];
-  for (const m of buildMenus(ctx)) for (const r of await m.items()) if (r.label) labels.push(r.label);
+  const walk = async (rows) => {
+    for (const r of rows) {
+      if (r.run) await r.run();
+      if (r.submenu) await walk(await r.submenu());
+    }
+  };
+  for (const m of buildMenus(ctx)) {
+    const rows = await m.items();
+    for (const r of rows) if (r.label) labels.push(r.label);
+    await walk(rows);
+  }
+  await new Promise((r) => setImmediate(r));
+  const channels = rec.emits.map((e) => e[0]);
+  assert.ok(channels.includes('request-open-new-dialog'), 'ENTER: the web rows were run');
+  assert.ok(!channels.includes('request-open-operator-clients'), 'no row opens Operator Clients');
   assert.ok(labels.includes('Preferences…'), 'ENTER: the web rows were read');
   assert.deepStrictEqual(labels.filter((l) => /operator client|assistant/i.test(l)), []);
   assert.match(read('headless-main.js'), /enableOpAssistant: false/);
@@ -133,6 +147,16 @@ test('page events: errors, rejections, console.error and failed loads are failur
   assert.strictEqual(pageFailure('Runtime.consoleAPICalled', logged('warning', { type: 'string', value: 'bad' })), null);
   assert.deepStrictEqual(pageFailure('Log.entryAdded', { entry: { level: 'error', source: 'network', text: '404', url: 'http://x/a.png' } }), { what: 'resource failed to load', detail: '  404\n  http://x/a.png' });
   assert.strictEqual(pageFailure('Log.entryAdded', { entry: { level: 'warning', source: 'network', text: 'slow' } }), null);
+});
+
+test('a window that ends without a verdict is named, a pass or a failed check is not', () => {
+  const rows = [
+    [0, null],
+    [1, null],
+    ['SIGSEGV', 'FAIL the window ended without a verdict (SIGSEGV)'],
+    [139, 'FAIL the window ended without a verdict (139)'],
+  ];
+  for (const [how, want] of rows) assert.strictEqual(noVerdictLine(how), want, String(how));
 });
 
 test('every allowed console.error pattern has a reason', () => {

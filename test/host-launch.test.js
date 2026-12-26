@@ -7,6 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { hostRoots, launch, KILL_AFTER_MS } = require('./helpers/host-launch');
+const { headlessSpec } = require('../scripts/scratch-host');
+const { wirescopeEnvGate } = require('../wirescope-supervisor');
 
 function recorder() {
   const calls = [];
@@ -81,4 +83,12 @@ test('an environment without CLODEX_HOME or CLODEX_DATA_DIR throws and nothing i
     [undefined, 'refusing to start a host: its environment has no absolute CLODEX_HOME'],
   ];
   for (const [env, want] of rows) assert.deepStrictEqual(start(t, env), { calls: [], error: want });
+});
+
+test('a scratch host starts with the proxy off, and extra can replace that', () => {
+  const { root, folders } = hostRoots('host-launch-');
+  const { env } = headlessSpec(root, folders());
+  assert.strictEqual(env.CLODEX_WIRESCOPE, 'off');
+  assert.strictEqual(wirescopeEnvGate(env), 'disabled by CLODEX_WIRESCOPE');
+  assert.strictEqual(headlessSpec(root, { ...folders(), extra: { CLODEX_WIRESCOPE: 'on' } }).env.CLODEX_WIRESCOPE, 'on');
 });

@@ -116,7 +116,7 @@ function launchHeadlessBackground(t, root, opts) {
 function launchScript(t, root, { data, home, script, args = [], extra = {} }) {
   return launch(t, {
     command: process.execPath, args: [script, ...args],
-    env: { PATH: process.env.PATH, HOME: root, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_REPO: REPO, ...extra },
+    env: { PATH: process.env.PATH, HOME: root, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_REPO: REPO, CLODEX_WIRESCOPE: 'off', ...extra },
   });
 }
 
@@ -133,7 +133,7 @@ const ELECTRON_SKIP = process.platform !== 'darwin' ? 'the desktop app is macOS 
 function launchElectronChild(t, { data, home, script, appPath = REPO, extra = {} }) {
   const spec = childSpawnSpec({
     execPath: ELECTRON, isPackaged: false, appPath, script,
-    env: { PATH: process.env.PATH, HOME: os.homedir(), TMPDIR: process.env.TMPDIR || '/tmp', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_APP: appPath, ...extra },
+    env: { PATH: process.env.PATH, HOME: os.homedir(), TMPDIR: process.env.TMPDIR || '/tmp', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_APP: appPath, CLODEX_WIRESCOPE: 'off', ...extra },
   });
   return launch(t, spec);
 }
