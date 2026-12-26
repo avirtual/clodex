@@ -182,12 +182,12 @@ test('session-manager hands a billed ping to the wire telemetry', async () => {
     m._wireTelemetry.notePing = (p) => seen.push(p);
     wire.emit('ping.billed', { sessionId: 'sid-a' });
     assert.deepStrictEqual(seen, [{ sessionId: 'sid-a' }]);
+    assert.ok(appends.length > 0, 'ENTER: the shadow log appends into root were tracked');
   } finally {
     await wire.close();
     if (m._holdKeeper) m._holdKeeper.stop();
     if (m._quotaStore) m._quotaStore.close();
     if (wire.warmth) wire.warmth.close();
-    assert.ok(appends.length > 0, 'ENTER: the shadow log appends into root were tracked');
     await Promise.all(appends);
     fs.rmSync(root, { recursive: true, force: true });
   }
