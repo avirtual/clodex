@@ -998,7 +998,10 @@ async function patchSession({ client, ctx, printer, flags, args }) {
   await R.requireResource(client, 'sessions', 'patch', R.ctxLabel(ctx, flags), 'args');
   const res = await client.patch(`/api/sessions/${encodeURIComponent(name)}/args`, 'patch session', body);
   if (flags.json) printer.json(res);
-  else printer.line(`args applied to ${name}${res.restarted ? ' (respawned)' : ''}`);
+  else {
+    printer.line(`args applied to ${name}${res.restarted ? ' (respawned)' : ''}`);
+    if (res.asleep && flags.restart) printer.line('Saved. This seat is asleep; the change applies when it next wakes.');
+  }
 }
 
 async function restartNode({ client, printer, flags, prompt = defaultPrompt }) {

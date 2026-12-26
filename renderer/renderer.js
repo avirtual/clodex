@@ -10711,6 +10711,8 @@ document.getElementById('btn-args-save').addEventListener('click', async () => {
       rebuildLiveRow(name, { ...snap, account: snapAccount, noWire: noWire !== undefined ? noWire : snap.noWire, effort: effort !== undefined ? effort || null : snap.effort }, { io: res.io, backend: res.backend, noWire: res.noWire });
       switchSession(name);
     }
+  } else if (res.asleep && restart) {
+    showToast('Saved. This seat is asleep; the change applies when it next wakes.', { duration: 10000, name });
   }
 });
 

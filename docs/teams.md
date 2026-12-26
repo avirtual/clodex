@@ -1197,7 +1197,8 @@ Destruction is gated on the tree read after the seat exited: a loop-minted seat 
   hand leaves a stale registration that only `git worktree prune` releases.
   Treat `could NOT be deleted` as a live ref.
 - The `tree dirty` row keeps the branch on purpose, so a second accept after
-  you commit or clear that tree can finish the job. On the `standing assignee`
+  you commit or clear that tree can finish the job (on a report-only ticket:
+  clear it; a commit there is held). On the `standing assignee`
   row the teardown gate never opens, however often you accept: clean that tree
   up yourself.
 - A failed removal on the `tree clean` row can leave the tree with nothing

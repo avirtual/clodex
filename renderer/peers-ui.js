@@ -1170,6 +1170,7 @@ function initPeersUi({
           const rs = await window.api.peerSetSessionSkills(id, name, disabledSkills, injectSkills);
           if (!rs || !rs.ok) return rs;
         }
+        if (r.asleep) return { ok: true, restarted: false, asleep: true };
         // Fresh restart is the only kind that applies the Claude roster (skills/
         // agents/tools). Confirm the history-clearing reload, then reattach through
         // the shared helper (which toasts + reattaches). Returning restarted:false

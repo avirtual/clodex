@@ -33,6 +33,7 @@ const { offerRunnerFrom } = require('./renderer/lib/offer-view');
 const { peerSharesAgents } = require('./relay-protocol');
 const sessionDiscovery = require('./session-discovery');
 const gitWorktree = require('./git-worktree');
+const { isAsleepAssistant } = require('./session-restore');
 const { NO_SUCH_METHOD, NOT_ON_THIS_SURFACE, errorEnvelope, sanitizeGrants, isValidPluginId, PLUGIN_CAPABILITIES, seatHasPlugin } = require('./plugin-api');
 const { catalogRows, allowlistFromChecked, pruneForPlugins, rows: intentRows } = require('./intent-registry');
 const { feedSince } = require('./subagent-ring');
@@ -252,13 +253,12 @@ function registerIpcHandlers(deps) {
       written = true;
       res = await spawnFromParams(e, p);
     } catch (err) {
-      res = {
-        ok: false,
-        error: written && err.code === 'EATCAPACITY'
-          ? `Team "${teamName}" was created, but its lead seat "${p.name}" was not: at capacity. In 30s, open New Session, pick template "${p.template}", then set the same folder, name it "${p.name}" and leave Join team unticked; it becomes the lead.`
-          : err.message,
-        ...(written && err.code === 'EATCAPACITY' ? { teamCreated: true } : {}),
-      };
+      const why = err.code === 'EATCAPACITY'
+        ? `at capacity. In 30s, open New Session, pick template "${p.template}", then set the folder ${p.cwd}, leave Git worktree unticked, name it "${p.name}" and leave Join team unticked; it becomes the lead.`
+        : err.message;
+      res = written
+        ? { ok: false, error: `Team "${teamName}" was created, but its lead seat "${p.name}" was not: ${why}`, teamCreated: true }
+        : { ok: false, error: err.message };
     }
     if (written) refreshAppMenu();
     return res;
@@ -2879,7 +2879,7 @@ function registerIpcHandlers(deps) {
   handle('session:retrySpawn', async (e, name) => {
     const entry = persistence.list().find(s => s.name === name);
     if (!entry) return { ok: false, error: 'No saved entry found' };
-    if (entry.class === 'assistant' && entry.archivedAt && entry.asleepAt) {
+    if (isAsleepAssistant(entry)) {
       try {
         const r = await manager.wake(name, { reason: 'restore' });
         return r && r.ok ? { ok: true, io: 'stream' } : (r || { ok: false, error: 'wake failed' });

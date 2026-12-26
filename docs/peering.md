@@ -231,7 +231,7 @@ response written before the restart fires), `POST /api/sessions`,
 create, destroy (same as Delete Session…; a worktree that cannot be removed answers `worktreeRemoved: false, kept: true, path, error`) and restart — all under the `create` cap, shipped together),
 `GET /api/sessions/:name/args` + `PATCH /api/sessions/:name/args` (Edit Session
 over the wire: read editable args + the box's dialog catalogs, apply an edited
-patch with kill+respawn on `restart:true`) and `GET /api/sessions/:name/skills` +
+patch with kill+respawn on `restart:true`; a sleeping seat is never started, the patch is stored and the answer carries `asleep:true`) and `GET /api/sessions/:name/skills` +
 `PATCH /api/sessions/:name/skills` (Edit Skills over the wire: read the box's skill
 catalog, persist the disabled/inject sets — a separate `POST /api/sessions/:name/restart`
 applies) — all four under the `args` cap, shipped together — and `POST /api/dm` (optional `ref`, echoed in the response, deduped 10 min per origin+from; a malformed one is a 400; optional `task` envelope `{kind:'done', id:'tN'}` closes that ticket on the board and is answered in the response's `task.reply`, anything else is a 400; a delivery that fails is a 404) +

@@ -947,7 +947,7 @@ const { renderClaudeStatusScript, codexStatusLineArg, normalizeProxyBase, resolv
 const { exportMarkdown, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
 const { initStores } = require('./stores');
 const { createAccounts, sweepAccountMove } = require('./accounts');
-const { restoreSessionsForWorkspace: restoreSessionsCore } = require('./session-restore');
+const { restoreSessionsForWorkspace: restoreSessionsCore, isAsleepAssistant } = require('./session-restore');
 const { singleFlightByKey } = require('./single-flight');
 const { CLAUDE_TOOLS, CLAUDE_SKILLS, SKILL_REENABLE_CONFIRMED, DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, THEME_KEYS } = require('./catalogs');
 const { isSkillDenyDirective } = require('./skills-off');
@@ -1911,6 +1911,7 @@ async function applySessionArgs(name, given = {}, wsId = DEFAULT_WORKSPACE_ID) {
   if (nextEffort !== priorEffort) persistence.setEffort(name, nextEffort);
   if (nextNoWire !== priorNoWire) persistence.setNoWire(name, nextNoWire);
   try { manager.refreshSeatCatalog(name); } catch {}
+  if (isAsleepAssistant(beforeKill)) return { ok: true, restarted: false, asleep: true };
   if (!restart) return { ok: true, restarted: false };
   const restartIntents = Array.isArray(nextIntents) ? prunedArgs.intents : nextIntents;
   const prunedGrants = (prunedArgs.pluginGrants && prunedArgs.pluginGrants.length)
