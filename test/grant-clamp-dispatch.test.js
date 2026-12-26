@@ -99,6 +99,16 @@ test('ticket dispatch from a lead without bypass keeps plan mode and a tool deny
   assert.deepStrictEqual([shape.extraArgs, shape.grantDropped], [['--permission-mode', 'plan', '--disallowedTools', 'WebFetch'], []]);
 });
 
+test('ticket dispatch from a lead without bypass keeps manual mode and still drops acceptEdits', () => {
+  const shapeOf = (mode) => {
+    const tpl = { name: 'hand-tpl', type: 'claude', extraArgs: ['--permission-mode', mode] };
+    const shape = shapeManager({ name: 'lead', extraArgs: [] }, [tpl]).resolveSeatShape(CREW, 'hand', 'ticket', OPENER('lead'));
+    return [shape.extraArgs, shape.grantDropped];
+  };
+  assert.deepStrictEqual(shapeOf('manual'), [['--permission-mode', 'manual'], []]);
+  assert.deepStrictEqual(shapeOf('acceptEdits'), [[], ['--permission-mode']]);
+});
+
 test('ticket dispatch from a --yolo lead keeps the bypass and the tool denylist beside it', () => {
   const tpl = { name: 'hand-tpl', type: 'claude', extraArgs: ['--dangerously-skip-permissions', '--disallowedTools', 'WebFetch'] };
   const shape = shapeManager({ name: 'lead', extraArgs: ['--yolo'] }, [tpl]).resolveSeatShape(CREW, 'hand', 'ticket', OPENER('lead'));

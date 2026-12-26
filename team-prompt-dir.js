@@ -148,7 +148,7 @@ function mayGrantIntent(rec, grants, type) {
   return intentEnabledForSeat(type, rec) || grants.intents.includes(type);
 }
 
-const NARROWING_FLAG_VALUES = { '--disallowedTools': null, '--permission-mode': ['plan', 'default', 'dontAsk'], '--sandbox': ['read-only'] };
+const NARROWING_FLAG_VALUES = { '--disallowedTools': null, '--permission-mode': ['plan', 'default', 'manual', 'dontAsk'], '--sandbox': ['read-only'] };
 
 function narrowsOnly(group) {
   return group.pairs.length > 0 && group.pairs.every(([f, v]) => Object.prototype.hasOwnProperty.call(NARROWING_FLAG_VALUES, f)
