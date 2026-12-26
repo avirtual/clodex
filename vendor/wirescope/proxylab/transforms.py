@@ -3728,25 +3728,6 @@ STRIP_ANSWERED_NUDGE = ("routed" if _strip_nudge_env in ("1", "yes", "on", "true
                         else _strip_nudge_env if _strip_nudge_env in ("routed", "all")
                         else "off")
 _NUDGE_HISTORY = {}
-_MACHINE_INPUT_MAX_CHARS = 200
-_TOOL_LOADED = "Tool loaded."
-_INPUT_WRAPPERS = re.compile(r"(?:\s|<pasted_content\b[^>]*>"
-                             r"|The user sent a new message while you were working:)*")
-
-
-def _compile_machine_input_re(source):
-    if not source:
-        return None, "unset"
-    try:
-        return re.compile(source), "set"
-    except Exception as e:
-        print(f"[nudge-strip] INVALID WIRESCOPE_MACHINE_INPUT_RE {source!r}: {e}; "
-              f"no answered line will be removed", flush=True)
-        return None, "invalid"
-
-
-MACHINE_INPUT_RE, MACHINE_INPUT_STATE = _compile_machine_input_re(
-    os.environ.get("WIRESCOPE_MACHINE_INPUT_RE", ""))
 
 
 def _nudge_drop_trailing_system(msgs):
@@ -3807,6 +3788,7 @@ def _nudge_pre(obj, path, routed):
     if not isinstance(msgs, list) or not msgs:
         return None
     pre = {"digest": _nudge_digest(msgs, drop_trailing_system=True)}
+    pre["exact"] = _nudge_trailing_at(msgs) is not None
     cand = _nudge_candidate(msgs) if obj.get("stream") is True else None
     if cand:
         pre["tail"] = cand[0]
@@ -3846,11 +3828,27 @@ def _nudge_marked(text):
     return text is not None and len(text) <= _NUDGE_MARK_MAX_CHARS and _NUDGE_MARK in text
 
 
+def _nudge_is_line_block(block):
+    text = _nudge_block_text(block)
+    return text is not None and _NUDGE_MARK in text and _nudge_is_line(text)
+
+
+def _nudge_trailing_at(msgs):
+    head = _nudge_drop_trailing_system(msgs)
+    if not head or not isinstance(head[-1], dict) or head[-1].get("role") != "user":
+        return None
+    blocks = _nudge_content_blocks(head[-1])
+    if not blocks or not _nudge_is_line_block(blocks[-1]):
+        return None
+    return len(head) - 1, len(blocks) - 1
+
+
 def _nudge_unanswered(msg):
-    for block in reversed(_nudge_content_blocks(msg)):
-        text = _nudge_block_text(block)
+    blocks = _nudge_content_blocks(msg)
+    for j in reversed(range(len(blocks))):
+        text = _nudge_block_text(blocks[j])
         if _nudge_marked(text):
-            return True
+            return j == len(blocks) - 1 or not _nudge_is_line(text)
         if text is None or _NUDGE_MARK in text or not _REMINDER_ONLY.fullmatch(text.strip()):
             return False
     return False
@@ -3880,13 +3878,13 @@ def _nudge_forward_reason(pre, session_id, *, routed, subagent, streamed):
         return "subagent"
     if not streamed:
         return "not_streamed"
-    if not (pre and pre.get("candidate")):
+    if not (pre and pre.get("exact")):
         return "unknown_form"
     if not session_id:
         return "no_session"
     if session_id not in _NUDGE_PRIOR:
         return "no_prior"
-    if _NUDGE_SPENT.get(session_id) == pre["candidate"]:
+    if pre.get("candidate") and _NUDGE_SPENT.get(session_id) == pre["candidate"]:
         return "repeat"
     return "differs"
 
@@ -3906,62 +3904,28 @@ def _nudge_note_forwarded(pre, session_id):
         _NUDGE_PRIOR.popitem(last=False)
 
 
-def _nudge_is_machine_input(text):
-    if MACHINE_INPUT_RE is None:
-        return False
-    start = _INPUT_WRAPPERS.match(text).end()
-    return MACHINE_INPUT_RE.match(text[start:start + _MACHINE_INPUT_MAX_CHARS]) is not None
-
-
-def _nudge_is_tool_search_result(block):
-    if not isinstance(block, dict) or block.get("type") != "tool_result":
-        return False
-    c = block.get("content")
-    return isinstance(c, list) and bool(c) and all(
-        isinstance(b, dict) and b.get("type") == "tool_reference" for b in c)
-
-
-def _nudge_block_kind(block, previous):
-    text = _nudge_block_text(block)
-    if text is None:
-        return "neutral"
-    if _NUDGE_MARK in text and _nudge_is_line(text):
-        return "line"
-    if text.strip() == _TOOL_LOADED and _nudge_is_tool_search_result(previous):
-        return "neutral"
-    return "neutral" if _REMINDER_ONLY.fullmatch(text.strip()) else "input"
-
-
-def _nudge_classify_lines(msgs):
+def _nudge_classify_lines(msgs, trailing, strip_trailing):
     lines = []
-    seen = machine = 0
     for i, msg in enumerate(msgs):
-        role = msg.get("role") if isinstance(msg, dict) else None
+        if not isinstance(msg, dict) or msg.get("role") != "user":
+            continue
         blocks = _nudge_content_blocks(msg)
-        if role == "assistant":
-            if not any(isinstance(b, dict) and b.get("type") == "tool_use" for b in blocks):
-                seen = machine = 0
-            continue
-        if role != "user":
-            continue
-        kinds = [_nudge_block_kind(b, p) for p, b in zip([None, *blocks], blocks)]
-        last_input = max((j for j, k in enumerate(kinds) if k == "input"), default=-1)
-        for j, kind in enumerate(kinds):
-            if kind == "input":
-                seen += 1
-                machine += _nudge_is_machine_input(blocks[j]["text"])
-            elif kind == "line":
-                if j > last_input:
-                    verdict = "left"
-                elif not seen or machine != seen:
-                    verdict = "not_eligible"
-                elif not isinstance(msg["content"], list) or len(blocks) < 2:
-                    verdict = "refused"
-                else:
-                    verdict = "removed"
-                lines.append((i, j, verdict))
-                seen = machine = 0
+        found = [j for j, b in enumerate(blocks) if _nudge_is_line_block(b)]
+        drop = [j for j in found if strip_trailing or (i, j) != trailing]
+        refused = isinstance(msg.get("content"), str) or len(drop) == len(blocks)
+        lines += [(i, j, "left" if j not in drop else "refused" if refused else "removed")
+                  for j in found]
     return lines
+
+
+def _nudge_new_history(msgs, lines, trailing):
+    history = [line for line in lines if line[:2] != trailing]
+    if not history:
+        return None
+    i, j, verdict = history[-1]
+    is_last_block = j == len(_nudge_content_blocks(msgs[i])) - 1
+    users_after = sum(isinstance(m, dict) and m.get("role") == "user" for m in msgs[i + 1:])
+    return verdict if users_after == int(is_last_block) else None
 
 
 def _nudge_drop_blocks(content, drop):
@@ -3982,7 +3946,7 @@ def _nudge_drop_blocks(content, drop):
     return kept
 
 
-def _strip_answered_nudges(obj, path, *, routed, main_line):
+def _strip_answered_nudges(obj, path, *, routed, main_line, strip_trailing):
     mode = STRIP_ANSWERED_NUDGE
     if PASSTHROUGH or mode not in ("routed", "all") or (mode == "routed" and not routed):
         return None
@@ -3995,17 +3959,17 @@ def _strip_answered_nudges(obj, path, *, routed, main_line):
         return None
     if not main_line():
         return None
-    lines = _nudge_classify_lines(msgs)
+    trailing = _nudge_trailing_at(msgs)
+    lines = _nudge_classify_lines(msgs, trailing, strip_trailing)
     if not lines:
         return None
     drops = {}
     for i, j, verdict in lines:
         if verdict == "removed":
             drops.setdefault(i, set()).add(j)
-    newest_i, _, newest = lines[-1]
-    is_new = newest != "left" and newest_i == len(_nudge_drop_trailing_system(msgs)) - 1
     result = {"counts": dict(collections.Counter(v for _, _, v in lines)),
-              "new": newest if is_new else None}
+              "trailing": next((v for i, j, v in lines if (i, j) == trailing), None),
+              "new": _nudge_new_history(msgs, lines, trailing)}
     if drops:
         obj["messages"] = [
             {**m, "content": _nudge_drop_blocks(m["content"], drops[i])} if i in drops else m
@@ -4014,7 +3978,7 @@ def _strip_answered_nudges(obj, path, *, routed, main_line):
 
 
 def _nudge_count_history(agent, verdict):
-    by_verdict = _NUDGE_HISTORY.setdefault(agent, {"removed": 0, "not_eligible": 0, "refused": 0})
+    by_verdict = _NUDGE_HISTORY.setdefault(agent, {"removed": 0, "refused": 0})
     by_verdict[verdict] += 1
 
 

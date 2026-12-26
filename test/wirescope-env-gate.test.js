@@ -725,13 +725,12 @@ test('spawn env: STRIP_MCP_SERVERS defaults to claude_design, and an exported em
   const dflt = envFromSpawn(undefined);
   assert.strictEqual(dflt.get('STRIP_TOOLS_GLOBAL'), 'EndConversation');
   assert.strictEqual(dflt.get('WS_OMIT_DEFAULT'), 'useremail');
+});
 
-  const key = 'WIRESCOPE_MACHINE_INPUT_RE';
-  assert.strictEqual(envFromSpawn(undefined, key).get(key), '\\[agent:(?!from (?:user|operator-assistant)\\b)');
-  const none = envFromSpawn('', key);
-  assert.ok(none.has(key), 'an exported empty value is still passed');
-  assert.strictEqual(none.get(key), '');
-  assert.strictEqual(envFromSpawn('\\[other\\b', key).get(key), '\\[other\\b');
+test('spawn env: the machine input pattern is not handed to the proxy', () => {
+  const env = envFromSpawn(undefined, 'WIRESCOPE_MACHINE_INPUT_RE');
+  assert.ok(env.has('STRIP_MCP_SERVERS'), 'the child environment was read');
+  assert.ok(!env.has('WIRESCOPE_MACHINE_INPUT_RE'));
 });
 
 // ── the survivor an upgrade inherits ────────────────────────────────────────
