@@ -14,7 +14,7 @@ const T0 = Date.parse('2026-12-14T10:00:00.000Z');
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
 const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases'];
 const QUESTION = 'Is t7 merged?';
-const withWords = (said, text = QUESTION) => `${text}\n\nThe operator's own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant's wording):\n> ${said}`;
+const withWords = (said, text = QUESTION) => `${text}\n\nThe operator's own words to the Assistant, copied by Clodex (the text above is the Assistant's wording):\n> ${said}`;
 const withAsk = (said) => `${QUESTION}\n\nThe operator's own words to the Assistant, copied by Clodex. They ask for a message to be sent (the text above is the Assistant's wording):\n> ${said}`;
 const CURSOR = { file: '/t/clodex-lead.jsonl', bytes: 500 };
 
@@ -380,7 +380,7 @@ test('a parked send is found by its delivery text after the park point, in a hoo
   const file = path.join(dir, 'lead.jsonl');
   const row = (o) => `${JSON.stringify(o)}\n`;
   const big = `a "quoted" line\n${'x'.repeat(4000)}`;
-  const own = '\n\nThe operator\'s own words to the Assistant, copied by Clodex. Clodex read no request to send in them; the Assistant chose to pass them on (the text above is the Assistant\'s wording):\n> is "it" merged?';
+  const own = '\n\nThe operator\'s own words to the Assistant, copied by Clodex (the text above is the Assistant\'s wording):\n> is "it" merged?';
   for (const [question, delivered, bytes] of [
     ['Is "t7" merged?\nsecond line', '[agent:from user] Is "t7" merged?\nsecond line'],
     [big, `[agent:from user] Message (${Buffer.byteLength(big)} bytes) attached: @/m/f.txt `],

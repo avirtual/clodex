@@ -290,6 +290,22 @@ test('a proposal is stored with its resolved diff, is never applied without Conf
   }
 });
 
+test('the general assistant proposes a team for a project that has none, and that project\'s own turn is told it has no team', async () => {
+  const w = world({ calls: [[{ tool: 'propose_assignment', args: { member: 'loose', team: 'other' } }]] });
+  try {
+    await w.svc.send({ text: '@front let loose handle other' });
+    assert.deepStrictEqual(w.replies(), [['propose_assignment', 'ok']]);
+    assert.deepStrictEqual(w.svc.members().proposals.map((p) => [p.member, p.team, p.from]), [['loose', 'other', null]]);
+    const at = () => fs.readFileSync(path.join(w.home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).in).filter((m) => m && typeof m.turn_context === 'string');
+    const before = at().length;
+    await w.svc.send({ text: '@loose I want a darker map' });
+    await w.svc.send({ text: '@clodex I want a darker map' });
+    assert.deepStrictEqual(at().slice(before).map((m) => [/for (\w+)\./.exec(m.turn_context)[1], m.turn_context.includes('has no team and therefore no lead')]), [['loose', true], ['clodex', false]]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
 test('a pending proposal survives a rebuild of the service on the same home, and confirm and dismiss remove it from the file', async () => {
   const pa = (member, team) => [{ tool: 'propose_assignment', args: { member, team } }];
   const w = world({ calls: [pa('loose', 'other'), pa('loose', 'clodex'), pa('loose', 'other')] });

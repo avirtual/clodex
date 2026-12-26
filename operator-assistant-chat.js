@@ -74,6 +74,7 @@ const ACTING = {
 const ASK_WORDS = { message_lead: 'ask its lead', request_status: 'ask for a ticket\'s status', answer_permission: 'answer its permission requests' };
 const andList = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words.join(''));
 const HOLD_MAX = 12;
+const noTeamLine = (member) => `[host] The project ${member} has no team and therefore no lead: nobody can be asked or told anything on it this turn. When the operator's message would need its lead, tell them exactly that: ${member} has no team, so it has no lead. Do not say that a message was refused or not allowed.`;
 const sourceName = (h) => `team ${h.team} ${h.peer === undefined ? 'here' : `on ${h.peer}`}`;
 
 const COMMANDS = [
@@ -104,8 +105,8 @@ function capabilities({ verbs, catalog, acting }) {
   const acts = rows.filter((r) => !READ_VERBS.includes(r.name) && !FRONT_ONLY.includes(r.name) && r.name !== PROPOSE_VERB);
   const actLine = !acting
     ? 'Acting: not available in this mode; for a request to act, say what would need doing and to whom, and nothing is sent.'
-    : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? ' Before sending a question to a lead, answer it from what you can read: records, board, ticket, seat output. A lead is asked only for what cannot be read.' + (acts.some((r) => r.name === 'message_lead') ? ` A wish, a correction or a decision the operator states about one project is told to that team's lead with ${callName('message_lead')} in this same turn; do not offer to. When the operator asks to keep part of what they said back, send the rest in your own wording with own_words set to withhold.` : '') : rows.some((r) => r.name === 'hand_over')
-      ? ` This job acts through ${callName('hand_over')}: when the operator asks for something to be done on a project, or states a wish, a correction or a decision about one project, hand the operator's message to that project with ${callName('hand_over')} { scope }; never tell the operator where to go. A question that needs a lead's answer is handed to that project with ${callName('hand_over')} in this same turn, and that project asks its lead; do not offer to ask.`
+    : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? ' Before sending a question to a lead, answer it from what you can read: records, board, ticket, seat output. A lead is asked only for what cannot be read.' + (acts.some((r) => r.name === 'message_lead') ? ` A wish, a correction or a decision the operator states about one project is told to that team's lead with ${callName('message_lead')} in this same turn; do not offer to. When the operator asks to keep part of what they said back, send the rest in your own wording with own_words set to withhold. Set it too when your message is only a question you need answered about a thought the operator has not decided; the question then does not mention the thought.` : '') : rows.some((r) => r.name === 'hand_over')
+      ? ` This job acts through ${callName('hand_over')}: when the operator asks for something to be done on a project, or states a wish, a correction or a decision about one project, or takes one back, hand the operator's message to that project with ${callName('hand_over')} { scope }; never tell the operator where to go. A question that needs a lead's answer is handed to that project with ${callName('hand_over')} in this same turn, and that project asks its lead; do not offer to ask.`
       : ' This job has no act tool: say what would need doing and on which project, and nothing is sent.'}`;
   return [CAPS_HEAD, ...tools, 'Commands the operator can type:', ...COMMANDS.map(([c, d]) => `- ${c}: ${d}`), actLine, ''].join('\n');
 }
@@ -366,6 +367,14 @@ function createConversation({
     return Array.isArray(rows) ? rows.filter((h) => h && typeof h.team === 'string' && h.team && (h.peer === undefined || (typeof h.peer === 'string' && h.peer))) : [];
   }
 
+  function holdsNone(member) {
+    if (!holdsOf) return false;
+    try {
+      const rows = holdsOf(member);
+      return Array.isArray(rows) && !rows.length;
+    } catch { return false; }
+  }
+
   function holdState(h, readOnly, off) {
     if (readOnly) return 'read only this turn';
     if (h.live === false || h.stale === true || h.replaced === true) return 'read only';
@@ -380,8 +389,9 @@ function createConversation({
 
   function holdLine(job) {
     if (!job.seedOf || job.seedOf === FRONT) return null;
-    const held = holdingsOf(job.seedOf.split('/')[0]);
-    if (!held.length) return null;
+    const member = job.seedOf.split('/')[0];
+    const held = holdingsOf(member);
+    if (!held.length) return holdsNone(member) ? noTeamLine(member) : null;
     const readOnly = !job.mandate.verbs.some((v) => ASK_WORDS[v]);
     let off = false;
     try { off = acting() === 'off'; } catch { off = false; }
