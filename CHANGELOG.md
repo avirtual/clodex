@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.293.0 — 2026-12-26
 - Docs: 12 statements that disagreed with the code are corrected (README.md, docs/at-a-glance.md, docs/exec-tools.md, docs/sessions.md, plugins/README.md, plugins/what-plugins-can-do.md, plugins/git-branches/README.md, plugins/tickets-viewer/README.md, renderer/index.html).
 - Docs: the how-to page covers deleting a team, turning the Assistant on and off, putting a seat back on an earlier conversation, and a seat's memories and reminders.
 - Headless nodes: `--stop` answers "stopped" only after the node's process has ended; before, it could answer a moment earlier.
