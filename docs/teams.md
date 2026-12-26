@@ -555,8 +555,8 @@ the ticket stays open. The ticket's `done` event says which it was in
 `delivery` (`ride` or `wake`).
 When a report ticket's latest report rode, its ACCEPT wakes the lead and
 carries the report in the same turn. A ticket held again on the same merge
-conflict, with a report that rode, delivers the lead's waiting notices at once
-if the lead is idle.
+conflict, with that ticket's done report still waiting, delivers the lead's
+waiting notices at once if the lead is idle.
 
 The reviewer carries its
 scope in its system prompt, and the branch's diff (with the round's delta, when

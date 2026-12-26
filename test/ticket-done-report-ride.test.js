@@ -47,6 +47,7 @@ function mkLoop({ ticket = {}, team: teamOver = {}, roles = {}, leadType = 'clau
     loadManifest: () => team,
     oldestActiveParkTs: ps.oldestActiveParkTs,
     oldestDueRide: ps.oldestDueRide,
+    hasParkedRide: ps.hasParkedRide,
     getPeerManager: () => null,
     shouldHoldDm: require('../proxy-util').shouldHoldDm,
     MSG_SPILL_THRESHOLD: 3072,
@@ -291,28 +292,41 @@ test('a report ticket whose done rode: a dispatched REWORK still rides', () => {
   assert.deepStrictEqual([f.gated, f.files().length], [[], 2]);
 });
 
-for (const [delivery, delivered, waiting] of [['ride', 1, 0], ['wake', 0, 1]]) {
-  test(`held again on the same conflict, done ${delivery}: ${delivered} delivery of the riding report, ${waiting} left parked`, async () => {
+const EARLY_ROW = 'delivering 1 waiting notice early — a ticket was held again';
+
+for (const [name, parked, flushed, left] of [
+  ['this ticket\'s done ride', [['t', 'done']], 1, 0],
+  ['only another ticket\'s done ride', [['tl-other', 'done']], 0, 1],
+  ['this ticket\'s ACCEPT and REWORK rides, no done ride', [['t', 'ACCEPT'], ['t', 'REWORK']], 0, 2],
+]) {
+  test(`held again on the same conflict, parked: ${name}: ${flushed} early flush, ${left} left parked`, async () => {
     const repo = loop.mkRepo();
     const tip = commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
     const target = commitOnBranch(repo.dir, 'master', 'base.txt', 'the master version\n');
     const used = { at: 1766600000000, where: 'merge', target: 'f'.repeat(40), tip: 'e'.repeat(40), base: repo.baseSha, paths: ['base.txt'] };
-    const f = loop.mkLoop({ repo, suite: 'flaky', extraDeps: { parkDelivery: ps.parkDelivery, oldestDueRide: ps.oldestDueRide, oldestActiveParkTs: ps.oldestActiveParkTs } });
+    const f = loop.mkLoop({ repo, suite: 'flaky', extraDeps: { parkDelivery: ps.parkDelivery, oldestDueRide: ps.oldestDueRide, hasParkedRide: ps.hasParkedRide, oldestActiveParkTs: ps.oldestActiveParkTs } });
+    const id = f.one().id;
     f.tstore.save(f.team.root, [{
       ...f.one(), state: 'done', loopStep: 'verify', report: 'shipped it', reportedBy: 'team-hand', conflictReturn: used,
-      conflictHeld: { target, tip, at: 1766600000000 }, events: [{ at: 1766600000000, kind: 'done', by: 'team-hand', delivery }],
+      conflictHeld: { target, tip, at: 1766600000000 }, events: [{ at: 1766600000000, kind: 'done', by: 'team-hand', delivery: 'ride' }],
     }]);
     f.seat('lead');
     const pending = path.join(f.home, 'pending');
-    const passive = () => fs.readdirSync(path.join(pending, 'lead')).filter((n) => n.endsWith('.passive.json')).length;
-    const ride = f.m._deliverRide('lead', 'team-hand', REPORT_TEXT, { tag: '[ticket t1 done]', ticket: 't1', kind: 'done' });
-    assert.strictEqual(ride.ride, true, 'ENTER: the report is parked as a ride');
-    await f.m._runTicketLoop(f.team, 't1');
+    const passive = () => { try { return fs.readdirSync(path.join(pending, 'lead')).filter((n) => n.endsWith('.passive.json')).length; } catch { return 0; } };
+    for (const [ticket, kind] of parked) {
+      const ride = f.m._deliverRide('lead', 'team-hand', REPORT_TEXT, { tag: `[ticket ${ticket} ${kind}]`, ticket: ticket === 't' ? id : ticket, kind });
+      assert.strictEqual(ride.ride, true, 'ENTER: the notice is parked as a ride');
+    }
+    assert.strictEqual(f.m._hasParkedRide('lead', id, 'done'), flushed === 1);
+    await f.m._runTicketLoop(f.team, id);
     await new Promise((r) => setImmediate(r));
     assert.ok(f.broadcasts.some((b) => /held again, not escalated twice/.test(b.msg && b.msg.body)), 'ENTER: the repeat-hold branch ran');
-    let left = 0;
-    try { left = passive(); } catch { left = 0; }
-    assert.deepStrictEqual([f.injected.filter((t) => t.includes(REPORT_TEXT)).length, f.injected.length, left, f.esc().length], [delivered, delivered, waiting, 0]);
+    const rows = f.broadcasts.map((b) => b.msg).filter((msg) => msg && /^ride-/.test(msg.kind));
+    assert.deepStrictEqual(rows.map((msg) => [msg.kind, msg.to, msg.body]), flushed ? [['ride-early', 'lead', EARLY_ROW]] : []);
+    const lines = f.logs.map((l) => String(l.msg || l)).filter((l) => l.includes('notice-ride-'));
+    assert.strictEqual(lines.length, flushed, lines.join('\n'));
+    if (flushed) assert.match(lines[0], new RegExp(`notice-ride-early lead ${id} age=\\d+$`));
+    assert.deepStrictEqual([f.injected.filter((t) => t.includes(REPORT_TEXT)).length, f.injected.length, passive(), f.esc().length], [flushed, flushed, left, 0]);
   });
 }
 

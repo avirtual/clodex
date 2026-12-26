@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Ticket loop: the early delivery on a repeated merge-conflict hold now runs only when that ticket's own report is still waiting, and its traffic row no longer calls itself a ride cap.
+
 ## 5.295.0 — 2026-12-26
 
 - Ticket loop: in the review-first lane, and on a report ticket, a hand's done report no longer wakes the lead by itself. It rides to the lead's next turn, the way the verdict notice already does, and arrives at the latest 30 minutes after the close; the report is on the board at once. A hand that needs the lead first closes with `[agent:task done <id> now]`; any other extra word on `task done` is now refused instead of dropped. `"doneReport": "wake"` in team.json keeps the old delivery.

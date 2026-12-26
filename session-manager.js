@@ -926,6 +926,7 @@ function createSessionManager(deps) {
     countPending,
     oldestActiveParkTs,
     oldestDueRide,
+    hasParkedRide,
     peekPending,
     enqueueOutbox,
     ensureDir,
@@ -11765,10 +11766,12 @@ function createSessionManager(deps) {
         ? `park cap fired (${INJECT_QUIET_MAXWAIT / 1000}s, no submit) — injecting ${count} parked deliver${plural}`
         : kind === 'ride-cap'
           ? `ride cap fired (${RIDE_MAX_MS / 1000}s, no turn) — injecting ${count} parked deliver${plural}`
-          : kind === 'park-age'
-            ? `age limit reached (${hours}h waiting) — injecting ${count} parked deliver${plural}`
-            : `flushed ${count} parked deliver${plural} (operator)`;
-      const cause = { 'park-cap': 'park cap', 'ride-cap': 'ride cap', 'park-age': 'age limit' }[kind]
+          : kind === 'ride-early'
+            ? `delivering ${count} waiting notice${count === 1 ? '' : 's'} early — a ticket was held again`
+            : kind === 'park-age'
+              ? `age limit reached (${hours}h waiting) — injecting ${count} parked deliver${plural}`
+              : `flushed ${count} parked deliver${plural} (operator)`;
+      const cause = { 'park-cap': 'park cap', 'ride-cap': 'ride cap', 'ride-early': 'ticket held again', 'park-age': 'age limit' }[kind]
         || (String(tag).startsWith('reboot.') ? 'reboot notice' : 'operator click');
       log.warn('inject', `${kind} for ${target.name} — draining ${count} parked deliver${plural} via queue`);
       this._broadcast('ipc-message', { ts: Date.now(), from: 'clodex', to: target.name, kind, body });
@@ -12081,8 +12084,13 @@ function createSessionManager(deps) {
       if (!ride || (!early && ride.due > now)) return null;
       if (this._injectHoldReason(target)) return null;
       const age = Math.round((now - (ride.at || ride.due - RIDE_MAX_MS)) / 1000);
-      log.info('inject', `notice-ride-cap ${target.name} ${ride.ticket || '-'} age=${age}`);
-      return this._flushParkedNow(target, claimTag('ride'), 'ride-cap');
+      const kind = early ? 'ride-early' : 'ride-cap';
+      log.info('inject', `notice-${kind} ${target.name} ${ride.ticket || '-'} age=${age}`);
+      return this._flushParkedNow(target, claimTag('ride'), kind);
+    }
+
+    _hasParkedRide(name, ticket, kind) {
+      return typeof hasParkedRide === 'function' && hasParkedRide(PENDING_DIR, name, ticket, kind);
     }
 
     _dropSuperseded(session, supersede) {

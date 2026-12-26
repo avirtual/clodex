@@ -36,6 +36,7 @@ function mkLoop({ ticket = {}, leadType = 'claude', overrides = {} } = {}) {
     countPending: ps.countPending,
     oldestActiveParkTs: ps.oldestActiveParkTs,
     oldestDueRide: ps.oldestDueRide,
+    hasParkedRide: ps.hasParkedRide,
     log: { info: (_c, msg) => infos.push(msg), warn: () => {}, error: () => {}, debug: () => {} },
     ...overrides,
   });
@@ -129,6 +130,8 @@ test('(c) a ride past due is flushed by the ticket sweep, not before', () => {
   for (const k of ['_sweepTeamTickets', '_reconcileTickets', '_resumeOrphanedVerify', '_startCapParked', '_archivePassFor']) {
     f.m[k] = () => Promise.resolve();
   }
+  const rows = [];
+  f.m._broadcast = (_c, msg) => { if (/^ride-/.test(msg.kind)) rows.push(msg); };
   f.verdict('ACCEPT');
   const t0 = Date.now();
   f.m._sweepTickets(t0 + TWENTY_NINE_MIN);
@@ -139,6 +142,7 @@ test('(c) a ride past due is flushed by the ticket sweep, not before', () => {
   assert.ok(f.injected[0].includes('[ticket t1 ACCEPT]'), f.injected[0]);
   assert.deepStrictEqual(f.parked(), []);
   assert.ok(f.infos.some((l) => /^notice-ride-cap lead t1 age=\d+$/.test(l)), f.infos.join('\n'));
+  assert.deepStrictEqual(rows.map((r) => [r.kind, r.body]), [['ride-cap', 'ride cap fired (1800s, no turn) — injecting 1 parked delivery']]);
 });
 
 test('an overdue ride counts as an active park for the park cap', () => {
