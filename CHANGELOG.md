@@ -30,6 +30,8 @@ blocks a release.
 - Templates: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is now an allowed template env key.
 - Sessions: saving a seat's settings with restart on a sleeping seat no longer starts it outside the wake path (its row stayed "asleep" and the awake limit was skipped); the change is stored and applies at the next wake.
 - Teams: when a team is created but its lead seat is not, the message names the team's folder, and the new work tree is kept for every such failure, not only at the awake limit.
+- Tickets pane: a ticket that is done and not yet closed out stays listed whatever its place in the list, and says what it waits on and since when (for example "accepted: waiting on t1's merge (12m)"); a merge test that waits for the suite lock no longer reads as running.
+- Tickets pane: two states that showed nothing are named: a rework that could not be sent to a hand, and a merge whose close-out needs the lead.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.

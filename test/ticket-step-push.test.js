@@ -78,18 +78,20 @@ test('a suite that cannot run pushes the stop and the step it stopped at', async
   const { f, start } = verifyLoop('crash');
   await start();
   assert.strictEqual(f.esc().length, 1, 'ENTER: the loop escalated');
-  assert.deepStrictEqual(pushed(f, 'team-hand').pop(), { code: 'stopped', text: 'stopped: needs the lead (verify: suite)', since: null });
+  const stop = pushed(f, 'team-hand').pop();
+  assert.ok(Number.isFinite(f.one().verifyHold.at), 'ENTER: the stop is dated on the row');
+  assert.deepStrictEqual([stop.code, stop.text.replace(AGE, '(age)'), stop.since], ['stopped', 'stopped: needs the lead (verify: suite) (age)', f.one().verifyHold.at]);
 });
 
 test('an accepted ticket pushes the queue, the merge and the run on master, and leaves with its close-out', async () => {
   const deps = teamDeps();
   const { f, run } = merge.landingFixture('green', { extraDeps: deps });
   follow(f, deps);
-  f.tstore.save(f.team.root, f.tstore.load(f.team.root).map(({ loopStep, ...t }) => ({ ...t, verdict: 'ACCEPT' })));
+  f.tstore.save(f.team.root, f.tstore.load(f.team.root).map(({ loopStep, ...t }) => ({ ...t, verdict: 'ACCEPT', reviewedAt: Date.now() })));
   f.m._stampMergeWaiting(f.team, 't1', 'queued');
   await run();
   assert.ok(f.one().closedOut, 'ENTER: the merge landed and closed the ticket');
-  assert.deepStrictEqual(changes(f, 'team-hand').slice(0, 3), ['accepted: merge queued', 'accepted: merging', 'merged: verifying on master (age)']);
+  assert.deepStrictEqual(changes(f, 'team-hand').slice(0, 3), ['accepted: merge queued (age)', 'accepted: merging (age)', 'merged: verifying on master (age)']);
   assert.strictEqual(pushed(f, 'team-hand').pop(), null);
 });
 
@@ -103,7 +105,7 @@ test('a merge behind an unverified one pushes what it waits on, and the end of t
   assert.strictEqual(f.one('t2').mergeWaiting, 'trunk-held', 'ENTER: t2 waits');
   assert.deepStrictEqual(changes(f, 'team-hand-2').slice(-1), ["accepted: waiting on t1's unverified merge (age)"]);
   const held = f.m.list().find((s) => s.name === 'team-hand').ticketStep;
-  assert.deepStrictEqual([held.code, held.text.startsWith('merge not verified: '), held.since], ['merge-unverified', true, null]);
+  assert.deepStrictEqual([held.code, held.text.startsWith('merge not verified: '), held.since], ['merge-unverified', true, merge.holdOf(repo).since]);
   merge.plantRunner(repo, 'green');
   f.broadcasts.length = 0;
   await merge.leadVerb(f, 'unhold', { body: 'ran it by hand' });
@@ -129,7 +131,8 @@ test('an open ticket whose spec started no turn pushes the stop, and the lead\'s
   assert.strictEqual(f.one().state, 'open', 'ENTER: the seat holds an open ticket');
   f.m._escalateTicket(f.team, 't1', 'spec-undelivered', 'the seat never started a turn', 'written twice');
   assert.strictEqual(f.esc().length, 1, 'ENTER: the lead was told');
-  assert.deepStrictEqual(pushed(f, 'team-hand').pop(), { code: 'stopped', text: 'stopped: needs the lead (spec-undelivered)', since: null });
+  const stop = pushed(f, 'team-hand').pop();
+  assert.deepStrictEqual([stop.code, stop.text.replace(AGE, '(age)'), stop.since], ['stopped', 'stopped: needs the lead (spec-undelivered) (age)', f.one().events.find((e) => e.kind === 'escalated').at]);
   f.m._recordTicketEvent(f.team.root, 't1', { kind: 'assign', by: 'lead', to: 'team-hand' });
   assert.deepStrictEqual(pushed(f, 'team-hand').pop(), { code: 'working', text: 'working', since: null });
 });

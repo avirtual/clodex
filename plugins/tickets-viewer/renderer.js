@@ -777,7 +777,7 @@ module.exports.activate = (rhost) => {
       }
       const mark = step && MERGE_STEPS.includes(step.code) ? null : markBadge(t.mergeMark);
       if (mark) meta.appendChild(mark);
-      if (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' && (!step || t.mergeWaiting === 'suite-in-flight' || homeText(t.mergeHomeMin))) {
+      if (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' && (!step || (t.mergeWaiting === 'suite-in-flight' && step.code !== 'merge-queued') || homeText(t.mergeHomeMin))) {
         const testing = t.mergeWaiting === 'testing-candidate';
         const flag = el('span', 'tv-merge-waiting', `${testing ? 'testing its merge' : `merge waiting: ${t.mergeWaiting}`}${homeText(t.mergeHomeMin)}`);
         flag.title = testing ? 'The full suite runs on the would-be merge before the trunk moves. No action needed.' : 'The auto-merge was deferred and is still coming. No action needed.';

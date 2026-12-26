@@ -25,6 +25,7 @@ const pathReal = require('node:path');
 const osReal = require('node:os');
 
 const { createSessionManager, ticketCloseLine, ticketTaskDirLine } = require('../session-manager');
+const { ticketStep } = require('../ticket-step');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 // t353: the dispatch head carries the close verb. Imported, not copied — the
 // pins in this file are ENTER/setup assertions about WHICH delivery happened,
@@ -137,6 +138,7 @@ function mkVerdict(extra = {}) {
     MSG_MAX_AGE: 1800,
     termAvailableFor: require('../drawer-avail').termAvailableFor,
     REGISTRY_DIR: home,
+    ticketsStore: tstore,
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     resolveTeam: (cwd) => (cwd && cwd.startsWith('/proj') ? team : null),
     findProjectRoot: (cwd) => (cwd && cwd.startsWith('/proj') ? '/proj' : null),
@@ -1977,6 +1979,34 @@ test('t906: with NO live seat the lead gets the path AND is told the rework is O
 
   assert.strictEqual(f.one('t1').reworkRound, undefined,
     'and nothing was counted: a rework nobody received must never read as delivered');
+});
+
+test('a rework that no hand could take is dated on the board as stopped, and a rework that was sent never is', async () => {
+  for (const sent of [false, true]) {
+    const f = mkVerdict();
+    openTicket(f, 'tasks/verdict-routing — fix the route');
+    const rec = spawnReviewer(f, 'scope', { ticketId: 't1' });
+    if (!sent) f.m.sessions.delete('team-hand');
+    const stopsFrom = f.one('t1').events.length;
+    const seen = [];
+    const off = f.tstore.onSave((root, rows) => seen.push(ticketStep(rows.find((t) => t.id === 't1'), null, null, Date.now())));
+
+    await f.m._handleReviewDone(f.m.sessions.get(rec.name), reworkVerdict('- the guard is inverted'));
+    off();
+
+    const row = f.one('t1');
+    assert.strictEqual(row.verdict, 'REWORK', 'ENTER: the verdict landed');
+    assert.ok(seen.length >= 2, `ENTER: every save of the row was read, got ${seen.length}`);
+    const stops = row.events.slice(stopsFrom).filter((e) => e.kind === 'escalated');
+    if (sent) {
+      assert.strictEqual(row.state, 'open', 'ENTER: the rework went out');
+      assert.deepStrictEqual([stops, seen.filter((s) => s.code === 'stopped')], [[], []]);
+      assert.strictEqual(ticketStep(row, null, null, Date.now()).text, 'rework, round 1');
+    } else {
+      assert.deepStrictEqual(stops.map((e) => [e.by, e.step]), [['ticket-loop', 'rework not sent']]);
+      assert.deepStrictEqual(ticketStep(row, null, null, stops[0].at + 240000), { code: 'stopped', text: 'stopped: needs the lead (rework not sent) (4m)', since: stops[0].at });
+    }
+  }
 });
 
 test('t906: an ACCEPT is untouched — the brief lines are REWORK-only', async () => {

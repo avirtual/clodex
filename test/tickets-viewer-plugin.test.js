@@ -256,14 +256,14 @@ test('tickets-viewer: the web page gets the same shaped rows as the desktop, wit
     writeTicketsAt(home, key, [
       ticket('t1', { assignee: 'hand-1' }),
       ticket('t2', { state: 'done', assignee: 'hand-2', closedAt: now - 1000, loopStep: 'verify', verifyPhase: { phase: 'suite', since: now - 240000, run: 1 } }),
-      ticket('t3', { state: 'done', assignee: 'hand-3', closedAt: now - 2000, events: [{ kind: 'escalated', by: 'ticket-loop', at: now - 500, step: 'verify: suite' }] }),
+      ticket('t3', { state: 'done', assignee: 'hand-3', closedAt: now - 2000, events: [{ kind: 'escalated', by: 'ticket-loop', at: now - 300000, step: 'verify: suite' }] }),
     ]);
     const steps = (res) => [...res.open, ...res.recent].map((t) => [t.id, t.ticketStep]);
     const web = await host.dispatch('tickets-viewer', 'board', [key], 'web');
     assert.deepEqual(steps(web), [
       ['t1', { code: 'working', text: 'working', since: null }],
       ['t2', { code: 'checking', text: 'checking: suite running (4m)', since: now - 240000 }],
-      ['t3', { code: 'stopped', text: 'stopped: needs the lead (verify: suite)', since: null }],
+      ['t3', { code: 'stopped', text: 'stopped: needs the lead (verify: suite) (5m)', since: now - 300000 }],
     ]);
     const desktop = await host.dispatch('tickets-viewer', 'board', [key], 'desktop');
     assert.deepEqual(steps(desktop), steps(web));
@@ -1087,6 +1087,49 @@ test('tickets-viewer: recently-closed is capped, and says how many it left out',
     const res = await host.dispatch('tickets-viewer', 'board', [keyOfTeam(dir)], 'desktop');
     assert.equal(res.recent.length, 10, 'core\'s RECENT_DONE_CAP');
     assert.equal(res.counts.recentOver, 4);
+  } finally { cleanup(); }
+});
+
+test('tickets-viewer: a done ticket the loop has not finished is listed first, whatever its place, unless its step is over 14 days old', async () => {
+  const { host, teams, cleanup } = boot();
+  try {
+    const dir = mkTeam(teams, 'alpha');
+    const now = Date.now();
+    const DAY = 24 * HOUR;
+    const done = (id, ago, over) => ticket(id, { state: 'done', closedAt: now - ago, lastActivityAt: now - ago, ...over });
+    const stopped = (ago) => ({ events: [{ kind: 'escalated', by: 'ticket-loop', at: now - ago, step: 'review: spawn' }] });
+    const rows = [];
+    for (let i = 1; i <= 12; i++) rows.push(done(`t${i}`, i * 60 * 1000, { closedOut: true }));
+    rows.push(
+      done('t20', 3 * DAY, stopped(3 * DAY)),
+      done('t21', 20 * DAY, stopped(20 * DAY)),
+      done('t22', 3 * DAY, { closedOut: true }),
+      done('t23', 3 * DAY),
+      done('t24', 20 * DAY, { mergeWaiting: 'queued', events: [{ kind: 'retry', by: 'lead', at: now - 2 * HOUR }] }),
+      done('t25', 2 * DAY, { mergeWaiting: 'queued' }),
+      done('t26', 90 * 1000, { mergeWaiting: 'queued', reviewedAt: now - 60 * 1000 }),
+      done('t27', 134 * DAY, { mergeError: 'suite' }),
+    );
+    writeTickets(dir, rows);
+    const res = await host.dispatch('tickets-viewer', 'board', [keyOfTeam(dir)], 'desktop');
+    assert.deepEqual(res.recent.map((t) => t.id), ['t26', 't25', 't20', 't24', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10']);
+    assert.deepEqual(res.recent.slice(0, 4).map((t) => t.ticketStep.text), ['accepted: merge queued (1m)', 'accepted: merge queued', 'stopped: needs the lead (review: spawn) (3d)', 'accepted: merge queued (2h)']);
+    assert.equal(res.counts.recentOver, 2, 'only the finished rows of the last 24 h are counted as left out');
+    assert.equal(res.counts.done, 20);
+  } finally { cleanup(); }
+});
+
+test('tickets-viewer: an unfinished ticket past 14 days still shows inside the ordinary limits', async () => {
+  const { host, teams, cleanup } = boot();
+  try {
+    const dir = mkTeam(teams, 'alpha');
+    const now = Date.now();
+    writeTickets(dir, [
+      ticket('t1', { state: 'done', closedAt: now - 1000, closedOut: true }),
+      ticket('t2', { state: 'done', closedAt: now - 2 * HOUR, mergeWaiting: 'queued', reviewedAt: now - 20 * 24 * HOUR }),
+    ]);
+    const res = await host.dispatch('tickets-viewer', 'board', [keyOfTeam(dir)], 'desktop');
+    assert.deepEqual(res.recent.map((t) => [t.id, t.ticketStep.text]), [['t1', 'done'], ['t2', 'accepted: merge queued (20d)']]);
   } finally { cleanup(); }
 });
 

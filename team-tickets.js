@@ -4991,6 +4991,7 @@ function createTicketMethods(deps, shared) {
           const dispatch = this._dispatchReworkFromVerdict(team, rec.reviewTicket, landedOn, written);
           if (!dispatch.ok) {
             log.warn('intent', `ticket ${rec.reviewTicket}: REWORK landed but the rework was not dispatched (${dispatch.error}) — the lead's brief says it is owed`);
+            if (team) this._recordTicketEvent(team.root, rec.reviewTicket, { kind: 'escalated', by: 'ticket-loop', step: 'rework not sent' });
           }
           if (!dispatch.promotion) this._notifyLeadOfVerdict(session, lead, rec.reviewTicket, landedOn, verdict, written, dispatch);
         }

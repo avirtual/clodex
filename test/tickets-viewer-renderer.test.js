@@ -532,7 +532,7 @@ test('a row shows what the loop does with its ticket, once, and a stopped one is
         at('t3', 'stopped', 'stopped: needs the lead (verify: suite)'),
         at('t4', 'merge-held', "accepted: waiting on t1's unverified merge (48m)", { mergeWaiting: 'trunk-held', mergeMark: { needsLead: false, text: 'merge waiting on t1' } }),
         at('t5', 'merge-queued', 'accepted: merge queued', { mergeWaiting: 'queued' }),
-        at('t6', 'merge-queued', 'accepted: merge queued', { mergeWaiting: 'suite-in-flight' }),
+        at('t6', 'merge-queued', 'accepted: waiting for the suite lock (12m)', { mergeWaiting: 'suite-in-flight' }),
         at('t7', 'done', 'done'),
         at('t8', 'stopped', 'stopped: needs the lead (merge: suite)', { mergeError: 'suite' }),
       ],
@@ -549,7 +549,7 @@ test('a row shows what the loop does with its ticket, once, and a stopped one is
       [true, [['tv-merge-error tv-step', 'stopped: needs the lead (verify: suite)']]],
       [false, [['tv-step', "accepted: waiting on t1's unverified merge (48m)"]]],
       [false, [['tv-step', 'accepted: merge queued']]],
-      [false, [['tv-step', 'accepted: merge queued'], ['tv-merge-waiting', 'merge waiting: suite-in-flight']]],
+      [false, [['tv-step', 'accepted: waiting for the suite lock (12m)']]],
       [false, []],
       [true, [['tv-merge-error tv-step', 'stopped: needs the lead (merge: suite)']]],
     ]);
