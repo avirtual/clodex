@@ -49,8 +49,10 @@ test('rename refuses operator-assistant', async () => {
 });
 
 test('create lets a persisted seat with a reserved name through the reserved check, so restore never drops it', async () => {
-  const m = mk({ getPersistence: () => ({ list: () => [], get: (n) => (n === 'user' ? { name: 'user' } : null) }) });
-  await assert.rejects(() => m.create('user', 'claude', null), (err) => !/reserved for a system sender/.test(err.message));
+  for (const name of ['user', 'scratch']) {
+    const m = mk({ getPersistence: () => ({ list: () => [], get: (n) => (n === name ? { name } : null) }) });
+    await assert.rejects(() => m.create(name, 'claude', null), (err) => !/reserved for a system sender/.test(err.message));
+  }
 });
 
 test('the reserved list is SYSTEM_SENDERS plus exactly relay, ctl-admin, peer, ext and scratch', () => {

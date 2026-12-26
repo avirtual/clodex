@@ -155,10 +155,17 @@ test('a ping for a restored hold with no turn yet is still saved', () => {
 
 test('session-manager hands a billed ping to the wire telemetry', async () => {
   const root = mkTmpRoot('clodex-ping-seam-');
+  const appends = [];
+  const trackedFs = {
+    ...fs,
+    appendFile: (file, data, cb) => {
+      appends.push(new Promise((resolve) => fs.appendFile(file, data, (e) => { cb(e); resolve(); })));
+    },
+  };
   const SessionManager = createSessionManager({
     knownSkillNames: () => [],
     REGISTRY_DIR: root,
-    fs,
+    fs: trackedFs,
     path,
     getUserDataPath: () => root,
     getRemoteServer: () => null,
@@ -180,6 +187,8 @@ test('session-manager hands a billed ping to the wire telemetry', async () => {
     if (m._holdKeeper) m._holdKeeper.stop();
     if (m._quotaStore) m._quotaStore.close();
     if (wire.warmth) wire.warmth.close();
+    assert.ok(appends.length > 0, 'ENTER: the shadow log appends into root were tracked');
+    await Promise.all(appends);
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
