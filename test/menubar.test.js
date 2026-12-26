@@ -77,9 +77,11 @@ test('Edit carries the commands script can perform, Paste is absent, and View �
   const { ctx, rec } = recordingCtx();
   const rowsOf = async (label) => Promise.resolve(buildMenus(ctx).find((m) => m.label === label).items());
   const edit = await rowsOf('Edit');
-  assert.deepEqual(edit.map((r) => (r.sep ? '—' : r.label)), ['Undo', 'Redo', '—', 'Cut', 'Copy', 'Select All']);
+  assert.deepEqual(edit.map((r) => (r.sep ? '—' : r.label)), ['Undo', 'Redo', '—', 'Cut', 'Copy', 'Select All', '—', 'Find in Terminal']);
   for (const row of edit) if (row.run) row.run();
   assert.deepEqual(rec.edits, ['undo', 'redo', 'cut', 'copy', 'selectAll']);
+  assert.equal(rec.finds, 1);
+  assert.match(edit.find((r) => r.label === 'Find in Terminal').accel, /^(⌥|Alt\+)F$/);
   (await rowsOf('View')).find((r) => r.label === 'Reload').run();
   assert.equal(rec.reloads, 1);
 });
@@ -759,6 +761,18 @@ test('an Edit row acts on the field that had focus: the press keeps it and the r
     assert.equal(prevented, 1);
     itemNamed(panel, 'Copy').fire('mouseup');
     assert.deepEqual(ran, ['copy']);
+  } finally { m.restore(); }
+});
+
+test('Edit ▸ Find in Terminal on the mounted bar raises the page find event', async () => {
+  const m = mountBar();
+  try {
+    const raised = [];
+    global.document.dispatchEvent = (event) => raised.push(event.type);
+    m.bar.children.find((c) => c.textContent === 'Edit').fire('mousedown');
+    await m.settle();
+    itemNamed(m.panels()[0], 'Find in Terminal').fire('mouseup');
+    assert.deepEqual(raised, ['clodex-find']);
   } finally { m.restore(); }
 });
 

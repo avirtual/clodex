@@ -340,9 +340,16 @@ test('a new subagent row takes its parent row display', () => {
       openActivityFeed() {}, fmtUsd: (n) => String(n),
     };
     const names = Object.keys(env);
-    new Function(...names, `${fnBody}\nreturn applySubagents;`)(...names.map((n) => env[n]))('s');
+    const applySubagents = new Function(...names, `${fnBody}\nreturn applySubagents;`)(...names.map((n) => env[n]));
+    applySubagents('s');
     assert.deepStrictEqual(root.childNodes.map((n) => n.className), ['', 'session-child'], 'ENTER: the child row was added');
     assert.strictEqual(root.childNodes[1].style.display, child, `parent display '${parent}'`);
+    const row = root.childNodes[1];
+    const flipped = parent === 'none' ? '' : 'none';
+    item.style.display = flipped;
+    applySubagents('s');
+    assert.strictEqual(root.childNodes[1], row, 'ENTER: the same row is kept');
+    assert.strictEqual(row.style.display, flipped, `kept row follows a flip from '${parent}'`);
   }
 });
 

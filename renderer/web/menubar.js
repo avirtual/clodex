@@ -98,12 +98,12 @@ async function deleteWorkspace(api, id) {
 
 // Build the declarative menu tree from an injected side-effect context so the
 // whole structure is unit-testable without a DOM: ctx = { emit, invoke, nav,
-// newWorkspace, api, getTheme, edit, reload }. Each top menu is { label, items } where items()
+// newWorkspace, api, getTheme, edit, find, reload }. Each top menu is { label, items } where items()
 // returns rows (or a promise of rows). A row is a separator ({sep}), a header
 // ({head}), an action ({label, accel?, disabled?, run}) or a submenu
 // ({label, submenu:()=>rows}).
 function buildMenus(ctx) {
-  const { emit, invoke, nav, newWorkspace, api, getTheme, edit, reload } = ctx;
+  const { emit, invoke, nav, newWorkspace, api, getTheme, edit, find, reload } = ctx;
   return [
     {
       label: 'File',
@@ -132,6 +132,8 @@ function buildMenus(ctx) {
         { label: 'Cut', run: () => edit('cut') },
         { label: 'Copy', run: () => edit('copy') },
         { label: 'Select All', run: () => edit('selectAll') },
+        { sep: true },
+        { label: 'Find in Terminal', accel: `${ACCEL_ALT}F`, run: () => find() },
       ],
     },
     {
@@ -584,6 +586,7 @@ function mount(shim) {
     newWorkspace,
     api,
     edit: editCommand,
+    find: () => document.dispatchEvent(new Event('clodex-find')),
     reload: () => location.reload(),
     getTheme: () => { try { return localStorage.getItem('clodex-theme'); } catch { return null; } },
     // Plugin state rides the frozen five-row transport (api-contract.js:284-287),

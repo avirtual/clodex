@@ -13610,7 +13610,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (res && res.ok === false && res.error && typeof window !== "undefined" && typeof window.alert === "function") window.alert(res.error);
       }
       function buildMenus(ctx) {
-        const { emit, invoke, nav, newWorkspace, api, getTheme, edit, reload } = ctx;
+        const { emit, invoke, nav, newWorkspace, api, getTheme, edit, find, reload } = ctx;
         return [
           {
             label: "File",
@@ -13638,7 +13638,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               { sep: true },
               { label: "Cut", run: () => edit("cut") },
               { label: "Copy", run: () => edit("copy") },
-              { label: "Select All", run: () => edit("selectAll") }
+              { label: "Select All", run: () => edit("selectAll") },
+              { sep: true },
+              { label: "Find in Terminal", accel: `${ACCEL_ALT}F`, run: () => find() }
             ]
           },
           {
@@ -14054,6 +14056,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           newWorkspace,
           api,
           edit: editCommand,
+          find: () => document.dispatchEvent(new Event("clodex-find")),
           reload: () => location.reload(),
           getTheme: () => {
             try {
@@ -30916,7 +30919,11 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
   var require_web_shortcuts = __commonJS({
     "renderer/lib/web-shortcuts.js"(exports, module) {
       "use strict";
-      function altChordAction(e) {
+      function pagePlatform() {
+        return typeof navigator !== "undefined" ? navigator.platform || "" : "";
+      }
+      var ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
+      function altChordAction(e, platform = pagePlatform()) {
         if (!e || !e.altKey || e.metaKey || e.ctrlKey) return null;
         const code = e.code || "";
         if (e.shiftKey) {
@@ -30927,9 +30934,11 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
         }
         if (code === "KeyT") return { type: "new" };
         if (code === "KeyW") return { type: "close" };
+        if (code === "KeyF") return { type: "find" };
         const m = /^Digit([1-9])$/.exec(code);
-        if (m) return { type: "switch", index: parseInt(m[1], 10) - 1 };
-        return null;
+        if (!m) return null;
+        if (/Mac/i.test(platform) && ASCII_PUNCTUATION.test(e.key || "")) return null;
+        return { type: "switch", index: parseInt(m[1], 10) - 1 };
       }
       module.exports = { altChordAction };
     }
@@ -64214,7 +64223,7 @@ Click for live activity`;
           return;
         }
         if (e.key === "f" && !e.shiftKey) {
-          if (activeSession && !(assistantConsole && assistantConsole.isUp())) {
+          if (canFindInTerminal()) {
             e.preventDefault();
             e.stopPropagation();
             openSearch();
@@ -64231,6 +64240,13 @@ Click for live activity`;
           switchSession(items[next].dataset.name);
         }
       }, true);
+      function canFindInTerminal() {
+        return !!activeSession && !(assistantConsole && assistantConsole.isUp());
+      }
+      function findInTerminalFromWeb() {
+        if (canFindInTerminal()) openSearch();
+      }
+      document.addEventListener("clodex-find", findInTerminalFromWeb);
       document.addEventListener("keydown", (e) => {
         if (!window.__CLODEX_WEB__) return;
         const action = altChordAction(e);
@@ -64252,6 +64268,10 @@ Click for live activity`;
           return;
         }
         if (overlaysOpen) return;
+        if (action.type === "find") {
+          findInTerminalFromWeb();
+          return;
+        }
         if (action.type === "switch") {
           const items = Array.from(sessionList.querySelectorAll(".session-item"));
           if (items[action.index]) switchSession(items[action.index].dataset.name);

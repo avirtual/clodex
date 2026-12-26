@@ -6216,7 +6216,7 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (e.key === 'f' && !e.shiftKey) {
-    if (activeSession && !(assistantConsole && assistantConsole.isUp())) {
+    if (canFindInTerminal()) {
       e.preventDefault();
       e.stopPropagation();
       openSearch();
@@ -6237,8 +6237,18 @@ document.addEventListener('keydown', (e) => {
   }
 }, true);
 
+function canFindInTerminal() {
+  return !!activeSession && !(assistantConsole && assistantConsole.isUp());
+}
+
+function findInTerminalFromWeb() {
+  if (canFindInTerminal()) openSearch();
+}
+
+document.addEventListener('clodex-find', findInTerminalFromWeb);
+
 // Browser tabs reserve Cmd+T/W/1-9, so the web frontend mirrors them onto Alt. Classified
-// by e.code in web-shortcuts.js (Option composes characters on macOS, so e.key is unusable).
+// by e.code in web-shortcuts.js (Option composes characters on macOS).
 // Same capture-phase + preventDefault so xterm never sees them. No-op in Electron.
 document.addEventListener('keydown', (e) => {
   if (!window.__CLODEX_WEB__) return;
@@ -6263,6 +6273,11 @@ document.addEventListener('keydown', (e) => {
   if (action.type === 'help') { openHelp(); return; }
 
   if (overlaysOpen) return;
+
+  if (action.type === 'find') {
+    findInTerminalFromWeb();
+    return;
+  }
 
   if (action.type === 'switch') {
     const items = Array.from(sessionList.querySelectorAll('.session-item'));
