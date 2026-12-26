@@ -199,10 +199,17 @@ function parseSchedule(head, rest) {
       if (rest) return err(`unexpected text after "list": "${rest}"`);
       return { ok: true, kind: 'list' };
 
-    case 'cancel':
+    case 'cancel': {
       if (!rest) return err('cancel needs a schedule id');
+      const by = rest.match(/^for(?:\s+(.*))?$/i);
+      if (by) {
+        const id = (by[1] || '').trim();
+        if (!TICKET_ID_RE.test(id)) return err(`"cancel for" needs a ticket id (e.g. t42), got "${id}"`);
+        return { ok: true, kind: 'cancel', ticket: id.toLowerCase() };
+      }
       if (!ID_RE.test(rest)) return err(`invalid schedule id "${rest}"`);
       return { ok: true, kind: 'cancel', id: rest.toLowerCase() };
+    }
 
     case 'on':
       if (rest.toLowerCase() === 'compact') return { ok: true, kind: 'oncompact' };

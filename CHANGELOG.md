@@ -21,6 +21,9 @@ blocks a release.
 - Tickets: `[agent:task add <role> done:report]` files one report-only ticket on a team that otherwise merges code: its task-folder artifacts are reviewed cold, and no suite or merge runs. `done:code` does the reverse on a report team.
 - Tickets: a report-only ticket on a role with its own work tree now gets its own tree, and its `done` is refused if the tree holds a commit or a changed file, instead of the seat working in the shared checkout.
 - Docs: 12 statements about nodes and the Assistant that disagreed with the code are corrected, and the peering page says what a node's token opens (cli/README.md, docker/README.md, docker/web/README.md, peering/README.md, docs/peering.md, docs/messaging.md, docs/operator-assistant.md, docs/assistant-chat.md, docs/recipes/two-instances.md).
+- Reminders: `[agent:remind cancel for <ticket>]` cancels the reminders you bound to that ticket and names them.
+- Tickets: the note that a template's grants were dropped is said once for a lead and a set of grants, not on every dispatch.
+- Tickets: `task accept` on a report-only ticket held for a commit no longer advises merging it.
 
 ## 5.292.0 — 2026-12-26
 - Messages: when a dm to another machine gets no answer within 5 seconds, the notice now says that it may have arrived and how to repeat it safely with the same reference, instead of "NOT delivered: timeout"; for a peer older than 5.126.0 it says a repeat can deliver it twice.

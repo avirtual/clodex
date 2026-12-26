@@ -197,3 +197,10 @@ test('unknown form and empty spec bounce', () => {
   assert.strictEqual(parseRemindSpec('').ok, false);
   assert.strictEqual(parseRemindSpec('   ').ok, false);
 });
+
+test('cancel for: takes a ticket id and nothing else', () => {
+  assert.deepStrictEqual(parseRemindSpec('cancel for T42'), { ok: true, kind: 'cancel', ticket: 't42' });
+  for (const bad of ['cancel for', 'cancel for ab12', 'cancel for t1 t2']) assert.strictEqual(parseRemindSpec(bad).ok, false, bad);
+  assert.match(parseRemindSpec('for t1 list').error, /cannot be combined/);
+  assert.match(parseRemindSpec('for t1 cancel for t1').error, /cannot be combined/);
+});

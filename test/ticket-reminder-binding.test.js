@@ -1137,3 +1137,28 @@ test('a null watchMs falls back to a 60-minute watch', () => {
     assert.deepStrictEqual(loopRows(f.store, 't3').map((r) => r.spec), ['for t3 in 60m']);
   } finally { f.cleanup(); }
 });
+
+test('cancel for <ticket> drops only the caller\'s own reminders bound to it and names them', () => {
+  const f = mkFixture();
+  try {
+    f.arm('for t1 in 40m', 'one');
+    f.arm('for t1 in 50m', 'two');
+    f.arm('in 60m', 'unbound');
+    f.scheduler.add('team-hand', 'for t1 in 40m', 'theirs');
+    f.scheduler.add('lead', 'for t1 in 45m', 'from the panel', { by: 'operator' });
+    const rows = () => f.store.listForAgent('lead');
+    const mine = rows().filter((r) => r.ticket === 't1' && r.by !== 'operator').map((r) => r.id);
+    const panel = rows().find((r) => r.by === 'operator').id;
+    assert.strictEqual(mine.length, 2, 'ENTER: two bound reminders of the caller');
+    f.injected.length = 0;
+
+    f.m._handleRemindIntent(f.lead, 'cancel for t1', '');
+    assert.deepStrictEqual(f.injected, [`[agent:remind] cancelled 2 reminder(s) bound to t1: ${mine.join(', ')} — ${panel} set by the operator, cancel from the Reminders panel`]);
+    assert.deepStrictEqual(rows().map((r) => r.body).sort(), ['from the panel', 'unbound']);
+    assert.strictEqual(f.store.listForAgent('team-hand').length, 1);
+
+    f.injected.length = 0;
+    f.m._handleRemindIntent(f.lead, 'cancel for t9', '');
+    assert.deepStrictEqual(f.injected, ['[agent:remind] no reminder bound to t9']);
+  } finally { f.cleanup(); }
+});
