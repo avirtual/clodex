@@ -92,6 +92,8 @@ function mintId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 }
 
+const CLOSE_WAIT_MS = parseInt(process.env.CMON_CLOSE_WAIT_MS || '2000', 10);
+
 // Best-effort DM to an agent's socket: {from,body,type:'dm'}. `passive:true`
 // adds delivery:'passive' — the core parks it for an organic hook drain (rides
 // the agent's next turn) instead of waking the agent; an older core ignores the
@@ -100,15 +102,30 @@ function mintId() {
 // rather than orphan a daemon forever).
 function sendDm(socketPath, from, body, passive = false, cred = null) {
   return new Promise((resolve) => {
+    let written = false;
     let settled = false;
-    const done = (ok) => { if (!settled) { settled = true; resolve(ok); } };
+    let closeCap = null;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (closeCap) clearTimeout(closeCap);
+      conn.destroy();
+      resolve(written);
+    };
     const msg = { from, body, type: 'dm' };
     if (passive) msg.delivery = 'passive';
     if (cred) msg.cred = cred;
     const payload = Buffer.from(JSON.stringify(msg), 'utf-8');
-    const conn = net.createConnection(socketPath, () => conn.end(payload, () => done(true)));
-    conn.on('error', () => done(false));
-    conn.setTimeout(2000, () => { conn.destroy(); done(false); });
+    const conn = net.createConnection(socketPath, () => conn.end(payload));
+    conn.once('finish', () => {
+      written = true;
+      conn.setTimeout(0);
+      closeCap = setTimeout(done, CLOSE_WAIT_MS);
+    });
+    conn.on('error', done);
+    conn.on('close', done);
+    conn.setTimeout(2000, done);
+    conn.resume();
   });
 }
 
@@ -145,8 +162,19 @@ async function runWatcher() {
   // parks it to ride the agent's next organic turn instead of generating one.
   // Lifecycle events always wake (silence is not success). wakeAll (payload
   // wake:true) restores built-in-Monitor behavior: every event wakes.
-  const notify = async (text, { wake = false } = {}) => {
-    const ok = await sendDm(socketPath, 'monitor', `[${label}] ${text}`, !(wake || wakeAll), cred);
+  let sendTail = Promise.resolve();
+  const notify = (text, opts) => {
+    sendTail = sendTail.then(() => deliver(text, opts));
+    return sendTail;
+  };
+  const send = (text, wake) => sendDm(socketPath, 'monitor', `[${label}] ${text}`, !(wake || wakeAll), cred);
+  let finalStarted = false;
+  let abandoned = false;
+  const deliver = async (text, { wake = false, final = false } = {}) => {
+    if (abandoned) return;
+    if (final) finalStarted = true;
+    const ok = await send(text, wake);
+    if (abandoned) return;
     deadDeliveries = ok ? 0 : deadDeliveries + 1;
     // Six straight failures ≈ the agent is gone. Tear the whole monitor down.
     if (deadDeliveries >= 6) {
@@ -196,6 +224,9 @@ async function runWatcher() {
   let killTarget;
   let killing = null;
   const KILL_GRACE_MS = parseInt(process.env.CMON_KILL_GRACE_MS || '2000', 10);
+  const SHUTDOWN_WAIT_MS = parseInt(process.env.CMON_SHUTDOWN_WAIT_MS || '10000', 10);
+  const FINAL_WAIT_MS = parseInt(process.env.CMON_FINAL_WAIT_MS || '2000', 10);
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let timer = null;
   // Once-guard: a stop/timeout kills the target, whose own exit event would
   // otherwise call shutdown a second time and double-notify.
@@ -208,7 +239,11 @@ async function runWatcher() {
     shuttingDown = true;
     if (timer) clearTimeout(timer);
     flush();
-    await notify(why, { wake });
+    await Promise.race([notify(why, { wake, final: true }), pause(SHUTDOWN_WAIT_MS)]);
+    if (!finalStarted) {
+      abandoned = true;
+      await Promise.race([send(why, wake), pause(FINAL_WAIT_MS)]);
+    }
     if (killing) await killing;
     cleanupState(agent, id);
     process.exit(0);

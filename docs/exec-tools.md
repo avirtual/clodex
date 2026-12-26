@@ -172,6 +172,10 @@ one file). Registry: `~/.clodex/library/exec/clodex-monitor.json`.
   body `[<id> <description>] <text>`. A burst is coalesced (250ms idle /
   20-line cap, 4000-char slice) so a chatty target doesn't fire a delivery
   per line.
+- **Frames arrive in order**: the watcher sends one DM at a time and waits for
+  the receiver to close the connection (2s cap) before the next, so the exit
+  frame follows the output. At shutdown it waits at most 10s for the backlog;
+  after that, output still queued is dropped and the exit frame is still sent.
 - **Status events are PASSIVE by default** (`delivery:'passive'` on the socket
   envelope): the core parks them to ride the agent's next organic turn (hook
   drains) instead of generating a turn each — this is where the token win over

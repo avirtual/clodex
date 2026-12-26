@@ -40,8 +40,9 @@ function setup(deps = {}, protect = []) {
 test('seat temp folder: the sandboxed seat script exports it only when the env file is named', { skip }, () => {
   const s = setup();
   assert.match(fs.readFileSync(s.script, 'utf-8'), /if \[ -n "\$\{CLAUDE_ENV_FILE:-\}" \]; then[\s\S]*export TMPDIR=/);
+  const started = Date.now();
   const out = s.run(false);
-  assert.strictEqual(out.status, 0, out.stderr);
+  assert.strictEqual(out.status, 0, `signal=${out.signal} error=${out.error && out.error.code} ms=${Date.now() - started}\nstdout: ${String(out.stdout).slice(-400)}\nstderr: ${String(out.stderr).slice(-400)}`);
   assert.deepStrictEqual(fs.readdirSync(s.base), []);
 });
 

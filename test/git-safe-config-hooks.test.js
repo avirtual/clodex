@@ -29,15 +29,29 @@ function hasGit() {
   try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
+function objectState(repo) {
+  const objects = path.join(repo, '.git', 'objects');
+  let in17;
+  try { in17 = fs.readdirSync(path.join(objects, '17')).length; } catch (e) { in17 = e.code; }
+  return `repo exists: ${fs.existsSync(repo)}; .git/objects exists: ${fs.existsSync(objects)}; entries in .git/objects/17: ${in17}`;
+}
+
 function repoWith() {
   const base = mkTmpRoot('clx-cfghook-');
   const repo = path.join(base, 'r');
   const marks = path.join(base, 'marks');
   fs.mkdirSync(repo);
   fs.mkdirSync(marks);
-  const raw = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  const git = (a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  const raw = (...a) => {
+    try { return git(a); } catch (e) {
+      if (a[0] === 'add') e.message += `\n${objectState(repo)}`;
+      throw e;
+    }
+  };
   const write = (name, body) => fs.writeFileSync(path.join(repo, name), body);
   raw('init', '-q', '-b', 'main');
+  raw('config', 'maintenance.autoDetach', 'false');
   write('f', 'a\n');
   raw('add', 'f');
   raw('commit', '-qm', 'one');
