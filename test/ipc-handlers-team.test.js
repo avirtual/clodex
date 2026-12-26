@@ -725,7 +725,7 @@ test('team:activity reports every role\'s seats, open tickets and last landing, 
         },
       },
       reviewer: {
-        live: [{ ticket: 't2', round: 1, seat: 'shop-reviewer-2-r1' }],
+        live: [],
         last: { ticket: 't3', round: 1, verdict: 'ACCEPT', at: NOW - 500 },
       },
       counts: { open: 1, verify: 1, done24h: 2 },
@@ -887,7 +887,7 @@ test('team:activity never keys roles by "reviewer", and never by a role the mani
 test('team:activity reports a REWORK round as one ahead of the landed count, and finds that seat', () => {
   const d = mkActivityDoor({
     tickets: [{ id: 't7', state: 'done', role: 'hand', title: 'round two',
-      loopStep: 'verify', reviewRound: 1, reviewedAt: NOW - 900, verdict: 'REJECT' }],
+      loopStep: 'review', reviewRound: 1, reviewedAt: NOW - 900, verdict: 'REJECT' }],
     sessions: [
       { name: 'shop-reviewer-7-r2', agentType: 'claude' },
       { name: 'shop-reviewer-7-r1', agentType: 'claude', _dead: true },
@@ -918,7 +918,7 @@ test('team:activity reports a HELD verify as no reviewer round, and a round with
   const d = mkActivityDoor({
     tickets: [
       { id: 't1', state: 'done', role: 'hand', title: 'held', loopStep: 'verify', reviewRound: 1, verifyHold: 'suite red' },
-      { id: 't2', state: 'done', role: 'hand', title: 'cold', loopStep: 'verify', reviewRound: 3 },
+      { id: 't2', state: 'done', role: 'hand', title: 'cold', loopStep: 'verify', verifyPhase: { phase: 'reviewer', since: NOW - 1000 }, reviewRound: 3 },
     ],
     sessions: [],
   });
@@ -973,6 +973,44 @@ test('team:delete refuses a team whose done ticket is still in the verify loop',
     assert.deepStrictEqual(res.blockedBy, { seats: [], tickets: ['t1'] });
     assert.ok(d.exists(), 'the team directory is still there');
   } finally { d.cleanup(); }
+});
+
+test('team:activity shows a reviewer row and a review hand line only while the step reads in review', () => {
+  const cases = [
+    { over: { loopStep: 'verify' }, code: 'suite-wait', hand: 'verify', reviewing: false },
+    { over: { loopStep: 'verify', verifyPhase: { phase: 'suite', since: NOW - 1000, run: 1 } }, code: 'checking', hand: 'verify', reviewing: false },
+    { over: { loopStep: 'verify', suiteAfterAccept: true }, code: 'review', hand: 'verify', reviewing: false },
+    { over: { loopStep: 'verify', verifyPhase: { phase: 'reviewer', since: NOW - 1000 } }, code: 'review', hand: 'review', reviewing: true },
+    { over: { loopStep: 'review' }, code: 'review', hand: 'review', reviewing: true },
+  ];
+  for (const { over, code, hand, reviewing } of cases) {
+    const d = mkActivityDoor({
+      tickets: [{ id: 't1', state: 'done', role: 'hand', assignee: 'shop-hand-1', title: 'one', openedAt: 1, ...over }],
+      sessions: [{ name: 'shop-hand-1', agentType: 'claude' }],
+    });
+    try {
+      const a = d.activity();
+      const [{ ticketStep }] = a.roles.hand.live;
+      assert.strictEqual(ticketStep.code, code, 'ENTER: the case is at the step it names');
+      assert.deepStrictEqual(a.roles.hand.live, [{ seat: 'shop-hand-1', ticket: 't1', step: hand, ticketStep }]);
+      assert.deepStrictEqual(a.reviewer, { live: reviewing ? [{ ticket: 't1', round: 1, seat: null }] : [], last: null });
+    } finally { d.cleanup(); }
+  }
+});
+
+test('team:activity puts a seat on its open ticket over an older one still past done', () => {
+  for (const loopStep of ['review', 'verify']) {
+    const d = mkActivityDoor({
+      tickets: [
+        { id: 't1', state: 'done', role: 'hand', assignee: 'shop-hand-1', title: 'one', openedAt: 1, loopStep },
+        { id: 't2', state: 'open', role: 'hand', assignee: 'shop-hand-1', title: 'two', openedAt: 2 },
+      ],
+      sessions: [{ name: 'shop-hand-1', agentType: 'claude' }],
+    });
+    try {
+      assert.deepStrictEqual(d.activity().roles.hand.live, [{ seat: 'shop-hand-1', ticket: 't2', step: 'working', ticketStep: WORKING }]);
+    } finally { d.cleanup(); }
+  }
 });
 
 test('team:activity names a HELD verify as held, not as in review', () => {

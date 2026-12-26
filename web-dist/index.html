@@ -17386,10 +17386,11 @@ Cancelled tickets are not counted as done. The seat, its branch and its folder s
               }
             }
             if (res.recent.length) {
+              const keptPast = res.recent.some((t) => t.closedAt != null && res.now - t.closedAt >= res.counts.recentWindowMs);
               const head = el(
                 "div",
                 "tv-section-head tv-section-quiet",
-                `Recently closed (last ${humanizeAge(res.counts.recentWindowMs)})`
+                `Recently closed (last ${humanizeAge(res.counts.recentWindowMs)})${keptPast ? " and unfinished" : ""}`
               );
               if (res.counts.recentOver > 0) {
                 head.appendChild(el("span", "tv-stall-count", `+${res.counts.recentOver} more`));
@@ -53041,7 +53042,7 @@ This starts a NEW conversation \u2014 the current session's history will be clea
         if (live.length === 1) {
           const s = live[0];
           if (!s.ticket) return String(s.seat);
-          return `${onTicket(s)} (${s.step === "verify" ? "in review" : s.step === "held" ? "held" : "working"})`;
+          return `${onTicket(s)} (${s.step === "review" ? "in review" : s.step === "verify" ? "being checked" : s.step === "held" ? "held" : "working"})`;
         }
         if (live.length > 1) return `${live.length} seats: ${live.map(onTicket).join(", ")}`;
         const open = info && Array.isArray(info.open) ? info.open : [];

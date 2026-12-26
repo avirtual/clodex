@@ -1002,10 +1002,16 @@ test('roleSummaries: one live per-ticket seat names its seat AND its ticket, wit
   }]);
 });
 
+test('roleSummaries: a live seat past done reads its step in words', () => {
+  const rows = [['review', 'in review'], ['verify', 'being checked'], ['held', 'held'], ['working', 'working']];
+  for (const [step, word] of rows) {
+    const act = ACT_ROLES({ dispatch: 'worktree', live: [{ seat: 'shop-hand-783', ticket: 't783', step }], open: [], last: null });
+    assert.strictEqual(roleSummaries(WT, [], { activity: act, now: NOW })[0].note, `shop-hand-783 on t783 (${word})`);
+  }
+});
+
 test('roleSummaries: a live seat at the review step reads "in review", not "working"', () => {
-  // The two steps have different answers to "should I wait for it": a seat in
-  // verify is done and being checked, and calling that "working" invites a nudge.
-  const act = ACT_ROLES({ dispatch: 'worktree', live: [{ seat: 'shop-hand-783', ticket: 't783', step: 'verify' }], open: [], last: null });
+  const act = ACT_ROLES({ dispatch: 'worktree', live: [{ seat: 'shop-hand-783', ticket: 't783', step: 'review' }], open: [], last: null });
   const out = roleSummaries(WT, [], { activity: act, now: NOW });
   assert.strictEqual(out[0].note, 'shop-hand-783 on t783 (in review)');
   assert.deepStrictEqual(out[0].seats, { total: 1, working: 0, names: ['shop-hand-783'] },

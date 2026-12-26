@@ -1275,6 +1275,20 @@ test('recently-closed renders below the open list and is capped-marked', async (
   });
 });
 
+test('the recently-closed head says unfinished only when a row is kept past the window', async () => {
+  const now = Date.now();
+  const cases = [[HOUR, 'Recently closed (last 1d)'], [30 * HOUR, 'Recently closed (last 1d) and unfinished']];
+  for (const [age, head] of cases) {
+    await withDom({
+      projects: projectsRes([projectRow()]),
+      board: boardRes({ now, recent: [shaped('t1', { state: 'done', closedAt: now - HOUR }), shaped('t2', { state: 'done', closedAt: now - age })] }),
+    }, ({ root }) => {
+      const heads = textOf(root).filter((s) => s.startsWith('Recently closed'));
+      assert.deepStrictEqual(heads, [head]);
+    });
+  }
+});
+
 test('no recently-closed section at all when there is none', async () => {
   await withDom({
     projects: projectsRes([projectRow({ open: 1 })]),
