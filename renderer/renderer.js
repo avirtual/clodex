@@ -1722,6 +1722,7 @@ function scheduleSidebarRelayout() {
 }
 
 function paintSidebarRows() {
+  paintEmptyState();
   const rows = [...sessionList.querySelectorAll('.session-item')].filter(
     (el) => !el.dataset.peerUi && !el.classList.contains('peer-item') && !el.classList.contains('session-child'));
   for (const el of rows) {

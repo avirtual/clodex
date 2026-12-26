@@ -20,6 +20,7 @@ blocks a release.
 - Sessions: a restart asked from a status-bar menu for a sleeping seat now says the seat is asleep. Before, nothing happened and nothing was said.
 - The empty main pane no longer says "No sessions yet" beside exited or failed seats.
 - clodex-monitor: the output of a command that ends at once now arrives before its "target exited" line. Before, the two could arrive in the other order, and an agent woke to the exit without the output.
+- clodex-monitor: a command that floods its output is stopped the moment the limit is crossed, and the "too noisy" notice is sent once.
 
 ## 5.293.0 — 2026-12-26
 - Docs: 12 statements that disagreed with the code are corrected (README.md, docs/at-a-glance.md, docs/exec-tools.md, docs/sessions.md, plugins/README.md, plugins/what-plugins-can-do.md, plugins/git-branches/README.md, plugins/tickets-viewer/README.md, renderer/index.html).
