@@ -8,7 +8,7 @@
 # 'up' runs the container with reduced caps + host cgroups (see below), maps SSH
 # to host port 2222, and authorizes ~/.ssh/id_rsa.pub. After it's up:
 #   1) docker/run.sh host      # prints an ~/.ssh/config block to paste
-#   2) Mac Clodex -> Peers -> Add peer -> ssh host = clodex-docker -> connect
+#   2) Mac Clodex -> sidebar ⇄ Add peer -> ssh host = clodex-docker -> connect
 #      (Test & Set Up re-runs the deploy = a fast git fetch/reset + restart)
 #   3) authenticate the agent CLIs once: docker exec -it -u clodex clodex-peer \
 #      bash -lc 'claude'   (then OAuth); same for `codex login`.

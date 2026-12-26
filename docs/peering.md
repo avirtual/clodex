@@ -333,8 +333,8 @@ but **peer-visible** (attach/control/create work; DM and query don't).
   handler. The shipped one for game assistants is `clodex-assistant`; an
   assistant template with `sleep.maxAwake` first makes room like a wake does,
   else answers `503 {ok:false, code:503, error:'at capacity', retryAfterMs:30000}`.
-- A program that creates or drives a seat this way holds the node's token, and
-  that token opens every seat on this node. An operator client token is refused
+- A program that creates or drives a seat this way holds the node's token, when
+  one is set, and that token opens every seat on this node. An operator client token is refused
   on every route outside `/api/op/v1`.
 - `CLODEX_REMOTE_CREATE=template` on the host refuses every create that names no
   template: `403 {ok:false, code:403, error:'create: this host accepts template creates only'}`.

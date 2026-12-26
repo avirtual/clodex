@@ -196,7 +196,7 @@ needs a `systemctl --user restart <unit>` to spawn, same as today.
 
 | File | Role |
 |---|---|
-| [`clodex-deploy.sh`](clodex-deploy.sh) | Idempotent one-shot install/update: clone → build node-pty → enable the peer server → systemd unit (headless engine, no Electron or Xvfb). Re-run = update. |
+| [`clodex-deploy.sh`](clodex-deploy.sh) | Idempotent one-shot install/update: clone → build node-pty → enable the peer server → systemd unit (headless engine, no Electron or Xvfb on Linux). Re-run = update. |
 | [`clodex-seed.sh`](clodex-seed.sh) | Create/remove headless sessions + (re)start the app |
 | [`clodex.service`](clodex.service) | systemd **user** unit: run at boot, auto-restart, survive logout |
 
@@ -226,14 +226,13 @@ Neither is macOS-specific; both are stock apt packages.
 
 > **Automated path.** [`clodex-deploy.sh`](clodex-deploy.sh) installs the
 > [native headless path](#native-headless-path-node-headless-mainjs), not steps
-> 3–7 below (it has no Electron, Xvfb or sandbox step) — idempotently, so a
+> 3–7 below (on Linux it has no Electron, Xvfb or sandbox step) — idempotently, so a
 > re-run is the update path. Run it directly on the box
 > (`PORT=7900 bash clodex-deploy.sh`) or, from your Mac, let the sidebar's
 > **⇄ Add peer → Test &amp; Set Up** run it over SSH. It emits
 > `::step`/`::ok`/`::fail` markers and, if it needs root without a passwordless
 > `sudo`, prints the exact commands and stops (never prompts). You still do the
 > Claude CLI login by hand — the OAuth is interactive.
-
 
 ### 1. Toolchain (as the app user)
 Node ≥ 22.13, npm, git, and a C/C++ toolchain (make/g++/python3) for node-pty.
@@ -274,10 +273,7 @@ sudo apt-get install -y \
 ```
 (Package names are Ubuntu 24.04 "noble"; the `t64` suffix is the time_t
 transition. On other releases, `ldd node_modules/electron/dist/electron | grep
-"not found"` tells you exactly what's missing.) `clodex-deploy.sh` checks for
-these with the unsuffixed names *and* their `t64` aliases (`dpkg -s libasound2
-|| dpkg -s libasound2t64`), so an already-satisfied box isn't re-flagged as
-missing on every re-run — keep the two lists in sync.
+"not found"` tells you exactly what's missing.)
 
 ### 5. Fix Chromium's SUID sandbox (needs root, one-time)
 ```bash
