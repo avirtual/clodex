@@ -1128,3 +1128,22 @@ test('tickets: on a shared root CLODEX_TEAM picks the caller\'s rows and the las
   new SM()._taskList({ name: 'lead' }, { name: 'proj', root: proj, lead: 'lead' }, {}, (s) => { out = s; });
   assert.deepStrictEqual(listingFacts(r.err), listingFacts(out));
 });
+
+test('a stopped row in review shows the STOPPED mark and no verify mark', () => {
+  const home = mkHome();
+  const proj = path.join(home, 'proj');
+  mkTeam(home, 'proj', proj, { lead: 'lead', roles: { lead: {}, hand: {} } });
+  const now = 10_000_000;
+  const d = (id, over) => ({ id, state: 'done', role: 'hand', title: id, openedAt: now - 600000, closedAt: now - 1000 - Number(id.slice(1)), loopStep: 'review', ...over });
+  mkTicketRegistry(home, proj, [
+    d('t1', { verdict: 'REWORK', reviewedAt: now - 240000, events: [{ kind: 'verdict', at: now - 240000 }, { kind: 'escalated', by: 'ticket-loop', step: 'rework not sent', at: now - 240000 }] }),
+    d('t2', {}),
+  ]);
+  const team = { name: 'proj', root: proj, lead: 'lead' };
+  const m = new (createSessionManager({ fs, path, REGISTRY_DIR: home, knownSkillNames: () => [] }))();
+  const lines = m._taskListText(team, 'open', now).split('\n');
+  const row = (id) => lines.find((l) => l.startsWith(`${id} [done]`));
+  assert.match(row('t1'), / !! STOPPED: needs the lead \(rework not sent\)/);
+  assert.doesNotMatch(row('t1'), /in verify/);
+  assert.match(row('t2'), / in verify: review round 1 /);
+});

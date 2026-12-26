@@ -722,6 +722,7 @@ function addFailedSessionToSidebar(entry) {
     if (confirm(forgetConfirmText(`Forget session "${entry.name}"?`, entry))) {
       if (!await forgetSavedEntry(entry.name)) return;
       item.remove();
+      refreshSidebarView();
     }
   });
 
@@ -1104,7 +1105,10 @@ async function setArgsOrFailRow(name, snap, restart, args) {
 // dance as the Edit Session save path).
 async function restartOrFailRow(name, opts, failLabel = 'Restart failed') {
   const item = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
-  if (item && item.dataset.asleep) return { ok: true, restarted: false, asleep: true };
+  if ((item && item.dataset.asleep) || (archivingSessions.get(name) || {}).asleepAt) {
+    showToast(`${name} is asleep, so it was not restarted. Wake it first.`, { duration: 10000, name });
+    return { ok: true, restarted: false, asleep: true };
+  }
   const snap = rowSnapshot(name, item);
   const res = opts ? await window.api.restartSession(name, opts) : await window.api.restartSession(name);
   if (!res || !res.ok) {
@@ -1578,7 +1582,7 @@ function compareRows(a, b) {
 }
 
 function paintEmptyState() {
-  const dormant = !!sessionList.querySelector('.session-item.archived');
+  const dormant = !!sessionList.querySelector('.session-item.archived, .session-item.exited, .session-item.failed');
   const [title, hint] = emptyState.querySelectorAll('p');
   title.textContent = dormant ? 'No session is open' : 'No sessions yet';
   hint.innerHTML = dormant
