@@ -1,12 +1,12 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF } = require('../scripts/web-smoke.js');
+const { JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF, pageLine } = require('../scripts/web-smoke.js');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-smoke.js'), 'utf8');
 const sh = (cwd, args, opts = {}) => execFileSync('/bin/sh', args, { cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL', ...opts });
@@ -23,6 +23,45 @@ test('the journey has the steps written here, in this order', () => {
     "if (!failures.length) await runSteps('journey', JOURNEY_END, trip);",
   ], 'the phone page is read while the shell session lives, and both journey halves share the pid');
   for (const s of [...JOURNEY, ...JOURNEY_END]) assert.strictEqual(typeof s.run, 'function', s.name);
+});
+
+test('the delete step presses nothing while the note of the empty list still holds the row down', async () => {
+  const trip = (note) => {
+    const pressed = [];
+    return {
+      pressed,
+      press: async (sel, text = null, button = 'left') => { pressed.push([sel, text, button]); },
+      inPage: async (fn, sel) => {
+        if (fn.name !== 'textOf') return false;
+        assert.strictEqual(sel, '#session-list .session-empty-note');
+        if (note !== null) mock.timers.tick(6000);
+        return note;
+      },
+    };
+  };
+  const settled = trip(null);
+  await JOURNEY_END[0].run(settled);
+  assert.deepStrictEqual(settled.pressed, [
+    ['.session-item[data-name="web-smoke"]', null, 'right'],
+    ['.clx-menu .clx-menu-item', 'Delete Session…', 'left'],
+    ['.clx-modal .clx-modal-btns button', 'Delete', 'left'],
+  ]);
+  mock.timers.enable({ apis: ['Date'] });
+  try {
+    const early = trip('No sessions yet.');
+    await assert.rejects(JOURNEY_END[0].run(early), { message: 'the session list still reads "No sessions yet." above the row after 5000ms' });
+    assert.deepStrictEqual(early.pressed, []);
+  } finally { mock.timers.reset(); }
+  const page = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
+  assert.ok(page.includes("note.className = 'session-empty-note';"), 'the page still draws the note under this class');
+});
+
+test('a press without a target names the menus, the focus and the phone window', () => {
+  assert.strictEqual(pageLine({ menus: [], focus: true, visibility: 'visible' }, 'open'),
+    '.clx-menu: none; document.hasFocus()=true; visibilityState=visible; phone window: open');
+  assert.strictEqual(pageLine({ menus: [['Rename…', 'Delete Session…']], focus: false, visibility: 'hidden' }, 'closed'),
+    '.clx-menu: open with [["Rename…","Delete Session…"]]; document.hasFocus()=false; visibilityState=hidden; phone window: closed');
+  assert.ok(SRC.includes('cannot be pressed after ${SURFACE_BOUND_MS}ms: ${at.why}; ${pageLine(await inPage(menuState), phoneNow())}`'));
 });
 
 test('the last step fails when no shell pid reached it', async () => {
