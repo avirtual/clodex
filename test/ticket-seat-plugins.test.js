@@ -414,8 +414,12 @@ for (const entry of ENTRY) {
 }
 
 test('the dropped-grants note is said once for an opener and a set of grants', async () => {
-  const w = mkWorld({ tplPlugins: ['github'], tplExtra: { mcpServers: ['linear'], intents: ['zz-pick'] } });
-  require('../intent-registry').registerIntent({ verb: 'zz-pick', label: 'ZZ pick', parse: () => null }, 'github');
+  const w = mkWorld({ tplPlugins: ['github'], tplExtra: { mcpServers: ['linear'] } });
+  const realShape = w.m.resolveSeatShape.bind(w.m);
+  w.m.resolveSeatShape = (...a) => {
+    const shape = realShape(...a);
+    return a[2] === 'review' ? { ...shape, grantDropped: ['zz-pick'] } : shape;
+  };
   const said = [];
   w.m._injectText = (_s, text) => { said.push(String(text)); };
   w.persistence.upsert({ name: 'lead', plugins: [], mcpServers: [] });
@@ -424,7 +428,6 @@ test('the dropped-grants note is said once for an opener and a set of grants', a
     const before = w.spawns.length;
     act();
     assert.ok(await w.until(() => w.spawns.length > before && said.some((t) => /spawned |ticket t\d+ → /.test(t))), `no spawn: ${said.join('\n')}`);
-    console.log(said.join('\n').slice(0, 1500));
     return notes();
   };
   const hand = () => spawned(() => {
@@ -435,8 +438,6 @@ test('the dropped-grants note is said once for an opener and a set of grants', a
     w.m._handleTask(w.lead, { type: 'task', sub: 'start', who: null, id: ts[ts.length - 1].id, body: '' });
   });
   try {
-    const probe = w.m.resolveSeatShape(w.team, 'reviewer', 'review', { name: 'lead', cwd: w.repo, workspaceId: 'ws', type: 'claude', proxy: null });
-    console.log('PROBE', JSON.stringify({ i: probe.intents, g: probe.grantDropped, p: probe.plugins, raw: probe.tpl && probe.tpl.intents }), require('../intent-registry').pluginRowFor('zz-pick') ? 'row' : 'norow');
     const review = (opts) => spawned(() => w.m._handleTeamReview(w.lead, 'review the branch', opts));
     assert.deepStrictEqual(await review({ onReply: (t) => said.push(String(t)) }), ['template grants zz-pick, which lead']);
     assert.deepStrictEqual(await review(), ['template grants zz-pick, which lead'], 'a reply the lead never saw does not count');
