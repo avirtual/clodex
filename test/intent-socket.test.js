@@ -173,6 +173,7 @@ const TABLE = [
   ['[agent:exec clodex-run-tests] {}', 'exec clodex-run-tests', false],
   ['[agent:exec clodex-team] {}', 'exec clodex-team', false],
   ['[agent:exec status] {}', 'exec status', false],
+  ['[agent:exec stop] {"seq":1}', 'exec stop', false],
   ['[agent:memory recall] pins', 'memory recall', false],
   ['[agent:memory list]', 'memory list', false],
   ['[agent:memory remember] x', 'memory remember', false],

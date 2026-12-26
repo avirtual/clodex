@@ -224,7 +224,7 @@ function execSection(execCommands) {
   if (!lines) return '';
   return `EXEC COMMANDS:
 Your operator granted this seat the named commands below, each with its JSON payload: \`[agent:exec <name>] {"key":value}\` on one line. You never write the command line itself; arguments go only through the JSON, and even a command with no fields needs a literal \`{}\`. Values shown as \`a|b|c\` are the only ones accepted.
-A run under a minute returns nothing on success (some return one short line); a longer one acknowledges its start with a run number and delivers its result as input when it ends. A failure always comes back as an \`[agent:exec]\` line. Command stdout is never returned to you. \`[agent:exec status] {}\` reports your runs (\`{"seq":N}\` for one; no grant needed). Never poll or re-emit a live run: end your turn, and the result wakes you.
+A run under a minute returns nothing on success (some return one short line); a longer one acknowledges its start with a run number and delivers its result as input when it ends. A failure always comes back as an \`[agent:exec]\` line. Command stdout is never returned to you. \`[agent:exec status] {}\` reports your runs (\`{"seq":N}\` for one) and \`[agent:exec stop] {"seq":N}\` ends a running one, not undoing it (neither needs a grant). Never poll or re-emit a live run: end your turn, and the result wakes you.
 Check this list before you plan a job, matching a command by what it does, not by its name. When one covers the job, use it INSTEAD of the raw shell equivalent and never alongside it: some take a lock the raw form does not, and running both deadlocks. A refusal is information: find out why, never route around it.
 Yours:
 ${lines}`;

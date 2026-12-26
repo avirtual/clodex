@@ -58,6 +58,9 @@ recorded running tracked run when the app quits (`killAll`); a short untracked r
 time; at the next start `deliverLostExecRuns` SIGKILLs the group of a row whose pid is alive with that start time
 (`reapDecision` from `stream-reap.js`) before the seat is told the run was lost, and leaves alone a pid that is alive
 with another start time, so a recycled pid is never signalled.
+A stop by the seat (`[agent:exec stop]`, below) sends SIGTERM to that group, and SIGKILL after a 10 s grace
+(`EXEC_STOP_GRACE_MS`) if the leader has not exited; at the leader's exit, whatever its exit code, the group is SIGKILLed once,
+so a descendant that survived it goes too.
 
 `runsSeatCode` (boolean) declares that the def runs code the seat supplies. The app
 starts every exec child outside the seat's credential sandbox (sessions.md
@@ -596,7 +599,7 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   `[output tail: N earlier bytes dropped]`. The digest gains
   `(output <path>, <n> B)`, or `(output not written: <why>)` when the runner's
   output was unavailable or the result unknown. A fetch failure never resubmits
-  and never changes the verdict or TOTALS. The exec timeout kill and a channel disconnect each
+  and never changes the verdict or TOTALS. The exec timeout kill, a stop by the seat and a channel disconnect each
   cancel the in-flight runner job once. While the run waits for a runner they end
   the run with `cancelled by the caller before submit`: a run still
   waiting for a runner that is not connected stops retrying and makes no
@@ -628,6 +631,25 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   a run still going then has no recipient. A pty Codex or Muse seat never
   drains parked mail, so a result that lands while such a seat is down is seen only
   through `status`.
+- **`[agent:exec stop] {"seq":N}` is the second reserved name.** It ends one of
+  the asking seat's own running tracked runs (ceiling of 60 s or more),
+  whatever the command, with no grant, also after the command's grant was
+  revoked; a def named `stop` is unreachable. The payload is exactly
+  `{"seq":N}` with N a whole number from 1: there is no stop-all, no stop by
+  name, and the caller never names a pid, an owner or a signal. A run goes
+  `running` → `stopping` → `stopped`. The host signals only through the child
+  object it holds for that run (`owner.live`, dropped at the child's exit), so
+  a run from before a host restart cannot be stopped. The result line and
+  `status` say `run #N stopped by the seat` whatever the exit code or signal
+  was. If the run had a job on a runner, the line adds
+  `; runner job cancelled` when the runner confirmed the cancel, and
+  `; runner cancel not confirmed` when it did not within 10 s of the leader's
+  exit (`EXEC_STOP_CONFIRM_MS`). A stop of a run that ended, was lost, is
+  already stopping or does not exist gets a plain answer and signals nothing.
+  A stopped run is not undone: a stopped commit or deploy step may be half
+  done. A stopping run holds a restart like a running one, and the time limit
+  still applies to it. The seat keeps 20 run records; only ended ones are
+  evicted.
 
 ## The exec MCP tool
 
@@ -641,7 +663,7 @@ defaults to `{}`.
 What the call returns:
 
 - an inProcess (`ctl`) entry, an untracked run's `replyStderr` line, a refusal, a failed run
-  and the reserved `status` query: the `[agent:exec] …` line the intent would deliver;
+  and the reserved `status` and `stop`: the `[agent:exec] …` line the intent would deliver;
 - an untracked run that exits 0 with nothing to reply: `[agent:exec] <cmd>: ok (exit 0, no
   output)` — only under a live tool/socket call; the turn-text intent stays silent;
 - a tracked run (ceiling ≥ 60 s): one JSON line

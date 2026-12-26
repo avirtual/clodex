@@ -314,6 +314,7 @@ const SCANNED_MODULES = [
   'muse-skills.js',
   'stream-seat.js',
   'stream-reap.js',
+  'exec-stop.js',
   'stream-codec-claude.js',
   'stream-codec-codex.js',
   'stream-codec-muse.js',
