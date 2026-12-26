@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.297.0 — 2026-12-26
+
 - `[agent:exec stop] {"seq":N}` ends one of a seat's own running exec runs (the number is in the start acknowledgement and in `[agent:exec status]`). It needs no grant. A test run sent to a runner is cancelled there, so the slot is free again. A stopped run is not undone. An exec definition named `stop` can no longer be reached.
 - `[agent:exec status]` no longer loses a run that is still going when the seat has started 20 newer ones.
 
