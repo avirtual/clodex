@@ -74,6 +74,7 @@ function mkRenderer(extra = {}) {
     refreshSeatMcp() {},
     respawnSnapshots: new Map(),
     restartFailed: new Map(),
+    archivingSessions: new Map(),
     ...extra,
   };
   const names = Object.keys(env);

@@ -131,7 +131,7 @@ test('a checklist-popover restart rebuilds the row with its label, effort and ac
     const sessionList = { querySelector: () => row };
     const deps = {
       sessionList, CSS: global.CSS, window: global.window, rowSnapshot, rebuildLiveRow, sessions: new Map(),
-      addFailedSessionToSidebar() {}, refreshSidebarView() {}, showToast() {},
+      addFailedSessionToSidebar() {}, refreshSidebarView() {}, showToast() {}, archivingSessions: new Map(),
       switchSession: (n) => switched.push(n),
     };
     const restartOrFailRow = new Function(...Object.keys(deps), `return async ${fn('restartOrFailRow')}`)(...Object.values(deps));
