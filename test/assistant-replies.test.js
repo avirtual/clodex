@@ -463,7 +463,7 @@ test('the act gate hands a real send to its watch with the write seen, and retur
   const composed = build(watch, (seat, text) => { sent = text; return { ok: true, status: 'queued' }; });
   await composed.run({ job: { ...job, sentence: 'is "it" m\u00e9rged?' }, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: QUESTION } });
   assert.strictEqual(sent, withWords('is "it" m\u00e9rged?'));
-  assert.deepStrictEqual([seen[0][1].op, seen[0][1].payload, seen[0][1].bytes], [out.op, QUESTION, 13 + 2 + 181 + 1 + 18]);
+  assert.deepStrictEqual([seen[0][1].op, seen[0][1].payload, seen[0][1].bytes], [out.op, QUESTION, 13 + 2 + 104 + 1 + 18]);
   const opts = [];
   const bare = build(null, (seat, text, o) => { opts.push(o); return { ok: true, status: 'delivered' }; });
   assert.deepStrictEqual(await bare.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: QUESTION } }), { ok: true, status: 'delivered', reply: 'delivered to clodex-lead on team clodex (ref as-ref1); do not retry' });
