@@ -20,11 +20,11 @@ function copyByCommand(text, doc) {
     return false;
   } finally {
     doc.body.removeChild(area);
-    if (focused && focused.focus) focused.focus({ preventScroll: true });
     if (selection) {
       selection.removeAllRanges();
       for (const range of ranges) selection.addRange(range);
     }
+    if (focused && focused.focus) focused.focus({ preventScroll: true });
   }
 }
 

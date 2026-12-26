@@ -43,9 +43,9 @@ const FALLBACK_LOG = [
   'area:select',
   'exec:copy',
   'remove',
-  'focus:back',
   'ranges:cleared',
   'ranges:added:range',
+  'focus:back',
 ];
 
 test('a resolving clipboard is used and no textarea is made', async () => {

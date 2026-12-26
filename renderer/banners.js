@@ -16,6 +16,17 @@ const { agentInstallButtons } = require('./lib/tool-gate');
 const { loginOwedView } = require('./lib/login-owed');
 const { copyText } = require('./lib/copy-text');
 
+function flasher(read, write) {
+  let timer = null;
+  let rest = '';
+  return (message) => {
+    if (timer) clearTimeout(timer);
+    else rest = read();
+    write(message);
+    timer = setTimeout(() => { timer = null; write(rest); }, 1500);
+  };
+}
+
 function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
   // ---- Update banner ----
   const updateBanner = document.getElementById('update-banner');
@@ -93,15 +104,11 @@ function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
     } catch { /* diagnostics are best-effort */ }
   }
 
+  const sayDiag = flasher(() => diagText.textContent, (v) => { diagText.textContent = v; });
   // Clicking copies the full details so users can paste them into a bug report.
   diagBanner.addEventListener('click', () => {
     if (!diagDetails) return;
-    const say = (message) => {
-      const prev = diagText.textContent;
-      diagText.textContent = message;
-      setTimeout(() => { diagText.textContent = prev; }, 1500);
-    };
-    copyText(diagDetails).then(() => say('Copied diagnostics to clipboard'), () => say('Could not copy'));
+    copyText(diagDetails).then(() => sayDiag('Copied diagnostics to clipboard'), () => sayDiag('Could not copy'));
   });
 
   const authBanner = document.getElementById('auth-banner');
@@ -110,14 +117,10 @@ function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
   let authCommand = '';
 
   if (authCmd) {
+    const sayAuth = flasher(() => authCmd.dataset.tip, (v) => { authCmd.dataset.tip = v; });
     authCmd.addEventListener('click', () => {
       if (!authCommand) return;
-      const say = (message) => {
-        const prev = authCmd.dataset.tip;
-        authCmd.dataset.tip = message;
-        setTimeout(() => { authCmd.dataset.tip = prev; }, 1500);
-      };
-      copyText(authCommand).then(() => say('Copied'), () => say('Could not copy'));
+      copyText(authCommand).then(() => sayAuth('Copied'), () => sayAuth('Could not copy'));
     });
   }
 

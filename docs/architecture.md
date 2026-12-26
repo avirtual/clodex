@@ -2006,7 +2006,7 @@ and are not, which is why the judgement worth testing is pushed down here.
   items read into `{ mediaType, data }` base64 through an injected FileReader; `readImageFile`
   serves the stream-seat attach, `clipboardImages` the pty-composer paste.
 - **copy-text.js** — `copyText`: the web-safe clipboard write. Uses `navigator.clipboard` when the
-  browser gives one, else (or when it refuses) a hidden textarea and `execCommand('copy')`,
+  browser gives one, else (or when it refuses) an off-screen textarea and `execCommand('copy')`,
   restoring focus and selection; rejects when both fail.
 - **attach-files.js** — the composer paperclip: `attachPicker` (one hidden
   `<input type=file>` per composer; it hands over every pick), `splitAttachable`

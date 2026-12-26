@@ -34436,11 +34436,11 @@ ${m[2].replace(/^\r?\n/, "")}`;
           return false;
         } finally {
           doc.body.removeChild(area);
-          if (focused && focused.focus) focused.focus({ preventScroll: true });
           if (selection) {
             selection.removeAllRanges();
             for (const range of ranges) selection.addRange(range);
           }
+          if (focused && focused.focus) focused.focus({ preventScroll: true });
         }
       }
       function copyText(text, { nav = navigator, doc = document } = {}) {
@@ -41844,6 +41844,19 @@ ${m[2].replace(/^\r?\n/, "")}`;
       var { agentInstallButtons } = require_tool_gate();
       var { loginOwedView } = require_login_owed();
       var { copyText } = require_copy_text();
+      function flasher(read, write) {
+        let timer = null;
+        let rest = "";
+        return (message) => {
+          if (timer) clearTimeout(timer);
+          else rest = read();
+          write(message);
+          timer = setTimeout(() => {
+            timer = null;
+            write(rest);
+          }, 1500);
+        };
+      }
       function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
         const updateBanner = document.getElementById("update-banner");
         const updateText = document.getElementById("update-text");
@@ -41907,32 +41920,24 @@ helper=${d.helperPath}`;
           } catch {
           }
         }
+        const sayDiag = flasher(() => diagText.textContent, (v) => {
+          diagText.textContent = v;
+        });
         diagBanner.addEventListener("click", () => {
           if (!diagDetails) return;
-          const say = (message) => {
-            const prev = diagText.textContent;
-            diagText.textContent = message;
-            setTimeout(() => {
-              diagText.textContent = prev;
-            }, 1500);
-          };
-          copyText(diagDetails).then(() => say("Copied diagnostics to clipboard"), () => say("Could not copy"));
+          copyText(diagDetails).then(() => sayDiag("Copied diagnostics to clipboard"), () => sayDiag("Could not copy"));
         });
         const authBanner = document.getElementById("auth-banner");
         const authText = document.getElementById("auth-text");
         const authCmd = document.getElementById("auth-cmd");
         let authCommand = "";
         if (authCmd) {
+          const sayAuth = flasher(() => authCmd.dataset.tip, (v) => {
+            authCmd.dataset.tip = v;
+          });
           authCmd.addEventListener("click", () => {
             if (!authCommand) return;
-            const say = (message) => {
-              const prev = authCmd.dataset.tip;
-              authCmd.dataset.tip = message;
-              setTimeout(() => {
-                authCmd.dataset.tip = prev;
-              }, 1500);
-            };
-            copyText(authCommand).then(() => say("Copied"), () => say("Could not copy"));
+            copyText(authCommand).then(() => sayAuth("Copied"), () => sayAuth("Could not copy"));
           });
         }
         function refreshAuthBanner(proxyEntries, accounts) {
