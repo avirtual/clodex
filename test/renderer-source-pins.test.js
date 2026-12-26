@@ -305,6 +305,47 @@ test('the 1 s tick re-classifies subagent rows', () => {
   assert.match(tick, /applySubagents\(/);
 });
 
+test('a new subagent row takes its parent row display', () => {
+  const { fakeDocument } = require('./lib/fake-dom');
+  const { classifySubagent } = require('../renderer/lib/subagent-policy');
+  const cut = (head) => {
+    const at = SRC.indexOf(head);
+    assert.ok(at > 0, `ENTER: ${head} is still found`);
+    return SRC.slice(at, SRC.indexOf('\n}\n', at) + 2);
+  };
+  const fnBody = cut('function subagentRows(name) {') + cut('function applySubagents(name) {');
+  for (const { parent, child } of [{ parent: 'none', child: 'none' }, { parent: '', child: '' }]) {
+    const fake = fakeDocument();
+    const root = fake.createElement('div');
+    const item = fake.createElement('div');
+    item.dataset.name = 's';
+    item.style.display = parent;
+    item.after = (row) => root.insertBefore(row, item.nextSibling);
+    root.appendChild(item);
+    const document = {
+      createElement: (tag) => {
+        const el = fake.createElement(tag);
+        Object.defineProperty(el, 'innerHTML', { set() {} });
+        el.querySelector = () => ({});
+        return el;
+      },
+    };
+    const env = {
+      sessionList: {
+        querySelector: () => item,
+        querySelectorAll: () => root.childNodes.filter((n) => n.className === 'session-child'),
+      },
+      proxyState: new Map([['s', { payload: { linked: true, subagents: [{ key: 'k', lastActiveS: 0 }] }, at: Date.now() }]]),
+      classifySubagent, document, CSS: { escape: (s) => s }, PROXY_POLL_MS: 5000,
+      openActivityFeed() {}, fmtUsd: (n) => String(n),
+    };
+    const names = Object.keys(env);
+    new Function(...names, `${fnBody}\nreturn applySubagents;`)(...names.map((n) => env[n]))('s');
+    assert.deepStrictEqual(root.childNodes.map((n) => n.className), ['', 'session-child'], 'ENTER: the child row was added');
+    assert.strictEqual(root.childNodes[1].style.display, child, `parent display '${parent}'`);
+  }
+});
+
 test('both transcript panes are repainted without a new record, so a row gains its date on a later day', () => {
   const pane = SRC.match(/function createStreamSeatPane\(name, wrapperEl, seat\) \{[\s\S]*?\n\}\n/);
   assert.ok(pane, 'ENTER: createStreamSeatPane is still found by this anchor');

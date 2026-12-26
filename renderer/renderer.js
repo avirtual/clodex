@@ -5527,6 +5527,7 @@ function applySubagents(name) {
       });
     }
     row.dataset.state = state;
+    row.style.display = item.style.display;
     const costTxt = (typeof s.estUsd === 'number') ? `~${fmtUsd(s.estUsd)}` : '';
     row.title = `${s.label || s.key}${s.model ? ' · ' + s.model : ''}`
       + `${s.requests ? ' · ' + s.requests + ' turn' + (s.requests === 1 ? '' : 's') : ''}`

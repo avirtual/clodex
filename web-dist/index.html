@@ -63556,6 +63556,7 @@ ${detail}` });
             });
           }
           row.dataset.state = state;
+          row.style.display = item.style.display;
           const costTxt = typeof s.estUsd === "number" ? `~${fmtUsd(s.estUsd)}` : "";
           row.title = `${s.label || s.key}${s.model ? " \xB7 " + s.model : ""}${s.requests ? " \xB7 " + s.requests + " turn" + (s.requests === 1 ? "" : "s") : ""}${costTxt ? " \xB7 " + costTxt : ""}
 Click for live activity`;

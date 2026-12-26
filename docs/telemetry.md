@@ -431,8 +431,9 @@ are a proxy-side concept; the nearest in-repo trace is the supervisor's
 The bundled wirescope removes the CLI's "no visible output" line from every
 request an agent's main conversation sends, as a live request or in its history.
 Only a text block of a user message that is exactly the line goes; quoted
-copies, tool results and assistant text stay. Subagents, side calls and token
-counts are not changed. A changed form of the line passes unchanged and is
+copies, tool results and assistant text stay. A line that is the only content
+of its message is forwarded unchanged and counted `refused`. Subagents, side
+calls and token counts are not changed. A changed form of the line passes unchanged and is
 counted.
 
 ## 8. Main-process stall line (loop-stall.js)
