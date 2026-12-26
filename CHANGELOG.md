@@ -20,6 +20,7 @@ blocks a release.
 - `[agent:who]` names the team of a local seat that is on another team than the asker's: `crypto-lead (idle 12m, team crypto-app)`.
 - `scratch` can no longer be taken as a seat name: it is the sender name of a probe's summary.
 - A seat created with an account in the New Session dialog shows the account on its row at once. Before, the row and its hover card had no account for up to 30 seconds.
+- A restart that is waiting no longer kills a command an agent started during the wait: each run now holds it for up to 10 minutes of its own. Before, the 10 minutes were counted from the restart request, so a run started later was killed as soon as the host went quiet.
 
 ## 5.295.0 — 2026-12-26
 

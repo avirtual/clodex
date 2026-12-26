@@ -3329,7 +3329,14 @@ function createSessionManager(deps) {
     }
 
     inFlightExecRuns() {
-      return this._runningExecRuns().map(({ name, run }) => `${name} run #${run.seq} (${run.cmd})`);
+      return this.inFlightExecHolds().map((h) => h.text);
+    }
+
+    inFlightExecHolds() {
+      return this._runningExecRuns().map(({ name, run }) => ({
+        text: `${name} run #${run.seq} (${run.cmd})`,
+        startedAt: run.startedAt,
+      }));
     }
 
     _execLedgerPath() {

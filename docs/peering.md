@@ -698,8 +698,8 @@ still cuts the job.
 The waiter records what held each tick (`currentBlockers` in restart-waiter.js:
 busy seats with their team, test jobs, exec runs, merges, operator typing), each
 with how long it has held continuously. An exec run stops holding 10 minutes
-after the wait was armed; a ticket merge and its post-merge suite hold for as
-long as they are in flight, however late they began. A drop names them, capped
+after the later of the wait's arming and the run's own start; a ticket merge
+and its post-merge suite hold for as long as they are in flight, however late they began. A drop names them, capped
 at 10 then "+N more", in the desktop notification or headless log (`giveUpBody`)
 and in the requester's `[agent:reboot] reboot DROPPED — sessions stayed busy for
 30m: …` line (45m when the wait held the host). At 10 minutes the requester gets one passive progress line. Arm, a
