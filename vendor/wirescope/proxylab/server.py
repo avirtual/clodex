@@ -1462,6 +1462,7 @@ async def handler(request: Request) -> Response:
     except Exception as e:
         nudge_seen = nudge_streamed = False
         record["nudge_seen_error"] = repr(e)
+    nudge_strip = None
     try:
         # VERSION-DRIFT CANARY (read-only): fingerprint the ORIGINAL CLI request
         # shape BEFORE any of our transforms, so we detect CLI/wire changes (incl.
@@ -1491,12 +1492,26 @@ async def handler(request: Request) -> Response:
         # still run (they only read obj). One guard instead of N per-feature 0s.
         if obj and not transforms_mod.PASSTHROUGH:
             changed = False
+            try:
+                nudge_strip = transforms_mod._strip_answered_nudges(
+                    obj, upstream_path, routed=m is not None,
+                    main_line=lambda: (
+                        meta_mod._transient_kind(obj, request_class=request_class) is None
+                        and not agent_id and not writer_mod._billing_is_subagent(obj)
+                        and not writer_mod._is_subagent_role(writer_mod._classify_role(obj))))
+                if nudge_strip:
+                    record["strip_answered_nudge"] = nudge_strip["counts"]
+                    if nudge_strip["counts"].get("removed"):
+                        changed = True
+            except Exception as e:
+                nudge_strip = None
+                record["strip_answered_nudge_error"] = repr(e)
+                print(f"[nudge-strip] #{n} {agent} failed: {e!r}; "
+                      f"history forwarded unchanged", flush=True)
             # SIDE-CALL MODEL DOWNSHIFT: rewrite the model of one-shot
             # WebFetch-summarize / WebSearch utility calls (the CLI ships them
             # on the session's MAIN model — a fetched page as uncached input at
             # fable rates). Cache-safe: these bodies carry no cache_control.
-            # First in the chain so the rewrite is visible to capture/billing
-            # and to the beta-header strip at forward time below.
             scd = transforms_mod._sidecall_downshift(obj)
             if scd:
                 record["sidecall_downshift"] = scd
@@ -2058,6 +2073,15 @@ async def handler(request: Request) -> Response:
                   f"no-visible-output nudge upstream (reason={reason})", flush=True)
         except Exception as e:
             print(f"[nudge-forward] #{n} {agent}/{role} count failed: {e!r}; "
+                  f"forward unaffected", flush=True)
+
+    if nudge_strip and nudge_strip["new"] and not keepwarm and "transform_error" not in record:
+        try:
+            transforms_mod._nudge_count_history(agent, nudge_strip["new"])
+            print(f"[nudge-strip] #{n} {agent}/{role} new answered no-visible-output line "
+                  f"in the history: {nudge_strip['new']}", flush=True)
+        except Exception as e:
+            print(f"[nudge-strip] #{n} {agent}/{role} count failed: {e!r}; "
                   f"forward unaffected", flush=True)
 
     # ---- forward upstream; tee the response stream to a .sse file ----

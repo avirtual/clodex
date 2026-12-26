@@ -431,8 +431,8 @@ are a proxy-side concept; the nearest in-repo trace is the supervisor's
 The supervisor also sets `WIRESCOPE_MACHINE_INPUT_RE`, which tells the proxy
 which input texts Clodex itself wrote; the default is
 `\[agent:(?!from (?:user|operator-assistant)\b)`. An exported value replaces it,
-an empty one switches it off, and a proxy version that does not read the
-variable is unaffected.
+an empty one switches it off. The bundled wirescope v0.6.91 reads it; a proxy
+version that does not read the variable is unaffected.
 
 ## 8. Main-process stall line (loop-stall.js)
 
