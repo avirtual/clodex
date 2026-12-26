@@ -413,6 +413,36 @@ for (const entry of ENTRY) {
   });
 }
 
+test('the dropped-grants note is said once for an opener and a set of grants', async () => {
+  const w = mkWorld({ tplPlugins: ['github'], tplExtra: { mcpServers: ['linear'] } });
+  const said = [];
+  w.m._injectText = (_s, text) => { said.push(String(text)); };
+  w.persistence.upsert({ name: 'lead', plugins: [], mcpServers: [] });
+  const notes = () => said.splice(0).join('\n').match(/template grants [^,]+(, [^,]+)?, which lead/g);
+  const spawned = async (act) => {
+    const before = w.spawns.length;
+    act();
+    assert.ok(await w.until(() => w.spawns.length > before && said.some((t) => /spawned |ticket t\d+ → /.test(t))), `no spawn: ${said.join('\n')}`);
+    return notes();
+  };
+  const hand = () => spawned(() => {
+    w.m._handleTask(w.lead, { type: 'task', sub: 'add', who: 'hand', id: null, body: 'shaped work' });
+    const ts = w.tstore.load(w.repo);
+    for (const t of ts) t.taskDir = t.taskDir || path.join(clodexPaths.projectDirFor(w.home, w.repo), 'tasks', `${t.id}-fixture`, 'SPEC.md');
+    w.tstore.save(w.repo, ts);
+    w.m._handleTask(w.lead, { type: 'task', sub: 'start', who: null, id: ts[ts.length - 1].id, body: '' });
+  });
+  try {
+    assert.deepStrictEqual(await spawned(() => w.m._handleTeamReview(w.lead, 'review the branch', { onReply: (t) => said.push(String(t)) })),
+      ['template grants github, linear, which lead']);
+    assert.deepStrictEqual(await hand(), ['template grants github, linear, which lead'], 'a reply the lead never saw does not count');
+    assert.strictEqual(await hand(), null);
+    assert.strictEqual(await spawned(() => w.m._handleTeamReview(w.lead, 'review again')), null);
+    w.persistence.upsert({ name: 'lead', mcpServers: ['linear'] });
+    assert.deepStrictEqual(await hand(), ['template grants github, which lead']);
+  } finally { w.stop(); }
+});
+
 test('t738: every ticket-loop create() call site threads the template plugin list', () => {
   // A source pin because the spawn-intent call site (`[agent:spawn
   // template:X]`) has no ticket to dispatch and so is unreachable from the two

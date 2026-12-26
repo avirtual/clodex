@@ -1571,6 +1571,15 @@ function createTicketMethods(deps, shared) {
       return dropped;
     },
 
+    _grantDropNote(label, who, grants, { remember = true } = {}) {
+      if (!grants || !grants.length) return '';
+      if (!(this._grantDropSaid instanceof Set)) this._grantDropSaid = new Set();
+      const key = JSON.stringify([who, [...grants].sort()]);
+      if (this._grantDropSaid.has(key)) return '';
+      if (remember) this._grantDropSaid.add(key);
+      return ` — ${label} ${grants.join(', ')}, which ${who} neither holds nor may grant, dropped`;
+    },
+
     // `opts.ticketId` is the caller's explicit claim that routes the verdict to the ticket; never derive it from scope text,
     // or an ad-hoc review that mentions a ticket id diverts its verdict there and the asker is told nothing.
     _handleTeamReview(session, body, opts = {}) {
@@ -1653,8 +1662,7 @@ function createTicketMethods(deps, shared) {
         + (shape.envBadType.length
           ? ` — reviewer template env keys [${shape.envBadType.join(', ')}] are allowed but their values are not strings — dropped (quote the value in the template)`
           : '')
-        + ((shape.envClamped || []).length ? ` — reviewer template env ${shape.envClamped.join(', ')} is neither the opener's own value nor a registered account dir, dropped` : '')
-        + ((shape.grantDropped || []).length ? ` — reviewer template grants ${shape.grantDropped.join(', ')}, which ${session.name} neither holds nor may grant, dropped` : '');
+        + ((shape.envClamped || []).length ? ` — reviewer template env ${shape.envClamped.join(', ')} is neither the opener's own value nor a registered account dir, dropped` : '');
       const capNote = shape.capNote
         ? ` — ${shape.capNote}${shape.toolsIgnored ? ' (template tools ignored)' : ''}`
         : '';
@@ -1781,7 +1789,8 @@ function createTicketMethods(deps, shared) {
             type: 'team-review', from: session.name, to: name, body: `review → ${name} @ ${cwd}`,
           });
           log.info('intent', `team-review by ${session.name} → ${name} (${type}) @ ${cwd}`);
-          reply(`spawned ${name} — it'll report back with [agent:review-done]; watchdog it by name${capNote}${capWarn}${envWarn}${argsWarn}${cwdWarn}${promptWarn}${spawnPromptWarn}${promptEscapeWarn}${tplWarn}`);
+          const grantWarn = this._grantDropNote('reviewer template grants', session.name, shape.grantDropped, { remember: !onReply });
+          reply(`spawned ${name} — it'll report back with [agent:review-done]; watchdog it by name${capNote}${capWarn}${envWarn}${grantWarn}${argsWarn}${cwdWarn}${promptWarn}${spawnPromptWarn}${promptEscapeWarn}${tplWarn}`);
         } catch (err) {
           if (!this.sessions.has(name)) getPersistence().remove(name);
           log.error('intent', `team-review by ${session.name} → ${name} failed: ${err.message}`);
@@ -5523,7 +5532,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           default:
-            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | regen-paths | done | merge-lane | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
+            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | roster | bind | unbind | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | regen-paths | done | merge-lane | merge-batch | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
         }
       } catch (err) {
         reply(`error: ${err.message}`);
@@ -7932,7 +7941,7 @@ function createTicketMethods(deps, shared) {
 
     _treeRuleText(ticket) {
       return ticket.done === 'report'
-        ? 'This ticket closes on its task-folder files and your report: commit nothing and leave no changed or untracked file in this tree, or its `done` is refused; never push, do not merge.'
+        ? 'This ticket closes on its task-folder files and your report: commit nothing and leave no changed or untracked file in this tree, or its `done` is refused (ignored files pass that check and are deleted with the tree at ACCEPT, so findings belong in the task folder); never push, do not merge.'
         : `Commit to ${ticket.worktree.branch} as you go, never push, do not merge.`;
     },
 
@@ -9438,7 +9447,7 @@ function createTicketMethods(deps, shared) {
               ? ` — template env keys [${shape.envBadType.join(', ')}] are allowed but their values are not strings — dropped (quote the value in the template)`
               : '')
             + ((shape.envClamped || []).length ? ` — template env ${shape.envClamped.join(', ')} is neither the opener's own value nor a registered account dir, dropped` : '')
-            + ((shape.grantDropped || []).length ? ` — template grants ${shape.grantDropped.join(', ')}, which ${opener.name} neither holds nor may grant, dropped` : '');
+            + this._grantDropNote('template grants', opener.name, shape.grantDropped);
           const promptWarn = (spawned && spawned.missingPrompt) ? ` — WARNING: ${spawned.missingPrompt}` : '';
           const cwdWarn = shape.cwdFallback ? ` — NOTE: ${shape.cwdFallback}` : '';
           const seatSuffix = this._ticketDeliverySuffix(d, seat.name, team, ticket);
@@ -14069,7 +14078,9 @@ function createTicketMethods(deps, shared) {
         // Not terminal, same reasoning: cancelling a bound reminder in the message reporting that the branch did not land is the worst moment for it.
         return finish(`ticket ${ticket.id} accepted, but branch ${branch} is NOT merged into ${m.base} — `
           + `${seatClause('archived (resumable)')}worktree and branch were KEPT. `
-          + `Merge it, then [agent:task accept ${ticket.id}] again to clean up.`);
+          + (reportTree
+            ? `This ticket merges nothing: move the commit to a code ticket or drop it, then [agent:task accept ${ticket.id}] again to clean up.`
+            : `Merge it, then [agent:task accept ${ticket.id}] again to clean up.`));
       }
 
       // Counted before the teardown, and gating it only in the veto below: `isMerged` alone calls a branch still at its base merged,

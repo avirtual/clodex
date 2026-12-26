@@ -132,6 +132,7 @@ test('done:report on a code team: own tree and branch, cold artifact review, the
   assert.strictEqual(f.hand().cwd, tree, 'the seat sits in it');
   const spec = f.to(t.assignee, /WORK IN: /)[0].body;
   assert.match(spec, /commit nothing and leave no changed or untracked file in this tree, or its `done` is refused/);
+  assert.match(spec, /ignored files pass that check and are deleted with the tree at ACCEPT, so findings belong in the task folder/);
   assert.ok(!spec.includes(`Commit to ${branch}`), spec);
   assert.ok(!spec.includes('SHARED checkout'), spec);
   const master = f.masterHead();
@@ -326,6 +327,21 @@ test('_closeOutMergedTicket: a report tree forked from a branch the trunk does n
   assert.strictEqual(f.one('t1').closedOut, true);
   assert.ok(!fs.existsSync(tree));
   assert.strictEqual(git(f.root, ['branch', '--list', branch]), '');
+});
+
+test('_closeOutMergedTicket: a report tree held for a commit is not advised to be merged', async () => {
+  const f = await started();
+  const { path: tree, branch } = f.one('t1').worktree;
+  f.doneBy();
+  await until(() => f.reviews.length, 'the review');
+  git(tree, ['commit', '-q', '--allow-empty', '-m', 'unreviewed']);
+  f.verdict(ACCEPT);
+  await until(() => f.to('lead', /NOT merged/).length, 'the notice');
+  const body = f.to('lead', /NOT merged/)[0].body;
+  assert.match(body, /worktree and branch were KEPT\. This ticket merges nothing: move the commit to a code ticket or drop it, then \[agent:task accept t1\] again/);
+  assert.doesNotMatch(body, /Merge it/);
+  assert.ok(fs.existsSync(tree));
+  assert.notStrictEqual(git(f.root, ['branch', '--list', branch]), '');
 });
 
 test('_closeOutMergedTicket: a tree uncommittedIn calls changed at the moment of removal is kept', async () => {

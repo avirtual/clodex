@@ -510,3 +510,12 @@ test('at start a missing roster is created and a good one is unchanged byte for 
   assert.deepStrictEqual(h.readRoster('a'), [{ seat: 'a-lead', role: 'lead', gen: null, since: h.now(), by: 'migration' }]);
   assert.deepStrictEqual(fs.readFileSync(rosterFile(h, 'b')), good);
 });
+
+test('the unknown team verb error names every sub-verb the intent registry parses', (t) => {
+  const { h, m, injected, seat } = mkSeats(t);
+  const table = fs.readFileSync(path.join(__dirname, '..', 'intent-registry.js'), 'utf8').match(/agent:team\\s\+\(([a-z|-]+)\)/)[1].split('|');
+  assert.ok(table.length > 25 && table.includes('roster'), `ENTER: the table was read (${table.length})`);
+  m._handleTeam(seat('a-lead', h.rootA), { type: 'team', sub: 'no-such-verb' });
+  const listed = injected[0].split(' — use ')[1].split(' | ');
+  assert.deepStrictEqual(table.filter((v) => !listed.includes(v)), []);
+});

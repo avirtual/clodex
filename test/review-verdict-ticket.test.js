@@ -527,6 +527,20 @@ test('extractMustFix: CHECKED and VERDICT both close the section', () => {
   assert.strictEqual(extractMustFix('MUST-FIX\n- the item\nVERDICT: REWORK'), '- the item');
 });
 
+test('a `Must-fix:` bullet under CHECKED stops an ACCEPT whose MUST-FIX is (none)', () => {
+  const scanned = scanVerdict('VERDICT: ACCEPT\nMUST-FIX: (none)\nCHECKED\n- Must-fix: none of the earlier ones is still open');
+  assert.strictEqual(scanned.verdict, null);
+  assert.strictEqual(scanned.stopped && scanned.stopped.why, 'a MUST-FIX section under the ACCEPT holds an item');
+});
+
+test('the same verdict without that bullet is ACCEPT with no must-fixes', () => {
+  const verdict = 'VERDICT: ACCEPT\nMUST-FIX: (none)\nCHECKED\n- the earlier ones are closed';
+  assert.deepStrictEqual(
+    [scanVerdict(verdict).verdict, scanVerdict(verdict).stopped || null, countMustFix(extractMustFix(verdict))],
+    ['ACCEPT', null, 0],
+  );
+});
+
 // The header test above covers the section word MID-LINE ("this NITS-looking one
 // is blocking"), which the substring scan it replaced already handled. The case
 // that actually breaks is the word as the item's FIRST TOKEN: bullet decoration
