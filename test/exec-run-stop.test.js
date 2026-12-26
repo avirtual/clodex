@@ -696,6 +696,8 @@ const POOL_STOPS = [
   ['during the first POST, which then gets no answer', 'p1 POST /api/suite/jobs', NO_ANSWER, ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs'], true, UNCONFIRMED],
   ['during the info call of the second runner, after a POST with no answer', 'p2 GET /api/suite/info', INFO,
     ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs', 'p2 GET /api/suite/info'], true, UNCONFIRMED],
+  ['during the first POST, which the runner then refuses', 'p1 POST /api/suite/jobs', { status: 409, body: { ok: false, error: 'bad files' } }, ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs'], false, STOPPED],
+  ['during the first POST, which a runner restart then settles', 'p1 POST /api/suite/jobs', { status: 404, body: { ok: false, reason: 'runner-restart' } }, ['p1 GET /api/suite/info', 'p1 POST /api/suite/jobs'], true, UNCONFIRMED],
   ['during the first info call, before any POST', 'p1 GET /api/suite/info', INFO, ['p1 GET /api/suite/info'], false, STOPPED],
   ['during the first info call, which then gets no answer', 'p1 GET /api/suite/info', NO_ANSWER, ['p1 GET /api/suite/info'], false, STOPPED],
 ];
