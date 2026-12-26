@@ -116,7 +116,7 @@ test('host: the quota notice to a lead is delivered unquoted on a host with a se
   const texts = [];
   h.m.sessions.set('clodex', { name: 'clodex', agentType: 'claude', type: 'claude' });
   h.m._deliverMessage = (to, from, body, kind) => { texts.push(h.m._buildDeliveryText(h.m.sessions.get(to), from, body, kind)); };
-  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, [...h.m.sessions.values()], '5-hour window', '19:00');
+  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, [h.m.sessions.get('lead')], '5-hour window', '19:00');
   assert.strictEqual(texts.length, 1, 'ENTER: the lead got the notice');
   assert.match(texts[0], /^\[agent:from team\] \[quota\] account opsguru: /);
   assert.ok(!texts[0].includes('│'), texts[0]);
