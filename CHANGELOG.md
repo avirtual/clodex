@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.296.0 — 2026-12-26
+
 - Ticket loop: the early delivery on a repeated merge-conflict hold now runs only when that ticket's own report is still waiting, and its traffic row no longer calls itself a ride cap.
 - Sidebar: a peer seat's row, the peer bar and the shared-file and cache toasts now show the address agents use (`worker@lab`). A peer's header shows that address beside the node's own name when the two differ. Before, the window showed only the node's own name, while agents wrote the label typed when the peer was added.
 - The session hover card shows the seat's team, and the account of a live seat that is not on the default one. An archived, sleeping or exited row shows no account.
