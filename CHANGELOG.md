@@ -15,6 +15,7 @@ blocks a release.
 - The `clodex-team` tickets listing marks what `[agent:task list]` marks: a ticket that is stopped and needs its lead, a ticket in verify, a test-box hold with its reason and next retry, and report, staging, promotion and unreviewed tickets.
 - User guide: the how-to page now says how to choose a Codex seat's model, send a message and read what seats said to each other, see a seat's cost and context, rename a seat, file a ticket, see what a merge is waiting for, add a second account, message a seat on another machine, limit what a peer sees, open a hand-started node's web page, open the phone page, pause a sandbox, install a plugin and find its settings, find the Requests inbox, and update the desktop app.
 - Three texts corrected. Preferences no longer says a page without a token is open to anyone: unless the app was started insecure, it answers at most on the machine itself. A sandbox's Pause entry says that it only disconnects. The share tick's tooltip says that unticking hides your agents and does not stop a message sent by name.
+- The bundled proxy is now told which input Clodex itself wrote (`WIRESCOPE_MACHINE_INPUT_RE`, set by default, replaceable from the environment Clodex is started with). A coming wirescope version uses it to remove the CLI's already-answered "no visible output" line from a seat's history after a machine-input turn. With the bundled v0.6.90 nothing changes.
 
 ## 5.297.0 — 2026-12-26
 

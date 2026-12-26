@@ -661,7 +661,7 @@ test('localReach is SYNCHRONOUS and probes nothing — the hello answers on the 
 //
 // Driven for real rather than read from the source: `python` is a stub that dumps
 // its environment, so this asserts what a child process actually receives.
-function envFromSpawn(patch) {
+function envFromSpawn(patch, key = 'STRIP_MCP_SERVERS') {
   const dir = mkTmpRoot('ws-spawnenv-');
   const out = path.join(dir, 'env.txt');
   const stub = path.join(dir, 'fake-python');
@@ -672,9 +672,9 @@ function envFromSpawn(patch) {
   fs.writeFileSync(stub, `#!/bin/sh\nexport -p > ${JSON.stringify(out + '.tmp')}\nmv -f ${JSON.stringify(out + '.tmp')} ${JSON.stringify(out)}\n`);
   fs.chmodSync(stub, 0o755);
 
-  const saved = process.env.STRIP_MCP_SERVERS;
-  if (patch === undefined) delete process.env.STRIP_MCP_SERVERS;
-  else process.env.STRIP_MCP_SERVERS = patch;
+  const saved = process.env[key];
+  if (patch === undefined) delete process.env[key];
+  else process.env[key] = patch;
   try {
     const { sup } = makeSup(ROUTED);
     sup._spawn(stub, dir, 47999);
@@ -685,8 +685,8 @@ function envFromSpawn(patch) {
     }
     sup.child = null;
   } finally {
-    if (saved === undefined) delete process.env.STRIP_MCP_SERVERS;
-    else process.env.STRIP_MCP_SERVERS = saved;
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
   }
 
   // `export -p` quotes values, so an empty export and an absent one are
@@ -696,8 +696,9 @@ function envFromSpawn(patch) {
     const m = /^(?:export|declare -x)\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
     if (!m) continue;
     let v = m[2];
-    if (/^".*"$/.test(v) || /^'.*'$/.test(v)) v = v.slice(1, -1);
-    env.set(m[1], v.replace(/\\(.)/g, '$1'));
+    if (/^'.*'$/.test(v)) v = v.slice(1, -1);
+    else v = v.replace(/^"(.*)"$/, '$1').replace(/\\(.)/g, '$1');
+    env.set(m[1], v);
   }
   return env;
 }
@@ -724,6 +725,13 @@ test('spawn env: STRIP_MCP_SERVERS defaults to claude_design, and an exported em
   const dflt = envFromSpawn(undefined);
   assert.strictEqual(dflt.get('STRIP_TOOLS_GLOBAL'), 'EndConversation');
   assert.strictEqual(dflt.get('WS_OMIT_DEFAULT'), 'useremail');
+
+  const key = 'WIRESCOPE_MACHINE_INPUT_RE';
+  assert.strictEqual(envFromSpawn(undefined, key).get(key), '\\[agent:(?!from (?:user|operator-assistant)\\b)');
+  const none = envFromSpawn('', key);
+  assert.ok(none.has(key), 'an exported empty value is still passed');
+  assert.strictEqual(none.get(key), '');
+  assert.strictEqual(envFromSpawn('\\[other\\b', key).get(key), '\\[other\\b');
 });
 
 // ── the survivor an upgrade inherits ────────────────────────────────────────

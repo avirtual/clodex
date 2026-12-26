@@ -81,6 +81,7 @@ test('spawn env: the whole built env — token, absent Codex auth file, nothing 
     WS_OMIT_DEFAULT: process.env.WS_OMIT_DEFAULT ?? 'useremail',
     STRIP_TOOLS_GLOBAL: process.env.STRIP_TOOLS_GLOBAL ?? 'EndConversation',
     STRIP_MCP_SERVERS: process.env.STRIP_MCP_SERVERS ?? 'claude_design',
+    WIRESCOPE_MACHINE_INPUT_RE: process.env.WIRESCOPE_MACHINE_INPUT_RE ?? '\\[agent:(?!from (?:user|operator-assistant)\\b)',
     ENDPOINT_TOKEN: sup._endpointToken,
     CODEX_AUTH_FILE: '/dev/null/codex-auth.json',
   });
