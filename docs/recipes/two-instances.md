@@ -27,6 +27,8 @@ edit, no build flag.
 | `CLODEX_REMOTE_INSECURE` | `1` serves a non-loopback peer-wire bind with no token, and lifts the loopback-only Host rule, but the Host must be loopback or an IP literal, so DNS rebinding is refused and a LAN hostname needs a token; a browser Origin that differs from the Host is refused with or without a token | unset — fail closed |
 | `CLODEX_REMOTE_PORT` | the port the peer wire listens on; wins over the persisted `remotePort` setting and is never written back to it | unset — the persisted setting, else `7900` |
 | `CLODEX_WIRESCOPE_PORT` | the port wirescope listens on; wins over the persisted `wirescopePort` setting and is never written back. A persisted `proxyUrl` pointed at loopback follows it, so routing stays consistent | unset — the persisted setting, else `7800` |
+| `CLODEX_REMOTE_BASE_PATH` | the path prefix the peer server is mounted under, like `/c`; wins over the persisted `remoteBasePath` setting, and a value that is not a mount path is ignored with a warning | unset — the persisted setting, else no prefix |
+| `CLODEX_HOST_LOCK_WAIT_MS` | how long a headless boot waits for the folder ownership lock, in milliseconds (headless only) | unset — `5000` |
 
 ### One host per folder
 

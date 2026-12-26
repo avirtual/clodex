@@ -196,11 +196,11 @@ needs a `systemctl --user restart <unit>` to spawn, same as today.
 
 | File | Role |
 |---|---|
-| [`clodex-deploy.sh`](clodex-deploy.sh) | Idempotent one-shot install/update: clone → build → sandbox fix → enable the peer server → systemd unit. Re-run = update. |
+| [`clodex-deploy.sh`](clodex-deploy.sh) | Idempotent one-shot install/update: clone → build node-pty → enable the peer server → systemd unit (headless engine, no Electron or Xvfb). Re-run = update. |
 | [`clodex-seed.sh`](clodex-seed.sh) | Create/remove headless sessions + (re)start the app |
 | [`clodex.service`](clodex.service) | systemd **user** unit: run at boot, auto-restart, survive logout |
 
-The fastest path is the Mac wizard (**Peers → Add peer → Test &amp; Set Up**),
+The fastest path is the Mac wizard (the sidebar's **⇄ Add peer → Test &amp; Set Up**),
 which runs `clodex-deploy.sh` on the box for you over SSH. The manual steps below
 are the reference/fallback; copy the helpers to the box during setup.
 
@@ -224,15 +224,16 @@ Neither is macOS-specific; both are stock apt packages.
 
 ## One-time setup
 
-> **Automated path.** Steps 3–7 below (clone, build, sandbox fix, enable the
-> peer server, install + start the systemd unit) are exactly what
-> [`clodex-deploy.sh`](clodex-deploy.sh) does — idempotently, so a re-run is the
-> update path. Run it directly on the box (`PORT=7900 bash clodex-deploy.sh`) or,
-> from your Mac, let **Peers → Add peer → Test &amp; Set Up** run it over SSH. It
-> emits `::step`/`::ok`/`::fail` markers and, if it needs root without a
-> passwordless `sudo`, prints the exact commands and stops (never prompts). You
-> still do steps 1–2 (toolchain + the Claude CLI login) by hand — the OAuth is
-> interactive.
+> **Automated path.** [`clodex-deploy.sh`](clodex-deploy.sh) installs the
+> [native headless path](#native-headless-path-node-headless-mainjs), not steps
+> 3–7 below (it has no Electron, Xvfb or sandbox step) — idempotently, so a
+> re-run is the update path. Run it directly on the box
+> (`PORT=7900 bash clodex-deploy.sh`) or, from your Mac, let the sidebar's
+> **⇄ Add peer → Test &amp; Set Up** run it over SSH. It emits
+> `::step`/`::ok`/`::fail` markers and, if it needs root without a passwordless
+> `sudo`, prints the exact commands and stops (never prompts). You still do the
+> Claude CLI login by hand — the OAuth is interactive.
+
 
 ### 1. Toolchain (as the app user)
 Node ≥ 22.13, npm, git, and a C/C++ toolchain (make/g++/python3) for node-pty.
@@ -373,7 +374,7 @@ persists) and restarts.
 
 ```bash
 # add / update a session, then restart (existing agents --resume untouched)
-~/clodex-seed.sh <name> [claude|codex|muse] [cwd]
+~/clodex-seed.sh <name> [claude|codex] [cwd]
 
 # remove a session: drop the entry, restart (kills it), wipe its runtime files
 ~/clodex-seed.sh remove <name>
@@ -401,7 +402,7 @@ seeded one).
 The peer server binds `127.0.0.1:7900` **by design** — you reach it over an SSH
 tunnel, which Clodex's tunnel manager creates for you. On the Mac:
 
-1. Clodex → Peers → **Add peer**
+1. Clodex → the sidebar's **⇄ Add peer** button
 2. **label**: anything (e.g. the box hostname); **ssh host**: `user@host`
 3. Leave URL blank; remotePort defaults to 7900 (matches the box). Save.
 

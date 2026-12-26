@@ -69,7 +69,7 @@ an SSH tunnel it manages for you. Give SSH a host alias:
 docker/run.sh host >> ~/.ssh/config     # appends a ready-to-use 'clodex-docker' block
 ```
 
-Then in the Mac app: **Peers → Add peer**, set **ssh host** to `clodex-docker`,
+Then in the Mac app: the sidebar's **⇄ Add peer** button, set **ssh host** to `clodex-docker`,
 connect. Clodex opens the tunnel, sees the hello, and the box joins your fleet —
 you can attach, take control, `[agent:dm]`/`[agent:spawn]`, and it all persists
 across restarts.
