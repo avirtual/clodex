@@ -364,3 +364,14 @@ test('both transcript panes are repainted without a new record, so a row gains i
   assert.ok(tick, 'ENTER: the badge interval is still found by this anchor');
   assert.ok(tick[0].includes('if (shownSeat && shownSeat.liveSplit) shownSeat.liveSplit.repaint();'), 'the shown terminal seat repaints on the badge tick');
 });
+
+test('the web page raises its ipc-record notices from recordNotice with the rows it has, and a click opens Requests', () => {
+  assert.ok(SRC.includes(`if (window.__CLODEX_WEB__) window.api.onIpcMessage((msg) => {
+  const rowNames = Array.from(sessionList.querySelectorAll('[data-name]'), (el) => el.dataset.name);
+  const notice = recordNotice(msg, { rowNames, focused: document.hasFocus() });
+  if (notice) webNotifier.raise(notice, openRequestsFromNotice);
+});
+`));
+  assert.ok(SRC.includes('webNotifier.raise(attentionNotice(name, attn), openRequestsFromNotice);'));
+  assert.ok(SRC.includes('function openRequestsFromNotice() {\n  window.focus();\n  inboxDrawer.openDrawer();\n}\n'));
+});

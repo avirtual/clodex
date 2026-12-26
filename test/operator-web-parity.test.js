@@ -252,7 +252,7 @@ test('finished notice: headless hands its notifications to the web host, and the
   const headless = fs.readFileSync(path.join(REPO, 'headless-main.js'), 'utf8');
   assert.match(headless, /notifyOS: \(opts\) => \{\n[^\n]*\n\s*if \(webHost\) webHost\.notify\(opts\);/);
   const src = fs.readFileSync(path.join(REPO, 'renderer', 'renderer.js'), 'utf8');
-  const hit = /window\.api\.onSessionFinished\([\s\S]*?\n\}\);/.exec(src);
+  const hit = /function openRequestsFromNotice\(\) \{[\s\S]*?window\.api\.onSessionFinished\([\s\S]*?\n\}\);/.exec(src);
   assert.ok(hit, 'ENTER: the renderer subscribes');
   const { finishedNotice, createWebNotifier } = require('../renderer/lib/web-notify');
   const made = [];

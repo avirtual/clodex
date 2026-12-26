@@ -1,15 +1,4 @@
 'use strict';
-// web-notify.js — browser-frontend OS notifications (web-frontend Phase 5,
-// Chunk 3). The Electron desktop raises native notifications through main's
-// notifyOS seam; a browser tab has no such channel, so the web frontend raises
-// `new Notification()` off the SAME events that already cross the wire to the
-// renderer — onSessionAttention (a session blocked on the human),
-// onSessionMention (a DM landed) and onSessionFinished (a turn ended in a
-// workspace nobody was looking at). The renderer owns the window.__CLODEX_WEB__
-// gate, the one-time permission gesture, and the tab-title badge; this leaf is
-// the pure notice-builders plus a thin, injectable Notification wrapper so the
-// formatting and permission logic test without a real Notification.
-
 // ── pure notice-builders ──────────────────────────────────────────────────
 
 function attentionNotice(name, attn) {
@@ -23,12 +12,21 @@ function attentionNotice(name, attn) {
   };
 }
 
-function mentionNotice(name, mtype) {
-  return {
-    title: name,
-    body: mtype === 'dm' ? 'sent you a direct message' : 'mentioned you',
-    tag: `clx-mention-${name}`,
-  };
+function shoutNotice(from, body) {
+  return { title: from, body: body || 'wants your attention', tag: `clx-shout-${from}` };
+}
+
+function attentionFromBody(body) {
+  const m = /^([^:]*): ([\s\S]*)$/.exec(body || '');
+  if (!m) return { kind: 'other', message: '' };
+  return { kind: m[1], message: m[2] === '(no message)' ? '' : m[2] };
+}
+
+function recordNotice(msg, { rowNames, focused }) {
+  if (!msg || !msg.from) return null;
+  if (msg.type === 'notify') return shoutNotice(msg.from, msg.body);
+  if (msg.type !== 'attention' || focused || rowNames.includes(msg.from)) return null;
+  return attentionNotice(msg.from, attentionFromBody(msg.body));
 }
 
 function finishedNotice(name, id) {
@@ -80,4 +78,4 @@ function createWebNotifier(deps = {}) {
   return { ensurePermission, raise };
 }
 
-module.exports = { attentionNotice, mentionNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };
+module.exports = { attentionNotice, shoutNotice, recordNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };

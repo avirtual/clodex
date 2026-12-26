@@ -1,13 +1,8 @@
 'use strict';
-// web-notify.test.js — the browser frontend's OS-notification leaf (web-frontend
-// Phase 5, Chunk 3). Guards the pure notice-builders (title/body/tag from an
-// attention or mention event), the "(N)" title-badge string, and the injectable
-// Notification wrapper's permission-asked-once + granted-gate behaviour. All
-// pure/injected — no real Notification, no DOM.
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { attentionNotice, mentionNotice, badgeTitle, createWebNotifier } = require('../renderer/lib/web-notify');
+const { attentionNotice, shoutNotice, recordNotice, badgeTitle, createWebNotifier } = require('../renderer/lib/web-notify');
 
 test('attentionNotice distinguishes a permission block from a plain one, keyed by session', () => {
   const perm = attentionNotice('agent-x', { kind: 'permission', message: 'Allow write?' });
@@ -20,9 +15,33 @@ test('attentionNotice distinguishes a permission block from a plain one, keyed b
   assert.equal(other.body, 'Wants your attention.', 'falls back when no message');
 });
 
-test('mentionNotice reads as a DM vs a plain mention', () => {
-  assert.deepEqual(mentionNotice('bob', 'dm'), { title: 'bob', body: 'sent you a direct message', tag: 'clx-mention-bob' });
-  assert.equal(mentionNotice('bob', undefined).body, 'mentioned you');
+test('shoutNotice is titled by the sender, with a fallback body and one tag per sender', () => {
+  assert.deepEqual(shoutNotice('bob', 'build is red'), { title: 'bob', body: 'build is red', tag: 'clx-shout-bob' });
+  assert.deepEqual(shoutNotice('bob', ''), { title: 'bob', body: 'wants your attention', tag: 'clx-shout-bob' });
+});
+
+test('recordNotice raises a shout whether or not the seat has a row or the page is focused', () => {
+  const msg = { type: 'notify', from: 'bob', to: 'user', body: 'hi' };
+  const want = { title: 'bob', body: 'hi', tag: 'clx-shout-bob' };
+  assert.deepEqual(recordNotice(msg, { rowNames: [], focused: false }), want);
+  assert.deepEqual(recordNotice(msg, { rowNames: ['bob'], focused: true }), want);
+});
+
+test('recordNotice raises needs-you for a seat with no row while the page is unfocused', () => {
+  const at = { rowNames: ['other'], focused: false };
+  assert.deepEqual(recordNotice({ type: 'attention', from: 'bob', body: 'permission: Bash: rm x' }, at),
+    { title: 'bob needs permission', body: 'Bash: rm x', tag: 'clx-attn-bob' });
+  assert.deepEqual(recordNotice({ type: 'attention', from: 'bob', body: 'other: (no message)' }, at),
+    { title: 'bob needs you', body: 'Wants your attention.', tag: 'clx-attn-bob' });
+  assert.equal(recordNotice({ type: 'attention', from: 'bob', body: 'other: x' }, { rowNames: [], focused: true }), null);
+});
+
+test('a seat with a row gets no second notice from the needs-you record', () => {
+  assert.equal(recordNotice({ type: 'attention', from: 'bob', body: 'permission: Bash' }, { rowNames: ['bob'], focused: false }), null);
+});
+
+test('recordNotice ignores a direct message', () => {
+  assert.equal(recordNotice({ type: 'dm', from: 'bob', to: 'amy', body: 'hi' }, { rowNames: [], focused: false }), null);
 });
 
 test('badgeTitle prefixes a positive count and is invisible at zero', () => {
@@ -56,7 +75,7 @@ test('ensurePermission asks exactly once, and only from the default state', asyn
 
 test('raise builds a Notification only when granted', () => {
   const denied = fakeNotification('denied');
-  assert.equal(createWebNotifier({ Notification: denied }).raise(mentionNotice('a', 'dm')), null,
+  assert.equal(createWebNotifier({ Notification: denied }).raise(shoutNotice('a', 'x')), null,
     'no notification while permission is denied');
 
   const granted = fakeNotification('granted');
@@ -68,5 +87,5 @@ test('raise builds a Notification only when granted', () => {
 test('the whole wrapper is a safe no-op when Notification is unavailable', () => {
   const n = createWebNotifier({ Notification: null });
   assert.doesNotThrow(() => n.ensurePermission());
-  assert.equal(n.raise(mentionNotice('a', 'dm')), null);
+  assert.equal(n.raise(shoutNotice('a', 'x')), null);
 });

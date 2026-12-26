@@ -29,7 +29,7 @@ const { PLATFORMS, adapterFor, isAgentType, capsFor, accountEnvKey } = require('
 const { expandTeamRoot, usesTeamRoot } = require('../team-root-expand');
 const { altChordAction } = require('./lib/web-shortcuts');
 const { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require('./lib/sidebar-filter-fold');
-const { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
+const { attentionNotice, recordNotice, finishedNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
 const { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require('./lib/sandbox-view');
 const { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require('./lib/tool-gate');
 const { bumpDefaultName, teamNamePrefill } = require('./lib/name-suggest');
@@ -4826,7 +4826,7 @@ window.api.onSessionAttention((name, attn) => {
   if (attn) {
     el.dataset.attention = attn.kind;
     el.dataset.attentionMsg = attn.message || '';
-    if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(attentionNotice(name, attn));
+    if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(attentionNotice(name, attn), openRequestsFromNotice);
   } else {
     delete el.dataset.attention;
     delete el.dataset.attentionMsg;
@@ -5937,7 +5937,7 @@ const { openContextPopover } = initContextPopover({
   proxyState, sessionTypeOf, barPopovers,
 });
 
-window.api.onSessionMention((name, mtype /* 'dm' */) => {
+window.api.onSessionMention((name) => {
   const el = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
   if (!el) return;
   el.classList.remove('mention-pulse');
@@ -5945,11 +5945,21 @@ window.api.onSessionMention((name, mtype /* 'dm' */) => {
   void el.offsetWidth;
   el.classList.add('mention-pulse');
   setTimeout(() => el.classList.remove('mention-pulse'), 2000);
-  if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(mentionNotice(name, mtype));
 });
 
+function openRequestsFromNotice() {
+  window.focus();
+  inboxDrawer.openDrawer();
+}
+
 window.api.onSessionFinished((name, id) => {
-  webNotifier.raise(finishedNotice(name, id), () => { window.focus(); inboxDrawer.openDrawer(); });
+  webNotifier.raise(finishedNotice(name, id), openRequestsFromNotice);
+});
+
+if (window.__CLODEX_WEB__) window.api.onIpcMessage((msg) => {
+  const rowNames = Array.from(sessionList.querySelectorAll('[data-name]'), (el) => el.dataset.name);
+  const notice = recordNotice(msg, { rowNames, focused: document.hasFocus() });
+  if (notice) webNotifier.raise(notice, openRequestsFromNotice);
 });
 
 
@@ -6297,10 +6307,6 @@ document.addEventListener('keydown', (e) => {
   }
 }, true);
 
-// Browser-only OS notifications — the desktop gets these natively via main's
-// notifyOS; a tab raises `new Notification()` off the attention/mention/finished events
-// (wired at their onSession* handlers). Ask for permission on the first user
-// gesture, since Chrome gates requestPermission behind one (a no-op in Electron).
 const webNotifier = createWebNotifier();
 if (window.__CLODEX_WEB__) {
   const askOnce = () => {
