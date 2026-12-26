@@ -13,6 +13,16 @@ It proves that the page can create a `bash` session, that keys reach the shell (
 The rows are read from `.xterm-rows`, which only xterm's DOM renderer fills. A fresh node has the WebGL terminal off; with it on, the terminal is a canvas and `renderedRows` finds nothing.
 The text goes in as one `Input.insertText`, so xterm gets it as text input and only Enter as a key press. Mouse presses are debugger events with a real hit test, so a control covered by another element fails the step.
 
+## deleteSession
+
+The empty list's note must be gone before the row is measured. A new row is drawn below the note (`LIST_NOTE`); up to 250 ms later the page's list redraw (`createSidebarHold`) removes the note and the row moves up by its 49 px, from y 251 to 202. A right-click aimed at the old place lands on the list itself, so the page asks for no menu.
+Measured on ten traced runs: the redraw came 0.18 to 0.28 s after the click on the terminal, the right-click 0.22 to 0.26 s after it, and the one run in which the redraw fell between measuring and clicking (1 to 2 ms) failed. Without the phone steps the right-click would come at about 0.06 s, before the redraw.
+The wait comes before the pointer reaches the list: while the pointer is over the list, the redraw keeps the note.
+
+## pageLine
+
+`press` adds it to the error for a missing target, so a failure says whether a menu was open and with which rows, or whether the page lost focus.
+
 ## PHONE
 
 It proves that the node's phone page (`renderer/remote.html`, on the wire port) loads without a script error, that its event stream opens and that its first session list is drawn. It is read-only: the steps get no way to press or type, and the script sends no POST to the wire port. It does not prove an open chat, a send, a restart, the Assistant row, or a page with a token.

@@ -42,6 +42,7 @@ const SURFACES = [
 
 const SESSION_NAME = 'web-smoke';
 const SESSION_ROW = `.session-item[data-name="${SESSION_NAME}"]`;
+const LIST_NOTE = '#session-list .session-empty-note';
 const SESSION_TERMINAL = `#terminal-container .terminal-wrapper.visible[data-name="${SESSION_NAME}"]`;
 const SESSION_SHELL = '#!/bin/sh\nif [ "$1" = -ilc ]; then\n  printf __CLODEX_PATH__%s__CLODEX_PATH__ "$PATH"\nelse\n  exec /bin/sh\nfi\n';
 const TYPED_FILE = 'typed.txt';
@@ -364,6 +365,11 @@ async function readOutput({ inPage }) {
 }
 
 async function deleteSession({ inPage, press }) {
+  const list = await until(SURFACE_BOUND_MS, async () => {
+    const note = await inPage(textOf, LIST_NOTE);
+    return { ok: note === null, note };
+  });
+  if (!list.ok) throw new Error(`the session list still reads ${JSON.stringify(list.note)} above the row after ${SURFACE_BOUND_MS}ms`);
   await press(SESSION_ROW, null, 'right');
   await press('.clx-menu .clx-menu-item', 'Delete Session…');
   await press('.clx-modal .clx-modal-btns button', 'Delete');
