@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.294.0 — 2026-12-26
+
 - Sessions: Export as Template confirms the save and names the env keys it left out of the template.
 - The empty main pane no longer says "No sessions yet" beside sleeping or archived seats, and New Session's Mode hint no longer says "set by hand" after a template was picked.
 - Team popover: the reviewer line shows a review while one runs (it showed one during the suite check and none during the review), and a hand's line names its ticket through the review.
