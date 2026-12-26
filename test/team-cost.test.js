@@ -12,8 +12,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const tc = require('../team-cost');
 const { parseAgentPath } = require('../wire/route');
 const { AGENT_NAME_RE } = require('../catalogs');
@@ -392,9 +392,8 @@ test('resolveTaskDir drops a file-shaped tail — a lead names the SPEC, not the
   }
 });
 
-test('resolveTaskDir: a path that names an existing file means its folder, whatever the ending', (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'taskdir-file-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+test('resolveTaskDir: a path that names an existing file means its folder, whatever the ending', () => {
+  const home = mkTmpRoot('taskdir-file-');
   const projectsRoot = path.join(home, 'projects');
   const projectDir = path.join(projectsRoot, 'p-1234abcd');
   const at = (rel) => path.join(projectDir, rel);

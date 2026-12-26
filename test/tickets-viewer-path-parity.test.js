@@ -431,9 +431,8 @@ test('viewer resolveTaskDir agrees with core team-cost, refusals included', () =
     'a relative pointer resolves under the project artifact dir, with the spec file dropped');
 });
 
-test('viewer resolveTaskDir agrees with core on what is on disk, not only on the name', (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-taskdir-file-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+test('viewer resolveTaskDir agrees with core on what is on disk, not only on the name', () => {
+  const home = mkTmpRoot('parity-taskdir-file-');
   const projectsRoot = path.join(home, 'projects');
   const projectDir = path.join(projectsRoot, 'p-1234abcd');
   const at = (rel) => path.join(projectDir, rel);
