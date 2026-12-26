@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- The `clodex-team` tickets listing marks what `[agent:task list]` marks: a ticket that is stopped and needs its lead, a ticket in verify, a test-box hold with its reason and next retry, and report, staging, promotion and unreviewed tickets.
 
 - User guide: the how-to page now says how to choose a Codex seat's model, send a message and read what seats said to each other, see a seat's cost and context, rename a seat, file a ticket, see what a merge is waiting for, add a second account, message a seat on another machine, limit what a peer sees, open a hand-started node's web page, open the phone page, pause a sandbox, install a plugin and find its settings, find the Requests inbox, and update the desktop app.
 

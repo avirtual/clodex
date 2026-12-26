@@ -852,7 +852,7 @@ function findVerifyHoldReaders(root, io = fs) {
   return found;
 }
 
-test('the stamp is read in the ticket loop, the assistant tools, tickets-store.js and ticket-step.js with its viewer copy, and only the loop reads its recovery class', () => {
+test('the stamp is read in the ticket loop, the assistant tools, tickets-store.js, scripts/clodex-team.js and ticket-step.js with its viewer copy, and only the loop reads its recovery class', () => {
   // The scan reads one file. That is only enough while the field is read in one
   // file — and `holdRecoveryText` is NOT exported (module.exports carries
   // ticketCloseLine, ticketCloseVerb, ticketTaskDirLine), so a reader added
@@ -874,11 +874,14 @@ test('the stamp is read in the ticket loop, the assistant tools, tickets-store.j
   // satisfy the containment claim below while proving the opposite.
   assert.ok(found.includes('team-tickets.js'),
     `ENTER: the walk reached the producer (found: ${found.join(', ') || 'nothing'})`);
-  assert.deepStrictEqual(found.sort(), ['operator-assistant-tools.js', 'plugins/tickets-viewer/engine.js', 'team-tickets.js', 'ticket-step.js', 'tickets-store.js'],
-    'the readers are these five — a new reader cannot reach holdRecoveryText; export it deliberately, then widen this scan');
+  assert.deepStrictEqual(found.sort(), ['operator-assistant-tools.js', 'plugins/tickets-viewer/engine.js', 'scripts/clodex-team.js', 'team-tickets.js', 'ticket-step.js', 'tickets-store.js'],
+    'the readers are these six — a new reader cannot reach holdRecoveryText; export it deliberately, then widen this scan');
   const assistantSrc = fs.readFileSync(path.join(root, 'operator-assistant-tools.js'), 'utf8');
   assert.ok(assistantSrc.includes('t.verifyHold'), 'ENTER: the assistant tools read the stamp');
   assert.strictEqual(/\brecovery\b/.test(assistantSrc), false, 'the assistant tools must not read or print a hold\'s recovery class: that sentence is holdRecoveryText\'s');
+  const scriptSrc = fs.readFileSync(path.join(root, 'scripts', 'clodex-team.js'), 'utf8');
+  assert.deepStrictEqual(scriptSrc.match(/verifyHold\.\w+/g), ['verifyHold.step', 'verifyHold.at'], 'the listing script names where and since when the ticket is held');
+  assert.strictEqual(/\brecovery\b/.test(scriptSrc), false, 'the listing script must not read or print a hold\'s recovery class');
   const stepReads = fs.readFileSync(path.join(root, 'ticket-step.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold'));
   assert.ok(stepReads.length >= 1, 'ENTER: ticket-step.js reads the stamp');
   assert.deepStrictEqual(stepReads.flatMap((l) => l.match(/verifyHold\.\w+/g)), ['verifyHold.step', 'verifyHold.at'], 'a step names where and since when the ticket is held and never how to recover it');

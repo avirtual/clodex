@@ -347,6 +347,25 @@ function flakeMark(t) {
   return `flaky first run: ${names.slice(0, 3).join('; ')}${count > 3 ? ` +${count - 3} more` : ''}`;
 }
 
+const STEP_RESUMES = Object.freeze(['done', 'retry', 'reject', 'respec', 'start', 'assign', 'takeover', 'home-bypass', 'verify-release', 'merge-hold-release', 'verdict', 'merged', 'accept']);
+const BOX_RETRY_MAX = 6;
+
+function stoppedStep(t, holds, root) {
+  if (t.state !== 'done' || t.mergeError || t.mergeWaiting || t.closedOut) return null;
+  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
+  if (own && ['unverified', 'verifying', 'claimed'].includes(own.state)) return null;
+  const event = (Array.isArray(t.events) ? t.events : []).filter((e) => e && (e.kind === 'escalated' || STEP_RESUMES.includes(e.kind))).pop();
+  const last = event && event.kind === 'escalated' ? event : null;
+  const at = last ? last.at : null;
+  if (t.verifyHold) {
+    if (!t.boxRetry) return { why: `needs the lead (${t.verifyHold.step || 'verify'})`, since: t.verifyHold.at || at };
+  } else if (last && !(t.verifyPhase && t.verifyPhase.since > at)) {
+    return { why: `needs the lead (${last.step || 'the loop'})`, since: at };
+  }
+  if (!t.loopStep && Number.isFinite(t.mergedAt) && t.mergedAt > (Number(t.closedAt) || 0)) return { why: 'merged, close-out needs the lead', since: t.mergedAt };
+  return null;
+}
+
 function readHostId() {
   try { return fs.readFileSync(path.join(CLODEX_HOME, 'host-id'), 'utf8').trim() || null; } catch { return null; }
 }
@@ -465,10 +484,39 @@ function doTickets(payload) {
     return text ? ` (${text})` : '';
   };
   const capMark = (t) => (t.parked && t.parkedBy === 'cap' ? ` (parked: cap ${t.parkedCap || '?'})` : '');
+  const stoppedMark = (t) => {
+    const stop = stoppedStep(t, holds, team.root);
+    if (!stop) return '';
+    return ` !! STOPPED: ${stop.why}${Number.isFinite(stop.since) && stop.since > 0 ? ` (${humanizeAge(now - stop.since)})` : ''}`;
+  };
+  const retryMark = (t) => {
+    const r = t.boxRetry;
+    if (!r || t.state !== 'done' || t.loopStep !== 'verify') return '';
+    if (r.inFlight) {
+      const run = r.run && (r.run.state === 'queued' || r.run.state === 'running') ? r.run : null;
+      return run ? ` (auto retry ${r.attempts + 1}/${BOX_RETRY_MAX} ${run.state} on ${run.runner} for ${humanizeAge(now - run.since)})` : '';
+    }
+    if (!t.verifyHold || r.unconfirmed || now < r.nextAt) return '';
+    const reason = r.notAdmitted && r.notAdmitted.reason;
+    return reason ? `, due, not admitted: ${reason}` : '';
+  };
+  const boxHoldMark = (t) => (t.boxHoldReason ? ` held: box — ${t.boxHoldReason}${t.boxRetry ? ` (auto retry ${t.boxRetry.attempts + 1}/${BOX_RETRY_MAX}${t.boxRetry.unconfirmed ? `, waiting: box job ${t.boxRetry.unconfirmed.jobId} not confirmed cancelled` : retryMark(t)})` : ''}` : retryMark(t));
+  const reportMark = (t) => (t.done === 'report' ? ' [report]' : '');
+  const stagingMark = (t) => (t.staging ? ' [staging]' : t.promotion ? ' [promotion]' : '');
+  const unreviewedMark = (t) => (t.state === 'done' && t.unreviewed ? ' [unreviewed]' : '');
+  const verifyMark = (t) => {
+    if (t.state !== 'done' || t.verifyHold || (t.loopStep !== 'verify' && t.loopStep !== 'review') || stoppedMark(t)) return '';
+    const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
+    const age = vp && typeof vp.since === 'number' ? ` (${humanizeAge(now - vp.since)})` : '';
+    if (vp && vp.phase === 'suite') return `${Number(vp.run) === 2 ? ` in verify: re-measuring${age}` : ` in verify: suite run 1${age}`}${homeSuiteMark(vp.home)}`;
+    if (vp && vp.phase === 'reviewer') return ' in verify: spawning reviewer';
+    if (vp && vp.phase === 'artifact') return ' in verify: artifact review';
+    return ` in verify: review round ${(Number(t.reviewRound) || 0) + 1}`;
+  };
   const row = (t) =>
-    `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${holdMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${flakyMark(t)}`;
+    `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${stoppedMark(t)}${flakyMark(t)}`;
   const closedRow = (t) =>
-    `${t.id} [${t.state}]${holdMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+    `${t.id} [${t.state}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${stoppedMark(t)}`;
   const lines = shown.map(row);
   const closed = filter === 'open' ? tickets.filter((t) => t.state !== 'open') : [];
   const doneAll = closed.filter((t) => t.state === 'done');
