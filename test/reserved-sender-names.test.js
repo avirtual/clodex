@@ -40,9 +40,7 @@ for (const name of ['alpha', 'loop', 'watchdog', 'users', 'loop-x', 'shop-lead']
 
 test('rename refuses a reserved sender name', async () => {
   const m = mk({ getPersistence: () => ({ list: () => [], get: (n) => (n === 'alpha' ? { name: 'alpha' } : null) }) });
-  for (const name of ['user', 'scratch']) {
-    assert.deepStrictEqual(await m.rename('alpha', name), { ok: false, error: `"${name}" is reserved for a system sender` });
-  }
+  assert.deepStrictEqual(await m.rename('alpha', 'user'), { ok: false, error: '"user" is reserved for a system sender' });
 });
 
 test('rename refuses operator-assistant', async () => {
@@ -51,8 +49,10 @@ test('rename refuses operator-assistant', async () => {
 });
 
 test('create lets a persisted seat with a reserved name through the reserved check, so restore never drops it', async () => {
-  const m = mk({ getPersistence: () => ({ list: () => [], get: (n) => (n === 'user' ? { name: 'user' } : null) }) });
-  await assert.rejects(() => m.create('user', 'claude', null), (err) => !/reserved for a system sender/.test(err.message));
+  for (const name of ['user', 'scratch']) {
+    const m = mk({ getPersistence: () => ({ list: () => [], get: (n) => (n === name ? { name } : null) }) });
+    await assert.rejects(() => m.create(name, 'claude', null), (err) => !/reserved for a system sender/.test(err.message));
+  }
 });
 
 test('the reserved list is SYSTEM_SENDERS plus exactly relay, ctl-admin, peer, ext and scratch', () => {
