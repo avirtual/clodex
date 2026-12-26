@@ -1,6 +1,6 @@
 // Run: node --test
 // team-cost.js — the per-ticket cost rollup (DESIGN.md §7.1) and the two waste
-// counters (§7.3). Pure leaf, so everything here is called directly with the
+// counters (§7.3). Everything here is called directly with the
 // data the manager would have read.
 //
 // The load-bearing cases are the ones where a plausible-looking number would be
@@ -591,7 +591,6 @@ test('readTeamLedger reads the file, and a MISSING one is empty rather than an e
 });
 
 test('readTeamLedger REFUSES to invent an fs rather than reading one', () => {
-  // The module is a pure leaf (docs/architecture.md), so the reader is injected.
   // Throwing beats defaulting to require('fs'): a caller that forgot would get a
   // silent read of the operator's real ledger from inside a test.
   assert.throws(() => tc.readTeamLedger('/teams/a'), /injected readFile/);

@@ -168,9 +168,8 @@ The loop's own data is *not* here: `tickets.json` and the per-ticket `tasks/`
 directories are keyed to the PROJECT, not the team, and live under
 `~/.clodex/projects/<leaf>-<hash>/` (`clodex-paths.js` `projectDirFor`, joined
 with the spec's `tasks/…` pointer by `team-cost.js` `resolveTaskDir`). A pointer
-that names a file means that file's folder. One
-project can be worked by several teams, and a board that moved with the team
-would split its own history.
+that names a file means that file's folder. One project can be worked by several
+teams, and a board that moved with the team would split its own history.
 
 Every write of the board through the app's ticket store is also a change
 event: `ticket-events.js` compares each saved board with the last one it saw
