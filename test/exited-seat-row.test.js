@@ -267,6 +267,7 @@ function mkRenderer({ api = {}, confirmAnswer = true, drawArchived = false } = {
     addFailedSessionToSidebar: (entry) => { calls.push(['addFailedSessionToSidebar', entry]); const node = mkNode(); node.className = 'session-item failed'; node.dataset.name = entry.name; rows.push(node); },
     mountRestoredSession: rec('mountRestoredSession'),
     initSidebarView: rec('initSidebarView'),
+    paintEmptyState() {},
     switchToNewSession: rec('switchToNewSession'),
     rowPasses: () => true,
     fitSessionInBackground: rec('fitSessionInBackground'),

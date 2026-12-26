@@ -10830,6 +10830,7 @@ window.api.onSessionMovedIn((entry) => {
       mountRestoredSession(entry);
       if (!firstHealthy) firstHealthy = entry.name;
     }
+    paintEmptyState();
     let view = null;
     try {
       const res = await window.api.getSidebarView();

@@ -114,3 +114,24 @@ test('a popover restart does nothing for a seat that is asleep', async () => {
   assert.deepStrictEqual(calls, ['s']);
   assert.match(fnSrc('addArchivedSessionToSidebar'), /\n  if \(entry\.asleepAt && !entry\.movedTo\) item\.dataset\.asleep = '1';\n/);
 });
+
+test('app start with only archived seats paints the pane before the sidebar meta is read', async () => {
+  const restore = extract(/\n\((async function restoreSessions\(\) \{[\s\S]*?\n\})\)\(\);\n/, 'restoreSessions');
+  const rows = [];
+  const title = {};
+  const atInit = [];
+  const restoreSessions = run({
+    terminalWebglReady: null,
+    window: { api: { restoreSessions: async () => [{ name: 'a', archived: true }], getSidebarView: async () => ({ ok: false }) } },
+    markSeatIo() {},
+    addArchivedSessionToSidebar: (e) => rows.push(e),
+    sessionList: { querySelector: () => rows[0] || null },
+    emptyState: { querySelectorAll: () => [title, {}] },
+    sessions: new Map(),
+    initSidebarView: () => atInit.push(title.textContent),
+    document: { body: { classList: { add() {} } } },
+  }, `${fnSrc('paintEmptyState')}\nreturn ${restore};`);
+  await restoreSessions();
+  assert.strictEqual(rows.length, 1, 'ENTER: the archived row was added');
+  assert.deepStrictEqual(atInit, ['No session is open']);
+});
