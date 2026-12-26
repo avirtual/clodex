@@ -23,6 +23,7 @@ const path = require('node:path');
 
 const { createTicketMethods } = require('../team-tickets');
 const { registerIpcHandlers } = require('../ipc-handlers');
+const { initStores } = require('../stores');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 // `roles` is the manifest half every -rm guard reads; the fixture's default names
@@ -312,7 +313,7 @@ test('templates:saveTeam and template-save produce byte-identical files', () => 
     on: (ch, fn) => { handlers[ch] = fn; },
     fs, path, teamsDir, listTeams,
     listAllTemplates: () => [],
-    templates: { list: () => [] },
+    templates: initStores(path.join(home, 'ud'), { registryDir: path.join(home, 'reg') }).templates,
     refreshAppMenu: () => {},
     log: { info() {}, warn() {}, error() {} },
   }, { get: (t, p) => (p in t ? t[p] : stub()) }));
