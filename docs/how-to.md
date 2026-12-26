@@ -135,8 +135,8 @@ the `127.0.0.1` address there.
 
 Its phone page, a simple chat view, is on the wire port:
 `http://127.0.0.1:<port>/?token=<token>`, where `<port>` is `CLODEX_REMOTE_PORT` and
-`<token>` is the value you gave `CLODEX_REMOTE_TOKEN` (`echo $CLODEX_REMOTE_TOKEN` in
-the shell that started the node prints it). The first visit signs that
+`<token>` is the value you gave `CLODEX_REMOTE_TOKEN` (run `echo $CLODEX_REMOTE_TOKEN` in
+that shell before you start the node to see it). The first visit signs that
 browser in; later ones do not need the token.
 
 - On the desktop app: **Preferences…** ▸ **Phone access** ▸ tick **Enable phone access** ▸ **Save**. Open it again to read the address, `Serving on http://127.0.0.1:<port>`.
@@ -445,7 +445,7 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 
 1. **Window** ▸ **Manage Clodex Sandboxes…** ▸ **Stop** on the sandbox's row.
 2. Its seats stop with it. Their sessions, tickets and login stay on disk; **Start** on the same row brings the sandbox back.
-3. **Pause** in the right-click menu of the sandbox's name in the sidebar is something else: it only disconnects Clodex from the sandbox, which runs on.
+3. **Pause … (keeps running)** in the right-click menu of the sandbox's name in the sidebar is something else: it only disconnects Clodex from the sandbox, which runs on.
 
 ### Install a plugin and find its settings
 

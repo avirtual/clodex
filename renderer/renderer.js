@@ -6953,7 +6953,7 @@ function renderRemoteTokenState(hasToken, envOverride = false) {
   }
   prefsRemoteTokenState.textContent = hasToken
     ? 'A token is configured ✓ — paste a new one to replace it, or Clear to remove.'
-    : 'No token set — phone access is open to anyone who can reach the port.';
+    : 'No token set — unless the app was started with CLODEX_REMOTE_INSECURE=1, the page answers at most requests addressed to this machine itself (localhost), and a phone cannot open it until a token is set.';
   prefsRemoteTokenState.style.color = hasToken ? 'var(--ok, #3fb950)' : 'var(--warn, #d9a55b)';
 }
 
@@ -7220,7 +7220,7 @@ function collapsePeerRow(wrap) {
 function peerShareRowHtml(peer) {
   const cls = peer.id ? 'peer-row-share-live' : 'peer-row-share-check';
   const on = !peer.id || peerSharesAgents(peer);
-  return `<label class="peer-row-share" title="This peer's agents can see and message yours."><input type="checkbox" class="${cls}"${on ? ' checked' : ''}> Share my agents with this peer (ticket and review seats are not shared)</label>`;
+  return `<label class="peer-row-share" title="This peer's agents see yours in their list. Unticking hides your agents from them; a message sent to one by name still arrives."><input type="checkbox" class="${cls}"${on ? ' checked' : ''}> Share my agents with this peer (ticket and review seats are not shared)</label>`;
 }
 
 function addPeerRow(peer, { expanded = false } = {}) {
