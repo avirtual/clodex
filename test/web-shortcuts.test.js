@@ -71,6 +71,6 @@ test('off a Mac, Alt+digit switches whatever e.key says', () => {
 });
 
 test('Alt+Shift+F finds; Alt+F is left to the shell', () => {
-  assert.deepEqual(altChordAction(ev('KeyF', { shift: true })), { type: 'find' });
   assert.equal(altChordAction(ev('KeyF')), null);
+  assert.deepEqual(altChordAction(ev('KeyF', { shift: true })), { type: 'find' });
 });
