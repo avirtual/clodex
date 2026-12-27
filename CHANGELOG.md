@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Assistant**: asked how a project stands, the Assistant reads the lead's note and no longer tries to put a question to that lead in the same answer, which Clodex refused and which left the answer saying only that nothing was sent. It now says which part it could not confirm, and asks the lead when you tell it to.
+
 ## 5.304.0 — 2026-12-27
 
 - **Web page**: text typed and not yet sent, in a seat's message box, in the composer below a terminal or in an answer in Requests, is still there after the page reloads itself following a dropped connection, and after a reload by hand. It is kept in the tab's own storage and ends with the tab. Attached images and unsaved edits in a file tab are not carried.
