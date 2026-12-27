@@ -159,3 +159,42 @@ for (const [label, reset, nowIso, want] of [
     assert.deepStrictEqual(h.dms.map((d) => d.body.split(' — ')[0]), [`[quota] account opsguru: weekly window (all models) exhausted, ${want.split(' (in ')[0]}`]);
   });
 }
+
+const orgHdrs = (org, u5) => ({ ...hdrs(u5), ...(org ? { 'anthropic-organization-id': org } : {}) });
+
+test('a login moved to another subscription: its warnings start again, and the old refusal is gone', () => {
+  const store = new QuotaStore();
+  const take = (org, u, at) => {
+    store.note(orgHdrs(org, u), { status: 200, now: at, account: ACCT });
+    return store.takeCrossings().map((c) => `${c.window}:${c.threshold}`);
+  };
+  assert.deepStrictEqual(take('org-one', 0.96, R1 - 9000), ['5h:80', '5h:95'], 'ENTER: the first subscription warned');
+  store.note({}, { status: 429, now: R1 - 8900, account: ACCT });
+  assert.deepStrictEqual(take('org-one', 0.96, R1 - 8800), []);
+  assert.strictEqual(store.snapshot(R1).last_429, R1 - 8900, 'ENTER: the refusal is carried within one subscription');
+  assert.deepStrictEqual(take('org-two', 0.97, R1 - 8700), ['5h:80', '5h:95']);
+  assert.strictEqual(store.snapshot(R1).last_429, undefined);
+  assert.deepStrictEqual(take('org-two', 0.97, R1 - 8600), []);
+});
+
+test('a login moved while low: a threshold the old subscription had warned at warns again', () => {
+  const store = new QuotaStore();
+  const take = (org, u, at) => {
+    store.note(orgHdrs(org, u), { status: 200, now: at, account: ACCT });
+    return store.takeCrossings().map((c) => `${c.window}:${c.threshold}`);
+  };
+  assert.deepStrictEqual(take('org-one', 0.85, R1 - 9000), ['5h:80']);
+  assert.deepStrictEqual(take('org-two', 0.10, R1 - 8900), []);
+  assert.deepStrictEqual(take('org-two', 0.85, R1 - 8800), ['5h:80']);
+});
+
+test('a reading without an org id is no sign of a moved login', () => {
+  const store = new QuotaStore();
+  store.note(orgHdrs('org-one', 0.85), { status: 200, now: R1 - 9000, account: ACCT });
+  store.note({}, { status: 429, now: R1 - 8900, account: ACCT });
+  store.takeCrossings();
+  store.note(orgHdrs(null, 0.85), { status: 200, now: R1 - 8800, account: ACCT });
+  store.note(orgHdrs('org-one', 0.85), { status: 200, now: R1 - 8700, account: ACCT });
+  assert.deepStrictEqual(store.takeCrossings(), []);
+  assert.strictEqual(store.snapshot(R1).last_429, R1 - 8900);
+});

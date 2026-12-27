@@ -22,3 +22,7 @@ utilization never vote: an org with overage disabled publishes `overage` at
 `rejected` with a null percentage on every response. The dedupe key includes the
 reset epoch, so a window that rolls over and climbs again notifies again. A
 window that publishes no reset keys on null and notifies each threshold once.
+
+## movedLogin
+
+A label whose org id changed is a new subscription: nothing of the old reading is a baseline for it, or a window already past a threshold on both never warns. A missing org id proves no change.

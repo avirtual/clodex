@@ -198,6 +198,8 @@ function snapshotFrom(entry, accounts, now) {
 const SCHEMA = 'CREATE TABLE IF NOT EXISTS quota_state (' +
   'account TEXT PRIMARY KEY, as_of REAL NOT NULL, payload TEXT NOT NULL)';
 
+const movedLogin = (prev, next) => !!(prev && prev.org_id && next.org_id && prev.org_id !== next.org_id);
+
 // Per-account readings, in memory and mirrored to disk. The store is
 // observer-grade: every persistence failure is reported and swallowed, because
 // a broken quota table must never take down the request path it rides on.
@@ -271,7 +273,7 @@ class QuotaStore {
       }
       return null;
     }
-    const prev = this._byAccount.get(acct);
+    const stored = this._byAccount.get(acct);
     const entry = {
       fields: parsed.fields,
       windows: parsed.windows,
@@ -280,6 +282,7 @@ class QuotaStore {
       org_id: lower['anthropic-organization-id'] || null,
       workspace_id: lower['anthropic-workspace-id'] || null,
     };
+    const prev = movedLogin(stored, entry) ? null : stored;
     // A 429 is a fact about the account, not about this reading — it must
     // survive the good response that follows it, or the chip would stop
     // reporting refusals the moment one turn got through.

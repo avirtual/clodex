@@ -716,6 +716,9 @@ bundle), whose packaged form is the Docker image under
 - **quota-groups.js** — which quota readings belong to one subscription
   (`groupLabelsByOrg`, by org id), and the `wire-quota` payload with the org and
   workspace ids taken out (`pageQuotaPayload`).
+- **account-chooser.js** — `chooseAccount`: which login of a pool a ticket seat would
+  get from the weekly meters (pure; nothing calls it yet), and `familyOf`, a model id's
+  family word.
 - **open-requests.js** — the operator's open-requests list: open permission
   dialogs (from `manager.listSeatAttention()`) plus unread shout notes, with a
   coverage sentence naming what the list cannot see. One assembly that the

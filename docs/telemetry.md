@@ -184,7 +184,8 @@ host side pairs it with operator-inbox notes: `QuotaStore.note` runs
 crossing per window per threshold crossed upward — 80, 95 and 100 (100 is
 utilization ≥ 1.0 or a `rejected` window or top-level status) — deduped in the
 entry's `notified` map on `(window, threshold, reset)`, so a reset re-arms it and
-a repeat reading does not. `_noteQuotaCrossings` (session-manager.js) adds each
+a repeat reading does not. A label whose org id changed starts afresh, with neither
+that map nor the old `last_429`. `_noteQuotaCrossings` (session-manager.js) adds each
 as an inbox note from `Clodex (app)` naming the reset and the seats on the account; an
 exhaustion also dms each lead of a team with a live seat on it, once per
 `(account, reset)`. A 429 carries no headers and never produces a note.
