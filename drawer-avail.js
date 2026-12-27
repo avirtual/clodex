@@ -54,7 +54,7 @@ function termAvailableFor(type) {
 function termBackendFor(seat) {
   const type = seat && seat.type;
   if (type === 'bash') return null;   // the session IS a shell; locality was never the reason
-  if (type === 'remote') return seat && seat.peerHasShell ? 'peer' : null;
+  if (type === 'remote') return seat && seat.peerHasShell && !seat.webPage ? 'peer' : null;
   return 'local';
 }
 
