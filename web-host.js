@@ -343,13 +343,43 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 
   const pushToPages = (channel, args, except) => { for (const c of conns) if (c !== except && canWriteTerminals(c)) c.pushEvent(channel, args); };
   const speechOwners = new Set();
-  let speechToken = null;
+  const ownerFile = userDataPath ? path.join(userDataPath, 'speech-owner.json') : null;
+  const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+  const readOwnerHash = () => {
+    if (!ownerFile) return null;
+    try {
+      const saved = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
+      if (typeof saved?.sha256 === 'string' && /^[0-9a-f]{64}$/.test(saved.sha256)) return saved.sha256;
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+    }
+    log.error('web', 'speech-owner.json is not readable as an owner record: no browser owns speech');
+    return null;
+  };
+  const writeOwnerHash = (sha256) => {
+    if (!ownerFile) return;
+    const tmp = `${ownerFile}.tmp-${crypto.randomBytes(4).toString('hex')}`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify({ sha256 }), { mode: 0o600 });
+      fs.renameSync(tmp, ownerFile);
+    } catch (err) {
+      try { fs.unlinkSync(tmp); } catch {}
+      log.error('web', `speech-owner.json could not be written: ${err.code || 'unknown error'}`);
+    }
+  };
+  const removeOwnerFile = () => {
+    if (!ownerFile) return;
+    try { fs.unlinkSync(ownerFile); } catch (err) {
+      if (err.code !== 'ENOENT') log.error('web', `speech-owner.json could not be removed: ${err.code || 'unknown error'}`);
+    }
+  };
+  let ownerHash = readOwnerHash();
   let speechSeq = 0;
   let shownSeq = 0;
   const canSpeak = (conn) => canWriteTerminals(conn) && conn.ws.readyState === conn.ws.OPEN;
-  const isSpeechToken = (given) => typeof given === 'string' && speechToken !== null
-    && Buffer.byteLength(given) === speechToken.length
-    && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(speechToken));
+  const isSpeechToken = (given) => typeof given === 'string' && ownerHash !== null
+    && Buffer.byteLength(given) === 32
+    && crypto.timingSafeEqual(Buffer.from(hashToken(given)), Buffer.from(ownerHash));
   const dropSpeechOwners = (caller, reason) => {
     const others = [...speechOwners].filter((c) => c !== caller);
     speechOwners.clear();
@@ -361,10 +391,12 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
       const action = payload && payload.action;
       if (!canSpeak(conn)) return { ok: false };
       if (action === 'claim') {
-        speechToken = crypto.randomBytes(16).toString('hex');
+        const token = crypto.randomBytes(16).toString('hex');
+        ownerHash = hashToken(token);
+        writeOwnerHash(ownerHash);
         dropSpeechOwners(conn, 'moved');
         speechOwners.add(conn);
-        return { ok: true, token: speechToken };
+        return { ok: true, token };
       }
       if (action === 'resume') {
         if (!isSpeechToken(payload.token)) return { ok: false };
@@ -373,7 +405,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
       }
       if (action === 'release') {
         if (speechOwners.has(conn)) {
-          speechToken = null;
+          ownerHash = null;
+          removeOwnerFile();
           dropSpeechOwners(conn, 'off');
         }
         return { ok: true };
@@ -692,9 +725,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     },
     close() {
       clearInterval(updateTimer);
-      speechToken = null;
       speechOwners.clear();
-      for (const file of [...deliveredExports.keys()]) dropDelivered(file);
+      for (const file of [...deliveredExports.keys()]) removeDelivered(file);
       try { for (const c of conns) c.ws.close(); } catch {}
       try { wss.close(); } catch {}
       try { server.close(); } catch {}

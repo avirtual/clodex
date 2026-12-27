@@ -23,14 +23,16 @@ function recordingLog() {
   return { lines, info: add, warn: add, error: add, debug: add };
 }
 
-async function rig(t) {
+const ownerFile = (dir) => path.join(dir, 'speech-owner.json');
+
+async function rig(t, dir = mkTmpRoot('clx-page-speech-')) {
   const log = recordingLog();
   const manager = mk({ log });
   for (const [name, workspaceId] of [['seatA', 'ws-a'], ['seatB', 'ws-a'], ['seatC', 'ws-b']]) {
     manager.sessions.set(name, { name, workspaceId, agentType: 'claude' });
   }
   const web = createWebHost({
-    engine: { manager, stores: {} }, log, port: 0, host: '127.0.0.1', userDataPath: mkTmpRoot('clx-page-speech-'),
+    engine: { manager, stores: {} }, log, port: 0, host: '127.0.0.1', userDataPath: dir,
   });
   await web.listened;
   t.after(() => web.close());
@@ -76,7 +78,7 @@ async function rig(t) {
     assert.ok(log.lines.some((l) => l.includes('web host listening')), 'ENTER: the log is recorded');
     for (const secret of [REPLY, ...tokens]) assert.deepStrictEqual(log.lines.filter((l) => l.includes(secret)), []);
   };
-  return { web, manager, log, page, ready, unlogged, offer: (name = 'seatA') => web.speech.offer(name, REPLY) };
+  return { dir, web, manager, log, page, ready, unlogged, offer: (name = 'seatA') => web.speech.offer(name, REPLY) };
 }
 
 test('claim: a new token each time, the previous owner is told once that speech moved, its old token is dead', async (t) => {
@@ -288,14 +290,14 @@ test('a disconnect transfers nothing, and the same browser resumes with its toke
   r.unlogged();
 });
 
-test('close clears the token and the owners', async (t) => {
+test('close empties the owners and leaves the owner file', async (t) => {
   const r = await rig(t);
   const a = await r.ready();
   r.web.close();
   assert.deepStrictEqual(r.web._handlers.get('speech:own')(a.conn.senderToken, { action: 'claim' }), { ok: false }, 'a frame that arrives after close claims nothing');
   a.conn.ws.readyState = 1;
   assert.strictEqual(r.offer(), false, 'the owner set is empty');
-  assert.deepStrictEqual(await a.own({ action: 'resume', token: a.token }), { ok: false }, 'the token is gone');
+  assert.strictEqual(fs.existsSync(ownerFile(r.dir)), true);
   r.unlogged();
 });
 
@@ -396,8 +398,73 @@ test('seams.pageSpeech reaches the manager and is read per turn', () => {
   }
 });
 
-test('headless-main supplies the seam as a closure over the web host; the desktop supplies none', () => {
+test('headless-main supplies the seam only while the web host is listening; the desktop supplies none', () => {
   const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-  assert.match(src('headless-main.js'), /pageSpeech:\s*\(\)\s*=>\s*\(webHost \? webHost\.speech : null\)/);
+  const seam = /pageSpeech:\s*(\(\)\s*=>.*),\n/.exec(src('headless-main.js'))[1];
+  const dep = (webHost) => new Function('webHost', `return ${seam};`)(webHost)();
+  const speech = {};
+  assert.strictEqual(dep({ info: { port: 1 }, speech }), speech);
+  assert.strictEqual(dep({ info: null, speech }), null);
+  assert.strictEqual(dep(null), null);
   assert.doesNotMatch(src('main.js'), /pageSpeech/);
+});
+
+test('restart: a new host on the same folder resumes the claimed token and no other', async (t) => {
+  const r = await rig(t);
+  const { token } = await r.page().own({ action: 'claim' });
+  r.web.close();
+  const next = await rig(t, r.dir);
+  assert.deepStrictEqual(await next.page().own({ action: 'resume', token: 'f'.repeat(32) }), { ok: false });
+  assert.deepStrictEqual(await next.page().own({ action: 'resume', token }), { ok: true });
+});
+
+test('the owner file holds only the hash, mode 0600', async (t) => {
+  const r = await rig(t);
+  const { token } = await r.page().own({ action: 'claim' });
+  const text = fs.readFileSync(ownerFile(r.dir), 'utf8');
+  const saved = JSON.parse(text);
+  assert.deepStrictEqual(Object.keys(saved), ['sha256']);
+  assert.match(saved.sha256, /^[0-9a-f]{64}$/);
+  assert.strictEqual(fs.statSync(ownerFile(r.dir)).mode & 0o777, 0o600);
+  assert.strictEqual(text.includes(token), false);
+  assert.deepStrictEqual(fs.readdirSync(r.dir).filter((f) => f.startsWith('speech-owner')), ['speech-owner.json']);
+});
+
+test('release removes the owner file; a new host refuses the old token', async (t) => {
+  const r = await rig(t);
+  const a = r.page();
+  const { token } = await a.own({ action: 'claim' });
+  assert.strictEqual(fs.existsSync(ownerFile(r.dir)), true, 'ENTER: the claim wrote the file');
+  await a.own({ action: 'release' });
+  assert.strictEqual(fs.existsSync(ownerFile(r.dir)), false);
+  const next = await rig(t, r.dir);
+  assert.deepStrictEqual(await next.page().own({ action: 'resume', token }), { ok: false });
+});
+
+for (const [label, text] of [
+  ['not JSON', 'violet-heron{'],
+  ['a number for the hash', '{ "sha256": 5 }'],
+  ['a 63-character hash', '{ "sha256": "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabc" }'],
+]) {
+  test(`a malformed owner file (${label}): no owner, file untouched, one log line without its text`, async (t) => {
+    const dir = mkTmpRoot('clx-page-speech-');
+    fs.writeFileSync(ownerFile(dir), text);
+    const r = await rig(t, dir);
+    assert.deepStrictEqual(await r.page().own({ action: 'resume', token: 'a'.repeat(32) }), { ok: false });
+    assert.strictEqual(fs.readFileSync(ownerFile(dir), 'utf8'), text);
+    const said = r.log.lines.filter((l) => l.includes('speech-owner'));
+    assert.strictEqual(said.length, 1);
+    assert.strictEqual(said[0].includes(text), false);
+  });
+}
+
+test('a failed write keeps the claim in memory and logs one line with no secret', async (t) => {
+  const r = await rig(t);
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EROFS'), { code: 'EROFS' }); });
+  const got = await r.page().own({ action: 'claim' });
+  assert.strictEqual(got.ok, true);
+  assert.deepStrictEqual(await r.page().own({ action: 'resume', token: got.token }), { ok: true });
+  assert.deepStrictEqual(r.log.lines.filter((l) => l.includes('speech-owner')), ['web speech-owner.json could not be written: EROFS']);
+  assert.deepStrictEqual(fs.readdirSync(r.dir).filter((f) => f.startsWith('speech-owner')), []);
+  r.unlogged();
 });

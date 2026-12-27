@@ -1172,3 +1172,16 @@ test('export download: only a prepared file in the exports folder can be deliver
   x.timers[0].fire();
   assert.deepStrictEqual(x.errors, ['a downloaded export was not removed: EPERM']);
 });
+
+test('export download: close removes a handed-over file nobody fetched and leaves a Save-dialog file', async (t) => {
+  const x = await exportHost(t);
+  const fetched = x.exportFile('one');
+  const unfetched = x.exportFile('two');
+  const dialog = path.join(x.dir, 'dialog-saved.json');
+  fs.writeFileSync(dialog, 'saved');
+  assert.strictEqual((await request(x.port, 'GET', fetched.url)).body, 'one');
+  assert.strictEqual(fs.existsSync(unfetched.file), true, 'ENTER: the unfetched file is there before close');
+  x.host.close();
+  assert.strictEqual(fs.existsSync(unfetched.file), false);
+  assert.strictEqual(fs.existsSync(dialog), true);
+});

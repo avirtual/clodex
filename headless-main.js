@@ -277,7 +277,7 @@ const engine = createEngine({
     // or the host failed to start. A consumer must see "no web host" rather
     // than a port nothing serves.
     webInfo: () => (webHost ? webHost.info : null),
-    pageSpeech: () => (webHost ? webHost.speech : null),
+    pageSpeech: () => (webHost && webHost.info ? webHost.speech : null),
     // App-menu / tray refresh hooks default to no-ops (there is no menu here).
     // restartHost is the human control (phone) and stays immediate;
     // restartHostWhenIdle is [agent:reboot], scanned mid-turn, so it waits.
