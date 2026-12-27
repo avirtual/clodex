@@ -253,6 +253,7 @@ function ptySender(page, writes) {
   const i = SRC.indexOf('  const sendPtyComposer = () => {');
   const j = SRC.indexOf('  const ptyImageSink = ', i);
   assert.ok(i > 0 && j > i, 'ENTER: renderer.js carries the composer sends');
+  page.composerEl.setSelectionRange = () => {};
   const env = {
     composerEl: page.composerEl, menuMirror: page.menuMirror, writePty: (d) => writes.push(d), syncImageStrip() {},
     composerKit: { fit() {} }, composerTrigger: { resetSpan() {} }, liveSplit: null, ptyComposerWrites, expandAttachChips,
