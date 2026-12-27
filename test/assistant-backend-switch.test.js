@@ -480,3 +480,51 @@ for (const row of [
     } finally { svc.dispose(); }
   });
 }
+
+test('asking and its teams are written from the desktop only, a wrong value writes nothing, and nothing but the switch turns asking on', async () => {
+  const w = world({ config: { enabled: false } });
+  const svc = createService(w.deps());
+  const saved = () => { const { asking, askingTeams, askingGen } = w.onDisk(); return [asking, askingTeams, askingGen]; };
+  try {
+    assert.deepStrictEqual(await svc.setConfig({ enabled: true, acting: 'on' }), OK);
+    assert.deepStrictEqual([svc.state().asking.mode, saved()], ['off', [undefined, undefined, undefined]]);
+    const refused = { ok: false, code: 'refused', detail: 'whether the Assistant asks a lead by itself, and which teams, is chosen only by the operator, at the desktop' };
+    for (const patch of [{ asking: 'on' }, { asking: 'off' }, { askingTeams: ['clodex'] }, { acting: 'dry', askingTeams: [] }]) {
+      for (const from of [undefined, {}, { desktop: 1 }, { desktop: false }]) assert.deepStrictEqual(await svc.setConfig(patch, from), refused, JSON.stringify([patch, from]));
+    }
+    const LIST = 'askingTeams must be a list of at most 16 team names';
+    for (const [patch, problem] of [
+      [{ asking: 'yes' }, 'asking must be one of off, dry, on'], [{ asking: ['on'] }, 'asking must be one of off, dry, on'], [{ asking: true }, 'asking must be one of off, dry, on'],
+      [{ askingTeams: 'clodex' }, LIST], [{ askingTeams: null }, LIST], [{ askingTeams: ['clodex', 3] }, LIST], [{ askingTeams: Array.from({ length: 17 }, (_, i) => `t${i}`) }, LIST],
+      [{ askingTeams: ['clodex', 'clodex'] }, 'askingTeams names a team twice'], [{ askingTeams: ['clodex', 'rides'] }, 'askingTeams must name only teams of this Clodex'],
+      [{ asking: 'on', askingTeams: ['rides'] }, 'askingTeams must name only teams of this Clodex'],
+      [{ askingGen: { n: 9, since: 'x' } }, 'unknown key: askingGen'], [{ asking: 'on', askingGen: { n: 9 } }, 'unknown key: askingGen'],
+    ]) assert.deepStrictEqual(await svc.setConfig(patch, DESKTOP), { ok: false, problems: [problem] }, JSON.stringify(patch));
+    assert.deepStrictEqual([svc.state().acting, saved()], ['on', [undefined, undefined, undefined]]);
+  } finally { svc.dispose(); }
+  const broken = createService(world({ config: {} }).deps({ listTeams: () => { throw new Error('no folder'); } }));
+  try {
+    assert.deepStrictEqual(await broken.setConfig({ askingTeams: ['clodex'] }, DESKTOP), { ok: false, problems: ['askingTeams: the teams of this Clodex could not be read'] });
+  } finally { broken.dispose(); }
+});
+
+test('each move of asking to on stamps a new generation; a move elsewhere, the same value again or a change of teams leaves it', async () => {
+  const w = world();
+  let at = NOW;
+  const svc = createService(w.deps({ now: () => new Date(at) }));
+  const seen = [];
+  try {
+    for (const patch of [{ asking: 'on', askingTeams: ['clodex'] }, { asking: 'on' }, { askingTeams: [] }, { asking: 'dry' }, { asking: 'on' }, { asking: 'off' }, { asking: 'dry' }]) {
+      at += 60000;
+      assert.deepStrictEqual(await svc.setConfig(patch, DESKTOP), OK);
+      const { asking, askingTeams, askingGen } = w.onDisk();
+      seen.push([asking, askingTeams, askingGen.n, askingGen.since, w.built.length]);
+    }
+    assert.deepStrictEqual(seen, [
+      ['on', ['clodex'], 1, '2026-12-22T10:01:00.000Z', 2], ['on', ['clodex'], 1, '2026-12-22T10:01:00.000Z', 2], ['on', [], 1, '2026-12-22T10:01:00.000Z', 2],
+      ['dry', [], 1, '2026-12-22T10:01:00.000Z', 3], ['on', [], 2, '2026-12-22T10:05:00.000Z', 4], ['off', [], 2, '2026-12-22T10:05:00.000Z', 5], ['dry', [], 2, '2026-12-22T10:05:00.000Z', 6],
+    ]);
+    assert.deepStrictEqual(await svc.setConfig({ backend: 'plan', asking: 'off' }, DESKTOP), OK);
+    assert.deepStrictEqual([w.onDisk().backend, w.onDisk().asking, w.built.length], ['plan', 'off', 7], 'both at once rebuild once');
+  } finally { svc.dispose(); }
+});

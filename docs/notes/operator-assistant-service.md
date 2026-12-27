@@ -104,3 +104,7 @@ The answer to an own question is passed as a context part, not as the turn's tex
 ## questionCounts
 
 The page asks for `state` often and the log keeps every month. Outcome rows of a claim carry no `verb`, so `durable` finds it by the claim; one whose claim is older than this process shows within `COUNTS_KEPT_MS`.
+
+## askedTeams
+
+Reads the config at each call and names no team unless asking is `on`: between the write of the switch and the teardown a running answer still holds the act gate built before, and that one must send nothing.

@@ -40,9 +40,13 @@ const LOG_MAX = 200;
 const ALL_TEAMS = '*';
 const COUNTS_KEPT_MS = 60 * 1000;
 const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
-const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone', 'model', 'operatorModel', 'backend']);
+const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone', 'model', 'operatorModel', 'backend', 'asking', 'askingTeams']);
+const ASKING_KEYS = Object.freeze(['asking', 'askingTeams']);
+const ASKING_MODES = Object.freeze(['off', 'dry', 'on']);
+const ASKING_TEAMS_MAX = 16;
 const BACKENDS = Object.freeze(['api', 'plan']);
 const BACKEND_DESKTOP_ONLY = 'the account the Assistant runs on is chosen only by the operator, at the desktop';
+const ASKING_DESKTOP_ONLY = 'whether the Assistant asks a lead by itself, and which teams, is chosen only by the operator, at the desktop';
 const REVIEWS_OFF = 'scheduled checks are off on the Claude plan';
 const MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const OPERATOR_CLODENT = '0.11.1';
@@ -104,9 +108,10 @@ function createService({
   phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null, makeHolds = createHolds, makePermits = createPermits,
   readClodentVersion = null, trial = null, deliverQuestion = null, withdrawQuestion = null, leadNow = null, seatBorn = null,
 }) {
-  const ownQuestion = trialOf(trial);
-  const catalog = ownQuestion ? [...givenCatalog, ASK_ROW] : givenCatalog;
-  const trialCore = ownQuestion ? withPrompt(nodeFs.readFileSync(CORE_FILE, 'utf8'), nodeFs.readFileSync(TRIAL_PROMPT, 'utf8')) : null;
+  const givenQuestion = trialOf(trial);
+  let ownQuestion = null;
+  let catalog = givenCatalog;
+  let trialCore = null;
   const p = paths(home);
   const ports = givenPorts && givenPorts.peer ? { ...givenPorts, peer: guardPeer(givenPorts.peer) } : givenPorts;
   const configFile = path.join(home, CONFIG_FILE);
@@ -1043,6 +1048,7 @@ function createService({
     if (locked) return;
     holder = null;
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    takeAsking();
     const verdict = headlessLock.acquireLock(lockArgs);
     if (verdict.action !== 'take') {
       holder = { pid: verdict.pid };
@@ -1232,7 +1238,7 @@ function createService({
       home, fs, now: () => now().getTime(), log,
       cursorOf: seatCursor, seatState, readAfter: readReply,
       ...(seatBorn ? { bornOf: seatBorn } : {}), ...(withdrawQuestion ? { withdraw: withdrawQuestion } : {}),
-      leadOf, leadNow, mode: actingMode, enrolled: (team) => !!(ownQuestion && ownQuestion.teams && ownQuestion.teams.includes(team)),
+      leadOf, leadNow, mode: askingLive, enrolled: (team) => askedTeams().includes(team),
       onSettled: (row) => { const e = durable(row, now().getTime()); if (askActs) askActs.settled(e); }, settledBefore,
       activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
@@ -1510,6 +1516,73 @@ function createService({
     return { member: o.member || (v.file ? null : undefined), key: o.key };
   }
 
+  const savedAsking = () => (ASKING_MODES.includes(config.asking) ? config.asking : 'off');
+
+  function askingMode() {
+    if (givenQuestion) return givenQuestion.teams ? 'on' : 'dry';
+    return savedAsking();
+  }
+
+  function takeAsking() {
+    const mode = askingMode();
+    if (givenQuestion) ownQuestion = givenQuestion;
+    else if (mode === 'on') ownQuestion = Object.freeze({ answerOf: null, get teams() { return askedTeams(); } });
+    else ownQuestion = mode === 'dry' ? Object.freeze({ answerOf: null }) : null;
+    catalog = ownQuestion ? [...givenCatalog, ASK_ROW] : givenCatalog;
+    trialCore = ownQuestion ? withPrompt(nodeFs.readFileSync(CORE_FILE, 'utf8'), nodeFs.readFileSync(TRIAL_PROMPT, 'utf8')) : null;
+  }
+
+  function listedTeams() {
+    if (givenQuestion) return [...(givenQuestion.teams || [])];
+    return (Array.isArray(config.askingTeams) ? config.askingTeams : []).filter((t) => typeof t === 'string').slice(0, ASKING_TEAMS_MAX);
+  }
+
+  function knownTeams() {
+    try { return localTeams(); } catch { return null; }
+  }
+
+  function askedTeams() {
+    if (askingMode() !== 'on') return [];
+    const listed = listedTeams();
+    if (givenQuestion || !listed.length) return listed;
+    const local = knownTeams() || [];
+    return listed.filter((t) => local.includes(t));
+  }
+
+  const askingLive = () => (askingMode() === 'on' ? actingMode() : 'off');
+
+  function askingState() {
+    const mode = askingMode();
+    const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams().length ? null : 'no-team';
+    return { mode, sending: why === null, why, teams: listedTeams(), local: knownTeams() || [], gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null };
+  }
+
+  function askingProblems(patch) {
+    const problems = [];
+    if ('asking' in patch && !ASKING_MODES.includes(patch.asking)) problems.push(`asking must be one of ${ASKING_MODES.join(', ')}`);
+    if (!('askingTeams' in patch)) return problems;
+    const teams = patch.askingTeams;
+    if (!Array.isArray(teams) || teams.length > ASKING_TEAMS_MAX || !teams.every((t) => typeof t === 'string')) problems.push(`askingTeams must be a list of at most ${ASKING_TEAMS_MAX} team names`);
+    else if (new Set(teams).size !== teams.length) problems.push('askingTeams names a team twice');
+    else {
+      const local = teams.length ? knownTeams() : [];
+      if (!local) problems.push('askingTeams: the teams of this Clodex could not be read');
+      else if (!teams.every((t) => local.includes(t))) problems.push('askingTeams must name only teams of this Clodex');
+    }
+    return problems;
+  }
+
+  function askingWrite(patch) {
+    const next = {};
+    if ('askingTeams' in patch) next.askingTeams = [...patch.askingTeams];
+    if ('asking' in patch && patch.asking !== savedAsking()) {
+      next.asking = patch.asking;
+      const last = isPlainObject(config.askingGen) && Number.isSafeInteger(config.askingGen.n) ? config.askingGen.n : 0;
+      if (patch.asking === 'on') next.askingGen = { n: Math.max(0, last) + 1, since: now().toISOString() };
+    }
+    return next;
+  }
+
   function actingMode() {
     let stop = false;
     try { stop = fs.existsSync(stopFile); } catch { }
@@ -1593,6 +1666,7 @@ function createService({
   }
 
   function makeActs() {
+    const asks = ownQuestion;
     return createActs({
       dir: p.log, deliverAsOperator, resolveLead, ticketOf,
       mode: fileMode({ acting: () => config.acting, stopFile, fsImpl: fs }),
@@ -1604,7 +1678,7 @@ function createService({
       peerSources: (job) => mandateFor(job).peers || [],
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
       permits, answerPermission: answerLocal,
-      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard, priorTurn, leadOf, ...(ownQuestion.teams ? { send: { teams: ownQuestion.teams, deliver: deliverQuestion, bornOf: seatBorn, leadNow } } : {}) },
+      ownQuestion: asks && { answerOf: asks.answerOf, openBoard, priorTurn, leadOf, ...(asks.teams ? { send: { get teams() { return asks.teams; }, deliver: deliverQuestion, bornOf: seatBorn, leadNow } } : {}) },
       waitingFor: (seat) => (replies ? replies.pending().filter((x) => x.seat === seat) : []),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
@@ -1740,7 +1814,8 @@ function createService({
       reviews: Object.fromEntries([...reviews].map(([m, r]) => [m, { ...r }])),
       models: modelState(),
       backend: runsOn,
-      ...(ownQuestion && ownQuestion.teams ? { questions: questionCounts(at.getTime()) } : {}),
+      asking: askingState(),
+      ...(askingMode() === 'off' ? {} : { questions: questionCounts(at.getTime()) }),
     });
   }
 
@@ -1863,7 +1938,9 @@ function createService({
       else if (Object.prototype.hasOwnProperty.call(force, k)) problems.push(`${k} is fixed in this mode`);
     }
     if ('backend' in patch && desktop !== true) return refuse('refused', BACKEND_DESKTOP_ONLY);
+    if (ASKING_KEYS.some((k) => k in patch) && desktop !== true) return refuse('refused', ASKING_DESKTOP_ONLY);
     if ('backend' in patch && !BACKENDS.includes(patch.backend)) problems.push(`backend must be one of ${BACKENDS.join(', ')}`);
+    problems.push(...askingProblems(patch));
     if ('enabled' in patch && typeof patch.enabled !== 'boolean') problems.push('enabled must be true or false');
     if ('acting' in patch && !MODES.includes(patch.acting)) problems.push(`acting must be one of ${MODES.join(', ')}`);
     if ('phone' in patch && typeof patch.phone !== 'boolean') problems.push('phone must be true or false');
@@ -1888,10 +1965,9 @@ function createService({
     }
     if ('phone' in patch && (notWritten = writeConfig({ phone: patch.phone }))) return notWritten;
     for (const k of ['model', 'operatorModel']) if (k in patch && (notWritten = writeConfig({ [k]: patch[k] }))) return notWritten;
-    if ('backend' in patch && patch.backend !== chosenBackend()) {
-      if ((notWritten = writeConfig({ backend: patch.backend }))) return notWritten;
-      await switchBackend();
-    }
+    const moved = { ...askingWrite(patch), ...('backend' in patch && patch.backend !== chosenBackend() ? { backend: patch.backend } : {}) };
+    if (Object.keys(moved).length && (notWritten = writeConfig(moved))) return notWritten;
+    if ('backend' in moved || 'asking' in moved) await switchBackend();
     if ('phone' in patch || 'acting' in patch || patch.enabled === true) phoneNotify();
     if (patch.enabled === false) {
       const off = disable();

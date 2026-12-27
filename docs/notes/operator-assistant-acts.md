@@ -58,6 +58,7 @@ Whether a note was read is taken at the start of a `run`, before its first await
 
 ## questionRun
 Refusals for the subject, the ticket or a team elsewhere return without a gate row: a replay counts gate rows of `ask_lead` as needless questions. A `same` call is the exception: every refusal given here leaves one row marked `same: true`, so a replay can count and set it apart. One that breaks the tool's schema never gets here and leaves none.
+`midTurn` is kept apart from `idleMs`: the activity tracker reports idle during a long tool call, and a turn interrupted there never reports its end, so `idleMs` has to go on counting or that lead would never be refused as cold.
 A refused `same` does not mark the turn's allowance, so one call with a ticket can follow it. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
 An answer given again under the send form spends the allowance in `reusedIn`, apart from `asked`: a send to a peer that left before it and then fails deletes its own mark in `asked`, and must not reopen the turn to what the answer says.
 

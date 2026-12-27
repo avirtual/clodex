@@ -317,12 +317,12 @@ function createActs({
     return day.filter((s) => s.team === team).length >= ASKS_PER_DAY_TEAM ? `${ASKS_PER_DAY_TEAM} questions to the lead of this team` : null;
   }
   function leadState(to, born) {
-    const { state, idleMs, type } = ownQuestion.send.leadNow(to.seat);
-    if (state === 'gone' || state === 'archived') return { state };
+    const { state, idleMs, midTurn, type } = ownQuestion.send.leadNow(to.seat);
+    if (state === 'gone' || state === 'archived') return { state, type };
     const lead = typeof ownQuestion.leadOf === 'function' ? ownQuestion.leadOf(to.team) : to.seat;
     if (!Number.isFinite(born)) return null;
-    if (ownQuestion.send.bornOf(to.seat) !== born || lead !== to.seat) return { state: 'replaced' };
-    return { state, idleMs, type };
+    if (ownQuestion.send.bornOf(to.seat) !== born || lead !== to.seat) return { state: 'replaced', type };
+    return { state, idleMs, midTurn, type };
   }
   function readLead(to, born) {
     try { return leadState(to, born); } catch { return null; }
@@ -658,7 +658,7 @@ function createActs({
         return refuse(after.refusal.status, `${after.refusal.error}: claimed, not dispatched; nothing was sent`);
       }
       const sent = dispatchLocal({ job, verb: ASK_LEAD, r: { to, op, payload: ask.text, key }, ref, turnKey, born, deliver: (opts) => ownQuestion.send.deliver(to.seat, ask.text, { ...opts, born }) });
-      return sent.ok ? { ok: true, status: ASKED, reply: `${ask.text}\n${ASKED_TEXT}`, ...(sent.op && !sent.parked && lead.idleMs > 0 ? { op: sent.op } : {}) } : sent;
+      return sent.ok ? { ok: true, status: ASKED, reply: `${ask.text}\n${ASKED_TEXT}`, ...(sent.op && !sent.parked && lead.idleMs > 0 && lead.midTurn === false ? { op: sent.op } : {}) } : sent;
     });
     if (done) return done;
     const answer = await standIn(ask, to);

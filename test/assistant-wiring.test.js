@@ -235,6 +235,26 @@ test('the backend is written over the desktop IPC only: the same call from the w
   }
 });
 
+test('asking and its teams are written over the desktop IPC only: the same call from the web, or from no known surface, is refused and writes nothing', async () => {
+  const w = world();
+  const svc = createOpAssistant(w.deps({ fs, which: () => null }));
+  const onDisk = () => { const { asking, askingTeams } = JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')); return [asking, askingTeams]; };
+  const from = (surface) => register({ enableOpAssistant: true, getOpAssistant: () => svc, ...(surface ? { surfaceOfSender: () => surface } : {}) }).get('opAssistant:setConfig');
+  const refused = { ok: false, code: 'refused', detail: 'whether the Assistant asks a lead by itself, and which teams, is chosen only by the operator, at the desktop' };
+  try {
+    assert.deepStrictEqual(await from('desktop')(null, { enabled: true }), { ok: true, problems: [] });
+    for (const patch of [{ asking: 'on' }, { askingTeams: ['clodex'] }]) {
+      assert.deepStrictEqual(await from('web')(null, patch), refused);
+      assert.deepStrictEqual(await from(null)(null, patch), refused);
+    }
+    assert.deepStrictEqual(onDisk(), [undefined, undefined]);
+    assert.deepStrictEqual(await from('desktop')(null, { asking: 'dry', askingTeams: ['clodex'] }), { ok: true, problems: [] });
+    assert.deepStrictEqual(onDisk(), ['dry', ['clodex']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('a service that fails to construct logs once and reads needs error', async () => {
   const warns = [];
   const w = world();

@@ -201,7 +201,7 @@ const ownNoticeText = (p, report) => ownNoticeParts(p, report).join('\n');
 
 const WITHDRAWN_WORDS = {
   expired: (ms) => `the lead did not take it within ${minutes(ms)} minutes`,
-  stopped: () => 'acting is no longer set to On',
+  stopped: () => 'asking leads or acting is no longer set to On',
   'not-enrolled': () => 'the Assistant no longer asks the lead of that team',
   closed: () => 'the Assistant was stopped',
   replaced: () => 'that lead was replaced',
@@ -210,7 +210,7 @@ const WITHDRAWN_WORDS = {
   moved: () => 'the lead went on in another transcript',
 };
 const UNANSWERED_WORDS = {
-  mixed: () => 'it reached the lead together with other messages, so no answer can be told apart',
+  mixed: () => 'it reached the lead together with other messages or right after an interrupted turn, so no answer can be told apart',
   'second-inbound': () => 'another message reached the lead, or its turn was stopped, before that turn ended',
   'no-prose': () => 'the lead ended its turn without an answer',
   compacted: () => 'the lead\'s context was compacted, cleared or restarted in between',
@@ -763,7 +763,7 @@ function createReplies({
   function dispose() {
     if (disposed) return;
     for (const p of [...rows.values()].filter(isOwn)) {
-      if (p.withdrawn || takeBack(p, 'closed')) finishWithdrawn(p);
+      if (p.withdrawn || takeBack(p, mode() === 'on' ? 'closed' : 'stopped')) finishWithdrawn(p);
     }
     disposed = true;
     stopEvery(ticker);

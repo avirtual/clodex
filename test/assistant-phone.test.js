@@ -552,3 +552,18 @@ test('operator-rendered text never names a tool identifier: the card, a hold blo
   }
   for (const t of texts) assert.ok(!t.includes('mcp__'), `operator text names a tool identifier: ${t.slice(0, 200)}`);
 });
+
+test('the phone payload has neither the switch for own questions nor their counts, and the remote server reads no other face of the service', () => {
+  const w = world({ config: { acting: 'on', asking: 'on', askingTeams: ['clodex'] } });
+  const svc = createService(w.deps({ listTeams: () => ['clodex'] }));
+  try {
+    assert.ok(svc.state().asking.sending && 'questions' in svc.state(), 'ENTER: both are in the desktop state');
+    const snap = svc.phoneSnapshot();
+    assert.deepStrictEqual(Object.keys(snap).sort(), ['acting', 'available', 'busy', 'entries', 'readOnly', 'rev']);
+    assert.ok(!/asking|questions/.test(JSON.stringify(snap)));
+  } finally {
+    svc.dispose();
+  }
+  const calls = new Set([...fs.readFileSync(path.join(ROOT, 'remote.js'), 'utf8').matchAll(/\bsvc\.(\w+)/g)].map((m) => m[1]));
+  assert.deepStrictEqual([...calls].sort(), ['phoneOn', 'phoneSnapshot', 'stopRequest', 'submit', 'waitingInbox']);
+});
