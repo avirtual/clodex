@@ -17,7 +17,7 @@ Cut at an open quote mark, because what follows may be the quotation. Each left-
 
 ## forbidsSend
 Not `PROHIBIT`, which reads a wish ("the page must not send a mail") as a prohibition. `leads` is a list of `{ node, team, seat }`, the `to` of `asksToSendTo`; a team or seat not in it is another person, so a ban on it does not count. As there, a team named "a" is not read bare.
-Every clause is read on its own and none ends the reading early, so an asked send elsewhere does not hide a ban. Left out as message text: what follows the colon of `VERB NAME:` in the same clause, and a passive ("it must not be sent") in the same part as an asked send. A passive after "if", "whether", "why", "how" or "unless" is a condition, not a ban.
+Every clause is read on its own and none ends the reading early, so an asked send elsewhere does not hide a ban. Left out as message text: what follows the colon of `VERB NAME:` in the same clause, and a passive ("it must not be sent") beside an asked send. A passive after "if", "whether", "why", "how" or "unless" is a condition, not a ban.
 The wordings that decide it are the table and the two lists in `test/assistant-address.test.js`; `docs/operator-assistant.md` lists those still misread.
 
 ## aimOf
@@ -39,7 +39,10 @@ After a team or lead name the whole noun list does ("the kites reviewer"), unles
 In `item` a word of `OWNED` with a token after it is read one way only. Two ways per entry make a list of 30 entries after a negation 2^30 paths on the main thread.
 
 ## runsOn
-A plural before "don't" is mostly its subject ("the hands don't"). It is read as a run-on only when it is a known name after a preposition ("in kites don't ask the lead", not "the hands in kites don't") or when "what is" or a like opening starts a part without a question mark.
+A plural before "don't" is mostly its subject ("the hands don't"). It is read as a run-on only when it is a known name after a preposition ("in kites don't ask the lead", not "the hands in kites don't" or "the people in kites don't"), when "what is" or a like opening starts a part without a question mark, or when the part opens with an order of `LOOKS_AT`, after which "don't" cannot have the plural as its subject.
+
+## aimWithout
+"Without asking the lead" bans the question only beside an order to answer or look, or a "what is" question. Beside anything else it tells of a third person or, after a negation, asks for the send ("don't merge it without asking the lead").
 
 ## asksToCheckWith
 No roster is read, so any plain word after "check with" counts as a seat name; "the" with another word than a lead does not.
