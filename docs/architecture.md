@@ -296,11 +296,13 @@ bundle), whose packaged form is the Docker image under
   `resolveSessionArgsPatch(patch, prev)` and the "undefined means untouched"
   rule (an explicit `[]` or `null` DOES overwrite).
 - **session-restore.js** — the electron-free restore-on-launch leaf behind
-  `app:restore-sessions`: iterates persisted entries → archived (never spawned,
+  `app:restore-sessions` and the headless start (`quiet`: `pendingOutput` stays
+  buffered): iterates persisted entries → archived (never spawned,
   `{archived:true}`) / already-running (replay `pendingOutput`) / cold
   (`--resume`) / failed (`{failed:true}`, entry kept). Injected deps, unit-pinned.
-- **single-flight.js** — `singleFlightByKey(run)`: one in-flight `run(key)` per
-  key, later callers share its promise; engine.js wraps the workspace restore in it.
+- **single-flight.js** — `singleFlightByKey(run, afterQuiet)`: one in-flight `run(key)` per
+  key, later callers share its promise, and one that joins a `quiet` run gets
+  `afterQuiet` of its value; engine.js wraps the workspace restore in it.
 - **compact-notices.js** — pure helpers for the compacting indicator: the
   5-minute display valve, the transcript-pane notice text, and
   `mergeCompactNotices`, which splices the main-side notice records into

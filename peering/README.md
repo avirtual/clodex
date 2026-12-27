@@ -106,7 +106,8 @@ Configuration is by environment:
   with a saved session to start (not archived, and not exited by itself).
   `CLODEX_WORKSPACES=default` restores the default workspace only, which is
   exactly what an unset variable did before. A workspace id that only session
-  records name is not started; the log warns about it.
+  records name is not started (the log warns about it) until a page or a peer lists
+  the workspaces, which gives it a record for the next start.
 
 The full two-instances-on-one-box walkthrough, with every instance-scoped
 variable in one table, is `docs/recipes/two-instances.md`.

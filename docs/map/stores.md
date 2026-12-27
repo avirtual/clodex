@@ -163,6 +163,7 @@
 |---|---|---|---|---|
 | `_load` | workspaces: the workspace list, or the default workspace when the file is unreadable | workspaces.json, this._unreadable | readStoreJson | stores.test.js |
 | `_save` | workspaces: atomic whole-list write; throws the refusal when the file was unreadable | workspaces.json | refuseUnreadable, fs-util.atomicWriteFileSync | stores.test.js |
+| `recorded` | workspaces: the list as stored, no write; throws when the file is unreadable, so a start does not take the stand-in default for the whole list | workspaces.json | _load | startable-workspaces.test.js |
 | `list` | workspaces: every workspace, writing the default one when the file is empty | workspaces.json | _load, _save | stores.test.js |
 | `setName` | renames one workspace by id; throws on a name with control characters | workspaces.json | _save | stores.test.js |
 | `setBounds` | stores one workspace's window bounds | workspaces.json | _save | unpinned |
