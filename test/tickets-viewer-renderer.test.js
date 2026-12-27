@@ -2258,6 +2258,7 @@ test('every event kind a record carries lands under exactly the chip the design 
     ['start', 'Working'],
     ['assign', 'Working'],
     ['nudge', 'Working'],
+    ['early-wake', 'Working'],
     ['done', 'Review'],
     ['verdict', 'Review'],
     ['reject', 'Review'],

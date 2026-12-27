@@ -32,7 +32,7 @@ const { boxText } = require('./box-files');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
   DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, normalizeRegenPaths, REGEN_PATHS_MAX, REGEN_SCRIPT_RE, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
-  TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
+  TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX, WATCHDOG_DEFAULT_MS,
 } = require('./team-manifest');
 const {
   readTeamJson, listTeamJson, leadExecRefusal, heldLeadExecGrants, teamTemplatePath, teamTemplateSave, mayGrantOf, ownTeamExecGrants, clampToGrantor, teamTemplateRemove, teamPromptSave, teamPromptRemove,
@@ -656,7 +656,7 @@ function reviewerModelArgs(extraArgs, adapter) {
   return { args: [], refused: null };
 }
 
-const TICKET_STALL_MS = 30 * 60 * 1000;
+const TICKET_STALL_MS = WATCHDOG_DEFAULT_MS;
 const TICKET_WATCH_MS = 60 * 60 * 1000;
 
 // Bounds the rung-2 wake's deferral of the first alarm (sweeps plus jitter take 2-3 minutes),
@@ -664,6 +664,7 @@ const TICKET_WATCH_MS = 60 * 60 * 1000;
 const WAKE_GRACE_MS = 5 * 60 * 1000;
 
 const MERGED_ACCEPT_NUDGE_MS = 10 * 60 * 1000;
+const EARLY_WAKE_MS = 5 * 60 * 1000;
 
 function humanizeAge(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -14607,6 +14608,7 @@ function createTicketMethods(deps, shared) {
           || (team && this._ticketAssigneeSeat(team, t, live) === name)) {
           t.lastActivityAt = now;
           if (t.nudgedAt) t.nudgedAt = null;
+          if (t.earlyWake && !t.earlyWake.answeredAt) t.earlyWake.answeredAt = now;
           changed = true;
         }
       }
@@ -14775,8 +14777,8 @@ function createTicketMethods(deps, shared) {
     // Review and stall probes keep separate session field pairs so one probe's
     // baseline cannot corrupt the other's clock.
     _sampleSeatLiveness(s, now, stallMs, kind) {
-      const sampleField = kind === 'stall' ? '_stallLiveSample' : '_reviewLiveSample';
-      const onceField = kind === 'stall' ? '_stallWedgedOnce' : '_reviewWedgedOnce';
+      const sampleField = kind === 'stall' ? '_stallLiveSample' : kind === 'early' ? '_earlyLiveSample' : '_reviewLiveSample';
+      const onceField = kind === 'stall' ? '_stallWedgedOnce' : kind === 'early' ? '_earlyWedgedOnce' : '_reviewWedgedOnce';
       return (async () => {
         const size = this._seatTranscriptSize(s.name);
         // Sample the whole pty tree: a seat inside a long tool call has its CPU in the
@@ -14871,6 +14873,56 @@ function createTicketMethods(deps, shared) {
             return finalText;
           } catch (e) {
             log.error('ticket', `wake stamp for ${tid} failed: ${e.message}`);
+            return null;
+          }
+        },
+      });
+    },
+
+    _earlyWakeText(ticket, idleMs) {
+      return `[ticket ${ticket.id} idle] This seat has been idle for ${Math.floor(idleMs / 60000)} minutes with ticket ${ticket.id} open. `
+        + 'If you are already waiting on a command or a reply, keep waiting; do not restart it. Otherwise resume the ticket.';
+    },
+
+    _earlyWakeOpen(team, ticket, seat, now, earlyMs, stallMs, queued = 0) {
+      if (!ticket || ticket.state !== 'open' || ticket.parked || ticket.loopStep || ticket.verifyHold) return false;
+      if (ticket.assignee == null || !ticketStarted(ticket)) return false;
+      if (!seat || this.sessions.get(seat.name) !== seat) return false;
+      const idleMs = now - Math.max(ticket.lastActivityAt || ticket.openedAt || now, seat.activityTs || 0);
+      if (idleMs < earlyMs || idleMs >= stallMs) return false;
+      if (this._ticketAssigneeSeat(team, ticket) !== seat.name) return false;
+      const sent = ticket.earlyWake;
+      if (sent && sent.round === (Number(ticket.reworkRound) || 0) && sent.born === this._bornFor(seat.name)) return false;
+      return this._wakeSeatEligible(team, seat, now, stallMs) && this._seatAwaitsNothing(seat, queued);
+    },
+
+    async _maybeEarlyWake(team, ticket, seat, now, earlyMs, stallMs) {
+      if (!this._earlyWakeOpen(team, ticket, seat, now, earlyMs, stallMs)) return;
+      const decidedAt = Date.now();
+      const tid = ticket.id;
+      const seenAt = ticket.lastActivityAt || null;
+      const seenSeatAt = seat.activityTs || 0;
+      const round = Number(ticket.reworkRound) || 0;
+      const born = this._bornFor(seat.name);
+      if ((await this._sampleSeatLiveness(seat, now, stallMs, 'early')).verdict !== 'wedged') return;
+      const idleMs = now - Math.max(ticket.lastActivityAt || ticket.openedAt || now, seenSeatAt);
+      const finalText = this._buildDeliveryText(seat, 'ticket-watchdog', this._earlyWakeText(ticket, idleMs), 'dm', `[ticket ${tid} idle]`);
+      this._injectText(seat, '', {
+        produce: () => {
+          try {
+            const fresh = ticketsStore.load(team.root);
+            const rec = fresh.find((x) => x.id === tid);
+            if (!rec || (rec.lastActivityAt || null) !== seenAt || (seat.activityTs || 0) !== seenSeatAt) return null;
+            if ((Number(rec.reworkRound) || 0) !== round || this._bornFor(seat.name) !== born) return null;
+            const writeAt = now + Math.max(0, Date.now() - decidedAt);
+            if (!this._earlyWakeOpen(team, rec, seat, writeAt, earlyMs, stallMs, 1)) return null;
+            rec.earlyWake = { at: now, round, born };
+            recordEvent(rec, { at: now, kind: 'early-wake', by: 'ticket-loop', idleMs, round });
+            ticketsStore.save(team.root, fresh);
+            log.info('ticket', `early wake ${tid} ${seat.name} idleMs=${idleMs} round=${round}`);
+            return finalText;
+          } catch (e) {
+            log.error('ticket', `early wake stamp for ${tid} failed: ${e.message}`);
             return null;
           }
         },
@@ -14998,6 +15050,8 @@ function createTicketMethods(deps, shared) {
 
     async _sweepTeamTickets(team, now, { unstamped = true } = {}) {
       const stallMs = (typeof team.watchdogMs === 'number' && team.watchdogMs > 0) ? team.watchdogMs : TICKET_STALL_MS;
+      const earlyMs = typeof team.earlyWakeMs === 'number' ? team.earlyWakeMs : EARLY_WAKE_MS;
+      const early = [];
       const own = this._ownRowFilter(team);
       const tickets = ticketsStore.load(team.root).filter((t) => (t && t.team === team.name) || (unstamped && own(t)));
       try { this._sweepMergedUnaccepted(team, tickets, now); } catch (e) {
@@ -15028,7 +15082,10 @@ function createTicketMethods(deps, shared) {
         const assigneeSession = assigneeSeat ? this.sessions.get(assigneeSeat) : null;
         const seatActivityTs = assigneeSession && typeof assigneeSession.activityTs === 'number' ? assigneeSession.activityTs : 0;
         const last = Math.max(t.lastActivityAt || t.openedAt || now, seatActivityTs);
-        if (now - last < stallMs) continue;
+        if (now - last < stallMs) {
+          if (earlyMs > 0 && now - last >= earlyMs) early.push([t, assigneeSession]);
+          continue;
+        }
         // Gate on both nudgedAt and orphanNudgedAt: nudgedAt alone silences the orphan alarm
         // forever for a ticket that first alarmed as a live but quiet stall.
         if (orphan && t.nudgedAt && t.orphanNudgedAt) continue;
@@ -15176,6 +15233,11 @@ function createTicketMethods(deps, shared) {
               ticketsStore.save(team.root, fresh);
             } catch (e) { log.error('ticket', `nudge stamp for ${tid} failed: ${e.message}`); }
           }, { supersede: `ticket-stall.${tid}` });
+      }
+      for (const [t, seat] of early) {
+        try { await this._maybeEarlyWake(team, t, seat, now, earlyMs, stallMs); } catch (e) {
+          log.error('ticket', `early wake check for ${t.id} failed: ${e.message}`);
+        }
       }
     },
 

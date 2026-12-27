@@ -177,7 +177,7 @@ function deliveryNote(assignee, delivered) {
 
 const FEED_CHIPS = [
   ['Filed', ['add']],
-  ['Working', ['start', 'assign', 'nudge']],
+  ['Working', ['start', 'assign', 'nudge', 'early-wake']],
   ['Review', ['done', 'verdict', 'reject', 'respec', 'verify-hold']],
   ['Landed', ['merged', 'accept']],
   ['Trouble', ['merge-failed', 'cancel', 'undelivered']],
