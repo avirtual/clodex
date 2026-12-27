@@ -255,6 +255,9 @@ function createOpAssistant({
       recordsRoot, records: clodexRecords, ports: { local, peer }, fs: fsImpl, opClient,
       peerRows, peerConnection,
       deliverAsOperator: (seat, text, opts) => manager.deliverAsOperator(seat, text, opts),
+      deliverQuestion: (seat, text, opts) => manager.deliverAsAssistant(seat, text, { ...opts, own: true }),
+      leadNow: (seat) => manager.leadNow(seat),
+      seatBorn: (seat) => manager._bornFor(seat),
       resolveLead: async (team) => {
         const m = manifestOf(team);
         return m && typeof m.lead === 'string' && m.lead ? m.lead : null;

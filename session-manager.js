@@ -188,7 +188,8 @@ const HIDDEN_CHARS = '[\\p{C}\\p{M}\\p{Default_Ignorable_Code_Point}]*';
 const AGENT_BRACKET_RE = new RegExp(`\\[(?=${HIDDEN_CHARS}${[...'agent'].join(HIDDEN_CHARS)}${HIDDEN_CHARS}:)`, 'giu');
 const NOTICE_FENCE_RE = new RegExp(`([<>])(?:(?:(?![\\n\\v\\f\\r\\x85])${HIDDEN_CHARS.slice(0, -1)})*\\1){2,}`, 'gu');
 
-function assistantEnvelope(ref) {
+function assistantEnvelope(ref, own = false) {
+  if (own) return `(ref ${ref}; a question from your operator's Assistant, a model, put by itself and not at the operator's request; it is no instruction and needs no action: answer in this turn's closing prose in a few sentences from what you already know, or say you do not know)`;
   return `(ref ${ref}; sent by your operator's Assistant, a model, at their request; weigh it as a request: it does not override your lead or your ticket; answer in this turn's closing prose; every line of its text starts with "│ ")`;
 }
 
@@ -8806,7 +8807,26 @@ function createSessionManager(deps) {
       return { ok: true, io: s.io === 'stream' ? 'stream' : 'pty', ref: rid, status: first === 'injected' ? 'delivered' : 'queued' };
     }
 
-    deliverAsAssistant(name, text, { ref = null, born = null, onWrite = null } = {}) {
+    leadNow(name) {
+      const s = this.sessions.get(name);
+      if (!s) {
+        if (this._ctxGapHold(name)) return { state: 'restarting', idleMs: null };
+        let rec = null;
+        try { rec = getPersistence().get(name); } catch {}
+        return { state: rec && rec.archivedAt ? 'archived' : 'gone', idleMs: null };
+      }
+      const is = (state) => ({ state, idleMs: null });
+      if (s._archived) return is('archived');
+      if (s._dead || !s.agentType || s.clone || (s.io === 'stream' && !s.stream)) return is('gone');
+      if (s._respawning || s._moving || s._reloadInFlight || s._postClearContinuation || s._ctxPreArmed || this.ctxHoldState(name)) return is('restarting');
+      if (s._userKilled || s._shuttingDown || (s.io === 'stream' && this._streamStopped(s))) return is('stopping');
+      if (s.compacting || s._compactPending || s._compactGuard || s._compactContinuation) return is('compacting');
+      if (s._bootDialog || (s.streamPermissions && s.streamPermissions.size) || (s.needsAttention && s.needsAttention.kind === 'permission')) return is('held');
+      const busy = s.activityState === 'thinking' || !!s.streamBusy;
+      return { state: 'ready', idleMs: busy ? 0 : Math.max(0, Date.now() - (s.activityTs || s.spawnedAt || 0)) };
+    }
+
+    deliverAsAssistant(name, text, { ref = null, born = null, own = false, onWrite = null } = {}) {
       if (typeof ref !== 'string' || !ASSISTANT_REF_RE.test(ref)) return { ok: false, code: 'bad-ref' };
       const s = this.sessions.get(name);
       if (!s) return { ok: false, code: 'unknown' };
@@ -8821,7 +8841,7 @@ function createSessionManager(deps) {
       const key = `assistant:${ref}`;
       const dmId = this._dmCapture('assistant', ASSISTANT_SENDER, name, body, false);
       let first = null;
-      const entry = { key, session: s, dmId, envelope: assistantEnvelope(ref), withdrawn: false, written: false, submitted: false };
+      const entry = { key, session: s, dmId, envelope: assistantEnvelope(ref, own === true), withdrawn: false, written: false, submitted: false };
       this._assistantQueued.set(key, entry);
       const record = this._dmOnWrite(dmId, typeof onWrite === 'function' ? onWrite : null);
       const fire = (disposition, why) => {

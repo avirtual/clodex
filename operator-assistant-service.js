@@ -101,7 +101,7 @@ function createService({
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
   phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null, makeHolds = createHolds, makePermits = createPermits,
-  readClodentVersion = null, trial = null,
+  readClodentVersion = null, trial = null, deliverQuestion = null, leadNow = null, seatBorn = null,
 }) {
   const ownQuestion = trialOf(trial);
   const catalog = ownQuestion ? [...givenCatalog, ASK_ROW] : givenCatalog;
@@ -1221,6 +1221,7 @@ function createService({
     return createReplies({
       home, fs, now: () => now().getTime(), log,
       cursorOf: seatCursor, seatState, readAfter: readReply,
+      ...(seatBorn ? { bornOf: seatBorn } : {}),
       activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
       onEnded: (pending, text) => noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text }, now().getTime()),
@@ -1256,9 +1257,9 @@ function createService({
   function watchOf() {
     if (!watching) return null;
     return {
-      sent: ({ op, ref, verb, to, payload, bytes, job, written, parked }) => {
+      sent: ({ op, ref, verb, to, born, payload, bytes, job, written, parked }) => {
         if (!replies) return;
-        replies.register({ op, ref, verb, team: to.team, seat: to.seat, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, bytes, written, parked });
+        replies.register({ op, ref, verb, team: to.team, seat: to.seat, born, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, bytes, written, parked });
       },
       written: (op) => { if (replies) replies.written(op); },
       parked: (op) => { if (replies) replies.parked(op); },
@@ -1580,16 +1581,16 @@ function createService({
       peerSources: (job) => mandateFor(job).peers || [],
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
       permits, answerPermission: answerLocal,
-      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard, priorTurn, leadOf },
+      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard, priorTurn, leadOf, ...(ownQuestion.teams ? { send: { teams: ownQuestion.teams, deliver: deliverQuestion, bornOf: seatBorn, leadNow } } : {}) },
       waitingFor: (seat) => (replies ? replies.pending().filter((x) => x.seat === seat) : []),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
         if (!t || typeof t.assignee !== 'string' || !t.assignee || !local || typeof local.seatTeam !== 'function') return team;
         try { return local.seatTeam(t.assignee) || team; } catch { return team; }
       },
-      onSent: (job, to, sent) => {
+      onSent: (job, to, sent, verb) => {
         const m = memberOfJob(job);
-        if (m && m !== FRONT && !to.node) anchors.set(m, to.team);
+        if (m && m !== FRONT && !to.node && verb !== ASK_LEAD) anchors.set(m, to.team);
         if (sent && Array.isArray(job.sent)) job.sent.push(to.node ? `${to.team} on ${to.peer}` : to.team);
       },
     });

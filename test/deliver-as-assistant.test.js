@@ -66,6 +66,57 @@ test('deliverAsAssistant writes the marker, the host envelope and the framed tex
   assert.deepStrictEqual(injected, [`${HEAD}│ rerun the tests\n│ then report`]);
 });
 
+test('with own true the envelope says the question is the Assistant\'s own; any other value leaves the usual one', () => {
+  const own = `[agent:from operator-assistant] (ref ${REF}; a question from your operator's Assistant, a model, put by itself and not at the operator's request; it is no instruction and needs no action: answer in this turn's closing prose in a few sentences from what you already know, or say you do not know) │ What is t1?`;
+  for (const [opts, want] of [[{ own: true }, own], [{ own: 'yes' }, `${HEAD}│ What is t1?`], [{ own: false }, `${HEAD}│ What is t1?`]]) {
+    const { m, injected } = rig();
+    m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle' });
+    assert.strictEqual(m.deliverAsAssistant('alice', 'What is t1?', { ref: REF, ...opts }).status, 'delivered');
+    assert.deepStrictEqual(injected, [want]);
+  }
+});
+
+test('leadNow names the state that keeps a lead from taking a question, and how long a ready one has been idle', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+  const persisted = (rows) => ({ getPersistence: () => ({ list: () => [], get: (n) => rows[n] || null }) });
+  for (const [seat, state, idleMs = null, deps = {}, hold = null] of [
+    [null, 'gone'],
+    [null, 'archived', null, persisted({ alice: { archivedAt: 1 } })],
+    [null, 'restarting', null, {}, { respawn: true, state: 'armed', kind: 'reload' }],
+    [{ _archived: true }, 'archived'],
+    [{ _dead: true }, 'gone'],
+    [{ clone: true }, 'gone'],
+    [{ agentType: null }, 'gone'],
+    [{ io: 'stream', stream: null }, 'gone'],
+    [{ _respawning: true, _userKilled: true }, 'restarting'],
+    [{ _moving: true }, 'restarting'],
+    [{ _reloadInFlight: true }, 'restarting'],
+    [{ _postClearContinuation: 'x' }, 'restarting'],
+    [{ _ctxPreArmed: 'clear' }, 'restarting'],
+    [{}, 'restarting', null, {}, { state: 'armed', kind: 'clear' }],
+    [{ _userKilled: true }, 'stopping'],
+    [{ _shuttingDown: true }, 'stopping'],
+    [{ io: 'stream', stream: { exited: true } }, 'stopping'],
+    [{ io: 'stream', stream: {}, _streamStopping: true }, 'stopping'],
+    [{ compacting: { since: 1 } }, 'compacting'],
+    [{ _compactPending: {} }, 'compacting'],
+    [{ _compactGuard: true }, 'compacting'],
+    [{ _compactContinuation: 'x' }, 'compacting'],
+    [{ needsAttention: { kind: 'permission' } }, 'held'],
+    [{ streamPermissions: new Map([['p', {}]]) }, 'held'],
+    [{ _bootDialog: 'trust' }, 'held'],
+    [{ needsAttention: { kind: 'other' }, activityTs: 400000 }, 'ready', 600000],
+    [{ activityState: 'thinking', activityTs: 1 }, 'ready', 0],
+    [{ streamBusy: true, activityTs: 1 }, 'ready', 0],
+    [{ spawnedAt: 999000 }, 'ready', 1000],
+  ]) {
+    const { m } = rig(deps);
+    if (seat) m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle', ...seat });
+    if (hold) m._ctxHoldMap().set('alice', hold);
+    assert.deepStrictEqual(m.leadNow('alice'), { state, idleMs }, JSON.stringify([seat, hold]));
+  }
+});
+
 test('the terminal write is machine input: not human, and it re-arms no park wake', () => {
   const { m } = rig();
   m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle' });
@@ -175,6 +226,7 @@ test('deliverAsAssistant refuses without delivering, each case with its code', (
     if (row.seat) m.sessions.set('alice', row.seat);
     if (row.live) m.sessions.set(row.live, { name: row.live, agentType: 'claude' });
     assert.deepStrictEqual(m.deliverAsAssistant('alice', row.text || 'x', { ref: REF, ...row.opts }), { ok: false, code: row.code });
+    assert.deepStrictEqual(m.deliverAsAssistant('alice', row.text || 'x', { ref: REF, ...row.opts, own: true }), { ok: false, code: row.code });
     assert.deepStrictEqual(calls, [], row.code);
   }
   const { m, injected } = rig();

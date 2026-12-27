@@ -256,7 +256,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   const shape = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, typeof v]));
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', claudeBin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
-    deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function', lastNote: 'function',
+    deliverAsOperator: 'function', deliverQuestion: 'function', leadNow: 'function', seatBorn: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function', lastNote: 'function',
     seatCursor: 'function', seatState: 'function', broadcast: 'function', membersChanged: 'function', proxyBase: 'object', openRelay: 'function', onTicketEvent: 'function', localHolds: 'function', answerLocal: 'function', onHoldEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
@@ -313,7 +313,7 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'lastNote', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'openRelay', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'deliverQuestion', 'fs', 'hasTeam', 'home', 'lastNote', 'leadNow', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'openRelay', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatBorn', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
   w.manager.openRelay = (upstream, link) => ['relay', upstream, link];
