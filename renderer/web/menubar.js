@@ -460,7 +460,10 @@ function buildPluginsMenu(status, ctx) {
         disabled: true,
       }));
       for (const pr of probs) rows.push({ label: `${pr.dir} — not loaded`, disabled: true });
-      rows.push({ sep: true }, { label: 'Manage Plugins…', run: () => ctx.emit('request-open-plugins-dialog') });
+      let updates = 0;
+      try { updates = ctx.pluginUpdates ? await ctx.pluginUpdates() : 0; } catch { updates = 0; }
+      const manage = updates ? `Manage Plugins… (${updates} update${updates === 1 ? '' : 's'})` : 'Manage Plugins…';
+      rows.push({ sep: true }, { label: manage, run: () => ctx.emit('request-open-plugins-dialog') });
       return rows;
     },
   };
@@ -599,6 +602,13 @@ function mount(shim) {
     pluginStatus: async () => {
       if (!api.pluginInvoke) return null;
       try { return await api.pluginInvoke('_host', 'plugins.status'); } catch { return null; }
+    },
+    pluginUpdates: async () => {
+      if (!api.pluginInvoke) return 0;
+      try {
+        const r = await api.pluginInvoke('_host', 'plugins.updatesAvailable');
+        return r && r.ok === true && Array.isArray(r.updates) ? r.updates.length : 0;
+      } catch { return 0; }
     },
     // The Teams menu's two reads (t288), both already on the contract — the
     // browser inherits them free, no new wire surface for this menu either.

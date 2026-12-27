@@ -527,6 +527,50 @@ test('the Plugins menu re-reads status on every open, so a checkbox cannot go st
   assert.match((await menu.items())[0].label, /^○ /, 'the second open reflects the new state');
 });
 
+const manageLabel = async (menu) => (await menu.items()).at(-1).label;
+
+test('the Plugins menu labels Manage Plugins with the number of waiting updates', async () => {
+  const label = (pluginUpdates) => manageLabel(buildPluginsMenu(STATUS_ONE,
+    { emit() {}, pluginStatus: async () => STATUS_ONE, pluginUpdates }));
+  assert.equal(await label(undefined), 'Manage Plugins…');
+  assert.equal(await label(async () => 0), 'Manage Plugins…');
+  assert.equal(await label(async () => 1), 'Manage Plugins… (1 update)');
+  assert.equal(await label(async () => 2), 'Manage Plugins… (2 updates)');
+  assert.equal(await label(async () => { throw new Error('gone'); }), 'Manage Plugins…');
+});
+
+test('the Plugins menu re-reads the update count on every open', async () => {
+  let updates = 0;
+  const menu = buildPluginsMenu(STATUS_ONE,
+    { emit() {}, pluginStatus: async () => STATUS_ONE, pluginUpdates: async () => updates });
+  assert.equal(await manageLabel(menu), 'Manage Plugins…');
+  updates = 2;
+  assert.equal(await manageLabel(menu), 'Manage Plugins… (2 updates)');
+});
+
+test('the mounted bar counts waiting updates from the host answer, and reads any other answer as none', async () => {
+  const cases = [
+    { name: 'two waiting', answer: async () => ({ ok: true, updates: [{}, {}] }), label: 'Manage Plugins… (2 updates)' },
+    { name: 'not ok', answer: async () => ({ ok: false, updates: [{}] }), label: 'Manage Plugins…' },
+    { name: 'updates not an array', answer: async () => ({ ok: true, updates: { length: 3 } }), label: 'Manage Plugins…' },
+    { name: 'a throw', answer: async () => { throw new Error('gone'); }, label: 'Manage Plugins…' },
+  ];
+  for (const c of cases) {
+    const m = mountBar(undefined, {}, {
+      pluginInvoke: async (id, method) => (method === 'plugins.updatesAvailable' ? c.answer() : STATUS_ONE),
+    });
+    try {
+      await m.settle();
+      const top = m.bar.children.find((el) => el.textContent === 'Plugins');
+      assert.ok(top, 'ENTER: the Plugins menu is in the bar');
+      top.fire('mousedown');
+      await m.settle();
+      const manage = itemsOf(m.panels()[0]).map(labelOf).filter((l) => l.startsWith('Manage Plugins'));
+      assert.deepEqual(manage, [c.label], c.name);
+    } finally { m.restore(); }
+  }
+});
+
 // mount()-level: presence is decided asynchronously and re-decided on the
 // engine's plugin-state broadcast.
 function mountWithPlugins(status) {
@@ -705,7 +749,7 @@ function labelOf(el) {
 }
 function itemNamed(panel, text) { return itemsOf(panel).find((el) => labelOf(el) === text); }
 
-function mountBar(rects, shimExtra = {}) {
+function mountBar(rects, shimExtra = {}, apiExtra = {}) {
   const prev = { window: global.window, document: global.document, location: global.location };
   const main = fakeNode('div'); main.id = 'main';
   const head = fakeNode('head');
@@ -717,7 +761,7 @@ function mountBar(rects, shimExtra = {}) {
     createElement: (t) => fakeNode(t, rects),
     addEventListener() {}, removeEventListener() {},
   };
-  global.window = { api: recordingCtx().ctx.api, innerWidth: 1000 };
+  global.window = { api: { ...recordingCtx().ctx.api, ...apiExtra }, innerWidth: 1000 };
   global.location = { search: '' };
   mount({ emit: (ch, ...a) => emits.push([ch, ...a]), invoke() { return Promise.resolve(); }, ...shimExtra });
   const bar = main.children.find((c) => c.id === 'clx-menubar');

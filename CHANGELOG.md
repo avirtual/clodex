@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Web page**: the Plugins menu on a node's web page now shows how many plugin updates wait, as the desktop's does ("Manage Plugins… (2 updates)").
 
 ## 5.308.0 — 2026-12-27
 - **Memory warning**: Clodex now checks its machine's memory every five minutes and puts a note in Requests when memory runs short, or when one process has kept growing for one to two hours. On a Mac "short" is the system's own pressure warning. On a Linux node with a memory limit it is programs holding three quarters of that limit, and a node whose container has no limit gets the growing-process warning and the kill notice only. A second note comes only if it turns critical, and on Linux a separate one says so when the kernel killed a process for lack of memory. The note gives the largest processes by name and size (only your own and well-known system services are named). Clodex takes no action on its own. Preferences has the switch, on by default.

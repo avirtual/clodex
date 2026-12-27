@@ -103,7 +103,7 @@ function normalizeWeb(rows) {
 // ── Desktop harness. app-menus.js requires('electron') at module load AND uses
 // it while buildAppMenu runs, so the stub must be live for both; follows
 // test/app-menus-plugins.test.js's buildTemplateWith. ────────────────────────
-function desktopTemplate({ peers = [], boxes = [], pluginHost = null, helpCorpus = null, testBoxes, refreshSuiteActivity = null, onMenu = null, onMenus = null } = {}) {
+function desktopTemplate({ peers = [], boxes = [], pluginHost = null, helpCorpus = null, testBoxes, refreshSuiteActivity = null, onMenu = null, onMenus = null, pluginUpdates = [] } = {}) {
   let captured = null;
   const win = { webContents: { send: () => {} } };
   const stub = {
@@ -140,6 +140,7 @@ function desktopTemplate({ peers = [], boxes = [], pluginHost = null, helpCorpus
       getAgentLibrary: nothing, getSkillLibrary: nothing, getEnvScopes: () => null,
       getPromptLibrary: nothing, getTemplates: nothing, getExecLibrary: nothing,
       getPluginHost: () => pluginHost,
+      getPluginUpdates: () => pluginUpdates,
       ...(helpCorpus ? { getHelpCorpus: () => helpCorpus } : {}),
     });
     menus.buildAppMenu();
@@ -304,6 +305,22 @@ test('t905: web File > Plugins… is present exactly when the top-level Plugins 
   const one = await route({ ok: true, plugins: [{ id: 'demo', name: 'Demo', enabled: true }], problems: [] });
   assert.deepStrictEqual(one, { fileRow: false, topMenu: true },
     'a top-level menu is showing, so the File row would be a second route to the same dialog');
+});
+
+test('desktop and web label Manage Plugins with the same count of waiting updates', async () => {
+  const rows = [
+    { waiting: [{}], label: 'Manage Plugins… (1 update)' },
+    { waiting: [{}, {}], label: 'Manage Plugins… (2 updates)' },
+  ];
+  for (const row of rows) {
+    const desktop = desktopMenu(desktopTemplate({ pluginHost: HOST_ONE, pluginUpdates: row.waiting }), 'Plugins');
+    const status = HOST_ONE.status();
+    const web = buildPluginsMenu(status,
+      { emit() {}, pluginStatus: async () => status, pluginUpdates: async () => row.waiting.length });
+    const manage = (labels) => labels.filter((l) => l && l.startsWith('Manage Plugins'));
+    assert.deepStrictEqual(manage(labelsOf(desktop)), [row.label]);
+    assert.deepStrictEqual(manage((await web.items()).map((r) => r.label)), [row.label]);
+  }
 });
 
 test('t905: desktop offers no File > Plugins… route in either state (the fresh-install hole)', () => {
