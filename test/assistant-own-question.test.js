@@ -296,7 +296,7 @@ test('a stand-in answer comes back under the question and inside the marks whate
 
 const RECORD = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: lead-a\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it.\n';
 
-function service(over = {}, acting = 'dry') {
+function service(over = {}, acting = 'dry', pending = null) {
   const root = mkTmpRoot('ownq-svc-');
   const home = path.join(root, 'h');
   fs.mkdirSync(path.join(root, 'rec', 'a', 'records'), { recursive: true });
@@ -305,6 +305,7 @@ function service(over = {}, acting = 'dry') {
   fs.writeFileSync(path.join(root, 'acct', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'sk-ant-api03-FAKE-own-question' } }));
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting }));
+  if (pending) fs.writeFileSync(path.join(home, 'replies.json'), JSON.stringify({ v: 1, pending, answered: [] }));
   const w = { home, steps: [], sent: [], offered: new Map(), catalogs: [], core: null, entries: [], fire: null, onWait: null, texts: [] };
   const handles = {};
   let last = null;
@@ -448,6 +449,23 @@ test('through the service, a status request still in the reply watch holds the q
     assert.deepStrictEqual(got, ['delivered', 'waiting']);
     const [gate] = w.log().filter((e) => e.verb === 'ask_lead');
     assert.deepStrictEqual([gate.gate, gate.reason.includes('the status request on t1, asked at 2026-12-18T12:05:00.000Z')], ['waiting', true]);
+    assert.deepStrictEqual(w.sent.map((s) => s[0]), ['lead-a']);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('through the service, a status request holds the question back also behind an earlier message to the same seat', async () => {
+  const w = service(ON, 'on', [{ op: 'op-seat', ref: 'as-seat', verb: 'message_seat', team: 'a', seat: 'lead-a', born: 1, thread: 'a', replyTo: null, question: 'a made-up message', sentAt: NOW - 60000, deliveredAt: NOW - 60000, cursor: null, parked: false, idleSeen: true, tries: 0 }]);
+  const got = [];
+  try {
+    w.steps.push(async (call) => { got.push((await call('request_status', { ticket: 't1' })).status); return null; });
+    await w.svc.send({ text: '@a ask the lead where t1 stands' });
+    const waits = JSON.parse(fs.readFileSync(path.join(w.home, 'replies.json'), 'utf8')).pending;
+    assert.deepStrictEqual(waits.map((p) => [p.verb, p.seat]), [['message_seat', 'lead-a'], ['request_status', 'lead-a']], 'ENTER: the message to the seat is the first wait');
+    w.steps.push(async (call) => { got.push((await call(...Q)).status); return null; });
+    await w.svc.send({ text: '@a and what is t1 waiting on?' });
+    assert.deepStrictEqual(got, ['delivered', 'waiting']);
     assert.deepStrictEqual(w.sent.map((s) => s[0]), ['lead-a']);
   } finally {
     w.svc.dispose();

@@ -26,3 +26,7 @@ A token is stored with the sha256 of `destOf(node)` (engine: the peer row's `pee
 ## probe
 
 A `refused` answer stays readable through `probed` while the next `probe` asks again, so Members keeps its text during the re-ask.
+
+## dropActing
+
+A 401 or 403 on any call only drops an `unscoped` entry: one route may be refused while the token still stands, so whether the machine refuses is read from the next `hello`.

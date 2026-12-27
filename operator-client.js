@@ -20,6 +20,7 @@ const BACKOFF_MAX_MS = 60000;
 const IDLE_MS = 90000;
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MALFORMED_STATUS = [400, 409, 413];
+const REFUSED_CODES = ['unauthorized', 'denied'];
 
 function scrub(text, token) {
   let s = String(text == null ? '' : text);
@@ -150,7 +151,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     entry.run = forNode(node, c.url).hello().then((r) => {
       if (r && r.ok) return { state: r.value && r.value.unscoped === true ? 'unscoped' : 'old', value: r.value };
       const code = r && typeof r.code === 'string' ? r.code : 'error';
-      if (code === 'unauthorized' || code === 'denied') return { state: 'refused' };
+      if (REFUSED_CODES.includes(code)) return { state: 'refused' };
       return { state: code === 'not found' ? 'old' : 'unreachable' };
     }, () => ({ state: 'unreachable' })).then((out) => {
       entry.state = out.state;
@@ -167,6 +168,11 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     if (!c || stored(node)) return null;
     const hit = probes.get(c);
     return hit && hit.url === c.url && hit.version === versionOf(c) ? hit.state : null;
+  }
+
+  function dropActing(node, c) {
+    const hit = c && !stored(node) ? probes.get(c) : null;
+    if (hit && hit.state === 'unscoped') probes.delete(c);
   }
 
   function setToken(node, token) {
@@ -278,6 +284,12 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     const fixed = String(baseUrl == null ? '' : baseUrl).replace(/\/+$/, '');
     const viaPeer = given == null && typeof connection === 'function' && !stored(node);
     const cred = viaPeer ? peerCredential(node) : null;
+    const link = viaPeer ? linkOf(node) : null;
+    const answer = (x, token) => {
+      const r = reply(x, token);
+      if (REFUSED_CODES.includes(r.code)) dropActing(node, link);
+      return r;
+    };
     const resolve = () => {
       if (cred) {
         const c = cred();
@@ -296,13 +308,13 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       const p = routePath(route);
       const q = queryString(query);
       if (p == null || q == null) return fail('malformed', 'bad route or query');
-      return reply(await exchange(token, base, 'GET', p + q, null), token);
+      return answer(await exchange(token, base, 'GET', p + q, null), token);
     });
 
     const lookup = (op) => {
       const c = resolve();
       if (!c.ok) return Promise.resolve(c);
-      return exchange(c.token, c.base, 'GET', `${API}ops/${op}`, null).then((x) => reply(x, c.token));
+      return exchange(c.token, c.base, 'GET', `${API}ops/${op}`, null).then((x) => answer(x, c.token));
     };
 
     const outcome = (op) => withToken(async () => {
@@ -321,7 +333,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       for (const k of ['team', 'seat', 'id', 'fingerprint', 'answer']) if (a.verb === 'answer_permission' && a[k] !== undefined) body[k] = a[k];
       const x = await exchange(token, base, 'POST', `${API}teams/${encodeURIComponent(team)}/acts`, body);
       if (x.tooLarge) return { ...reply(x, token), op, sent: 'unknown' };
-      if (x.status !== 0 || x.badUrl) return { ...reply(x, token), op };
+      if (x.status !== 0 || x.badUrl) return { ...answer(x, token), op };
       if (!x.connected) return { ...reply(x, token), op, sent: 'no' };
       for (let i = 0; i < LOOKUP_TRIES; i++) {
         if (i) await sleep(LOOKUP_GAP_MS);
@@ -395,6 +407,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
         try {
           r = send({ secure: d.secure, hostname: d.hostname, port: d.port, path: d.path, method: 'GET', headers: { Accept: 'text/event-stream', ...authOf(token) }, agent: false }, (res) => {
             if (ended || stopped) { res.resume(); return; }
+            if (res.statusCode === 401 || res.statusCode === 403) dropActing(node, link);
             if (res.statusCode === 401) { res.resume(); return end(() => stop('unauthorized')); }
             if (res.statusCode === 400) { res.resume(); return end(() => stop('malformed')); }
             if (res.statusCode !== 200) { res.resume(); return lost(); }

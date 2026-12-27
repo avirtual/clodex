@@ -11,6 +11,7 @@ const { createSessionManager } = require('../session-manager');
 const { WireTelemetry } = require('../wire-telemetry');
 const { createReplies } = require('../operator-assistant-replies');
 const { createHolds } = require('../operator-assistant-holds');
+const { createEvents, highestHandle } = require('../operator-assistant-events');
 const { createSupervisor } = require('../operator-assistant-supervisor');
 const { createService } = require('../operator-assistant-service');
 const { createTools } = require('../operator-assistant-tools');
@@ -422,6 +423,145 @@ test('holds.json: after a cut file the next permission request takes the number 
   await until(() => handles().length > 0);
   assert.deepStrictEqual(handles().map((h) => [h.n, h.id, h.state]), [[42, 'r9', 'open']]);
   assert.strictEqual(movedCopies(w, { file: 'holds.json' }).length, 1);
+});
+
+function trimmedQueue(dir) {
+  const old = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const lines = () => fs.readFileSync(path.join(dir, 'queue.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  let q = createEvents({ dir });
+  for (const handle of [41, 12]) q.addHold({ member: 'loose', source: 'k', team: 'x1', seat: 'h1', handle, at: old });
+  q.commit({ member: 'loose', upTo: 2 });
+  assert.strictEqual(q.trim(), 2);
+  q = createEvents({ dir });
+  q.add({ kind: 'add', team: 'x1', ticket: 't1', index: 0, at: old });
+  q.commit({ member: 'front', upTo: 3 });
+  assert.strictEqual(q.trim(), 1, 'ENTER: a second trim rewrites the file from what a restart read');
+  assert.deepStrictEqual(lines().filter((l) => l.t === 'event'), [], 'ENTER: no request is left in the queue');
+}
+
+test('holds.json: after a cut file the next number is above the highest one ever given, also when the nightly trim dropped every request', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  trimmedQueue(path.join(w.dir, 'events'));
+  fs.writeFileSync(path.join(w.dir, 'holds.json'), '{"v":1,"next":42,"handles":[{"n":41,"sou');
+  fs.writeFileSync(path.join(w.dir, 'members.json'), JSON.stringify({ rev: 0, members: { loose: { label: 'loose', scope: 'loose', sources: [{ node: 'n0123456789abcdef', nodeGen: 1, team: 'x1@0' }] } } }));
+  fs.writeFileSync(path.join(w.dir, 'node.json'), JSON.stringify({ id: 'n0123456789abcdef', gen: 1 }));
+  const svc = assistantService(w, { localHolds: async (team) => (team === 'x1' ? [{ seat: 'h1', id: 'r9', fingerprint: 'ef'.repeat(32) }] : []) });
+  t.after(() => svc.dispose());
+  const handles = () => { try { return JSON.parse(fs.readFileSync(path.join(w.dir, 'holds.json'), 'utf8')).handles; } catch { return []; } };
+  await until(() => handles().length > 0);
+  assert.deepStrictEqual(handles().map((h) => [h.n, h.id]), [[42, 'r9']]);
+});
+
+test('holds.json: after a cut file and with a queue that cannot be read no number is given, and once the queue reads the request gets the one above the highest', (t) => {
+  const lines = captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const dir = path.join(w.dir, 'events');
+  trimmedQueue(dir);
+  const queue = path.join(dir, 'queue.jsonl');
+  const bytes = fs.readFileSync(queue, 'utf8');
+  fs.writeFileSync(path.join(w.dir, 'holds.json'), '{"v":1,"next":42,"handles":[{"n":41,"sou');
+  const allow = denyRead(t, queue);
+  const holds = createHolds({ dir: w.dir, log: w.log, highest: highestHandle({ dir, log: w.log }) });
+  const src = { key: 'k', team: 'x1', member: 'loose' };
+  const row = { seat: 'h1', id: 'r9', fingerprint: 'ef'.repeat(32) };
+  assert.deepStrictEqual(holds.sync(src, [row]).added, []);
+  assert.deepStrictEqual(holds.sync(src, [row]).added, []);
+  assert.strictEqual(holds.waitingLine('loose'), '[host] Waiting for permission: seat h1 on x1 (answer at that machine).');
+  assert.strictEqual(fs.existsSync(path.join(w.dir, 'holds.json')), false, 'no next number is written');
+  assert.deepStrictEqual(lines.filter((l) => l.includes('queue.jsonl')), ['assistant-events queue.jsonl could not be read (EACCES)']);
+  allow();
+  assert.strictEqual(fs.readFileSync(queue, 'utf8'), bytes);
+  assert.deepStrictEqual(holds.sync(src, [row]).added.map((h) => [h.n, h.id]), [[42, 'r9']]);
+  assert.strictEqual(holds.waitingLine('loose'), '[host] Waiting for permission: #42 seat h1 on x1.');
+});
+
+test('holds.json: a file that reads keeps giving its own next number while the queue cannot be read', (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  fs.writeFileSync(path.join(w.dir, 'holds.json'), '{"v":1,"next":42,"handles":[],"last":{}}');
+  const holds = createHolds({ dir: w.dir, log: w.log, highest: () => null });
+  assert.deepStrictEqual(holds.sync({ key: 'k', team: 'x1', member: 'loose' }, [{ seat: 'h1', id: 'r9', fingerprint: 'ef'.repeat(32) }]).added.map((h) => h.n), [42]);
+});
+
+test('queue.jsonl: a queue that could not be read at the start is not rewritten by the nightly trim', (t) => {
+  const dir = mkTmpRoot('clx-damaged-');
+  trimmedQueue(dir);
+  const queue = path.join(dir, 'queue.jsonl');
+  const allow = denyRead(t, queue);
+  const q = createEvents({ dir });
+  allow();
+  q.addHold({ member: 'loose', source: 'k', team: 'x1', seat: 'h1', handle: 1, at: 1 });
+  q.commit({ member: 'loose', upTo: 9 });
+  assert.strictEqual(q.trim(), 0);
+  assert.strictEqual(highestHandle({ dir })(), 41);
+});
+
+test('peer-snapshots.json: a change made while the file could not be read is reported once it reads again, and one already reported is not reported twice', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const file = path.join(w.dir, 'peer-snapshots.json');
+  fs.writeFileSync(path.join(w.dir, 'members.json'), JSON.stringify({ rev: 0, members: { loose: { label: 'loose', scope: 'loose', sources: [{ node: 'p1', nodeGen: 1, team: 'alpha@0', peer: true }] } } }));
+  fs.writeFileSync(file, '{"p1:1:alpha@0":{"t1":"open","t2":"open"}}');
+  const allow = denyRead(t, file);
+  w.board = [{ id: 't1', state: 'done' }, { id: 't2', state: 'open' }];
+  const svc = assistantService(w);
+  t.after(() => svc.dispose());
+  await svc.pollPeers();
+  assert.deepStrictEqual(w.queued(), [], 'ENTER: the first poll had nothing to compare with');
+  w.board[1].state = 'done';
+  await svc.pollPeers();
+  assert.deepStrictEqual(w.queued(), [['t2', 'ticket-done']]);
+  allow();
+  await svc.pollPeers();
+  await svc.pollPeers();
+  assert.deepStrictEqual(w.queued(), [['t2', 'ticket-done'], ['t1', 'ticket-done']]);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { 'p1:1:alpha@0': { t1: 'done', t2: 'done' } });
+});
+
+test('peer-snapshots.json: the heard marks on disk are kept beside those added while the file could not be read', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const file = path.join(w.dir, 'peer-snapshots.json');
+  fs.writeFileSync(path.join(w.dir, 'members.json'), JSON.stringify({ rev: 0, members: { loose: { label: 'loose', scope: 'loose', sources: [{ node: 'p1', nodeGen: 1, team: 'alpha@0', peer: true }] } } }));
+  fs.writeFileSync(file, '{"p1:1:alpha@0":{"t1":"open"},"p1:1:alpha@0#heard":{"esc:t9":1}}');
+  const allow = denyRead(t, file);
+  const svc = assistantService(w, { opClient: w.opClient });
+  t.after(() => svc.dispose());
+  await until(() => w.streams.length === 1);
+  await settle();
+  const blocked = async (ticket) => { w.streams[0].onEvent('ticket-blocked', { team: 'alpha', ticket, cursor: `c.${ticket.slice(1)}` }); await settle(); };
+  await blocked('t5');
+  assert.deepStrictEqual(w.queued(), [['t5', 'ticket-blocked']], 'ENTER: a mark was added while the file could not be read');
+  allow();
+  await blocked('t6');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8'))['p1:1:alpha@0#heard'], { 'esc:t9': 1, 'hold:t5': true, 'hold:t6': true });
+  await svc.pollPeers();
+  assert.deepStrictEqual(w.queued(), [['t5', 'ticket-blocked'], ['t6', 'ticket-blocked'], ['t1', 'ticket-done']]);
+});
+
+test('phone-requests.jsonl: a known request is not run a second time when only the first read of its retry failed', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const file = path.join(w.dir, 'phone-requests.jsonl');
+  const good = '{"id":"req-00000001","at":"2026-12-26T10:00:00.000Z","surface":"web","seenRev":null}\n';
+  fs.writeFileSync(file, good);
+  const orig = fs.readFileSync;
+  const undo = () => { fs.readFileSync = orig; };
+  t.after(undo);
+  let reads = 0;
+  fs.readFileSync = function (p, ...rest) {
+    if (p === file && (reads += 1) === 1) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+    return orig.call(this, p, ...rest);
+  };
+  const svc = assistantService(w);
+  t.after(() => svc.dispose());
+  assert.deepStrictEqual(svc.submit({ requestId: 'req-00000001', text: '@front hello' }), { ok: true, requestId: 'req-00000001', status: 'known' });
+  assert.strictEqual(reads, 2, 'ENTER: the first read failed and the second one found the id');
+  undo();
+  await settle();
+  assert.strictEqual(w.turns, 0);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), good);
 });
 
 test('phone-requests.jsonl: a request recorded after a torn line is found after a restart and is not run a second time', async (t) => {

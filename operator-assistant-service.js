@@ -236,6 +236,12 @@ function createService({
     return ids;
   }
 
+  async function probeRefused(id, res, gen) {
+    if (!res || !['unauthorized', 'denied'].includes(res.code) || storedOf(id)) return;
+    const again = await probeNow(id);
+    if (again.state !== 'unscoped' && (linkGen.get(id) || 0) === gen) hellos.delete(id);
+  }
+
   const helloFlights = new Map();
 
   function helloNow(node, shared) {
@@ -249,6 +255,7 @@ function createService({
       if ((linkGen.get(node) || 0) !== gen) return { ok: false, code: 'unreachable' };
       const before = helloSig();
       if (res && res.ok) { sawHello(node, res.value); noteRead(node, true); } else if (res && res.code === 'unauthorized' && storedOf(node)) markRevoked(node);
+      else await probeRefused(node, res, gen);
       if (helloSig() !== before) signalMembers();
       return res && typeof res === 'object' ? res : { ok: false, code: 'error' };
     })();
@@ -302,6 +309,7 @@ function createService({
       if ((linkGen.get(r.id) || 0) !== gen) return;
       if (res && res.ok) { sawHello(r.id, res.value); noteRead(r.id, true); } else if (res && res.code === 'unauthorized' && storedOf(r.id)) markRevoked(r.id);
       else if (res && res.code === 'unreachable') noteRead(r.id, false, 'unreachable');
+      else await probeRefused(r.id, res, gen);
     }));
   }
 
@@ -483,11 +491,29 @@ function createService({
 
   const snapFile = stateFile(SNAPSHOT_FILE);
   let snapCache = null;
-  const snapshots = () => snapCache || (snapCache = snapFile.read() || {});
+  const snapFirst = new Map();
+
+  function snapshots() {
+    if (!snapCache) snapCache = snapFile.read() || {};
+    else joinSnapshots(snapFile.regain() || {});
+    if (!snapFile.unread()) snapFirst.clear();
+    return snapCache;
+  }
+
+  function joinSnapshots(back) {
+    for (const [k, was] of Object.entries(back)) {
+      if (!Object.hasOwn(snapCache, k)) snapCache[k] = was;
+      const mine = snapCache[k];
+      if (mine === was || !isPlainObject(mine) || !isPlainObject(was)) continue;
+      const first = snapFirst.get(k) || {};
+      for (const [id, v] of Object.entries(was)) {
+        if (!Object.hasOwn(mine, id) || (Object.hasOwn(first, id) && first[id] === mine[id])) mine[id] = v;
+      }
+    }
+  }
 
   function saveSnapshots() {
     const snaps = snapshots();
-    for (const [k, v] of Object.entries(snapFile.regain() || {})) if (!Object.hasOwn(snaps, k)) snaps[k] = v;
     try { snapFile.save(snaps); } catch (e) { if (log) log.warn('assistant-service', `peer snapshots not written: ${(e && e.message) || e}`); }
   }
 
@@ -506,7 +532,10 @@ function createService({
     for (const t of rows) if (t && typeof t.id === 'string' && typeof t.state === 'string') next[t.id] = t.state;
     const prev = snaps[s.key];
     snaps[s.key] = next;
-    if (!prev || typeof prev !== 'object') return rows;
+    if (!prev || typeof prev !== 'object') {
+      if (snapFile.unread()) snapFirst.set(s.key, { ...next });
+      return rows;
+    }
     const at = now().getTime();
     for (const [id, state] of Object.entries(next)) {
       if (prev[id] === state || !PEER_KIND[state]) continue;
@@ -906,7 +935,10 @@ function createService({
       const ref = typeof data.cursor === 'string' ? data.cursor : undefined;
       eventsQueue.addPeer({ ...ev, source: s.key, member: s.member, team: s.name, peer: s.peerLabel, at: Number.isFinite(data.at) ? data.at : now().getTime(), ref });
       const snaps = snapshots();
-      if (SNAPSHOT_STATE[ev.kind] && snaps[s.key] && typeof snaps[s.key] === 'object') snaps[s.key][ev.ticket] = SNAPSHOT_STATE[ev.kind];
+      if (SNAPSHOT_STATE[ev.kind] && snaps[s.key] && typeof snaps[s.key] === 'object') {
+        snaps[s.key][ev.ticket] = SNAPSHOT_STATE[ev.kind];
+        if (snapFirst.has(s.key)) delete snapFirst.get(s.key)[ev.ticket];
+      }
       saveSnapshots();
     }
     if (typeof data.cursor === 'string') writeCursor(st, data.cursor);
@@ -1025,7 +1057,7 @@ function createService({
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner, holdOpen: (e) => { const h = holds ? holds.get(e.handle) : null; return !h || h.source !== e.source || h.state === 'open'; } });
-    holds = makeHolds({ dir: home, fs, now: () => now().getTime(), log, highest: () => highestHandle({ dir: path.join(home, 'events'), fs, path }) });
+    holds = makeHolds({ dir: home, fs, now: () => now().getTime(), log, highest: highestHandle({ dir: path.join(home, 'events'), fs, path, log }) });
     if (typeof onHoldEvent === 'function') { try { holdUnsub = onHoldEvent(localHoldEvent); } catch { holdUnsub = null; } }
     try { refreshMany(holdSources()); } catch (e) { if (log) log.warn('assistant-service', `holds not read: ${(e && e.message) || e}`); }
     if (typeof peerRows === 'function' && ports && ports.peer) {
@@ -2152,6 +2184,7 @@ function createService({
   function rememberRequest(rec) {
     const seen = seenIds();
     if (phoneUnread) throw new Error(phoneUnread);
+    if (seen.has(rec.id)) return false;
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     const lead = lineBreakOwed(phoneFile, fs);
     const fd = fs.openSync(phoneFile, 'a', 0o600);
@@ -2162,9 +2195,10 @@ function createService({
       fs.closeSync(fd);
     }
     seen.set(rec.id, rec);
-    if (seen.size <= PHONE_KEEP) return;
+    if (seen.size <= PHONE_KEEP) return true;
     while (seen.size > PHONE_KEEP) seen.delete(seen.keys().next().value);
     atomicWriteFileSync(phoneFile, [...seen.values()].map((r) => `${JSON.stringify(r)}\n`).join(''));
+    return true;
   }
 
   function submit({ requestId, text, surface: from = 'web', seenRev = null } = {}) {
@@ -2177,7 +2211,8 @@ function createService({
     const g = guard({ write: true });
     if (g) return g;
     try {
-      rememberRequest({ id: requestId, at: now().toISOString(), surface: from, seenRev: Number.isSafeInteger(seenRev) ? seenRev : null });
+      const added = rememberRequest({ id: requestId, at: now().toISOString(), surface: from, seenRev: Number.isSafeInteger(seenRev) ? seenRev : null });
+      if (!added) return { ok: true, requestId, status: 'known' };
     } catch (e) {
       if (log) log.warn('assistant-service', `phone request not recorded: ${(e && e.message) || e}`);
       return refuse('error', 'the request could not be recorded');

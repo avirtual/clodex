@@ -63,16 +63,29 @@ function stateText(e) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-function highestHandle({ dir, fs = nodeFs, path = nodePath }) {
-  let text = '';
-  try { text = fs.readFileSync(path.join(dir, QUEUE_FILE), 'utf8'); } catch { return 0; }
-  let top = 0;
-  for (const raw of text.split('\n')) {
-    let l = null;
-    try { l = raw ? JSON.parse(raw) : null; } catch { l = null; }
-    if (l && l.t === 'event' && l.kind === HOLD_KIND && Number.isSafeInteger(l.handle)) top = Math.max(top, l.handle);
-  }
-  return top;
+function handleOf(l) {
+  if (!l || !Number.isSafeInteger(l.handle)) return 0;
+  return l.t === 'mark' || (l.t === 'event' && l.kind === HOLD_KIND) ? l.handle : 0;
+}
+
+function highestHandle({ dir, fs = nodeFs, path = nodePath, log = null }) {
+  let logged = false;
+  return () => {
+    let text = '';
+    try { text = fs.readFileSync(path.join(dir, QUEUE_FILE), 'utf8'); } catch (e) {
+      if (e && e.code === 'ENOENT') return 0;
+      if (!logged && log) log.warn('assistant-events', `${QUEUE_FILE} could not be read (${(e && e.code) || 'error'})`);
+      logged = true;
+      return null;
+    }
+    let top = 0;
+    for (const raw of text.split('\n')) {
+      let l = null;
+      try { l = raw ? JSON.parse(raw) : null; } catch { l = null; }
+      top = Math.max(top, handleOf(l));
+    }
+    return top;
+  };
 }
 
 function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT, sourceOf = null, holdOpen = null }) {
@@ -83,15 +96,21 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   const surfaced = new Set();
   const refused = { hold: 0, peer: 0 };
   let seq = 0;
+  let top = 0;
+  let unread = false;
 
   function load() {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return; }
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+      unread = !e || e.code !== 'ENOENT';
+      return;
+    }
     for (const raw of text.split('\n')) {
       if (!raw) continue;
       let l;
       try { l = JSON.parse(raw); } catch { continue; }
       if (!l || typeof l !== 'object') continue;
+      top = Math.max(top, handleOf(l));
       if (l.t === 'event' && Number.isInteger(l.seq) && typeof l.member === 'string' && (KINDS.includes(l.kind) || l.kind === HOLD_KIND)) {
         if (ids.has(l.id)) continue;
         ids.add(l.id);
@@ -192,6 +211,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     const line = { t: 'event', seq: seq + 1, id, member: e.member, at: Number.isFinite(e.at) ? e.at : now(), kind: HOLD_KIND, team: e.team, ...(e.peer ? { peer: e.peer } : {}), seat: e.seat, ...(numbered ? { handle: e.handle } : { incarnation, ts }), source: e.source };
     const stored = append(line);
     seq = stored.seq;
+    top = Math.max(top, handleOf(stored));
     ids.add(id);
     events.push(stored);
     return stored;
@@ -322,6 +342,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   }
 
   function trim(at = now()) {
+    if (unread) return 0;
     const members = [...new Set(events.map((e) => e.member))];
     if (!members.length) return 0;
     const low = Math.min(...members.map((m) => cursor.get(m) || 0));
@@ -331,7 +352,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     const shown = new Map();
     for (const e of keep) if (surfaced.has(e.id)) shown.set(e.member, [...(shown.get(e.member) || []), e.id]);
     const lines = [
-      { t: 'mark', seq, at },
+      { t: 'mark', seq, at, ...(top ? { handle: top } : {}) },
       ...keep,
       ...[...cursor].map(([member, upTo]) => ({ t: 'inspected', member, upTo, at })),
       ...[...shown].map(([member, list]) => ({ t: 'surfaced', member, ids: list, at })),

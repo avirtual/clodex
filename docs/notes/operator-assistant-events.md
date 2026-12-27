@@ -6,7 +6,9 @@ The store's event kinds are those `team-tickets.js` passes to `recordEvent`. `me
 
 ## createEvents
 
-The `inspected` cursor is a queue sequence number per member, not a set of ids: a batch is every undelivered event of its member up to `upTo` at dispatch, so an event appended during the turn has a higher sequence and stays undelivered. The queue file is append-only and never compacted.
+The `inspected` cursor is a queue sequence number per member, not a set of ids: a batch is every undelivered event of its member up to `upTo` at dispatch, so an event appended during the turn has a higher sequence and stays undelivered.
+
+`trim` is the only rewrite of the queue file. Its `mark` line carries the last sequence and the highest permission request number, which the dropped lines held. A queue that could not be read at the start is not trimmed: the rewrite would come from memory and lose both.
 
 ## createPool
 
