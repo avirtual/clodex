@@ -227,6 +227,15 @@ test('after a restart the counts and the open seats come back from the record; a
   assert.strictEqual(again.rows().at(-1).actualRefused, true);
 });
 
+test('a seat that ends with the mode off gets no line', () => {
+  const w = rig();
+  twoLogins(w.store);
+  w.mint('s1');
+  w.setting.mode = 'off';
+  w.shadow.end('s1');
+  assert.deepStrictEqual(w.rows().map((r) => r.kind), ['decision']);
+});
+
 test('the mode turned off while a seat ran leaves its refusals unknown', () => {
   const w = rig();
   twoLogins(w.store);
@@ -250,6 +259,14 @@ test('the record keeps its newest 2,000 lines and its mode, and heals a cut last
   assert.deepStrictEqual([w.rows().length, w.rows()[0].seat, w.shadow.counts().actualRefused], [2000, 'old-7', 1998]);
   assert.strictEqual(fs.statSync(w.file).mode & 0o777, 0o600);
   assert.deepStrictEqual(fs.readdirSync(w.root), ['account-shadow.jsonl']);
+});
+
+test('a cut last line is dropped and does not spoil the next one', () => {
+  const w = rig();
+  twoLogins(w.store);
+  fs.writeFileSync(w.file, '{"kind":"end","seat":"old"}\n{"kind":"dec');
+  w.mint('s1');
+  assert.deepStrictEqual(w.rows().map((r) => r.seat), ['old', 's1']);
 });
 
 test('a failing append is counted, the seat still holds its place, and the next line lands', () => {
@@ -443,6 +460,7 @@ for (const kind of ['ticket', 'review']) {
     const dir = { env: { ...ENV, CLAUDE_CONFIG_DIR: '/acct/green' } };
     for (const over of [
       { handRole: { account: 'green' }, reviewerRole: { account: 'green' } },
+      { handRole: { account: 'default' }, reviewerRole: { account: 'default' } },
       { hand: { ...HAND, ...dir }, reviewer: { ...REVIEWER, ...dir } },
     ]) {
       const f = board(over);
@@ -474,6 +492,12 @@ for (const kind of ['ticket', 'review']) {
     assert.deepStrictEqual(f.rows().map((r) => r.kind), ['decision', 'end']);
   });
 }
+
+test('a ticket seat of another CLI is not looked at', async () => {
+  const f = board({ hand: { name: HAND.name, type: 'codex' } });
+  await f.ticket();
+  assert.deepStrictEqual([f.created.map((a) => a[1]), f.rows()], [['codex'], []]);
+});
 
 test('a refusal on the wire reaches the record of the seat that ran', async () => {
   const f = board();

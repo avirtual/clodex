@@ -84,7 +84,7 @@ function createAccountShadow({ fs, path, dir, log, getSetting, getAccounts, getR
       if (!line) continue;
       let row;
       try { row = JSON.parse(line); } catch { row = null; }
-      if (!row || typeof row !== 'object') { rewrite = true; continue; }
+      if (!row || typeof row !== 'object') continue;
       read.push({ line, summary: summaryOf(row) });
       if (row.kind === 'end') left.delete(row.seat);
       else left.set(row.seat, { row, refused: new Set(), watched: false });
