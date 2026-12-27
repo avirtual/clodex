@@ -256,6 +256,7 @@ function createOpAssistant({
       peerRows, peerConnection,
       deliverAsOperator: (seat, text, opts) => manager.deliverAsOperator(seat, text, opts),
       deliverQuestion: (seat, text, opts) => manager.deliverAsAssistant(seat, text, { ...opts, own: true }),
+      withdrawQuestion: (seat, ref) => manager.withdrawAssistant(seat, ref),
       leadNow: (seat) => manager.leadNow(seat),
       seatBorn: (seat) => manager._bornFor(seat),
       resolveLead: async (team) => {

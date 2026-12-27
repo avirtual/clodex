@@ -42,7 +42,7 @@ const BOARD_BUDGET = TEXT_CAP - 256;
 const TITLE_MAX = 160;
 const SHORT_TITLE = 40;
 const TITLE_CUT = '… [title cut]';
-const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000, holds: 30 * 1000, answer_permission: 30 * 1000 };
+const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000, ask_lead: 300 * 1000, holds: 30 * 1000, answer_permission: 30 * 1000 };
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox', 'host', 'activity', 'cost', 'releases', 'brief', 'notes']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over', 'propose_assignment', 'holds'];
@@ -1099,7 +1099,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       }
       if (!out || !out.ok) { record(false, 0, (out && out.status) || 'error'); return out && out.status ? out : refuse('error', `${tool} failed`); }
       const { op, ...shown } = out;
-      if (typeof op === 'string' && typeof awaitReply === 'function' && (shown.status === 'delivered' || shown.status === 'queued')) {
+      if (typeof op === 'string' && typeof awaitReply === 'function' && (tool === ASK_LEAD || shown.status === 'delivered' || shown.status === 'queued')) {
         if (ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
         let answer = null;
         try {
