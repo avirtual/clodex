@@ -25,7 +25,8 @@ fs.mkdirSync(path.dirname(file), { recursive: true });
 fs.writeFileSync(path.join(plugin, 'manifest.json'), '{}');
 fs.writeFileSync(file, `{"type":"claude","proxy":"${CRED}"}\n`);
 fs.writeFileSync(notes, `{"proxy":"${CRED}"}\r\n`);
-const git = (...args) => execFileSync('git', ['-C', plugin, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+const RUN = { timeout: 30000, killSignal: 'SIGKILL' };
+const git = (...args) => execFileSync('git', ['-C', plugin, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], RUN);
 git('init', '-q');
 git('add', 'templates', 'notes.json', 'manifest.json');
 git('commit', '-qm', 'one');
@@ -128,7 +129,7 @@ test('a linked node reads a plugin template without the password and any other f
   assert.ok(clean(diff));
   assert.deepStrictEqual(await query('fileDiff', path.dirname(file)), NO_FILE);
   assert.strictEqual(query('filePeek', notes).content, fs.readFileSync(notes, 'utf8'));
-  assert.strictEqual((await query('fileDiff', notes)).diff, execFileSync('git', ['-C', plugin, 'diff', 'HEAD', '--no-color', '--', notes], { encoding: 'utf8' }));
+  assert.strictEqual((await query('fileDiff', notes)).diff, execFileSync('git', ['-C', plugin, 'diff', 'HEAD', '--no-color', '--', notes], { ...RUN, encoding: 'utf8' }));
 }));
 
 test('the text a linked node or a local page was shown, saved by the file tab, keeps the password on disk', () => asSeat(async () => {

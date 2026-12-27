@@ -44,18 +44,14 @@ fields the form does not own could not be read from it and would be lost.
 A new `templates` text that is not a JSON object is refused as well: it would
 replace a good file and then lock it, by the rule above.
 
-For a path `isTemplateFile` knows, the engine's `fetchFilePeek` and `fetchFileDiff`
-remove the credentials of the proxy address (`createPluginTemplateView`), so the local
-`file:peek` and `file:diff` and the peer `filePeek` and `fileDiff` all answer without
-them. The library and team template file views and plugins' own file readers do not.
-The peer wire has no write; its viewer's `file:write` refuses a peer seat.
-A save sends that shown address back, so the merge over the
-prior file restores the credentials, from the present file first and from the row
-read at load second (`overPriorPluginTemplate`). The file tab's `file:write` restores
-them from the present file (`keptTemplateFile`). Neither looks further, as a library
-or team save does: the operator's own credentials from the settings, a session or
-another template would land in a folder that is often a shared git checkout. A restored
-value is used only when it holds credentials, so a bare address stays as typed.
+For a path `isTemplateFile` knows, the engine's `fetchFilePeek` and `fetchFileDiff` drop
+the proxy credentials, for local and peer reads alike; library and team template file
+views and plugins' own readers do not. The peer wire has no write. A save sends the shown
+address back, so the merge over the prior file restores the credentials, from the present
+file first and the row read at load second (`overPriorPluginTemplate`); `file:write` uses
+the present file (`keptTemplateFile`). Neither looks further, as a library or team save
+does: the operator's own credentials would land in a folder that is often a shared git
+checkout. A restored value is used only if it holds credentials.
 
 The desktop and a node's web page use the same call with the same limits; a page
 needs the right to write to terminals (`viaOperator` in ipc-handlers.js).

@@ -831,7 +831,7 @@ test('confinement: a non-traversable ancestor INSIDE a root answers unreadable (
 test('fetchSessionFiles shape: filed rides beside files (engine source pin)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
   assert.match(src, /files: s\.fileTouches \|\| \[\], filed: s\.filedRing \? s\.filedRing\.list\(\) : \[\] \}/);
-  assert.match(src, /function fetchFilePeek\(filePath, opts = \{\}\) \{\n  return peekFile\(filePath, opts\);/);
+  assert.match(src, /function fetchFilePeek\(filePath, opts = \{\}\) \{\n  return templateView\.peek\(filePath, opts\);/);
 });
 
 function req(server, method, p, body) {
