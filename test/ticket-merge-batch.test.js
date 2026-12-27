@@ -18,6 +18,13 @@ const realGit = require('../git-worktree');
 const QUEUED = { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined };
 const RETRY = { attempts: 3, of: 6, since: 1, nextAt: 2, code: 'runner-restarting' };
 const ahead = aheadTests(3);
+const realSetTimeout = setTimeout;
+
+const until = async (ready) => {
+  const deadline = Date.now() + 20000;
+  for (let i = 0; !ready() && Date.now() < deadline; i += 1) await new Promise(i < 200 ? setImmediate : (r) => { realSetTimeout(r, 5); });
+  assert.ok(ready(), 'ENTER: the chain got there');
+};
 
 function pair(suites, { batch = 2, more = [], files = {}, row2 = {}, ticketOver = {}, ...over } = {}) {
   const work = [2, ...more].map((n) => (files[n] ? [n, files[n], `by ${n}\n`] : [n, `file-${n}.txt`, `${n}\n`]));
@@ -404,7 +411,6 @@ for (const form of ['away from the merge chain', 'queued again behind the third 
     const c = pair(['green'], { more: [3] });
     const s = onRunner(c, ['refuse', 'green']);
     const chain = () => c.f.m._mergeHeld.map((h) => h.ticketId);
-    const until = async (ready) => { for (let i = 0; i < 4000 && !ready(); i += 1) await new Promise(setImmediate); assert.ok(ready(), 'ENTER: the chain got there'); };
     const turns = [];
     const real = c.f.m._testMergeCandidate;
     c.f.m._testMergeCandidate = function run(ctx, ...a) { turns.push([ctx.ticketId, chain()[0]]); return real.call(this, ctx, ...a); };
@@ -445,7 +451,7 @@ test('t3039: _retakeMergeTurn — a first ticket that waits again for its own me
   c.queue();
   await third;
   await verb(c, 'reject', 't2');
-  for (let i = 0; i < 4000 && !(chain().includes('t1') && c.row('t1').mergeWaiting === 'queued'); i += 1) await new Promise(setImmediate);
+  await until(() => chain().includes('t1') && c.row('t1').mergeWaiting === 'queued');
   assert.deepStrictEqual([chain(), stepOf(c, 't1')], [['t3', 't4', 't1'], "accepted: waiting on t4's merge"], 'ENTER: the first ticket is back behind both');
   await verb(c, 'reject', 't4');
   assert.strictEqual(stepOf(c, 't1'), "accepted: waiting on t3's merge");

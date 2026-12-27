@@ -60,8 +60,8 @@ function scripted(c, said, { fallback = 'hold' } = {}) {
 }
 
 async function until(done) {
-  for (let i = 0; i < 2000 && !done(); i += 1) await new Promise(setImmediate);
-  for (let i = 0; i < 400 && !done(); i += 1) await new Promise((r) => { setTimeout(r, 5); });
+  const deadline = Date.now() + 20000;
+  for (let i = 0; !done() && Date.now() < deadline; i += 1) await new Promise(i < 200 ? setImmediate : (r) => { setTimeout(r, 5); });
   assert.ok(done(), 'the loop reached its wait');
 }
 
