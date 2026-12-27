@@ -339,6 +339,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
   const dir = mkTmpRoot('clodex-cloud-review-post-');
   const calls = path.join(dir, 'calls');
   const count = path.join(dir, 'count');
+  const hungEnded = path.join(dir, 'hung-ended');
   const ghCount = path.join(dir, 'gh-count');
   const fetchCount = path.join(dir, 'fetch-count');
   const reportFile = path.join(dir, 'report.md');
@@ -349,7 +350,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
     '#!/bin/sh',
     `printf 'git' >> "${calls}"; printf ' %s' "$@" >> "${calls}"; printf '\\n' >> "${calls}"`,
     'case "$1" in',
-    `  ls-remote) if [ ${lsSleep} -gt 0 ]; then sleep ${lsSleep}; fi; n=$(cat "${count}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${count}"`,
+    `  ls-remote) if [ ${lsSleep} -gt 0 ]; then (sleep ${lsSleep} && : > "${hungEnded}"); fi; n=$(cat "${count}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${count}"`,
     `    if [ "${hitAfter}" -gt 0 ] && [ $n -ge "${hitAfter}" ]; then printf 'abc123\\trefs/heads/claude/review-v1.1.0\\n'; fi ;;`,
     `  fetch) n=$(cat "${fetchCount}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${fetchCount}"; if [ $n -le ${fetchFails} ]; then exit 1; fi ;;`,
     ctAges
@@ -370,7 +371,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
   if (perlRec) {
     fs.mkdirSync(binDir);
     const realPerl = execFileSync('bash', ['-c', 'command -v perl'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).trim();
-    fs.writeFileSync(path.join(binDir, 'perl'), `#!/bin/sh\nprintf 'perl alarm %s\\nperl runs %s\\n' "$4" "$6" >> "${calls}"\nexec "${realPerl}" "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(binDir, 'perl'), `#!/bin/sh\nprintf 'perl alarm %s\\nperl runs %s\\n' "$4" "$6" >> "${calls}"\n"${realPerl}" "$@"\nrc=$?\nprintf 'perl exit %s\\n' "$rc" >> "${calls}"\nexit "$rc"\n`, { mode: 0o755 });
   }
   try {
     const res = spawnSync('bash', [POST, 'v1.1.0'], {
@@ -392,7 +393,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
     if (fs.existsSync(logsDir)) {
       for (const f of fs.readdirSync(logsDir)) if (f.startsWith('prerelease-clean-')) markers[f] = fs.readFileSync(path.join(logsDir, f), 'utf-8');
     }
-    return { out: res.stdout, status: res.status, log, calls: fs.readFileSync(calls, 'utf-8').split('\n').filter(Boolean), body, markers, lsEnded: fs.existsSync(count) };
+    return { out: res.stdout, status: res.status, log, calls: fs.readFileSync(calls, 'utf-8').split('\n').filter(Boolean), body, markers, hungEnded: fs.existsSync(hungEnded) };
   } finally {
     killMatching(dir);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -509,10 +510,9 @@ test('cloud-review-post: a fetch still failing at the timeout opens UNPARSED REP
 
 test('cloud-review-post: a hung git ls-remote is cut off at CALL_S and the timeout still opens NO REPORT', () => {
   const lsSleep = 30;
-  const { calls, lsEnded } = runPoller({ hitAfter: 0, lsSleep, perlRec: true, boundMs: 2 * lsSleep * 1000, env: { CLODEX_REVIEW_CALL_S: '1', CLODEX_REVIEW_TIMEOUT_S: '2' } });
-  assert.deepStrictEqual(calls.slice(0, 2), ['perl alarm 1', 'perl runs ls-remote'], calls.join('\n'));
-  assert.deepStrictEqual([...new Set(calls.filter((c) => c.startsWith('perl alarm ')))], ['perl alarm 1'], calls.join('\n'));
-  assert.strictEqual(lsEnded, false, `a hung ls-remote ran to its end\n${calls.join('\n')}`);
+  const { calls, hungEnded } = runPoller({ hitAfter: 0, lsSleep, perlRec: true, boundMs: 2 * lsSleep * 1000, env: { CLODEX_REVIEW_CALL_S: '1', CLODEX_REVIEW_TIMEOUT_S: '2' } });
+  assert.deepStrictEqual([...new Set(calls.filter((c) => c.startsWith('perl ')))], ['perl alarm 1', 'perl runs ls-remote', 'perl exit 124'], calls.join('\n'));
+  assert.strictEqual(hungEnded, false, `the process holding the hung call's output ran to its end\n${calls.join('\n')}`);
   assert.ok(calls.some((c) => c.startsWith('gh [issue] [create] [-R] [avirtual/clodex] [-t] [Release review v1.1.0: NO REPORT]')), calls.join('\n'));
 });
 
