@@ -530,7 +530,7 @@ test('peer-snapshots.json: the heard marks on disk are kept beside those added w
   t.after(() => svc.dispose());
   await until(() => w.streams.length === 1);
   await settle();
-  const blocked = async (ticket) => { w.streams[0].onEvent('ticket-blocked', { team: 'alpha', ticket, cursor: `c.${ticket.slice(1)}` }); await settle(); };
+  const blocked = async (ticket) => { w.streams[0].onEvent('ticket-blocked', { team: 'alpha', ticket, cursor: `${'ab'.repeat(8)}.${ticket.slice(1)}` }); await settle(); };
   await blocked('t5');
   assert.deepStrictEqual(w.queued(), [['t5', 'ticket-blocked']], 'ENTER: a mark was added while the file could not be read');
   allow();
