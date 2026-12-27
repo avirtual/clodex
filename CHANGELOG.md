@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.307.0 — 2026-12-27
 - **Headless nodes**: a node now starts the saved sessions of every workspace at start, not only those of `default`. Before, sessions in any other workspace stayed down after each restart until a page opened that workspace. **At the first start after this update, sessions that have been down since an earlier restart start again by themselves, and messages and reminders waiting for them are delivered**; archive a session to keep it down. `node headless-main.js --startable` lists, without starting anything, what a start would bring up. `CLODEX_WORKSPACES=default` keeps the old behaviour exactly, and a set `CLODEX_WORKSPACES` is still the exact list. A team's test box follows the same rule.
 
 - **Web page**: the wirescope links in the cache and cost popovers are no longer shown when this browser has no route to the node's proxy, as already for the run bar and turns; all of these links are now also left out when the node's proxy address is one only a browser on the node's own machine can reach.
