@@ -323,7 +323,7 @@ test('an api row shows the chip and Set key…, Clear key only once keyed, and n
   assert.ok(texts(API_NOKEY).includes('no key'));
   const keyed = build(API_KEYED, 0);
   assert.deepStrictEqual(keyed.row.children.filter((c) => c.tag === 'button').map((b) => b.textContent),
-    ['Log in', 'Move', 'Re-sync settings', 'Set key…', 'Clear key', 'Remove']);
+    ['Log in', 'Move', 'Re-sync settings', 'Set key…', 'Clear key', 'Edit', 'Remove']);
   const chip = keyed.row.children.find((c) => c.className === 'prefs-account-key');
   assert.strictEqual(chip.textContent, 'key ✓');
   assert.ok(!JSON.stringify(build({ ...API_KEYED, ANTHROPIC_API_KEY: 'sk-ant-LEAK' }, 0).row).includes('sk-ant-LEAK'));
