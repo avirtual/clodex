@@ -158,9 +158,8 @@ test('web-host hands registerIpcHandlers enableDrawerServices:false', () => {
     assert.notStrictEqual(seen.enableDrawerServices, true, 'the web surface must not enable drawer services');
     assert.strictEqual(seen.enableDrawerServices, false, 'exactly the opt-out value');
     // The t227 split, asserted as a PAIR. Separately these two read as
-    // arbitrary; together they are the claim — this host refuses the peer
-    // shell and grants the local terminal, because a `type: 'bash'` session
-    // already grants that shell.
+    // arbitrary; together they are the claim — this host refuses the peer shell
+    // and grants the local terminal: a `type: 'bash'` session already grants it.
     // A single flag that happened to be true would satisfy neither half.
     assert.ok('enableLocalTerminal' in seen, 'the local-terminal flag must be present, not absent');
     assert.ok('enableConsole' in seen, 'the console flag must be present, not absent');
