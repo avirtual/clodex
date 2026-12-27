@@ -1324,7 +1324,10 @@ function registerIpcHandlers(deps) {
     ? idlePause.answer(id, reply && typeof reply === 'object' ? reply : null)
     : { ok: false, error: 'idle sessions are not checked on this host' }));
   handle('session:files', (_e, name) => fetchSessionFiles(name));
-  handle('file:peek', (_e, filePath, opts) => fetchFilePeek(filePath, opts && opts.raw === true ? { raw: true, offset: opts.offset, length: opts.length } : {}));
+  handle('file:peek', (_e, filePath, opts) => fetchFilePeek(filePath, {
+    ...(opts && opts.raw === true ? { raw: true, offset: opts.offset, length: opts.length } : {}),
+    ...(opts && opts.tail === true ? { tail: true } : {}),
+  }));
   handle('file:diff', (_e, name, filePath) => fetchFileDiff(name, filePath));
   // Takes a name, unlike file:peek: the session's cwd confines the write.
   handle('file:write', (_e, name, filePath, content, expectMtime) =>

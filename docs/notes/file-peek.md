@@ -7,3 +7,5 @@
 ## peekFile
 
 A text reply carries `editable`: `false` with `encoding: 'non-utf8'` (strict `TextDecoder` failed; `content` is the lossy decode) or `encoding: 'crlf'` (the bytes hold a `\r`), else `true`. The test is `textEncodingRefusal` (file-edit.js), which `vetFileWrite` reapplies to the on-disk bytes up to `PEEK_MAX_BYTES`.
+
+`tail: true` on a text file over `PEEK_MAX_BYTES` answers its last window, from the first line that starts inside it. `truncated` is then true although `offset + length` is `size`: the cut is at the front.

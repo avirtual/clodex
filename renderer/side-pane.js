@@ -114,7 +114,7 @@ function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFile
     const api = popoverApi(seat);
     const [diffRes, peekRes] = await Promise.all([
       api.diff(tab.path).catch((e) => ({ ok: false, error: String(e) })),
-      api.peek(tab.path).catch((e) => ({ ok: false, error: String(e) })),
+      (tab.tail ? api.peek(tab.path, { tail: true }) : api.peek(tab.path)).catch((e) => ({ ok: false, error: String(e) })),
     ]);
     if (views.get(k) !== v || v.gen !== gen) return;
     const first = tab.mtime == null && !tab.deleted;
@@ -146,14 +146,14 @@ function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFile
     seenTs.set(viewKey(seat, id), entry ? entry.ts : null);
   }
 
-  function makeView(seat, id, filePath) {
+  function makeView(seat, id, filePath, { tail = false } = {}) {
     const at = { seat, id };
     const api = popoverApi(seat);
     const act = (action) => { const r = dispatch(at.seat, { ...action, id: at.id }); runEffect(at.seat, at.id, r.effect); };
     const v = createFileTab({
       doc,
       filePath,
-      editable: !api.remote,
+      editable: !api.remote && !tail,
       showOpen: !(api.remote || isWeb),
       on: {
         view: (view) => act({ type: 'view', view }),
@@ -248,12 +248,12 @@ function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFile
     open(seat, { kind: 'file', path: res.path }, { line, view: 'file' });
   }
 
-  function open(seat, target, { line = null, pushedBy = null, view = null } = {}) {
-    const id = fileTabId(seat, target.path);
+  function open(seat, target, { line = null, pushedBy = null, view = null, tail = false } = {}) {
+    const id = fileTabId(seat, target.path, tail);
     const existed = !!tabOf(seat, id);
     shownSeat = seat;
-    const { effect } = dispatch(seat, { type: 'open', id, kind: 'file', path: target.path, line, pushedBy });
-    if (!existed) makeView(seat, id, target.path);
+    const { effect } = dispatch(seat, { type: 'open', id, kind: 'file', path: target.path, line, pushedBy, tail });
+    if (!existed) makeView(seat, id, target.path, { tail });
     const tab = tabOf(seat, id);
     if (existed && view && tab && !(tab.view === 'edit' && tab.dirty)) {
       const v = views.get(viewKey(seat, id));
@@ -317,7 +317,7 @@ function createSidePane({ dock, popoverApi, showToast, getActiveSession, getFile
   function renameSeat(seat, next) {
     const set = sets.get(seat);
     if (!set || !next || next === seat || sets.has(next)) return;
-    const ids = new Map(set.tabs.map((t) => [t.id, t.kind === 'file' ? fileTabId(next, t.path) : t.id]));
+    const ids = new Map(set.tabs.map((t) => [t.id, t.kind === 'file' ? fileTabId(next, t.path, t.tail) : t.id]));
     for (const t of set.tabs) {
       const k = viewKey(seat, t.id);
       const nk = viewKey(next, ids.get(t.id));

@@ -100,7 +100,7 @@ async function deleteWorkspace(api, id) {
 // ({head}), an action ({label, accel?, disabled?, run}) or a submenu
 // ({label, submenu:()=>rows}).
 function buildMenus(ctx) {
-  const { emit, invoke, openWorkspace, newWorkspace, api, getTheme, edit, find, reload } = ctx;
+  const { emit, invoke, openWorkspace, newWorkspace, api, getTheme, edit, find, reload, logFile, openNodeFile } = ctx;
   return [
     {
       label: 'File',
@@ -137,8 +137,10 @@ function buildMenus(ctx) {
       label: 'View',
       items: () => {
         const cur = getTheme ? getTheme() : null;
+        const log = logFile ? logFile() : null;
         return [
           { label: 'Reload', run: () => reload() },
+          ...(log ? [{ label: 'Open Log File', run: () => openNodeFile(log, { tail: true }) }] : []),
           { label: 'Show IPC Traffic…', run: () => emit('request-open-ipc-log') },
           { label: 'Screen', run: () => emit('request-toggle-raw-terminal') },
           { sep: true },
@@ -589,6 +591,8 @@ function mount(shim) {
     edit: editCommand,
     find: () => document.dispatchEvent(new Event('clodex-find')),
     reload: () => location.reload(),
+    logFile: () => (shim.logFile ? shim.logFile() : null),
+    openNodeFile: (filePath, opts) => window.__CLODEX_OPEN_NODE_FILE__(filePath, opts),
     getTheme: () => { try { return localStorage.getItem('clodex-theme'); } catch { return null; } },
     // Plugin state rides the frozen five-row transport (api-contract.js:284-287),
     // which the browser inherits free — no new wire surface for this menu.

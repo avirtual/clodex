@@ -1,0 +1,91 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const { createSidePane } = require('../renderer/side-pane');
+const { initFilesPopover } = require('../renderer/popovers/files-popover');
+
+function el(tag) {
+  const classes = new Set();
+  const listeners = {};
+  const n = {
+    tag, children: [], style: {}, dataset: {}, textContent: '', title: '', value: '', hidden: false, disabled: false,
+    get className() { return [...classes].join(' '); },
+    set className(v) { classes.clear(); String(v).split(/\s+/).filter(Boolean).forEach((c) => classes.add(c)); },
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+      toggle: (c, on) => { if (on === undefined ? !classes.has(c) : on) classes.add(c); else classes.delete(c); },
+    },
+    append: (...xs) => { n.children.push(...xs); },
+    appendChild: (x) => { n.children.push(x); return x; },
+    replaceChildren: (...xs) => { n.children = xs; },
+    remove() {},
+    setAttribute() {},
+    addEventListener: (ev, fn) => { listeners[ev] = fn; },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  return n;
+}
+
+function setup(t, reply) {
+  const ids = {};
+  const byId = (id) => (ids[id] ||= el('div'));
+  const doc = { getElementById: byId, createElement: el, createTextNode: (s) => ({ textContent: s }), addEventListener() {} };
+  const prev = { window: global.window, document: global.document };
+  global.window = { api: { onSessionFiles() {}, onSessionFileView() {} } };
+  global.document = doc;
+  t.after(() => { for (const k of Object.keys(prev)) { if (prev[k] === undefined) delete global[k]; else global[k] = prev[k]; } });
+  const peeks = [];
+  const popoverApi = () => ({ remote: false, diff: async () => ({ ok: false, error: 'no diff' }), peek: async (...a) => { peeks.push(a); return reply(a[1]); } });
+  const sidePane = createSidePane({
+    dock: { addPane() {}, setShown() {}, onScreen: () => true, reveal() {} },
+    popoverApi, showToast() {}, getActiveSession: () => 'A', getFiles: () => [], focusTerminal() {}, doc, win: { __CLODEX_WEB__: true, api: {} },
+  });
+  const { openFilePeek } = initFilesPopover({ popoverApi, sidePane, filesState: new Map(), filesUnseen: new Set(), peerFilesCount: new Map(), renderProxyBar() {}, getActiveSession: () => 'A' });
+  const tabs = () => byId('side-pane-body').children.map((root) => {
+    const [, , edit] = root.children[0].children[2].children;
+    return { edit: edit.style.display, readOnly: root.children[3].readOnly, note: root.children[2].children[0].textContent };
+  });
+  return { sidePane, openFilePeek, peeks, tabs };
+}
+
+const flush = () => new Promise((r) => setImmediate(r));
+const TEXT = 'x'.repeat(524288);
+const answer = (over) => ({ ok: true, path: '/n/made-up.log', size: 1048576, mtime: 1, offset: 0, length: 524288, truncated: true, binary: false, editable: true, content: TEXT, ...over });
+
+test('a tail tab says which part it shows, and a plain tab on the same file keeps its own', async (t) => {
+  const r = setup(t, (opts) => answer(opts && opts.tail ? { tail: true, offset: 524288 } : {}));
+  r.openFilePeek('A', '/n/made-up.log', 'file', null, false, null, { tail: true });
+  await flush();
+  r.openFilePeek('A', '/n/made-up.log', 'file');
+  await flush();
+  assert.deepStrictEqual(r.peeks, [['/n/made-up.log', { tail: true }], ['/n/made-up.log']]);
+  assert.deepStrictEqual(r.tabs().map((x) => x.note), ['Showing the last 512 KB of 1024 KB.', 'Showing the first 512KB of 1024KB.']);
+});
+
+test('a refresh, a reopen and a session rename keep tail', async (t) => {
+  const r = setup(t, () => answer({ tail: true, offset: 524288 }));
+  const open = (seat) => r.openFilePeek(seat, '/n/made-up.log', 'file', null, false, null, { tail: true });
+  open('A');
+  await flush();
+  r.sidePane.showSeat('A');
+  await flush();
+  open('A');
+  await flush();
+  r.sidePane.renameSeat('A', 'B');
+  open('B');
+  await flush();
+  assert.deepStrictEqual(r.peeks, Array(4).fill(['/n/made-up.log', { tail: true }]));
+  assert.strictEqual(r.tabs().length, 1);
+});
+
+test('a tail tab is read-only for a file that fits whole, where a plain tab can be edited', async (t) => {
+  const r = setup(t, () => answer({ size: 4, length: 4, truncated: false, content: 'abc\n' }));
+  r.openFilePeek('A', '/n/made-up.log', 'file', null, false, null, { tail: true });
+  r.openFilePeek('A', '/n/made-up.log', 'file');
+  await flush();
+  assert.deepStrictEqual(r.tabs().map((x) => [x.edit, x.readOnly]), [['none', true], ['', false]]);
+});

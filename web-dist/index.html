@@ -13700,7 +13700,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (res && res.ok === false && res.error && typeof window !== "undefined" && typeof window.alert === "function") window.alert(res.error);
       }
       function buildMenus(ctx) {
-        const { emit, invoke, openWorkspace, newWorkspace, api, getTheme, edit, find, reload } = ctx;
+        const { emit, invoke, openWorkspace, newWorkspace, api, getTheme, edit, find, reload, logFile, openNodeFile } = ctx;
         return [
           {
             label: "File",
@@ -13737,8 +13737,10 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             label: "View",
             items: () => {
               const cur = getTheme ? getTheme() : null;
+              const log = logFile ? logFile() : null;
               return [
                 { label: "Reload", run: () => reload() },
+                ...log ? [{ label: "Open Log File", run: () => openNodeFile(log, { tail: true }) }] : [],
                 { label: "Show IPC Traffic\u2026", run: () => emit("request-open-ipc-log") },
                 { label: "Screen", run: () => emit("request-toggle-raw-terminal") },
                 { sep: true },
@@ -14150,6 +14152,8 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           edit: editCommand,
           find: () => document.dispatchEvent(new Event("clodex-find")),
           reload: () => location.reload(),
+          logFile: () => shim2.logFile ? shim2.logFile() : null,
+          openNodeFile: (filePath, opts) => window.__CLODEX_OPEN_NODE_FILE__(filePath, opts),
           getTheme: () => {
             try {
               return localStorage.getItem("clodex-theme");
@@ -14996,6 +15000,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       function appVersion() {
         return welcomeInfo && welcomeInfo.appVersion || null;
       }
+      function logFile() {
+        return welcomeInfo && welcomeInfo.logFile || null;
+      }
       function canOpenWirescope(url) {
         return !externalUrlDecision(url).refused;
       }
@@ -15009,6 +15016,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         unreachableProxyUrl,
         wirescopeBase,
         appVersion,
+        logFile,
         canOpenWirescope,
         isLoopbackHost,
         browserSharesEngineHost,
@@ -46822,12 +46830,13 @@ void main() {
         if (hasTerminalTab(name)) openTerm();
         return true;
       }
-      function openNodeFile(filePath, { activeSession, isLocalSession, openFilePeek, showToast }) {
+      function openNodeFile(filePath, { activeSession, isLocalSession, openFilePeek, showToast }, { tail = false } = {}) {
         if (!activeSession || !isLocalSession(activeSession)) {
           showToast("Select a session on this machine to view the file beside it.", { kind: "warn" });
           return false;
         }
-        openFilePeek(activeSession, filePath, "file");
+        if (tail) openFilePeek(activeSession, filePath, "file", null, false, null, { tail: true });
+        else openFilePeek(activeSession, filePath, "file");
         return true;
       }
       module.exports = { openSeatTerminal, openNodeFile };
@@ -50905,8 +50914,8 @@ ${m.body}`;
           if (e.key === "Escape" && !filesPopover.classList.contains("hidden")) closeFilesPopover();
         });
         document.getElementById("files-popover-close").addEventListener("click", closeFilesPopover);
-        async function openFilePeek(name, filePath, forceTab = null, line = null, keepHistory = false, pushedBy = null) {
-          sidePane.open(name, { kind: "file", path: filePath }, { line, view: forceTab, pushedBy });
+        async function openFilePeek(name, filePath, forceTab = null, line = null, keepHistory = false, pushedBy = null, { tail = false } = {}) {
+          sidePane.open(name, { kind: "file", path: filePath }, { line, view: forceTab, pushedBy, tail });
         }
         window.api.onSessionFileView((name, filePath) => {
           openFilePeek(name, filePath, null, null, false, name);
@@ -50938,8 +50947,8 @@ ${m.body}`;
       function emptyTabSet() {
         return { tabs: [], active: null, open: false, clock: 0 };
       }
-      function fileTabId(seat, filePath) {
-        return `file:${seat}:${filePath}`;
+      function fileTabId(seat, filePath, tail = false) {
+        return `${tail ? "tail" : "file"}:${seat}:${filePath}`;
       }
       function sidePaneFits(windowPx) {
         return windowPx >= SIDE_PANE_MIN_WINDOW_PX;
@@ -51011,7 +51020,8 @@ ${m.body}`;
           banner: false,
           deleted: false,
           mtime: null,
-          used: clock
+          used: clock,
+          ...a.tail ? { tail: true } : {}
         };
         const tabs = set.tabs.concat(tab);
         return { set: evictOverCap({ ...set, tabs, open: true, active: tab.id, clock }), effect: "fetch" };
@@ -51254,11 +51264,13 @@ ${m.body}`;
           if (peekRes.binary) return paintNote(`Binary file (${peekRes.size} bytes) \u2014 ${useHint}`);
           const nodes = [];
           if (peekRes.truncated) {
+            const shown = Math.round(peekRes.content.length / 1024);
+            const whole = Math.round(peekRes.size / 1024);
             nodes.push(el(
               doc,
               "div",
               "cost-note",
-              `Showing the first ${Math.round(peekRes.content.length / 1024)}KB of ${Math.round(peekRes.size / 1024)}KB.`
+              peekRes.tail ? `Showing the last ${shown} KB of ${whole} KB.` : `Showing the first ${shown}KB of ${whole}KB.`
             ));
           }
           const raw = peekRes.content.split("\n");
@@ -51533,7 +51545,7 @@ ${m.body}`;
           const api = popoverApi(seat);
           const [diffRes, peekRes] = await Promise.all([
             api.diff(tab.path).catch((e) => ({ ok: false, error: String(e) })),
-            api.peek(tab.path).catch((e) => ({ ok: false, error: String(e) }))
+            (tab.tail ? api.peek(tab.path, { tail: true }) : api.peek(tab.path)).catch((e) => ({ ok: false, error: String(e) }))
           ]);
           if (views.get(k) !== v || v.gen !== gen) return;
           const first = tab.mtime == null && !tab.deleted;
@@ -51565,7 +51577,7 @@ ${m.body}`;
           const entry = (getFiles(seat) || []).find((f) => f.path === filePath);
           seenTs.set(viewKey(seat, id), entry ? entry.ts : null);
         }
-        function makeView(seat, id, filePath) {
+        function makeView(seat, id, filePath, { tail = false } = {}) {
           const at = { seat, id };
           const api = popoverApi(seat);
           const act = (action) => {
@@ -51575,7 +51587,7 @@ ${m.body}`;
           const v = createFileTab({
             doc,
             filePath,
-            editable: !api.remote,
+            editable: !api.remote && !tail,
             showOpen: !(api.remote || isWeb),
             on: {
               view: (view) => act({ type: "view", view }),
@@ -51666,12 +51678,12 @@ ${m.body}`;
           }
           open(seat, { kind: "file", path: res.path }, { line, view: "file" });
         }
-        function open(seat, target, { line = null, pushedBy = null, view = null } = {}) {
-          const id = fileTabId(seat, target.path);
+        function open(seat, target, { line = null, pushedBy = null, view = null, tail = false } = {}) {
+          const id = fileTabId(seat, target.path, tail);
           const existed = !!tabOf(seat, id);
           shownSeat = seat;
-          const { effect } = dispatch(seat, { type: "open", id, kind: "file", path: target.path, line, pushedBy });
-          if (!existed) makeView(seat, id, target.path);
+          const { effect } = dispatch(seat, { type: "open", id, kind: "file", path: target.path, line, pushedBy, tail });
+          if (!existed) makeView(seat, id, target.path, { tail });
           const tab = tabOf(seat, id);
           if (existed && view && tab && !(tab.view === "edit" && tab.dirty)) {
             const v = views.get(viewKey(seat, id));
@@ -51728,7 +51740,7 @@ ${m.body}`;
         function renameSeat(seat, next) {
           const set = sets.get(seat);
           if (!set || !next || next === seat || sets.has(next)) return;
-          const ids = new Map(set.tabs.map((t) => [t.id, t.kind === "file" ? fileTabId(next, t.path) : t.id]));
+          const ids = new Map(set.tabs.map((t) => [t.id, t.kind === "file" ? fileTabId(next, t.path, t.tail) : t.id]));
           for (const t of set.tabs) {
             const k = viewKey(seat, t.id);
             const nk = viewKey(next, ids.get(t.id));
@@ -69329,6 +69341,18 @@ ${res.stderr}` : "");
           showToast("Saved. This seat is asleep; the change applies when it next wakes.", { duration: 1e4, name });
         }
       });
+      function openNodeFileBeside(filePath, opts) {
+        return openNodeFile(filePath, {
+          activeSession,
+          isLocalSession: (n) => {
+            const s = sessions.get(n);
+            return !!s && !s.peer;
+          },
+          openFilePeek,
+          showToast
+        }, opts);
+      }
+      if (window.__CLODEX_WEB__) window.__CLODEX_OPEN_NODE_FILE__ = openNodeFileBeside;
       ({
         refreshTemplatesList: templatesDrawerRefresh,
         closePromptEditor,
@@ -69355,15 +69379,7 @@ ${res.stderr}` : "");
           return row && row.dataset.cwd || "";
         },
         openEnvPreferences: () => openPrefs("env"),
-        openFile: (filePath) => openNodeFile(filePath, {
-          activeSession,
-          isLocalSession: (n) => {
-            const s = sessions.get(n);
-            return !!s && !s.peer;
-          },
-          openFilePeek,
-          showToast
-        })
+        openFile: openNodeFileBeside
       }));
       function mountRestoredSession(entry) {
         markSeatIo(entry.name, entry.io);

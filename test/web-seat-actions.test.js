@@ -37,19 +37,24 @@ test('openSeatTerminal opens nothing for a session that is gone', () => {
   assert.deepStrictEqual(r.calls, []);
 });
 
-function fileRig(activeSession, local) {
+function fileRig(activeSession, local, opts) {
   const opened = [];
   const toasts = [];
   const ok = openNodeFile('/p/agents/x.md', {
     activeSession, isLocalSession: () => local,
     openFilePeek: (...a) => opened.push(a), showToast: (m) => toasts.push(m),
-  });
+  }, opts);
   return { ok, opened, toasts };
 }
 
 test('openNodeFile opens the path in the selected local session side panel', () => {
   const r = fileRig('a', true);
   assert.deepStrictEqual([r.ok, r.opened, r.toasts], [true, [['a', '/p/agents/x.md', 'file']], []]);
+});
+
+test('openNodeFile hands tail on to the viewer', () => {
+  const r = fileRig('a', true, { tail: true });
+  assert.deepStrictEqual([r.ok, r.opened, r.toasts], [true, [['a', '/p/agents/x.md', 'file', null, false, null, { tail: true }]], []]);
 });
 
 for (const [why, active, local] of [['no session is selected', null, true], ['the selected session is a peer', 'box:a', false]]) {
@@ -68,7 +73,12 @@ test('renderer.js hands the drawers an openFile that goes through openNodeFile a
   const at = SRC.indexOf('initLibraryDrawers({');
   assert.ok(at > 0, 'ENTER: the drawers are constructed here');
   const block = SRC.slice(at, SRC.indexOf('\n}));', at));
-  assert.match(block, /openFile: \(filePath\) => openNodeFile\(filePath, \{[\s\S]*openFilePeek, showToast,/);
+  assert.match(block, /openFile: openNodeFileBeside,/);
+  assert.match(SRC, /function openNodeFileBeside\(filePath, opts\) \{\n  return openNodeFile\(filePath, \{[\s\S]{0,200}openFilePeek, showToast,\n  \}, opts\);/);
+});
+
+test('renderer.js gives the web menu bar the same opener', () => {
+  assert.match(SRC, /if \(window\.__CLODEX_WEB__\) window\.__CLODEX_OPEN_NODE_FILE__ = openNodeFileBeside;/);
 });
 
 for (const [where, web, asks, text, titlePart] of [

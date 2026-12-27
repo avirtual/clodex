@@ -43,6 +43,15 @@ function utf8ForwardFrom(fd, offset, size) {
   return offset + i;
 }
 
+function tailWindow(fd, size) {
+  const from = size - PEEK_MAX_BYTES;
+  const buf = Buffer.alloc(PEEK_MAX_BYTES + 1);
+  fs.readSync(fd, buf, 0, buf.length, from - 1);
+  const start = buf.indexOf(0x0A) + 1;
+  if (start > 0 && start < buf.length) return from - 1 + start;
+  return utf8ForwardFrom(fd, from, size);
+}
+
 function rawChunk(fd, st, filePath, offset, want, image) {
   const start = Math.min(offset, st.size);
   const n = Math.max(0, Math.min(want, RAW_CHUNK_MAX, st.size - start));
@@ -70,6 +79,7 @@ function peekFile(filePath, opts = {}) {
     return { ok: false, code: 'unreadable', error: e.message };
   }
   if (!st.isFile()) return { ok: false, code: 'not-a-file', error: 'Not a regular file' };
+  const tail = opts.tail === true && st.size > PEEK_MAX_BYTES;
   try {
     const fd = fs.openSync(filePath, 'r');
     let buf;
@@ -96,8 +106,9 @@ function peekFile(filePath, opts = {}) {
       if (image) {
         return { ok: true, path: filePath, size: st.size, mtime: Math.trunc(st.mtimeMs), offset: 0, length: 0, truncated: false, binary: true, image, content: null };
       }
-      if (offset > 0 && offset < st.size) offset = utf8ForwardFrom(fd, offset, st.size);
-      const n = Math.max(0, Math.min(length, st.size - offset));
+      if (tail) offset = tailWindow(fd, st.size);
+      else if (offset > 0 && offset < st.size) offset = utf8ForwardFrom(fd, offset, st.size);
+      const n = Math.max(0, Math.min(tail ? PEEK_MAX_BYTES : length, st.size - offset));
       buf = Buffer.alloc(n);
       if (n > 0) fs.readSync(fd, buf, 0, n, offset);
       const sniff = Math.min(SNIFF_BYTES, st.size);
@@ -117,7 +128,7 @@ function peekFile(filePath, opts = {}) {
     const encoding = textEncodingRefusal(text);
     return {
       ok: true, path: filePath, size: st.size, mtime: Math.trunc(st.mtimeMs),
-      offset, length: got, truncated: offset + got < st.size, binary: false,
+      offset, length: got, truncated: tail || offset + got < st.size, ...(tail ? { tail: true } : {}), binary: false,
       content: text.toString('utf-8'),
       ...(encoding ? { editable: false, encoding } : { editable: true }),
     };

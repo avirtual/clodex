@@ -17,6 +17,7 @@ const { buildMenus, buildPluginsMenu, mount, submenuLeft, THEMES } = require('..
 // Shared with test/menubar-parity.test.js, which drives the same web-side
 // harness — see test/lib/menubar-ctx.js.
 const { recordingCtx } = require('./lib/menubar-ctx');
+const { openNodeFile } = require('../renderer/lib/web-seat-actions');
 
 const ON_CHANNELS = new Set(API_CONTRACT.filter((r) => r.kind === 'on').map((r) => r.channel));
 
@@ -704,7 +705,7 @@ function labelOf(el) {
 }
 function itemNamed(panel, text) { return itemsOf(panel).find((el) => labelOf(el) === text); }
 
-function mountBar(rects) {
+function mountBar(rects, shimExtra = {}) {
   const prev = { window: global.window, document: global.document, location: global.location };
   const main = fakeNode('div'); main.id = 'main';
   const head = fakeNode('head');
@@ -718,7 +719,7 @@ function mountBar(rects) {
   };
   global.window = { api: recordingCtx().ctx.api, innerWidth: 1000 };
   global.location = { search: '' };
-  mount({ emit: (ch, ...a) => emits.push([ch, ...a]), invoke() { return Promise.resolve(); } });
+  mount({ emit: (ch, ...a) => emits.push([ch, ...a]), invoke() { return Promise.resolve(); }, ...shimExtra });
   const bar = main.children.find((c) => c.id === 'clx-menubar');
   const panels = () => body.children.filter((c) => c.className === 'clx-mb-drop');
   const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -809,6 +810,44 @@ test('View ▸ Reload on the mounted bar reloads the page', async () => {
     assert.equal(reloads, 1);
   } finally { m.restore(); }
 });
+
+for (const [why, extra] of [['the welcome named no log', { logFile: () => null }], ['the shim has no log getter', {}]]) {
+  test(`View has no Open Log File row when ${why}`, async () => {
+    const m = mountBar(undefined, extra);
+    try {
+      m.bar.children.find((c) => c.textContent === 'View').fire('mousedown');
+      await m.settle();
+      assert.deepEqual(m.panels()[0].children.map(labelOf).filter(Boolean), ['Reload', 'Show IPC Traffic…', 'Screen', 'Theme']);
+    } finally { m.restore(); }
+  });
+}
+
+for (const [why, activeSession, opened, toasts] of [
+  ['opens the log beside the selected local session', 'a', [['a', '/n/node.log', 'file', null, false, null, { tail: true }]], []],
+  ['with no session selected says so and opens nothing', null, [], ['Select a session on this machine to view the file beside it.']],
+]) {
+  test(`View ▸ Open Log File ${why}`, async () => {
+    const m = mountBar(undefined, { logFile: () => '/n/node.log' });
+    try {
+      const calls = [];
+      const peeks = [];
+      const said = [];
+      global.window.__CLODEX_OPEN_NODE_FILE__ = (filePath, opts) => {
+        calls.push([filePath, opts]);
+        return openNodeFile(filePath, {
+          activeSession, isLocalSession: () => true, openFilePeek: (...a) => peeks.push(a), showToast: (msg) => said.push(msg),
+        }, opts);
+      };
+      m.bar.children.find((c) => c.textContent === 'View').fire('mousedown');
+      await m.settle();
+      const [panel] = m.panels();
+      assert.deepEqual(panel.children.map(labelOf).filter(Boolean), ['Reload', 'Open Log File', 'Show IPC Traffic…', 'Screen', 'Theme']);
+      itemNamed(panel, 'Open Log File').fire('mouseup');
+      assert.deepEqual(calls, [['/n/node.log', { tail: true }]]);
+      assert.deepEqual([peeks, said], [opened, toasts]);
+    } finally { m.restore(); }
+  });
+}
 
 test('t885: mount places an overflowing submenu beside its parent, not at the window edge', async () => {
   const overflowing = (node) => {

@@ -530,6 +530,17 @@ test('confinement (remote query only): cwd, spill, messages and task dirs of the
   assert.strictEqual(f.query('seat', 'files').ok, true);
 });
 
+test('a remote filePeek ignores tail: the reply is the start of the file', () => {
+  const registry = mkTmpRoot('clx-fileview-');
+  const cwd = mkTmpRoot('clx-fileview-');
+  const session = { name: 'seat', agentType: 'claude', cwd, filedRing: createFiledRing() };
+  const f = wiringFixture({ registry, cwd, session });
+  const long = writeAt(cwd, 'long.txt', `first\n${'x'.repeat(PEEK_MAX_BYTES)}\nlast\n`);
+  const r = f.query('seat', 'filePeek', { path: long, tail: true });
+  assert.deepStrictEqual(f.peeks[0][1], { offset: undefined, length: undefined, raw: false });
+  assert.deepStrictEqual([r.offset, r.truncated, 'tail' in r, r.content.slice(0, 6)], [0, true, false, 'first\n']);
+});
+
 test('remote filePeek forwards raw with offset/length, and a raw read of an image over the preview cap answers base64 bytes', () => {
   const registry = mkTmpRoot('clx-fileview-');
   const cwd = mkTmpRoot('clx-fileview-');

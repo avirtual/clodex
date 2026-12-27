@@ -120,8 +120,8 @@ function initFilesPopover({ popoverApi, filesState, filesUnseen, peerFilesCount,
   });
   document.getElementById('files-popover-close').addEventListener('click', closeFilesPopover);
 
-  async function openFilePeek(name, filePath, forceTab = null, line = null, keepHistory = false, pushedBy = null) {
-    sidePane.open(name, { kind: 'file', path: filePath }, { line, view: forceTab, pushedBy });
+  async function openFilePeek(name, filePath, forceTab = null, line = null, keepHistory = false, pushedBy = null, { tail = false } = {}) {
+    sidePane.open(name, { kind: 'file', path: filePath }, { line, view: forceTab, pushedBy, tail });
   }
   window.api.onSessionFileView((name, filePath) => { openFilePeek(name, filePath, null, null, false, name); });
 
