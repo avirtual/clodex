@@ -879,6 +879,8 @@ for (const [label, why, move] of MOVES) {
         await move(svc, x);
         await x.tick();
         await x.idle();
+        await svc.seatActivity('lead-a', 'idle', true);
+        await x.idle();
         seen.ends = x.log().filter((e) => SETTLED.includes(e.state)).map((e) => [e.state, e.answer, e.late]);
       },
     });
