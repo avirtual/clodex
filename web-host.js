@@ -121,6 +121,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     } else if (channel === 'session-exit') {
       scrollback.delete(args[0]);
       ringWorkspace.delete(args[0]);
+      for (const c of conns) c.sized.delete(args[0]);
     }
     const set = workspaceConns.get(workspaceId);
     if (!set) return;
@@ -434,6 +435,16 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
       return true;
     },
   };
+  const sizeGate = {
+    admits: (e, name, cols, rows) => {
+      const conn = e && e.sender && e.sender.conn;
+      if (!conn) return true;
+      if (!conn.shownSeq) return ![...conns].some((c) => c.workspaceId === conn.workspaceId && c.shownSeq && c.sized.has(name));
+      const seat = manager.sessions.get(name);
+      if (seat && !seat._dead && Number.isInteger(cols) && cols > 0 && Number.isInteger(rows) && rows > 0) conn.sized.add(name);
+      return true;
+    },
+  };
   const setUiTheme = (name, sender) => {
     if (!THEME_KEYS.includes(name)) return;
     engine.stores.uiSettings.set({ theme: name });
@@ -469,7 +480,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     handle: (channel, fn) => handlers.set(channel, fn),
     on: (channel, fn) => handlers.set(channel, fn),
     popupMenu, showMessageBox, showSaveDialog, showOpenDialog,
-    openExternal, openPath, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath, browserDownload, speech,
+    openExternal, openPath, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath, browserDownload, speech, sizeGate,
     fs, https, os, path, log,
     UPDATE_REPO,
     checkForUpdate,
@@ -663,7 +674,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 
   wss.on('connection', (ws, req) => {
     const conn = {
-      ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, shownSeq: 0, focusedSession: null, workspaceId: DEFAULT_WORKSPACE_ID,
+      ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, shownSeq: 0, focusedSession: null, sized: new Set(), workspaceId: DEFAULT_WORKSPACE_ID,
       proxied: proxiedRequest(req, server.address()?.port), pendingMenus: new Map(), pendingDialogs: new Map(),
       send: (frame) => { try { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame, frame.t === 'reply' ? keepUndefined : undefined)); } catch (err) { log.error('web', `send: ${err.message}`); } },
       pushEvent: (channel, args) => conn.send({ t: 'event', channel, args: args.map(encodeBuffers) }),

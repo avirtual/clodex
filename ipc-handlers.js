@@ -101,7 +101,7 @@ const PEER_FLAG_KEYS = ['relayAllowed', 'shareAgents', 'disabled', 'inbox'];
 function registerIpcHandlers(deps) {
   const {
     handle: bindHandle, on: bindOn,
-    popupMenu, showMessageBox, showSaveDialog, showOpenDialog, browserDownload, speech,
+    popupMenu, showMessageBox, showSaveDialog, showOpenDialog, browserDownload, speech, sizeGate,
     openExternal, openPath, openInBrowser, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath,
     CLAUDE_SL_COMPONENTS, CLAUDE_TOOLS, CODEX_SL_COMPONENTS,
     DEPLOY_FIX_INJECT_DELAY_MS, ProxyClient, REGISTRY_DIR,
@@ -672,7 +672,10 @@ function registerIpcHandlers(deps) {
   });
   handle('session:flushPending', (_e, name) => manager.flushPending(name));
   handle('session:peekPending', (_e, name) => manager.peekPendingFor(name));
-  handle('session:resize', (_e, name, cols, rows) => manager.resize(name, cols, rows));
+  handle('session:resize', (e, name, cols, rows) => {
+    if (sizeGate && !sizeGate.admits(e, name, cols, rows)) return undefined;
+    return manager.resize(name, cols, rows);
+  });
   handle('session:setLabel', (_e, name, label) => persistence.setLabel(name, label));
   handle('session:setAutoCompact', (_e, name, on) => persistence.setAutoCompact(name, on !== false));
 
