@@ -129,6 +129,17 @@ test('a login that is not registered keeps its own row, with its seats', () => {
   assert.deepStrictEqual(subscriptionView(rows[1]).labels, ['not a registered account']);
 });
 
+test('a row with no account, no seats and only unknown windows is not listed', () => {
+  const rows = rowsOf([
+    { label: 'gone', org: 'org-z', windows: { '7d': [0.4, NOW - 1] } },
+    { label: 'live', org: 'org-y' },
+    { label: 'seated', org: 'org-x', windows: { '7d': [0.4, NOW - 1] } },
+  ], { accounts: [{ label: 'default' }], seats: [seat('w', 'seated')] });
+  assert.deepStrictEqual(rows.map((r) => [r.labels, r.seats, r.windows[0].unknown]), [
+    [['default'], [], true], [[], [], false], [[], ['w'], true],
+  ]);
+});
+
 test('the payload a page gets holds no org id and no workspace id, also where the id was the key', () => {
   const payload = payloadOf([
     { label: 'blue', org: 'org-a', workspace: 'ws-a' },
@@ -243,4 +254,17 @@ test('a failed seat read keeps the seats shown and is tried again; a reload duri
   await read;
   assert.strictEqual(w.reads, 2, 'ENTER: the failed read was tried again');
   assert.match(textOf(w.el), /: new/);
+});
+
+test('a seat reply that is not a list is a failed read and is tried again', async () => {
+  const w = list({ sessions: async () => ({ error: 'no' }) });
+  w.subs.load([{ label: 'blue' }], null);
+  w.clock += 5000;
+  await w.subs.tick();
+  assert.match(textOf(w.el), /seats could not be read/);
+  w.sessions = async () => [seat('back', 'blue')];
+  w.clock += 5000;
+  await w.subs.tick();
+  assert.strictEqual(w.reads, 2);
+  assert.match(textOf(w.el), /: back/);
 });

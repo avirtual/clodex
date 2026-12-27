@@ -198,7 +198,8 @@ function snapshotFrom(entry, accounts, now) {
 const SCHEMA = 'CREATE TABLE IF NOT EXISTS quota_state (' +
   'account TEXT PRIMARY KEY, as_of REAL NOT NULL, payload TEXT NOT NULL)';
 
-const movedLogin = (prev, next) => !!(prev && prev.org_id && next.org_id && prev.org_id !== next.org_id);
+const lastOrg = (entry) => (entry && (entry.last_org || entry.org_id)) || null;
+const movedLogin = (prev, next) => !!(lastOrg(prev) && next.org_id && lastOrg(prev) !== next.org_id);
 
 // Per-account readings, in memory and mirrored to disk. The store is
 // observer-grade: every persistence failure is reported and swallowed, because
@@ -287,14 +288,18 @@ class QuotaStore {
     // survive the good response that follows it, or the chip would stop
     // reporting refusals the moment one turn got through.
     if (prev && prev.last_429) entry.last_429 = prev.last_429;
-    const notified = { ...((prev && prev.notified) || {}) };
+    const org = entry.org_id || lastOrg(stored);
+    if (org) entry.last_org = org;
+    const owner = lastOrg(stored) || org;
+    const notified = Object.fromEntries(Object.entries((stored && stored.notified) || {})
+      .map(([k, v]) => [owner && !k.includes('|') ? `${owner}|${k}` : k, v]));
     const nextSnap = snapshotFrom(entry, 1, now);
     for (const c of quotaCrossings(prev ? snapshotFrom(prev, 1, now) : null, nextSnap)) {
       const w = nextSnap.windows[c.window];
-      const key = `${c.window}:${c.threshold}`;
+      const key = `${org ? `${org}|` : ''}${c.window}:${c.threshold}`;
       if (notified[key] === w.reset) continue;
       notified[key] = w.reset;
-      this._crossings.push({ account: acct, ...c, used_pct: w.used_pct, reset: w.reset });
+      this._crossings.push({ account: acct, ...(!label && entry.org_id ? { unlabelled: true } : {}), ...c, used_pct: w.used_pct, reset: w.reset });
     }
     if (Object.keys(notified).length) entry.notified = notified;
     this._byAccount.set(acct, entry);

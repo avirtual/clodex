@@ -2271,6 +2271,7 @@ blocks a release.
 - Wire stripping: new sessions default to level 2, ticket hands start with stripping off (they are short-lived, so the one-time re-cache never pays back), and choosing Off in New Session now sticks instead of reverting to the level the name last ran at.
 - Stock hand prompts now tell a ticket hand to append its CHANGELOG bullet as the last line of `## Unreleased` instead of directly under the heading, the placement that made parallel tickets' merges escalate on a CHANGELOG conflict.
 - New Session and Settings label Standard mode "Standard (all tools)" instead of "CLI as-is", since Standard sessions now start with wire stripping on too.
+- **Accounts**: a usage warning for a login that has no account label no longer shows an internal id.
 
 ## 5.92.0 — 2026-09-29
 
