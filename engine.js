@@ -13,6 +13,8 @@ const { ensureDir, atomicWriteFileSync, readJsonSafe } = require('./fs-util');
 const { pathFor, runDirFor, defaultClodexHome, seatPathFor, claudeProjectDirFor } = require('./clodex-paths');
 const { SEAT_IMAGE_FILE_PATTERN } = require('./seat-images');
 const { createTicketsStore } = require('./tickets-store');
+const { createHandoffJournal } = require('./handoff-journal');
+const { spillDirFor } = require('./intent-spill');
 const { createTicketEvents } = require('./ticket-events');
 const { SEAT_FILE_FILE_PATTERN } = require('./seat-files');
 const { SEAT_MESSAGE_NAME_PATTERN, seatMsgFileName } = require('./seat-message-names');
@@ -1266,8 +1268,10 @@ const { createOperatorEvents } = require('./operator-events');
 const operatorEvents = createOperatorEvents({ crypto });
 ticketEvents.on((ev) => operatorEvents.pushTicket(ev));
 const seatTeamName = (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; };
+const handoffJournal = createHandoffJournal({ fs, path, now: () => Date.now(), spillDirFor });
 const SessionManager = createSessionManager({
     ticketsStore,
+    handoffJournal,
     clodentToolList,
     AGENT_NAME_RE,
     COMPACT_CONTINUATION_DELAY,

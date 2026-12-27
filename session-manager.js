@@ -320,7 +320,7 @@ function stripCodexStreamArgs(argv) {
 const {
   SPILL_VERBS, SPILL_MIN_BYTES, HEAD_RE, isSpillVerb, pointerOf, pointerMatch, trailingPointerOf, spilledBodyOf, standInBodyOf, resolveSpill, spillDirFor, spillPathFor, verbKeyOf, writeSpill,
   receiptOf, resolveReceipt,
-  capResumeSnapshot, spillMimicBounce, bounceHead,
+  capResumeSnapshot, spillMimicBounce, bounceHead, SPILL_MAX_BYTES,
 } = require('./intent-spill');
 const { createFiledRing, seedFiledRing, filedEntry, spillHead } = require('./filed-ring');
 const nodePath = require('path');
@@ -859,6 +859,7 @@ function createSessionManager(deps) {
     COMPACT_INFLIGHT_TIMEOUT,
     DEFAULT_COMPACT_CONTINUATION,
     DEFAULT_WORKSPACE_ID,
+    handoffJournal,
     INJECT_BOOT_MAXWAIT,
     INJECT_PASTE_MAXWAIT,
     INJECT_HOLD_TIMEOUT,
@@ -6896,7 +6897,7 @@ function createSessionManager(deps) {
         session._compactContinuation = null;
         setTimeout(() => {
           if (session._dead) return;
-          const text = this._handoffText(session, cont);
+          const text = this._handoffText(session, cont, { kind: 'compact' });
           this._injectText(session, text, { bypassHold: true });
           setTimeout(() => this._releaseCompactGuard(session), this._settleDelayFor(session, text) + 200);
         }, COMPACT_CONTINUATION_DELAY);
@@ -7543,7 +7544,7 @@ function createSessionManager(deps) {
       const gen = rec && rec.state === 'continuation' ? rec.gen : null;
       setTimeout(() => {
         if (session._dead) return;
-        const text = this._handoffText(session, cont);
+        const text = this._handoffText(session, cont, { kind: 'clear' });
         if (gen === null) { this._injectText(session, text); return; }
         this._injectText(session, '', { ctxGen: gen, produce: () => { this._ctxHoldTyped(session.name, gen); return text; } });
       }, COMPACT_CONTINUATION_DELAY);
@@ -10605,6 +10606,7 @@ function createSessionManager(deps) {
         dropBody: `context ${why} → handoff NOT injected (fresh CLI never signaled boot)`,
         timeoutMs,
         gen,
+        kind: why,
       });
       if (!ok && gen !== null) this._failCtxHold(session.name, gen, 'the handoff was never typed');
     }
@@ -10630,7 +10632,7 @@ function createSessionManager(deps) {
       }
       await new Promise(r => setTimeout(r, RELOAD_CONTINUATION_DELAY));
       if (session._dead) return false;
-      const handoff = this._handoffText(session, text, { snapshot: opts.snapshot !== false });
+      const handoff = this._handoffText(session, text, { snapshot: opts.snapshot !== false, kind: opts.kind });
       const gen = Number.isInteger(opts.gen) ? opts.gen : null;
       if (gen === null) this._injectText(session, handoff);
       else this._injectText(session, '', { ctxGen: gen, produce: () => { this._ctxHoldTyped(session.name, gen); return handoff; } });
@@ -10673,6 +10675,9 @@ function createSessionManager(deps) {
 
     _handoffText(session, body, opts = {}) {
       const text = String(body == null ? '' : body);
+      try { this._journalHandoff(session, text, opts.kind); } catch {
+        log.warn('intent', `handoff journal for ${session && session.name} failed`);
+      }
       if (!session || session.agentType !== 'claude') return text;
       if (Buffer.byteLength(text, 'utf8') <= SPILL_MIN_BYTES) return text;
       let spilled = text;
@@ -10687,6 +10692,20 @@ function createSessionManager(deps) {
       const filePath = spillPathFor(REGISTRY_DIR, session.name, id);
       this._noteFiled(session.name, filedEntry(filePath, 'handoff', 'handoff'));
       return `Continue from your handoff: @${filePath} `;
+    }
+
+    _journalHandoff(session, text, kind) {
+      if (!handoffJournal || !session) return;
+      if (!text.trim() || text === DEFAULT_COMPACT_CONTINUATION) return;
+      if (Buffer.byteLength(text, 'utf8') > SPILL_MAX_BYTES) return;
+      let team = null;
+      try { team = this._teamOf(session); } catch { team = null; }
+      if (!team || team.lead !== session.name) return;
+      const file = handoffJournal.write({
+        root: REGISTRY_DIR, seat: session.name, team: team.name, role: 'lead',
+        born: this._bornFor(session.name), kind, body: text,
+      });
+      if (!file) log.warn('intent', `handoff journal for ${session.name} failed`);
     }
 
     _seedFiledRing(name) {
