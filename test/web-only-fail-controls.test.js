@@ -10,9 +10,9 @@ const SHIM = require.resolve('../renderer/web/api-shim');
 async function shimAnswer({ publicBase, hostname, viewerOnHost }) {
   const saved = { window: global.window, location: global.location, document: global.document, WebSocket: global.WebSocket };
   let ws = null;
-  global.window = {};
+  global.window = { addEventListener() {} };
   global.location = { protocol: 'http:', host: `${hostname}:7900`, hostname, search: '?workspace=w1' };
-  global.document = { addEventListener() {}, visibilityState: 'visible' };
+  global.document = { addEventListener() {}, visibilityState: 'visible', createElement: () => ({}), head: { appendChild() {} }, body: { appendChild() {} } };
   global.WebSocket = class { constructor() { ws = this; this.readyState = 1; } send() {} close() {} };
   delete require.cache[SHIM];
   try {

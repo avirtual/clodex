@@ -16,6 +16,7 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 | renderer/renderer.js | `updateWindowTitle` | attention change repaints the tab title badge | KEPT: substitute — same as the first row |
 | renderer/renderer.js | `activatePluginRenderer` | asks `renderer.info` for the renderer module's source text | KEPT: inability — no `window.require`, the module is evaluated from source |
 | renderer/renderer.js | `requirePluginRenderer` | never falls back to `window.require` | KEPT: inability — no `window.require` |
+| renderer/renderer.js | `canOpenWirescope` | the run bar's wirescope link and the per-turn links are left out when this browser has no route to the node's proxy | KEPT: inability — the proxy listens on the node's loopback; the desktop opens it on the same machine |
 | renderer/renderer.js | `webNotifier` | a shout raises a browser `Notification`, and so does a `needs you` record for a seat with no row on the page while the tab is unfocused; a click brings the page forward and opens Requests; a dm raises none | KEPT: substitute — same as the attention row |
 | renderer/renderer.js | `altChordAction` | Alt+T/W/1-9 mirror Cmd+T/W/1-9 | KEPT: inability — the browser reserves Cmd+T/W/1-9 for its own tabs |
 | renderer/renderer.js | `webNotifier` | asks for Notification permission on the first gesture | KEPT: inability — browser notifications need a permission grant, Electron's do not |
