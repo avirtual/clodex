@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 - **Accounts**: Preferences ▸ Accounts lists each subscription once, also when two logins belong to it, with its weekly meters, when each resets, how old the reading is and the seats running on it. A reading from before the last reset is shown as unknown rather than as a number.
 - **Accounts**: after a login is moved to another subscription, the usage warnings start again for the new one.
+- **Accounts**: a usage warning for a login that has no account label no longer shows an internal id.
 
 ## 5.311.0 — 2026-12-27
 - **Sessions**: when the saved session list is found damaged, it is restored from its last backup, and a note in your inbox says what happened: restored, could not be saved back, lost, or waiting because the backup could not be read just then. While it waits nothing is saved over the backup, and the restore is tried again, also after a restart. After a restore, sessions created since the backup may be missing and removed ones may be back and running: check them before you continue. The app log holds the same lines.
@@ -2271,7 +2272,6 @@ blocks a release.
 - Wire stripping: new sessions default to level 2, ticket hands start with stripping off (they are short-lived, so the one-time re-cache never pays back), and choosing Off in New Session now sticks instead of reverting to the level the name last ran at.
 - Stock hand prompts now tell a ticket hand to append its CHANGELOG bullet as the last line of `## Unreleased` instead of directly under the heading, the placement that made parallel tickets' merges escalate on a CHANGELOG conflict.
 - New Session and Settings label Standard mode "Standard (all tools)" instead of "CLI as-is", since Standard sessions now start with wire stripping on too.
-- **Accounts**: a usage warning for a login that has no account label no longer shows an internal id.
 
 ## 5.92.0 — 2026-09-29
 
