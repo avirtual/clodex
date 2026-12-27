@@ -123,7 +123,7 @@ test('host: the quota notice to a lead is delivered unquoted on a host with a se
   assert.ok(!texts[0].includes('│'), texts[0]);
 });
 
-test('host: exhaustion notes and dms each lead once per (account, reset), naming the seats', () => {
+test('host: exhaustion notes and dms each lead once per (subscription, reset), naming the seats', () => {
   const h = mkHost();
   h.respond(0.60);
   h.respond(1.0);
@@ -139,7 +139,7 @@ test('host: exhaustion notes and dms each lead once per (account, reset), naming
     body: '[quota] account opsguru: 5-hour window exhausted, resets 19:00 — seats on it (lead, team-hand-1) will fail until then; move the role ([agent:team role-set <role> account:<other>]) or wait.',
   }]);
   h.respond(1.0);
-  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, [...h.m.sessions.values()], '5-hour window', '19:00');
+  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, h.m._quotaSeats(ACCT), '5-hour window', '19:00');
   assert.strictEqual(h.dms.length, 1);
 });
 
@@ -236,31 +236,51 @@ test('a warning recorded before any org id was seen still counts for the subscri
   assert.deepStrictEqual(take('org-one', 0.85, R1 - 8800), []);
 });
 
-test('host: a reading with no account label is named as the Accounts view names it, in the note and the log', () => {
+test('host: a reading with no account label is called a login that is not registered, in the note, the log and the dm (_quotaWho)', () => {
   const h = mkHost();
   h.m._accountForWireAgent = () => null;
   const respond = (org, u5) => h.m._noteQuotaResponse(h.store, { agent: 'team-hand-1', status: 200, headers: orgHdrs(org, u5) });
   respond('org-one', 0.85);
   respond('org-two', 1.0);
   assert.deepStrictEqual(h.notes.map((n) => n.body.split(' — ')[0]), [
-    'Claude plan (unlabelled 1): 5-hour window at 85%',
-    'Claude plan (unlabelled 2): 5-hour window at 100%',
-    'Claude plan (unlabelled 2): 5-hour window at 100%',
-    'Claude plan (unlabelled 2): 5-hour window EXHAUSTED',
+    'Claude plan (a login that is not a registered account): 5-hour window at 85%',
+    'Claude plan (a login that is not a registered account): 5-hour window at 100%',
+    'Claude plan (a login that is not a registered account): 5-hour window at 100%',
+    'Claude plan (a login that is not a registered account): 5-hour window EXHAUSTED',
   ]);
-  assert.deepStrictEqual(h.logs, [
-    'unlabelled 1: 5h crossed 80%', 'unlabelled 2: 5h crossed 80%',
-    'unlabelled 2: 5h crossed 95%', 'unlabelled 2: 5h crossed 100%',
-  ]);
+  assert.deepStrictEqual(h.logs, [80, 80, 95, 100].map((t) => `a login that is not a registered account: 5h crossed ${t}%`));
+  h.m._dmLeadsQuotaExhausted({ account: 'org-three', unlabelled: true, reset: R1 }, [h.m.sessions.get('lead')], '5-hour window', '19:00');
+  assert.ok(h.dms[0].body.startsWith('[quota] a login that is not a registered account: '), h.dms[0].body);
+  assert.doesNotMatch(JSON.stringify([h.notes, h.logs, h.dms]), /org-one|org-two|org-three|unlabelled \d/);
+});
+
+test('host: two subscriptions under one label with one reset are each told to the lead; two labels of one subscription once', () => {
+  const h = mkHost();
+  const exhaust = (org, account) => {
+    h.store.note({ ...orgHdrs(org, 1.0), 'anthropic-ratelimit-unified-5h-reset': String(R1) }, { status: 200, now: R1 - 9000, account });
+    h.m._noteQuotaCrossings(h.store.takeCrossings().filter((c) => c.threshold === 100));
+  };
+  exhaust('org-one', ACCT);
+  assert.strictEqual(h.dms.length, 1, 'ENTER: the lead was told of the first');
+  exhaust('org-two', ACCT);
+  assert.strictEqual(h.dms.length, 2);
+  h.m._quotaSeats = () => [h.m.sessions.get('lead')];
+  exhaust('org-two', 'blue');
+  assert.strictEqual(h.notes.length, 3, 'ENTER: the second label crossed too');
+  assert.strictEqual(h.dms.length, 2);
   assert.doesNotMatch(JSON.stringify([h.notes, h.logs, h.dms]), /org-one|org-two/);
 });
 
-test('host: with no number at hand the note says the login is not a registered account', () => {
-  const h = mkHost();
-  h.m._noteQuotaCrossings([{ account: 'org-one', unlabelled: true, window: '5h', threshold: 100, used_pct: 100, reset: R1 }]);
-  h.m._dmLeadsQuotaExhausted({ account: 'org-two', unlabelled: true, reset: R1 }, [h.m.sessions.get('lead')], '5-hour window', '19:00');
-  assert.ok(h.notes[0].body.startsWith('Claude plan (a login that is not a registered account): 5-hour window EXHAUSTED'), h.notes[0].body);
-  assert.deepStrictEqual(h.logs, ['a login that is not a registered account: 5h crossed 100%']);
-  assert.ok(h.dms[0].body.startsWith('[quota] a login that is not a registered account: '), h.dms[0].body);
-  assert.doesNotMatch(JSON.stringify([h.notes, h.logs, h.dms]), /org-one|org-two/);
-});
+for (const [name, first] of [['another label with no team seat', 'blue'], ['a reading with no account label', null]]) {
+  test(`host: an exhaustion of ${name} told nobody, so the same subscription under a seated label still dms the lead`, () => {
+    const h = mkHost();
+    const exhaust = (account) => {
+      h.store.note({ ...orgHdrs('org-one', 1.0), 'anthropic-ratelimit-unified-5h-reset': String(R1) }, { status: 200, now: R1 - 9000, account });
+      h.m._noteQuotaCrossings(h.store.takeCrossings().filter((c) => c.threshold === 100));
+    };
+    exhaust(first);
+    assert.deepStrictEqual([h.notes.length, h.dms.length], [1, 0], 'ENTER: it crossed and no lead had a seat on it');
+    exhaust(ACCT);
+    assert.deepStrictEqual([h.notes.length, h.dms.map((d) => d.to)], [2, ['lead']]);
+  });
+}

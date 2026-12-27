@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Accounts**: a usage warning for a login without an account label now calls it a login that is not a registered account. Saving the shadow pool while the accounts list cannot be read is refused rather than saving a shorter pool.
+
 ## 5.312.0 — 2026-12-28
 - **Accounts**: Preferences ▸ Accounts lists each subscription once, also when two logins belong to it, with its weekly meters, when each resets, how old the reading is and the seats running on it. A reading from before the last reset is shown as unknown rather than as a number.
 - **Accounts**: after a login is moved to another subscription, the usage warnings start again for the new one.

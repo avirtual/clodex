@@ -7,6 +7,7 @@ const path = require('node:path');
 
 const { createAccountShadow, sanitizeAccountAuto, planAccountAuto, MODE_REFUSED } = require('../account-shadow');
 const { createSessionManager } = require('../session-manager');
+const { createAccounts, ACCOUNT_UNREADABLE } = require('../accounts');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { initStores } = require('../stores');
 const { QuotaStore } = require('../wire/quota');
@@ -50,7 +51,7 @@ function rig({ mode = 'shadow', pool = ['default', 'blue'], root = mkTmpRoot('cl
   w.shadow = createAccountShadow({
     fs: fsImpl, path, dir: root, log: { warn: (...a) => logged.push(a.join(' ')) },
     getSetting: () => setting,
-    getAccounts: () => ({ list: () => { w.listed += 1; return accounts; } }),
+    getAccounts: () => ({ listStrict: () => { w.listed += 1; return accounts; } }),
     getReadings: () => store.snapshotAll(w.clock / 1000),
     isKnownSeat: (seat) => w.known.has(seat),
     now: () => w.clock,
@@ -350,14 +351,14 @@ test('planAccountAuto: a dropped label comes back with its reason, and a patch w
   }
 });
 
-function ipc(caller) {
+function ipc(caller, accounts = { list: () => ACCOUNTS, listStrict: () => ACCOUNTS }) {
   const { uiSettings, agentDefaults } = storesIn('clodex-shadow-ipc-');
   const handlers = new Map();
   const counts = { ...ZERO, decisions: 3 };
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
     uiSettings, agentDefaults, ...caller,
-    accounts: { list: () => ACCOUNTS }, enableAccounts: true,
+    accounts, enableAccounts: true,
     manager: { _broadcast() {}, accountShadow: () => ({ counts: () => counts }) },
     wirescope: { autoStartWanted: () => false, stop() {} },
     log: { info() {}, warn() {}, error() {} }, hasRemoteToken: () => false,
@@ -425,7 +426,7 @@ function board({ mode = 'shadow', handRole = {}, reviewerRole = {}, hand = HAND,
     knownSkillNames: () => [], getRemoteServer: () => null,
     getUiSettings: () => ({ get: () => ({ accountAuto: { mode, pool: ['default', 'blue'] } }) }),
     getPersistence: () => persistence, getTemplates: () => ({ list: () => [hand, reviewer] }),
-    getAccounts: () => ({ list: () => (typeof accounts === 'function' ? accounts() : accounts), configDirFor: (l) => (ACCOUNTS.find((a) => a.label === l) || {}).configDir || null }),
+    getAccounts: () => ({ listStrict: () => (typeof accounts === 'function' ? accounts() : accounts), configDirFor: (l) => (ACCOUNTS.find((a) => a.label === l) || {}).configDir || null }),
     getUserDataPath: () => home, notifyOS() {}, intentEnabled, ...registry,
     fencedLines: require('../intent-scanner').fencedLines,
     fs: fsImpl, path, os: tmpHomeOs(), ensureDir() {},
@@ -449,7 +450,8 @@ function board({ mode = 'shadow', handRole = {}, reviewerRole = {}, hand = HAND,
   m.sessions.set('lead', lead);
   const settle = async () => { for (let i = 0; i < 4; i += 1) await new Promise((r) => setImmediate(r)); };
   return {
-    m, created, injected, home, store,
+    m, created, injected, home, store, persistence,
+    setMode: (next) => { mode = next; },
     rows: () => { try { return fs.readFileSync(path.join(home, 'account-shadow.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     async ticket() {
       m._handleTask(lead, { type: 'task', sub: 'add', who: 'hand', id: null, body: 'build it' });
@@ -532,3 +534,54 @@ test('a refusal on the wire reaches the record of the seat that ran', async () =
   f.m.accountShadow().end(seat);
   assert.deepStrictEqual([f.rows()[1].actual, f.rows()[1].actualRefused], ['default', true]);
 });
+
+function unreadableAccounts() {
+  const home = mkTmpRoot('clodex-shadow-noreg-');
+  fs.mkdirSync(path.join(home, 'accounts.json'));
+  return createAccounts({ clodexHome: home, claudeHome: path.join(home, 'claude') });
+}
+
+test('a pool write while the accounts registry cannot be read is refused and saves nothing (accountAutoPlan)', () => {
+  let real = null;
+  const f = ipc(DESKTOP, { list: () => (real ? real.list() : ACCOUNTS), listStrict: () => (real ? real.listStrict() : ACCOUNTS) });
+  f.set({ accountAuto: { mode: 'shadow', pool: ['default', 'blue'] } });
+  real = unreadableAccounts();
+  assert.deepStrictEqual(real.list().map((a) => a.label), ['default'], 'ENTER: list() still answers');
+  assert.deepStrictEqual(f.set({ accountAuto: { pool: ['default', 'blue', 'green'] } }), { ok: false, error: ACCOUNT_UNREADABLE });
+  assert.deepStrictEqual(f.stored().accountAuto, { mode: 'shadow', pool: ['default', 'blue'] });
+  f.set({ accountAuto: { mode: 'off' } });
+  assert.deepStrictEqual(f.stored().accountAuto, { mode: 'off', pool: ['default', 'blue'] });
+});
+
+test('a mint while the accounts registry cannot be read records an error and makes the seat as before', async () => {
+  const real = unreadableAccounts();
+  const plain = board({ mode: 'off' });
+  await plain.ticket();
+  const f = board();
+  f.m._accountShadow = createAccountShadow({
+    fs, path, dir: f.home, log: { warn() {} },
+    getSetting: () => ({ mode: 'shadow', pool: ['default', 'blue'] }),
+    getAccounts: () => real, getReadings: () => f.m.quotaStore().snapshotAll(), isKnownSeat: () => true,
+  });
+  await f.ticket();
+  assert.deepStrictEqual(f.created, plain.created);
+  assert.deepStrictEqual(f.rows().map((r) => [r.reason, r.wouldPick, r.candidates]), [['error', null, []]]);
+});
+
+for (const [name, crashed, lines] of [['a seat that crashed', true, ['decision', 'decision']], ['a seat with a live record', false, ['decision', 'decision', 'end']]]) {
+  test(`off, then ${name}, then a restart in shadow: its place is ${crashed ? 'given back' : 'held'}`, async () => {
+    const f = board();
+    await f.ticket();
+    const seat = f.created[0][0];
+    assert.ok(f.persistence.get(seat), 'ENTER: the seat has a record');
+    f.setMode('off');
+    f.m.sessions.delete(seat);
+    if (crashed) { f.persistence.upsert({ name: seat, exitedAt: 1 }); f.m.accountShadow().end(seat); }
+    f.m._accountShadow = null;
+    f.setMode('shadow');
+    const next = f.m.accountShadow().decide({ extraArgs: ['--model', 'opus'], env: null });
+    f.m.accountShadow().start(next, { team: 'team', role: 'hand', seat: 'other' });
+    f.m.accountShadow().end(seat);
+    assert.deepStrictEqual(f.rows().map((r) => r.kind), lines);
+  });
+}

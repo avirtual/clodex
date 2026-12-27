@@ -150,8 +150,8 @@ nothing about `default` itself.
 A reading no seat label could be found for is stored under its org id. The page
 gets it as `unlabelled <n>`: `pageQuotaPayload` (quota-groups.js) takes every org
 id and workspace id out and sends `groups` instead, one integer per subscription.
-The inbox note and log line for such a reading use the same `unlabelled <n>`
-(`unlabelledNames`), or "a login that is not a registered account".
+The inbox note, log line and lead dm call such a reading "a login that is not a
+registered account".
 
 `quotaChip` (proxy-util.js) renders every window the payload carries as one
 compact bar — `5h 0% (4h52m) · 7d 76% (18h32m) · 7d Fable 86% (18h32m)` — with
@@ -190,8 +190,8 @@ a repeat reading does not. A label whose org id changed starts afresh, without
 the old `last_429`; the map keys each mark by org id too, so the new subscription
 warns and a flip back to one already warned stays silent. `_noteQuotaCrossings` (session-manager.js) adds each
 as an inbox note from `Clodex (app)` naming the reset and the seats on the account; an
-exhaustion also dms each lead of a team with a live seat on it, once per
-`(account, reset)`. A 429 carries no headers and never produces a note.
+exhaustion also dms each lead of a team with a live seat on it, each lead once per
+`(subscription, reset)`. A 429 carries no headers and never produces a note.
 
 `proxy.auth_refresh.stalled` on `/_status` (wirescope v0.6.59+) means the
 OAuth refresh token itself is dead — the proxy cannot renew and a human

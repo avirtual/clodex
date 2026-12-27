@@ -32,6 +32,7 @@ async function rig(t) {
   const grants = [];
   const killedShells = [];
   const pings = [];
+  const moves = [];
   const plugins = createPluginHostEngine({ manager, log: quietLog, userDataPath: dir, fs, path, getUiSettings: () => null });
   plugins.register('probe', { activate: (h) => h.ipc.handle('ping', () => ({ ok: true, pinged: pings.push(1) })) },
     { surfaces: { ping: 'operator' } });
@@ -43,12 +44,13 @@ async function rig(t) {
       getSandbox: () => ({ bootstrapLog: () => ({ text: 'apt-get ok\n', truncated: false }) }),
       getDrawerPtys: () => ({ kill: (id) => { killedShells.push(id); } }),
       getPluginHost: () => plugins,
+      moveAccountByModel: async (model, label) => { moves.push([model, label]); return { ok: true }; },
     },
     log: quietLog, port: 0, host: '127.0.0.1', userDataPath: dir,
   });
   if (!web._server.listening) await new Promise((res) => web._server.once('listening', res));
   t.after(() => web.close());
-  return { web, stores, manager, notes, grants, killedShells, pings, port: web._server.address().port };
+  return { web, stores, manager, notes, grants, killedShells, pings, moves, port: web._server.address().port };
 }
 
 async function page(r, workspaceId) {
@@ -357,4 +359,17 @@ test('node notice: only a failed turn and a given-up restart wait cross, cut to 
   await Promise.all([ownerClosed, closed]);
   assert.deepStrictEqual(owner.events('node-notice'), [], 'a page without the capability gets none');
   assert.deepStrictEqual(strangerGot, []);
+});
+
+test('accounts:move-by-model: a page that may not type into seats is cut off before the handler', async (t) => {
+  const r = await rig(t);
+  const c = await page(r, 'ws-a');
+  assert.deepStrictEqual(await c.invoke('accounts:move-by-model', { model: 'opus', label: 'blue' }), { ok: true });
+  assert.strictEqual(r.moves.length, 1, 'ENTER: the channel reaches the sweep');
+  c.conn.authed = false;
+  const closed = new Promise((res) => c.ws.once('close', res));
+  c.send({ t: 'invoke', id: 'x', channel: 'accounts:move-by-model', args: [{ model: 'opus', label: 'blue' }] });
+  const answered = c.find((f) => f.t === 'reply' && f.id === 'x').then((f) => (f ? 'answered' : 'cut off'));
+  assert.strictEqual(await Promise.race([closed.then(() => 'cut off'), answered]), 'cut off');
+  assert.strictEqual(r.moves.length, 1);
 });

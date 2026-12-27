@@ -1602,7 +1602,10 @@ function registerIpcHandlers(deps) {
 
   function accountAutoPlan(sent) {
     if (!accounts) return { ok: false, error: 'accounts not supported on this host' };
-    try { return planAccountAuto(sent, uiSettings.get().accountAuto, accounts.list()); }
+    try {
+      const rows = sent && sent.pool !== undefined ? accounts.listStrict() : accounts.list();
+      return planAccountAuto(sent, uiSettings.get().accountAuto, rows);
+    }
     catch { return { ok: false, error: ACCOUNT_UNREADABLE }; }
   }
 

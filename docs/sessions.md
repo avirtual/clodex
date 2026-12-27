@@ -317,7 +317,8 @@ Above those rows Preferences ▸ Accounts lists each SUBSCRIPTION once
 every registered label in it, its weekly meters, when each resets, the age of the
 newest reading and the live Claude seats of this workspace on it. A window past
 its reset is unknown and shows no number; an account with no reading says so. A
-row with no account, no seat and only unknown windows is not listed. The
+row with no account, no seat and only unknown windows is not listed once the
+seat list has been read. The
 grouping is done on the host by `groupLabelsByOrg` (quota-groups.js), so no org id
 reaches a page. A node's web page shows the same rows, and only a connection that
 passed the token gate gets them. The list chooses nothing and moves no seat.
@@ -342,7 +343,9 @@ ends a second line says whether either login was refused meanwhile
 and how much of each is used, or `unknown`. A line holds labels and reason words,
 never an id, an e-mail or a path. `accounts:list` returns the setting
 and the counts to an operator's page only. The seat starts exactly as it would
-with the mode off.
+with the mode off. While the accounts registry cannot be read, a write that
+carries a pool is refused and a mint's line says `error`. A seat whose record
+carries the exited stamp holds no place among the would-picks.
 
 The UI half (t812) adds no state of its own — the env TEXT stays the single
 source. Preferences ▸ Accounts lists every row from `accounts:list` with its

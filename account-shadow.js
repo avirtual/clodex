@@ -130,7 +130,7 @@ function createAccountShadow({ fs, path, dir, log, getSetting, getAccounts, getR
 
   function choose({ extraArgs, env }) {
     const store = getAccounts();
-    const usable = new Set(store.list().filter((a) => !poolRefusal(a)).map((a) => a.label));
+    const usable = new Set(store.listStrict().filter((a) => !poolRefusal(a)).map((a) => a.label));
     const readings = getReadings();
     const nowS = now() / 1000;
     const family = familyOf(effectiveModel({ extraArgs, env }, {
