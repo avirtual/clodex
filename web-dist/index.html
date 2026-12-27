@@ -18618,7 +18618,7 @@ Staging them can run their own hooks and filters. Stage anyway?`
             }
             renderScm();
           });
-          $("wb-scm-refresh").addEventListener("click", () => renderScm());
+          $("wb-scm-refresh").addEventListener("click", () => refreshRootIndicator().then(renderScm));
           const wtList = $("wb-worktrees-list");
           const wtEmpty = $("wb-worktrees-empty");
           const wtNewBranch = $("wb-worktree-branch");
@@ -18702,7 +18702,7 @@ Staging them can run their own hooks and filters. Stage anyway?`
             wtNewBase.value = "";
             renderWorktrees();
           });
-          $("wb-worktrees-refresh").addEventListener("click", () => renderWorktrees());
+          $("wb-worktrees-refresh").addEventListener("click", () => refreshRootIndicator().then(renderWorktrees));
           function refreshTab() {
             if (curTab === "files") renderExplorer();
             else if (curTab === "scm") renderScm();
@@ -18718,7 +18718,7 @@ Staging them can run their own hooks and filters. Stage anyway?`
             const showEditor = tab !== "worktrees";
             $("wb-editor").classList.toggle("hidden", !showEditor);
             bodyEl.classList.toggle("worktrees-mode", tab === "worktrees");
-            refreshTab();
+            refreshRootIndicator().then(refreshTab);
           }
           for (const k of Object.keys(tabs)) tabs[k].addEventListener("click", () => setTab(k));
           function recenter() {

@@ -608,6 +608,48 @@ test('a stale reply gives one toast and asks for the folder and the list again',
   }
 });
 
+test('a stale reply with the Source Control tab active reads the source status again after the folder', async () => {
+  const s = await sitesSession({ web: false, method: 'scm.commit', reply: { ok: false, stale: true, error: 'x' } });
+  try {
+    await s.fire('workbench-tab-scm');
+    s.dom.resolve('#wb-commit-msg').value = 'a message';
+    const before = s.state.invokes.length;
+    await s.fire('wb-commit-btn');
+    const after = s.state.invokes.slice(before).map((i) => i.method).filter((m) => ['wt.selected', 'scm.status', 'fs.list'].includes(m));
+    assert.deepStrictEqual(after, ['wt.selected', 'scm.status']);
+  } finally { s.restore(); }
+});
+
+for (const [control, id, list] of [
+  ['Source Control Refresh', 'wb-scm-refresh', 'scm.status'],
+  ['Worktrees Refresh', 'wb-worktrees-refresh', 'wt.list'],
+  ['a tab switch', 'workbench-tab-scm', 'scm.status'],
+]) {
+  test(`${control} asks for the folder before it reads the list`, async () => {
+    const s = await sitesSession({ web: false, method: 'wt.apply', reply: { ok: true } });
+    try {
+      s.root.now = '/other/shown';
+      const before = s.state.invokes.length;
+      await s.fire(id);
+      const after = s.state.invokes.slice(before).map((i) => i.method).filter((m) => ['wt.selected', list].includes(m));
+      assert.deepStrictEqual(after, ['wt.selected', list]);
+      assert.equal(s.dom.resolve('#wb-root-indicator').title, '/other/shown');
+    } finally { s.restore(); }
+  });
+}
+
+test('a Back to the session directory that fails is reported from the keyboard too', async () => {
+  const s = await sitesSession({ web: false, method: 'fs.setRoot', reply: { ok: false, error: 'why' } });
+  try {
+    const [key] = s.dom.listeners.filter((l) => l.id === 'wb-root-indicator' && l.type === 'keydown');
+    assert.ok(key, 'ENTER: the indicator listens for a key');
+    key.fn({ key: 'Enter', preventDefault() {} });
+    await drain();
+    assert.deepStrictEqual(changesOf(s.state), [{ method: 'fs.setRoot', args: [SHOWN, null] }]);
+    assert.deepStrictEqual(s.state.toasts, ['Can\'t go back to the session directory: why']);
+  } finally { s.restore(); }
+});
+
 test('a stale save keeps the text and the unsaved mark, and a second save still names the folder the file was read from', async () => {
   const s = await sitesSession({ web: false, method: 'fs.write', reply: { ok: false, stale: true, error: 'x' } });
   try {
@@ -632,17 +674,25 @@ test('a change that fails is reported, the per-file Unstage and Discard included
     'scm.commit': 'Commit failed', 'scm.remote': 'git fetch failed', 'wt.apply': 'Can\'t use that worktree',
     'wt.remove': 'Remove failed', 'wt.create': 'Create worktree failed',
   };
+  const saidAt = {
+    'scm.checkout ["other",{}]': 'Checkout failed',
+    'scm.checkout ["new-branch",{"create":true}]': 'Create branch failed',
+    'fs.setRoot [null]': 'Can\'t go back to the session directory',
+    'fs.setRoot ["/picked"]': 'Can\'t use that folder',
+    'fs.setRoot ["/repo"]': 'Can\'t use that folder',
+  };
   let seen = 0;
   for (const [method, args, act] of SITES) {
-    if (!said[method] || ['pull', 'push'].includes(args[0])) continue;
+    const what = saidAt[`${method} ${JSON.stringify(args)}`] || said[method];
+    if (!what || ['pull', 'push'].includes(args[0])) continue;
     const s = await sitesSession({ web: false, method, reply: { ok: false, error: 'why' } });
     try {
       await act(s);
-      assert.deepStrictEqual(s.state.toasts, [`${said[method]}: why`], `${method} ${JSON.stringify(args)}`);
+      assert.deepStrictEqual(s.state.toasts, [`${what}: why`], `${method} ${JSON.stringify(args)}`);
       seen += 1;
     } finally { s.restore(); }
   }
-  assert.equal(seen, 11, 'ENTER: both Unstage buttons and Discard were pressed');
+  assert.equal(seen, 16, 'ENTER: both Unstage buttons, Discard, both checkouts and all three folder moves were pressed');
 });
 
 test('removing the worktree the view stands in asks for the folder again and sends nothing more', async () => {

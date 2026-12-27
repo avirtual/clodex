@@ -8,6 +8,7 @@ const path = require('node:path');
 const WebSocket = require('ws');
 
 const { createWebHost } = require('../web-host');
+const { createPluginHostEngine } = require('../plugin-host-engine');
 const { initStores } = require('../stores');
 const { createOpenRequests } = require('../open-requests');
 const { deleteWorkspaceDetail } = require('../workspace-delete');
@@ -30,6 +31,10 @@ async function rig(t) {
   for (const [id, name] of [['ws-a', 'Alpha'], ['ws-b', 'Beta'], ['ws-c', 'Gamma']]) stores.workspaces.upsert({ id, name, bounds: null });
   const grants = [];
   const killedShells = [];
+  const pings = [];
+  const plugins = createPluginHostEngine({ manager, log: quietLog, userDataPath: dir, fs, path, getUiSettings: () => null });
+  plugins.register('probe', { activate: (h) => h.ipc.handle('ping', () => ({ ok: true, pinged: pings.push(1) })) },
+    { surfaces: { ping: 'operator' } });
   web = createWebHost({
     engine: {
       manager, stores,
@@ -37,12 +42,13 @@ async function rig(t) {
       setTeamLeadExecGrants: (team, on) => { grants.push([team, on]); return { name: team }; },
       getSandbox: () => ({ bootstrapLog: () => ({ text: 'apt-get ok\n', truncated: false }) }),
       getDrawerPtys: () => ({ kill: (id) => { killedShells.push(id); } }),
+      getPluginHost: () => plugins,
     },
     log: quietLog, port: 0, host: '127.0.0.1', userDataPath: dir,
   });
   if (!web._server.listening) await new Promise((res) => web._server.once('listening', res));
   t.after(() => web.close());
-  return { web, stores, manager, notes, grants, killedShells, port: web._server.address().port };
+  return { web, stores, manager, notes, grants, killedShells, pings, port: web._server.address().port };
 }
 
 async function page(r, workspaceId) {
@@ -108,6 +114,12 @@ const CHANNELS = [
     effect: (r) => r.grants.length, before: 0, after: 1,
     refusal: 'whether a lead may give its team\'s exec commands to seats cannot be set from this connection',
   },
+  {
+    label: 'call a plugin method marked operator', channel: 'plugin:invoke',
+    args: () => ['probe', 'ping', []], granted: (v) => assert.deepStrictEqual(v, { ok: true, pinged: 1 }),
+    effect: (r) => r.pings.length, before: 0, after: 1,
+    refusal: 'plugin method not available on this surface',
+  },
 ];
 
 for (const row of CHANNELS) {
@@ -118,7 +130,7 @@ for (const row of CHANNELS) {
     const c = await page(r, 'ws-a');
     const handler = r.web._handlers.get(row.channel);
     c.conn.authed = false;
-    assert.deepStrictEqual(handler(c.conn.senderToken, ...row.args(r)), { ok: false, error: row.refusal });
+    assert.deepStrictEqual(await handler(c.conn.senderToken, ...row.args(r)), { ok: false, error: row.refusal });
     if (row.effect) assert.strictEqual(row.effect(r), row.before, 'the refused call changed nothing');
     c.conn.authed = true;
     row.granted(await c.invoke(row.channel, ...row.args(r)));
