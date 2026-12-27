@@ -530,7 +530,7 @@ const ASK_T1 = ['ask_lead', { type: 'state', ticket: 't1' }];
 const queuedOnly = (w) => ({ deliverQuestion: (seat, text, opts) => { w.ref = opts.ref; opts.onWrite('parked'); return { ok: true, status: 'queued' }; } });
 
 test('a late answer comes in a follow-up turn that can send nothing, and is stored in the act log and nowhere else once it is given', async () => {
-  for (const [verb, args] of [['ask_lead', ASK_T1[1]], ['message_lead', { text: 'Merge t2.' }], ['request_status', { ticket: 't1' }], ['message_seat', { text: 'hi' }], ['answer_permission', { n: 1, answer: 'yes' }]]) {
+  for (const [verb, args, status = 'not in mandate'] of [['ask_lead', ASK_T1[1]], ['message_lead', { text: 'Merge t2.' }], ['request_status', { ticket: 't1' }], ['message_seat', { text: 'hi' }, 'unknown tool'], ['answer_permission', { n: 1, answer: 'yes' }]]) {
     const seen = {};
     const w = await throughService(SEND, [ASK_T1, [verb, args]], {
       over: queuedOnly(seen), says: ['@a where is t1?'],
@@ -542,7 +542,7 @@ test('a late answer comes in a follow-up turn that can send nothing, and is stor
         seen.state = svc.state().questions.day.all;
       },
     });
-    assert.deepStrictEqual([w.turns.length, w.got[1].ok, w.got[1].status], [2, false, 'not in mandate'], verb);
+    assert.deepStrictEqual([w.turns.length, w.got[1].ok, w.got[1].status], [2, false, status], verb);
     assert.ok(w.turns[1].includes('put by itself, not at the operator'), verb);
     assert.deepStrictEqual([w.sent, w.asOperator], [[], []], verb);
     const ends = w.log().filter((e) => e.state === 'answered');
