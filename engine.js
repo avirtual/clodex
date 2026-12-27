@@ -314,6 +314,7 @@ function createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName, 
     nodeName,
     execFile,
     os,
+    fsp: fs.promises,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h),
   });
