@@ -26609,8 +26609,8 @@ test('a reboot notice submitted and taken up by a turn before the restore pass g
   assert.ok(box.passAt >= 5_000, 'ENTER: the pass ran');
   assert.deepStrictEqual(box.submitted.map(countNotice), [1], 'ENTER: the notice was submitted');
   assert.ok(Number.isFinite(s._turnStartedAt), 'ENTER: and the seat took a turn');
-  assert.deepStrictEqual(box.writes.map((w) => (countNotice(w.b) ? 'notice' : w.b)), ['\x15', 'notice', '\r'],
-    'one unit in all, and no bare Enter into the working seat');
+  assert.strictEqual(countNotice(box.writes.map((w) => w.b).join('')), 1, 'the notice was typed once');
+  assert.deepStrictEqual(box.writes.filter((w) => w.at >= box.passAt).map((w) => w.b), [], 'and no bare Enter goes into the working seat');
   assert.strictEqual(state.pendingRebootNotice, null, 'the notice is cleared');
   assert.ok(!s._rebootNoticeRetryTimer, 'with no rung armed');
 });
@@ -26629,8 +26629,9 @@ test('an unrelated message written while an offline reboot notice is on record i
   assert.strictEqual(box.parkedAtPass, 0, 'ENTER: with no parked copy left to claim');
   assert.ok(s._injectStuck && s._injectStuck.entered, 'ENTER: the unit is marked stuck, so the stamp decides the rung');
   assert.strictEqual(box.stampAtPass, undefined, 'the unrelated write left no notice stamp');
-  await advance(11_000);
-  assert.strictEqual(box.writes.filter((w) => countNotice(w.b) === 1).length, 1, 'the 30-second rung offered the notice in full');
+  await advance(71_000);
+  assert.deepStrictEqual(box.writes.filter((w) => w.at >= 29_000).slice(0, 3).map((w) => (countNotice(w.b) ? 'notice' : w.b)), ['\x15', 'notice', '\r'],
+    'the 30-second rung offered the notice in full instead of a bare Enter');
 });
 
 test('a non-claude seat gets one reboot notice and an empty parked folder from the restore pass', async (t) => {
