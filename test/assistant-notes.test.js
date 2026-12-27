@@ -105,7 +105,7 @@ test('words keeps the notes whose scope, tags or body hold them in any letter ca
 
 const LONG = `${'x'.repeat(1499)}€${'y'.repeat(100)}`;
 
-test('at most 5 full notes fit one reply, each body cut at 1500 bytes before a split character, with the cut and the rest stated', async () => {
+test('12 short notes or 5 full ones fit one reply, each body cut at 1500 bytes before a split character, with the cut and the rest stated', async () => {
   const long = Array.from({ length: 9 }, (_, i) => ({ learned_at: `2026-12-0${i + 1}T09:00:00.000Z`, id: `${i}${'i'.repeat(63)}`, scope: 's'.repeat(260), tags: 't'.repeat(201), pinned: 'true', body: LONG }));
   const { reads } = memory(long);
   const r = await rig(reads).call('notes');
@@ -117,8 +117,9 @@ test('at most 5 full notes fit one reply, each body cut at 1500 bytes before a s
   ]);
   assert.strictEqual(r.reply.split('\n').filter((l) => l === 'x'.repeat(1499)).length, 5);
   assert.ok(Buffer.byteLength(r.reply) <= 12288 && TEXT_CAP === 12288, String(Buffer.byteLength(r.reply)));
-  const six = await rig(memory(long.slice(0, 6)).reads).call('notes');
-  assert.ok(six.reply.endsWith('\n>>>\n1 more matched and is not shown: narrow the call with words to reach it'));
+  const short = await rig(memory(Array.from({ length: 13 }, () => ({}))).reads).call('notes');
+  assert.ok(short.reply.endsWith('\n>>>\n1 more matched and is not shown: narrow the call with words to reach it'));
+  assert.deepStrictEqual([outside(short.reply)[1], outside(short.reply).length], ['saved notes of lead-a, lead of team a: 12 shown of 13, newest first', 16]);
 });
 
 test('notes that double in size inside the marks are shown fewer, and the cap never cuts one of them', async () => {

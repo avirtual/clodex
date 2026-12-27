@@ -495,7 +495,7 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
   return { activity, cost, releases, brief, lastNote, notes };
 }
 
-const NOTES_SHOWN = 5;
+const NOTES_SHOWN = 12;
 const NOTES_BODY_BYTES = 1500;
 const NOTES_LABEL_BYTES = 200;
 const NOTES_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
