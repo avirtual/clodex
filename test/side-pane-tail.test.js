@@ -112,15 +112,16 @@ async function openRows(t, tail) {
   let mtime = 0;
   let rows = 100;
   const r = setup(t, () => answer({ tail, mtime: ++mtime, truncated: false, content: Array(rows).fill('made up').join('\n') }));
-  const open = async (first) => {
+  const open = async () => {
     r.openFilePeek('A', '/n/made-up.log', 'file', null, false, null, { tail });
-    if (first) Object.assign(r.bodyOf(), { scrollHeight: 1000, clientHeight: 200 });
+    const body = r.bodyOf();
+    Object.defineProperty(body, 'scrollHeight', { configurable: true, get: () => body.querySelectorAll('.diff-line[data-line]').length * 10 });
+    body.clientHeight = 200;
     await flush();
   };
-  await open(true);
+  await open();
   const grow = async () => {
     rows = 150;
-    r.bodyOf().scrollHeight = 1500;
     if (tail) await open();
     else { r.sidePane.showSeat('A'); await flush(); }
     assert.strictEqual(r.bodyOf().querySelectorAll('.diff-line[data-line]').length, 150);
