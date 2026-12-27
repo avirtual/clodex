@@ -13549,12 +13549,62 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
     }
   });
 
+  // renderer/lib/web-new-tab.js
+  var require_web_new_tab = __commonJS({
+    "renderer/lib/web-new-tab.js"(exports, module) {
+      "use strict";
+      var RENAME_HASH = "#rename-workspace";
+      function disown(tab) {
+        try {
+          tab.opener = null;
+        } catch {
+        }
+      }
+      function openInNewTab(win, loc, address) {
+        const tab = win.open(address, "_blank");
+        if (tab) disown(tab);
+        else loc.assign(address);
+      }
+      async function newWorkspaceInNewTab({ win, loc, api, addressOf }) {
+        if (!api.newWorkspace) return;
+        const tab = win.open("", "_blank");
+        if (tab) disown(tab);
+        let id = null;
+        try {
+          id = await api.newWorkspace();
+        } finally {
+          if (!id && tab) tab.close();
+        }
+        if (!id) return;
+        if (tab) tab.location.href = new URL(addressOf(id), loc.href).href;
+        else loc.assign(addressOf(id));
+      }
+      function takeRenameFragment(loc, history) {
+        if (loc.hash !== RENAME_HASH) return false;
+        history.replaceState(history.state, "", `${loc.pathname}${loc.search}`);
+        return true;
+      }
+      function renameAfterRestore2(win) {
+        if (!takeRenameFragment(win.location, win.history)) return null;
+        let started = false;
+        return (named, start) => {
+          if (started) return;
+          started = true;
+          named.then(() => win.requestAnimationFrame(() => start()), () => {
+          });
+        };
+      }
+      module.exports = { RENAME_HASH, openInNewTab, newWorkspaceInNewTab, takeRenameFragment, renameAfterRestore: renameAfterRestore2 };
+    }
+  });
+
   // renderer/web/menubar.js
   var require_menubar = __commonJS({
     "renderer/web/menubar.js"(exports, module) {
       "use strict";
       var { menuRows: testBoxMenuRows } = require_suite_activity_view();
       var { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require_team_delete_text();
+      var { RENAME_HASH, openInNewTab, newWorkspaceInNewTab } = require_web_new_tab();
       var BAR_H = 30;
       var FOLD_AT = 16;
       var CLODEX_REPO_URL = "https://github.com/avirtual/clodex";
@@ -13610,7 +13660,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (res && res.ok === false && res.error && typeof window !== "undefined" && typeof window.alert === "function") window.alert(res.error);
       }
       function buildMenus(ctx) {
-        const { emit, invoke, nav, newWorkspace, api, getTheme, edit, find, reload } = ctx;
+        const { emit, invoke, openWorkspace, newWorkspace, api, getTheme, edit, find, reload } = ctx;
         return [
           {
             label: "File",
@@ -13683,10 +13733,11 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
                   const isCur = ws.id === cur;
                   rows.push({
                     label: `${isCur ? "\u25CF " : ""}${ws.name || ws.id}`,
-                    // Rename targets the sender's workspace, so it is offered only for
-                    // the current one.
                     submenu: () => [
-                      isCur ? { label: "Rename\u2026", run: () => emit("request-rename-workspace") } : { label: "Open", run: () => nav(ws.id) },
+                      ...isCur ? [{ label: "Rename\u2026", run: () => emit("request-rename-workspace") }] : [
+                        { label: "Open", run: () => openWorkspace(ws.id) },
+                        { label: "Rename\u2026", run: () => openWorkspace(ws.id, RENAME_HASH) }
+                      ],
                       { sep: true },
                       { label: "Delete Workspace\u2026", run: () => deleteWorkspace(api, ws.id) }
                     ]
@@ -14039,14 +14090,11 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       }
       function mount(shim2) {
         injectStyle();
-        const nav = (id) => {
-          location.assign(navQuery(id));
-        };
+        const openWorkspace = (id, hash = "") => openInNewTab(window, location, `${navQuery(id)}${hash}`);
         const newWorkspace = async () => {
           try {
             const api2 = typeof window !== "undefined" && window.api || {};
-            const id = api2.newWorkspace ? await api2.newWorkspace() : null;
-            if (id) nav(id);
+            await newWorkspaceInNewTab({ win: window, loc: location, api: api2, addressOf: navQuery });
           } catch (err) {
             console.error("menubar newWorkspace", err);
           }
@@ -14055,7 +14103,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         const ctx = {
           emit: (ch, ...a) => shim2.emit(ch, ...a),
           invoke: (ch, args) => shim2.invoke(ch, args),
-          nav,
+          openWorkspace,
           newWorkspace,
           api,
           edit: editCommand,
@@ -59112,7 +59160,7 @@ ${detail}` });
         const el = document.getElementById("workspace-name");
         if (el) el.textContent = currentWorkspaceName;
       }
-      (async function initWorkspace() {
+      var workspaceNamed = (async function initWorkspace() {
         currentWorkspaceId = await window.api.currentWorkspace();
         const all = await window.api.listWorkspaces();
         const ws = all.find((w) => w.id === currentWorkspaceId);
@@ -69237,6 +69285,7 @@ ${res.stderr}` : "");
           initSidebarView();
         } finally {
           document.body.classList.add("sessions-restored");
+          if (window.__CLODEX_AFTER_RESTORE__) window.__CLODEX_AFTER_RESTORE__(workspaceNamed, startWorkspaceRename);
         }
       })();
       async function maybeFirstRunSetup() {
@@ -69273,6 +69322,7 @@ ${res.stderr}` : "");
   var shim = require_api_shim();
   var osShim = require_os_shim();
   var menubar = require_menubar();
+  var { renameAfterRestore } = require_web_new_tab();
   var pluginRegistry = require_plugin_registry();
   function mountVersion() {
     const footer = document.getElementById("sidebar-footer");
@@ -69284,6 +69334,7 @@ ${res.stderr}` : "");
     el.title = "Version of the Clodex engine serving this page";
     footer.appendChild(el);
   }
+  window.__CLODEX_AFTER_RESTORE__ = renameAfterRestore(window);
   shim.start().then((welcome) => {
     osShim.__setHome(welcome && welcome.home);
     window.__CLODEX_PLUGIN_REGISTRY__ = pluginRegistry;
