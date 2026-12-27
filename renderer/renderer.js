@@ -81,6 +81,7 @@ const { copyText } = require('./lib/copy-text');
 const { SEAT_FILE_MAX, splitAttachable, rejectedNotice, attachPicker, attachButton } = require('./lib/attach-files');
 const { SEAT_IMAGE_MAX } = require('../seat-images');
 const { createMenuMirror } = require('./lib/menu-mirror');
+const { openWebDrafts } = require('./lib/web-drafts');
 const { VOICE_ENGINE_NAME } = require('../voice-engine');
 const {
   DEFAULT_SUBMIT_PHRASE, readVoiceSubmitSettings, spaceTriggerAction, ptyTypedSinceEnter,
@@ -124,6 +125,7 @@ const { initPluginHost } = require('./plugin-host');
 
 const sessions = new Map();
 const transcriptChangedSubs = new Set();
+const webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
 const streamSeatNames = new Set();
 const seatIoKind = (io) => (io === 'stream' ? 'stream' : 'pty');
 function markSeatIo(name, io) {
@@ -2401,6 +2403,16 @@ function createStreamSeatPane(name, wrapperEl, seat) {
     trace: (line) => voiceTrace(name, line),
   });
   fitComposer();
+  let dropDraft = null;
+  if (webDrafts) {
+    const typed = webDrafts.take(`stream:${name}`);
+    if (typed) {
+      composer.value = typed;
+      fitComposer();
+      onComposerInput();
+    }
+    dropDraft = webDrafts.register(`stream:${name}`, () => composer.value);
+  }
   return {
     attachPickedFiles: attachStreamFiles,
     focus: () => { composer.focus(); fitComposer(); },
@@ -2431,6 +2443,7 @@ function createStreamSeatPane(name, wrapperEl, seat) {
       clearInterval(timer);
       clearTimeout(draftTimer);
       composer.removeEventListener('input', onComposerInput);
+      if (dropDraft) dropDraft();
       composerKit.dispose();
       transcriptChangedSubs.delete(onChanged);
       paneEl.removeEventListener('scroll', onScroll);
@@ -2802,6 +2815,16 @@ function createTerminal(name, peer = null) {
     ptyPicker = attachPicker({ doc: document, parent: wrapperEl, onFiles: attachPtyFiles });
     wrapperEl.appendChild(attachButton(document, () => ptyPicker.open()));
   }
+  let dropDraft = null;
+  if (composerEl && webDrafts) {
+    const typed = webDrafts.take(`pty:${name}`);
+    if (typed) {
+      composerEl.value = typed;
+      menuMirror.carry(typed);
+      composerKit.fit();
+    }
+    dropDraft = webDrafts.register(`pty:${name}`, () => pastedThumbs.reduce((text, it) => removeChip(text, it.kind, it.n), composerEl.value));
+  }
   const agentSeat = !peer;
   const seat = agentSeat ? createSeatView(initialViewFor(name)) : {};
   if (agentSeat) seat.onView = (v) => seatViewMemory.set(name, v);
@@ -2832,7 +2855,7 @@ function createTerminal(name, peer = null) {
     if (liveSplit) liveSplit.setTurnRunning(activity, Number(activityRow.dataset.thinkingSince) || null);
     if (composerEl && activity !== 'idle') composerEl.placeholder = COMPOSER_RUNNING_PLACEHOLDER;
   }
-  sessions.set(name, Object.assign(seat, { terminal, fitAddon, searchAddon, intentHighlight, ptyVoice, webgl, wrapperEl, peer, echoRewrite, liveSplit, composerEl, composerKit, composerTrigger, menuMirror, syncMenuMirror, attachPickedFiles: composerEl ? attachPtyFiles : null }));
+  sessions.set(name, Object.assign(seat, { terminal, fitAddon, searchAddon, intentHighlight, ptyVoice, webgl, wrapperEl, peer, echoRewrite, liveSplit, composerEl, composerKit, composerTrigger, menuMirror, syncMenuMirror, dropDraft, attachPickedFiles: composerEl ? attachPtyFiles : null }));
   if (seat.view === 'terminal' && liveSplit) liveSplit.setRaw(true);
   updateWindowTitle();
   return { terminal, fitAddon, searchAddon, wrapperEl, echoRewrite };
@@ -3046,6 +3069,7 @@ function removeSession(name, { keepPersisted = false } = {}) {
     if (s.composerKit) s.composerKit.dispose();
     if (s.composerTrigger) s.composerTrigger.dispose();
     if (s.menuMirror) s.menuMirror.dispose();
+    if (s.dropDraft) s.dropDraft();
     if (s.webgl) { try { s.webgl.dispose(); } catch {} }
     if (s.stream) s.stream.dispose();
     if (s.terminal) s.terminal.dispose();
@@ -6037,7 +6061,7 @@ createTermTab({
   },
 });
 
-const inboxDrawer = createInboxDrawer({ openFilePeek, showToast, focusSeat: (name) => (sessions.has(name) ? (switchSession(name), true) : false) });
+const inboxDrawer = createInboxDrawer({ openFilePeek, showToast, webDrafts, focusSeat: (name) => (sessions.has(name) ? (switchSession(name), true) : false) });
 
 const voiceCore = createVoiceCore({ showToast, getSeat: () => activeSession });
 

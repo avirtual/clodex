@@ -15,6 +15,7 @@ function createMenuMirror() {
   let on = false;
   let sent = '';
   let slack = 0;
+  let stale = false;
   let read = null;
 
   const hasRows = () => !!(read && Array.isArray(read.rows) && read.rows.length > 0);
@@ -23,11 +24,21 @@ function createMenuMirror() {
     on = false;
     sent = '';
     slack = 0;
+    stale = false;
     read = null;
   }
 
   function erase() {
     return BACKSPACE.repeat(lengthOf(sent) + slack);
+  }
+
+  function carry(text) {
+    const next = String(text == null ? '' : text);
+    if (!isMirrorDraft(next)) return;
+    on = true;
+    sent = next;
+    slack = 1;
+    stale = true;
   }
 
   function draft(text) {
@@ -44,13 +55,14 @@ function createMenuMirror() {
       slack = 0;
       return [paste(next)];
     }
-    if (next === sent) return [];
+    if (next === sent && !stale) return [];
     const prev = sent;
     sent = next;
     if (!slack && next.startsWith(prev) && lengthOf(next) === lengthOf(prev) + 1) return [next.slice(prev.length)];
     if (!slack && prev.startsWith(next) && lengthOf(prev) === lengthOf(next) + 1) return [BACKSPACE];
     const writes = [BACKSPACE.repeat(lengthOf(prev) + slack), paste(next)];
     slack = 0;
+    stale = false;
     return writes;
   }
 
@@ -67,6 +79,7 @@ function createMenuMirror() {
       const row = read.rows.find((r) => r.selected) || read.rows[0];
       sent = completionOf(row.name);
       slack = 1;
+      stale = false;
       return { writes: ['\t'], draft: sent };
     }
     if (e.key === 'Escape') {
@@ -77,7 +90,8 @@ function createMenuMirror() {
     if (e.key === 'Enter') {
       const row = hasRows() ? read.rows.find((r) => r.selected) : null;
       const command = row ? completionOf(row.name) : sent;
-      return { writes: submit(), draft: '', command };
+      const resync = stale && !row ? draft(sent) : [];
+      return { writes: [...resync, ...submit()], draft: '', command };
     }
     return null;
   }
@@ -88,6 +102,7 @@ function createMenuMirror() {
     hasRows,
     read: () => read,
     setRead(result) { read = on ? result || null : null; },
+    carry,
     draft,
     key,
     submit,

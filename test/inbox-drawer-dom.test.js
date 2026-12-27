@@ -53,7 +53,7 @@ class FakeEl {
   find(cls) { return this.all().filter((e) => e.classList && e.classList.contains(cls)); }
 }
 
-function harness({ snapshot, focusSeat = () => false, reveal = { ok: true }, reply = async () => ({ ok: true }), web = false, desktop = false, extra = {} }) {
+function harness({ snapshot, focusSeat = () => false, reveal = { ok: true }, reply = async () => ({ ok: true }), web = false, desktop = false, extra = {}, webDrafts }) {
   const doc = { activeElement: null };
   const ids = {};
   for (const id of ['inbox-drawer', 'inbox-list', 'inbox-empty', 'inbox-coverage', 'inbox-mark-all', 'inbox-close', 'inbox-open', 'inbox-count', 'inbox-filter']) {
@@ -89,6 +89,7 @@ function harness({ snapshot, focusSeat = () => false, reveal = { ok: true }, rep
     openFilePeek: () => {},
     showToast: (msg) => calls.push(['toast', msg]),
     focusSeat: (name) => { calls.push(['focusSeat', name]); return focusSeat(name); },
+    ...(webDrafts ? { webDrafts } : {}),
   });
   return { doc, ids, calls, subs, drawer, list: ids['inbox-list'] };
 }
@@ -429,4 +430,47 @@ test('a note read four days ago carries the date of the read', async (t) => {
   const ago = h.list.find('inbox-ago');
   assert.strictEqual(ago.length, 1, 'ENTER: the resolved or other row is rendered');
   assert.ok(ago[0].textContent.endsWith(' · read 24 Sep 10:42'), ago[0].textContent);
+});
+
+function savedStorage(value) {
+  const data = new Map(value === undefined ? [] : [['clodex-web-drafts', value]]);
+  return { data, getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => { data.set(k, v); }, removeItem: (k) => { data.delete(k); } };
+}
+
+async function openReplyBox(h) {
+  h.drawer.openDrawer();
+  await flush();
+  await h.list.find('inbox-reply-toggle')[0].fire('click');
+  await flush();
+  return h.list.find('inbox-reply-input')[0];
+}
+
+test('an answer typed before a page reload is in the box of its note after it', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { createWebDrafts } = require('../renderer/lib/web-drafts');
+  const storage = savedStorage();
+  const before = createWebDrafts({ storage });
+  const ta = await openReplyBox(harness({ snapshot: shoutSnap, webDrafts: before }));
+  assert.strictEqual(ta.value, '', 'ENTER: nothing was saved yet');
+  ta.value = 'call me at 5';
+  await ta.fire('input');
+  before.saveAll();
+  assert.strictEqual(JSON.parse(storage.data.get('clodex-web-drafts')).inbox.text, '[["n1","call me at 5"]]');
+  const after = createWebDrafts({ storage });
+  const again = await openReplyBox(harness({ snapshot: shoutSnap, webDrafts: after }));
+  assert.strictEqual(again.value, 'call me at 5');
+  again.value = '  ';
+  await again.fire('input');
+  after.saveAll();
+  assert.strictEqual(storage.data.has('clodex-web-drafts'), false, 'an emptied answer leaves nothing to save');
+});
+
+test('saved answers that are not a list of pairs leave the drawer empty and working', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { createWebDrafts } = require('../renderer/lib/web-drafts');
+  for (const text of ['{', '{"n1":"x"}', '"n1"', 'null', '[["n1",5],"n1",null]']) {
+    const webDrafts = createWebDrafts({ storage: savedStorage(JSON.stringify({ inbox: { text, at: Date.now() } })) });
+    const ta = await openReplyBox(harness({ snapshot: shoutSnap, webDrafts }));
+    assert.strictEqual(ta.value, '', text);
+  }
 });

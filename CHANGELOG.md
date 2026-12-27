@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Web page**: text typed and not yet sent, in a seat's message box, in the composer below a terminal or in an answer in Requests, is still there after the page reloads itself following a dropped connection, and after a reload by hand. It is kept in the tab's own storage and ends with the tab. Attached images and unsaved edits in a file tab are not carried.
+
 ## 5.303.0 — 2026-12-27
 
 - Teams: a seat template that sets Claude's permission mode to `manual` keeps that flag when a lead spawns the seat. Claude renamed the mode `default` to `manual`; before, only the old name was kept, and the new one was removed as if it granted something.
