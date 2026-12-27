@@ -25105,7 +25105,7 @@ test('stream seat arm (c): seat:draft offers the typed draft to the arm non-fina
   handlers.get('seat:draft')({}, 'sa5', '  ');
   assert.deepStrictEqual(rec.calls.map((c) => c.slice(0, 3).concat(c[0] === 'onDraft' ? [c[3]] : [])), [
     ['onDraft', 'sa5', 'what does foo', null],
-    ['disarm', 'sa5', { base: 'http://127.0.0.1:9999', route: 'agent-x', agent: 'sa5' }],
+    ['disarm', 'sa5', { base: 'http://127.0.0.1:9999', route: 'agent-x', agent: 'sa5', incarnation: h.m.sessions.get('sa5').incarnation }],
   ]);
   assert.deepStrictEqual(h.handles[0].sent, [], 'a draft never reaches stdin');
 });
