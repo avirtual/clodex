@@ -695,6 +695,9 @@ Codex and write-failure paths type the body as before — no snapshot. A team
 lead's body is also kept, newest 40, in `spill/handoffs/` of its seat folder
 (any agent type and any size up to `SPILL_MAX_BYTES`); the author's bytes and
 the pointer line are unchanged by it, and a failure to write it is swallowed.
+Its one reader is the Assistant's `brief` read
+([operator-assistant.md](operator-assistant.md#how-current-its-answers-are)), on
+this machine only; no route, page or intent serves it.
 
 From another node, `GET /api/sessions/:name/describe` (`describeSession` in
 remote-wiring.js, `clodexctl describe session X`) is the one assembled view of a

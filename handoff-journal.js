@@ -1,10 +1,9 @@
 'use strict';
 
 const KINDS = ['compact', 'clear', 'reload'];
-const NAME_RE = /^\d{13}-\d{4}-(?:compact|clear|reload)\.json$/;
+const NAME_RE = /^(\d{13})-(\d{4})-(compact|clear|reload)\.json$/;
 const KEEP = 40;
-
-let seq = 0;
+const COUNT_MAX = 9999;
 
 function createHandoffJournal({ fs, path, now, spillDirFor }) {
   function folderFor(root, seat) {
@@ -16,6 +15,32 @@ function createHandoffJournal({ fs, path, now, spillDirFor }) {
     return fs.readdirSync(dir, { withFileTypes: true })
       .filter((e) => NAME_RE.test(e.name))
       .sort((a, b) => (a.name < b.name ? -1 : 1));
+  }
+
+  function lastName(dir) {
+    const last = ownFiles(dir).pop();
+    if (!last) return null;
+    const [, ms, count, kind] = NAME_RE.exec(last.name);
+    return { ms: Number(ms), count: Number(count), kind };
+  }
+
+  function nextStamp(dir, ms) {
+    const last = lastName(dir);
+    if (!last || last.ms < ms) return { ms, count: 1 };
+    return last.count < COUNT_MAX ? { ms: last.ms, count: last.count + 1 } : { ms: last.ms + 1, count: 1 };
+  }
+
+  function readEntry(file) {
+    let fd;
+    try {
+      fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      const parsed = JSON.parse(fs.readFileSync(fd, 'utf8'));
+      return parsed && parsed.v === 1 && typeof parsed.body === 'string' ? parsed : null;
+    } catch {
+      return null;
+    } finally {
+      if (fd !== undefined) { try { fs.closeSync(fd); } catch { fd = undefined; } }
+    }
   }
 
   function prune(dir) {
@@ -34,9 +59,9 @@ function createHandoffJournal({ fs, path, now, spillDirFor }) {
       const k = KINDS.includes(kind) ? kind : 'reload';
       const ms = now();
       const entry = { v: 1, at: new Date(ms).toISOString(), kind: k, seat, team, role, born, bytes: Buffer.byteLength(body, 'utf8'), body };
-      seq = (seq + 1) % 10000;
-      const file = path.join(dir, `${String(ms).padStart(13, '0')}-${String(seq).padStart(4, '0')}-${k}.json`);
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const stamp = nextStamp(dir, ms);
+      const file = path.join(dir, `${String(stamp.ms).padStart(13, '0')}-${String(stamp.count).padStart(4, '0')}-${k}.json`);
       fs.writeFileSync(file, JSON.stringify(entry), { flag: 'wx', mode: 0o600 });
       prune(dir);
       return file;
@@ -52,15 +77,24 @@ function createHandoffJournal({ fs, path, now, spillDirFor }) {
     let files = [];
     try { if (dir) files = ownFiles(dir).reverse(); } catch {}
     for (const e of files) {
-      let parsed = null;
-      try { if (e.isFile()) parsed = JSON.parse(fs.readFileSync(path.join(dir, e.name), 'utf8')); } catch {}
-      if (parsed && parsed.v === 1) entries.push(parsed);
+      if (Number.isInteger(limit) && entries.length >= limit) break;
+      const parsed = e.isFile() ? readEntry(path.join(dir, e.name)) : null;
+      if (parsed) entries.push(parsed);
       else skipped += 1;
     }
-    return { entries: Number.isInteger(limit) ? entries.slice(0, Math.max(0, limit)) : entries, skipped };
+    return { entries, skipped };
   }
 
-  return { write, newest };
+  function latest({ root, seat }) {
+    try {
+      const last = lastName(folderFor(root, seat));
+      return last && { at: new Date(last.ms).toISOString(), kind: last.kind };
+    } catch {
+      return null;
+    }
+  }
+
+  return { write, newest, latest };
 }
 
 module.exports = { createHandoffJournal };

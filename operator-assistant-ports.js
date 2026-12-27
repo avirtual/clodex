@@ -954,6 +954,7 @@ function createLocalPorts({
   const activity = async ({ team, since, until, kind, after } = {}) => teamRead('activity', { team, since, until, kind, after });
   const cost = async ({ team, since, until } = {}) => teamRead('cost', { team, since, until });
   const releases = async ({ team, since, until, after } = {}) => teamRead('releases', { team, since, until, after });
+  const brief = async ({ team, back } = {}) => teamRead('brief', { team, back });
 
   function showIds(scope, loaded, index, ids) {
     const found = ids.map((x) => loaded.records.find((e) => e.record.id === x)).filter(Boolean);
@@ -1017,7 +1018,7 @@ function createLocalPorts({
     };
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, seatLive, activity, cost, releases };
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, seatLive, activity, cost, releases, brief };
 }
 
 module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP, OPEN_NOTE_CAP };

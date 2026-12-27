@@ -587,7 +587,7 @@
 | `_injectReloadHandoff` | Reload-flavoured wrapper that injects a handoff into the respawned CLI after boot | none | _injectAfterBoot | handoff-spill.test.js handoff-snapshot.test.js reload-env.test.js |
 | `_injectAfterBoot` | Waits for the fresh CLI's transcript symlink plus a settle delay, then injects turn-one text; false if the seat died or never booted | `s._dead`, run/<name>/transcript link | _handoffText, _injectText, _broadcast | unpinned |
 | `_resumeSnapshot` | Builds the capped "State at resume" block (host, trunk HEAD, team role, live seats, open board) | none | gitWorktree.headLogSync, _teamLiveSeats, _taskListText, capResumeSnapshot | unpinned |
-| `_handoffText` | Returns a claude seat's oversized handoff as an @spill pointer (body plus resume snapshot), else the body unchanged | spill dir, `s.filedRing` | _resumeSnapshot, writeSpill, _noteFiled | handoff-snapshot.test.js file-view-api.test.js |
+| `_handoffText` | Returns a claude seat's oversized handoff as an @spill pointer (body plus resume snapshot), else the body unchanged | spill dir, `s.filedRing` | _resumeSnapshot, writeSpill, _noteFiled, _journalHandoff | handoff-snapshot.test.js file-view-api.test.js handoff-journal.test.js |
 | `_noteFiled` | Records a filed entry in the live seat's ring and pings the remote server | `s.filedRing` | remote-server.notifyFiled | unpinned |
 
 ### Invariants

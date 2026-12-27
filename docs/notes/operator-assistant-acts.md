@@ -52,3 +52,6 @@ The receiving node answers 413 for a `text` over 16384 bytes (`_opAct` in remote
 
 ## HEAD_IN_TEXT
 A model text with the host's own heading at the start of a line is refused: anything after it would read as the operator's words. The text is tested with every line end made `\n`, because `^` under the `m` flag does not match after `\v`, `\f` or `\x85`.
+
+## readNote
+The rule is asked only at the first `precheck` of a `run`: a `brief` that finishes while an earlier `message_lead` still resolves its target cannot have shaped that message, and refusing it would drop the operator's wish the prompt says to pass on first. `earlierCalls` holds the calls of the first try when `laneTurn` runs a declined message a second time.

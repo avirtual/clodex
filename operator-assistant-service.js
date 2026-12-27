@@ -87,7 +87,7 @@ const CONNECT_WHY = Object.freeze({
 
 function createService({
   home, accountDir, bin, claudeBin = 'claude', recordsRoot, records,
-  ports: givenPorts = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false,
+  ports: givenPorts = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false, lastNote = null,
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
@@ -1566,7 +1566,7 @@ function createService({
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret: currentKeys, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []), waitingHolds,
-          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const v = members.view(); const m = v.members[id]; if (v.unlisted || (v.invalid && !(m && m.sources.length))) return null; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, unassignedOf: (id) => members.view().unassigned.some((u) => u.name === id), memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, models: memberModels, events: withCoverage(eventsQueue),
+          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const v = members.view(); const m = v.members[id]; if (v.unlisted || (v.invalid && !(m && m.sources.length))) return null; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, unassignedOf: (id) => members.view().unassigned.some((u) => u.name === id), memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, models: memberModels, events: withCoverage(eventsQueue), lastNote,
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
         });
         try {
