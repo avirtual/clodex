@@ -1728,7 +1728,7 @@ function registerIpcHandlers(deps) {
     const host = getPluginHost && getPluginHost();
     if (!host) return pluginRefusal();
     const surface = typeof surfaceOfSender === 'function' ? surfaceOfSender(_e) : undefined;
-    return host.dispatch(pluginId, method, Array.isArray(args) ? args : [], surface);
+    return host.dispatch(pluginId, method, Array.isArray(args) ? args : [], surface, isOperator(_e));
   });
   handle('plugin:catalog', (_e) => {
     const host = getPluginHost && getPluginHost();

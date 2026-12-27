@@ -232,6 +232,22 @@ module.exports.activate = (rhost) => {
     // the one thing it is guaranteed not to be.
     const rootIndicator = $('wb-root-indicator');
     let activeRoot = null; // absolute path when a root is selected, else null
+    let viewRoot = null;
+    const viewNow = () => ({ name: activeName(), root: viewRoot });
+
+    async function change(method, view, ...args) {
+      const r = await h.invoke(method, view, ...args);
+      if (r && r.stale) {
+        toast('Nothing was changed: this session\'s Workbench folder was changed in another window.');
+        await refreshRootIndicator();
+        refreshTab();
+      }
+      return r;
+    }
+    const sayFailed = (what, r) => {
+      if (r && (r.ok || r.cancelled || r.stale)) return;
+      toast(`${what}: ${(r && r.error) || 'unknown'}`);
+    };
 
     // Every early return below leaves `activeRoot` set, so the Up button is
     // re-synced in a finally rather than at four return sites — one of which a
@@ -242,11 +258,12 @@ module.exports.activate = (rhost) => {
 
     async function paintRootIndicator() {
       const name = activeName();
-      if (!name) { activeRoot = null; rootIndicator.classList.add('hidden'); return; }
+      if (!name) { activeRoot = null; viewRoot = null; rootIndicator.classList.add('hidden'); return; }
       const res = await h.invoke('wt.selected', name);
-      if (!res || !res.ok) { activeRoot = null; rootIndicator.classList.add('hidden'); return; }
+      if (!res || !res.ok) { activeRoot = null; viewRoot = null; rootIndicator.classList.add('hidden'); return; }
       if (res.dropped) toast('Selected root is gone — back to the session directory.');
       activeRoot = res.selected;
+      viewRoot = res.root;
       if (!activeRoot) { rootIndicator.classList.add('hidden'); rootIndicator.textContent = ''; return; }
       const leaf = activeRoot.split('/').filter(Boolean).pop() || activeRoot;
       // Defaults to the LESS reassuring word on an unrecognised kind. Nothing
@@ -263,9 +280,10 @@ module.exports.activate = (rhost) => {
     // ONE entry per session, so this one gesture cannot leave the other kind
     // standing. Also how you leave a root you no longer want.
     async function clearRoot() {
-      const name = activeName(); if (!name) return;
+      const view = viewNow(); if (!view.name) return;
       if (!confirmDiscardEdit()) return;
-      await h.invoke('fs.setRoot', name, null);
+      const res = await change('fs.setRoot', view, null);
+      if (!res || !res.ok) { sayFailed('Can\'t go back to the session directory', res); return; }
       resetEditor();
       await refreshRootIndicator();
       refreshTab();
@@ -282,10 +300,10 @@ module.exports.activate = (rhost) => {
     // Selecting the MAIN worktree is how you get back to it explicitly; it is
     // still a real selection, not a clear, so the indicator stays truthful when
     // the session cwd is itself a non-main worktree.
-    async function selectWorktree(name, worktreePath) {
+    async function selectWorktree(view, worktreePath) {
       if (!confirmDiscardEdit()) return;
-      const res = await h.invoke('wt.apply', name, worktreePath);
-      if (!res || !res.ok) { toast(`Can't use that worktree: ${(res && res.error) || 'unknown'}`); return; }
+      const res = await change('wt.apply', view, worktreePath);
+      if (!res || !res.ok) { sayFailed('Can\'t use that worktree', res); return; }
       resetEditor();
       expExpanded.clear();
       await refreshRootIndicator();
@@ -297,23 +315,8 @@ module.exports.activate = (rhost) => {
     // Both supply it from an operator gesture — a native pick, or Up from the
     // root already on screen — never from a path derived from untrusted input.
     // Up DOES compute its argument, and that is fine: the click is the gesture.
-    // BOTH handles are captured BEFORE the web branch below removes them: `$`
-    // queries the live tree, so a re-query after removal returns null and the
-    // listener wiring throws — aborting the rest of wire() and leaving the whole
-    // overlay unwired. Listeners on a detached node are harmless and never fire.
     const upBtn = $('wb-files-up');
     const gotoBtn = $('wb-files-goto');
-
-    // Both browse controls are REMOVED on the web frontend, not disabled: the
-    // engine's `fs.setRoot` is desktop-only by the surface gate (a web caller
-    // able to repoint the root would turn the "any"-marked fs.list/fs.read into
-    // an arbitrary-directory reader), so every click there fails into a toast.
-    // The web dialog itself works — api-shim draws a type-a-path modal — which
-    // is what makes a live-looking button here actively misleading.
-    if (typeof window !== 'undefined' && window.__CLODEX_WEB__) {
-      upBtn.remove();
-      gotoBtn.remove();
-    }
 
     // No require('path') in a renderer half — this file is web-bundled too.
     // Returns null AT the filesystem root, which is what disables the button;
@@ -326,10 +329,6 @@ module.exports.activate = (rhost) => {
     };
 
     function syncUpButton() {
-      // `isConnected` is false once the web branch above removed it. Assigning
-      // to a detached node is harmless, but reading it here says so out loud so
-      // the removal and this writer cannot drift apart.
-      if (!upBtn.isConnected) return;
       const cur = activeRoot || curCwd();
       upBtn.disabled = !cur || !parentOf(cur);
     }
@@ -339,10 +338,10 @@ module.exports.activate = (rhost) => {
     // the guard unless it opts out in a token visible at its own call site, so
     // the way to lose unsaved editor content is never silence.
     async function setFolderRoot(dir, { confirmed = false } = {}) {
-      const name = activeName(); if (!name) return;
+      const view = viewNow(); if (!view.name) return;
       if (!confirmed && !confirmDiscardEdit()) return;
-      const res = await h.invoke('fs.setRoot', name, dir);
-      if (!res || !res.ok) { toast(`Can't use that folder: ${(res && res.error) || 'unknown'}`); return; }
+      const res = await change('fs.setRoot', view, dir);
+      if (!res || !res.ok) { sayFailed('Can\'t use that folder', res); return; }
       resetEditor();
       expExpanded.clear();
       await refreshRootIndicator();
@@ -394,6 +393,7 @@ module.exports.activate = (rhost) => {
 
     let editingRel = null;      // rel path of the file open for editing, or null
     let editingBaseline = '';
+    let editingView = null;
 
     function setEditorDirty(dirty) {
       edDirty.classList.toggle('hidden', !dirty);
@@ -428,6 +428,7 @@ module.exports.activate = (rhost) => {
 
     async function openInEditor(name, rel) {
       if (!confirmDiscardEdit()) return;
+      const view = { name, root: viewRoot };
       const res = await h.invoke('fs.read', name, rel);
       edPath.textContent = rel;
       edSave.classList.remove('hidden');
@@ -442,6 +443,7 @@ module.exports.activate = (rhost) => {
       }
       edTextarea.value = res.content;
       editingRel = rel;
+      editingView = view;
       editingBaseline = res.content;
       setEditorDirty(false);
       showEditorOnly('text');
@@ -472,10 +474,9 @@ module.exports.activate = (rhost) => {
       setEditorDirty(edTextarea.value !== editingBaseline);
     });
     edSave.addEventListener('click', async () => {
-      const name = activeName();
-      if (!name || editingRel == null) return;
-      const res = await h.invoke('fs.write', name, editingRel, edTextarea.value);
-      if (!res || !res.ok) { toast(`Save failed: ${(res && res.error) || 'unknown'}`); return; }
+      if (!activeName() || editingRel == null) return;
+      const res = await change('fs.write', editingView, editingRel, edTextarea.value);
+      if (!res || !res.ok) { sayFailed('Save failed', res); return; }
       editingBaseline = edTextarea.value;
       setEditorDirty(false);
     });
@@ -646,21 +647,20 @@ module.exports.activate = (rhost) => {
       'stage-nested': (list) => `These paths are separate git repositories inside this one:\n\n${list}\n\nStaging them can run their own hooks and filters. Stage anyway?`,
     };
 
-    async function invokeAsking(method, ...args) {
-      let r = await h.invoke(method, ...args);
+    async function changeAsking(method, view, ...args) {
+      let r = await change(method, view, ...args);
       const confirmed = [];
       while (r && r.confirm) {
         const text = CONFIRM_TEXT[r.confirm.kind](r.confirm.paths.map(visiblePath).join('\n'));
         if (!confirm(text)) return { ok: false, cancelled: true };
         confirmed.push(...r.confirm.paths);
-        r = await h.invoke(method, ...args, { confirmed: [...confirmed] });
+        r = await change(method, view, ...args, { confirmed: [...confirmed] });
       }
       return r;
     }
 
-    async function stagePaths(name, paths) {
-      const r = await invokeAsking('scm.stage', name, paths);
-      if (!(r && (r.ok || r.cancelled))) toast(`Stage failed: ${(r && r.error) || 'unknown'}`);
+    async function stagePaths(view, paths) {
+      sayFailed('Stage failed', await changeAsking('scm.stage', view, paths));
       renderScm();
     }
 
@@ -668,7 +668,8 @@ module.exports.activate = (rhost) => {
     const statusChar = (f) => f.untracked ? '?' : (f.staged ? f.x : f.y);
 
     async function renderScm() {
-      const name = activeName();
+      const view = viewNow();
+      const { name } = view;
       if (!name) { scmChanges.innerHTML = ''; scmEmpty.classList.remove('hidden'); return; }
       const res = await h.invoke('scm.status', name);
       if (!res || !res.ok) {
@@ -684,7 +685,7 @@ module.exports.activate = (rhost) => {
       scmEmpty.classList.add('hidden');
       scmAheadBehind.textContent = `${res.branch || '(detached)'}${res.ahead ? ` ↑${res.ahead}` : ''}${res.behind ? ` ↓${res.behind}` : ''}`;
       await renderBranchOptions(name, res.branch);
-      renderChanges(name, res.files || []);
+      renderChanges(view, res.files || []);
       scmCommitBtn.disabled = !(res.files || []).some((f) => f.staged);
     }
 
@@ -700,7 +701,7 @@ module.exports.activate = (rhost) => {
       }
     }
 
-    function renderChanges(name, files) {
+    function renderChanges(view, files) {
       scmChanges.innerHTML = '';
       const staged = files.filter((f) => f.staged);
       const unstaged = files.filter((f) => !f.staged);
@@ -714,20 +715,19 @@ module.exports.activate = (rhost) => {
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
           const paths = list.map((f) => f.path);
-          if (!isStaged) { await stagePaths(name, paths); return; }
-          const r = await h.invoke('scm.unstage', name, paths);
-          if (!r || !r.ok) toast(`Unstage failed: ${(r && r.error) || 'unknown'}`);
+          if (!isStaged) { await stagePaths(view, paths); return; }
+          sayFailed('Unstage failed', await change('scm.unstage', view, paths));
           renderScm();
         });
         head.appendChild(btn);
         scmChanges.appendChild(head);
-        for (const f of list) scmChanges.appendChild(fileRow(name, f, isStaged));
+        for (const f of list) scmChanges.appendChild(fileRow(view, f, isStaged));
       };
       group('Staged', staged, true);
       group('Changes', unstaged, false);
     }
 
-    function fileRow(name, f, isStaged) {
+    function fileRow(view, f, isStaged) {
       const row = document.createElement('div');
       row.className = 'scm-file';
       if (scmSelectedFile === f.path) row.classList.add('selected');
@@ -741,12 +741,16 @@ module.exports.activate = (rhost) => {
         b.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); actions.appendChild(b);
       };
       if (isStaged) {
-        mkBtn('−', 'Unstage', async () => { await h.invoke('scm.unstage', name, f.path); renderScm(); });
+        mkBtn('−', 'Unstage', async () => {
+          sayFailed('Unstage failed', await change('scm.unstage', view, f.path));
+          renderScm();
+        });
       } else {
-        mkBtn('+', 'Stage', () => stagePaths(name, f.path));
+        mkBtn('+', 'Stage', () => stagePaths(view, f.path));
         mkBtn('⨯', 'Discard changes', async () => {
           if (!confirm(`Discard changes to ${f.path}? This can't be undone.`)) return;
-          await h.invoke('scm.discard', name, f.path, { untracked: f.untracked }); renderScm();
+          sayFailed('Discard failed', await change('scm.discard', view, f.path, { untracked: f.untracked }));
+          renderScm();
         });
       }
       row.appendChild(actions);
@@ -754,7 +758,7 @@ module.exports.activate = (rhost) => {
         scmSelectedFile = f.path;
         for (const r of scmChanges.querySelectorAll('.scm-file')) r.classList.remove('selected');
         row.classList.add('selected');
-        showScmDiff(name, f, isStaged);
+        showScmDiff(view.name, f, isStaged);
       });
       return row;
     }
@@ -767,24 +771,23 @@ module.exports.activate = (rhost) => {
     }
 
     scmBranchSel.addEventListener('change', async () => {
-      const name = activeName(); if (!name) return;
-      const r = await h.invoke('scm.checkout', name, scmBranchSel.value, {});
-      if (!r || !r.ok) toast(`Checkout failed: ${(r && r.error) || 'unknown'}`);
+      const view = viewNow(); if (!view.name) return;
+      sayFailed('Checkout failed', await change('scm.checkout', view, scmBranchSel.value, {}));
       renderScm();
     });
     scmCommitBtn.addEventListener('click', async () => {
-      const name = activeName(); if (!name) return;
+      const view = viewNow(); if (!view.name) return;
       const msg = scmCommitMsg.value.trim();
       if (!msg) { scmCommitMsg.focus(); return; }
-      const r = await h.invoke('scm.commit', name, msg, {});
-      if (!r || !r.ok) { toast(`Commit failed: ${(r && r.error) || 'unknown'}`); return; }
+      const r = await change('scm.commit', view, msg, {});
+      if (!r || !r.ok) { sayFailed('Commit failed', r); return; }
       scmCommitMsg.value = '';
       renderScm();
     });
     const remoteBtn = (id, op) => $(id).addEventListener('click', async () => {
-      const name = activeName(); if (!name) return;
-      const r = await invokeAsking('scm.remote', name, op);
-      if (r && r.error) toast(`git ${op} failed: ${r.error}`);
+      const view = viewNow(); if (!view.name) return;
+      const r = await changeAsking('scm.remote', view, op);
+      if (r && r.error) sayFailed(`git ${op} failed`, r);
       else if (!(r && r.cancelled)) h.ui.showToast(`git ${op}: ${(r && r.output) || 'done'}`, { kind: 'info' });
       renderScm();
     });
@@ -792,11 +795,11 @@ module.exports.activate = (rhost) => {
     remoteBtn('wb-pull', 'pull');
     remoteBtn('wb-push', 'push');
     $('wb-newbranch').addEventListener('click', async () => {
-      const name = activeName(); if (!name) return;
+      const view = viewNow(); if (!view.name) return;
       const branch = prompt('New branch name (created from current HEAD):');
       if (!branch) return;
-      const r = await h.invoke('scm.checkout', name, branch.trim(), { create: true });
-      if (!r || !r.ok) { toast(`Create branch failed: ${(r && r.error) || 'unknown'}`); return; }
+      const r = await change('scm.checkout', view, branch.trim(), { create: true });
+      if (!r || !r.ok) { sayFailed('Create branch failed', r); return; }
       renderScm();
     });
     $('wb-scm-refresh').addEventListener('click', () => renderScm());
@@ -811,7 +814,8 @@ module.exports.activate = (rhost) => {
     const wtBaseList = $('wb-worktree-base-list');
 
     async function renderWorktrees() {
-      const name = activeName();
+      const view = viewNow();
+      const { name } = view;
       if (!name) { wtList.innerHTML = ''; wtEmpty.classList.remove('hidden'); return; }
       const res = await h.invoke('wt.list', name);
       if (!res || !res.ok) {
@@ -824,13 +828,13 @@ module.exports.activate = (rhost) => {
       }
       wtEmpty.classList.add('hidden');
       wtList.innerHTML = '';
-      for (const w of res.worktrees) wtList.appendChild(worktreeRow(name, w));
+      for (const w of res.worktrees) wtList.appendChild(worktreeRow(view, w));
       const br = await h.invoke('scm.branches', name);
       wtBaseList.innerHTML = '';
       if (br && br.ok) for (const b of br.local) { const o = document.createElement('option'); o.value = b; wtBaseList.appendChild(o); }
     }
 
-    function worktreeRow(name, w) {
+    function worktreeRow(view, w) {
       const row = document.createElement('div');
       row.className = 'worktree-item';
       // Clicking the row SELECTS this worktree as the active root for every
@@ -839,7 +843,7 @@ module.exports.activate = (rhost) => {
       if (w.path === activeRoot) row.classList.add('selected');
       row.addEventListener('click', (e) => {
         if (e.target.closest('button')) return; // Open/Remove keep their own jobs
-        selectWorktree(name, w.path);
+        selectWorktree(view, w.path);
       });
       const meta = document.createElement('div');
       meta.className = 'worktree-meta';
@@ -860,12 +864,9 @@ module.exports.activate = (rhost) => {
         rm.textContent = 'Remove';
         rm.addEventListener('click', async () => {
           if (!confirm(`Remove worktree at ${w.path}? (git worktree remove --force)`)) return;
-          const r = await h.invoke('wt.remove', w.path);
-          if (!r || !r.ok) { toast(`Remove failed: ${(r && r.error) || 'unknown'}`); return; }
-          // Removing the tree you were working in: the engine's use-time
-          // re-validation would drop it anyway, but do it here too so the
-          // indicator updates now rather than on the next operation.
-          if (w.path === activeRoot) { await h.invoke('wt.apply', name, null); await refreshRootIndicator(); }
+          const r = await change('wt.remove', view, w.path);
+          if (!r || !r.ok) { sayFailed('Remove failed', r); return; }
+          if (w.path === activeRoot) await refreshRootIndicator();
           renderWorktrees();
         });
         row.appendChild(rm);
@@ -874,14 +875,12 @@ module.exports.activate = (rhost) => {
     }
 
     $('wb-worktree-add').addEventListener('click', async () => {
-      const name = activeName(); if (!name) return;
+      const view = viewNow(); if (!view.name) return;
       const branch = wtNewBranch.value.trim();
       if (!branch) { wtNewBranch.focus(); return; }
-      const wl = await h.invoke('wt.list', name);
-      if (!wl || !wl.ok) { toast('Not a git repository.'); return; }
       const base = wtNewBase.value.trim() || null;
-      const r = await h.invoke('wt.create', wl.repo, branch, { base });
-      if (!r || !r.ok) { toast(`Create worktree failed: ${(r && r.error) || 'unknown'}`); return; }
+      const r = await change('wt.create', view, branch, { base });
+      if (!r || !r.ok) { sayFailed('Create worktree failed', r); return; }
       wtNewBranch.value = ''; wtNewBase.value = '';
       renderWorktrees();
     });

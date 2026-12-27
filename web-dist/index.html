@@ -18074,6 +18074,21 @@ ${p.root}` : p.key;
           };
           const rootIndicator = $("wb-root-indicator");
           let activeRoot = null;
+          let viewRoot = null;
+          const viewNow = () => ({ name: activeName(), root: viewRoot });
+          async function change(method, view, ...args) {
+            const r = await h.invoke(method, view, ...args);
+            if (r && r.stale) {
+              toast("Nothing was changed: this session's Workbench folder was changed in another window.");
+              await refreshRootIndicator();
+              refreshTab();
+            }
+            return r;
+          }
+          const sayFailed = (what, r) => {
+            if (r && (r.ok || r.cancelled || r.stale)) return;
+            toast(`${what}: ${r && r.error || "unknown"}`);
+          };
           async function refreshRootIndicator() {
             try {
               await paintRootIndicator();
@@ -18085,17 +18100,20 @@ ${p.root}` : p.key;
             const name = activeName();
             if (!name) {
               activeRoot = null;
+              viewRoot = null;
               rootIndicator.classList.add("hidden");
               return;
             }
             const res = await h.invoke("wt.selected", name);
             if (!res || !res.ok) {
               activeRoot = null;
+              viewRoot = null;
               rootIndicator.classList.add("hidden");
               return;
             }
             if (res.dropped) toast("Selected root is gone \u2014 back to the session directory.");
             activeRoot = res.selected;
+            viewRoot = res.root;
             if (!activeRoot) {
               rootIndicator.classList.add("hidden");
               rootIndicator.textContent = "";
@@ -18108,10 +18126,14 @@ ${p.root}` : p.key;
             rootIndicator.classList.remove("hidden");
           }
           async function clearRoot() {
-            const name = activeName();
-            if (!name) return;
+            const view = viewNow();
+            if (!view.name) return;
             if (!confirmDiscardEdit()) return;
-            await h.invoke("fs.setRoot", name, null);
+            const res = await change("fs.setRoot", view, null);
+            if (!res || !res.ok) {
+              sayFailed("Can't go back to the session directory", res);
+              return;
+            }
             resetEditor();
             await refreshRootIndicator();
             refreshTab();
@@ -18123,11 +18145,11 @@ ${p.root}` : p.key;
               clearRoot();
             }
           });
-          async function selectWorktree(name, worktreePath) {
+          async function selectWorktree(view, worktreePath) {
             if (!confirmDiscardEdit()) return;
-            const res = await h.invoke("wt.apply", name, worktreePath);
+            const res = await change("wt.apply", view, worktreePath);
             if (!res || !res.ok) {
-              toast(`Can't use that worktree: ${res && res.error || "unknown"}`);
+              sayFailed("Can't use that worktree", res);
               return;
             }
             resetEditor();
@@ -18137,10 +18159,6 @@ ${p.root}` : p.key;
           }
           const upBtn = $("wb-files-up");
           const gotoBtn = $("wb-files-goto");
-          if (typeof window !== "undefined" && window.__CLODEX_WEB__) {
-            upBtn.remove();
-            gotoBtn.remove();
-          }
           const parentOf = (p) => {
             const s = String(p || "").replace(/\/+$/, "");
             const i = s.lastIndexOf("/");
@@ -18148,17 +18166,16 @@ ${p.root}` : p.key;
             return i === 0 ? "/" : s.slice(0, i);
           };
           function syncUpButton() {
-            if (!upBtn.isConnected) return;
             const cur = activeRoot || curCwd();
             upBtn.disabled = !cur || !parentOf(cur);
           }
           async function setFolderRoot(dir, { confirmed = false } = {}) {
-            const name = activeName();
-            if (!name) return;
+            const view = viewNow();
+            if (!view.name) return;
             if (!confirmed && !confirmDiscardEdit()) return;
-            const res = await h.invoke("fs.setRoot", name, dir);
+            const res = await change("fs.setRoot", view, dir);
             if (!res || !res.ok) {
-              toast(`Can't use that folder: ${res && res.error || "unknown"}`);
+              sayFailed("Can't use that folder", res);
               return;
             }
             resetEditor();
@@ -18198,6 +18215,7 @@ ${p.root}` : p.key;
           const edPlaceholder = $("wb-editor-placeholder");
           let editingRel = null;
           let editingBaseline = "";
+          let editingView = null;
           function setEditorDirty(dirty) {
             edDirty.classList.toggle("hidden", !dirty);
             edSave.disabled = !dirty;
@@ -18225,6 +18243,7 @@ ${p.root}` : p.key;
           }
           async function openInEditor(name, rel) {
             if (!confirmDiscardEdit()) return;
+            const view = { name, root: viewRoot };
             const res = await h.invoke("fs.read", name, rel);
             edPath.textContent = rel;
             edSave.classList.remove("hidden");
@@ -18237,6 +18256,7 @@ ${p.root}` : p.key;
             }
             edTextarea.value = res.content;
             editingRel = rel;
+            editingView = view;
             editingBaseline = res.content;
             setEditorDirty(false);
             showEditorOnly("text");
@@ -18264,11 +18284,10 @@ ${p.root}` : p.key;
             setEditorDirty(edTextarea.value !== editingBaseline);
           });
           edSave.addEventListener("click", async () => {
-            const name = activeName();
-            if (!name || editingRel == null) return;
-            const res = await h.invoke("fs.write", name, editingRel, edTextarea.value);
+            if (!activeName() || editingRel == null) return;
+            const res = await change("fs.write", editingView, editingRel, edTextarea.value);
             if (!res || !res.ok) {
-              toast(`Save failed: ${res && res.error || "unknown"}`);
+              sayFailed("Save failed", res);
               return;
             }
             editingBaseline = edTextarea.value;
@@ -18426,26 +18445,26 @@ ${list}
 
 Staging them can run their own hooks and filters. Stage anyway?`
           };
-          async function invokeAsking(method, ...args) {
-            let r = await h.invoke(method, ...args);
+          async function changeAsking(method, view, ...args) {
+            let r = await change(method, view, ...args);
             const confirmed = [];
             while (r && r.confirm) {
               const text = CONFIRM_TEXT[r.confirm.kind](r.confirm.paths.map(visiblePath).join("\n"));
               if (!confirm(text)) return { ok: false, cancelled: true };
               confirmed.push(...r.confirm.paths);
-              r = await h.invoke(method, ...args, { confirmed: [...confirmed] });
+              r = await change(method, view, ...args, { confirmed: [...confirmed] });
             }
             return r;
           }
-          async function stagePaths(name, paths) {
-            const r = await invokeAsking("scm.stage", name, paths);
-            if (!(r && (r.ok || r.cancelled))) toast(`Stage failed: ${r && r.error || "unknown"}`);
+          async function stagePaths(view, paths) {
+            sayFailed("Stage failed", await changeAsking("scm.stage", view, paths));
             renderScm();
           }
           const STATUS_CLASS = { M: "modified", A: "added", D: "deleted", R: "modified", C: "modified", "?": "untracked" };
           const statusChar = (f) => f.untracked ? "?" : f.staged ? f.x : f.y;
           async function renderScm() {
-            const name = activeName();
+            const view = viewNow();
+            const { name } = view;
             if (!name) {
               scmChanges.innerHTML = "";
               scmEmpty.classList.remove("hidden");
@@ -18463,7 +18482,7 @@ Staging them can run their own hooks and filters. Stage anyway?`
             scmEmpty.classList.add("hidden");
             scmAheadBehind.textContent = `${res.branch || "(detached)"}${res.ahead ? ` \u2191${res.ahead}` : ""}${res.behind ? ` \u2193${res.behind}` : ""}`;
             await renderBranchOptions(name, res.branch);
-            renderChanges(name, res.files || []);
+            renderChanges(view, res.files || []);
             scmCommitBtn.disabled = !(res.files || []).some((f) => f.staged);
           }
           async function renderBranchOptions(name, current) {
@@ -18478,7 +18497,7 @@ Staging them can run their own hooks and filters. Stage anyway?`
               scmBranchSel.appendChild(opt);
             }
           }
-          function renderChanges(name, files) {
+          function renderChanges(view, files) {
             scmChanges.innerHTML = "";
             const staged = files.filter((f) => f.staged);
             const unstaged = files.filter((f) => !f.staged);
@@ -18493,21 +18512,20 @@ Staging them can run their own hooks and filters. Stage anyway?`
                 e.stopPropagation();
                 const paths = list.map((f) => f.path);
                 if (!isStaged) {
-                  await stagePaths(name, paths);
+                  await stagePaths(view, paths);
                   return;
                 }
-                const r = await h.invoke("scm.unstage", name, paths);
-                if (!r || !r.ok) toast(`Unstage failed: ${r && r.error || "unknown"}`);
+                sayFailed("Unstage failed", await change("scm.unstage", view, paths));
                 renderScm();
               });
               head.appendChild(btn);
               scmChanges.appendChild(head);
-              for (const f of list) scmChanges.appendChild(fileRow(name, f, isStaged));
+              for (const f of list) scmChanges.appendChild(fileRow(view, f, isStaged));
             };
             group("Staged", staged, true);
             group("Changes", unstaged, false);
           }
-          function fileRow(name, f, isStaged) {
+          function fileRow(view, f, isStaged) {
             const row = document.createElement("div");
             row.className = "scm-file";
             if (scmSelectedFile === f.path) row.classList.add("selected");
@@ -18527,14 +18545,14 @@ Staging them can run their own hooks and filters. Stage anyway?`
             };
             if (isStaged) {
               mkBtn("\u2212", "Unstage", async () => {
-                await h.invoke("scm.unstage", name, f.path);
+                sayFailed("Unstage failed", await change("scm.unstage", view, f.path));
                 renderScm();
               });
             } else {
-              mkBtn("+", "Stage", () => stagePaths(name, f.path));
+              mkBtn("+", "Stage", () => stagePaths(view, f.path));
               mkBtn("\u2A2F", "Discard changes", async () => {
                 if (!confirm(`Discard changes to ${f.path}? This can't be undone.`)) return;
-                await h.invoke("scm.discard", name, f.path, { untracked: f.untracked });
+                sayFailed("Discard failed", await change("scm.discard", view, f.path, { untracked: f.untracked }));
                 renderScm();
               });
             }
@@ -18543,7 +18561,7 @@ Staging them can run their own hooks and filters. Stage anyway?`
               scmSelectedFile = f.path;
               for (const r of scmChanges.querySelectorAll(".scm-file")) r.classList.remove("selected");
               row.classList.add("selected");
-              showScmDiff(name, f, isStaged);
+              showScmDiff(view.name, f, isStaged);
             });
             return row;
           }
@@ -18556,33 +18574,32 @@ Staging them can run their own hooks and filters. Stage anyway?`
             showDiff(f.path, res.diff, f.untracked ? "(untracked \u2014 open it in the Files tab to view)" : "(no textual diff)");
           }
           scmBranchSel.addEventListener("change", async () => {
-            const name = activeName();
-            if (!name) return;
-            const r = await h.invoke("scm.checkout", name, scmBranchSel.value, {});
-            if (!r || !r.ok) toast(`Checkout failed: ${r && r.error || "unknown"}`);
+            const view = viewNow();
+            if (!view.name) return;
+            sayFailed("Checkout failed", await change("scm.checkout", view, scmBranchSel.value, {}));
             renderScm();
           });
           scmCommitBtn.addEventListener("click", async () => {
-            const name = activeName();
-            if (!name) return;
+            const view = viewNow();
+            if (!view.name) return;
             const msg = scmCommitMsg.value.trim();
             if (!msg) {
               scmCommitMsg.focus();
               return;
             }
-            const r = await h.invoke("scm.commit", name, msg, {});
+            const r = await change("scm.commit", view, msg, {});
             if (!r || !r.ok) {
-              toast(`Commit failed: ${r && r.error || "unknown"}`);
+              sayFailed("Commit failed", r);
               return;
             }
             scmCommitMsg.value = "";
             renderScm();
           });
           const remoteBtn = (id, op) => $(id).addEventListener("click", async () => {
-            const name = activeName();
-            if (!name) return;
-            const r = await invokeAsking("scm.remote", name, op);
-            if (r && r.error) toast(`git ${op} failed: ${r.error}`);
+            const view = viewNow();
+            if (!view.name) return;
+            const r = await changeAsking("scm.remote", view, op);
+            if (r && r.error) sayFailed(`git ${op} failed`, r);
             else if (!(r && r.cancelled)) h.ui.showToast(`git ${op}: ${r && r.output || "done"}`, { kind: "info" });
             renderScm();
           });
@@ -18590,13 +18607,13 @@ Staging them can run their own hooks and filters. Stage anyway?`
           remoteBtn("wb-pull", "pull");
           remoteBtn("wb-push", "push");
           $("wb-newbranch").addEventListener("click", async () => {
-            const name = activeName();
-            if (!name) return;
+            const view = viewNow();
+            if (!view.name) return;
             const branch = prompt("New branch name (created from current HEAD):");
             if (!branch) return;
-            const r = await h.invoke("scm.checkout", name, branch.trim(), { create: true });
+            const r = await change("scm.checkout", view, branch.trim(), { create: true });
             if (!r || !r.ok) {
-              toast(`Create branch failed: ${r && r.error || "unknown"}`);
+              sayFailed("Create branch failed", r);
               return;
             }
             renderScm();
@@ -18608,7 +18625,8 @@ Staging them can run their own hooks and filters. Stage anyway?`
           const wtNewBase = $("wb-worktree-base");
           const wtBaseList = $("wb-worktree-base-list");
           async function renderWorktrees() {
-            const name = activeName();
+            const view = viewNow();
+            const { name } = view;
             if (!name) {
               wtList.innerHTML = "";
               wtEmpty.classList.remove("hidden");
@@ -18623,7 +18641,7 @@ Staging them can run their own hooks and filters. Stage anyway?`
             }
             wtEmpty.classList.add("hidden");
             wtList.innerHTML = "";
-            for (const w of res.worktrees) wtList.appendChild(worktreeRow(name, w));
+            for (const w of res.worktrees) wtList.appendChild(worktreeRow(view, w));
             const br = await h.invoke("scm.branches", name);
             wtBaseList.innerHTML = "";
             if (br && br.ok) for (const b of br.local) {
@@ -18632,13 +18650,13 @@ Staging them can run their own hooks and filters. Stage anyway?`
               wtBaseList.appendChild(o);
             }
           }
-          function worktreeRow(name, w) {
+          function worktreeRow(view, w) {
             const row = document.createElement("div");
             row.className = "worktree-item";
             if (w.path === activeRoot) row.classList.add("selected");
             row.addEventListener("click", (e) => {
               if (e.target.closest("button")) return;
-              selectWorktree(name, w.path);
+              selectWorktree(view, w.path);
             });
             const meta = document.createElement("div");
             meta.className = "worktree-meta";
@@ -18654,15 +18672,12 @@ Staging them can run their own hooks and filters. Stage anyway?`
               rm.textContent = "Remove";
               rm.addEventListener("click", async () => {
                 if (!confirm(`Remove worktree at ${w.path}? (git worktree remove --force)`)) return;
-                const r = await h.invoke("wt.remove", w.path);
+                const r = await change("wt.remove", view, w.path);
                 if (!r || !r.ok) {
-                  toast(`Remove failed: ${r && r.error || "unknown"}`);
+                  sayFailed("Remove failed", r);
                   return;
                 }
-                if (w.path === activeRoot) {
-                  await h.invoke("wt.apply", name, null);
-                  await refreshRootIndicator();
-                }
+                if (w.path === activeRoot) await refreshRootIndicator();
                 renderWorktrees();
               });
               row.appendChild(rm);
@@ -18670,22 +18685,17 @@ Staging them can run their own hooks and filters. Stage anyway?`
             return row;
           }
           $("wb-worktree-add").addEventListener("click", async () => {
-            const name = activeName();
-            if (!name) return;
+            const view = viewNow();
+            if (!view.name) return;
             const branch = wtNewBranch.value.trim();
             if (!branch) {
               wtNewBranch.focus();
               return;
             }
-            const wl = await h.invoke("wt.list", name);
-            if (!wl || !wl.ok) {
-              toast("Not a git repository.");
-              return;
-            }
             const base = wtNewBase.value.trim() || null;
-            const r = await h.invoke("wt.create", wl.repo, branch, { base });
+            const r = await change("wt.create", view, branch, { base });
             if (!r || !r.ok) {
-              toast(`Create worktree failed: ${r && r.error || "unknown"}`);
+              sayFailed("Create worktree failed", r);
               return;
             }
             wtNewBranch.value = "";
@@ -28098,16 +28108,17 @@ ${i3.join("\n")}
         return String(env.CLODEX_PLUGINS ?? "") !== "0";
       }
       var PLUGIN_SURFACES = Object.freeze(["desktop", "web"]);
-      var PLUGIN_METHOD_SURFACES = Object.freeze(["desktop", "any"]);
+      var PLUGIN_METHOD_SURFACES = Object.freeze(["desktop", "operator", "any"]);
       var DEFAULT_METHOD_SURFACE = "desktop";
       function methodSurfaceOf(manifest, method) {
         const table = manifest && manifest.surfaces;
         if (!table || typeof table !== "object") return DEFAULT_METHOD_SURFACE;
         const want = table[String(method)];
-        return want === "any" ? "any" : DEFAULT_METHOD_SURFACE;
+        return want === "any" || want === "operator" ? want : DEFAULT_METHOD_SURFACE;
       }
-      function surfaceAllows(callerSurface, requiredSurface) {
+      function surfaceAllows(callerSurface, requiredSurface, callerIsOperator) {
         if (callerSurface === "desktop") return true;
+        if (requiredSurface === "operator") return callerIsOperator === true;
         return requiredSurface === "any";
       }
       var NO_SUCH_METHOD = "no such plugin method";

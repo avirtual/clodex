@@ -73,7 +73,7 @@
 |---|---|---|---|---|
 | `handle:worktree:create` | creates a git worktree on a branch for the new-session dialog | git worktrees on disk | git-worktree.createWorktree | unpinned |
 | `handle:worktree:info` | whether a cwd is a repo and its branches | none | git-worktree.repoInfo | unpinned |
-| `handle:worktree:remove` | removes a worktree | git worktrees on disk | git-worktree.removeWorktree | workbench-plugin.test.js plugin-host-engine.test.js |
+| `handle:worktree:remove` | removes a worktree | git worktrees on disk | git-worktree.removeWorktree | plugin-host-engine.test.js |
 | `handle:session:cwdSuggestions` | recent and popular cwds, both scoped to the sender's workspace | ui-settings (read), sessions via manager | recentCwdsFor, manager.listForWorkspace | ipc-unscoped-listing.test.js |
 | `handle:session:noteCwd` | records a cwd at the front of the sender workspace's recent list (max 12) | ui-settings recentCwdsByWorkspace | recentCwdsFor, uiSettings.set | ipc-unscoped-listing.test.js |
 | `handle:session:markWorktree` | records the worktree a persisted session lives in | sessions.json via persistence | persistence.setWorktree | session-manager.test.js |
@@ -317,7 +317,7 @@
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
 | `pluginRefusal` | the shaped no-such-method envelope a missing plugin host answers with | none | plugin-api.errorEnvelope | unpinned |
-| `handle:plugin:invoke` | one multiplexed call into a plugin method, carrying the caller surface | plugin host | host.dispatch, surfaceOfSender | plugin-surface-gate.test.js plugin-boundary.test.js plugin-kill-switch.test.js |
+| `handle:plugin:invoke` | one multiplexed call into a plugin method, carrying the caller surface and whether the caller is an operator | plugin host | host.dispatch, surfaceOfSender, isOperator | plugin-surface-gate.test.js plugin-boundary.test.js plugin-kill-switch.test.js |
 | `handle:plugin:catalog` | the plugin catalog, empty with no host | plugin host (read) | host.catalog | plugin-kill-switch.test.js plugin-fake.test.js |
 | `handle:plugin:setEnabled` | enables or disables a plugin | plugin host | host.setEnabled | plugin-kill-switch.test.js |
 | `handle:help:index` | the in-app help index | help corpus (read) | getHelpCorpus | ipc-handlers-help.test.js |
@@ -331,7 +331,7 @@
 
 ### Invariants
 - `handle:plugin:invoke` is one channel for every plugin because the injected transport has no removeHandler, so a per-plugin channel could never be disposed.
-- `handle:plugin:invoke` passes `surfaceOfSender` per call, and an undefined surface is treated as untrusted rather than as the desktop.
+- `handle:plugin:invoke` passes `surfaceOfSender` and `isOperator` per call; an undefined surface is treated as untrusted rather than as the desktop, and the operator flag comes from the sender, never from the call's arguments.
 - `handle:session:setPluginGrants` is a separate channel from `handle:session:setIntents`, so a checklist save that omits grants cannot revoke them.
 - `handle:intents:catalog` reads the intent registry directly, not through the plugin host, so the checklist survives a missing host.
 
