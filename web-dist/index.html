@@ -61306,7 +61306,7 @@ ${detail}` });
           if (liveSplit) liveSplit.setTurnRunning(activity, Number(activityRow.dataset.thinkingSince) || null);
           if (composerEl && activity !== "idle") composerEl.placeholder = COMPOSER_RUNNING_PLACEHOLDER;
         }
-        sessions.set(name, Object.assign(seat, { terminal, fitAddon, searchAddon, intentHighlight, ptyVoice, webgl, wrapperEl, peer, echoRewrite, liveSplit, composerEl, composerKit, composerTrigger, menuMirror, syncMenuMirror, dropDraft, attachPickedFiles: composerEl ? attachPtyFiles : null }));
+        sessions.set(name, Object.assign(seat, { terminal, fitAddon, searchAddon, intentHighlight, ptyVoice, webgl, wrapperEl, peer, echoRewrite, liveSplit, composerEl, composerKit, composerTrigger, menuMirror, dropDraft, syncMenuMirror, attachPickedFiles: composerEl ? attachPtyFiles : null }));
         if (seat.view === "terminal" && liveSplit) liveSplit.setRaw(true);
         updateWindowTitle();
         return { terminal, fitAddon, searchAddon, wrapperEl, echoRewrite };
