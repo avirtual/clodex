@@ -292,7 +292,7 @@ test('close clears the token and the owners', async (t) => {
   const r = await rig(t);
   const a = await r.ready();
   r.web.close();
-  assert.deepStrictEqual(await a.own({ action: 'claim' }), { ok: false }, 'a frame that arrives after close claims nothing');
+  assert.deepStrictEqual(r.web._handlers.get('speech:own')(a.conn.senderToken, { action: 'claim' }), { ok: false }, 'a frame that arrives after close claims nothing');
   a.conn.ws.readyState = 1;
   assert.strictEqual(r.offer(), false, 'the owner set is empty');
   assert.deepStrictEqual(await a.own({ action: 'resume', token: a.token }), { ok: false }, 'the token is gone');
