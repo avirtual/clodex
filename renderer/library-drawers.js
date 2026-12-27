@@ -64,7 +64,7 @@ function appendBundleGroups(listEl, sections, { onEdit = null, onReveal = null }
       el.className = 'prompt-item bundle-item';
       const action = sec.editable
         ? (onEdit ? '<button data-action="edit">Edit</button>' : '')
-        : (onReveal ? '<button data-action="reveal">Reveal plugin folder</button>' : '');
+        : (onReveal ? `<button data-action="reveal">${window.__CLODEX_WEB__ ? 'View file' : 'Reveal plugin folder'}</button>` : '');
       const badge = sec.kind ? ` <span class="prompt-kind-badge">${esc(sec.kind)}</span>` : '';
       el.innerHTML = `
         <div class="prompt-item-title">${esc(entry.name)}${badge}</div>
@@ -84,12 +84,13 @@ function appendBundleGroups(listEl, sections, { onEdit = null, onReveal = null }
   }
 }
 
-function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCache, openTemplateEditor, showToast, bundleSectionsOf, refreshPluginCatalog, getActiveCwd, openEnvPreferences }) {
+function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCache, openTemplateEditor, showToast, bundleSectionsOf, refreshPluginCatalog, getActiveCwd, openEnvPreferences, openFile }) {
   const bundleGroups = (kind) => (typeof bundleSectionsOf === 'function' ? bundleSectionsOf(kind) : []);
 
-  const revealBundle = (sec) => {
-    if (!sec.dir || !window.api.fileReveal) return;
-    window.api.fileReveal(sec.dir);
+  const revealBundle = (sec, kind, stem) => {
+    if (!sec.dir) return;
+    if (window.__CLODEX_WEB__) { openFile(`${sec.dir}/${bundleRelPath(kind, stem)}`); return; }
+    if (window.api.fileReveal) window.api.fileReveal(sec.dir);
   };
   const bundleRelPath = (kind, stem) => ({
     skills: `skills/${stem}/SKILL.md`,
@@ -108,7 +109,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
             : 'it is too large to edit here';
       alert(`Can't open ${stem} from the ${sec.name} plugin: ${why}.\n\n`
         + 'Opening it here and saving would overwrite the file with what this editor could show, '
-        + 'so use Reveal plugin folder and edit it in place.');
+        + (window.__CLODEX_WEB__ ? 'so edit the file on the node itself.' : 'so use Reveal plugin folder and edit it in place.'));
       return null;
     }
     return r.content;
@@ -130,7 +131,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
   const openBundleEntry = async (kind, arg, open) => {
     const t = bundleTarget(kind, arg);
     if (!t) return;
-    if (!t.sec.editable) { revealBundle(t.sec); return; }
+    if (!t.sec.editable) { revealBundle(t.sec, kind, t.name); return; }
     const body = await readBundle(t.sec, kind, t.name);
     if (body != null) open(t.sec, t.name, body);
   };
@@ -259,7 +260,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
         const body = await readBundle(sec, `prompts/${sec.kind}`, entry.name);
         if (body != null) openPromptEditor({ kind: sec.kind, name: entry.name, body }, sec);
       },
-      onReveal: revealBundle,
+      onReveal: (sec, entry) => revealBundle(sec, `prompts/${sec.kind}`, entry.name),
     });
     return items;
   }
@@ -435,7 +436,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
         const body = await readBundle(sec, 'agents', entry.name);
         if (body != null) openAgentEditor({ name: entry.name, body }, sec);
       },
-      onReveal: revealBundle,
+      onReveal: (sec, entry) => revealBundle(sec, 'agents', entry.name),
     });
   }
 
@@ -581,7 +582,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
         const body = await readBundle(sec, 'skills', entry.name);
         if (body != null) openSkillEditor({ name: entry.name, body }, sec);
       },
-      onReveal: revealBundle,
+      onReveal: (sec, entry) => revealBundle(sec, 'skills', entry.name),
     });
   }
 
@@ -1225,7 +1226,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
         closeTemplatesDrawer();
         openTemplateEditor({ ...tpl, name: entry.name, id }, sec);
       },
-      onReveal: revealBundle,
+      onReveal: (sec, entry) => revealBundle(sec, 'templates', entry.name),
     });
     return { items, pluginTemplates };
   }
@@ -1243,7 +1244,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
       }
       const t = bundleTarget('templates', arg);
       if (!t) return;
-      if (!t.sec.editable) { revealBundle(t.sec); return; }
+      if (!t.sec.editable) { revealBundle(t.sec, 'templates', t.name); return; }
       const id = `${t.sec.id}:${t.name}`;
       const tpl = pluginTemplates.get(id);
       if (!tpl) return;

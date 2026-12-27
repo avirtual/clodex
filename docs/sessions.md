@@ -550,7 +550,7 @@ deep-frozen records, for a caller that resolves many seats in one synchronous
 run (`setSeatLookup`'s `batch` in engine.js). `list` and `listForWorkspace`
 still parse the file on every call.
 
-Right-click a session ▸ "Reveal Seat Folder in Finder" opens `sessions/<seat>/`.
+Right-click a session ▸ "Reveal Seat Folder in Finder" (desktop only) opens `sessions/<seat>/`.
 Agents only, and disabled when the seat has no home dir yet.
 
 Of the 7, only `run/` is minted for a BRAND-NEW seat (the real `run/<seat>` plus

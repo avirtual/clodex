@@ -1,0 +1,77 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { openSeatTerminal, openNodeFile } = require('../renderer/lib/web-seat-actions');
+
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
+
+function seatRig(known) {
+  const calls = [];
+  const deps = {
+    hasSession: (n) => known.includes(n),
+    switchSession: (n) => calls.push(['switch', n]),
+    openTerm: () => calls.push(['term']),
+  };
+  return { calls, deps };
+}
+
+test('openSeatTerminal selects the named session before opening the Terminal tab', () => {
+  const r = seatRig(['a']);
+  assert.strictEqual(openSeatTerminal('a', r.deps), true);
+  assert.deepStrictEqual(r.calls, [['switch', 'a'], ['term']]);
+});
+
+test('openSeatTerminal opens nothing for a session that is gone', () => {
+  const r = seatRig(['a']);
+  assert.strictEqual(openSeatTerminal('gone', r.deps), false);
+  assert.deepStrictEqual(r.calls, []);
+});
+
+function fileRig(activeSession, local) {
+  const opened = [];
+  const toasts = [];
+  const ok = openNodeFile('/p/agents/x.md', {
+    activeSession, isLocalSession: () => local,
+    openFilePeek: (...a) => opened.push(a), showToast: (m) => toasts.push(m),
+  });
+  return { ok, opened, toasts };
+}
+
+test('openNodeFile opens the path in the selected local session side panel', () => {
+  const r = fileRig('a', true);
+  assert.deepStrictEqual([r.ok, r.opened, r.toasts], [true, [['a', '/p/agents/x.md', 'file']], []]);
+});
+
+for (const [why, active, local] of [['no session is selected', null, true], ['the selected session is a peer', 'box:a', false]]) {
+  test(`openNodeFile says so and opens nothing when ${why}`, () => {
+    const r = fileRig(active, local);
+    assert.deepStrictEqual([r.ok, r.opened, r.toasts.length], [false, [], 1]);
+  });
+}
+
+test('renderer.js routes openTerminal to openSeatTerminal with the held Terminal opener', () => {
+  assert.match(SRC, /const termTab = createTermTab\(\{/);
+  assert.match(SRC, /case 'openTerminal':\s+openSeatTerminal\(name, \{ hasSession: \(n\) => sessions\.has\(n\), switchSession, openTerm: termTab\.open \}\);\s+break;/);
+});
+
+test('renderer.js hands the drawers an openFile that goes through openNodeFile and openFilePeek', () => {
+  const at = SRC.indexOf('initLibraryDrawers({');
+  assert.ok(at > 0, 'ENTER: the drawers are constructed here');
+  const block = SRC.slice(at, SRC.indexOf('\n}));', at));
+  assert.match(block, /openFile: \(filePath\) => openNodeFile\(filePath, \{[\s\S]*openFilePeek, showToast,/);
+});
+
+for (const [where, web, hidden] of [['the web page', true, true], ['the desktop', false, false]]) {
+  test(`Open Plugins Folder is ${hidden ? 'hidden' : 'shown'} on ${where}`, () => {
+    const m = /\nif \(window\.__CLODEX_WEB__\) \{\n  const revealBtn[\s\S]*?\n\}\n/.exec(SRC);
+    assert.ok(m, 'ENTER: the block that wires the button was found');
+    const btn = { hidden: false };
+    const asked = [];
+    new Function('window', 'document', m[0])({ __CLODEX_WEB__: web }, { getElementById: (id) => { asked.push(id); return btn; } });
+    assert.deepStrictEqual(asked, web ? ['btn-plugins-reveal'] : []);
+    assert.strictEqual(btn.hidden, hidden);
+  });
+}
