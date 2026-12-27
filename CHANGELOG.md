@@ -15,6 +15,7 @@ blocks a release.
 - **Sessions**: when the session list file is damaged and restored from its backup, the app now says so in the log.
 - **Teams**: gathering a team's templates no longer replaces a team template file that exists but cannot be read with the library's version.
 - **Assistant**: Members no longer goes on saying the Assistant acts over a connection after the other machine has started refusing its token, and permission request numbers no longer restart at 1 when the state file is damaged after a quiet week.
+- **Teams**: when the ticket board file cannot be read for a moment, the loop now waits and tries again. Before, one failed read could stop a running test-box job, drop a spec that was still owed, or treat a ticket in review as gone.
 
 ## 5.310.0 — 2026-12-27
 - **Templates**: a seat template whose file is damaged is no longer saved over. The save is refused and names the file, so the template's restrictions (credential protection, disabled tools) cannot be lost by a save from a form or from a lead's `team template-save`.
