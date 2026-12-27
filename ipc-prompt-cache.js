@@ -372,10 +372,6 @@ function bakePrompt(root, name, realIpc, reuse, opts = {}) {
   const baked = reuse ? followSnapshot(root, name, opts.snapshot, realIpc) : null;
   const system = systemGap(root, name, opts.system);
   if (baked == null) {
-    // A boundary (or a first run with no cache at all). session_ipc == last_ipc
-    // == real_ipc by construction, so a fresh session can never be handed a
-    // delta — zero deltas is the healthy steady state, and a fresh session
-    // producing one would mean last_ipc was initialized wrong.
     writeCache(root, name, 'session', realIpc);
     writeCache(root, name, 'notified', realIpc);
     stageDelta(root, name, realIpc, realIpc, system);

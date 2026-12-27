@@ -55,6 +55,7 @@ function mkManager(root, { sysFile = null } = {}) {
     // system file goes to the CLI as a path, so neither stub hides an assembly step.
     readAppendBodies: () => [],
     resolveSystemPromptFile: () => sysFile,
+    probeClodentVersion: () => 'clodent 0.5.2\n',
     pluginGrammarLines: () => [],
     bakePrompt, promptCacheDir, readCache,
     ensureDir: (d) => fs.mkdirSync(d, { recursive: true }),
@@ -542,6 +543,23 @@ test('system file: a resume whose own --settings drops the hooks stages nothing 
     await resume();
     assert.ok(readCache(root, name, 'delta').includes('+RULE three'), 'the hooks back, the change is staged');
   } finally { h.stop(name); }
+});
+
+test('system file: only a Claude Code seat resumed with its own --settings is warned about the recorded system prompt', async () => {
+  for (const [type, warned] of [['claude', 1], ['clodent', 0]]) {
+    const { name, h } = systemRig();
+    try {
+      const create = (resumeId, extraArgs) => h.m.create(name, type, os.tmpdir(), extraArgs, resumeId, 'ws',
+        null, false, null, [], [], [], [], [], null, [], [], null, null);
+      await create(null, []);
+      h.stop(name);
+      h.m.sessions.delete(name);
+      const out = await create('conv-1', ['--settings', '/tmp/mine.json']);
+      assert.strictEqual(h.spawns[1].args[h.spawns[1].args.indexOf('--resume') + 1], 'conv-1', `ENTER: ${type} resumed`);
+      const hits = (out.warnings || []).filter((w) => w.includes('keeps the system prompt it recorded'));
+      assert.strictEqual(hits.length, warned, type);
+    } finally { h.stop(name); }
+  }
 });
 
 test('system file: the argv of a resumed seat holds no snapshot flag', async () => {

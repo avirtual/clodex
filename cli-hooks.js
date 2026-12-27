@@ -159,8 +159,7 @@ const fs = require('fs'), path = require('path');
 const d = process.argv[2];
 // Context reset: everything delivered through UserPromptSubmit is gone (cleared
 // outright, or summarized away by the compact). The system prompt survives, and
-// it holds session.md — so that, and only that, is what this agent has been
-// told. Reset the baseline to it and let the normal stage/drain regenerate.
+// it holds session.md. Reset the baseline to it and let the normal stage/drain regenerate.
 let session = null;
 try { session = fs.readFileSync(path.join(d, 'session.md'), 'utf8'); } catch (e) { process.exit(0); }
 let notified = null;

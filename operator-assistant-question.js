@@ -19,7 +19,7 @@ const PROMPT_ANCHOR = '\nWhen you have read a lead\'s handoff note (`mcp__clodex
 
 const ASK_ROW = Object.freeze({
   name: ASK_LEAD,
-  description: 'Ask the lead of your job\'s team one narrow question that you decide on yourself, after a note read left open one fact the operator asked about. You pick the type and what it is about; Clodex writes the question. Give ticket or subject, not both. At most one question or message per turn. Never retry a result.',
+  description: 'Ask the lead of your job\'s team one narrow question that you decide on yourself, after a note read left open something the operator asked about. You pick the type and what it is about; Clodex writes the question. Give ticket or subject, not both. At most one question or message per turn. Never retry a result.',
   inputSchema: Object.freeze({
     type: 'object',
     properties: Object.freeze({
