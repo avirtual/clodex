@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { bindSeat, recheckSeat, mayBind, asksToSendTo, WHY } = require('../operator-assistant-address.js');
+const { bindSeat, recheckSeat, mayBind, asksToSendTo, WHY, OPENER, LOOSE } = require('../operator-assistant-address.js');
 
 const HOME = 'node-home';
 const BOX = 'peer-box';
@@ -688,7 +688,43 @@ test('a leading yes is an opener and changes nothing else about what the sentenc
 test('a leading yes binds a seat exactly as the same sentence without it, and binds nothing on its own', () => {
   assert.strictEqual(got('tell mapper to stop the run'), 'mapper node-home', 'ENTER: the bare sentence binds');
   assert.deepStrictEqual(bindSeat('Yes, tell mapper to stop the run', roster()), bindSeat('tell mapper to stop the run', roster()));
-  assert.strictEqual(bindSeat('Yes, ask them.', roster()).ok, false);
+  assert.strictEqual(got('Yes, ask them.'), 'no: pronoun');
+});
+
+test('a second instruction behind a yes is a clash, never dropped', () => {
+  assert.strictEqual(got('tell mapper to stop. tell welder to stop'), 'no: several', 'ENTER: the bare pair refuses');
+  assert.strictEqual(got('Yes tell mapper to stop. Yes tell welder to stop'), 'no: several');
+});
+
+test('the strict reading refuses a second instruction behind a yes', () => {
+  const rows = [
+    ['yes tell the lead of a to hold', true],
+    ['yes tell the lead of a to hold. yes tell the lead of b to hold', false],
+    ['Yes, tell the lead of a to hold the release.', true],
+  ];
+  assert.deepStrictEqual(rows.map(([s]) => [s, asksToSendTo(s, A_LEAD, one)]), rows);
+});
+
+test('every word that may open an instruction is also seen when looking for a second one', () => {
+  const openers = [
+    ['((?:can|could|would|will) you)', ['can you', 'could you', 'would you', 'will you']],
+    ['please', ['please']],
+    ['pls', ['pls']],
+    ['ok(?:ay)?', ['ok', 'okay']],
+    ['and', ['and']],
+    ['then', ['then']],
+    ['also', ['also']],
+    ['now', ['now']],
+    ['yes', ['yes']],
+    ['yeah', ['yeah']],
+    ['yep', ['yep']],
+  ];
+  assert.strictEqual(OPENER.source, `^\\s*(?:${openers.map(([alternative]) => alternative).join('|')})(?![A-Za-z0-9._-])[\\s,]*`);
+  const list = openers.flatMap(([, spelled]) => spelled);
+  const opens = (re) => list.map((w) => [w, re.exec(`${w} tell`)?.[0] ?? null]);
+  const whole = list.map((w) => [w, `${w} `]);
+  assert.deepStrictEqual(opens(OPENER), whole, 'ENTER: each word opens an instruction');
+  assert.deepStrictEqual(opens(LOOSE), whole);
 });
 
 test('the strict reading is false without words, without a destination, and for a team no source list can confirm', () => {
