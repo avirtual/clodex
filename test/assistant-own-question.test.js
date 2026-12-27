@@ -455,6 +455,7 @@ test('with no question, two subjects, another conversation between or a failed t
     'a failed turn before': async (w) => { await w.turn({ answered: false }).call('ask_lead', LOGIN); later(w, 1); },
     'a refused subject before': async (w) => { await w.call('ask_lead', { type: 'state', subject: 'the restart' }); later(w, 1); },
     'another team since': async (w) => { await w.call('ask_lead', LOGIN); later(w, 1, { mandate: { ...w.job.mandate, team: 'b', teams: ['a', 'b'] } }); },
+    'another team without a lead since': async (w) => { await w.call('ask_lead', LOGIN); later(w, 1, { mandate: { ...w.job.mandate, team: 'c', teams: ['a', 'c'] } }); },
   };
   for (const [label, before] of Object.entries(cases)) {
     for (const rebuild of [false, true]) {
@@ -569,7 +570,7 @@ test('two types on one ticket are two questions, and a second conversation gets 
 test('an answer that comes in after the question was put again is not taken for the new one', async () => {
   const waits = [];
   const w = rig({ answerOf: () => new Promise((resolve) => { waits.push(resolve); }) });
-  const until = async (n) => { while (waits.length < n) await new Promise((resolve) => { setImmediate(resolve); }); };
+  const until = async (n) => { for (let i = 0; i < 200 && waits.length < n; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); assert.strictEqual(waits.length, n, 'ENTER: the question was put'); };
   const first = w.call('ask_lead', LOGIN);
   await until(1);
   const second = later(w, 31).call('ask_lead', LOGIN);
@@ -773,13 +774,17 @@ test('through the service, a follow-up is anchored by the conversation\'s own lo
     await say('@a And now?', step({ same: true, type: 'state' }));
     await say('@a what is the login page?', step({ type: 'state', subject: 'login page' }, 'broken'));
     await say('@a And now?', step({ same: true, type: 'next' }));
-    assert.deepStrictEqual(got, [['would', 'ok'], ['would', 'ok'], ['would', 'ok'], ['invalid', true], ['would', 'ok'], ['invalid', true]]);
+    await say('@a what is the login page?', async (call) => { await step({ type: 'blocked', subject: 'the login page' })(call); return 'Not mine.\n\nclaims: 1 not mine; needs a'; }, async () => null);
+    const [last] = w.svc.log({ limit: 200 }).entries.filter((e) => e.kind === 'answer').slice(-1);
+    assert.strictEqual(last.thread, 'front', 'ENTER: the general assistant answered in its place');
+    await say('@a And now?', step({ same: true, type: 'next' }));
+    assert.deepStrictEqual(got, [['would', 'ok'], ['would', 'ok'], ['would', 'ok'], ['invalid', true], ['would', 'ok'], ['invalid', true], ['would', 'ok'], ['invalid', true]]);
     const said = w.svc.log({ limit: 200 }).entries;
     const ops = said.filter((e) => e.kind === 'operator').map((e) => e.id);
     assert.ok(said.some((e) => e.replyTo === ops[5] && e.kind === 'error'), 'ENTER: the turn before the last failed');
     const rows = w.log().filter((e) => e.verb === 'ask_lead');
     const from = { turn: ops[0], span: { offset: 12, length: 10 } };
-    assert.deepStrictEqual(rows.map((e) => [e.type, e.thread, e.turn, e.from]), [['about', 'a', ops[0], undefined], ['next', 'a', ops[1], from], ['blocked', 'a', ops[2], from], ['state', 'a', ops[5], undefined]]);
+    assert.deepStrictEqual(rows.map((e) => [e.type, e.thread, e.turn, e.from]), [['about', 'a', ops[0], undefined], ['next', 'a', ops[1], from], ['blocked', 'a', ops[2], from], ['state', 'a', ops[5], undefined], ['blocked', 'a', ops[7], undefined]]);
   } finally {
     w.svc.dispose();
   }
