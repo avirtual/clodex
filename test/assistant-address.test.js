@@ -691,6 +691,12 @@ test('a leading yes binds a seat exactly as the same sentence without it, and bi
   assert.strictEqual(got('Yes, ask them.'), 'no: pronoun');
 });
 
+test('a comma behind a yes or an ok does not cut the condition off the instruction after it', () => {
+  assert.strictEqual(got('Yes, tell mapper to stop.'), 'mapper node-home', 'ENTER: the unconditioned sentence binds');
+  assert.strictEqual(got('Yes, if the build is red. Tell mapper to stop'), 'no: no instruction');
+  assert.strictEqual(got('ok, if the build is red. Tell mapper to stop'), 'no: no instruction');
+});
+
 test('a second instruction behind a yes is a clash, never dropped', () => {
   assert.strictEqual(got('tell mapper to stop. tell welder to stop'), 'no: several', 'ENTER: the bare pair refuses');
   assert.strictEqual(got('Yes tell mapper to stop. Yes tell welder to stop'), 'no: several');

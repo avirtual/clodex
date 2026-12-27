@@ -411,7 +411,7 @@ function waitingOn(t, peer) {
     const ev = Array.from(String(hold.evidence == null ? '' : hold.evidence)).slice(0, EVIDENCE_CHARS).join('');
     if (ev) lines.push(`  ${EVIDENCE_RULE}`, '<<<', fence(ev), '>>>');
   } else if (t.boxHoldReason) lines.push(`  a box hold: waiting for a test run, not for a person (${t.boxHoldReason}), time not recorded`);
-  if (typeof t.mergeWaiting === 'string' && t.mergeWaiting) lines.push(`  ${t.mergeWaiting !== 'testing-candidate' ? 'waiting its turn to merge' : isObj(t.mergeRetry) ? mergeRetryText(t.mergeRetry) : 'its merge is being tested before the trunk moves'} (${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) && isObj(t.mergeWaitingHome) ? `, suite at home, limit ${Number(t.mergeWaitingHome.limitMin)} min` : ''})`);
+  if (typeof t.mergeWaiting === 'string' && t.mergeWaiting) lines.push(`  ${['merging', 'testing-candidate'].includes(t.mergeWaiting) && isObj(t.mergeRetry) ? mergeRetryText(t.mergeRetry) : t.mergeWaiting === 'testing-candidate' ? 'its merge is being tested before the trunk moves' : 'waiting its turn to merge'} (${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) && isObj(t.mergeWaitingHome) ? `, suite at home, limit ${Number(t.mergeWaitingHome.limitMin)} min` : ''})`);
   if (t.parked === true) {
     const by = PARKED_BY[t.parkedBy];
     const ev = lastEvent(t, `${t.parkedBy}-park`);
