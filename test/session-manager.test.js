@@ -26498,12 +26498,16 @@ test('a reboot notice re-offered to a seat that stays offline keeps one copy on 
 const NOTICE_MARK = 'Clodex restarted and is running again';
 const countNotice = (str) => str.split(NOTICE_MARK).length - 1;
 
-async function bootNoticeSeat(t, { dropFirstText = false, submitTakenAfterMs = 15_000, passAtClearLine = false } = {}) {
+async function bootNoticeSeat(t, {
+  dropFirstText = false, submitTakenAfterMs = 15_000, passAtClearLine = false, passAfterEnterMs = null,
+  agentType = 'claude', beforeBoot = null,
+} = {}) {
   const state = { pendingRebootNotice: { name: 'lead', at: Date.now() - 60_000, reason: 'load master' } };
-  let down = passAtClearLine;
+  const parkFirst = passAtClearLine || passAfterEnterMs !== null;
+  let down = parkFirst;
   const p = mkOnDataProbe({
     getPersistence: () => ({
-      list: () => [], get: () => (down ? { name: 'lead', type: 'claude' } : null), upsert() {}, setSessionId() {}, remove() {},
+      list: () => [], get: () => (down ? { name: 'lead', type: agentType } : null), upsert() {}, setSessionId() {}, remove() {},
     }),
     getUiSettings: () => ({
       get: () => ({ ...state }),
@@ -26517,21 +26521,28 @@ async function bootNoticeSeat(t, { dropFirstText = false, submitTakenAfterMs = 1
   down = false;
   await bashCreate(p.m, 'lead', null);
   const s = p.getSession('lead');
-  s.agentType = 'claude';
+  s.agentType = agentType;
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
   const t0 = Date.now();
-  const box = { draft: '', submitted: [], writes: [], parkedOffline, parkedAtPass: null };
+  const box = { draft: '', submitted: [], writes: [], parkedOffline, parkedAtPass: null, passAt: null, stampAtPass: null };
+  const pass = () => {
+    box.parkedAtPass = countPendingReal(p.PENDING_DIR, 'lead');
+    box.passAt = Date.now() - t0;
+    box.stampAtPass = s._rebootNoticeWrittenAt;
+    p.m.maybeDeliverRebootNotice();
+  };
+  let passArmed = false;
   let dropped = false;
   s.pty = {
     write: (b) => {
       box.writes.push({ at: Date.now() - t0, b });
       if (b === '\x15') {
         if (!passAtClearLine || box.parkedAtPass !== null) return;
-        box.parkedAtPass = countPendingReal(p.PENDING_DIR, 'lead');
-        p.m.maybeDeliverRebootNotice();
+        pass();
         return;
       }
       if (b === '\r') {
+        if (passAfterEnterMs !== null && !passArmed) { passArmed = true; setTimeout(pass, passAfterEnterMs); }
         if (Date.now() - t0 < submitTakenAfterMs || !box.draft) return;
         box.submitted.push(box.draft);
         box.draft = '';
@@ -26550,7 +26561,8 @@ async function bootNoticeSeat(t, { dropFirstText = false, submitTakenAfterMs = 1
       await new Promise((r) => setImmediate(r));
     }
   };
-  if (!passAtClearLine) p.m.maybeDeliverRebootNotice();
+  if (!parkFirst) p.m.maybeDeliverRebootNotice();
+  if (beforeBoot) beforeBoot(p, s);
   p.fireData('\x1b[?2004h');
   return { p, s, state, box, advance };
 }
@@ -26569,6 +26581,69 @@ test('a reboot notice drained from its offline park before the restore pass is t
   assert.deepStrictEqual(box.submitted.map(countNotice), [1], 'one prompt submitted, with one copy');
   assert.strictEqual(state.pendingRebootNotice, null, 'and the ladder cleared it on the turn');
   assert.ok(!s._rebootNoticeRetryTimer, 'with no rung left');
+});
+
+test('a reboot notice fully written before the restore pass whose Enter was lost is typed once, and the next rung is a bare Enter', async (t) => {
+  const { s, box, state, advance } = await bootNoticeSeat(t, { passAfterEnterMs: 5_000 });
+  assert.strictEqual(box.parkedOffline, 1, 'ENTER: parked while the seat was down');
+  await advance(29_000);
+  assert.strictEqual(box.parkedAtPass, 0, 'ENTER: the boot drain had taken the parked copy when the pass ran');
+  const typed = box.writes.filter((w) => countNotice(w.b) === 1);
+  assert.strictEqual(typed.length, 1, 'ENTER: the drain typed the notice');
+  assert.ok(box.passAt - typed[0].at >= 5_000, 'ENTER: and the pass ran 5s after that write completed');
+  assert.strictEqual(state.pendingRebootNotice.attempts, 1, 'ENTER: the pass armed the first rung');
+  assert.strictEqual(countNotice(box.draft), 1, 'ENTER: the notice sits unsubmitted in the composer');
+  assert.strictEqual(s._turnStartedAt, undefined, 'ENTER: the seat has taken no turn');
+  await advance(171_000);
+  assert.deepStrictEqual(box.writes.filter((w) => w.at >= 29_000).map((w) => [w.at - box.passAt, w.b]), [[30_000, '\r']],
+    'the 30-second rung wrote one bare Enter and the ladder wrote nothing else');
+  assert.strictEqual(countNotice(box.writes.map((w) => w.b).join('')), 1, 'the notice was typed once');
+  assert.deepStrictEqual(box.submitted.map(countNotice), [1], 'one prompt submitted, with one copy');
+  assert.strictEqual(state.pendingRebootNotice, null, 'and the ladder cleared it on the turn');
+});
+
+test('a reboot notice submitted and taken up by a turn before the restore pass gets nothing more written', async (t) => {
+  const { s, box, state, advance } = await bootNoticeSeat(t, { passAfterEnterMs: 5_000, submitTakenAfterMs: 0 });
+  assert.strictEqual(box.parkedOffline, 1, 'ENTER: parked while the seat was down');
+  await advance(200_000);
+  assert.ok(box.passAt >= 5_000, 'ENTER: the pass ran');
+  assert.deepStrictEqual(box.submitted.map(countNotice), [1], 'ENTER: the notice was submitted');
+  assert.ok(Number.isFinite(s._turnStartedAt), 'ENTER: and the seat took a turn');
+  assert.deepStrictEqual(box.writes.map((w) => (countNotice(w.b) ? 'notice' : w.b)), ['\x15', 'notice', '\r'],
+    'one unit in all, and no bare Enter into the working seat');
+  assert.strictEqual(state.pendingRebootNotice, null, 'the notice is cleared');
+  assert.ok(!s._rebootNoticeRetryTimer, 'with no rung armed');
+});
+
+test('an unrelated message written while an offline reboot notice is on record is not taken for the notice', async (t) => {
+  const { s, box, advance } = await bootNoticeSeat(t, {
+    passAfterEnterMs: 5_000,
+    beforeBoot: (p, seat) => {
+      assert.strictEqual(drainPending(p.PENDING_DIR, 'lead', 'lost').length, 1, 'ENTER: the parked copy was claimed and lost');
+      p.m._injectQueueFor(seat).enqueue('an unrelated message');
+    },
+  });
+  await advance(29_000);
+  assert.strictEqual(box.draft, 'an unrelated message', 'ENTER: only the unrelated message sits in the composer');
+  assert.ok(box.passAt >= 5_000, 'ENTER: the pass ran');
+  assert.strictEqual(box.parkedAtPass, 0, 'ENTER: with no parked copy left to claim');
+  assert.ok(s._injectStuck && s._injectStuck.entered, 'ENTER: the unit is marked stuck, so the stamp decides the rung');
+  assert.strictEqual(box.stampAtPass, undefined, 'the unrelated write left no notice stamp');
+  await advance(11_000);
+  assert.strictEqual(box.writes.filter((w) => countNotice(w.b) === 1).length, 1, 'the 30-second rung offered the notice in full');
+});
+
+test('a non-claude seat gets one reboot notice and an empty parked folder from the restore pass', async (t) => {
+  const { p, box, state, advance } = await bootNoticeSeat(t, {
+    passAfterEnterMs: 5_000, submitTakenAfterMs: 0, agentType: 'codex',
+    beforeBoot: (probe, seat) => { probe.m._injectQueueFor(seat).enqueue('an unrelated message'); },
+  });
+  assert.strictEqual(box.parkedOffline, 1, 'ENTER: parked while the seat was down');
+  await advance(200_000);
+  assert.strictEqual(box.parkedAtPass, 1, 'ENTER: a codex seat has no boot drain, so the pass found the parked copy');
+  assert.deepStrictEqual(box.submitted.map(countNotice), [0, 1], 'the notice was delivered once');
+  assert.strictEqual(countPendingReal(p.PENDING_DIR, 'lead'), 0, 'and no parked copy is left');
+  assert.strictEqual(state.pendingRebootNotice, null, 'the notice is cleared');
 });
 
 test('a reboot notice whose boot-time submit was dropped is submitted once, not as two copies in one prompt', async (t) => {

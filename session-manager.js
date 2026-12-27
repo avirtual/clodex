@@ -9185,7 +9185,7 @@ function createSessionManager(deps) {
           if (!claimed && early && early.name === notice.name && early.key === noticeKey) {
             if (target.agentType === 'claude' && !this._turnSinceRebootPark(target, early.at)) {
               target._rebootNoticeBody = body;
-              this._armRebootNoticeRetry(target, notice);
+              this._armRebootNoticeRetry(target, notice, early.at);
               log.info('intent', `reboot notice for ${notice.name} already drained from its offline park — no second copy, retry armed until a turn confirms it`);
               return;
             }
@@ -9220,7 +9220,7 @@ function createSessionManager(deps) {
       }
       try {
         parkNotice(this._buildDeliveryText({ name: notice.name, agentType: entry.type, io: entry.io }, 'reboot', body, 'dm'));
-        this._rebootNoticeOffline = { name: notice.name, key: noticeKey, at: Date.now() };
+        this._rebootNoticeOffline = { name: notice.name, key: noticeKey, at: Date.now(), body };
         log.info('intent', `reboot notice for ${notice.name} parked (offline) — drains on resume; retained until a turn confirms it`);
       } catch (e) {
         retainOrExpire(`park failed: ${e.message}`);
@@ -9263,14 +9263,13 @@ function createSessionManager(deps) {
 
     // Liveness is a turn since the park, not _armParkedDrainFallback's existsSync: the drain fired, the file is
     // gone and the write vanished, which existsSync reads as success.
-    _armRebootNoticeRetry(target, notice) {
+    _armRebootNoticeRetry(target, notice, parkedAt = Date.now()) {
       const attempt = (Number.isFinite(notice.attempts) && notice.attempts > 0 ? notice.attempts : 0) + 1;
       const store = getUiSettings && getUiSettings();
       if (store) {
         try { store.set({ pendingRebootNotice: { ...notice, attempts: attempt } }); }
         catch (e) { log.error('intent', `reboot notice attempt-stamp failed: ${e.message}`); }
       }
-      const parkedAt = Date.now();
       const delay = REBOOT_NOTICE_RETRY_DELAYS[attempt - 1];
       if (delay == null || attempt >= REBOOT_NOTICE_MAX_ATTEMPTS) return;
       clearTimeout(target._rebootNoticeRetryTimer);
@@ -12076,7 +12075,9 @@ function createSessionManager(deps) {
           bracketedPaste: () => !!session._pasteModeOn,
           onWritten: (text, { bytes, bracketed, pasteOn, settleMs }) => {
             if (session._assistantTaken && text.includes(session._assistantTaken.envelope)) session._assistantTaken.submitted = true;
-            if (session._rebootNoticeBody && text.includes(session._rebootNoticeBody)) session._rebootNoticeWrittenAt = Date.now();
+            const early = this._rebootNoticeOffline;
+            const noticeBodies = [session._rebootNoticeBody, early && early.name === session.name ? early.body : null];
+            if (noticeBodies.some((b) => b && text.includes(b))) session._rebootNoticeWrittenAt = Date.now();
             this._shadowLog({
               type: 'inject-written', agent: session.name, chars: text.length, bytes, bracketed, pasteOn, settleMs,
               head: text.slice(0, 24), tail: text.slice(-24),
