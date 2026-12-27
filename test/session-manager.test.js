@@ -11812,8 +11812,9 @@ test('early wake: an empty turn in answer does not rearm it, and the normal sequ
   const answeredAt = on.f.one('t1').earlyWake.answeredAt;
   assert.deepStrictEqual(on.f.one('t1').earlyWake, { at: on.at(7), round: 0, born: EARLY_BORN, answeredAt });
   assert.strictEqual(answeredAt, on.f.one('t1').lastActivityAt);
+  on.put({ earlyWake: { at: on.at(7), round: 0, born: EARLY_BORN, answeredAt: 5 } });
   on.m._touchTicketActivity('team-hand');
-  assert.strictEqual(on.f.one('t1').earlyWake.answeredAt, answeredAt, 'only the first activity is recorded');
+  assert.strictEqual(on.f.one('t1').earlyWake.answeredAt, 5, 'only the first activity is recorded');
   const base = Math.max(on.f.one('t1').lastActivityAt, on.hand.activityTs);
   on.put({ lastActivityAt: base });
   const off = mkEarly(t);
