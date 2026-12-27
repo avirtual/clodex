@@ -4192,7 +4192,7 @@ function createSessionManager(deps) {
             log.warn('session', `stream ${s.name}: turn failed: ${why}`);
             const first = !s.turnFailed;
             s.turnFailed = { text: why, at: Date.now() };
-            if (first) { try { notifyOS({ title: `${s.name} turn failed`, body: why, silent: false }); } catch {} }
+            if (first) { try { notifyOS({ title: `${s.name} turn failed`, body: why, silent: false, page: 'turn-failed' }); } catch {} }
           } else if (!rec.isError && rec.numTurns > 0 && !s._compactInTurn) {
             s.turnFailed = null;
           }

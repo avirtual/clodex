@@ -582,8 +582,12 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   return {
     listened,
     notify(opts) {
-      if (!opts || !opts.finished) return;
-      pushToPages('session-finished', [opts.finished, ++noticeSeq]);
+      if (!opts) return;
+      if (opts.finished) pushToPages('session-finished', [opts.finished, ++noticeSeq]);
+      else if (opts.page === 'turn-failed' || opts.page === 'restart-gave-up') {
+        const cut = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+        pushToPages('node-notice', [{ kind: opts.page, title: cut(opts.title, 120), body: cut(opts.body, 300) }, ++noticeSeq]);
+      }
     },
     close() {
       clearInterval(updateTimer);

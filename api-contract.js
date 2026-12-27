@@ -180,6 +180,7 @@ const API_CONTRACT = [
   { name: 'onIpcMessage', kind: 'on', channel: 'ipc-message' },
   { name: 'onSessionActivity', kind: 'on', channel: 'session-activity' },
   { name: 'onSessionFinished', kind: 'on', channel: 'session-finished' },
+  { name: 'onNodeNotice', kind: 'on', channel: 'node-notice' },
   // The seat's queued drawer attachments went out with a submit. The status
   // line claims a delivery BEFORE it happens (the queue is drained by the CLI's
   // own hook, which the app cannot observe directly), so this is what makes

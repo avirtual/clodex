@@ -12975,6 +12975,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "onIpcMessage", kind: "on", channel: "ipc-message" },
         { name: "onSessionActivity", kind: "on", channel: "session-activity" },
         { name: "onSessionFinished", kind: "on", channel: "session-finished" },
+        { name: "onNodeNotice", kind: "on", channel: "node-notice" },
         // The seat's queued drawer attachments went out with a submit. The status
         // line claims a delivery BEFORE it happens (the queue is drained by the CLI's
         // own hook, which the app cannot observe directly), so this is what makes
@@ -14400,6 +14401,11 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       function finishedNotice(name, id) {
         return { title: `${name} finished`, body: "Agent completed a turn.", tag: `clx-finished-${name}-${id}` };
       }
+      function nodeNotice(n, id) {
+        if (!n || n.kind !== "turn-failed" && n.kind !== "restart-gave-up") return null;
+        if (typeof n.title !== "string" || typeof n.body !== "string") return null;
+        return { title: n.title, body: n.body, tag: `clx-${n.kind}-${id}` };
+      }
       function updateNotice(notice, id) {
         return { title: notice.title, body: notice.body, tag: `clx-update-${id}` };
       }
@@ -14433,7 +14439,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         };
         return { ensurePermission, raise };
       }
-      module.exports = { attentionNotice, shoutNotice, recordNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };
+      module.exports = { attentionNotice, shoutNotice, recordNotice, finishedNotice, nodeNotice, updateNotice, badgeTitle, createWebNotifier };
     }
   });
 
@@ -58692,7 +58698,7 @@ ${detail}` });
       var { expandTeamRoot, usesTeamRoot } = require_team_root_expand();
       var { altChordAction } = require_web_shortcuts();
       var { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require_sidebar_filter_fold();
-      var { attentionNotice, recordNotice, finishedNotice, badgeTitle, createWebNotifier } = require_web_notify();
+      var { attentionNotice, recordNotice, finishedNotice, nodeNotice, badgeTitle, createWebNotifier } = require_web_notify();
       var { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require_sandbox_view();
       var { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require_tool_gate();
       var { bumpDefaultName, teamNamePrefill } = require_name_suggest();
@@ -64465,6 +64471,10 @@ Click for live activity`;
       }
       window.api.onSessionFinished((name, id) => {
         webNotifier.raise(finishedNotice(name, id), openRequestsFromNotice);
+      });
+      window.api.onNodeNotice((n, id) => {
+        const notice = nodeNotice(n, id);
+        if (notice) webNotifier.raise(notice, () => window.focus());
       });
       if (window.__CLODEX_WEB__) window.api.onIpcMessage((msg) => {
         const rowNames = Array.from(sessionList.querySelectorAll("[data-name]"), (el) => el.dataset.name);

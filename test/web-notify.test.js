@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { attentionNotice, shoutNotice, recordNotice, badgeTitle, createWebNotifier } = require('../renderer/lib/web-notify');
+const { attentionNotice, shoutNotice, recordNotice, nodeNotice, badgeTitle, createWebNotifier } = require('../renderer/lib/web-notify');
 
 test('attentionNotice distinguishes a permission block from a plain one, keyed by session', () => {
   const perm = attentionNotice('agent-x', { kind: 'permission', message: 'Allow write?' });
@@ -88,4 +88,16 @@ test('the whole wrapper is a safe no-op when Notification is unavailable', () =>
   const n = createWebNotifier({ Notification: null });
   assert.doesNotThrow(() => n.ensurePermission());
   assert.equal(n.raise(shoutNotice('a', 'x')), null);
+});
+
+test('nodeNotice: the two node kinds become a notice, anything else is null', () => {
+  const rows = [
+    [{ kind: 'turn-failed', title: 'a turn failed', body: 'why' }, 7, { title: 'a turn failed', body: 'why', tag: 'clx-turn-failed-7' }],
+    [{ kind: 'restart-gave-up', title: 'Restart dropped', body: '' }, 8, { title: 'Restart dropped', body: '', tag: 'clx-restart-gave-up-8' }],
+    [{ kind: 'other', title: 't', body: 'b' }, 9, null],
+    [{ kind: 'turn-failed', title: 1, body: 'b' }, 10, null],
+    [{ kind: 'turn-failed', title: 't' }, 11, null],
+    [null, 12, null],
+  ];
+  for (const [n, id, want] of rows) assert.deepStrictEqual(nodeNotice(n, id), want);
 });

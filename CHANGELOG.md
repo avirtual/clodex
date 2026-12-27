@@ -17,6 +17,7 @@ blocks a release.
 - **Teams**: a ticket seat that goes idle with its ticket still open now gets one message from the ticket watchdog after 5 idle minutes and two further checks, a minute apart, that nothing is moving; before, the first came at about minute 32. It goes out once per ticket round and seat, only when that seat has no command, test run or monitor running, nothing waiting to be delivered and no text being typed, and it tells the seat to keep waiting if it is waiting for something. The lead is not told. `earlyWakeMs` in the team's team.json sets the idle time (0 turns it off). The wake and the alarm to the lead after 30 minutes are unchanged.
 - **Web page**: the theme is now the node's. A theme chosen on a node's web page (View ▸ Theme or Preferences) is stored on the node, its other open pages follow at once, and a browser that opens the node later starts in that theme. Before, each browser kept its own and the node never learned it. A browser that already had a theme chosen hands it to the node the first time it loads after the upgrade.
 - **Web page**: the Window menu shows for each workspace how many sessions it holds and how many of them are running, as the desktop does, and marks a workspace that another browser tab has open as "open elsewhere".
+- **Web page**: a turn that failed is now told on a node's web page as the desktop tells it, with the seat's name and the reason, and so is a Restart When Idle wait that was given up. Before, both were only written to the node's log.
 
 ## 5.305.0 — 2026-12-27
 

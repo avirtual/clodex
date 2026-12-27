@@ -139,7 +139,7 @@ const PINNED_NAMES = [
   // a trigger arriving from outside the app had no seat to aim at.
   'noteFocusedSession',
   'onVoiceTap',
-  'newWorkspace', 'deleteWorkspace', 'onSessionFinished',
+  'newWorkspace', 'deleteWorkspace', 'onSessionFinished', 'onNodeNotice',
   // Managed Docker sandbox (sandbox-plan.md [internal design doc, not in this repo] M2) — appended deliberately as
   // the surface grew past the ffe1161 snapshot; the count below moved with it.
   'sandboxDetect', 'sandboxStatus', 'sandboxFigures', 'sandboxBootstrapLog', 'sandboxOpenWeb', 'sandboxGetConfig', 'sandboxSetConfig', 'sandboxPorts',

@@ -23432,20 +23432,21 @@ const REFUSED_TEXT = 'Your credit balance is too low to access the Anthropic API
 
 function mkTurnFailSeat(t, name) {
   const notes = [];
-  const h = mkStreamSeatManager({ extraDeps: { notifyOS: (o) => notes.push(`${o.title} — ${o.body}`) } });
+  const pages = [];
+  const h = mkStreamSeatManager({ extraDeps: { notifyOS: (o) => { notes.push(`${o.title} — ${o.body}`); pages.push(o.page); } } });
   t.after(() => h.stopAll());
   return h.create(name).then(() => {
     h.line(name, { type: 'system', subtype: 'init', session_id: 'sid-f', model: 'm', slash_commands: [] });
     const s = h.m.sessions.get(name);
     const failWarns = () => h.logs.filter(([lvl, , msg]) => lvl === 'warn' && /turn failed/.test(msg)).map(([, , msg]) => msg);
     const turn = (rec) => { s.streamBusy = true; h.line(name, rec); };
-    return { h, s, notes, failWarns, turn };
+    return { h, s, notes, pages, failWarns, turn };
   });
 }
 
 test('stream turn failed: a refused result warns each time, marks the seat, sends one notice per streak and no finished', async (t) => {
   const { mock } = require('node:test');
-  const { h, s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf1');
+  const { h, s, notes, pages, failWarns, turn } = await mkTurnFailSeat(t, 'sf1');
   mock.timers.enable({ apis: ['Date'], now: 9000 });
   t.after(() => mock.timers.reset());
   s.streamBusy = true;
@@ -23456,6 +23457,7 @@ test('stream turn failed: a refused result warns each time, marks the seat, send
   assert.deepStrictEqual(s.turnFailed, { text: REFUSED_TEXT, at: 9000 });
   assert.deepStrictEqual(notes, [`sf1 turn failed — ${REFUSED_TEXT}`]);
   assert.ok(JSON.stringify(h.handles[0].sent.at(-1)).includes('queued while busy'), 'the turn end still drained the outbox');
+  assert.deepStrictEqual(pages, ['turn-failed']);
   mock.timers.setTime(9500);
   turn(REFUSED_RESULT);
   assert.strictEqual(failWarns().length, 2);
