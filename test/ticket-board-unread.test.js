@@ -1026,7 +1026,8 @@ for (const [step, skip] of [['the reopen check', 0], ['the merge-error check', 1
     git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1: the work', 'tl-1']);
     const w = world({ repo, t1: { loopStep: undefined } });
     const before = w.bytes();
-    w.flaky.outage(readsRowUnder('_closeOutMergedTicket'), skip);
+    let reads = 0;
+    w.flaky.outage((frames) => readsRowUnder('_closeOutMergedTicket')(frames) && reads++ === skip);
 
     await assert.rejects(leadAccept(w.f), (e) => e.message.startsWith(UNREAD));
 
