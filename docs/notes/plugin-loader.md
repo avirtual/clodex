@@ -44,13 +44,14 @@ fields the form does not own could not be read from it and would be lost.
 A new `templates` text that is not a JSON object is refused as well: it would
 replace a good file and then lock it, by the rule above.
 
-A page gets a plugin template's text through `file:peek` or `file:diff`, never with
-the credentials of its proxy address: ipc-handlers.js removes them for every path
-`isTemplateFile` knows (`shownTemplatePeek`), as `templates:list` does. A save sends
-that shown address back, so the merge over the prior file restores the credentials,
-from the present file first and from the row read at load second
-(`overPriorPluginTemplate`). The file tab's `file:write` restores them from the
-present file (`keptTemplateFile`).
+For a path `isTemplateFile` knows, ipc-handlers.js removes the credentials of the
+proxy address from what `file:peek` and `file:diff` answer (`shownTemplatePeek`), as
+`templates:list` does. A save sends that shown address back, so the merge over the
+prior file restores the credentials, from the present file first and from the row
+read at load second (`overPriorPluginTemplate`). The file tab's `file:write` restores
+them from the present file (`keptTemplateFile`). Neither looks further, as a library
+or team save does: the operator's own credentials from the settings, a session or
+another template would land in a folder that is often a shared git checkout.
 
 The desktop and a node's web page use the same call with the same limits; a page
 needs the right to write to terminals (`viaOperator` in ipc-handlers.js).

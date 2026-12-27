@@ -301,7 +301,7 @@ const FIRST = 'http://u1:p1@127.0.0.1:9/';
 const SECOND = 'http://u2:p2@127.0.0.1:9/';
 const SHOWN = 'http://127.0.0.1:9/';
 
-function mkEditor(prefix, templateBody) {
+function mkEditor(prefix, templateBody, over = {}) {
   const { loader, engine, dir } = mkLoaded(prefix, { templateBody });
   const root = mkTmpRoot(`${prefix}ud-`);
   const { templates } = initStores(path.join(root, 'ud'), { registryDir: path.join(root, 'reg') });
@@ -315,6 +315,7 @@ function mkEditor(prefix, templateBody) {
     fetchFileDiff: async () => ({ ok: true, diff: diffs[0] }),
     enablePluginAdmin: true, surfaceOfSender: () => 'desktop', getPluginLoader: () => loader,
     log: { info() {}, warn() {}, error() {} },
+    ...over,
   };
   registerIpcHandlers(new Proxy(base, { get: (t, k) => (k in t ? t[k] : () => () => {}) }));
   const call = (channel, ...args) => handlers[channel]({}, ...args);
@@ -395,6 +396,16 @@ test('the raw read, the link and the diff of a plugin template hold no password'
   assert.strictEqual(JSON.parse((await e.call('file:peek', e.file)).content).proxy, SHOWN);
   e.diffs.push(`-  "proxy": "${FIRST}",\n+  "proxy": "${SECOND}",\n`);
   assert.strictEqual((await e.call('file:diff', 'seat', e.file)).diff, `-  "proxy": "${SHOWN}",\n+  "proxy": "${SHOWN}",\n`);
+  for (const [written, shown] of [
+    ['http://u1:p\\"1@127.0.0.1:9/', SHOWN], ['http://u1:p1\\u0040127.0.0.1:9/', SHOWN], ['http://u1:p1\\q@127.0.0.1:9/', ''],
+    ['http:\\/\\/127.0.0.1:9\\/', 'http:\\/\\/127.0.0.1:9\\/'],
+  ]) {
+    e.diffs[0] = `+  "proxy": "${written}",\n`;
+    assert.strictEqual((await e.call('file:diff', 'seat', e.file)).diff, `+  "proxy": "${shown}",\n`);
+  }
+  const asUrl = { href: `file://${e.file}`, protocol: 'file:', hostname: '', pathname: e.file };
+  assert.strictEqual(JSON.parse(fs.readFileSync(asUrl, 'utf8')).proxy, FIRST, 'ENTER: Node reads a file through such an object');
+  assert.strictEqual((await e.call('file:peek', asUrl)).ok, false);
   const elsewhere = path.join(e.dir, 'notes.json');
   fs.writeFileSync(elsewhere, JSON.stringify({ proxy: FIRST }));
   assert.strictEqual((await e.call('file:peek', elsewhere)).content, JSON.stringify({ proxy: FIRST }), 'no other file is touched');
@@ -416,4 +427,23 @@ test('the file tab saves a plugin template with the password it was not shown', 
   const typed = `{ "type":"claude", "proxy":"${SECOND}" }\n`;
   await e.call('file:write', 'seat', e.file, typed, 1);
   assert.strictEqual(fs.readFileSync(e.file, 'utf8'), typed);
+});
+
+test('a bare proxy address saved into a plugin template takes no password from the settings, a session or another template', async () => {
+  const other = 'http://u9:p9@127.0.0.1:9/';
+  const e = mkEditor('clodex-t3449-new-', { type: 'claude' }, {
+    uiSettings: { get: () => ({ lastCustomProxyUrl: other, proxyUrl: other }) },
+    persistence: { list: () => [{ name: 'seat', proxy: other }], get: () => null },
+  });
+  const library = e.call('templates:save', { id: 'lib', name: 'lib', type: 'claude', proxy: SHOWN });
+  assert.strictEqual(library.templates.find((t) => t.id === 'lib').proxyHasCredentials, true, 'ENTER: a library save does look there');
+  const { tpl } = await e.open();
+  assert.strictEqual(e.save(formBody(tpl, { proxy: SHOWN })).ok, true);
+  assert.strictEqual(e.onDisk().proxy, SHOWN);
+  for (const was of ['{"type":"claude"}', `{"type":"claude","proxy":"${SHOWN}"}`]) {
+    fs.writeFileSync(e.file, was);
+    const typed = `{ "type":"codex", "proxy":"${SHOWN}" }\n`;
+    await e.call('file:write', 'seat', e.file, typed, 1);
+    assert.strictEqual(fs.readFileSync(e.file, 'utf8'), typed);
+  }
 });

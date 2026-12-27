@@ -147,14 +147,14 @@ function registerIpcHandlers(deps) {
     settings: () => uiSettings.get(), templates: teamTemplateList, entries: () => persistence.list(),
   });
   const pageTemplates = (rows) => rows.map((t) => (t && hasUrlCredentials(t.proxy) ? redactProxy(t) : t));
-  const keptProxy = (template, own) => {
+  const keptProxy = (template, restore) => {
     if (!template || typeof template !== 'object') return template;
     const { proxyHasCredentials: _shown, ...body } = template;
     if (typeof body.proxy !== 'string') return body;
-    return { ...body, proxy: restoreProxy(body.proxy, own()) };
+    return { ...body, proxy: restore(body.proxy) };
   };
   const loadedProxies = (isPrior) => teamTemplateList().filter((t) => t && isPrior(t)).map((t) => t.proxy);
-  const keptTemplate = (template, isPrior) => keptProxy(template, () => loadedProxies(isPrior));
+  const keptTemplate = (template, isPrior) => keptProxy(template, (proxy) => restoreProxy(proxy, loadedProxies(isPrior)));
   const isPluginTemplate = (file) => {
     const loader = getPluginLoader && getPluginLoader();
     return !!loader && typeof loader.isTemplateFile === 'function' && loader.isTemplateFile(file);
@@ -169,7 +169,11 @@ function registerIpcHandlers(deps) {
     const t = templateOf(text);
     return t && hasUrlCredentials(t.proxy) ? JSON.stringify(redactProxy(t), null, 2) : text;
   };
-  const shownTemplateDiff = (diff) => diff.replace(/("proxy"\s*:\s*")((?:[^"\\]|\\.)*)/g, (_m, key, url) => key + redactUrl(url));
+  const shownTemplateDiff = (diff) => diff.replace(/("proxy"\s*:\s*")((?:[^"\\]|\\.)*)/g, (line, key, text) => {
+    let url;
+    try { url = JSON.parse(`"${text}"`); } catch { return key; }
+    return hasUrlCredentials(url) ? key + JSON.stringify(redactUrl(url)).slice(1, -1) : line;
+  });
   const shownTemplatePeek = (file, opts, got) => {
     if (!got || !got.ok || (got.binary && !opts.raw)) return got;
     if (!opts.raw && !got.truncated) {
@@ -194,7 +198,7 @@ function registerIpcHandlers(deps) {
     if (!given) return content;
     let was = null;
     try { was = templateOf(fs.readFileSync(file, 'utf8')); } catch {}
-    const kept = keptProxy(given, () => [was && was.proxy]);
+    const kept = keptProxy(given, (proxy) => restoreUrl(proxy, [was && was.proxy]));
     return kept.proxy === given.proxy && !('proxyHasCredentials' in given) ? content : JSON.stringify(kept, null, 2);
   };
   const isOperator = (e) => (typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'desktop')
@@ -224,7 +228,7 @@ function registerIpcHandlers(deps) {
   const overPriorTemplate = (prior, template) => templates._overPrior(prior, template);
   const overPriorPluginTemplate = (id) => (prior, body) => {
     const was = JSON.parse(prior);
-    const kept = keptProxy(JSON.parse(body), () => [was.proxy, ...loadedProxies((t) => t.id === id)]);
+    const kept = keptProxy(JSON.parse(body), (proxy) => restoreUrl(proxy, [was.proxy, ...loadedProxies((t) => t.id === id)]));
     return JSON.stringify(overPriorTemplate(was, kept), null, 2);
   };
 
@@ -1372,7 +1376,8 @@ function registerIpcHandlers(deps) {
     ? idlePause.answer(id, reply && typeof reply === 'object' ? reply : null)
     : { ok: false, error: 'idle sessions are not checked on this host' }));
   handle('session:files', (_e, name) => fetchSessionFiles(name));
-  handle('file:peek', (e, filePath, opts) => {
+  handle('file:peek', (e, given, opts) => {
+    const filePath = String(given || '');
     const wanted = {
       ...(opts && opts.raw === true ? { raw: true, offset: opts.offset, length: opts.length } : {}),
       ...(opts && opts.tail === true ? { tail: true } : {}),
