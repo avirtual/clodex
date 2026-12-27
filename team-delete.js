@@ -44,6 +44,7 @@ function createTeamDelete({ loadManifest, deleteTeam, getManager, getSandboxMana
       loaded: true,
       seats: used.seats,
       tickets: used.tickets,
+      ...(used.unread ? { unread: used.unread } : {}),
       saved: used.saved,
       root: team.root,
       sandboxed,
@@ -60,6 +61,9 @@ function createTeamDelete({ loadManifest, deleteTeam, getManager, getSandboxMana
         error: `team "${name}" is in use`,
         blockedBy: { seats: check.seats, tickets: check.tickets },
       };
+    }
+    if (check.unread) {
+      return { ok: false, error: `the ticket board of team "${name}" is not known: ${check.unread}; nothing was deleted` };
     }
     let box;
     if (check.sandboxed) {

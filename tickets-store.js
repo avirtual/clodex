@@ -34,21 +34,21 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
 
   function loadForSave(projectRoot) {
     const file = ticketsPath(projectRoot);
-    const refuse = (msg) => { throw Object.assign(new Error(msg), { boardUnread: true }); };
+    const refuse = (msg, why) => { throw Object.assign(new Error(msg), { boardUnread: true, why }); };
     let raw;
     try {
       raw = fs.readFileSync(file, 'utf-8');
     } catch (e) {
       if (e && e.code === 'ENOENT') return [];
-      refuse(`the board could not be read; nothing was changed (${(e && e.code) || 'error'} on ${file})`);
+      refuse(`the board could not be read; nothing was changed (${(e && e.code) || 'error'} on ${file})`, (e && e.code) || 'error');
     }
     let arr;
     try {
       arr = JSON.parse(raw);
     } catch {
-      refuse(`tickets board at ${file} is not valid JSON; refusing to overwrite`);
+      refuse(`tickets board at ${file} is not valid JSON; refusing to overwrite`, 'not valid JSON');
     }
-    if (!Array.isArray(arr)) refuse(`tickets board at ${file} is not an array; refusing to overwrite`);
+    if (!Array.isArray(arr)) refuse(`tickets board at ${file} is not an array; refusing to overwrite`, 'not an array');
     return normalizeBoard(arr);
   }
 
@@ -80,19 +80,20 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     return root;
   }
 
-  function read(projectRoot) {
+  function read(projectRoot, { strict = false } = {}) {
     const file = ticketsPath(projectRoot);
     const key = statKey(file);
     const hit = boardCache.get(file);
     if (hit && hit.tickets && sameKey(hit.key, key)) return hit.tickets;
     boardCache.delete(file);
+    const none = () => Object.freeze(strict ? loadForSave(projectRoot) : []);
     let arr;
     try {
       arr = JSON.parse(fs.readFileSync(file, 'utf-8'));
     } catch {
-      return Object.freeze([]);
+      return none();
     }
-    if (!Array.isArray(arr)) return Object.freeze([]);
+    if (!Array.isArray(arr)) return none();
     deepFreeze(normalizeBoard(arr));
     if (key) boardCache.set(file, { key, tickets: arr });
     return arr;

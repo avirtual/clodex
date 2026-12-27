@@ -19,6 +19,7 @@ blocks a release.
 - **Sessions**: when the saved session list is found damaged, a note in your inbox now says whether it was restored from the last backup, could not be saved back, or was lost, and names the kept file. After a restore, sessions created since the backup may be missing and removed ones may be back and running: check them before you continue.
 - **Teams**: gathering a team's files no longer replaces a team prompt or exec file that exists but cannot be read, or one that is a link to a missing place.
 - **Assistant**: when it reads a plugin's template file in a seat's folder, the credentials of the template's proxy address are no longer in what it reads.
+- **Teams**: when the ticket board file cannot be read for a moment, the loop now waits and tries again. Before, one failed read could stop a running test-box job, drop a spec that was still owed, or treat a ticket in review as gone.
 
 ## 5.310.0 — 2026-12-27
 - **Templates**: a seat template whose file is damaged is no longer saved over. The save is refused and names the file, so the template's restrictions (credential protection, disabled tools) cannot be lost by a save from a form or from a lead's `team template-save`.
