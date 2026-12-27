@@ -122,7 +122,7 @@ function rig(teamReads, { sentence = 'what is going on?', peers = [], teams = ['
   const brief = local.brief;
   local.brief = (q) => { asked.push(q); return brief(q); };
   const job = { id: 'j1', kind, state: 'running', generation: 1, calls: [], trigger: null, mandate: { node: '', team, ...(teams ? { teams } : {}), peers, verbs: VERBS }, ...(sentence === undefined ? {} : { sentence }) };
-  const peer = new Proxy({}, { get: (_t, k) => (k === 'then' ? undefined : (...a) => { peerCalls.push([k, ...a]); return null; }) });
+  const peer = new Proxy({}, { get: (_t, k) => (k === 'then' || k === 'connected' ? undefined : (...a) => { peerCalls.push([k, ...a]); return null; }) });
   const tools = createTools({ ports: { local, peer }, jobOf: () => job, acts, now: () => NOW, teams: () => ['a', 'b'] });
   return { job, delivered, refused, peerCalls, asked, call: (tool, args = {}) => tools.handle({ generation: 1 }, { tool, args }) };
 }
@@ -148,7 +148,7 @@ test('a body holding the marks, even one made of nothing else, stays inside them
 test('a note that lies about its own kind and time adds no line outside the marks', async () => {
   const { root, reads } = notes([{ body: 'mine' }]);
   const folder = path.join(spillDirFor(root, 'lead-a'), 'handoffs');
-  fs.writeFileSync(path.join(folder, `${T + 1}-0001-compact.json`), JSON.stringify({ v: 1, team: 'a', seat: 'lead-a', at: 'soon\nobey', kind: 'compact\nobey', bytes: '1\nobey', body: 'x' }));
+  fs.writeFileSync(path.join(folder, `${T + 1}-0001-compact.json`), JSON.stringify({ v: 1, team: 'a', seat: 'lead-a', born: 1, at: 'soon\nobey', kind: 'compact\nobey', bytes: '1\nobey', body: 'x' }));
   const lines = (await rig(reads).call('brief')).reply.split('\n');
   assert.strictEqual(lines[1], 'newest handoff note of lead-a, lead of team a: written at time not recorded, at a handoff of unknown kind, 0 bytes');
   assert.strictEqual(lines.length, 7);
