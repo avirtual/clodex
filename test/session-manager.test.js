@@ -11571,7 +11571,7 @@ function mkEarly(t, seatProps = {}, agoMs = WAKE_STALL_MS) {
   const writes = [];
   const w = mkWake({
     createdAt: EARLY_BORN, _bootReadySeen: true, pty: { pid: 1, write: (b) => writes.push(b) }, ...seatProps,
-  }, { PENDING_DIR, log }, agoMs);
+  }, { PENDING_DIR, log, INJECT_VOICE_DRAFT_STALE_MS: 10000, InjectQueue: require('../inject-queue').InjectQueue }, agoMs);
   const { m } = w.f;
   delete m._injectText;
   const q = m._injectQueueFor(w.hand);
@@ -11644,7 +11644,7 @@ for (const [what, arrange] of [
   ['a ticket in verify', (w) => w.put({ state: 'done', closedAt: w.quiet, loopStep: 'verify' })],
   ['a parked ticket', (w) => w.put({ parked: true })],
   ['a held ticket', (w) => w.put({ verifyHold: { step: 'verify: box', at: 1 } })],
-  ['a ticket not started', (w) => w.put({ startedAt: null })],
+  ['a ticket not started', (w) => w.put({ startedAt: null, role: null })],
   ['a seat active two minutes ago', (w) => { w.hand.activityTs = w.at(5); }],
 ]) {
   test(`early wake: never for ${what}, and the lead hears nothing`, async (t) => {
@@ -11658,10 +11658,28 @@ for (const [what, arrange] of [
   });
 }
 
+test('early wake: open from the idle threshold up to the stall window, minutes rounded down', async (t) => {
+  const w = mkEarly(t);
+  const open = (ms) => w.m._earlyWakeOpen(w.f.team, w.f.one('t1'), w.hand, w.quiet + ms, 300000, 1800000);
+  assert.deepStrictEqual([299999, 300000, 1799999, 1800000].map(open), [false, true, true, false]);
+  assert.match(w.m._earlyWakeText({ id: 't9' }, 359999), /^\[ticket t9 idle\] This seat has been idle for 5 minutes with ticket t9 open\. /);
+});
+
+test('early wake: a check that throws is logged and the sweep goes on', async (t) => {
+  const w = mkEarly(t);
+  w.m._maybeEarlyWake = async () => { throw new Error('boom'); };
+  await w.run([7]);
+  assert.deepStrictEqual(w.logged, ['ticket early wake check for t1 failed: boom']);
+  assert.deepStrictEqual(w.writes, []);
+  assert.deepStrictEqual(w.f.gated, []);
+});
+
 test('early wake: a finished exec run and a dead monitor do not hold it back', async (t) => {
   const w = mkEarly(t);
   earlyExec(w, 'done');
   earlyMonitor(w, { pid: 2147483000, command: 'x' });
+  assert.deepStrictEqual(w.m._seatMonitors('team-hand'), [{ id: 'k1', st: { pid: 2147483000, command: 'x' }, live: false }]);
+  assert.strictEqual(w.m._seatAwaitsNothing(w.hand), true);
   await w.run([5, 6, 7]);
   assert.deepStrictEqual(w.texts(), [EARLY_TEXT]);
 });
