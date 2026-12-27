@@ -192,6 +192,8 @@ function createSuiteDesk({
     }
     const s = slot(origin);
     const t = now();
+    const seen = s.lastSeen;
+    const attaches = !attached(origin);
     if (s.session && s.session !== session) {
       if (attached(origin)) {
         return { status: 409, error: 'another runner session is attached for this origin' };
@@ -203,6 +205,7 @@ function createSuiteDesk({
     s.session = session;
     s.lastClaim = t;
     s.lastSeen = t;
+    if (attaches) log(seen == null ? `runner ${origin} attached` : `runner ${origin} attached again after ${Math.round((t - seen) / 1000)} s of silence`);
     const out = [];
     let bytes = 0;
     while (s.pending.length) {

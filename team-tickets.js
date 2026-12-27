@@ -23,7 +23,7 @@ const { hostNotice } = require('./host-stamp');
 const { idleClearAfterMs, IDLE_CLEAR_MIN_MS, NO_STREAM_NO_SLEEP } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
 const { mergeMark, flakeMark, heldLines } = require('./merge-hold');
-const { ticketStep, stepText, stepHold, readSuiteLock } = require('./ticket-step');
+const { ticketStep, stepText, stepHold, readSuiteLock, mergeRetryText } = require('./ticket-step');
 const { RUNNER_ENV_TOKENS } = require('./intent-registry');
 const { withoutHostCredentials } = require('./env-scopes');
 const { OUTPUT_UNREAD_NOTICE, mergeRunEnv, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
@@ -2302,9 +2302,11 @@ function createTicketMethods(deps, shared) {
     },
 
     _onMergeChain(held, what, run) {
+      const from = this._boxRetryNow();
       return this._takeMergeTurn(held, what)
         .then(() => {
           held.begun = true;
+          held.queue = { from, to: this._boxRetryNow() };
           return run(held);
         })
         .catch((e) => {
@@ -2556,9 +2558,9 @@ function createTicketMethods(deps, shared) {
       const rebuilds = candidateRebuildsOf(this._loadTicket(team, id));
       this._stampMergeCandidate(team, id, rebuilds ? { rebuilds } : null);
       const row = this._loadTicket(team, id) || { id };
-      const { of, code, unconfirmed } = row.mergeRetry || {};
+      const { of, askedAt, code, unconfirmed } = row.mergeRetry || {};
       const now = this._boxRetryNow();
-      this._stampMergeRetry(team, row, unconfirmed ? { attempts: 0, of, since: now, nextAt: now, code, unconfirmed } : null);
+      this._stampMergeRetry(team, row, unconfirmed ? { attempts: 0, of, since: now, askedAt, nextAt: now, code, unconfirmed } : null);
       log.info('ticket', `boot: the merge of ${pair.join(' and ')} in one run did not reach the trunk — its record on ${id} was cleared, and ${id} is merged on its own`);
     },
 
@@ -4443,8 +4445,12 @@ function createTicketMethods(deps, shared) {
       return { ok: true };
     },
 
-    _postMergeCeilings(team) {
+    _mergeRunner(team) {
       const tr = team.testRunner;
+      return (tr && tr.peer && tr.gate === 'on' && this._runnerGateNow(team)) || tr;
+    },
+
+    _postMergeCeilings(team, tr = this._mergeRunner(team)) {
       const homeMs = TICKET_SUITE_TIMEOUT;
       if (!tr || !tr.peer || tr.gate !== 'on') return { runnerMs: null, homeMs, totalMs: homeMs };
       const boxMs = TICKET_SUITE_TIMEOUT + this._runnerRunExtra(tr) + 2 * this._gateQueueMs(tr) + BOX_DECIDE_GUARD_SLACK_MS + BUILD_BUDGET_MS;
@@ -4458,11 +4464,10 @@ function createTicketMethods(deps, shared) {
       const expect = ctx.expect || merge.sha;
       if (merge.sha) ctx.mergeEnv = { sha: merge.sha, base: merge.headBefore || await gitWorktree.revParse(team.root, `${merge.sha}^1`).catch(() => null) || '' };
       const staged = !!ticket.staging;
-      const { totalMs } = this._postMergeCeilings(team);
       if (trigger !== 'boot') this._stampMergeRetry(team, ticket, null);
       ctx.runnerRetry = {
         spent: false, resume: trigger === 'boot', seat: ctx.seat,
-        extend: (ms) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: mergeHold.owner(totalMs + ms).deadline } } : null)),
+        extend: (ms) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: mergeHold.owner(this._postMergeCeilings(team).totalMs + ms).deadline } } : null)),
       };
       let suite = null;
       let first = null;
@@ -4695,7 +4700,7 @@ function createTicketMethods(deps, shared) {
       const { team, ticket, key, merge, target, site, trigger } = ctx;
       const ticketId = ticket.id;
       const now = Date.now();
-      const { runnerMs, homeMs } = this._postMergeCeilings(team);
+      const { runnerMs, homeMs } = this._postMergeCeilings(team, (ctx.runnerRetry || {}).runner);
       const limit = Math.ceil(homeMs / 60000);
       const elapsedMs = Math.max(0, now - (merge.mergedAt || now));
       const route = postMergeRoute(suite);
@@ -10951,27 +10956,45 @@ function createTicketMethods(deps, shared) {
       const rr = opts && opts.merge ? opts.runnerRetry : null;
       const silent = (code, why, more = {}) => ({ decided: false, out: null, client: null, wire: WIRE_PUSH, kind: 'post-merge', jobId: null, ...fallbackOf(code), why, ...more });
       if (rr && rr.gateOff && !this._runnerGateNow(team)) return silent(rr.gateOff, 'the runner gate was turned off while the loop waited to ask the runner again');
-      if (!rr || rr.spent) return this._boxDecide(team, ticket, cwd, opts, tested);
+      const firstAsk = () => {
+        const testRunner = this._mergeRunner(team);
+        if (rr) {
+          rr.runner = testRunner;
+          rr.extend(0);
+        }
+        return { ...team, testRunner };
+      };
+      if (!rr || rr.spent) return this._boxDecide(opts && opts.merge ? firstAsk() : team, ticket, cwd, opts, tested);
       let r = rr.resume ? (this._loadTicket(team, ticket.id) || {}).mergeRetry || null : null;
       rr.resume = false;
       const stamp = (next) => this._stampMergeRetry(team, ticket, next);
       if (r && r.asking) r = { ...r, asking: false };
+      const { queue } = rr.seat || {};
+      if (queue) {
+        delete rr.seat.queue;
+        if (r) r = { ...r, since: r.since + Math.max(0, queue.to - Math.max(queue.from, r.nextAt)) };
+      }
       stamp(r);
       let delay = 0;
       const due = (now) => (r ? r.attempts + 1 : 0) < MERGE_ASK_MAX && now + delay - (r ? r.since : now) < MERGE_ASK_WINDOW_MS;
       rr.again = (code, why) => boxRetryAgain(code, why, r) && due(this._boxRetryNow());
-      const spend = (last, asked) => {
+      const spend = (last, asked, since = '') => {
         stamp(null);
         rr.spent = true;
-        last.why = `${last.why} (asked again ${asked} time${asked === 1 ? '' : 's'} over ${Math.round((this._boxRetryNow() - r.since) / 60000)} min)`;
+        last.why = `${last.why} (asked again ${asked} time${asked === 1 ? '' : 's'} over ${Math.round((this._boxRetryNow() - r.since) / 60000)} min)${since}`;
         return last;
+      };
+      const queued = (ms) => {
+        if (ms <= 0) return;
+        r = { ...r, since: r.since + ms };
+        stamp(r);
       };
       let box = null;
       for (;;) {
-        let asks = team;
+        let asks = null;
         delay = this._boxRetryDelayMs((r ? r.attempts + 1 : 0) + 1, MERGE_ASK_DELAY_MIN);
         if (r) {
-          const ended = await this._waitRunnerRetry(team, rr, r.nextAt, halt);
+          const ended = await this._waitRunnerRetry(team, rr, r.nextAt, halt, queued);
           if ((!ended || ended === 'gate-off') && rr.moved && await rr.moved()) {
             rr.rebuild = r.moved || rr.rebuilt ? 0 : 1;
             rr.rebuilt = true;
@@ -10987,11 +11010,14 @@ function createTicketMethods(deps, shared) {
             return box || silent(r.code, 'the runner gate was turned off while the loop waited to ask the runner again');
           }
           if (this._boxRetryNow() - r.since >= MERGE_ASK_WINDOW_MS) {
-            return spend(box || silent(r.code, `the ${MERGE_ASK_WINDOW_MS / 60000} min for asking the runner again passed during the wait`), r.attempts);
+            return spend(box || silent(r.code, `the ${MERGE_ASK_WINDOW_MS / 60000} min for asking the runner again passed during the wait`), r.attempts,
+              `; the runner was last asked at ${isoTime(r.askedAt)} and was not asked since`);
           }
-          stamp({ ...r, asking: true });
+          stamp({ ...r, asking: true, askedAt: this._boxRetryNow() });
+          rr.runner = gate;
           asks = { ...team, testRunner: gate };
-        }
+        } else asks = firstAsk();
+        const askedAt = this._boxRetryNow();
         const u = r && r.unconfirmed;
         const client = u && typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;
         const c = client && typeof client.cancel === 'function'
@@ -11011,7 +11037,7 @@ function createTicketMethods(deps, shared) {
         if (!due(now)) return spend(box, r.attempts + 1);
         const attempts = r ? r.attempts + 1 : 0;
         const nextAt = now + delay;
-        r = { attempts, of: MERGE_ASK_MAX, since: r ? r.since : now, nextAt, code: box.fallbackCode, ...(r && r.moved ? { moved: true } : {}), ...(box.unconfirmed ? { unconfirmed: box.unconfirmed } : {}) };
+        r = { attempts, of: MERGE_ASK_MAX, since: r ? r.since : now, askedAt, nextAt, code: box.fallbackCode, ...(r && r.moved ? { moved: true } : {}), ...(box.unconfirmed ? { unconfirmed: box.unconfirmed } : {}) };
         stamp(r);
         const said = `the runner did not decide the ${opts.kind === 'candidate' ? 'merge test' : 'post-merge suite'} (${box.fallback}); retry ${attempts + 1} of ${MERGE_ASK_MAX} at ${isoTime(nextAt)}`;
         log.info('ticket', `ticket ${ticket.id}: ${said}`);
@@ -11020,13 +11046,19 @@ function createTicketMethods(deps, shared) {
     },
 
     _runnerGateNow(team) {
-      const tr = (this._teamByName(team.name) || team).testRunner;
+      const now = this._teamByName(team.name);
+      const tr = (now && now.root === team.root ? now : team).testRunner;
       return tr && tr.peer && tr.gate === 'on' ? tr : null;
     },
 
-    async _waitRunnerRetry(team, rr, until, halt) {
+    async _waitRunnerRetry(team, rr, until, halt, queued) {
       const { seat } = rr;
       let turn = { mine: true };
+      const endQueue = () => {
+        if (!turn || turn.from === undefined) return;
+        queued((turn.mine ? turn.to : this._boxRetryNow()) - turn.from);
+        delete turn.from;
+      };
       for (;;) {
         if (halt && halt.cause) { rr.turn = turn; return halt.cause; }
         if (rr.current && !rr.current()) { rr.turn = turn; return 'not-current'; }
@@ -11034,16 +11066,20 @@ function createTicketMethods(deps, shared) {
         const restarting = !!(deps.hostHold && deps.hostHold.active());
         const left = off ? 0 : Math.max(until - this._boxRetryNow(), restarting ? MERGE_RETRY_DELAY_MS : 0);
         rr.extend(Math.max(0, left));
-        if (left <= 0 && turn && turn.mine) return off ? 'gate-off' : null;
+        if (left <= 0 && turn && turn.mine) {
+          endQueue();
+          return off ? 'gate-off' : null;
+        }
         let slice = Math.min(left, MERGE_RETRY_DELAY_MS);
         if (left > 0 && seat) {
+          endQueue();
           this._endMergeTurn(seat, true);
           turn = null;
         } else if (left <= 0) {
           if (!turn) {
             seat.again = true;
-            const next = { mine: false };
-            next.came = this._takeMergeTurn(seat, `the next ask of the test runner for ${seat.ticketId}`).then(() => { next.mine = true; });
+            const next = { mine: false, from: this._boxRetryNow() };
+            next.came = this._takeMergeTurn(seat, `the next ask of the test runner for ${seat.ticketId}`).then(() => Object.assign(next, { mine: true, to: this._boxRetryNow() }));
             turn = next;
           }
           slice = this._mergePending > 1 ? MERGE_RETRY_DELAY_MS : null;
@@ -14455,6 +14491,7 @@ function createTicketMethods(deps, shared) {
         if (!t.mergeWaiting || t.mergeWaiting === 'trunk-held') return '';
         const { ticket: ahead, team: aheadTeam } = t.mergeWaitingHold || {};
         const [withId] = mergeBatchTicketsOf(t) || [];
+        if (t.mergeWaiting === 'testing-candidate' && t.mergeRetry) return ` (accepted: ${mergeRetryText(t.mergeRetry)})`;
         if (t.mergeWaiting === 'testing-candidate' && withId && withId !== t.id) return ` (accepted: tested together with ${withId})`;
         if (t.mergeWaiting === 'testing-candidate') return ` (accepted: testing its merge${homeSuiteMark(t.mergeWaitingHome, now)})`;
         const behind = ahead ? ` behind ${ahead}${aheadTeam && t.team && aheadTeam !== t.team ? ` of team ${aheadTeam}` : ''}` : '';

@@ -288,9 +288,26 @@ test('an expired call logs one line naming origin, method, redacted path, state 
     seen.push([label, logs]);
   }
   assert.deepStrictEqual(seen, [
-    ['claimed poll', ['call expired unanswered: laptop GET /api/suite/jobs?ids[2]&wait (claimed, 35000 ms)']],
-    ['pending info', ['call expired unanswered: laptop GET /api/suite/info (pending, 20000 ms)']],
+    ['claimed poll', ['runner laptop attached', 'call expired unanswered: laptop GET /api/suite/jobs?ids[2]&wait (claimed, 35000 ms)']],
+    ['pending info', ['runner laptop attached', 'call expired unanswered: laptop GET /api/suite/info (pending, 20000 ms)']],
   ]);
+});
+
+test('t3408: a runner that attaches logs one line at its first claim and one after a silence, with its name and the seconds', () => {
+  const logs = [];
+  const { desk, clock } = mkDesk({ log: (m) => logs.push(m) });
+  desk.claim('laptop', SESSION);
+  clock.advance(20000);
+  desk.claim('laptop', SESSION);
+  clock.advance(44000);
+  desk.claim('laptop', SESSION);
+  assert.deepStrictEqual(logs, ['runner laptop attached']);
+  clock.advance(95000);
+  assert.strictEqual(desk.attached('laptop'), false, 'ENTER: the silence is longer than the attach window');
+  desk.claim('laptop', SESSION);
+  desk.claim('laptop', SESSION);
+  desk.claim('desktop', OTHER);
+  assert.deepStrictEqual(logs, ['runner laptop attached', 'runner laptop attached again after 95 s of silence', 'runner desktop attached']);
 });
 
 test('ten expiries inside 5 s log one line, and the next line carries the suppressed count', () => {
@@ -299,10 +316,11 @@ test('ten expiries inside 5 s log one line, and the next line carries the suppre
   desk.claim('laptop', SESSION);
   for (let i = 0; i < 10; i++) desk.conn('laptop').suiteAsk('GET', '/api/suite/info');
   clock.advance(20000);
-  assert.deepStrictEqual(logs, ['call expired unanswered: laptop GET /api/suite/info (pending, 20000 ms)']);
+  assert.deepStrictEqual(logs, ['runner laptop attached', 'call expired unanswered: laptop GET /api/suite/info (pending, 20000 ms)']);
   desk.conn('laptop').suiteAsk('GET', '/api/suite/info');
   clock.advance(20000);
   assert.deepStrictEqual(logs, [
+    'runner laptop attached',
     'call expired unanswered: laptop GET /api/suite/info (pending, 20000 ms)',
     'call expired unanswered: laptop GET /api/suite/info (pending, 20000 ms) +9',
   ]);
@@ -316,7 +334,7 @@ test('a replaced runner session logs one line with the number of calls it settle
   desk.conn('laptop').suiteAsk('GET', '/api/suite/info', null, 60000);
   clock.advance(46000);
   assert.strictEqual(desk.claim('laptop', OTHER).status, 200);
-  assert.deepStrictEqual(logs, ['runner session for laptop replaced; settled 2 call(s)']);
+  assert.deepStrictEqual(logs, ['runner laptop attached', 'runner session for laptop replaced; settled 2 call(s)', 'runner laptop attached again after 46 s of silence']);
 });
 
 const OK = { status: 200, body: { ok: true } };
@@ -400,7 +418,7 @@ test('presence: a new session is 409 while the old one replied 10 s ago, and tak
   assert.deepStrictEqual(desk.claim('laptop', OTHER), { status: 200, calls: [] });
   const restart = { status: 404, body: { ok: false, error: 'runner session replaced', reason: 'runner-restart' }, error: null };
   assert.deepStrictEqual([await p1, await p2], [restart, restart]);
-  assert.deepStrictEqual(logs, ['runner session for laptop replaced; settled 2 call(s)']);
+  assert.deepStrictEqual(logs, ['runner laptop attached', 'runner session for laptop replaced; settled 2 call(s)', 'runner laptop attached again after 46 s of silence']);
 });
 
 test('presence: the listing row carries lastClaim and lastSeen separately', () => {

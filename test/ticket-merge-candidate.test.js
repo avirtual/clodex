@@ -8,6 +8,7 @@ const { git, holdFile, holdOf, LANDED, ACCEPT, boxMergeClient, landingFixture, p
 const { candidateFixture, isCandidate } = require('./lib/merge-candidate-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { writeBox } = require('../team-box');
+const { ticketStep } = require('../ticket-step');
 
 const tree = (repo, ref) => git(repo.dir, ['rev-parse', `${ref}^{tree}`]);
 
@@ -146,6 +147,17 @@ test('t3016: the board names the state while the candidate suite runs', async ()
   const c = candidateFixture(['green'], { during: ({ f }) => { text = f.m._taskListText(f.team, 'done', Date.now()); } });
   await c.run();
   assert.match(text, /\(accepted: testing its merge\)/);
+});
+
+test('t3408: the board shows a ticket that waits for a runner in the words of its step, beside one whose merge is tested', () => {
+  const { f } = candidateFixture(['green']);
+  const now = Date.now();
+  const base = { ...f.one(), mergeWaiting: 'testing-candidate', lastActivityAt: now };
+  const waits = { ...base, title: 'waits', mergeRetry: { attempts: 2, of: 6, since: now, nextAt: now, code: 'runner-unreachable' } };
+  f.tstore.save(f.team.root, [waits, { ...base, id: 't2', title: 'tests' }]);
+  const rows = f.m._taskListText(f.team, 'done', now).split('\n').filter((l) => /^t[12] /.test(l));
+  assert.deepStrictEqual(rows.map((l) => l.split(' — ').pop()), ['waits (accepted: runner unreachable, retry 3 of 6)', 'tests (accepted: testing its merge)']);
+  assert.strictEqual(ticketStep(waits, null, null, now).text, 'accepted: runner unreachable, retry 3 of 6 (0s)');
 });
 
 test('t3016: a candidate the runner did not decide runs at home, and the notice and the board say what that run is', async () => {

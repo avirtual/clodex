@@ -1360,6 +1360,9 @@ The runner's side is the claimer (§3, "Suite claims").
   the path keeps query keys only, with `ids[<count>]` for `ids`. At most one
   such line per origin per 5 s; the next one ends `+<suppressed>`. A replaced
   session logs `runner session for <origin> replaced; settled <n> call(s)`.
+  The first claim of an origin logs `runner <origin> attached`, and a claim after
+  it stopped counting as attached logs `runner <origin> attached again after <n> s
+  of silence`; an ordinary claim logs nothing.
 
 Routes take the operator token. They sit outside `/api/suite/`, so a
 suite-scoped token gets the scoped 403 on all three. Without a desk they

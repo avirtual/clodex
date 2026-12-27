@@ -864,6 +864,14 @@ test('the ticket step reader of the viewer is ticket-step.js, character for char
   assert.ok(read('plugins', 'tickets-viewer', 'engine.js').includes(block));
 });
 
+test('t3408: the runner retry words of clodex-team.js are those of ticket-step.js, character for character', () => {
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+  const blockOf = (src) => src.slice(src.indexOf('const RETRY_WORDS = '), src.indexOf('\n}\n', src.indexOf('function mergeRetryText(')) + 3);
+  const block = blockOf(read('ticket-step.js'));
+  assert.ok(block.includes("'runner unreachable'") && block.includes('function mergeRetryText('), 'ENTER: the words and their text');
+  assert.strictEqual(blockOf(read('scripts', 'clodex-team.js')), block);
+});
+
 test('the merge-hold readers of the viewer and of clodex-team.js are merge-hold.js, character for character', () => {
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
   const blockOf = (src) => src.slice(src.indexOf('const HOLD_CAUSE_WORDS = '), src.indexOf('\n}\n', src.indexOf('function flakeMark(')) + 3);

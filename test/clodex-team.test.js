@@ -494,6 +494,7 @@ function parityBoard() {
       ...(i === 4 ? { mergeWaiting: 'queued', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
       ...(i === 5 ? { mergeWaiting: 'testing-candidate', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
       ...(i === 6 ? { mergeWaiting: 'testing-candidate', mergeCandidate: { batch: { tickets: ['t9', 't10'] } } } : {}),
+      ...(i === 9 ? { mergeWaiting: 'testing-candidate', mergeRetry: { attempts: 2, of: 6, since: now, nextAt: now, code: 'runner-unreachable' } } : {}),
       ...marked[i],
     });
   }
@@ -567,7 +568,7 @@ test('listing parity: the two implementations RENDER the same board (t100 — no
   const enter = (fact) => assert.ok(mine.includes(fact), `ENTER: ${fact} is not in: ${mine.join(' / ')}`);
   enter('t11|done|[report] [staging] [unreviewed]|hand|closed|recent 7 !! STOPPED: needs the lead (review: spawn) (4m)');
   enter('t12|done|[promotion] in verify: suite run 1 (4m)|hand|closed|recent 8');
-  enter('t13|done|held: box — runner unreachable (auto retry 3/6)|hand|closed|recent 9');
+  enter('t13|done|held: box — runner unreachable (auto retry 3/6)|hand|closed|recent 9 (accepted: runner unreachable, retry 3 of 6)');
   enter('t10|done|held: box — runner unreachable (auto retry 4/6, waiting: box job j1 not confirmed cancelled)|hand|closed|recent 6 (accepted: tested together with t9)');
   enter('t8|done|, due, not admitted: runner busy|hand|closed|recent 4 (merge waiting: queued)');
   enter('t9|done|in verify: review round 1 (auto retry 1/6 running on box-a for 4m)|hand|closed|recent 5 (accepted: testing its merge, suite at home (3m of 41 min))');

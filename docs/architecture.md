@@ -190,7 +190,7 @@ bundle), whose packaged form is the Docker image under
 - **ticket-step.js** — what the ticket loop is doing with one ticket, as
   `ticketStep(ticket, hold, lock, now)` → `{ code, text, since }`, pure and
   Electron-free; in SCANNED_MODULES. `stepHold` shapes the merge-hold rows and
-  `readSuiteLock` the suite lock for it, `stepText` ages a pushed text. The
+  `readSuiteLock` the suite lock for it, `stepText` ages a pushed text, `mergeRetryText` words a merge that waits for its runner. The
   tickets viewer carries a copy. See `docs/notes/ticket-step.md`.
 - **own-test-selection.js** — `selectOwnTests({ tree, roots, base })`, the
   `own` test selection of `scripts/clodex-run-tests.js` measured against any
