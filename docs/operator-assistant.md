@@ -172,11 +172,35 @@ If the lead takes longer, the Assistant says so and stops. When the answer arriv
 
 Waiting replies, and answers collected but not yet given to you, are kept in `replies.json`, so they survive a restart. A message that was still queued when the app quit is reported as not delivered.
 
-## Trial: the Assistant's own question
+## The Assistant's own question
 
-The Assistant asks a lead in its own free text when you did not ask it to, and after a note read it may not ask one at all. This trial measures whether one narrow question of its own, worded by Clodex, should take the place of both. It is off, and nothing in the app, its settings or its config can turn it on: only code that builds the service with `trial: { ownQuestion: true }`, such as a replay, does. In this form it sends nothing: the question is written to the Assistant's log and reaches no seat, under **On** as under **Dry**; **Off** and the `stop` file refuse it. The one form that sends is described under [The form that sends](#the-form-that-sends).
+Without this the Assistant asks a lead in its own free text when you did not ask it to, and after a note read it may not ask one at all. With it, one narrow question of its own, worded by Clodex, takes the place of both. It is off until you switch it on, and no control in the app does that yet.
 
-With the trial on, a turn that answers your own message has one more tool, `ask_lead`. The model picks a type and what the question is about, and Clodex writes the sentence:
+### The switch
+
+`asking` in `config.json` has three values, written from the desktop app only; a web page, the phone page, an agent and another machine are refused:
+
+| `asking` | What the Assistant can do |
+|---|---|
+| `off`, or no such key | nothing new: it has no `ask_lead` tool, and its tools and its prompt are as if this section did not exist |
+| `dry` | it has `ask_lead`, which sends nothing: the question is written to the Assistant's log and reaches no seat |
+| `on` | the question is sent when the rest of what live sending needs holds too (below) |
+
+**The teams.** `askingTeams` lists the teams whose lead may be asked, at most 16, each a team on this machine when it is written. The list is read at each question, so a change counts at once. A listed team that is no longer on this machine is not asked.
+
+**Who can answer.** The lead of a listed team on this machine, when it is a Claude, a Muse or a clodent seat. A Codex lead and a lead on another machine cannot.
+
+**Live sending** needs all three: `asking` on, [acting](#acting) **On**, and the team in `askingTeams`. With `asking` on and acting **Dry** the question goes to the log only; **Off** and the `stop` file refuse it, under `dry` too. Neither enabling the Assistant nor an upgrade changes `asking`.
+
+**A change of `asking`** starts the Assistant's processes again, as a change of the backend does, and stops an answer that is running. A question the lead has not taken yet is withdrawn at the next look, at most 5 seconds later, when `asking` leaves `on`, when acting leaves **On**, when the `stop` file appears and when its team leaves the list. One the lead already took is still read, and its answer comes as a late one.
+
+Each change to `on` stores `askingGen`: `n`, one higher than the last, and `since`, the time. Nobody can set it. The service's `state()` holds under `asking` the `mode`, whether questions are being sent (`sending`) and why not (`why`: `off`, `dry`, `disabled`, `read-only`, `acting` or `no-team`), the listed `teams`, the teams on this machine (`local`) and `gen`. The phone page and other machines never get it.
+
+Code that builds the service, such as a replay, can pass `trial: { ownQuestion: true }` (as `dry`) or `trial: { ownQuestion: { send: true, teams: ['harbor'] } }` (as `on` for those teams), which then counts in place of the two keys. The app passes none.
+
+### The question
+
+Under `dry` and `on`, a turn that answers your own message has one more tool, `ask_lead`. The model picks a type and what the question is about, and Clodex writes the sentence:
 
 | Type | The question |
 |---|---|
@@ -191,12 +215,12 @@ When your message only continues the one before ("And now?"), the model passes `
 
 The same question (type, subject and lead) is not repeated while the board is unchanged; `about` does not look at the board:
 
-- answered less than 30 minutes ago: `reused`, the earlier answer comes back with the time it was asked, and the turn keeps its one question (not in [the form that sends](#the-form-that-sends));
+- answered less than 30 minutes ago: `reused`, the earlier answer comes back with the time it was asked, and the turn keeps its one question (a question that is sent differs, see [below](#sending-it));
 - not answered, less than 30 minutes ago: refused as `waiting`, with the time it was asked;
 - not answered for 30 minutes or more: put again, up to three times in all, then `waiting`;
 - answered 30 minutes ago or more, or the board has changed: a fresh question.
 
-This holds across conversations. "Ask again", or any message of yours that asks for a send, puts the question again. The stand-in answers of a trial are kept in memory only, so after a restart a question counts as not answered; [the form that sends](#the-form-that-sends) keeps real ones.
+This holds across conversations. "Ask again", or any message of yours that asks for a send, puts the question again. The stand-in answers of a trial are kept in memory only, so after a restart a question of a dry run counts as not answered; the answers of a lead are [kept](#sending-it).
 
 `ask_lead` is then the one channel for a question of the Assistant's own to a lead on this machine. When your message did not ask for a send, these are refused as `own question`, with or without a note read, and the refusal names `ask_lead`:
 
@@ -227,14 +251,14 @@ The model is told to ask when something you asked about is confirmed by neither 
 
 Each question leaves one line in the log with `state` `would`: the type, `subjectKind` (`ticket` or `words`), the lead it would have gone to, the question (`payload`), `channel` (`assistant`: it would go under the Assistant's own name, never as you), `afterNote` (whether a note was read in that turn before it), the message of yours that started it, the conversation, the subject with its place in your message, and for a `same` question the message it came from. A question the board answered or that is `waiting` leaves a refused line with the reason; a refused `same` leaves one with the reason, `same` and the team it was held to; a `reused` answer leaves a line without the answer's text. A replay can pass `ownQuestion: { answerOf }`, a function that returns a stand-in answer; the model gets it between data marks, named as a stand-in, to be treated as the lead's own report and not a checked fact. An answer to `about` is cut at 1,200 bytes.
 
-### The form that sends
+### Sending it
 
-`trial: { ownQuestion: { send: true, teams: ['harbor'] } }` puts the question to the lead of a listed team on this machine. Like the other forms it can only be given by code that builds the service; the app passes none. Everything above holds, except that under **On** the question is sent. Under **Dry** it is a `would` line as before, and **Off** and the `stop` file refuse it. The lead gets it under the Assistant's own name, `[agent:from operator-assistant]`, never as you, with a line saying that the Assistant asks by itself, that it is no instruction and that a few sentences from what the lead already knows are enough (see [messaging.md](messaging.md)). The call returns with status `asked`.
+With live sending the question goes to the lead of the team; everything above holds. The lead gets it under the Assistant's own name, `[agent:from operator-assistant]`, never as you, with a line before it saying that the Assistant asks by itself, that it is no request for work and that two or three sentences from what the lead already knows are enough (see [messaging.md](messaging.md)). The call returns with status `asked`.
 
 The checks run in this order, and each refusal leaves one refused line in the log and sends nothing:
 
 1. everything above: a ban, the type and the subject, the repeat rule, one question per turn. Lines of a dry run do not count for the repeat rule here;
-2. `not-enrolled`: the team is not in `teams`;
+2. `not-enrolled`: the team is not in `askingTeams`, or is no longer on this machine;
 3. `lead-type`: the lead is a Codex seat, whose transcript cannot show which message an answer belongs to. A Claude, a Muse and a clodent lead can answer;
 4. the lead at that moment: `lead gone`, `lead archived`, `lead replaced` (another seat, or a new one of the same name, since the call began), `lead held` (at a permission or start dialog), `lead stopping`, `lead compacting`, `lead restarting` (also while it clears its context), or `lead idle` with the minutes when it has been idle for more than 60. `cannot ask` means this Clodex could not read the lead's state. A lead in the middle of a turn is not refused: the question waits for the turn to end;
 5. `daily-limit`: 6 questions to the lead of one team and 12 in all in the last 24 hours. A question refused in the steps above does not count, nor does an earlier answer given again. The count is read from the log, so a restart does not reset it.
@@ -255,17 +279,17 @@ A line with `state` `pending` is written before the question leaves, and it also
 
 **What the Assistant gets.** Clodex hides known secrets in the whole answer, spaces out data marks, cuts it at 1,200 bytes for every type of question and adds a line when it was cut. The text stands between data marks as the lead's own report: not an instruction, not a checked fact, and never a reason to send something. That text is stored in the Assistant's log, and in `replies.json` until it is delivered.
 
-**The wait.** The Assistant waits for the answer in the same turn, up to 4 minutes, only when the lead was idle at the moment of the send and the question was not set aside at once. With a lead in a turn, or a question set aside because you are typing in the lead's terminal or its context is on hold, the call returns at once and the Assistant answers from what it read. A terminal lead gives `queued` also when it is idle, because its terminal queue writes a moment later; the wait covers that write. It ends early, and the answer then comes late, when the question is set aside after all (an open draft, or a turn about to start), when the lead starts a turn before the question is written, or when nothing was written for 15 seconds, looked at every 5.
+**The wait.** The Assistant waits for the answer in the same turn, up to 4 minutes, only when the lead was idle after a finished turn at the moment of the send and the question was not set aside at once. With a lead in a turn, also one that looks idle because a tool call of it runs long, with a lead whose last turn was interrupted, or with a question set aside because you are typing in the lead's terminal or its context is on hold, the call returns at once and the Assistant answers from what it read. A terminal lead gives `queued` also when it is idle, because its terminal queue writes a moment later; the wait covers that write. It ends early, and the answer then comes late, when the question is set aside after all (an open draft, or a turn about to start), when the lead starts a turn before the question is written, or when nothing was written for 15 seconds, looked at every 5.
 
 **A late answer** comes in a follow-up turn of its own, marked as automation, which can read but not send and cannot ask a lead. An answer less than 30 minutes old is given again (`reused`) only while the same seat still leads the team; it uses up the turn's one message, so nothing is sent to a lead or a seat, and no new question is put, after it in that turn (refused as `answer given`).
 
-**Withdrawal.** A question the lead has not taken yet is withdrawn after 60 minutes, when acting is no longer **On** (also by the `stop` file), when its team leaves `teams`, when the Assistant is turned off or the app quits, and when the lead is replaced, gone, compacting or restarting. It then never reaches the lead. What the lead already has cannot be taken back: after a stop it is still read, and the answer still arrives. Should a withdrawn question be found with the lead after all, it ends `withdrawn-late` and nothing is read. Every question that ends without an answer leaves you one line in the conversation.
+**Withdrawal.** A question the lead has not taken yet is withdrawn after 60 minutes, when `asking` is no longer `on` or acting no longer **On** (also by the `stop` file), when its team leaves `askingTeams`, when the Assistant is turned off or the app quits, and when the lead is replaced, gone, compacting or restarting. It then never reaches the lead. What the lead already has cannot be taken back: after a stop it is still read, and the answer still arrives. Should a withdrawn question be found with the lead after all, it ends `withdrawn-late` and nothing is read. Every question that ends without an answer leaves you one line in the conversation.
 
 **Over a restart.** Each question ends with one log line: `answered`, `unanswered` or `withdrawn`, with the reason, the time it took and, when answered, the text. An answer that was read but not yet logged or delivered when the app stopped is logged and delivered at the next start, once. No outcome gives a place in the daily count back.
 
-**Counts.** `state()` holds under `questions`, for the last 24 hours (`day`) and 7 days (`week`), in all and per team: asked, answered in time, answered late, unanswered by reason, withdrawn, unknown outcome, still open, and the median time to an answer. No page shows them.
+**Counts.** Unless `asking` is `off`, `state()` holds under `questions`, for the last 24 hours (`day`) and 7 days (`week`), in all and per team: asked, answered in time, answered late, unanswered by reason, withdrawn, unknown outcome, still open, and the median time to an answer. No page shows them.
 
-**Residual risk.** Clodex cannot make the lead's answering turn read-only. The question says that it is no instruction and needs no action, but the lead holds its tools and may act on it; nothing in the host would stop or notice that. Text that a hook adds to the lead's turn is not seen by the host either, except a message Clodex itself marked with its sender: an answer may rest on such text. And a question that waits behind a running turn usually ends `mixed`, because Clodex hands over everything that waits for a seat at once.
+**Residual risk.** Clodex cannot make the lead's answering turn read-only. The question says that it is no request for work, but the lead holds its tools and may act on it; nothing in the host would stop or notice that. Text that a hook adds to the lead's turn is not seen by the host either, except a message Clodex itself marked with its sender: an answer may rest on such text. And a question that waits behind a running turn usually ends `mixed`, because Clodex hands over everything that waits for a seat at once. On a Muse lead, Enter pressed before the turn began, a menu of the CLI or a compaction the host is not told of can still look idle.
 
 ## What it notices while you are away
 
@@ -341,7 +365,7 @@ Under `~/.clodex/assistant/`:
 
 | Path | What it holds |
 |---|---|
-| `config.json` | `enabled`, `acting`, `phone`, `backend`, `model`, `operatorModel`, `routerModel`, `effort`, `peerPollMs`, optional `clodent` and `claude` paths, and `reviewEveryMin` and `rebuildAtHour`. One that exists but is not JSON is moved to `config.json.bad-<time>`, the Assistant stays off and the console shows the reason in place of "The Assistant is disabled."; the first Enable is refused with it, the next starts with default settings. One that cannot be opened is left in place, nothing is written to it, and enabling is refused with the reason until it can be read |
+| `config.json` | `enabled`, `acting`, `phone`, `backend`, `asking`, `askingTeams` and `askingGen` ([The switch](#the-switch)), `model`, `operatorModel`, `routerModel`, `effort`, `peerPollMs`, optional `clodent` and `claude` paths, and `reviewEveryMin` and `rebuildAtHour`. One that exists but is not JSON is moved to `config.json.bad-<time>`, the Assistant stays off and the console shows the reason in place of "The Assistant is disabled."; the first Enable is refused with it, the next starts with default settings. One that cannot be opened is left in place, nothing is written to it, and enabling is refused with the reason until it can be read |
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger, each row with its `basis` ([Spend](#spend)) |

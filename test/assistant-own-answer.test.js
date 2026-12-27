@@ -87,7 +87,7 @@ test('a clean turn: the answer is logged once, framed and given to the follow-up
 
 test('each turn that is not proven clean ends the question unanswered at the turn end, with its reason and one line, and nothing is captured', async () => {
   const words = {
-    mixed: 'it reached the lead together with other messages, so no answer can be told apart',
+    mixed: 'it reached the lead together with other messages or right after an interrupted turn, so no answer can be told apart',
     'second-inbound': 'another message reached the lead, or its turn was stopped, before that turn ended',
     compacted: 'the lead\'s context was compacted, cleared or restarted in between',
   };

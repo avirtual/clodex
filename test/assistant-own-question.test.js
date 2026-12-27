@@ -692,14 +692,14 @@ test('a stand-in answer comes back under the question and inside the marks whate
 
 const RECORD = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: lead-a\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it.\n';
 
-function service(over = {}, acting = 'dry', pending = null, root = mkTmpRoot('ownq-svc-')) {
+function service(over = {}, acting = 'dry', pending = null, root = mkTmpRoot('ownq-svc-'), config = {}) {
   const home = path.join(root, 'h');
   fs.mkdirSync(path.join(root, 'rec', 'a', 'records'), { recursive: true });
   fs.writeFileSync(path.join(root, 'rec', 'a', 'records', 'a-20261201-aaaa.md'), RECORD);
   fs.mkdirSync(path.join(root, 'acct'), { recursive: true });
   fs.writeFileSync(path.join(root, 'acct', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'sk-ant-api03-FAKE-own-question' } }));
   fs.mkdirSync(home, { recursive: true });
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting }));
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting, ...config }));
   if (pending) fs.writeFileSync(path.join(home, 'replies.json'), JSON.stringify({ v: 1, pending, answered: [] }));
   const w = { root, home, steps: [], sent: [], offered: new Map(), catalogs: [], core: null, entries: [], fire: null, onWait: null, texts: [] };
   const handles = {};
@@ -922,8 +922,11 @@ test('without the option the tools, the capabilities and the system text are as 
   const core = fs.readFileSync(CORE_FILE, 'utf8');
   const paragraph = fs.readFileSync(path.join(path.dirname(CORE_FILE), 'own-question.md'), 'utf8').trim();
   const seen = {};
-  for (const [label, over] of [['none', {}], ['off', { trial: { ownQuestion: false } }], ['a word', { trial: { ownQuestion: 'on' } }], ['on', ON]]) {
-    const w = service(over);
+  for (const [label, over, config] of [
+    ['none', {}], ['off', { trial: { ownQuestion: false } }], ['a word', { trial: { ownQuestion: 'on' } }], ['on', ON],
+    ['saved off', {}, { asking: 'off', askingTeams: ['a'], askingGen: { n: 1, since: '2026-12-01T00:00:00.000Z' } }], ['saved word', {}, { asking: 'yes' }], ['saved dry', {}, { asking: 'dry' }], ['saved on', {}, { asking: 'on', askingTeams: ['a'] }],
+  ]) {
+    const w = service(over, 'dry', null, undefined, config);
     const got = [];
     const step = async (call) => { got.push(await call(...Q)); return null; };
     try {
@@ -939,13 +942,14 @@ test('without the option the tools, the capabilities and the system text are as 
   }
   const names = TOOLS.map((n) => `mcp__clodex__${n}`);
   assert.deepStrictEqual(CATALOG.map((r) => r.name), TOOLS);
-  for (const label of ['none', 'off', 'a word']) {
+  for (const label of ['none', 'off', 'a word', 'saved off', 'saved word']) {
     const s = seen[label];
     assert.deepStrictEqual([s.got, s.tools, s.coreFile], [['unknown tool', 'unknown tool'], names, CORE_FILE], label);
     for (const c of s.catalogs) assert.deepStrictEqual(c, TOOLS, label);
     assert.ok(s.member.startsWith(`${core}\n`), label);
     assert.ok(!s.member.slice(core.length).includes('ask_lead') && !core.includes('ask_lead'), label);
     assert.strictEqual(s.caps, CAPS(), label);
+    assert.deepStrictEqual(s, seen.none, label);
   }
   const on = seen.on;
   assert.deepStrictEqual([on.got, on.tools, on.caps], [['would', 'not in mandate'], [...names, 'mcp__clodex__ask_lead'], CAPS()]);
@@ -959,6 +963,7 @@ test('without the option the tools, the capabilities and the system text are as 
   assert.strictEqual(on.core, want);
   assert.ok(on.member.startsWith(`${want}\n`));
   assert.strictEqual(on.member.slice(want.length), seen.none.member.slice(core.length));
+  for (const label of ['saved dry', 'saved on']) assert.deepStrictEqual({ ...seen[label], coreFile: null }, { ...on, coreFile: null }, label);
 });
 
 test('through the service, a status request still in the reply watch holds the question back on the next turn', async () => {
@@ -1039,11 +1044,11 @@ test('the trial prompt is one line', () => {
   assert.ok(!/[\r\n]/.test(text), 'no line break inside it');
 });
 
-test('the engine passes no such option, and the prompt paragraph and the docs say what it is', () => {
+test('the engine passes no such option, and the docs say what the switch and the question are', () => {
   const root = path.join(__dirname, '..');
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   for (const f of ['engine.js', 'main.js', 'headless-main.js', 'ipc-handlers.js', 'remote.js', 'operator-assistant-chat.js']) assert.ok(!/\btrial\b|ownQuestion/.test(read(f)), f);
   assert.ok(!read('resources/operator-assistant/tools.json').includes('ask_lead'));
-  const doc = read('docs/operator-assistant.md').split('\n## Trial: the Assistant\'s own question\n')[1].split('\n## ')[0];
+  const doc = read('docs/operator-assistant.md').split('\n## The Assistant\'s own question\n')[1].split('\n## ')[0];
   for (const s of ['`ask_lead`', '`state`', '`blocked`', '`next`', '`about`', '`message_lead`', '`request_status`', '`own question`', 'off', 'sends nothing', '`afterNote`', '`channel`', '`same`', '30 minutes', 'three times', '`reused`', '`waiting`', '"Please tell me', '"Harbor?"']) assert.ok(doc.includes(s), s);
 });

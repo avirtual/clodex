@@ -11,7 +11,7 @@ const given = [];
 actsModule.createActs = (deps) => { const acts = createActs(deps); given.push({ deps, acts }); return acts; };
 const { createService } = require('../operator-assistant-service');
 actsModule.createActs = createActs;
-const { createReplies } = require('../operator-assistant-replies');
+const { createReplies, SETTLED } = require('../operator-assistant-replies');
 const { createTools, CATALOG, EXTEND_MS } = require('../operator-assistant-tools');
 const { ASK_ROW, LEAD_FRAME, asksAnyway, trialOf } = require('../operator-assistant-question');
 const { appendDurable, readDurable } = require('../operator-assistant-oplog');
@@ -24,7 +24,7 @@ const REPLY = (id) => `${TEXT(id)}\nThis question was put to the lead under the 
 const VERBS = ['board', 'request_status', 'message_lead', 'message_seat', 'answer_permission', 'ask_lead'];
 
 function rig({ mode = 'on', teams = ['a', 'b', 'c'], dir = path.join(mkTmpRoot('askq-'), 'log'), deliver = null, send: sendOver = {}, over = {}, sentence = 'where does it stand?', trial = null } = {}) {
-  const w = { dir, mode, clock: NOW, sent: [], asOperator: [], watched: [], anchors: [], lead: { state: 'ready', idleMs: 0 }, born: 5, leadName: null, owned: true, refs: 0, sentence, held: [], waited: [], extended: [] };
+  const w = { dir, mode, clock: NOW, sent: [], asOperator: [], watched: [], anchors: [], lead: { state: 'ready', idleMs: 0, midTurn: false }, born: 5, leadName: null, owned: true, refs: 0, sentence, held: [], waited: [], extended: [] };
   const send = {
     teams,
     deliver: (seat, text, opts) => { w.sent.push([seat, text, opts.ref, opts.born]); return deliver ? deliver(opts, w) : (opts.onWrite && opts.onWrite('injected'), { ok: true, status: 'delivered' }); },
@@ -108,6 +108,7 @@ test('a team that is not enrolled and a lead that cannot take a question are ref
     ['compacting', 'lead compacting', `the lead of this team is compacting its context; ${NOT_ASKED}`, (w) => { w.lead = { state: 'compacting', idleMs: null }; }],
     ['restarting', 'lead restarting', `the lead of this team is restarting or clearing its context; ${NOT_ASKED}`, (w) => { w.lead = { state: 'restarting', idleMs: null }; }],
     ['idle', 'lead idle', 'the lead has been idle for 61 minutes; nothing was asked; say so and offer to ask; the operator can answer "ask anyway"', (w) => { w.lead = { state: 'ready', idleMs: 61 * 60000 }; }],
+    ['interrupted after a tool call and idle since', 'lead idle', 'the lead has been idle for 61 minutes; nothing was asked; say so and offer to ask; the operator can answer "ask anyway"', (w) => { w.lead = { state: 'ready', idleMs: 61 * 60000, midTurn: true }; }],
     ['state not readable', 'cannot ask', `this Clodex cannot reach the lead or read its state; ${NOT_ASKED}`, (w) => { w.lead = new Error('x'); }],
     ['state not known', 'cannot ask', `this Clodex cannot reach the lead or read its state; ${NOT_ASKED}`, (w) => { w.lead = { state: 'odd', idleMs: 0 }; }],
   ]) {
@@ -349,7 +350,7 @@ test('the reply watch keeps an own question beside a message to the same lead, a
 
 test('a question delivered to an idle lead waits for the answer with the time of a message to a lead; one that is queued waits for nothing', async () => {
   const w = rig();
-  w.lead = { state: 'ready', idleMs: 1000, type: 'claude' };
+  w.lead = { state: 'ready', idleMs: 1000, midTurn: false, type: 'claude' };
   w.answer = 'the framed answer';
   assert.deepStrictEqual(await w.ask('t1'), { ok: true, status: 'asked', reply: 'the framed answer' });
   assert.deepStrictEqual([w.waited, w.extended, EXTEND_MS.ask_lead, EXTEND_MS.message_lead], [[w.claims()[0].op], [300000], 300000, 300000]);
@@ -364,17 +365,20 @@ test('the call waits only for an idle lead whose question was not set aside befo
   const pty = (opts) => { void opts; return { ok: true, status: 'queued' }; };
   const parked = (opts) => { opts.onWrite('parked'); return { ok: true, status: 'queued' }; };
   const diverted = (opts) => { opts.onWrite('injected'); opts.onWrite('parked'); return { ok: true, status: 'delivered' }; };
-  for (const [label, idleMs, deliver, waits, flags] of [
+  for (const [label, idleMs, deliver, waits, flags, midTurn = false] of [
     ['an idle terminal lead', 1, pty, 1, [false, false]],
     ['an idle lead without a terminal', 1, null, 1, [true, false]],
     ['a terminal lead in a turn', 0, pty, 0, [false, false]],
+    ['a terminal lead idle inside a long tool call', 5000, pty, 0, [false, false], true],
+    ['a lead without a terminal idle inside a long tool call', 5000, null, 0, [true, false], true],
+    ['a lead whose last idle edge is not known', 5000, pty, 0, [false, false], null],
     ['a lead without a terminal in a turn', 0, null, 0, [true, false]],
     ['parked at once', 1, parked, 0, [false, true]],
     ['set aside right after the write was reported', 1, diverted, 0, [false, true]],
     ['refused by the sender', 1, () => ({ ok: false, code: 'held' }), 0, null],
   ]) {
     const w = rig({ deliver });
-    w.lead = { state: 'ready', idleMs, type: 'claude' };
+    w.lead = { state: 'ready', idleMs, midTurn, type: 'claude' };
     w.answer = 'the framed answer';
     const r = await w.ask('t1');
     assert.deepStrictEqual([r.reply, w.waited.length], [flags ? (waits ? 'the framed answer' : REPLY('t1')) : undefined, waits], label);
@@ -386,12 +390,16 @@ test('the call waits only for an idle lead whose question was not set aside befo
 });
 
 test('a codex lead is refused before anything is claimed or counted, whatever its state and also on "ask anyway"; the other types are asked', async () => {
-  for (const [state, idleMs, sentence] of [['ready', 0], ['ready', 5 * HOUR], ['ready', 5 * HOUR, 'ask anyway'], ['held', null]]) {
+  for (const [state, idleMs, sentence] of [['ready', 0], ['ready', 5 * HOUR], ['ready', 5 * HOUR, 'ask anyway'], ['held', null], ['archived', null], ['gone', null]]) {
     const w = rig();
     w.lead = { state, idleMs, type: 'codex' };
     assert.deepStrictEqual(await w.ask('t1', { sentence }), { ok: false, status: 'lead-type', error: `ask_lead refused (lead-type): this lead's transcript cannot show which message an answer belongs to; ${NOT_ASKED}.` });
     assert.deepStrictEqual([w.gates(), w.claims(), w.sent, w.watched], [[['ask_lead', 'lead-type']], [], [], []]);
   }
+  const r = rig();
+  r.lead = { state: 'ready', idleMs: 1, type: 'codex' };
+  r.onTicket = () => { r.born = 6; };
+  assert.strictEqual((await r.ask('t1')).status, 'lead-type', 'replaced a moment ago');
   const n = rig();
   n.lead = { state: 'ready', idleMs: 1, type: 'codex' };
   for (let i = 1; i <= 7; i += 1) assert.strictEqual((await n.ask(`t${i}`)).status, 'lead-type');
@@ -539,12 +547,12 @@ test('a question that ended says how, waits its half hour, and gives no budget b
 
 const RECORD = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: lead-a\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it.\n';
 
-async function throughService(trial, steps, { over = {}, says = null, before = null, after = null, root = mkTmpRoot('askq-svc-') } = {}) {
+async function throughService(trial, steps, { config = {}, over = {}, says = null, before = null, after = null, root = mkTmpRoot('askq-svc-') } = {}) {
   const home = path.join(root, 'h');
   for (const d of [home, path.join(root, 'acct'), path.join(root, 'rec', 'a', 'records')]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(root, 'rec', 'a', 'records', 'a-20261201-aaaa.md'), RECORD);
   fs.writeFileSync(path.join(root, 'acct', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'sk-ant-api03-FAKE-question-send' } }));
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'on' }));
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'on', ...config }));
   const w = { home, sent: [], asOperator: [], got: [], refs: [], turns: [], withdrawn: [], withdraws: true, file: path.join(root, 'lead-a.jsonl') };
   if (!fs.existsSync(w.file)) fs.writeFileSync(w.file, '{}\n');
   w.log = () => readDurable(path.join(home, 'log'));
@@ -563,7 +571,7 @@ async function throughService(trial, steps, { over = {}, says = null, before = n
     deliverAsOperator: (...a) => { w.asOperator.push(a); return { ok: true, status: 'delivered' }; },
     deliverQuestion: (seat, text, opts) => { w.sent.push([seat, text, opts.born]); w.refs.push(opts.ref); opts.onWrite('injected'); return { ok: true, status: 'delivered' }; },
     withdrawQuestion: (...a) => { w.withdrawn.push(a); return w.withdraws; },
-    leadNow: () => ({ state: 'ready', idleMs: 1000, type: 'claude' }), seatBorn: () => 5,
+    leadNow: () => ({ state: 'ready', idleMs: 1000, midTurn: false, type: 'claude' }), seatBorn: () => 5,
     resolveLead: async () => 'lead-a', leadOf: () => 'lead-a', ticketOf: async () => T1, hasTeam: (t) => t === 'a',
     seatCursor: () => ({ file: w.file, bytes: fs.statSync(w.file).size }), seatState: () => 'idle', replyOptions: { setTimer: (fn) => { w.timers = (w.timers || 0) + 1; setImmediate(fn); return 1; }, clearTimer() {}, every: (fn) => { w.tick = async () => { fn(); await w.idle(); }; return 1; }, stopEvery() {} },
     createChannel: async ({ handle }) => { call = handle; return { env: {}, stop() {} }; },
@@ -677,7 +685,7 @@ test('the stop file withdraws a question the lead did not take, with one line to
   });
   assert.deepStrictEqual(w.withdrawn, [['lead-a', seen.ref]]);
   assert.deepStrictEqual(w.log().filter((e) => e.state === 'withdrawn').map((e) => e.why), ['stopped']);
-  assert.deepStrictEqual(seen.notes, [['a', `The Assistant put a question of its own to lead-a on team a; it was withdrawn before the lead took it, because acting is no longer set to On. The question: ${TEXT('t1')}`]]);
+  assert.deepStrictEqual(seen.notes, [['a', `The Assistant put a question of its own to lead-a on team a; it was withdrawn before the lead took it, because asking leads or acting is no longer set to On. The question: ${TEXT('t1')}`]]);
   assert.deepStrictEqual(seen.questions, { asked: 1, inTime: 0, late: 0, unanswered: {}, withdrawn: 1, unknown: 0, open: 0, medianMs: null });
 });
 
@@ -687,7 +695,7 @@ test('disposing the service withdraws an untaken question; a later start without
   const w = await throughService(SEND, [ASK_T1], { root, over: queuedOnly(seen), after: (svc, x) => { x.withdraws = false; } });
   assert.deepStrictEqual([w.withdrawn, w.log().filter((e) => e.state === 'withdrawn')], [[['lead-a', seen.ref]], []], 'ENTER: nothing to take back');
   const left = await throughService(null, [], { root, says: [], after: async (svc, x) => { await x.tick(); await x.tick(); assert.ok(!('questions' in svc.state())); } });
-  assert.deepStrictEqual(left.log().filter((e) => e.state === 'withdrawn').map((e) => e.why), ['not-enrolled']);
+  assert.deepStrictEqual(left.log().filter((e) => e.state === 'withdrawn').map((e) => e.why), ['stopped']);
   const gone = await throughService(SEND, [ASK_T1], { over: queuedOnly(seen) });
   assert.deepStrictEqual(gone.log().filter((e) => e.state === 'withdrawn').map((e) => e.why), ['closed']);
 });
@@ -707,9 +715,9 @@ test('the service logs and delivers a captured answer left by a crash once, and 
   assert.deepStrictEqual(seen, [[row, 1, []], [row, 0, []]]);
 });
 
-test('without the option, and in its dry form, the service state shows no counts of questions', async () => {
-  for (const trial of [null, { ownQuestion: true }]) {
-    await throughService(trial, [], { says: [], after: (svc) => { assert.ok(!('questions' in svc.state())); } });
+test('the service state shows counts of questions in the dry form of the option and none without it', async () => {
+  for (const [trial, shown] of [[null, false], [{ ownQuestion: true }, true]]) {
+    await throughService(trial, [], { says: [], after: (svc) => { assert.strictEqual('questions' in svc.state(), shown); } });
   }
 });
 
@@ -757,4 +765,142 @@ test('the counts of questions read the log once until a row of a question is add
       assert.deepStrictEqual(asked()[2], ['2026-11.jsonl', '2026-12.jsonl']);
     },
   });
+});
+
+const ASKING = { asking: 'on', askingTeams: ['a'] };
+const DESKTOP = { desktop: true };
+const OK = { ok: true, problems: [] };
+const endsOf = (w) => w.log().filter((e) => SETTLED.includes(e.state)).map((e) => [e.state, e.why]);
+
+test('the saved switch sends as the option does, dry sends nothing and off has no such tool; each is built when the service starts and when the switch is moved', async () => {
+  const seen = [];
+  const w = await throughService(null, [ASK_T1, ASK_T1, ASK_T1, ['ask_lead', { type: 'next', ticket: 't1' }]], {
+    config: ASKING, says: [],
+    after: async (svc) => {
+      const from = given.length;
+      for (const [say, to] of [['@a where is t1?', 'dry'], ['@a where is t1?', 'off'], ['@a where is t1?', 'on'], ['@a what is next on t1?', null]]) {
+        await svc.send({ text: say });
+        seen.push([svc.state().asking.mode, 'questions' in svc.state()]);
+        if (to) assert.deepStrictEqual(await svc.setConfig({ asking: to }, DESKTOP), OK);
+      }
+      assert.deepStrictEqual(given.slice(from).map((g) => g.deps.ownQuestion && Object.keys(g.deps.ownQuestion).sort()), [
+        ['answerOf', 'leadOf', 'openBoard', 'priorTurn', 'send'], ['answerOf', 'leadOf', 'openBoard', 'priorTurn'], null, ['answerOf', 'leadOf', 'openBoard', 'priorTurn', 'send'],
+      ]);
+    },
+  });
+  assert.deepStrictEqual(seen, [['on', true], ['dry', true], ['off', false], ['on', true]]);
+  assert.deepStrictEqual(w.got.map((r) => r.status), ['asked', 'would', 'unknown tool', 'asked']);
+  assert.deepStrictEqual([w.sent.map((s) => [s[0], s[1]]), w.asOperator], [[['lead-a', TEXT('t1')], ['lead-a', 'What is the next step on t1, and who holds it?']], []]);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).askingGen, { n: 1, since: '2026-12-18T12:05:00.000Z' });
+});
+
+test('a sender built while the switch was on names no team any more once it is moved', async () => {
+  for (const to of ['dry', 'off']) {
+    await throughService(null, [ASK_T1], {
+      config: ASKING,
+      after: async (svc, x) => {
+        const { send } = x.built.deps.ownQuestion;
+        assert.deepStrictEqual(send.teams, ['a'], 'ENTER: it named the team');
+        const moved = svc.setConfig({ asking: to }, DESKTOP);
+        assert.deepStrictEqual(send.teams, [], `${to}: already while running answers are being stopped`);
+        await moved;
+      },
+    });
+  }
+});
+
+test('asking on sends only while acting is on', async () => {
+  for (const [acting, status] of [['dry', 'would'], ['off', 'acting is off']]) {
+    const w = await throughService(null, [ASK_T1], { config: { ...ASKING, acting } });
+    assert.deepStrictEqual([w.got[0].status, w.sent], [status, []], acting);
+  }
+});
+
+test('the list of teams is read at each question: a change needs no rebuild, and a listed team this machine no longer has is not asked', async () => {
+  const LEADS = { a: 'lead-a' };
+  const seen = {};
+  const w = await throughService(null, [ASK_T1, ASK_T1, ASK_T1], {
+    config: { asking: 'on', askingTeams: [] }, says: [], over: { leadOf: () => 'lead-a', hasTeam: (t) => t in LEADS, listTeams: () => ['a'] },
+    after: async (svc, x) => {
+      const from = given.length;
+      const states = [];
+      const state = () => { const { sending, why, teams, local } = svc.state().asking; states.push([sending, why, teams, local]); };
+      await svc.send({ text: '@a where is t1?' });
+      state();
+      assert.deepStrictEqual(await svc.setConfig({ askingTeams: ['a'] }, DESKTOP), OK);
+      state();
+      await svc.send({ text: '@a where is t1?' });
+      assert.strictEqual(given.length - from, 1, 'the act gate was built once');
+      const { send } = given.at(-1).deps.ownQuestion;
+      assert.deepStrictEqual(send.teams, ['a'], 'ENTER');
+      delete LEADS.a;
+      assert.deepStrictEqual(send.teams, []);
+      state();
+      assert.deepStrictEqual(states, [[false, 'no-team', [], ['a']], [true, null, ['a'], ['a']], [false, 'no-team', ['a'], []]]);
+    },
+  });
+  assert.deepStrictEqual([w.got.map((r) => r.status), w.sent.length], [['not-enrolled', 'asked'], 1]);
+});
+
+const MOVES = [
+  ['the switch moved to dry', 'stopped', (svc) => svc.setConfig({ asking: 'dry' }, DESKTOP)],
+  ['the switch moved to off', 'stopped', (svc) => svc.setConfig({ asking: 'off' }, DESKTOP)],
+  ['acting moved to dry', 'stopped', (svc) => svc.setConfig({ acting: 'dry' })],
+  ['the stop file', 'stopped', (svc, x) => fs.writeFileSync(path.join(x.home, 'stop'), '')],
+  ['the team off the list', 'not-enrolled', (svc) => svc.setConfig({ askingTeams: [] }, DESKTOP)],
+];
+
+for (const [label, why, move] of MOVES) {
+  test(`an own question the lead did not take is withdrawn at the next tick after ${label}, with one line to the operator`, async () => {
+    const seen = {};
+    const w = await throughService(null, [ASK_T1], {
+      config: ASKING, over: queuedOnly(seen),
+      after: async (svc, x) => {
+        await x.tick();
+        assert.deepStrictEqual([x.withdrawn, endsOf(x)], [[], []], 'ENTER: left alone before');
+        await move(svc, x);
+        await x.tick();
+        await x.tick();
+        seen.notes = svc.log({}).entries.filter((e) => e.kind === 'note').map((e) => e.text);
+        seen.ends = endsOf(x);
+      },
+    });
+    assert.deepStrictEqual([w.withdrawn, seen.ends, seen.notes.length], [[['lead-a', seen.ref]], [['withdrawn', why]], 1]);
+    assert.ok(seen.notes[0].includes(why === 'stopped' ? 'because asking leads or acting is no longer set to On' : 'because the Assistant no longer asks the lead of that team'));
+  });
+
+  test(`an own question the lead already took is still read after ${label}, and its answer goes the late way in a turn that sends nothing`, async () => {
+    const seen = {};
+    const w = await throughService(null, [ASK_T1, ['message_lead', { text: 'Merge t2.' }]], {
+      config: ASKING, says: ['@a where is t1?'], over: queuedOnly(seen),
+      after: async (svc, x) => {
+        x.withdraws = false;
+        x.leadTurn(seen.ref, 'It waits on t2.');
+        await move(svc, x);
+        await x.tick();
+        await x.idle();
+        seen.ends = x.log().filter((e) => SETTLED.includes(e.state)).map((e) => [e.state, e.answer, e.late]);
+      },
+    });
+    assert.deepStrictEqual(seen.ends, [['answered', 'It waits on t2.', true]]);
+    assert.deepStrictEqual([w.turns.length, w.turns[1].includes('It waits on t2.'), w.got[1].status], [2, true, 'not in mandate']);
+    assert.deepStrictEqual([w.sent, w.asOperator], [[], []]);
+  });
+}
+
+test('the state says whether own questions are sent and why not', async () => {
+  const gen = { n: 3, since: '2026-12-10T00:00:00.000Z' };
+  const over = { listTeams: () => ['a'] };
+  for (const [config, want, trial = null] of [
+    [{}, { mode: 'off', sending: false, why: 'off', teams: [], local: ['a'], gen: null }],
+    [{ asking: 'yes', askingTeams: 'a' }, { mode: 'off', sending: false, why: 'off', teams: [], local: ['a'], gen: null }],
+    [{ asking: 'dry', askingTeams: ['a'] }, { mode: 'dry', sending: false, why: 'dry', teams: ['a'], local: ['a'], gen: null }],
+    [{ ...ASKING, askingGen: gen }, { mode: 'on', sending: true, why: null, teams: ['a'], local: ['a'], gen }],
+    [{ ...ASKING, acting: 'dry' }, { mode: 'on', sending: false, why: 'acting', teams: ['a'], local: ['a'], gen: null }],
+    [{ asking: 'on', askingTeams: ['z'] }, { mode: 'on', sending: false, why: 'no-team', teams: ['z'], local: ['a'], gen: null }],
+    [{ ...ASKING, enabled: false }, { mode: 'on', sending: false, why: 'disabled', teams: ['a'], local: ['a'], gen: null }],
+    [{ asking: 'off' }, { mode: 'on', sending: true, why: null, teams: ['a'], local: ['a'], gen: null }, SEND],
+  ]) {
+    await throughService(trial, [], { config, over, says: [], after: (svc) => { assert.deepStrictEqual(svc.state().asking, want, JSON.stringify(config)); } });
+  }
 });

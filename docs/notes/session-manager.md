@@ -118,3 +118,7 @@ Every type's name goes into `_creating` before the first await and leaves it onl
 ## ctxWatcher
 
 The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanupSeat` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
+
+## leadNow
+
+`midTurn` is kept apart from `idleMs`: the activity tracker reports idle during a long tool call, and a turn interrupted there never reports its end, so `idleMs` has to go on counting or that lead would never be refused as cold.
