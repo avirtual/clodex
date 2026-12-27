@@ -6,7 +6,7 @@ const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
-const { ASK_LEAD } = require('./operator-assistant-question');
+const { ASK_LEAD, OWN_QUESTION, OWN_QUESTION_REASON } = require('./operator-assistant-question');
 const { mergeRetryText } = require('./ticket-step');
 const { parseWindow, reviewRounds, leadRejects, compactLine, WINDOW_ERRORS, MAX_WINDOW_MS, RELEASE_TICKETS_MAX: RELEASE_LISTED } = require('./ticket-activity');
 
@@ -146,6 +146,7 @@ const ACT_REFUSED = Object.freeze({
   [ONE_PER_TURN]: 'this turn already sent a question to a lead, and only one is sent per turn; tell the operator what is still open.',
   [WAITING]: 'the same question to this lead is still waiting for its answer; tell the operator it is waiting and that the answer will follow.',
   [NOTE_READ]: 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send. Do not try again; tell the operator what the note says, as the lead\'s own account. To have it sent, the operator says so and names the lead or the project, for example "tell the lead of <team> to …".',
+  [OWN_QUESTION]: OWN_QUESTION_REASON,
   [STOPPED]: 'acting was switched off or the turn was stopped while this was in its final check, so it did not leave; do not retry on your own.',
 });
 const DELIVERY_REFUSED = 'the seat refused the delivery; do not retry.';

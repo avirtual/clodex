@@ -397,6 +397,29 @@ function asksForSend(sentence) {
   return !!read.send && read.why !== 'retracted' && read.why !== 'negated';
 }
 
+const INQUIRES = /^\s*(?:$|(?:what|where|when|who|why|which|how|is|are|was|were|do|does|did|has|have|any)(?![\p{L}\p{N}_]))/iu;
+const KEEP_BACK = /\b(?:between\s+us|to\s+yourself|confidential(?:ly)?|off\s+the\s+record)\b/i;
+
+function onlyAsks(sentence) {
+  if (typeof sentence !== 'string') return false;
+  const clauses = clausesOf(mask(sentence).text);
+  return clauses.length > 0 && clauses.every((c) => {
+    let s = c.text;
+    for (let m = OPENER.exec(s); m; m = OPENER.exec(s)) s = s.slice(m[0].length);
+    return c.end.includes('?') && INQUIRES.test(s);
+  });
+}
+
+function ownWords(sentence) {
+  const { text, openAt } = mask(sentence);
+  return text.slice(0, openAt).split(HOLE).join('\n');
+}
+
+function forbidsSend(sentence) {
+  if (typeof sentence !== 'string' || asksForSend(sentence)) return false;
+  return clausesOf(mask(sentence).text).some((c) => PROHIBIT.test(c.text) || KEEP_BACK.test(c.text));
+}
+
 const DESTINATION = 'thisactslead';
 const ONE_LEAD = 'thejobsonelead';
 const TEAM_NOUN = '(?:team|project)';
@@ -632,4 +655,4 @@ function recheckSeat(to, roster) {
   return Object.freeze({ ok: true, to });
 }
 
-module.exports = { bindSeat, recheckSeat, mayBind, asksForSend, asksToSendTo, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT };
+module.exports = { bindSeat, recheckSeat, mayBind, asksForSend, asksToSendTo, onlyAsks, ownWords, forbidsSend, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT };
