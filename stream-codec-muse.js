@@ -122,7 +122,7 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
     return out;
   };
 
-  const errorResult = () => ({ kind: 'result', durationMs: null, costUsd: null, isError: true });
+  const errorResult = (error) => ({ kind: 'result', durationMs: null, costUsd: null, isError: true, ...failureOf(error) });
 
   const onResponse = (obj) => {
     const method = pending.get(obj.id);
@@ -139,7 +139,7 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
       }
       warnOnce(`error:${method}`, `${method || `request ${obj.id}`} failed: ${detail}`);
       if (method === 'session/start' && !sessionId) return { kind: 'init-failed', error: detail };
-      return TURN_ERRORS.has(method) ? errorResult() : { kind: 'other' };
+      return TURN_ERRORS.has(method) ? errorResult(obj.error) : { kind: 'other' };
     }
     const result = obj.result || {};
     if (SESSION_REQUESTS.has(method)) {

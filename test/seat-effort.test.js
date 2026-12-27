@@ -18,7 +18,9 @@ test('t1222: resolveEffort — each CLI takes its own words, default/empty mean 
     ['claude', 'max', 'max'],
     ['claude', 'ultra', 'error'],
     ['claude', 'minimal', 'error'],
-    ['codex', 'none', 'none'],
+    ['codex', 'none', 'error'],
+    ['codex', 'minimal', 'error'],
+    ['codex', 'persistent', 'persistent'],
     ['codex', 'high', 'high'],
     ['codex', 'ultra', 'ultra'],
     ['codex', 'HIGH', 'error'],
@@ -43,7 +45,7 @@ test('t1222: resolveEffort — each CLI takes its own words, default/empty mean 
 
 test('t1222: the adapter rows name how each CLI takes the level', () => {
   assert.deepStrictEqual(ADAPTERS.claude.effort, { values: ['low', 'medium', 'high', 'xhigh', 'max'], apply: 'settings' });
-  assert.deepStrictEqual(ADAPTERS.codex.effort, { values: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'], apply: 'config' });
+  assert.deepStrictEqual(ADAPTERS.codex.effort, { values: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], apply: 'config' });
   assert.strictEqual(ADAPTERS.muse.effort.apply, 'flag');
 });
 

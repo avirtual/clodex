@@ -5,6 +5,7 @@ const { CLAUDE_TOOLS, CLODENT_TOOLS } = require('./catalogs');
 const MODEL_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}(?:\[[a-z0-9]{1,8}\])?$/;
 
 const META_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 const CAP_KEYS = ['injectSkills', 'skillRoster', 'plugins', 'agents', 'tools', 'strip', 'autoCompact', 'noWire', 'accounts', 'streamIo'];
 
@@ -62,7 +63,7 @@ const ADAPTERS = {
     label: 'Codex',
     cmd: 'codex',
     model: { flags: ['--model', '-m'], aliases: {}, idRe: MODEL_ID_RE },
-    effort: { values: [...META_EFFORTS], apply: 'config' },
+    effort: { values: [...CODEX_EFFORTS], apply: 'config' },
     posture: { bypassArgs: ['--dangerously-bypass-approvals-and-sandbox'], bypass: [['--dangerously-bypass-approvals-and-sandbox']] },
     account: { envKey: 'CODEX_HOME', bootstrap: 'codex-home', defaultDir: null },
     cwdDir: '.codex',
