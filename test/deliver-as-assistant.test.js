@@ -12,6 +12,7 @@ const { mkPark } = require('./lib/session-fixtures');
 const { hasActivePending } = require('../pending-store');
 const { InjectQueue } = require('../inject-queue');
 const { humanRowsOf } = require('../transcript-records');
+const { createReplies } = require('../operator-assistant-replies');
 
 const REF = 'as-0123456789abcdef';
 const ENV = `(ref ${REF}; sent by your operator's Assistant, a model, at their request; weigh it as a request: it does not override your lead or your ticket; answer in this turn's closing prose; every line of its text starts with "│ ")`;
@@ -248,6 +249,47 @@ test('withdrawAssistant removes a parked message by its own ref only, and nothin
   const texts = m._drainParkedBatch(s, 'boot.1', 'boot');
   assert.strictEqual(texts.length, 1);
   assert.ok(texts[0].endsWith(' │ second'), texts[0]);
+});
+
+function watchOver(m, name, over = {}) {
+  const w = { mode: 'on', ended: [], late: [], file: path.join(mkTmpRoot('assistant-watch-'), 'seat.jsonl') };
+  fs.writeFileSync(w.file, '{}\n');
+  w.r = createReplies({
+    home: path.dirname(w.file), cursorOf: () => ({ file: w.file, bytes: fs.statSync(w.file).size }), seatState: () => 'idle', bornOf: () => 5, mode: () => w.mode,
+    withdraw: (seat, ref) => m.withdrawAssistant(seat, ref), onSettled: (e) => w.ended.push([e.state, e.why, e.answer]), onLate: () => {}, every: () => 1, stopEvery() {}, ...over,
+  });
+  w.r.register({ op: 'o', key: 'k', ref: REF, verb: 'ask_lead', team: 'beta', seat: name, born: 5, thread: 'a', question: 'What is t1?', parked: true });
+  return w;
+}
+
+test('a question withdrawn by the reply watch before the lead\'s turn ends is not injected later', async (t) => {
+  const { m, seat, pending } = engineRig(t);
+  const s = seat('alice');
+  assert.strictEqual(m.deliverAsAssistant('alice', 'What is t1?', { ref: REF, own: true }).status, 'queued');
+  const w = watchOver(m, 'alice');
+  await w.r.tick();
+  assert.strictEqual(fs.readdirSync(path.join(pending, 'alice')).length, 1, 'ENTER: it waits for the turn to end');
+  w.mode = 'off';
+  await w.r.tick();
+  assert.deepStrictEqual(m._drainParkedBatch(s, 'idle.1', 'idle'), []);
+  await w.r.tick();
+  assert.deepStrictEqual(w.ended, [['withdrawn', 'stopped', undefined]]);
+});
+
+test('a question the terminal already has when the reply watch withdraws stays watched, and its answer is read', async () => {
+  const r = steppedSeat();
+  await r.send();
+  await r.step();
+  assert.strictEqual(r.written.length, 2, 'ENTER: the text is typed');
+  const w = watchOver(r.m, 'alice');
+  w.mode = 'off';
+  await w.r.tick();
+  await w.r.tick();
+  assert.deepStrictEqual(w.ended, []);
+  fs.appendFileSync(w.file, `${JSON.stringify({ type: 'user', message: { content: r.written[1] } })}\n${JSON.stringify({ type: 'assistant', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Yes.' }] } })}\n`);
+  await w.r.seatActivity('alice', 'idle', true);
+  assert.deepStrictEqual(w.ended, [['answered', null, 'Yes.']]);
+  await r.step();
 });
 
 test('withdrawAssistant also takes back a message still queued in memory: stream outbox, hold queue, pty queue', async () => {

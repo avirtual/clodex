@@ -256,7 +256,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   const shape = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, typeof v]));
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', claudeBin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
-    deliverAsOperator: 'function', deliverQuestion: 'function', leadNow: 'function', seatBorn: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function', lastNote: 'function',
+    deliverAsOperator: 'function', deliverQuestion: 'function', withdrawQuestion: 'function', leadNow: 'function', seatBorn: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function', lastNote: 'function',
     seatCursor: 'function', seatState: 'function', broadcast: 'function', membersChanged: 'function', proxyBase: 'object', openRelay: 'function', onTicketEvent: 'function', localHolds: 'function', answerLocal: 'function', onHoldEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
@@ -273,12 +273,13 @@ test('the sender for the Assistant\'s own question is the Assistant\'s delivery 
   const calls = [];
   Object.assign(w.manager, {
     deliverAsAssistant: (...a) => { calls.push(a); return { ok: true }; }, deliverAsOperator: () => assert.fail('never as the operator'),
-    leadNow: (seat) => ['state of', seat], _bornFor: (seat) => (seat === 'lead-a' ? 5 : null),
+    withdrawAssistant: (...a) => ['taken back', ...a], leadNow: (seat) => ['state of', seat], _bornFor: (seat) => (seat === 'lead-a' ? 5 : null),
   });
   let got = null;
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
   assert.deepStrictEqual(got.deliverQuestion('lead-a', 'x', { ref: 'as-reference', born: 5, own: false }), { ok: true });
   assert.deepStrictEqual(calls, [['lead-a', 'x', { ref: 'as-reference', born: 5, own: true }]]);
+  assert.deepStrictEqual(got.withdrawQuestion('lead-a', 'as-reference'), ['taken back', 'lead-a', 'as-reference']);
   assert.deepStrictEqual([got.leadNow('lead-a'), got.seatBorn('lead-a'), got.seatBorn('x')], [['state of', 'lead-a'], 5, null]);
 });
 
@@ -327,7 +328,7 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'deliverQuestion', 'fs', 'hasTeam', 'home', 'lastNote', 'leadNow', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'openRelay', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatBorn', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'deliverQuestion', 'fs', 'hasTeam', 'home', 'lastNote', 'leadNow', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'openRelay', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatBorn', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf', 'withdrawQuestion',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
   w.manager.openRelay = (upstream, link) => ['relay', upstream, link];
