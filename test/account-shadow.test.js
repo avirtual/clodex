@@ -225,6 +225,15 @@ for (const [name, hours, reset, used] of [
   });
 }
 
+test('the used percent at the end leaves out a family week older than the age bound', () => {
+  const w = rig({ pool: ['default'] });
+  reads(w.store, 'default', 'org-one', { '7d': [0.5, NOW + DAY], '7d_oi': [0.2, NOW + DAY] }, { at: NOW - 7 * HOUR });
+  reads(w.store, 'default', 'org-one', { '7d': [0.6, NOW + DAY] });
+  w.mint('s1', ['--model', 'fable']);
+  w.shadow.end('s1');
+  assert.deepStrictEqual(w.rows()[1].actualUsed, { '7d': 60 });
+});
+
 test('no pick: the end line says nothing about another login', () => {
   const w = rig({ pool: [] });
   twoLogins(w.store);

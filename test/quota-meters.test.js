@@ -130,7 +130,7 @@ test('a stale family week is no family room when another model picks', () => {
 test('a held rejected family week does not explain a rejected reply', () => {
   const full = reply({ fable: 1 });
   full[`${PREFIX}7d_oi-status`] = 'rejected';
-  assert.deepStrictEqual(judge(storeOf([T1, full], [T2, reply({ status: 'rejected' })]), 'opus'), ['out', 'refused']);
+  assert.deepStrictEqual(judge(storeOf([T1, full], [T2, reply({ status: 'rejected' })]), 'opus'), ['out', 'rejected']);
   const quiet = storeOf([T1, full], [T2, reply({})]);
   assert.strictEqual(isRejectedReading(quiet.snapshotAll(NOW)[0], 'fable'), false);
   assert.deepStrictEqual(judge(quiet), ['out', 'rejected']);

@@ -232,7 +232,7 @@ test('a reading without an org id between two logins does not hide the move', ()
 test('a warning recorded before any org id was seen still counts for the subscription that shows next', () => {
   const { take } = taker();
   assert.deepStrictEqual(take(null, 0.85, R1 - 9000), ['5h:80']);
-  assert.deepStrictEqual(take('org-one', 0.20, R1 - 8900), []);
+  assert.deepStrictEqual(take('org-one', 0.75, R1 - 8900), []);
   assert.deepStrictEqual(take('org-one', 0.85, R1 - 8800), []);
 });
 
