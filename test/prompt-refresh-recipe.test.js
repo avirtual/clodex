@@ -55,6 +55,7 @@ function mkManager(root, { sysFile = null } = {}) {
     // system file goes to the CLI as a path, so neither stub hides an assembly step.
     readAppendBodies: () => [],
     resolveSystemPromptFile: () => sysFile,
+    probeClodentVersion: () => 'clodent 0.5.2\n',
     pluginGrammarLines: () => [],
     bakePrompt, promptCacheDir, readCache,
     ensureDir: (d) => fs.mkdirSync(d, { recursive: true }),
