@@ -63,12 +63,14 @@ name from `Content-Disposition`.
 
 ## speech
 
-One page at a time owns spoken replies: `claim` mints a token and drops every
+One browser at a time owns spoken replies: `claim` mints a token and drops every
 other owner, `resume` with that token adds a tab of the same browser, `release`
 clears it. Any call needs `canWriteTerminals`. A disconnect only shrinks the
-owner set: the token stays, and nothing passes to another page. The token and
-the set live in memory and appear in no file, log line or broadcast.
+owner set: the token stays, and nothing passes to another page. The token
+appears in no file, log line or broadcast; the set lives in memory.
+`speech-owner.json` keeps the token's hash only, so that ownership survives a
+restart and the file's content does not let its reader resume.
 `offer` sends one reply to one owner page that shows the seat, or to none; it
 never queues. `conn.visible` starts true before the page has reported anything,
-so it is no proof of a visible page: `offer` reads `shownSeq`, which is 0 until
-a `visible: true` report and orders those reports by age.
+so it is no proof of a visible page: `offer` reads `shownSeq`, which is 0 unless
+the last report was `visible: true` and orders those reports by age.
