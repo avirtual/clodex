@@ -77,9 +77,9 @@ module.exports.activate = (host) => {
   // envelope shape ({ ok:false, error }) reproduces ipc-handlers' verbatim, so
   // the renderer's existing "remote" branches keep matching.
   //
-  // The root substitution. Files and Source can never read different roots — including when the root is a
-  // folder in some other repo, where Source correctly shows THAT repo rather
-  // than disagreeing with the tree beside it.
+  // Files and Source can never read different roots — including when the root
+  // is a folder in some other repo, where Source correctly shows THAT repo
+  // rather than disagreeing with the tree beside it.
   const scoped = (fn) => async (name, ...rest) => {
     const r = host.sessions.fsScope(name);
     if (r.error) return { ok: false, error: r.error };
