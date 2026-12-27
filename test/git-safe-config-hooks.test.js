@@ -191,7 +191,7 @@ for (const [label, config, args, { split = false, before = () => {}, refused = n
       const armed = () => {
         const r = repoWith();
         r.write('both', '1\n2\n3\n4\n5\n6\n7\n8\n9\n');
-        r.write('.gitattributes', 'h filter=late\n');
+        r.write('.gitattributes', 'f filter=late\nboth filter=late\nh filter=late\n');
         r.raw('add', '.');
         r.raw('commit', '-qm', 'both');
         r.raw('checkout', '-q', '-b', 'next');
