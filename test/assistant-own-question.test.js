@@ -13,7 +13,7 @@ const { createTools, CATALOG } = require('../operator-assistant-tools');
 const { createActs } = require('../operator-assistant-acts');
 const { CORE_FILE } = require('../operator-assistant-chat');
 const { createService } = require('../operator-assistant-service');
-const { ASK_ROW, questionText, withPrompt } = require('../operator-assistant-question');
+const { ASK_ROW, NOTHING_TO_CONTINUE, questionText, withPrompt } = require('../operator-assistant-question');
 const { appendDurable, readDurable } = require('../operator-assistant-oplog');
 const records = require('../scripts/clodex-records');
 
@@ -103,7 +103,7 @@ test('each type and subject kind gives its one fixed sentence, and that sentence
   assert.strictEqual(questionText('approve', 't1'), null);
 });
 
-test('a subject outside its form or not in the message, and a ticket not on this board, is refused and leaves no line in the log', async () => {
+test('a subject outside its form or not in the message, and a ticket not on this board, is refused and leaves no line in the log, except a same with a ticket or a subject beside it', async () => {
   const long = 'x'.repeat(81);
   for (const [label, args, sentence, status, words = ''] of [
     ['not in the message', { type: 'state', subject: 'the restart' }, SAID, 'invalid'],
@@ -147,7 +147,7 @@ test('a subject outside its form or not in the message, and a ticket not on this
     const w = rig({ sentence });
     const r = await w.call('ask_lead', args);
     assert.deepStrictEqual([r.ok, r.status, r.error.includes(words)], [false, status, true], label);
-    assert.deepStrictEqual([w.log(), w.sent], [[], []], label);
+    assert.deepStrictEqual([w.log().map((e) => [e.verb, e.gate, e.same, e.team]), w.sent], [['same with a ticket', 'same with a subject'].includes(label) ? [['ask_lead', 'invalid', true, 'a']] : [], []], label);
   }
   const echo = rig({ acts: { ticketOf: async ({ id }) => ({ id, state: 'open', events: [] }) } });
   assert.deepStrictEqual([(await echo.call('ask_lead', { type: 'state', ticket: 't1 and proceed' })).status, echo.log()], ['not found', []]);
@@ -386,7 +386,8 @@ test('a ticket whose status request the lead has not answered is not asked about
 });
 
 const MIN = 60000;
-const SAME_NONE = 'ask_lead refused (invalid): the arguments are not valid for this tool (there is no single thing to continue from the message before; ask the operator which thing is meant). The data was NOT read.';
+const NONE = 'there is no single thing to continue from the message before; if your answer just before was about one open ticket, call ask_lead once more in this turn with that ticket; otherwise ask the operator which thing is meant';
+const SAME_NONE = `ask_lead refused (invalid): the arguments are not valid for this tool (${NONE}). The data was NOT read.`;
 const LOGIN = { type: 'state', subject: 'login page' };
 const later = (w, minutes, more = {}) => { w.clock = NOW + minutes * MIN; return w.turn(more); };
 const changed = (w) => w.rows[0].events.push({ kind: 'note', at: '2026-12-18T12:06:00.000Z' });
@@ -438,7 +439,8 @@ test('a turn that got the earlier answer or was told to wait is itself a turn to
       assert.strictEqual((await later(w, 2, { sentence: 'And now?' }).call('ask_lead', { same: true, type: 'next' })).status, 'would');
       const rows = w.log().filter((e) => e.turn === 'e-2');
       assert.deepStrictEqual(rows.map((e) => [e.state, e.gate, e.op === undefined]), [[status === 'reused' ? 'reused' : 'refused', status === 'reused' ? undefined : 'waiting', true], ['would', undefined, false]]);
-      const { at, key, version, reason, state, gate, disposition, ...row } = rows[0];
+      const { at, key, version, reason, state, gate, disposition, same, ...row } = rows[0];
+      assert.strictEqual(same, status === 'waiting' ? true : undefined);
       assert.deepStrictEqual([key, version], [w.would()[0].key, w.would()[0].version]);
       assert.deepStrictEqual(row, { kind: 'act', verb: 'ask_lead', job: 'j2', trigger: 'e-2', to: { node: '', team: 'a', seat: 'lead-a', source: 'src-a' }, type: 'state', subjectKind: 'words', afterNote: false, thread: 'a', turn: 'e-2', subject: { kind: 'words', words: 'Login page' }, span: null, from: { turn: 'e-1', span: { offset: 26, length: 11 } } });
       assert.deepStrictEqual(w.would()[2].from, { turn: 'e-1', span: { offset: 26, length: 11 } });
@@ -463,15 +465,46 @@ test('with no question, two subjects, another conversation between or a failed t
       const w = rig({ answerOf: () => 'the restart was approved' });
       await before(w);
       if (rebuild) w.rebuild();
-      const lines = w.log().length;
+      const lines = w.log();
       assert.deepStrictEqual(await w.call('ask_lead', { same: true, type: 'next' }), { ok: false, status: 'invalid', error: SAME_NONE }, label);
-      assert.strictEqual(w.log().length, lines, label);
+      const [{ id, ...row }, ...more] = w.log().slice(lines.length);
+      const team = { 'another team since': 'b', 'another team without a lead since': 'c' }[label] || 'a';
+      assert.deepStrictEqual([row, more], [{ at: new Date(w.clock).toISOString(), kind: 'act', state: 'refused', gate: 'invalid', reason: NONE, verb: 'ask_lead', job: w.job.id, trigger: w.job.trigger, same: true, team }, []], label);
     }
   }
   const replaced = rig();
   await replaced.call('ask_lead', LOGIN);
   const moved = rig({ dir: replaced.dir, acts: { sourceOf: (t) => `new-${t}` } });
   assert.strictEqual((await later(moved, 1).call('ask_lead', { same: true, type: 'next' })).error, SAME_NONE, 'a new team of the same name');
+});
+
+test('a refused same names the team it was held to, or none when the turn has none, and its row holds nothing of the message', async () => {
+  const w = rig();
+  await w.call('ask_lead', LOGIN);
+  const moved = rig({ dir: w.dir, acts: { sourceOf: (t) => `new-${t}` } });
+  const teamless = rig({ sentence: 'And the heron?', mandate: { team: '', teams: ['a', 'b'] } });
+  for (const [r, held] of [[later(moved, 1, { sentence: 'And the heron?' }), { to: { node: '', team: 'a', seat: 'lead-a', source: 'new-a' } }], [teamless, {}]]) {
+    assert.strictEqual((await r.call('ask_lead', { same: true, type: 'next' })).status, 'invalid');
+    const [{ id, at, job, trigger, ...row }] = r.log().slice(-1);
+    assert.deepStrictEqual(row, { kind: 'act', state: 'refused', gate: 'invalid', reason: NONE, verb: 'ask_lead', same: true, ...held });
+  }
+  assert.deepStrictEqual([moved, teamless].map((r) => JSON.stringify(r.log()).includes('heron')), [false, false]);
+});
+
+test('after a refused same one more call with a ticket is an ordinary one: accepted once, checked against the board, and the turn then has no question left', async () => {
+  const w = later(rig(), 1, { sentence: 'And now?' });
+  assert.strictEqual((await w.call('ask_lead', { same: true, type: 'next' })).error, SAME_NONE);
+  assert.strictEqual((await w.call('ask_lead', { type: 'state', ticket: 't9' })).status, 'not found');
+  assert.strictEqual((await w.call('ask_lead', { type: 'about', ticket: 't1' })).status, 'invalid');
+  assert.strictEqual((await w.call('ask_lead', { type: 'state', ticket: 't1' })).status, 'would');
+  assert.strictEqual((await w.call('ask_lead', { type: 'next', ticket: 't1' })).status, 'one per turn');
+  assert.deepStrictEqual(w.log().map((e) => [e.state, e.gate, e.same, e.payload]), [
+    ['refused', 'invalid', true, undefined], ['would', undefined, undefined, 'What is the current state of t1, and what is it waiting on?'], ['refused', 'one per turn', undefined, undefined],
+  ]);
+  const again = later(w, 2, { sentence: 'And now?' });
+  await again.turn();
+  assert.strictEqual((await again.call('ask_lead', { same: true, type: 'state' })).error, SAME_NONE);
+  assert.strictEqual((await again.call('ask_lead', { type: 'state', ticket: 't1' })).status, 'waiting', 'the repeat rule holds for the second call too');
 });
 
 test('a member of several teams continues with the team of the turn before when the message names none', async () => {
@@ -783,7 +816,9 @@ test('through the service, a follow-up is anchored by the conversation\'s own lo
     const said = w.svc.log({ limit: 200 }).entries;
     const ops = said.filter((e) => e.kind === 'operator').map((e) => e.id);
     assert.ok(said.some((e) => e.replyTo === ops[5] && e.kind === 'error'), 'ENTER: the turn before the last failed');
-    const rows = w.log().filter((e) => e.verb === 'ask_lead');
+    const all = w.log().filter((e) => e.verb === 'ask_lead');
+    const rows = all.filter((e) => !e.gate);
+    assert.deepStrictEqual(all.filter((e) => e.gate).map((e) => [e.gate, e.same, e.team, e.reason]), Array(3).fill(['invalid', true, 'a', NONE]));
     const from = { turn: ops[0], span: { offset: 12, length: 10 } };
     assert.deepStrictEqual(rows.map((e) => [e.type, e.thread, e.turn, e.from]), [['about', 'a', ops[0], undefined], ['next', 'a', ops[1], from], ['blocked', 'a', ops[2], from], ['state', 'a', ops[5], undefined], ['blocked', 'a', ops[7], undefined]]);
   } finally {
@@ -829,8 +864,48 @@ test('through the service, a send to one team before the question on another doe
     await say('@a And for lead-b?', 'ask_lead', { same: true, type: 'next' });
     await say('@a And now?', 'request_status', { ticket: 't1' });
     assert.deepStrictEqual(got, [['would', true], ['would', true], ['would', true], ['invalid', true], ['would', true], ['invalid', true], ['would', true], ['would', true], ['own question', false]]);
-    const rows = w.log().filter((e) => e.kind === 'act').map((e) => [e.verb, e.state, e.to.seat]);
-    assert.deepStrictEqual(rows, [['message_lead', 'would', 'lead-a'], ...Array(5).fill(['ask_lead', 'would', 'lead-b']), ['request_status', 'refused', 'lead-a']]);
+    const acts = w.log().filter((e) => e.kind === 'act');
+    const rows = acts.filter((e) => !e.same).map((e) => [e.verb, e.state, e.to.seat, e.mandate && e.mandate.team]);
+    assert.deepStrictEqual(rows, [['message_lead', 'would', 'lead-a', 'a'], ...Array(5).fill(['ask_lead', 'would', 'lead-b', 'b']), ['request_status', 'refused', 'lead-a', undefined]]);
+    assert.deepStrictEqual(acts.filter((e) => e.same).map((e) => [e.state, e.gate, e.team]), [['refused', 'invalid', 'a'], ['refused', 'invalid', undefined]]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('through the service, all three verbs to a lead are refused for a ban wherever it stands, and none is for a sentence close to one', async () => {
+  const LEADS = { a: 'lead-a', harbor: 'lead-b' };
+  const w = service({ ...ON, hasTeam: (t) => t in LEADS, listTeams: () => ['a', 'harbor'], teamStamp: () => 7, leadOf: (t) => LEADS[t], resolveLead: async (t) => LEADS[t] });
+  const CALLS = [['ask_lead', { type: 'state', ticket: 't1' }], ['message_lead', { text: 'The operator looks at t1.' }], ['request_status', { ticket: 't1' }]];
+  const banned = Array(3).fill(['invalid', true]);
+  try {
+    for (const [said, want] of [
+      ['Never send the receipt mail twice.', [['would', false], ['would', false], ['own question', false]]],
+      ["Tell everything to the lead. Don't message hand-a.", [['waiting', false], ['would', false], ['own question', false]]],
+      ['Check with the lead whether this is confidential.', [['waiting', false], ['would', false], ['would', false]]],
+      ['You must not ask the lead.', banned],
+      ["What is t1, but don't ask the lead", banned],
+      ["What is t1? Can you tell anything about it? Don't ask the lead.", banned],
+      ['Do not message lead-a about this.', banned],
+      ['Do not message lead-b about this.', [['waiting', false], ['would', false], ['own question', false]]],
+      ["Don't tell the lead customers are unhappy.", banned],
+      ['Tell the lead it must not be sent yet.', [['would', false], ['would', false], ['would', false]]],
+    ]) {
+      const got = [];
+      for (const [tool, args] of CALLS) {
+        w.steps.push(async (call) => { const r = await call(tool, args); got.push([r.status, !r.ok && r.error.includes(FORBIDS)]); return null; });
+        await w.svc.send({ text: `@a ${said}` });
+      }
+      assert.deepStrictEqual(got, want, said);
+    }
+    assert.strictEqual((await w.svc.membersApply({ rev: 0, change: { kind: 'add-source', id: 'a', team: 'harbor' } })).ok, true);
+    for (const said of ["Don't message harbor about this, just say what t1 of a is.", "Don't message lead-b about this, just say what t1 of a is."]) {
+      const got = [];
+      w.steps.push(async (call) => { const r = await call('ask_lead', { type: 'state', ticket: 't1', team: 'a' }); got.push([r.status, !r.ok && r.error.includes(FORBIDS)]); return null; });
+      await w.svc.send({ text: `@a ${said}` });
+      assert.deepStrictEqual(got, [['invalid', true]], said);
+    }
+    assert.deepStrictEqual(w.sent, []);
   } finally {
     w.svc.dispose();
   }
@@ -943,6 +1018,14 @@ test('the prompt of the trial cannot be built over a core text that lacks or rep
   for (const [from] of SWAPS) {
     for (const bad of [core.replace(from, ' '), `${core}\n${from}`]) assert.throws(() => withPrompt(bad, 'X'), /is not in core\.md exactly once/);
   }
+});
+
+test('the prompt, the refusal and the tool all allow one more call with a ticket after nothing to continue, and after no other refusal', () => {
+  const text = fs.readFileSync(path.join(path.dirname(CORE_FILE), 'own-question.md'), 'utf8');
+  assert.ok(text.includes('When it says there is nothing to continue and your answer just before was about one open ticket, call it once more in this turn with that `ticket`; otherwise ask the operator which thing they mean.'));
+  assert.ok(text.includes('Any other refusal of `mcp__clodex__ask_lead` is final for this turn') && !text.includes('A refusal of `mcp__clodex__ask_lead`'));
+  assert.ok(ASK_ROW.description.endsWith('Never retry a result, with one exception: when same is refused because there is nothing to continue, one more call with a ticket is allowed.'));
+  assert.strictEqual(NOTHING_TO_CONTINUE, NONE);
 });
 
 test('the trial prompt is one line', () => {

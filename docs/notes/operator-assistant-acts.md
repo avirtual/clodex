@@ -57,7 +57,11 @@ A model text with the host's own heading at the start of a line is refused: anyt
 Whether a note was read is taken at the start of a `run`, before its first await; the sentence is compared once the destination is known, before the link is probed or anything is queued. A `brief` or `notes` that finishes while an earlier `message_lead` still resolves its target cannot have shaped that message, and refusing it would drop the operator's wish the prompt says to pass on first. `earlierCalls` holds the calls of the first try when `laneTurn` runs a declined message a second time. When a local target does not resolve, `asksForSend` only picks which refusal is given; nothing is sent either way. A read that found nothing is recorded with `NO_NOTE`.
 
 ## questionRun
-Refusals for the subject, for `same`, the ticket or a team elsewhere return without a gate row: a replay counts gate rows of `ask_lead` as needless questions. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
+Refusals for the subject, the ticket or a team elsewhere return without a gate row: a replay counts gate rows of `ask_lead` as needless questions. A `same` call is the exception: every refusal given here leaves one row marked `same: true`, so a replay can count and set it apart. One that breaks the tool's schema never gets here and leaves none.
+A refused `same` does not mark the turn's allowance, so one call with a ticket can follow it. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
+
+## knownLeads
+The lead's name comes from the team manifest (`leadOf`) and not from `resolveLead`, which knows only a lead that is running: a ban on a stopped lead still counts.
 
 ## keepAsk
 `tries` counts the puts since the last answer and stops at `TRIES_MAX`; `puts` counts all puts of the key and goes into `op`. Every put makes a new entry, so an answer that arrives after the question was put again lands on the old entry and is dropped.

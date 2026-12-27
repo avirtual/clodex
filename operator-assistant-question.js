@@ -16,7 +16,7 @@ const LINES_RE = /\r\n|[\n\v\f\r\x85\u2028\u2029]/;
 const STATUS_ASKED_RE = /\b(?:request|ask|get)\b.*\bstatus\b/i;
 const NEGATED_RE = /\b(?:don'?t|do not|never|no need to)(?![a-z])/i;
 const ASK_AGAIN_RE = /^ask\s+again(?![\p{L}\p{N}_])/iu;
-const NOTHING_TO_CONTINUE = 'there is no single thing to continue from the message before; ask the operator which thing is meant';
+const NOTHING_TO_CONTINUE = 'there is no single thing to continue from the message before; if your answer just before was about one open ticket, call ask_lead once more in this turn with that ticket; otherwise ask the operator which thing is meant';
 const CHANNEL = 'assistant';
 const SUBJECT_MIN = 3;
 const SUBJECT_MAX = 80;
@@ -37,7 +37,7 @@ const PROMPT_SWAPS = Object.freeze([
 
 const ASK_ROW = Object.freeze({
   name: ASK_LEAD,
-  description: 'Ask the lead of your job\'s team one narrow question that you decide on yourself, when something the operator asked about is still open: its state, what blocks it, what comes next, or, with about, what it is and how it works today. You pick the type and what it is about; Clodex writes the question. Give exactly one of ticket, subject and same. At most one question or message per turn. Never retry a result.',
+  description: 'Ask the lead of your job\'s team one narrow question that you decide on yourself, when something the operator asked about is still open: its state, what blocks it, what comes next, or, with about, what it is and how it works today. You pick the type and what it is about; Clodex writes the question. Give exactly one of ticket, subject and same. At most one question or message per turn. Never retry a result, with one exception: when same is refused because there is nothing to continue, one more call with a ticket is allowed.',
   inputSchema: Object.freeze({
     type: 'object',
     properties: Object.freeze({
@@ -82,8 +82,8 @@ function asksAgain(sentence) {
   return typeof sentence === 'string' && (sendAsked(sentence) || ASK_AGAIN_RE.test(afterOpeners(ownWords(sentence)).s));
 }
 
-function ownSend(verb, args, sentence) {
-  if (forbidsSend(sentence)) return { status: 'invalid', error: FORBIDDEN };
+function ownSend(verb, args, sentence, leads) {
+  if (forbidsSend(sentence, leads)) return { status: 'invalid', error: FORBIDDEN };
   if (sendAsked(sentence) || asksToCheckWith(sentence)) return null;
   const own = verb === 'request_status' ? !statusAsked(sentence, args.ticket) : inquires(args.text) || onlyAsks(sentence);
   return own ? { status: OWN_QUESTION, error: OWN_QUESTION_REASON } : null;
@@ -111,11 +111,11 @@ function askAbout(type, subject) {
   return { type, kind: subject.kind, subject, ticket: subject.ticket, words: subject.words, text: questionText(type, thing) };
 }
 
-function askOf(args, sentence) {
+function askOf(args, sentence, leads) {
   if (!args) return { error: `type must be one of ${TYPES.join(', ')}` };
   const [byTicket, bySubject, same] = [args.ticket !== undefined, args.subject !== undefined, args.same === true];
   if (args.type === undefined ? !same : !TYPES.includes(args.type)) return { error: `type must be one of ${TYPES.join(', ')}` };
-  if (forbidsSend(sentence)) return { error: FORBIDDEN, gated: true };
+  if (forbidsSend(sentence, leads)) return { error: FORBIDDEN, gated: true };
   if ([byTicket, bySubject, same].filter(Boolean).length !== 1) return { error: 'give exactly one of ticket, subject and same' };
   if (same) return { type: args.type || null, same };
   if (byTicket && args.type === ABOUT) return { error: ABOUT_TICKET };
