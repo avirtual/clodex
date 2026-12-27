@@ -369,6 +369,7 @@ test('accounts:move-by-model: a page that may not type into seats is cut off bef
   c.conn.authed = false;
   const closed = new Promise((res) => c.ws.once('close', res));
   c.send({ t: 'invoke', id: 'x', channel: 'accounts:move-by-model', args: [{ model: 'opus', label: 'blue' }] });
-  await closed;
+  const answered = c.find((f) => f.t === 'reply' && f.id === 'x').then((f) => (f ? 'answered' : 'cut off'));
+  assert.strictEqual(await Promise.race([closed.then(() => 'cut off'), answered]), 'cut off');
   assert.strictEqual(r.moves.length, 1);
 });
