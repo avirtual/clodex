@@ -1005,6 +1005,8 @@ const BANS = [
   'This message must not be sent to anyone.',
   'The message to the lead must not be sent to anyone.',
   'What you tell the lead must not be sent to anyone.',
+  'What you tell the lead about t1 must not be sent to anyone.',
+  'The message the lead wrote must not be sent to anyone.',
   "Don't ask him this must not be sent.",
   "Don't ask and let me know what you find.",
   "Don't ask and inform me when it is done.",
