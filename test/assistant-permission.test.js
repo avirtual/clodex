@@ -111,7 +111,7 @@ test('a shown request the operator names is answered once; the queue got a host-
     const { seq, at, ...fields } = item;
     assert.deepStrictEqual(fields, { t: 'event', id: `${NODE}:1:clodex@7:hold:1`, member: 'clodex', kind: 'hold', team: 'clodex', seat: 'clodex-hand', handle: 1, source: `${NODE}:1:clodex@7` });
     const types = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'function' ? 'function' : v]));
-    assert.deepStrictEqual(types(w.built.holds), { dir: w.home, fs, path, now: 'function', log: null });
+    assert.deepStrictEqual(types(w.built.holds), { dir: w.home, fs, now: 'function', log: null, highest: 'function' });
     assert.deepStrictEqual(types(w.built.permits), { store: 'function', memberOf: 'function', owns: 'function', refresh: 'function' });
   } finally {
     w.svc.dispose();

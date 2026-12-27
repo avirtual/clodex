@@ -282,13 +282,13 @@ function createConversation({
 
   function saveState() {
     stored.regain();
-    stored.save({ v: 1, current });
+    return stored.save({ v: 1, current });
   }
 
   function commitCurrent(next) {
-    if (!next || next === current) return;
+    if (!next || next === current) return true;
     current = next;
-    saveState();
+    return saveState();
   }
 
   function choose(name) {
@@ -296,7 +296,9 @@ function createConversation({
     const next = asked.toLowerCase() === FRONT ? FRONT : resolve(asked);
     if (!next) return { ok: false, code: 'unknown-thread', detail: asked ? `there is no project or topic named "${asked.slice(0, 80)}"` : 'no project or topic was named' };
     const was = current;
-    try { commitCurrent(next); } catch (e) { current = was; throw e; }
+    try {
+      if (!commitCurrent(next)) throw new Error(`${STATE_FILE} could not be read; refusing to save over it`);
+    } catch (e) { current = was; throw e; }
     choices += 1;
     return { ok: true, current };
   }

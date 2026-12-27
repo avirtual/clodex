@@ -217,10 +217,25 @@ test('a choice that cannot be saved is refused and leaves the topic as it was', 
   const w = world();
   try {
     await w.svc.setCurrent('clodex');
-    fs.mkdirSync(path.join(w.home, 'state.json.tmp'));
+    fs.rmSync(path.join(w.home, 'state.json'));
+    fs.mkdirSync(path.join(w.home, 'state.json'));
     const r = await w.svc.setCurrent('loose');
     assert.deepStrictEqual([r.ok, r.code], [false, 'error']);
     assert.strictEqual(w.svc.state().current, 'clodex');
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a choice made while state.json cannot be opened is refused, and taken once it can be', async () => {
+  const w = world();
+  try {
+    fs.mkdirSync(path.join(w.home, 'state.json'));
+    const r = await w.svc.setCurrent('loose');
+    assert.deepStrictEqual([r.ok, r.code, w.svc.state().current], [false, 'error', null]);
+    fs.rmdirSync(path.join(w.home, 'state.json'));
+    assert.strictEqual((await w.svc.setCurrent('loose')).ok, true);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'state.json'), 'utf8')).current, 'loose');
   } finally {
     w.svc.dispose();
   }
