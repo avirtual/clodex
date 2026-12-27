@@ -165,11 +165,11 @@ test('after a brief read, a machine the operator names must be the machine of th
   ]) {
     for (const [verb, args] of ACTS) {
       let asked = 0;
-      const { acts, acted, journal } = rig({ confirm: async () => { asked += 1; return 'ok'; } });
+      const { acts, acted, linked, journal } = rig({ confirm: async () => { asked += 1; return 'ok'; } });
       const label = `${verb}: ${sentence} (${teams.length} local, ${peers.length} remote)`;
       const sent = status === 'delivered' ? 1 : 0;
       assert.strictEqual((await acts.run({ job: job({ sentence, calls, mandate: over(teams, peers) }), generation: 1, verb, args })).status, status, label);
-      assert.deepStrictEqual([acted.length, asked > 0, journal.filter((j) => j[0] === 'append').length > 0], [sent, sent === 1, sent === 1], label);
+      assert.deepStrictEqual([acted.length, linked.length > 0, asked > 0, journal.filter((j) => j[0] === 'append').length > 0], [sent, sent === 1, sent === 1, sent === 1], label);
     }
   }
 });

@@ -509,7 +509,7 @@ function createActs({
     if (filled.refusal) return gateRefusal(job, verb, filled.refusal);
     const { args } = filled;
     const named = typeof args.peer === 'string' ? assigned.filter((s) => s.peer === args.peer) : assigned;
-    if (!named.some((s) => linkOf(s.node).state !== 'none')) return gateRefusal(job, verb, readOnly());
+    if (!noted && !named.some((s) => linkOf(s.node).state !== 'none')) return gateRefusal(job, verb, readOnly());
     if (typeof args.peer !== 'string' || !args.peer) return gateRefusal(job, verb, refuse('invalid', 'missing key: peer'));
     if (typeof args.team !== 'string' || !args.team) return gateRefusal(job, verb, refuse('invalid', 'missing key: team'));
     const first = pickPeer(assigned, args);
