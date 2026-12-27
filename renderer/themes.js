@@ -7,11 +7,9 @@
 // needs the sessions Map — the one cross-island reach-in, passed as a factory
 // param (named `sessions`, so applyTheme's body stays byte-identical). THEMES is
 // imported from lib/constants (it is used nowhere else in renderer.js).
-//
-// DOM/localStorage-bound, so no unit tests per the R1 rule — move-only fidelity
-// is the guarantee.
 
 const { THEMES } = require('./lib/constants');
+const { themeSync, THEME_MARK } = require('./lib/theme-sync');
 
 function initThemes({ sessions }) {
   const THEME_DEFAULT = 'midnight';
@@ -49,11 +47,24 @@ function initThemes({ sessions }) {
     sel.value = themeName();
     sel.addEventListener('change', () => { applyTheme(sel.value); window.api.setTheme(sel.value); });
   })();
-  // Apply theme changes pushed from the View menu / other windows, and report
-  // our persisted theme up to main so the menu radio + canonical settings match
-  // the value we applied pre-paint (covers first run on this machine).
+  async function syncNodeTheme() {
+    const stored = localStorage.getItem('clodex-theme');
+    const marked = localStorage.getItem(THEME_MARK) !== null;
+    let act = themeSync({ stored, marked, node: null });
+    try {
+      if (act.report) await window.api.setTheme(act.report);
+      else {
+        const settings = await window.api.getSettings();
+        if (localStorage.getItem('clodex-theme') !== stored) act = { apply: null, mark: true };
+        else act = themeSync({ stored, marked, node: settings && settings.theme });
+      }
+      if (act.apply) applyTheme(act.apply);
+      if (act.mark) localStorage.setItem(THEME_MARK, '1');
+    } catch {}
+  }
   window.api.onSetTheme((name) => applyTheme(name));
-  try { window.api.setTheme(themeName()); } catch {}
+  if (window.__CLODEX_WEB__) syncNodeTheme();
+  else try { window.api.setTheme(themeName()); } catch {}
 
   return { currentXtermTheme, currentEchoPalette };
 }

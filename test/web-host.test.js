@@ -937,3 +937,34 @@ test('open dialog: a valid folder returns at once with no message', async () => 
   assert.deepStrictEqual(asked, [{ properties: ['openDirectory'] }]);
   assert.deepStrictEqual(result, { canceled: false, filePaths: [dir] });
 });
+
+test('theme:set from a page stores the name and tells the other authed pages only', async () => {
+  const stored = [];
+  const { host, port } = await startHost({
+    stores: { uiSettings: { get: () => ({}), set: (p) => stored.push(p) } },
+    registerHandlers: (deps) => deps.handle('theme:set', (e, name) => { deps.setUiTheme(name, e.sender); }),
+  });
+  const chooser = connect(port);
+  const other = connect(port);
+  const silent = connect(port);
+  try {
+    await helloWelcome(chooser, { workspaceId: 'ws1' });
+    await helloWelcome(other, { workspaceId: 'ws2' });
+    await silent.open();
+    const choose = async (id, name) => {
+      const seen = [];
+      chooser.send({ t: 'invoke', id, channel: 'theme:set', args: [name] });
+      await chooser.until((m) => { seen.push(m); return m.t === 'reply' && m.id === id; });
+      return seen.filter((m) => m.t === 'event');
+    };
+    assert.deepStrictEqual(await choose(1, 'neon'), []);
+    assert.deepStrictEqual(stored, []);
+    assert.deepStrictEqual(await choose(2, 'paper'), [], 'the sender gets no echo');
+    assert.deepStrictEqual(stored, [{ theme: 'paper' }], 'ENTER: the valid name stored');
+    assert.deepStrictEqual(await other.next(), { t: 'event', channel: 'set-theme', args: ['paper'] }, 'ENTER: and pushed, with nothing for the bad name before it');
+    silent.send({ t: 'hello', workspaceId: 'ws3' });
+    assert.strictEqual((await silent.next()).t, 'welcome', 'nothing reached the page before its hello');
+  } finally {
+    chooser.close(); other.close(); silent.close(); host.close();
+  }
+});

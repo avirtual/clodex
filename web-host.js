@@ -13,6 +13,7 @@ const { WebSocketServer } = require('ws');
 const { makeTokenGate, isLoopbackHost, originAllowed, originMismatch } = require('./auth-token');
 const { escapeSafeTail } = require('./session-manager');
 const { redactUrl } = require('./url-credentials');
+const { THEME_KEYS } = require('./catalogs');
 const { askRestart } = require('./restart-waiter');
 
 const APP_VERSION = require('./package.json').version;
@@ -310,7 +311,12 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     deliver: (e, filePath) => e.sender.send('browser-download', path.basename(filePath)),
   };
 
-  const pushToPages = (channel, args) => { for (const c of conns) if (canWriteTerminals(c)) c.pushEvent(channel, args); };
+  const pushToPages = (channel, args, except) => { for (const c of conns) if (c !== except && canWriteTerminals(c)) c.pushEvent(channel, args); };
+  const setUiTheme = (name, sender) => {
+    if (!THEME_KEYS.includes(name)) return;
+    engine.stores.uiSettings.set({ theme: name });
+    pushToPages('set-theme', [name], sender && sender.conn);
+  };
   const runUpdateCheck = async () => {
     updateCheck.refreshReleases(UPDATE_REPO).then((rels) => { if (rels) releasesCache = rels; });
     const { updateInfo: latest, current } = await updateCheck.fetchLatestUpdate(UPDATE_REPO, getAppVersion);
@@ -351,7 +357,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     openWirescopeWindow: (url) => openExternal(engine.ProxyClient.endpointTokenUrl(url)),
     openRemoteWindow: (_key, url) => openExternal(url),
     openPeerWeb: (id) => engine.openPeerWeb(id, peerViewerOf(als.getStore())),
-    refreshAppMenu: () => {}, refreshTrayMenu: () => {}, setUiTheme: () => {},
+    refreshAppMenu: () => {}, refreshTrayMenu: () => {}, setUiTheme,
     workspaceOfSender: (e) => (e && e.sender && e.sender.conn && e.sender.conn.workspaceId) || DEFAULT_WORKSPACE_ID,
     // The same resolution WITHOUT the default fallback, for the `wterm:*`
     // handlers only (ipc-handlers.js). Supplied here rather than left undefined

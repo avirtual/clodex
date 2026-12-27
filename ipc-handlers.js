@@ -2980,7 +2980,12 @@ function registerIpcHandlers(deps) {
     return true;
   }
 
-  handle('workspace:list', () => workspaces.list());
+  handle('workspace:list', () => workspaces.list().map((w) => ({
+    ...w,
+    running: manager.listForWorkspace(w.id).length,
+    saved: manager.savedForWorkspace(w.id).length,
+    attached: !!manager.windowForWorkspace(w.id),
+  })));
   handle('workspace:current', (e) => workspaceOfSender(e));
   handle('workspace:getView', (e) => {
     const w = workspaces.get(workspaceOfSender(e));

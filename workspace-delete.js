@@ -32,4 +32,13 @@ function keptWorktreesMessage(kept) {
   return `${kept.length} worktree(s) were kept and their seats stay archived: ${list}`;
 }
 
-module.exports = { deleteWorkspaceDetail, keptWorktreesMessage };
+function workspaceCountSuffix(running, saved) {
+  const total = running + saved;
+  if (total === 0) return '';
+  const s = total === 1 ? '' : 's';
+  return saved > 0 && running > 0
+    ? ` — ${total} session${s} (${running} running)`
+    : ` — ${total} session${s}`;
+}
+
+module.exports = { deleteWorkspaceDetail, keptWorktreesMessage, workspaceCountSuffix };
