@@ -232,8 +232,8 @@
 | `handle:session:archive` | archives a live session: stamps it archived and kills its process | sessions.json via manager | manager.archive | unpinned |
 | `handle:session:unarchive` | clears the archived stamp so the operator's respawn does not re-inherit it | sessions.json via persistence | persistence.setArchived | unpinned |
 | `handle:session:files` | the files a session touched | none | fetchSessionFiles | unpinned |
-| `handle:file:peek` | a file's contents for the peek viewer; a plugin template comes without the credentials of its proxy address, and only to the desktop or a web connection that may write to terminals | none | isPluginTemplate, fetchFilePeek, shownTemplatePeek | plugin-template-spawn.test.js, plugin-web-admin.test.js |
-| `handle:file:diff` | a file's git diff in the session's repo; a plugin template under the same two rules as `handle:file:peek` | none | isPluginTemplate, fetchFileDiff, shownTemplateDiff | plugin-template-spawn.test.js, plugin-web-admin.test.js |
+| `handle:file:peek` | a file's contents for the peek viewer; a plugin template comes without the credentials of its proxy address, and only to the desktop or a web connection that may write to terminals | none | isPluginTemplate, fetchFilePeek | plugin-template-spawn.test.js, plugin-web-admin.test.js |
+| `handle:file:diff` | a file's git diff in the session's repo; a plugin template under the same two rules as `handle:file:peek` | none | isPluginTemplate, fetchFileDiff | plugin-template-spawn.test.js, plugin-web-admin.test.js |
 | `handle:file:write` | writes an edited peek back, confined to the session's cwd and guarded by the expected mtime; a plugin template gets back the proxy credentials the peek left out | file on disk | isPluginTemplate, keptTemplateFile, writeFilePeek | plugin-template-spawn.test.js |
 | `handle:file:resolve` | whether a path-shaped string in a session's output names a real file, and its resolved path | none | resolveFilePath | unpinned |
 | `handle:file:open` | opens a file with the OS default app | none | openPath | unpinned |
