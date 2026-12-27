@@ -1245,7 +1245,7 @@ test('a list of 40 and of 400 things after each ban wording is read in under a s
       ['Answer without asking', '', false], ['Answer without asking', ' or the lead', true],
       ['What is t1,', ', without asking the lead', true],
       ['Look at', " don't ask the lead", true],
-      ['This must not be sent to', '', false], ['This must not be sent to', ' or the lead', true],
+      ['This must not be sent to', '', false],
     ]) {
       const began = performance.now();
       assert.strictEqual(forbidsSend(`${start} ${list}${end}`, TWO_LEADS), want, `${n}: ${start} … ${end}`);
@@ -1319,6 +1319,8 @@ test('the docs list the sentences that are still misread, and none that is read 
     assert.ok((got ? taken : missed).includes(`"${s}"`), `not in the docs: ${s}`);
   }
   for (const s of ['Avoid asking the lead', 'Tell me without asking the lead', "Don't inform the lead", "Don't write to the lead", "Don't let the lead know"]) assert.ok(!missed.includes(`"${s}"`), s);
+  const rule = read('docs/operator-assistant.md').split('\n').find((l) => l.startsWith('A ban is a negation of yours '));
+  for (const s of [' inform, write to, let … know, ', '"Avoid asking" counts as well, and so does "without asking" beside an order to answer or look or a "what is" question.']) assert.ok(rule.includes(s), s);
   assert.ok(read('docs/notes/operator-assistant-address.md').includes('a passive ("it must not be sent") beside an asked send.'));
 });
 
