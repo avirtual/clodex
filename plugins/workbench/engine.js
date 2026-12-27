@@ -1,10 +1,6 @@
 'use strict';
 // plugins/workbench/engine.js — the workbench pilot's ENGINE half.
 //
-// Every row resolves its session through `host.sessions.fsScope(name)`
-// (MUST-FIX 5) — the PEER refusal, including the exact
-// `'remote'` error string the renderer half renders as the remote notice, is a HOST guarantee, not this plugin's code to get right.
-//
 // What fsScope is NOT: containment. It answers "what cwd, and is this local?"
 // and stops there. It does not scope to a workspace (the plugin transport
 // discards the Electron event, so a caller's window never reaches an engine
@@ -81,12 +77,9 @@ module.exports.activate = (host) => {
   // envelope shape ({ ok:false, error }) reproduces ipc-handlers' verbatim, so
   // the renderer's existing "remote" branches keep matching.
   //
-  // The root substitution lives HERE, deliberately. Files and Source can never read different roots — including when the root is a
+  // The root substitution. Files and Source can never read different roots — including when the root is a
   // folder in some other repo, where Source correctly shows THAT repo rather
-  // than disagreeing with the tree beside it. Note this makes the selection
-  // load-bearing: scm.commit/discard/checkout and push act on the selected root.
-  // That is the point of selecting it, and it is why the renderer keeps a
-  // persistent indicator whenever the root is not the cwd.
+  // than disagreeing with the tree beside it.
   const scoped = (fn) => async (name, ...rest) => {
     const r = host.sessions.fsScope(name);
     if (r.error) return { ok: false, error: r.error };

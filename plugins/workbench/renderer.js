@@ -219,9 +219,7 @@ module.exports.activate = (rhost) => {
     // =======================================================================
     // Selected worktree — the ACTIVE ROOT indicator
     // =======================================================================
-    // The engine owns the selection (per session, in memory). This half only
-    // reflects it, and never caches it: every open/refresh re-asks, so a
-    // selection that died under us cannot leave a lying indicator on screen.
+    // The engine owns the selection (per session, in memory).
     //
     // Why the indicator is part of the feature and not decoration: because all
     // twelve fs./scm. rows follow the selection, `Commit` and `push` act on the
@@ -802,7 +800,7 @@ module.exports.activate = (rhost) => {
       if (!r || !r.ok) { sayFailed('Create branch failed', r); return; }
       renderScm();
     });
-    $('wb-scm-refresh').addEventListener('click', () => renderScm());
+    $('wb-scm-refresh').addEventListener('click', () => refreshRootIndicator().then(renderScm));
 
     // =======================================================================
     // Worktrees tab
@@ -884,7 +882,7 @@ module.exports.activate = (rhost) => {
       wtNewBranch.value = ''; wtNewBase.value = '';
       renderWorktrees();
     });
-    $('wb-worktrees-refresh').addEventListener('click', () => renderWorktrees());
+    $('wb-worktrees-refresh').addEventListener('click', () => refreshRootIndicator().then(renderWorktrees));
 
     // =======================================================================
     // Tabs + open
@@ -907,7 +905,7 @@ module.exports.activate = (rhost) => {
       const showEditor = tab !== 'worktrees';
       $('wb-editor').classList.toggle('hidden', !showEditor);
       bodyEl.classList.toggle('worktrees-mode', tab === 'worktrees');
-      refreshTab();
+      refreshRootIndicator().then(refreshTab);
     }
 
     for (const k of Object.keys(tabs)) tabs[k].addEventListener('click', () => setTab(k));
