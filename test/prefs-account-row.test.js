@@ -191,7 +191,7 @@ test('the Move "moved N · skipped" line survives the list refresh it triggers',
   let moveClick = null;
   const btn = () => ({ addEventListener() {} });
   const ctx = {
-    prefsAccountsState: stub(), prefsAccountsList: stub(), prefsAccountModel: null, prefsSubscriptions: { load() {} }, ACCOUNT_DEFAULT: 'default',
+    prefsAccountsState: stub(), prefsAccountsList: stub(), prefsAccountModel: null, prefsSubscriptions: { load() {} }, prefsAccountAuto: { load() {}, addTick() {} }, prefsAccountsRun: 0, ACCOUNT_DEFAULT: 'default',
     document: { createElement: stub },
     accountRowView: (a) => a, modelOptions: () => [],
     buildAccountRow: () => ({ row: stub(), login: btn(), resync: null, remove: null,
