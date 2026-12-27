@@ -837,7 +837,7 @@ test('item 7: _handleTeamStaging refuses to clear or change staging on a failed 
 const TESTED = { mergeCandidate: { sha: 'a'.repeat(40), base: 'b'.repeat(40), tree: 'c'.repeat(40), tip: 'd'.repeat(40), target: 'master', branch: 'tl-1', suite: { summary: 'green' } }, mergeWaiting: 'testing-candidate' };
 
 for (const [step, stub, row, call] of [
-  ['_requeueOneWaiting', '_requeueMergeAtBoot', { mergeWaiting: 'queued' }, (w) => w.f.m._requeueOneWaiting(w.f.team, 't1', (t) => !!t && t.mergeWaiting === 'queued', [])],
+  ['_requeueWaitingRow', '_requeueMergeAtBoot', { mergeWaiting: 'queued' }, (w) => w.f.m._requeueOneWaiting(w.f.team, 't1', (t) => !!t && t.mergeWaiting === 'queued', [])],
   ['_recoverMergeCandidate', '_settleCandidateAtBoot', TESTED, (w) => w.f.m._recoverMergeCandidate(w.f.team, 't1')],
   ['_landMergeCandidate after its publish', '_settleLandedMerge', TESTED, (w) => w.f.m._landMergeCandidate(w.f.team, 't1', { landed: true })],
 ]) {
