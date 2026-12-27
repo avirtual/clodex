@@ -101,7 +101,7 @@ const PEER_FLAG_KEYS = ['relayAllowed', 'shareAgents', 'disabled', 'inbox'];
 function registerIpcHandlers(deps) {
   const {
     handle: bindHandle, on: bindOn,
-    popupMenu, showMessageBox, showSaveDialog, showOpenDialog, browserDownload,
+    popupMenu, showMessageBox, showSaveDialog, showOpenDialog, browserDownload, speech,
     openExternal, openPath, openInBrowser, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath,
     CLAUDE_SL_COMPONENTS, CLAUDE_TOOLS, CODEX_SL_COMPONENTS,
     DEPLOY_FIX_INJECT_DELAY_MS, ProxyClient, REGISTRY_DIR,
@@ -2873,6 +2873,7 @@ function registerIpcHandlers(deps) {
   // Sender resolved strictly: the loose helper maps a gone window to the default
   // workspace, so a dying window's last report would be authorised against it.
   on('session:focused', (e, name) => {
+    if (speech) speech.focused(e, name == null ? null : String(name));
     manager.noteFocusedSession(
       name == null ? null : String(name),
       manager.windowForWorkspace(
@@ -2880,6 +2881,8 @@ function registerIpcHandlers(deps) {
       ),
     );
   });
+
+  handle('speech:own', (e, payload) => (speech ? speech.own(e, payload) : { ok: false }));
 
   handle('app:restore-sessions', (e) => restoreSessionsForWorkspace(workspaceOfSender(e)));
 

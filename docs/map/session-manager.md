@@ -97,7 +97,7 @@
 - `_startWire`'s recovery replay dedups every intent type intra-turn, including exec, so a recovered turn holding two identical exec calls runs one while the live wire path would run both.
 - `_maybeRearmHold` must stay outside the rotation guard in `_startWire`, or the first turn after an app restart never re-arms, and it must stay main-line-only or a perpetual hold arms with no replayable entry.
 - `_buildWire` stops the hold keeper when `_startWire` throws but leaves the warmth store open, so a retry opens a second WarmthStore on the same sqlite file.
-- `createSessionManager` reads spawnStreamSeat, reapBeforeResume, streamFor, loadStreamCodec, streamProc, speaker, claudeHome and the timing overrides off deps outside the destructure, so the destructure is not the full collaborator list.
+- `createSessionManager` reads spawnStreamSeat, reapBeforeResume, streamFor, loadStreamCodec, streamProc, speaker, pageSpeech, claudeHome and the timing overrides off deps outside the destructure, so the destructure is not the full collaborator list.
 
 ## Windows, quota and the broadcast seam — _keepwarmRow … _broadcast
 
@@ -464,15 +464,16 @@
 | `_scanJsonlText` | JSONL-watcher junction for one flushed chunk: speak, publish, extract and dispatch intents, nudge a prose-only reviewer verdict and a ticket claim with no task verb | `s._flushTurnEnd`, `s._verdictNudged`, `this._shadow` | `_maybeSpeak`, `_publishAgentText`, `_extractIntents`, `_handleIntent`, `_nudgeTicketClaims` | session-manager.test.js plugin-text-feed.test.js reviewer-prose-verdict-nudge.test.js ticket-claim-nudge.test.js |
 | `_nudgeTicketClaims` | on a seat whose intents list allows task, injects one parkable line per empty-bodied task add/reject/respec at once, and at turn end one line for a prose ticket claim when no task add/reject/respec/cancel ran anywhere in the turn; called per step from both the JSONL and wire junctions | `s._ticketVerbSeen`, `s._ticketClaimWord` | stepTicketClaims, `_injectText` | ticket-claim-nudge.test.js |
 | `_publishAgentText` | the single consume-only door for main-line turn text to the phone progress nudge and the plugin fireAgentText feed, never throws | none | getRemoteServer().notifyProgress, getPluginHooks().fireAgentText | plugin-text-feed.test.js file-view-api.test.js spill-resolve-intent.test.js session-manager.test.js |
-| `_maybeSpeak` | reads a seat's final reply aloud only at turn end, only with speakReplies on, only for the seat holding control, never over a live microphone | uiSettings speakReplies, `this._micTarget`, `this._focusedSession`, `this._lastVoiceRecordingTs` | speakable, speaker.speak | spoken-replies.test.js external-tap-trigger.test.js file-view-api.test.js spill-resolve-intent.test.js |
+| `_maybeSpeak` | at turn end, never over a live microphone: with a web host, offers a seat's cleaned final reply to the page that owns speech; without one, reads it aloud on this machine, only with speakReplies on and only for the seat holding control | uiSettings speakReplies, `this._micTarget`, `this._focusedSession`, `this._lastVoiceRecordingTs` | speakable, speaker.speak, pageSpeech().offer | spoken-replies.test.js page-speech.test.js external-tap-trigger.test.js file-view-api.test.js spill-resolve-intent.test.js |
 
 ### Invariants
 
 - `_scanJsonlText` speaks and publishes only when the seat is not a wire-routed seat with a live tee, so a tee-blind Bedrock or Vertex seat keeps this watcher as its only voice and feed.
 - `_extractIntents` is fence-aware and turn-bounded, unlike `_scanPtyOutput`, and tags each spill-expanded intent with the spill it came from.
 - `_publishAgentText` swallows every throw because its caller is the wire event handler that also dispatches intents.
+- `_maybeSpeak` never reaches the local speaker while `pageSpeech()` answers a host, whatever speakReplies holds.
 - `_maybeSpeak` reads speakReplies fresh per turn and gates on the box-wide recording stamp, never the per-seat one.
-- `_maybeSpeak` speaks only for `_micTarget` or else `_focusedSession`, because speak() kills the previous utterance and several narrating seats would complete none.
+- `_maybeSpeak` speaks locally only for `_micTarget` or else `_focusedSession`, because speak() kills the previous utterance and several narrating seats would complete none.
 
 ### Hazards
 

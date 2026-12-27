@@ -248,6 +248,7 @@ skilllib:get
 skilllib:list
 skilllib:remove
 skilllib:save
+speech:own
 suiteRunner:activity
 suiteRunner:get
 suiteRunner:output

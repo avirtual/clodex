@@ -16,6 +16,7 @@ const { escapeSafeTail } = require('./session-manager');
 const { redactUrl } = require('./url-credentials');
 const { THEME_KEYS } = require('./catalogs');
 const { askRestart } = require('./restart-waiter');
+const { SPEAK_MAX_CHARS } = require('./speakable');
 
 const APP_VERSION = require('./package.json').version;
 
@@ -150,6 +151,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   }
 
   function detachConn(conn) {
+    speechOwners.delete(conn);
     const set = workspaceConns.get(conn.workspaceId);
     if (!set) return;
     set.delete(conn);
@@ -340,6 +342,64 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   };
 
   const pushToPages = (channel, args, except) => { for (const c of conns) if (c !== except && canWriteTerminals(c)) c.pushEvent(channel, args); };
+  const speechOwners = new Set();
+  let speechToken = null;
+  let speechSeq = 0;
+  let shownSeq = 0;
+  const canSpeak = (conn) => canWriteTerminals(conn) && conn.ws.readyState === conn.ws.OPEN;
+  const isSpeechToken = (given) => typeof given === 'string' && speechToken !== null
+    && Buffer.byteLength(given) === speechToken.length
+    && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(speechToken));
+  const dropSpeechOwners = (caller, reason) => {
+    const others = [...speechOwners].filter((c) => c !== caller);
+    speechOwners.clear();
+    for (const c of others) c.pushEvent('speech-owner', [{ own: false, reason }]);
+  };
+  const speech = {
+    own: (e, payload) => {
+      const conn = e && e.sender && e.sender.conn;
+      const action = payload && payload.action;
+      if (!canSpeak(conn)) return { ok: false };
+      if (action === 'claim') {
+        speechToken = crypto.randomBytes(16).toString('hex');
+        dropSpeechOwners(conn, 'moved');
+        speechOwners.add(conn);
+        return { ok: true, token: speechToken };
+      }
+      if (action === 'resume') {
+        if (!isSpeechToken(payload.token)) return { ok: false };
+        speechOwners.add(conn);
+        return { ok: true };
+      }
+      if (action === 'release') {
+        if (speechOwners.has(conn)) {
+          speechToken = null;
+          dropSpeechOwners(conn, 'off');
+        }
+        return { ok: true };
+      }
+      return { ok: false };
+    },
+    focused: (e, name) => {
+      const conn = e && e.sender && e.sender.conn;
+      if (conn) conn.focusedSession = name;
+    },
+    offer: (name, say) => {
+      const seat = manager.sessions.get(name);
+      if (!seat) return false;
+      let to = null;
+      for (const c of speechOwners) {
+        if (!canSpeak(c)) continue;
+        if (c.workspaceId !== seat.workspaceId) continue;
+        if (!c.shownSeq) continue;
+        if (c.focusedSession !== name) continue;
+        if (!to || c.shownSeq > to.shownSeq) to = c;
+      }
+      if (!to) return false;
+      to.pushEvent('speak', [{ session: name, text: say.slice(0, SPEAK_MAX_CHARS), n: ++speechSeq }]);
+      return true;
+    },
+  };
   const setUiTheme = (name, sender) => {
     if (!THEME_KEYS.includes(name)) return;
     engine.stores.uiSettings.set({ theme: name });
@@ -375,7 +435,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     handle: (channel, fn) => handlers.set(channel, fn),
     on: (channel, fn) => handlers.set(channel, fn),
     popupMenu, showMessageBox, showSaveDialog, showOpenDialog,
-    openExternal, openPath, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath, browserDownload,
+    openExternal, openPath, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath, browserDownload, speech,
     fs, https, os, path, log,
     UPDATE_REPO,
     checkForUpdate,
@@ -487,6 +547,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
       }
       case 'visible':
         conn.visible = frame.visible !== false; // isFocused hint (default true)
+        conn.shownSeq = frame.visible === true ? ++shownSeq : 0;
         break;
       default:
     }
@@ -568,7 +629,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 
   wss.on('connection', (ws, req) => {
     const conn = {
-      ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, workspaceId: DEFAULT_WORKSPACE_ID,
+      ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, shownSeq: 0, focusedSession: null, workspaceId: DEFAULT_WORKSPACE_ID,
       proxied: proxiedRequest(req, server.address()?.port), pendingMenus: new Map(), pendingDialogs: new Map(),
       send: (frame) => { try { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame, frame.t === 'reply' ? keepUndefined : undefined)); } catch (err) { log.error('web', `send: ${err.message}`); } },
       pushEvent: (channel, args) => conn.send({ t: 'event', channel, args: args.map(encodeBuffers) }),
@@ -620,6 +681,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 
   return {
     listened,
+    speech,
     notify(opts) {
       if (!opts) return;
       if (opts.finished) pushToPages('session-finished', [opts.finished, ++noticeSeq]);
@@ -630,6 +692,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     },
     close() {
       clearInterval(updateTimer);
+      speechToken = null;
+      speechOwners.clear();
       for (const file of [...deliveredExports.keys()]) dropDelivered(file);
       try { for (const c of conns) c.ws.close(); } catch {}
       try { wss.close(); } catch {}
