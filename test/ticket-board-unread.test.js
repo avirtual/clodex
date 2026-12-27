@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { mkRepo, mkMerge, landingFixture, leadAccept, ACCEPT } = require('./lib/ticket-auto-merge-fixture');
+const { mkRepo, mkMerge, landingFixture, leadAccept, ACCEPT, WORK } = require('./lib/ticket-auto-merge-fixture');
 const { boardMethods, boardSavers } = require('./lib/ticket-board-savers');
 
 const ROOT = path.join(__dirname, '..');
@@ -13,7 +13,20 @@ const UNREAD = 'the board could not be read; nothing was changed (EMFILE on ';
 function flakyFs() {
   const hits = [];
   let armed = null;
+  let out = null;
+  const down = () => {
+    const depth = Error.stackTraceLimit;
+    Error.stackTraceLimit = 40;
+    const frames = new Error().stack.split('\n').filter((l) => l.includes('team-tickets.js'))
+      .map((l) => (/at (?:async )?(?:[\w$]+\.)?([\w$<>]+) /.exec(l) || [])[1] || '');
+    Error.stackTraceLimit = depth;
+    if (!out.when(frames)) return false;
+    if (out.skip > 0) { out.skip -= 1; return false; }
+    hits.push(frames[0]);
+    return true;
+  };
   const readFileSync = (file, ...rest) => {
+    if (out && path.basename(String(file)) === 'tickets.json' && down()) throw Object.assign(new Error('EMFILE: too many open files, open'), { code: 'EMFILE' });
     if (armed && path.basename(String(file)) === 'tickets.json') {
       const by = (new Error().stack.split('\n').find((l) => l.includes('team-tickets.js')) || '');
       if (new RegExp(`[ .]${armed} \\(`).test(by)) {
@@ -24,7 +37,7 @@ function flakyFs() {
     }
     return fs.readFileSync(file, ...rest);
   };
-  return { fs: { ...fs, readFileSync }, hits, failOnceIn: (method) => { armed = method; hits.length = 0; } };
+  return { fs: { ...fs, readFileSync }, hits, failOnceIn: (method) => { armed = method; hits.length = 0; }, outage: (when, skip = 0) => { out = { when, skip }; hits.length = 0; }, heal: () => { out = null; } };
 }
 
 const T2 = {
@@ -415,4 +428,401 @@ test('c: of the modules that hold the store, only tickets-migrate.js also saves 
     const body = store.slice(store.indexOf(`  function ${fn}(`)).split('\n  }\n')[0];
     assert.ok(body.includes(' save(projectRoot,') && body.includes('= loadForSave(projectRoot)') && !body.includes(' load(projectRoot)'), fn);
   }
+});
+
+const ROW_READS = ['_ticketRow', '_loadTicket'];
+const readsRowUnder = (...names) => (frames) => ROW_READS.includes(frames[0]) && names.some((n) => frames.includes(n));
+const readsIn = (name) => (frames) => frames[0] === name;
+const SAID = 'tickets.json could not be read (EMFILE)';
+const ON_ACCEPT = { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, reworkRound: 0 };
+
+function sweeping(over = {}) {
+  const w = world(over);
+  delete w.f.m._runTicketLoop;
+  const { m } = w.f;
+  const loops = [];
+  const loop = m._runTicketLoop;
+  m._runTicketLoop = (...a) => { const p = loop.apply(m, a); loops.push(p); return p; };
+  const reviews = [];
+  m._handleTeamReview = (session, scope, opts) => { reviews.push(opts.ticketId); };
+  const idle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(setImmediate); await Promise.all(loops); await m._mergeChain; };
+  return {
+    ...w, reviews, idle,
+    tick: async () => { await m._sweepTickets(); await idle(); },
+    waits: () => w.f.logs.filter((l) => l.msg.includes(SAID)).map((l) => l.msg),
+  };
+}
+
+const REPORT_ROW = { done: 'report', worktree: undefined, rounds: [], loopStep: 'verify', role: undefined };
+
+async function reviewedReport() {
+  const w = sweeping({ t1: REPORT_ROW });
+  await w.f.m._runTicketLoop(w.f.team, 't1');
+  assert.deepStrictEqual([w.f.one().loopStep, w.reviews], ['review', ['t1']], 'ENTER: the report ticket is at review');
+  w.f.gated.length = 0;
+  return w;
+}
+
+function flight(w, over = {}) {
+  const stops = [];
+  const one = { root: w.f.team.root, team: 'team', id: 't1', candidate: false, round: 0, runnerOf: () => 'runner-1', stop: (cause) => { stops.push(cause); w.f.m._boxFlights.delete(one); }, ...over };
+  if (!w.f.m._boxFlights) w.f.m._boxFlights = new Map();
+  w.f.m._boxFlights.set(one, one);
+  return stops;
+}
+
+test('a1: _cancelBoxRuns stops no run on a failed read, and the next sweep stops the run whose ticket moved on and keeps the current one', async () => {
+  const w = sweeping({ t1: { loopStep: 'verify', verifyHold: { step: 'verify: box' } } });
+  const current = flight(w);
+  const moved = flight(w, { id: 't2' });
+  w.flaky.outage(readsIn('_cancelBoxRuns'));
+
+  w.f.m._reconcileTickets(w.f.team);
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the cancel failed');
+  assert.deepStrictEqual([current, moved, w.f.m._boxFlights.size], [[], [], 2], 'both runs are still live');
+  assert.deepStrictEqual(w.waits(), [`team team: box-run cancel left to the next sweep, ${SAID}`]);
+  w.flaky.heal();
+  await w.tick();
+  assert.deepStrictEqual([current, moved], [[], ['not-current']]);
+});
+
+test('a1: _cancelBoxRuns for a cause is owed on a failed read, stops only the runs it was asked for, and re-enters verify once', async () => {
+  const w = sweeping({ t1: { loopStep: 'verify', verifyHold: { step: 'verify: box' } } });
+  const asked = flight(w);
+  const reentered = [];
+  w.f.m._runTicketLoop = (team, id) => { reentered.push(id); };
+  w.flaky.outage(readsIn('_cancelBoxRuns'));
+
+  assert.strictEqual(w.f.m._cancelBoxRuns(w.f.team, 'gate-off', w.f.team), 0);
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the cancel failed');
+  assert.deepStrictEqual([asked, reentered], [[], []]);
+  await w.tick();
+  assert.deepStrictEqual([asked, reentered], [[], []], 'a second failed read keeps it owed');
+  const later = flight(w);
+  w.flaky.heal();
+  await w.tick();
+  assert.deepStrictEqual([asked, later, reentered], [['gate-off'], [], ['t1']]);
+});
+
+test('a2: _drainOwedSpec keeps the spec owed on a failed read and delivers it once the board reads', () => {
+  const w = world();
+  w.f.tstore.save(w.f.team.root, [w.f.one(), { ...T2, assignee: 'team-hand', startedAt: 5 }]);
+  const seat = w.f.m.sessions.get('team-hand');
+  seat._specOwed = [{ ticketId: 't2', kind: 'spec', since: Date.now() }];
+  const drain = () => { w.f.m._drainOwedSpec(seat); clearTimeout(seat._specOwedTimer); const armed = !!seat._specOwedTimer; seat._specOwedTimer = null; return armed; };
+  const told = () => w.f.gated.filter((g) => g.target === 'team-hand').length;
+  w.flaky.outage(readsIn('_drainOwedSpec'));
+
+  assert.strictEqual(drain(), true, 'the drain is armed again');
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the drain failed');
+  assert.deepStrictEqual([seat._specOwed.map((u) => u.ticketId), told()], [['t2'], 0]);
+  assert.ok(w.f.logs.some((l) => l.msg === `spec for t2 stays owed to team-hand, ${SAID}`));
+  w.flaky.heal();
+  drain();
+  assert.deepStrictEqual([seat._specOwed, told()], [[], 1]);
+});
+
+for (const [step, skip] of [['the entry read', 0], ['a read after the verify began', 1]]) {
+  test(`a3: _runTicketLoop on a failed read holds nothing and spawns no reviewer, and the next sweep verifies: ${step}`, async () => {
+    const w = sweeping({ t1: REPORT_ROW });
+    w.flaky.outage(readsRowUnder('_runTicketLoop'), skip);
+
+    await w.f.m._runTicketLoop(w.f.team, 't1');
+
+    assert.ok(w.flaky.hits.length, 'ENTER: the read of the loop failed');
+    assert.deepStrictEqual([w.f.one().loopStep, w.f.one().verifyHold, w.reviews, w.f.esc()], ['verify', undefined, [], []]);
+    w.flaky.heal();
+    await w.tick();
+    assert.deepStrictEqual([w.f.one().loopStep, w.reviews], ['review', ['t1']]);
+  });
+}
+
+test('a3: _spawnTicketReview on a failed read leaves the ticket at review, and the next sweep spawns its one reviewer', async () => {
+  const w = sweeping({ t1: REPORT_ROW });
+  w.flaky.outage(readsRowUnder('_spawnTicketReview'));
+
+  await w.f.m._runTicketLoop(w.f.team, 't1');
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the spawn failed');
+  assert.deepStrictEqual([w.f.one().loopStep, w.reviews], ['review', []]);
+  w.flaky.heal();
+  await w.tick();
+  await w.tick();
+  assert.deepStrictEqual(w.reviews, ['t1']);
+});
+
+for (const [step, names] of [
+  ['_autoMergeTicket: its entry', ['_autoMergeTicket']],
+  ['_mergeAbandonedWhy', ['_mergeAbandonedWhy']],
+]) {
+  for (const lane of ['post', 'candidate']) {
+    test(`a3: ${step} on a failed read merges nothing and keeps the merge waiting, and the next sweep lands it (${lane} lane)`, async () => {
+      const repo = mkRepo({ work: [WORK] });
+      const w = sweeping({ repo, t1: { ...ON_ACCEPT, loopStep: undefined, mergeWaiting: 'queued' } });
+      w.f.team.mergeLane = lane;
+      w.flaky.outage(readsRowUnder(...names));
+
+      w.f.m._queueAutoMerge(w.f.team, 't1', ON_ACCEPT, ACCEPT);
+      await w.idle();
+
+      assert.ok(w.flaky.hits.length, 'ENTER: the read of the merge failed');
+      const { state, mergeWaiting, mergeError } = w.f.one();
+      assert.deepStrictEqual([w.f.masterHead(), state, mergeWaiting, mergeError], [repo.baseSha, 'done', 'queued', undefined]);
+      assert.deepStrictEqual([w.f.esc(), w.f.landed()], [[], []]);
+      assert.deepStrictEqual(w.waits(), [`ticket t1: auto-merge left to the next sweep, ${SAID}`], 'one line, the file name only');
+      w.flaky.heal();
+      await w.tick();
+      assert.notStrictEqual(w.f.masterHead(), repo.baseSha);
+      assert.strictEqual(w.f.landed().length, 1);
+    });
+  }
+}
+
+test('a3: a merge owed since a failed read is dropped when the lead rejected the ticket before the next sweep', async () => {
+  const repo = mkRepo({ work: [WORK] });
+  const w = sweeping({ repo, t1: { ...ON_ACCEPT, loopStep: undefined, mergeWaiting: 'queued' } });
+  w.flaky.outage(readsRowUnder('_autoMergeTicket'));
+  w.f.m._queueAutoMerge(w.f.team, 't1', ON_ACCEPT, ACCEPT);
+  await w.idle();
+  assert.ok(w.flaky.hits.length, 'ENTER: the merge is owed');
+  w.flaky.heal();
+  w.verb({ sub: 'reject', id: 't1', body: 'not yet' });
+  await w.tick();
+  assert.deepStrictEqual([w.f.masterHead(), w.f.one().state, w.f.landed()], [repo.baseSha, 'open', []]);
+});
+
+for (const [step, row, after] of [
+  ['a verdict on an earlier round', { reviewRound: 1 }, (w) => {
+    assert.deepStrictEqual([w.f.one().verdict, w.f.gated.length], [undefined, 1]);
+    assert.ok(w.f.gated[0].body.startsWith('[ticket t1 ACCEPT DISCARDED]'), w.f.gated[0].body);
+  }],
+  ['a verdict on the current round', {}, (w) => assert.deepStrictEqual([w.f.one().verdict, w.f.one().reviewRound], ['ACCEPT', 1])],
+]) {
+  test(`a3: the stale-verdict check on a failed read keeps the verdict and its seat, and the next sweep lands or discards it: ${step}`, async () => {
+    const w = sweeping({ t1: row });
+    const queued = [];
+    w.f.m._queueAutoMerge = (team, id) => { queued.push(id); };
+    const seat = w.f.reviewer();
+    w.f.persistence.upsert({ name: seat.name, reviewRound: 1, reviewReworkRound: 0 });
+    w.f.gated.length = 0;
+    w.flaky.outage(readsRowUnder('_handleReviewDone'));
+
+    w.f.m._handleReviewDone(seat, ACCEPT);
+    w.f.m._handleReviewDone(seat, ACCEPT);
+
+    assert.ok(w.flaky.hits.length, 'ENTER: the read of the check failed');
+    assert.deepStrictEqual([w.f.one().verdict, w.f.one().loopStep, w.f.gated, queued, !!w.f.persistence.get(seat.name)], [undefined, 'review', [], [], true]);
+    w.flaky.heal();
+    await w.tick();
+    after(w);
+    assert.deepStrictEqual([queued.length, w.f.persistence.get(seat.name)], [step.includes('current') ? 1 : 0, null]);
+  });
+}
+
+test('a3: what follows an ACCEPT on a failed read never merges a report ticket, and the next sweep accepts it', async () => {
+  const w = await reviewedReport();
+  const queued = [];
+  w.f.m._queueAutoMerge = (team, id) => { queued.push(id); };
+  w.f.m.kill = async (n) => { w.f.persistence.remove(n); w.flaky.outage(readsRowUnder('_carryOutAccept', '_handleReviewDone')); };
+
+  w.f.m._handleReviewDone(w.f.reviewer(), ACCEPT);
+  await w.idle();
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read after the ACCEPT failed');
+  assert.deepStrictEqual([w.f.one().verdict, w.f.one().acceptedAt, queued], ['ACCEPT', undefined, []]);
+  w.flaky.heal();
+  await w.tick();
+  assert.deepStrictEqual([typeof w.f.one().acceptedAt, w.f.one().closedOut, queued], ['number', true, []]);
+});
+
+test('a4: _landReportAccept without a branch keeps the accept on a failed read, and the next sweep lands it', async () => {
+  const w = await reviewedReport();
+  w.flaky.outage(readsIn('_landArtifactAccept'));
+
+  w.f.m._handleReviewDone(w.f.reviewer(), ACCEPT);
+  await w.idle();
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the landing failed');
+  assert.deepStrictEqual([w.f.one().verdict, w.f.one().acceptedAt], ['ACCEPT', undefined]);
+  w.flaky.heal();
+  await w.tick();
+  assert.deepStrictEqual([typeof w.f.one().acceptedAt, w.f.one().closedOut], ['number', true]);
+});
+
+test('a4: a report accept owed since a failed read is not landed on a ticket the lead rejected meanwhile', async () => {
+  const w = await reviewedReport();
+  w.flaky.outage(readsIn('_landArtifactAccept'));
+  w.f.m._handleReviewDone(w.f.reviewer(), ACCEPT);
+  await w.idle();
+  assert.ok(w.flaky.hits.length, 'ENTER: the accept is owed');
+  w.flaky.heal();
+  w.verb({ sub: 'reject', id: 't1', body: 'one more table' });
+  await w.tick();
+  assert.deepStrictEqual([w.f.one().state, w.f.one().acceptedAt], ['open', undefined]);
+});
+
+test('a4: a branchless accept whose last write cannot read the board is told to the lead with the verb that finishes it', async () => {
+  const w = await reviewedReport();
+  w.flaky.outage(readsIn('_finishAccept'));
+
+  w.f.m._handleReviewDone(w.f.reviewer(), ACCEPT);
+  await w.idle();
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the re-read of the accept failed');
+  assert.strictEqual(w.f.one().acceptedAt, undefined);
+  assert.strictEqual(w.f.esc().length, 1);
+  assert.ok(w.f.esc()[0].body.includes('[agent:task accept t1] runs the close-out again.'), w.f.esc()[0].body);
+  w.flaky.heal();
+  await leadAccept(w.f);
+  assert.strictEqual(typeof w.f.one().acceptedAt, 'number');
+});
+
+for (const [step, over] of [
+  ['the seat did not start', { dispatch: 'spawn', create: async () => { throw new Error('no pty'); } }],
+  ['the tree was not cut', { dispatch: 'worktree', gitOver: { createWorktree: async () => ({ ok: false, error: 'disk full' }) } }],
+]) {
+  test(`a5: an unpin on a failed read says the ticket stays pinned, and one that reads releases it: ${step}`, async () => {
+    const w = mintWorld(over);
+    w.flaky.outage(readsIn('unpin'));
+
+    const said = await w.mint(over.dispatch);
+
+    assert.ok(w.flaky.hits.length, 'ENTER: the read of the unpin failed');
+    assert.ok(said.includes('the ticket stays pinned to "team-hand-2", because its board row could not be written'), said);
+    assert.ok(!said.includes('left assigned to'), said);
+    assert.deepStrictEqual([w.f.one('t2').assignee, w.f.one('t2').startedAt], ['team-hand-2', 5]);
+    w.flaky.heal();
+    assert.ok((await w.mint(over.dispatch)).includes('ticket left assigned to "hand"'));
+    assert.deepStrictEqual([w.f.one('t2').assignee, w.f.one('t2').startedAt], ['hand', null]);
+  });
+}
+
+test('c nit 1: the rollback of a failed worktree spawn does not promise the tree it removed, and leaves no row naming it', async () => {
+  const w = mintWorld({ dispatch: 'worktree', create: async () => { throw new Error('no pty'); }, gitOver: {
+    createWorktree: async (root, branch) => ({ ok: true, path: path.join(root, 'cut-tree'), branch, baseSha: 'abc' }), removeWorktree: async () => ({ ok: true }),
+  } });
+  w.flaky.outage(readsIn('clearTicketTree'));
+
+  const said = await w.mint('worktree');
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the clear failed');
+  assert.ok(!said.includes('tree is kept'), said);
+  assert.ok(said.includes('failed to spawn (no pty) — ticket left assigned to "hand"'), said);
+  assert.deepStrictEqual([w.f.one('t2').assignee, w.f.one('t2').worktree], ['hand', undefined]);
+});
+
+test('c nit 2: the delivery of the spec writes the tree the first stamp could not', async () => {
+  const w = mintWorld({ dispatch: 'worktree', gitOver: { createWorktree: async (root, branch) => ({ ok: true, path: path.join(root, 'cut-tree'), branch, baseSha: 'abc' }) } });
+  w.flaky.failOnceIn('<anonymous>');
+
+  await w.mint('worktree');
+
+  assert.deepStrictEqual(w.flaky.hits, ['<anonymous>'], 'ENTER: the read of the tree stamp failed');
+  const { worktree, deliveredTo } = w.f.one('t2');
+  assert.deepStrictEqual([worktree.path, worktree.branch, deliveredTo.seat], [path.join(w.f.team.root, 'cut-tree'), 't2-other', 'team-hand-2']);
+});
+
+test('c nit 3: a spawn-mode seat whose old tree could not be cleared from the board starts with a warning in the reply', async () => {
+  const w = mintWorld({ dispatch: 'spawn', row: { worktree: OLD_TREE } });
+  w.flaky.failOnceIn('clearTicketTree');
+
+  const said = await w.mint('spawn');
+
+  assert.deepStrictEqual(w.flaky.hits, ['clearTicketTree'], 'ENTER: the read of the clear failed');
+  assert.ok(said.includes(`(no branch, no worktree) — NOTE: the ticket's board row still names its old tree: ${UNREAD}`), said);
+});
+
+test('item 7: _checkSpecConfirm keeps watching an unconfirmed spec on a failed read', () => {
+  const w = world();
+  w.f.tstore.save(w.f.team.root, [w.f.one(), { ...T2, assignee: 'team-hand', startedAt: 5 }]);
+  const seat = w.f.m.sessions.get('team-hand');
+  const latch = { ticketId: 't2', kind: 'spec', since: Date.now(), at: Date.now() };
+  seat._specUnconfirmed = latch;
+  w.flaky.outage(readsIn('_checkSpecConfirm'));
+
+  w.f.m._checkSpecConfirm(seat);
+
+  clearTimeout(seat._specConfirmTimer);
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the check failed');
+  assert.deepStrictEqual([seat._specUnconfirmed === latch, !!seat._specConfirmTimer], [true, true]);
+});
+
+test('item 7: _oweDisplacedSpec on a solo board escalates to the opener once the board reads', async () => {
+  const w = sweeping();
+  w.f.tstore.save(w.f.team.root, [w.f.one(), { ...T2, opener: 'opener-1' }]);
+  const seat = w.f.m.sessions.get('team-hand');
+  w.f.m._teamOf = () => ({ ...w.f.team, lead: 'team-hand', solo: true });
+  const told = [];
+  w.f.m._escalateTicket = (team, id, step) => { told.push([team.lead, id, step]); };
+  w.flaky.outage(readsIn('_oweDisplacedSpec'));
+
+  w.f.m._oweDisplacedSpec(seat, { ticketId: 't2', kind: 'spec', retried: true });
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the notice failed');
+  assert.deepStrictEqual(told, []);
+  w.flaky.heal();
+  await w.tick();
+  assert.deepStrictEqual(told, [['opener-1', 't2', 'spec-undelivered']]);
+});
+
+test('item 7: _openTicketsFor on a failed read archives no one-shot seat and keeps a replay owed', async () => {
+  const w = await reviewedReport();
+  const archived = [];
+  w.f.m.archive = async (n) => { archived.push(n); };
+  w.f.persistence.upsert({ name: 'team-hand', ephemeral: true, ticketId: 't1' });
+  w.flaky.outage(readsIn('_openTicketsFor'));
+
+  w.f.m._handleReviewDone(w.f.reviewer(), ACCEPT);
+  await w.idle();
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the seat\'s tickets failed');
+  assert.deepStrictEqual([typeof w.f.one().acceptedAt, archived], ['number', []], 'accepted, and the seat still runs');
+  assert.ok(w.f.one().closeOutError.includes(SAID), w.f.one().closeOutError);
+  const seat = w.f.m.sessions.get('team-hand');
+  seat._replayTicketsPending = true;
+  w.f.m._replayTicketsOnce(seat);
+  assert.strictEqual(seat._replayTicketsPending, true);
+  w.flaky.heal();
+  await w.tick();
+  assert.strictEqual(seat._replayTicketsPending, false);
+});
+
+test('item 7: _teamInUse names an unread board, and the team delete behind it deletes nothing', async () => {
+  const w = world();
+  w.f.m.sessions.clear();
+  const deleted = [];
+  const { deleteGated } = require('../team-delete').createTeamDelete({
+    fs, path, teamsDir: path.join(w.f.home, 'teams'), loadManifest: () => w.f.team, deleteTeam: (n) => deleted.push(n),
+    getManager: () => w.f.m, getSandboxManager: null,
+  });
+  w.f.tstore.save(w.f.team.root, []);
+  w.flaky.outage(readsIn('_teamInUse'));
+
+  const r = await deleteGated('team');
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the gate failed');
+  assert.deepStrictEqual([r, deleted], [{ ok: false, error: `the ticket board of team "team" is not known: ${SAID}; nothing was deleted` }, []]);
+  w.flaky.heal();
+  assert.deepStrictEqual([await deleteGated('team'), deleted], [{ ok: true }, ['team']]);
+});
+
+test('item 7: _handleTeamStaging refuses to clear or change staging on a failed read, and keeps the checkout it cannot judge', async () => {
+  const removed = [];
+  const w = world({ extraDeps: { setTeamStaging: (name, staging) => ({ ...w.f.team, staging }) }, gitOver: { removeWorktree: async (p) => { removed.push(p); return { ok: true }; } } });
+  w.f.team.staging = 'stage-1';
+  const ask = (branch) => new Promise((res, rej) => { w.f.m._handleTeamStaging(w.f.team, { branch }, res).catch(rej); });
+  w.flaky.outage(readsIn('_handleTeamStaging'));
+  await assert.rejects(ask('off'), (e) => e.message.startsWith(UNREAD));
+  await assert.rejects(ask('stage-2'), (e) => e.message.startsWith(UNREAD));
+  w.flaky.heal();
+  w.flaky.outage(readsIn('retire'));
+
+  const said = await ask('off');
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the read of the retire failed');
+  assert.ok(said.startsWith(`staging of team cleared; kept the loop's checkout of stage-1 (${SAID}`), said);
+  assert.deepStrictEqual(removed, []);
 });

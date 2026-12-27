@@ -9556,7 +9556,7 @@ function createTicketMethods(deps, shared) {
               if (rec) { rec.worktree = wt; ticketsStore.save(team.root, all); }
             } catch (e) {
               log.error('intent', `ticket ${ticket.id}: tree ${wt.path} not stamped on the board: ${e.message}`);
-              stampWarn = ` — NOTE: tree ${wt.path} was not stamped on the ticket's board row: ${e.message}`;
+              stampWarn = ` — NOTE: tree ${wt.path} was not stamped on the ticket's board row: ${e.message}; it is written when the spec is delivered`;
             }
           }
           // Warns, never aborts: a dep-less tree can still read and commit. Gated on package.json because the
