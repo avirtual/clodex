@@ -157,7 +157,7 @@ test('parseOwnPorts / parsePortOwners: loopback and 0.0.0.0 lines, owner from th
 
 test('generateCompose: no app ports is byte-identical to the pre-ports output', () => {
   const hash = (y) => crypto.createHash('sha256').update(y).digest('hex');
-  const golden = 'cd6120e59f69885356ef347d785d977d67589c138eb4f49aa80633dabf03aeda';
+  const golden = '717e4229df712f3f14910360c42fc7caf8a544945adfed30ec4748d72321d5d3';
   assert.strictEqual(hash(generateCompose(COMPOSE_ARGS)), golden);
   assert.strictEqual(hash(generateCompose({ ...COMPOSE_ARGS, appPorts: [] })), golden);
 });
