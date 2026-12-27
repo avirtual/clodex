@@ -172,10 +172,9 @@ test('Copy from two pages waits as two attachments, and their submit tells every
   assert.match(r.queued[0][1], /<attachment>[\s\S]*alpha copy[\s\S]*<\/attachment>/);
   r.manager._armSubmit(r.manager.sessions.get('one'), 'next message');
   const sent = (f) => f.t === 'event' && f.channel === 'selection-sent';
-  assert.deepStrictEqual((await a.find(sent)).args, ['one']);
-  assert.deepStrictEqual((await a2.find(sent)).args, ['one']);
-  await b.invoke(INSPECT, 'two');
-  assert.deepStrictEqual(b.frames.filter(sent), []);
+  for (const p of [a, a2, b]) await p.invoke('settings:get');
+  const got = (p) => p.frames.filter(sent).map((f) => f.args);
+  assert.deepStrictEqual([got(a), got(a2), got(b)], [[['one']], [['one']], []]);
 });
 
 test('the preference starts off, is saved from a web page, and applies to the next selection', async (t) => {

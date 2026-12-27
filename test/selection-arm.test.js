@@ -650,9 +650,9 @@ test('an arm still queued for the earlier seat neither reaches the proxy nor tou
   await arm.arm('seat', { text: 'new copy', attach: true }, inc('i2', page(2)));
   ops[0].release({ status: 500 });
   assert.strictEqual((await first).armed, false);
-  assert.deepStrictEqual(await second, { armed: false, reason: 'no such session' });
   await settle();
   assert.deepStrictEqual(ops.map((o) => o.kind), ['arm', 'clear']);
+  assert.deepStrictEqual(await second, { armed: false, reason: 'no such session' });
   assert.deepStrictEqual(arm._registers('seat'), { peek: null, pending: ['new copy'] });
   ops[1].release();
 });
