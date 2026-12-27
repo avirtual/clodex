@@ -206,6 +206,11 @@ function createDrawerHost({ refitActiveTerminal, getActiveSession, getSeatType =
     });
   }
 
+  function resizeVisible() {
+    const rec = tenants.get(activeId);
+    if (rec && isVisible(rec.id)) dispatchResize(rec);
+  }
+
   // The drawer's layout shift changes the session terminal's box. The rAF is
   // load-bearing: the CSS height transition means the new geometry is not
   // readable in the frame that flips the class, so fitting synchronously
@@ -820,6 +825,7 @@ function createDrawerHost({ refitActiveTerminal, getActiveSession, getSeatType =
     // release) — while tab availability must be right for the first seat the
     // operator lands on, which is the common case at boot.
     syncSeatAvailability,
+    resizeVisible,
   };
 }
 

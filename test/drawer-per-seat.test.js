@@ -182,6 +182,28 @@ test('drawer state is restored per seat, with one onShow/onHide edge per transit
   });
 });
 
+test('resizeVisible resizes the visible tab once per frame and nothing when the drawer is collapsed', () => {
+  harness((h) => {
+    let resizes = 0;
+    h.types.set('seat-a', 'claude');
+    h.host.register({ id: 'term', label: 'term', mount() {}, onResize() { resizes += 1; } });
+    h.firstSeat('seat-a');
+
+    h.host.resizeVisible();
+    h.flush();
+    assert.equal(resizes, 0);
+
+    h.clickTab('term');
+    h.flush();
+    h.flush();
+    resizes = 0;
+    h.host.resizeVisible();
+    h.host.resizeVisible();
+    h.flush();
+    assert.equal(resizes, 1);
+  });
+});
+
 test('a seat never visited boots collapsed even when the previous seat was expanded', () => {
   harness((h) => {
     h.types.set('seat-a', 'claude');

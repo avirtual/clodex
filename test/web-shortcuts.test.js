@@ -121,3 +121,21 @@ test('chordTip: the web page names its own chord or none, the desktop keeps its 
     assert.equal(chordTip(desktop, { web: false, platform: 'MacIntel' }), desktop);
   }
 });
+
+test('a Mac Option+Shift chord that types a letter of the user\'s language is left to the page', () => {
+  const rows = [
+    ['KeyA', 'Ą', 'new-agent'],
+    ['KeyA', 'Ă', 'new-agent'],
+    ['KeyS', 'Ś', 'new-skill'],
+    ['KeyS', 'Ș', 'new-skill'],
+    ['KeyS', 'Ş', 'new-skill'],
+    ['KeyN', 'Ń', 'new-workspace'],
+    ['KeyT', 'Ț', 'screen'],
+    ['KeyT', 'Ţ', 'screen'],
+  ];
+  for (const [code, key, type] of rows) {
+    assert.equal(altChordAction(ev(code, { shift: true, key }), 'MacIntel'), null, `${code} ${key} on a Mac`);
+    assert.deepEqual(altChordAction(ev(code, { shift: true, key }), 'Win32'), { type }, `${code} ${key} off a Mac`);
+  }
+  assert.deepEqual(altChordAction(ev('KeyA', { shift: true, key: 'Å' }), 'MacIntel'), { type: 'new-agent' });
+});

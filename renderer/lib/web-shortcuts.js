@@ -7,7 +7,7 @@
 // Classification is by e.code, NOT e.key: on macOS the Option/Alt key composes
 // characters (Option+T → "†", Option+1 → "¡"), so e.key is the composed glyph,
 // not "t"/"1". e.code is the physical key ("KeyT", "Digit1", "BracketRight"),
-// unaffected by composition or keyboard layout. e.key is read only for Mac digits.
+// unaffected by composition or keyboard layout. e.key is read only on a Mac.
 
 function pagePlatform() {
   return typeof navigator !== 'undefined' ? navigator.platform || '' : '';
@@ -17,12 +17,20 @@ const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
 
 const MENU_CHORDS = new Set(['new-workspace', 'preferences', 'ipc-traffic', 'screen', 'new-agent', 'new-skill']);
 
+const MAC_TYPED_LETTERS = new Map([
+  ['KeyA', ['Ą', 'Ă']],
+  ['KeyS', ['Ś', 'Ș', 'Ş']],
+  ['KeyN', ['Ń']],
+  ['KeyT', ['Ț', 'Ţ']],
+]);
+
 const WEB_CHORD_FOR = new Map([['Cmd+T', 'T'], ['⌘⇧T', '⇧T'], ['Cmd+B', '']]);
 
 function altChordAction(e, platform = pagePlatform()) {
   if (!e || !e.altKey || e.metaKey || e.ctrlKey) return null;
   const code = e.code || '';
   if (e.shiftKey) {
+    if (/Mac/i.test(platform) && (MAC_TYPED_LETTERS.get(code) || []).includes(e.key)) return null;
     if (code === 'BracketRight') return { type: 'cycle', dir: 'next' };
     if (code === 'BracketLeft') return { type: 'cycle', dir: 'prev' };
     if (code === 'Slash') return { type: 'help' };

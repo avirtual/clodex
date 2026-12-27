@@ -554,6 +554,24 @@ test('the Plugins menu labels Manage Plugins with the number of waiting updates'
   assert.equal(await label(async () => { throw new Error('gone'); }), 'Manage Plugins…');
 });
 
+test('the Plugins menu starts both reads before either answers, and a failed count still shows the rows', async () => {
+  const started = [];
+  const settle = {};
+  const deferred = (name) => () => new Promise((resolve, reject) => {
+    started.push(name);
+    settle[name] = { resolve, reject };
+  });
+  const menu = buildPluginsMenu(STATUS_ONE,
+    { emit() {}, pluginStatus: deferred('status'), pluginUpdates: deferred('updates') });
+  const rows = menu.items();
+  assert.deepEqual(started, ['status', 'updates']);
+  settle.updates.reject(new Error('gone'));
+  settle.status.resolve(STATUS_ONE);
+  const shown = await rows;
+  assert.ok(shown.length > 1, 'ENTER: the plugin row is there beside Manage');
+  assert.equal(shown.at(-1).label, 'Manage Plugins…');
+});
+
 test('the Plugins menu re-reads the update count on every open', async () => {
   let updates = 0;
   const menu = buildPluginsMenu(STATUS_ONE,
