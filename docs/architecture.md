@@ -380,6 +380,13 @@ bundle), whose packaged form is the Docker image under
 - **proc-memory.js** — process-tree memory: `treeRssBytes` (pure, RSS summed
   over each root pid and its descendants) and `sample` (one `ps` call for all
   roots, empty Map on failure or win32). The idle question's `sample` dep.
+- **host-memory-watch.js** — the advisory memory watch: `detect` (pure: samples
+  in, at most two notes per episode out), `createMemoryReader` (async `sysctl`
+  and `ps` on macOS, null elsewhere) and `createHostMemoryWatch`, the five-minute
+  timer that writes one `memory` host note to the inbox, one OS notification and
+  one log line. engine.js wires it for both hosts in `createHostMemory` and stops
+  it in `shutdown`; the `memoryWatch` setting turns it off. It takes no action on
+  any process or seat. Constants and calibration: docs/notes/host-memory-watch.md.
 - **stream-seat.js** — the electron-free child-process owner behind a stream
   seat (`io: 'stream'`, `claude -p` over stream-json): spawns detached in its
   own process group, splits stdout into JSON lines with no length cap, writes

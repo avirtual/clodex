@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Memory warning**: on a Mac, Clodex now checks the machine's memory every five minutes and puts one note in Requests when the system reports memory pressure, or when one process has kept growing for about two hours. The note gives the largest processes by name and size (only your own and well-known system services are named) and says how fast the growing one grew. Clodex takes no action on its own. Preferences has the switch, on by default. Linux nodes are next.
 
 ## 5.307.0 — 2026-12-27
 - **Headless nodes**: a node now starts the saved sessions of every workspace at start, not only those of `default`. Before, sessions in any other workspace stayed down after each restart until a page opened that workspace. **At the first start after this update, sessions that have been down since an earlier restart start again by themselves, and messages and reminders waiting for them are delivered**; archive a session to keep it down. `node headless-main.js --startable` lists, without starting anything, what a start would bring up. `CLODEX_WORKSPACES=default` keeps the old behaviour exactly, and a set `CLODEX_WORKSPACES` is still the exact list. A team's test box follows the same rule.

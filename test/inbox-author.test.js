@@ -8,6 +8,8 @@ const { initStores } = require('../stores');
 const { createPluginHostEngine } = require('../plugin-host-engine');
 const { annotate, partitionNotes } = require('../open-requests');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { watchRig } = require('./lib/host-memory-fixtures');
+const { createHostMemoryWatch } = require('../host-memory-watch');
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 
@@ -51,6 +53,12 @@ function rig() {
   return { m, notifications, osNotes, seat, plugin };
 }
 
+async function memoryNote(r) {
+  const w = watchRig({ over: { addNote: (n) => r.notifications.add(n) } });
+  createHostMemoryWatch(w.deps).start();
+  await w.tick();
+}
+
 const WRITERS = [
   { writer: 'quota crossing', author: 'host', from: 'Clodex (app)', run: (r) => r.m._noteQuotaCrossings([{ account: 'default', window: '5h', threshold: 80, used_pct: 81, reset: null }]) },
   { writer: 'messages dir refusal', author: 'host', from: 'Clodex (app)', run: (r) => r.m._seatMessagesDirTrusted('hand-9', null) },
@@ -60,12 +68,13 @@ const WRITERS = [
   { writer: 'seat shout', author: 'agent', from: 'clodex', run: (r) => r.m._handleShoutIntent(r.seat('clodex'), 'need a call') },
   { writer: 'peer claim', author: 'peer', from: 'lead@hub', run: (r) => r.m._deliverClaimedInbox('p1', [{ id: 'n1', from: 'lead', body: 'hi', author: 'host' }]) },
   { writer: 'plugin', author: 'plugin', from: 'plugin:demo', run: (r) => r.plugin().notify.user({ body: 'hi', author: 'host' }) },
+  { writer: 'memory watch', author: 'host', from: 'Clodex (app)', run: memoryNote },
 ];
 
 for (const row of WRITERS) {
-  test(`inbox author: ${row.writer} stores ${row.author}`, () => {
+  test(`inbox author: ${row.writer} stores ${row.author}`, async () => {
     const r = rig();
-    row.run(r);
+    await row.run(r);
     assert.deepStrictEqual(r.notifications.list().map((n) => [n.from, n.author]), [[row.from, row.author]]);
   });
 }
@@ -115,4 +124,12 @@ test('inbox author: a box\'s app note is claimed onto the desktop as a peer note
   r.m._deliverClaimedInbox('p1', [claimed]);
   assert.deepStrictEqual(r.notifications.list().map((n) => [n.from, n.author]), [['Clodex (app)@hub', 'peer']]);
   assert.strictEqual(claimed.stored, true);
+});
+
+test('inbox author: the memory watch\'s note is a host note of its own kind and takes no reply', async () => {
+  const r = rig();
+  await memoryNote(r);
+  const { shouts, other } = partitionNotes(r.notifications.list());
+  assert.deepStrictEqual([shouts.length, other.map((n) => [n.from, n.author, n.kind, n.replyable])], [0, [['Clodex (app)', 'host', 'memory', false]]]);
+  assert.strictEqual(r.m.replyToNote(other[0].id, 'hi').code, 'not-replyable');
 });

@@ -1326,6 +1326,12 @@
         </div>
         <span class="hint-text" style="display: block; margin-top: 6px;">Leave both empty for the shipped values. Each must be between 50,000 and 2,000,000 &mdash; outside that the entry is discarded and the shipped value returns. Escalate is held at least 25,000 above nudge &mdash; closer and the second warning never gets its own moment. These apply to every model. Sessions spawned for a single ticket are never nudged whatever you set here, so raising the threshold on their account has no effect.</span>
         <div id="prefs-ctx-models" class="hint-text" style="margin-top: 8px;"></div>
+        <h5>Memory warning</h5>
+        <p class="hint-text">Every five minutes Clodex reads this machine's memory and puts one note in Requests when the system reports memory pressure, or when one process has kept growing for one to two hours. A second note comes only if the pressure turns critical. It takes no action on its own. macOS only for now, and it works with wirescope off.</p>
+        <label class="prefs-check">
+          <input type="checkbox" id="prefs-memory-watch">
+          <span>Warn me when this machine runs low on memory or one process keeps growing</span>
+        </label>
 
         <h5>Contextual memory hints</h5>
         <p class="hint-text">On a pause in your typing, match the draft against the agent's own memories and the common store, and attach the best matches to that turn as an ephemeral hint the agent may ignore. Units already in its context are skipped, and the same unit is not re-offered for ten minutes. Wirescope is what attaches the hint, so nothing is matched or sent when it is off.</p>
