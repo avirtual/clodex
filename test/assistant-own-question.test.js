@@ -1028,6 +1028,11 @@ test('the prompt, the refusal and the tool all allow one more call with a ticket
   assert.strictEqual(NOTHING_TO_CONTINUE, NONE);
 });
 
+test('the prompt puts the question in place of an offer to ask, unless the message forbids it', () => {
+  const text = fs.readFileSync(path.join(path.dirname(CORE_FILE), 'own-question.md'), 'utf8');
+  assert.ok(text.includes(' Do not offer to ask when you can ask: before you write "if you tell me to" or "when you tell me to", call `mcp__clodex__ask_lead` instead, unless the operator\'s message forbids it. '));
+});
+
 test('the trial prompt is one line', () => {
   const text = fs.readFileSync(path.join(path.dirname(CORE_FILE), 'own-question.md'), 'utf8').trim();
   assert.ok(text.includes('`mcp__clodex__ask_lead`'), 'ENTER: the prompt was read');
