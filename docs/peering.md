@@ -685,7 +685,7 @@ finish, no queued job starts, submits still queue, `info` reports every slot in
 use), then reloads; queued jobs survive the reload, and uploads in flight are retried by the lead as a runner restart. Saving the live record
 again ends the drain without a reload.
 
-A desktop restart that waits (Restart When Idle in the menu, `[agent:reboot]`)
+A restart that waits (Restart When Idle, `[agent:reboot]`)
 also waits for this runner's live jobs: running, building, queued and
 awaiting-pack (`suiteRestartJobs` in remote-wiring.js, fed to the idle waiter).
 While the wait is armed the runner is fenced (`fence` in suite-runner.js):

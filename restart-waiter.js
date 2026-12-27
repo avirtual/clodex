@@ -219,6 +219,59 @@ function pendingDetail(jobs, wait = null) {
   return `${line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.\n` : ''}Clodex will restart once every session and the keyboard are idle${suiteWaitClause(Array.isArray(jobs) ? jobs.filter(Boolean) : 0)}. Restart now anyway, cancel the pending restart, or keep waiting?`;
 }
 
+const PENDING_CHANGED = 'The pending restart changed before you answered, so nothing was done. Choose Restart Clodex… to see where it stands.';
+
+async function askPendingRestart({ showMessageBox, waiter, suiteJobs, restartNow }) {
+  const shown = waiter.state();
+  const { response } = await showMessageBox({
+    type: 'question',
+    buttons: ['Restart Now', 'Cancel Pending Restart', 'Keep Waiting'],
+    defaultId: 2,
+    cancelId: 2,
+    message: 'A restart is already pending.',
+    detail: pendingDetail(suiteJobs(), shown),
+  });
+  const current = waiter.state();
+  if (!current || current.armedAt !== shown.armedAt) return { ok: false, error: PENDING_CHANGED };
+  if (response === 0) { waiter.disarm(); restartNow(); }
+  else if (response === 1) waiter.disarm({ abandoned: true });
+  return { ok: true };
+}
+
+async function askRestart({ showMessageBox, waiter, getSessions, suiteJobs, restartNow }) {
+  if (waiter.isArmed()) return askPendingRestart({ showMessageBox, waiter, suiteJobs, restartNow });
+
+  const { busy, idle } = classifyRestart(getSessions());
+  const jobs = suiteJobs();
+
+  if (busy === 0 && !jobs.length) {
+    const { response } = await showMessageBox({
+      type: 'question',
+      buttons: ['Restart', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      message: 'Restart Clodex?',
+      detail: idle
+        ? `${idle} idle session${idle === 1 ? '' : 's'} will be restored after the restart.`
+        : 'The app will quit and reopen.',
+    });
+    if (response === 0) restartNow();
+    return { ok: true };
+  }
+
+  const { response } = await showMessageBox({
+    type: 'question',
+    buttons: ['Restart When Idle', 'Restart Now', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    message: 'Restart Clodex?',
+    detail: restartDetail({ busy, idle, jobs }),
+  });
+  if (response === 0) waiter.arm();
+  else if (response === 1) restartNow();
+  return { ok: true };
+}
+
 // A one-shot waiter that arms a poll loop and fires `restart` only once EVERY live
 // session has classified idle for a SUSTAINED window (default 10s) — a single busy
 // sample resets the streak, because activityState flickers idle on mid-turn quiet
@@ -614,7 +667,7 @@ function createQuitGuard({
 }
 
 module.exports = {
-  classifyRestart, createIdleWaiter, giveUpBody, suiteJobsLine, restartDetail, pendingDetail, suiteWaitClause,
+  classifyRestart, askRestart, createIdleWaiter, giveUpBody, suiteJobsLine, restartDetail, pendingDetail, suiteWaitClause,
   createQuitGuard, quitDialog, waitingQuitDialog, quitGiveUpBody, suiteJobsPhrase,
   runnerBusyError, planRemoteRestart,
   blockersPhrase, waitedClause, restartWaitLine, restartWaitLogLine, ageText, clockText, BLOCKER_LIST_MAX,

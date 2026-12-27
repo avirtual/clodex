@@ -167,7 +167,8 @@ bundle), whose packaged form is the Docker image under
 - **restart-waiter.js** — the countable/waitable logic behind the "Restart
   Clodex" dialog: sustained-idle detection with clock, timers, session
   snapshot and actions all injected, so it is testable with a fake clock.
-  main.js is the thin shell that wires the real dialog onto it.
+  `askRestart` is the dialog flow itself (plain, busy, already pending): main.js
+  runs it with Electron's dialog, web-host.js's `app:restart` with the page's.
 - **host-hold.js** — the host hold: while a restart waits, new ticket dispatch
   on this host is parked (`parkedBy: 'restart'`) and started when the wait ends
   or at boot. Driven only by the waiter events `restartWaitEvent` forwards;
@@ -249,7 +250,8 @@ bundle), whose packaged form is the Docker image under
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one
   (declared, never detected); when it is, the agent path arms the same sustained
   idle wait main.js arms rather than exiting under the requesting seat. The
-  human `restartHost` control is ungated and stays immediate.
+  human `restartHost` control is ungated and stays immediate; the web page's
+  `app:restart` asks first (`askRestart`), against this host's own waiter.
   See [notes/headless-restart.md](notes/headless-restart.md).
 - **update-checker.js** — GitHub release poller (data layer only; main.js
   and web-host.js each keep their notify/banner side effects; headless-main.js
