@@ -419,7 +419,7 @@ Per-verb detail, flags and gotchas: `clodexctl help <verb>`.
 ### See what a merge is waiting for
 
 1. **▤ Tickets** at the foot of the sidebar ▸ pick the project ▸ **Board**. A ticket that is done but not merged is under `Recently closed`.
-2. Its row says what it waits on, and in brackets for how long: `accepted: waiting on <ticket>'s merge`, `accepted: waiting for the suite lock` or `accepted: testing its merge`. These go on by themselves.
+2. Its row says what it waits on, and in brackets for how long: `accepted: waiting on <ticket>'s merge`, `accepted: waiting for the suite lock` or `accepted: testing its merge`. `accepted: runner unreachable, retry 3 of 6` means that the merge test waits for its runner and asks it again. These go on by themselves.
 3. `stopped: needs the lead` and `merge not verified` do not: ask the lead seat to look at the ticket. Nor does `accepted: waiting on <ticket>'s unverified merge`: ask the lead about the ticket it names.
 4. **Feed** lists what has happened so far, newest first.
 
