@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Assistant: a project whose lead has left no note is asked at once again.** Asked what is going on in a project, the Assistant reads the lead's handoff note; where there is none, it again puts the open part to that lead in the same turn instead of waiting to be told. After a note was read, a reply that starts with "Yes," and then plainly asks for a send to a named lead ("Yes, ask the rides lead whether…") is now accepted; "Yes, ask them." still is not, because it names no lead.
 
 ## 5.305.0 — 2026-12-27
 

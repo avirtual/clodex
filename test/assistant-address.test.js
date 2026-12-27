@@ -662,6 +662,35 @@ test('the strict reading passes a plain request that names this lead, and nothin
   }
 });
 
+test('a leading yes is an opener and changes nothing else about what the sentence asks for', () => {
+  const accepted = [
+    ['Yes, ask the lead of a whether the release is out.', 'ask the lead of a whether the release is out.'],
+    ['yes ask a-lead to hold', 'ask a-lead to hold'],
+    ['Yeah, tell the lead of a to hold the release.', 'tell the lead of a to hold the release.'],
+    ['Yep, ok, tell the lead of a to hold the release.', 'tell the lead of a to hold the release.'],
+  ];
+  assert.deepStrictEqual(accepted.map(([, bare]) => [bare, asksToSendTo(bare, A_LEAD, one)]), accepted.map(([, bare]) => [bare, true]), 'ENTER: each passes without the opener');
+  assert.deepStrictEqual(accepted.map(([s]) => [s, asksToSendTo(s, A_LEAD, one)]), accepted.map(([s]) => [s, true]));
+  const rows = [
+    ['Yes, ask them.', false],
+    ['Yes.', false],
+    ['Yes, maybe tell the lead of a to hold', false],
+    ['Yes, but do not tell the lead of a to hold', false],
+    ['Yes, would you tell the lead of a to hold', false],
+    ['Yes, I already told the lead of a to hold', false],
+    ['Yes, tell the lead of b to hold', false],
+    ['Yesterday tell the lead of a to hold', false],
+    ['Sure, tell the lead of a to hold', false],
+  ];
+  assert.deepStrictEqual(rows.map(([s]) => [s, asksToSendTo(s, A_LEAD, one)]), rows);
+});
+
+test('a leading yes binds a seat exactly as the same sentence without it, and binds nothing on its own', () => {
+  assert.strictEqual(got('tell mapper to stop the run'), 'mapper node-home', 'ENTER: the bare sentence binds');
+  assert.deepStrictEqual(bindSeat('Yes, tell mapper to stop the run', roster()), bindSeat('tell mapper to stop the run', roster()));
+  assert.strictEqual(bindSeat('Yes, ask them.', roster()).ok, false);
+});
+
 test('the strict reading is false without words, without a destination, and for a team no source list can confirm', () => {
   const s = 'tell the lead of a to hold';
   assert.strictEqual(asksToSendTo(s, A_LEAD, one), true, 'ENTER: the words and the destination pass');
