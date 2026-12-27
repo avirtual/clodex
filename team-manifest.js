@@ -905,7 +905,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     const testRunner = m.testRunner == null ? null : normalizeTestRunner(m.testRunner);
     if (m.testRunner != null && !testRunner) {
       const unknown = isPlainObject(m.testRunner) ? Object.keys(m.testRunner).find((k) => !TEST_RUNNER_KEYS.includes(k)) : undefined;
-      droppedFields.push({ role: null, field: 'testRunner', status: 'invalid', remedy: null, ...(unknown === undefined ? {} : { unknownKey: /^[a-zA-Z0-9._-]{1,64}$/.test(unknown) ? unknown : null }) });
+      droppedFields.push({ role: null, field: 'testRunner', status: 'invalid', remedy: null, ...(unknown === undefined ? {} : { unknownKey: NAME_RE.test(unknown) ? unknown : null }) });
       const seen = `invalid|${file}|testRunner`;
       if (!warnedDrops.has(seen)) {
         warnedDrops.add(seen);

@@ -1637,7 +1637,7 @@ never applied in part, the load warns once, and `team.droppedFields` carries
 dialog read "off: team.json testRunner holds a setting this version does not know
 (<key>); a newer Clodex probably wrote it. Suites run here until this node is
 updated or the key is removed." A key that does not match
-`^[a-zA-Z0-9._-]{1,64}$` is printed as "one unknown key". `setup`, `env` and `box` are edited in
+`^(?!\.+$)[a-zA-Z0-9._-]{1,64}$` is printed as "one unknown key". `setup`, `env` and `box` are edited in
 team.json only. `env` reaches every suite run of the team, on a runner or on the source
 machine, with the map of the run's kind over it (see `hand-env:` below).
 
