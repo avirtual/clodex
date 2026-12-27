@@ -555,6 +555,12 @@ test('a3: _spawnTicketReview on a failed read leaves the ticket at review, and t
   assert.deepStrictEqual(w.reviews, ['t1']);
 });
 
+const plantedCandidate = (repo) => ({ buildMergeCandidate: async (o) => {
+  const r = await require('../git-worktree').buildMergeCandidate(o);
+  if (r.ok) fs.cpSync(path.join(repo.dir, 'scripts'), path.join(r.dir, 'scripts'), { recursive: true });
+  return r;
+} });
+
 for (const [step, names] of [
   ['_autoMergeTicket: its entry', ['_autoMergeTicket']],
   ['_mergeAbandonedWhy', ['_mergeAbandonedWhy']],
@@ -562,7 +568,7 @@ for (const [step, names] of [
   for (const lane of ['post', 'candidate']) {
     test(`a3: ${step} on a failed read merges nothing and keeps the merge waiting, and the next sweep lands it (${lane} lane)`, async () => {
       const repo = mkRepo({ work: [WORK] });
-      const w = sweeping({ repo, t1: { ...ON_ACCEPT, loopStep: undefined, mergeWaiting: 'queued' } });
+      const w = sweeping({ repo, gitOver: plantedCandidate(repo), t1: { ...ON_ACCEPT, loopStep: undefined, mergeWaiting: 'queued' } });
       w.f.team.mergeLane = lane;
       w.flaky.outage(readsRowUnder(...names));
 
@@ -849,6 +855,7 @@ for (const [step, stub, row, call, frames] of [
     assert.deepStrictEqual([went, w.bytes() === before], [0, true]);
     w.flaky.heal();
     await w.tick();
+    for (let i = 0; i < 1e5 && !went; i += 1) await new Promise(setImmediate);
     assert.strictEqual(went, 1);
   });
 }
