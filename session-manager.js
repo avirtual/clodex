@@ -4372,7 +4372,7 @@ function createSessionManager(deps) {
       // Retire the pending selection list on submit: holding it longer would suppress a peek
       // for text the transcript now carries.
       try {
-        if (selectionArm.onSubmit(key)) this._sendToSession(key, 'selection-sent', key);
+        if (selectionArm.onSubmit(key, this._armCtx(s))) this._sendToSession(key, 'selection-sent', key);
       } catch {}
       return landed;
     }
@@ -4386,13 +4386,14 @@ function createSessionManager(deps) {
         // the session alone keeps POSTing hints after traffic optimization is unticked.
         base: resolveProxyBase(s.proxyRequested, getUiSettings()) ? s.proxyBase : null,
         route: s.proxyAgent || `${PROXY_AGENT_PREFIX}${s.name}-*`,
+        incarnation: s.incarnation,
       };
     }
 
-    armSelection(name, payload) {
+    armSelection(name, payload, owner = null) {
       const s = this.sessions.get(name);
       if (!s || s._dead) return Promise.resolve({ armed: false, reason: 'no such session' });
-      return selectionArm.arm(s.name, payload || {}, this._armCtx(s));
+      return selectionArm.arm(s.name, payload || {}, { ...this._armCtx(s), owner });
     }
 
     // Must not await or throw: the caller is one write away from sending the operator's message.
@@ -4530,10 +4531,10 @@ function createSessionManager(deps) {
       return { ok: true, name };
     }
 
-    releaseSelection(name) {
+    releaseSelection(name, owner = null) {
       const s = this.sessions.get(name);
       if (!s || s._dead) return Promise.resolve({ armed: false });
-      return selectionArm.release(s.name, this._armCtx(s));
+      return selectionArm.release(s.name, { ...this._armCtx(s), owner });
     }
 
     inspectSelection(name) {

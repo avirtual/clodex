@@ -209,10 +209,10 @@ const PINNED_NAMES = [
   // `enableLocalTerminal`, which the web host grants, because a web client
   // can already spawn the same shell through `session:create`.
   'wtermSpawn', 'wtermWrite', 'wtermResize', 'onWtermData',
-  // The drawer selection as a wirescope tail hint. Same gated-registration
-  // story as the two families above, with a sharper reason for the gate: this
-  // is the only drawer channel that writes caller-supplied text into an
-  // agent's next request rather than running something on the host.
+  // The drawer selection, reachable on both hosts behind its own seam,
+  // `enableSelectionServices`. It writes caller-supplied text into an agent's
+  // next request, so each call is also checked for terminal write and for the
+  // sender's workspace (test/web-selection.test.js).
   'drawerArmSelection', 'drawerReleaseSelection', 'drawerInspectSelection',
   // t679: the app editing a plugin's own content files, refused for every root
   // but the user's. Appended deliberately as the surface grew.

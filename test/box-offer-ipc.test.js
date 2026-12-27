@@ -155,7 +155,7 @@ test('the test-box handlers ride their own seam, not the drawer gate', () => {
   const on = capture(true);
   assert.deepStrictEqual([...on].filter((ch) => ch.startsWith('offer:') || ch.startsWith('suiteRunner:')).sort(),
     ['offer:directory', 'offer:get', 'offer:set', 'suiteRunner:activity', 'suiteRunner:get', 'suiteRunner:output', 'suiteRunner:set']);
-  assert.ok(!on.has('drawer:armSelection'), 'the drawer gate stays shut');
+  assert.ok(!on.has('peer:wtermOpen'), 'the drawer gate stays shut');
 });
 
 test('the web host answers suiteRunner:get and offer:get and still refuses an unconfirmed run offer', async () => {
@@ -198,7 +198,8 @@ test('the web host answers suiteRunner:get and offer:get and still refuses an un
   });
   try {
     assert.ok(handlers.has('session:list'), "ENTER: the registrar ran against the web host's own deps");
-    assert.ok(!handlers.has('drawer:armSelection'), 'the drawer services stay off the web surface');
+    assert.ok(!handlers.has('peer:wtermOpen'), 'the drawer services stay off the web surface');
+    assert.ok(handlers.has('drawer:armSelection'), 'the selection channels are on it');
     assert.deepStrictEqual(await handlers.get('suiteRunner:get')({}), { setting: null, forced: [], remoteEnabled: false, status: 'off', error: null });
     assert.deepStrictEqual(await handlers.get('offer:get')({}), {
       self: 'workbox', stored: null, effective: null, forced: false, warning: null, facts: FACTS,

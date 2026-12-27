@@ -133,7 +133,7 @@ function registerIpcHandlers(deps) {
     getUpdateInfo, getReleasesCache,
     getWebTunnelManager, openPeerWeb, closePeerWeb,
     getSandbox, getSandboxManager,
-    enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enablePluginAdmin, enableOpAssistant, getOpAssistant, operatorClients, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
+    enableDrawerServices, enableSelectionServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enablePluginAdmin, enableOpAssistant, getOpAssistant, operatorClients, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
     accounts, moveAccountByModel, getDmStore,
     syncTerminalReports,
     getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender, terminalWriteOfSender,
@@ -3028,24 +3028,42 @@ function registerIpcHandlers(deps) {
       return svc ? svc.helpIndex() : null;
     });
   }
-  // Gated at registration: web-host dispatches any registered channel by name, so
-  // the `if` is the whole boundary; never move the flag check into a handler body.
-  if (enableDrawerServices) {
-    handle('drawer:armSelection', async (_e, name, payload) => {
+  // web-host dispatches any registered channel by name, so the flag must stay at registration;
+  // `mayUseSelection` narrows each call and does not replace it.
+  if (enableSelectionServices) {
+    const selectionOwners = new WeakMap();
+    let selectionOwnerSeq = 0;
+    const selectionOwner = ({ sender }) => {
+      if (!sender) return null;
+      if (!selectionOwners.has(sender)) {
+        selectionOwners.set(sender, { id: ++selectionOwnerSeq, gone: () => sender.isDestroyed() });
+      }
+      return selectionOwners.get(sender);
+    };
+    const mayUseSelection = (e, name) => {
+      if (!isOperator(e)) return false;
+      const owner = workspaceOfSenderStrict ? workspaceOfSenderStrict(e) : workspaceOfSender(e);
+      const s = manager.sessions.get(name);
+      return !!(owner && s && s.workspaceId === owner);
+    };
+    handle('drawer:armSelection', async (e, name, payload) => {
+      if (!mayUseSelection(e, name)) return { armed: false, reason: 'no such session in this workspace' };
       const p = payload && typeof payload === 'object' ? payload : {};
-      return await manager.armSelection(String(name || ''), {
+      return await manager.armSelection(name, {
         // Bounded here as well as by the composer, so an unbounded string is not
         // scrubbed token-by-token; 64 KiB sits well above the 8000-char attach cap.
         text: typeof p.text === 'string' ? p.text.slice(0, 64 * 1024) : '',
         tab: typeof p.tab === 'string' ? p.tab : '',
         attach: p.attach === true,
-      });
+      }, selectionOwner(e));
     });
     // Inside the gate: it reports the operator's own screen text back.
-    handle('drawer:inspectSelection', async (_e, name) => (
-      await manager.inspectSelection(String(name || ''))
+    handle('drawer:inspectSelection', async (e, name) => (
+      mayUseSelection(e, name) ? await manager.inspectSelection(name) : null
     ));
-    handle('drawer:releaseSelection', async (_e, name) => await manager.releaseSelection(String(name || '')));
+    handle('drawer:releaseSelection', async (e, name) => (
+      mayUseSelection(e, name) ? await manager.releaseSelection(name, selectionOwner(e)) : { armed: false }
+    ));
   }
 
   const viaOpClients = (fn) => (e, ...args) => {

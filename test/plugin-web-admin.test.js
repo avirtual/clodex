@@ -52,6 +52,9 @@ dialog:confirmPeerRestart
 dialog:confirmPeerUpdate
 dialog:selectDirectory
 discovery:scan
+drawer:armSelection
+drawer:inspectSelection
+drawer:releaseSelection
 envDefaults:get
 envDefaults:restore
 envScopes:delete

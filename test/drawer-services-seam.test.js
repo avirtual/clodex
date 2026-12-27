@@ -1,15 +1,14 @@
 'use strict';
-// drawer-services-seam.test.js — the drawer's service-backed tenants (the
-// selection reads over `drawer:*`, a shell on a PEER over `peer:wterm*`) are
-// desktop-only, and the boundary is REGISTRATION, not the renderer.
+// drawer-services-seam.test.js — the drawer's service-backed tenant, a shell on
+// a PEER over `peer:wterm*`, is desktop-only, and the boundary is REGISTRATION,
+// not the renderer.
 //
 // Why registration and not `available()`: web-host.js builds its handler map by
 // running the same registerIpcHandlers the desktop runs, and its `invoke` frame
 // dispatches any registered channel BY NAME without consulting api-contract —
 // the hazard the `session:list` comment in ipc-handlers.js already documents. A
 // renderer-side `available()` flag is chosen by the client, so a browser client
-// that simply ignores it would reach a read of the operator's screen and a shell
-// on a third machine. The seam is `enableDrawerServices`, same construction-time
+// that simply ignores it would reach a shell on a third machine. The seam is `enableDrawerServices`, same construction-time
 // shape as `enableSandbox`.
 //
 // THE `ctl:*` FAMILY LEFT THAT SET (t968), on its own `enableCtl` seam, and this
@@ -27,6 +26,10 @@
 // `enableConsole` seam, and this file pins its PRESENCE on the web surface too:
 // they are read-only reads of a seat's OWN Bash records, which a client that can
 // already open a shell on the box could gather itself.
+//
+// THE `drawer:*` SELECTION TRIO LEFT THAT SET, on its own
+// `enableSelectionServices` seam, and this file pins its PRESENCE on the web
+// surface; who may use it there is test/web-selection.test.js's subject.
 //
 // Every gated prefix has handlers behind it, so the absence assertion is not
 // vacuous — it fails the moment one is registered ungated.
@@ -55,12 +58,13 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 // is still covered, and WEB_REGISTERED below asserts the local family is
 // present rather than leaving it unmentioned. A prefix dropped from a gate list
 // with nothing asserted on the other side is how a gate disappears silently.
-const GATED_PREFIXES = ['drawer:', 'peer:wterm'];
+const GATED_PREFIXES = ['peer:wterm'];
 // The other half of that removal. Named here beside the gate list because the
 // two are one decision: these channels MUST reach the web surface, and a future
 // edit that re-gates them has to delete this constant to do it.
 const WEB_REGISTERED = ['wterm:spawn', 'wterm:write', 'wterm:resize'];
 const WEB_CTL = ['ctl:run', 'ctl:context', 'ctl:help'];
+const WEB_SELECTION = ['drawer:armSelection', 'drawer:inspectSelection', 'drawer:releaseSelection'];
 const silentLog = { info() {}, warn() {}, error() {} };
 
 function mkEngine(seams) {
@@ -98,15 +102,21 @@ test('engine: enableLocalTerminal defaults ON and is INDEPENDENT of the drawer f
   assert.strictEqual(eng.enableLocalTerminal, true, 'desktop default: the local terminal is available');
 
   // The independence is the whole point of the split — a host that declines the
-  // selection reads and the peer shell still gets a local shell, because it
+  // peer shell still gets a local shell, because it
   // already serves `session:create`. Asserted as a group: separate strictEquals
   // would all pass against a single flag aliased under several names.
   const declined = mkEngine({ enableDrawerServices: false });
   assert.deepStrictEqual(
-    { drawer: declined.enableDrawerServices, localTerminal: declined.enableLocalTerminal, console: declined.enableConsole, ctl: declined.enableCtl, testBoxes: declined.enableTestBoxes },
-    { drawer: false, localTerminal: true, console: true, ctl: true, testBoxes: true },
-    'declining drawer services must not drag the local terminal, the console, the clodexctl runner or the test boxes down with it',
+    { drawer: declined.enableDrawerServices, localTerminal: declined.enableLocalTerminal, console: declined.enableConsole, ctl: declined.enableCtl, testBoxes: declined.enableTestBoxes, selection: declined.enableSelectionServices },
+    { selection: true, drawer: false, localTerminal: true, console: true, ctl: true, testBoxes: true },
+    'declining drawer services must not drag the local terminal, the console, the clodexctl runner, the test boxes or the selection channels down with it',
   );
+});
+
+test('engine: enableSelectionServices defaults ON and a host can decline it alone', () => {
+  assert.strictEqual(mkEngine({}).enableSelectionServices, true);
+  const off = mkEngine({ enableSelectionServices: false });
+  assert.deepStrictEqual({ selection: off.enableSelectionServices, drawer: off.enableDrawerServices }, { selection: false, drawer: true });
 });
 
 test('engine: enableLocalTerminal:false → no pty service at all', () => {
@@ -136,7 +146,7 @@ test('web-host hands registerIpcHandlers enableDrawerServices:false', () => {
   const host = createWebHost({
     // Every flag carries the value web-host must OVERRIDE, so a spread-ordering
     // mistake shows up as the engine's value surviving rather than as a match.
-    engine: { stores: {}, enableDrawerServices: true, enableLocalTerminal: false, enableCtl: false, enableConsole: false, enableTestBoxes: false },
+    engine: { stores: {}, enableDrawerServices: true, enableLocalTerminal: false, enableCtl: false, enableConsole: false, enableTestBoxes: false, enableSelectionServices: false },
     log: silentLog,
     port: 0,
     host: '127.0.0.1',
@@ -149,17 +159,16 @@ test('web-host hands registerIpcHandlers enableDrawerServices:false', () => {
     assert.notStrictEqual(seen.enableDrawerServices, true, 'the web surface must not enable drawer services');
     assert.strictEqual(seen.enableDrawerServices, false, 'exactly the opt-out value');
     // The t227 split, asserted as a PAIR. Separately these two read as
-    // arbitrary; together they are the claim — this host refuses the verb
-    // runner, the selection reads and the peer shell, and grants the local
-    // terminal, because a `type: 'bash'` session already grants that shell.
+    // arbitrary; together they are the claim — this host refuses the peer
+    // shell and grants the local terminal, because a `type: 'bash'` session already grants that shell.
     // A single flag that happened to be true would satisfy neither half.
     assert.ok('enableLocalTerminal' in seen, 'the local-terminal flag must be present, not absent');
     assert.ok('enableConsole' in seen, 'the console flag must be present, not absent');
     assert.ok('enableCtl' in seen, 'the ctl flag must be present, not absent');
     assert.deepStrictEqual(
-      { drawer: seen.enableDrawerServices, localTerminal: seen.enableLocalTerminal, console: seen.enableConsole, ctl: seen.enableCtl, testBoxes: seen.enableTestBoxes },
-      { drawer: false, localTerminal: true, console: true, ctl: true, testBoxes: true },
-      'web surface: drawer services declined, local drawer terminal, console, clodexctl and the test boxes granted',
+      { drawer: seen.enableDrawerServices, localTerminal: seen.enableLocalTerminal, console: seen.enableConsole, ctl: seen.enableCtl, testBoxes: seen.enableTestBoxes, selection: seen.enableSelectionServices },
+      { selection: true, drawer: false, localTerminal: true, console: true, ctl: true, testBoxes: true },
+      'web surface: drawer services declined, local drawer terminal, console, clodexctl, the test boxes and the selection channels granted',
     );
   } finally {
     host.close();
@@ -205,7 +214,7 @@ test('web-host supplies a STRICT workspace resolver for the wterm handlers', () 
 // the presence is t227's, and without it removing `wterm:` from GATED_PREFIXES
 // would leave this file asserting strictly less than it did before — an absence
 // list that shed a prefix and gained nothing.
-test('the web-host surface gates drawer:/peer:wterm and REGISTERS wterm:* and ctl:*', () => {
+test('the web-host surface gates peer:wterm and REGISTERS wterm:*, ctl:* and the drawer selection', () => {
   // Registration only calls handle()/on(); handler bodies never run, so inert
   // stubs are enough for every other dep. Mirrors api-contract.test.js's
   // capture, with web-host's real flag values on top.
@@ -214,6 +223,7 @@ test('the web-host surface gates drawer:/peer:wterm and REGISTERS wterm:* and ct
     handle: (ch) => registered.add(ch),
     on: (ch) => registered.add(ch),
     enableDrawerServices: false,
+    enableSelectionServices: true,
     enableLocalTerminal: true,
     enableCtl: true,
   };
@@ -241,6 +251,12 @@ test('the web-host surface gates drawer:/peer:wterm and REGISTERS wterm:* and ct
     [...registered].filter((ch) => ch.startsWith('ctl:')).sort(),
     [...WEB_CTL].sort(),
     'the web surface must register the clodexctl runner — the same host already serves the Terminal tab, where clodexctl runs unrestricted',
+  );
+
+  assert.deepStrictEqual(
+    [...registered].filter((ch) => ch.startsWith('drawer:')).sort(),
+    [...WEB_SELECTION].sort(),
+    'the web surface must register the three selection channels and no other drawer channel',
   );
 
   // t227. Asserted as the WHOLE set rather than three `ok`s: a fourth
@@ -289,11 +305,11 @@ test('the web-host surface REGISTERS console:read and console:live', () => {
     assert.ok(registered.has('session:list'), "ENTER: the registrar ran against the web host's own deps");
     assert.ok(registered.has('console:read'), 'the web surface must register the Bash console pull');
     assert.ok(registered.has('console:live'), 'and its live preview');
-    // The console pair moved to its own seam; the drawer family did not move
-    // with it. Without these the subject above would also be green on a
-    // host that simply granted everything.
-    assert.ok(!registered.has('drawer:armSelection'), 'the selection hint stays off the web surface');
-    assert.ok(!registered.has('peer:wtermOpen'), 'and the shell on a third machine');
+    assert.deepStrictEqual([...registered].filter((ch) => ch.startsWith('drawer:')).sort(), [...WEB_SELECTION].sort(),
+      'the selection channels are on the web surface');
+    // Without this the subject above would also be green on a host that simply
+    // granted everything.
+    assert.deepStrictEqual([...registered].filter((ch) => ch.startsWith('peer:wterm')), [], 'the shell on a third machine is not');
     assert.deepStrictEqual(
       [...registered].filter((ch) => ch.startsWith('accounts:')).sort(),
       ['accounts:add', 'accounts:clearApiKey', 'accounts:list', 'accounts:move-by-model', 'accounts:remove', 'accounts:resync', 'accounts:setApiKey'],
@@ -427,9 +443,23 @@ test('enableCtl:false withholds ctl:* even with drawer services on', () => {
   });
   require('../ipc-handlers').registerIpcHandlers(deps);
 
-  assert.ok(registered.has('drawer:armSelection'), 'ENTER: drawer services DID register, so the absence below is about the ctl flag alone');
+  assert.ok(registered.has('peer:wtermOpen'), 'ENTER: drawer services DID register, so the absence below is about the ctl flag alone');
   assert.deepStrictEqual([...registered].filter((ch) => ch.startsWith('ctl:')), [],
     'the ctl flag must actually withhold the family, not merely exist');
+});
+
+test('enableSelectionServices:false withholds the drawer selection even with drawer services on', () => {
+  const registered = new Set();
+  const target = {
+    handle: (ch) => registered.add(ch), on: (ch) => registered.add(ch),
+    enableDrawerServices: true, enableCtl: true, enableLocalTerminal: true, enableSelectionServices: false,
+  };
+  require('../ipc-handlers').registerIpcHandlers(new Proxy(target, {
+    get(t, prop) { return prop in t ? t[prop] : () => () => {}; },
+    has(t, prop) { return prop in t; },
+  }));
+  assert.ok(registered.has('peer:wtermOpen'), 'ENTER: drawer services DID register');
+  assert.deepStrictEqual([...registered].filter((ch) => ch.startsWith('drawer:')), []);
 });
 
 // The other half, and it is not optional: the absence above is ALSO true of a
@@ -443,6 +473,7 @@ test('the SAME registrar registers ctl:* when the capability is granted', () => 
     handle: (ch) => registered.add(ch),
     on: (ch) => registered.add(ch),
     enableDrawerServices: true,     // the desktop values — the only difference
+    enableSelectionServices: true,
     enableCtl: true,
     enableLocalTerminal: true,
   };

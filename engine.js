@@ -356,6 +356,8 @@ function createEngine({ userDataPath, seams = {}, log }) {
   // web-host.js dispatches any registered channel by name without consulting api-contract.
   const enableDrawerServices = seams.enableDrawerServices !== false;
 
+  const enableSelectionServices = seams.enableSelectionServices !== false;
+
   const enableTestBoxes = seams.enableTestBoxes !== false;
   const enableCtl = seams.enableCtl !== false;
   // Split off enableDrawerServices and defaults ON: `wterm:*` spawns `$SHELL` on this box, which
@@ -2801,6 +2803,7 @@ const toolCache = createToolCache({ whichBin });
     getSandbox: (boxId) => (sandboxManager ? sandboxManager.get(boxId) : null),
     getSandboxManager: () => sandboxManager,
     enableDrawerServices,
+    enableSelectionServices,
     enableTestBoxes,
     enableCtl,
     enableLocalTerminal,
