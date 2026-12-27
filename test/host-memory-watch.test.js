@@ -26,7 +26,7 @@ function reader(out, platform = 'darwin') {
 test('T9 the two commands become one sample, and an unparsable line is skipped', async () => {
   const r = reader({ sysctl: SYSCTL(2), ps: `${PS}  garbage line\n 99 0 12\n` });
   assert.deepStrictEqual(await r.read(), {
-    at: AT, ok: true, limitBytes: 51539607552, pressure: 'warn', swapUsedBytes: 1611137024,
+    at: AT, limitBytes: 51539607552, limitKind: 'physical', pressure: 'warn', fill: null, kills: null, swapUsedBytes: 1611137024,
     procs: [
       { pid: 612, start: 'Sat Dec 26 08:00:01 2026', uid: 0, rss: 18253611008, name: 'vmhost' },
       { pid: 4711, start: 'Sun Dec 27 09:15:30 2026', uid: 501, rss: 3221225472, name: 'Leaky App' },
@@ -42,22 +42,32 @@ test('T9 the two commands become one sample, and an unparsable line is skipped',
 test('T9 pressure levels, an unknown level and missing swap text', async () => {
   for (const [level, want] of [['1', 'normal'], ['2', 'warn'], ['4', 'critical'], ['3', null], ['', null]]) {
     const s = await reader({ sysctl: `${level}\n`, ps: PS }).read();
-    assert.deepStrictEqual([s.ok, s.pressure, s.swapUsedBytes], [true, want, null], `level ${level}`);
+    assert.deepStrictEqual([s.procs.length, s.pressure, s.swapUsedBytes], [2, want, null], `level ${level}`);
   }
 });
 
-test('T9 a timeout, an error or an empty table is unavailable, and other platforms have no reader', async () => {
+test('T9 (g) a timeout, an error or an empty table costs its own reading only, and other platforms have no reader', async () => {
   const late = Object.assign(new Error('timed out'), { killed: true, signal: 'SIGTERM' });
-  assert.deepStrictEqual(await reader({ sysctl: SYSCTL(1), ps: late }).read(), { ok: false });
-  assert.deepStrictEqual(await reader({ sysctl: late, ps: PS }).read(), { ok: false });
-  assert.deepStrictEqual(await reader({ sysctl: SYSCTL(1), ps: '' }).read(), { ok: false });
-  assert.strictEqual(reader({}, 'linux').read, null);
+  const base = { at: AT, limitBytes: 51539607552, limitKind: 'physical', fill: null, kills: null };
+  const level = { ...base, pressure: 'normal', swapUsedBytes: 1611137024, procs: null };
+  assert.deepStrictEqual(await reader({ sysctl: SYSCTL(1), ps: late }).read(), level);
+  assert.deepStrictEqual(await reader({ sysctl: SYSCTL(1), ps: '' }).read(), level);
+  assert.deepStrictEqual(await reader({ sysctl: late, ps: PS }).read(), {
+    ...base, pressure: null, swapUsedBytes: null,
+    procs: [
+      { pid: 612, start: 'Sat Dec 26 08:00:01 2026', uid: 0, rss: 18253611008, name: 'vmhost' },
+      { pid: 4711, start: 'Sun Dec 27 09:15:30 2026', uid: 501, rss: 3221225472, name: 'Leaky App' },
+    ],
+  });
+  assert.deepStrictEqual(await reader({ sysctl: late, ps: late }).read(), { ...base, pressure: null, swapUsedBytes: null, procs: null });
+  assert.strictEqual(reader({}, 'win32').read, null);
 });
 
-test('T9 the module makes no synchronous call', () => {
+test('T9 (j) the module makes no synchronous call and takes no fs of its own', () => {
   const src = read('host-memory-watch.js');
   assert.ok(src.includes('execFile('), 'ENTER: the module runs its commands');
   assert.ok(!src.includes('Sync('));
+  assert.ok(!/require\('(node:)?fs/.test(src));
 });
 
 test('T10 the first sample is 60 s after start, later ones every 5 minutes, on timers that hold no process open', async () => {
@@ -146,9 +156,9 @@ test('T10 a note the store could not write is written at the next tick', async (
 });
 
 test('on another platform the watch starts no timer and says so once', () => {
-  const r = watchRig({ platform: 'linux' });
+  const r = watchRig({ platform: 'win32' });
   createHostMemoryWatch(r.deps).start();
-  assert.deepStrictEqual([r.timers, r.calls, r.lines], [[], [], ['info memory memory watch: not available on linux']]);
+  assert.deepStrictEqual([r.timers, r.calls, r.lines], [[], [], ['info memory memory watch: not available on win32']]);
 });
 
 test('T11 engine.js hands the watch exactly these deps, starts it once and stops it in shutdown', () => {
@@ -159,8 +169,8 @@ test('T11 engine.js hands the watch exactly these deps, starts it once and stops
   const log = { info() {}, warn() {} };
   let on = true;
   const deps = createHostMemory({ notifications: { add: (n) => added.push(n) }, notifyOS, uiSettings: { get: () => ({ memoryWatch: on }) }, log, nodeName, create: (d) => d });
-  assert.deepStrictEqual(Object.keys(deps), ['addNote', 'notifyOS', 'enabled', 'log', 'nodeName', 'execFile', 'os', 'setTimer', 'clearTimer']);
-  assert.deepStrictEqual([deps.notifyOS, deps.log, deps.nodeName, deps.execFile, deps.os], [notifyOS, log, nodeName, require('node:child_process').execFile, os]);
+  assert.deepStrictEqual(Object.keys(deps), ['addNote', 'notifyOS', 'enabled', 'log', 'nodeName', 'execFile', 'os', 'fsp', 'setTimer', 'clearTimer']);
+  assert.deepStrictEqual([deps.notifyOS, deps.log, deps.nodeName, deps.execFile, deps.os, deps.fsp], [notifyOS, log, nodeName, require('node:child_process').execFile, os, require('node:fs').promises]);
   assert.strictEqual(deps.enabled(), true);
   on = false;
   assert.strictEqual(deps.enabled(), false);

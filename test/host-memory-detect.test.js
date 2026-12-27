@@ -12,7 +12,8 @@ const LIMIT = 48 * GB;
 
 const proc = (pid, rss, over = {}) => ({ pid, start: 'Sat Dec 26 08:00:01 2026', uid: 501, rss, name: `p${pid}`, ...over });
 const vm = (over) => proc(1, 17 * GB, { name: 'vm', ...over });
-const sample = (i, procs, over = {}) => ({ at: T0 + i * STEP, ok: true, limitBytes: LIMIT, pressure: 'normal', swapUsedBytes: 0, procs, ...over });
+const sample = (i, procs, over = {}) => ({ at: T0 + i * STEP, limitBytes: LIMIT, limitKind: 'physical', pressure: 'normal', fill: null, kills: null, swapUsedBytes: 0, procs, ...over });
+const missed = (i) => sample(i, null, { pressure: null, swapUsedBytes: null });
 
 function replay(samples, state = createState({ ownUid: 501 })) {
   const notes = [];
@@ -98,7 +99,7 @@ test('T4 a runaway then warn is one note, a runaway then critical is two', () =>
   assert.deepStrictEqual(then('critical'), [[23, 'runaway'], [26, 'critical']]);
 });
 
-const DOWN = [{ ok: false }, sample(0, [], { pressure: null }), undefined];
+const DOWN = [missed(0), missed(0), undefined];
 
 test('T5 an unavailable sample writes nothing, changes no count and is never healthy', () => {
   assert.deepStrictEqual(replay([...DOWN, ...DOWN, ...DOWN]).marks, []);
@@ -109,7 +110,7 @@ test('T5 an unavailable sample writes nothing, changes no count and is never hea
   const six = after([sample(1, [vm()]), sample(2, [vm()]), sample(3, [vm()]), ...DOWN, sample(7, [vm()]), sample(8, [vm()]), sample(9, [vm()]),
     sample(10, [vm()], { pressure: 'critical' })]);
   assert.deepStrictEqual(six.marks, [[9, 'critical']]);
-  assert.deepStrictEqual(replay([sample(0, [vm()], { pressure: 'warn' }), { ok: false }, sample(2, [vm()], { pressure: 'warn' })]).marks, [[2, 'pressure']]);
+  assert.deepStrictEqual(replay([sample(0, [vm()], { pressure: 'warn' }), missed(1), sample(2, [vm()], { pressure: 'warn' })]).marks, [[2, 'pressure']]);
 });
 
 test('T5 six healthy samples in a row re-arm, five do not, and a warn in between starts the row again', () => {
@@ -134,6 +135,41 @@ test('T6 a gap of 8 hours counts no growth, writes nothing and is not a healthy 
   const slept = run(6, (i) => sample(1 + i, [vm()], { at: T0 + (1 + i) * STEP + (i >= 5 ? 8 * 3600000 : 0) }));
   assert.strictEqual(replay(slept, noted).state.escalated, true);
   assert.strictEqual(replay(slept.map((s, i) => ({ ...s, at: T0 + (1 + i) * STEP })), noted).state.escalated, false);
+});
+
+test('T6 (h) a warn before an 8-hour gap and one after it are not two in a row, a third is', () => {
+  const at = [0, STEP, STEP + 8 * 3600000, 2 * STEP + 8 * 3600000];
+  const night = (list) => list.map((pressure, i) => sample(i, [vm()], { pressure, at: T0 + at[i] }));
+  assert.deepStrictEqual(replay(night(['normal', 'warn', 'warn', 'warn'])).marks, [[3, 'pressure']]);
+  assert.deepStrictEqual(replay(night(['normal', 'warn', null, 'warn'])).marks, []);
+  assert.deepStrictEqual(replay(levels(['normal', 'warn', null, 'warn'])).marks, [[3, 'pressure']]);
+});
+
+test('(g) a sample without a level still writes the runaway note', () => {
+  const { marks, notes } = replay(run(12, (i) => sample(i, [proc(2, (5120 + 500 * i) * MB)], { pressure: null })));
+  assert.deepStrictEqual(marks, [[11, 'runaway']]);
+  assert.strictEqual(noteBody(notes[0], 'studio').split('\n')[1], 'Physical memory: 48.0 GB. Swap in use: 0 MB. Pressure level: unknown.');
+});
+
+test('(g) a sample without a table writes the critical note, says so, and leaves the histories as they were', () => {
+  const grown = replay(run(5, (i) => sample(i, [vm(), proc(2, (512 + 108 * i) * MB)]))).state;
+  const { notes, state } = replay([sample(5, null, { pressure: 'critical' })], grown);
+  assert.deepStrictEqual(notes.map((n) => [n.trigger, n.top]), [['critical', null]]);
+  assert.deepStrictEqual(noteBody(notes[0], 'studio').split('\n').slice(1), [
+    'Physical memory: 48.0 GB. Swap in use: 0 MB. Pressure level: critical.',
+    'The process list could not be read.',
+    'Clodex took no action.',
+  ]);
+  assert.strictEqual(grown.procs.size, 2, 'ENTER: there are histories to keep');
+  assert.deepStrictEqual(state.procs, grown.procs);
+});
+
+test('(i) under a 2 GB limit a growth of 100 MB writes nothing, one of 140 MB is shown as growth', () => {
+  const grow = (mb) => replay(run(24, (i) => sample(i, [proc(2, 300 * MB + Math.round((mb * MB * i) / 23))], { limitBytes: 2 * GB })));
+  assert.deepStrictEqual(grow(100).marks, []);
+  const { marks, notes } = grow(140);
+  assert.deepStrictEqual(marks, [[23, 'runaway']]);
+  assert.deepStrictEqual(notes[0].top, [{ label: 'p2', rss: 440 * MB, trend: 'grew 140 MB in the last 1.9 h' }]);
 });
 
 test('T7 10,000 samples of 800 changing processes keep at most 64 identities of 72 samples', () => {
@@ -163,7 +199,7 @@ test('T8 only the host\'s own processes and known daemons are named, and a name 
   for (const [over, label] of rows) {
     const p = proc(98765, 3 * GB, { start: 'Fri Dec 25 23:59:58 2026', ...over });
     const { notes } = replay([sample(0, [p], { pressure: 'critical', swapUsedBytes: 1536 * MB })]);
-    assert.deepStrictEqual(notes, [{ i: 0, trigger: 'critical', at: T0, limitBytes: LIMIT, pressure: 'critical', swapUsedBytes: 1536 * MB, top: [{ label, rss: 3 * GB }] }]);
+    assert.deepStrictEqual(notes, [{ i: 0, trigger: 'critical', at: T0, limitBytes: LIMIT, limitKind: 'physical', pressure: 'critical', fill: null, swapUsedBytes: 1536 * MB, platform: 'darwin', top: [{ label, rss: 3 * GB }] }]);
     const body = noteBody(notes[0], 'studio');
     assert.ok(body.includes(`- ${label}: 3.0 GB\n`), body);
     for (const leak of ['98765', '501', '23:59:58', 'secret-dir', '/opt', '/System', 'rootd']) assert.ok(!body.includes(leak), leak);

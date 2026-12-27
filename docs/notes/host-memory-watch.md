@@ -1,4 +1,4 @@
-# docs/notes/host-memory-watch.md
+# host-memory-watch.js
 
 ## LIMITS
 
@@ -23,19 +23,39 @@ sample when the watch first sees it at 20 GB.
   doubled within the history held. The hour of samples keeps a build out.
 - `R2_SAMPLES` 24, `R2_GAIN_SHARE` 2%, `R2_LIMIT_SHARE` 5%: the absolute rule. A
   1.3 GB per hour leak adds 7.8 GB in six hours, so above that size it no longer
-  doubles within the history and only this rule sees it.
+  doubles within the history and only this rule sees it. The gain is never less
+  than `TREND_MIN_BYTES`, or a small limit would warn about a row marked `steady`.
+  The floors are not scaled down: in a group under about 2.5 GB the growth check
+  rarely applies (a process must hold 256 MB), and the fill level warns there.
 - `WARN_SAMPLES` 2: one `warn` sample is common under a build and passes.
 - `REARM_SAMPLES` 6: half an hour of healthy samples ends an episode.
 - `TREND_MIN_BYTES` 128 MB: less change than that is `steady`. A process that
   shrank by more has no trend, since neither word is true of it.
 - `NAME_MAX` 48.
+- `FILL_WARN` 0.75, `FILL_CRITICAL` 0.95: `anon` / `memory.max`. Measured fill:
+  healthy 0.44, squeezed 0.874 to 0.890, last sample before a kill 0.980 to
+  0.989. One container, 256 MB, no swap, six runs: provisional.
 
 ## detect
 
-Pure. One episode writes at most two notes: `early` marks the first, `escalated`
-the critical one. An unavailable sample leaves everything but `missed` as it
-was; `missed` widens the interval allowed before the next good sample, so a
-failed read is not taken for sleep.
+Pure. One episode writes at most three notes: `early` marks the first,
+`escalated` the critical one, `killNoted` the kill. A missed sample (no level, no
+table, no kill counter) leaves everything but `missed` as it was; `missed` widens
+the interval allowed before the next good sample, so a failed read is not taken
+for sleep. A sample with one reading missing never counts as healthy, so a node
+without a memory limit never re-arms: one growth note and one kill note for each
+run of Clodex.
+
+`killFree` counts healthy samples since the last kill, apart from `healthy`. With
+one count for both, a child group killed at every sample would either write a
+note each time or hold back the re-arm of the critical note.
+
+## killsSince
+
+A first sample, another scope or a lower total is a new baseline: an inherited
+count is not a new kill. At five minutes a sample mostly learns of a fast leak
+from this counter: at 2 MB/s, fill 0.95 was crossed 3 to 5 s before the kill. A
+container that dies whole cannot report it; that needs an observer outside.
 
 ## topRows
 
@@ -54,10 +74,37 @@ which an app started from the Dock may not have.
 ## createMemoryReader
 
 The platform seam: null means no reader, and `createHostMemoryWatch` then starts
-no timer. A reader resolves to the sample `detect` takes or to `{ ok: false }`.
-An empty process table is a failed read, not a machine without processes.
+no timer. A reader resolves to the sample `detect` takes, each reading null when
+it could not be had. An empty process table is a failed read, not a machine
+without processes.
+
+## createLinuxReader
+
+- Stall time (PSI) is not used: a leak was killed with every stall figure at
+  0.00. `/proc/pressure/memory` and `/proc/meminfo` are not read: inside a
+  container both are the whole virtual machine's.
+- A node without a finite limit gets the growth check and the kill notice only.
+- A read past the deadline cannot be cancelled in the kernel. While one is still
+  open, `inFlight` makes the next sample a missed one, so hung files never add up.
+
+## findScope
+
+`anon` leaves out tmpfs and shared memory, so the real use is higher than the
+fill. The tightest level counts, not the nearest: an 8 GB limit under a 4 GB
+parent is bound by the parent.
+
+## readKills
+
+`memory.events` counts child groups too; `memory.events.local` does not. Its
+`high` and `max` are not used: `max` rises 1,200 to 2,400 per second in a healthy
+group whose page cache is full.
+
+## SYSTEM_DAEMONS
+
+Linux cuts a process name to 15 bytes, so journald reads `systemd-journal`.
 
 ## sampleOnce
 
 The episode marks are taken over only after the note is stored, so a note the
-store refused is written at the next sample that still meets the rule.
+store refused is written at the next sample that still meets the rule. The kill
+baseline waits with them, or the refused kill would not be seen as a rise again.
