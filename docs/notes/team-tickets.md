@@ -118,3 +118,7 @@ real defect the hand must clear.
 Ownership is read out of GIT (`diffNames` + `fileAt` against the branch), not off
 the worktree: the merge arm asks after the branch has landed, and a torn-down
 tree would answer "nothing owned" for a branch that owns everything.
+
+## _touchTicketActivity
+
+On a stream seat, delivering the early watchdog message itself emits `thinking`, so `earlyWake.answeredAt` is stamped by the delivery. It does not show an answer there.
