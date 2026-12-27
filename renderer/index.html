@@ -1175,10 +1175,10 @@
         </div>
         <span class="hint-text" style="display: block; margin-top: 6px;">Matched at the end of what you have dictated, ignoring case and any punctuation dictation adds. Pick something you would never say mid-sentence — a short one like &ldquo;send it&rdquo; will fire while you are still talking. Clear the box to go back to the default.</span>
         <h5>Spoken replies</h5>
-        <p class="hint-text">Reads the agent&rsquo;s final answer aloud when it finishes a turn &mdash; the prose only, with code, paths, tables and diffs dropped rather than spelled out, and long replies cut at a sentence. Synthesized on this machine by <code>say</code>: no audio and no text leave the box. It stays quiet while you are dictating, and stops mid-sentence if you tap the microphone. The same settings live on the &#127908; button in the session bar.</p>
+        <p class="hint-text" id="prefs-speak-hint">Reads the agent&rsquo;s final answer aloud when it finishes a turn &mdash; the prose only, with code, paths, tables and diffs dropped rather than spelled out, and long replies cut at a sentence. Synthesized on this machine by <code>say</code>: no audio and no text leave the box. It stays quiet while you are dictating, and stops mid-sentence if you tap the microphone. The same settings live on the &#127908; button in the session bar.</p>
         <label class="prefs-check">
           <input type="checkbox" id="prefs-speak-replies">
-          <span>Speak the final reply aloud</span>
+          <span id="prefs-speak-replies-label">Speak the final reply aloud</span>
         </label>
         <div class="prefs-row" style="margin-top: 6px;">
           <span>Voice</span>
@@ -1193,7 +1193,7 @@
             <option value="240">240 &mdash; fast</option>
           </select>
         </div>
-        <span class="hint-text" style="display: block; margin-top: 6px;">The voice list is what <code>say</code> reports installed on this machine; install more in System Settings &rsaquo; Accessibility &rsaquo; Spoken Content. An empty list means <code>say</code> has not answered yet &mdash; the configured name is still what gets spoken.</span>
+        <span class="hint-text" id="prefs-speak-voices-note" style="display: block; margin-top: 6px;">The voice list is what <code>say</code> reports installed on this machine; install more in System Settings &rsaquo; Accessibility &rsaquo; Spoken Content. An empty list means <code>say</code> has not answered yet &mdash; the configured name is still what gets spoken.</span>
       </details>
       <details class="prefs-group" data-group="statusline">
         <summary><h4>Statusline</h4><span class="prefs-group-sub">What each agent shows above its prompt</span></summary>

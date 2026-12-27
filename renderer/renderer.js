@@ -83,6 +83,7 @@ const { SEAT_FILE_MAX, splitAttachable, rejectedNotice, attachPicker, attachButt
 const { SEAT_IMAGE_MAX } = require('../seat-images');
 const { createMenuMirror } = require('./lib/menu-mirror');
 const { openWebDrafts } = require('./lib/web-drafts');
+const { TEXT: WEB_SPEECH_TEXT, openWebSpeech } = require('./lib/web-speech');
 const { VOICE_ENGINE_NAME } = require('../voice-engine');
 const {
   DEFAULT_SUBMIT_PHRASE, readVoiceSubmitSettings, spaceTriggerAction, ptyTypedSinceEnter,
@@ -128,6 +129,13 @@ const { initPluginHost } = require('./plugin-host');
 const sessions = new Map();
 const transcriptChangedSubs = new Set();
 const webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
+const webSpeech = window.__CLODEX_WEB__ ? openWebSpeech(window, {
+  activeSession: () => activeSession,
+  inTurn: (name) => rowInTurn(name),
+  isRecording: () => voiceRecordingSeat !== null,
+  notify: (text) => showToast(text, { duration: 10000 }),
+  onChange: (what) => { if (!prefsOverlay.classList.contains('hidden')) paintWebSpeech(what); },
+}) : null;
 window.addEventListener('clodex-web-disconnected', () => { for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected(); });
 const streamSeatNames = new Set();
 const seatIoKind = (io) => (io === 'stream' ? 'stream' : 'pty');
@@ -2258,6 +2266,7 @@ function createStreamSeatPane(name, wrapperEl, seat) {
       renderAttachments();
     };
     const body = [text, ...paths.map((p) => `File: ${p}`)].filter((s) => s.trim()).join('\n');
+    if (webSpeech) webSpeech.cancel();
     Promise.resolve(window.api.seatSend(name, body, images)).then((res) => {
       if (res && res.ok === false) {
         showToast(`Send failed: ${res.error || 'unknown error'}`, { kind: 'error', name });
@@ -2586,6 +2595,7 @@ function createTerminal(name, peer = null) {
   const writePty = (data) => {
     const seat = sessions.get(name);
     if (seat) seat.typedSinceEnter = ptyTypedSinceEnter(seat.typedSinceEnter, data);
+    if (webSpeech) webSpeech.typed(data);
     window.api.writeToSession(name, data);
   };
   const ptyVoice = peer ? null : createPtyVoiceDraft({
@@ -2620,6 +2630,7 @@ function createTerminal(name, peer = null) {
   // onData ALSO fires for mouse/scroll reports and terminal query replies (the Claude pane
   // enables mouse tracking), so typeToTakeControl gates on isHumanPtyInput.
   terminal.onData((data) => {
+    if (webSpeech) webSpeech.typed(data);
     if (peer) {
       if (peer.controlled) {
         // If control landed via the owner's control-change broadcast before our
@@ -2887,7 +2898,7 @@ terminalContainer.addEventListener('drop', (e) => {
         files,
         read: (f) => readAttachFile(f, FileReader),
         upload: (list) => window.api.seatFileUpload(name, list),
-        write: (text) => { window.api.writeToSession(name, text); refocus(); },
+        write: (text) => { if (webSpeech) webSpeech.cancel(); window.api.writeToSession(name, text); refocus(); },
         toast: (msg) => showToast(msg, { kind: 'error', name }),
         style: sessionTypeOf(name) === 'claude' ? 'claude' : 'shell',
       });
@@ -4705,6 +4716,7 @@ function seatVoiceMode(name, mode) {
 }
 
 function setSeatRecording(name, on) {
+  if (on && webSpeech) webSpeech.cancel();
   if (on) voiceRecordingSeat = name;
   else if (voiceRecordingSeat === name) voiceRecordingSeat = null;
   const sink = voiceSinkFor(name);
@@ -4835,7 +4847,12 @@ function forwardSeatActivity(seat, activity, since) {
   if (seat.composerEl) seat.composerEl.placeholder = activity === 'thinking' || activity === 'attention' ? COMPOSER_RUNNING_PLACEHOLDER : COMPOSER_PLACEHOLDER;
 }
 
-window.api.onSessionActivity((name, state) => {
+function rowInTurn(name) {
+  const row = name ? sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`) : null;
+  return !!row && row.dataset.activity === 'thinking';
+}
+
+window.api.onSessionActivity((name, state, turnEnd) => {
   const seat = sessions.get(name);
   const el = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
   const since = state !== 'thinking' ? null : el && el.dataset.activity === 'thinking' && el.dataset.thinkingSince ? Number(el.dataset.thinkingSince) : Date.now();
@@ -4852,6 +4869,7 @@ window.api.onSessionActivity((name, state) => {
     applyThinkBadge(el);
   }
   el.dataset.activity = state;
+  if (webSpeech) webSpeech.activity(name, state, turnEnd);
   sidebarMeta.set(name, { ...(sidebarMeta.get(name) || {}), lastActivityTs: Date.now() });
   scheduleSidebarRelayout();
 });
@@ -6101,6 +6119,7 @@ window.addEventListener('focus', () => { refreshVoiceSubmitConfig(); });
 // into the window he just left.
 function reportFocusedSession() {
   try { window.api.noteFocusedSession(activeSession); } catch {}
+  if (webSpeech) webSpeech.shown(activeSession);
   try { voiceCore.refresh(); } catch {}
 }
 window.addEventListener('focus', reportFocusedSession);
@@ -6681,6 +6700,9 @@ const prefsVoiceSubmitPhrase = document.getElementById('prefs-voice-submit-phras
 const prefsSpeakReplies = document.getElementById('prefs-speak-replies');
 const prefsSpeakVoice = document.getElementById('prefs-speak-voice');
 const prefsSpeakRate = document.getElementById('prefs-speak-rate');
+const prefsSpeakLabel = document.getElementById('prefs-speak-replies-label');
+const prefsSpeakHint = document.getElementById('prefs-speak-hint');
+const prefsSpeakVoicesNote = document.getElementById('prefs-speak-voices-note');
 const prefsCtxNudge = document.getElementById('prefs-ctx-nudge');
 const prefsCtxEscalate = document.getElementById('prefs-ctx-escalate');
 const prefsCtxModels = document.getElementById('prefs-ctx-models');
@@ -9843,11 +9865,32 @@ function setCtxThresholds(s) {
     : '';
 }
 
+function paintWebSpeech(what = 'all') {
+  const st = webSpeech.state();
+  if (what !== 'voices') prefsSpeakReplies.checked = st.ticked;
+  if (what === 'tick') return;
+  prefsSpeakLabel.textContent = WEB_SPEECH_TEXT.label;
+  prefsSpeakHint.textContent = st.available ? WEB_SPEECH_TEXT.hint : WEB_SPEECH_TEXT.unavailable;
+  prefsSpeakVoicesNote.style.display = 'none';
+  prefsSpeakReplies.disabled = !st.available;
+  const picked = what === 'voices' && prefsSpeakVoice.value !== prefsSpeakVoice.dataset.painted ? prefsSpeakVoice.value : '';
+  const want = st.voices.includes(picked) ? picked : st.voice;
+  prefsSpeakVoice.innerHTML = st.voices.map((n) => `<option value="${esc(n)}"${n === want ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  prefsSpeakVoice.dataset.painted = st.voice;
+  if (what === 'all') prefsSpeakRate.value = String(st.rate);
+}
+
+async function saveWebSpeech() {
+  webSpeech.setVoice({ voice: prefsSpeakVoice.value, rate: Number(prefsSpeakRate.value) });
+  if (!prefsSpeakReplies.disabled) await webSpeech.setTicked(prefsSpeakReplies.checked);
+}
+
 // The SAME store fields the voice popover writes, read here rather than
 // mirrored into a second source of truth — the operator went looking in
 // Settings first, and a copy that could disagree with the popover is worse than
 // not having the row.
 function setSpeakSettings(s) {
+  if (webSpeech) { paintWebSpeech(); return; }
   if (prefsSpeakReplies) prefsSpeakReplies.checked = s.speakReplies === true;
   if (prefsSpeakRate && Number.isInteger(s.speakRate)) prefsSpeakRate.value = String(s.speakRate);
   if (!prefsSpeakVoice) return;
@@ -10058,13 +10101,13 @@ async function writePrefsSettings() {
     selectionHints: prefsSelectionHints ? prefsSelectionHints.checked : false,
     voiceSubmit: prefsVoiceSubmit ? prefsVoiceSubmit.checked : false,
     voiceSubmitPhrase: prefsVoiceSubmitPhrase ? prefsVoiceSubmitPhrase.value.trim() : '',
-    speakReplies: prefsSpeakReplies ? prefsSpeakReplies.checked : false,
+    ...(webSpeech ? {} : { speakReplies: prefsSpeakReplies ? prefsSpeakReplies.checked : false }),
     // Both omitted rather than sent blank when the control is missing: the store
     // treats an absent key as "keep the current value" and a blank/invalid one
     // as "reset to the default", so a Save from a dialog without these rows must
     // not silently overwrite what the popover set.
-    ...(prefsSpeakVoice && prefsSpeakVoice.value ? { speakVoice: prefsSpeakVoice.value } : {}),
-    ...(prefsSpeakRate && prefsSpeakRate.value ? { speakRate: Number(prefsSpeakRate.value) } : {}),
+    ...(!webSpeech && prefsSpeakVoice && prefsSpeakVoice.value ? { speakVoice: prefsSpeakVoice.value } : {}),
+    ...(!webSpeech && prefsSpeakRate &&prefsSpeakRate.value ? { speakRate: Number(prefsSpeakRate.value) } : {}),
     // A blank pair sends `default: null`, which the store's sanitizer drops —
     // that is how the operator gets the shipped values back, and it is why this
     // key is not omitted when the boxes are empty the way speakVoice is.
@@ -10086,6 +10129,7 @@ async function writePrefsSettings() {
       ? patchUnlessEnvLocked(prefsEnvLocked, 'remoteBasePath', prefsRemoteBasePath.value)
       : {}),
   });
+  if (webSpeech) await saveWebSpeech();
   terminalWebglEnabled = prefsTerminalWebgl ? prefsTerminalWebgl.checked : false;
   const thinkingChanged = Boolean(prefsShowThinking) && prefsShowThinking.checked !== showThinkingEnabled;
   if (thinkingChanged) showThinkingEnabled = prefsShowThinking.checked;
