@@ -945,11 +945,12 @@ test('theme:set from a page stores the name and tells the other authed pages onl
     registerHandlers: (deps) => deps.handle('theme:set', (e, name) => { deps.setUiTheme(name, e.sender); }),
   });
   const chooser = connect(port);
-  const other = connect(port);
-  const silent = connect(port);
+  let other, silent;
   try {
     await helloWelcome(chooser, { workspaceId: 'ws1' });
+    other = connect(port);
     await helloWelcome(other, { workspaceId: 'ws2' });
+    silent = connect(port);
     await silent.open();
     const choose = async (id, name) => {
       const seen = [];
@@ -965,6 +966,6 @@ test('theme:set from a page stores the name and tells the other authed pages onl
     silent.send({ t: 'hello', workspaceId: 'ws3' });
     assert.strictEqual((await silent.next()).t, 'welcome', 'nothing reached the page before its hello');
   } finally {
-    chooser.close(); other.close(); silent.close(); host.close();
+    chooser.close(); other?.close(); silent?.close(); host.close();
   }
 });
