@@ -107,7 +107,7 @@
 | `workspaceForWindow` | reverse lookup of a handle's workspace id by `===` identity, null when not registered | `this.windows` | none | session-manager.test.js |
 | `windowForSession` | the live handle of a session's workspace window, null once the session has left the map or its window is destroyed | `this.sessions`, `this.windows` | windowForWorkspace | external-tap-trigger.test.js session-manager.test.js |
 | `quotaStore` | the account plan-quota store, built on first use so the startup read restores from disk before any wire or session exists | `this._quotaStore`, wire-quota.sqlite | wire/quota.QuotaStore, _shadowLog | wire-quota-seam.test.js |
-| `accountShadow` | the login shadow recorder, built on first use | `this._accountShadow` | account-shadow.createAccountShadow, quotaStore | account-shadow.test.js exited-seat-row.test.js |
+| `accountShadow` | the login shadow recorder, built on first use | `this._accountShadow` | account-shadow.createAccountShadow, quotaStore | account-shadow.test.js |
 | `_noteQuotaResponse` | the deferred body of the wire's anthropic `response` handler: files the reading, broadcasts `wire-quota`, then hands the store's threshold crossings on | none | _accountForWireAgent, _quotaPayload, _noteQuotaCrossings | wire-quota-crossings.test.js |
 | `_quotaSeats` | the live seats whose account resolves to a label | `this.sessions` | accountFor | unpinned |
 | `_noteQuotaCrossings` | one operator-inbox note per 80/95/100% crossing, naming the window, the reset and up to eight seats on the account; exhaustion also tells the leads | notifications store | _quotaSeats, _dmLeadsQuotaExhausted, proxy-util.fmtQuotaReset | unpinned |
