@@ -1318,6 +1318,8 @@ function createPluginLoader(deps) {
     const folders = [parent && path.join(parent, path.basename(abs)), realPathOf(fs, path, abs)]
       .filter((at) => at && /\.json$/i.test(at)).map((at) => path.dirname(at).toLowerCase());
     return folders.length > 0 && roots.some((root) => {
+      const base = realPathOf(fs, path, root.dir);
+      if (base && folders.some((at) => path.basename(at) === 'templates' && path.dirname(path.dirname(at)) === base.toLowerCase())) return true;
       let names;
       try { names = fs.readdirSync(root.dir); } catch { return false; }
       return names.some((name) => {

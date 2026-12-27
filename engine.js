@@ -227,7 +227,7 @@ function opAssistantUnavailable(detail) {
 
 function createOpAssistant({
   registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
-  env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null, hostInfo = null,
+  env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null, hostInfo = null, templateView = null,
   ticketEvents = null, listTeams = null, teamsDir = null, getPeerManager = null, peerRows = null, phoneChanged = null, opEvents = null, teamReads = null,
 }) {
   const home = path.join(registryDir, 'assistant');
@@ -243,7 +243,7 @@ function createOpAssistant({
         return s ? { ...r, activityTs: s.activityTs } : r;
       }),
       transcriptPath: (name) => fsImpl.realpathSync(pathFor(registryDir, name, 'transcript')),
-      tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo, teamReads,
+      tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo, teamReads, templateView,
       archivedSeats: () => (persistence && typeof persistence.list === 'function' ? persistence.list() : []).filter((r) => r && typeof r.name === 'string' && r.archivedAt).map((r) => [r.name, r.archivedAt]),
     });
     const peerRowOf = (id) => { const rows = typeof peerRows === 'function' ? peerRows() : null; return (Array.isArray(rows) ? rows : []).find((r) => r && !r.disabled && r.id === id) || null; };
@@ -1742,7 +1742,8 @@ async function fetchFileDiff(name, filePath) {
   };
   const status = await git(['status', '--porcelain', '--', at]);
   if (status == null) return { ok: false, error: 'Not in a git repository (or git unavailable)' };
-  if (isFile === null && !/^1\d{5} blob [^\n]*\n$/.test(await git(['ls-tree', 'HEAD', '--', at]) || '')) return noFile;
+  const inHead = await git(['ls-tree', 'HEAD', '--', at]) || '';
+  if (/^\d+ tree /.test(inHead) || (isFile === null && !/^1\d{5} blob [^\n]*\n$/.test(inHead))) return noFile;
   if (status.startsWith('??')) return { ok: true, untracked: true, clean: false, diff: '' };
   let diff = await git(['diff', 'HEAD', '--no-color', '--', at]);
   if (diff == null) diff = await git(['diff', '--no-color', '--', at]);
@@ -2579,7 +2580,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, opEvents: operatorEvents, loadManifest, listTeams, teamsDir, teamReads: operatorTeamReads, getPeerManager: () => peerManager, peerRows: () => { const s = uiSettings.get(); return (s && Array.isArray(s.peers)) ? s.peers : []; }, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }), phoneChanged: (rev) => { if (remoteServer) remoteServer.notifyAssistant(rev); } })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, opEvents: operatorEvents, loadManifest, listTeams, teamsDir, teamReads: operatorTeamReads, templateView, getPeerManager: () => peerManager, peerRows: () => { const s = uiSettings.get(); return (s && Array.isArray(s.peers)) ? s.peers : []; }, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }), phoneChanged: (rev) => { if (remoteServer) remoteServer.notifyAssistant(rev); } })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

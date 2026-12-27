@@ -418,6 +418,9 @@ test('a plugin template past the size of one peek is refused when it holds a pas
   for (const opts of [undefined, { tail: true }]) {
     assert.deepStrictEqual(await e.call('file:peek', e.file, opts), { ok: false, code: 'unreadable', error: 'this template is too large to show here' });
   }
+  fs.writeFileSync(e.file, JSON.stringify({ proxy: FIRST }));
+  const ranged = createPluginTemplateView({ fs, isTemplateFile: () => true }).peek(e.file, { offset: 1 });
+  assert.deepStrictEqual(ranged, { ok: false, code: 'unreadable', error: 'this template can only be shown whole' });
 });
 
 test('the file tab saves a plugin template with the password it was not shown', async () => {
