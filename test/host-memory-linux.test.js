@@ -364,7 +364,8 @@ test('(uid) a uid without a passwd entry still names its own processes', async (
   assert.deepStrictEqual(r.notes[0].body.split('\n').filter((l) => l.startsWith('- ')), ['- mine: 300 MB', "- another user's process: 200 MB"]);
 });
 
-test('a kill note refused beside a stored pressure note comes alone at the next tick', async () => {
+test('a kill note refused beside a stored pressure note comes alone at the next tick', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
   const kept = [];
   let refuse = null;
   const addNote = (n) => { if (refuse && refuse.test(n.body)) throw new Error('disk full'); kept.push(n.body.split('\n')[0].split('UTC: ')[1]); };
@@ -372,14 +373,15 @@ test('a kill note refused beside a stored pressure note comes alone at the next 
   const KILLED = 'the kernel OOM-killed 1 process in this memory group since the last sample.';
   const r = linuxRig(one({ anon: 800 * MB, kills: 0 }), { addNote });
   createHostMemoryWatch(r.deps).start();
-  await r.tick();
+  const later = async () => { t.mock.timers.tick(STEP); await r.tick(); };
+  await later();
   r.fsp.files = one({ anon: 800 * MB, kills: 1 });
   refuse = /OOM/;
-  await r.tick();
+  await later();
   assert.deepStrictEqual(kept, [PRESSURE]);
   refuse = null;
-  await r.tick();
+  await later();
   assert.deepStrictEqual(kept, [PRESSURE, KILLED]);
-  await r.tick();
+  await later();
   assert.deepStrictEqual(kept, [PRESSURE, KILLED]);
 });
