@@ -273,7 +273,7 @@ The refusals, and what to do about each:
   "session"` — worth stating because `scope` defaults to global, so this is what
   an author who declares `reads` and forgets `scope` sees.
 - **`surfaces` is present but isn't an object, or names a value other than
-  `"any"`.** Refused for the mirror-image reason to `scope`: an unrecognized
+  `"desktop"`, `"operator"` or `"any"`.** Refused for the mirror-image reason to `scope`: an unrecognized
   value there resolves to *desktop-only*, so a typo would fail closed — your
   method would simply stop answering in the browser, with nothing to read. An
   array, a bare string, `"web"`, `true` and `"ANY"` are all refusals.
@@ -2044,7 +2044,8 @@ There is one more host refusal, in the same envelope shape:
 { ok: false, error: 'plugin method not available on this surface' }
 ```
 
-The caller is the browser client and the method is not marked `"any"` in your
+The caller is the browser client and the method is marked neither `"any"` nor,
+for a page that may type into terminals, `"operator"` in your
 manifest (§2.2). Note it is a *different* string from the routing refusal above,
 and deliberately only reachable for a method that exists — a method that does
 not exist answers `'no such plugin method'` on both surfaces, so the two

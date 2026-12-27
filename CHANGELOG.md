@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- **Web page**: the Workbench works in full on a node's web page: saving a file, staging, unstaging, discarding and committing, switching and creating branches, fetch, pull and push, creating and removing worktrees, and moving to another folder or worktree (Up and Go to folder are back). On the desktop and the web alike, a change is now refused when the session's Workbench folder was changed from another window in the meantime, instead of landing in the other folder. A plugin can mark a method "operator" in its manifest: callable from the desktop and from a web page that may type into terminals.
 
 ## Unreleased
 
@@ -18,6 +17,7 @@ blocks a release.
 - **Web page**: a session's right-click menu no longer offers the two Reveal in Finder rows, which a browser cannot carry out, and Open in Terminal there selects the session and opens the bottom panel's Terminal tab. A plugin's read-only prompt, agent, skill or template opens in the side panel (View file) where the desktop reveals the plugin's folder.
 - **Web page**: New Workspace, and Open on a workspace in the Window menu, open it in a new browser tab, as the desktop opens a second window, so two workspaces can be side by side. When the browser blocks the new tab, the page goes there itself as before. Rename… is offered for the other workspaces too: it opens that workspace in a new tab with its name ready to edit.
 - **Assistant**: asked what is going on in a project, the Assistant can read the note the team's lead last wrote for itself at a compact, clear or reload, next to the board and the activity. Clodex keeps these notes from this version on (the newest 40 per lead, on the machine the lead runs on). A note is shown as the lead's own account with its age, and after reading one the Assistant sends nothing to a lead in that turn unless your message asked for a send.
+- **Web page**: the Workbench works in full on a node's web page: saving a file, staging, unstaging, discarding and committing, switching and creating branches, fetch, pull and push, creating and removing worktrees, and moving to another folder or worktree (Up and Go to folder are back). On the desktop and the web alike, a change is now refused when the session's Workbench folder was changed from another window in the meantime, instead of landing in the other folder. A plugin can mark a method "operator" in its manifest: callable from the desktop and from a web page that may type into terminals.
 
 ## 5.303.0 — 2026-12-27
 
