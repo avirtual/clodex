@@ -3423,7 +3423,7 @@ function createSessionManager(deps) {
     _seatAwaitsNothing(s, queued = 0) {
       if (this._runningExecRuns().some((r) => r.name === s.name)) return false;
       if (this._seatMonitors(s.name).some((w) => w.live || !w.st)) return false;
-      if (this.pendingCountFor(s.name) !== 0) return false;
+      if (runsClaudeHooks(s.agentType) && (hasActivePending(PENDING_DIR, s.name) || oldestDueRide(PENDING_DIR, s.name))) return false;
       if (s._awaitingTurnSince || s._specUnconfirmed || (s._dmUnconfirmed && s._dmUnconfirmed.length)) return false;
       if (s._specOwedInFlight || (s._specOwed && s._specOwed.length)) return false;
       if (s.compacting || s._compactPending || s._compactGuard || s._compactContinuation) return false;
