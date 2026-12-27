@@ -52,6 +52,7 @@ const SCANNED_MODULES = [
   'operator-ops.js',
   'operator-records.js',
   'git-safe.js',
+  'plugin-template-view.js',
   'browser-launch.js',
   'dev-reload.js',
   'desktop-host-lock.js',

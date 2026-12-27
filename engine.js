@@ -30,7 +30,7 @@ const { redactUrl, hasUrlCredentials, createProxyRestore } = require('./url-cred
 const { KINDS: PROMPT_KINDS, badStem, teamPromptFile, teamJsonFile, readTeamJson } = require('./team-prompt-dir');
 const { planGather, applyGather } = require('./team-gather');
 const { vetFileWrite, PEEK_MAX_BYTES } = require('./file-edit');
-const { peekFile } = require('./file-peek');
+const { createPluginTemplateView } = require('./plugin-template-view');
 const { resolveDisplayedPath, durableMessageCopyOf } = require('./file-resolve');
 const { runLegacySweep, findOrphans } = require('./legacy-sweep');
 const { migrateSeatLayout } = require('./seat-layout');
@@ -1652,8 +1652,12 @@ function fetchSessionFiles(name) {
   return { ok: true, cwd: s.cwd || null, files: s.fileTouches || [], filed: s.filedRing ? s.filedRing.list() : [] };
 }
 
+const templateView = createPluginTemplateView({
+  fs, isTemplateFile: (file) => !!pluginLoader && pluginLoader.isTemplateFile(file),
+});
+
 function fetchFilePeek(filePath, opts = {}) {
-  return peekFile(filePath, opts);
+  return templateView.peek(filePath, opts);
 }
 
 function resolveFilePath(name, raw, baseDir) {
@@ -1713,8 +1717,14 @@ function writeFilePeek(name, filePath, content, expectMtime) {
 
 async function fetchFileDiff(name, filePath) {
   const s = manager.sessions.get(name);
-  const cwd = (s && s.cwd) || path.dirname(filePath);
-  const git = async (args) => {
+  const cwd = (s && s.cwd) || path.dirname(String(filePath || ''));
+  const at = path.resolve(cwd, String(filePath || ''));
+  const noFile = { ok: false, error: 'Only a file can be diffed' };
+  let isFile = null;
+  try { isFile = fs.statSync(at).isFile(); } catch {}
+  if (isFile === false) return noFile;
+  const git = async (rest) => {
+    const args = ['--literal-pathspecs', ...rest];
     let argv;
     try { argv = await safeGitArgsFor(cwd, args); } catch { return null; }
     return new Promise((resolve) => {
@@ -1722,13 +1732,14 @@ async function fetchFileDiff(name, filePath) {
         { maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout));
     });
   };
-  const status = await git(['status', '--porcelain', '--', filePath]);
+  const status = await git(['status', '--porcelain', '--', at]);
   if (status == null) return { ok: false, error: 'Not in a git repository (or git unavailable)' };
+  if (isFile === null && !/^1\d{5} blob [^\n]*\n$/.test(await git(['ls-tree', 'HEAD', '--', at]) || '')) return noFile;
   if (status.startsWith('??')) return { ok: true, untracked: true, clean: false, diff: '' };
-  let diff = await git(['diff', 'HEAD', '--no-color', '--', filePath]);
-  if (diff == null) diff = await git(['diff', '--no-color', '--', filePath]);
+  let diff = await git(['diff', 'HEAD', '--no-color', '--', at]);
+  if (diff == null) diff = await git(['diff', '--no-color', '--', at]);
   if (diff == null) return { ok: false, error: 'git diff failed' };
-  return { ok: true, untracked: false, clean: !status.trim(), diff };
+  return templateView.diff(at, { ok: true, untracked: false, clean: !status.trim(), diff });
 }
 
 let remoteServer = null;

@@ -20,6 +20,7 @@ const { createPluginHostEngine } = require('../plugin-host-engine');
 const { pluginTemplateRows } = require('../plugin-prompt-refs');
 const { HOST_API_VERSION } = require('../plugin-api');
 const { registerIpcHandlers } = require('../ipc-handlers');
+const { createPluginTemplateView } = require('../plugin-template-view');
 const { initStores } = require('../stores');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { openPluginTemplate, templateDeps, formBody } = require('./lib/plugin-template-editor');
@@ -309,10 +310,10 @@ function mkEditor(prefix, templateBody, over = {}) {
   const diffs = [];
   const base = {
     handle: (ch, fn) => { handlers[ch] = fn; }, on: () => {},
-    ...templateDeps({ fs, path, templates, bundles: () => engine.bundles() }),
+    ...templateDeps({ fs, path, templates, bundles: () => engine.bundles(), isTemplateFile: loader.isTemplateFile }),
     uiSettings: { get: () => ({}) },
     writeFilePeek: (_name, file, content) => { fs.writeFileSync(file, content); return { ok: true }; },
-    fetchFileDiff: async () => ({ ok: true, diff: diffs[0] }),
+    fetchFileDiff: async (_name, file) => createPluginTemplateView({ fs, isTemplateFile: loader.isTemplateFile }).diff(file, { ok: true, diff: diffs[0] }),
     enablePluginAdmin: true, surfaceOfSender: () => 'desktop', getPluginLoader: () => loader,
     log: { info() {}, warn() {}, error() {} },
     ...over,
@@ -321,7 +322,7 @@ function mkEditor(prefix, templateBody, over = {}) {
   const call = (channel, ...args) => handlers[channel]({}, ...args);
   const file = path.join(dir, 'templates', 'audit.json');
   return {
-    call, dir, file, diffs,
+    call, dir, file, diffs, templates, engine,
     open: () => openPluginTemplate(call, { id: 'rev', dir, name: 'audit' }),
     save: (body) => call('plugins:writeBundleFile', 'rev', 'templates', 'audit', body),
     onDisk: () => JSON.parse(fs.readFileSync(file, 'utf8')),
@@ -431,10 +432,13 @@ test('the file tab saves a plugin template with the password it was not shown', 
 
 test('a bare proxy address saved into a plugin template takes no password from the settings, a session or another template', async () => {
   const other = 'http://u9:p9@127.0.0.1:9/';
+  let listed;
   const e = mkEditor('clodex-t3449-new-', { type: 'claude' }, {
+    listAllTemplates: () => listed(),
     uiSettings: { get: () => ({ lastCustomProxyUrl: other, proxyUrl: other }) },
     persistence: { list: () => [{ name: 'seat', proxy: other }], get: () => null },
   });
+  listed = () => [...e.templates.list(), ...pluginTemplateRows(e.engine.bundles())];
   const library = e.call('templates:save', { id: 'lib', name: 'lib', type: 'claude', proxy: SHOWN });
   assert.strictEqual(library.templates.find((t) => t.id === 'lib').proxyHasCredentials, true, 'ENTER: a library save does look there');
   const { tpl } = await e.open();
@@ -446,4 +450,17 @@ test('a bare proxy address saved into a plugin template takes no password from t
     await e.call('file:write', 'seat', e.file, typed, 1);
     assert.strictEqual(fs.readFileSync(e.file, 'utf8'), typed);
   }
+});
+
+test('a trailing slash removed from a bare proxy address is written as removed', async () => {
+  const slash = 'http://127.0.0.1:9/';
+  const bare = 'http://127.0.0.1:9';
+  const e = mkEditor('clodex-t3452-a-', { type: 'claude', proxy: slash });
+  const { tpl } = await e.open();
+  assert.strictEqual(e.save(formBody(tpl, { proxy: bare })).ok, true);
+  assert.strictEqual(e.onDisk().proxy, bare);
+  fs.writeFileSync(e.file, `{ "type":"claude", "proxy":"${slash}" }\n`);
+  const typed = `{ "type":"claude", "proxy":"${bare}" }\n`;
+  await e.call('file:write', 'seat', e.file, typed, 1);
+  assert.strictEqual(fs.readFileSync(e.file, 'utf8'), typed);
 });

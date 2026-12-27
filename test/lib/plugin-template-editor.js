@@ -1,6 +1,6 @@
 'use strict';
 
-const { peekFile } = require('../../file-peek');
+const { createPluginTemplateView } = require('../../plugin-template-view');
 const { pluginTemplateRows } = require('../../plugin-prompt-refs');
 
 const el = () => ({
@@ -44,10 +44,10 @@ async function openPluginTemplate(call, { id, dir, name, web = false }) {
   return { tpl: opened.length === 1 ? opened[0][0] : null, opened, alerts, seen: JSON.stringify(reads) };
 }
 
-const templateDeps = ({ fs, path, templates, bundles }) => ({
+const templateDeps = ({ fs, path, templates, bundles, isTemplateFile = () => false }) => ({
   fs, path, templates,
   listAllTemplates: () => pluginTemplateRows(bundles()),
-  fetchFilePeek: (file, opts) => peekFile(file, opts),
+  fetchFilePeek: createPluginTemplateView({ fs, isTemplateFile }).peek,
   persistence: { list: () => [], get: () => null },
 });
 
