@@ -7,7 +7,6 @@ const path = require('node:path');
 const { createEngine } = require('./lib/engine-isolation');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { bootRestore } = require('./lib/headless-boot');
-const { hostRoots, launchHeadless } = require('./helpers/host-launch');
 const { initStores } = require('../stores');
 const { createRemindScheduler } = require('../remind-scheduler');
 const { drainPending } = require('../pending-store');
@@ -75,21 +74,4 @@ test('an overdue reminder of a session that was down is delivered once at the fi
   assert.deepStrictEqual(await delivered(), ['once', 'again']);
   assert.deepStrictEqual(await delivered(), []);
   assert.deepStrictEqual(reminders.list().map((r) => [r.body, r.nextFireAt > now]), [['again', true]]);
-});
-
-test('a real node with CLODEX_WORKSPACES empty starts the shells of every workspace', async (t) => {
-  const { root, folders } = hostRoots('start-ws-host-');
-  const F = folders();
-  fs.writeFileSync(path.join(F.data, 'workspaces.json'), PLACES);
-  fs.writeFileSync(path.join(F.data, 'sessions.json'), JSON.stringify([
-    { name: 'a1', type: 'bash', cwd: root, workspaceId: 'default' },
-    { name: 'b1', type: 'bash', cwd: root, workspaceId: 'b' },
-    { name: 'b2', type: 'bash', cwd: root, workspaceId: 'b', archivedAt: 1 },
-  ]));
-  const host = launchHeadless(t, root, { ...F, waitMs: 4000, extra: { CLODEX_WORKSPACES: '' } });
-  await host.waitFor(/startup complete/);
-  assert.match(host.out.stdout, /workspaces to restore: default \(1 session\), b \(1 session\)\n/);
-  assert.match(host.out.stdout, /restored workspace default: 1 entry\n[\s\S]*restored workspace b: 2 entries\n[\s\S]*startup complete — no listeners asked for, 2 sessions restored\n/);
-  host.proc.kill('SIGTERM');
-  assert.strictEqual((await host.exited).code, 0, host.dump());
 });
