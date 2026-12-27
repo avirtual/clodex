@@ -234,11 +234,11 @@ test('a refused delete raises a TOAST, never an alert()', async () => {
 });
 
 test('the forget call carries the learned_at of the row that was clicked', async () => {
-  const units = [unit({ key: 'a', learned_at: '2026-07-02T00:00:00.000Z' }), unit({ key: 'b', learned_at: '2026-07-01T00:00:00.000Z' })];
+  const units = [unit({ key: 'a', learned_at: '2026-07-02T00:00:00.000Z' }), unit({ key: 'b', learned_at: '2026-07-01T00:00:00.000Z', operatorPinned: true })];
   await withDom(units, true, async ({ del, invokes }) => {
     await acceptDelete(del[1]);
     assert.deepStrictEqual(invokes.filter((i) => i.method === 'forget').map((i) => i.args[0]),
-      [{ agent: 'clodex', id: 'b', learned_at: '2026-07-01T00:00:00.000Z', body: 'the body of the memory', operatorPinned: undefined }]);
+      [{ agent: 'clodex', id: 'b', learned_at: '2026-07-01T00:00:00.000Z', body: 'the body of the memory', operatorPinned: true }]);
   });
 });
 

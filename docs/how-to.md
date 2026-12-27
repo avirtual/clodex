@@ -496,7 +496,7 @@ More: [operator-assistant.md](operator-assistant.md).
 
 1. Turn the plugins on: **Plugins** menu ▸ **Manage Plugins…** ▸ tick **Memory Viewer** and **Reminders** (desktop only; once on, both also show on the web page).
 2. Open the Memory Viewer: **◈ Memories** at the foot of the sidebar, then pick the agent.
-3. Edit: **✎** ▸ **Save**. Delete: **✕** and confirm (desktop only).
+3. Edit: **✎** ▸ **Save**. Delete: **✕** and confirm (on the web page, only when that page may type into terminals).
 4. Pin a directive: **+ directive** ▸ type it, leave **operator-pinned** ticked ▸ **Save**. **📌** pins or unpins an existing memory.
 5. Reminders: **⏲ Reminders** at the foot of the sidebar; **All Seats** shows every seat's in this workspace.
 6. Add: choose the seat, type when and the text, then **+ reminder**.

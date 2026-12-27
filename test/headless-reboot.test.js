@@ -216,7 +216,7 @@ test('unsupervised headless: the refusal is repeatable, not once every five minu
 });
 
 test('the capability gate does not reach the human restart control', () => {
-  // restartHost is the phone/web restart button: a person pressing a control,
+  // restartHost is the phone restart button: a person pressing a control,
   // already looking at the box, and it has always exited immediately. Routing it
   // through the refusal would make an operator's tap silently do nothing on every
   // unsupervised box — so headless wires it STRAIGHT to the exit, ungated.

@@ -638,6 +638,26 @@ for (const [control, id, list] of [
   });
 }
 
+test('a tab switch overtaken before the folder answers reads no list of its own', async () => {
+  const pending = [];
+  let hold = false;
+  const answer = { ok: true, root: '/tmp/seat', cwd: '/tmp/seat', selected: null };
+  const s = await openFilesSession({
+    answers: { 'wt.selected': () => (hold ? new Promise((r) => pending.push(r)) : answer) },
+  });
+  try {
+    hold = true;
+    const before = s.state.invokes.length;
+    await s.fire('workbench-tab-scm');
+    await s.fire('workbench-tab-worktrees');
+    assert.equal(pending.length, 2, 'ENTER: both switches are waiting for the folder');
+    for (const r of pending) r(answer);
+    await drain();
+    const lists = s.state.invokes.slice(before).map((i) => i.method).filter((m) => ['scm.status', 'wt.list'].includes(m));
+    assert.deepStrictEqual(lists, ['wt.list']);
+  } finally { s.restore(); }
+});
+
 test('a Back to the session directory that fails is reported from the keyboard too', async () => {
   const s = await sitesSession({ web: false, method: 'fs.setRoot', reply: { ok: false, error: 'why' } });
   try {

@@ -905,7 +905,7 @@ module.exports.activate = (rhost) => {
       const showEditor = tab !== 'worktrees';
       $('wb-editor').classList.toggle('hidden', !showEditor);
       bodyEl.classList.toggle('worktrees-mode', tab === 'worktrees');
-      refreshRootIndicator().then(refreshTab);
+      refreshRootIndicator().then(() => { if (curTab === tab) refreshTab(); });
     }
 
     for (const k of Object.keys(tabs)) tabs[k].addEventListener('click', () => setTab(k));
