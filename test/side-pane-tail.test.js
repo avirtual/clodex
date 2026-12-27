@@ -20,7 +20,7 @@ function el(tag) {
     },
     append: (...xs) => { n.children.push(...xs); },
     appendChild: (x) => { n.children.push(x); return x; },
-    replaceChildren: (...xs) => { n.children = xs; },
+    replaceChildren: (...xs) => { n.children = xs; n.scrollTop = 0; },
     remove() {},
     setAttribute() {},
     addEventListener: (ev, fn) => { listeners[ev] = fn; },
@@ -139,7 +139,7 @@ test('a tail tab opens at the bottom and stays there when a refresh finds it the
 
 test('a refresh of a tail tab that was scrolled up keeps the row', async (t) => {
   const { body, grow } = await openRows(t, true);
-  body.scrollTop = 420;
+  body.scrollTop = 425;
   await grow();
   assert.strictEqual(body.scrollTop, 420);
 });
@@ -147,7 +147,32 @@ test('a refresh of a tail tab that was scrolled up keeps the row', async (t) => 
 test('an ordinary tab opens at the top and a refresh at its bottom keeps the row', async (t) => {
   const { body, grow } = await openRows(t, false);
   assert.strictEqual(body.scrollTop, 0);
-  body.scrollTop = 800;
+  body.scrollTop = 795;
   await grow();
-  assert.strictEqual(body.scrollTop, 800);
+  assert.strictEqual(body.scrollTop, 790);
 });
+
+for (const [name, failure] of [
+  ['a rejected read', { ok: false, error: 'request failed' }],
+  ['a missing file', { ok: false, code: 'not-found', error: 'no such file' }],
+]) {
+  test(`a tail tab returns to the bottom after ${name}`, async (t) => {
+    const good = (mtime) => answer({ tail: true, mtime, truncated: false, content: Array(100).fill('made up').join('\n') });
+    const replies = [good(1), failure, good(2)];
+    const r = setup(t, () => replies.shift());
+    const open = () => r.openFilePeek('A', '/n/made-up.log', 'file', null, false, null, { tail: true });
+    open();
+    const body = r.bodyOf();
+    const count = () => body.querySelectorAll('.diff-line[data-line]').length;
+    Object.defineProperty(body, 'scrollHeight', { configurable: true, get: () => count() * 10 });
+    body.clientHeight = 200;
+    await flush();
+    assert.deepStrictEqual([count(), body.scrollTop], [100, 1000]);
+    open();
+    await flush();
+    assert.deepStrictEqual([count(), body.scrollTop], [0, 0]);
+    open();
+    await flush();
+    assert.deepStrictEqual([count(), body.scrollTop], [100, 1000]);
+  });
+}

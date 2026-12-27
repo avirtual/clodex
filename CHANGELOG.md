@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Web page**: the log viewer goes back to the newest line after a read of the log that failed, instead of jumping to the top of its window.
+
 ## 5.307.0 — 2026-12-27
 - **Headless nodes**: a node now starts the saved sessions of every workspace at start, not only those of `default`. Before, sessions in any other workspace stayed down after each restart until a page opened that workspace. **At the first start after this update, sessions that have been down since an earlier restart start again by themselves, and messages and reminders waiting for them are delivered**; archive a session to keep it down. `node headless-main.js --startable` lists, without starting anything, what a start would bring up. `CLODEX_WORKSPACES=default` keeps the old behaviour exactly, and a set `CLODEX_WORKSPACES` is still the exact list. A team's test box follows the same rule.
 

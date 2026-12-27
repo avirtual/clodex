@@ -73,7 +73,6 @@ function createFileTab({ doc = document, filePath, editable, showOpen, on }) {
 
   let peekRes = null;
   let diffRes = null;
-  let tailPlaced = false;
   let baseline = null;
   let dataRev = 0;
   let paintedKey = '';
@@ -186,7 +185,7 @@ function createFileTab({ doc = document, filePath, editable, showOpen, on }) {
   function atBottom() {
     const rows = lineRows();
     const last = rows[rows.length - 1];
-    return !!last && body.scrollHeight - body.clientHeight - body.scrollTop <= last.offsetHeight;
+    return !last || body.scrollHeight - body.clientHeight - body.scrollTop <= last.offsetHeight;
   }
 
   function scrollToLine(n, block) {
@@ -223,13 +222,11 @@ function createFileTab({ doc = document, filePath, editable, showOpen, on }) {
     const key = `${dataRev}|${view}|${tab.line}|${tab.deleted}`;
     if (key === paintedKey) return;
     paintedKey = key;
-    const follow = !!tab.tail && view === 'file' && (!tailPlaced || atBottom());
+    const follow = !!tab.tail && view === 'file' && atBottom();
     if (view === 'diff') paintDiff();
     else paintFile(tab);
-    if (follow && lineRows().length) {
-      body.scrollTop = body.scrollHeight;
-      tailPlaced = true;
-    } else if (view === 'file' && anchor != null) scrollToLine(anchor, 'top');
+    if (follow && lineRows().length) body.scrollTop = body.scrollHeight;
+    else if (view === 'file' && anchor != null) scrollToLine(anchor, 'top');
     else if (view === 'file' && tab.line) scrollToLine(tab.line, 'center');
   }
 
