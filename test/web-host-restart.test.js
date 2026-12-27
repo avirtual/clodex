@@ -45,16 +45,19 @@ async function mkPage({ pending = null, sessions = [], jobs = [], engine = {} } 
   if (!host._server.listening) await new Promise((r) => host._server.once('listening', r));
 
   const ws = new WebSocket(`ws://127.0.0.1:${host._server.address().port}`);
+  const queue = [];
   const waiters = [];
-  const seen = [];
-  const pump = () => {
-    for (let i = 0; i < waiters.length; i += 1) {
-      const at = seen.findIndex((f) => f.t === waiters[i].t);
-      if (at >= 0) { const [f] = seen.splice(at, 1); waiters.splice(i, 1)[0].res(f); i -= 1; }
-    }
+  ws.on('message', (raw) => {
+    const f = JSON.parse(raw);
+    if (f.t === 'event') return;
+    st.frames.push(f.t);
+    if (waiters.length) waiters.shift()(f); else queue.push(f);
+  });
+  st.next = async (t) => {
+    const f = queue.length ? queue.shift() : await new Promise((res) => waiters.push(res));
+    assert.strictEqual(f.t, t, `the page got ${JSON.stringify(f)}`);
+    return f;
   };
-  ws.on('message', (raw) => { const f = JSON.parse(raw); st.frames.push(f.t); seen.push(f); pump(); });
-  st.next = (t) => new Promise((res) => { waiters.push({ t, res }); pump(); });
   st.send = (f) => ws.send(JSON.stringify(f));
   st.leave = () => ws.close();
   st.close = () => { ws.terminate(); host.close(); };
