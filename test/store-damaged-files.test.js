@@ -609,3 +609,64 @@ test('phone-requests.jsonl: while it cannot be read a phone message is refused, 
   await settle();
   assert.strictEqual(w.turns, 0);
 });
+
+test('holds.json: a file that reads does not stop the queue being asked again, and its higher number is taken once it reads', (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  fs.writeFileSync(path.join(w.dir, 'holds.json'), '{"v":1,"next":3,"handles":[],"last":{}}');
+  let top = null;
+  const holds = createHolds({ dir: w.dir, log: w.log, highest: () => top });
+  top = 41;
+  assert.deepStrictEqual(holds.sync({ key: 'k', team: 'x1', member: 'loose' }, [{ seat: 'h1', id: 'r9', fingerprint: 'ef'.repeat(32) }]).added.map((h) => h.n), [42]);
+});
+
+test('holds.json: a queue an older trim emptied gets the highest number at the start, so a cut file after the next trim is not numbered from 1', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const old = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const queue = path.join(w.dir, 'events', 'queue.jsonl');
+  fs.mkdirSync(path.dirname(queue), { recursive: true });
+  fs.writeFileSync(queue, [
+    { t: 'event', seq: 1, id: 'k:x1:t9', member: 'loose', at: old, kind: 'ticket-done', team: 'x1', ticket: 't9' },
+    { t: 'inspected', member: 'loose', upTo: 1, at: old },
+  ].map((l) => `${JSON.stringify(l)}\n`).join(''));
+  fs.writeFileSync(path.join(w.dir, 'holds.json'), '{"v":1,"next":42,"handles":[],"last":{}}');
+  fs.writeFileSync(path.join(w.dir, 'members.json'), JSON.stringify({ rev: 0, members: { loose: { label: 'loose', scope: 'loose', sources: [{ node: 'n0123456789abcdef', nodeGen: 1, team: 'x1@0' }] } } }));
+  fs.writeFileSync(path.join(w.dir, 'node.json'), JSON.stringify({ id: 'n0123456789abcdef', gen: 1 }));
+  const due = [];
+  let svc = assistantService(w, { timers: { setTimeout: (fn) => due.push(fn), clearTimeout() {} } });
+  try {
+    for (const fn of due.splice(0)) await fn();
+  } finally {
+    svc.dispose();
+  }
+  const marks = fs.readFileSync(queue, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.t === 'mark');
+  assert.deepStrictEqual(marks.map((l) => l.handle), [41]);
+  fs.writeFileSync(path.join(w.dir, 'holds.json'), '{"v":1,"next":42,"handles":[{"n":41,"sou');
+  svc = assistantService(w, { localHolds: async (team) => (team === 'x1' ? [{ seat: 'h1', id: 'r9', fingerprint: 'ef'.repeat(32) }] : []) });
+  t.after(() => svc.dispose());
+  const handles = () => { try { return JSON.parse(fs.readFileSync(path.join(w.dir, 'holds.json'), 'utf8')).handles; } catch { return []; } };
+  await until(() => handles().length > 0);
+  assert.deepStrictEqual(handles().map((h) => h.n), [42]);
+});
+
+test('peer-snapshots.json: a ticket that left its first state and came back while the file could not be read is told once', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const file = path.join(w.dir, 'peer-snapshots.json');
+  fs.writeFileSync(path.join(w.dir, 'members.json'), JSON.stringify({ rev: 0, members: { loose: { label: 'loose', scope: 'loose', sources: [{ node: 'p1', nodeGen: 1, team: 'alpha@0', peer: true }] } } }));
+  fs.writeFileSync(file, '{"p1:1:alpha@0":{"t1":"open"}}');
+  const allow = denyRead(t, file);
+  const svc = assistantService(w);
+  t.after(() => svc.dispose());
+  const poll = async (state) => { w.board = [{ id: 't1', state }]; await svc.pollPeers(); };
+  const told = () => w.queued().filter(([, kind]) => kind === 'ticket-done').length;
+  await poll('done');
+  await poll('open');
+  await poll('done');
+  assert.strictEqual(told(), 1, 'ENTER: the second done was told while the file could not be read');
+  allow();
+  await poll('done');
+  await poll('done');
+  assert.strictEqual(told(), 1);
+});

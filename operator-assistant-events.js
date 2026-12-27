@@ -376,8 +376,12 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return gone.size;
   }
 
+  function raiseHandle(n) {
+    if (Number.isSafeInteger(n)) top = Math.max(top, n);
+  }
+
   load();
-  return { add, addPeer, addHold, take, commit, counts, waiting, drop, trim, refused: () => ({ ...refused }) };
+  return { add, addPeer, addHold, raiseHandle, take, commit, counts, waiting, drop, trim, refused: () => ({ ...refused }) };
 }
 
 function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir = null, fs = nodeFs } = {}) {
@@ -420,6 +424,7 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
     drop: (q) => { try { events.drop(q); } catch (e) { warn('events not dropped', e); } },
     trim: (at) => { try { return events.trim(at); } catch (e) { warn('queue not trimmed', e); return 0; } },
     refused: () => events.refused(),
+    raiseHandle: (n) => events.raiseHandle(n),
     dispose: () => { if (typeof unsubscribe === 'function') unsubscribe(); },
   };
 }
