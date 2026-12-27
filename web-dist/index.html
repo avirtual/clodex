@@ -58709,6 +58709,9 @@ ${detail}` });
       var sessions = /* @__PURE__ */ new Map();
       var transcriptChangedSubs = /* @__PURE__ */ new Set();
       var webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
+      window.addEventListener("clodex-web-disconnected", () => {
+        for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected();
+      });
       var streamSeatNames = /* @__PURE__ */ new Set();
       var seatIoKind = (io) => io === "stream" ? "stream" : "pty";
       function markSeatIo(name, io) {
@@ -66226,9 +66229,6 @@ ${res.stderr}` : "");
       window.api.onRequestOpenMessages(() => messagesDialog.open());
       window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
       window.addEventListener("clodex-web-disconnected", () => messagesDialog.close());
-      window.addEventListener("clodex-web-disconnected", () => {
-        for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected();
-      });
       document.getElementById("messages-open").addEventListener("click", () => messagesDialog.open());
       function paintMessagesUnread(n) {
         const badge = document.getElementById("messages-unread");

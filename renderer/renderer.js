@@ -127,6 +127,7 @@ const { initPluginHost } = require('./plugin-host');
 const sessions = new Map();
 const transcriptChangedSubs = new Set();
 const webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
+window.addEventListener('clodex-web-disconnected', () => { for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected(); });
 const streamSeatNames = new Set();
 const seatIoKind = (io) => (io === 'stream' ? 'stream' : 'pty');
 function markSeatIo(name, io) {
@@ -7852,7 +7853,6 @@ const messagesDialog = createMessagesDialog({ api: window.api, doc: document, on
 window.api.onRequestOpenMessages(() => messagesDialog.open());
 window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
 window.addEventListener('clodex-web-disconnected', () => messagesDialog.close());
-window.addEventListener('clodex-web-disconnected', () => { for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected(); });
 document.getElementById('messages-open').addEventListener('click', () => messagesDialog.open());
 
 function paintMessagesUnread(n) {
