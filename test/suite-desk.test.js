@@ -310,7 +310,7 @@ test('t3408: a runner that attaches logs one line at its first claim and one aft
   assert.deepStrictEqual(logs, ['runner laptop attached', 'runner laptop attached again after 95 s of silence', 'runner desktop attached']);
 });
 
-test('ten expiries inside 5 s log one line,and the next line carries the suppressed count', () => {
+test('ten expiries inside 5 s log one line, and the next line carries the suppressed count', () => {
   const logs = [];
   const { desk, clock } = mkDesk({ log: (m) => logs.push(m) });
   desk.claim('laptop', SESSION);

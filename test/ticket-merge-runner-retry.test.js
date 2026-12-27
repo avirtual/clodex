@@ -463,7 +463,7 @@ test('t3408: _boxDecideMerge — a give-up after a stopped-app gap says when the
   assert.ok(c.f.esc()[0].body.includes(said), c.f.esc()[0].body);
 });
 
-test('t3032: a reject of a candidate whose due retry waits its turn ends it at once;a restamp of the chain leaves its row alone', async () => {
+test('t3032: a reject of a candidate whose due retry waits its turn ends it at once; a restamp of the chain leaves its row alone', async () => {
   const { c, s } = candidate(['refuse']);
   s.pauseAt = 1;
   let ended = false;
