@@ -79,6 +79,7 @@ const SCANNED_MODULES = [
   'mcp-plan.js',
   'day-clock.js',
   'quota-groups.js',
+  'account-chooser.js',
   'open-requests.js',
   'session-manager.js',
   'app-menus.js',
