@@ -139,7 +139,7 @@ test('host: exhaustion notes and dms each lead once per (subscription, reset), n
     body: '[quota] account opsguru: 5-hour window exhausted, resets 19:00 — seats on it (lead, team-hand-1) will fail until then; move the role ([agent:team role-set <role> account:<other>]) or wait.',
   }]);
   h.respond(1.0);
-  h.m._dmLeadsQuotaExhausted({ account: ACCT, sub: 1, reset: R1 }, [...h.m.sessions.values()], '5-hour window', '19:00');
+  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, [...h.m.sessions.values()], '5-hour window', '19:00');
   assert.strictEqual(h.dms.length, 1);
 });
 
