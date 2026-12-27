@@ -97,7 +97,7 @@ test('each type and subject kind gives its one fixed sentence, and that sentence
 
 test('a subject outside its form or not in the message, and a ticket not on this board, is refused and leaves no line in the log', async () => {
   const long = 'x'.repeat(81);
-  for (const [label, args, sentence, status] of [
+  for (const [label, args, sentence, status, words = ''] of [
     ['not in the message', { type: 'state', subject: 'the restart' }, SAID, 'invalid'],
     ['a line break', { type: 'state', subject: 'one\ntwo' }, 'about one\ntwo now', 'invalid'],
     ['a line separator', { type: 'state', subject: 'one\u2028two' }, 'about one\u2028two now', 'invalid'],
@@ -110,6 +110,7 @@ test('a subject outside its form or not in the message, and a ticket not on this
     ['2 bytes', { type: 'state', subject: ' ab ' }, 'about ab now', 'invalid'],
     ['81 bytes', { type: 'state', subject: long }, `about ${long} now`, 'invalid'],
     ['a pattern', { type: 'state', subject: 'L.gin' }, SAID, 'invalid'],
+    ['a ticket id', { type: 'state', subject: 'T42' }, 'about T42 now', 'invalid', 'pass it as ticket'],
     ['no message', { type: 'state', subject: 'Login' }, null, 'invalid'],
     ['a type outside the list', { type: 'approve', ticket: 't1' }, SAID, 'invalid'],
     ['both', { type: 'state', ticket: 't1', subject: 'Login' }, SAID, 'invalid'],
@@ -121,7 +122,7 @@ test('a subject outside its form or not in the message, and a ticket not on this
   ]) {
     const w = rig({ sentence });
     const r = await w.call('ask_lead', args);
-    assert.deepStrictEqual([r.ok, r.status], [false, status], label);
+    assert.deepStrictEqual([r.ok, r.status, r.error.includes(words)], [false, status, true], label);
     assert.deepStrictEqual([w.log(), w.sent], [[], []], label);
   }
   const echo = rig({ acts: { ticketOf: async ({ id }) => ({ id, state: 'open', events: [] }) } });
@@ -205,6 +206,29 @@ test('the same question waits until the board changes, also after the gate was b
     assert.match(id, /^e-20261218-\d{4}$/);
     assert.ok(reason.startsWith('the same question was already put down at 2026-12-18T12:05:00.000Z '), reason);
     assert.deepStrictEqual(gate, { at: '2026-12-18T12:06:00.000Z', kind: 'act', state: 'refused', gate: 'waiting', verb: 'ask_lead', job: 'j2', trigger: 'e-2', to: { node: '', team: 'a', seat: 'lead-a', source: 'src-a' }, type: 'state', subjectKind: args.ticket ? 'ticket' : 'words', afterNote: false });
+  }
+});
+
+test('a ticket whose status request the lead has not answered is not asked about until its state changes, under both switch positions', async () => {
+  const pending = [];
+  const waitingFor = (seat) => pending.filter((p) => p.seat === seat);
+  const watch = { sent: ({ op, ref, to, payload }) => pending.push({ op, ref, seat: to.seat, question: payload, sentAt: NOW - 60000 }), written() {}, parked() {} };
+  const rows = [openTicket('t1'), openTicket('t3')];
+  const sender = rig({ mode: 'on', rows, acts: { watch } });
+  assert.strictEqual((await sender.call('request_status', { ticket: 't1' })).status, 'delivered', 'ENTER: a real status request is out');
+  assert.strictEqual(pending.length, 1);
+  for (const mode of ['dry', 'on']) {
+    const w = rig({ mode, rows, acts: { waitingFor } });
+    const r = await w.call('ask_lead', { type: 'next', ticket: 't1' });
+    assert.deepStrictEqual([r.ok, r.status], [false, 'waiting'], mode);
+    const why = 'lead-a on team a has not yet answered the status request on t1, asked at 2026-12-18T12:04:00.000Z (ref as-ref); nothing was asked; tell the operator the answer is still awaited';
+    assert.ok(r.error.includes(why), r.error);
+    assert.deepStrictEqual(w.log().map((e) => [e.state, e.gate, e.verb, e.reason]), [['refused', 'waiting', 'ask_lead', why]], mode);
+    assert.strictEqual((await w.call('ask_lead', { type: 'next', ticket: 't3' })).status, 'would', 'another ticket is asked about, and the refusal used up nothing');
+    rows[0].events.push({ kind: 'note', at: '2026-12-18T12:06:00.000Z' });
+    assert.strictEqual((await w.turn().call('ask_lead', { type: 'next', ticket: 't1' })).status, 'would', mode);
+    assert.deepStrictEqual(w.sent, [], mode);
+    rows[0].events.pop();
   }
 });
 
@@ -411,6 +435,23 @@ test('without the option the tools, the capabilities and the system text are as 
   assert.strictEqual(on.core, want);
   assert.ok(on.member.startsWith(`${want}\n`));
   assert.strictEqual(on.member.slice(want.length), seen.none.member.slice(core.length));
+});
+
+test('through the service, a status request still in the reply watch holds the question back on the next turn', async () => {
+  const w = service(ON, 'on');
+  const got = [];
+  try {
+    w.steps.push(async (call) => { got.push((await call('request_status', { ticket: 't1' })).status); return null; });
+    await w.svc.send({ text: '@a ask the lead where t1 stands' });
+    w.steps.push(async (call) => { got.push((await call(...Q)).status); return null; });
+    await w.svc.send({ text: '@a and what is t1 waiting on?' });
+    assert.deepStrictEqual(got, ['delivered', 'waiting']);
+    const [gate] = w.log().filter((e) => e.verb === 'ask_lead');
+    assert.deepStrictEqual([gate.gate, gate.reason.includes('the status request on t1, asked at 2026-12-18T12:05:00.000Z')], ['waiting', true]);
+    assert.deepStrictEqual(w.sent.map((s) => s[0]), ['lead-a']);
+  } finally {
+    w.svc.dispose();
+  }
 });
 
 const CAPS_TAIL = [

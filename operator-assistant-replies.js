@@ -1,7 +1,7 @@
 'use strict';
 
 const nodeFs = require('fs');
-const nodePath = require('path');
+const { createStateFile, isPlainObject } = require('./store-json.js');
 
 const FILE = 'replies.json';
 const WAIT_MS = 240 * 1000;
@@ -110,14 +110,14 @@ const DECISION = {
 };
 
 function createReplies({
-  home, fs = nodeFs, path = nodePath, now = Date.now,
+  home, fs = nodeFs, now = Date.now,
   cursorOf, readAfter, seatState, bornOf = () => null, withdraw = () => false,
   activity = () => {}, onLate = () => {}, onEnded = () => {},
   redact = (s) => s, log = null,
   waitMs = WAIT_MS, expireMs = EXPIRE_MS, tickMs = TICK_MS,
   setTimer = setTimeout, clearTimer = clearTimeout, every = setInterval, stopEvery = clearInterval,
 }) {
-  const file = path.join(home, FILE);
+  const stored = createStateFile({ dir: home, name: FILE, isShape: (v) => isPlainObject(v) && Array.isArray(v.pending), fs, log, tag: 'assistant-replies' });
   const rows = new Map();
   const answered = new Map();
   const waiters = new Map();
@@ -125,31 +125,39 @@ function createReplies({
   let disposed = false;
   const warn = (what, e) => { if (log) log.warn('assistant-replies', `${what}: ${(e && e.message) || e}`); };
 
-  load();
+  take(stored.read());
   const ticker = every(() => { tick().catch((e) => warn('tick', e)); }, tickMs);
   if (ticker && typeof ticker.unref === 'function') ticker.unref();
 
-  function load() {
-    let data = {};
-    try { data = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { data = {}; }
-    const valid = (p) => p && typeof p.op === 'string' && typeof p.seat === 'string' && p.seat;
-    for (const p of Array.isArray(data.pending) ? data.pending : []) {
+  function take(data) {
+    const late = [];
+    if (!data) return late;
+    const valid = (p) => p && typeof p.op === 'string' && typeof p.seat === 'string' && p.seat && !rows.has(p.op) && !answered.has(p.op);
+    const asked = new Set([...rows.values()].filter((x) => !toSeat(x)).map((x) => x.seat));
+    for (const p of data.pending) {
       if (!valid(p)) continue;
       const seen = !!(p.deliveredAt || p.parked);
       if (toSeat(p)) rows.set(p.op, { ...p, parked: !p.deliveredAt, idleSeen: true, tries: 0 });
+      else if (asked.has(p.seat)) line(p, 'superseded');
       else rows.set(p.op, { ...p, idleSeen: seen, tries: 0, ...(seen ? {} : { lost: true }) });
     }
-    for (const p of Array.isArray(data.answered) ? data.answered : []) if (valid(p) && typeof p.notice === 'string') answered.set(p.op, { ...p });
+    for (const p of Array.isArray(data.answered) ? data.answered : []) {
+      if (!valid(p) || typeof p.notice !== 'string') continue;
+      answered.set(p.op, { ...p });
+      late.push(p);
+    }
+    return late;
   }
 
   function save() {
+    const late = take(stored.regain());
     try {
-      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-      const tmp = `${file}.tmp`;
-      fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, pending: [...rows.values()], answered: [...answered.values()] })}\n`, { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      stored.save({ v: 1, pending: [...rows.values()], answered: [...answered.values()] });
     } catch (e) {
       warn('save', e);
+    }
+    for (const p of late) {
+      try { onLate({ ...p }, p.notice); } catch (e) { warn('late', e); }
     }
   }
 

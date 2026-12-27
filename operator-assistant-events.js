@@ -63,6 +63,18 @@ function stateText(e) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+function highestHandle({ dir, fs = nodeFs, path = nodePath }) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(dir, QUEUE_FILE), 'utf8'); } catch { return 0; }
+  let top = 0;
+  for (const raw of text.split('\n')) {
+    let l = null;
+    try { l = raw ? JSON.parse(raw) : null; } catch { l = null; }
+    if (l && l.t === 'event' && l.kind === HOLD_KIND && Number.isSafeInteger(l.handle)) top = Math.max(top, l.handle);
+  }
+  return top;
+}
+
 function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT, sourceOf = null, holdOpen = null }) {
   const file = path.join(dir, QUEUE_FILE);
   const events = [];
@@ -391,4 +403,4 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
   };
 }
 
-module.exports = { NAME_RE, createEvents, createPool, memberOf, kindOf, stateText, HOLD_KIND, BOX_HOLD_STEP, STORE_KINDS, KINDS, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD, EARLIER_LINES, MAX_UNDELIVERED, BLOCK_BYTES, MAX_AGE_MS, QUEUE_FILE };
+module.exports = { NAME_RE, createEvents, createPool, highestHandle, memberOf, kindOf, stateText, HOLD_KIND, BOX_HOLD_STEP, STORE_KINDS, KINDS, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD, EARLIER_LINES, MAX_UNDELIVERED, BLOCK_BYTES, MAX_AGE_MS, QUEUE_FILE };

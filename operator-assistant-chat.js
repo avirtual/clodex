@@ -21,6 +21,7 @@ const { callName } = require('./operator-assistant-channel.js');
 const { REFUSED_TEXT } = require('./operator-assistant-proc.js');
 const { EXTEND_MS } = require('./operator-assistant-tools.js');
 const { ASK_LEAD } = require('./operator-assistant-question.js');
+const { createStateFile, isPlainObject } = require('./store-json.js');
 
 const TIMED_OUT_TEXT = 'I could not answer this: I ran out of time before finishing.';
 const timedOutText = (err) => (err.reason ? `I could not answer this: ${err.reason}` : TIMED_OUT_TEXT);
@@ -113,13 +114,16 @@ function capabilities({ verbs, catalog, acting }) {
   return [CAPS_HEAD, ...tools, 'Commands the operator can type:', ...COMMANDS.map(([c, d]) => `- ${c}: ${d}`), actLine, ''].join('\n');
 }
 
+const STATE_FILE = 'state.json';
+const isThreadState = (v) => isPlainObject(v) && (v.current == null || typeof v.current === 'string');
+
 function paths(home) {
   return {
     home,
     log: path.join(home, 'log'),
     cost: path.join(home, 'cost'),
     topics: path.join(home, 'topics'),
-    state: path.join(home, 'state.json'),
+    state: path.join(home, STATE_FILE),
   };
 }
 
@@ -246,7 +250,7 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
-  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, unassignedOf = () => false, waitingHolds = null, models = null, lastNote = null,
+  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, unassignedOf = () => false, waitingHolds = null, models = null, lastNote = null, log = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -264,8 +268,8 @@ function createConversation({
   };
   const verbs = catalog.map((r) => r.name);
 
-  let current = null;
-  try { current = JSON.parse(fs.readFileSync(p.state, 'utf8')).current || null; } catch { }
+  const stored = createStateFile({ dir: home, name: STATE_FILE, isShape: isThreadState, log, tag: 'assistant-chat' });
+  let current = (stored.read() || {}).current || null;
   let choices = 0;
   let seq = 0;
   let generation = 0;
@@ -277,9 +281,8 @@ function createConversation({
   const requests = new Map();
 
   function saveState() {
-    const tmp = `${p.state}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, current })}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, p.state);
+    stored.regain();
+    stored.save({ v: 1, current });
   }
 
   function commitCurrent(next) {
@@ -1082,4 +1085,4 @@ function createConversation({
   };
 }
 
-module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, maskSecrets, HELP, TIMED_OUT_TEXT, MODEL, STRONG_MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };
+module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, STATE_FILE, isThreadState, maskSecrets, HELP, TIMED_OUT_TEXT, MODEL, STRONG_MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };

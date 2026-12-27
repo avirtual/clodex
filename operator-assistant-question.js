@@ -8,6 +8,7 @@ const CHANNEL = 'assistant';
 const SUBJECT_MIN = 3;
 const SUBJECT_MAX = 80;
 const TICKET_ID_RE = /^t\d{1,12}$/;
+const WHOLE_ID_RE = /^t\d+$/i;
 const BLANKS_RE = /[ \t\u00a0]+/g;
 const CONTROL_RE = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 const MARK_RE = /<{3,}|>{3,}/;
@@ -45,6 +46,7 @@ function subjectOf(given, sentence) {
   const raw = given.replace(BLANKS_RE, ' ');
   if (CONTROL_RE.test(raw)) return no('subject must be one line');
   const wanted = raw.trim();
+  if (WHOLE_ID_RE.test(wanted)) return no('subject is a ticket id; pass it as ticket');
   const size = Buffer.byteLength(wanted);
   if (size < SUBJECT_MIN || size > SUBJECT_MAX) return no(`subject must be ${SUBJECT_MIN} to ${SUBJECT_MAX} bytes`);
   if (MARK_RE.test(wanted) || QUOTE_RE.test(wanted) || INTENT_RE.test(wanted)) return no('subject must hold no data mark, no double quote and no agent line');

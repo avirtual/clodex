@@ -1,7 +1,7 @@
 'use strict';
 
 const nodeFs = require('fs');
-const nodePath = require('path');
+const { createStateFile, isPlainObject } = require('./store-json.js');
 const { callName } = require('./operator-assistant-channel.js');
 
 const FILE_NAME = 'holds.json';
@@ -102,8 +102,8 @@ function closedWords(h) {
   return `no longer pending${by}`;
 }
 
-function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = null }) {
-  const file = path.join(dir, FILE_NAME);
+function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = () => 0 }) {
+  const stored = createStateFile({ dir, name: FILE_NAME, isShape: (v) => isPlainObject(v) && Array.isArray(v.handles), fs, log, tag: 'assistant-holds' });
   const handles = new Map();
   const rows = new Map();
   const quiet = new Map();
@@ -116,29 +116,30 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   let next = 1;
 
   function load() {
-    let raw;
-    try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return; }
-    if (!raw || typeof raw !== 'object') return;
-    if (Number.isSafeInteger(raw.next) && raw.next > 0) next = raw.next;
-    for (const h of Array.isArray(raw.handles) ? raw.handles : []) {
-      if (!h || !Number.isSafeInteger(h.n) || h.n <= 0 || typeof h.source !== 'string' || typeof h.id !== 'string' || !FINGERPRINT_RE.test(String(h.fingerprint))) continue;
+    take(stored.read());
+    next = Math.max(next, highest() + 1);
+  }
+
+  function take(raw) {
+    if (!raw) return;
+    if (Number.isSafeInteger(raw.next) && raw.next > next) next = raw.next;
+    for (const h of raw.handles) {
+      if (!h || !Number.isSafeInteger(h.n) || h.n <= 0 || handles.has(h.n) || typeof h.source !== 'string' || typeof h.id !== 'string' || !FINGERPRINT_RE.test(String(h.fingerprint))) continue;
       handles.set(h.n, { ...h });
       if (h.n >= next) next = h.n + 1;
     }
     for (const [member, l] of Object.entries(raw.last && typeof raw.last === 'object' ? raw.last : {})) {
-      if (l && Number.isSafeInteger(l.n) && typeof l.entry === 'string') last.set(member, { n: l.n, entry: l.entry });
+      if (l && Number.isSafeInteger(l.n) && typeof l.entry === 'string' && !last.has(member)) last.set(member, { n: l.n, entry: l.entry });
     }
   }
 
   function save() {
+    take(stored.regain());
     const closed = [...handles.values()].filter((h) => h.state === 'closed').sort((a, b) => a.n - b.n);
     for (const h of closed.slice(0, Math.max(0, closed.length - CLOSED_KEEP))) { handles.delete(h.n); rows.delete(h.n); phone.delete(h.n); }
     const body = { v: 1, next, handles: [...handles.values()].sort((a, b) => a.n - b.n), last: Object.fromEntries(last) };
-    const tmp = `${file}.tmp`;
     try {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(tmp, `${JSON.stringify(body)}\n`, { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      stored.save(body);
     } catch (e) {
       if (log) log.warn('assistant-holds', `handles not saved: ${(e && e.message) || e}`);
     }
@@ -148,6 +149,8 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   const rowOk = (r) => r && typeof r.seat === 'string' && NAME_RE.test(r.seat) && typeof r.id === 'string' && r.id && FINGERPRINT_RE.test(String(r.fingerprint));
 
   function sync(src, list) {
+    const back = stored.regain();
+    take(back);
     const added = [];
     const closed = [];
     const seen = new Set();
@@ -193,7 +196,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
       closed.push(h.n);
     }
     for (const [key, q] of quiet) if (q.source === src.key && !kept.has(key)) quiet.delete(key);
-    if (added.length || closed.length) save();
+    if (added.length || closed.length || back) save();
     return { added, closed, quiet: heard };
   }
 

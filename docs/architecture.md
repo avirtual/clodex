@@ -1476,7 +1476,10 @@ accept teardown removes.
   until it reads again; only a missing file is an empty store. Used by
   stores.js (sessions, workspaces, agent-defaults, ui-settings, reminders,
   notifications, env-scopes, skills-seen), accounts.js (`accounts.json`) and
-  session-manager's `_wireTotalsPersist` (`wire-totals.json`). Pinned by
+  session-manager's `_wireTotalsPersist` (`wire-totals.json`). `createStateFile`
+  puts the same reader and `atomicWriteFileSync` behind `read`/`save` for the
+  Assistant's small JSON files (replies, holds, proposals, op-cursors,
+  peer-snapshots, activity-marks, phone-rev, proc, state). Pinned by
   `test/store-damaged-files.test.js`.
 - **file-touch.js** — recently-touched-file tracking. Pure leaf.
 - **comment-census.js** — `countCommentLines(src)`, a tokenizer over strings,
