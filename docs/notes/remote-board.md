@@ -6,4 +6,4 @@ The bound `BOARD_MAX_BYTES` (768 KiB) is sized for the smaller of the two reader
 
 ## boardClosed
 
-Mirrors `boardClass` in operator-assistant-tools.js and `ticketInFlight` in tickets-store.js: a `done` row with a `loopStep` or a waiting `mergeWaiting` is in verify and is sent with the open rows, since its `closedAt` is stamped at the first `task done` and would rank it below 40 later closes. `BOARD_MERGE_WAITS` is the third copy of the `MERGE_WAITS` list (team-tickets.js, operator-assistant-tools.js); change them together.
+Mirrors `boardClass` in operator-assistant-tools.js and `ticketInFlight` in tickets-store.js: a `done` row with a `loopStep` or a waiting `mergeWaiting` is in verify and is sent with the open rows, since its `closedAt` is stamped at the first `task done` and would rank it below 40 later closes. The merge-wait list has two copies, `MERGE_WAITS` in team-tickets.js and `BOARD_MERGE_WAITS` in remote.js. `boardClass` counts any non-empty `mergeWaiting` as in verify, while `boardClosed` judges only its own version's states, by ruling: do not re-sync them.

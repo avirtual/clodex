@@ -26,6 +26,7 @@ const OFF_REASON = 'acting is off';
 const WHICH_TEAM = 'which team';
 const READ_ONLY = 'read only';
 const OLDER = 'older Clodex';
+const TOKEN_REFUSED = 'token refused';
 const ONE_PER_TURN = 'one per turn';
 const WAITING = 'waiting';
 const STOPPED = 'stopped';
@@ -114,6 +115,7 @@ const NOT_SENT_CODES = new Set(['unknown', 'seat-refused', 'gone', 'held', 'empt
 const PEER_STALE = 'this peer changed; confirm the assignment again';
 const PEER_DENIED = 'that machine does not allow this; nothing was sent';
 const PEER_OLD = 'that machine runs an older Clodex and can only be read; nothing was sent';
+const PEER_REFUSED = 'that machine refused this connection\'s token (for example a connection set up for test runs only) and can only be read; updating it will not help; nothing was sent';
 const PEER_MISFIT = 'the client token stored for that machine does not fit this connection; nothing was sent; the operator removes or replaces it in Members';
 const PEER_REVOKED = 'that machine no longer accepts the Assistant; nothing was sent';
 const PEER_REPLACED = 'that team was replaced on that machine by a new team of the same name, so it is no longer followed: the operator removes it in Members and assigns the team again';
@@ -547,10 +549,16 @@ function createActs({
     return { src: live[0] };
   }
 
+  function reasking(link) {
+    if (link.state === 'probing') return link.wait || null;
+    return link.state === 'refused' && link.again ? link.again() : null;
+  }
+
   function linkGate(src) {
     const link = linkOf(src.node);
     if (link.state === 'none') return { refusal: readOnly() };
     if (link.state === 'old') return { refusal: refuse(OLDER, PEER_OLD) };
+    if (link.state === 'refused') return { refusal: refuse(TOKEN_REFUSED, PEER_REFUSED) };
     if (link.state === 'misfit') return { refusal: refuse(READ_ONLY, PEER_MISFIT) };
     if (link.state === 'revoked') return { refusal: refuse('not accepted', PEER_REVOKED) };
     if (link.state !== 'ok' || !link.client || typeof link.client.act !== 'function') return { refusal: refuse('unreachable', `could not reach ${src.peer}; nothing was sent`) };
@@ -605,8 +613,8 @@ function createActs({
     const src = first.src;
     const to = { node: src.node, peer: src.peer, team: src.team, ...(typeof src.key === 'string' ? { source: src.key } : {}) };
     if (noted && !asksToSendTo(job.sentence, to, heldBy(job.mandate))) return gateRefusal(job, verb, noteRead(noted), { to });
-    const probing = linkOf(src.node);
-    if (probing.state === 'probing' && probing.wait) await Promise.resolve(probing.wait).catch(() => {});
+    const probing = reasking(linkOf(src.node));
+    if (probing) await Promise.resolve(probing).catch(() => {});
     const gate = linkGate(src);
     if (gate.refusal) return gateRefusal(job, verb, gate.refusal, { to });
     let payload;
@@ -769,8 +777,8 @@ function createActs({
     const to = { node: b.node, team: b.team, seat: b.seat, source: b.source, ...(b.peer ? { peer: b.peer } : {}) };
     const r = { to, payload: `${answer} #${b.n}`, subject: { handle: b.n, id: b.id, fingerprint: b.fingerprint, answer }, op: operationId(verb, [b.source, b.team, b.seat, String(b.incarnation), b.id, b.fingerprint, answer]) };
     if (b.peer) {
-      const probing = linkOf(b.node);
-      if (probing.state === 'probing' && probing.wait) await Promise.resolve(probing.wait).catch(() => {});
+      const probing = reasking(linkOf(b.node));
+      if (probing) await Promise.resolve(probing).catch(() => {});
       const gate = linkGate(src);
       if (gate.refusal) return gateRefusal(job, verb, gate.refusal, { to });
     } else if (typeof answerPermission !== 'function') return gateRefusal(job, verb, refuse('unavailable', 'permission answers are not available here; nothing was sent'), { to });
@@ -902,8 +910,8 @@ function createActs({
     const r = { to, payload, subject: null, op: operationId(verb, [...(to.node ? ['peer', to.node] : []), to.source, to.seat, String(to.born), String(job.id || ''), sha(payload)]) };
     const where = to.node ? destOf(verb, to) : `${to.seat} on team ${to.team}`;
     if (to.node) {
-      const probing = linkOf(to.node);
-      if (probing.state === 'probing' && probing.wait) await Promise.resolve(probing.wait).catch(() => {});
+      const probing = reasking(linkOf(to.node));
+      if (probing) await Promise.resolve(probing).catch(() => {});
       const gate = linkGate(to);
       if (gate.refusal) return gateRefusal(job, verb, gate.refusal, { to });
       const entry = await confirmed(gate.link.confirm, src);
@@ -1041,4 +1049,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };

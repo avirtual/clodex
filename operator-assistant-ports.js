@@ -219,6 +219,7 @@ const PEER_GONE = 'this peer is no longer configured';
 const RECORDS_WHY = Object.freeze({
   offline: 'that machine is offline',
   old: 'that machine runs an older Clodex that does not serve records',
+  refused: 'that machine refused this connection\'s token (for example a connection set up for test runs only); updating it will not help',
   denied: 'that scope is not granted to the client token stored for that machine',
   link: 'that machine does not serve records over this link',
 });
@@ -606,6 +607,7 @@ function choosePeerPorts({ peer, remote, connected, probe = null }) {
     const state = await reach(q.node);
     if (state === 'client' || state === 'unscoped') return remote[k](q);
     if (state === 'unreachable') return unavailable(RECORDS_WHY.offline);
+    if (state === 'refused') return unavailable(RECORDS_WHY.refused);
     return peer[k](q);
   };
   const out = { connected: has };

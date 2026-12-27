@@ -144,14 +144,17 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     const c = linkOf(node);
     if (!c || stored(node)) return Promise.resolve({ state: 'none' });
     const hit = probes.get(c);
-    if (hit && hit.url === c.url && hit.version === versionOf(c)) return hit.run;
-    const entry = { url: c.url, version: versionOf(c), state: null, run: null };
+    const same = !!hit && hit.url === c.url && hit.version === versionOf(c);
+    if (same && !hit.again) return hit.run;
+    const entry = { url: c.url, version: versionOf(c), state: same ? hit.state : null, again: false, run: null };
     entry.run = forNode(node, c.url).hello().then((r) => {
       if (r && r.ok) return { state: r.value && r.value.unscoped === true ? 'unscoped' : 'old', value: r.value };
       const code = r && typeof r.code === 'string' ? r.code : 'error';
-      return { state: code === 'unreachable' || code === 'gone' || code === 'error' ? 'unreachable' : 'old' };
+      if (code === 'unauthorized' || code === 'denied') return { state: 'refused' };
+      return { state: code === 'not found' ? 'old' : 'unreachable' };
     }, () => ({ state: 'unreachable' })).then((out) => {
       entry.state = out.state;
+      entry.again = out.state === 'refused';
       if (out.state === 'unreachable' && probes.get(c) === entry) probes.delete(c);
       return out;
     });

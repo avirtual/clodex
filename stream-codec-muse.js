@@ -3,7 +3,7 @@
 const os = require('os');
 const crypto = require('crypto');
 
-const TURN_ERRORS = new Set(['session/start', 'turn/start', 'session/compact']);
+const TURN_ERRORS = new Set(['turn/start', 'session/compact']);
 const SESSION_REQUESTS = new Set(['session/start', 'session/resume']);
 const CONTEXT_TEXTS = new Set(['/compact', '/clear']);
 const APPROVAL_ALREADY_RESOLVED = -32051;
@@ -139,8 +139,9 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
       }
       warnOnce(`error:${method}`, `${method || `request ${obj.id}`} failed: ${detail}`);
       if (method === 'session/start' && !sessionId) return { kind: 'init-failed', error: detail };
+      if (method === 'session/start') return errorResult();
       if (!TURN_ERRORS.has(method)) return { kind: 'other' };
-      return method === 'session/start' ? errorResult() : { ...errorResult(), ...failureOf(obj.error) };
+      return { ...errorResult(), ...failureOf(obj.error) };
     }
     const result = obj.result || {};
     if (SESSION_REQUESTS.has(method)) {

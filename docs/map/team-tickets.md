@@ -285,7 +285,8 @@
 | `_runnerInvalid` | Whether the manifest dropped an invalid testRunner | none | none | unpinned |
 | `_runnerTallyData` | The suite client's shadow tally for the team and env key, or for a box definition hash when one is given, null on a throw, undefined with no client | none | getSuiteClient().tally | unpinned |
 | `_runnerTallyView` | The shadow tally for an env key (latest when none) as agree and disagree counts, null when empty | none | _runnerTallyData | unpinned |
-| `_runnerStored` | The stored test runner setting (wire included) and latest tally as an object for the team popover, with no network call | none | _runnerInvalid, _runnerTallyView | team-test-runner.test.js |
+| `_runnerUnknownText` | The line for a testRunner dropped over a key this version does not know, else null | none | none | unpinned |
+| `_runnerStored` | The stored test runner setting (wire included) and latest tally as an object for the team popover, with no network call | none | _runnerInvalid, _runnerUnknownText, _runnerTallyView | team-test-runner.test.js |
 | `_runnerProbe` | The runner's wire, attached state (pull), reachability, suite capability and tally for its env key, for the team popover | none | _runnerPeerStatus, _runnerReachFor, _runnerTallyView | team-test-runner.test.js |
 | `_runnerMembers` | The team's runners in manifest order: the first member (peer, wire) then each pool row, wire defaulted to push | none | none | unpinned |
 | `_runnerVia` | Whether one runner member is attached (pull) or online with the suite capability (push), and the address a submit uses for it | none | _runnerDesk, _runnerPeerStatus | unpinned |

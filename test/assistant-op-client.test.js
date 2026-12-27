@@ -14,6 +14,7 @@ const { createTools, CATALOG } = require('../operator-assistant-tools.js');
 const { createService } = require('../operator-assistant-service.js');
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { createOperatorClient, FILE_NAME } = require('../operator-client.js');
+const { membersModel } = require('../renderer/lib/assistant-console.js');
 const { registerIpcHandlers } = require('../ipc-handlers');
 
 const NODE = 'n0123456789abcdef';
@@ -493,7 +494,7 @@ test('with no client token and an unscoped hello the act goes once over the peer
 });
 
 test('a machine whose hello is not unscoped stays read only: the act is refused as an older Clodex and nothing is posted', async () => {
-  for (const hello of [() => ({ status: 200, body: { ok: true, ...HELLO, client: null, grants: null } }), () => ({ status: 404, body: { ok: false, error: 'not found' } }), () => ({ status: 401, body: 'unauthorized' })]) {
+  for (const hello of [() => ({ status: 200, body: { ok: true, ...HELLO, client: null, grants: null } }), () => ({ status: 404, body: { ok: false, error: 'not found' } })]) {
     const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
     try {
       const v = await refreshed(w);
@@ -506,6 +507,75 @@ test('a machine whose hello is not unscoped stays read only: the act is refused 
       w.svc.dispose();
     }
   }
+});
+
+const REFUSED_ROWS = [
+  ['401', () => ({ status: 401, body: 'unauthorized' })],
+  ['403 from a test-run-only token', () => ({ status: 403, body: { ok: false, error: 'this token is scoped to suite jobs' } })],
+];
+
+for (const [name, hello] of REFUSED_ROWS) {
+  test(`a machine that refuses the token (${name}) stays read only and is not called older; nothing is posted`, async () => {
+    const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
+    try {
+      const v = await refreshed(w);
+      const src = v.members[0].sources[0];
+      assert.deepStrictEqual([src.client, src.refused, src.older, v.peers[0].refused, v.peers[0].older], [false, true, undefined, true, undefined]);
+      const text = 'read only: that machine refused this connection\'s token (for example a connection set up for test runs only). Updating it will not help.';
+      assert.strictEqual(membersModel(v).peers[0].text.split(' · ')[1], text);
+      await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+      assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [['message_lead', 'token refused', 'message_lead refused (token refused): that machine refused this connection\'s token (for example a connection set up for test runs only) and can only be read; updating it will not help; nothing was sent. Nothing was sent.']]);
+      assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST'), []);
+    } finally {
+      w.svc.dispose();
+    }
+  });
+}
+
+const PROBE_ROWS = [
+  ['not found', () => ({ status: 404, body: { ok: false, error: 'not found' } }), 'old'],
+  ['no unscoped', () => ({ status: 200, body: { ok: true, ...HELLO, client: null, grants: null } }), 'old'],
+  ['unauthorized', () => ({ status: 401, body: 'unauthorized' }), 'refused'],
+  ['denied', () => ({ status: 403, body: { ok: false, error: 'this token is scoped to suite jobs' } }), 'refused'],
+  ['malformed', () => ({ status: 200, body: 'not json' }), 'unreachable'],
+  ['too large', () => ({ status: 200, body: 'x'.repeat(5 * 1024 * 1024) }), 'unreachable'],
+  ['unreachable', () => ({ status: 0, body: '' }), 'unreachable'],
+];
+
+for (const [kind, hello, state] of PROBE_ROWS) {
+  test(`probe of a hello that answers ${kind} is ${state}`, async () => {
+    const w = world({ answer: peerAt({ hello }), peer: true });
+    try {
+      assert.strictEqual((await w.opClient.probe(PEER)).state, state);
+    } finally {
+      w.svc.dispose();
+    }
+  });
+}
+
+test('a refused machine is asked again under the same connection, and the act goes once the token is accepted', async () => {
+  let accepted = false;
+  const hello = () => (accepted ? { status: 200, body: { ok: true, ...PEER_HELLO } } : { status: 401, body: 'unauthorized' });
+  const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
+  try {
+    const v0 = await refreshed(w);
+    assert.strictEqual(v0.peers[0].refused, true);
+    accepted = true;
+    w.http.length = 0;
+    await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'delivered']]);
+    assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST').map((h) => h.path), ['/api/op/v1/teams/alpha/acts']);
+    assert.deepStrictEqual([w.opClient.probed(PEER), w.svc.members().peers[0].refused], ['unscoped', undefined]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a refused machine answers the window reads with the refused token, not with an older Clodex', async () => {
+  const ports = choosePeerPorts({ peer: { activity: async () => 'peer' }, remote: {}, connected: () => false, probe: async () => 'refused' });
+  const out = await ports.activity({ node: PEER });
+  assert.ok(isUnavailable(out));
+  assert.ok(JSON.stringify(out).includes('refused this connection'), JSON.stringify(out));
 });
 
 test('a machine probed as older and then upgraded under the same connection is probed again, and the act goes once', async () => {

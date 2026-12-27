@@ -219,16 +219,17 @@ test('_handleTeamRunner: [agent:team runner] with no setting shows off and how t
 });
 
 const UNKNOWN_ROWS = [
-  ['a plain key is named', 'extra', 'extra'],
-  ['a key holding a newline is not printed', 'ex\ntra', 'one unknown key'],
+  ['a plain key is named', ['extra'], 'extra'],
+  ['a key holding a newline is not printed', ['ex\ntra'], 'one unknown key'],
+  ['a printable key after an unprintable one is named', ['ex\ntra', 'other'], 'other'],
 ];
 
-for (const [name, key, shown] of UNKNOWN_ROWS) {
+for (const [name, keys, shown] of UNKNOWN_ROWS) {
   test(`[agent:team runner] with an unknown testRunner key: ${name}`, async () => {
     const orig = console.warn;
     console.warn = () => {};
     try {
-      const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'r', [key]: 1 } } });
+      const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'r', ...Object.fromEntries(keys.map((k) => [k, 1])) } } });
       const why = `off: team.json testRunner holds a setting this version does not know (${shown}); a newer Clodex probably wrote it. Suites run here until this node is updated or the key is removed.`;
       assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'), [`[agent:team] test runner of team: ${why}`]);
       const stored = f.m._runnerStored(f.tm.loadManifest('team'));
