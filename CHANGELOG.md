@@ -16,6 +16,7 @@ blocks a release.
 - **Web page**: the skills, agents, prompts and templates of a plugin in your own plugins folder can now be edited from a node's web page, as on the desktop. A fetched or built-in plugin stays read-only, and a plugin's code and manifest cannot be written this way. On every surface such a save now refuses a file that is a link leading out of the plugin's folder, and a template whose file is damaged is no longer saved over.
 - **Codex seats**: the effort picker offers the levels the current models take (low to ultra, and persistent) and no longer `none` and `minimal`, which the API refuses. A turn the server refuses at its start now shows the reason, also on Muse seats.
 - **Teams**: when `team.json` holds a test-runner setting this version does not know, `[agent:team runner]` now names it and says a newer Clodex probably wrote it, instead of calling the whole setting invalid.
+- **Plugins**: editing a plugin's template twice without a Re-scan no longer undoes the first edit, a save no longer drops the credentials in the template's proxy address, and a body that is not a template is refused instead of written.
 
 ## 5.309.0 — 2026-12-27
 - **Web page**: the Plugins menu on a node's web page now shows how many plugin updates wait, as the desktop's does ("Manage Plugins… (2 updates)").

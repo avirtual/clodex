@@ -19,7 +19,9 @@ fresh skills with it; refreshing an unreadable listing would blank a record.
 
 An already-namespaced ref is left alone: a plugin may name ANOTHER plugin's
 prompt, so rewriting is conditional on the absent colon. It also merges the
-plugin's own id into `plugins`, making picking a template GRANT it.
+plugin's own id into `plugins`, making picking a template GRANT it. It lives in
+plugin-prompt-refs.js because the template editor qualifies the file it opens the
+same way, and a page cannot load the loader.
 
 ## writeBundleFile
 
@@ -39,6 +41,16 @@ old bytes and the file always ends with mode 0600.
 
 A `templates` file that is there and does not parse to an object is refused: the
 fields the form does not own could not be read from it and would be lost.
+A new `templates` text that is not a JSON object is refused as well: it would
+replace a good file and then lock it, by the rule above.
+
+A page gets a plugin template's text through `file:peek` or `file:diff`, never with
+the credentials of its proxy address: ipc-handlers.js removes them for every path
+`isTemplateFile` knows (`shownTemplatePeek`), as `templates:list` does. A save sends
+that shown address back, so the merge over the prior file restores the credentials,
+from the present file first and from the row read at load second
+(`overPriorPluginTemplate`). The file tab's `file:write` restores them from the
+present file (`keptTemplateFile`).
 
 The desktop and a node's web page use the same call with the same limits; a page
 needs the right to write to terminals (`viaOperator` in ipc-handlers.js).
@@ -51,16 +63,27 @@ of the app or node. After that a seat gets them at its next start, and a Claude
 seat gets a changed append prompt already at its next clear or compact. One
 exception: a Claude or Clodent seat is given its system prompt as a path into the
 plugin folder, so an edit of a system prompt already listed at that load reaches
-it at its next start with no Re-scan. Until a Re-scan the template editor also
-opens on the values read at load, and saving again writes those back.
+it at its next start with no Re-scan. The editors, the template editor included,
+open on the file as it is on disk, so a second edit before a Re-scan keeps the
+first.
 
 ## isPluginCode
 
 A manifest may name any file in the plugin folder as its engine, renderer or seat
 binary, a bundle file included, and a link inside the plugin can put a bundle
 folder over the plugin root. Containment allows both, so the write also refuses a
-target that is one of those files, `manifest.json` or `package.json`. The compare
-ignores case because the macOS file system does.
+target that is one of those files, `manifest.json`, `package.json` or
+`.clodex-source.json`, which would mark the plugin as fetched. The compare ignores
+case because the macOS file system does. A code path that is a link leading nowhere
+has no place to compare with, and a save could create the file it points at, so
+every save into that plugin is refused until the link is repaired. A code file that
+is only absent has a place and does not do this.
+
+## isTemplateFile
+
+Reads folder names only, not `discover`, which would read every bundle and log its
+problems on each look at a `.json` file. A plugin that is off, broken or shadowed
+counts too.
 
 ## realPathOf
 

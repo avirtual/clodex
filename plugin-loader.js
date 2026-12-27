@@ -8,7 +8,8 @@ const {
 const { AGENT_NAME_RE } = require('./catalogs');
 const { ENV_KEY_RE } = require('./env-scopes');
 const { PLUGIN_VERB_RE } = require('./intent-registry');
-const { createPluginSource } = require('./plugin-source');
+const { createPluginSource, SIDECAR_NAME } = require('./plugin-source');
+const { namespaceTemplateRefs } = require('./plugin-prompt-refs');
 const { atomicWriteFileSync } = require('./fs-util');
 
 function seatBinError(sb) {
@@ -85,17 +86,6 @@ function validateManifest(m, dirName, hasBundle = false) {
 }
 
 const BUNDLE_PROMPT_KINDS = ['system', 'append'];
-
-function namespaceTemplateRefs(tpl, pluginId) {
-  const qualify = (stem) => (typeof stem === 'string' && stem && !stem.includes(':')
-    ? `${pluginId}:${stem}` : stem);
-  const out = { ...tpl };
-  if (out.systemPromptFile) out.systemPromptFile = qualify(out.systemPromptFile);
-  if (Array.isArray(out.appendPromptFiles)) out.appendPromptFiles = out.appendPromptFiles.map(qualify);
-  const held = Array.isArray(out.plugins) ? out.plugins.map(String) : [];
-  out.plugins = [...new Set([...held, String(pluginId)])];
-  return out;
-}
 
 const SKILL_COMPANION_FILE_CAP = 64;
 const SKILL_COMPANION_BYTE_CAP = 1024 * 1024;
@@ -1316,9 +1306,24 @@ function createPluginLoader(deps) {
 
   function isPluginCode(rec, target) {
     const { entry, seatBin } = rec.manifest;
-    return ['manifest.json', 'package.json', entry.engine, entry.renderer, seatBin && seatBin.src].filter(Boolean).some((rel) => {
+    return ['manifest.json', 'package.json', SIDECAR_NAME, entry.engine, entry.renderer, seatBin && seatBin.src].filter(Boolean).some((rel) => {
       const code = realPathOf(fs, path, path.resolve(rec.dir, rel));
-      return !!code && insideDir(path, code.toLowerCase(), target.toLowerCase());
+      return code === null || insideDir(path, code.toLowerCase(), target.toLowerCase());
+    });
+  }
+
+  function isTemplateFile(file) {
+    const abs = path.resolve(String(file || ''));
+    const parent = realPathOf(fs, path, path.dirname(abs));
+    const folders = [parent && path.join(parent, path.basename(abs)), realPathOf(fs, path, abs)]
+      .filter((at) => at && /\.json$/i.test(at)).map((at) => path.dirname(at).toLowerCase());
+    return folders.length > 0 && roots.some((root) => {
+      let names;
+      try { names = fs.readdirSync(root.dir); } catch { return false; }
+      return names.some((name) => {
+        const templates = realPathOf(fs, path, path.join(root.dir, name, 'templates'));
+        return !!templates && folders.includes(templates.toLowerCase());
+      });
     });
   }
 
@@ -1361,6 +1366,9 @@ function createPluginLoader(deps) {
     }
     try {
       const text = String(body ?? '');
+      if (kind === 'templates' && !isTemplateText(text)) {
+        return { ok: false, error: `${relPath} was not saved — the new text is not a template` };
+      }
       const st = fs.lstatSync(target, { throwIfNoEntry: false });
       if (st && !st.isFile()) return { ok: false, error: `${relPath} is not a regular file, so it is read-only here` };
       const prior = st && kind === 'templates' ? fs.readFileSync(target, 'utf8') : null;
@@ -1430,7 +1438,7 @@ function createPluginLoader(deps) {
   return {
     discover, isEnabled, enabledSet, setEnabledInSettings,
     loadAll, activateById, rescan, ensureUserRoot, listUserRoot, rendererInfo,
-    validateCandidate, registerUserPlugin, unregisterUserPlugin, writeBundleFile,
+    validateCandidate, registerUserPlugin, unregisterUserPlugin, writeBundleFile, isTemplateFile,
     status, noteRendererActivation, clearFailures, isQuarantined,
     resolveSource, installFromSource, resolveUpdate, applyUpdate, removeSourcePlugin,
     libraryCatalog,

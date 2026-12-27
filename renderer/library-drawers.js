@@ -24,6 +24,7 @@ const { esc } = require('./lib/format');
 const { splitModelArg } = require('./lib/args-model');
 const { deniedIntentCount } = require('../intent-catalog');
 const { isSkillDenyDirective, skillDenyIsDeferred, skillDenyKeepList } = require('../skills-off');
+const { namespaceTemplateRefs } = require('../plugin-prompt-refs');
 
 // Scope caption for a library row (point 7 of the scope feature): a dim label
 // derived from the two optional frontmatter keys — `workspace: <name>` and/or
@@ -109,7 +110,8 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
   const readBundle = async (sec, kind, stem) => {
     const file = sec.dir ? `${sec.dir}/${bundleRelPath(kind, stem)}` : null;
     const r = file ? await window.api.filePeek(file) : null;
-    if (!r || !r.ok || r.binary || r.truncated || r.content == null || r.editable === false) {
+    const locked = !!r && r.editable === false && !(kind === 'templates' && r.encoding === 'crlf');
+    if (!r || !r.ok || r.binary || r.truncated || r.content == null || locked) {
       const why = !r || !r.ok ? ((r && r.error) || 'it could not be read')
         : r.binary ? 'it is not text'
           : r.editable === false ? ({ crlf: 'it has CRLF line endings', 'non-utf8': 'it is not UTF-8' }[r.encoding] || 'it is not editable here')
@@ -1139,18 +1141,28 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
     openTemplateEditor(tpl, null, { team: tpl.team });
   }
 
+  function openBundleTemplate(sec, name, text) {
+    let body = null;
+    try { body = JSON.parse(text); } catch {}
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      alert(`Can't open ${name} from the ${sec.name} plugin: its file cannot be read as a template.`);
+      return;
+    }
+    closeTemplatesDrawer();
+    openTemplateEditor({ ...namespaceTemplateRefs(body, sec.id), name, id: `${sec.id}:${name}` }, sec);
+  }
+
   async function refreshTemplatesList() {
     const all = (await window.api.listTemplates()) || [];
     const items = all.filter((t) => !t.plugin && !t.team);
     const teamRows = all.filter((t) => !t.plugin && t.team);
     lastTemplateTeamRows = teamRows;
-    const pluginTemplates = new Map(all.filter((t) => t.plugin).map((t) => [t.id, t]));
     if (refreshPluginCatalog) await refreshPluginCatalog();
     const groups = bundleGroups('templates');
     templatesListEl.innerHTML = '';
     if (items.length === 0 && !teamRows.length && !groups.length) {
       templatesEmpty.style.display = '';
-      return { items, pluginTemplates };
+      return { items };
     }
     templatesEmpty.style.display = 'none';
     for (const t of items) {
@@ -1226,21 +1238,18 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
       }
     }
     appendBundleGroups(templatesListEl, groups, {
-      onEdit: (sec, entry) => {
-        const id = `${sec.id}:${entry.name}`;
-        const tpl = pluginTemplates.get(id);
-        if (!tpl) return;
-        closeTemplatesDrawer();
-        openTemplateEditor({ ...tpl, name: entry.name, id }, sec);
+      onEdit: async (sec, entry) => {
+        const body = await readBundle(sec, 'templates', entry.name);
+        if (body != null) openBundleTemplate(sec, entry.name, body);
       },
       onReveal: (sec, entry) => revealBundle(sec, 'templates', entry.name),
     });
-    return { items, pluginTemplates };
+    return { items };
   }
 
   async function openTemplatesDrawer(arg) {
     templatesDrawer.classList.remove('hidden');
-    const { items, pluginTemplates } = await refreshTemplatesList();
+    const { items } = await refreshTemplatesList();
     if (arg === ':new') { closeTemplatesDrawer(); openTemplateEditor(null); return; }
     if (!arg) return;
     if (typeof arg === 'object') {
@@ -1249,14 +1258,7 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
         if (row) openTeamTemplate(row);
         return;
       }
-      const t = bundleTarget('templates', arg);
-      if (!t) return;
-      if (!t.sec.editable) { revealBundle(t.sec, 'templates', t.name); return; }
-      const id = `${t.sec.id}:${t.name}`;
-      const tpl = pluginTemplates.get(id);
-      if (!tpl) return;
-      closeTemplatesDrawer();
-      openTemplateEditor({ ...tpl, name: t.name, id }, t.sec);
+      await openBundleEntry('templates', arg, openBundleTemplate);
       return;
     }
     const tpl = items.find((x) => x.id === arg);

@@ -16,6 +16,8 @@ const { createWebHost } = require('../web-host');
 const { createEngine } = require('./lib/engine-isolation');
 const WebSocket = require('ws');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { openPluginTemplate, templateDeps, formBody } = require('./lib/plugin-template-editor');
+const { initStores } = require('../stores');
 
 const silentLog = { info() {}, warn() {}, error() {}, debug() {} };
 const REFUSED = { ok: false, error: NOT_ON_THIS_SURFACE };
@@ -389,13 +391,17 @@ function snapshot(root) {
   return out;
 }
 
-async function boot() {
+async function boot({ template } = {}) {
   const base = mkTmpRoot('clodex-web-admin-');
   const userDir = path.join(base, 'plugins');
   const fetchRoot = path.join(base, 'fetch');
   fs.mkdirSync(fetchRoot);
   writePlugin(path.join(base, 'core', 'built'), 'built');
   writePlugin(path.join(userDir, 'mine'), 'mine');
+  if (template) {
+    fs.mkdirSync(path.join(userDir, 'mine', 'templates'));
+    fs.writeFileSync(path.join(userDir, 'mine', 'templates', 'audit.json'), JSON.stringify(template));
+  }
   writePlugin(path.join(base, 'elsewhere', 'linked'), 'linked');
   writePlugin(path.join(base, 'elsewhere', 'candidate'), 'candidate');
   fs.symlinkSync(path.join(base, 'elsewhere', 'linked'), path.join(userDir, 'linked'));
@@ -599,7 +605,7 @@ test('a bundle save approves and switches on nothing', async () => {
   }
 });
 
-async function webPage(b) {
+async function webPage(b, over = {}) {
   const stub = () => () => {};
   const web = createWebHost({
     engine: {
@@ -608,7 +614,7 @@ async function webPage(b) {
       getPluginHost: () => b.host, getPluginLoader: () => b.loader,
     },
     log: silentLog, port: 0, host: '127.0.0.1', userDataPath: b.base,
-    registerHandlers: (deps) => registerIpcHandlers(new Proxy(deps, {
+    registerHandlers: (deps) => registerIpcHandlers(new Proxy({ ...deps, ...over }, {
       get: (t, k) => (k in t || (typeof k === 'string' && k.startsWith('enable')) ? t[k] : stub()),
       has: (t, k) => k in t,
     })),
@@ -667,6 +673,52 @@ test('a page of the web host edits a prompt of the user\'s own plugin, and no fe
     const off = await page.call('plugin:setEnabled', 'mine', false);
     assert.deepStrictEqual([off.ok, off.error], [false, 'no handler: plugin:setEnabled']);
   } finally { page.close(); }
+});
+
+const templateRig = (b) => {
+  const { templates } = initStores(path.join(b.base, 'ud'), { registryDir: path.join(b.base, 'reg') });
+  return { ...templateDeps({ fs, path, templates, bundles: () => b.host.bundles() }), uiSettings: { get: () => ({}) } };
+};
+
+test('a page of the web host edits a plugin template twice and keeps both edits and the proxy password', async () => {
+  const b = await boot({ template: { type: 'claude', extraArgs: ['--model', 'one'], effort: 'low', proxy: 'http://u1:p1@127.0.0.1:9/' } });
+  const dir = path.join(b.userDir, 'mine');
+  const onDisk = () => JSON.parse(fs.readFileSync(path.join(dir, 'templates', 'audit.json'), 'utf8'));
+  const page = await webPage(b, templateRig(b));
+  const call = async (...args) => (await page.call(...args)).value;
+  const open = async () => {
+    const got = await openPluginTemplate(call, { id: 'mine', dir, name: 'audit', web: true });
+    assert.ok(got.tpl, `ENTER: the editor opened: ${got.alerts}`);
+    assert.strictEqual(got.tpl.proxy, 'http://127.0.0.1:9/');
+    assert.ok(!/u1|p1|u2|p2/.test(got.seen), 'the page got a password');
+    return got.tpl;
+  };
+  const save = async (tpl, over) => {
+    assert.strictEqual((await call('plugins:writeBundleFile', 'mine', 'templates', 'audit', formBody(tpl, over))).ok, true);
+  };
+  try {
+    await save(await open(), { extraArgs: ['--model', 'two'] });
+    const second = await open();
+    assert.deepStrictEqual(second.extraArgs, ['--model', 'two']);
+    await save(second, { effort: 'high' });
+    assert.deepStrictEqual([onDisk().extraArgs, onDisk().effort, onDisk().proxy], [['--model', 'two'], 'high', 'http://u1:p1@127.0.0.1:9/']);
+    await save(await open(), { proxy: 'http://u2:p2@127.0.0.1:9/' });
+    await save(await open());
+    assert.strictEqual(onDisk().proxy, 'http://u2:p2@127.0.0.1:9/');
+  } finally { page.close(); }
+});
+
+test('a web connection without terminal rights gets no text of a plugin template', async () => {
+  const b = await boot({ template: { type: 'claude', proxy: 'http://u1:p1@127.0.0.1:9/' } });
+  const file = path.join(b.userDir, 'mine', 'templates', 'audit.json');
+  const over = { ...templateRig(b), fetchFileDiff: async () => ({ ok: true, diff: 'TEXT' }) };
+  const open = b.clientFor('web', { ...over, terminalWriteOfSender: () => true });
+  assert.strictEqual(JSON.parse((await open('file:peek', file)).content).type, 'claude', 'ENTER: a connection with the right reads it');
+  for (const refused of [b.clientFor('web', { ...over, terminalWriteOfSender: () => false }), b.clientFor(undefined, over)]) {
+    for (const args of [['file:peek', file], ['file:peek', file, { raw: true, offset: 0, length: 99 }], ['file:peek', file, { tail: true }], ['file:diff', 'seat', file]]) {
+      assert.deepStrictEqual(await refused(...args), REFUSED, JSON.stringify(args));
+    }
+  }
 });
 
 test('a web settings write without the plugins key still lands', async () => {

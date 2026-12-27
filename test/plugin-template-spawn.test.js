@@ -22,6 +22,7 @@ const { HOST_API_VERSION } = require('../plugin-api');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { initStores } = require('../stores');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { openPluginTemplate, templateDeps, formBody } = require('./lib/plugin-template-editor');
 
 const SYS = 'You review.\n';
 const APP = 'And you cite.\n';
@@ -260,7 +261,7 @@ test('t679: the drawers read a bundle body through file:peek against the catalog
   // it straight through would open an editor on `null` and save that.
   const opens = [...src.matchAll(/const body = await readBundle\([^\n]*\);\n\s*([^\n]*)/g)]
     .map((m) => m[1]);
-  assert.strictEqual(opens.length, 4, 'ENTER: all four bundle openers read through readBundle');
+  assert.strictEqual(opens.length, 5, 'ENTER: all five bundle openers read through readBundle');
   for (const line of opens) {
     assert.match(line, /^if \(body != null\)/,
       `each opener must bail on the refusal, got: ${line}`);
@@ -294,4 +295,125 @@ test('a plugin template saved from the editor keeps every key the editor does no
   assert.deepStrictEqual(JSON.parse(read('audit')), { ...kept, type: 'codex', name: 'audit' });
   assert.strictEqual(save('strict', '{"type":"claude"}', 'prompts/system').ok, true);
   assert.strictEqual(fs.readFileSync(path.join(dir, 'prompts', 'system', 'strict.md'), 'utf8'), '{"type":"claude"}');
+});
+
+const FIRST = 'http://u1:p1@127.0.0.1:9/';
+const SECOND = 'http://u2:p2@127.0.0.1:9/';
+const SHOWN = 'http://127.0.0.1:9/';
+
+function mkEditor(prefix, templateBody) {
+  const { loader, engine, dir } = mkLoaded(prefix, { templateBody });
+  const root = mkTmpRoot(`${prefix}ud-`);
+  const { templates } = initStores(path.join(root, 'ud'), { registryDir: path.join(root, 'reg') });
+  const handlers = {};
+  const diffs = [];
+  const base = {
+    handle: (ch, fn) => { handlers[ch] = fn; }, on: () => {},
+    ...templateDeps({ fs, path, templates, bundles: () => engine.bundles() }),
+    uiSettings: { get: () => ({}) },
+    writeFilePeek: (_name, file, content) => { fs.writeFileSync(file, content); return { ok: true }; },
+    fetchFileDiff: async () => ({ ok: true, diff: diffs[0] }),
+    enablePluginAdmin: true, surfaceOfSender: () => 'desktop', getPluginLoader: () => loader,
+    log: { info() {}, warn() {}, error() {} },
+  };
+  registerIpcHandlers(new Proxy(base, { get: (t, k) => (k in t ? t[k] : () => () => {}) }));
+  const call = (channel, ...args) => handlers[channel]({}, ...args);
+  const file = path.join(dir, 'templates', 'audit.json');
+  return {
+    call, dir, file, diffs,
+    open: () => openPluginTemplate(call, { id: 'rev', dir, name: 'audit' }),
+    save: (body) => call('plugins:writeBundleFile', 'rev', 'templates', 'audit', body),
+    onDisk: () => JSON.parse(fs.readFileSync(file, 'utf8')),
+  };
+}
+
+test('a second edit of a plugin template with no Re-scan keeps the first', async () => {
+  const e = mkEditor('clodex-t3449-a-', { type: 'claude', extraArgs: ['--model', 'one'], effort: 'low', systemPromptFile: 'strict', appendPromptFiles: ['rules', 'other:x'], class: 'assistant' });
+  const first = await e.open();
+  assert.deepStrictEqual(first.tpl, {
+    type: 'claude', extraArgs: ['--model', 'one'], effort: 'low', systemPromptFile: 'rev:strict',
+    appendPromptFiles: ['rev:rules', 'other:x'], class: 'assistant', plugins: ['rev'], name: 'audit', id: 'rev:audit',
+  });
+  assert.strictEqual(e.save(formBody(first.tpl, { extraArgs: ['--model', 'two'] })).ok, true);
+  const second = await e.open();
+  assert.deepStrictEqual(second.tpl.extraArgs, ['--model', 'two']);
+  assert.strictEqual(e.save(formBody(second.tpl, { effort: 'high' })).ok, true);
+  const now = e.onDisk();
+  assert.deepStrictEqual([now.extraArgs, now.effort, now.class], [['--model', 'two'], 'high', 'assistant']);
+});
+
+test('a plugin template file with no credentials, or one that does not parse, reaches the page unchanged', async () => {
+  const e = mkEditor('clodex-t3449-plain-', { type: 'claude', proxy: SHOWN });
+  for (const text of ['{ "type":"claude",\n "proxy":"http://127.0.0.1:9/"}\n', '{ "proxy": false }', '{"type":', '[1]']) {
+    fs.writeFileSync(e.file, text);
+    assert.strictEqual((await e.call('file:peek', e.file)).content, text);
+    const raw = await e.call('file:peek', e.file, { raw: true, offset: 0, length: 4096 });
+    assert.strictEqual(Buffer.from(raw.content, 'base64').toString('utf8'), text);
+  }
+  fs.writeFileSync(e.file, '{"type":');
+  const { opened, alerts } = await e.open();
+  assert.deepStrictEqual(opened, []);
+  assert.strictEqual(alerts.length, 1);
+  fs.writeFileSync(e.file, '{\r\n"type":"codex"\r\n}');
+  assert.strictEqual((await e.open()).tpl.type, 'codex', 'CRLF is no reason to refuse a template: the save writes JSON anew');
+});
+
+test('a plugin template proxy reaches the page without its password, and an untouched save keeps it', async () => {
+  const e = mkEditor('clodex-t3449-b-', { type: 'claude', proxy: FIRST });
+  const first = await e.open();
+  assert.deepStrictEqual([first.tpl.proxy, first.tpl.proxyHasCredentials], [SHOWN, true]);
+  assert.ok(first.seen.includes('127.0.0.1:9'), 'ENTER: the address reached the page');
+  assert.ok(!/p1|u1/.test(first.seen));
+  assert.strictEqual(e.save(formBody(first.tpl)).ok, true);
+  assert.strictEqual(e.onDisk().proxy, FIRST);
+  assert.strictEqual(e.save(formBody(first.tpl, { proxy: SECOND })).ok, true);
+  assert.strictEqual(e.onDisk().proxy, SECOND, 'an address typed anew is written as typed');
+  const second = await e.open();
+  assert.strictEqual(second.tpl.proxy, SHOWN);
+  assert.ok(!/p1|u1|p2|u2/.test(second.seen));
+  assert.strictEqual(e.save(formBody(second.tpl)).ok, true);
+  assert.strictEqual(e.onDisk().proxy, SECOND, 'the present file wins over the row read at load');
+  assert.ok(!('proxyHasCredentials' in e.onDisk()));
+  assert.strictEqual(e.save(formBody(second.tpl, { proxy: 'http://127.0.0.1:10/' })).ok, true);
+  assert.strictEqual(e.onDisk().proxy, 'http://127.0.0.1:10/', 'another address takes no old password');
+});
+
+test('the raw read, the link and the diff of a plugin template hold no password', async () => {
+  const e = mkEditor('clodex-t3449-raw-', { type: 'claude', proxy: FIRST });
+  const parts = [];
+  for (let offset = 0, more = true; more;) {
+    const r = await e.call('file:peek', e.file, { raw: true, offset, length: 10 });
+    parts.push(Buffer.from(r.content, 'base64'));
+    offset += r.length;
+    more = r.truncated;
+  }
+  assert.ok(parts.length > 2, 'ENTER: several chunks');
+  assert.deepStrictEqual(JSON.parse(Buffer.concat(parts)), { type: 'claude', proxy: SHOWN, proxyHasCredentials: true });
+  const moved = path.join(e.dir, 'moved.json');
+  fs.renameSync(e.file, moved);
+  fs.symlinkSync(moved, e.file);
+  assert.strictEqual(JSON.parse((await e.call('file:peek', e.file)).content).proxy, SHOWN);
+  e.diffs.push(`-  "proxy": "${FIRST}",\n+  "proxy": "${SECOND}",\n`);
+  assert.strictEqual((await e.call('file:diff', 'seat', e.file)).diff, `-  "proxy": "${SHOWN}",\n+  "proxy": "${SHOWN}",\n`);
+  const elsewhere = path.join(e.dir, 'notes.json');
+  fs.writeFileSync(elsewhere, JSON.stringify({ proxy: FIRST }));
+  assert.strictEqual((await e.call('file:peek', elsewhere)).content, JSON.stringify({ proxy: FIRST }), 'no other file is touched');
+});
+
+test('a plugin template past the size of one peek is refused when it holds a password', async () => {
+  const e = mkEditor('clodex-t3449-big-', { type: 'claude' });
+  fs.writeFileSync(e.file, JSON.stringify({ proxy: FIRST, pad: 'x'.repeat(600 * 1024) }));
+  for (const opts of [undefined, { tail: true }]) {
+    assert.deepStrictEqual(await e.call('file:peek', e.file, opts), { ok: false, code: 'unreadable', error: 'this template is too large to show here' });
+  }
+});
+
+test('the file tab saves a plugin template with the password it was not shown', async () => {
+  const e = mkEditor('clodex-t3449-tab-', { type: 'claude', proxy: FIRST });
+  const { content } = await e.call('file:peek', e.file);
+  await e.call('file:write', 'seat', e.file, content.replace('claude', 'codex'), 1);
+  assert.deepStrictEqual(e.onDisk(), { type: 'codex', proxy: FIRST });
+  const typed = `{ "type":"claude", "proxy":"${SECOND}" }\n`;
+  await e.call('file:write', 'seat', e.file, typed, 1);
+  assert.strictEqual(fs.readFileSync(e.file, 'utf8'), typed);
 });

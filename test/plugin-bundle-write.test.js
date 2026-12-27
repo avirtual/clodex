@@ -225,9 +225,13 @@ const CODE_IN_BUNDLE = [
     fs.rmSync(path.join(dir, 'templates'), { recursive: true });
     fs.symlinkSync('.', path.join(dir, 'templates'));
   }, ['templates', 'manifest'], 'templates/manifest.json'],
+  ['the engine half is a link to an agent file not yet there', {}, (dir) => {
+    fs.rmSync(path.join(dir, 'engine.js'));
+    fs.symlinkSync(path.join('agents', 'late.md'), path.join(dir, 'engine.js'));
+  }, ['agents', 'late'], 'agents/late.md', false],
 ];
 
-for (const [what, manifest, arrange, args, rel] of CODE_IN_BUNDLE) {
+for (const [what, manifest, arrange, args, rel, restEditable = true] of CODE_IN_BUNDLE) {
   test(`a bundle file that is the plugin's code or manifest is refused: ${what}`, () => {
     const p = mkPack({ manifest });
     if (arrange) arrange(p.dir);
@@ -235,7 +239,31 @@ for (const [what, manifest, arrange, args, rel] of CODE_IN_BUNDLE) {
     assert.deepStrictEqual(p.loader.writeBundleFile('rev', ...args, '{"n":1}'),
       { ok: false, error: `${rel} is part of this plugin's code or manifest, so it is read-only here` });
     assert.deepStrictEqual(tree(p.dir), before);
-    assert.strictEqual(p.loader.writeBundleFile('rev', 'prompts/append', 'other', 'BODY').ok, true, 'the rest of the plugin stays editable');
+    assert.strictEqual(p.loader.writeBundleFile('rev', 'prompts/append', 'other', 'BODY').ok, restEditable, 'the rest of the plugin');
+  });
+}
+
+test('a save cannot create the sidecar that marks a plugin as fetched', () => {
+  const p = mkPack();
+  fs.rmSync(path.join(p.dir, 'templates'), { recursive: true });
+  fs.symlinkSync('.', path.join(p.dir, 'templates'));
+  const before = tree(p.dir);
+  assert.deepStrictEqual(p.loader.writeBundleFile('rev', 'templates', '.clodex-source', '{"repo":"a/b"}'),
+    { ok: false, error: "templates/.clodex-source.json is part of this plugin's code or manifest, so it is read-only here" });
+  assert.strictEqual(fs.existsSync(path.join(p.dir, '.clodex-source.json')), false);
+  assert.deepStrictEqual(tree(p.dir), before);
+});
+
+for (const [what, body] of [['a list', '[]'], ['a string', '"x"'], ['a number', '7'], ['a cut object', '{'], ['null', 'null'], ['nothing', undefined]]) {
+  test(`a new template text that is ${what} is refused before the write`, () => {
+    const p = mkPack();
+    const before = tree(p.dir);
+    for (const stem of ['audit', 'fresh']) {
+      assert.deepStrictEqual(p.loader.writeBundleFile('rev', 'templates', stem, body),
+        { ok: false, error: `templates/${stem}.json was not saved — the new text is not a template` });
+    }
+    assert.deepStrictEqual(tree(p.dir), before);
+    assert.strictEqual(before['templates/audit.json'], TEMPLATE, 'ENTER: the file is there');
   });
 }
 
