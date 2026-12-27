@@ -550,3 +550,109 @@ test('Copy on a seat whose hook drains the queue still hands over', async () => 
   assert.strictEqual(queued.length, 1);
   assert.strictEqual(queued[0].name, 'claude-seat');
 });
+
+const inc = (incarnation, owner = null) => ({ ...CTX, incarnation, owner });
+const page = (id, gone = () => false) => ({ id, gone });
+const HELD = { armed: false, reason: 'another page holds a selection for this session' };
+
+test('a second page is refused while the first holds a live peek, and its release and its empty selection change nothing', async () => {
+  const { arm, armed, cleared } = mk();
+  const a = inc('i1', page(1));
+  const b = inc('i1', page(2));
+  assert.strictEqual((await arm.arm('seat', { text: 'alpha line' }, a)).armed, true, 'ENTER: the first page holds it');
+  assert.deepStrictEqual(await arm.arm('seat', { text: 'beta line' }, b), HELD);
+  assert.deepStrictEqual(await arm.arm('seat', { text: 'alpha line' }, b), HELD);
+  assert.deepStrictEqual(await arm.arm('seat', { text: '' }, b), HELD);
+  assert.deepStrictEqual(await arm.release('seat', b), { armed: false });
+  assert.deepStrictEqual(arm._registers('seat'), { peek: 'alpha line', pending: [] });
+  assert.deepStrictEqual([armed.length, cleared.length], [1, 0]);
+  await arm.arm('seat', { text: 'alpha two' }, a);
+  assert.strictEqual(arm._registers('seat').peek, 'alpha two', 'the holder replaces its own');
+  await arm.release('seat', a);
+  assert.deepStrictEqual([arm._registers('seat').peek, cleared.length], [null, 1], 'and releases its own');
+  assert.strictEqual((await arm.arm('seat', { text: 'beta line' }, b)).armed, true, 'nothing held: the second page may arm');
+});
+
+test('a second page may arm once the held peek has expired', async () => {
+  let clock = 1000;
+  const { arm, armed } = mk({ now: () => clock });
+  await arm.arm('seat', { text: 'alpha line' }, inc('i1', page(1)));
+  clock = 1000 + 119_999;
+  assert.deepStrictEqual(await arm.arm('seat', { text: 'beta line' }, inc('i1', page(2))), HELD, 'ENTER: still live one ms short of 120 s');
+  clock = 1000 + 120_000;
+  assert.strictEqual((await arm.arm('seat', { text: 'beta line' }, inc('i1', page(2)))).armed, true);
+  assert.deepStrictEqual([arm._registers('seat').peek, armed.length], ['beta line', 2]);
+});
+
+test('a second page takes over from a holder that is gone, the same text included, and the peek becomes its own', async () => {
+  let gone = false;
+  const { arm, armed, cleared } = mk();
+  await arm.arm('seat', { text: 'alpha line' }, inc('i1', page(1, () => gone)));
+  assert.deepStrictEqual(await arm.arm('seat', { text: 'alpha line' }, inc('i1', page(2))), HELD, 'ENTER: refused while the holder lives');
+  gone = true;
+  assert.strictEqual((await arm.arm('seat', { text: 'alpha line' }, inc('i1', page(2)))).armed, true);
+  assert.strictEqual(armed.length, 2);
+  await arm.release('seat', inc('i1', page(2)));
+  assert.deepStrictEqual([arm._registers('seat').peek, cleared.length], [null, 1]);
+});
+
+test('Copy has no owner rule: two pages queue two attachments, the same text twice queues one, and neither needs the peek', async () => {
+  const { arm, queued } = mk();
+  await arm.arm('seat', { text: 'alpha peek' }, inc('i1', page(1)));
+  assert.strictEqual((await arm.arm('seat', { text: 'alpha copy', attach: true }, inc('i1', page(1)))).handed, true);
+  assert.strictEqual((await arm.arm('seat', { text: 'beta copy', attach: true }, inc('i1', page(2)))).handed, true);
+  assert.strictEqual((await arm.arm('seat', { text: 'alpha copy', attach: true }, inc('i1', page(2)))).unchanged, true);
+  assert.strictEqual(queued.length, 2);
+  assert.deepStrictEqual(arm._registers('seat'), { peek: 'alpha peek', pending: ['alpha copy', 'beta copy'] });
+});
+
+const NEW_SEAT = [
+  ['arm', async (arm) => {
+    assert.strictEqual((await arm.arm('seat', { text: 'old copy' }, inc('i2', page(2)))).armed, true, 'not "already handed over", not held by the old page');
+    assert.deepStrictEqual(arm._registers('seat'), { peek: 'old copy', pending: [] });
+  }],
+  ['Copy', async (arm, queued) => {
+    assert.strictEqual((await arm.arm('seat', { text: 'old copy', attach: true }, inc('i2', page(2)))).unchanged, undefined);
+    assert.strictEqual(queued.length, 2);
+    assert.deepStrictEqual(arm._registers('seat'), { peek: null, pending: ['old copy'] });
+  }],
+  ['release', async (arm) => {
+    await arm.release('seat', inc('i2', page(2)));
+    assert.deepStrictEqual(arm._registers('seat'), { peek: null, pending: [] });
+  }],
+  ['inspect', async (arm) => {
+    assert.deepStrictEqual((await arm.inspect('seat', inc('i2'))).local, { peek: null, pending: [] });
+  }],
+  ['onSubmit', async (arm) => {
+    assert.strictEqual(arm.onSubmit('seat', inc('i2')), false);
+    assert.deepStrictEqual(arm._registers('seat'), { peek: null, pending: [] });
+  }],
+];
+for (const [call, check] of NEW_SEAT) {
+  test(`a register of an earlier seat of the same name is dropped before ${call}, and its peek is taken off the proxy once`, async () => {
+    const { arm, cleared, queued } = mk();
+    await arm.arm('seat', { text: 'old peek' }, inc('i1', page(1)));
+    await arm.arm('seat', { text: 'old copy', attach: true }, inc('i1', page(1)));
+    assert.deepStrictEqual(arm._registers('seat'), { peek: 'old peek', pending: ['old copy'] }, 'ENTER: the earlier seat holds both');
+    await check(arm, queued);
+    await arm.release('seat', inc('i2', page(2)));
+    assert.deepStrictEqual(cleared.slice(0, 1), [{ route: 'clodex-seat-ab12', id: PEEK_ID }]);
+    assert.strictEqual(cleared.length, call === 'arm' ? 2 : 1);
+  });
+}
+
+test('an arm still queued for the earlier seat neither reaches the proxy nor touches the new seat', async () => {
+  const { arm, ops, settle } = slowMk();
+  const first = arm.arm('seat', { text: 'old one' }, inc('i1', page(1)));
+  const second = arm.arm('seat', { text: 'old two' }, inc('i1', page(1)));
+  await settle();
+  assert.strictEqual(ops.length, 1, 'ENTER: the first POST is in flight, the second arm waits');
+  await arm.arm('seat', { text: 'new copy', attach: true }, inc('i2', page(2)));
+  ops[0].release({ status: 500 });
+  assert.strictEqual((await first).armed, false);
+  await settle();
+  assert.deepStrictEqual(ops.map((o) => o.kind), ['arm', 'clear']);
+  assert.deepStrictEqual(await second, { armed: false, reason: 'no such session' });
+  assert.deepStrictEqual(arm._registers('seat'), { peek: null, pending: ['new copy'] });
+  ops[1].release();
+});

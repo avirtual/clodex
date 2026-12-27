@@ -24973,6 +24973,7 @@ test('stream seat team (c): a pty team seat arms the replay fallback and a strea
 
 function mkArmRecorder({ held = () => false, landed = () => undefined } = {}) {
   const calls = [];
+  const submitCtxs = [];
   const hintArm = {
     onDraft: (key, draft, ctx, opts) => { calls.push(['onDraft', key, draft, opts || null, ctx]); return landed(); },
     onSubmit: (key) => calls.push(['onSubmit', key]),
@@ -24982,10 +24983,10 @@ function mkArmRecorder({ held = () => false, landed = () => undefined } = {}) {
     holding: () => held(),
   };
   const selectionArm = {
-    onSubmit: (key) => { calls.push(['selection.onSubmit', key]); return true; },
+    onSubmit: (key, ctx) => { calls.push(['selection.onSubmit', key]); submitCtxs.push(ctx); return true; },
     forget: () => {}, arm: () => {}, release: () => {}, inspect: () => {},
   };
-  return { calls, hintArm, selectionArm };
+  return { calls, submitCtxs, hintArm, selectionArm };
 }
 
 test('stream seat arm (a): seatSend runs the final draft arm, the submit and the selection submit, in that order, before stdin', async (t) => {
@@ -25001,7 +25002,9 @@ test('stream seat arm (a): seatSend runs the final draft arm, the submit and the
     ['onSubmit', 'sa1'],
     ['selection.onSubmit', 'sa1'],
   ]);
-  assert.deepStrictEqual(rec.calls[0][4], { base: 'http://127.0.0.1:9999', route: 'agent-x', agent: 'sa1' });
+  assert.deepStrictEqual(rec.calls[0][4], { base: 'http://127.0.0.1:9999', route: 'agent-x', agent: 'sa1', incarnation: h.m.sessions.get('sa1').incarnation });
+  assert.match(rec.calls[0][4].incarnation, /^\d+\.[0-9a-z]+\.\d+$/);
+  assert.deepStrictEqual(rec.submitCtxs, [rec.calls[0][4]]);
   assert.deepStrictEqual(sent.filter((a) => a[1] === 'selection-sent'), [['sa1', 'selection-sent', 'sa1']]);
   assert.deepStrictEqual(h.handles[0].sent, [{ type: 'user', message: { role: 'user', content: 'what does foo do' } }]);
 });
@@ -25102,7 +25105,7 @@ test('stream seat arm (c): seat:draft offers the typed draft to the arm non-fina
   handlers.get('seat:draft')({}, 'sa5', '  ');
   assert.deepStrictEqual(rec.calls.map((c) => c.slice(0, 3).concat(c[0] === 'onDraft' ? [c[3]] : [])), [
     ['onDraft', 'sa5', 'what does foo', null],
-    ['disarm', 'sa5', { base: 'http://127.0.0.1:9999', route: 'agent-x', agent: 'sa5' }],
+    ['disarm', 'sa5', { base: 'http://127.0.0.1:9999', route: 'agent-x', agent: 'sa5', incarnation: h.m.sessions.get('sa5').incarnation }],
   ]);
   assert.deepStrictEqual(h.handles[0].sent, [], 'a draft never reaches stdin');
 });

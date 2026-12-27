@@ -52,8 +52,8 @@ function createSelectionArm({
   armHints, clearHints, readHints = null, queue = null, readQueue = null,
   enabled = null, scrubber = null, log = null, now = Date.now, canQueue = () => true,
 }) {
-  // session name -> { peek, pending }.
-  //   peek    — `{ text, bytes, truncated, until }` the proxy currently holds.
+  // session name -> { incarnation, peek, pending }.
+  //   peek    — `{ text, bytes, truncated, owner, until }` the proxy currently holds.
   //   pending — the raw text of attachments queued but not yet drained by the
   //             hook. An ARRAY: two Copy clicks between one pair of submits are
   //             two attachments, and the queue file is line-delimited for the
@@ -67,9 +67,14 @@ function createSelectionArm({
 
   const debug = (msg) => { try { if (log && log.debug) log.debug('hint', msg); } catch {} };
 
-  function regFor(key) {
-    if (!registers.has(key)) registers.set(key, { peek: null, pending: [] });
-    return registers.get(key);
+  function regFor(key, ctx) {
+    const incarnation = (ctx && ctx.incarnation) || null;
+    const held = registers.get(key);
+    if (held && held.incarnation === incarnation) return held;
+    const reg = { incarnation, peek: null, pending: [] };
+    registers.set(key, reg);
+    if (held && livePeek(held)) serialize(key, () => clearHeld(ctx));
+    return reg;
   }
 
   // A rejected predecessor must not poison the chain — one failed clear would
@@ -82,27 +87,36 @@ function createSelectionArm({
   }
 
   // What the proxy still holds, or null.
-  function heldPeek(key) {
-    const reg = regFor(key);
+  function livePeek(reg) {
     if (!reg.peek) return null;
     if (reg.peek.until <= now()) { reg.peek = null; return null; }
     return reg.peek;
   }
 
-  function memoPeek(key, entry) {
-    regFor(key).peek = entry ? { ...entry, until: now() + PEEK_TTL_MS } : null;
+  function memoPeek(reg, entry) {
+    reg.peek = entry ? { ...entry, until: now() + PEEK_TTL_MS } : null;
   }
 
-  // Idempotent on the proxy side, so the memo is the only thing worth guarding:
-  // clearing a peek that was never armed is a free 200 nobody needs to pay for.
-  async function clearPeek(key, ctx) {
-    if (!heldPeek(key)) return;
-    memoPeek(key, null);
+  const ownerId = (owner) => (owner && owner.id) || null;
+
+  function ownerGone(owner) {
+    try { return !!(owner && owner.gone && owner.gone()); } catch { return true; }
+  }
+
+  async function clearHeld(ctx) {
     const { base, route } = ctx || {};
     if (!base || !route) return;
     try {
       await clearHints({ base, route, id: PEEK_ID });
     } catch (e) { debug(`selection clear failed for ${route}: ${e.message}`); }
+  }
+
+  // Idempotent on the proxy side, so the memo is the only thing worth guarding:
+  // clearing a peek that was never armed is a free 200 nobody needs to pay for.
+  async function clearPeek(reg, ctx) {
+    if (!livePeek(reg)) return;
+    memoPeek(reg, null);
+    await clearHeld(ctx);
   }
 
   function compose(raw, tab, attach) {
@@ -122,14 +136,14 @@ function createSelectionArm({
 
   // The Copy button. Nothing here touches the proxy: the text goes into the
   // seat's queue file and the CLI's own hook picks it up at the next submit.
-  function handOver(key, { text = '', tab = '' } = {}) {
+  function handOver(key, { text = '', tab = '' } = {}, ctx = {}) {
     const raw = String(text == null ? '' : text);
     if (enabled && !enabled()) return { handed: false, reason: 'selection hints are off' };
     if (!raw.trim()) return { handed: false, reason: 'nothing selected' };
     if (!queue) return { handed: false, reason: 'this session has no queue' };
     if (!canQueue(key)) return { handed: false, reason: 'this seat type cannot take attachments' };
 
-    const reg = regFor(key);
+    const reg = regFor(key, ctx);
     // A second click on text already waiting is the SAME hand-off, not a second
     // one. There is no un-queue gesture and deliberately so: the wire version
     // needed a detach because an attachment rode every request for 1800s, while
@@ -153,9 +167,10 @@ function createSelectionArm({
     return { handed: true, bytes: hint.bytes, truncated: hint.truncated };
   }
 
-  async function armPeekOnce(key, { text = '', tab = '' } = {}, ctx = {}) {
+  async function armPeekOnce(key, reg, { text = '', tab = '' } = {}, ctx = {}) {
     const raw = String(text == null ? '' : text);
-    const { base, route } = ctx || {};
+    const { base, route, owner = null } = ctx || {};
+    if (registers.get(key) !== reg) return { armed: false, reason: 'no such session' };
     // Read per call, never captured: the checkbox must take effect on the next
     // selection rather than the next launch.
     if (enabled && !enabled()) return { armed: false, reason: 'selection hints are off' };
@@ -164,27 +179,32 @@ function createSelectionArm({
     // unaffected — they do not come this way.
     if (!base || !route) return { armed: false, reason: 'wirescope is not routing this session' };
 
+    const live = livePeek(reg);
+    const own = !live || ownerId(live.owner) === ownerId(owner);
+    if (!own && !ownerGone(live.owner)) {
+      return { armed: false, reason: 'another page holds a selection for this session' };
+    }
+
     if (!raw.trim()) {
-      await clearPeek(key, ctx);
+      await clearPeek(reg, ctx);
       return { armed: false, reason: 'nothing selected' };
     }
 
     // Text queued for the transcript is about to arrive under a deliberate
     // framing; a peek would put the same bytes in the same request under a
     // hedged one.
-    if (regFor(key).pending.includes(raw)) {
-      await clearPeek(key, ctx);
+    if (reg.pending.includes(raw)) {
+      await clearPeek(reg, ctx);
       return { armed: false, reason: 'already handed over' };
     }
 
-    const live = heldPeek(key);
-    if (live && live.text === raw) {
+    if (live && own && live.text === raw) {
       return { armed: true, bytes: live.bytes, truncated: live.truncated, unchanged: true };
     }
 
     const hint = compose(raw, tab, false);
     if (!hint) {
-      await clearPeek(key, ctx);
+      await clearPeek(reg, ctx);
       return { armed: false, reason: 'nothing selected' };
     }
     // The measurements are for the operator's status line, not the proxy: the
@@ -195,16 +215,16 @@ function createSelectionArm({
     // Memoised BEFORE the await and rolled back on failure, so a caller that
     // does not go through arm() cannot double-POST — and a failed POST does not
     // leave a memo claiming the proxy holds something it refused.
-    memoPeek(key, { text: raw, bytes, truncated });
+    memoPeek(reg, { text: raw, bytes, truncated, owner });
     try {
       const res = await armHints({ base, route, hint: wire });
       if (res && res.status >= 400) {
-        memoPeek(key, null);
+        memoPeek(reg, null);
         debug(`selection arm ${route} -> ${res.status}`);
         return { armed: false, reason: `proxy ${res.status}` };
       }
     } catch (e) {
-      memoPeek(key, null);
+      memoPeek(reg, null);
       debug(`selection arm failed for ${route}: ${e.message}`);
       return { armed: false, reason: e.message };
     }
@@ -216,15 +236,21 @@ function createSelectionArm({
     // One entry point for both gestures, because the renderer has one hook to
     // hang them on. The tier decides the channel, not the caller.
     arm(key, payload = {}, ctx = {}) {
-      if (payload && payload.attach) return Promise.resolve(handOver(key, payload));
-      return serialize(key, () => armPeekOnce(key, payload, ctx));
+      if (payload && payload.attach) return Promise.resolve(handOver(key, payload, ctx));
+      const reg = regFor(key, ctx);
+      return serialize(key, () => armPeekOnce(key, reg, payload, ctx));
     },
 
     // The operator abandoned the selection (collapsed the drawer, switched
     // tabs, clicked away). Only the peek goes: a hand-off was deliberate and
     // is already queued for the transcript.
     async release(key, ctx = {}) {
-      await serialize(key, () => clearPeek(key, ctx));
+      const reg = regFor(key, ctx);
+      await serialize(key, () => {
+        const live = livePeek(reg);
+        if (registers.get(key) !== reg || !live || ownerId(live.owner) !== ownerId(ctx && ctx.owner)) return;
+        return clearPeek(reg, ctx);
+      });
       return { armed: false };
     },
 
@@ -235,9 +261,10 @@ function createSelectionArm({
     // selection about an ordinary part of the context.
     // Returns whether anything was actually waiting, so the caller can tell the
     // renderer to retire its "sending" claim without guessing.
-    onSubmit(key) {
-      const reg = registers.get(key);
-      if (!reg || !reg.pending.length) return false;
+    onSubmit(key, ctx = {}) {
+      if (!registers.has(key)) return false;
+      const reg = regFor(key, ctx);
+      if (!reg.pending.length) return false;
       reg.pending = [];
       return true;
     },
@@ -274,8 +301,8 @@ function createSelectionArm({
     // this. Reading mid-flight can catch a half-applied state, which is honest —
     // waiting for a chain that may never drain is not.
     async inspect(key, ctx = {}) {
-      const reg = regFor(key);
-      const memo = heldPeek(key);
+      const reg = regFor(key, ctx);
+      const memo = livePeek(reg);
       const out = {
         enabled: !(enabled && !enabled()),
         local: {
@@ -325,8 +352,9 @@ function createSelectionArm({
     // Test/inspection surface. Projects to raw text so a caller cannot hold a
     // reference into the live memo.
     _registers(key) {
-      const p = heldPeek(key);
-      return { peek: p ? p.text : null, pending: [...regFor(key).pending] };
+      const reg = registers.get(key);
+      const p = reg && livePeek(reg);
+      return { peek: p ? p.text : null, pending: reg ? [...reg.pending] : [] };
     },
   };
 }

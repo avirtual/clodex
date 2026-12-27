@@ -565,7 +565,7 @@ function workspaceOfSender(e) {
 }
 
 // Same resolution WITHOUT the default-workspace fallback: null when the sender's
-// window is gone. Only the wterm:* handlers use this — an in-flight keystroke
+// window is gone. The wterm and drawer selection handlers use this: a keystroke
 // from a closing window must not land in the default workspace's shell, whereas
 // every other handler wants the fallback and would break without it.
 function workspaceOfSenderStrict(e) {

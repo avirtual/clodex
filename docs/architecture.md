@@ -1220,7 +1220,8 @@ accept teardown removes.
 - **selection-arm.js** — WHICH CHANNEL carries that text and when it comes off.
   Selecting (peek) goes to the wirescope tail, one-shot and short-TTL; the
   explicit gesture takes the durable channel. The two-gestures/two-channels
-  split is the design.
+  split is the design. A register belongs to one seat incarnation, and a peek to
+  the page or window that armed it.
 - **voice-origin-arm.js** — marks a hands-free submit as voice-originated, so
   the reader treats a garbled word as a likely mis-transcription rather than a
   deliberate choice. Its own hint id, never hint-arm.js's: that register is

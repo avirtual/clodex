@@ -359,8 +359,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     openPeerWeb: (id) => engine.openPeerWeb(id, peerViewerOf(als.getStore())),
     refreshAppMenu: () => {}, refreshTrayMenu: () => {}, setUiTheme,
     workspaceOfSender: (e) => (e && e.sender && e.sender.conn && e.sender.conn.workspaceId) || DEFAULT_WORKSPACE_ID,
-    // The same resolution WITHOUT the default fallback, for the `wterm:*`
-    // handlers only (ipc-handlers.js). Supplied here rather than left undefined
+    // The same resolution WITHOUT the default fallback, for the `wterm:*` and
+    // selection handlers (ipc-handlers.js). Supplied here rather than left undefined
     // because those handlers fall back to the LOOSE helper when it is missing,
     // and the loose one above answers DEFAULT_WORKSPACE_ID — so an unresolved
     // sender would type into the default workspace's shell instead of being
@@ -371,13 +371,14 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     // below cannot be the gate-by-absence the drawer services use. This is what
     // lets the plugin host refuse a desktop-only method per CALL.
     surfaceOfSender: () => 'web',
-    // The drawer's service-backed tenants (`drawer:*`
-    // selection reads, `peer:wterm*` shell on a third machine) must never have
-    // handlers in THIS map: onFrame dispatches any registered channel by name,
-    // so registration IS the capability. Set here rather than inherited from the
-    // engine seam so the guarantee holds for whatever engine this host is
-    // handed.
+    // The `peer:wterm*` shell on a third machine must never have handlers in
+    // THIS map: onFrame dispatches any registered channel by name, so
+    // registration IS the capability. The `drawer:*` selection channels are
+    // registered, and each call is checked in ipc-handlers.js. Both are set here
+    // rather than inherited from the engine seam so the answer holds for
+    // whatever engine this host is handed.
     enableDrawerServices: false,
+    enableSelectionServices: true,
     // The LOCAL drawer terminal is NOT in that set (t227), and the reason is
     // one door down in this same map: `session:create` is ungated here, so a web
     // client can already spawn a `type: 'bash'` session — `$SHELL` on this box,
