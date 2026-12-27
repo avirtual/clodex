@@ -132,8 +132,6 @@ async function restoreSessionsForWorkspace({
       continue;
     }
     if (running) {
-      // Already running — report it and flush any buffered output so the
-      // new terminal shows everything that happened while detached
       restored.push(liveSnapshotFor({
         manager, entry, session: manager.sessions.get(entry.name), readCtxFor, proxyPoller, quiet,
       }));
