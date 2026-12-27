@@ -247,34 +247,41 @@ function showUpdateNotice(notice, id) {
   if (!createWebNotifier().raise(updateNotice(notice, id), open) && !open) toast(`${notice.title}. ${notice.body}`);
 }
 
+function externalUrlDecision(href) {
+  const proxyBase = welcomeInfo && welcomeInfo.proxyBase;
+  // ONE base, feeding both the gate and the rewrite — see wirescopeBase.
+  const publicBase = wirescopeBase(welcomeInfo);
+  if (unreachableProxyUrl(href, proxyBase, publicBase)) return { refused: 'no-route' };
+  const url = rewriteExternalUrl(href, proxyBase, publicBase);
+  // EXEMPT from the broad rule below: a dashboard link rewritten to OUR OWN
+  // forward. That target is a 127.0.0.1 port raised on THIS machine for THIS
+  // page, so it is loopback and correct, and re-judging it would suppress
+  // exactly the links t443 made work.
+  //
+  // The exemption is keyed on the LOCAL forward specifically, never on the
+  // origin match alone. `wirescopeBase` has a second candidate — the box's
+  // advertised `wirescopePublicBase` — and that one is routinely loopback too
+  // (`CLODEX_WIRESCOPE_PUBLIC_URL=http://localhost:7811` is the ordinary
+  // compose value). Exempting on the match alone would let a rewrite to THAT
+  // base skip the rule and open the viewer's own wirescope on a foreign
+  // session id: the exact bug class this rule exists for, tunnelled through
+  // the hole the rule carved. A box-advertised base has to face the rule like
+  // any other url, and is refused unless the browser really is on the box.
+  const claimed = !!WIRESCOPE_LOCAL_BASE && publicBase === WIRESCOPE_LOCAL_BASE
+    && matchesProxyOrigin(href, proxyBase);
+  if (!claimed && refuseExternalUrl(url, browserSharesEngineHost())) return { refused: 'own-machine' };
+  return { url };
+}
+
 // ── synthetic host channels + local event fan-out.
 function dispatchEvent(channel, args) {
   if (channel === 'open-external') {
-    const proxyBase = welcomeInfo && welcomeInfo.proxyBase;
-    // ONE base, feeding both the gate and the rewrite — see wirescopeBase.
-    const publicBase = wirescopeBase(welcomeInfo);
-    if (unreachableProxyUrl(args[0], proxyBase, publicBase)) {
+    const { url, refused } = externalUrlDecision(args[0]);
+    if (refused === 'no-route') {
       toast("The wirescope dashboard runs on the box's loopback — this browser has no route to it.");
       return;
     }
-    const url = rewriteExternalUrl(args[0], proxyBase, publicBase);
-    // EXEMPT from the broad rule below: a dashboard link rewritten to OUR OWN
-    // forward. That target is a 127.0.0.1 port raised on THIS machine for THIS
-    // page, so it is loopback and correct, and re-judging it would suppress
-    // exactly the links t443 made work.
-    //
-    // The exemption is keyed on the LOCAL forward specifically, never on the
-    // origin match alone. `wirescopeBase` has a second candidate — the box's
-    // advertised `wirescopePublicBase` — and that one is routinely loopback too
-    // (`CLODEX_WIRESCOPE_PUBLIC_URL=http://localhost:7811` is the ordinary
-    // compose value). Exempting on the match alone would let a rewrite to THAT
-    // base skip the rule and open the viewer's own wirescope on a foreign
-    // session id: the exact bug class this rule exists for, tunnelled through
-    // the hole the rule carved. A box-advertised base has to face the rule like
-    // any other url, and is refused unless the browser really is on the box.
-    const claimed = !!WIRESCOPE_LOCAL_BASE && publicBase === WIRESCOPE_LOCAL_BASE
-      && matchesProxyOrigin(args[0], proxyBase);
-    if (!claimed && refuseExternalUrl(url, browserSharesEngineHost())) {
+    if (refused === 'own-machine') {
       toast(`That link points at the box's own machine (${args[0]}), which this browser can't reach.`);
       return;
     }
@@ -631,7 +638,7 @@ function emit(channel, ...args) { dispatchEvent(channel, args); }
 function appVersion() { return (welcomeInfo && welcomeInfo.appVersion) || null; }
 
 function canOpenWirescope(url) {
-  return !unreachableProxyUrl(url, welcomeInfo && welcomeInfo.proxyBase, wirescopeBase(welcomeInfo));
+  return !externalUrlDecision(url).refused;
 }
 
 module.exports = {

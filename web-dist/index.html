@@ -14575,17 +14575,23 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         const open = notice.url ? () => dispatchEvent("open-external", [notice.url]) : null;
         if (!createWebNotifier().raise(updateNotice(notice, id), open) && !open) toast(`${notice.title}. ${notice.body}`);
       }
+      function externalUrlDecision(href) {
+        const proxyBase = welcomeInfo && welcomeInfo.proxyBase;
+        const publicBase = wirescopeBase(welcomeInfo);
+        if (unreachableProxyUrl(href, proxyBase, publicBase)) return { refused: "no-route" };
+        const url = rewriteExternalUrl(href, proxyBase, publicBase);
+        const claimed = !!WIRESCOPE_LOCAL_BASE && publicBase === WIRESCOPE_LOCAL_BASE && matchesProxyOrigin(href, proxyBase);
+        if (!claimed && refuseExternalUrl(url, browserSharesEngineHost())) return { refused: "own-machine" };
+        return { url };
+      }
       function dispatchEvent(channel, args) {
         if (channel === "open-external") {
-          const proxyBase = welcomeInfo && welcomeInfo.proxyBase;
-          const publicBase = wirescopeBase(welcomeInfo);
-          if (unreachableProxyUrl(args[0], proxyBase, publicBase)) {
+          const { url, refused } = externalUrlDecision(args[0]);
+          if (refused === "no-route") {
             toast("The wirescope dashboard runs on the box's loopback \u2014 this browser has no route to it.");
             return;
           }
-          const url = rewriteExternalUrl(args[0], proxyBase, publicBase);
-          const claimed = !!WIRESCOPE_LOCAL_BASE && publicBase === WIRESCOPE_LOCAL_BASE && matchesProxyOrigin(args[0], proxyBase);
-          if (!claimed && refuseExternalUrl(url, browserSharesEngineHost())) {
+          if (refused === "own-machine") {
             toast(`That link points at the box's own machine (${args[0]}), which this browser can't reach.`);
             return;
           }
@@ -14991,7 +14997,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         return welcomeInfo && welcomeInfo.appVersion || null;
       }
       function canOpenWirescope(url) {
-        return !unreachableProxyUrl(url, welcomeInfo && welcomeInfo.proxyBase, wirescopeBase(welcomeInfo));
+        return !externalUrlDecision(url).refused;
       }
       module.exports = {
         start,
@@ -50358,7 +50364,7 @@ ${m.body}`;
       var { COST_BUCKETS } = require_constants();
       var { costByLine } = require_cost_by_line();
       var { costReportModel } = require_cost_report_view();
-      function initCostPopover({ popoverApi, proxyState, barPopovers }) {
+      function initCostPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope = () => true }) {
         const costPopover = document.getElementById("cost-popover");
         const costPopoverName = document.getElementById("cost-popover-name");
         const costPopoverBody = document.getElementById("cost-popover-body");
@@ -50369,7 +50375,7 @@ ${m.body}`;
         const closeSiblings = barPopovers.register("cost", closeCostPopover);
         function renderCostSummary(d, base, sid, stale) {
           const m = costReportModel(d);
-          const link = base && sid ? `<span class="px-link-ext" data-url="${esc(base + "/_timeline?session=" + encodeURIComponent(sid))}" title="Open in a clodex window (\u2318-click for browser)">Open full dashboard \u2192</span>` : "";
+          const link = base && sid && canOpenWirescope(base) ? `<span class="px-link-ext" data-url="${esc(base + "/_timeline?session=" + encodeURIComponent(sid))}" title="Open in a clodex window (\u2318-click for browser)">Open full dashboard \u2192</span>` : "";
           let html = "";
           if (stale) {
             html += `<div class="cost-note cost-stale">showing the last successful report (${esc(stale.age)})${stale.error ? " \u2014 " + esc(stale.error) : ""}</div>`;
@@ -50514,7 +50520,7 @@ ${m.body}`;
           const triad = bustTriad(summary);
           const busts = Array.isArray(d && d.busts) ? d.busts : [];
           const nT = num(d && d.count);
-          const link = base && sid ? `<span class="px-link-ext" data-url="${esc(`${base}/_session?session=${encodeURIComponent(sid)}`)}" title="Open the session in the wirescope navigator (\u2318-click for browser)">Open navigator \u2192</span>` : "";
+          const link = base && sid && canOpenWirescope(base) ? `<span class="px-link-ext" data-url="${esc(`${base}/_session?session=${encodeURIComponent(sid)}`)}" title="Open the session in the wirescope navigator (\u2318-click for browser)">Open navigator \u2192</span>` : "";
           const counted = busts.filter((t) => genuineBustWeight(t) > 0);
           const listed = busts.filter((t) => t.fault !== "self" && !isZeroCostBust(t));
           const designed = busts.filter((t) => t.fault === "self");
@@ -64426,7 +64432,7 @@ Click for live activity`;
         };
       }
       var barPopovers = createPopoverGroup();
-      var { openCostPopover } = initCostPopover({ popoverApi, proxyState, barPopovers });
+      var { openCostPopover } = initCostPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope });
       var { openSessionInfoPopover, closeIfShowing: closeSessionInfoIfShowing } = initSessionInfoPopover({ sessionList });
       var { openBustPopover } = initBustPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope });
       var sidePane = createSidePane({

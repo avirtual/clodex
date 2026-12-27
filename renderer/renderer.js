@@ -5940,7 +5940,7 @@ function popoverApi(name) {
 
 const barPopovers = createPopoverGroup();
 
-const { openCostPopover } = initCostPopover({ popoverApi, proxyState, barPopovers });
+const { openCostPopover } = initCostPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope });
 
 // Sidebar-row ⓘ. Anchored to the row rather than the proxy bar, so it works for
 // any row — including one that isn't the active session.

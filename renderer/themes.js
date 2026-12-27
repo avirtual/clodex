@@ -5,8 +5,8 @@
 //
 // FACTORY (R2): applyTheme live-swaps every open terminal's palette, so it
 // needs the sessions Map — the one cross-island reach-in, passed as a factory
-// param (named `sessions`, so applyTheme's body stays byte-identical). THEMES is
-// imported from lib/constants (it is used nowhere else in renderer.js).
+// param. THEMES is imported from lib/constants (it is used nowhere else in
+// renderer.js).
 
 const { THEMES } = require('./lib/constants');
 const { themeSync, THEME_MARK } = require('./lib/theme-sync');
@@ -19,9 +19,9 @@ function initThemes({ sessions }) {
   }
   function currentXtermTheme() { return THEMES[themeName()].xterm; }
   function currentEchoPalette() { return THEMES[themeName()].echo || null; }
+  let applied = 0;
   // Apply a theme: retint chrome (data-theme), persist, and live-swap every
   // open terminal's palette. Midnight clears the attr so :root wins.
-  let applied = 0;
   function applyTheme(name) {
     applied++;
     if (!THEMES[name]) name = THEME_DEFAULT;

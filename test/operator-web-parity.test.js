@@ -291,6 +291,20 @@ test('finished notice: headless hands its notifications to the web host, and the
   ], 'one finish coalesces across pages; the next finish is a new notice');
   made[0].onclick();
   assert.deepStrictEqual(did, ['focus', 'inbox']);
+
+  const node = /window\.api\.onNodeNotice\([\s\S]*?\n\}\);/.exec(src);
+  assert.ok(node, 'ENTER: the renderer subscribes to node notices');
+  const { nodeNotice } = require('../renderer/lib/web-notify');
+  made.length = 0;
+  did.length = 0;
+  let onNode = null;
+  new Function('window', 'webNotifier', 'nodeNotice', 'inboxDrawer', 'openRequestsFromNotice', node[0])(
+    { api: { onNodeNotice: (f) => { onNode = f; } }, focus: () => did.push('focus') },
+    createWebNotifier({ Notification: N }), nodeNotice, { openDrawer: () => did.push('inbox') }, () => did.push('inbox'));
+  onNode({ kind: 'turn-failed', title: 'shop-hand failed', body: 'overloaded' }, 9);
+  assert.deepStrictEqual(made.map((n) => [n.title, n.opts.body]), [['shop-hand failed', 'overloaded']]);
+  made[0].onclick();
+  assert.deepStrictEqual(did, ['focus']);
 });
 
 test('closed door: the lead exec grants setting is written by the shared IPC handler alone', () => {

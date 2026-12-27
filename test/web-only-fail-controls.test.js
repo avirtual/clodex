@@ -7,35 +7,106 @@ const fs = require('node:fs');
 
 const SHIM = require.resolve('../renderer/web/api-shim');
 
-async function shimAnswer({ publicBase, hostname, viewerOnHost }) {
-  const saved = { window: global.window, location: global.location, document: global.document, WebSocket: global.WebSocket };
+const PROXY = 'http://127.0.0.1:7800';
+const LINK = `${PROXY}/_session?session=abc`;
+
+async function onPage({ publicBase, hostname, viewerOnHost, search = '' }) {
+  const saved = { window: global.window, location: global.location, document: global.document, WebSocket: global.WebSocket, setTimeout: global.setTimeout };
   let ws = null;
-  global.window = { addEventListener() {} };
-  global.location = { protocol: 'http:', host: `${hostname}:7900`, hostname, search: '?workspace=w1' };
-  global.document = { addEventListener() {}, visibilityState: 'visible', hasFocus: () => true, createElement: () => ({}), head: { appendChild() {} }, body: { appendChild() {} } };
+  const opened = [];
+  const toasts = [];
+  const el = () => ({ appendChild(c) { if (c.className === 'clx-toast') toasts.push(c.textContent); } });
+  global.window = { addEventListener() {}, open: (url) => opened.push(url) };
+  global.location = { protocol: 'http:', host: `${hostname}:7900`, hostname, search: `?workspace=w1${search}` };
+  global.document = { addEventListener() {}, visibilityState: 'visible', hasFocus: () => true, createElement: el, head: el(), body: el() };
   global.WebSocket = class { constructor() { ws = this; this.readyState = 1; } send() {} close() {} };
   delete require.cache[SHIM];
   try {
     const shim = require(SHIM);
     shim.start();
     ws.onopen();
-    ws.onmessage({ data: JSON.stringify({ t: 'welcome', workspaceId: 'w1', home: '/h', proxyBase: 'http://127.0.0.1:7800', wirescopePublicBase: publicBase, viewerOnHost }) });
+    ws.onmessage({ data: JSON.stringify({ t: 'welcome', workspaceId: 'w1', home: '/h', proxyBase: PROXY, wirescopePublicBase: publicBase, viewerOnHost }) });
     await new Promise((r) => setImmediate(r));
-    return shim.canOpenWirescope('http://127.0.0.1:7800');
+    const answer = shim.canOpenWirescope(PROXY);
+    global.setTimeout = () => {};
+    shim.emit('open-external', LINK);
+    return { answer, opened, toasts };
   } finally {
     delete require.cache[SHIM];
     Object.assign(global, saved);
   }
 }
 
+const NO_ROUTE = "The wirescope dashboard runs on the box's loopback — this browser has no route to it.";
+const OWN_MACHINE = `That link points at the box's own machine (${LINK}), which this browser can't reach.`;
+const at = (base) => `${base}/_session?session=abc`;
+
+const PAGES = [
+  { name: 'same machine, no public base', publicBase: '', hostname: '127.0.0.1', viewerOnHost: true, want: false, opened: [], toasts: [NO_ROUTE] },
+  { name: 'another machine, no public base', publicBase: '', hostname: 'node.example', viewerOnHost: false, want: false, opened: [], toasts: [NO_ROUTE] },
+  { name: 'another machine, reachable public base', publicBase: 'http://node.example:7811', hostname: 'node.example', viewerOnHost: false, want: true, opened: [at('http://node.example:7811')], toasts: [] },
+  { name: 'another machine, loopback public base', publicBase: 'http://localhost:7811', hostname: 'node.example', viewerOnHost: false, want: false, opened: [], toasts: [OWN_MACHINE] },
+  { name: 'same machine, loopback public base', publicBase: 'http://localhost:7811', hostname: 'node.local', viewerOnHost: true, want: true, opened: [at('http://localhost:7811')], toasts: [] },
+  { name: 'tunnelled page, loopback public base', publicBase: 'http://localhost:7811', hostname: '127.0.0.1', viewerOnHost: true, search: '&via=tunnel', want: false, opened: [], toasts: [OWN_MACHINE] },
+  { name: 'page with its own local forward', publicBase: '', hostname: 'node.example', viewerOnHost: false, search: '&wirescope=45501&via=tunnel', want: true, opened: [at('http://127.0.0.1:45501')], toasts: [] },
+];
+
 test('the shim answers whether this page can open the node\'s wirescope', async () => {
-  const rows = [
-    ['browser on the node\'s machine, public base set', 'http://127.0.0.1:7811', '127.0.0.1', true, true],
-    ['another machine, no public base', '', 'node.example', false, false],
-    ['another machine, public base set', 'http://node.example:7811', 'node.example', false, true],
-  ];
-  for (const [name, publicBase, hostname, viewerOnHost, want] of rows) {
-    assert.strictEqual(await shimAnswer({ publicBase, hostname, viewerOnHost }), want, name);
+  for (const row of PAGES) {
+    assert.strictEqual((await onPage(row)).answer, row.want, row.name);
+  }
+});
+
+test('a click opens exactly when the shim answers yes, and toasts otherwise', async () => {
+  for (const row of PAGES) {
+    const { answer, opened, toasts } = await onPage(row);
+    assert.deepStrictEqual(opened, row.opened, row.name);
+    assert.deepStrictEqual(toasts, row.toasts, row.name);
+    assert.strictEqual(opened.length === 1, answer, row.name);
+    assert.strictEqual(toasts.length === 0, answer, row.name);
+  }
+});
+
+async function popoverBody(kind, canOpenWirescope) {
+  const saved = { window: global.window, document: global.document };
+  const fake = () => ({
+    dataset: {}, style: {}, innerHTML: '', offsetWidth: 320,
+    classList: { add() {}, remove() {}, contains: () => false },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }),
+    addEventListener() {}, contains: () => false,
+  });
+  const els = new Map();
+  global.document = {
+    getElementById: (id) => { if (!els.has(id)) els.set(id, fake()); return els.get(id); },
+    createElement: () => { let t = ''; return { set textContent(v) { t = String(v); }, get innerHTML() { return t; } }; },
+    addEventListener() {},
+  };
+  global.window = { innerWidth: 1200, innerHeight: 800, api: {} };
+  try {
+    const { createPopoverGroup } = require('../renderer/lib/popover-group');
+    const init = kind === 'bust'
+      ? require('../renderer/popovers/bust-popover').initBustPopover
+      : require('../renderer/popovers/cost-popover').initCostPopover;
+    const api = init({
+      popoverApi: () => ({ bust: async () => ({ ok: true, data: {} }), report: async () => ({ ok: true, data: {} }) }),
+      proxyState: new Map([['s', { payload: { base: PROXY, sessionId: 'abc' } }]]),
+      barPopovers: createPopoverGroup(),
+      canOpenWirescope,
+    });
+    await api[kind === 'bust' ? 'openBustPopover' : 'openCostPopover']('s', fake());
+    return els.get(`${kind}-popover-body`).innerHTML;
+  } finally {
+    Object.assign(global, saved);
+  }
+}
+
+test('the two popover links follow the answer', async () => {
+  for (const [kind, label] of [['bust', 'Open navigator →'], ['cost', 'Open full dashboard →']]) {
+    assert.ok((await popoverBody(kind, () => true)).includes(label), `ENTER: ${kind} link is there with a route`);
+    assert.ok((await popoverBody(kind, undefined)).includes(label), `${kind} link is there by default`);
+    const without = await popoverBody(kind, (base) => base !== PROXY);
+    assert.ok(without.includes('cost-note'), `ENTER: ${kind} body rendered`);
+    assert.ok(!without.includes(label), `${kind} link is left out`);
   }
 });
 
@@ -62,6 +133,7 @@ test('the run bar and the bust popover hand the answer to the builders', () => {
   assert.ok(renderer.includes('wirescopeSegment(p.base, p.sessionId, canOpenWirescope(p.base))'));
   assert.ok(renderer.includes('initBustPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope })'));
   assert.ok(popover.includes('bustRow(t, base, sid, canOpenWirescope(base))'));
+  assert.ok(renderer.includes('initCostPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope })'));
 });
 
 test('the Terminal tab is not offered for a peer seat on a web page', () => {

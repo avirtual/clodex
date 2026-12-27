@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Web page**: the wirescope links in the cache and cost popovers follow the same rule, and a link is also left out when the node's proxy address is one only a browser on the node's own machine can reach.
+
 ## 5.306.0 — 2026-12-27
 - **Assistant: a project whose lead has left no note is asked at once again.** Asked what is going on in a project, the Assistant reads the lead's handoff note; where there is none, it again puts the open part to that lead in the same turn instead of waiting to be told. After a note was read, a reply that starts with "Yes," and then plainly asks for a send to a named lead ("Yes, ask the rides lead whether…") is now accepted; "Yes, ask them." still is not, because it names no lead.
 
