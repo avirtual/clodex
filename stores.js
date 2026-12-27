@@ -1194,6 +1194,15 @@ function initStores(userDataPath, {
       try { const o = JSON.parse(fs.readFileSync(this._file(name), 'utf-8')); return (o && typeof o === 'object') ? o : null; }
       catch { return null; }
     },
+    _prior(name) {
+      let file;
+      try { file = this._file(name); } catch { return null; }
+      let prior = null;
+      try { prior = JSON.parse(fs.readFileSync(file, 'utf-8')); }
+      catch (err) { if (err && err.code === 'ENOENT') return null; }
+      if (prior && typeof prior === 'object' && !Array.isArray(prior)) return prior;
+      throw new Error(`template not saved: ${name}.json cannot be read as a template — repair or remove it first`);
+    },
     list() {
       let files;
       try { files = fs.readdirSync(TEMPLATES_DIR); }
@@ -1232,7 +1241,8 @@ function initStores(userDataPath, {
     save(template) {
       if (typeof template?.name !== 'string' || !template.name) throw new Error('template name required');
       const priorId = (typeof template.id === 'string' && template.id) ? template.id : null;
-      const prior = priorId ? this._read(priorId) : null;
+      const prior = priorId ? this._prior(priorId) : null;
+      if (priorId !== template.name) this._prior(template.name);
       this._write(template.name, this._overPrior(prior, template));
       if (priorId && priorId !== template.name && this._sameFile(priorId, template.name)) {
         fs.renameSync(this._file(priorId), this._file(template.name));
@@ -1258,7 +1268,8 @@ function initStores(userDataPath, {
           }
         }
       } catch { /* dir absent → first save under template.name */ }
-      const prior = keepUnowned ? (this._read(target) || (seed ? seed() : null)) : null;
+      const existing = this._prior(target);
+      const prior = keepUnowned ? (existing || (seed ? seed() : null)) : null;
       const body = keepUnowned ? this._overPrior(prior, template) : template;
       if (keepTools && prior && prior.tools !== undefined && !('tools' in template)) body.tools = prior.tools;
       this._write(target, body);

@@ -4617,3 +4617,36 @@ test('t2496: uiSettings round-trips hostHoldFreeAt and defaults it to 0', () => 
     assert.strictEqual(stores.uiSettings.get().hostHoldFreeAt, 1795881600000, 'an unrelated set keeps it');
   } finally { cleanup(); }
 });
+
+const DAMAGED_TEMPLATES = [
+  ['cut in the middle', '{"type":"claude","protectCredentials":tr'],
+  ['holding []', '[]'],
+  ['holding null', 'null'],
+  ['holding a number', '7'],
+];
+
+for (const [label, bytes] of DAMAGED_TEMPLATES) {
+  test(`templates: no library save writes over a file ${label}`, () => {
+    const { registryDir, stores, cleanup } = freshStores();
+    try {
+      stores.templates.saveByName({ name: 'other', type: 'claude' });
+      const file = tplFile(registryDir, 'hurt');
+      fs.writeFileSync(file, bytes);
+      const body = { name: 'hurt', type: 'claude', protectCredentials: false };
+      const saves = [
+        () => stores.templates.save({ ...body, id: 'hurt' }),
+        () => stores.templates.save(body),
+        () => stores.templates.save({ ...body, id: 'other' }),
+        () => stores.templates.saveByName(body),
+        () => stores.templates.saveByName(body, { keepUnowned: true, seed: () => ({ env: {} }) }),
+      ];
+      for (const save of saves) {
+        assert.throws(save, { message: 'template not saved: hurt.json cannot be read as a template — repair or remove it first' });
+        assert.strictEqual(fs.readFileSync(file, 'utf-8'), bytes);
+      }
+      assert.ok(fs.existsSync(tplFile(registryDir, 'other')), 'a refused rename keeps its source');
+      stores.templates.remove('hurt');
+      assert.strictEqual(fs.existsSync(file), false);
+    } finally { cleanup(); }
+  });
+}
