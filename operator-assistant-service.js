@@ -18,7 +18,9 @@ const { createLedger, localDay, BASES } = require('./operator-assistant-ledger')
 const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText, fence } = require('./operator-assistant-replies');
-const { isUnavailable, unavailable, PEER_PORTS } = require('./operator-assistant-ports');
+const { isUnavailable, unavailable, PEER_PORTS, NO_SOURCE } = require('./operator-assistant-ports');
+const { ASK_LEAD, ASK_ROW, trialOf, withPrompt } = require('./operator-assistant-question');
+const { PROMPT_DIR } = require('./operator-assistant-prompt-file');
 const { createPool: createEventsPool, KINDS: EVENT_KINDS } = require('./operator-assistant-events');
 const { createHolds, createPermits, SEAT_RULE } = require('./operator-assistant-holds');
 const { SEAT_ATTENTION } = require('./operator-events');
@@ -85,18 +87,23 @@ const CONNECT_WHY = Object.freeze({
   'not found': 'that machine does not serve the operator protocol',
 });
 
+const TRIAL_PROMPT = nodePath.join(nodePath.dirname(CORE_FILE), 'own-question.md');
+
 function createService({
   home, accountDir, bin, claudeBin = 'claude', recordsRoot, records,
   ports: givenPorts = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false, lastNote = null,
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
-  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null, openRelay = null,
+  catalog: givenCatalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null, openRelay = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
   phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null, makeHolds = createHolds, makePermits = createPermits,
-  readClodentVersion = null,
+  readClodentVersion = null, trial = null,
 }) {
+  const ownQuestion = trialOf(trial);
+  const catalog = ownQuestion ? [...givenCatalog, ASK_ROW] : givenCatalog;
+  const trialCore = ownQuestion ? withPrompt(nodeFs.readFileSync(CORE_FILE, 'utf8'), nodeFs.readFileSync(TRIAL_PROMPT, 'utf8')) : null;
   const p = paths(home);
   const ports = givenPorts && givenPorts.peer ? { ...givenPorts, peer: guardPeer(givenPorts.peer) } : givenPorts;
   const configFile = path.join(home, CONFIG_FILE);
@@ -1402,9 +1409,26 @@ function createService({
     return { day: today, ...of('api'), estimates: BASES.filter((b) => b !== 'api' && all[b].turns).map((basis) => ({ basis, ...of(basis) })) };
   }
 
+  function systemFile() {
+    if (!trialCore) return CORE_FILE;
+    const dir = path.join(home, PROMPT_DIR);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const out = path.join(dir, 'core-trial.md');
+    fs.writeFileSync(`${out}.tmp`, trialCore, { mode: 0o600 });
+    fs.renameSync(`${out}.tmp`, out);
+    return out;
+  }
+
+  async function openBoard(team) {
+    const local = ports && ports.local;
+    const rows = local && typeof local.board === 'function' ? await local.board({ team }) : null;
+    if (rows === null || rows === NO_SOURCE) return [];
+    return Array.isArray(rows) ? rows : null;
+  }
+
   function makeSupervisor() {
     return createSupervisor({
-      home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
+      home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: systemFile(),
       procs: PROCS, channelEnv, proxyBase, openRelay, log: routeNote, ...(plan && plan !== supervisorOptions.backend ? { bin: claudeBin, backend: plan } : {}), ...supervisorOptions,
     });
   }
@@ -1468,7 +1492,7 @@ function createService({
     const names = members.teamsOf(scope, v);
     const peers = members.peerSourcesOf(scope, v).map(peerRead);
     if (!names.length && !peers.length) return { node: '', team: scope || '-', verbs: [] };
-    const verbs = job.kind === 'operator' ? [...READ_VERBS, HOLDS_TOOL, ...ACT_VERBS, PROPOSE_VERB] : job.kind === 'consult' ? [...READ_VERBS, HOLDS_TOOL] : [...READ_VERBS];
+    const verbs = job.kind === 'operator' ? [...READ_VERBS, HOLDS_TOOL, ...ACT_VERBS, ...(ownQuestion ? [ASK_LEAD] : []), PROPOSE_VERB] : job.kind === 'consult' ? [...READ_VERBS, HOLDS_TOOL] : [...READ_VERBS];
     if (!names.length) return { node: '', team: '', teams: [], peers, scope, verbs };
     return { node: '', team: sendTarget(job, scope, names), teams: names, peers, scope, verbs };
   }
@@ -1522,6 +1546,7 @@ function createService({
       peerSources: (job) => mandateFor(job).peers || [],
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
       permits, answerPermission: answerLocal,
+      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard },
       waitingFor: (seat) => (replies ? replies.pending().find((x) => x.seat === seat) || null : null),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
@@ -1566,7 +1591,7 @@ function createService({
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret: currentKeys, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []), waitingHolds,
-          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const v = members.view(); const m = v.members[id]; if (v.unlisted || (v.invalid && !(m && m.sources.length))) return null; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, unassignedOf: (id) => members.view().unassigned.some((u) => u.name === id), memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, models: memberModels, events: withCoverage(eventsQueue), lastNote,
+          pool, ...(trialCore ? { coreText: () => trialCore } : {}), tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const v = members.view(); const m = v.members[id]; if (v.unlisted || (v.invalid && !(m && m.sources.length))) return null; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, unassignedOf: (id) => members.view().unassigned.some((u) => u.name === id), memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, models: memberModels, events: withCoverage(eventsQueue), lastNote,
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
         });
         try {

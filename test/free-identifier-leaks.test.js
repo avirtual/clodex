@@ -69,6 +69,7 @@ const SCANNED_MODULES = [
   'operator-assistant-members.js',
   'operator-assistant-holds.js',
   'operator-assistant-address.js',
+  'operator-assistant-question.js',
   'idle-pause.js',
   'loop-stall.js',
   'host-memory-watch.js',

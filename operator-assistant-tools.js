@@ -6,6 +6,7 @@ const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PE
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
+const { ASK_LEAD } = require('./operator-assistant-question');
 const { mergeRetryText } = require('./ticket-step');
 const { parseWindow, reviewRounds, leadRejects, compactLine, WINDOW_ERRORS, MAX_WINDOW_MS, RELEASE_TICKETS_MAX: RELEASE_LISTED } = require('./ticket-activity');
 
@@ -153,6 +154,7 @@ const isRefusal = (status) => typeof status === 'string' && (Object.prototype.ha
 
 function refusalText(tool, status, detail, why = null) {
   const name = typeof tool === 'string' && tool ? tool.slice(0, 64) : 'tool';
+  if (tool === ASK_LEAD && (status === WAITING || status === 'not your team') && detail) return `${name} refused (${status}): ${detail}.`;
   if (status === NOTE_READ && detail === NOTES_READ_REASON) return `${name} refused (${status}): ${ACT_REFUSED[status].replace('a lead\'s handoff note', 'a lead\'s saved notes')} Nothing was sent.`;
   if (actRefusal(status)) return `${name} refused (${status}): ${ACT_REFUSED[status] || DELIVERY_REFUSED} Nothing was sent.`;
   const reason = status === 'invalid' && typeof detail === 'string' && detail ? `the arguments are not valid for this tool (${detail}).` : REFUSED[status];
@@ -701,7 +703,7 @@ const FORMAT = {
     if (v.none) return `saved notes of the lead of team ${args.team}${v.lead ? `, ${v.lead}` : ''}: none: ${v.none}${v.saved ? ` (${v.saved} saved)` : ''}`;
     const cutText = (cut) => ['scope', 'tags', 'body'].filter((k) => cut[k] > 0).map((k) => `, the last ${cut[k]} byte${cut[k] === 1 ? '' : 's'} of its ${k} cut here`).join('');
     const blocks = v.units.map((u, i) => [
-      `note ${i + 1}: ${u.at ? `saved at ${atText(u.at)}` : 'no date'}${u.id ? `, id ${u.id}` : ''}${u.pinned ? ', pin mark set' : ''}${cutText(u.cut)}`,
+      `note ${i + 1}: ${u.at ? `saved at ${atText(u.at)}${stampOf(u.at) > args.nowMs ? ', a time ahead of this clock' : ''}` : 'no date'}${u.id ? `, id ${u.id}` : ''}${u.pinned ? ', pin mark set' : ''}${cutText(u.cut)}`,
       ...fenced([...(u.scope ? [`scope: ${u.scope}`] : []), ...(u.tags ? [`tags: ${u.tags}`] : []), u.body].join('\n')),
     ]);
     const reply = (n) => {
@@ -756,7 +758,7 @@ const PORT_CALL = {
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
 
 function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, propose = null, holds = null, awaitReply = null, teams = null, coverage = null, recordScopes = null, marks = null, log, now = Date.now, catalog = CATALOG }) {
-  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || HOST_VERBS.includes(r.name)).map((r) => [r.name, r]));
+  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || r.name === ASK_LEAD || HOST_VERBS.includes(r.name)).map((r) => [r.name, r]));
   const hosted = { consult, hand_over: handOver, propose_assignment: propose, holds };
 
   async function teamsSummary(local, state, allowed, peers = []) {
@@ -1083,7 +1085,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       return { ok: true, status: 'ok', reply };
     }
 
-    if (ACT_VERBS.includes(tool)) {
+    if (ACT_VERBS.includes(tool) || tool === ASK_LEAD) {
       if (!acts || typeof acts.run !== 'function') return refuseCall('unavailable', `${tool} has no act gate`);
       let out;
       try {

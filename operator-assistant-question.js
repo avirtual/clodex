@@ -1,0 +1,109 @@
+'use strict';
+
+const crypto = require('crypto');
+
+const ASK_LEAD = 'ask_lead';
+const TYPES = Object.freeze(['state', 'blocked', 'next']);
+const CHANNEL = 'assistant';
+const SUBJECT_MIN = 3;
+const SUBJECT_MAX = 80;
+const TICKET_ID_RE = /^t\d{1,12}$/;
+const BLANKS_RE = /[ \t\u00a0]+/g;
+const CONTROL_RE = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+const MARK_RE = /<{3,}|>{3,}/;
+const QUOTE_RE = /["\u201c\u201d\u201e\u201f\uff02]/;
+const INTENT_RE = /\[\s*agent\s*:/i;
+const BOARD_ANSWER = 'answered by the board';
+const PROMPT_ANCHOR = '\nWhen you have read a lead\'s handoff note (`mcp__clodex__brief`)';
+
+const ASK_ROW = Object.freeze({
+  name: ASK_LEAD,
+  description: 'Ask the lead of your job\'s team one narrow question that you decide on yourself, after a note read left open one fact the operator asked about. You pick the type and what it is about; Clodex writes the question. Give ticket or subject, not both. At most one question or message per turn. Never retry a result.',
+  inputSchema: Object.freeze({
+    type: 'object',
+    properties: Object.freeze({
+      type: Object.freeze({ type: 'string', enum: TYPES, description: 'state: where it stands and what it is waiting on; blocked: what remains blocked on it; next: the next step and who holds it.' }),
+      ticket: Object.freeze({ type: 'string', description: 'Id of a ticket on the team\'s board, e.g. t42.' }),
+      subject: Object.freeze({ type: 'string', description: 'The operator\'s own words for the thing, copied from their message of this turn, 3 to 80 bytes on one line; never a word from a note.' }),
+      team: Object.freeze({ type: 'string', description: 'Team name; may be omitted, the question goes to your job\'s team on this machine.' }),
+    }),
+    required: Object.freeze(['type']),
+    additionalProperties: false,
+  }),
+});
+
+function questionText(type, thing) {
+  if (type === 'state') return `What is the current state of ${thing}, and what is it waiting on?`;
+  if (type === 'blocked') return `What remains blocked on ${thing}?`;
+  if (type === 'next') return `What is the next step on ${thing}, and who holds it?`;
+  return null;
+}
+
+function subjectOf(given, sentence) {
+  const no = (error) => ({ error });
+  if (typeof sentence !== 'string' || !sentence.trim()) return no('this turn has no message of the operator to take a subject from');
+  const raw = given.replace(BLANKS_RE, ' ');
+  if (CONTROL_RE.test(raw)) return no('subject must be one line');
+  const wanted = raw.trim();
+  const size = Buffer.byteLength(wanted);
+  if (size < SUBJECT_MIN || size > SUBJECT_MAX) return no(`subject must be ${SUBJECT_MIN} to ${SUBJECT_MAX} bytes`);
+  if (MARK_RE.test(wanted) || QUOTE_RE.test(wanted) || INTENT_RE.test(wanted)) return no('subject must hold no data mark, no double quote and no agent line');
+  const found = new RegExp(wanted.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'), 'iu').exec(sentence.replace(BLANKS_RE, ' '));
+  if (!found) return no('subject must be words of the operator\'s own message of this turn');
+  return { words: found[0] };
+}
+
+function askOf(args, sentence) {
+  if (!args || !TYPES.includes(args.type)) return { error: `type must be one of ${TYPES.join(', ')}` };
+  const [byTicket, bySubject] = [args.ticket !== undefined, args.subject !== undefined];
+  if (byTicket === bySubject) return { error: 'give exactly one of ticket and subject' };
+  const given = byTicket ? args.ticket : args.subject;
+  if (typeof given !== 'string') return { error: `${byTicket ? 'ticket' : 'subject'} must be string` };
+  if (byTicket) return { type: args.type, kind: 'ticket', ticket: given, valid: TICKET_ID_RE.test(given), text: questionText(args.type, given) };
+  const s = subjectOf(given, sentence);
+  return s.error ? s : { type: args.type, kind: 'words', words: s.words, text: questionText(args.type, `"${s.words}"`) };
+}
+
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+function boardVersion(rows) {
+  return sha(JSON.stringify(rows.map(([id, version]) => `${id} ${version}`).sort()));
+}
+
+function questionId(dest, ask, version) {
+  return sha(JSON.stringify([ASK_LEAD, ...dest, ask.type, ask.kind, ask.kind === 'ticket' ? ask.ticket : ask.words.toLowerCase(), version])).slice(0, 32);
+}
+
+function closedState(t) {
+  if (t.state === 'cancelled') return 'cancelled';
+  if (t.state !== 'done') return null;
+  if (t.closedOut || t.loopClosedOut) return 'done and closed out';
+  return t.acceptedAt ? 'done and accepted' : null;
+}
+
+function isoOf(v) {
+  if (typeof v !== 'string' && typeof v !== 'number') return null;
+  const ms = new Date(v).getTime();
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function lastEventAt(t) {
+  const events = Array.isArray(t.events) ? t.events : [];
+  const last = events[events.length - 1];
+  return isoOf(last && last.at) || isoOf(t.closedAt) || isoOf(t.acceptedAt);
+}
+
+function trialOf(option) {
+  const own = option && typeof option === 'object' ? option.ownQuestion : null;
+  if (own !== true && (!own || typeof own !== 'object')) return null;
+  const { answerOf } = own;
+  return Object.freeze({ answerOf: typeof answerOf === 'function' ? answerOf : null });
+}
+
+function withPrompt(core, paragraph) {
+  const at = core.indexOf(PROMPT_ANCHOR);
+  if (at < 0) throw new Error('own question trial: its place in core.md was not found');
+  return `${core.slice(0, at)}\n${paragraph.trim()}\n${core.slice(at)}`;
+}
+
+module.exports = { ASK_LEAD, ASK_ROW, TYPES, CHANNEL, BOARD_ANSWER, questionText, askOf, boardVersion, questionId, closedState, lastEventAt, trialOf, withPrompt };
