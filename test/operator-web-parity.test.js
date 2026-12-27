@@ -337,9 +337,10 @@ test('node notice: only a failed turn and a given-up restart wait cross, cut to 
   await fence();
   assert.strictEqual(other.events('session-finished').length, 1, 'ENTER: the finished notice was delivered');
   assert.strictEqual(other.events('node-notice').length, 2);
-  await owner.invoke('workspace:current');
-  assert.deepStrictEqual(owner.events('node-notice'), [], 'a page without the capability gets none');
+  const ownerClosed = new Promise((res) => owner.ws.once('close', res));
+  owner.send({ t: 'visible', visible: true });
   stranger.send(JSON.stringify({ t: 'visible', visible: true }));
-  await closed;
+  await Promise.all([ownerClosed, closed]);
+  assert.deepStrictEqual(owner.events('node-notice'), [], 'a page without the capability gets none');
   assert.deepStrictEqual(strangerGot, []);
 });
