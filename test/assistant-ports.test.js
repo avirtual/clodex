@@ -7,7 +7,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createLocalPorts, isUnavailable } = require('../operator-assistant-ports');
 const { createTools, SPEAKERS_LINE, INBOX_RULE } = require('../operator-assistant-tools');
 
-const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief'];
+const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'notes'];
 const READ_AT = 'read at 1970-01-01 00:01Z\n';
 
 const ADDED_FLAGS = ['--no-ext-diff', '--no-textconv', '--ignore-submodules=all'];
@@ -85,7 +85,7 @@ function rig(over = {}) {
 
 test('createLocalPorts returns exactly these methods', () => {
   const { ports } = rig();
-  assert.deepStrictEqual(Object.keys(ports).sort(), ['activity', 'board', 'brief', 'cost', 'hasRecords', 'host', 'inbox', 'records', 'releases', 'seatFiles', 'seatLive', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
+  assert.deepStrictEqual(Object.keys(ports).sort(), ['activity', 'board', 'brief', 'cost', 'hasRecords', 'host', 'inbox', 'notes', 'records', 'releases', 'seatFiles', 'seatLive', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
 });
 
 test('each method returns a literal for the fixture', async () => {

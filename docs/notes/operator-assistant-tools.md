@@ -24,3 +24,9 @@ On the real project board (367 tickets, 2026-12-16) the first spec line runs p50
 
 ## BRIEF_CAP
 56 KB, above the largest reply `brief` can make: a body of 24576 bytes that is all `>` doubles in `fence`. A cut there would remove the closing mark.
+
+## NOTES_BUDGET
+`TEXT_CAP` less the read-at line. `notes` drops whole notes until its reply fits, because `cutBytes` would remove a closing mark: a text that is all `>` doubles in `fence`.
+
+## refusalText
+`NOTES_READ_REASON` arrives as `detail` and picks the wording; the status `note read` is one for both reads.

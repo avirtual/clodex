@@ -2131,7 +2131,7 @@ const operatorClients = createOperatorClients({ dir: REGISTRY_DIR, fs, crypto, n
 const { createOperatorRecords } = require('./operator-records');
 const operatorRecords = createOperatorRecords({ fs, path, recordsLib: clodexRecords, root: path.join(REGISTRY_DIR, 'memory') });
 const { createTeamReads } = require('./ticket-activity');
-const operatorTeamReads = createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path, execFile, handoffJournal, registryRoot: REGISTRY_DIR, bornOf: (seat) => manager._bornFor(seat) });
+const operatorTeamReads = createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path, execFile, handoffJournal, registryRoot: REGISTRY_DIR, bornOf: (seat) => manager._bornFor(seat), savedNotesOf: (seat) => memoryStore.list(seat) });
 const { createRemoteWiring } = require('./remote-wiring');
 const { readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken, resolveRemoteToken } = require('./remote-token');
 const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerState, applySuiteRunner, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput, getSuiteEngine, fenceSuiteRunner, suiteRestartJobs } = createRemoteWiring({

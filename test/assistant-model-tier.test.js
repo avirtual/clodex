@@ -185,7 +185,7 @@ function world() {
   const bin = path.join(root, 'clodent');
   fs.copyFileSync(FAKE, bin);
   fs.chmodSync(bin, 0o755);
-  const tools = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+  const tools = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'notes', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools, version: '0.11.3' }));
   const versions = [];
   const warned = [];
