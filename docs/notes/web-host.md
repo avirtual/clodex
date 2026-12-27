@@ -44,3 +44,19 @@ builds a host off the network; headless-main.js passes the real fetchers.
 A browser replaces a notice with the same `tag` silently, with no banner, so
 each finish and each update notice needs its own id. It starts from the clock because a host restart
 must not reuse the id of a notice still in the notification centre.
+
+## browserDownload
+
+`prepare` puts random hex in front of the operator's file name and `deliver` cuts
+it off again for the download header, so an export that fails leaves no entry
+behind. A path in no log line means `err.code` only: `err.message` of an `unlink`
+carries the path.
+
+## serveExports
+
+Only a GET removes a delivered file: a HEAD finishes too, with no bytes sent.
+`finish` also fires for a response the client aborted (measured on Node 22, 24
+and 25: the socket has `errored` EPIPE and is not yet `destroyed`), so the socket
+checks decide whether the file was sent. `res.socket` is already detached then.
+The page's link has an empty `download` attribute so that every browser takes the
+name from `Content-Disposition`.

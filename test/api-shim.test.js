@@ -471,14 +471,14 @@ test('open-in-terminal toasts what the browser cannot do instead of acting', asy
   } finally { restore(); }
 });
 
-test('a browser-download event clicks a download link for that file, carrying the page token', async () => {
+test('a browser-download event clicks a download link for that file, carrying the page token and leaving the saved name to the response header', async () => {
   const { ws, restore } = await connected({ search: '?workspace=w1&token=se%20kret' });
   try {
     const made = [];
     const create = global.document.createElement;
     global.document.createElement = (tag) => { const n = create(tag); n.tag = tag; n.click = () => made.push([n.tag, n.href, n.download]); return n; };
-    ws.onmessage({ data: JSON.stringify({ t: 'event', channel: 'browser-download', args: ['a b-2026-12-24.md'] }) });
-    assert.deepEqual(made, [['a', '/exports/a%20b-2026-12-24.md?token=se%20kret', 'a b-2026-12-24.md']]);
+    ws.onmessage({ data: JSON.stringify({ t: 'event', channel: 'browser-download', args: ['0f-a b-2026-12-24.md'] }) });
+    assert.deepEqual(made, [['a', '/exports/0f-a%20b-2026-12-24.md?token=se%20kret', '']]);
   } finally { restore(); }
 });
 

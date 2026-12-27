@@ -242,8 +242,9 @@ test('session export: the page is handed a download with the desktop export\'s b
   const before = p.frames.length;
   assert.deepStrictEqual(await p.invoke('session:exportMarkdown', 'shop'), { ok: true, skipped: 0 });
   const [[name]] = p.events('browser-download');
-  assert.strictEqual(name, path.basename(offered[0]));
-  assert.match(name, /^shop-\d{4}-\d\d-\d\d\.md$/);
+  const wanted = path.basename(offered[0]);
+  assert.match(wanted, /^shop-\d{4}-\d\d-\d\d\.md$/);
+  assert.match(name, /^[0-9a-f]{16}-shop-\d{4}-\d\d-\d\d\.md$/);
   assert.deepStrictEqual(p.frames.slice(before).map((f) => f.t), ['event', 'reply'], 'no dialog');
   assert.ok(!JSON.stringify(p.frames.slice(before)).includes(dir));
   assert.ok(!JSON.stringify(p.frames.slice(before)).includes(TOKEN));
@@ -251,13 +252,15 @@ test('session export: the page is handed a download with the desktop export\'s b
   assert.strictEqual((await get(port, `/exports/${name}`)).status, 401);
   const got = await get(port, `/exports/${name}?token=${TOKEN}`);
   assert.strictEqual(got.status, 200);
-  assert.match(got.disposition, new RegExp(`^attachment; filename="${name}"`));
+  assert.match(got.disposition, new RegExp(`^attachment; filename="${wanted}"`));
   assert.match(got.body, /four — чотири/);
   const unstamped = (md) => {
     assert.match(md, /Exported: \d{4}-\S+\*/);
     return md.replace(/Exported: \S+\*/, 'Exported: <now>*');
   };
   assert.strictEqual(unstamped(got.body), unstamped(fs.readFileSync(saved, 'utf8')));
+  assert.strictEqual((await get(port, `/exports/${name}?token=${TOKEN}`)).status, 404);
+  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'exports')), []);
 });
 
 test('session export: a failed export answers the reason and hands the page no download', async (t) => {

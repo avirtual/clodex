@@ -7,6 +7,7 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const https = require('https');
 const { AsyncLocalStorage } = require('async_hooks');
 const { WebSocketServer } = require('ws');
@@ -42,6 +43,9 @@ const UPDATE_REPO = 'avirtual/clodex'; // mirrors main.js
 const UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const MAX_SCROLLBACK = 2 * 1024 * 1024; // per-session ring; matches the engine's 2MB pendingOutput cap
 const DEFAULT_WORKSPACE_ID = 'default';
+const EXPORT_KEEP_MS = 10 * 60 * 1000;
+const MAX_DELIVERED_EXPORTS = 64;
+const EXPORT_PREFIX = /^[0-9a-f]{16}-/;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -303,12 +307,36 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   const openInTerminal = (cwd) => toConn('open-in-terminal', cwd);
   const getAppVersion = () => APP_VERSION;
   const getDesktopPath = () => exportsDir;
+  const deliveredExports = new Map();
+  const inExports = (file) => path.dirname(file) === path.resolve(exportsDir);
+  const dropDelivered = (file) => {
+    const entry = deliveredExports.get(file);
+    if (entry) clearTimeout(entry.timer);
+    deliveredExports.delete(file);
+  };
+  const removeDelivered = (file) => {
+    dropDelivered(file);
+    if (!inExports(file)) return;
+    try { fs.unlinkSync(file); } catch (err) {
+      if (err.code !== 'ENOENT') log.error('web', `a downloaded export was not removed: ${err.code || 'unknown error'}`);
+    }
+  };
   const browserDownload = {
     prepare: (name) => {
       try { fs.mkdirSync(exportsDir, { recursive: true }); } catch {}
-      return path.join(exportsDir, sanitizeBasename(name));
+      return path.join(exportsDir, `${crypto.randomBytes(8).toString('hex')}-${sanitizeBasename(name)}`);
     },
-    deliver: (e, filePath) => e.sender.send('browser-download', path.basename(filePath)),
+    deliver: (e, filePath) => {
+      const file = path.resolve(filePath);
+      const base = path.basename(file);
+      if (!inExports(file) || !EXPORT_PREFIX.test(base)) throw new Error('not a prepared export');
+      dropDelivered(file);
+      if (deliveredExports.size >= MAX_DELIVERED_EXPORTS) removeDelivered(deliveredExports.keys().next().value);
+      const timer = setTimeout(() => removeDelivered(file), EXPORT_KEEP_MS);
+      timer.unref();
+      deliveredExports.set(file, { name: base.replace(EXPORT_PREFIX, ''), timer });
+      e.sender.send('browser-download', base);
+    },
   };
 
   const pushToPages = (channel, args, except) => { for (const c of conns) if (c !== except && canWriteTerminals(c)) c.pushEvent(channel, args); };
@@ -469,10 +497,15 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     try { decoded = decodeURIComponent(rel); } catch { res.writeHead(400).end('bad path'); return; }
     const base = sanitizeBasename(decoded);
     if (decoded.includes('\0') || base === '.' || base === '..') { res.writeHead(400).end('bad path'); return; }
-    const file = path.join(exportsDir, base);
+    const file = path.resolve(exportsDir, base);
+    const delivered = deliveredExports.get(file);
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404).end('not found'); return; }
-      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': contentDisposition(path.basename(file)) });
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': contentDisposition(delivered ? delivered.name : base) });
+      if (delivered && req.method === 'GET') {
+        const { socket } = req;
+        res.once('finish', () => { if (!socket.destroyed && !socket.errored) removeDelivered(file); });
+      }
       res.end(buf);
     });
   }
@@ -597,6 +630,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     },
     close() {
       clearInterval(updateTimer);
+      for (const file of [...deliveredExports.keys()]) dropDelivered(file);
       try { for (const c of conns) c.ws.close(); } catch {}
       try { wss.close(); } catch {}
       try { server.close(); } catch {}
