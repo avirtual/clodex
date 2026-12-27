@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createLocalPorts, isUnavailable } = require('../operator-assistant-ports');
+const { createPluginTemplateView } = require('../plugin-template-view');
 const { createTools, SPEAKERS_LINE, INBOX_RULE } = require('../operator-assistant-tools');
 
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'notes'];
@@ -44,7 +45,7 @@ function rig(over = {}) {
   ];
   const notifications = { list: () => notes.map((n) => ({ ...n })) };
   for (const m of ['add', 'markRead', 'markAllRead', 'remove', 'markReplied']) notifications[m] = (...a) => { storeCalls.push([m, a]); };
-  const gitOut = { 'status --porcelain': ' M a.js\n?? b.js\n', 'diff --stat': ' a.js | 2 +-\n 1 file changed\n', 'diff --no-color -- a.js': '-old\n+new\n' };
+  const gitOut = { 'status --porcelain': ' M a.js\n?? b.js\n', 'diff --stat': ' a.js | 2 +-\n 1 file changed\n', '--literal-pathspecs diff --no-color -- a.js': '-old\n+new\n' };
   const files = { '/r/a-t1': 'dir', '/r/a-t1/a.js': 'const a = 1;\n', '/mem/a/records': 'dir' };
   const fakeFs = {
     realpathSync: (p) => { if (!files[p]) throw new Error('ENOENT'); return p; },
@@ -145,7 +146,7 @@ test('seatFiles runs the literal git argument lists in the seat cwd with a 5 s t
   assert.deepStrictEqual(gitCalls, [
     ['git', ['status', '--ignore-submodules=all', '--porcelain'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
     ['git', ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--stat'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
-    ['git', ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--no-color', '--', 'a.js'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
+    ['git', ['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--no-color', '--', 'a.js'], { cwd: '/r/a-t1', timeout: 5000, maxBuffer: 1048576 }],
   ]);
 });
 
@@ -360,6 +361,26 @@ function realPorts(repo) {
     hostInfo: () => ({}), fs, path,
   });
 }
+
+test('a diff of a file named as a git pattern holds nothing of the template beside it', async () => {
+  const { fs, repo, run } = plantedRepo();
+  const template = path.join(repo, 'templates', 'audit.json');
+  fs.mkdirSync(path.dirname(template));
+  fs.writeFileSync(template, '{}\n');
+  fs.writeFileSync(path.join(repo, 't*'), 'one\n');
+  run(['add', '-A']);
+  run(['commit', '-qm', 'two', '--no-gpg-sign']);
+  fs.writeFileSync(template, '{"proxy":"http://u1:p1@127.0.0.1:9/"}\n');
+  fs.writeFileSync(path.join(repo, 't*'), 'two\n');
+  const ports = createLocalPorts({
+    ticketsStore: null, loadManifest: () => ({ name: 'a', root: repo }), teamOfSeat: () => 'a',
+    sessions: () => [{ name: 'h1', cwd: repo }], execFile: require('node:child_process').execFile,
+    hostInfo: () => ({}), fs, path, templateView: createPluginTemplateView({ fs, isTemplateFile: (at) => at === template }),
+  });
+  const shown = await ports.seatFiles({ seat: 'h1', kind: 'fileDiff', path: 't*' });
+  assert.match(shown, /^\+two$/m);
+  assert.doesNotMatch(shown, /u1|p1@|proxy|audit/);
+});
 
 test('a planted core.fsmonitor command does not run when seatFiles reads the repository, and the answers are those of a normal one', async () => {
   const { fs, repo, run } = plantedRepo();

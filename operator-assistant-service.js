@@ -538,7 +538,9 @@ function createService({
     }
     const at = now().getTime();
     for (const [id, state] of Object.entries(next)) {
-      if (prev[id] === state || !PEER_KIND[state]) continue;
+      if (prev[id] === state) continue;
+      if (snapFirst.has(s.key)) delete snapFirst.get(s.key)[id];
+      if (!PEER_KIND[state]) continue;
       const line = eventsQueue.addPeer({ source: s.key, member: s.member, team: s.name, peer: s.peerLabel, ticket: id, kind: PEER_KIND[state], at });
       if (line && down) {
         if (!polledDown.has(s.node)) polledDown.set(s.node, new Set());
@@ -1058,6 +1060,7 @@ function createService({
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner, holdOpen: (e) => { const h = holds ? holds.get(e.handle) : null; return !h || h.source !== e.source || h.state === 'open'; } });
     holds = makeHolds({ dir: home, fs, now: () => now().getTime(), log, highest: highestHandle({ dir: path.join(home, 'events'), fs, path, log }) });
+    eventsQueue.raiseHandle(holds.top());
     if (typeof onHoldEvent === 'function') { try { holdUnsub = onHoldEvent(localHoldEvent); } catch { holdUnsub = null; } }
     try { refreshMany(holdSources()); } catch (e) { if (log) log.warn('assistant-service', `holds not read: ${(e && e.message) || e}`); }
     if (typeof peerRows === 'function' && ports && ports.peer) {

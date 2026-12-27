@@ -116,6 +116,7 @@ function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = (
   let tick = 0;
   let next = 1;
   let known = false;
+  let raised = false;
 
   function load() {
     take(stored.read());
@@ -127,6 +128,7 @@ function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = (
     if (top === null) return;
     next = Math.max(next, top + 1);
     known = true;
+    raised = true;
   }
 
   function take(raw) {
@@ -163,7 +165,7 @@ function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = (
   function sync(src, list) {
     const back = stored.regain();
     take(back);
-    if (!known) raise();
+    if (!raised) raise();
     const added = [];
     const closed = [];
     const seen = new Set();
@@ -264,6 +266,7 @@ function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = (
   }
 
   const get = (n) => (handles.has(n) ? { ...handles.get(n) } : null);
+  const top = () => (known ? next - 1 : null);
   const rowOf = (n) => (rows.has(n) ? { ...rows.get(n) } : null);
   const openOf = (member) => [...handles.values()].filter((h) => h.state === 'open' && h.member === member).sort((a, b) => a.n - b.n).map((h) => ({ ...h }));
 
@@ -321,7 +324,7 @@ function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = (
   }
 
   load();
-  return { sync, resolved, close, shown, phoneShown, phoneAsked, get, row: rowOf, open: openOf, quiet: quietOf, block, waitingLine, waitingNow, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
+  return { sync, top, resolved, close, shown, phoneShown, phoneAsked, get, row: rowOf, open: openOf, quiet: quietOf, block, waitingLine, waitingNow, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
 }
 
 function createPermits({ store, memberOf, owns, refresh = null }) {

@@ -792,7 +792,7 @@ function createLocalPorts({
     const at = insideCwd(cwd, rel);
     if (!at) return null;
     if (kind === 'fileDiff') {
-      const diff = await git(cwd, ['diff', '--no-color', '--', at.rel]);
+      const diff = await git(cwd, ['--literal-pathspecs', 'diff', '--no-color', '--', at.rel]);
       if (diff === null) return null;
       const shown = templateView ? shownDiff(path.resolve(cwd, rel), at.full, diff) : diff;
       return [`diff of ${at.rel}:`, headBytes(shown, GIT_CAP).trimEnd() || '(no unstaged change)'].join('\n');
