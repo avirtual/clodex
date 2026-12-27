@@ -643,7 +643,10 @@ test('a tab switch overtaken before the folder answers reads no list of its own'
   let hold = false;
   const answer = { ok: true, root: '/tmp/seat', cwd: '/tmp/seat', selected: null };
   const s = await openFilesSession({
-    answers: { 'wt.selected': () => (hold ? new Promise((r) => pending.push(r)) : answer) },
+    answers: {
+      'wt.selected': () => (hold ? new Promise((r) => pending.push(r)) : answer),
+      'wt.list': { ok: true, repo: '/repo', worktrees: [] },
+    },
   });
   try {
     hold = true;
