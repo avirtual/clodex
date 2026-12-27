@@ -1035,3 +1035,97 @@ for (const [step, skip] of [['the reopen check', 0], ['the merge-error check', 1
     assert.strictEqual(w.bytes(), before);
   });
 }
+
+const ADVANCE_ROWS = (w) => [w.f.one(), { ...T2, id: 't3', assignee: 'team-hand', startedAt: 5 }];
+
+for (const [step, failing] of [['both reads fail', 2], ['only the first read fails', 1]]) {
+  test(`a seat that closes two tickets is sent its next ticket once: ${step}`, async () => {
+    const w = sweeping();
+    w.f.tstore.save(w.f.team.root, ADVANCE_ROWS(w));
+    const sent = [];
+    w.f.m._deliverTicketSpec = (team, t) => { sent.push(t.id); return {}; };
+    w.flaky.outage(readsIn('_openTicketsFor'));
+    ['t1', 't2'].forEach((id, i) => {
+      if (i === failing) w.flaky.heal();
+      w.f.m._advanceSeat(w.f.team, 'team-hand', { id, startedAt: 1 });
+    });
+
+    assert.strictEqual(w.flaky.hits.length, failing, 'ENTER: the reads that were to fail failed');
+    assert.deepStrictEqual(sent, failing === 2 ? [] : ['t3']);
+    w.flaky.heal();
+    await w.tick();
+    await w.tick();
+    assert.deepStrictEqual(sent, ['t3']);
+  });
+}
+
+test('a notice owed for a merge hold that ended does not mark the hold that took its place as told', async () => {
+  const repo = mkRepo({ work: [WORK] });
+  const w = sweeping({ repo, bootTeams: true, t1: { state: 'open', loopStep: undefined } });
+  w.f.m._reverifyAtBoot = async () => {};
+  const { testMergeHold } = require('./lib/merge-hold-fixture');
+  const START = 1700000000000;
+  const holds = [START, START + 5000].map((at) => testMergeHold({ now: () => at }));
+  const key = await holds[0].keyFor(repo.dir, 'master');
+  const claim = (i) => holds[i].claim(key, { ticket: 't1', team: 'team', teamRoot: repo.dir, branch: 'tl-1', site: repo.dir, reviewRound: 1 }, 60000).ok;
+  assert.strictEqual(claim(0), true);
+  w.flaky.outage(readsRowUnder('_tellStaleHold'));
+  await w.f.m._requeueWaitingMerges();
+  const first = holds[0].read(key);
+  assert.ok(w.flaky.hits.length && first.cause.untold, 'ENTER: the notice of the first hold is owed');
+
+  assert.strictEqual(holds[0].release(key, 'override').ok, true);
+  assert.strictEqual(claim(1), true);
+  assert.strictEqual(holds[1].update(key, (r) => ({ ...r, state: 'unverified', cause: first.cause })).ok, true);
+  w.flaky.heal();
+  w.f.m._runBoardOwed();
+  await w.idle();
+
+  const now = holds[1].read(key);
+  assert.deepStrictEqual([now.since, now.cause.untold], [START + 5000, true]);
+  assert.deepStrictEqual(w.f.gated.filter((g) => g.body.startsWith('[ticket t1 MERGE HOLD]')), []);
+});
+
+test('a verify leaves no run entry behind, and an older run leaves the entry of the newer one', async () => {
+  const w = sweeping({ t1: REPORT_ROW });
+  const { m, team } = w.f;
+  const gates = [];
+  m._reportTreeOf = () => ({});
+  m._reportTreeState = () => new Promise((resolve) => { gates.push(resolve); });
+  const older = m._runTicketLoop(team, 't1');
+  const newer = m._runTicketLoop(team, 't1');
+  assert.strictEqual(gates.length, 2, 'ENTER: both loops wait on the work tree');
+  const key = `${team.root}\0t1`;
+  const entry = m._verifyRuns.get(key);
+  assert.ok(entry, 'ENTER: the newer run has an entry');
+
+  gates[0]({ ok: true, found: [] });
+  await older;
+  assert.strictEqual(m._verifyRuns.get(key), entry);
+
+  gates[1]({ ok: true, found: [] });
+  await newer;
+  assert.strictEqual(m._verifyRuns.size, 0);
+});
+
+test('an older verify that fails its read after the newer one ended leaves the mark of the ticket', async () => {
+  const w = sweeping({ t1: REPORT_ROW });
+  const { m, team } = w.f;
+  const gates = [];
+  m._reportTreeOf = () => ({});
+  m._reportTreeState = () => new Promise((resolve) => { gates.push(resolve); });
+  const older = m._runTicketLoop(team, 't1');
+  const newer = m._runTicketLoop(team, 't1');
+  assert.strictEqual(gates.length, 2, 'ENTER: both loops wait on the work tree');
+  gates[1]({ ok: true, found: [] });
+  await newer;
+  const key = `${team.root}\0t1`;
+  assert.deepStrictEqual([m._verifyRuns.size, m._verifyLooped.has(key)], [0, true], 'ENTER: the newer run ended');
+  w.flaky.outage(readsRowUnder('_runTicketLoop'));
+
+  gates[0]({ ok: true, found: [] });
+  await older;
+
+  assert.ok(w.flaky.hits.length, 'ENTER: the older run met the failed read');
+  assert.strictEqual(m._verifyLooped.has(key), true);
+});

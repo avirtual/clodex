@@ -121,7 +121,7 @@ test('persistence: an unreadable sessions.json makes upsert/remove SKIP, not thr
         assert.doesNotThrow(() => stores.persistence.setHoldUntil('a', Date.now() + 1000));
       }
     });
-    assert.strictEqual(lines.filter((l) => l.includes('not persisted')).length, 1);
+    assert.strictEqual(lines.filter((l) => l.includes('changes are not saved')).length, 1);
     fs.chmodSync(file, 0o600);
     assert.deepStrictEqual(fs.readFileSync(file), before, 'the unreadable file was left byte-for-byte');
   } finally {
@@ -144,7 +144,7 @@ test('persistence: after the file becomes readable again, the warn re-arms', { s
       fs.chmodSync(file, 0o000);
       stores.persistence.upsert({ name: 'c', type: 'claude', workspaceId: 'default' });
     });
-    assert.strictEqual(lines.filter((l) => l.includes('not persisted')).length, 2);
+    assert.strictEqual(lines.filter((l) => l.includes('changes are not saved')).length, 2);
   } finally {
     try { fs.chmodSync(file, 0o600); } catch {}
     cleanup();
@@ -166,7 +166,7 @@ test('persistence: an absent primary with an unreadable .bak is an empty store t
         stores.persistence.upsert({ name: 'b' + i, type: 'claude', workspaceId: 'default' });
       }
     });
-    assert.strictEqual(lines.filter((l) => l.includes('not persisted')).length, 0);
+    assert.strictEqual(lines.filter((l) => l.includes('changes are not saved')).length, 0);
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf-8')).map((e) => e.name), ['b0', 'b1', 'b2']);
   } finally {
     try { fs.chmodSync(bak, 0o600); } catch {}
@@ -289,7 +289,7 @@ test('persistence: an ABSENT sessions.json re-arms the not-persisted warn too', 
       fs.chmodSync(file, 0o000);
       stores.persistence.upsert({ name: 'c', type: 'claude', workspaceId: 'default' });
     });
-    assert.strictEqual(lines.filter((l) => l.includes('not persisted')).length, 2);
+    assert.strictEqual(lines.filter((l) => l.includes('changes are not saved')).length, 2);
   } finally {
     try { fs.chmodSync(file, 0o600); } catch {}
     cleanup();

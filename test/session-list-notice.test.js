@@ -16,10 +16,10 @@ const INCOMPLETE = 'stores sessions.json was moved aside; .bak was read but the 
 const LOST = 'stores sessions.json was moved aside; no usable .bak, no session was restored';
 const BLOCKED = 'stores sessions.json was moved aside; .bak could not be read, saves are refused until it can be';
 const BACKUP_REFUSED = 'stores sessions.json.bak could not be read (EACCES); saves to it are refused';
-const SAVE_REFUSED = 'stores sessions.json could not be read; changes this launch are not persisted';
+const SAVE_REFUSED = 'stores the session list could not be read or restored; changes are not saved until it can be';
 const MOVED_AFTER = 'sessions.json.corrupt-2026-12-24T09-05-07-001Z';
 const MOVED_BEFORE = 'sessions.json.corrupt-2026-12-24T09-05-06-999Z';
-const UNDELIVERED ='stores the note about the damaged sessions.json could not be delivered';
+const UNDELIVERED = 'stores the note about the damaged sessions.json could not be delivered';
 
 const rec = (name) => ({ name, type: 'claude', workspaceId: 'default' });
 const turn = () => new Promise((resolve) => setImmediate(resolve));
@@ -227,20 +227,36 @@ for (const row of [
   });
 }
 
-test('a folder that cannot be listed refuses saves while the list is missing beside a backup', async (t) => {
-  const w = world({ primary: null });
-  fs.writeFileSync(path.join(w.userData, MOVED_AFTER), '{ cut');
-  const p = w.open();
-  const real = fs.readdirSync;
-  const m = t.mock.method(fs, 'readdirSync', (dir, ...rest) => {
-    if (dir === w.userData) throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' });
-    return real(dir, ...rest);
+for (const row of [
+  { name: 'its folder cannot be listed', method: 'readdirSync', at: (w) => w.userData, code: 'EMFILE' },
+  { name: 'the date of the backup cannot be read', method: 'statSync', at: (w) => w.bak, code: 'EIO' },
+]) {
+  test(`a missing list after a damage refuses saves while ${row.name}, says the code once, and is restored after`, async (t) => {
+    const w = world({ primary: null });
+    fs.writeFileSync(path.join(w.userData, MOVED_AFTER), '{ cut');
+    const bakText = fs.readFileSync(w.bak, 'utf-8');
+    const p = w.open();
+    const events = [];
+    p.setRecoveryListener((e) => events.push(e));
+    const real = fs[row.method];
+    const m = t.mock.method(fs, row.method, (at, ...rest) => {
+      if (at === row.at(w)) throw Object.assign(new Error(row.code), { code: row.code });
+      return real(at, ...rest);
+    });
+    for (let i = 0; i < 2; i++) {
+      p.upsert(rec('new'));
+      assert.deepStrictEqual(p.list(), []);
+    }
+    await settle();
+    m.mock.restore();
+    assert.deepStrictEqual([fs.existsSync(w.file), fs.readFileSync(w.bak, 'utf-8'), events], [false, bakText, []]);
+    assert.deepStrictEqual(w.lines, [`stores sessions.json is missing and its folder or .bak could not be checked (${row.code})`, SAVE_REFUSED]);
+    assert.deepStrictEqual(p.list(), [rec('from-bak')]);
+    await settle();
+    assert.deepStrictEqual(events, [{ kind: 'restored', kept: MOVED_AFTER, backupAt: BACKUP_AT }]);
+    assert.strictEqual(fs.readFileSync(w.bak, 'utf-8'), bakText);
   });
-  p.upsert(rec('new'));
-  m.mock.restore();
-  assert.strictEqual(fs.existsSync(w.file), false);
-  assert.deepStrictEqual(p.list(), [rec('from-bak')]);
-});
+}
 
 test('a list deleted by hand after a restore starts empty at the next launch', async () => {
   const w = world();
@@ -342,7 +358,7 @@ test('a refused save of an unreadable session list is said in the app log', { sk
     w.open().upsert(rec('new'));
     assert.deepStrictEqual(w.lines, [
       'stores sessions.json could not be read (EACCES); saves to it are refused',
-      'stores sessions.json could not be read; changes this launch are not persisted',
+      'stores the session list could not be read or restored; changes are not saved until it can be',
     ]);
   } finally {
     fs.chmodSync(w.file, 0o600);

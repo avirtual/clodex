@@ -83,8 +83,8 @@ is only absent has a place and does not do this.
 ## isTemplateFile
 
 Reads folder names only, not `discover`, which would read every bundle and log its
-problems on each look at a `.json` file. A plugin that is off, broken or shadowed
-counts too.
+problems on each look at a `.json` file. A plugin that is off, broken or shadowed counts too, and so
+does a registered one whose folder is gone, unless its target is or passes through another dead link.
 
 ## realPathOf
 
