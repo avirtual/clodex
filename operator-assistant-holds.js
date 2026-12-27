@@ -11,6 +11,7 @@ const ANSWER_WORDS = Object.freeze({
   negation: Object.freeze(['not', "don't", 'dont', 'do not', 'never']),
 });
 const LINE_MAX = 8;
+const NO_NUMBER = 'the numbers already given could not be read, so it has no number yet';
 const CLOSED_KEEP = 500;
 const ENTRY_RE = /^e-(\d{8})-(\d+)$/;
 const NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
@@ -114,15 +115,26 @@ function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = (
   const asked = new Map();
   let tick = 0;
   let next = 1;
+  let known = false;
 
   function load() {
     take(stored.read());
-    next = Math.max(next, highest() + 1);
+    raise();
+  }
+
+  function raise() {
+    const top = highest();
+    if (top === null) return;
+    next = Math.max(next, top + 1);
+    known = true;
   }
 
   function take(raw) {
     if (!raw) return;
-    if (Number.isSafeInteger(raw.next) && raw.next > next) next = raw.next;
+    if (Number.isSafeInteger(raw.next) && raw.next > 0) {
+      next = Math.max(next, raw.next);
+      known = true;
+    }
     for (const h of raw.handles) {
       if (!h || !Number.isSafeInteger(h.n) || h.n <= 0 || handles.has(h.n) || typeof h.source !== 'string' || typeof h.id !== 'string' || !FINGERPRINT_RE.test(String(h.fingerprint))) continue;
       handles.set(h.n, { ...h });
@@ -151,28 +163,35 @@ function createHolds({ dir, fs = nodeFs, now = Date.now, log = null, highest = (
   function sync(src, list) {
     const back = stored.regain();
     take(back);
+    if (!known) raise();
     const added = [];
     const closed = [];
     const seen = new Set();
     const heard = [];
     const kept = new Set();
+    const unnumbered = (r, reason) => {
+      const incarnation = r.incarnation == null ? null : r.incarnation;
+      const ts = Number.isFinite(r.ts) ? r.ts : null;
+      const key = JSON.stringify(ts === null ? [src.key, r.seat, incarnation] : [src.key, r.seat, incarnation, ts]);
+      kept.add(key);
+      if (!quiet.has(key)) {
+        const q = { key, source: src.key, node: src.node || null, peer: src.peer || null, team: src.team, member: src.member || null, seat: r.seat, incarnation, ts, reason: typeof reason === 'string' ? reason : null };
+        quiet.set(key, q);
+        heard.push({ ...q });
+      } else if (src.member) quiet.get(key).member = src.member;
+    };
     for (const r of Array.isArray(list) ? list : []) {
       if (r && r.answerable === false) {
-        if (typeof r.seat !== 'string' || !NAME_RE.test(r.seat)) continue;
-        const incarnation = r.incarnation == null ? null : r.incarnation;
-        const ts = Number.isFinite(r.ts) ? r.ts : null;
-        const key = JSON.stringify(ts === null ? [src.key, r.seat, incarnation] : [src.key, r.seat, incarnation, ts]);
-        kept.add(key);
-        if (!quiet.has(key)) {
-          const q = { key, source: src.key, node: src.node || null, peer: src.peer || null, team: src.team, member: src.member || null, seat: r.seat, incarnation, ts, reason: typeof r.reason === 'string' ? r.reason : null };
-          quiet.set(key, q);
-          heard.push({ ...q });
-        } else if (src.member) quiet.get(key).member = src.member;
+        if (typeof r.seat === 'string' && NAME_RE.test(r.seat)) unnumbered(r, r.reason);
         continue;
       }
       if (!rowOk(r)) continue;
       let h = [...handles.values()].find((x) => x.state === 'open' && same(x, src, r));
       if (!h && [...handles.values()].some((x) => x.state === 'closed' && (x.outcome === 'allowed' || x.outcome === 'denied') && same(x, src, r))) continue;
+      if (!h && !known) {
+        unnumbered(r, NO_NUMBER);
+        continue;
+      }
       if (!h) {
         h = {
           n: next, source: src.key, node: src.node || null, peer: src.peer || null, team: src.team, member: src.member || null,

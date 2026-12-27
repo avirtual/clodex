@@ -394,7 +394,7 @@ function createConversation({
     if (h.live === false || h.stale === true || h.replaced === true) return 'read only';
     let acts = Object.keys(ASK_WORDS);
     if (h.peer !== undefined) {
-      if (!h.client) return h.older ? 'older Clodex' : 'read only';
+      if (!h.client) return h.older ? 'older Clodex' : h.refused ? 'token refused' : 'read only';
       acts = Array.isArray(h.allows) ? acts.filter((v) => h.allows.includes(v)) : [];
       if (!acts.length) return 'read only';
     }

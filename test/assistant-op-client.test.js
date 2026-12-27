@@ -224,6 +224,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
   const links = { [PEER]: conn };
   const opClient = createOperatorClient({ home, fs, request: fakeRequest(http, (o) => state.answer(o)), timers: { setTimeout: () => 1, clearTimeout: () => {} }, destOf: (id) => { const r = rows.find((x) => x.id === id); return r ? peerDest(r) : null; }, ...(peer ? { connection: (id) => links[id] || null, sleepFn: async () => {} } : {}) });
   const pushes = [];
+  const changed = [];
   const logs = [];
   const log = { info: (...a) => logs.push(a), warn: (...a) => logs.push(a), error: (...a) => logs.push(a), debug: () => {} };
   const delivered = [];
@@ -239,6 +240,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
     teamStamp: () => 7,
     leadOf: () => 'lead-a',
     broadcast: (e) => pushes.push(e),
+    membersChanged: () => changed.push(1),
     peerRows: () => rows,
     peerConnection: (id) => links[id] || null,
     peerTimers: { setInterval: () => 1, clearInterval: () => {} },
@@ -253,7 +255,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
     try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call); } catch { return []; }
   };
   const tokenFile = path.join(home, FILE_NAME);
-  return { home, svc, conn, rows, http, state, pushes, logs, delivered, replies, tokenFile, opClient, links };
+  return { home, svc, conn, rows, http, state, pushes, changed, logs, delivered, replies, tokenFile, opClient, links };
 }
 
 async function refreshed(w) {
@@ -514,6 +516,66 @@ const REFUSED_ROWS = [
   ['403 from a test-run-only token', () => ({ status: 403, body: { ok: false, error: 'this token is scoped to suite jobs' } })],
 ];
 
+const REFUSED_WORDS = 'read only: that machine refused this connection\'s token (for example a connection set up for test runs only). Updating it will not help.';
+const ACTING_WORDS = 'the Assistant acts over this connection';
+const until = async (cond) => {
+  for (let i = 0; i < 400 && !cond(); i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(cond(), 'condition never held');
+};
+
+for (const [name, no] of REFUSED_ROWS) {
+  for (const [call, later] of [
+    ['a read', async (w) => { await w.opClient.forNode(PEER, 'http://m:7900').get('teams/alpha'); }],
+    ['an act', async (w) => { await w.opClient.forNode(PEER, 'http://m:7900').act('alpha', { verb: 'message_lead', text: 'x' }); }],
+    ['the event stream', async (w) => {
+      const s = w.opClient.forNode(PEER, 'http://m:7900').events({});
+      try { await until(() => w.opClient.probed(PEER) === null); } finally { s.close(); }
+    }],
+  ]) {
+    test(`a machine probed as acting that answers ${call} with ${name} is asked again: Members shows the refusal, and acting again once the token is accepted`, async () => {
+      const w = world({ answer: peerAt(), peer: true });
+      const words = (v) => membersModel(v).peers[0].text.split(' · ')[1];
+      const paths = { 'a read': (o) => o.path === '/api/op/v1/teams/alpha', 'an act': (o) => o.method === 'POST', 'the event stream': (o) => o.path.startsWith('/api/op/v1/events') };
+      try {
+        assert.strictEqual(words(await refreshed(w)), ACTING_WORDS, 'ENTER: probed as acting');
+        w.state.answer = (o) => (paths[call](o) ? no() : peerAt()(o));
+        await later(w);
+        assert.strictEqual(w.opClient.probed(PEER), null);
+        assert.ok(!membersModel(w.svc.members()).peers[0].text.includes(ACTING_WORDS));
+        w.state.answer = no;
+        const v = await refreshed(w);
+        assert.strictEqual(words(v), REFUSED_WORDS);
+        assert.ok(membersModel(v).members[0].peerTeams[0].text.includes(REFUSED_WORDS));
+        w.state.answer = peerAt();
+        assert.strictEqual(words(await refreshed(w)), ACTING_WORDS);
+      } finally {
+        w.svc.dispose();
+      }
+    });
+  }
+
+  test(`a machine probed as acting whose next hello is refused (${name}) reads as refused after one refresh, and after an act that asked it`, async () => {
+    for (const act of [false, true]) {
+      const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt(), peer: true });
+      try {
+        assert.ok(membersModel(await refreshed(w)).peers[0].text.includes(ACTING_WORDS), 'ENTER: probed as acting');
+        w.state.answer = peerAt({ hello: no });
+        w.changed.length = 0;
+        w.http.length = 0;
+        if (act) await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+        else await refreshed(w);
+        const v = w.svc.members();
+        assert.strictEqual(membersModel(v).peers[0].text.split(' · ')[1], REFUSED_WORDS);
+        assert.strictEqual(v.members[0].sources[0].allows, undefined);
+        assert.strictEqual(w.changed.length, 1, 'the open Members view is told once');
+        assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST'), []);
+      } finally {
+        w.svc.dispose();
+      }
+    }
+  });
+}
+
 for (const [name, hello] of REFUSED_ROWS) {
   test(`a machine that refuses the token (${name}) stays read only and is not called older; nothing is posted`, async () => {
     const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
@@ -521,8 +583,8 @@ for (const [name, hello] of REFUSED_ROWS) {
       const v = await refreshed(w);
       const src = v.members[0].sources[0];
       assert.deepStrictEqual([src.client, src.refused, src.older, v.peers[0].refused, v.peers[0].older], [false, true, undefined, true, undefined]);
-      const text = 'read only: that machine refused this connection\'s token (for example a connection set up for test runs only). Updating it will not help.';
-      assert.strictEqual(membersModel(v).peers[0].text.split(' · ')[1], text);
+      assert.strictEqual(membersModel(v).peers[0].text.split(' · ')[1], REFUSED_WORDS);
+      assert.ok(membersModel(v).members[0].peerTeams[0].text.includes(REFUSED_WORDS), membersModel(v).members[0].peerTeams[0].text);
       await w.svc.send({ text: '@mm tell the murmur lead to merge' });
       assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [['message_lead', 'token refused', 'message_lead refused (token refused): that machine refused this connection\'s token (for example a connection set up for test runs only) and can only be read; updating it will not help; nothing was sent. Nothing was sent.']]);
       assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST'), []);

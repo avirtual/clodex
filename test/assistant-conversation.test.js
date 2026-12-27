@@ -878,13 +878,13 @@ const holdSetup = (held, over = {}) => setup({
 const holdLineOf = (ctx) => ctx.split('\n').filter((l) => l.startsWith('[host] You hold:'));
 
 test('a member turn carries the host line naming each team it holds with what that source allows now', async () => {
-  const held = { ops: [{ team: 'optest', peer: 'debian', client: true, allows: BOTH }, { team: 'avh' }, { team: 'tide', peer: 'murmur', client: false, older: true }, { team: 'kelp', peer: 'reef', client: false }, { team: 'moss', peer: 'reef', client: true, allows: ['board'] }, { team: 'fern', peer: 'reef', client: true, allows: ['message_lead'] }] };
+  const held = { ops: [{ team: 'optest', peer: 'debian', client: true, allows: BOTH }, { team: 'avh' }, { team: 'tide', peer: 'murmur', client: false, older: true }, { team: 'kelp', peer: 'reef', client: false }, { team: 'sand', peer: 'cove', client: false, refused: true }, { team: 'moss', peer: 'reef', client: true, allows: ['board'] }, { team: 'fern', peer: 'reef', client: true, allows: ['message_lead'] }] };
   const { conv, turns } = holdSetup(held);
   await conv.handle('@ops When does the tide table ship and what is blocking it? The debian team would know.');
-  assert.deepStrictEqual(holdLineOf(turns()[0].ctx), [`[host] You hold: team optest on debian (you may ask its lead and ask for a ticket\'s status); team avh here (${MAY}); team tide on murmur (older Clodex); team kelp on reef (read only); team moss on reef (read only); team fern on reef (you may ask its lead).`]);
+  assert.deepStrictEqual(holdLineOf(turns()[0].ctx), [`[host] You hold: team optest on debian (you may ask its lead and ask for a ticket\'s status); team avh here (${MAY}); team tide on murmur (older Clodex); team kelp on reef (read only); team sand on cove (token refused); team moss on reef (read only); team fern on reef (you may ask its lead).`]);
   const off = holdSetup(held, { acting: () => 'off' });
   await off.conv.handle('@ops when does the tide table ship?');
-  assert.deepStrictEqual(holdLineOf(off.turns()[0].ctx), ['[host] You hold: team optest on debian (acting is off); team avh here (acting is off); team tide on murmur (older Clodex); team kelp on reef (read only); team moss on reef (read only); team fern on reef (acting is off).']);
+  assert.deepStrictEqual(holdLineOf(off.turns()[0].ctx), ['[host] You hold: team optest on debian (acting is off); team avh here (acting is off); team tide on murmur (older Clodex); team kelp on reef (read only); team sand on cove (token refused); team moss on reef (read only); team fern on reef (acting is off).']);
 });
 
 test('a member holding 13 sources is told 12 of them and how many more', async () => {

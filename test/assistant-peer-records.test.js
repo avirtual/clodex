@@ -218,10 +218,11 @@ test('a stored client token without the records grant is refused as not granted,
   }
 });
 
-test('an offline machine, an older Clodex and a scope found nowhere are each refused in plain words, with nothing read', async () => {
+test('an offline machine, an older Clodex, one that refuses the token and a scope found nowhere are each refused in plain words, with nothing read', async () => {
   const cases = [
     [nodeAt({ down: true }), 'alpha', refused('unavailable', 'scope alpha is not here, and murmur is offline, so it was not looked up there')],
     [nodeAt({ hello: { m: () => ({ status: 200, body: { ok: true, ...CLIENT_HELLO, client: null, grants: null, records: null } }) } }), 'alpha', refused('unavailable', 'scope alpha is not here, and murmur runs an older Clodex that does not serve records, so it was not looked up there')],
+    [nodeAt({ hello: { m: () => ({ status: 403, body: { ok: false, error: 'this token is scoped to suite jobs' } }) } }), 'alpha', refused('unavailable', 'scope alpha is not here, and murmur refused this connection\'s token, so it was not looked up there')],
     [nodeAt(), 'zzz', refused('not found', 'no record scope zzz here or on the machines you hold; the scopes you can read: mm, alpha on murmur')],
   ];
   for (const [answer, scope, want] of cases) {
