@@ -74,3 +74,24 @@ restart and the file's content does not let its reader resume.
 never queues. `conn.visible` starts true before the page has reported anything,
 so it is no proof of a visible page: `offer` reads `shownSeq`, which is 0 unless
 the last report was `visible: true` and orders those reports by age.
+
+## terminal size
+
+`sizeGate.admits` skips one `session:resize`: the sender has not reported focus
+(`shownSeq` is 0), and another open connection on the same workspace reports
+focus and has had a size for that session applied while focused. The caller gets
+the same reply either way. Without this, a background page that loads after the
+page in use (both reload after a node restart) draws it at the wrong width.
+
+The evidence is `conn.sized`, held in memory. It is dropped in three places: with
+the connection when its socket closes; for one name on every connection when
+`fanEvent` carries that session's `session-exit`; and it is never recorded for a
+name with no live session. A second `hello` is not read, so a connection cannot
+change workspace.
+
+Limits: two pages that both report focus are last-wins; a device that went to
+sleep with the focus keeps its say until its socket closes; the bottom panel's
+shells (`wterm:resize`) are not covered; a desktop app window is not a web
+connection and takes no part. An exit of a session moved to a workspace that no
+page is on never reaches `fanEvent`, so its evidence stays until the socket
+closes.
