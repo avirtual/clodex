@@ -45,7 +45,7 @@ The copy comes from `job.sentence`, which `laneTurn` sets for an `operator` job 
 
 With no room under a peer's limit even for the "too long" line, the model's text goes out alone with `source` `long`; with no room for the withheld line, alone with `withheld`.
 
-`sendAsked` is `asksForSend` of his words and only picks the heading. The plain heading claims nothing about whether he asked, because the reader misses ordinary requests: "please pass this on" and "I want blue, tell the lead" read as no request, while an imperative wish ("notify riders when the car arrives") reads as one. The record keeps the name `asked` free: a row of the views holds his text there (`withAsked`).
+`sendAsked` is `asksForSend` of his words: it picks the heading, and after a `brief` read it decides whether a send to a lead goes. The plain heading claims nothing about whether he asked, because the reader misses ordinary requests: "please pass this on" and "I want blue, tell the lead" read as no request, while an imperative wish ("notify riders when the car arrives") reads as one. The record keeps the name `asked` free: a row of the views holds his text there (`withAsked`).
 
 ## PEER_TEXT_MAX
 The receiving node answers 413 for a `text` over 16384 bytes (`_opAct` in remote.js); a local delivery has no such limit.

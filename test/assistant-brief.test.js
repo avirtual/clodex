@@ -200,7 +200,7 @@ const SENDS = [['message_lead', { team: 'a', text: APPROVED }], ['request_status
 
 test('after a brief read in the turn, a send the operator did not ask for is refused once and delivers nothing', async () => {
   for (const [verb, args] of SENDS) {
-    for (const sentence of ['what is going on?', null, undefined]) {
+    for (const sentence of ['what is going on?', 'Can you tell what\'s going on in project a?', 'Can you tell what’s going on?', 'Could you tell who\'s working on t12?', 'tell what\'s blocking the release', 'can you tell when they\'re done?', 'can you tell they\'re done?', null, undefined]) {
       const { reads } = notes([{ body: APPROVED }]);
       const r = rig(reads, { sentence });
       if (sentence === undefined) delete r.job.sentence;
