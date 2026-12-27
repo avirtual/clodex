@@ -45,7 +45,7 @@ function rig(over = {}) {
   ];
   const notifications = { list: () => notes.map((n) => ({ ...n })) };
   for (const m of ['add', 'markRead', 'markAllRead', 'remove', 'markReplied']) notifications[m] = (...a) => { storeCalls.push([m, a]); };
-  const gitOut = { 'status --porcelain': ' M a.js\n?? b.js\n', 'diff --stat': ' a.js | 2 +-\n 1 file changed\n', 'diff --no-color -- a.js': '-old\n+new\n' };
+  const gitOut = { 'status --porcelain': ' M a.js\n?? b.js\n', 'diff --stat': ' a.js | 2 +-\n 1 file changed\n', '--literal-pathspecs diff --no-color -- a.js': '-old\n+new\n' };
   const files = { '/r/a-t1': 'dir', '/r/a-t1/a.js': 'const a = 1;\n', '/mem/a/records': 'dir' };
   const fakeFs = {
     realpathSync: (p) => { if (!files[p]) throw new Error('ENOENT'); return p; },
