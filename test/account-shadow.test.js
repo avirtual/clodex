@@ -184,6 +184,21 @@ test('a 429 counts for every label of the refused subscription; a passed reset g
   assert.deepStrictEqual([end.actualRefused, end.wouldPickRefused, end.actualUsed, end.wouldPickUsed], [false, true, 'unknown', 'unknown']);
 });
 
+for (const [name, hours, reset, used] of [
+  ['a reading seven hours old', 7, NOW + DAY, 'unknown'],
+  ['a reset that passed an hour ago', 2, NOW + HOUR, 'unknown'],
+  ['a reading two hours old before its reset', 2, NOW + DAY, { '7d': 50 }],
+]) {
+  test(`the used percent at the end: ${name}`, () => {
+    const w = rig({ pool: ['default'] });
+    reads(w.store, 'default', 'org-one', { '7d': [0.5, reset] });
+    w.mint('s1');
+    w.clock += hours * HOUR * 1000;
+    w.shadow.end('s1');
+    assert.deepStrictEqual(w.rows()[1].actualUsed, used);
+  });
+}
+
 test('no pick: the end line says nothing about another login', () => {
   const w = rig({ pool: [] });
   twoLogins(w.store);
