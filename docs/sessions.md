@@ -316,7 +316,8 @@ Above those rows Preferences ▸ Accounts lists each SUBSCRIPTION once
 (`renderer/lib/subscription-rows.js`): readings of one org id are one row, with
 every registered label in it, its weekly meters, when each resets, the age of the
 newest reading and the live Claude seats of this workspace on it. A window past
-its reset is unknown and shows no number; an account with no reading says so. The
+its reset is unknown and shows no number; an account with no reading says so. A
+row with no account, no seat and only unknown windows is not listed. The
 grouping is done on the host by `groupLabelsByOrg` (quota-groups.js), so no org id
 reaches a page. A node's web page shows the same rows, and only a connection that
 passed the token gate gets them. The list chooses nothing and moves no seat.

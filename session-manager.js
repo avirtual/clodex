@@ -336,7 +336,7 @@ function spillAckLine(ev, filePath) {
 const { previewLine } = require('./body-preview');
 const { isReplyable } = require('./open-requests');
 const { dayClock } = require('./day-clock');
-const { pageQuotaPayload } = require('./quota-groups');
+const { pageQuotaPayload, unlabelledNames } = require('./quota-groups');
 const { createMemoryLoad } = require('./memory-load');
 const { foldDraft, HOLD_MAX_MS: HINT_HOLD_MAX_MS } = require('./hint-arm');
 const { didGrow, parsePsRows, descendantPids } = require('./stall-evidence');
@@ -1776,10 +1776,20 @@ function createSessionManager(deps) {
         const account = ev.relay ? 'default' : this._accountForWireAgent(ev.agent);
         const snap = store.note(ev.headers, { status: ev.status, account });
         if (snap) this._broadcast('wire-quota', this._quotaPayload(store));
-        if (typeof store.takeCrossings === 'function') this._noteQuotaCrossings(store.takeCrossings());
+        if (typeof store.takeCrossings === 'function') this._noteQuotaCrossings(this._nameCrossings(store, store.takeCrossings()));
       } catch (e) {
         this._shadowLog({ type: 'wire-quota-error', error: e.message });
       }
+    }
+
+    _nameCrossings(store, crossings) {
+      if (!crossings.some((c) => c.unlabelled)) return crossings;
+      const names = unlabelledNames(store.snapshotAll());
+      return crossings.map((c) => (c.unlabelled ? { ...c, name: names.get(c.account) } : c));
+    }
+
+    _quotaWho(c) {
+      return c.unlabelled ? (c.name || 'a login that is not a registered account') : `account ${c.account}`;
     }
 
     _quotaSeats(label) {
@@ -1803,12 +1813,13 @@ function createSessionManager(deps) {
           const at = (typeof c.reset === 'number' && dayClock(c.reset * 1000, new Date(nowMs))) || '?';
           const left = typeof c.reset === 'number' ? fmtQuotaReset(c.reset - nowMs / 1000) : null;
           const resets = `resets ${at}${left ? ` (in ${left})` : ''}`;
+          const who = this._quotaWho(c);
           const body = c.threshold >= 100
-            ? `Claude plan (account ${c.account}): ${win} EXHAUSTED — ${resets}. Seats on this account will fail until then: ${shown}.`
-            : `Claude plan (account ${c.account}): ${win} at ${Math.round(c.used_pct)}% — ${resets}. Seats on this account: ${shown}.`;
+            ? `Claude plan (${who}): ${win} EXHAUSTED — ${resets}. Seats on this account will fail until then: ${shown}.`
+            : `Claude plan (${who}): ${win} at ${Math.round(c.used_pct)}% — ${resets}. Seats on this account: ${shown}.`;
           const store = getNotifications && getNotifications();
           if (store) store.add({ from: HOST_NOTE_FROM, author: 'host', workspaceId: null, body, kind: 'quota' });
-          log.warn('quota', `account ${c.account}: ${c.window} crossed ${c.threshold}%`);
+          log.warn('quota', `${who}: ${c.window} crossed ${c.threshold}%`);
           if (c.threshold >= 100) this._dmLeadsQuotaExhausted(c, seats, win, at);
         } catch (e) {
           this._shadowLog({ type: 'wire-quota-note-error', error: e.message });
@@ -1831,7 +1842,7 @@ function createSessionManager(deps) {
       for (const [lead, names] of byLead) {
         if (!this.sessions.has(lead)) continue;
         this._deliverMessage(lead, 'team',
-          `[quota] account ${c.account}: ${win} exhausted, resets ${at} — seats on it (${names.join(', ')}) will fail until then; `
+          `[quota] ${this._quotaWho(c)}: ${win} exhausted, resets ${at} — seats on it (${names.join(', ')}) will fail until then; `
           + 'move the role ([agent:team role-set <role> account:<other>]) or wait.', 'dm');
       }
     }

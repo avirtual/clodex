@@ -46,7 +46,7 @@ function subscriptionRows({ accounts, readings, seats, now = Date.now() } = {}) 
   for (const s of listOf(seats)) {
     if (s && s.type === 'claude' && typeof s.name === 'string') rowFor(s.account || DEFAULT_LABEL).seats.push(s.name);
   }
-  return [...rows.values()].map((row) => {
+  const shown = [...rows.values()].map((row) => {
     const names = row.seats.sort();
     const asOf = row.reading ? finite(row.reading.as_of) : null;
     return {
@@ -57,6 +57,7 @@ function subscriptionRows({ accounts, readings, seats, now = Date.now() } = {}) 
       moreSeats: Math.max(0, names.length - MAX_SEATS),
     };
   });
+  return shown.filter((r) => r.labels.length || r.seats.length || r.windows.some((w) => !w.unknown));
 }
 
 function resetText(reset) {
@@ -134,7 +135,8 @@ function createSubscriptionList({ doc, el, getReadings, listSessions, isShown, n
     seatsAt = now();
     try {
       const seats = await listSessions();
-      if (seen === from && Array.isArray(seats)) seen = { ...from, seats };
+      if (!Array.isArray(seats)) throw new TypeError('the seat list is not a list');
+      if (seen === from) seen = { ...from, seats };
     } catch {
       owed = true;
     } finally {

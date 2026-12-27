@@ -64,6 +64,7 @@ test('the store dedupes a crossing per (window, threshold, reset) and re-arms on
 function mkHost() {
   const notes = [];
   const dms = [];
+  const logs = [];
   const root = '/proj';
   const team = { name: 'team', root, lead: 'lead', roles: {} };
   const SessionManager = createSessionManager({
@@ -74,7 +75,7 @@ function mkHost() {
       if (cwd && cwd.startsWith('/codexteam')) return { name: 'codexteam', root: '/codexteam', lead: 'codex-lead', roles: {} };
       return cwd && cwd.startsWith(root) ? team : null;
     },
-    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    log: { info: () => {}, warn: (_tag, line) => { logs.push(line); }, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._broadcast = () => {};
@@ -93,7 +94,7 @@ function mkHost() {
   const respond = (u5, status = 200) => m._noteQuotaResponse(store, {
     agent: 'team-hand-1', status, headers: status === 429 ? {} : hdrs(u5),
   });
-  return { m, store, notes, dms, respond };
+  return { m, store, notes, dms, logs, respond };
 }
 
 test('host: one inbox note per crossing with the literal body head, none on a 429 or a repeat', () => {
@@ -197,4 +198,69 @@ test('a reading without an org id is no sign of a moved login', () => {
   store.note(orgHdrs('org-one', 0.85), { status: 200, now: R1 - 8700, account: ACCT });
   assert.deepStrictEqual(store.takeCrossings(), []);
   assert.strictEqual(store.snapshot(R1).last_429, R1 - 8900);
+});
+
+function taker() {
+  const store = new QuotaStore();
+  const take = (org, u, at, reset = R1) => {
+    store.note({ ...orgHdrs(org, u), 'anthropic-ratelimit-unified-5h-reset': String(reset) }, { status: 200, now: at, account: ACCT });
+    return store.takeCrossings().map((c) => `${c.window}:${c.threshold}`);
+  };
+  return { store, take };
+}
+
+test('a flip back to a subscription already warned in this window stays silent; a reset lets it warn again', () => {
+  const { take } = taker();
+  assert.deepStrictEqual(take('org-one', 0.96, R1 - 9000), ['5h:80', '5h:95']);
+  assert.deepStrictEqual(take('org-two', 0.97, R1 - 8900), ['5h:80', '5h:95']);
+  assert.deepStrictEqual(take('org-one', 0.97, R1 - 8800), []);
+  assert.deepStrictEqual(take('org-two', 0.98, R1 - 8700), []);
+  assert.deepStrictEqual(take('org-one', 0.20, R1 + 10, R2), []);
+  assert.deepStrictEqual(take('org-one', 0.96, R1 + 20, R2), ['5h:80', '5h:95']);
+});
+
+test('a reading without an org id between two logins does not hide the move', () => {
+  const { store, take } = taker();
+  assert.deepStrictEqual(take('org-one', 0.96, R1 - 9000), ['5h:80', '5h:95']);
+  store.note({}, { status: 429, now: R1 - 8900, account: ACCT });
+  assert.deepStrictEqual(take(null, 0.96, R1 - 8800), []);
+  assert.deepStrictEqual([store.snapshot(R1).org_id, store.snapshot(R1).last_429], [null, R1 - 8900], 'ENTER: no org shown, the refusal carried');
+  assert.deepStrictEqual(take('org-two', 0.97, R1 - 8700), ['5h:80', '5h:95']);
+  assert.strictEqual(store.snapshot(R1).last_429, undefined);
+});
+
+test('a warning recorded before any org id was seen still counts for the subscription that shows next', () => {
+  const { take } = taker();
+  assert.deepStrictEqual(take(null, 0.85, R1 - 9000), ['5h:80']);
+  assert.deepStrictEqual(take('org-one', 0.20, R1 - 8900), []);
+  assert.deepStrictEqual(take('org-one', 0.85, R1 - 8800), []);
+});
+
+test('host: a reading with no account label is named as the Accounts view names it, in the note and the log', () => {
+  const h = mkHost();
+  h.m._accountForWireAgent = () => null;
+  const respond = (org, u5) => h.m._noteQuotaResponse(h.store, { agent: 'team-hand-1', status: 200, headers: orgHdrs(org, u5) });
+  respond('org-one', 0.85);
+  respond('org-two', 1.0);
+  assert.deepStrictEqual(h.notes.map((n) => n.body.split(' — ')[0]), [
+    'Claude plan (unlabelled 1): 5-hour window at 85%',
+    'Claude plan (unlabelled 2): 5-hour window at 100%',
+    'Claude plan (unlabelled 2): 5-hour window at 100%',
+    'Claude plan (unlabelled 2): 5-hour window EXHAUSTED',
+  ]);
+  assert.deepStrictEqual(h.logs, [
+    'unlabelled 1: 5h crossed 80%', 'unlabelled 2: 5h crossed 80%',
+    'unlabelled 2: 5h crossed 95%', 'unlabelled 2: 5h crossed 100%',
+  ]);
+  assert.doesNotMatch(JSON.stringify([h.notes, h.logs, h.dms]), /org-one|org-two/);
+});
+
+test('host: with no number at hand the note says the login is not a registered account', () => {
+  const h = mkHost();
+  h.m._noteQuotaCrossings([{ account: 'org-one', unlabelled: true, window: '5h', threshold: 100, used_pct: 100, reset: R1 }]);
+  h.m._dmLeadsQuotaExhausted({ account: 'org-two', unlabelled: true, reset: R1 }, [h.m.sessions.get('lead')], '5-hour window', '19:00');
+  assert.ok(h.notes[0].body.startsWith('Claude plan (a login that is not a registered account): 5-hour window EXHAUSTED'), h.notes[0].body);
+  assert.deepStrictEqual(h.logs, ['a login that is not a registered account: 5h crossed 100%']);
+  assert.ok(h.dms[0].body.startsWith('[quota] a login that is not a registered account: '), h.dms[0].body);
+  assert.doesNotMatch(JSON.stringify([h.notes, h.logs, h.dms]), /org-one|org-two/);
 });

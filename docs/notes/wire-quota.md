@@ -25,4 +25,6 @@ window that publishes no reset keys on null and notifies each threshold once.
 
 ## movedLogin
 
-A label whose org id changed is a new subscription: nothing of the old reading is a baseline for it, or a window already past a threshold on both never warns. A missing org id proves no change.
+A label whose org id changed is a new subscription: nothing of the old reading is a baseline for it, or a window already past a threshold on both never warns. A missing org id proves no change, so the comparison uses `last_org`, which outlives such a reading; `org_id` stays null there.
+
+`notified` is the one thing kept across the change, keyed `<org>|<window>:<threshold>`, so a flip back to a subscription already warned in this window is silent. Keys stored without an org go to the last-known one.

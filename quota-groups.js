@@ -23,24 +23,31 @@ function withoutIds(snapshot) {
   return rest;
 }
 
+function unlabelledNames(readings) {
+  const rows = (Array.isArray(readings) ? readings : []).filter((r) => r && typeof r.account === 'string');
+  const taken = new Set(rows.map((r) => r.account));
+  const names = new Map();
+  let n = 0;
+  for (const r of rows) {
+    if (r.account !== r.org_id) continue;
+    do { n += 1; } while (taken.has(`unlabelled ${n}`));
+    names.set(r.account, `unlabelled ${n}`);
+  }
+  return names;
+}
+
 function pageQuotaPayload(readings, latest) {
   const rows = (Array.isArray(readings) ? readings : []).filter((r) => r && typeof r.account === 'string');
   const groups = groupLabelsByOrg(rows);
-  const taken = new Set(rows.map((r) => r.account));
-  let n = 0;
-  const nameFor = (r) => {
-    if (r.account !== r.org_id) return r.account;
-    do { n += 1; } while (taken.has(`unlabelled ${n}`));
-    return `unlabelled ${n}`;
-  };
+  const names = unlabelledNames(rows);
   const accounts = [];
   const named = [];
   for (const r of rows) {
-    const account = nameFor(r);
+    const account = names.get(r.account) || r.account;
     accounts.push({ ...withoutIds(r), account });
     named.push([account, groups[r.account]]);
   }
   return { accounts, latest: withoutIds(latest), groups: Object.fromEntries(named) };
 }
 
-module.exports = { groupLabelsByOrg, pageQuotaPayload };
+module.exports = { groupLabelsByOrg, unlabelledNames, pageQuotaPayload };
