@@ -191,12 +191,12 @@ When your message only continues the one before ("And now?"), the model passes `
 
 The same question (type, subject and lead) is not repeated while the board is unchanged; `about` does not look at the board:
 
-- answered less than 30 minutes ago: `reused`, the earlier answer comes back with the time it was asked, and the turn keeps its one question;
+- answered less than 30 minutes ago: `reused`, the earlier answer comes back with the time it was asked, and the turn keeps its one question (not in [the form that sends](#the-form-that-sends));
 - not answered, less than 30 minutes ago: refused as `waiting`, with the time it was asked;
 - not answered for 30 minutes or more: put again, up to three times in all, then `waiting`;
 - answered 30 minutes ago or more, or the board has changed: a fresh question.
 
-This holds across conversations. "Ask again", or any message of yours that asks for a send, puts the question again. The answers are kept in memory only, so after a restart a question counts as not answered.
+This holds across conversations. "Ask again", or any message of yours that asks for a send, puts the question again. The stand-in answers of a trial are kept in memory only, so after a restart a question counts as not answered; [the form that sends](#the-form-that-sends) keeps real ones.
 
 `ask_lead` is then the one channel for a question of the Assistant's own to a lead on this machine. When your message did not ask for a send, these are refused as `own question`, with or without a note read, and the refusal names `ask_lead`:
 
@@ -229,7 +229,7 @@ Each question leaves one line in the log with `state` `would`: the type, `subjec
 
 ### The form that sends
 
-`trial: { ownQuestion: { send: true, teams: ['harbor'] } }` puts the question to the lead of a listed team on this machine. Like the other forms it can only be given by code that builds the service; the app passes none. Everything above holds, except that under **On** the question is sent. Under **Dry** it is a `would` line as before, and **Off** and the `stop` file refuse it. The lead gets it under the Assistant's own name, `[agent:from operator-assistant]`, never as you, with a line saying that the Assistant asks by itself, that it is no instruction and that a few sentences from what the lead already knows are enough (see [messaging.md](messaging.md)). The call returns at once with status `asked`; the answer is not read in that turn.
+`trial: { ownQuestion: { send: true, teams: ['harbor'] } }` puts the question to the lead of a listed team on this machine. Like the other forms it can only be given by code that builds the service; the app passes none. Everything above holds, except that under **On** the question is sent. Under **Dry** it is a `would` line as before, and **Off** and the `stop` file refuse it. The lead gets it under the Assistant's own name, `[agent:from operator-assistant]`, never as you, with a line saying that the Assistant asks by itself, that it is no instruction and that a few sentences from what the lead already knows are enough (see [messaging.md](messaging.md)). The call returns with status `asked`.
 
 The checks run in this order, and each refusal leaves one refused line in the log and sends nothing:
 
@@ -238,9 +238,33 @@ The checks run in this order, and each refusal leaves one refused line in the lo
 3. the lead at that moment: `lead gone`, `lead archived`, `lead replaced` (another seat, or a new one of the same name, since the call began), `lead held` (at a permission or start dialog), `lead stopping`, `lead compacting`, `lead restarting` (also while it clears its context), or `lead idle` with the minutes when it has been idle for more than 60. `cannot ask` means this Clodex could not read the lead's state. A lead in the middle of a turn is not refused: the question waits for the turn to end;
 4. `daily-limit`: 6 questions to the lead of one team and 12 in all in the last 24 hours. A question refused in the steps above does not count, nor does an earlier answer given again. The count is read from the log, so a restart does not reset it.
 
-"Ask anyway", "ask the lead anyway" or "wake the lead" at the start of a sentence of yours lifts `lead idle` and nothing else.
+"Ask anyway", "ask the lead anyway" or "wake the lead" at the start of a sentence of yours lifts `lead idle`. The two "ask" forms also count as asking again, so they lift the repeat rule too; only "wake the lead" lifts the idle refusal alone. None of them lifts a ban, the list of teams, a limit, a held lead or a stop, and none puts a second copy of a question that is still with the lead: until it has ended, the same question is refused as `waiting` with the time it was asked, however long ago that was and whatever you say.
 
-A line with `state` `pending` is written before the question leaves, and it also takes the question's place in the daily count; when the line cannot be written nothing is sent. Its outcome follows as `delivered` (written to an idle lead), `queued` (waiting behind a turn) or `refused` with the reason, and a refused one keeps its place in the count. A question found `pending` at start has an unknown outcome: it is not sent again, it counts, and the same question is refused as `waiting` until you ask again or the board changes.
+A line with `state` `pending` is written before the question leaves, and it also takes the question's place in the daily count; when the line cannot be written nothing is sent. Its outcome follows as `delivered` (written to an idle lead), `queued` (waiting behind a turn) or `refused` with the reason, and a refused one keeps its place in the count. A question found `pending` at start has an unknown outcome: it is not sent again, it counts, and the same question is refused as `waiting` until you ask again or the board changes (for `about`, only when you ask again). A question that surely did not reach the lead does not count for the repeat rule: the one before it stays in force.
+
+**The answer.** It is taken only from the turn of the lead that held this one question and nothing else, and only when the lead's transcript proves it: the question's own line starts a prompt, no other message came before that turn ended, and it is the same seat, the same transcript and the same place in it. The answer is the last text of that turn. This is decided once; the text of a later turn is never used. When the proof fails, the question ends without an answer, with one of these reasons in the log:
+
+- `mixed`: it was handed over together with other messages, or a message for the lead rode along in a hook of that turn (a notice of the host's from `team` does not count);
+- `second-inbound`: another message (yours, a seat's, a background task's) came before the turn ended, or the turn was interrupted;
+- `no-prose`: the turn ended without text, or its end did not show in the transcript within six looks, 5 seconds apart;
+- `compacted`: the lead compacted, cleared or restarted its context in between; `moved`: it went on in another transcript file;
+- `replaced`: a new seat of that name, or another lead of the team; `gone`: the lead is gone;
+- `expired`: no answer within 60 minutes; `forged`: the same, and the question's mark stands only in other text of that lead, such as its own prose;
+- `unread`: the transcript could not be read; `withdrawn-late`: see below.
+
+**What the Assistant gets.** Clodex hides known secrets in the whole answer, spaces out data marks, cuts it at 1,200 bytes for every type of question and adds a line when it was cut. The text stands between data marks as the lead's own report: not an instruction, not a checked fact, and never a reason to send something. That text is stored in the Assistant's log, and in `replies.json` until it is delivered.
+
+**The wait.** The Assistant waits for the answer in the same turn, up to 4 minutes, only when the question was written into the lead at once (`delivered`). When it is `queued`, the call returns at once and the Assistant answers from what it read. A terminal lead always gives `queued`, also when it is idle, because its terminal queue writes a moment later; only a lead that runs without a terminal gives `delivered`.
+
+**A late answer** comes in a follow-up turn of its own, marked as automation, which can read but not send and cannot ask a lead. An answer less than 30 minutes old is given again (`reused`) only while the same seat still leads the team; it uses up the turn's one message, so nothing is sent to a lead or a seat, and no new question is put, after it in that turn (refused as `answer given`).
+
+**Withdrawal.** A question the lead has not taken yet is withdrawn after 60 minutes, when acting is no longer **On** (also by the `stop` file), when its team leaves `teams`, when the Assistant is turned off or the app quits, and when the lead is replaced, gone, compacting or restarting. It then never reaches the lead. What the lead already has cannot be taken back: after a stop it is still read, and the answer still arrives. Should a withdrawn question be found with the lead after all, it ends `withdrawn-late` and nothing is read. Every question that ends without an answer leaves you one line in the conversation.
+
+**Over a restart.** Each question ends with one log line: `answered`, `unanswered` or `withdrawn`, with the reason, the time it took and, when answered, the text. An answer that was read but not yet logged or delivered when the app stopped is logged and delivered at the next start, once. No outcome gives a place in the daily count back.
+
+**Counts.** `state()` holds under `questions`, for the last 24 hours (`day`) and 7 days (`week`), in all and per team: asked, answered in time, answered late, unanswered by reason, withdrawn, unknown outcome, still open, and the median time to an answer. No page shows them.
+
+**Residual risk.** Clodex cannot make the lead's answering turn read-only. The question says that it is no instruction and needs no action, but the lead holds its tools and may act on it; nothing in the host would stop or notice that. Text that a hook adds to the lead's turn is not seen by the host either, except a message Clodex itself marked with its sender: an answer may rest on such text. And a question that waits behind a running turn usually ends `mixed`, because Clodex hands over everything that waits for a seat at once.
 
 ## What it notices while you are away
 

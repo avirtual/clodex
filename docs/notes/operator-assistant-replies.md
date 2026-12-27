@@ -10,11 +10,27 @@ A lead watch loaded from disk with neither a write nor a park ends `not delivere
 
 ## takenAt
 
-A `message_seat` or `ask_lead` reply is read only from the transcript line that carries the delivery's ref, for written sends too. Claude writes a `queue-operation` line with the same text when a message is queued mid-turn, before the agent takes it; that line does not count. A seat row has no cursor until the line is found: the seat can write it before `register` runs, so a transcript size taken there could lie past it. The search covers the last `FIND_BYTES`; the ref is minted per operation, so no older line matches.
+A `message_seat` reply is read only from the transcript line that carries the delivery's ref, for written sends too. Claude writes a `queue-operation` line with the same text when a message is queued mid-turn, before the agent takes it; that line does not count. A seat row has no cursor until the line is found: the seat can write it before `register` runs, so a transcript size taken there could lie past it. The search covers the last `FIND_BYTES`; the ref is minted per operation, so no older line matches.
+
+## ownTakenAt
+
+An `ask_lead` delivery is a user prompt record holding the ref at a line start. The same line in an attachment (`hook_additional_context` from the park drain, `queued_command` for one typed mid-turn) is the lead having it beside something else, so that question ends `mixed`. Tool results, prose, compact summaries and `queue-operation` lines are none.
+
+## turnOf
+
+The turn ends at the first `end_turn` record after the delivery. A Muse `terminal` record is a turn end whatever its word; the reader marks each word but `completed` as `interrupted`. Claude writes one record per content block and repeats `end_turn` on each, thinking before text, so the end moves on over records of the same `message.id`. `readTurn` reads the rows only up to that byte: `tailMessages` shows neither a background task's prompt nor a stop hook's, and without the bound the prose of the turn they start would fold into this one. Sender `team` is left out of the ride-along rule because its notices (a seat joined or left) came with 46 of 117 prompts of one real lead and ask for nothing.
+
+## capture
+
+The answer goes to `replies.json` first, then the log row, then the waiter or `onLate`: a crash at any step leaves it in `answered`, and `again` compares with `settledBefore` so that neither the row nor the follow-up comes twice.
+
+## finishWithdrawn
+
+A withdrawn question is settled one tick after `withdraw` said true, so that a delivery that shows up in between is reported as `withdrawn-late`. On `dispose` there is no later tick and it is settled at once.
 
 ## end
 
-A `message_seat` or `ask_lead` watch that ends with its line never seen calls `withdraw(seat, ref)`; only a `true` answer lets the text say the message was withdrawn. A seat whose `bornOf` differs from the bound stamp ends `replaced`; while `bornOf` answers null nothing is collected.
+A `message_seat` watch that ends with its line never seen calls `withdraw(seat, ref)`; only a `true` answer lets the text say the message was withdrawn. A seat whose `bornOf` differs from the bound stamp ends `replaced`; while `bornOf` answers null nothing is collected.
 
 ## findWrite
 

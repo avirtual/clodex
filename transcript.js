@@ -244,14 +244,14 @@ function foldMessages(records) {
 
 const FETCH_TAIL_BYTES = 16 * 1024 * 1024;
 
-function tailMessages(paths, { capBytes = FETCH_TAIL_BYTES, cap = RECORD_CAP_BYTES, chunk = CHUNK_BYTES, files = fs, skipUnopened = false } = {}) {
+function tailMessages(paths, { capBytes = FETCH_TAIL_BYTES, cap = RECORD_CAP_BYTES, chunk = CHUNK_BYTES, files = fs, skipUnopened = false, until = Infinity } = {}) {
   const snaps = [];
   try {
     for (const file of Array.isArray(paths) ? paths : [paths]) {
       const snap = openSnapshot(files, file);
       if (!snap.ok && skipUnopened) continue;
       if (!snap.ok) return snap;
-      snaps.push({ file, ...snap });
+      snaps.push({ file, ...snap, size: Math.min(snap.size, until) });
     }
     let base = 0;
     for (const s of snaps) { s.base = base; base += s.size; }

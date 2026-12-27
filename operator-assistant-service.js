@@ -10,16 +10,16 @@ const { createSupervisor: realSupervisor } = require('./operator-assistant-super
 const { createPlanBackend } = require('./operator-assistant-backend-plan');
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
-const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
+const { createActs, askCounts, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, STATE_FILE, isThreadState, paths, maskSecrets } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
-const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
+const { createOplog, appendDurable, readDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay, BASES } = require('./operator-assistant-ledger');
 const { atomicWriteFileSync, lineBreakOwed, writeAllSync } = require('./fs-util');
 const { createStateFile, isPlainObject } = require('./store-json');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
-const { createReplies, failedText, fence } = require('./operator-assistant-replies');
+const { createReplies, failedText, fence, ownNoticeParts, SETTLED } = require('./operator-assistant-replies');
 const { isUnavailable, unavailable, PEER_PORTS, NO_SOURCE } = require('./operator-assistant-ports');
 const { ASK_LEAD, ASK_ROW, trialOf, withPrompt } = require('./operator-assistant-question');
 const { PROMPT_DIR } = require('./operator-assistant-prompt-file');
@@ -101,7 +101,7 @@ function createService({
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
   phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null, makeHolds = createHolds, makePermits = createPermits,
-  readClodentVersion = null, trial = null, deliverQuestion = null, leadNow = null, seatBorn = null,
+  readClodentVersion = null, trial = null, deliverQuestion = null, withdrawQuestion = null, leadNow = null, seatBorn = null,
 }) {
   const ownQuestion = trialOf(trial);
   const catalog = ownQuestion ? [...givenCatalog, ASK_ROW] : givenCatalog;
@@ -139,6 +139,7 @@ function createService({
   const claimsByOp = new Map();
   const followUps = [];
   let replies = null;
+  let askActs = null;
   let eventsQueue = null;
   let holds = null;
   let holdUnsub = null;
@@ -1217,11 +1218,19 @@ function createService({
     return rows.map((l) => String(l).replace(/^#\d+ /, '')).join('\n\n');
   }
 
+  function settledBefore() {
+    const rows = readDurable(p.log).filter((e) => e.verb === ASK_LEAD && SETTLED.includes(e.state));
+    const told = oplog.log({ limit: Infinity }).filter((e) => typeof e.followUp === 'string' && ['answer', 'decline', 'note'].includes(e.kind));
+    return { rows: new Map(rows.map((e) => [e.op, e])), told: new Set(told.map((e) => e.followUp)) };
+  }
+
   function makeReplies() {
     return createReplies({
       home, fs, now: () => now().getTime(), log,
       cursorOf: seatCursor, seatState, readAfter: readReply,
-      ...(seatBorn ? { bornOf: seatBorn } : {}),
+      ...(seatBorn ? { bornOf: seatBorn } : {}), ...(withdrawQuestion ? { withdraw: withdrawQuestion } : {}),
+      leadOf, leadNow, mode: actingMode, enrolled: (team) => !!(ownQuestion && ownQuestion.teams && ownQuestion.teams.includes(team)),
+      onSettled: (row) => { const e = durable(row, now().getTime()); if (askActs) askActs.settled(e); }, settledBefore,
       activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
       onEnded: (pending, text) => noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text }, now().getTime()),
@@ -1241,7 +1250,8 @@ function createService({
     try {
       if (planState().failed) throw new Error('the Claude plan has stopped the Assistant');
       const b = await build();
-      const r = await b.conv.followUp({ thread: pending.thread, text: notice, op: pending.op, replyTo: pending.replyTo });
+      const [text, ...parts] = pending.verb === ASK_LEAD ? ownNoticeParts(pending, pending.reply) : [notice];
+      const r = await b.conv.followUp({ thread: pending.thread, text, op: pending.op, replyTo: pending.replyTo, ...(parts.length ? { parts } : {}) });
       answered = !!r && (r.outcome === 'answer' || r.outcome === 'decline');
     } catch (e) {
       if (log) log.warn('assistant-service', `follow-up for ${pending.op} failed: ${(e && e.message) || e}`);
@@ -1257,9 +1267,9 @@ function createService({
   function watchOf() {
     if (!watching) return null;
     return {
-      sent: ({ op, ref, verb, to, born, payload, bytes, job, written, parked }) => {
+      sent: ({ op, ref, verb, to, born, payload, bytes, key, job, written, parked }) => {
         if (!replies) return;
-        replies.register({ op, ref, verb, team: to.team, seat: to.seat, born, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, bytes, written, parked });
+        replies.register({ op, ref, verb, team: to.team, seat: to.seat, born, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, bytes, written, parked, key });
       },
       written: (op) => { if (replies) replies.written(op); },
       parked: (op) => { if (replies) replies.parked(op); },
@@ -1281,6 +1291,7 @@ function createService({
     pool = null;
     if (replies) { try { replies.dispose(); } catch { } }
     replies = null;
+    askActs = null;
     followUps.length = 0;
     unschedule();
     for (const node of [...streams.keys()]) closeStream(node);
@@ -1603,6 +1614,7 @@ function createService({
       building = (async () => {
         loadSecret();
         const acts = makeActs();
+        askActs = acts;
         const parts = { acts, channels: {}, tools: null, conv: null };
         parts.tools = makeTools({
           ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog,
@@ -1716,6 +1728,7 @@ function createService({
       reviews: Object.fromEntries([...reviews].map(([m, r]) => [m, { ...r }])),
       models: modelState(),
       backend: runsOn,
+      ...(ownQuestion && ownQuestion.teams ? { questions: askCounts(readDurable(p.log), at.getTime()) } : {}),
     });
   }
 

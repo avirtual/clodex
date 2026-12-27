@@ -59,6 +59,7 @@ Whether a note was read is taken at the start of a `run`, before its first await
 ## questionRun
 Refusals for the subject, the ticket or a team elsewhere return without a gate row: a replay counts gate rows of `ask_lead` as needless questions. A `same` call is the exception: every refusal given here leaves one row marked `same: true`, so a replay can count and set it apart. One that breaks the tool's schema never gets here and leaves none.
 A refused `same` does not mark the turn's allowance, so one call with a ticket can follow it. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
+An answer given again under the send form spends the allowance in `reusedIn`, apart from `asked`: a send to a peer that left before it and then fails deletes its own mark in `asked`, and must not reopen the turn to what the answer says.
 
 ## knownLeads
 The lead's name comes from the team manifest (`leadOf`) and not from `resolveLead`, which knows only a lead that is running: a ban on a stopped lead still counts.
@@ -73,4 +74,8 @@ Two turns are kept per conversation: once a turn has left its own row, a second 
 Runs only under `on`, after the checks a dry question goes through too. `lead idle` is written with `wait`, not `denied`: that row binds the subject to the turn, so "ask anyway" with `same` finds it, also after a restart.
 
 ## keepSent
-Sent questions have a book of their own (`sentAsks`), not evicted: `puts` goes into the claim's `op`, and an evicted key would start again at an `op` already claimed. A key whose claim surely did not reach the seat, or was abandoned by the operator, counts as not put; one with an unknown outcome is held back at any age. `spent` counts claims, whatever became of them.
+Sent questions have a book of their own (`sentAsks`), not evicted: `puts` goes into the claim's `op`, and an evicted key would start again at an `op` already claimed. A key whose claim surely did not reach the seat, or was abandoned by the operator, falls back to the put before it (`reachedPut`), or counts as not put when there is none; one with an unknown outcome is held back at any age. `spent` counts claims, whatever became of them.
+
+## reachedPut
+
+A put that surely was not sent stays in the chain for `puts`, so that no operation id comes twice; the repeat rule reads the newest put whose claim is not surely unsent.
