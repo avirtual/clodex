@@ -11840,6 +11840,26 @@ test('early wake: one sweep never writes both it and the thirty-minute wake of t
   assert.ok(w.hand._earlyWedgedOnce, 'ENTER: the early check of t1 did reach its samples');
 });
 
+test('early wake: a seat with two open tickets is not written to again until it has moved', async (t) => {
+  const w = mkEarly(t, { agentType: 'codex' });
+  w.m._handleTask(w.f.seat('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'the second spec' });
+  w.m._handleTask(w.f.seat('lead'), { type: 'task', sub: 'start', who: null, id: 't2', body: '' });
+  const arr = w.f.load();
+  for (const x of arr) x.lastActivityAt = w.at(0);
+  w.f.tstore.save(w.f.team.root, arr);
+  await w.q.settled();
+  w.writes.length = 0;
+  const sent = () => w.texts().map((b) => b.match(/\[ticket t\d idle\]/)[0]);
+  await w.run([5, 6, 7]);
+  assert.deepStrictEqual(sent(), ['[ticket t1 idle]'], 'ENTER: one message was written');
+  assert.ok(!w.hand._awaitingTurnSince, 'ENTER: this seat type marks no awaited turn');
+  await w.run([8, 9, 10]);
+  assert.deepStrictEqual(sent(), ['[ticket t1 idle]']);
+  w.hand.activityTs = w.at(11);
+  await w.run([12, 13, 14, 15, 16, 17, 18]);
+  assert.deepStrictEqual(sent(), ['[ticket t1 idle]', '[ticket t2 idle]']);
+});
+
 test('t327 an off-ladder previous alarm still yields a sane rung, never 0 or a fraction', async () => {
   // The ordinal is derived (log2 of prevAge/stallMs), so it has to be judged off
   // the happy path too: sweeps run every 60s and the app can be shut when a rung

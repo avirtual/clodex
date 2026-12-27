@@ -14893,7 +14893,11 @@ function createTicketMethods(deps, shared) {
       if (this._ticketAssigneeSeat(team, ticket) !== seat.name) return false;
       const sent = ticket.earlyWake;
       if (sent && sent.round === (Number(ticket.reworkRound) || 0) && sent.born === this._bornFor(seat.name)) return false;
-      return this._wakeSeatEligible(team, seat, now, stallMs) && this._seatAwaitsNothing(seat, queued);
+      if (!this._wakeSeatEligible(team, seat, now, stallMs) || !this._seatAwaitsNothing(seat, queued)) return false;
+      const born = this._bornFor(seat.name);
+      return !ticketsStore.load(team.root).some((o) => o.id !== ticket.id && o.state === 'open'
+        && o.earlyWake && o.earlyWake.born === born && o.earlyWake.at > (seat.activityTs || 0)
+        && this._ticketAssigneeSeat(team, o) === seat.name);
     },
 
     async _maybeEarlyWake(team, ticket, seat, now, earlyMs, stallMs) {
