@@ -1725,6 +1725,15 @@ function registerIpcHandlers(deps) {
         return { ok: false, error: String((e && e.message) || e) };
       }
     });
+    handle('accounts:update', (_e, params) => {
+      if (!accounts) return { ok: false, error: 'accounts not supported on this host' };
+      const { label, ...patch } = params || {};
+      try {
+        return { ok: true, account: accounts.update(label, patch) };
+      } catch (e) {
+        return { ok: false, error: String((e && e.message) || e) };
+      }
+    });
     handle('accounts:resync', (_e, params) => {
       if (!accounts) return { ok: false, error: 'accounts not supported on this host' };
       try {

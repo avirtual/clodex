@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Accounts**: every account row in Preferences ▸ Accounts shows its label again; with several controls on a row the label was squeezed away. A registered account's plan and e-mail can now be changed in place with Edit, without removing and adding the account again.
+
 ## 5.313.0 — 2026-12-28
 
 - **Accounts**: a usage warning for a login without an account label now calls it a login that is not a registered account. Saving the shadow pool while the accounts list cannot be read is refused rather than saving a shorter pool.

@@ -499,6 +499,7 @@ const API_CONTRACT = [
   { name: 'accountsList', kind: 'invoke', channel: 'accounts:list' },
   { name: 'accountsAdd', kind: 'invoke', channel: 'accounts:add' },
   { name: 'accountsRemove', kind: 'invoke', channel: 'accounts:remove' },
+  { name: 'accountsUpdate', kind: 'invoke', channel: 'accounts:update' },
   { name: 'accountsResync', kind: 'invoke', channel: 'accounts:resync' },
   { name: 'accountsSetApiKey', kind: 'invoke', channel: 'accounts:setApiKey' },
   { name: 'accountsClearApiKey', kind: 'invoke', channel: 'accounts:clearApiKey' },

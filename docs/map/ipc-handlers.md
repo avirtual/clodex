@@ -294,6 +294,7 @@
 | `handle:accounts:list` | the configured Claude accounts, and for an operator the `accountAuto` setting with its shadow counts | accounts store (read) | accounts.list | accounts-ipc.test.js account-shadow.test.js drawer-services-seam.test.js |
 | `handle:accounts:add` | adds an account (label, email, plan, configDir) | accounts store | accounts.add | accounts-ipc.test.js drawer-services-seam.test.js |
 | `handle:accounts:remove` | removes an account by label | accounts store | accounts.remove | accounts-ipc.test.js drawer-services-seam.test.js |
+| `handle:accounts:update` | changes a registered account's plan and e-mail, nothing else | accounts store | accounts.update | accounts-ipc.test.js drawer-services-seam.test.js |
 | `handle:accounts:resync` | re-reads one account's config dir | accounts store | accounts.resync | accounts-ipc.test.js drawer-services-seam.test.js |
 | `handle:accounts:setApiKey` | writes an Anthropic API key into a registered account's settings.json env (0600); returns only ok/error, never the key; refuses unless secureTransportOfSender answers true | account settings.json | accounts.setApiKey, secureTransportOfSender | accounts-ipc.test.js drawer-services-seam.test.js web-accounts-transport.test.js |
 | `handle:accounts:clearApiKey` | deletes ANTHROPIC_API_KEY from a registered account's settings.json env, keeping the rest | account settings.json | accounts.clearApiKey | accounts-ipc.test.js drawer-services-seam.test.js |

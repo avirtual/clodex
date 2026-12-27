@@ -4,6 +4,7 @@ const { DEFAULT_LABEL, abbrevHome } = require('./account-select');
 
 const API_KEY_PLACEHOLDER = 'API key (sk-ant-…)';
 const MODEL_ALIASES = ['fable', 'opus', 'sonnet', 'haiku'];
+const PLAN_OPTIONS = ['pro', 'max', 'team', 'api', 'unknown'];
 const INSECURE_KEY_REFUSAL = 'an API key is accepted only over a local or encrypted connection (set CLODEX_WEB_TRUSTED_TRANSPORT=1 on the node if its tunnel is encrypted)';
 
 function keyTransportRefusal(win) {
@@ -53,6 +54,7 @@ function buildAccountRow(doc, view) {
   const name = doc.createElement('code');
   name.className = 'prefs-account-name';
   name.textContent = view.label;
+  name.title = view.label;
   row.appendChild(name);
 
   const email = doc.createElement('span');
@@ -99,9 +101,10 @@ function buildAccountRow(doc, view) {
   const resync = view.isDefault ? null : mk('prefs-account-resync', 'Re-sync settings');
   const setKey = view.keyed ? mk('prefs-account-setkey', 'Set key…') : null;
   const clearKey = view.hasKey ? mk('prefs-account-clearkey', 'Clear key') : null;
+  const edit = view.isDefault ? null : mk('prefs-account-edit', 'Edit');
   const remove = view.isDefault ? null : mk('prefs-account-remove', 'Remove');
 
-  return { row, login, move, resync, setKey, clearKey, remove };
+  return { row, login, move, resync, setKey, clearKey, edit, remove };
 }
 
 function buildKeyPrompt(doc) {
@@ -118,4 +121,32 @@ function buildKeyPrompt(doc) {
   return { input, save };
 }
 
-module.exports = { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions, MODEL_ALIASES, API_KEY_PLACEHOLDER, INSECURE_KEY_REFUSAL };
+function buildEditPrompt(doc, account) {
+  const a = (account && typeof account === 'object') ? account : {};
+  const plan = doc.createElement('select');
+  plan.className = 'prefs-account-edit-plan';
+  for (const value of PLAN_OPTIONS) {
+    const opt = doc.createElement('option');
+    opt.value = value;
+    opt.textContent = value;
+    plan.appendChild(opt);
+  }
+  plan.value = PLAN_OPTIONS.includes(a.plan) ? a.plan : 'unknown';
+  const email = doc.createElement('input');
+  email.type = 'text';
+  email.className = 'prefs-account-edit-email';
+  email.placeholder = 'email (optional)';
+  email.value = a.email ? String(a.email) : '';
+  email.autocomplete = 'off';
+  email.spellcheck = false;
+  const mk = (cls, text) => {
+    const b = doc.createElement('button');
+    b.className = `secondary ${cls}`;
+    b.type = 'button';
+    b.textContent = text;
+    return b;
+  };
+  return { plan, email, save: mk('prefs-account-edit-save', 'Save'), cancel: mk('prefs-account-edit-cancel', 'Cancel') };
+}
+
+module.exports = { accountRowView, buildAccountRow, buildKeyPrompt, buildEditPrompt, PLAN_OPTIONS, keyFieldVisible, keyTransportRefusal, modelOptions, MODEL_ALIASES, API_KEY_PLACEHOLDER, INSECURE_KEY_REFUSAL };

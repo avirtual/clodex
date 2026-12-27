@@ -5042,26 +5042,27 @@ body.drawer-dragging #work-row {
 }
 .prefs-account-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   margin-bottom: 4px;
 }
 .prefs-account-row .prefs-account-name {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
+  max-width: 20ch;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .prefs-account-row .prefs-account-email {
-  flex: 1 1 auto;
+  flex: 1 1 8ch;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .prefs-account-row .prefs-account-dir {
-  flex: 1 1 auto;
+  flex: 1 1 8ch;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -5087,6 +5088,13 @@ body.drawer-dragging #work-row {
 }
 .prefs-account-row .prefs-account-key-input {
   flex: 1 1 auto;
+  min-width: 0;
+}
+.prefs-account-row .prefs-account-edit-plan {
+  flex: none;
+}
+.prefs-account-row .prefs-account-edit-email {
+  flex: 1 1 16ch;
   min-width: 0;
 }
 #prefs-account-auto {
@@ -13347,6 +13355,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "accountsList", kind: "invoke", channel: "accounts:list" },
         { name: "accountsAdd", kind: "invoke", channel: "accounts:add" },
         { name: "accountsRemove", kind: "invoke", channel: "accounts:remove" },
+        { name: "accountsUpdate", kind: "invoke", channel: "accounts:update" },
         { name: "accountsResync", kind: "invoke", channel: "accounts:resync" },
         { name: "accountsSetApiKey", kind: "invoke", channel: "accounts:setApiKey" },
         { name: "accountsClearApiKey", kind: "invoke", channel: "accounts:clearApiKey" },
@@ -33434,6 +33443,7 @@ Allow?`;
       var { DEFAULT_LABEL, abbrevHome } = require_account_select();
       var API_KEY_PLACEHOLDER = "API key (sk-ant-\u2026)";
       var MODEL_ALIASES = ["fable", "opus", "sonnet", "haiku"];
+      var PLAN_OPTIONS = ["pro", "max", "team", "api", "unknown"];
       var INSECURE_KEY_REFUSAL = "an API key is accepted only over a local or encrypted connection (set CLODEX_WEB_TRUSTED_TRANSPORT=1 on the node if its tunnel is encrypted)";
       function keyTransportRefusal(win) {
         return win && win.isSecureContext === false ? INSECURE_KEY_REFUSAL : null;
@@ -33477,6 +33487,7 @@ Allow?`;
         const name = doc.createElement("code");
         name.className = "prefs-account-name";
         name.textContent = view.label;
+        name.title = view.label;
         row.appendChild(name);
         const email = doc.createElement("span");
         email.className = "hint-text prefs-account-email";
@@ -33516,8 +33527,9 @@ Allow?`;
         const resync = view.isDefault ? null : mk("prefs-account-resync", "Re-sync settings");
         const setKey = view.keyed ? mk("prefs-account-setkey", "Set key\u2026") : null;
         const clearKey = view.hasKey ? mk("prefs-account-clearkey", "Clear key") : null;
+        const edit = view.isDefault ? null : mk("prefs-account-edit", "Edit");
         const remove = view.isDefault ? null : mk("prefs-account-remove", "Remove");
-        return { row, login, move, resync, setKey, clearKey, remove };
+        return { row, login, move, resync, setKey, clearKey, edit, remove };
       }
       function buildKeyPrompt(doc) {
         const input = doc.createElement("input");
@@ -33532,7 +33544,34 @@ Allow?`;
         save.textContent = "Save key";
         return { input, save };
       }
-      module.exports = { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions, MODEL_ALIASES, API_KEY_PLACEHOLDER, INSECURE_KEY_REFUSAL };
+      function buildEditPrompt(doc, account) {
+        const a = account && typeof account === "object" ? account : {};
+        const plan = doc.createElement("select");
+        plan.className = "prefs-account-edit-plan";
+        for (const value of PLAN_OPTIONS) {
+          const opt = doc.createElement("option");
+          opt.value = value;
+          opt.textContent = value;
+          plan.appendChild(opt);
+        }
+        plan.value = PLAN_OPTIONS.includes(a.plan) ? a.plan : "unknown";
+        const email = doc.createElement("input");
+        email.type = "text";
+        email.className = "prefs-account-edit-email";
+        email.placeholder = "email (optional)";
+        email.value = a.email ? String(a.email) : "";
+        email.autocomplete = "off";
+        email.spellcheck = false;
+        const mk = (cls, text) => {
+          const b = doc.createElement("button");
+          b.className = `secondary ${cls}`;
+          b.type = "button";
+          b.textContent = text;
+          return b;
+        };
+        return { plan, email, save: mk("prefs-account-edit-save", "Save"), cancel: mk("prefs-account-edit-cancel", "Cancel") };
+      }
+      module.exports = { accountRowView, buildAccountRow, buildKeyPrompt, buildEditPrompt, PLAN_OPTIONS, keyFieldVisible, keyTransportRefusal, modelOptions, MODEL_ALIASES, API_KEY_PLACEHOLDER, INSECURE_KEY_REFUSAL };
     }
   });
 
@@ -59543,7 +59582,7 @@ ${detail}` });
       var { createOutputFollower, autoOpenJob, createStreamChoice, streamInfo, streamLabel, otherStream } = require_testjob_output();
       var { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, storedBoxes: offerStoredBoxes, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require_offer_view();
       var { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require_account_select();
-      var { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require_account_row();
+      var { accountRowView, buildAccountRow, buildKeyPrompt, buildEditPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require_account_row();
       var { createSubscriptionList } = require_subscription_rows();
       var { createAccountAuto } = require_account_auto();
       var { isToolInstallSession } = require_tool_doctor();
@@ -66212,7 +66251,7 @@ Click for live activity`;
         }
         for (const account of accounts) {
           const view = accountRowView(account, seatsBy.get(account.label) || 0);
-          const { row, login, move, resync, setKey, clearKey, remove } = buildAccountRow(document, view);
+          const { row, login, move, resync, setKey, clearKey, edit, remove } = buildAccountRow(document, view);
           login.addEventListener("click", () => startLoginSeat(account));
           if (setKey) {
             setKey.addEventListener("click", () => {
@@ -66282,6 +66321,31 @@ Click for live activity`;
               }
               const kept = r.keyKept ? " \xB7 API key kept" : "";
               setPrefsAccountsState((r.copied ? `Copied settings.json into ${account.label}.` : `Nothing to copy for ${account.label}.`) + kept);
+            });
+          }
+          if (edit) {
+            edit.addEventListener("click", () => {
+              if (row.querySelector(".prefs-account-edit-plan")) return;
+              const prompt2 = buildEditPrompt(document, account);
+              const parts = [prompt2.plan, prompt2.email, prompt2.save, prompt2.cancel];
+              const submit = async () => {
+                const r = await window.api.accountsUpdate({ label: account.label, plan: prompt2.plan.value, email: prompt2.email.value.trim() });
+                if (!r || r.ok === false) {
+                  setPrefsAccountsState(r && r.error || "Edit failed.", "error");
+                  return;
+                }
+                setPrefsAccountsState("");
+                refreshPrefsAccounts();
+              };
+              prompt2.save.addEventListener("click", submit);
+              prompt2.email.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") submit();
+              });
+              prompt2.cancel.addEventListener("click", () => {
+                for (const el of parts) el.remove();
+              });
+              for (const el of parts) row.insertBefore(el, edit);
+              prompt2.email.focus();
             });
           }
           if (remove) {

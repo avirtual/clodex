@@ -54,7 +54,7 @@ const { activityView: testActivityView } = require('../suite-activity-view');
 const { createOutputFollower, autoOpenJob, createStreamChoice, streamInfo, streamLabel, otherStream } = require('./lib/testjob-output');
 const { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, storedBoxes: offerStoredBoxes, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require('./lib/offer-view');
 const { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require('./lib/account-select');
-const { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require('./lib/account-row');
+const { accountRowView, buildAccountRow, buildKeyPrompt, buildEditPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require('./lib/account-row');
 const { createSubscriptionList } = require('./lib/subscription-rows');
 const { createAccountAuto } = require('./lib/account-auto');
 const { isToolInstallSession } = require('../tool-doctor');
@@ -6966,7 +6966,7 @@ async function refreshPrefsAccounts() {
 
   for (const account of accounts) {
     const view = accountRowView(account, seatsBy.get(account.label) || 0);
-    const { row, login, move, resync, setKey, clearKey, remove } = buildAccountRow(document, view);
+    const { row, login, move, resync, setKey, clearKey, edit, remove } = buildAccountRow(document, view);
     login.addEventListener('click', () => startLoginSeat(account));
     if (setKey) {
       setKey.addEventListener('click', () => {
@@ -7016,6 +7016,24 @@ async function refreshPrefsAccounts() {
         if (!r || r.ok === false) { setPrefsAccountsState((r && r.error) || 'Re-sync failed.', 'error'); return; }
         const kept = r.keyKept ? ' · API key kept' : '';
         setPrefsAccountsState((r.copied ? `Copied settings.json into ${account.label}.` : `Nothing to copy for ${account.label}.`) + kept);
+      });
+    }
+    if (edit) {
+      edit.addEventListener('click', () => {
+        if (row.querySelector('.prefs-account-edit-plan')) return;
+        const prompt = buildEditPrompt(document, account);
+        const parts = [prompt.plan, prompt.email, prompt.save, prompt.cancel];
+        const submit = async () => {
+          const r = await window.api.accountsUpdate({ label: account.label, plan: prompt.plan.value, email: prompt.email.value.trim() });
+          if (!r || r.ok === false) { setPrefsAccountsState((r && r.error) || 'Edit failed.', 'error'); return; }
+          setPrefsAccountsState('');
+          refreshPrefsAccounts();
+        };
+        prompt.save.addEventListener('click', submit);
+        prompt.email.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+        prompt.cancel.addEventListener('click', () => { for (const el of parts) el.remove(); });
+        for (const el of parts) row.insertBefore(el, edit);
+        prompt.email.focus();
       });
     }
     if (remove) {

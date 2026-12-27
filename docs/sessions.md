@@ -285,7 +285,8 @@ trust this folder". Re-sync merges them into the account's own `projects` rather
 than replacing it (its session stats and permissions survive) and reports
 `trusted: <count>`; a Move does the same merge for the target account before it
 restarts a single seat. Minting is idempotent, so the login a dir accumulates
-survives; `accounts:remove` drops the registry row and never the dir.
+survives; `accounts:remove` drops the registry row and never the dir, and
+`accounts:update` changes a row's plan and e-mail only.
 Selection is per SEAT through the ordinary session env, so a move is an env edit
 plus a restart: `accounts:move-by-model` does that in bulk for every live claude
 seat whose EFFECTIVE model selects the given model (`fable` matches any
@@ -352,7 +353,8 @@ source. Preferences ▸ Accounts lists every row from `accounts:list` with its
 email, plan, config dir and live-seat count, plus **Log in** (every row),
 and **Move**, **Re-sync settings** and **Remove** on registered rows only; the
 default row has none of the latter three, because it is implicit, it is the
-source Re-sync copies FROM, and there is no registry row to drop. **Log in**
+source Re-sync copies FROM, and there is no registry row to drop. **Edit**, on
+registered rows only, changes an account's plan and e-mail in place. **Log in**
 spawns a `bash` seat named `login-<label>` in that account's config dir
 (`~/.claude` for the default row) carrying only that
 account's `CLAUDE_CONFIG_DIR`, then sends `claude /login` through the

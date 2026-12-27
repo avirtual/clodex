@@ -166,7 +166,7 @@ const PINNED_NAMES = [
   'envDefaultsGet', 'envDefaultsRestore',
   // t811: registered Claude subscriptions — the registry behind every seat's
   // CLAUDE_CONFIG_DIR plus the bulk model->account move. Bound on both surfaces.
-  'accountsList', 'accountsAdd', 'accountsRemove', 'accountsResync', 'accountsSetApiKey', 'accountsClearApiKey',
+  'accountsList', 'accountsAdd', 'accountsRemove', 'accountsUpdate', 'accountsResync', 'accountsSetApiKey', 'accountsClearApiKey',
   'accountsMoveByModel',
   'opAssistantState', 'opAssistantLog', 'opAssistantSend', 'opAssistantAbort', 'opAssistantSetConfig', 'opAssistantActivity', 'opAssistantCompare',
   'opAssistantClearUnknown', 'opAssistantDigest', 'opAssistantResolveHeld', 'opAssistantSetAway', 'opAssistantSetCurrent',

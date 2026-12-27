@@ -311,7 +311,7 @@ test('the web-host surface REGISTERS console:read and console:live', () => {
     assert.deepStrictEqual([...registered].filter((ch) => ch.startsWith('peer:wterm')), [], 'the shell on a third machine is not');
     assert.deepStrictEqual(
       [...registered].filter((ch) => ch.startsWith('accounts:')).sort(),
-      ['accounts:add', 'accounts:clearApiKey', 'accounts:list', 'accounts:move-by-model', 'accounts:remove', 'accounts:resync', 'accounts:setApiKey'],
+      ['accounts:add', 'accounts:clearApiKey', 'accounts:list', 'accounts:move-by-model', 'accounts:remove', 'accounts:resync', 'accounts:setApiKey', 'accounts:update'],
       'the web surface serves the whole accounts family',
     );
   } finally {

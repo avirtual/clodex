@@ -16,7 +16,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, INSECURE_KEY_REFUSAL, modelOptions, MODEL_ALIASES } = require('../renderer/lib/account-row');
+const { accountRowView, buildAccountRow, buildKeyPrompt, buildEditPrompt, PLAN_OPTIONS, keyFieldVisible, keyTransportRefusal, INSECURE_KEY_REFUSAL, modelOptions, MODEL_ALIASES } = require('../renderer/lib/account-row');
 
 const css = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'styles.css'), 'utf8');
 
@@ -78,6 +78,7 @@ test('a registered row carries the layout CLASS, its label, and NO inline style'
   const { row } = build(SUB2, 2);
   assert.strictEqual(row.className, 'prefs-account-row');
   assert.strictEqual(row.dataset.label, 'sub-2');
+  assert.strictEqual(row.children[0].title, 'sub-2');
   const classes = row.children.map((c) => c.className);
   assert.deepStrictEqual(classes, [
     'prefs-account-name',
@@ -88,6 +89,7 @@ test('a registered row carries the layout CLASS, its label, and NO inline style'
     'secondary prefs-account-login',
     'secondary prefs-account-move',
     'secondary prefs-account-resync',
+    'secondary prefs-account-edit',
     'secondary prefs-account-remove',
   ]);
   // An inline style cannot be overridden by a stylesheet rule, so a builder that
@@ -98,7 +100,8 @@ test('a registered row carries the layout CLASS, its label, and NO inline style'
 });
 
 test('the DEFAULT row has Log in ONLY — no Move, no Re-sync, no Remove', () => {
-  const { row, login, move, resync, remove } = build(DEFAULT, 1);
+  const { row, login, move, resync, edit, remove } = build(DEFAULT, 1);
+  assert.strictEqual(edit, null);
   assert.ok(login, 'every account can be logged into');
   assert.strictEqual(move, null, 'moving seats TO default is Move-on-a-registered-row inverted; not offered here');
   assert.strictEqual(resync, null, 'the default IS the source settings are copied from');
@@ -110,7 +113,7 @@ test('the DEFAULT row has Log in ONLY — no Move, no Re-sync, no Remove', () =>
   const reg = build(SUB2, 0);
   assert.deepStrictEqual(
     reg.row.children.filter((c) => c.tag === 'button').map((b) => b.textContent),
-    ['Log in', 'Move', 'Re-sync settings', 'Remove'],
+    ['Log in', 'Move', 'Re-sync settings', 'Edit', 'Remove'],
   );
 });
 
@@ -136,6 +139,90 @@ test('the row classes the builder sets exist in the stylesheet', () => {
   }
   const rowRule = css.slice(css.indexOf('.prefs-account-row {'));
   assert.match(rowRule.slice(0, 120), /display: flex/, 'the row lays out horizontally');
+  const ruleOf = (selector) => {
+    const found = css.split('\n').find((l) => l.startsWith(`${selector} {`));
+    assert.ok(found, `ENTER: ${selector} has a rule`);
+    return found;
+  };
+  assert.match(ruleOf('.prefs-account-row'), /flex-wrap: wrap;/);
+  assert.match(ruleOf('.prefs-account-row'), /gap: 4px 8px;/);
+  const name = ruleOf('.prefs-account-row .prefs-account-name');
+  assert.match(name, /flex: none; max-width: 20ch;/);
+  assert.doesNotMatch(name, /min-width: 0/);
+});
+
+test('the edit prompt offers every plan, holds the current values, and uses no markup', () => {
+  const doc = fakeDoc();
+  const { plan, email, save, cancel } = buildEditPrompt(doc, SUB2);
+  assert.deepStrictEqual(plan.children.map((o) => o.value), ['pro', 'max', 'team', 'api', 'unknown']);
+  assert.deepStrictEqual(PLAN_OPTIONS, [...require('../accounts').PLANS]);
+  assert.strictEqual(plan.value, 'max');
+  assert.strictEqual(email.value, 'two@x.com');
+  assert.deepStrictEqual([save.textContent, cancel.textContent], ['Save', 'Cancel']);
+  assert.deepStrictEqual([save.type, cancel.type], ['button', 'button']);
+  assert.strictEqual(buildEditPrompt(doc, { label: 'sub-3' }).email.value, '');
+});
+
+test('the inline editor saves through accountsUpdate, one editor per row, and Cancel removes it', async () => {
+  const vm = require('node:vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
+  const sliceNamed = (head) => {
+    const start = src.indexOf(head);
+    assert.ok(start >= 0, `ENTER: ${head} was located`);
+    return src.slice(start, src.indexOf('\n}\n', start) + 2);
+  };
+  const stub = () => ({ textContent: '', value: '', style: {}, appendChild() {} });
+  const listeners = (el) => {
+    el.on = {};
+    el.addEventListener = (t, cb) => { el.on[t] = cb; };
+    return el;
+  };
+  const inserted = [];
+  const row = {
+    querySelector: () => inserted[0] || null,
+    insertBefore: (el) => { inserted.push(el); el.remove = () => inserted.splice(inserted.indexOf(el), 1); },
+  };
+  const edit = listeners({});
+  const sent = [];
+  let reply = { ok: false, error: 'refused here' };
+  let prompts = 0;
+  let lists = 0;
+  const ctx = {
+    prefsAccountsState: stub(), prefsAccountsList: stub(), prefsAccountModel: null, prefsSubscriptions: { load() {} }, prefsAccountAuto: { load() {}, addTick() {} }, prefsAccountsRun: 0, ACCOUNT_DEFAULT: 'default',
+    document: { createElement: stub },
+    accountRowView: (a) => a, modelOptions: () => [],
+    buildAccountRow: () => ({ row, login: listeners({}), edit }),
+    buildEditPrompt: () => {
+      prompts += 1;
+      return {
+        plan: { value: 'team' }, email: listeners({ value: '  new@example.com ', focus() {} }),
+        save: listeners({}), cancel: listeners({}),
+      };
+    },
+    window: { api: {
+      accountsList: async () => { lists += 1; return { ok: true, accounts: [{ label: 'sub-2' }] }; },
+      listSessions: async () => [],
+      accountsUpdate: async (p) => { sent.push({ ...p }); return reply; },
+    } },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(['function setPrefsAccountsState(', 'async function refreshPrefsAccounts('].map(sliceNamed).join('\n'), ctx);
+  await ctx.refreshPrefsAccounts();
+  edit.on.click();
+  edit.on.click();
+  assert.strictEqual(prompts, 1);
+  assert.strictEqual(inserted.length, 4);
+  const [, , save, cancel] = inserted;
+  await save.on.click();
+  assert.deepStrictEqual(sent, [{ label: 'sub-2', plan: 'team', email: 'new@example.com' }]);
+  assert.strictEqual(ctx.prefsAccountsState.textContent, 'refused here');
+  assert.strictEqual(lists, 1);
+  reply = { ok: true };
+  await save.on.click();
+  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+  assert.strictEqual(lists, 2);
+  cancel.on.click();
+  assert.strictEqual(inserted.length, 0);
 });
 
 // --- the Move model list (t816) ----------------------------------------------

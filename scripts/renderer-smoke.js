@@ -228,7 +228,16 @@ const STUBS = {
   'session:cwdSuggestions': () => ({}),
   'session:reservedNames': () => ({}),
   'mcp:appliedStale': () => ({}),
-  'accounts:list': () => ({}),
+  'accounts:list': () => ({
+    ok: true,
+    accounts: [
+      { label: 'default', email: null, configDir: '/smoke/home/.claude', plan: 'unknown', addedAt: null, apiKey: false },
+      { label: 'sub-a', email: null, configDir: '/smoke/home/.clodex/accounts/sub-a', plan: 'max', addedAt: 1, apiKey: false },
+      { label: 'key-c', email: null, configDir: '/smoke/home/.clodex/accounts/key-c', plan: 'api', addedAt: 2, apiKey: true },
+      { label: 'sub-b', email: null, configDir: '/smoke/home/.clodex/accounts/sub-b', plan: 'max', addedAt: 3, apiKey: false },
+    ],
+    auto: { mode: 'shadow', pool: ['sub-a'], counts: {} },
+  }),
   'settings:skillCatalogFor': () => ({}),
   'settings:toolCatalogFor': () => ({}),
   'worktree:info': () => ({}),
@@ -465,6 +474,54 @@ async function checkDatedTimes(win) {
   console.log(`${failures.length === before ? 'ok  ' : 'info'} dated times and head controls checked in ${Date.now() - startedAt}ms`);
 }
 
+async function checkAccountRows(win) {
+  openSurface = 'Accounts rows';
+  const before = failures.length;
+  win.webContents.send('request-open-preferences');
+  if (!await waitFor(win, '#prefs-overlay', true, SURFACE_BOUND_MS)) {
+    fail('Accounts rows: Preferences did not open', `  #prefs-overlay not visible after ${SURFACE_BOUND_MS}ms`);
+    return;
+  }
+  await evalIn(win, `document.querySelector('details[data-group="accounts"]').open = true`);
+  await waitFor(win, '#prefs-accounts-list .prefs-account-pool', true, SURFACE_BOUND_MS);
+  await evalIn(win, `document.querySelector('#prefs-accounts-list').scrollIntoView({ block: 'center' })`);
+  const measure = () => evalIn(win, `(() => {
+    const list = document.querySelector('#prefs-accounts-list');
+    const right = list.getBoundingClientRect().right;
+    return {
+      ticks: list.querySelectorAll('.prefs-account-pool').length,
+      rows: [...list.querySelectorAll('.prefs-account-row')].map((row) => {
+        const name = row.querySelector('.prefs-account-name');
+        return {
+          label: row.dataset.label,
+          width: name.clientWidth,
+          need: name.scrollWidth,
+          past: [...row.querySelectorAll('button, input, select, label')]
+            .filter((el) => el.getBoundingClientRect().right > right + 0.5)
+            .map((el) => el.textContent || el.className),
+        };
+      }),
+    };
+  })()`);
+  const check = async (where) => {
+    const m = await measure();
+    if (m.rows.length !== 4 || !m.ticks) fail(`${where}: the stubbed rows did not render`, `  ${JSON.stringify(m)}`);
+    for (const r of m.rows) {
+      if (!(r.width > 0) || r.need > r.width) fail(`${where}: the label of ${r.label} is cut`, `  ${r.width}px of ${r.need}px`);
+      if (r.past.length) fail(`${where}: a control of ${r.label} ends right of the list`, `  ${r.past.join(', ')}`);
+    }
+  };
+  await check('Accounts rows');
+  await shoot(win, 'Accounts rows');
+  await evalIn(win, `document.querySelector('#prefs-accounts-list .prefs-account-edit').click()`);
+  await check('Accounts rows with the editor open');
+  await shoot(win, 'Accounts rows editing');
+  await clickRendered(win, '#btn-prefs-cancel');
+  await waitFor(win, '#prefs-overlay', false, SURFACE_BOUND_MS);
+  openSurface = null;
+  if (failures.length === before) console.log('ok   Accounts rows keep their labels and controls inside the list');
+}
+
 async function openSurfaces(win) {
   for (const s of SURFACES) {
     const before = failures.length;
@@ -606,6 +663,7 @@ async function run() {
     console.log(`info startup invokes answered null: ${[...startupUnstubbed].sort().join(' ')}`);
     await openSurfaces(win);
     if (!failures.length) await checkDatedTimes(win);
+    if (!failures.length) await checkAccountRows(win);
   }
 
   // Late errors (a rejection settling after the DOM filled) still count.
