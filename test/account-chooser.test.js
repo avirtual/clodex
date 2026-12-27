@@ -41,7 +41,7 @@ test('the constants and the code words, as literals', () => {
     'no-pool', 'none-eligible', 'only', 'only-eligible', 'family-spent', 'earliest-reset', 'pool-order',
     'has-room',
     'refused', 'rejected', 'over-margin',
-    'no-reading', 'no-org', 'stale', 'reset-passed', 'no-week-meter', 'no-family-meter',
+    'no-reading', 'no-org', 'stale', 'reset-passed', 'no-week-meter', 'no-family-meter', 'family-stale',
   ]);
   assert.ok(Object.isFrozen(chooser.CODES) && Object.isFrozen(chooser.FAMILY_WINDOW));
 });

@@ -2,7 +2,7 @@
 
 ## subscriptionRows
 
-`readings` is the `wire-quota` payload. Of several readings in one group only the newest counts, whole: each response replaces all windows of its account, so mixing windows of two readings would show a state the subscription never reported.
+`readings` is the `wire-quota` payload. Of several readings in one group only the newest counts, whole: windows are never mixed across labels here. The only older window in a reading is the one `QuotaStore` held for that account, and it shows its own age.
 
 The store never deletes an entry, so a row with no account, no seat and only unknown windows is dropped, or it would stay forever.
 

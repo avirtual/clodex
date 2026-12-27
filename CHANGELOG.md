@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **Accounts**: a usage warning for a login without an account label now calls it a login that is not a registered account. Saving the shadow pool while the accounts list cannot be read is refused rather than saving a shorter pool.
+- **Accounts**: a subscription's Fable meter stays known while only other models are running on it. Before, it disappeared from Preferences ▸ Accounts after each reply from another model. A usage warning also comes again when a meter was reset early and climbs a second time.
 
 ## 5.312.0 — 2026-12-28
 - **Accounts**: Preferences ▸ Accounts lists each subscription once, also when two logins belong to it, with its weekly meters, when each resets, how old the reading is and the seats running on it. A reading from before the last reset is shown as unknown rather than as a number.

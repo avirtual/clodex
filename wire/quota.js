@@ -30,7 +30,7 @@ const WINDOW_FIELDS = ['surpassed-threshold', 'disabled-reason', 'utilization',
   'status', 'reset'];
 // Names that are whole-account rather than per-window.
 const TOP_FIELDS = new Set(['status', 'reset', 'representative-claim',
-  'fallback-percentage', 'upgrade-paths']);
+  'fallback-percentage', 'upgrade-paths', 'usage-scopes']);
 
 // The API's word for "this is the window that binds you" -> our window key.
 // MEASURED, NOT GUESSED (98,456 captures): the only three claim strings the
@@ -89,7 +89,68 @@ function parseQuotaHeaders(headers) {
   return { fields, windows, unmapped };
 }
 
+function parseScopes(raw) {
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function scopedWindow(scopes, id, now) {
+  const others = scopes && scopes.others;
+  if (!id || !others || typeof others !== 'object' || !Object.hasOwn(others, id)) return null;
+  const s = others[id];
+  if (!s || !Number.isFinite(s.utilization) || !Number.isFinite(s.resets_at) || s.resets_at <= now
+    || typeof s.at_limit !== 'boolean') return null;
+  return {
+    utilization: s.utilization, reset: s.resets_at, status: s.at_limit ? 'rejected' : 'allowed',
+    as_of: now, scope: id, held: true,
+  };
+}
+
+function learnScope(window, claimed) {
+  if (!window || window.held || !claimed || typeof claimed.usage_scope !== 'string' || !claimed.usage_scope) return;
+  const used = num(window.utilization);
+  const reset = num(window.reset);
+  if (used == null || reset == null || num(claimed.utilization) !== used || num(claimed.resets_at) !== reset) return;
+  window.scope = claimed.usage_scope;
+}
+
+function mergeWindows(prev, read, scopes, now) {
+  const out = {};
+  for (const [name, w] of Object.entries(read)) out[name] = { ...w, as_of: now };
+  for (const [name, w] of Object.entries((prev && prev.windows) || {})) {
+    if (!name.startsWith('7d_') || !w) continue;
+    const id = typeof w.scope === 'string' ? w.scope : null;
+    if (Object.hasOwn(out, name)) {
+      if (id) out[name].scope = id;
+      continue;
+    }
+    const reset = num(w.reset);
+    if (reset == null || now >= reset) continue;
+    out[name] = scopedWindow(scopes, id, now)
+      || { ...w, as_of: Number.isFinite(w.as_of) ? w.as_of : prev.as_of, held: true };
+  }
+  learnScope(out['7d_oi'], scopes && scopes.claimed);
+  return out;
+}
+
 const QUOTA_THRESHOLDS = [80, 95, 100];
+const REARM_POINTS = 10;
+const reached = (lv, threshold) => !!lv && (threshold >= 100 ? lv.exhausted : lv.pct >= threshold);
+const markKey = (org, window, threshold) => `${org ? `${org}|` : ''}${window}:${threshold}`;
+
+function rearm(notified, snap, org) {
+  for (const [window, level] of windowLevels(snap)) {
+    for (const threshold of QUOTA_THRESHOLDS) {
+      const key = markKey(org, window, threshold);
+      if (notified[key] === snap.windows[window].reset && !reached(level, threshold)
+        && level.pct < threshold - REARM_POINTS) delete notified[key];
+    }
+  }
+}
 
 function windowLevels(snap) {
   const out = new Map();
@@ -98,11 +159,11 @@ function windowLevels(snap) {
   let topWindow = null;
   if (topRejected) {
     const rep = snap.representative_window;
-    if (rep && snap.windows[rep] && snap.windows[rep].utilization != null) topWindow = rep;
+    if (rep && snap.windows[rep] && !snap.windows[rep].held && snap.windows[rep].utilization != null) topWindow = rep;
     else {
       let best = -Infinity;
       for (const [k, w] of Object.entries(snap.windows)) {
-        if (w && w.utilization != null && w.utilization > best) { best = w.utilization; topWindow = k; }
+        if (w && !w.held && w.utilization != null && w.utilization > best) { best = w.utilization; topWindow = k; }
       }
     }
   }
@@ -118,7 +179,6 @@ function quotaCrossings(prevSnap, snap) {
   const before = windowLevels(prevSnap);
   const after = windowLevels(snap);
   const out = [];
-  const reached = (lv, threshold) => !!lv && (threshold >= 100 ? lv.exhausted : lv.pct >= threshold);
   for (const [window, level] of after) {
     const was = before.get(window);
     for (const threshold of QUOTA_THRESHOLDS) {
@@ -152,6 +212,8 @@ function windowView(name, raw) {
   const th = num(raw.surpassed_threshold);
   if (th != null) out.surpassed_threshold = th;
   if (raw.disabled_reason != null) out.disabled_reason = String(raw.disabled_reason);
+  if (Number.isFinite(raw.as_of)) out.as_of = raw.as_of;
+  if (raw.held) out.held = true;
   return out;
 }
 
@@ -283,13 +345,13 @@ class QuotaStore {
     const stored = this._byAccount.get(acct);
     const entry = {
       fields: parsed.fields,
-      windows: parsed.windows,
       unmapped: parsed.unmapped,
       as_of: now,
       org_id: lower['anthropic-organization-id'] || null,
       workspace_id: lower['anthropic-workspace-id'] || null,
     };
     const prev = movedLogin(stored, entry) ? null : stored;
+    entry.windows = mergeWindows(prev, parsed.windows, parseScopes(parsed.fields.usage_scopes), now);
     // A 429 is a fact about the account, not about this reading — it must
     // survive the good response that follows it, or the chip would stop
     // reporting refusals the moment one turn got through.
@@ -300,9 +362,10 @@ class QuotaStore {
     const notified = Object.fromEntries(Object.entries((stored && stored.notified) || {})
       .map(([k, v]) => [owner && !k.includes('|') ? `${owner}|${k}` : k, v]));
     const nextSnap = snapshotFrom(entry, 1, now);
+    rearm(notified, nextSnap, org);
     for (const c of quotaCrossings(prev ? snapshotFrom(prev, 1, now) : null, nextSnap)) {
       const w = nextSnap.windows[c.window];
-      const key = `${org ? `${org}|` : ''}${c.window}:${c.threshold}`;
+      const key = markKey(org, c.window, c.threshold);
       if (notified[key] === w.reset) continue;
       notified[key] = w.reset;
       this._crossings.push({ account: acct, ...(!label && entry.org_id ? { unlabelled: true } : {}), ...(org ? { sub: this._subscriptionNumber(org) } : {}), ...c, used_pct: w.used_pct, reset: w.reset });

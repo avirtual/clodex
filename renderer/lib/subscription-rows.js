@@ -11,6 +11,8 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const listOf = (v) => (Array.isArray(v) ? v : []);
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+const ownAge = (reading, w, nowS) => (finite(w.as_of) != null && w.as_of < reading.as_of ? { ageS: Math.max(0, nowS - w.as_of) } : {});
+
 function windowsOf(reading, nowS) {
   if (!reading) return [{ window: '7d', unknown: true, reset: null }];
   const held = reading.windows && typeof reading.windows === 'object' ? reading.windows : {};
@@ -20,7 +22,7 @@ function windowsOf(reading, nowS) {
     if (!w || typeof w !== 'object') continue;
     const reset = finite(w.reset);
     if (reset != null && nowS >= reset) out.push({ window: key, unknown: true, reset });
-    else out.push({ window: key, unknown: false, usedPct: finite(w.used_pct), status: typeof w.status === 'string' ? w.status : null, reset });
+    else out.push({ window: key, unknown: false, usedPct: finite(w.used_pct), status: typeof w.status === 'string' ? w.status : null, reset, ...ownAge(reading, w, nowS) });
   }
   return out;
 }
@@ -72,7 +74,8 @@ function subscriptionView(row, seatsKnown = true) {
     const name = (QUOTA_WINDOW_LABEL[w.window] || { long: w.window }).long;
     if (w.unknown) return { name, pct: null, text: 'unknown: no reading since the reset' };
     const used = w.usedPct == null ? 'no percentage in the reading' : `${Math.round(w.usedPct)}% used`;
-    return { name, pct: w.usedPct, text: w.reset == null ? used : `${used} · ${resetText(w.reset)}` };
+    const text = w.reset == null ? used : `${used} · ${resetText(w.reset)}`;
+    return { name, pct: w.usedPct, text: w.ageS == null ? text : `${text} · read ${fmtQuotaAge(w.ageS)} ago` };
   });
   const more = row.moreSeats ? `, +${row.moreSeats} more` : '';
   return {
