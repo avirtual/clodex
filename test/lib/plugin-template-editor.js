@@ -4,7 +4,7 @@ const { peekFile } = require('../../file-peek');
 const { pluginTemplateRows } = require('../../plugin-prompt-refs');
 
 const el = () => ({
-  className: '', style: {}, value: '', children: [], dataset: {},
+  className: '', innerHTML: '', style: {}, value: '', children: [], dataset: {},
   classList: { add() {}, remove() {}, contains: () => false },
   appendChild() {}, addEventListener() {}, focus() {}, querySelector: () => el(), querySelectorAll: () => [],
 });
