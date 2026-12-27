@@ -646,9 +646,20 @@ test('the strict reading passes a plain request that names this lead, and nothin
     [one, 'ask the lead for the status', true],
     [one, 'relay this to the lead', true],
     [one, 'tell the lead of a that blue is out', true],
+    [one, 'let the lead know that blue is out', true],
+    [one, 'let the lead know I want to ship', true],
+    [one, 'Thanks. Ask the lead I put on b if the suite is green', false],
+    [one, 'The restart is fine. Message the lead I put on b.', false],
+    [one, 'The restart is fine. Relay this to the lead that we have on b.', false],
+    [two, 'The build is done. Say whether it goes to a-lead.', false],
+    [two, 'The restart is fine. Ask a\'s lead whether the suite is green', true],
     [two, 'ask a\'s lead whether the suite is green or not', true],
   ];
-  assert.deepStrictEqual(rows.map(([held, s]) => [held.teams.length, s, asksToSendTo(s, A_LEAD, held)]), rows.map(([held, s, want]) => [held.teams.length, s, want]));
+  const plain = rows.filter(([, s]) => !s.startsWith('@'));
+  assert.strictEqual(plain.length, rows.length - 1, 'ENTER: only the row that opens with an address is left out');
+  for (const [before, list] of [['', rows], ['The build is done. ', plain], ['Thanks!\n', plain], ['ok, ', plain]]) {
+    assert.deepStrictEqual(list.map(([held, s]) => [held.teams.length, before + s, asksToSendTo(before + s, A_LEAD, held)]), list.map(([held, s, want]) => [held.teams.length, before + s, want]));
+  }
 });
 
 test('the strict reading is false without words, without a destination, and for a team no source list can confirm', () => {

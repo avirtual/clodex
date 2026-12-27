@@ -441,7 +441,7 @@ function plainlySent(read, ctx) {
   const { send } = read;
   const isSend = (c) => { const o = parseSend(c.text, c.end.includes('?'), OPENER, ctx); return !!o && o.t !== 'question'; };
   const at = read.clauses.findIndex(isSend);
-  let s = read.clauses[at].text;
+  let s = read.clauses[at].text.trim();
   for (let m = OPENER.exec(s); m; m = OPENER.exec(s)) {
     if (/^(?:would|will)/i.test(m[1] || '')) return false;
     s = s.slice(m[0].length);
@@ -450,7 +450,7 @@ function plainlySent(read, ctx) {
   if (via && !PLAIN_OBJECT.test(via[1]) && !SHORT_OBJECT.test(via[1])) return false;
   const ask = /^ask\s/i.test(s);
   if (!(ask ? ASKED : TOLD).test(send.rest) || DESCRIBES.test(send.rest)) return false;
-  if (lower(send.name) === ONE_LEAD) {
+  if (lower(send.name) === ONE_LEAD && !/^let\s/i.test(s)) {
     if ((ask ? ASKED_WHICH : TOLD_WHICH).test(send.rest)) return false;
     if (via ? AFTER_TO_LEAD.test(send.rest) : /^(?:message|msg|ping)\s/i.test(s) && AFTER_LEAD.test(send.rest)) return false;
   }
