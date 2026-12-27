@@ -221,7 +221,8 @@ function createAccountShadow({ fs, path, dir, log, getSetting, getAccounts, getR
       const reading = readings.find((r) => r.account === account) || null;
       const same = (label) => label === account || (Object.hasOwn(groups, account) && groups[label] === groups[account]);
       for (const o of open.values()) {
-        if (status !== 429 && !(reading && isRejectedReading(reading, o.row.family))) continue;
+        const inLife = !!reading && reading.as_of >= o.row.at / 1000;
+        if (status !== 429 && !(inLife && isRejectedReading(reading, o.row.family))) continue;
         for (const label of [o.row.actual, o.row.wouldPick]) if (label && same(label)) o.refused.add(label);
       }
     } catch (e) { failed('a reading', e); }

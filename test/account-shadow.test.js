@@ -184,6 +184,31 @@ test('a 429 counts for every label of the refused subscription; a passed reset g
   assert.deepStrictEqual([end.actualRefused, end.wouldPickRefused, end.actualUsed, end.wouldPickUsed], [false, true, 'unknown', 'unknown']);
 });
 
+for (const [name, via, file] of [
+  ['the login itself', 'default', (w) => {
+    reads(w.store, 'default', 'org-one-secret', { '7d': [0.5, NOW + 5 * DAY], '5h': [1, NOW + HOUR, 'rejected'] }, { at: NOW - 60 });
+  }],
+  ['another label of the login', 'green', (w) => {
+    reads(w.store, 'green', 'org-one-secret', { '7d': [0.5, NOW + 5 * DAY], '5h': [1, NOW + HOUR, 'rejected'] }, { at: NOW - 120 });
+    reads(w.store, 'default', 'org-one-secret', { '7d': [0.5, NOW + 5 * DAY] }, { at: NOW - 60 });
+  }],
+]) {
+  test(`a rejected reading from before the mint is no refusal of this seat: ${name}`, () => {
+    const w = rig({ pool: ['blue'] });
+    twoLogins(w.store);
+    w.clock = (NOW - 180) * 1000;
+    w.mint('early');
+    w.clock = NOW_MS;
+    file(w);
+    w.mint('late');
+    w.shadow.observe({ account: via, status: 200 });
+    w.shadow.end('early');
+    w.shadow.end('late');
+    const ends = w.rows().filter((r) => r.kind === 'end').map((r) => [r.seat, r.actualRefused]);
+    assert.deepStrictEqual(ends, [['early', true], ['late', false]]);
+  });
+}
+
 for (const [name, hours, reset, used] of [
   ['a reading seven hours old', 7, NOW + DAY, 'unknown'],
   ['a reset that passed an hour ago', 2, NOW + HOUR, 'unknown'],

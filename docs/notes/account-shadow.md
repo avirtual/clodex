@@ -12,7 +12,7 @@ The record is the state. The counts are taken from its lines, so they fall when 
 
 ## observe
 
-A refusal is an event: the store keeps the newest reading only, and `note` files no `last_429` for a 429 that carries quota headers. A seat whose life crossed a restart or a time with the mode off was not watched throughout, so it ends with `unknown`, not `false`.
+A refusal is an event: the store keeps the newest reading only, and `note` files no `last_429` for a 429 that carries quota headers. A response without quota headers leaves the old reading standing, and the store comes back from disk at start, so a rejected reading counts only for a seat minted before it was taken. A seat whose life crossed a restart or a time with the mode off was not watched throughout, so it ends with `unknown`, not `false`.
 
 ## choose
 

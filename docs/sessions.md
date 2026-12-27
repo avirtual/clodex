@@ -337,11 +337,12 @@ sets it.
 In shadow, each ticket seat (see [teams.md](teams.md)) gets one line in
 `~/.clodex/account-shadow.jsonl` (`0600`, the newest 2,000 lines): the login the
 seat got, the one `chooseAccount` would have picked, why, and each candidate's
-weekly numbers. When the seat ends a second line says whether either login was
-refused meanwhile and how much of each is used, or `unknown`. A line holds labels
-and reason words, never an id, an e-mail or a path. `accounts:list` returns the
-setting and the counts to an operator's page only. The seat starts exactly as it
-would with the mode off.
+weekly numbers (none for a candidate that is `refused` or unknown). When the seat
+ends a second line says whether either login was refused meanwhile
+and how much of each is used, or `unknown`. A line holds labels and reason words,
+never an id, an e-mail or a path. `accounts:list` returns the setting
+and the counts to an operator's page only. The seat starts exactly as it would
+with the mode off.
 
 The UI half (t812) adds no state of its own — the env TEXT stays the single
 source. Preferences ▸ Accounts lists every row from `accounts:list` with its

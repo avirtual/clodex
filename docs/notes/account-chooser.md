@@ -14,7 +14,7 @@ A top-level `rejected` is about the whole login unless the rejected window is a 
 
 ## unknownWhy
 
-A passed reset of any weekly window makes the whole reading unknown, also of a family window the seat does not use.
+A passed reset of any weekly window makes the whole reading unknown, also of a family window the seat does not use. So does the passed reset of a rejected or full `5h` window; any other `5h` window is not looked at.
 
 ## FAMILY_WINDOW
 
