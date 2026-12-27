@@ -45,7 +45,7 @@ The copy comes from `job.sentence`, which `laneTurn` sets for an `operator` job 
 
 With no room under a peer's limit even for the "too long" line, the model's text goes out alone with `source` `long`; with no room for the withheld line, alone with `withheld`.
 
-`sendAsked` is `asksForSend` of his words: it picks the heading, and after a `brief` read it decides whether a send to a lead goes. The plain heading claims nothing about whether he asked, because the reader misses ordinary requests: "please pass this on" and "I want blue, tell the lead" read as no request, while an imperative wish ("notify riders when the car arrives") reads as one. The record keeps the name `asked` free: a row of the views holds his text there (`withAsked`).
+`sendAsked` is `asksForSend` of his words: it picks the heading. Whether a send to a lead goes after a `brief` read is `asksToSendTo`, which is stricter. The plain heading claims nothing about whether he asked, because the reader misses ordinary requests: "please pass this on" and "I want blue, tell the lead" read as no request, while an imperative wish ("notify riders when the car arrives") reads as one. The record keeps the name `asked` free: a row of the views holds his text there (`withAsked`).
 
 ## PEER_TEXT_MAX
 The receiving node answers 413 for a `text` over 16384 bytes (`_opAct` in remote.js); a local delivery has no such limit.
@@ -54,4 +54,4 @@ The receiving node answers 413 for a `text` over 16384 bytes (`_opAct` in remote
 A model text with the host's own heading at the start of a line is refused: anything after it would read as the operator's words. The text is tested with every line end made `\n`, because `^` under the `m` flag does not match after `\v`, `\f` or `\x85`.
 
 ## readNote
-The rule is asked only at the first `precheck` of a `run`: a `brief` that finishes while an earlier `message_lead` still resolves its target cannot have shaped that message, and refusing it would drop the operator's wish the prompt says to pass on first. `earlierCalls` holds the calls of the first try when `laneTurn` runs a declined message a second time.
+Whether a note was read is taken at the start of a `run`, before its first await; the sentence is compared once the destination is known, before the link is probed or anything is queued. A `brief` that finishes while an earlier `message_lead` still resolves its target cannot have shaped that message, and refusing it would drop the operator's wish the prompt says to pass on first. `earlierCalls` holds the calls of the first try when `laneTurn` runs a declined message a second time. When a local target does not resolve, `asksForSend` only picks which refusal is given; nothing is sent either way. A `brief` that found nothing is recorded with `NO_NOTE`.

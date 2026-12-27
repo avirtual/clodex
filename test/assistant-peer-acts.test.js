@@ -144,6 +144,36 @@ test('after a brief read of a local team, a send to a lead on another Clodex the
   }
 });
 
+test('after a brief read, a machine the operator names must be the machine of the act, and an unnamed one passes only when one source has the team', async () => {
+  const calls = [{ tool: 'brief', ok: true, status: 'ok' }];
+  const ATTIC = { peer: 'attic', team: 'a', node: 'p2', key: 'p2:1:a@0' };
+  const over = (teams, peers) => ({ node: '', team: teams[0] || '', teams, peers, verbs: ['request_status', 'message_lead'] });
+  const ACTS = [['message_lead', { peer: 'murmur', team: 'a', text: 'hi' }], ['request_status', { peer: 'murmur', team: 'a', ticket: 't5' }]];
+  for (const [sentence, teams, peers, status] of [
+    ['tell the lead of a on murmur to hold', [], [SRC, ATTIC], 'delivered'],
+    ['tell a@murmur-old to hold', [], [SRC, ATTIC], 'note read'],
+    ['tell the lead of a on attic to hold', [], [SRC, ATTIC], 'note read'],
+    ['tell the lead of a on cellar to hold', [], [SRC], 'note read'],
+    ['tell the lead of a on this machine to hold', [], [SRC], 'note read'],
+    ['tell the lead of a to hold', [], [SRC], 'delivered'],
+    ['tell the lead to hold', [], [SRC], 'delivered'],
+    ['tell the lead of a to hold', [], [SRC, ATTIC], 'note read'],
+    ['tell the lead of a to hold', ['a'], [SRC], 'note read'],
+    ['tell the lead of a on murmur to hold', ['a'], [SRC], 'delivered'],
+    ['tell the lead to hold', ['loc'], [SRC], 'note read'],
+    ['can you tell whats going on in project a', [], [SRC], 'note read'],
+  ]) {
+    for (const [verb, args] of ACTS) {
+      let asked = 0;
+      const { acts, acted, journal } = rig({ confirm: async () => { asked += 1; return 'ok'; } });
+      const label = `${verb}: ${sentence} (${teams.length} local, ${peers.length} remote)`;
+      const sent = status === 'delivered' ? 1 : 0;
+      assert.strictEqual((await acts.run({ job: job({ sentence, calls, mandate: over(teams, peers) }), generation: 1, verb, args })).status, status, label);
+      assert.deepStrictEqual([acted.length, asked > 0, journal.filter((j) => j[0] === 'append').length > 0], [sent, sent === 1, sent === 1], label);
+    }
+  }
+});
+
 test('the stop file and acting off refuse a peer act before its link is even looked up; dry names the team and peer and sends nothing', async () => {
   const stopDir = mkTmpRoot('peer-acts-stop-');
   const stopFile = path.join(stopDir, 'stop');

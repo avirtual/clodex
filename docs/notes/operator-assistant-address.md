@@ -7,6 +7,10 @@
 ## mayBind
 Answers without a roster, so the caller reads peers only for a message that could ask for a send. It never answers false for a message `bindSeat` binds.
 
+## asksToSendTo
+The gate for a send to a lead after a handoff note was read, so it fails closed where `asksForSend` passes a doubt. Every wording of this lead with its team is replaced by `DESTINATION` before `readSend` runs; a wording of another lead stays and refuses. `held` is `{ teams, peers }` of the job; `teams` null means not known, and then a team or a bare "the lead" passes only with the machine named.
+A team named "a", "it" or another word of `NOT_NAMES` or `PRONOUNS` is not read bare ("tell a to stop"), only as "team a" or "the lead of a". A lead's seat name on another machine is not known to the act, so it does not count as naming it.
+
 ## recheckSeat
 Compares the exact node, name, team source and creation stamp of an earlier binding. It does not look at the sentence again and never returns another seat.
 

@@ -5,7 +5,7 @@ const fs = require('fs');
 const { appendDurable, readDurable, createOplog } = require('./operator-assistant-oplog');
 const { ticketTitle } = require('./tickets-store');
 const { fence, SEAT_VERB: SEAT } = require('./operator-assistant-replies');
-const { asksForSend } = require('./operator-assistant-address');
+const { asksForSend, asksToSendTo } = require('./operator-assistant-address');
 const { defuseSenderLines } = require('./review-gate');
 const { TEXT_MAX: PEER_TEXT_MAX } = require('./operator-ops');
 
@@ -29,9 +29,10 @@ const ONE_PER_TURN = 'one per turn';
 const WAITING = 'waiting';
 const STOPPED = 'stopped';
 const NOTE_READ = 'note read';
-const NOTE_READ_REASON = 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send; nothing was sent; report what the note says as the lead\'s own account';
+const NOTE_READ_REASON = 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send; nothing was sent; report what the note says as the lead\'s own account. To have it sent, the operator says so and names the lead or the project, for example "tell the lead of <team> to …"';
 const LEAD_VERBS = new Set(['request_status', 'message_lead']);
-const readNote = (job) => [job.calls, job.consultCalls, job.earlierCalls].some((list) => Array.isArray(list) && list.some((c) => c && c.tool === 'brief' && c.ok === true));
+const NO_NOTE = 'no note';
+const readNote = (job) => [job.calls, job.consultCalls, job.earlierCalls].some((list) => Array.isArray(list) && list.some((c) => c && c.tool === 'brief' && c.ok === true && c.status !== NO_NOTE));
 const ASKED_KEEP = 256;
 const sameQuestion = (a, b) => {
   const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s?.!]+$/, '');
@@ -113,6 +114,7 @@ const PEER_MISFIT = 'the client token stored for that machine does not fit this 
 const PEER_REVOKED = 'that machine no longer accepts the Assistant; nothing was sent';
 const PEER_REPLACED = 'that team was replaced on that machine by a new team of the same name, so it is no longer followed: the operator removes it in Members and assigns the team again';
 const PEER_CODES = Object.freeze({ 'no token': 'peer-no-token', gone: 'peer-gone', denied: 'peer-denied', unauthorized: 'peer-unauthorized', malformed: 'peer-malformed', 'not found': 'peer-not-found', replaced: 'peer-replaced' });
+const heldBy = (m) => ({ teams: Array.isArray(m.teams) ? m.teams : m.team && m.team !== ALL_TEAMS ? [m.team] : null, peers: peerList(m.peers) });
 const peerList = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s.peer === 'string' && typeof s.team === 'string' && typeof s.node === 'string');
 
 function peerOutcome(res) {
@@ -247,7 +249,7 @@ function createActs({
     return { node: typeof m.node === 'string' ? m.node : '', team: m.team, verbs: m.verbs.map(String) };
   }
 
-  function precheck(job, generation, verb, incarnation, to = null, asked = false) {
+  function precheck(job, generation, verb, incarnation, to = null) {
     if (!alive(job, generation, incarnation)) return { refusal: refuse('job ended', 'this job has ended or is from an older generation') };
     const mandate = mandateOf(job);
     if (!mandate) return { refusal: refuse('no mandate', 'this job has no mandate') };
@@ -255,10 +257,11 @@ function createActs({
     if (!mandate.verbs.includes(verb)) return { refusal: refuse('not in mandate', `${verb} is not in this job's mandate`) };
     if (mandate.node !== '') return { refusal: refuse('not this node', `this job is bound to node ${mandate.node}, which has no binding here`) };
     if (mode() === 'off') return { refusal: refuse(OFF_REASON, OFF_REASON) };
-    if (asked && LEAD_VERBS.has(verb) && readNote(job) && !asksForSend(job.sentence)) return { refusal: refuse(NOTE_READ, NOTE_READ_REASON) };
     if (to && revalidate && !revalidate(job, to, verb)) return { refusal: refuse('not your team', `not your team: team ${to.team} is no longer assigned to this member`) };
     return { mandate };
   }
+
+  const noteRead = () => refuse(NOTE_READ, NOTE_READ_REASON);
 
   async function resolve(job, mandate, verb, args) {
     if (mandate.team === ALL_TEAMS && verb === 'request_status') return { refusal: refuse('invalid', 'request_status needs a job bound to one team') };
@@ -316,18 +319,20 @@ function createActs({
 
   async function run({ job, generation, incarnation, verb, args = {} }) {
     const turnKey = JSON.stringify([String((job && (job.seedOf || job.thread)) || ''), generation]);
-    const first = precheck(job, generation, verb, incarnation, null, true);
+    const first = precheck(job, generation, verb, incarnation);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
+    const noted = LEAD_VERBS.has(verb) && readNote(job);
     if (verb === PERMIT) return permitRun({ job, generation, incarnation, args, turnKey });
     if (verb === SEAT) return seatRun({ job, generation, incarnation, args, turnKey });
-    if (peerTarget(job, args) || onePeerTeam(job, args)) return peerRun({ job, generation, incarnation, verb, args, turnKey });
+    if (peerTarget(job, args) || onePeerTeam(job, args)) return peerRun({ job, generation, incarnation, verb, args, turnKey, noted });
     let r;
     try {
       r = await resolve(job, first.mandate, verb, args);
     } catch (e) {
       return gateRefusal(job, verb, refuse('error', `${verb} failed: ${(e && e.message) || e}`));
     }
-    if (r.refusal) return gateRefusal(job, verb, r.refusal);
+    if (r.refusal) return gateRefusal(job, verb, noted && !asksForSend(job.sentence) ? noteRead() : r.refusal);
+    if (noted && !asksToSendTo(job.sentence, r.to, heldBy(job.mandate))) return gateRefusal(job, verb, noteRead(), { to: r.to });
     if (secretIn && secretIn(r.payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to: r.to });
     if (verb === 'message_lead') Object.assign(r, withOwnWords(job, r.payload, { secretIn, own: args.own_words }));
 
@@ -498,7 +503,7 @@ function createActs({
     return { args };
   }
 
-  async function peerRun({ job, generation, incarnation, verb, args: called, turnKey }) {
+  async function peerRun({ job, generation, incarnation, verb, args: called, turnKey, noted }) {
     const assigned = peerList(job.mandate.peers);
     const filled = fillPeer(assigned, called);
     if (filled.refusal) return gateRefusal(job, verb, filled.refusal);
@@ -511,6 +516,7 @@ function createActs({
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
     const src = first.src;
     const to = { node: src.node, peer: src.peer, team: src.team, ...(typeof src.key === 'string' ? { source: src.key } : {}) };
+    if (noted && !asksToSendTo(job.sentence, to, heldBy(job.mandate))) return gateRefusal(job, verb, noteRead(), { to });
     const probing = linkOf(src.node);
     if (probing.state === 'probing' && probing.wait) await Promise.resolve(probing.wait).catch(() => {});
     const gate = linkGate(src);
@@ -947,4 +953,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, PEER_REPLACED };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, NO_NOTE, PEER_REPLACED };
