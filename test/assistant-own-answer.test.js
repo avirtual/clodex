@@ -121,6 +121,23 @@ test('the host\'s own team notice in a hook does not spoil the turn, and one tha
   assert.deepStrictEqual(u.ends(), [['answered', null]]);
 });
 
+test('a Muse lead: only a completed run gives an answer; a stopped or failed one ends the question', async () => {
+  const run = (event) => row({ payload_type: 'runtime.session', payload: { kind: 'run', event } });
+  const asked = row({ payload_type: 'runtime.user_intent.accepted', payload: { refill_blocks: [{ kind: 'text', text: ASK }] } });
+  for (const [terminal, ends, late] of [
+    ['completed', [['answered', null]], ['Let me look at the board.']],
+    ['interrupted', [['unanswered', 'second-inbound']], []],
+    ['failed', [['unanswered', 'second-inbound']], []],
+  ]) {
+    const u = unit();
+    fs.writeFileSync(u.file, row({ payload_type: 'session.start', payload: {} }));
+    u.send();
+    u.add(asked, run({ kind: 'started', prompt: 'x' }), run({ kind: 'assistant_message_committed', message_id: 'm1', text: 'Let me look at the board.' }), run({ kind: 'terminal', terminal }));
+    assert.strictEqual(await u.turnEnd(), true, terminal);
+    assert.deepStrictEqual([u.ends(), u.late.map((l) => l[1]), u.r.pending()], [ends, late, []], terminal);
+  }
+});
+
 test('the prose of a later turn is never taken, whatever started that turn', async () => {
   for (const [label, ...next] of [
     ['a prompt', user('go on'), said('Later prose.', { id: 'm9' })],

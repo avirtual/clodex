@@ -18,7 +18,7 @@ An `ask_lead` delivery is a user prompt record holding the ref at a line start. 
 
 ## turnOf
 
-The turn ends at the first `end_turn` record after the delivery. Claude writes one record per content block and repeats `end_turn` on each, thinking before text, so the end moves on over records of the same `message.id`. `readTurn` reads the rows only up to that byte: `tailMessages` shows neither a background task's prompt nor a stop hook's, and without the bound the prose of the turn they start would fold into this one. Sender `team` is left out of the ride-along rule because its notices (a seat joined or left) came with 46 of 117 prompts of one real lead and ask for nothing.
+The turn ends at the first `end_turn` record after the delivery. A Muse `terminal` record is a turn end whatever its word; the reader marks each word but `completed` as `interrupted`. Claude writes one record per content block and repeats `end_turn` on each, thinking before text, so the end moves on over records of the same `message.id`. `readTurn` reads the rows only up to that byte: `tailMessages` shows neither a background task's prompt nor a stop hook's, and without the bound the prose of the turn they start would fold into this one. Sender `team` is left out of the ride-along rule because its notices (a seat joined or left) came with 46 of 117 prompts of one real lead and ask for nothing.
 
 ## capture
 

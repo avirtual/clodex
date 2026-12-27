@@ -2,7 +2,7 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { titleLine, ticketTitle, ticketInFlight } = require('./tickets-store');
-const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS } = require('./operator-assistant-acts');
+const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS } = require('./operator-assistant-acts');
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
@@ -144,6 +144,7 @@ const ACT_REFUSED = Object.freeze({
   [OLDER]: 'that machine runs an older Clodex and can only be read; nothing was sent.',
   [TOKEN_REFUSED]: 'that machine refused this connection\'s token (for example a connection set up for test runs only) and can only be read; updating it will not help; nothing was sent.',
   [ONE_PER_TURN]: 'this turn already sent a question to a lead, and only one is sent per turn; tell the operator what is still open.',
+  [ANSWER_GIVEN]: 'this turn was given an earlier answer of a lead, and nothing is sent after it in the same turn. Do not try again; tell the operator what the lead says and what is still open. A send needs a new message of the operator.',
   [WAITING]: 'the same question to this lead is still waiting for its answer; tell the operator it is waiting and that the answer will follow.',
   [NOTE_READ]: 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send. Do not try again; tell the operator what the note says, as the lead\'s own account. To have it sent, the operator says so and names the lead or the project, for example "tell the lead of <team> to …".',
   [OWN_QUESTION]: OWN_QUESTION_REASON,

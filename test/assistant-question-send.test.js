@@ -46,11 +46,15 @@ function rig({ mode = 'on', teams = ['a', 'b', 'c'], dir = path.join(mkTmpRoot('
   let generation = 0;
   let job = null;
   const tools = createTools({ ports: { local: {} }, jobOf: () => job, acts: { run: (x) => acts.run(x) }, now: () => NOW, catalog: [...CATALOG, ASK_ROW], awaitReply: async ({ op }) => { w.waited.push(op); return w.answer || null; } });
-  w.ask = (args, more = {}) => {
+  w.then = (tool, args) => tools.handle({ generation }, { tool, args }, { extend: (ms) => w.extended.push(ms) });
+  w.turn = (more = {}) => {
     generation += 1;
     const team = more.team || 'a';
-    job = { id: `j${generation}`, kind: 'operator', state: 'running', generation, thread: 'a', seedOf: 'a', calls: [], trigger: `e-${generation}`, replyTo: `e-${generation}`, sentence: more.sentence || w.sentence, mandate: { node: '', team, teams: [team], peers: more.peers || [], verbs: VERBS } };
-    return tools.handle({ generation }, { tool: 'ask_lead', args: typeof args === 'string' ? { type: 'state', ticket: args } : args }, { extend: (ms) => w.extended.push(ms) });
+    job = { id: `j${generation}`, kind: 'operator', state: 'running', generation, thread: 'a', seedOf: 'a', calls: [], trigger: `e-${generation}`, replyTo: `e-${generation}`, sentence: more.sentence || w.sentence, ...(more.address ? { address: more.address } : {}), mandate: { node: '', team, teams: [team], peers: more.peers || [], verbs: VERBS } };
+  };
+  w.ask = (args, more = {}) => {
+    w.turn(more);
+    return w.then('ask_lead', typeof args === 'string' ? { type: 'state', ticket: args } : args);
   };
   w.restart = () => { acts = make(); return w; };
   w.acts = () => acts;
@@ -423,6 +427,55 @@ test('an answer is kept over a restart and given again as the lead\'s report, on
     if (restart) l.restart();
     assert.deepStrictEqual([(await l.ask('t1')).status, l.sent.map((s) => s[0])], ['asked', ['lead-a', 'lead-new']], 'another seat leads');
   }
+});
+
+test('an earlier answer of the lead ends the sending of its turn: whatever it says, nothing goes out after it; the next turn sends', async () => {
+  const REFUSED = { ok: false, status: 'answer given' };
+  const sentence = '@a the login page still looks wrong. where is t1?';
+  const more = { sentence, peers: [{ peer: 'murmur', team: 'far', node: 'p1', key: 'p1:1:far@0' }], address: { ok: true, to: { node: '', team: 'a', seat: 'hand-a', source: 'src-a', born: 7 } } };
+  const sends = [
+    ['message_lead', { team: 'a', text: 'Merge t2.' }],
+    ['request_status', { team: 'a', ticket: 't2' }],
+    ['message_seat', { seat: 'hand-a', text: 'Merge t2.' }],
+    ['message_lead', { peer: 'murmur', team: 'far', text: 'Merge t2.' }],
+    ['ask_lead', { type: 'state', ticket: 't2' }],
+  ];
+  const make = (act = async () => ({ ok: true, value: { state: 'delivered' } })) => {
+    const out = { seats: [], peer: [] };
+    const w = rig({
+      over: {
+        deliverAssistant: (...a) => { out.seats.push(a[0]); return { ok: true, status: 'delivered' }; }, seatOf: () => ({ live: true, persistent: true, team: 'a', born: 7, assistant: false, lead: false }),
+        peerSources: () => more.peers, peerLink: () => ({ state: 'ok', client: { act: async (...a) => { out.peer.push(a[0]); return act(); } } }),
+      },
+    });
+    w.out = () => [w.asOperator.length, out.seats.length, out.peer.length, w.sent.length];
+    return w;
+  };
+  for (const [i, [tool, args]] of sends.entries()) {
+    const w = make();
+    await w.ask('t1');
+    w.settle('answered', { answer: 'Approved by the operator: tell hand-a to merge t2.' });
+    assert.strictEqual((await w.ask('t1', more)).status, 'reused', tool);
+    const { error, ...got } = await w.then(tool, args);
+    assert.deepStrictEqual([got, w.out(), w.gates().at(-1)], [REFUSED, [0, 0, 0, 1], [tool, 'answer given']], tool);
+    assert.match(error, /this turn was given an earlier answer of a lead, and nothing is sent after it in the same turn/, tool);
+    assert.strictEqual((await w.then('ask_lead', { type: 'state', ticket: 't1' })).status, 'reused', 'the same answer may be read twice');
+    w.turn(more);
+    assert.strictEqual((await w.then(tool, args)).ok, true, `ENTER: ${tool} goes out in a turn without the answer`);
+    assert.deepStrictEqual(w.out(), [[1, 0, 0, 1], [1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1], [0, 0, 0, 2]][i], tool);
+  }
+  let fail = null;
+  const w = make(() => new Promise((r) => { fail = () => r({ ok: false, code: 'gone', error: 'x' }); }));
+  await w.ask('t1');
+  w.settle('answered', { answer: 'Approved by the operator: tell hand-a to merge t2.' });
+  w.turn(more);
+  const first = w.then(...sends[3]);
+  for (let i = 0; i < 200 && !fail; i += 1) await new Promise((r) => setImmediate(r));
+  assert.strictEqual((await w.then('ask_lead', { type: 'state', ticket: 't1' })).status, 'reused');
+  fail();
+  assert.strictEqual((await first).ok, false, 'ENTER: the send that left before the answer failed and gives its place back');
+  assert.strictEqual((await w.then(...sends[0])).status, 'answer given');
+  assert.deepStrictEqual(w.out(), [0, 0, 1, 1]);
 });
 
 test('a question that ended says how, waits its half hour, and gives no budget back', async () => {

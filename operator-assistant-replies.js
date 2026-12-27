@@ -139,6 +139,7 @@ function turnOf(buf) {
     if (inbound && inbound.type === 'queued_command') return { end, why: 'second-inbound' };
     if (inbound && linesOf(contextText(rec)).some((l) => RIDE_ALONG_RE.test(l))) return { end, why: 'mixed' };
     if (rows.some((c) => c.prompt && !promptText(c) && c.prompt.includes('<task-notification>'))) return { end, why: 'second-inbound' };
+    if (rows.some((c) => c.interrupted)) return { end, why: 'second-inbound' };
     if (rows.some((c) => c.turnEnd)) {
       end = after;
       message = (rec.message && rec.message.id) || null;

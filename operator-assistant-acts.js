@@ -30,6 +30,7 @@ const TOKEN_REFUSED = 'token refused';
 const ONE_PER_TURN = 'one per turn';
 const WAITING = 'waiting';
 const STOPPED = 'stopped';
+const ANSWER_GIVEN = 'answer given';
 const NOTE_READ = 'note read';
 const NOTE_READ_REASON = 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send; nothing was sent; report what the note says as the lead\'s own account. To have it sent, the operator says so and names the lead or the project, for example "tell the lead of <team> to …"';
 const NOTES_READ_REASON = NOTE_READ_REASON.replace('a lead\'s handoff note', 'a lead\'s saved notes');
@@ -232,13 +233,15 @@ function createActs({
   const bindings = new Map();
   const asked = new Map();
   const answered = new Set();
-  const askedThisTurn = (verb, key) => SEND_VERBS.has(verb) && asked.has(key);
+  const reusedIn = new Set();
+  const spentTurn = (key) => asked.has(key) || reusedIn.has(key);
+  const askedThisTurn = (verb, key) => SEND_VERBS.has(verb) && spentTurn(key);
   const markAsked = (verb, key) => {
     if (!SEND_VERBS.has(verb)) return;
     asked.set(key, verb);
     if (asked.size > ASKED_KEEP) asked.delete(asked.keys().next().value);
   };
-  const onePerTurn = (verb, key) => refuse(ONE_PER_TURN, `this turn already sent ${verb === SEAT || asked.get(key) === SEAT ? 'a message' : 'a question to a lead'}; only one is sent per turn`);
+  const onePerTurn = (verb, key) => (asked.has(key) ? refuse(ONE_PER_TURN, `this turn already sent ${verb === SEAT || asked.get(key) === SEAT ? 'a message' : 'a question to a lead'}; only one is sent per turn`) : refuse(ANSWER_GIVEN, 'this turn was given an earlier answer of a lead, and nothing is sent after it in the same turn'));
   function unanswered(to, same) {
     if (typeof waitingFor !== 'function') return null;
     let rows = [];
@@ -617,13 +620,18 @@ function createActs({
         if (fate === 'unknown') return wait(refuse(WAITING, `the same question was already put down at ${when}, and it is not known whether it reached the lead; it was not put again; answer from what you read`), at);
         const recent = at - (answered ? known.answeredAt : known.at) < REPEAT_MS;
         if (answered && recent) {
-          return leave({ state: REUSED, disposition: live ? 'on' : 'trial' }, at)
-            || { ok: true, status: REUSED, reply: [ask.text, `The same question was asked at ${when}; not asked again.`, live ? LEAD_FRAME : STAND_IN_FRAME, '<<<', known.answer, '>>>'].join('\n') };
+          const failed = leave({ state: REUSED, disposition: live ? 'on' : 'trial' }, at);
+          if (failed) return failed;
+          if (live) {
+            reusedIn.add(turnKey);
+            if (reusedIn.size > ASKED_KEEP) reusedIn.delete(reusedIn.values().next().value);
+          }
+          return { ok: true, status: REUSED, reply: [ask.text, `The same question was asked at ${when}; not asked again.`, live ? LEAD_FRAME : STAND_IN_FRAME, '<<<', known.answer, '>>>'].join('\n') };
         }
         if (!answered && recent) return wait(refuse(WAITING, `the same question was already put down at ${when}, and ${ENDED_WORDS[known.ended] || 'has no answer yet'}; it was not put again; answer from what you read`), at);
         if (!answered && known.tries >= TRIES_MAX) return wait(refuse(WAITING, `the same question was asked ${known.tries} times, no answer; the last time at ${when}; it was not put again; answer from what you read`), at);
       }
-      if (asked.has(turnKey)) return denied(onePerTurn(ASK_LEAD, turnKey), about);
+      if (spentTurn(turnKey)) return denied(onePerTurn(ASK_LEAD, turnKey), about);
       const refusal = live ? cannotAsk({ to, born, sentence: job.sentence, at }) : null;
       if (refusal) return refusal.status === LEAD_IDLE ? wait(refusal, at) : denied(refusal, about);
       const tries = known && !answered ? known.tries + 1 : 1;
@@ -1266,4 +1274,4 @@ function askCounts(rows, now) {
   return { day: within(DAY_MS), week: within(7 * DAY_MS) };
 }
 
-module.exports = { createActs, askCounts, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };
+module.exports = { createActs, askCounts, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };

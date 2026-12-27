@@ -191,7 +191,7 @@ When your message only continues the one before ("And now?"), the model passes `
 
 The same question (type, subject and lead) is not repeated while the board is unchanged; `about` does not look at the board:
 
-- answered less than 30 minutes ago: `reused`, the earlier answer comes back with the time it was asked, and the turn keeps its one question;
+- answered less than 30 minutes ago: `reused`, the earlier answer comes back with the time it was asked, and the turn keeps its one question (not in [the form that sends](#the-form-that-sends));
 - not answered, less than 30 minutes ago: refused as `waiting`, with the time it was asked;
 - not answered for 30 minutes or more: put again, up to three times in all, then `waiting`;
 - answered 30 minutes ago or more, or the board has changed: a fresh question.
@@ -256,7 +256,7 @@ A line with `state` `pending` is written before the question leaves, and it also
 
 **The wait.** The Assistant waits for the answer in the same turn, up to 4 minutes, only when the question was written into the lead at once (`delivered`). When it is `queued`, the call returns at once and the Assistant answers from what it read. A terminal lead always gives `queued`, also when it is idle, because its terminal queue writes a moment later; only a lead that runs without a terminal gives `delivered`.
 
-**A late answer** comes in a follow-up turn of its own, marked as automation, which can read but not send and cannot ask a lead. An answer less than 30 minutes old is given again (`reused`) only while the same seat still leads the team.
+**A late answer** comes in a follow-up turn of its own, marked as automation, which can read but not send and cannot ask a lead. An answer less than 30 minutes old is given again (`reused`) only while the same seat still leads the team; it uses up the turn's one message, so nothing is sent to a lead or a seat, and no new question is put, after it in that turn.
 
 **Withdrawal.** A question the lead has not taken yet is withdrawn after 60 minutes, when acting is no longer **On** (also by the `stop` file), when its team leaves `teams`, when the Assistant is turned off or the app quits, and when the lead is replaced, gone, compacting or restarting. It then never reaches the lead. What the lead already has cannot be taken back: after a stop it is still read, and the answer still arrives. Should a withdrawn question be found with the lead after all, it ends `withdrawn-late` and nothing is read. Every question that ends without an answer leaves you one line in the conversation.
 
