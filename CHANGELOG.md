@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Plugins**: the file view of a plugin's template no longer shows the credentials of its proxy address to a linked node's page.
 
 ## 5.310.0 — 2026-12-27
 - **Templates**: a seat template whose file is damaged is no longer saved over. The save is refused and names the file, so the template's restrictions (credential protection, disabled tools) cannot be lost by a save from a form or from a lead's `team template-save`.

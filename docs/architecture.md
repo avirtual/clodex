@@ -544,6 +544,8 @@ bundle), whose packaged form is the Docker image under
   them out by name (`nodeSecret`, `withSeatLogin`). Pure fs, no electron.
 - **url-credentials.js** — removes `user:pass@` from a proxy or peer url on its way
   to a page and puts the stored part back when that page saves it. Pure strings.
+- **plugin-template-view.js** — the peek and diff of a plugin's template file
+  without the proxy credential; `engine.js` `fetchFilePeek`/`fetchFileDiff` use it.
 - **env-defaults.js** — reads `resources/env-defaults.json` (Clodex's shipped env
   vars for wrapped seats) and computes the seed plan stores.js applies into the
   GLOBAL scope. `planEnvSeed` is where "once per key ever" lives: a key on the

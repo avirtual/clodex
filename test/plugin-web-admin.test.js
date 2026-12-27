@@ -677,7 +677,7 @@ test('a page of the web host edits a prompt of the user\'s own plugin, and no fe
 
 const templateRig = (b) => {
   const { templates } = initStores(path.join(b.base, 'ud'), { registryDir: path.join(b.base, 'reg') });
-  return { ...templateDeps({ fs, path, templates, bundles: () => b.host.bundles() }), uiSettings: { get: () => ({}) } };
+  return { ...templateDeps({ fs, path, templates, bundles: () => b.host.bundles(), isTemplateFile: b.loader.isTemplateFile }), uiSettings: { get: () => ({}) } };
 };
 
 test('a page of the web host edits a plugin template twice and keeps both edits and the proxy password', async () => {

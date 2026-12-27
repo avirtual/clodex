@@ -20,7 +20,8 @@ const { appendRailPrompts } = require('./prompt-rails');
 const { validateExecDef } = require('./exec-schema');
 const { discoverMcpSources, normaliseDiscovered, resolveMcpEntry, secretRefs, digestShape, mcpDigest, codexExpressible, museExpressible } = require('./mcp-plan');
 const { validateSeatImages } = require('./seat-images');
-const { imageMediaType, peekInt, RAW_CHUNK_MAX } = require('./file-peek');
+const { imageMediaType } = require('./file-peek');
+const { templateOf } = require('./plugin-template-view');
 const { FILE_INTENT_DENY_EXT } = require('./file-touch');
 const { pathToFileURL } = require('node:url');
 const { randomBytes } = require('node:crypto');
@@ -159,46 +160,16 @@ function registerIpcHandlers(deps) {
     const loader = getPluginLoader && getPluginLoader();
     return !!loader && typeof loader.isTemplateFile === 'function' && loader.isTemplateFile(file);
   };
-  const templateOf = (text) => {
-    try {
-      const t = JSON.parse(text);
-      return t && typeof t === 'object' && !Array.isArray(t) ? t : null;
-    } catch { return null; }
-  };
-  const shownTemplateText = (text) => {
-    const t = templateOf(text);
-    return t && hasUrlCredentials(t.proxy) ? JSON.stringify(redactProxy(t), null, 2) : text;
-  };
-  const shownTemplateDiff = (diff) => diff.replace(/("proxy"\s*:\s*")((?:[^"\\]|\\.)*)/g, (line, key, text) => {
-    let url;
-    try { url = JSON.parse(`"${text}"`); } catch { return key; }
-    return hasUrlCredentials(url) ? key + JSON.stringify(redactUrl(url)).slice(1, -1) : line;
-  });
-  const shownTemplatePeek = (file, opts, got) => {
-    if (!got || !got.ok || (got.binary && !opts.raw)) return got;
-    if (!opts.raw && !got.truncated) {
-      const content = shownTemplateText(got.content);
-      if (content === got.content) return got;
-      const length = Buffer.byteLength(content);
-      return { ...got, content, length, size: length };
-    }
-    let bytes;
-    try { bytes = fs.readFileSync(file); }
-    catch (err) { return { ok: false, code: 'unreadable', error: err.message }; }
-    const text = bytes.toString('utf8');
-    const shown = shownTemplateText(text);
-    if (!opts.raw) return shown === text ? got : { ok: false, code: 'unreadable', error: 'this template is too large to show here' };
-    const all = shown === text ? bytes : Buffer.from(shown);
-    const offset = Math.min(peekInt(opts.offset, 0), all.length);
-    const chunk = all.subarray(offset, offset + Math.min(peekInt(opts.length, RAW_CHUNK_MAX), RAW_CHUNK_MAX));
-    return { ...got, size: all.length, offset, length: chunk.length, truncated: offset + chunk.length < all.length, content: chunk.toString('base64') };
+  const restoreHeld = (proxy, own) => {
+    const kept = restoreUrl(proxy, own);
+    return hasUrlCredentials(kept) ? kept : proxy;
   };
   const keptTemplateFile = (file, content) => {
     const given = templateOf(content);
     if (!given) return content;
     let was = null;
     try { was = templateOf(fs.readFileSync(file, 'utf8')); } catch {}
-    const kept = keptProxy(given, (proxy) => restoreUrl(proxy, [was && was.proxy]));
+    const kept = keptProxy(given, (proxy) => restoreHeld(proxy, [was && was.proxy]));
     return kept.proxy === given.proxy && !('proxyHasCredentials' in given) ? content : JSON.stringify(kept, null, 2);
   };
   const isOperator = (e) => (typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'desktop')
@@ -228,7 +199,7 @@ function registerIpcHandlers(deps) {
   const overPriorTemplate = (prior, template) => templates._overPrior(prior, template);
   const overPriorPluginTemplate = (id) => (prior, body) => {
     const was = JSON.parse(prior);
-    const kept = keptProxy(JSON.parse(body), (proxy) => restoreUrl(proxy, [was.proxy, ...loadedProxies((t) => t.id === id)]));
+    const kept = keptProxy(JSON.parse(body), (proxy) => restoreHeld(proxy, [was.proxy, ...loadedProxies((t) => t.id === id)]));
     return JSON.stringify(overPriorTemplate(was, kept), null, 2);
   };
 
@@ -1383,13 +1354,14 @@ function registerIpcHandlers(deps) {
       ...(opts && opts.tail === true ? { tail: true } : {}),
     };
     if (!isPluginTemplate(filePath)) return fetchFilePeek(filePath, wanted);
-    return isOperator(e) ? shownTemplatePeek(filePath, wanted, fetchFilePeek(filePath, wanted)) : errorEnvelope(NOT_ON_THIS_SURFACE);
+    return isOperator(e) ? fetchFilePeek(filePath, wanted) : errorEnvelope(NOT_ON_THIS_SURFACE);
   });
-  handle('file:diff', async (e, name, filePath) => {
-    if (!isPluginTemplate(filePath)) return fetchFileDiff(name, filePath);
-    if (!isOperator(e)) return errorEnvelope(NOT_ON_THIS_SURFACE);
-    const got = await fetchFileDiff(name, filePath);
-    return got && typeof got.diff === 'string' ? { ...got, diff: shownTemplateDiff(got.diff) } : got;
+  handle('file:diff', (e, name, given) => {
+    const filePath = String(given || '');
+    const seat = manager.sessions?.get(name);
+    const at = path.resolve((seat && seat.cwd) || path.dirname(filePath), filePath);
+    if (isPluginTemplate(at) && !isOperator(e)) return errorEnvelope(NOT_ON_THIS_SURFACE);
+    return fetchFileDiff(name, filePath);
   });
   // Takes a name, unlike file:peek: the session's cwd confines the write.
   handle('file:write', (_e, name, filePath, content, expectMtime) =>
