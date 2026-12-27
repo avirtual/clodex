@@ -1135,7 +1135,9 @@ from content that parses, and a missing or unparseable file writes nothing and
 leaves any existing `.bak` alone. Load falls back to it only when
 sessions.json exists but does not parse (quarantined); an absent sessions.json
 is an empty store, so deleting sessions.json alone resets the seat list, and an
-unreadable one refuses to persist and starts empty without reading `.bak`.
+unreadable one refuses to persist and starts empty without reading `.bak`. The
+outcome of that fallback (`restored`, `incomplete`, `lost`) reaches the operator
+as one `session-list` host note in the inbox, through `setRecoveryListener`.
 
 A ticket seat's `cwd` IS its worktree, and its record carries `worktree.main` —
 the shared checkout the tree was cut from. A `worktree` pointer naming a tree
