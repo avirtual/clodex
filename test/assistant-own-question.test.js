@@ -889,7 +889,7 @@ test('through the service, all three verbs to a lead are refused for a ban where
       ['Do not message lead-a about this.', banned],
       ['Do not message lead-b about this.', [['waiting', false], ['would', false], ['own question', false]]],
       ["Don't tell the lead customers are unhappy.", banned],
-      ['Tell the lead it must not be sent yet.', [['waiting', false], ['would', false], ['would', false]]],
+      ['Tell the lead it must not be sent yet.', [['would', false], ['would', false], ['would', false]]],
     ]) {
       const got = [];
       for (const [tool, args] of CALLS) {

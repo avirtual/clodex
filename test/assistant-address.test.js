@@ -891,6 +891,7 @@ const BANS = [
   "Don't tell them users are waiting.",
   "Don't message the lead agent.",
   "Don't tell her or the lead.",
+  "Don't message hand-b, her or the lead.",
   "Don't message hand-a, the reviewer, the designer or the lead.",
   'This must not be sent.',
   'It must not be sent yet.',
