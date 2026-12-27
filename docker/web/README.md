@@ -294,9 +294,10 @@ the helper root-owned and adds one sudoers line:
 - **Stop / wipe**: `down` keeps the volumes; add `-v` to delete them (this drops
   sessions, the agent login, AND the `clodex-work` volume — bind-mounted host
   folders are never touched).
-- **New workspaces don't auto-restore**: the container restores only the
-  workspaces listed in `CLODEX_WORKSPACES` (default `default`) at (re)launch. A
-  workspace you create in the browser (Window ▸ New Workspace) works for the
-  running session but is NOT added to that list, so its sessions won't come back
-  after a `restart`/relaunch unless you add its id to `CLODEX_WORKSPACES` in
-  `compose.yaml`. Its conversation transcripts on disk are preserved regardless.
+- **Every workspace is restored**: at (re)launch the container starts the saved
+  sessions of `default` and of every other workspace that has one to start, also
+  a workspace you created in the browser (Window ▸ New Workspace). Archived
+  sessions, and sessions that exited by themselves, stay down: archive a session
+  to keep it down. Setting `CLODEX_WORKSPACES` to a comma-separated list of
+  workspace ids makes that the exact list; `CLODEX_WORKSPACES=default` restores
+  only the default workspace.

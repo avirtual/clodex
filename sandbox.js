@@ -535,7 +535,7 @@ function generateCompose({ image, ports, workDir, authEnvFile, libDir, mounts, h
   L.push('    environment:');
   // Compose ${VAR:-default} interpolations — single-quoted here so JS never
   // touches them; the wirescope public URL tracks the (possibly bumped) host port.
-  L.push('      CLODEX_WORKSPACES: "${CLODEX_WORKSPACES:-default}"');
+  L.push('      CLODEX_WORKSPACES: "${CLODEX_WORKSPACES:-}"');
   L.push(`      CLODEX_WIRESCOPE_PUBLIC_URL: "\${CLODEX_WIRESCOPE_PUBLIC_URL:-http://localhost:${ports.wirescope}}"`);
   L.push('      TBH_CREDENTIAL_BACKEND: file');
   L.push('      XDG_DATA_HOME: /home/clodex/.local/share');

@@ -291,9 +291,9 @@ function hasPending(root, name) {
 
 // Cheap count (not a claim): how many parked deliveries does `name` have right
 // now? Drives the sidebar's parked-message badge.
-function countPending(root, name) {
+function countPending(root, name, { rehome = true } = {}) {
   try {
-    rehomeOrphans(root, name);
+    if (rehome) rehomeOrphans(root, name);
     return storeFiles(root, name).filter(({ f }) => parkedJson(f)).length;
   } catch {
     return 0;

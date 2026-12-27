@@ -348,24 +348,26 @@ test('headless-main takes the nonce before any module of the engine is loaded', 
   const src = fs.readFileSync(path.join(__dirname, '..', 'headless-main.js'), 'utf8');
   assert.ok(src.startsWith(`'use strict';
 require('./inspector-guard').installInspectorGuard();
-const { BACKGROUND_FLAG, parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
+const { BACKGROUND_FLAG, STARTABLE_FLAG, parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
 const launchNonce = takeLaunchNonce(process.env);
 `));
   assert.ok(src.indexOf('  launchBackground({') < src.indexOf("require('./engine')"), 'the launcher never loads the engine');
 });
 
-test('arguments: one of three options, an unknown one is named without its value, two of them exclude each other', () => {
+test('arguments: one of four options, an unknown one is named without its value, two of them exclude each other', () => {
   const rows = [
     [[], { command: null, refusal: null }],
     [['--background'], { command: '--background', refusal: null }],
     [['--status'], { command: '--status', refusal: null }],
     [['--stop'], { command: '--stop', refusal: null }],
+    [['--startable'], { command: '--startable', refusal: null }],
     [['--stop', '--stop'], { command: '--stop', refusal: null }],
     [['word'], { command: null, refusal: null }],
     [['--background', '--token=abc'], { command: '--background', refusal: 'unknown option --token' }],
     [['--background=1'], { command: null, refusal: 'unknown option --background' }],
     [['--stop', '--background'], { command: '--background', refusal: '--background and --stop cannot be used together' }],
     [['--status', '--background'], { command: '--background', refusal: '--background and --status cannot be used together' }],
+    [['--startable', '--stop'], { command: '--stop', refusal: '--stop and --startable cannot be used together' }],
     [['--stop', '--status'], { command: '--status', refusal: '--status and --stop cannot be used together' }],
   ];
   for (const [args, want] of rows) assert.deepStrictEqual(parseHostArgs(args), want, JSON.stringify(args));

@@ -1,6 +1,6 @@
 'use strict';
 require('./inspector-guard').installInspectorGuard();
-const { BACKGROUND_FLAG, parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
+const { BACKGROUND_FLAG, STARTABLE_FLAG, parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch } = require('./headless-background');
 const launchNonce = takeLaunchNonce(process.env);
 // headless-main.js — the plain-Node entrypoint (`node headless-main.js`), the
 // second host of engine.js (main.js being the Electron one). No Electron, no
@@ -25,7 +25,7 @@ const fs = require('fs');
 const { execSync } = require('child_process');
 const { ensureDir, createLogRotation } = require('./fs-util');
 const { defaultClodexHome } = require('./clodex-paths');
-const { askBackgroundNode, clearLeftovers, controlFolders, openControl } = require('./headless-control');
+const { askBackgroundNode, clearLeftovers, controlFolders, lineWriter, openControl } = require('./headless-control');
 
 const userDataPath = process.env.CLODEX_DATA_DIR
   ? path.resolve(process.env.CLODEX_DATA_DIR)
@@ -38,6 +38,13 @@ if (hostArgs.refusal) {
 if (hostArgs.command === BACKGROUND_FLAG) {
   launchBackground({ script: __filename, home: defaultClodexHome(), userDataPath, env: process.env })
     .then((code) => { process.exitCode = code; });
+  return;
+}
+if (hostArgs.command === STARTABLE_FLAG) {
+  process.exitCode = require('./headless-startable').printStartable({
+    value: process.env.CLODEX_WORKSPACES, userDataPath, home: defaultClodexHome(),
+    say: lineWriter(process.stdout), complain: lineWriter(process.stderr),
+  });
   return;
 }
 if (hostArgs.command) {
@@ -289,11 +296,28 @@ const askedListeners = [peerWireAsked({
   server: engine.getRemoteServer(), error: engine.getRemoteError(), port: engine.stores.uiSettings.get().remotePort,
 })];
 
-// ── Restore persisted sessions ── single-workspace by convention
-// (peering/README.md); CLODEX_WORKSPACES (comma-separated ids) for the general
-// case. Best-effort per workspace so one bad row can't abort the boot.
-const workspaceIds = (process.env.CLODEX_WORKSPACES || DEFAULT_WORKSPACE_ID)
-  .split(',').map((s) => s.trim()).filter(Boolean);
+const { workspacesToStart, startableIn, sessionCount } = require('./startable-workspaces');
+function savedWork() {
+  try {
+    return { records: engine.stores.persistence.list(), workspaces: engine.stores.workspaces.recorded() };
+  } catch (e) {
+    log.error('app', `saved sessions could not be read for the restore list: ${e && e.message}`);
+    return { records: [], workspaces: [] };
+  }
+}
+const saved = savedWork();
+const { ids: workspaceIds, source: workspaceSource, skipped: orphanWorkspaces } = workspacesToStart({
+  value: process.env.CLODEX_WORKSPACES, ...saved, defaultId: DEFAULT_WORKSPACE_ID,
+});
+if (workspaceSource === 'discovered') {
+  log.info('app', `CLODEX_WORKSPACES not set, workspaces to restore: ${workspaceIds
+    .map((wsId) => `${wsId} (${sessionCount(startableIn(saved.records, wsId, DEFAULT_WORKSPACE_ID).length)})`).join(', ')}`);
+} else if (!workspaceIds.length) {
+  log.warn('app', 'CLODEX_WORKSPACES is set but names no workspace: no session is restored');
+}
+if (orphanWorkspaces.length) {
+  log.warn('app', `not restored, no workspace record: ${orphanWorkspaces.map((o) => `${o.id} (${sessionCount(o.sessions)})`).join(', ')}`);
+}
 const restoreRows = [];
 const restoreDone = (async () => {
   if (process.env.CLODEX_SETUP_FAILED === '1') {

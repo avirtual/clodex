@@ -167,8 +167,8 @@ const COMPOSE_ARGS = {
 
 test('generateCompose: bootstrapDir adds exactly one :ro line after the codex bind; without it the bytes are the baseline', () => {
   const hash = (y) => crypto.createHash('sha256').update(y).digest('hex');
-  assert.strictEqual(hash(generateCompose(COMPOSE_ARGS)), 'cd6120e59f69885356ef347d785d977d67589c138eb4f49aa80633dabf03aeda');
-  assert.strictEqual(hash(generateCompose({ ...COMPOSE_ARGS, bootstrapDir: null })), 'cd6120e59f69885356ef347d785d977d67589c138eb4f49aa80633dabf03aeda');
+  assert.strictEqual(hash(generateCompose(COMPOSE_ARGS)), '717e4229df712f3f14910360c42fc7caf8a544945adfed30ec4748d72321d5d3');
+  assert.strictEqual(hash(generateCompose({ ...COMPOSE_ARGS, bootstrapDir: null })), '717e4229df712f3f14910360c42fc7caf8a544945adfed30ec4748d72321d5d3');
   const base = generateCompose(COMPOSE_ARGS).split('\n');
   const withBoot = generateCompose({ ...COMPOSE_ARGS, bootstrapDir: '/h/.clodex/boxes/x/bootstrap' }).split('\n');
   const at = base.indexOf('      - "/h/.clodex/boxes/x/codex:/home/clodex/.codex"');
@@ -227,7 +227,7 @@ test('DEFAULT_CONFIG carries an empty bootstrap and history', () => {
 
 test('generateCompose: noHooks adds exactly one env line after the environment block; without it the bytes are the baseline', () => {
   const hash = (y) => crypto.createHash('sha256').update(y).digest('hex');
-  assert.strictEqual(hash(generateCompose({ ...COMPOSE_ARGS, noHooks: false })), 'cd6120e59f69885356ef347d785d977d67589c138eb4f49aa80633dabf03aeda');
+  assert.strictEqual(hash(generateCompose({ ...COMPOSE_ARGS, noHooks: false })), '717e4229df712f3f14910360c42fc7caf8a544945adfed30ec4748d72321d5d3');
   const base = generateCompose(COMPOSE_ARGS).split('\n');
   const withNoHooks = generateCompose({ ...COMPOSE_ARGS, noHooks: true }).split('\n');
   const at = base.indexOf('      XDG_DATA_HOME: /home/clodex/.local/share');

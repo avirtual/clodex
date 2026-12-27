@@ -63,6 +63,11 @@ They ask through a private socket in the data folder, send no signal, and leave 
 record whose node no longer answers (`stale`) as it is. SIGTERM to the pid stops
 a background node as well.
 
+`node headless-main.js --startable` lists what a start would bring up, per
+workspace, and starts nothing. It works in a source checkout, while a node runs
+on the same folders too, with the `CLODEX_DATA_DIR`, `CLODEX_HOME` and
+`CLODEX_WORKSPACES` of the start you ask about (a service has its own).
+
 Configuration is by environment:
 
 - **`CLODEX_DATA_DIR`** — the persistence dir (`sessions.json` + the stores).
@@ -96,9 +101,12 @@ Configuration is by environment:
   wire-supplied origin does (`[A-Za-z0-9._-]`, 1–64 chars, not `.` or `..`);
   anything else is ignored with a warning in `clodex.log` and the hostname is
   used.
-- **`CLODEX_WORKSPACES`** — comma-separated workspace ids to restore. Defaults to
-  the single default workspace (headless nodes are single-workspace by
-  convention).
+- **`CLODEX_WORKSPACES`** — comma-separated workspace ids to restore, as the exact
+  list. Unset or empty: the default workspace first, then every other workspace
+  with a saved session to start (not archived, and not exited by itself).
+  `CLODEX_WORKSPACES=default` restores the default workspace only, which is
+  exactly what an unset variable did before. A workspace id that only session
+  records name is not started; the log warns about it.
 
 The full two-instances-on-one-box walkthrough, with every instance-scoped
 variable in one table, is `docs/recipes/two-instances.md`.
@@ -110,7 +118,8 @@ variable in one table, is `docs/recipes/two-instances.md`.
 - **0** — clean SIGTERM/SIGINT/SIGHUP teardown (kills PTYs, stops remote/peer/tunnel);
   with `--background` the command itself exits 0 when the node is up and 1 when it is not,
   with `--status` 0 when a background node answered and 1 when none did, with `--stop` 0
-  when the node has ended and 1 when nothing was stopped or its end is not confirmed.
+  when the node has ended and 1 when nothing was stopped or its end is not confirmed,
+  with `--startable` 0 when it printed its list and 1 when a store could not be read.
 - **1** — refused. Either the data folder or the Clodex home is in use by
   another running Clodex (one cooperating host per supported file system; the
   line names the folder and, when a `.host-*.owner` file is readable, the last
@@ -129,7 +138,7 @@ variable in one table, is `docs/recipes/two-instances.md`.
   cannot be read, a live pid still refuses. A bare-pid file, or one whose
   identity line is in the other platform's form, is taken over only when that
   pid's command line is readable and does not name `headless-main`.
-- **2** — an option other than `--background`, `--status` and `--stop`, or two of
+- **2** — an option other than `--background`, `--status`, `--stop` and `--startable`, or two of
   them together; nothing was started.
 - **3** — `--stop` only: the node took the request and had not ended after 30 seconds.
 - **64** — restart requested: the phone/menu restart over the peer wire, or an
@@ -160,7 +169,8 @@ Environment=PATH=%h/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/us
 # intent goes away with it.
 Environment=CLODEX_SUPERVISED=1
 # Optional: Environment=CLODEX_DATA_DIR=%h/.config/clodex  (bare default shown)
-#           Environment=CLODEX_WORKSPACES=default
+#           Environment=CLODEX_WORKSPACES=default  (exactly the old behaviour: only
+#           the default workspace starts; unset, every workspace with sessions does)
 ExecStart=/usr/bin/node headless-main.js
 Restart=always
 OOMPolicy=continue
