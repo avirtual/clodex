@@ -3027,6 +3027,14 @@ body.drawer-dragging #drawer, body.drawer-dragging #work-row { transition: none;
 .prefs-account-plan { flex: none; font-size: 10px; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.04em; }
 .prefs-account-key { flex: none; font-size: 10px; opacity: 0.8; }
 .prefs-account-row .prefs-account-key-input { flex: 1 1 auto; min-width: 0; }
+#prefs-subscriptions-list { margin-top: 8px; }
+.prefs-sub-row { margin-bottom: 10px; }
+.prefs-sub-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.prefs-sub-meter { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 2px; }
+.prefs-sub-window { flex: 0 0 130px; }
+.prefs-sub-bar { flex: 0 0 100px; height: 8px; }
+#prefs-dialog .prefs-sub-row .hint-text { margin: 0; }
+.prefs-sub-seats { overflow-wrap: anywhere; }
 .prefs-check { display: flex; align-items: center; gap: 8px; }
 .prefs-check input[type="checkbox"] { margin: 0; }
 .prefs-dot { width: 10px; height: 10px; border-radius: 50%; background: #888; display: inline-block; flex: none; }

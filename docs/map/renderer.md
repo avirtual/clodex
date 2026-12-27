@@ -250,7 +250,7 @@ payloads are documented in `docs/renderer-events.md`.
 - `requirePluginRenderer` returns null on web when neither the registry nor source text supplies the module, since an absolute `require` works only with context isolation off.
 
 ### Hazards
-- The anonymous `window.api.onSessionProxy` and `onWireQuota` handlers feed `proxyState` and the quota chip and live between `acceptWireQuota` and `applyCompacting`.
+- The anonymous `window.api.onSessionProxy` and `onWireQuota` handlers feed `proxyState`, the quota chip and (`onWireQuota`) the Preferences subscription rows, and live between `acceptWireQuota` and `applyCompacting`.
 - `sessionTypeOf` reads the sidebar row, so it answers null for a seat whose row is not built yet.
 
 ## Toasts, bar routing, Create Team and popoverApi — showToast … popoverApi
@@ -299,7 +299,7 @@ payloads are documented in `docs/renderer-events.md`.
 | adoptSession | turns a discovered transcript into a prefilled New Session form, patching an open dialog or opening one | dialog fields | openDialog | new-session-modes.test.js plugin-scope.test.js |
 | renderDiscovery | paints the Discover Sessions list: resumable disk transcripts, then live foreign processes | `#discovery-list` | adoptSession, relTime | new-session-modes.test.js |
 | refreshPrefsEnv | rebuilds the Preferences environment-variable list for the selected scope | `#prefs-env-list` | window.api.envScopesGet, lib/env-row.buildEnvRow | prefs-env-row.test.js |
-| refreshPrefsAccounts | rebuilds the Preferences accounts list with Log in, Move, Re-sync and Remove actions | `#prefs-accounts-list` | window.api.accountsList, startLoginSeat | prefs-account-row.test.js |
+| refreshPrefsAccounts | rebuilds the Preferences accounts list with Log in, Move, Re-sync and Remove actions | `#prefs-accounts-list`, `#prefs-subscriptions-list` | window.api.accountsList, startLoginSeat, lib/subscription-rows.createSubscriptionList | prefs-account-row.test.js subscription-rows.test.js |
 | saveRemoteToken | sets or clears the phone-access wire token and repaints its status | none | window.api.remoteSetToken | unpinned |
 | previewWsLogs | dry-run prune preview that decides whether the capture-log Clear button is enabled | `#ws-logs-*` | window.api.wirescopePrune | wirescope-popover-shape.test.js |
 

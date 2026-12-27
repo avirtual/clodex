@@ -49,7 +49,7 @@ const CONTROLS = [
   'prefs-box-offer-peer-name', 'prefs-box-offer-peer-add', 'prefs-box-offer-self', 'prefs-test-boxes-unsaved',
   'prefs-env-scope', 'prefs-env-list', 'prefs-env-key', 'prefs-env-value',
   'prefs-env-secret', 'prefs-env-add', 'prefs-env-restore-row', 'prefs-env-restore', 'prefs-env-state',
-  'prefs-accounts-list', 'prefs-account-label', 'prefs-account-email', 'prefs-account-plan',
+  'prefs-subscriptions-list', 'prefs-accounts-list', 'prefs-account-label', 'prefs-account-email', 'prefs-account-plan',
   'prefs-account-dir', 'prefs-account-key', 'prefs-account-add', 'prefs-account-model', 'prefs-accounts-state',
   'prefs-default-mode', 'prefs-run-setup', 'prefs-discover-on-startup', 'prefs-idle-pause-hours', 'prefs-idle-pause-auto', 'prefs-park-wake', 'prefs-park-wake-hours', 'prefs-dm-retain-days',
   'prefs-tools-row', 'prefs-tools-list',

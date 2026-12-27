@@ -480,6 +480,42 @@ test('five-method handle: registered on first tab, unregistered on last; fans + 
   } finally { host.close(); }
 });
 
+test('plan meters and seat names reach only a page that may write to terminals', async () => {
+  const meters = { accounts: [{ account: 'blue' }], latest: {}, groups: { blue: 1 } };
+  const asked = [];
+  const { host, port, registered } = await startHost({
+    token: 'secret',
+    registerHandlers: ({ handle }) => {
+      handle('wire:quota', () => { asked.push('wire:quota'); return meters; });
+      handle('session:list', () => { asked.push('session:list'); return [{ name: 'w1', account: 'blue' }]; });
+    },
+  });
+  try {
+    const good = connect(port, { token: 'secret' });
+    await helloWelcome(good, { workspaceId: 'ws1', token: 'secret' });
+    const strangers = [];
+    for (const channel of ['wire:quota', 'session:list']) {
+      const c = connect(port, { token: 'secret' });
+      await c.open();
+      const frames = [];
+      c.ws.on('message', (raw) => frames.push(String(raw)));
+      strangers.push({ c, channel, frames });
+    }
+    registered[0].handle.webContents.send('wire-quota', meters);
+    assert.deepStrictEqual((await good.until((m) => m.channel === 'wire-quota')).args, [meters], 'ENTER: the broadcast went out');
+    for (const { c, channel, frames } of strangers) {
+      const closed = c.closed();
+      c.send({ t: 'invoke', id: 1, channel, args: [] });
+      await Promise.race([closed, new Promise((res) => c.ws.once('message', res))]);
+      assert.deepStrictEqual(frames, []);
+    }
+    assert.deepStrictEqual(asked, []);
+    good.send({ t: 'invoke', id: 2, channel: 'wire:quota', args: [] });
+    assert.deepStrictEqual((await good.until((m) => m.t === 'reply')).value, meters);
+    good.close();
+  } finally { host.close(); }
+});
+
 test('scrollback ring trimmed past a split escape resumes at a clean boundary', async () => {
   const MAX = 2 * 1024 * 1024;
   const { host, port, registered } = await startHost({ sessions: { ws1: [{ name: 'sess' }] } });

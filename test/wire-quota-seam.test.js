@@ -253,12 +253,14 @@ test('wire:quota serves the stored reading, so a window opened before any turn i
     // renderer reads `latest` for the restore path and `accounts` for the chips.
     // A handler that went back to returning the flat snapshot would leave both
     // undefined and blank the bar at exactly the cold launch this serves.
-    assert.deepStrictEqual(Object.keys(payload).sort(), ['accounts', 'latest']);
+    assert.deepStrictEqual(Object.keys(payload).sort(), ['accounts', 'groups', 'latest']);
     assert.strictEqual(payload.latest.primary.used_pct, 95);
     assert.strictEqual(payload.latest.representative_window, '7d');
     assert.strictEqual(payload.accounts.length, 1);
-    assert.strictEqual(payload.accounts[0].account, 'a0aca1fb-5695-4f38-854c-28911e5c20e4',
+    assert.strictEqual(m.quotaStore().snapshotAll()[0].account, CLAUDE_HEADERS['anthropic-organization-id'],
       'no session claims this agent, so the store fell back to keying by the org header');
+    assert.strictEqual(payload.accounts[0].account, 'unlabelled 1');
+    assert.deepStrictEqual(payload.groups, { 'unlabelled 1': 1 });
     assert.strictEqual(payload.accounts[0].primary.used_pct, 95);
   } finally {
     if (m._quotaStore) m._quotaStore.close();

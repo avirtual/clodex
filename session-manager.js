@@ -336,6 +336,7 @@ function spillAckLine(ev, filePath) {
 const { previewLine } = require('./body-preview');
 const { isReplyable } = require('./open-requests');
 const { dayClock } = require('./day-clock');
+const { pageQuotaPayload } = require('./quota-groups');
 const { createMemoryLoad } = require('./memory-load');
 const { foldDraft, HOLD_MAX_MS: HINT_HOLD_MAX_MS } = require('./hint-arm');
 const { didGrow, parsePsRows, descendantPids } = require('./stall-evidence');
@@ -1838,7 +1839,7 @@ function createSessionManager(deps) {
     _quotaPayload(store) {
       const latest = store.snapshot();
       if (!latest) return null;
-      return { accounts: store.snapshotAll(), latest };
+      return pageQuotaPayload(store.snapshotAll(), latest);
     }
 
     _broadcastQuota() {

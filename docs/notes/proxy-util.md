@@ -7,6 +7,7 @@ Code's own panel shows the operator — "Current session", "Current week (all
 models)", "Current week (Fable)". The operator compares the two side by side, so
 the chip's `short` and the tooltip's `long` must come from one table: them
 disagreeing about which window is which is the confusion this replaced.
+Preferences ▸ Accounts (`subscriptionView`) uses `long` from it too.
 
 ## quotaWindows
 
