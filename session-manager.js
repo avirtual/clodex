@@ -3409,23 +3409,44 @@ function createSessionManager(deps) {
       return delivered;
     }
 
+    _seatMonitors(name) {
+      const dir = legacySeatPathFor(REGISTRY_DIR, name, 'monitors');
+      let files = [];
+      try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return []; }
+      return files.sort().map((f) => {
+        let st = null;
+        try { st = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf-8')); } catch { st = null; }
+        return { id: f.slice(0, -'.json'.length), st, live: !!st && pidAlive(st.pid) };
+      });
+    }
+
+    _seatAwaitsNothing(s, queued = 0) {
+      if (this._runningExecRuns().some((r) => r.name === s.name)) return false;
+      if (this._seatMonitors(s.name).some((w) => w.live || !w.st)) return false;
+      if (this.pendingCountFor(s.name) !== 0) return false;
+      if (s._awaitingTurnSince || s._specUnconfirmed || (s._dmUnconfirmed && s._dmUnconfirmed.length)) return false;
+      if (s._specOwedInFlight || (s._specOwed && s._specOwed.length)) return false;
+      if (s.compacting || s._compactPending || s._compactGuard || s._compactContinuation) return false;
+      if (s._reloadInFlight || s._postClearContinuation || s._ctxPreArmed || this.ctxHoldState(s.name)) return false;
+      if (s._codexPrompt || s._codexWait || s._bootDialog || s._enterHeld || this._anyDraftOpen(s)) return false;
+      if (s._injectQueue && s._injectQueue.length) return false;
+      if (s._injectPtyQueue && s._injectPtyQueue.length > queued) return false;
+      if (s.io !== 'stream') return true;
+      return !!s.stream && !s.streamBusy && !(s.outbox && s.outbox.length) && !(s.streamPermissions && s.streamPermissions.size)
+        && !this._streamStopped(s) && !this._streamHintHeld(s);
+    }
+
     deliverLostMonitors() {
       let delivered = 0;
       for (const s of this.sessions.values()) {
         if (!s || s._dead || !s.agentType) continue;
         if (s.io === 'stream' && !s.stream) continue;
         const dir = legacySeatPathFor(REGISTRY_DIR, s.name, 'monitors');
-        let files = [];
-        try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { continue; }
         const sent = s._lostMonitorsSent || (s._lostMonitorsSent = new Set());
         const ids = [];
         const lost = [];
-        for (const f of files.sort()) {
-          const id = f.slice(0, -'.json'.length);
-          if (sent.has(id)) continue;
-          let st = null;
-          try { st = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf-8')); } catch { st = null; }
-          if (st && pidAlive(st.pid)) continue;
+        for (const { id, st, live } of this._seatMonitors(s.name)) {
+          if (sent.has(id) || live) continue;
           const what = (st && (st.description || st.command)) || '';
           const started = st && typeof st.startedAt === 'string' ? st.startedAt : 'unknown';
           ids.push(id);

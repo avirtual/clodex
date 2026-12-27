@@ -11560,6 +11560,267 @@ test('t400 a REASSIGNED ticket carrying a stale wakeAt still gets the new seat i
     + 'and the new episode wakeable');
 });
 
+const EARLY_TEXT = '[agent:from ticket-watchdog] [ticket t1 idle] This seat has been idle for 7 minutes with ticket t1 open. '
+  + 'If you are already waiting on a command or a reply, keep waiting; do not restart it. Otherwise resume the ticket.';
+const EARLY_BORN = 1_700_000_000_000;
+
+function mkEarly(t, seatProps = {}, agoMs = WAKE_STALL_MS) {
+  const PENDING_DIR = mkTmpRoot('clodex-early-pend-');
+  const logged = [];
+  const log = { info: (...a) => logged.push(a.join(' ')), warn: (...a) => logged.push(a.join(' ')), error: (...a) => logged.push(a.join(' ')), debug: () => {} };
+  const writes = [];
+  const w = mkWake({
+    createdAt: EARLY_BORN, _bootReadySeen: true, pty: { pid: 1, write: (b) => writes.push(b) }, ...seatProps,
+  }, { PENDING_DIR, log }, agoMs);
+  const { m } = w.f;
+  delete m._injectText;
+  const q = m._injectQueueFor(w.hand);
+  q._sleep = () => Promise.resolve();
+  t.after(() => m._clearSubmitNudge(w.hand));
+  writes.length = 0; logged.length = 0;
+  const sweepAt = async (now, earlyWakeMs) => {
+    await m._sweepTeamTickets({ ...w.f.team, watchdogMs: WAKE_STALL_MS, ...(earlyWakeMs === undefined ? {} : { earlyWakeMs }) }, now);
+    await q.settled();
+  };
+  return {
+    ...w, m, q, writes, logged, PENDING_DIR, sweepAt,
+    run: async (mins, earlyWakeMs) => { for (const x of mins) await sweepAt(w.at(x), earlyWakeMs); },
+    texts: () => writes.filter((b) => b.startsWith('[agent:')),
+    early: () => writes.filter((b) => / idle\]/.test(b)),
+    put: (patch) => { const a = w.f.load(); Object.assign(a[0], patch); w.f.tstore.save(w.f.team.root, a); },
+  };
+}
+
+test('early wake: an idle hand with an open ticket gets one message after five minutes and two confirming samples', async (t) => {
+  const w = mkEarly(t);
+  await w.run([1, 2, 3, 4]);
+  assert.strictEqual(w.hand._earlyLiveSample, undefined, 'nothing is sampled below the threshold');
+  await w.run([5, 6]);
+  assert.deepStrictEqual(w.writes, []);
+  await w.run([7]);
+  assert.deepStrictEqual(w.writes, ['\x15', EARLY_TEXT, '\r']);
+  assert.deepStrictEqual(w.f.one('t1').earlyWake, { at: w.at(7), round: 0, born: EARLY_BORN });
+  assert.deepStrictEqual(w.f.one('t1').events.filter((e) => e.kind === 'early-wake'),
+    [{ at: w.at(7), kind: 'early-wake', by: 'ticket-loop', idleMs: 420000, round: 0 }]);
+  assert.deepStrictEqual(w.logged.filter((l) => /early wake/.test(l)), ['ticket early wake t1 team-hand idleMs=420000 round=0']);
+  assert.strictEqual(w.f.one('t1').wakeAt, undefined);
+  assert.strictEqual(w.hand._stallWakeAt, undefined);
+  assert.strictEqual(w.f.one('t1').nudgedAt, null);
+  w.hand._awaitingTurnSince = null;
+  await w.run([8, 9, 10, 11, 12, 13, 14]);
+  assert.strictEqual(w.early().length, 1, 'the stamp alone holds the second one back');
+  assert.deepStrictEqual(w.f.gated, []);
+});
+
+const earlyParked = (w) => {
+  parkDelivery(w.PENDING_DIR, 'team-hand', '[agent:from lead] later', '1', null, false, EARLY_BORN);
+  assert.strictEqual(w.m.pendingCountFor('team-hand'), 1, 'ENTER: the dm is parked for the seat');
+};
+const earlyMonitor = (w, state = { pid: process.pid, command: 'tail -f log' }) => {
+  const dir = pathReal.join(w.f.home, 'monitors', 'team-hand');
+  fsReal.mkdirSync(dir, { recursive: true });
+  fsReal.writeFileSync(pathReal.join(dir, 'k1.json'), JSON.stringify(state));
+};
+const earlyExec = (w, state = 'running') => {
+  w.m._execOwnerFor('team-hand').runs.push({ seq: 1, cmd: 'clodex-run-tests', pid: 0, startedAt: w.at(0), state });
+};
+
+for (const [what, arrange] of [
+  ['a running exec run lasting 7 minutes', (w) => earlyExec(w)],
+  ['an exec run being stopped', (w) => earlyExec(w, 'stopping')],
+  ['a live monitor', (w) => earlyMonitor(w)],
+  ['a monitor whose record cannot be read', (w) => earlyMonitor(w, null)],
+  ['a parked dm', earlyParked],
+  ['a submitted unit with no turn yet', (w) => { w.hand._awaitingTurnSince = 1; }],
+  ['a spec not confirmed', (w) => { w.hand._specUnconfirmed = { ticketId: 't1', at: 1 }; }],
+  ['a dm not confirmed', (w) => { w.hand._dmUnconfirmed = [{ sender: 'lead', at: 1 }]; }],
+  ['an open typed draft', (w) => { w.hand.lastUserInputTs = Date.now(); w.hand.lastUserSubmitTs = 0; }],
+  ['an open dictated draft', (w) => { w.hand.lastVoiceDraftTs = Date.now(); }],
+  ['a permission dialog', (w) => { w.hand.needsAttention = { kind: 'permission' }; }],
+  ['a turn in progress', (w) => { w.hand.activityState = 'thinking'; }],
+  ['a compact in progress', (w) => { w.hand.compacting = { since: 1, trigger: 'auto' }; }],
+  ['a unit held for the seat', (w) => { w.hand._injectQueue = ['held']; }],
+  ['a stream seat with a queued outbox item', (w) => { Object.assign(w.hand, { io: 'stream', stream: {}, outbox: [{ text: 'x', origin: 'system', images: [] }] }); }],
+  ['a ticket in verify', (w) => w.put({ state: 'done', closedAt: w.quiet, loopStep: 'verify' })],
+  ['a parked ticket', (w) => w.put({ parked: true })],
+  ['a held ticket', (w) => w.put({ verifyHold: { step: 'verify: box', at: 1 } })],
+  ['a ticket not started', (w) => w.put({ startedAt: null })],
+  ['a seat active two minutes ago', (w) => { w.hand.activityTs = w.at(5); }],
+]) {
+  test(`early wake: never for ${what}, and the lead hears nothing`, async (t) => {
+    const w = mkEarly(t);
+    arrange(w);
+    await w.run([5, 6, 7, 8, 9]);
+    assert.deepStrictEqual(w.writes, []);
+    assert.deepStrictEqual(w.f.gated, []);
+    assert.strictEqual(w.f.one('t1').earlyWake, undefined);
+    assert.deepStrictEqual(w.logged, []);
+  });
+}
+
+test('early wake: a finished exec run and a dead monitor do not hold it back', async (t) => {
+  const w = mkEarly(t);
+  earlyExec(w, 'done');
+  earlyMonitor(w, { pid: 2147483000, command: 'x' });
+  await w.run([5, 6, 7]);
+  assert.deepStrictEqual(w.texts(), [EARLY_TEXT]);
+});
+
+test('early wake: never for the lead`s own seat', async (t) => {
+  const w = mkEarly(t);
+  w.f.team.lead = 'team-hand';
+  assert.strictEqual(w.m._ticketAssigneeSeat(w.f.team, w.f.one('t1')), 'team-hand', 'ENTER: the ticket resolves to the lead seat');
+  await w.run([5, 6, 7, 8, 9]);
+  assert.deepStrictEqual(w.writes, []);
+  assert.deepStrictEqual(w.f.gated, []);
+  assert.strictEqual(w.f.one('t1').earlyWake, undefined);
+});
+
+test('early wake: a free stream seat is written to', async () => {
+  const w = mkWake({ createdAt: EARLY_BORN, io: 'stream', stream: {}, outbox: [] });
+  for (const x of [5, 6, 7]) await w.sweep(x);
+  assert.deepStrictEqual(w.f.injected, [EARLY_TEXT]);
+});
+
+for (const [what, mutate] of [
+  ['the seat starts a turn', (w) => { w.hand.activityState = 'thinking'; }],
+  ['the seat was active', (w) => { w.hand.activityTs = w.at(1); }],
+  ['a dm is parked', earlyParked],
+  ['an exec run starts', (w) => earlyExec(w)],
+  ['a monitor starts', (w) => earlyMonitor(w)],
+  ['a draft opens', (w) => { w.hand.lastVoiceDraftTs = Date.now(); }],
+  ['a permission dialog appears', (w) => { w.hand.needsAttention = { kind: 'permission' }; }],
+  ['the ticket closes', (w) => w.put({ state: 'done', closedAt: 1 })],
+  ['the ticket is parked', (w) => w.put({ parked: true })],
+  ['the ticket moved', (w) => w.put({ lastActivityAt: w.at(1) })],
+  ['the work round changes', (w) => w.put({ reworkRound: 1 })],
+  ['the seat`s born stamp changes', (w) => { w.hand.createdAt = EARLY_BORN + 1; }],
+  ['another process takes the seat`s name', (w) => { w.m.sessions.set('team-hand', { ...w.hand }); }],
+  ['the thirty-minute wake was written', (w) => { w.hand._stallWakeAt = w.at(7); }],
+]) {
+  test(`early wake: ${what} between the decision and the write, so nothing is written or stamped`, async (t) => {
+    const w = mkEarly(t);
+    await w.run([5, 6]);
+    let decided = 0;
+    const real = w.m._injectText;
+    w.m._injectText = (s, text, opts) => { decided += 1; mutate(w); return real.call(w.m, s, text, opts); };
+    await w.run([7]);
+    assert.strictEqual(decided, 1, 'ENTER: the sweep decided to write');
+    assert.deepStrictEqual(w.writes, []);
+    assert.strictEqual(w.f.one('t1').earlyWake, undefined);
+    assert.deepStrictEqual(w.f.gated, []);
+  });
+}
+
+test('early wake: a command result queued behind it cancels it, and the result is written alone', async (t) => {
+  const w = mkEarly(t);
+  await w.run([5, 6]);
+  const real = w.m._injectText;
+  w.m._injectText = (s, text, opts) => {
+    real.call(w.m, s, text, opts);
+    delete w.m._injectText;
+    real.call(w.m, s, '[agent:exec] own: 12 pass', { parkable: true });
+  };
+  await w.run([7]);
+  assert.deepStrictEqual(w.writes, ['\x15', '[agent:exec] own: 12 pass', '\r']);
+  assert.strictEqual(w.f.one('t1').earlyWake, undefined);
+});
+
+for (const [what, change, stamp] of [
+  ['a rework round', (w) => w.put({ reworkRound: 1 }), { round: 1, born: EARLY_BORN }],
+  ['a new seat under the ticket', (w) => { w.hand.createdAt = EARLY_BORN + 5; }, { round: 0, born: EARLY_BORN + 5 }],
+]) {
+  test(`early wake: ${what} allows one more message and no third`, async (t) => {
+    const w = mkEarly(t);
+    await w.run([5, 6, 7]);
+    assert.strictEqual(w.early().length, 1, 'ENTER: the first one was sent');
+    w.hand._awaitingTurnSince = null;
+    await w.run([8, 9, 10]);
+    assert.strictEqual(w.early().length, 1, 'ENTER: the same round and seat get no second one');
+    change(w);
+    for (const x of [11, 12, 13, 14, 15, 16]) { await w.run([x]); w.hand._awaitingTurnSince = null; }
+    assert.strictEqual(w.early().length, 2);
+    assert.deepStrictEqual(w.f.one('t1').earlyWake, { at: w.at(11), ...stamp });
+  });
+}
+
+test('early wake: 0, the stall window and a five-minute watchdog each turn it off; absent means five minutes', async (t) => {
+  const sent = async (teamProps, mins) => {
+    const w = mkEarly(t);
+    for (const x of mins) { await w.m._sweepTeamTickets({ ...w.f.team, ...teamProps }, w.at(x)); await w.q.settled(); }
+    return w.early().length;
+  };
+  const upTo29 = Array.from({ length: 29 }, (_, i) => i + 1);
+  assert.strictEqual(await sent({ watchdogMs: null }, [5, 6, 7]), 1);
+  assert.strictEqual(await sent({ watchdogMs: null, earlyWakeMs: 60000 }, [1, 2, 3]), 1);
+  assert.strictEqual(await sent({ watchdogMs: null, earlyWakeMs: 0 }, upTo29), 0);
+  assert.strictEqual(await sent({ watchdogMs: null, earlyWakeMs: 30 * 60 * 1000 }, upTo29), 0);
+  assert.strictEqual(await sent({ watchdogMs: 5 * 60 * 1000 }, [1, 2, 3, 4]), 0);
+});
+
+const earlyLadder = async (w, base, mins, earlyWakeMs) => {
+  const rows = [];
+  for (const x of mins) {
+    const texts = w.texts().length; const gated = w.f.gated.length;
+    await w.sweepAt(base + x * 60 * 1000, earlyWakeMs);
+    for (const b of w.texts().slice(texts)) rows.push([x, 'seat', b]);
+    for (const g of w.f.gated.slice(gated)) rows.push([x, g.target, g.body]);
+  }
+  return rows;
+};
+const earlyMins = (n) => Array.from({ length: n }, (_, i) => i + 1);
+
+test('early wake: with no turn taken on it, the thirty-minute wake and the lead`s alarms are the ones sent without it', async (t) => {
+  const on = mkEarly(t);
+  const off = mkEarly(t);
+  const got = await earlyLadder(on, on.quiet, earlyMins(130), 300000);
+  const want = await earlyLadder(off, off.quiet, earlyMins(130), 0);
+  assert.deepStrictEqual(got.filter((r) => / idle\]/.test(r[2])), [[7, 'seat', EARLY_TEXT]], 'ENTER: the early message was sent and left unread');
+  assert.ok(on.hand._awaitingTurnSince, 'ENTER: the seat never took a turn on it');
+  assert.deepStrictEqual(got.filter((r) => !/ idle\]/.test(r[2])), want);
+  assert.deepStrictEqual(want.map((r) => [r[0], r[1], r[2].match(/ wake\]|STILL stalled \(repeat \d\)|stalled/)[0]]),
+    [[32, 'seat', ' wake]'], [34, 'lead', 'stalled'], [68, 'lead', 'STILL stalled (repeat 1)']]);
+  assert.strictEqual(on.f.one('t1').earlyWake.answeredAt, undefined);
+});
+
+test('early wake: an empty turn in answer does not rearm it, and the normal sequence runs thirty minutes after that turn', async (t) => {
+  const on = mkEarly(t, {}, 7 * 60 * 1000);
+  await on.run([5, 6, 7]);
+  assert.strictEqual(on.early().length, 1, 'ENTER: the early message was sent');
+  on.m._reconcileTickets(on.f.team);
+  on.m._emitActivity('team-hand', 'thinking', false);
+  on.grow(10);
+  on.hand.activityState = 'idle';
+  const answeredAt = on.f.one('t1').earlyWake.answeredAt;
+  assert.deepStrictEqual(on.f.one('t1').earlyWake, { at: on.at(7), round: 0, born: EARLY_BORN, answeredAt });
+  assert.strictEqual(answeredAt, on.f.one('t1').lastActivityAt);
+  on.m._touchTicketActivity('team-hand');
+  assert.strictEqual(on.f.one('t1').earlyWake.answeredAt, answeredAt, 'only the first activity is recorded');
+  const base = Math.max(on.f.one('t1').lastActivityAt, on.hand.activityTs);
+  on.put({ lastActivityAt: base });
+  const off = mkEarly(t);
+  const got = await earlyLadder(on, base, earlyMins(70), 300000);
+  const want = await earlyLadder(off, off.quiet, earlyMins(70), 0);
+  assert.deepStrictEqual(got, want);
+  assert.deepStrictEqual(want.map((r) => [r[0], r[1]]), [[32, 'seat'], [34, 'lead'], [68, 'lead']]);
+});
+
+test('early wake: one sweep never writes both it and the thirty-minute wake of the seat`s other ticket', async (t) => {
+  const w = mkEarly(t);
+  w.m._handleTask(w.f.seat('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'the second spec' });
+  w.m._handleTask(w.f.seat('lead'), { type: 'task', sub: 'start', who: null, id: 't2', body: '' });
+  const arr = w.f.load();
+  Object.assign(arr[0], { lastActivityAt: w.at(20) });
+  Object.assign(arr[1], { lastActivityAt: w.at(0) });
+  w.f.tstore.save(w.f.team.root, arr);
+  await w.q.settled();
+  w.writes.length = 0;
+  await w.run([30, 31, 32]);
+  assert.deepStrictEqual(w.texts().map((b) => b.match(/\[ticket t\d (?:wake|idle)\]/)[0]), ['[ticket t2 wake]']);
+  assert.strictEqual(w.f.one('t1').earlyWake, undefined);
+  assert.ok(w.hand._earlyWedgedOnce, 'ENTER: the early check of t1 did reach its samples');
+});
+
 test('t327 an off-ladder previous alarm still yields a sane rung, never 0 or a fraction', async () => {
   // The ordinal is derived (log2 of prevAge/stallMs), so it has to be judged off
   // the happy path too: sweeps run every 60s and the app can be shut when a rung
