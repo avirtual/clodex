@@ -61,6 +61,8 @@ function mkHarness({ journal = mkJournal(), withTeam = true, name = 'lead', agen
     appVersion: '9.9.9',
     DEFAULT_COMPACT_CONTINUATION,
     handoffJournal: journal,
+    COMPACT_CONTINUATION_DELAY: 0,
+    RELOAD_CONTINUATION_DELAY: 0,
     ensureDir: (d) => fs.mkdirSync(d, { recursive: true }),
     resolveTeam: (cwd) => (withTeam && cwd === proj ? team : null),
     findProjectRoot: (cwd) => (cwd === proj ? proj : null),
