@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.310.0 — 2026-12-27
 - **Templates**: a seat template whose file is damaged is no longer saved over. The save is refused and names the file, so the template's restrictions (credential protection, disabled tools) cannot be lost by a save from a form or from a lead's `team template-save`.
 - **Web page**: the skills, agents, prompts and templates of a plugin in your own plugins folder can now be edited from a node's web page, as on the desktop. A fetched or built-in plugin stays read-only, and a plugin's code and manifest cannot be written this way. On every surface such a save now refuses a file that is a link leading out of the plugin's folder, and a template whose file is damaged is no longer saved over.
 - **Codex seats**: the effort picker offers the levels the current models take (low to ultra, and persistent) and no longer `none` and `minimal`, which the API refuses. A turn the server refuses at its start now shows the reason, also on Muse seats.

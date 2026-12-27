@@ -1,6 +1,6 @@
 {
   "name": "clodex",
-  "version": "5.309.0",
+  "version": "5.310.0",
   "description": "Visual multi-agent PTY manager for Claude and Codex CLIs",
   "author": "avirtual <bogdan.ionescu@gmail.com>",
   "license": "Apache-2.0",
