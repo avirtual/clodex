@@ -10,7 +10,8 @@ const { isDraftOpen } = require('./proxy-util');
 const { STOCK_ROLE_DEFS, RESERVED_ROLE_KEYS, defaultLeadSeat } = require('./team-manifest');
 const { REVIEWER_PROMPT_PREFIX, filterTemplateEnv, templateEnvNotes } = require('./team-tickets');
 const { idleClearAfterMs, NO_STREAM_NO_SLEEP } = require('./assistant-sleep');
-const { resolveAccountLabel } = require('./accounts');
+const { resolveAccountLabel, ACCOUNT_UNREADABLE } = require('./accounts');
+const { planAccountAuto } = require('./account-shadow');
 const { teamPreflight } = require('./team-preflight');
 const {
   teamPromptFile, readTeamJson, listTeamJson, TEAM_STEM_RE, teamTemplateSave, teamTemplateRemove,
@@ -1557,6 +1558,7 @@ function registerIpcHandlers(deps) {
       speakVoices: typeof listSpeakVoices === 'function' ? listSpeakVoices() : [],
       terminalReports: s.terminalReports,
       terminalRemote: s.terminalRemote,
+      accountAuto: s.accountAuto,
       spillTickets: s.spillTickets,
       spillMessages: s.spillMessages,
       spillProse: s.spillProse,
@@ -1598,11 +1600,23 @@ function registerIpcHandlers(deps) {
     return setupMarker.read();
   });
 
+  function accountAutoPlan(sent) {
+    if (!accounts) return { ok: false, error: 'accounts not supported on this host' };
+    try { return planAccountAuto(sent, uiSettings.get().accountAuto, accounts.list()); }
+    catch { return { ok: false, error: ACCOUNT_UNREADABLE }; }
+  }
+
   handle('settings:set', (_e, partial) => {
     if (partial && typeof partial === 'object' && 'plugins' in partial && !fromDesktop(_e)) return errorEnvelope(NOT_ON_THIS_SURFACE);
     // Read before the write: the revocation below needs the previous value.
     const prevTerminalReports = uiSettings.get().terminalReports;
-    const { suiteRunner: _suiteRunner, boxOffer: _boxOffer, ...rest } =(partial && typeof partial === 'object') ? partial : {};
+    const { suiteRunner: _suiteRunner, boxOffer: _boxOffer, accountAuto, ...rest } =(partial && typeof partial === 'object') ? partial : {};
+    let auto = null;
+    if (accountAuto !== undefined && isOperator(_e)) {
+      auto = accountAutoPlan(accountAuto);
+      if (!auto.ok) return auto;
+      rest.accountAuto = auto.value;
+    }
     const prevPeerFlags = new Map((uiSettings.get().peers || []).filter(Boolean)
       .map((p) => [String(p.id), PEER_FLAG_KEYS.map((k) => p[k])]));
     restoreSettingsUrls(rest);
@@ -1626,7 +1640,7 @@ function registerIpcHandlers(deps) {
     else wirescope.stop();
     syncRemoteServer();
     syncPeerManager();
-    return settingsView(next);
+    return auto ? { ...settingsView(next), accountAutoDropped: auto.dropped } : settingsView(next);
   });
 
   handle('remote:status', () => ({
@@ -1683,9 +1697,10 @@ function registerIpcHandlers(deps) {
   });
 
   if (enableAccounts) {
-    handle('accounts:list', () => {
+    handle('accounts:list', (e) => {
       if (!accounts) return { ok: false, error: 'accounts not supported on this host' };
-      return { ok: true, accounts: accounts.list() };
+      const listed = { ok: true, accounts: accounts.list() };
+      return isOperator(e) ? { ...listed, auto: { ...uiSettings.get().accountAuto, counts: manager.accountShadow().counts() } } : listed;
     });
     handle('accounts:add', (_e, params) => {
       if (!accounts) return { ok: false, error: 'accounts not supported on this host' };

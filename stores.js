@@ -36,6 +36,7 @@ const { seatLayoutActive } = require('./seat-layout');
 const { migrateLivingAllowlist } = require('./intent-catalog');
 const { VOICE_MODES } = require('./voice-settings');
 const { sanitizeBoxOffer } = require('./box-offer');
+const { sanitizeAccountAuto } = require('./account-shadow');
 const { boxArgsRefusal, boxArgsLabelRefusal } = require('./box-args');
 
 const SUITE_RUNNER_KEYS = ['enabled', 'isolation', 'work'];
@@ -249,6 +250,7 @@ const DEFAULT_UI_SETTINGS = {
   peerShellEnabled: false,
   boxOffer: null,
   suiteRunner: null,
+  accountAuto: { mode: 'off', pool: [] },
   idlePauseHours: IDLE_PAUSE_HOURS_DEFAULT,
   idlePauseDeclined: null,
   idlePauseAuto: false,
@@ -2297,6 +2299,7 @@ function initStores(userDataPath, {
             : legacyShellGrant(raw?.peers),
           boxOffer: sanitizeBoxOffer(raw?.boxOffer),
           suiteRunner: sanitizeSuiteRunner(raw?.suiteRunner),
+          accountAuto: sanitizeAccountAuto(raw?.accountAuto),
           idlePauseHours: sanitizeIdlePauseHours(raw?.idlePauseHours),
           idlePauseDeclined: sanitizeIdlePauseDeclined(raw?.idlePauseDeclined),
           idlePauseAuto: raw?.idlePauseAuto === true,
@@ -2412,6 +2415,7 @@ function initStores(userDataPath, {
         suiteRunner: (partial && 'suiteRunner' in partial)
           ? (partial.suiteRunner === null ? null : (sanitizeSuiteRunner(partial.suiteRunner) ?? cur.suiteRunner))
           : cur.suiteRunner,
+        accountAuto: (partial && 'accountAuto' in partial) ? sanitizeAccountAuto(partial.accountAuto) : cur.accountAuto,
         idlePauseHours: (partial && 'idlePauseHours' in partial) ? sanitizeIdlePauseHours(partial.idlePauseHours) : cur.idlePauseHours,
         idlePauseDeclined: (partial && 'idlePauseDeclined' in partial) ? sanitizeIdlePauseDeclined(partial.idlePauseDeclined) : cur.idlePauseDeclined,
         idlePauseAuto: (partial && 'idlePauseAuto' in partial) ? partial.idlePauseAuto === true : cur.idlePauseAuto,

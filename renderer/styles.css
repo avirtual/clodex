@@ -3027,6 +3027,9 @@ body.drawer-dragging #drawer, body.drawer-dragging #work-row { transition: none;
 .prefs-account-plan { flex: none; font-size: 10px; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.04em; }
 .prefs-account-key { flex: none; font-size: 10px; opacity: 0.8; }
 .prefs-account-row .prefs-account-key-input { flex: 1 1 auto; min-width: 0; }
+#prefs-account-auto { margin-top: 8px; }
+.prefs-auto-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.prefs-account-row .prefs-account-pool { flex: none; white-space: nowrap; }
 #prefs-subscriptions-list { margin-top: 8px; }
 .prefs-sub-row { margin-bottom: 10px; }
 .prefs-sub-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }

@@ -39,7 +39,7 @@ const {
   teamPromptFile,
 } = require('./team-prompt-dir');
 const { resolveModelId, deriveModelTemplate, deriveEffortTemplate } = require('./team-template-derive');
-const { seatType, adapterFor, DEFAULT_TYPE, PLATFORMS, hasBypass, hasReadOnlyCap, runsClaudeHooks, resolveEffort, splitPrivilegedArgs, canonicalBypassFlag, setsPosture } = require('./cli-adapters');
+const { seatType, adapterFor, accountEnvKey, DEFAULT_TYPE, PLATFORMS, hasBypass, hasReadOnlyCap, runsClaudeHooks, resolveEffort, splitPrivilegedArgs, canonicalBypassFlag, setsPosture } = require('./cli-adapters');
 const { payloadForm } = require('./exec-schema');
 const { readerFor } = require('./transcript-readers');
 const { ctxThresholdsFor } = require('./ctx-reminder');
@@ -1765,6 +1765,7 @@ function createTicketMethods(deps, shared) {
         reviewerTemplate: shape.tpl ? shape.tpl.name : DEFAULT_REVIEWER_TEMPLATE,
       });
       this._bindRosterSeat(team.name, name, 'reviewer', { by: reviewTicket ? 'ticket-loop' : session.name, ticket: reviewTicket });
+      this.accountShadow().start(shape.accountShadow, { team: team.name, role: 'reviewer', ticket: reviewTicket, seat: name });
 
       let promptWarn = '';
       if (reviewerSystemPrompt) {
@@ -1830,7 +1831,7 @@ function createTicketMethods(deps, shared) {
           const grantWarn = this._grantDropNote('reviewer template grants', session.name, shape.grantDropped, { remember: !onReply });
           reply(`spawned ${name} — it'll report back with [agent:review-done]; watchdog it by name${capNote}${capWarn}${envWarn}${grantWarn}${argsWarn}${cwdWarn}${promptWarn}${spawnPromptWarn}${promptEscapeWarn}${tplWarn}`);
         } catch (err) {
-          if (!this.sessions.has(name)) getPersistence().remove(name);
+          if (!this.sessions.has(name)) { getPersistence().remove(name); this.accountShadow().end(name); }
           log.error('intent', `team-review by ${session.name} → ${name} failed: ${err.message}`);
           reply(`error: ${err.message}`);
         }
@@ -9195,6 +9196,22 @@ function createTicketMethods(deps, shared) {
     // One shape for both spawn paths: a second copy of the env allowlist filter can be edited without the other.
     // `opener` cannot be derived from (team, roleKey): workspaceId and permission posture are inherited from it.
     resolveSeatShape(team, roleKey, purpose, opener, templateOverride = null) {
+      const shape = this._decideSeatShape(team, roleKey, purpose, opener, templateOverride);
+      const accountShadow = this._accountShadowChoice(shape);
+      return accountShadow ? { ...shape, accountShadow } : shape;
+    },
+
+    _accountShadowChoice(shape) {
+      try {
+        const { envKey } = adapterFor(shape.type).account;
+        const names = (list) => Array.isArray(list) && list.includes(envKey);
+        if (envKey !== accountEnvKey(DEFAULT_TYPE) || shape.account) return null;
+        if ((shape.env && shape.env[envKey]) || names(shape.envDropped) || names(shape.envBadType) || names(shape.envClamped)) return null;
+        return this.accountShadow().decide({ extraArgs: shape.extraArgs, env: shape.env });
+      } catch { return null; }
+    },
+
+    _decideSeatShape(team, roleKey, purpose, opener, templateOverride) {
       if (purpose !== 'ticket' && purpose !== 'review') {
         throw new Error(`resolveSeatShape: unknown purpose "${purpose}" (expected 'ticket' or 'review')`);
       }
@@ -9610,6 +9627,7 @@ function createTicketMethods(deps, shared) {
           if (shape.accountMissing) {
             throw new Error(accountMissingError(roleKey, shape.accountMissing));
           }
+          this.accountShadow().start(shape.accountShadow, { team: team.name, role: roleKey, ticket: ticket.id, seat: seat.name });
           // Not inside resolveSeatShape: the tree is minted after the shape is built, and the review path shares that resolver with no tree.
           const seatCwd = seatCwdInTree(team.root, shape.cwd, wt && wt.path);
           let cwdDirWarn = '';
@@ -9677,7 +9695,7 @@ function createTicketMethods(deps, shared) {
           const starting = err && err.code === 'ESESSIONEXISTS' && !this.sessions.has(seat.name) && this._creating.has(seat.name);
           const live = this.sessions.has(seat.name) || starting;
           if (!live && this._capInflight) this._capInflight.delete(seat.name);
-          if (!live) getPersistence().remove(seat.name);
+          if (!live) { getPersistence().remove(seat.name); this.accountShadow().end(seat.name); }
           // create() can seat the session and then throw before claimTree ran; claim in full, not a bare setWorktree,
           // or the reuse path leaves two records on one tree.
           if (live) claimTree(wt);
