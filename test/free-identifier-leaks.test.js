@@ -375,6 +375,7 @@ const RENDERER_SCANNED_MODULES = [
   'renderer/lib/menu-cells.js',
   'renderer/lib/menu-mirror.js',
   'renderer/lib/web-drafts.js',
+  'renderer/lib/web-new-tab.js',
   'renderer/lib/ansi-html.js',
   'renderer/lib/testjob-output.js',
   'renderer/live-split-view.js',

@@ -603,7 +603,7 @@ function renderWorkspaceName() {
   if (el) el.textContent = currentWorkspaceName;
 }
 
-(async function initWorkspace() {
+const workspaceNamed = (async function initWorkspace() {
   currentWorkspaceId = await window.api.currentWorkspace();
   const all = await window.api.listWorkspaces();
   const ws = all.find(w => w.id === currentWorkspaceId);
@@ -10921,6 +10921,7 @@ window.api.onSessionMovedIn((entry) => {
     initSidebarView();
   } finally {
     document.body.classList.add('sessions-restored');
+    if (window.__CLODEX_AFTER_RESTORE__) window.__CLODEX_AFTER_RESTORE__(workspaceNamed, startWorkspaceRename);
   }
 })();
 

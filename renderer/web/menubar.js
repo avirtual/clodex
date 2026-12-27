@@ -22,6 +22,7 @@
 
 const { menuRows: testBoxMenuRows } = require('../../suite-activity-view');
 const { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require('../../team-delete-text');
+const { RENAME_HASH, openInNewTab, newWorkspaceInNewTab } = require('../lib/web-new-tab');
 
 const BAR_H = 30; // px — kept in sync with the .has-web-menubar offset in styles.css
 
@@ -97,13 +98,13 @@ async function deleteWorkspace(api, id) {
 }
 
 // Build the declarative menu tree from an injected side-effect context so the
-// whole structure is unit-testable without a DOM: ctx = { emit, invoke, nav,
+// whole structure is unit-testable without a DOM: ctx = { emit, invoke, openWorkspace,
 // newWorkspace, api, getTheme, edit, find, reload }. Each top menu is { label, items } where items()
 // returns rows (or a promise of rows). A row is a separator ({sep}), a header
 // ({head}), an action ({label, accel?, disabled?, run}) or a submenu
 // ({label, submenu:()=>rows}).
 function buildMenus(ctx) {
-  const { emit, invoke, nav, newWorkspace, api, getTheme, edit, find, reload } = ctx;
+  const { emit, invoke, openWorkspace, newWorkspace, api, getTheme, edit, find, reload } = ctx;
   return [
     {
       label: 'File',
@@ -176,12 +177,11 @@ function buildMenus(ctx) {
             const isCur = ws.id === cur;
             rows.push({
               label: `${isCur ? '● ' : ''}${ws.name || ws.id}`,
-              // Rename targets the sender's workspace, so it is offered only for
-              // the current one.
               submenu: () => [
-                isCur
-                  ? { label: 'Rename…', run: () => emit('request-rename-workspace') }
-                  : { label: 'Open', run: () => nav(ws.id) },
+                ...(isCur
+                  ? [{ label: 'Rename…', run: () => emit('request-rename-workspace') }]
+                  : [{ label: 'Open', run: () => openWorkspace(ws.id) },
+                    { label: 'Rename…', run: () => openWorkspace(ws.id, RENAME_HASH) }]),
                 { sep: true },
                 { label: 'Delete Workspace…', run: () => deleteWorkspace(api, ws.id) },
               ],
@@ -573,22 +573,21 @@ function injectStyle() {
 function mount(shim) {
   injectStyle();
 
-  const nav = (id) => { location.assign(navQuery(id)); };
+  const openWorkspace = (id, hash = '') => openInNewTab(window, location, `${navQuery(id)}${hash}`);
   // Mint the workspace ENGINE-side (workspace:new persists the record and returns
   // its id), then navigate to it — a client-side id mint would be a phantom absent
   // from workspaces.json (missing from the switcher, gone at relaunch).
   const newWorkspace = async () => {
     try {
       const api = (typeof window !== 'undefined' && window.api) || {};
-      const id = api.newWorkspace ? await api.newWorkspace() : null;
-      if (id) nav(id);
+      await newWorkspaceInNewTab({ win: window, loc: location, api, addressOf: navQuery });
     } catch (err) { console.error('menubar newWorkspace', err); }
   };
   const api = (typeof window !== 'undefined' && window.api) || {};
   const ctx = {
     emit: (ch, ...a) => shim.emit(ch, ...a),
     invoke: (ch, args) => shim.invoke(ch, args),
-    nav,
+    openWorkspace,
     newWorkspace,
     api,
     edit: editCommand,

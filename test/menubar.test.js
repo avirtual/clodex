@@ -64,10 +64,14 @@ test('File ▸ Discover Sessions…, View ▸ Screen and Window ▸ Delete Works
   (await rowsOf('View')).find((r) => r.label === 'Screen').run();
   assert.deepEqual(rec.emits, [['request-open-discovery'], ['request-toggle-raw-terminal']]);
   const win = await rowsOf('Window');
-  for (const [label, first] of [['● Alpha', 'Rename…'], ['Beta', 'Open']]) {
+  for (const [label, labels] of [
+    ['● Alpha', ['Rename…', 'Delete Workspace…']],
+    ['Beta', ['Open', 'Rename…', 'Delete Workspace…']],
+  ]) {
     const sub = win.find((r) => r.label === label).submenu();
-    assert.deepEqual(sub.map((r) => (r.sep ? '—' : r.label)), [first, '—', 'Delete Workspace…'], label);
-    sub[2].run();
+    assert.deepEqual(sub.filter((r) => !r.sep).map((r) => r.label), labels, label);
+    assert.equal(sub[sub.length - 2].sep, true, `${label}: a separator sits above Delete`);
+    sub[sub.length - 1].run();
   }
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(deleted, ['w1', 'w2'], 'each row deletes its own workspace');
@@ -110,7 +114,7 @@ test('Delete Workspace… shows a refusal and stays silent on a cancel', async (
   global.window = { alert: (m) => alerts.push(m) };
   try {
     const win = await Promise.resolve(buildMenus(ctx).find((m) => m.label === 'Window').items());
-    const del = win.find((r) => r.label === 'Beta').submenu()[2];
+    const del = win.find((r) => r.label === 'Beta').submenu().find((r) => r.label === 'Delete Workspace…');
     for (const res of [{ ok: false, canceled: true }, { ok: true, kept: [] }, { ok: false, error: 'no such workspace' }]) {
       ctx.api.deleteWorkspace = async () => res;
       del.run();
@@ -261,8 +265,8 @@ test('Restart rides the browser-only app:restart invoke; navigation rides ?works
   for (const menu of buildMenus(ctx)) await walkRows(await Promise.resolve(menu.items()));
   assert.deepEqual(rec.invokes, [['app:restart', []]], 'Restart Clodex invokes app:restart with no args');
   assert.ok(rec.newWorkspaces >= 1, 'New Workspace mints a fresh workspace');
-  assert.ok(rec.navs.includes('w2'), 'a non-current workspace Open navigates to it');
-  assert.ok(!rec.navs.includes('w1'), 'the current workspace offers Rename, not Open (no self-navigate)');
+  assert.deepEqual(rec.tabs, [['w2'], ['w2', '#rename-workspace']],
+    'Open and Rename… of the other workspace open a tab; the current one opens none');
 });
 
 test('Restart: a refusal from app:restart reaches the operator through window.alert', async () => {
