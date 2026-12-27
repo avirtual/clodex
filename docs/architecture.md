@@ -713,6 +713,9 @@ bundle), whose packaged form is the Docker image under
 - **attention.js** — which sessions are asking for the operator's attention.
 - **day-clock.js** — `dayClock(ts, now)`: `HH:MM` for a stored event, with the
   date when it is from another local day.
+- **quota-groups.js** — which quota readings belong to one subscription
+  (`groupLabelsByOrg`, by org id), and the `wire-quota` payload with the org and
+  workspace ids taken out (`pageQuotaPayload`).
 - **open-requests.js** — the operator's open-requests list: open permission
   dialogs (from `manager.listSeatAttention()`) plus unread shout notes, with a
   coverage sentence naming what the list cannot see. One assembly that the
@@ -1965,7 +1968,10 @@ and are not, which is why the judgement worth testing is pushed down here.
   **account-row.js** (one Preferences ▸ Accounts row — its layout classes and its
   per-kind button set, the default row having no Re-sync or Remove; also
   `modelOptions(rows)`, the "Move seats on model" list, built from the `model`
-  column of live claude rows plus the four aliases), **name-suggest.js** (`session-<counter>` minted before the global
+  column of live claude rows plus the four aliases),
+  **subscription-rows.js** (the Preferences ▸ Accounts list of subscriptions:
+  the pure `subscriptionRows`, its text and DOM, and `createSubscriptionList`,
+  which repaints on `wire-quota` and on the clock), **name-suggest.js** (`session-<counter>` minted before the global
   reserved-name set is prefetched, so it must resolve collisions),
   **name-validity.js** (whether the typed name may be created — the grammar, the
   live-vs-archived reason line, whether Create is enabled, and whether a

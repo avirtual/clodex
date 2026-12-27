@@ -681,7 +681,7 @@ function parkedWaitingClause(waiting, seat) {
 module.exports = {
   PROXY_AGENT_PREFIX, mintProxyAgent, resolveProxyAgentId, pickProxyRecord, shapeProxyRecord, shapeSubagent,
   stampServedAge, proxyReceivedAt,
-  shapeQuota, quotaChip, quotaChips, pickQuota, fmtQuotaReset, fmtQuotaResetTight, QUOTA_STALE_S, QUOTA_429_RECENT_S, QUOTA_NEAR_PCT,
+  shapeQuota, quotaChip, quotaChips, pickQuota, fmtQuotaReset, fmtQuotaResetTight, fmtQuotaAge, QUOTA_STALE_S, QUOTA_429_RECENT_S, QUOTA_NEAR_PCT,
   QUOTA_WINDOW_LABEL,
   boxWirescopeView,
   AUTO_COMPACT, headroomBand, shouldAutoCompact, autoCompactDecision, isHumanPtyInput,

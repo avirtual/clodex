@@ -312,6 +312,15 @@ web connection as encrypted; it vouches for the wire only, never for the caller.
 Session env and exec grants are not carried over the peer wire, as product policy, not as
 protection against a caller who already has a shell through `session:create`.
 
+Above those rows Preferences ▸ Accounts lists each SUBSCRIPTION once
+(`renderer/lib/subscription-rows.js`): readings of one org id are one row, with
+every registered label in it, its weekly meters, when each resets, the age of the
+newest reading and the live Claude seats of this workspace on it. A window past
+its reset is unknown and shows no number; an account with no reading says so. The
+grouping is done on the host by `groupLabelsByOrg` (quota-groups.js), so no org id
+reaches a page. A node's web page shows the same rows, and only a connection that
+passed the token gate gets them. The list chooses nothing and moves no seat.
+
 The UI half (t812) adds no state of its own — the env TEXT stays the single
 source. Preferences ▸ Accounts lists every row from `accounts:list` with its
 email, plan, config dir and live-seat count, plus **Log in** (every row),

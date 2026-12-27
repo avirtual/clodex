@@ -55,6 +55,7 @@ const { createOutputFollower, autoOpenJob, createStreamChoice, streamInfo, strea
 const { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, storedBoxes: offerStoredBoxes, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require('./lib/offer-view');
 const { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require('./lib/account-select');
 const { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require('./lib/account-row');
+const { createSubscriptionList } = require('./lib/subscription-rows');
 const { isToolInstallSession } = require('../tool-doctor');
 const { SANDBOX_PLACEMENT_CWD, showPlacementSelector, nextCwd: placementNextCwd, richFieldsGreyed } = require('./lib/placement');
 const { dropText } = require('./lib/drop-paths');
@@ -5433,6 +5434,7 @@ function applyWarmBadge(name) {
 // ratelimit headers, so a codex seat contributes no reading by construction.
 let wireQuota = null;
 let wireQuotaAccounts = [];
+let wireQuotaPayload = null;
 function refreshQuotaChip() {
   const entries = [];
   for (const e of wireQuotaAccounts) entries.push({ ...e, source: 'wire' });
@@ -5459,6 +5461,7 @@ function acceptWireQuota(payload, at = Date.now()) {
     if (shaped) next.push({ account: row.account || 'default', quota: shaped, at });
   }
   wireQuotaAccounts = next;
+  wireQuotaPayload = payload || null;
   const latest = shapeQuota(payload && payload.latest, { quota: true });
   wireQuota = latest ? { quota: latest, at } : null;
   return next.length > 0 || latest != null;
@@ -5482,6 +5485,7 @@ window.api.onSessionProxy((name, payload) => {
 window.api.onWireQuota((payload) => {
   acceptWireQuota(payload);
   refreshQuotaChip();
+  prefsSubscriptions.onQuota();
 });
 
 // The broadcast above fires only on a forwarded turn, so a reading restored
@@ -5695,6 +5699,7 @@ setInterval(() => {
   // than only when a payload arrives — the case it exists for is payloads
   // NOT arriving.
   refreshQuotaChip();
+  prefsSubscriptions.tick();
   const shownSeat = activeSession ? sessions.get(activeSession) : null;
   if (shownSeat && shownSeat.liveSplit) shownSeat.liveSplit.repaint();
 }, 1000);
@@ -6894,6 +6899,13 @@ const prefsAccountKey = document.getElementById('prefs-account-key');
 const prefsAccountAdd = document.getElementById('prefs-account-add');
 const prefsAccountModel = document.getElementById('prefs-account-model');
 const prefsAccountsState = document.getElementById('prefs-accounts-state');
+const prefsSubscriptions = createSubscriptionList({
+  doc: document,
+  el: document.getElementById('prefs-subscriptions-list'),
+  getReadings: () => wireQuotaPayload,
+  listSessions: () => window.api.listSessions(),
+  isShown: () => !prefsOverlay.classList.contains('hidden'),
+});
 
 function setPrefsAccountsState(msg, kind) {
   if (!prefsAccountsState) return;
@@ -6909,11 +6921,14 @@ async function refreshPrefsAccounts() {
   if (!res || res.ok === false) {
     setPrefsAccountsState((res && res.error) || 'Accounts are unavailable on this host.', 'error');
     if (prefsAccountModel) prefsAccountModel.textContent = '';
+    prefsSubscriptions.load(null);
     return;
   }
   const accounts = res.accounts || [];
   let live = [];
-  try { const l = await window.api.listSessions(); if (Array.isArray(l)) live = l; } catch {}
+  let seats = null;
+  try { const l = await window.api.listSessions(); if (Array.isArray(l)) live = seats = l; } catch {}
+  prefsSubscriptions.load(accounts, seats);
 
   const seatsBy = new Map();
   for (const s of live) {

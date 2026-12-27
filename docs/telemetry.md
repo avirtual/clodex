@@ -137,7 +137,7 @@ tracks the live link. The 📄 files badge latches "unseen" only on an
 increase over a known baseline (the attach seed is silent).
 
 The readout is per ACCOUNT, not per window and not window-wide: `wire-quota`
-carries `{accounts, latest}`, the store keys each reading by the SEAT's account
+carries `{accounts, latest, groups}`, the store keys each reading by the SEAT's account
 label (session-manager `accountFor`, off the seat's persisted
 `CLAUDE_CONFIG_DIR`) rather than by whichever `anthropic-organization-id` header
 arrived last, and `quotaChips` runs the whole `pickQuota` selection rule once per
@@ -146,6 +146,10 @@ label. One account renders exactly one unprefixed chip; two or more render one
 each with its own level colour and staleness. The wirescope `/_status` fallback
 carries no label, so it files under `default` and only while the wire has said
 nothing about `default` itself.
+
+A reading no seat label could be found for is stored under its org id. The page
+gets it as `unlabelled <n>`: `pageQuotaPayload` (quota-groups.js) takes every org
+id and workspace id out and sends `groups` instead, one integer per subscription.
 
 `quotaChip` (proxy-util.js) renders every window the payload carries as one
 compact bar — `5h 0% (4h52m) · 7d 76% (18h32m) · 7d Fable 86% (18h32m)` — with
