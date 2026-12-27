@@ -1723,9 +1723,10 @@ async function fetchFileDiff(name, filePath) {
   let isFile = null;
   try { isFile = fs.statSync(at).isFile(); } catch {}
   if (isFile === false) return noFile;
-  const git = async (args) => {
+  const git = async (rest) => {
+    const args = ['--literal-pathspecs', ...rest];
     let argv;
-    try { argv = await safeGitArgsFor(cwd, ['--literal-pathspecs', ...args]); } catch { return null; }
+    try { argv = await safeGitArgsFor(cwd, args); } catch { return null; }
     return new Promise((resolve) => {
       require('child_process').execFile('git', argv,
         { maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout));
