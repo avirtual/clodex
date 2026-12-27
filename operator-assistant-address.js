@@ -446,7 +446,7 @@ function plainlySent(read, ctx) {
   const later = read.clauses.slice(at + 1);
   const rest = [...own, ...later.flatMap((c) => segmentsOf(c.text))];
   if (rest.some((p) => takesBack(p, send.name, ctx, false) || RETRACT_INSIDE.test(p.text))) return false;
-  return send.payload || !(rest.some((p) => HELD_BACK.test(p.text)) || later.some((c) => LATER_CONDITION.test(c.text)));
+  return send.payload || !(rest.some((p) => HELD_BACK.test(p.text)) || later.some((c) => LATER_CONDITION.test(c.text.trim())));
 }
 
 function asksToSendTo(sentence, to, held) {
