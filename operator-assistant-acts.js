@@ -28,6 +28,10 @@ const OLDER = 'older Clodex';
 const ONE_PER_TURN = 'one per turn';
 const WAITING = 'waiting';
 const STOPPED = 'stopped';
+const NOTE_READ = 'note read';
+const NOTE_READ_REASON = 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send; nothing was sent; report what the note says as the lead\'s own account';
+const LEAD_VERBS = new Set(['request_status', 'message_lead']);
+const readNote = (job) => [job.calls, job.consultCalls, job.earlierCalls].some((list) => Array.isArray(list) && list.some((c) => c && c.tool === 'brief' && c.ok === true));
 const ASKED_KEEP = 256;
 const sameQuestion = (a, b) => {
   const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s?.!]+$/, '');
@@ -243,7 +247,7 @@ function createActs({
     return { node: typeof m.node === 'string' ? m.node : '', team: m.team, verbs: m.verbs.map(String) };
   }
 
-  function precheck(job, generation, verb, incarnation, to = null) {
+  function precheck(job, generation, verb, incarnation, to = null, asked = false) {
     if (!alive(job, generation, incarnation)) return { refusal: refuse('job ended', 'this job has ended or is from an older generation') };
     const mandate = mandateOf(job);
     if (!mandate) return { refusal: refuse('no mandate', 'this job has no mandate') };
@@ -251,6 +255,7 @@ function createActs({
     if (!mandate.verbs.includes(verb)) return { refusal: refuse('not in mandate', `${verb} is not in this job's mandate`) };
     if (mandate.node !== '') return { refusal: refuse('not this node', `this job is bound to node ${mandate.node}, which has no binding here`) };
     if (mode() === 'off') return { refusal: refuse(OFF_REASON, OFF_REASON) };
+    if (asked && LEAD_VERBS.has(verb) && readNote(job) && !asksForSend(job.sentence)) return { refusal: refuse(NOTE_READ, NOTE_READ_REASON) };
     if (to && revalidate && !revalidate(job, to, verb)) return { refusal: refuse('not your team', `not your team: team ${to.team} is no longer assigned to this member`) };
     return { mandate };
   }
@@ -311,7 +316,7 @@ function createActs({
 
   async function run({ job, generation, incarnation, verb, args = {} }) {
     const turnKey = JSON.stringify([String((job && (job.seedOf || job.thread)) || ''), generation]);
-    const first = precheck(job, generation, verb, incarnation);
+    const first = precheck(job, generation, verb, incarnation, null, true);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
     if (verb === PERMIT) return permitRun({ job, generation, incarnation, args, turnKey });
     if (verb === SEAT) return seatRun({ job, generation, incarnation, args, turnKey });
@@ -942,4 +947,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, PEER_REPLACED };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, PEER_REPLACED };

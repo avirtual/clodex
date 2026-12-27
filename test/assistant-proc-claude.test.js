@@ -25,6 +25,7 @@ const TURN = recorded('e1-turn.jsonl');
 const EXTRA = recorded('e1-extra-server.jsonl');
 const [QUIET, ANSWER] = [TURN.slice(0, 2), TURN.slice(2)];
 const PAIR = [{ role: 'user', content: 'q1' }, { role: 'assistant', content: 'a1' }];
+const RECORDED_CATALOG = require('../resources/operator-assistant/tools.json').filter((r) => TOOLS.includes(`mcp__clodex__${r.name}`));
 
 const tick = () => new Promise((r) => setImmediate(r));
 async function until(cond) {
@@ -522,7 +523,7 @@ test('the tool socket refuses a call until the tool list of that session is vali
   fs.mkdirSync(path.join(root, 'rec', 'clodex', 'records'), { recursive: true });
   fs.writeFileSync(path.join(root, 'rec', 'clodex', 'records', 'clodex-20261201-aaaa.md'), 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n');
   const svc = createService({
-    home, bin: '/bin/claude', accountDir: path.join(root, 'none'), recordsRoot: path.join(root, 'rec'), records, readKey: () => ({ key: null }),
+    home, catalog: RECORDED_CATALOG, bin: '/bin/claude', accountDir: path.join(root, 'none'), recordsRoot: path.join(root, 'rec'), records, readKey: () => ({ key: null }),
     createChannel: (o) => { handles.push(o.handle); return createChannel(o); },
     ports: { local: { board: async () => { board.push(1); return []; }, seatTeam: () => null } },
     deliverAsOperator: () => { throw new Error('nothing may be delivered'); }, resolveLead: async () => null, ticketOf: async () => null, hasTeam: (t) => t === 'clodex', listTeams: () => ['clodex'], broadcast: () => {},

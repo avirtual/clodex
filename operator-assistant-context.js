@@ -307,8 +307,15 @@ function ageLine(scope, newest, now) {
   return [`The newest record of ${scope.split('/')[0]} is ${age} old (recorded ${retrieve.minuteText(newest)}).\n`];
 }
 
-function turnContext(scope, { now = Date.now(), siblings = [], fresh = [], superseded = [], newest = null }) {
-  const note = [...ageLine(scope, newest, now), ...(siblings.length ? [fanOutNote(scope, siblings)] : [])];
+function noteLine(lastNote, now) {
+  if (!lastNote) return [];
+  const ms = new Date(now).getTime() - Date.parse(lastNote.at);
+  const age = ms < 0 ? 'dated ahead of this clock' : `${ageWords(ms)} old`;
+  return [`The last handoff note of ${lastNote.lead}, the lead of team ${lastNote.team}, is ${age}; ${callName('brief')} reads it.\n`];
+}
+
+function turnContext(scope, { now = Date.now(), siblings = [], fresh = [], superseded = [], newest = null, lastNote = null }) {
+  const note = [...ageLine(scope, newest, now), ...noteLine(lastNote, now), ...(siblings.length ? [fanOutNote(scope, siblings)] : [])];
   const gone = superseded.length ? [`${superseded.join('\n')}\n`] : [];
   const listed = fresh.length ? [`Records written or changed since this thread's head was built, by metadata only (read one whole with ${callName('records')}):\n${fresh.join('\n')}\n`] : [];
   return compose(now, [...note, ...gone, ...listed]);

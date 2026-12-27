@@ -135,6 +135,15 @@ test('peer gate refusals send nothing: wrong team, unassigned at dispatch, two p
   }
 });
 
+test('after a brief read of a local team, a send to a lead on another Clodex the operator did not ask for never reaches that machine', async () => {
+  const calls = [{ tool: 'brief', ok: true, status: 'ok' }];
+  for (const [sentence, status, sent] of [['what is going on?', 'note read', 0], ['tell the lead of a on murmur to hold the release', 'delivered', 1]]) {
+    const { acts, acted } = rig();
+    assert.strictEqual((await acts.run(msg({ job: job({ sentence, calls }) }))).status, status, sentence);
+    assert.strictEqual(acted.length, sent, sentence);
+  }
+});
+
 test('the stop file and acting off refuse a peer act before its link is even looked up; dry names the team and peer and sends nothing', async () => {
   const stopDir = mkTmpRoot('peer-acts-stop-');
   const stopFile = path.join(stopDir, 'stop');

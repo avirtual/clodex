@@ -20,6 +20,7 @@ const TURN = fs.readFileSync(path.join(FIXTURES, 'e1-turn.jsonl'), 'utf8').trim(
 const BUSY = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'e10-faults.json'), 'utf8'))['529'];
 const QUIET = TURN.slice(0, 2);
 const TOOLS = QUIET[0].tools;
+const RECORDED_CATALOG = require('../resources/operator-assistant/tools.json').filter((r) => TOOLS.includes(`mcp__clodex__${r.name}`));
 const TOOL_USE = { type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 'u1', name: 'mcp__clodex__board', input: {} }], usage: {} } };
 const TOOL_RESULT = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'ok' }] } };
 const RESULT = { type: 'result', subtype: 'success', is_error: false, stop_reason: 'end_turn', total_cost_usd: 0.01, usage: {}, result: 'done' };
@@ -302,7 +303,7 @@ test('through the service a real lead question holds the turn past 180 s until t
   fs.mkdirSync(path.join(root, 'rec', 'clodex', 'records'), { recursive: true });
   fs.writeFileSync(path.join(root, 'rec', 'clodex', 'records', 'clodex-20261201-aaaa.md'), 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n');
   const svc = createService({
-    home, bin: '/bin/claude', accountDir: path.join(root, 'none'), recordsRoot: path.join(root, 'rec'), records, readKey: () => ({ key: null }),
+    home, catalog: RECORDED_CATALOG, bin: '/bin/claude', accountDir: path.join(root, 'none'), recordsRoot: path.join(root, 'rec'), records, readKey: () => ({ key: null }),
     ports: { local: { board: async () => [], seatTeam: (s) => (s === 'clodex-lead' ? 'clodex' : null), seatOutput: async () => [] } },
     deliverAsOperator: (_seat, _text, opts) => { opts.onWrite('injected'); return { ok: true, io: 'stream', ref: opts.ref, status: 'delivered' }; },
     resolveLead: async () => 'clodex-lead', ticketOf: async () => null, hasTeam: (t) => t === 'clodex', listTeams: () => ['clodex'], broadcast: (e) => { if (e.kind === 'error' || e.kind === 'aborted') aborts.push(e.text); if (e.kind === 'answer') got.push(e.text); },

@@ -451,7 +451,7 @@ test('own_words withhold puts one line where his words would stand, and any othe
   }
 });
 
-test('the line above his words and the record say whether he asked for a message; the label never decides whether one is sent', async () => {
+test('the line above his words and the record say whether he asked for a message', async () => {
   for (const [sentence, asked] of [
     ['tell the lead the kites should sort by wind', true],
     ['@a ask the lead whether the kites sort by wind', true],
@@ -496,6 +496,8 @@ test('the line above his words claims a request only where one is read and not t
     ['Don\'t tell anyone yet. Tell the lead that blue is out.', NEUTRAL_LINE, false],
     ['Can you tell the rides app is down?', NEUTRAL_LINE, false],
     ['Can you tell the lead is busy?', NEUTRAL_LINE, false],
+    ['Can you tell what\'s going on in project a?', NEUTRAL_LINE, false],
+    ['Tell the lead what\'s blocking the release.', ASKED_LINE, true],
   ];
   const got = [];
   for (const [sentence] of rows) got.push([sentence, ...await lineAbove(sentence)]);

@@ -21,3 +21,6 @@ clodent gives up on an unanswered call after 500 s, and the socket's own timeout
 ## TITLE_MAX
 
 On the real project board (367 tickets, 2026-12-16) the first spec line runs p50 117, p90 166, max 318 characters: 160 shows 317 of 367 titles whole, where `ticketTitle`'s 80 showed 57, and a row stays under about 215 bytes, so more than 50 rows fit `BOARD_BUDGET`.
+
+## BRIEF_CAP
+56 KB, above the largest reply `brief` can make: a body of 24576 bytes that is all `>` doubles in `fence`. A cut there would remove the closing mark.

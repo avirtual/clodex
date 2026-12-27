@@ -351,7 +351,7 @@ function costOf(ledgerRows, { team = null, since, until } = {}, nowMs = Date.now
   return { team, since: iso(w.since), until: iso(w.until), usd, counts, top };
 }
 
-function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path, execFile = null, now = Date.now }) {
+function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path, execFile = null, now = Date.now, handoffJournal = null, registryRoot = null, bornOf = null }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
     try { return loadManifest(team) || null; } catch { return null; }
@@ -420,7 +420,68 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
     return { ok: true, value: releasesOf(r.out, { team, since, until, after, contents: { tickets: own, changelog } }, now()) };
   }
 
-  return { activity, cost, releases };
+  const leadOf = (m) => (typeof m.lead === 'string' && m.lead ? m.lead : null);
+
+  function bornNow(seat) {
+    try { return typeof bornOf === 'function' ? bornOf(seat) : null; } catch { return null; }
+  }
+
+  function brief({ team, back = 0 } = {}) {
+    const m = manifestOf(team);
+    if (!m) return { ok: false, code: 'not found', error: 'Team not found' };
+    if (!Number.isInteger(back) || back < 0 || back > BRIEF_BACK_MAX) return { ok: false, code: 'invalid', error: `back must be an integer from 0 to ${BRIEF_BACK_MAX}` };
+    const lead = leadOf(m);
+    const none = (why, seen = { leftOut: 0, skipped: 0 }) => ({ ok: true, value: { team, lead, none: why, ...seen } });
+    if (!lead) return none(BRIEF_NONE.lead);
+    if (!handoffJournal || !registryRoot) return none(BRIEF_NONE.journal);
+    const isOwn = (e) => e.team === team && e.seat === lead;
+    let got = handoffJournal.newest({ root: registryRoot, seat: lead, limit: back + 1 + BRIEF_OLDER_MAX });
+    if (!got.entries.every(isOwn)) got = handoffJournal.newest({ root: registryRoot, seat: lead });
+    const own = got.entries.filter(isOwn);
+    const seen = { leftOut: got.entries.length - own.length, skipped: got.skipped };
+    if (!own.length) return none(BRIEF_NONE.note, seen);
+    const e = own[back];
+    if (!e) return none(BRIEF_NONE.back(own.length, back), seen);
+    const { body, cut } = headBytes(e.body, BRIEF_BODY_BYTES);
+    const born = bornNow(lead);
+    return {
+      ok: true,
+      value: {
+        team, lead, at: e.at, kind: e.kind, bytes: e.bytes, body, cut,
+        earlierSeat: Number.isFinite(born) && e.born !== born,
+        older: own.slice(back + 1, back + 1 + BRIEF_OLDER_MAX).map((x) => ({ at: x.at, kind: x.kind, bytes: x.bytes })),
+        ...seen,
+      },
+    };
+  }
+
+  function lastNote({ team } = {}) {
+    const m = manifestOf(team);
+    const lead = m && leadOf(m);
+    if (!lead || !handoffJournal || !registryRoot) return null;
+    const last = handoffJournal.latest({ root: registryRoot, seat: lead });
+    return last && { lead, ...last };
+  }
+
+  return { activity, cost, releases, brief, lastNote };
+}
+
+const BRIEF_BACK_MAX = 5;
+const BRIEF_OLDER_MAX = 5;
+const BRIEF_BODY_BYTES = 24576;
+const BRIEF_NONE = Object.freeze({
+  lead: 'the team has no lead',
+  note: 'no note is kept yet: Clodex began to keep these notes with the version that added this read, or the lead handed off without a text',
+  journal: 'this process has no journal of handoff notes',
+  back: (n, back) => `only ${n} note${n === 1 ? ' is' : 's are'} kept, so there is none ${back} before the newest`,
+});
+
+function headBytes(text, cap) {
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.length <= cap) return { body: text, cut: 0 };
+  let end = cap;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return { body: buf.subarray(0, end).toString('utf8'), cut: buf.length - end };
 }
 
 const RELEASE_TAG_ARGS = Object.freeze(['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)%00%(creatordate:unix)%00%(*subject)%00%(subject)', 'refs/tags']);
@@ -494,4 +555,4 @@ function releasesOf(gitOut, { team = null, since, until, after = null, contents 
   };
 }
 
-module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, leadRejects, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASE_TICKETS_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };
+module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, leadRejects, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASE_TICKETS_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT, BRIEF_NONE, BRIEF_BODY_BYTES };

@@ -64,6 +64,7 @@ const NOT_WANTED = /^i (?:don'?t|do not) want (?:this|that|it) (?:sent|delivered
 
 const CORRECTION = /^\s*(?:[,(\u2013\u2014]|-+\s)[\s,]*(?:no|sorry|oops|i mean|i meant|er+|u[hm]+|wait|actually|or rather|rather|correction|make that|scratch)(?![A-Za-z0-9._'-])|^\s+(?:no,? wait|i mean|i meant|or rather|sorry,? i mean)\b/i;
 const GROUP_NOUN = /^\s+(?:team|teams|reviewers?|hands?|seats|agents|sessions|people|folks|guys|members?|project|machine|peer|box)(?![A-Za-z0-9._-])/i;
+const CONTRACTED = /^(?:what|who|where|when|why|how|which|it|that|there|here|he|she|they|we|you|i)'(?:s|re|d|ll|ve|m)\b/i;
 const LEAD_NOUN = /^\s+leads?(?![A-Za-z0-9._-])/i;
 const NUMBERED = /^\s+#?\d+(?:\s+(?:to|that|about|on|at)\b|\s*[:,@]|\s*$)/i;
 const ASKS_ABOUT = /^\s+(?:is|are|was|were|has|had|isn't|wasn't|hasn't|does|did|doesn't|didn't|will|can|from|apart|yet)(?![A-Za-z0-9._-])/i;
@@ -246,6 +247,7 @@ function joined(rest, name, ctx) {
 function objectAt(s, ctx, direct = false) {
   if (new RegExp(`^(?:the\\s+)?(?:(?:seat|agent)\\s+)?${HOLE}`, 'i').test(s)) return { t: 'quoted', rest: '' };
   const m = new RegExp(`^(the\\s+)?(?:(seat|agent)\\s+)?(${TOKEN})${EDGE}`, 'i').exec(s);
+  if (!m && CONTRACTED.test(s)) return null;
   if (!m) return { t: 'unclear', typed: (/^\S*/.exec(s)[0]).slice(0, 64), rest: '' };
   const name = m[3];
   const after = s.slice(m[0].length).replace(new RegExp(`^\\s+(?:seat|agent|session)${EDGE}`, 'i'), '');

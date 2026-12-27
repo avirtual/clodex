@@ -305,7 +305,7 @@ bundle), whose packaged form is the Docker image under
 - **permission-holds.js** `streamHoldRow`, `holdFingerprint` — the row `/api/op/v1/holds` lists for a pending permission request and the fingerprint an `answer_permission` act must match; see [operator-protocol.md](operator-protocol.md).
 - **operator-ops.js** `createOperatorOps` — the durable operation log (`operator-ops.jsonl`) that dedupes operator-client acts by client and operation id and answers outcome lookups; see [operator-protocol.md](operator-protocol.md).
 - **operator-records.js** `createOperatorRecords` — reads one project-record scope through `scripts/clodex-records.js` `loadScope` for `/api/op/v1/records`; see [operator-protocol.md](operator-protocol.md).
-- **ticket-activity.js** `createTeamReads` — the activity, cost and releases reads of one team over a time window, computed from the ticket store, the team's cost file and the team root's git tags; served at `/api/op/v1/teams/:team/activity`, `/cost` and `/releases` and to the Assistant's local ports; see [operator-protocol.md](operator-protocol.md).
+- **ticket-activity.js** `createTeamReads` — the activity, cost and releases reads of one team over a time window, computed from the ticket store, the team's cost file and the team root's git tags; served at `/api/op/v1/teams/:team/activity`, `/cost` and `/releases` and to the Assistant's local ports; also `brief`, the newest handoff note of the team's lead, for the Assistant's local port only, on no route; see [operator-protocol.md](operator-protocol.md).
 - **operator-assistant-*.js** — the terminal assistant's engine, driven by
   `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)) and, over a frozen question set, by
   `scripts/assistant-eval-run.js` ([operator-assistant.md](operator-assistant.md#running-an-evaluation)); its
@@ -1363,7 +1363,8 @@ accept teardown removes.
 - **handoff-journal.js** — keeps a team lead's compact, clear and reload handoff
   bodies, one JSON file each, newest 40, in `<root>/spill/<seat>/handoffs/`. Deps
   object factory (`fs`, `path`, `now`, `spillDirFor`); the one writer is
-  `session-manager._handoffText`.
+  `session-manager._handoffText`, the one reader `createTeamReads` (`brief`,
+  `lastNote`) in `ticket-activity.js`, for the Assistant.
 - **intent-spill.js** — the FORMAT of intent-body spill (`SPILL.md` and its
   conformance suite `test_spill.py` live in the upstream wirescope repo and are
   not vendored under `vendor/wirescope/`): constants, verb set,

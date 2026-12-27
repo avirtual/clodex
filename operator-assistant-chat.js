@@ -30,7 +30,7 @@ const EFFORT = 'medium';
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
 const FRONT = router.FRONT;
 const ALL_TEAMS = '*';
-const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases'];
+const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief'];
 const JOB_PROC = { operator: 'desk', challenge: 'desk', followup: 'desk', review: 'desk', consult: 'worker', watch: 'worker' };
 const MEMBER_KINDS = ['operator', 'followup', 'review'];
 const THREADED = ['operator', 'followup', 'review'];
@@ -245,7 +245,7 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
-  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, unassignedOf = () => false, waitingHolds = null, models = null,
+  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, unassignedOf = () => false, waitingHolds = null, models = null, lastNote = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -565,9 +565,19 @@ function createConversation({
     return { ids: blocks.map((b) => b.id), text: redact(`${TAIL_HEAD}\n${blocks.map((b) => b.text).join('')}`) };
   }
 
+  function noteFor(job) {
+    if (typeof lastNote !== 'function' || job.seedOf === FRONT || !job.mandate.verbs.includes('brief')) return null;
+    const here = holdingsOf(job.seedOf.split('/')[0]).filter((h) => h.peer === undefined);
+    if (here.length !== 1) return null;
+    try {
+      const last = lastNote(here[0].team);
+      return last ? { ...last, team: here[0].team } : null;
+    } catch { return null; }
+  }
+
   function contextFor(job, at, { siblings = [], fresh = [], superseded = [], parts = [], newest = null }) {
     const role = `Role this turn: ${job.role}, for ${job.team === ALL_TEAMS ? 'all teams' : job.team}.\n`;
-    const base = context.turnContext(job.seedOf, { now: at, siblings, fresh, superseded, newest });
+    const base = context.turnContext(job.seedOf, { now: at, siblings, fresh, superseded, newest, lastNote: noteFor(job) });
     const extra = parts.filter(Boolean);
     if (!extra.length) return `${role}${base}`;
     return `${role}${base.endsWith('\n\n') ? base : `${base}\n`}${extra.join('\n')}`;
@@ -827,6 +837,7 @@ function createConversation({
     if (yours) {
       const first = { r, job };
       job = made();
+      job.earlierCalls = first.r.tools;
       r = await runJob(job, text, [...extra, `[host] That team is yours: ${yours}. ${job.mandate.verbs.some((v) => ASK_WORDS[v]) ? 'Answer, or ask its lead.' : 'Answer.'}`], { siblings, replyTo });
       const sum = (a, b) => (a === null || a === undefined ? b : b === null || b === undefined ? a : a + b);
       const spent = first.r.basis === r.basis ? { usd: sum(first.r.usd, r.usd) } : r.usd === null ? { usd: first.r.usd, basis: first.r.basis } : {};
