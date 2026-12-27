@@ -445,7 +445,7 @@ test('a terminal lead: the wait lasts from the write to the turn end, and ends e
   assert.deepStrictEqual([u.log.map((e) => e.late), u.late], [[false], []]);
   for (const [label, held, change] of [
     ['parked after the return', null, (v) => v.r.parked('op1')],
-    ['parked by the divert, which comes after the write was reported', (v) => v.r.written('op1'), (v) => v.r.parked('op1')],
+    ['parked by the divert, which comes after the write was reported', (v) => v.r.written('op1'), (v) => { v.r.parked('op1'); const [p] = v.r.pending(); assert.deepStrictEqual([p.deliveredAt, p.parked], [null, true]); }],
     ['busy before the write', null, (v) => v.r.seatActivity('lead-a', 'thinking', false)],
     ['no write for 15 seconds', async (v) => { v.t += 14999; await v.r.tick(); }, (v) => { v.t += 1; return v.r.tick(); }],
   ]) {
@@ -464,8 +464,9 @@ test('a terminal lead: the wait lasts from the write to the turn end, and ends e
     const v = unit();
     v.send({ written: false });
     await first(v);
-    assert.match(await v.r.wait('op1'), LATE, label);
+    const got = v.r.wait('op1');
     assert.strictEqual(v.timers, 0, `${label} before the call waits: no timer`);
+    assert.match(await got, LATE, label);
   }
 });
 
@@ -474,8 +475,8 @@ test('the watch of an operator\'s message to a lead keeps waiting where an own q
   u.send({ op: 'op2', verb: 'message_lead', written: false });
   let got = null;
   u.r.wait('op2').then((text) => { got = text; });
-  await u.r.seatActivity('lead-a', 'thinking', false);
   u.r.parked('op2');
+  await u.r.seatActivity('lead-a', 'thinking', false);
   u.t += 20000;
   await u.r.tick();
   await new Promise((r) => setImmediate(r));
