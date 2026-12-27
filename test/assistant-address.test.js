@@ -630,7 +630,7 @@ test('the strict reading is false without words, without a destination, and for 
   assert.strictEqual(asksToSendTo(s, A_LEAD, one), true, 'ENTER: the words and the destination pass');
   for (const bad of [undefined, null, '', ' \n', 7, [s]]) assert.strictEqual(asksToSendTo(bad, A_LEAD, one), false, String(bad));
   for (const to of [null, undefined, {}, { ...A_LEAD, team: '' }, { ...A_LEAD, node: undefined }, { ...A_LEAD, team: 'b', seat: 'b-lead' }]) assert.strictEqual(asksToSendTo(s, to, one), false, JSON.stringify(to));
-  assert.strictEqual(asksToSendTo('tell the team lead to hold', { node: '', team: 'lead', seat: 'boss' }, two), false);
+  assert.strictEqual(asksToSendTo('tell the team lead to hold', { node: '', team: 'lead', seat: 'boss' }, { teams: ['lead', 'b'], peers: [] }), false);
   for (const held of [undefined, null, { teams: null, peers: [] }, two.peers]) assert.strictEqual(asksToSendTo(s, A_LEAD, held), false);
 });
 
