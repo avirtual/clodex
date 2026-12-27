@@ -318,7 +318,7 @@ test('an api row shows the chip and Set key…, Clear key only once keyed, and n
   const texts = (a) => build(a, 0).row.children.map((c) => c.textContent);
   const bare = build(API_NOKEY, 0);
   assert.deepStrictEqual(bare.row.children.filter((c) => c.tag === 'button').map((b) => b.textContent),
-    ['Log in', 'Move', 'Re-sync settings', 'Set key…', 'Remove']);
+    ['Log in', 'Move', 'Re-sync settings', 'Set key…', 'Edit', 'Remove']);
   assert.strictEqual(bare.clearKey, null);
   assert.ok(texts(API_NOKEY).includes('no key'));
   const keyed = build(API_KEYED, 0);

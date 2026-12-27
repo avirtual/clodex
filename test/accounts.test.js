@@ -121,10 +121,19 @@ test('update() will not move a keyed account off plan api until the key is clear
 });
 
 test('update() never overwrites a registry it cannot read', () => {
-  const { accounts } = fixture();
-  fs.writeFileSync(accounts.registryFile, '{ not json');
-  assert.throws(() => accounts.update('sub-2', { plan: 'pro' }), /could not be read/);
-  assert.strictEqual(fs.readFileSync(accounts.registryFile, 'utf8'), '{ not json');
+  const { accounts, clodexHome, claudeHome } = fixture();
+  accounts.add({ label: 'sub-2', plan: 'max', configDir: '/tmp/sub-2-dir' });
+  const start = fs.readFileSync(accounts.registryFile, 'utf8');
+  const locked = {
+    ...fs,
+    readFileSync: (file, ...rest) => {
+      if (file === accounts.registryFile) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fs.readFileSync(file, ...rest);
+    },
+  };
+  const blind = createAccounts({ fs: locked, path, os: require('node:os'), clodexHome, claudeHome });
+  assert.throws(() => blind.update('sub-2', { plan: 'pro' }), /could not be read/);
+  assert.strictEqual(fs.readFileSync(accounts.registryFile, 'utf8'), start);
 });
 
 test('remove() drops the registry row and NEVER the minted dir', () => {
