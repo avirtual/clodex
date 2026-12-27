@@ -73,7 +73,7 @@
 |---|---|---|---|---|
 | `handle:worktree:create` | creates a git worktree on a branch for the new-session dialog | git worktrees on disk | git-worktree.createWorktree | unpinned |
 | `handle:worktree:info` | whether a cwd is a repo and its branches | none | git-worktree.repoInfo | unpinned |
-| `handle:worktree:remove` | removes a worktree | git worktrees on disk | git-worktree.removeWorktree | workbench-plugin.test.js plugin-host-engine.test.js |
+| `handle:worktree:remove` | removes a worktree | git worktrees on disk | git-worktree.removeWorktree | plugin-host-engine.test.js |
 | `handle:session:cwdSuggestions` | recent and popular cwds, both scoped to the sender's workspace | ui-settings (read), sessions via manager | recentCwdsFor, manager.listForWorkspace | ipc-unscoped-listing.test.js |
 | `handle:session:noteCwd` | records a cwd at the front of the sender workspace's recent list (max 12) | ui-settings recentCwdsByWorkspace | recentCwdsFor, uiSettings.set | ipc-unscoped-listing.test.js |
 | `handle:session:markWorktree` | records the worktree a persisted session lives in | sessions.json via persistence | persistence.setWorktree | session-manager.test.js |

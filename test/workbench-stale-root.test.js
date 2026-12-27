@@ -17,7 +17,7 @@ const STALE = { ok: false, stale: true, error: 'The Workbench folder of this ses
 const NOT_A_TREE = { ok: false, error: 'Not a worktree of the active root\'s repository' };
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], {
-  encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
+  encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();
 
 function mkRepo(base, name) {
