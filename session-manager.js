@@ -9184,6 +9184,7 @@ function createSessionManager(deps) {
           const { claimed } = claimParkedByKey(PENDING_DIR, notice.name, noticeKey);
           if (!claimed && early && early.name === notice.name && early.key === noticeKey) {
             if (target.agentType === 'claude' && !this._turnSinceRebootPark(target, early.at)) {
+              target._rebootNoticeBody = body;
               this._armRebootNoticeRetry(target, notice);
               log.info('intent', `reboot notice for ${notice.name} already drained from its offline park — no second copy, retry armed until a turn confirms it`);
               return;
