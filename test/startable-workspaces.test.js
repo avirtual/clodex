@@ -192,6 +192,7 @@ test('an unreadable workspaces.json is reported as unreadable, never as missing 
   assert.ok(refused > 0, 'ENTER: the store was read and refused');
   assert.deepStrictEqual(run.created, [['agent', 'default'], ['unplaced', 'default']]);
   assert.strictEqual(boot.lines[0], 'error saved sessions could not be read for the restore list: workspaces.json could not be read');
+  assert.strictEqual(boot.lines[1], 'info CLODEX_WORKSPACES is unset or empty, workspaces to restore: default (2 sessions)');
   assert.deepStrictEqual(boot.lines.filter((l) => l.includes('no workspace record')), []);
   assert.deepStrictEqual(boot.rows, [{ workspace: 'default', restored: 2, failed: 0 }]);
 });

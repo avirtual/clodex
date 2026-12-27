@@ -298,11 +298,13 @@ const askedListeners = [peerWireAsked({
 
 const { workspacesToStart, startableIn, sessionCount, DISCOVERED_WHEN } = require('./startable-workspaces');
 function savedWork() {
+  let records = [];
   try {
-    return { records: engine.stores.persistence.list(), workspaces: engine.stores.workspaces.recorded() };
+    records = engine.stores.persistence.list();
+    return { records, workspaces: engine.stores.workspaces.recorded() };
   } catch (e) {
     log.error('app', `saved sessions could not be read for the restore list: ${e && e.message}`);
-    return { records: [], workspaces: [] };
+    return { records: startableIn(records, DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_ID), workspaces: [] };
   }
 }
 const saved = savedWork();

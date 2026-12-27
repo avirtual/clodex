@@ -237,7 +237,7 @@ function claimIsStale(p) {
 }
 
 function* deadClaims(root, name) {
-  const prefix =`${name}.draining.`;
+  const prefix = `${name}.draining.`;
   const listings = [];
   try { listings.push([claimsDir(root), fs.readdirSync(claimsDir(root))]); } catch {}
   try { listings.push([root, fs.readdirSync(root).filter((s) => LEGACY_CLAIM_RE.test(s))]); } catch {}
@@ -260,9 +260,8 @@ function rehomeOrphans(root, name) {
     if (aged) touchClaim(claim);
     try { fs.renameSync(claim, mine); } catch { continue; }
     touchClaim(mine);
-    const json = (f) => f.endsWith('.json') && !f.startsWith('.');
     let files = [];
-    try { files = fs.readdirSync(mine).filter(json); } catch { continue; }
+    try { files = fs.readdirSync(mine).filter(parkedJson); } catch { continue; }
     for (const f of files) {
       try {
         if (fs.existsSync(path.join(dir, f)) || restoreParked(dir, f, fs.readFileSync(path.join(mine, f), 'utf8'))) {
@@ -271,7 +270,7 @@ function rehomeOrphans(root, name) {
       } catch {}
     }
     let left = null;
-    try { left = fs.readdirSync(mine).filter(json); } catch {}
+    try { left = fs.readdirSync(mine).filter(parkedJson); } catch {}
     if (left && !left.length) { try { fs.rmSync(mine, { recursive: true, force: true }); } catch {} }
   }
 }
