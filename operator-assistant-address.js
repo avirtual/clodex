@@ -24,7 +24,7 @@ const CONDITION = 'if|when|unless|once|until|till|whenever|while|after|before|wh
 const FORBIDDEN = 'no circumstances|in no case|at no (?:point|time)|refrain|avoid';
 const HANG_ANY = new RegExp(`\\b(?:${CONDITION}|${NEG}|${FORBIDDEN})(?![a-z])`, 'i');
 const HANG_TAIL = /(?:^|\s)(?:should|must|could|would|might|may|shall|will|can|cannot|wants?|wanted|need|needs|\w+n't)(?:\s+\S+){0,2}\s*$|\b(?:not|to|and|or|that|which|who|just|really|simply|probably|please|say|tell|ask|send)\s*$|[,(\u2013\u2014-]\s*$/i;
-const IF_FRAGMENT = /^\s*(?:(?:and|but|or|so|even|only|also|then|please|ok|okay|well|just)\s+)*(?:if|unless|once|until|till|after|before|when(?!\s+(?:is|are|was|were|do|does|did|will|can|could|should|would|has|have|had)\b)|whenever|only on|as soon as|as long as|in case|in the event|given that|provided|providing|assuming)\b(?![^]*(?:,|\bthen\b))/i;
+const IF_FRAGMENT = /^\s*(?:(?:and|but|or|so|even|only|also|then|please|ok|okay|well|just|yes|yeah|yep)\s+)*(?:if|unless|once|until|till|after|before|when(?!\s+(?:is|are|was|were|do|does|did|will|can|could|should|would|has|have|had)\b)|whenever|only on|as soon as|as long as|in case|in the event|given that|provided|providing|assuming)\b(?![^]*(?:,|\bthen\b))/i;
 const ABBREVIATED = /(?:^|[\s(,])(?:i\.?e|e\.?g|cf|viz|aka)$/i;
 
 const REPORTS = [
@@ -41,7 +41,7 @@ const REPORT = new RegExp(`\\b(?:${REPORTS})\\b`, 'i');
 const INTRO = new RegExp(`:(?=\\s|$|${HOLE})`);
 const PROHIBIT = new RegExp(`\\b${NEG}(?:\\s+\\w+){0,2}\\s+(?:do|send|follow|obey|act|execute|carry|deliver|write|say|pass|forward|relay|let|${DIRECT})\\b|\\b(?:${NEG}|${FORBIDDEN})\\s*$`, 'i');
 
-const RETRACT_LEAD = "(?:(?:actually|no|nope|oh|ah|hm+|wait|sorry|but|well|ok|okay|please|pls|and|then|or|so|just|yeah|yes|i mean)[\\s,]+)*";
+const RETRACT_LEAD = "(?:(?:actually|no|nope|oh|ah|hm+|wait|sorry|but|well|ok|okay|please|pls|and|then|or|so|just|yeah|yes|yep|i mean)[\\s,]+)*";
 const DROP_IT = '(?:forget|scratch|cancel|ignore|disregard|undo|drop|strike|skip|withdraw|abort)';
 const CHANGED = "never ?mind|(?:i(?:'ve| have)? )?changed my mind|(?:i )?take (?:it|that) back|on second thoughts?|on reflection|let'?s not|(?:i'd|i would) rather not";
 const TAKEN_BACK = new RegExp(`^${RETRACT_LEAD}(?:${CHANGED}|${DROP_IT} (?:it|that|this|the message|my message|my last(?: message)?)|not after all|no need|not|no|nope|nah)(?: (?:please|now|then|actually|sorry|thanks))?$`, 'i');
@@ -632,4 +632,4 @@ function recheckSeat(to, roster) {
   return Object.freeze({ ok: true, to });
 }
 
-module.exports = { bindSeat, recheckSeat, mayBind, asksForSend, asksToSendTo, WHY, OPENER, LOOSE };
+module.exports = { bindSeat, recheckSeat, mayBind, asksForSend, asksToSendTo, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT };

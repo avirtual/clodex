@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { bindSeat, recheckSeat, mayBind, asksToSendTo, WHY, OPENER, LOOSE } = require('../operator-assistant-address.js');
+const { bindSeat, recheckSeat, mayBind, asksToSendTo, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT } = require('../operator-assistant-address.js');
 
 const HOME = 'node-home';
 const BOX = 'peer-box';
@@ -725,6 +725,40 @@ test('every word that may open an instruction is also seen when looking for a se
   const whole = list.map((w) => [w, `${w} `]);
   assert.deepStrictEqual(opens(OPENER), whole, 'ENTER: each word opens an instruction');
   assert.deepStrictEqual(opens(LOOSE), whole);
+});
+
+test('a yep takes an instruction back as a yes does', () => {
+  assert.strictEqual(got('tell mapper to stop. yes cancel that'), 'no: retracted', 'ENTER: the yes sentence');
+  assert.strictEqual(got('tell mapper to stop. yep cancel that'), 'no: retracted');
+  const rows = [
+    ['tell the lead of a to hold', true],
+    ['tell the lead of a to hold. yes cancel that', false],
+    ['tell the lead of a to hold. yep cancel that', false],
+  ];
+  assert.deepStrictEqual(rows.map(([s]) => [s, asksToSendTo(s, A_LEAD, one)]), rows);
+});
+
+test('a leading yes joins a condition to what follows', () => {
+  const rows = [
+    ['ok if the build is red. Tell mapper to stop', 'no: no instruction'],
+    ['Yes if the build is red. Tell mapper to stop', 'no: no instruction'],
+    ['Yeah if the build is red. Tell mapper to stop', 'no: no instruction'],
+    ['Yep if the build is red. Tell mapper to stop', 'no: no instruction'],
+    ['Yes, tell mapper to stop.', 'mapper node-home'],
+  ];
+  assert.deepStrictEqual(rows.map(([s]) => [s, got(s)]), rows);
+});
+
+test('each word for yes is accepted by every list that takes a leading word', () => {
+  const yes = ['yes', 'yeah', 'yep'];
+  const accepted = yes.map((w) => [
+    w,
+    OPENER.exec(`${w} tell`)?.[0] ?? null,
+    LOOSE.exec(`${w} tell`)?.[0] ?? null,
+    new RegExp(`^${RETRACT_LEAD}$`, 'i').test(`${w} `),
+    IF_FRAGMENT.test(`${w} if the build is red`),
+  ]);
+  assert.deepStrictEqual(accepted, yes.map((w) => [w, `${w} `, `${w} `, true, true]));
 });
 
 test('the strict reading is false without words, without a destination, and for a team no source list can confirm', () => {
