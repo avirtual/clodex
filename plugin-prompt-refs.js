@@ -49,10 +49,22 @@ function pluginTemplateRows(bundles) {
   return out;
 }
 
+function namespaceTemplateRefs(tpl, pluginId) {
+  const qualify = (stem) => (typeof stem === 'string' && stem && !stem.includes(':')
+    ? `${pluginId}:${stem}` : stem);
+  const out = { ...tpl };
+  if (out.systemPromptFile) out.systemPromptFile = qualify(out.systemPromptFile);
+  if (Array.isArray(out.appendPromptFiles)) out.appendPromptFiles = out.appendPromptFiles.map(qualify);
+  const held = Array.isArray(out.plugins) ? out.plugins.map(String) : [];
+  out.plugins = [...new Set([...held, String(pluginId)])];
+  return out;
+}
+
 module.exports = {
   splitPluginPromptRef,
   bundleForPromptRef,
   resolvePluginSystemPromptFile,
   resolvePluginPromptBody,
   pluginTemplateRows,
+  namespaceTemplateRefs,
 };

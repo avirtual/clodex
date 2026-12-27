@@ -42803,6 +42803,76 @@ helper=${d.helperPath}`;
     }
   });
 
+  // plugin-prompt-refs.js
+  var require_plugin_prompt_refs = __commonJS({
+    "plugin-prompt-refs.js"(exports, module) {
+      "use strict";
+      var { seatHasPlugin } = require_plugin_api();
+      function splitPluginPromptRef(stem) {
+        const s = String(stem || "");
+        const i = s.indexOf(":");
+        if (i <= 0) return null;
+        return { pluginId: s.slice(0, i), stem: s.slice(i + 1) };
+      }
+      function bundleForPromptRef(bundles, ref, seatPlugins) {
+        const b = (bundles || []).find((x) => x && x.id === ref.pluginId) || null;
+        if (!b) {
+          throw new Error(`prompt "${ref.pluginId}:${ref.stem}" comes from the "${ref.pluginId}" plugin, which is not loaded`);
+        }
+        if (!seatHasPlugin(b.id, seatPlugins, b.shipped)) {
+          throw new Error(`prompt "${ref.pluginId}:${ref.stem}" needs the "${ref.pluginId}" plugin, which this session does not hold`);
+        }
+        return b;
+      }
+      function bundlePrompt(bundle, kind, stem) {
+        return (bundle.prompts || []).find((p) => p && p.kind === kind && p.name === stem) || null;
+      }
+      function resolvePluginSystemPromptFile({ fs, path, bundles }, ref, seatPlugins) {
+        const b = bundleForPromptRef(bundles, ref, seatPlugins);
+        if (!bundlePrompt(b, "system", ref.stem) || !b.dir) return null;
+        const p = path.join(b.dir, "prompts", "system", `${ref.stem}.md`);
+        try {
+          fs.accessSync(p, fs.constants.R_OK);
+          return p;
+        } catch {
+          return null;
+        }
+      }
+      function resolvePluginPromptBody({ bundles }, ref, kind, seatPlugins) {
+        const b = bundleForPromptRef(bundles, ref, seatPlugins);
+        const hit = bundlePrompt(b, kind, ref.stem);
+        return hit ? hit.body : null;
+      }
+      function pluginTemplateRows(bundles) {
+        const out = [];
+        for (const b of bundles || []) {
+          for (const t of b.templates || []) {
+            const id = `${b.id}:${t.name}`;
+            out.push({ ...t.body, name: id, id, plugin: b.id, pluginName: b.name || b.id });
+          }
+        }
+        return out;
+      }
+      function namespaceTemplateRefs(tpl, pluginId) {
+        const qualify = (stem) => typeof stem === "string" && stem && !stem.includes(":") ? `${pluginId}:${stem}` : stem;
+        const out = { ...tpl };
+        if (out.systemPromptFile) out.systemPromptFile = qualify(out.systemPromptFile);
+        if (Array.isArray(out.appendPromptFiles)) out.appendPromptFiles = out.appendPromptFiles.map(qualify);
+        const held = Array.isArray(out.plugins) ? out.plugins.map(String) : [];
+        out.plugins = [.../* @__PURE__ */ new Set([...held, String(pluginId)])];
+        return out;
+      }
+      module.exports = {
+        splitPluginPromptRef,
+        bundleForPromptRef,
+        resolvePluginSystemPromptFile,
+        resolvePluginPromptBody,
+        pluginTemplateRows,
+        namespaceTemplateRefs
+      };
+    }
+  });
+
   // renderer/library-drawers.js
   var require_library_drawers = __commonJS({
     "renderer/library-drawers.js"(exports, module) {
@@ -42810,6 +42880,7 @@ helper=${d.helperPath}`;
       var { splitModelArg } = require_args_model();
       var { deniedIntentCount } = require_intent_catalog();
       var { isSkillDenyDirective, skillDenyIsDeferred, skillDenyKeepList } = require_skills_off();
+      var { namespaceTemplateRefs } = require_plugin_prompt_refs();
       function scopeMetaFromContent(content) {
         const m = String(content || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
         const meta = {};
@@ -42893,7 +42964,8 @@ helper=${d.helperPath}`;
         const readBundle = async (sec, kind, stem) => {
           const file = sec.dir ? `${sec.dir}/${bundleRelPath(kind, stem)}` : null;
           const r = file ? await window.api.filePeek(file) : null;
-          if (!r || !r.ok || r.binary || r.truncated || r.content == null || r.editable === false) {
+          const locked = !!r && r.editable === false && !(kind === "templates" && r.encoding === "crlf");
+          if (!r || !r.ok || r.binary || r.truncated || r.content == null || locked) {
             const why = !r || !r.ok ? r && r.error || "it could not be read" : r.binary ? "it is not text" : r.editable === false ? { crlf: "it has CRLF line endings", "non-utf8": "it is not UTF-8" }[r.encoding] || "it is not editable here" : "it is too large to edit here";
             alert(`Can't open ${stem} from the ${sec.name} plugin: ${why}.
 
@@ -43859,18 +43931,30 @@ Opening it here and saving would overwrite the file with what this editor could 
           closeTemplatesDrawer();
           openTemplateEditor(tpl, null, { team: tpl.team });
         }
+        function openBundleTemplate(sec, name, text) {
+          let body = null;
+          try {
+            body = JSON.parse(text);
+          } catch {
+          }
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            alert(`Can't open ${name} from the ${sec.name} plugin: its file cannot be read as a template.`);
+            return;
+          }
+          closeTemplatesDrawer();
+          openTemplateEditor({ ...namespaceTemplateRefs(body, sec.id), name, id: `${sec.id}:${name}` }, sec);
+        }
         async function refreshTemplatesList() {
           const all = await window.api.listTemplates() || [];
           const items = all.filter((t) => !t.plugin && !t.team);
           const teamRows = all.filter((t) => !t.plugin && t.team);
           lastTemplateTeamRows = teamRows;
-          const pluginTemplates = new Map(all.filter((t) => t.plugin).map((t) => [t.id, t]));
           if (refreshPluginCatalog) await refreshPluginCatalog();
           const groups = bundleGroups("templates");
           templatesListEl.innerHTML = "";
           if (items.length === 0 && !teamRows.length && !groups.length) {
             templatesEmpty.style.display = "";
-            return { items, pluginTemplates };
+            return { items };
           }
           templatesEmpty.style.display = "none";
           for (const t of items) {
@@ -43945,20 +44029,17 @@ Opening it here and saving would overwrite the file with what this editor could 
             }
           }
           appendBundleGroups(templatesListEl, groups, {
-            onEdit: (sec, entry) => {
-              const id = `${sec.id}:${entry.name}`;
-              const tpl = pluginTemplates.get(id);
-              if (!tpl) return;
-              closeTemplatesDrawer();
-              openTemplateEditor({ ...tpl, name: entry.name, id }, sec);
+            onEdit: async (sec, entry) => {
+              const body = await readBundle(sec, "templates", entry.name);
+              if (body != null) openBundleTemplate(sec, entry.name, body);
             },
             onReveal: (sec, entry) => revealBundle(sec, "templates", entry.name)
           });
-          return { items, pluginTemplates };
+          return { items };
         }
         async function openTemplatesDrawer(arg) {
           templatesDrawer.classList.remove("hidden");
-          const { items, pluginTemplates } = await refreshTemplatesList();
+          const { items } = await refreshTemplatesList();
           if (arg === ":new") {
             closeTemplatesDrawer();
             openTemplateEditor(null);
@@ -43971,17 +44052,7 @@ Opening it here and saving would overwrite the file with what this editor could 
               if (row) openTeamTemplate(row);
               return;
             }
-            const t = bundleTarget("templates", arg);
-            if (!t) return;
-            if (!t.sec.editable) {
-              revealBundle(t.sec, "templates", t.name);
-              return;
-            }
-            const id = `${t.sec.id}:${t.name}`;
-            const tpl2 = pluginTemplates.get(id);
-            if (!tpl2) return;
-            closeTemplatesDrawer();
-            openTemplateEditor({ ...tpl2, name: t.name, id }, t.sec);
+            await openBundleEntry("templates", arg, openBundleTemplate);
             return;
           }
           const tpl = items.find((x) => x.id === arg);

@@ -129,7 +129,11 @@ came from**, and by nothing else:
 The rule is the same for all four kinds. A save is refused engine-side as well as
 hidden in the UI, so nothing that reaches the write channel can put a file into a
 built-in plugin, and no name it is given can land outside the plugin's own
-directory. Neither editable nor read-only content is a record in your own skill,
+directory. A node's web page follows the same rule as the desktop, and on both a
+save is also refused when a link leads it out of the plugin folder, when the file is
+the plugin's code or manifest, when the template file on disk is damaged, and when
+the new text of a template is not a template. Neither editable nor read-only content
+is a record in your own skill,
 agent, prompt or template library — the drawers list it under the plugin it came
 from, and Manage Plugins ▸ Re-scan re-reads the files without a restart. A seat
 picks new text up at its next start.

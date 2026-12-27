@@ -182,7 +182,7 @@ test('openTemplatesDrawer routes an arg.team payload to the team row before the 
   const fn = DRAWER_SRC.slice(DRAWER_SRC.indexOf('async function openTemplatesDrawer'));
   const body = fn.slice(0, fn.indexOf('function closeTemplatesDrawer'));
   const iTeam = body.indexOf('if (arg.team)');
-  const iBundle = body.indexOf("bundleTarget('templates', arg)");
+  const iBundle = body.indexOf("openBundleEntry('templates', arg, ");
   assert.ok(iTeam > 0, 'openTemplatesDrawer branches on arg.team');
   assert.ok(iBundle > iTeam, 'the team branch runs BEFORE the plugin lookup');
   assert.ok(/x\.team === arg\.team && x\.name === arg\.name/.test(body),
