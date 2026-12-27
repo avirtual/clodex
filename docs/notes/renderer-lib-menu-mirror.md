@@ -5,3 +5,6 @@
 
 ## createMenuMirror
 Escape erases the mirrored draft and sends no ESC byte: a bare ESC to a CLI mid-turn interrupts the turn, and an emptied input closes the menu on its own. Measured 2026-09-30 with scripts/explore/capture-menu.js, STEPS set to `/`, `c`, `o`, then `\x7f` ×3 (no alt steps): Claude Code 2.1.285, Codex 0.157.1 and Muse Code 1.4.0 each showed an empty prompt with no menu rows after the third backspace.
+
+## carry
+A draft restored after a web page reload: the CLI's input still holds the mirrored text after a dropped connection and is empty after a node restart. Nothing is written until the next edit or Enter, which first erases the draft's length plus one (a completion may have added a space); that a CLI ignores a backspace at an empty prompt is assumed, not measured.

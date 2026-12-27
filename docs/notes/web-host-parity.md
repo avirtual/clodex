@@ -6,6 +6,7 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 
 | file | symbol | what differs on web | verdict |
 |---|---|---|---|
+| renderer/renderer.js | `webDrafts` | text typed and not yet sent is saved to `sessionStorage` on `pagehide` and put back by the next load | KEPT: substitute — the web page reloads itself on a reconnect; the desktop window never reloads, so it never loses the text |
 | renderer/renderer.js | `assistantConsole` | the Assistant's Backend control, the Switch to API account button and the Turn off row are not built | KEPT: host refuses — `opAssistant:setConfig` takes `backend` from the desktop surface only: it chooses which account pays; the Turn off row is absent on the web because the web host builds no Assistant channels |
 | renderer/renderer.js | `updateWindowTitle` | tab title carries the attention count | KEPT: substitute — the desktop window hides its title bar (`titleBarStyle: 'hiddenInset'`), so only a browser tab ever shows the title |
 | renderer/renderer.js | `pasteStripped` | a stream-composer paste with no clipboard items toasts that the browser withheld the image and points at the paperclip | KEPT: inability — a browser may hand the page an empty clipboard for an image paste; desktop always gets the items |

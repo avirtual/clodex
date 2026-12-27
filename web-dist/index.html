@@ -35605,7 +35605,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
       var { coverageText } = require_open_requests();
       var { dayClock } = require_day_clock();
       var REFRESH_MS = 3e4;
-      function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
+      function createInboxDrawer({ openFilePeek, showToast, focusSeat, webDrafts = null }) {
         const drawer = document.getElementById("inbox-drawer");
         const listEl = document.getElementById("inbox-list");
         const emptyEl = document.getElementById("inbox-empty");
@@ -35626,6 +35626,20 @@ ${m[2].replace(/^\r?\n/, "")}`;
         let renderGen = 0;
         let tick = null;
         const drafts = /* @__PURE__ */ new Map();
+        if (webDrafts) {
+          let saved = null;
+          try {
+            saved = JSON.parse(webDrafts.take("inbox") || "[]");
+          } catch {
+          }
+          for (const pair of Array.isArray(saved) ? saved : []) {
+            if (Array.isArray(pair) && typeof pair[1] === "string") drafts.set(pair[0], pair[1]);
+          }
+          webDrafts.register("inbox", () => {
+            const typed = [...drafts].filter(([, text]) => text.trim());
+            return typed.length ? JSON.stringify(typed) : "";
+          });
+        }
         const replyStatus = /* @__PURE__ */ new Map();
         const sending = /* @__PURE__ */ new Set();
         async function refreshBadge() {
@@ -38811,16 +38825,26 @@ ${m[2].replace(/^\r?\n/, "")}`;
         let on = false;
         let sent = "";
         let slack = 0;
+        let stale = false;
         let read = null;
         const hasRows = () => !!(read && Array.isArray(read.rows) && read.rows.length > 0);
         function reset() {
           on = false;
           sent = "";
           slack = 0;
+          stale = false;
           read = null;
         }
         function erase() {
           return BACKSPACE.repeat(lengthOf(sent) + slack);
+        }
+        function carry(text) {
+          const next = String(text == null ? "" : text);
+          if (!isMirrorDraft(next)) return;
+          on = true;
+          sent = next;
+          slack = 1;
+          stale = true;
         }
         function draft(text) {
           const next = String(text == null ? "" : text);
@@ -38836,13 +38860,14 @@ ${m[2].replace(/^\r?\n/, "")}`;
             slack = 0;
             return [paste(next)];
           }
-          if (next === sent) return [];
+          if (next === sent && !stale) return [];
           const prev = sent;
           sent = next;
           if (!slack && next.startsWith(prev) && lengthOf(next) === lengthOf(prev) + 1) return [next.slice(prev.length)];
           if (!slack && prev.startsWith(next) && lengthOf(prev) === lengthOf(next) + 1) return [BACKSPACE];
           const writes = [BACKSPACE.repeat(lengthOf(prev) + slack), paste(next)];
           slack = 0;
+          stale = false;
           return writes;
         }
         function submit() {
@@ -38857,6 +38882,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
             const row = read.rows.find((r) => r.selected) || read.rows[0];
             sent = completionOf(row.name);
             slack = 1;
+            stale = false;
             return { writes: ["	"], draft: sent };
           }
           if (e.key === "Escape") {
@@ -38867,7 +38893,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
           if (e.key === "Enter") {
             const row = hasRows() ? read.rows.find((r) => r.selected) : null;
             const command = row ? completionOf(row.name) : sent;
-            return { writes: submit(), draft: "", command };
+            const resync = stale && !row ? draft(sent) : [];
+            return { writes: [...resync, ...submit()], draft: "", command };
           }
           return null;
         }
@@ -38879,6 +38906,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           setRead(result) {
             read = on ? result || null : null;
           },
+          carry,
           draft,
           key,
           submit,
@@ -38886,6 +38914,83 @@ ${m[2].replace(/^\r?\n/, "")}`;
         };
       }
       module.exports = { BACKSPACE, isMirrorDraft, createMenuMirror };
+    }
+  });
+
+  // renderer/lib/web-drafts.js
+  var require_web_drafts = __commonJS({
+    "renderer/lib/web-drafts.js"(exports, module) {
+      "use strict";
+      var STORE_KEY = "clodex-web-drafts";
+      var MAX_AGE_MS = 24 * 60 * 60 * 1e3;
+      var MAX_TEXT = 2e5;
+      function parseEntries(raw, nowMs) {
+        const entries = /* @__PURE__ */ new Map();
+        let parsed = null;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return entries;
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return entries;
+        for (const [key, entry] of Object.entries(parsed)) {
+          if (!entry || typeof entry.text !== "string" || !Number.isFinite(entry.at)) continue;
+          if (nowMs - entry.at > MAX_AGE_MS) continue;
+          entries.set(key, { text: entry.text, at: entry.at });
+        }
+        return entries;
+      }
+      function createWebDrafts({ storage, now = Date.now }) {
+        const inputs = /* @__PURE__ */ new Map();
+        let raw = null;
+        try {
+          raw = storage.getItem(STORE_KEY);
+          storage.removeItem(STORE_KEY);
+        } catch {
+        }
+        const loaded = parseEntries(raw, now());
+        function register(key, read) {
+          inputs.set(key, read);
+          return () => {
+            if (inputs.get(key) === read) inputs.delete(key);
+          };
+        }
+        function take(key) {
+          const entry = loaded.get(key);
+          loaded.delete(key);
+          return entry ? entry.text : "";
+        }
+        function saveAll() {
+          const out = new Map(loaded);
+          const at = now();
+          for (const [key, read] of inputs) {
+            let text = "";
+            try {
+              text = String(read() || "");
+            } catch {
+            }
+            if (!text.trim() || text.length > MAX_TEXT) continue;
+            out.set(key, { text, at });
+          }
+          try {
+            if (out.size) storage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(out)));
+            else storage.removeItem(STORE_KEY);
+          } catch {
+          }
+        }
+        return { register, take, saveAll };
+      }
+      function openWebDrafts(win) {
+        let storage = null;
+        try {
+          storage = win.sessionStorage;
+        } catch {
+        }
+        const drafts = createWebDrafts({ storage });
+        win.addEventListener("pagehide", () => drafts.saveAll());
+        return drafts;
+      }
+      module.exports = { createWebDrafts, openWebDrafts };
     }
   });
 
@@ -58422,6 +58527,7 @@ ${detail}` });
       var { SEAT_FILE_MAX, splitAttachable, rejectedNotice, attachPicker, attachButton } = require_attach_files();
       var { SEAT_IMAGE_MAX } = require_seat_images();
       var { createMenuMirror } = require_menu_mirror();
+      var { openWebDrafts } = require_web_drafts();
       var { VOICE_ENGINE_NAME } = require_voice_engine();
       var {
         DEFAULT_SUBMIT_PHRASE,
@@ -58466,6 +58572,7 @@ ${detail}` });
       var { initPluginHost } = require_plugin_host();
       var sessions = /* @__PURE__ */ new Map();
       var transcriptChangedSubs = /* @__PURE__ */ new Set();
+      var webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
       var streamSeatNames = /* @__PURE__ */ new Set();
       var seatIoKind = (io) => io === "stream" ? "stream" : "pty";
       function markSeatIo(name, io) {
@@ -60757,6 +60864,16 @@ ${detail}` });
           trace: (line) => voiceTrace(name, line)
         });
         fitComposer();
+        let dropDraft = null;
+        if (webDrafts) {
+          const typed = webDrafts.take(`stream:${name}`);
+          if (typed) {
+            composer.value = typed;
+            fitComposer();
+            onComposerInput();
+          }
+          dropDraft = webDrafts.register(`stream:${name}`, () => composer.value);
+        }
         return {
           attachPickedFiles: attachStreamFiles,
           focus: () => {
@@ -60798,6 +60915,7 @@ ${detail}` });
             clearInterval(timer);
             clearTimeout(draftTimer);
             composer.removeEventListener("input", onComposerInput);
+            if (dropDraft) dropDraft();
             composerKit.dispose();
             transcriptChangedSubs.delete(onChanged);
             paneEl.removeEventListener("scroll", onScroll);
@@ -61135,6 +61253,16 @@ ${detail}` });
           ptyPicker = attachPicker({ doc: document, parent: wrapperEl, onFiles: attachPtyFiles });
           wrapperEl.appendChild(attachButton(document, () => ptyPicker.open()));
         }
+        let dropDraft = null;
+        if (composerEl && webDrafts) {
+          const typed = webDrafts.take(`pty:${name}`);
+          if (typed) {
+            composerEl.value = typed;
+            menuMirror.carry(typed);
+            composerKit.fit();
+          }
+          dropDraft = webDrafts.register(`pty:${name}`, () => pastedThumbs.reduce((text, it) => removeChip(text, it.kind, it.n), composerEl.value));
+        }
         const agentSeat = !peer;
         const seat = agentSeat ? createSeatView(initialViewFor(name)) : {};
         if (agentSeat) seat.onView = (v) => seatViewMemory.set(name, v);
@@ -61178,7 +61306,7 @@ ${detail}` });
           if (liveSplit) liveSplit.setTurnRunning(activity, Number(activityRow.dataset.thinkingSince) || null);
           if (composerEl && activity !== "idle") composerEl.placeholder = COMPOSER_RUNNING_PLACEHOLDER;
         }
-        sessions.set(name, Object.assign(seat, { terminal, fitAddon, searchAddon, intentHighlight, ptyVoice, webgl, wrapperEl, peer, echoRewrite, liveSplit, composerEl, composerKit, composerTrigger, menuMirror, syncMenuMirror, attachPickedFiles: composerEl ? attachPtyFiles : null }));
+        sessions.set(name, Object.assign(seat, { terminal, fitAddon, searchAddon, intentHighlight, ptyVoice, webgl, wrapperEl, peer, echoRewrite, liveSplit, composerEl, composerKit, composerTrigger, menuMirror, dropDraft, syncMenuMirror, attachPickedFiles: composerEl ? attachPtyFiles : null }));
         if (seat.view === "terminal" && liveSplit) liveSplit.setRaw(true);
         updateWindowTitle();
         return { terminal, fitAddon, searchAddon, wrapperEl, echoRewrite };
@@ -61366,6 +61494,7 @@ ${detail}` });
           if (s.composerKit) s.composerKit.dispose();
           if (s.composerTrigger) s.composerTrigger.dispose();
           if (s.menuMirror) s.menuMirror.dispose();
+          if (s.dropDraft) s.dropDraft();
           if (s.webgl) {
             try {
               s.webgl.dispose();
@@ -64148,7 +64277,7 @@ Click for live activity`;
           return !!(st && st.online && (st.caps || []).includes("shell"));
         }
       });
-      var inboxDrawer = createInboxDrawer({ openFilePeek, showToast, focusSeat: (name) => sessions.has(name) ? (switchSession(name), true) : false });
+      var inboxDrawer = createInboxDrawer({ openFilePeek, showToast, webDrafts, focusSeat: (name) => sessions.has(name) ? (switchSession(name), true) : false });
       var voiceCore = createVoiceCore({ showToast, getSeat: () => activeSession });
       var voiceSubmitConfig = {
         enabled: false,

@@ -128,3 +128,27 @@ test('dispose resets to OFF', () => {
   m.dispose();
   assert.deepStrictEqual([m.on(), m.sent()], [false, '']);
 });
+
+const CARRY_TABLE = [
+  ['the untouched draft is resynced on send', (m) => [m.draft('/copy'), m.submit()], [['\x7f\x7f\x7f\x7f\x7f\x7f', '\x1b[200~/copy\x1b[201~'], ['\r']], false],
+  ['one more character erases and pastes the whole draft', (m) => [m.draft('/copyx'), m.draft('/copyxy')], [['\x7f\x7f\x7f\x7f\x7f\x7f', '\x1b[200~/copyx\x1b[201~'], ['y']], true],
+  ['an argument typed after it erases the mirrored text', (m) => [m.draft('/copy ')], [['\x7f\x7f\x7f\x7f\x7f\x7f']], false],
+  ['Enter with no menu on screen resyncs, then submits', (m) => [m.key({ key: 'Enter' })], [{ writes: ['\x7f\x7f\x7f\x7f\x7f\x7f', '\x1b[200~/copy\x1b[201~', '\r'], draft: '', command: '/copy' }], false],
+  ['Enter on a selected menu row submits it as it stands', (m) => { m.setRead(MENU); return [m.key({ key: 'Enter' })]; }, [{ writes: ['\r'], draft: '', command: '/copy' }], false],
+  ['Escape erases it', (m) => [m.key({ key: 'Escape' })], [{ writes: ['\x7f\x7f\x7f\x7f\x7f\x7f'], draft: '' }], false],
+];
+
+for (const [name, steps, expected, on] of CARRY_TABLE) {
+  test(`carry: ${name}`, () => {
+    const m = createMenuMirror();
+    m.carry('/copy');
+    assert.strictEqual(m.on(), true, 'ENTER: the carried command is mirrored');
+    assert.deepStrictEqual([steps(m), m.on()], [expected, on]);
+  });
+}
+
+test('carry: a draft that is not a slash command leaves the mirror OFF', () => {
+  const m = createMenuMirror();
+  m.carry('hello');
+  assert.deepStrictEqual([m.on(), m.draft('hello'), m.draft('/a')], [false, [], ['\x1b[200~/a\x1b[201~']]);
+});

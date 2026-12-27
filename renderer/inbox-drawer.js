@@ -5,7 +5,7 @@ const { dayClock } = require('../day-clock');
 
 const REFRESH_MS = 30000;
 
-function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
+function createInboxDrawer({ openFilePeek, showToast, focusSeat, webDrafts = null }) {
   const drawer = document.getElementById('inbox-drawer');
   const listEl = document.getElementById('inbox-list');
   const emptyEl = document.getElementById('inbox-empty');
@@ -26,6 +26,17 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
   let renderGen = 0;
   let tick = null;
   const drafts = new Map();
+  if (webDrafts) {
+    let saved = null;
+    try { saved = JSON.parse(webDrafts.take('inbox') || '[]'); } catch {}
+    for (const pair of Array.isArray(saved) ? saved : []) {
+      if (Array.isArray(pair) && typeof pair[1] === 'string') drafts.set(pair[0], pair[1]);
+    }
+    webDrafts.register('inbox', () => {
+      const typed = [...drafts].filter(([, text]) => text.trim());
+      return typed.length ? JSON.stringify(typed) : '';
+    });
+  }
   const replyStatus = new Map();
   const sending = new Set();
 
