@@ -339,7 +339,7 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-topics.js** per-topic thread history;
   **operator-assistant-ledger.js** `createLedger` (the cost ledger, `rev`, `compare`);
   **operator-assistant-estimate.js** `createEstimate` (the next turn's cost estimate);
-  **operator-assistant-oplog.js** `createOplog` (the operator log);
+  **operator-assistant-oplog.js** `createOplog` (the operator log), `appendDurable` and `readDurable` (the act rows, all of them or from one month on);
   **operator-assistant-channel.js** `createChannel` (one tool socket and its
   `mcp-tools.json` per clodent process, over `intent-socket.js` `createIntentSocketServer`);
   **operator-assistant-tools.js** `createTools` (the read verbs of
@@ -347,15 +347,15 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-ports.js** `createLocalPorts` (the `ports.local` read sources those verbs call);
   **operator-assistant-acts.js** `createActs` (the act gate for `request_status` and
   `message_lead`: the on/dry/off switch, the fsync'd operation claim in the oplog,
-  one `deliverAsOperator` call per claimed operation) and `askCounts` (pure: the outcomes of the Assistant's own questions per team, for a day and a week);
+  one `deliverAsOperator` call per claimed operation) and `askCounts` (pure: the outcomes of the Assistant's own questions per team, for a day and a week, `ASK_WEEK_MS`);
   **operator-assistant-replies.js** `createReplies` (the reply watch: a lead's reply to a
-  sent act, collected at the lead's next turn end, waited for in the turn or answered late), `ownedReply` (pure: the reply to an own question, or why the lead's turn does not prove one), `reportText` (that reply fenced and cut), the fixed texts `ownReplyText`, `ownLateText`, `ownNoticeText` (its two halves `ownNoticeParts`) and `ownEndedText`, `SETTLED` (the three end states) and `CUT_LINE`;
+  sent act, collected at the lead's next turn end, waited for in the turn or answered late), `ownedReply` (pure: the reply to an own question, or why the lead's turn does not prove one), `reportText` (that reply fenced and cut), the fixed texts `ownReplyText`, `ownLateText`, `ownNoticeText` (its two halves `ownNoticeParts`) and `ownEndedText`, `SETTLED` (the three end states), `CUT_LINE` and `WRITE_WAIT_MS` (how long an own question that is not written yet holds its call);
   **operator-assistant-events.js** `createPool` (the ticket-event queue: per-member durable queue under `events/`, routing to a scope or `front`, the per-turn events block and its `inspected`/`surfaced` cursors);
   **operator-assistant-routing.js** `createRouting` (which member answers an operator message: the router process input and its strict reply, the host checks, the named-project rule for a router that gave no answer and the 10-minute recency rule, submission order, `log/routes.jsonl`);
   **operator-assistant-members.js** `createMembers` (which local teams each project member covers: `members.json` with its revision, the computed default, `node.json`, source keys and the six changes);
   **operator-assistant-holds.js** `createHolds` (the permission request numbers of the teams a member holds: `holds.json`, bindings, the shown entry, and the rule that decides which request an operator message answers) and `createPermits` (the act gate's view of it);
   **operator-assistant-address.js** `bindSeat` (pure: the one persistent seat an operator sentence asks to send to, or a refusal with its reason) and `recheckSeat` (the same seat, not a replacement);
-  **operator-assistant-question.js** `askOf` (pure: the trial of the Assistant's own question: the four question types and their fixed sentences, the check that a subject is the operator's own words, `ownSend` (which `message_lead` or `request_status` to a local lead is a question of its own), `continueAsk` (the subject of the turn before), `asksAnyway` (the word that wakes an idle lead), the question's key and operation id, the `ask_lead` catalog row, `LEAD_FRAME` and `ABOUT_MAX` (the words around a lead's answer and its size) and the place of its prompt paragraph; off unless `createService` is given `trial`);
+  **operator-assistant-question.js** `askOf` (pure: the trial of the Assistant's own question: the four question types and their fixed sentences, the check that a subject is the operator's own words, `ownSend` (which `message_lead` or `request_status` to a local lead is a question of its own), `continueAsk` (the subject of the turn before), `asksAnyway` (the word that wakes an idle lead), `LEAD_TYPE` (the refusal of a Codex lead), the question's key and operation id, the `ask_lead` catalog row, `LEAD_FRAME` and `ABOUT_MAX` (the words around a lead's answer and its size) and the place of its prompt paragraph; off unless `createService` is given `trial`);
   **operator-assistant-service.js** `createService` (the one object behind the assistant: config, single-holder lock, mandates, and the lazy build of supervisor, channel, tools, acts and conversation).
   In the app, engine.js `createOpAssistant` builds the service and its `ports.local` from the
   engine's own sources, behind the `enableOpAssistant` seam (`headless-main.js` and `web-host.js`
@@ -1809,6 +1809,7 @@ Own state + DOM, `init*(deps)`:
   command, command-output, notice, boundary, turn-end), capped at 400 on a turn boundary.
   An assistant record holding an intent line also carries `segments` from
   `segmentsOf`, each intent's card head computed here, main-side.
+  `HOOK_CONTEXT_RE` matches a complete clodent hook element.
   See docs/explorations/pane-app-view.md §1 and intent-cards.md §4.
 - **transcript-internal.js** — `isInternalRow(rec)`, the one predicate for which
   transcript records Clodex injected (non-operator inbound, reply, notice,

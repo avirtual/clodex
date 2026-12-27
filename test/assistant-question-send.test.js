@@ -349,13 +349,56 @@ test('the reply watch keeps an own question beside a message to the same lead, a
 
 test('a question delivered to an idle lead waits for the answer with the time of a message to a lead; one that is queued waits for nothing', async () => {
   const w = rig();
+  w.lead = { state: 'ready', idleMs: 1000, type: 'claude' };
   w.answer = 'the framed answer';
   assert.deepStrictEqual(await w.ask('t1'), { ok: true, status: 'asked', reply: 'the framed answer' });
   assert.deepStrictEqual([w.waited, w.extended, EXTEND_MS.ask_lead, EXTEND_MS.message_lead], [[w.claims()[0].op], [300000], 300000, 300000]);
   const q = rig({ deliver: (opts) => { opts.onWrite('parked'); return { ok: true, status: 'queued' }; } });
+  q.lead = w.lead;
   q.answer = 'the framed answer';
   assert.deepStrictEqual(await q.ask('t1'), { ok: true, status: 'asked', reply: REPLY('t1') });
   assert.deepStrictEqual([q.waited, q.extended], [[], []]);
+});
+
+test('the call waits only for an idle lead whose question was not set aside before the sender returned', async () => {
+  const pty = (opts) => { void opts; return { ok: true, status: 'queued' }; };
+  const parked = (opts) => { opts.onWrite('parked'); return { ok: true, status: 'queued' }; };
+  const diverted = (opts) => { opts.onWrite('injected'); opts.onWrite('parked'); return { ok: true, status: 'delivered' }; };
+  for (const [label, idleMs, deliver, waits, flags] of [
+    ['an idle terminal lead', 1, pty, 1, [false, false]],
+    ['an idle lead without a terminal', 1, null, 1, [true, false]],
+    ['a terminal lead in a turn', 0, pty, 0, [false, false]],
+    ['a lead without a terminal in a turn', 0, null, 0, [true, false]],
+    ['parked at once', 1, parked, 0, [false, true]],
+    ['set aside right after the write was reported', 1, diverted, 0, [false, true]],
+    ['refused by the sender', 1, () => ({ ok: false, code: 'held' }), 0, null],
+  ]) {
+    const w = rig({ deliver });
+    w.lead = { state: 'ready', idleMs, type: 'claude' };
+    w.answer = 'the framed answer';
+    const r = await w.ask('t1');
+    assert.deepStrictEqual([r.reply, w.waited.length], [flags ? (waits ? 'the framed answer' : REPLY('t1')) : undefined, waits], label);
+    assert.deepStrictEqual(w.watched.map((x) => [x.written, x.parked]), flags ? [flags] : [], label);
+  }
+  const m = rig({ over: { deliverAsOperator: (seat, text, opts) => { opts.onWrite('parked'); return { ok: true, status: 'queued' }; } } });
+  const sent = await (m.turn({ sentence: 'tell the lead that the page is blue' }), m.then('message_lead', { text: 'The page is blue.' }));
+  assert.deepStrictEqual([Object.keys(sent).sort(), sent.status, m.waited.length, m.watched[0].parked], [['ok', 'reply', 'status'], 'queued', 1, true], 'a message of the operator waits as before');
+});
+
+test('a codex lead is refused before anything is claimed or counted, whatever its state and also on "ask anyway"; the other types are asked', async () => {
+  for (const [state, idleMs, sentence] of [['ready', 0], ['ready', 5 * HOUR], ['ready', 5 * HOUR, 'ask anyway'], ['held', null]]) {
+    const w = rig();
+    w.lead = { state, idleMs, type: 'codex' };
+    assert.deepStrictEqual(await w.ask('t1', { sentence }), { ok: false, status: 'lead-type', error: `ask_lead refused (lead-type): this lead's transcript cannot show which message an answer belongs to; ${NOT_ASKED}.` });
+    assert.deepStrictEqual([w.gates(), w.claims(), w.sent, w.watched], [[['ask_lead', 'lead-type']], [], [], []]);
+  }
+  const n = rig();
+  n.lead = { state: 'ready', idleMs: 1, type: 'codex' };
+  for (let i = 1; i <= 7; i += 1) assert.strictEqual((await n.ask(`t${i}`)).status, 'lead-type');
+  for (const [i, type] of ['claude', 'muse', 'clodent'].entries()) {
+    n.lead = { state: 'ready', idleMs: 1, type };
+    assert.strictEqual((await n.ask(`t${i + 1}`)).status, 'asked', type);
+  }
 });
 
 test('a put that surely did not reach the lead leaves the one before it in force, also after a restart', async () => {
@@ -520,7 +563,7 @@ async function throughService(trial, steps, { over = {}, says = null, before = n
     deliverAsOperator: (...a) => { w.asOperator.push(a); return { ok: true, status: 'delivered' }; },
     deliverQuestion: (seat, text, opts) => { w.sent.push([seat, text, opts.born]); w.refs.push(opts.ref); opts.onWrite('injected'); return { ok: true, status: 'delivered' }; },
     withdrawQuestion: (...a) => { w.withdrawn.push(a); return w.withdraws; },
-    leadNow: () => ({ state: 'ready', idleMs: 0 }), seatBorn: () => 5,
+    leadNow: () => ({ state: 'ready', idleMs: 1000, type: 'claude' }), seatBorn: () => 5,
     resolveLead: async () => 'lead-a', leadOf: () => 'lead-a', ticketOf: async () => T1, hasTeam: (t) => t === 'a',
     seatCursor: () => ({ file: w.file, bytes: fs.statSync(w.file).size }), seatState: () => 'idle', replyOptions: { setTimer: (fn) => { w.timers = (w.timers || 0) + 1; setImmediate(fn); return 1; }, clearTimer() {}, every: (fn) => { w.tick = async () => { fn(); await w.idle(); }; return 1; }, stopEvery() {} },
     createChannel: async ({ handle }) => { call = handle; return { env: {}, stop() {} }; },
@@ -668,4 +711,50 @@ test('without the option, and in its dry form, the service state shows no counts
   for (const trial of [null, { ownQuestion: true }]) {
     await throughService(trial, [], { says: [], after: (svc) => { assert.ok(!('questions' in svc.state())); } });
   }
+});
+
+test('through the service an idle terminal lead answers in the turn when its queue writes after the sender returned', async () => {
+  let svc = null;
+  let x = null;
+  const w = await throughService(SEND, [ASK_T1], {
+    over: {
+      replyOptions: { setTimer: () => 1, clearTimer() {}, every: () => 1, stopEvery() {} },
+      deliverQuestion: (seat, text, opts) => {
+        setImmediate(() => { opts.onWrite('injected'); svc.seatActivity('lead-a', 'thinking', false); x.leadTurn(opts.ref, 'It waits on t2.'); svc.seatActivity('lead-a', 'idle', true); });
+        return { ok: true, status: 'queued' };
+      },
+    },
+    before: (s, y) => { svc = s; x = y; },
+  });
+  assert.strictEqual(w.got[0].reply, `${TEXT('t1')}\n${LEAD_FRAME}\n<<<\nIt waits on t2.\n>>>`);
+  assert.deepStrictEqual([w.turns.length, w.log().filter((e) => e.state === 'answered').map((e) => e.late)], [1, [false]]);
+});
+
+test('the counts of questions read the log once until a row of a question is added or a minute has passed, and only the files that can hold a week', async () => {
+  const reads = [];
+  let at = NOW;
+  const seen = {};
+  const spy = { ...fs, readFileSync: (file, ...a) => { if (/\d{4}-\d{2}\.jsonl$/.test(String(file))) reads.push(path.basename(file)); return fs.readFileSync(file, ...a); } };
+  const root = mkTmpRoot('askq-counts-');
+  fs.mkdirSync(path.join(root, 'h', 'log'), { recursive: true });
+  for (const month of ['2026-10', '2026-11']) fs.writeFileSync(path.join(root, 'h', 'log', `${month}.jsonl`), '');
+  await throughService(SEND, [ASK_T1, ['message_lead', { text: 'The page is red.' }]], {
+    root, over: { ...queuedOnly(seen), fs: spy, now: () => new Date(at) }, says: ['@a where is t1?'],
+    after: async (svc, x) => {
+      const asked = () => { reads.length = 0; const { asked: n, late } = svc.state().questions.day.all; return [n, late, [...reads]]; };
+      at += 60000;
+      assert.deepStrictEqual([asked(), asked()], [[1, 0, ['2026-12.jsonl']], [1, 0, []]]);
+      at += 59999;
+      assert.deepStrictEqual(asked(), [1, 0, []]);
+      await svc.send({ text: '@a tell the lead that the page is red' });
+      assert.deepStrictEqual([x.asOperator.length, asked()], [1, [1, 0, []]], 'a row of another verb');
+      at += 1;
+      assert.deepStrictEqual(asked(), [1, 0, ['2026-12.jsonl']]);
+      x.leadTurn(seen.ref, 'Yes.');
+      await svc.seatActivity('lead-a', 'idle', true);
+      assert.deepStrictEqual(asked(), [1, 1, ['2026-12.jsonl']]);
+      at = Date.parse('2026-12-07T12:00:00.000Z');
+      assert.deepStrictEqual(asked()[2], ['2026-11.jsonl', '2026-12.jsonl']);
+    },
+  });
 });

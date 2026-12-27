@@ -10,7 +10,7 @@ const { createSupervisor: realSupervisor } = require('./operator-assistant-super
 const { createPlanBackend } = require('./operator-assistant-backend-plan');
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
-const { createActs, askCounts, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
+const { createActs, askCounts, ASK_WEEK_MS, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, STATE_FILE, isThreadState, paths, maskSecrets } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, readDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
@@ -38,6 +38,7 @@ const LOCK_FILE = 'service.lock';
 const STOP_FILE = 'stop';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
+const COUNTS_KEPT_MS = 60 * 1000;
 const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
 const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone', 'model', 'operatorModel', 'backend']);
 const BACKENDS = Object.freeze(['api', 'plan']);
@@ -137,6 +138,8 @@ function createService({
   let socketPathBad = false;
   const mandates = new WeakMap();
   const claimsByOp = new Map();
+  let askRows = 0;
+  let counted = null;
   const followUps = [];
   let replies = null;
   let askActs = null;
@@ -1563,6 +1566,7 @@ function createService({
 
   function durable(entry, at) {
     const line = appendDurable(p.log, redact(entry), at);
+    if ((line.verb || (claimsByOp.get(line.op) || {}).verb) === ASK_LEAD) askRows += 1;
     if (typeof line.op === 'string' && line.verb !== undefined) {
       if (line.state === 'pending') claimsByOp.set(line.op, line);
       push(line);
@@ -1572,6 +1576,14 @@ function createService({
       push(claim ? { ...claim, ...fields } : line);
     } else push(line);
     return line;
+  }
+
+  function questionCounts(at) {
+    if (!counted || counted.rows !== askRows || Math.abs(at - counted.at) >= COUNTS_KEPT_MS) {
+      const from = new Date(at - ASK_WEEK_MS).toISOString().slice(0, 7);
+      counted = { rows: askRows, at, counts: askCounts(readDurable(p.log, fs, from), at) };
+    }
+    return counted.counts;
   }
 
   function noted(entry, at) {
@@ -1728,7 +1740,7 @@ function createService({
       reviews: Object.fromEntries([...reviews].map(([m, r]) => [m, { ...r }])),
       models: modelState(),
       backend: runsOn,
-      ...(ownQuestion && ownQuestion.teams ? { questions: askCounts(readDurable(p.log), at.getTime()) } : {}),
+      ...(ownQuestion && ownQuestion.teams ? { questions: questionCounts(at.getTime()) } : {}),
     });
   }
 

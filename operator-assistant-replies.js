@@ -5,12 +5,13 @@ const { createStateFile, isPlainObject } = require('./store-json.js');
 const { ASK_LEAD, ABOUT_MAX, LEAD_FRAME } = require('./operator-assistant-question.js');
 const { tailMessages } = require('./transcript.js');
 const { sniffReader } = require('./transcript-readers.js');
-const { unwrapInjected } = require('./transcript-records.js');
+const { unwrapInjected, HOOK_CONTEXT_RE } = require('./transcript-records.js');
 
 const FILE = 'replies.json';
 const WAIT_MS = 240 * 1000;
 const EXPIRE_MS = 60 * 60 * 1000;
 const TICK_MS = 5 * 1000;
+const WRITE_WAIT_MS = 15 * 1000;
 const QUESTION_BYTES = 300;
 const RETRIES = 6;
 const NEEDLE_CHARS = 60;
@@ -66,23 +67,48 @@ function takenAt(buf, ref) {
 }
 
 const linesOf = (text) => unwrapInjected(String(text == null ? '' : text).replace(/^[\x00-\x1f]+/, '')).split(LINE_RE);
-const holdsRef = (text, ref) => linesOf(text).some((l) => l.startsWith(seatNeedle(ref)));
+const anyRef = (lines, ref) => lines.some((l) => l.startsWith(seatNeedle(ref)));
+
+function splitHooks(text) {
+  const hooks = [];
+  let end = 0;
+  const rest = String(text == null ? '' : text).replace(HOOK_CONTEXT_RE, (all, at) => {
+    if (at !== end && !/^\s*[\r\n]/.test(all)) return all;
+    end = at + all.length;
+    hooks.push(linesOf(all.replace(/^\s*<hook-context event="[^"]*">/, '')));
+    return '\n';
+  });
+  return { lines: linesOf(rest), hooks };
+}
+
+const holdsRef = (text, ref) => anyRef(splitHooks(text).lines, ref);
+const hookHoldsRef = (text, ref) => splitHooks(text).hooks.some((lines) => anyRef(lines, ref));
+const ridesInHook = (text) => splitHooks(text).hooks.some((lines) => lines.some((l) => RIDE_ALONG_RE.test(l)));
+
+function hookOnly(m) {
+  const { lines, hooks } = splitHooks(m.text);
+  return hooks.length > 0 && !m.compact && lines.every((l) => !l.trim());
+}
 
 function holdsOnly(text, ref) {
-  const lines = linesOf(text);
+  const { lines } = splitHooks(text);
   const at = lines.findIndex((l) => l.startsWith(seatNeedle(ref)));
-  return lines.filter((l) => FROM_LINE_RE.test(l)).length === 1
+  return !ridesInHook(text) && lines.filter((l) => FROM_LINE_RE.test(l)).length === 1
     && lines.every((l, i) => i === at || !l.trim() || (i > at && l.startsWith('│')));
 }
 
 function ownedReply({ messages, ref, bounded = false }) {
-  const at = messages.findIndex((m) => m.role === 'user' && !m.compact && holdsRef(m.text, ref));
+  const asked = messages.filter((m) => m.role === 'user' && !m.compact);
+  const at = messages.indexOf(asked.find((m) => holdsRef(m.text, ref)));
+  if (at < 0 && asked.some((m) => hookHoldsRef(m.text, ref))) return { unanswered: 'mixed' };
   if (at < 0) return { unanswered: messages.some((m) => String(m.text).includes(seatNeedle(ref))) ? 'forged' : 'unread' };
   if (!holdsOnly(messages[at].text, ref)) return { unanswered: 'mixed' };
   const rest = messages.slice(at + 1);
-  const next = rest.findIndex((m) => m.role === 'user');
+  const next = rest.findIndex((m) => m.role === 'user' && !hookOnly(m));
+  const turn = next < 0 ? rest : rest.slice(0, next);
+  if (turn.some((m) => m.role === 'user' && ridesInHook(m.text))) return { unanswered: 'mixed' };
   if (next >= 0 && rest[next].compact) return { unanswered: 'compacted' };
-  const final = (next < 0 ? rest : rest.slice(0, next)).filter((m) => m.role === 'assistant' && !m.interim && String(m.text).trim()).pop();
+  const final = turn.slice(turn.findLastIndex((m) => m.role === 'user') + 1).filter((m) => m.role === 'assistant' && !m.interim && String(m.text).trim()).pop();
   if (next >= 0 && (bounded || !final)) return { unanswered: 'second-inbound' };
   return final ? { reply: final.text } : { unanswered: 'no-prose' };
 }
@@ -103,9 +129,10 @@ const promptText = (c) => (c.prompt && !c.isReply && !c.compactSummary ? c.promp
 const contextText = (rec) => (rec.type === 'attachment' && rec.attachment ? [rec.attachment.content, rec.attachment.prompt].flat().map((x) => (x && typeof x === 'object' ? x.text : x)).filter((x) => typeof x === 'string').join('\n') : '');
 
 function handedOver(rec, ref) {
-  if (holdsRef(contextText(rec), ref)) return 'context';
-  const reader = sniffReader(rec);
-  return reader.expand(rec).some((r) => holdsRef(promptText(sniffReader(r).classify(r)), ref)) ? 'prompt' : null;
+  if (anyRef(linesOf(contextText(rec)), ref)) return 'context';
+  const prompts = sniffReader(rec).expand(rec).map((r) => promptText(sniffReader(r).classify(r)));
+  if (prompts.some((t) => holdsRef(t, ref))) return 'prompt';
+  return prompts.some((t) => hookHoldsRef(t, ref)) ? 'context' : null;
 }
 
 function ownTakenAt(buf, ref) {
@@ -127,12 +154,13 @@ function ownTakenAt(buf, ref) {
 function turnOf(buf) {
   let end = null;
   let message = null;
+  let closed = false;
   for (const { rec, end: after } of recordsOf(buf, buf.indexOf(0x0a) + 1)) {
     const inbound = rec.type === 'attachment' ? rec.attachment || {} : null;
     const rows = sniffReader(rec).expand(rec).map((r) => sniffReader(r).classify(r));
     if (end !== null) {
       if (message && rec.type === 'assistant' && rec.message && rec.message.id === message) end = after;
-      else if (rows.some((c) => c.isReply || c.prompt || c.compactSummary)) break;
+      else if (rows.some((c) => c.isReply || c.prompt || c.compactSummary)) { closed = true; break; }
       continue;
     }
     if (rec.type === 'compacted' || rec.subtype === 'compact_boundary' || rows.some((c) => c.compactSummary)) return { end, why: 'compacted' };
@@ -145,7 +173,7 @@ function turnOf(buf) {
       message = (rec.message && rec.message.id) || null;
     }
   }
-  return { end, why: null };
+  return { end, why: null, closed };
 }
 
 function reportText(reply) {
@@ -183,7 +211,7 @@ const WITHDRAWN_WORDS = {
 };
 const UNANSWERED_WORDS = {
   mixed: () => 'it reached the lead together with other messages, so no answer can be told apart',
-  'second-inbound': () => 'another message reached the lead before that turn ended',
+  'second-inbound': () => 'another message reached the lead, or its turn was stopped, before that turn ended',
   'no-prose': () => 'the lead ended its turn without an answer',
   compacted: () => 'the lead\'s context was compacted, cleared or restarted in between',
   moved: () => 'the lead went on in another transcript',
@@ -272,6 +300,7 @@ function createReplies({
   const answered = new Map();
   const waiters = new Map();
   const collecting = new Set();
+  const answersLate = new WeakSet();
   let disposed = false;
   const warn = (what, e) => { if (log) log.warn('assistant-replies', `${what}: ${(e && e.message) || e}`); };
 
@@ -465,7 +494,7 @@ function createReplies({
     if (!row) return unread;
     if (row.seq !== from) return { unanswered: 'mixed' };
     const got = ownedReply({ messages: tail.messages, ref: p.ref, bounded: true });
-    return got.unanswered === 'no-prose' || (got.reply && turn.end === null) ? { unanswered: 'no-prose', open: true } : got;
+    return got.unanswered === 'no-prose' || (got.reply && turn.end === null) ? { unanswered: 'no-prose', open: !turn.closed } : got;
   }
 
   function collectOwn(p) {
@@ -548,6 +577,7 @@ function createReplies({
     if (now() - p.sentAt >= expireMs) return endOwn(p, 'expired');
     const barred = mode() !== 'on' ? 'stopped' : enrolled(p.team) ? null : 'not-enrolled';
     if (barred && takeBack(p, barred)) return undefined;
+    if (!p.deliveredAt && now() - p.sentAt >= WRITE_WAIT_MS) waitNoMore(p);
     if (!p.idleSeen || st !== 'idle') return undefined;
     if (p.tries >= RETRIES) { p.idleSeen = false; return save(); }
     p.tries += 1;
@@ -584,6 +614,10 @@ function createReplies({
 
   function parked(op) {
     const p = byOp(op);
+    if (p && isOwn(p)) {
+      p.deliveredAt = null;
+      waitNoMore(p);
+    }
     if (!p || p.deliveredAt || p.parked) return;
     p.parked = true;
     if (!toSeat(p)) p.cursor = cursorAt(p.seat);
@@ -631,6 +665,7 @@ function createReplies({
   function rowActivity(p, state, turnEnd) {
     if (!ready(p)) return Promise.resolve(false);
     if (state !== 'idle') {
+      if (isOwn(p) && !p.deliveredAt) waitNoMore(p);
       if (p.idleSeen) { p.idleSeen = false; save(); }
       return Promise.resolve(false);
     }
@@ -677,9 +712,14 @@ function createReplies({
 
   const stillOut = (p) => (isOwn(p) ? ownLateText(p) : lateText(p));
 
+  function waitNoMore(p) {
+    answersLate.add(p);
+    settle(p.op, stillOut(p));
+  }
+
   function wait(op) {
     const p = byOp(op);
-    if (!p || disposed) return Promise.resolve(p ? stillOut(p) : null);
+    if (!p || disposed || answersLate.has(p)) return Promise.resolve(p ? stillOut(p) : null);
     return new Promise((resolve) => {
       const timer = setTimer(() => {
         const w = waiters.get(op);
@@ -736,4 +776,4 @@ function createReplies({
   };
 }
 
-module.exports = { createReplies, ownedReply, reportText, ownReplyText, ownLateText, ownNoticeParts, ownNoticeText, ownEndedText, SETTLED, CUT_LINE, fence, cut, replyText, lateText, supersededText, noticeText, endedText, failedText, needlesOf, seatNeedle, SEAT_VERB, QUOTE_RULE, FILE, WAIT_MS, EXPIRE_MS, TICK_MS, RETRIES };
+module.exports = { createReplies, ownedReply, reportText, ownReplyText, ownLateText, ownNoticeParts, ownNoticeText, ownEndedText, SETTLED, CUT_LINE, fence, cut, replyText, lateText, supersededText, noticeText, endedText, failedText, needlesOf, seatNeedle, SEAT_VERB, QUOTE_RULE, FILE, WAIT_MS, EXPIRE_MS, TICK_MS, WRITE_WAIT_MS, RETRIES };

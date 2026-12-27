@@ -23,6 +23,7 @@ const NOTHING_TO_CONTINUE = 'there is no single thing to continue from the messa
 const CHANNEL = 'assistant';
 const LEAD_IDLE = 'lead idle';
 const NOT_ENROLLED = 'not-enrolled';
+const LEAD_TYPE = 'lead-type';
 const DAILY_LIMIT = 'daily-limit';
 const NO_SENDER = 'cannot ask';
 const LEAD_NOW = Object.freeze({
@@ -34,7 +35,7 @@ const LEAD_NOW = Object.freeze({
   compacting: 'the lead of this team is compacting its context',
   restarting: 'the lead of this team is restarting or clearing its context',
 });
-const SEND_REFUSALS = new Set([NOT_ENROLLED, LEAD_IDLE, DAILY_LIMIT, NO_SENDER, ...Object.keys(LEAD_NOW).map((s) => `lead ${s}`)]);
+const SEND_REFUSALS = new Set([NOT_ENROLLED, LEAD_TYPE, LEAD_IDLE, DAILY_LIMIT, NO_SENDER, ...Object.keys(LEAD_NOW).map((s) => `lead ${s}`)]);
 const SUBJECT_MIN = 3;
 const SUBJECT_MAX = 80;
 const TICKET_ID_RE = /^t\d{1,12}$/;
@@ -214,4 +215,4 @@ function withPrompt(core, paragraph) {
   return `${text.slice(0, at)}\n${paragraph.trim()}\n${text.slice(at)}`;
 }
 
-module.exports = { ASK_LEAD, ABOUT, ABOUT_MAX, LEAD_FRAME, ASK_ROW, TYPES, OWN_QUESTION, OWN_QUESTION_REASON, ownSend, CHANNEL, BOARD_ANSWER, questionText, askOf, asksAgain, asksAnyway, LEAD_IDLE, NOT_ENROLLED, DAILY_LIMIT, NO_SENDER, LEAD_NOW, SEND_REFUSALS, isBinding, continueAsk, NOTHING_TO_CONTINUE, boardVersion, questionKey, questionId, closedState, lastEventAt, trialOf, withPrompt };
+module.exports = { ASK_LEAD, ABOUT, ABOUT_MAX, LEAD_FRAME, ASK_ROW, TYPES, OWN_QUESTION, OWN_QUESTION_REASON, ownSend, CHANNEL, BOARD_ANSWER, questionText, askOf, asksAgain, asksAnyway, LEAD_IDLE, LEAD_TYPE, NOT_ENROLLED, DAILY_LIMIT, NO_SENDER, LEAD_NOW, SEND_REFUSALS, isBinding, continueAsk, NOTHING_TO_CONTINUE, boardVersion, questionKey, questionId, closedState, lastEventAt, trialOf, withPrompt };

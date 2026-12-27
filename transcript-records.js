@@ -651,4 +651,4 @@ function recordsOf(text, max = RECORD_CAP) {
   return { records: cutOnTurn(all, max) };
 }
 
-module.exports = { RECORD_CAP, PROMPT_CAP, PROSE_CAP, THINKING_CAP, IMAGE_CAP, imagesOf, clientTagOf, unwrapInjected, RUNTIME_RE, recordsOf, humanRowsOf, segmentsOf, toolInputLine, isInternalRow, ticketOf };
+module.exports = { HOOK_CONTEXT_RE, RECORD_CAP, PROMPT_CAP, PROSE_CAP, THINKING_CAP, IMAGE_CAP, imagesOf, clientTagOf, unwrapInjected, RUNTIME_RE, recordsOf, humanRowsOf, segmentsOf, toolInputLine, isInternalRow, ticketOf };

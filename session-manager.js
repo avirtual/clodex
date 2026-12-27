@@ -8838,12 +8838,14 @@ function createSessionManager(deps) {
     leadNow(name) {
       const s = this.sessions.get(name);
       if (!s) {
-        if (this._ctxGapHold(name)) return { state: 'restarting', idleMs: null };
         let rec = null;
         try { rec = getPersistence().get(name); } catch {}
-        return { state: rec && rec.archivedAt ? 'archived' : 'gone', idleMs: null };
+        const type = (rec && rec.type) || null;
+        if (this._ctxGapHold(name)) return { state: 'restarting', idleMs: null, type };
+        return { state: rec && rec.archivedAt ? 'archived' : 'gone', idleMs: null, type };
       }
-      const is = (state) => ({ state, idleMs: null });
+      const type = s.agentType || null;
+      const is = (state) => ({ state, idleMs: null, type });
       if (s._archived) return is('archived');
       if (s._dead || !s.agentType || s.clone || (s.io === 'stream' && !s.stream)) return is('gone');
       if (s._respawning || s._moving || s._reloadInFlight || s._postClearContinuation || s._ctxPreArmed || this.ctxHoldState(name)) return is('restarting');
@@ -8851,7 +8853,7 @@ function createSessionManager(deps) {
       if (s.compacting || s._compactPending || s._compactGuard || s._compactContinuation) return is('compacting');
       if (s._bootDialog || (s.streamPermissions && s.streamPermissions.size) || (s.needsAttention && s.needsAttention.kind === 'permission')) return is('held');
       const busy = s.activityState === 'thinking' || !!s.streamBusy;
-      return { state: 'ready', idleMs: busy ? 0 : Math.max(0, Date.now() - (s.activityTs || s.spawnedAt || 0)) };
+      return { state: 'ready', idleMs: busy ? 0 : Math.max(0, Date.now() - (s.activityTs || s.spawnedAt || 0)), type };
     }
 
     deliverAsAssistant(name, text, { ref = null, born = null, own = false, onWrite = null } = {}) {
