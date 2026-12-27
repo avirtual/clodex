@@ -2,7 +2,7 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { titleLine, ticketTitle, ticketInFlight } = require('./tickets-store');
-const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ } = require('./operator-assistant-acts');
+const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, STOPPED, NOTE_READ, NO_NOTE } = require('./operator-assistant-acts');
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
@@ -142,7 +142,7 @@ const ACT_REFUSED = Object.freeze({
   [OLDER]: 'that machine runs an older Clodex and can only be read; nothing was sent.',
   [ONE_PER_TURN]: 'this turn already sent a question to a lead, and only one is sent per turn; tell the operator what is still open.',
   [WAITING]: 'the same question to this lead is still waiting for its answer; tell the operator it is waiting and that the answer will follow.',
-  [NOTE_READ]: 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send. Do not try again; tell the operator what the note says, as the lead\'s own account.',
+  [NOTE_READ]: 'this turn read a lead\'s handoff note and the operator\'s message did not ask for a send. Do not try again; tell the operator what the note says, as the lead\'s own account. To have it sent, the operator says so and names the lead or the project, for example "tell the lead of <team> to …".',
   [STOPPED]: 'acting was switched off or the turn was stopped while this was in its final check, so it did not leave; do not retry on your own.',
 });
 const DELIVERY_REFUSED = 'the seat refused the delivery; do not retry.';
@@ -1174,6 +1174,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (!local || typeof local[portName] !== 'function') return refuseCall('unavailable', `${tool} has no local binding`);
     if (EXTEND_MS[tool] && ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
     let text;
+    let status = 'ok';
     try {
       if (tool === 'board' && args.team === undefined) text = await teamsSummary(local, args.state, allowed, mandate.peers);
       else {
@@ -1184,7 +1185,10 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         if (tool === 'board') out = inTeams(local, out, allowed, args.team);
         let fmtArgs = tool === 'activity' && out !== null ? { ...args, liveSeats: await liveSeatLines(local && typeof local.seats === 'function' ? () => local.seats({ team: args.team }) : null, args.team) } : args;
         if (tool === 'seat_output' && out !== null) fmtArgs = { ...args, ageLines: await ageLines(out, async () => (seatTeam ? local.board({ team: seatTeam }) : null), args.seat) };
-        if (tool === 'brief') fmtArgs = { ...args, nowMs: started };
+        if (tool === 'brief') {
+          fmtArgs = { ...args, nowMs: started };
+          if (out && out.none) status = NO_NOTE;
+        }
         text = out === null ? null : FORMAT[tool](out, fmtArgs);
       }
     } catch (e) {
@@ -1195,7 +1199,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (tool === 'activity') markRead(job, args.team, started);
     if (LIVE_READS.has(tool)) text = `read at ${minuteText(started)}\n${text}`;
     const reply = tool === 'records' ? String(text) : cutBytes(String(text), ...capOf(tool));
-    record(true, Buffer.byteLength(reply), 'ok');
+    record(true, Buffer.byteLength(reply), status);
     if (!Array.isArray(job.given)) job.given = [];
     job.given.push(reply);
     return { ok: true, status: 'ok', reply };

@@ -397,6 +397,97 @@ function asksForSend(sentence) {
   return !!read.send && read.why !== 'retracted' && read.why !== 'negated';
 }
 
+const DESTINATION = 'thisactslead';
+const ONE_LEAD = 'thejobsonelead';
+const TEAM_NOUN = '(?:team|project)';
+const PHRASE_END = "(?=\\.*(?:$|[\\s,:;!?\\u2026\\u2013\\u2014@)]))";
+const SAID = `to|that|not to|about|the|an?|this|these|i|we|my|our|it|there|please|what|how|why|where`;
+const saidAfter = (more) => new RegExp(`^\\s*(?:$|[:${HOLE}]|(?:${SAID}${more})(?![A-Za-z0-9._-]))`, 'i');
+const TOLD = saidAfter('');
+const ASKED = saidAfter('|whether|if|when|for|who|which');
+const DESCRIBES = /^\s*(?:that|who|which)\s+(?:is|was|runs|owns|has|had|leads|heads|handles|manages|works|covers|looks|keeps|does)\s.*\sto\s/i;
+const WORD_ENDS = '(?![A-Za-z0-9._-])';
+const SUBJECT = `(?:the|an?|this|these|those|i|we|it|they|he|she|you|there|my|our|their|his|her|its|your)${WORD_ENDS}`;
+const describesLead = (more) => new RegExp(`^\\s*(?:(?:that|who|which)${WORD_ENDS}(?!\\s+${SUBJECT})|(?!th(?:is|ese):)(?:(?:that|who|which)\\s+)?(?:for\\s|${SUBJECT})[^]*?(?::(?![\\d/])|\\s(?:to|about|that|whether${more})${WORD_ENDS}))`, 'i');
+const TOLD_WHICH = describesLead('');
+const ASKED_WHICH = describesLead('|if|when|what|how|why|where|who|which');
+const AFTER_LEAD = new RegExp(`^\\s*(?!th(?:is|ese):)${SUBJECT}`, 'i');
+const AFTER_TO_LEAD = new RegExp(`^\\s*(?!th(?:is|ese):)(?:that${WORD_ENDS}|${SUBJECT})`, 'i');
+const SHORT_OBJECT = /^\s*(?:the|my|our)\s+[^\s,]+\s*$/i;
+const UNSURE = "(?:maybe|perhaps|possibly|not sure|unsure|undecided|i(?:'m| am) (?:not sure|unsure|undecided|thinking)|or not|(?:or )?(?:should|shall) (?:i|we|they|he|she|it))\\b";
+const HELD_BACK = new RegExp(`^${RETRACT_LEAD}(?:${UNSURE}|only (?:${CONDITION})\\b|(?:not )?(?:wait|later|tomorrow|before|after|until)\\b)`, 'i');
+const LATER_CONDITION = new RegExp(`^${RETRACT_LEAD}(?:only )?(?:${CONDITION})\\b`, 'i');
+const BEFORE_DOUBT = new RegExp(`\\b(?:${CONDITION}|${NEG}|${FORBIDDEN}|wait|hold on|later|maybe|perhaps|possibly|not sure|unsure|undecided)(?![a-z])`, 'i');
+
+function namesOneLead(sentence, team, only) {
+  if (lower(team) === 'lead') return sentence;
+  const name = team.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+  const plain = !PRONOUNS.has(lower(team)) && !NOT_NAMES.has(lower(team));
+  const owner = `(?:the\\s+)?(?:${TEAM_NOUN}\\s+)?${name}`;
+  const phrases = [
+    `(?:the\\s+)?lead\\s+of\\s+(?:the\\s+${name}\\s+${TEAM_NOUN}${plain ? `|${name}\\s+${TEAM_NOUN}` : ''}|${owner})`,
+    `${owner}['\\u2018\\u2019\\u02BC]s\\s+(?:${TEAM_NOUN}\\s+)?lead`,
+    `the\\s+(?:${TEAM_NOUN}\\s+)?${name}\\s+(?:${TEAM_NOUN}\\s+)?lead`,
+    `${TEAM_NOUN}\\s+${name}\\s+lead`,
+    ...(plain ? [`${name}\\s+(?:${TEAM_NOUN}\\s+)?lead`, `${name}\\s+${TEAM_NOUN}`] : []),
+    `the\\s+${name}\\s+${TEAM_NOUN}`,
+    `(?:the\\s+)?${TEAM_NOUN}\\s+${name}`,
+  ];
+  const bare = only ? `the\\s+(?:${TEAM_NOUN}\\s+)?lead|(?<=${WORD_START}(?:${DIRECT}|let|to)\\s+)lead` : '(?!)';
+  return sentence.replace(new RegExp(`${WORD_START}(?:(${phrases.join('|')})|${bare})${PHRASE_END}`, 'gi'), (_, named) => (named ? DESTINATION : ONE_LEAD));
+}
+
+function plainlySent(read, ctx) {
+  const { send } = read;
+  const isSend = (c) => { const o = parseSend(c.text, c.end.includes('?'), OPENER, ctx); return !!o && o.t !== 'question'; };
+  const at = read.clauses.findIndex(isSend);
+  let s = read.clauses[at].text.trim();
+  for (let m = OPENER.exec(s); m; m = OPENER.exec(s)) {
+    if (/^(?:would|will)/i.test(m[1] || '')) return false;
+    s = s.slice(m[0].length);
+  }
+  const via = /^(?:send|write|say|relay|forward|pass)(\s+(?:[^\n]*?\s)??)to\s/i.exec(s);
+  if (via && !PLAIN_OBJECT.test(via[1]) && !SHORT_OBJECT.test(via[1])) return false;
+  const ask = /^ask\s/i.test(s);
+  if (!(ask ? ASKED : TOLD).test(send.rest) || DESCRIBES.test(send.rest)) return false;
+  if (lower(send.name) === ONE_LEAD && !/^let\s/i.test(s)) {
+    if ((ask ? ASKED_WHICH : TOLD_WHICH).test(send.rest)) return false;
+    if (via ? AFTER_TO_LEAD.test(send.rest) : /^(?:message|msg|ping)\s/i.test(s) && AFTER_LEAD.test(send.rest)) return false;
+  }
+  if (read.clauses.slice(0, at).some((c) => BEFORE_DOUBT.test(c.text))) return false;
+  const own = segmentsOf(send.rest.replace(/^[\s,:\u2013\u2014-]+/, '')).slice(1);
+  const later = read.clauses.slice(at + 1);
+  const rest = [...own, ...later.flatMap((c) => segmentsOf(c.text))];
+  const choice = ask && /^\s*(?:whether|if)\s/i.test(send.rest);
+  if (rest.some((p) => takesBack(p, send.name, ctx, choice) || RETRACT_INSIDE.test(p.text))) return false;
+  return send.payload || !(rest.some((p) => HELD_BACK.test(p.text)) || later.some((c) => LATER_CONDITION.test(c.text.trim())));
+}
+
+function asksToSendTo(sentence, to, held) {
+  if (typeof sentence !== 'string' || !sentence.trim() || !to || typeof to.team !== 'string' || !to.team || typeof to.node !== 'string') return false;
+  if ([DESTINATION, ONE_LEAD].some((w) => lower(sentence).includes(w))) return false;
+  const teams = held && Array.isArray(held.teams) ? held.teams : null;
+  const peers = held && Array.isArray(held.peers) ? held.peers : [];
+  const sources = teams && [...new Map([...teams.map((team) => ({ node: '', team })), ...peers].map((s) => [JSON.stringify([s.node, s.team]), s])).values()];
+  const here = (s) => s.node === to.node && s.team === to.team;
+  const only = !!sources && sources.length === 1 && here(sources[0]);
+  const nodes = [...new Map([{ id: '', label: '', local: true }, ...peers.map((s) => ({ id: s.node, label: s.peer, local: false })), { id: to.node, label: to.peer || '', local: to.node === '' }].map((n) => [n.id, n])).values()];
+  const ctx = { nodes, machines: machinePatterns(nodes), partial: true, has: () => false, known: () => false };
+  const read = readSend(namesOneLead(sentence, to.team, only), ctx);
+  if (!read.send || read.why || read.open || !plainlySent(read, ctx)) return false;
+  const name = lower(read.send.name);
+  const asSeat = typeof to.seat === 'string' && name === lower(to.seat);
+  const asTeam = name === DESTINATION || name === ONE_LEAD || name === lower(to.team);
+  if (!asSeat && !asTeam) return false;
+  const aimed = read.addressed.trim().split(/\s+/).flatMap((w) => (labelAt(w.slice(1), ctx) || { ids: [] }).ids);
+  if (aimed.length && !aimed.includes(to.node)) return false;
+  const { machine } = read.send;
+  if (machine) return machine.ids.length === 1 && machine.ids[0] === to.node;
+  if (!asTeam) return true;
+  const named = sources ? sources.filter((s) => lower(s.team) === lower(to.team)) : [];
+  return named.length === 1 && here(named[0]);
+}
+
 function contextOf(roster) {
   const r = roster && typeof roster === 'object' ? roster : {};
   if (![r.rows, r.nodes, r.unread].every(Array.isArray)) return null;
@@ -541,4 +632,4 @@ function recheckSeat(to, roster) {
   return Object.freeze({ ok: true, to });
 }
 
-module.exports = { bindSeat, recheckSeat, mayBind, asksForSend, WHY };
+module.exports = { bindSeat, recheckSeat, mayBind, asksForSend, asksToSendTo, WHY };

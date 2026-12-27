@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { bindSeat, recheckSeat, mayBind, WHY } = require('../operator-assistant-address.js');
+const { bindSeat, recheckSeat, mayBind, asksToSendTo, WHY } = require('../operator-assistant-address.js');
 
 const HOME = 'node-home';
 const BOX = 'peer-box';
@@ -551,6 +551,150 @@ test('a refusal says why in words and names the seat it is about, or none', () =
 
 test('mayBind is false when the message asks for no send at all', () => {
   for (const s of ['what is mapper doing?', 'tell me about mapper', "don't tell mapper", '"tell mapper to stop"', '', null]) assert.strictEqual(mayBind(s), false, String(s));
+});
+
+const A_LEAD = { node: '', team: 'a', seat: 'a-lead' };
+const FAR = { node: 'p1', peer: 'murmur', team: 'far' };
+const one = { teams: ['a'], peers: [] };
+const two = { teams: ['a', 'b'], peers: [] };
+
+test('the strict reading passes a plain request that names this lead, and nothing else', () => {
+  const rows = [
+    [two, 'what is going on?', false],
+    [two, 'Can you tell what\'s going on in project a?', false],
+    [two, 'can you tell whats going on in project a', false],
+    [two, 'can you tell clodex\'s status?', false],
+    [two, 'can you tell anything about project a?', false],
+    [two, 'tell me what the lead is doing', false],
+    [two, 'tell mapper to stop', false],
+    [two, 'tell the lead of b to stop', false],
+    [two, 'tell them to stop', false],
+    [two, 'don\'t tell the lead anything', false],
+    [two, 'tell the lead to stop. no, don\'t', false],
+    [two, 'he said: tell the lead to stop', false],
+    [two, 'maybe tell the lead?', false],
+    [two, 'notify riders when the car arrives', false],
+    [two, 'tell the lead to hold the release', false],
+    [two, 'can you tell the lead of a\'s status', false],
+    [two, 'can you tell team a finished', false],
+    [two, 'can you tell a-lead finished the release', false],
+    [two, 'can you tell a-lead is done', false],
+    [two, 'tell team a\'s reviewer to stop', false],
+    [two, 'tell the lead of a and b to stop', false],
+    [two, 'tell the lead of a, and mapper, to stop', false],
+    [two, 'tell a-lead & mapper: stop', false],
+    [two, 'tell a lead to stop', false],
+    [two, 'tell the lead of a kitchen to stop', false],
+    [two, 'tell a-lead if the build fails', false],
+    [two, 'tell a-lead on murmur to stop', false],
+    [two, 'tell the lead of a: stop. no wait, don\'t send that', false],
+    [two, 'tell a-lead: "stop', false],
+    [two, 'say whether it goes to a-lead', false],
+    [two, 'say this goes to a-lead', false],
+    [two, 'would you tell a-lead to stop?', false],
+    [two, 'Wait until I approve. Then tell a-lead to stop.', false],
+    [two, 'tell a-lead to stop. but only after I confirm', false],
+    [two, 'tell a-lead to stop. When I say so.', false],
+    [two, 'tell a-lead to stop, maybe', false],
+    [two, 'can you tell a-lead to stop or should they ship?', false],
+    [two, 'tell a-lead to stop and tell mapper to stop', false],
+    [two, 'tell thisactslead to stop', false],
+    [one, 'tell the lead of b to stop', false],
+    [one, 'tell the b lead to stop', false],
+    [one, 'tell mapper\'s lead to stop', false],
+    [one, 'tell the lead in project b to stop', false],
+    [one, 'tell the lead that runs b to stop', false],
+    [one, 'can you tell the lead is busy', false],
+    [one, 'tell the lead that\'s running b to stop', false],
+    [one, 'tell the lead that\u2019s running b to stop', false],
+    [one, 'tell the lead that runs b: hold the release', false],
+    [one, 'message the lead that runs b: hold the release', false],
+    [one, 'tell the lead that runs b. Hold the release.', false],
+    [one, 'tell lead that oversees b to stop', false],
+    [one, 'let the lead that\'s running b know to stop', false],
+    [one, 'ask the lead who runs b to stop', false],
+    [one, 'ask the lead for b whether the suite is green', false],
+    [one, 'tell the lead I put on b to stop', false],
+    [one, 'tell the lead that we have on b: hold the release', false],
+    [one, 'ask the lead I put on b if the suite is green', false],
+    [one, 'message the lead I put on b', false],
+    [one, 'relay this to the lead that we have on b', false],
+    [one, 'tell the lead there to stop', false],
+    [one, 'tell thejobsonelead to stop', false],
+    [two, 'tell a-lead to stop or not', false],
+    [two, 'tell the lead of a to hold the release', true],
+    [two, 'Tell A-Lead to hold the release.', true],
+    [two, 'ask a\'s lead whether the suite is green', true],
+    [two, 'ask a\u2019s lead whether the suite is green', true],
+    [two, 'message the a lead: hold the release', true],
+    [two, 'tell team a to hold the release', true],
+    [two, 'tell team a\'s lead to hold the release', true],
+    [two, 'tell project a to hold the release', true],
+    [two, 'could you please tell a-lead to hold the release?', true],
+    [two, 'let the lead of a know that the restart is on', true],
+    [two, 'send a message to the lead of a: hold the release', true],
+    [two, 'relay this to a-lead', true],
+    [two, 'The restart is fine. Tell a-lead to do it.', true],
+    [two, '@a tell the lead of a on this machine to hold', true],
+    [one, 'tell the lead to hold the release', true],
+    [one, 'ask the team lead whether t5 is done', true],
+    [one, 'tell the lead that the restart is on', true],
+    [one, 'tell the lead that it\'s fine', true],
+    [one, 'tell the lead I approve the restart', true],
+    [one, 'tell the lead this: hold the release', true],
+    [one, 'tell the lead the call is at 10:30', true],
+    [one, 'ask the lead for the status', true],
+    [one, 'relay this to the lead', true],
+    [one, 'tell the lead of a that blue is out', true],
+    [one, 'let the lead know that blue is out', true],
+    [one, 'let the lead know I want to ship', true],
+    [one, 'Thanks. Ask the lead I put on b if the suite is green', false],
+    [one, 'The restart is fine. Message the lead I put on b.', false],
+    [one, 'The restart is fine. Relay this to the lead that we have on b.', false],
+    [two, 'The build is done. Say whether it goes to a-lead.', false],
+    [two, 'The restart is fine. Ask a\'s lead whether the suite is green', true],
+    [two, 'ask a\'s lead whether the suite is green or not', true],
+  ];
+  const plain = rows.filter(([, s]) => !s.startsWith('@'));
+  assert.strictEqual(plain.length, rows.length - 1, 'ENTER: only the row that opens with an address is left out');
+  for (const [before, list] of [['', rows], ['The build is done. ', plain], ['Thanks!\n', plain], ['ok, ', plain]]) {
+    assert.deepStrictEqual(list.map(([held, s]) => [held.teams.length, before + s, asksToSendTo(before + s, A_LEAD, held)]), list.map(([held, s, want]) => [held.teams.length, before + s, want]));
+  }
+});
+
+test('the strict reading is false without words, without a destination, and for a team no source list can confirm', () => {
+  const s = 'tell the lead of a to hold';
+  assert.strictEqual(asksToSendTo(s, A_LEAD, one), true, 'ENTER: the words and the destination pass');
+  for (const bad of [undefined, null, '', ' \n', 7, [s]]) assert.strictEqual(asksToSendTo(bad, A_LEAD, one), false, String(bad));
+  for (const to of [null, undefined, {}, { ...A_LEAD, team: '' }, { ...A_LEAD, node: undefined }, { ...A_LEAD, team: 'b', seat: 'b-lead' }]) assert.strictEqual(asksToSendTo(s, to, one), false, JSON.stringify(to));
+  assert.strictEqual(asksToSendTo('tell the team lead to hold', { node: '', team: 'lead', seat: 'boss' }, { teams: ['lead', 'b'], peers: [] }), false);
+  for (const held of [undefined, null, { teams: null, peers: [] }, two.peers]) assert.strictEqual(asksToSendTo(s, A_LEAD, held), false);
+});
+
+test('a machine in the sentence must be the machine of the act; without one the team must be on one source only', () => {
+  const peers = [FAR, { node: 'p2', peer: 'Mac mini', team: 'z' }];
+  const twice = [FAR, { node: 'p2', peer: 'Mac mini', team: 'far' }];
+  const rows = [
+    ['tell the lead of far to hold', ['a'], peers, true],
+    ['tell far to hold', ['a'], peers, true],
+    ['tell the lead of far@murmur to hold', ['a'], peers, true],
+    ['tell the lead of far on murmur to hold', ['a'], twice, true],
+    ['tell the lead of far on murmur to hold', null, peers, true],
+    ['tell the lead to hold', [], [FAR], true],
+    ['tell the lead of far on Mac mini to hold', ['a'], twice, false],
+    ['@murmur tell the lead of far to hold', ['a'], peers, true],
+    ['@murmur tell the lead of far on murmur to hold', ['a'], twice, true],
+    ['tell the lead of far on cellar to hold', ['a'], peers, false],
+    ['tell the lead of far here to hold', ['a'], peers, false],
+    ['tell the lead of far to hold', ['a'], twice, false],
+    ['tell the lead of far to hold', ['far'], [FAR], false],
+    ['tell the lead of far to hold', null, peers, false],
+    ['tell the lead to hold', ['a'], [FAR], false],
+  ];
+  assert.deepStrictEqual(rows.map(([s, teams, p]) => asksToSendTo(s, FAR, { teams, peers: p })), rows.map((r) => r[3]));
+  assert.strictEqual(asksToSendTo('@Murmur tell the lead of a to hold', A_LEAD, { teams: ['a'], peers }), false);
+  assert.strictEqual(asksToSendTo('tell a-lead to hold', A_LEAD, { teams: ['a'], peers: [{ ...FAR, team: 'a' }] }), true);
+  assert.strictEqual(asksToSendTo('tell the lead of a to hold', A_LEAD, { teams: ['a'], peers: [{ ...FAR, team: 'a' }] }), false);
 });
 
 test('the recheck finds a replaced, missing, moved or unread seat and never another one', () => {
