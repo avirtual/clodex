@@ -22,3 +22,7 @@ A `token` option replaces the stored token for that handle, for the `hello` that
 
 ## fingerprint
 A token is stored with the sha256 of `destOf(node)` (engine: the peer row's `peerDest`, not the dial url, which can move with a tunnel). A row whose destination changed, or a token stored without a fingerprint while `destOf` is wired, reads as no token, so the token is never sent to the new destination.
+
+## probe
+
+A `refused` answer stays readable through `probed` while the next `probe` asks again, so Members keeps its text during the re-ask.

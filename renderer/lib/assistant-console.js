@@ -484,10 +484,11 @@ function reviewText(rv, timeOf) {
 
 const ACT_WORDS = { message_lead: 'can message the lead', request_status: 'can ask for status', answer_permission: 'can answer permission requests' };
 const OLDER_TEXT = 'read only: that machine runs an older Clodex';
+const REFUSED_TEXT = 'read only: that machine refused this connection\'s token (for example a connection set up for test runs only). Updating it will not help.';
 const MISFIT_TEXT = 'not used: the client token does not fit this connection';
 
 function allowsText(s, timeOf) {
-  if (!s.client) return s.misfit ? MISFIT_TEXT : s.older ? OLDER_TEXT : 'access not read yet';
+  if (!s.client) return s.misfit ? MISFIT_TEXT : s.refused ? REFUSED_TEXT : s.older ? OLDER_TEXT : 'access not read yet';
   const link = s.unencrypted ? ' · the link is not encrypted' : '';
   if (!Array.isArray(s.allows)) return `access not read yet${link}`;
   const seen = s.observedAt ? timeOf(s.observedAt) : '';
@@ -505,7 +506,7 @@ function peerTeamText(s, timeOf) {
 function peerText(p) {
   const state = p.online ? 'connected' : 'not connected';
   const access = p.client ? (p.revoked ? ' · that machine no longer accepts the Assistant' : p.misfit ? ` · ${MISFIT_TEXT}` : ' · limited by a client token')
-    : p.unscoped ? ' · the Assistant acts over this connection' : p.older ? ` · ${OLDER_TEXT}` : '';
+    : p.unscoped ? ' · the Assistant acts over this connection' : p.refused ? ` · ${REFUSED_TEXT}` : p.older ? ` · ${OLDER_TEXT}` : '';
   return `${p.label}: ${state}${access}${p.unencrypted ? ' · the link is not encrypted' : ''}`;
 }
 
