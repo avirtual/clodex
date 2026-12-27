@@ -888,6 +888,8 @@ test('through the service, all three verbs to a lead are refused for a ban where
       ["What is t1? Can you tell anything about it? Don't ask the lead.", banned],
       ['Do not message lead-a about this.', banned],
       ['Do not message lead-b about this.', [['waiting', false], ['would', false], ['own question', false]]],
+      ["Don't tell the lead customers are unhappy.", banned],
+      ['Tell the lead it must not be sent yet.', [['waiting', false], ['would', false], ['would', false]]],
     ]) {
       const got = [];
       for (const [tool, args] of CALLS) {
@@ -899,9 +901,9 @@ test('through the service, all three verbs to a lead are refused for a ban where
     assert.strictEqual((await w.svc.membersApply({ rev: 0, change: { kind: 'add-source', id: 'a', team: 'harbor' } })).ok, true);
     for (const said of ["Don't message harbor about this, just say what t1 of a is.", "Don't message lead-b about this, just say what t1 of a is."]) {
       const got = [];
-      w.steps.push(async (call) => { for (const [tool, args] of CALLS) { const r = await call(tool, { ...args, ...(tool === 'request_status' ? {} : { team: 'a' }) }); got.push([r.status, !r.ok && r.error.includes(FORBIDS)]); } return null; });
+      w.steps.push(async (call) => { const r = await call('ask_lead', { type: 'state', ticket: 't1', team: 'a' }); got.push([r.status, !r.ok && r.error.includes(FORBIDS)]); return null; });
       await w.svc.send({ text: `@a ${said}` });
-      assert.deepStrictEqual(got.slice(0, 1), [['invalid', true]], said);
+      assert.deepStrictEqual(got, [['invalid', true]], said);
     }
     assert.deepStrictEqual(w.sent, []);
   } finally {

@@ -468,15 +468,22 @@ const WISHES = /\b(?:rather|prefer|appreciate|wish|(?:'d|would)\s+(?:like|love)|
 const SEES_TO = /\b(?:sure|careful|remember|ensure)\b/i;
 const TO_YOU = new RegExp(`\\b(you|we)(?:'d|'ll|'re)?((?:\\s+(?:should|must|may|can|could|shall|will|would|had|are|ought|better|best|${ADVERB}))*)\\s*$`, 'i');
 const IN_QUESTION = /\b(?:if|whether|why|how|unless)\s+$/i;
-const IN_CLAUSE = /\b(?:if|whether|why|how|unless|when|because|since|what|who|which|where)\s+$/i;
+const CONDITIONAL = /\b(?:if|whether|why|how|unless)\b/i;
+const IN_CLAUSE =/\b(?:if|whether|why|how|unless|when|because|since|what|who|which|where)\s+$/i;
 const WANTED = new RegExp(`^\\s+(?:really\\s+)?(?:(want|need|wish|expect|like)|think|believe)(?:\\s+(?:that\\s+)?(?:you|we|us|any\\s*(?:one|body)))?(?:\\s+(?:should|must|need\\s+to|have\\s+to|ought\\s+to|to))?(?=\\s)`, 'i');
 const RUN_ON = /(?:^|\s)(?!(?:i|you|we|they|who|that|which|these|those|both|some|most|many|all|none|people|folks|team|staff|why|how|what|when|if)\s*$)(?:[\w-]*(?:[^s\W]|is|us|ss))\s*$/i;
-const BAN_SCOPE = /[,;:()*\u2013\u2014]|\s-+\s|\b(?:before|until|till|unless|if|when|while|because|since|but|then|so\s+that)\b/i;
+const ASKS_BE = /^\s*(?:(?:can|could|would|will)\s+you\s+tell\s+(?:me\s+)?|tell\s+me\s+)?(?:what|where|how|who|when)(?:'?s|\s+(?:is|are|was|were|about))(?![\w'-])(?!.*\bthat\b)/i;
+const ENDS_IN_S = /\ws\s*$/i;
+const BAN_SCOPE =/[,;:()*\u2013\u2014]|\s-+\s|\b(?:before|until|till|unless|if|when|while|because|since|but|then|so\s+that)\b/i;
 const NOT_A_PERSON = "(?:agents?|app|board|box|customers?|designers?|developers?|engineers?|hands?|leads?'\\w*|members?|page|reviewers?|seats?|sessions?|site|users?)";
 const AFTER_OBJECT = '(?:about|after|again|along|and|any\\s*more|any\\s+(?:further|longer)|anyway|as|at|because|before|but|by|directly|either|ever|first|for|from|here|how|if|in|instead|just|nor|now|on|once|or|please|pls|right|since|so|straight|then|there|though|till|to|today|tomorrow|tonight|too|twice|unless|until|what|when|where|whether|which|while|who|why|with|without|yet)';
 const OBJECT_ENDS = `(?=\\s*(?:$|[,;:()*\\u2013\\u2014])|\\s+-|\\s+${AFTER_OBJECT}(?![\\w'-]))`;
 const DATIVE_ENDS = `(?=\\s*(?:$|[,;:()*\\u2013\\u2014])|\\s+(?:${AFTER_OBJECT}|an?|the|this|that|these|those|it|my|our|your|his|her|their|any\\w*|every\\w*|some\\w*|no\\w*|more|messages?|questions?)(?![\\w'-]))`;
 const OWNED = '(?:the|an?|any|my|our|your|their|his|her|its|this|that|these|those|another|other|more|further|extra|one|single|such)';
+const ROLE = '(?:designer|developer|engineer|hand|member|reviewer)';
+const NOT_THE_LEAD = `(?!\\s+(?:${ROLE}(?![\\w-])|${ROLE}s${OBJECT_ENDS}))`;
+const NOT_THEIRS = `(?!\\s+(?:${TEAM_NOUN}\\s+)?(?:leads?\\s+)?${NOT_A_PERSON}(?![\\w-])(?!\\s+(?:(?:is|are|was|were|has|have|had|do|does|did|ca|wo|can|could|should|would|will|must|may|might)(?:n't)?|cannot|keep|need|want)(?![\\w'-])))`;
+const CONJUNCTION = "(?:or|nor|and)(?![\\w.@'-])";
 const OPERATOR = /^\s+(?:me|us|myself|ourselves|you|yourself)(?![\w'-])/i;
 const MESSAGE_OBJECT = new RegExp(`^\\s+(?:(?:him|her|it|this|that|these|those|so)|(?:any|some)\\s*thing(?:\\s+else)?|nothing|everything|(?:any|all)\\s+of\\s+(?:this|that|it)|(?:${OWNED}\\s+)*(?:word|news|notes?|dms?|msgs?|messages?|questions?|requests?|thread|conversation|chat))(?=\\s+(?:that|of|saying|asking)\\b|${OBJECT_ENDS.slice(3)}`, 'i');
 const NO_OBJECT = new RegExp(`^${OBJECT_ENDS}`, 'i');
@@ -489,16 +496,19 @@ function leadWords(leads) {
   const name = names.length ? `(?:${names.join('|')})` : '(?!)';
   const word = "(?!(?:the|an?|to|and|or|of|about|that|who|is|for|with|if)(?![\\w-]))[\\w.'-]+";
   const who = `(?:@|(?:the\\s+)?(?:seat|agent)\\s+)?(?:${[
-    `(?:(?:any|one|either|both|all)\\s+of\\s+)?(?:either|both|each|every|${OWNED})\\s+(?:${word}\\s+){0,2}leads?`,
-    'leads?',
-    `${name}(?:'s?)?\\s+(?:${TEAM_NOUN}\\s+)?leads?`,
-    `(?:the\\s+)?(?:${TEAM_NOUN}\\s+)?${name}(?:\\s+${TEAM_NOUN})?`,
-    '(?:the|this|that|my|our|your)\\s+(?:whole\\s+|entire\\s+)?teams?',
+    `(?:(?:any|one|either|both|all)\\s+of\\s+)?(?:either|both|each|every|${OWNED})\\s+(?:${word}\\s+){0,2}leads?${NOT_THE_LEAD}`,
+    `leads?${NOT_THE_LEAD}`,
+    `${name}(?:'s?)?\\s+(?:${TEAM_NOUN}\\s+)?leads?${NOT_THE_LEAD}`,
+    ...[`(?:the\\s+)?(?:${TEAM_NOUN}\\s+)?${name}(?:\\s+${TEAM_NOUN})?`,
+    '(?:the|this|that|my|our|your)\\s+(?:whole\\s+|entire\\s+)?teams?'].map((p) => `${p}${NOT_THEIRS}`),
     '(?:any|every|some|no)\\s*(?:one|body)|(?:(?:any|one|either|both|all)\\s+of\\s+)?them',
-  ].join('|')})${WORD_END}(?!')(?!\\s+${NOT_A_PERSON}(?![\\w-]))`;
-  const item = `(?:${OWNED}\\s+)?[\\w.@'-]+(?:\\s+${word})?`;
-  const joinedTo = `(?:${item}\\s*,\\s*)*${item}\\s*,?\\s*(?:\\b(?:or|nor|and)\\s+|[&/]\\s*)(?:to\\s+)?${who}`;
+  ].join('|')})${WORD_END}(?!')`;
+  const owned = `${OWNED}\\s+(?!${CONJUNCTION})[\\w.@'-]`;
+  const item = `(?:${owned}|(?!${owned})[\\w.@'-])[\\w.@'-]*(?:\\s+${word})?`;
+  const joinedTo = `(?:${item}\\s*,\\s*)*${item}\\s*(?:,\\s*)?(?:\\b(?:or|nor|and)\\s+|[&/]\\s*)(?:to\\s+)?${who}`;
+  const place = `(?:the\\s+)?(?:${TEAM_NOUN}\\s+)?${name}(?:\\s+${TEAM_NOUN})?`;
   return {
+    place: new RegExp(`(?<!(?:(?:^\\s*|\\b(?:the|these|those|our|my|your|some|all|many|most|no|other|which)\\s+(?:[\\w-]+\\s+)?)[\\w-]*[^\\Wius]s|\\b(?:all|both|many|most|none|some))\\s+)(?<![\\w'-])(?:about|around|at|for|from|in|into|inside|of|on|over|to|with|is|are)\\s+(?:${place}\\s*(?:,|/|&|\\b(?:and|or)\\b)\\s*)*${place}\\s*$`, 'i'),
     told: new RegExp(`^\\s+(?:${who}|${joinedTo})`, 'i'),
     given: new RegExp(`^\\s+(?:${who}|${joinedTo})${DATIVE_ENDS}`, 'i'),
     toLead: new RegExp(`\\b(?:to|of|with|from)\\s+(?:${who}|${joinedTo})`, 'i'),
@@ -537,11 +547,21 @@ function bannedBy(verb, rest, to) {
   return (transfer ? addresseeOf(s, to) === 'lead' : to.thingToLead.test(s)) ? 'lead' : null;
 }
 
-function aimOf(before, neg, after, asked) {
+function lastPart(before) {
   let from = 0;
   let joint = '';
   for (const m of before.matchAll(new RegExp(`:|${BREAK.source}`, 'g'))) { from = m.index + m[0].length; joint = lower(m[1] || ''); }
-  const tail = before.slice(from);
+  return { tail: before.slice(from), joint };
+}
+
+function runsOn({ tail, joint }, before, asked, to) {
+  if (to.place.test(before) || (!asked && ASKS_BE.test(tail) && ENDS_IN_S.test(tail))) return true;
+  return !(/^(?:and|or)$/.test(joint) && !/\s\S+\s/.test(tail)) && RUN_ON.test(tail);
+}
+
+function aimOf(before, neg, after, asked, to) {
+  const part = lastPart(before);
+  const { tail, joint } = part;
   let s = tail;
   let polite = false;
   for (let m = BAN_LEAD_IN.exec(s) || LOOSE.exec(s); m && m[0]; m = BAN_LEAD_IN.exec(s) || LOOSE.exec(s)) { polite = polite || !!m[1] || /^\s*(?:please|pls|let)/i.test(m[0]); s = s.slice(m[0].length); }
@@ -562,23 +582,25 @@ function aimOf(before, neg, after, asked) {
     if (plain) return asked ? null : /^\s+(?:need|have)\s+to\s/i.test(after) ? 'all' : 'lead';
     return /^we$/i.test(you[1]) || /^(?:ca|wo|can|will)/.test(n) ? 'lead' : 'all';
   }
-  return /^(?:dont|do not)$/.test(n) && !(/^(?:and|or)$/.test(joint) && !/\s\S+\s/.test(tail)) && RUN_ON.test(tail) ? 'lead' : null;
+  return /^(?:dont|do not)$/.test(n) && runsOn(part, before, asked, to) ? 'lead' : null;
 }
 
 function bansSend(text, asked, to) {
   if (NOBODY.test(text)) return true;
   for (const m of text.matchAll(BANNED_PASSIVE)) {
+    const { tail } = lastPart(text.slice(0, m.index));
+    if (asksForSend(tail) || CONDITIONAL.test(tail)) continue;
     const subject = m[1] || text.slice(0, m.index);
     const rest = text.slice(m.index + m[0].length);
     if (m[2] && to.subject.test(subject)) return true;
     const who = addresseeOf(rest, to);
     if (who === 'lead' && (m[3] || /^told/i.test(m[2]))) return true;
-    if (m[3] && !who && /(?:^|[\s,(])(?:this|that|it|these|those|anything)\s*$/i.test(subject) && (!/^passed/i.test(m[3]) || /^\s+(?:on|along)\b/i.test(rest))) return true;
+    if (m[3] && !who && !holdsSend(text) && /(?:^|[\s,(])(?:this|that|it|these|those|anything)\s*$/i.test(subject) && (!/^passed/i.test(m[3]) || /^\s+(?:on|along)\b/i.test(rest))) return true;
   }
   for (const m of text.matchAll(NEGATION)) {
     const before = text.slice(0, m.index);
     let after = text.slice(m.index + m[0].length);
-    let aim = aimOf(before, m[0], after, asked);
+    let aim = aimOf(before, m[0], after, asked, to);
     const wanted = WANTED.exec(after);
     if (wanted && (aim || /\bi(?:\s+(?:really|just|also|still))*\s*$/i.test(before)) && /^(?:do|did|would|never)/i.test(m[0])) {
       after = after.slice(wanted[0].length);

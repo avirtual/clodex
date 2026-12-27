@@ -17,7 +17,7 @@ Cut at an open quote mark, because what follows may be the quotation. Each left-
 
 ## forbidsSend
 Not `PROHIBIT`, which reads a wish ("the page must not send a mail") as a prohibition. `leads` is a list of `{ node, team, seat }`, the `to` of `asksToSendTo`; a team or seat not in it is another person, so a ban on it does not count. As there, a team named "a" is not read bare.
-Every clause is read on its own and none ends the reading early, so an asked send elsewhere does not hide a ban. Only the text after the colon of `VERB NAME:` in the same clause is left out: it is message text.
+Every clause is read on its own and none ends the reading early, so an asked send elsewhere does not hide a ban. Left out as message text: what follows the colon of `VERB NAME:` in the same clause, and a passive ("it must not be sent") in the same part as an asked send. A passive after "if", "whether", "why", "how" or "unless" is a condition, not a ban.
 The wordings that decide it are the table and the two lists in `test/assistant-address.test.js`; `docs/operator-assistant.md` lists those still misread.
 
 ## aimOf
@@ -27,7 +27,19 @@ Whom the negation is said to: `all` when it is plainly the operator telling the 
 Only the words of `FILLER` may stand between the negation and the verb. "Don't hesitate to ask" and "don't forget to tell" ask for the send; a free gap would read them as bans.
 
 ## DATIVE_ENDS
-After "send" a lead or team must end the phrase, or "the lead image" and "the team page" are read as people. After "tell" or "ask" any word may follow, because the message itself does ("don't tell the lead t2 is late").
+After "send" a lead or team must end the phrase, or "the lead image" and "the team page" are read as people. After "tell" or "ask" any word may follow, because the message itself does ("don't tell the lead t2 is late"), except the nouns of `NOT_THE_LEAD` and `NOT_THEIRS`.
+
+## NOT_THE_LEAD
+After "lead" only a role noun makes it another person ("the lead engineer"), a plural one only when it ends the phrase: "don't tell the lead customers are unhappy" is a ban.
+
+## NOT_THEIRS
+After a team or lead name the whole noun list does ("the kites reviewer"), unless a verb follows the noun: "don't tell kites customers are unhappy" is a ban.
+
+## leadWords
+In `item` a word of `OWNED` with a token after it is read one way only. Two ways per entry make a list of 30 entries after a negation 2^30 paths on the main thread.
+
+## runsOn
+A plural before "don't" is mostly its subject ("the hands don't"). It is read as a run-on only when it is a known name after a preposition ("in kites don't ask the lead", not "the hands in kites don't") or when "what is" or a like opening starts a part without a question mark.
 
 ## asksToCheckWith
 No roster is read, so any plain word after "check with" counts as a seat name; "the" with another word than a lead does not.

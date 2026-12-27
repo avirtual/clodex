@@ -869,6 +869,36 @@ const BANS = [
   "Don't try to ask the lead.",
   'Do NOT ask the lead!',
   "Please do not\nask the lead.",
+  "What is going on in kites don't ask the lead",
+  "What is going on in rides don't ask the lead",
+  "What is going on in kites and rides don't ask the lead",
+  "Can you tell whats going on in kites don't ask the lead",
+  "What is going on in kites don't ask the lead?",
+  "What happened to kites don't ask the lead",
+  "Tell me about rides don't tell the lead",
+  "What are the blockers don't ask the lead",
+  "What are the blockers in kites don't ask the lead",
+  "Don't tell the lead customers are unhappy.",
+  "Don't tell the lead users are waiting.",
+  "Don't tell the lead hands are idle.",
+  "Don't tell the lead engineers are waiting.",
+  "Don't tell the lead app is down.",
+  "Don't tell kites-lead customers are unhappy.",
+  "Don't tell the kites lead customers are unhappy.",
+  "Don't tell kites customers are unhappy.",
+  "Don't tell the team users are waiting.",
+  "Don't tell anyone hands are idle.",
+  "Don't tell them users are waiting.",
+  "Don't message the lead agent.",
+  "Don't tell her or the lead.",
+  "Don't message hand-a, the reviewer, the designer or the lead.",
+  'This must not be sent.',
+  'It must not be sent yet.',
+  "I don't want this sent.",
+  'What is t1, but it must not be forwarded',
+  "Ask the lead about t2, I don't want this sent to anyone.",
+  'If t1 is late, this must not be sent to anyone.',
+  'Ask the lead where t2 stands. This must not be forwarded.',
 ];
 
 const NO_BANS = [
@@ -982,11 +1012,41 @@ const NO_BANS = [
   'Not sure, ask the lead.',
   'Did the lead not tell anyone?',
   "Don't ask hand-a, the lead knows.",
+  'Tell the lead it must not be sent yet.',
+  "Tell the lead I don't want it sent before Monday.",
+  'If it cannot be sent, ask the lead.',
+  'If it must not be sent, tell me why.',
+  'Tell the lead, it must not be sent yet.',
+  'Tell the lead that t3 is done and it must not be sent yet.',
+  'Tell the lead the receipt must not be sent to them twice.',
+  'Tell the lead kites must not be told.',
+  'Can you tell the lead it must not be sent?',
+  "The hands in kites don't ask the lead.",
+  "Hands in kites don't ask the lead.",
+  "Which seats in kites don't ask the lead?",
+  "Which hands don't ask the lead?",
+  "What are the things the hands don't ask the lead?",
+  "Is it true the hands don't ask the lead?",
+  "Some of kites don't ask the lead.",
+  "Don't message the lead engineer.",
+  "Don't message the lead engineers.",
+  "Don't ask the lead designers about t2.",
+  "Don't message the kites lead engineer.",
+  "Don't message the kites team members.",
+  "Don't ask kites users about it.",
 ];
 
 test('other wordings of a ban are read as one, and sentences close to a ban are not', () => {
   for (const s of BANS) assert.strictEqual(forbidsSend(s, TWO_LEADS), true, s);
   for (const s of NO_BANS) assert.strictEqual(forbidsSend(s, TWO_LEADS), false, s);
+});
+
+test('a list of 40 things after a negation is read to its end and is no ban, and one that ends in the lead is', () => {
+  const list = Array.from({ length: 40 }, (_, i) => `the part${i}`).join(', ');
+  for (const verb of ['send', 'message', 'tell']) {
+    assert.strictEqual(forbidsSend(`Don't ${verb} ${list}.`, TWO_LEADS), false, verb);
+    assert.strictEqual(forbidsSend(`Don't ${verb} ${list} or the lead.`, TWO_LEADS), true, verb);
+  }
 });
 
 test('a team or a lead counts in a ban only when the caller names it, and a team called like a small word never does bare', () => {
