@@ -57,4 +57,10 @@ A model text with the host's own heading at the start of a line is refused: anyt
 Whether a note was read is taken at the start of a `run`, before its first await; the sentence is compared once the destination is known, before the link is probed or anything is queued. A `brief` or `notes` that finishes while an earlier `message_lead` still resolves its target cannot have shaped that message, and refusing it would drop the operator's wish the prompt says to pass on first. `earlierCalls` holds the calls of the first try when `laneTurn` runs a declined message a second time. When a local target does not resolve, `asksForSend` only picks which refusal is given; nothing is sent either way. A read that found nothing is recorded with `NO_NOTE`.
 
 ## questionRun
-Refusals for the subject, the ticket or a team elsewhere return without a gate row: a replay counts gate rows of `ask_lead` as needless questions. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
+Refusals for the subject, for `same`, the ticket or a team elsewhere return without a gate row: a replay counts gate rows of `ask_lead` as needless questions. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
+
+## keepAsk
+`tries` counts the puts since the last answer and stops at `TRIES_MAX`; `puts` counts all puts of the key and goes into `op`. Every put makes a new entry, so an answer that arrives after the question was put again lands on the old entry and is dropped.
+
+## bind
+Two turns are kept per conversation: once a turn has left its own row, a second `same` call in it still needs the rows of the turn before. The row is written before it is bound, so a restart never knows less than the running process.
