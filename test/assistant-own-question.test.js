@@ -267,6 +267,7 @@ test('with the trial on, a wish, a correction and a send the operator asked for 
     ['a question he asked to check with the lead', 'Check with the lead whether the calendar opens on the week view.', 'message_lead', { text: 'Does the calendar open on the week view?' }],
     ['a question he asked to check with a named team lead', 'Can you check with the harbor lead whether it opens?', 'message_lead', { text: 'Does it open?' }],
     ['a question he asked to check with a seat', 'please check with lead-a whether it opens', 'message_lead', { text: 'Does it open?' }],
+    ['a statement he asked to tell the lead', 'Can you tell everything we discussed to the lead', 'message_lead', { text: 'The calendar opens on the week view.' }],
     ['an asked send with a request', 'tell the lead to look at t3', 'message_lead', { text: 'Look at t3. Let me know how it stands.' }],
   ]) {
     const w = rig({ sentence, rows: HARBOR_ROWS() });
@@ -290,7 +291,7 @@ test('with the trial on, a question of its own to a lead on another Clodex is no
 });
 
 test('when the operator says not to ask or send, all three ways to a lead are invalid and leave one gate row each', async () => {
-  for (const sentence of ["don't ask the lead, what is t1?", 'Between us, what is t1?', 'Keep it to yourself: what is t1?', 'This is confidential. What is t1?', 'Off the record, what is t1?', "Don't ask the lead, just tell me what t2 is waiting on", "please don't message anyone about this", 'between us']) {
+  for (const sentence of ["don't ask the lead, what is t1?", 'Between us, what is t1?', 'Keep it to yourself: what is t1?', 'This is confidential. What is t1?', 'Off the record, what is t1?', "Don't ask the lead, just tell me what t2 is waiting on", "please don't message anyone about this", 'between us', "can you tell anything about project a? Don't ask the lead.", "can you tell whats going on in project a. Don't ask the lead.", 'can you tell anything about project a? This is between us.']) {
     const w = rig({ sentence });
     const calls = [['ask_lead', { type: 'state', ticket: 't1' }], ['ask_lead', { type: 'about', subject: 'what is t1' }], ['message_lead', { text: 'The operator looks at t1.' }], ['request_status', { ticket: 't1' }]];
     for (const [tool, args] of calls) {
@@ -803,6 +804,33 @@ test('through the service, a member of two teams continues with the team its mes
     await w.svc.send({ text: '@a And now?' });
     assert.deepStrictEqual(got, ['would', 'which team', 'would']);
     assert.deepStrictEqual(w.log().filter((e) => e.state === 'would').map((e) => e.to.seat), ['lead-b', 'lead-b']);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('through the service, a send to one team before the question on another does not end the follow-up; a message that names another team does', async () => {
+  const LEADS = { a: 'lead-a', b: 'lead-b' };
+  const w = service({ ...ON, hasTeam: (t) => t in LEADS, listTeams: () => ['a', 'b'], teamStamp: () => 7, leadOf: (t) => LEADS[t], resolveLead: async (t) => LEADS[t] });
+  const got = [];
+  const say = async (text, tool, args) => {
+    w.steps.push(async (call) => { const r = await call(tool, args); got.push([r.status, r.ok || r.error.includes('no single thing to continue')]); return null; });
+    await w.svc.send({ text });
+  };
+  try {
+    assert.strictEqual((await w.svc.membersApply({ rev: 0, change: { kind: 'add-source', id: 'a', team: 'b' } })).ok, true);
+    await say('@a tell the lead of a that the page is blue', 'message_lead', { text: 'The page is blue.' });
+    await say('@a what is the login page of b?', 'ask_lead', { type: 'about', subject: 'login page' });
+    await say('@a And now?', 'ask_lead', { same: true, type: 'next' });
+    await say('@a And for a?', 'ask_lead', { same: true, type: 'blocked' });
+    await say('@a what is the login page of b?', 'ask_lead', { type: 'blocked', subject: 'login page' });
+    await say('@a And for a or b?', 'ask_lead', { same: true, type: 'state' });
+    await say('@a what is the login page of b?', 'ask_lead', { type: 'state', subject: 'the login page' });
+    await say('@a And for lead-b?', 'ask_lead', { same: true, type: 'next' });
+    await say('@a And now?', 'request_status', { ticket: 't1' });
+    assert.deepStrictEqual(got, [['would', true], ['would', true], ['would', true], ['invalid', true], ['would', true], ['invalid', true], ['would', true], ['would', true], ['own question', false]]);
+    const rows = w.log().filter((e) => e.kind === 'act').map((e) => [e.verb, e.state, e.to.seat]);
+    assert.deepStrictEqual(rows, [['message_lead', 'would', 'lead-a'], ...Array(5).fill(['ask_lead', 'would', 'lead-b']), ['request_status', 'refused', 'lead-a']]);
   } finally {
     w.svc.dispose();
   }

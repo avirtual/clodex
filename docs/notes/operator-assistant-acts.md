@@ -60,7 +60,7 @@ Whether a note was read is taken at the start of a `run`, before its first await
 Refusals for the subject, for `same`, the ticket or a team elsewhere return without a gate row: a replay counts gate rows of `ask_lead` as needless questions. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
 
 ## keepAsk
-`tries` counts the puts since the last answer and stops at `TRIES_MAX`; `puts` counts all puts of the key and goes into `op`, so a fresh question after an answer never gets an `op` that is already in the log. Every put makes a new entry, so an answer that arrives after the question was put again lands on the old entry and is dropped.
+`tries` counts the puts since the last answer and stops at `TRIES_MAX`; `puts` counts all puts of the key and goes into `op`. Every put makes a new entry, so an answer that arrives after the question was put again lands on the old entry and is dropped.
 
 ## bind
 Two turns are kept per conversation: once a turn has left its own row, a second `same` call in it still needs the rows of the turn before. The row is written before it is bound, so a restart never knows less than the running process.

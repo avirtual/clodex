@@ -1505,12 +1505,15 @@ function createService({
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const mentions = (text, name) => typeof name === 'string' && !!name && new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(name)}(?![A-Za-z0-9_-])`, 'i').test(text);
 
-  function sendTarget(job, member, names) {
-    if (names.length === 1) return names[0];
+  function namedTeams(job, names) {
     const said = String(job.sentence || '').trim().replace(/^(?:@\S+\s+)+/, '');
     const lead = (team) => { try { return leadOf ? leadOf(team) : null; } catch { return null; } };
-    const hit = names.filter((n) => mentions(said, n) || mentions(said, lead(n)));
-    if (hit.length) return hit.length === 1 ? hit[0] : '';
+    return names.filter((n) => mentions(said, n) || mentions(said, lead(n)));
+  }
+
+  function sendTarget(member, names, named) {
+    if (names.length === 1) return names[0];
+    if (named.length) return named.length === 1 ? named[0] : '';
     const a = anchors.get(member);
     return a && names.includes(a) ? a : '';
   }
@@ -1523,7 +1526,8 @@ function createService({
     if (!names.length && !peers.length) return { node: '', team: scope || '-', verbs: [] };
     const verbs = job.kind === 'operator' ? [...READ_VERBS, HOLDS_TOOL, ...ACT_VERBS, ...(ownQuestion ? [ASK_LEAD] : []), PROPOSE_VERB] : job.kind === 'consult' ? [...READ_VERBS, HOLDS_TOOL] : [...READ_VERBS];
     if (!names.length) return { node: '', team: '', teams: [], peers, scope, verbs };
-    return { node: '', team: sendTarget(job, scope, names), teams: names, peers, scope, verbs };
+    const named = names.length === 1 ? names : namedTeams(job, names);
+    return { node: '', team: sendTarget(scope, names, named), teams: names, ...(ownQuestion ? { named } : {}), peers, scope, verbs };
   }
 
   function viewOf(job) {
@@ -1532,14 +1536,14 @@ function createService({
     const held = mandates.get(job);
     if (!held || held.stamp !== stamp) {
       const m = mandateFor(job, v);
-      mandates.set(job, { stamp, mandate: Object.freeze({ ...m, verbs: Object.freeze(m.verbs), ...(m.teams ? { teams: Object.freeze(m.teams) } : {}) }) });
+      mandates.set(job, { stamp, mandate: Object.freeze({ ...m, verbs: Object.freeze(m.verbs), ...(m.teams ? { teams: Object.freeze(m.teams) } : {}), ...(m.named ? { named: Object.freeze(m.named) } : {}) }) });
     }
     return Object.create(job, { mandate: { value: mandates.get(job).mandate, enumerable: true } });
   }
 
   function stillOwns(job, to, verb) {
     const m = mandateFor(job);
-    const continued = verb === ASK_LEAD && m.team === '' && (m.teams || []).includes(to.team);
+    const continued = verb === ASK_LEAD && (m.teams || []).includes(to.team) && (m.named || []).every((t) => t === to.team);
     if (m.team !== to.team && !continued) return false;
     const o = members.ownerOfTeam(to.team);
     return !!o && o.member === memberOfJob(job) && (!to.source || o.key === to.source);

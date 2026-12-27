@@ -187,7 +187,7 @@ With the trial on, a turn that answers your own message has one more tool, `ask_
 
 It is about either a ticket on the team's board, read again at that moment, or words copied from your message of this turn, which then stand in quotes; `about` takes only such words. A word that only a note holds is refused, and so is one you put in quotes, in a code block or in a quoted line, or that follows a quotation left open. The name you address with `@` counts as your words. For a ticket that is cancelled, accepted or closed out the board's state is given back instead of a question. While the lead still owes the answer to a status request on that ticket in its present state, the question is refused as `waiting` with the time of that request. The question uses up the turn's one message to a lead or a seat. Teams on another machine are left out.
 
-When your message only continues the one before ("And now?"), the model passes `same` instead of a ticket or words. Clodex then takes the subject of the message of yours just before, if the Assistant answered it in the same conversation and its questions in that turn were about one thing on one team; it takes none from a note or an answer. In every other case (no question in that turn, two subjects, a message to another conversation between, a turn that failed) the call is refused as `invalid` and the model asks you which thing you mean.
+When your message only continues the one before ("And now?"), the model passes `same` instead of a ticket or words. Clodex then takes the subject of the message of yours just before, if the Assistant answered it in the same conversation and its questions in that turn were about one thing on one team; it takes none from a note or an answer. In every other case (no question in that turn, two subjects, a message to another conversation between, a turn that failed, a message that now names another team) the call is refused as `invalid` and the model asks you which thing you mean.
 
 The same question (type, subject and lead) is not repeated while the board is unchanged; `about` does not look at the board:
 
@@ -210,6 +210,7 @@ Shapes the host test does not catch:
 
 - in the model's text: "Please tell me…", "Describe…", "A status is needed", a request after `;`, `:` or `,`;
 - in your message: a greeting before the question, a question without a question mark, "Harbor?", "Can you see…?", "will it…?";
+- a send you ask for in a message that starts "can you tell whats…" or "tell everything…": a relay that holds a question is refused, and so is any relay when the message also forbids a send ("Tell everything to the lead. Don't message hand-a.");
 - a ban that does not start its sentence: "What is t1, but don't ask the lead", "I don't want you to ask the lead".
 
 The model is told to ask when something you asked about is confirmed by neither the board, the activity nor a note, such as an open ticket whose progress only a note tells, and never when your question is what was decided or why. After it has asked, it does not also offer to ask about the same thing.

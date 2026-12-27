@@ -401,6 +401,7 @@ const INQUIRES = /^\s*(?:$|(?:what|where|when|who|why|which|how|is|are|was|were|
 const KEEP_BACK = /\b(?:between\s+us|to\s+yourself|confidential(?:ly)?|off\s+the\s+record)\b/i;
 
 const TOLD_TO_HIM = /^tell\s+(?:whats|what's|anything|something|everything|more)(?![\p{L}\p{N}_])/iu;
+const TO_THE_LEAD = new RegExp(`(?<![\\w-])to\\s+the\\s+(?:${TOKEN}\\s+)?(?:(?:team|project)\\s+)?lead${WORD_END}`, 'i');
 const CHECK_WITH = /^check\s+with\s+/i;
 const THE_LEAD = new RegExp(`^the\\s+(?:${TOKEN}\\s+)?(?:(?:team|project)\\s+)?lead${WORD_END}`, 'i');
 const BAN = `${NEG}(?:\\s+(?:actually|also|even|ever|just|please|yet|bother\\s+to|go\\s+and)){0,2}\\s+(?:ask|tell|send|message|msg|ping|notify|contact|forward|relay|pass(?:\\s+\\w+){0,3}?\\s+on|check\\s+with)(?![\\w-])`;
@@ -420,7 +421,7 @@ function onlyAsks(sentence) {
   const clauses = clausesOf(mask(sentence).text);
   return clauses.length > 0 && clauses.every((c) => {
     const { s, you } = afterOpeners(c.text);
-    return (c.end.includes('?') && INQUIRES.test(s)) || (you && TOLD_TO_HIM.test(s));
+    return (c.end.includes('?') && INQUIRES.test(s)) || (you && TOLD_TO_HIM.test(s) && !TO_THE_LEAD.test(s));
   });
 }
 
@@ -460,7 +461,7 @@ function bansSend(text) {
 }
 
 function forbidsSend(sentence) {
-  if (typeof sentence !== 'string' || asksForSend(sentence)) return false;
+  if (typeof sentence !== 'string' || (asksForSend(sentence) && !asksToBeTold(sentence))) return false;
   return clausesOf(mask(sentence).text).some((c) => bansSend(c.text) || KEEP_BACK.test(c.text));
 }
 

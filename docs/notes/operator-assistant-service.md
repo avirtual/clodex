@@ -89,7 +89,7 @@ An act calls it at entry and again just before the node's act route, each time w
 A turn stopped by the switch can still be inside `build`; `epoch` moves at every `teardown`, so the parts it built for the old supervisor are thrown away although the service holds the lock again.
 
 ## stillOwns
-An `ask_lead` that continues the turn before passes with an unnamed team of several: the team is the one that turn's question was bound to, and the act gate refuses `ask_lead` without `same` earlier when no team is named.
+An `ask_lead` that continues the turn before goes to the team of that turn's question, unless the sentence of this turn names another (`namedTeams`). The team in `anchors` is only where the last send went, so it does not count against it; `ask_lead` without `same` is held to the mandate's team earlier, in the act gate.
 
 ## priorTurn
 Counts every `operator` entry, a bare topic switch or a message to another conversation included; either one means there is nothing to continue.

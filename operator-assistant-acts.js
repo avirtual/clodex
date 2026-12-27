@@ -490,7 +490,8 @@ function createActs({
       if (given.same) {
         ask = continueAsk(given, await boundBefore(thread, turn));
         if (ask.error) return refuse('invalid', ask.error);
-        if (!mandate.team && (held.teams || []).includes(ask.to.team)) bound = { ...mandate, team: ask.to.team };
+        const named = job.mandate.named || [mandate.team].filter(Boolean);
+        if ((held.teams || []).includes(ask.to.team) && named.every((t) => t === ask.to.team)) bound = { ...mandate, team: ask.to.team };
         if (bound.team !== ask.to.team) return refuse('invalid', NOTHING_TO_CONTINUE);
       }
       r = await resolve(job, bound, ASK_LEAD, args);
