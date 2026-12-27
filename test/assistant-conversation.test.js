@@ -19,7 +19,7 @@ const SEED_A = [
   { role: 'user', content: '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\nrecorded 2026-12-01 12:00Z, not checked now\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with mcp__clodex__records. The newest record here is from 2026-12-01 12:00Z.\n' },
   { role: 'assistant', content: 'Card for a received. Ready for dispatches.' },
 ];
-const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief'];
+const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'notes'];
 
 function recordsRoot() {
   const root = mkTmpRoot('assistant-conv-records-');
@@ -788,7 +788,7 @@ test('core.md carries the rule that an unanswered question about a project goes 
 
 test('core.md carries the rule that a turn that read a handoff note asks no lead, and how a send refused for it is reported', () => {
   const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
-  const noAsk = 'When you have read a lead\'s handoff note (`mcp__clodex__brief`) in this turn, do not ask a lead in this turn: after that read the host refuses a question the operator\'s message did not ask for. This comes before every "ask the lead in this turn" in this prompt. Give what the note, the board and the activity say, name in one plain sentence the part that is not confirmed, and say that you will ask that team\'s lead when the operator tells you to. That one offer is allowed. When the operator then tells you to ask or to send, do it before you read a note in that turn. A `mcp__clodex__brief` read that answers `none` returned no note. When no `mcp__clodex__brief` read in this turn returned a note, this paragraph does not apply: ask the lead in this turn as the rest of this prompt says.';
+  const noAsk = 'When you have read a lead\'s handoff note (`mcp__clodex__brief`) or a lead\'s saved notes (`mcp__clodex__notes`) in this turn, do not ask a lead in this turn: after that read the host refuses a question the operator\'s message did not ask for. This comes before every "ask the lead in this turn" in this prompt. Give what the note, the board and the activity say, name in one plain sentence the part that is not confirmed, and say that you will ask that team\'s lead when the operator tells you to. That one offer is allowed. When the operator then tells you to ask or to send, do it before you read a note in that turn. A `mcp__clodex__brief` or `mcp__clodex__notes` read that answers `none` returned no note. When no `mcp__clodex__brief` or `mcp__clodex__notes` read in this turn returned a note, this paragraph does not apply: ask the lead in this turn as the rest of this prompt says.';
   const refused = 'A send the host refused because a handoff note was read in this turn is reported in one sentence: what was not sent, and that you will send it when the operator tells you to. Do not quote the host\'s wording, and never write that it was sent.';
   const ask = core.split('\n## When your records do not answer\n')[1].split('\n## ')[0].split('\n').filter(Boolean);
   const at = ask.indexOf(noAsk);
@@ -968,7 +968,7 @@ test('a member that holds no team is told that its project has no team and no le
   }
 });
 
-const REGISTERED = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const REGISTERED = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'notes', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 
 const ARGUMENT_NAMES = ['team'];
 

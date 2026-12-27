@@ -2,6 +2,7 @@
 
 const { titleLine, mustFixTitles, TASK_DIR_ABS_RE, TASK_DIR_REL_RE } = require('./tickets-store');
 const { parseTeamLedger, TEAM_LEDGER_FILE } = require('./team-cost');
+const { maskSecrets, maskBareTokens } = require('./log-mask');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WINDOW_MS = DAY_MS;
@@ -351,7 +352,7 @@ function costOf(ledgerRows, { team = null, since, until } = {}, nowMs = Date.now
   return { team, since: iso(w.since), until: iso(w.until), usd, counts, top };
 }
 
-function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path, execFile = null, now = Date.now, handoffJournal = null, registryRoot = null, bornOf = null }) {
+function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path, execFile = null, now = Date.now, handoffJournal = null, registryRoot = null, bornOf = null, savedNotesOf = null }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
     try { return loadManifest(team) || null; } catch { return null; }
@@ -463,7 +464,57 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
     return last && { lead, ...last };
   }
 
-  return { activity, cost, releases, brief, lastNote };
+  function notes({ team, words, pinned } = {}) {
+    const m = manifestOf(team);
+    if (!m) return { ok: false, code: 'not found', error: 'Team not found' };
+    const lead = leadOf(m);
+    const none = (why, saved = 0) => ({ ok: true, value: { team, lead, none: why, saved } });
+    if (!lead) return none(NOTES_NONE.lead);
+    if (typeof savedNotesOf !== 'function') return none(NOTES_NONE.source);
+    const listed = savedNotesOf(lead);
+    const units = (Array.isArray(listed) ? listed : []).map(savedNote).sort((a, b) => b.ms - a.ms);
+    if (!units.length) return none(NOTES_NONE.unit);
+    const needle = typeof words === 'string' ? words.trim().toLowerCase() : '';
+    const kept = units.filter((u) => (pinned !== true || u.pinned)
+      && (!needle || [u.scope, u.tags, u.body].some((x) => x.toLowerCase().includes(needle))));
+    if (!kept.length) return none(NOTES_NONE.match, units.length);
+    return {
+      ok: true,
+      value: {
+        team, lead, saved: units.length, matched: kept.length, narrowed: !!needle || pinned === true,
+        units: kept.slice(0, NOTES_SHOWN).map((u) => {
+          const scope = headBytes(u.scope, NOTES_LABEL_BYTES);
+          const tags = headBytes(u.tags, NOTES_LABEL_BYTES);
+          const body = headBytes(u.body, NOTES_BODY_BYTES);
+          return { at: u.at, id: u.id, pinned: u.pinned, scope: scope.body, tags: tags.body, body: body.body, cut: { scope: scope.cut, tags: tags.cut, body: body.cut } };
+        }),
+      },
+    };
+  }
+
+  return { activity, cost, releases, brief, lastNote, notes };
+}
+
+const NOTES_SHOWN = 5;
+const NOTES_BODY_BYTES = 1500;
+const NOTES_LABEL_BYTES = 200;
+const NOTES_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+const NOTES_NONE = Object.freeze({
+  lead: 'the team has no lead',
+  source: 'this process has no source of saved notes',
+  unit: 'no saved note was found under the name of the present lead',
+  match: 'no saved note matches what was asked for',
+});
+const scrubbed = (v) => maskBareTokens(maskSecrets(String(v == null ? '' : v)));
+
+function savedNote(u) {
+  const ms = typeof u.learned_at === 'string' ? Date.parse(u.learned_at) : NaN;
+  const dated = Number.isFinite(ms);
+  const id = typeof u.id === 'string' && NOTES_ID_RE.test(u.id) && !/operator/i.test(u.id) && scrubbed(u.id) === u.id ? u.id : null;
+  return {
+    ms: dated ? ms : -Number.MAX_VALUE, at: dated ? new Date(ms).toISOString() : null, id,
+    pinned: u.pinned === true || u.operatorPinned === true, scope: scrubbed(u.scope), tags: scrubbed(u.tags), body: scrubbed(u.body),
+  };
 }
 
 const BRIEF_BACK_MAX = 5;
@@ -555,4 +606,4 @@ function releasesOf(gitOut, { team = null, since, until, after = null, contents 
   };
 }
 
-module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, leadRejects, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASE_TICKETS_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT, BRIEF_NONE, BRIEF_BODY_BYTES };
+module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, leadRejects, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASE_TICKETS_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT, BRIEF_NONE, BRIEF_BODY_BYTES, NOTES_NONE, NOTES_SHOWN, NOTES_BODY_BYTES, NOTES_LABEL_BYTES };

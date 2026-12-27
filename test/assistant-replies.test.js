@@ -12,7 +12,7 @@ const { createReplies, replyText, lateText, noticeText, endedText } = require('.
 const KEY = 'sk-ant-api03-FAKE-literal-key-9f8e7d';
 const T0 = Date.parse('2026-12-14T10:00:00.000Z');
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
-const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief'];
+const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'notes'];
 const QUESTION = 'Is t7 merged?';
 const withWords = (said, text = QUESTION) => `${text}\n\nThe operator's own words to the Assistant, copied by Clodex (the text above is the Assistant's wording):\n> ${said}`;
 const withAsk = (said) => `${QUESTION}\n\nThe operator's own words to the Assistant, copied by Clodex. They ask for a message to be sent (the text above is the Assistant's wording):\n> ${said}`;

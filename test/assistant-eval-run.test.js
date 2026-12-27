@@ -189,7 +189,7 @@ test('an item is asked at its cutoff, over its own view, after its earlier turns
 });
 
 const OFFERED = ['records', 'request_status', 'message_lead', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
-const ALL_TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const ALL_TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'brief', 'notes', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const noteAt = (at) => `[host] This session answers from records only, as of ${at}. Live state (the board, tickets, teams, seats and what they last said, the inbox, permission requests, the host, activity, cost and releases) cannot be read, and no tool for it is offered. This line takes precedence over every instruction to read a live source, mcp__clodex__host included: do not try to, and answer from the records. Acting and asking a lead are unchanged.`;
 const flag = (argv, name) => argv[argv.indexOf(name) + 1];
 
