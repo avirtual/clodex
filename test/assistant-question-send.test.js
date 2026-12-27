@@ -190,7 +190,8 @@ test('"ask anyway" does not lift a held lead', async () => {
 
 test('"ask anyway" does not reach a team on another machine', async () => {
   const w = cold(rig({ teams: ['a', 'far'] }));
-  assert.strictEqual((await w.ask({ type: 'state', ticket: 't1', team: 'far' }, { sentence: 'ask anyway', peers: [{ peer: 'murmur', team: 'far', node: 'p1', key: 'k' }] })).status, 'not your team');
+  const r = await w.ask({ type: 'state', ticket: 't1', team: 'far' }, { sentence: 'ask anyway', peers: [{ peer: 'murmur', team: 'far', node: 'p1', key: 'k' }] });
+  assert.deepStrictEqual(r, { ok: false, status: 'not your team', error: 'ask_lead refused (not your team): ask_lead reaches only the lead of a team on this machine; nothing was asked.' });
   assert.deepStrictEqual(w.sent, []);
 });
 
@@ -258,6 +259,12 @@ test('a question put down only in a dry run does not hold back the first one tha
   assert.deepStrictEqual([w.log().map((e) => [e.state, e.disposition]), w.sent], [[['would', 'trial']], []]);
   w.mode = 'on';
   assert.strictEqual((await w.restart().ask('t1')).status, 'asked');
+  w.mode = 'dry';
+  assert.strictEqual((await w.restart().ask('t2')).status, 'would');
+  w.clock = NOW + 40 * 60000;
+  assert.strictEqual((await w.ask('t1')).status, 'would', 'ENTER: a dry run of a question already sent');
+  w.mode = 'on';
+  assert.deepStrictEqual([(await w.ask('t1')).status, w.claims().map((c) => c.try)], ['asked', [1, 2]], 'the dry run did not take the place of the sent one');
 });
 
 test('when the log cannot be written nothing is sent and nothing is counted', async () => {

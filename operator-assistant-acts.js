@@ -312,7 +312,7 @@ function createActs({
     const readable = !!lead && (lead.state === 'ready' ? Number.isFinite(lead.idleMs) : !!LEAD_NOW[lead.state]);
     if (!readable || typeof ownQuestion.send.deliver !== 'function') return refuse(NO_SENDER, `this Clodex cannot reach the lead or read its state; ${NOT_ASKED}`);
     if (lead.state !== 'ready') return refuse(`lead ${lead.state}`, `${LEAD_NOW[lead.state]}; ${NOT_ASKED}`);
-    if (lead.idleMs > COLD_MS &&!asksAnyway(sentence)) {
+    if (lead.idleMs > COLD_MS && !asksAnyway(sentence)) {
       return refuse(LEAD_IDLE, `the lead has been idle for ${Math.floor(lead.idleMs / 60000)} minutes; nothing was asked; say so and offer to ask; the operator can answer "ask anyway"`);
     }
     const over = overLimit(to.team, at);
