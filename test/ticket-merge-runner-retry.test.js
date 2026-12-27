@@ -420,7 +420,7 @@ test('t3408: _boxDecideMerge — a time limit raised during a red first run is t
   assert.ok(more >= 50 && more < 51, `two runs of 25 minutes more each: ${more}`);
 });
 
-test('t3408: _boxDecideMerge — a time limit raised during a red post-merge run is the one of the pre-merge run, and the hold lasts as long', async () => {
+test('t3408: _mergeRunner — a time limit raised during a red post-merge run is the one of the pre-merge run, and the hold lasts as long', async () => {
   const { c, s } = post(['red', 'green']);
   c.f.team.testRunner.runMs = CAP_50;
   const ends = [];
