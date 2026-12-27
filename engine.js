@@ -43,6 +43,7 @@ const { materializeExecScripts, materializeSeatVerb } = require('./bin-materiali
 const { loadHelpCorpus } = require('./help-corpus');
 const { mcpLeaks, mcpServerOf } = require('./mcp-plan');
 const { createLoopStall } = require('./loop-stall');
+const { createHostMemoryWatch } = require('./host-memory-watch');
 const { createSessionMetaReader } = require('./jsonl-scan');
 // Module-level, not inside createEngine: sweepSpilledMessages is module-level and a
 // closure require would not be in scope there.
@@ -302,6 +303,20 @@ function createOpAssistant({
     try { log.warn('assistant', `service not constructed: ${(e && e.message) || e}`); } catch {}
     return opAssistantUnavailable('the Assistant could not start on this host; see the log');
   }
+}
+
+function createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName, create = createHostMemoryWatch }) {
+  return create({
+    addNote: (note) => notifications.add(note),
+    notifyOS,
+    enabled: () => uiSettings.get().memoryWatch,
+    log,
+    nodeName,
+    execFile,
+    os,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h),
+  });
 }
 
 function noDesktopOpenPath(log) {
@@ -2602,6 +2617,8 @@ const toolCache = createToolCache({ whichBin });
 
   const loopStall = createLoopStall({ log });
   loopStall.start();
+  const hostMemory = createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName: () => SELF_LABEL });
+  hostMemory.start();
 
   let wsFails = 0;
   let wsNextAttempt = 0;
@@ -2741,6 +2758,7 @@ const toolCache = createToolCache({ whichBin });
     try { dmStore.close(); } catch {}
     try { clearTimeout(suiteRecoverTimer); } catch {}
     try { loopStall.stop(); } catch {}
+    try { hostMemory.stop(); } catch {}
     if (pluginUpdateWatch) { try { pluginUpdateWatch.stop(); } catch {} }
     try { proxyPoller.stop(); } catch {}
     try { if (remindScheduler) remindScheduler.stop(); } catch {}
@@ -2832,4 +2850,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, noDesktopOpenPath, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, noDesktopOpenPath, createHostMemory, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };

@@ -372,11 +372,12 @@ test('the questions a seat closed in the last 7 days come back with state, actor
 test('a note stored as the app\'s own is never guessed as waiting, whatever its body and sender say', async (t) => {
   const more = [
     { id: 'hostx', from: 'clodex', author: 'host', createdAt: NOW - HOUR / 10, readAt: null, body: 'Say which.' },
+    { id: 'memx', from: 'clodex', author: 'host', kind: 'memory', createdAt: NOW - HOUR / 11, readAt: null, body: 'Say which.' },
     { id: 'agentx', from: 'clodex', author: 'agent', createdAt: NOW - HOUR / 9, readAt: null, body: 'Say which.' },
   ];
   const { ports } = rig(t, more);
   const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
-  assert.deepStrictEqual(page.mayNeed.map((n) => n.id).filter((id) => id === 'hostx' || id === 'agentx'), ['agentx']);
+  assert.deepStrictEqual(page.mayNeed.map((n) => n.id).filter((id) => id === 'hostx' || id === 'memx' || id === 'agentx'), ['agentx']);
 });
 
 test('the app\'s permission and messages dir notes join the team read of the seat they name, not another team\'s', async (t) => {
@@ -394,4 +395,13 @@ test('the app\'s permission and messages dir notes join the team read of the sea
   assert.ok(!mine.mayNeed.some((n) => n.id === 'boxed'));
   const other = await ports.inbox({ team: 'elsewhere', unread: true, waiting: true, limit: 30 });
   assert.deepStrictEqual(other.notes.map((n) => n.id).filter((id) => id === 'apperm' || id === 'appterm' || id === 'appdir'), []);
+});
+
+test('the memory watch\'s note is read as a host note, neither a question nor a guess', async (t) => {
+  const body = 'Memory warning on studio, 2026-12-19 06:55 UTC: one process keeps growing.\nPhysical memory: 48.0 GB. Swap in use: 0 MB. Pressure level: normal.\nProcesses by resident size:\n- fseventsd: 2.9 GB, grew 2.4 GB in the last 1.9 h';
+  const { ports } = rig(t, [{ id: 'memapp', from: 'Clodex (app)', author: 'host', kind: 'memory', createdAt: NOW - HOUR / 8, readAt: null, body }]);
+  const page = await ports.inbox({ unread: true, waiting: true, limit: 50 });
+  assert.deepStrictEqual(page.notes.filter((n) => n.id === 'memapp').map((n) => n.from), ['Clodex (app)'], 'ENTER: the read serves the note');
+  assert.ok(!page.mayNeed.some((n) => n.id === 'memapp'));
+  assert.deepStrictEqual([page.questions.total, page.questions.rows], [0, []]);
 });

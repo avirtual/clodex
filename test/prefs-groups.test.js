@@ -29,6 +29,7 @@ const CONTROLS = [
   'prefs-proxy-enabled', 'ws-dot', 'ws-status-text', 'ws-restart-btn',
   'prefs-compact-on-resume', 'prefs-compact-on-resume-why', 'prefs-spill-tickets', 'prefs-spill-messages', 'prefs-spill-prose',
   'prefs-ctx-nudge', 'prefs-ctx-escalate', 'prefs-ctx-models',
+  'prefs-memory-watch',
   'prefs-context-hints', 'prefs-context-hints-why',
   'prefs-semantic-hints', 'prefs-semantic-hints-why',
   'prefs-selection-hints', 'prefs-terminal-reports', 'prefs-terminal-remote',

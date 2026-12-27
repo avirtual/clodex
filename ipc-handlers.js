@@ -1506,6 +1506,7 @@ function registerIpcHandlers(deps) {
         default: { nudge: CTX_REMINDER_NUDGE_TOKENS, escalate: CTX_REMINDER_ESCALATE_TOKENS },
         models: [...CTX_MODEL_THRESHOLDS].map(([family, v]) => ({ family, ...v })),
       },
+      memoryWatch: s.memoryWatch,
       contextHints: s.contextHints,
       semanticHints: s.semanticHints,
       selectionHints: s.selectionHints,

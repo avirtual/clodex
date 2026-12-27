@@ -71,6 +71,7 @@ const SCANNED_MODULES = [
   'operator-assistant-address.js',
   'idle-pause.js',
   'loop-stall.js',
+  'host-memory-watch.js',
   'jsonl-scan.js',
   'proc-memory.js',
   'mcp-plan.js',

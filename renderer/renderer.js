@@ -6653,6 +6653,7 @@ const prefsTerminalWebgl = document.getElementById('prefs-terminal-webgl');
 const prefsSeatView = document.getElementById('prefs-seat-view');
 const prefsShowThinking = document.getElementById('prefs-show-thinking');
 const prefsCompactOnResume = document.getElementById('prefs-compact-on-resume');
+const prefsMemoryWatch = document.getElementById('prefs-memory-watch');
 const prefsContextHints = document.getElementById('prefs-context-hints');
 const prefsSemanticHints = document.getElementById('prefs-semantic-hints');
 const prefsSelectionHints = document.getElementById('prefs-selection-hints');
@@ -9880,6 +9881,7 @@ async function openPrefs(group = null) {
   if (prefsShowThinking) prefsShowThinking.checked = s.showThinking !== false;
   if (prefsSeatView) prefsSeatView.value = initialSeatView({ transcriptPane: s.transcriptPane !== false, transcriptPaneMode: s.transcriptPaneMode, io: 'pty' });
   prefsCompactOnResume.checked = !!s.compactOnResume;
+  if (prefsMemoryWatch) prefsMemoryWatch.checked = s.memoryWatch !== false;
   prefsContextHints.checked = !!s.contextHints;
   if (prefsSemanticHints) prefsSemanticHints.checked = !!s.semanticHints;
   if (prefsSelectionHints) prefsSelectionHints.checked = !!s.selectionHints;
@@ -10008,6 +10010,7 @@ async function writePrefsSettings() {
     ...(prefsShowThinking ? { showThinking: prefsShowThinking.checked } : {}),
     ...(seatView || {}),
     compactOnResume: prefsCompactOnResume.checked,
+    ...(prefsMemoryWatch ? { memoryWatch: prefsMemoryWatch.checked } : {}),
     contextHints: prefsContextHints.checked,
     semanticHints: prefsSemanticHints ? prefsSemanticHints.checked : false,
     selectionHints: prefsSelectionHints ? prefsSelectionHints.checked : false,

@@ -203,6 +203,7 @@ const DEFAULT_UI_SETTINGS = {
   // says", which is also what every settings file written before this key
   // existed resolves to.
   ctxReminderThresholds: {},
+  memoryWatch: true,
   contextHints: false,
   semanticHints: false,
   selectionHints: false,
@@ -2121,6 +2122,7 @@ function initStores(userDataPath, {
           wirescopeSessionAge: sanitizeSessionAge(raw?.wirescopeSessionAge),
           compactOnResume: typeof raw?.compactOnResume === 'boolean' ? raw.compactOnResume : DEFAULT_UI_SETTINGS.compactOnResume,
           ctxReminderThresholds: sanitizeCtxThresholds(raw?.ctxReminderThresholds),
+          memoryWatch: typeof raw?.memoryWatch === 'boolean' ? raw.memoryWatch : DEFAULT_UI_SETTINGS.memoryWatch,
           contextHints: typeof raw?.contextHints === 'boolean' ? raw.contextHints : DEFAULT_UI_SETTINGS.contextHints,
           semanticHints: typeof raw?.semanticHints === 'boolean' ? raw.semanticHints : DEFAULT_UI_SETTINGS.semanticHints,
           selectionHints: typeof raw?.selectionHints === 'boolean' ? raw.selectionHints : DEFAULT_UI_SETTINGS.selectionHints,
@@ -2225,6 +2227,7 @@ function initStores(userDataPath, {
         ctxReminderThresholds: partial?.ctxReminderThresholds === undefined
           ? cur.ctxReminderThresholds
           : sanitizeCtxThresholds({ ...cur.ctxReminderThresholds, ...partial.ctxReminderThresholds }),
+        memoryWatch: typeof partial?.memoryWatch === 'boolean' ? partial.memoryWatch : cur.memoryWatch,
         contextHints: partial?.contextHints ?? cur.contextHints,
         semanticHints: partial?.semanticHints ?? cur.semanticHints,
         selectionHints: partial?.selectionHints ?? cur.selectionHints,
