@@ -268,3 +268,9 @@ test('a seat reply that is not a list is a failed read and is tried again', asyn
   assert.strictEqual(w.reads, 2);
   assert.match(textOf(w.el), /: back/);
 });
+
+test('an unread seat list drops no row', () => {
+  const readings = { accounts: [{ account: 'unlabelled 1', as_of: NOW, windows: { '7d': { used_pct: 5, reset: NOW - 10 } } }], groups: {} };
+  assert.strictEqual(subscriptionRows({ accounts: [], readings, seats: [], now: NOW * 1000 }).length, 0, 'ENTER: a read list drops it');
+  assert.strictEqual(subscriptionRows({ accounts: [], readings, seats: null, now: NOW * 1000 }).length, 1);
+});

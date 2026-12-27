@@ -150,8 +150,8 @@ nothing about `default` itself.
 A reading no seat label could be found for is stored under its org id. The page
 gets it as `unlabelled <n>`: `pageQuotaPayload` (quota-groups.js) takes every org
 id and workspace id out and sends `groups` instead, one integer per subscription.
-The inbox note and log line for such a reading use the same `unlabelled <n>`
-(`unlabelledNames`), or "a login that is not a registered account".
+The inbox note, log line and lead dm call such a reading "a login that is not a
+registered account".
 
 `quotaChip` (proxy-util.js) renders every window the payload carries as one
 compact bar — `5h 0% (4h52m) · 7d 76% (18h32m) · 7d Fable 86% (18h32m)` — with

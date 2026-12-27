@@ -33593,6 +33593,7 @@ Allow?`;
             moreSeats: Math.max(0, names.length - MAX_SEATS)
           };
         });
+        if (!Array.isArray(seats)) return shown;
         return shown.filter((r) => r.labels.length || r.seats.length || r.windows.some((w) => !w.unknown));
       }
       function resetText(reset) {

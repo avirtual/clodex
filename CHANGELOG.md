@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- **Accounts**: a usage warning for a login without an account label now calls it a login that is not a registered account. Saving the shadow pool while the accounts list cannot be read is refused rather than saving a shorter pool.
 
 ## Unreleased
 

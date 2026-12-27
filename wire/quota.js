@@ -212,6 +212,7 @@ class QuotaStore {
   constructor({ path: dbPath = null, onError = null } = {}) {
     this._byAccount = new Map();
     this._crossings = [];
+    this._subscriptions = new Map();
     this._lastAccount = null;
     this._onError = typeof onError === 'function' ? onError : null;
     this._db = null;
@@ -239,6 +240,11 @@ class QuotaStore {
     if (this._onError) {
       try { this._onError(message); } catch { /* a logger must not break the wire */ }
     }
+  }
+
+  _subscriptionNumber(org) {
+    if (!this._subscriptions.has(org)) this._subscriptions.set(org, this._subscriptions.size + 1);
+    return this._subscriptions.get(org);
   }
 
   // Record the quota headers off a finished upstream response. Cheap enough to
@@ -299,7 +305,7 @@ class QuotaStore {
       const key = `${org ? `${org}|` : ''}${c.window}:${c.threshold}`;
       if (notified[key] === w.reset) continue;
       notified[key] = w.reset;
-      this._crossings.push({ account: acct, ...(!label && entry.org_id ? { unlabelled: true } : {}), ...c, used_pct: w.used_pct, reset: w.reset });
+      this._crossings.push({ account: acct, ...(!label && entry.org_id ? { unlabelled: true } : {}), ...(org ? { sub: this._subscriptionNumber(org) } : {}), ...c, used_pct: w.used_pct, reset: w.reset });
     }
     if (Object.keys(notified).length) entry.notified = notified;
     this._byAccount.set(acct, entry);

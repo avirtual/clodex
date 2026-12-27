@@ -337,7 +337,7 @@ function spillAckLine(ev, filePath) {
 const { previewLine } = require('./body-preview');
 const { isReplyable } = require('./open-requests');
 const { dayClock } = require('./day-clock');
-const { pageQuotaPayload, unlabelledNames } = require('./quota-groups');
+const { pageQuotaPayload } = require('./quota-groups');
 const { createMemoryLoad } = require('./memory-load');
 const { foldDraft, HOLD_MAX_MS: HINT_HOLD_MAX_MS } = require('./hint-arm');
 const { didGrow, parsePsRows, descendantPids } = require('./stall-evidence');
@@ -1778,7 +1778,11 @@ function createSessionManager(deps) {
           getSetting: () => getUiSettings().get().accountAuto,
           getAccounts: () => getAccounts(),
           getReadings: () => { const store = this.quotaStore(); return store ? store.snapshotAll() : []; },
-          isKnownSeat: (name) => this.sessions.has(name) || this._creating.has(name) || !!getPersistence().get(name),
+          isKnownSeat: (name) => {
+            if (this.sessions.has(name) || this._creating.has(name)) return true;
+            const record = getPersistence().get(name);
+            return !!record && !record.exitedAt;
+          },
         });
       }
       return this._accountShadow;
@@ -1792,20 +1796,14 @@ function createSessionManager(deps) {
         const snap = store.note(ev.headers, { status: ev.status, account });
         this.accountShadow().observe({ account, status: ev.status });
         if (snap) this._broadcast('wire-quota', this._quotaPayload(store));
-        if (typeof store.takeCrossings === 'function') this._noteQuotaCrossings(this._nameCrossings(store, store.takeCrossings()));
+        if (typeof store.takeCrossings === 'function') this._noteQuotaCrossings(store.takeCrossings());
       } catch (e) {
         this._shadowLog({ type: 'wire-quota-error', error: e.message });
       }
     }
 
-    _nameCrossings(store, crossings) {
-      if (!crossings.some((c) => c.unlabelled)) return crossings;
-      const names = unlabelledNames(store.snapshotAll());
-      return crossings.map((c) => (c.unlabelled ? { ...c, name: names.get(c.account) } : c));
-    }
-
     _quotaWho(c) {
-      return c.unlabelled ? (c.name || 'a login that is not a registered account') : `account ${c.account}`;
+      return c.unlabelled ? 'a login that is not a registered account' : `account ${c.account}`;
     }
 
     _quotaSeats(label) {
@@ -1845,9 +1843,7 @@ function createSessionManager(deps) {
 
     _dmLeadsQuotaExhausted(c, seats, win, at) {
       const sent = this._quotaLeadDms || (this._quotaLeadDms = new Set());
-      const key = `${c.account}\0${c.reset}`;
-      if (sent.has(key)) return;
-      sent.add(key);
+      const subscription = c.sub === undefined ? `label ${c.account}` : `sub ${c.sub}`;
       const byLead = new Map();
       for (const s of seats) {
         let team; try { team = this._teamOf(s); } catch { team = null; }
@@ -1857,6 +1853,9 @@ function createSessionManager(deps) {
       }
       for (const [lead, names] of byLead) {
         if (!this.sessions.has(lead)) continue;
+        const key = `${subscription}\0${c.reset}\0${lead}`;
+        if (sent.has(key)) continue;
+        sent.add(key);
         this._deliverMessage(lead, 'team',
           `[quota] ${this._quotaWho(c)}: ${win} exhausted, resets ${at} — seats on it (${names.join(', ')}) will fail until then; `
           + 'move the role ([agent:team role-set <role> account:<other>]) or wait.', 'dm');

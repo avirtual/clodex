@@ -144,6 +144,12 @@ function createAccounts(deps = {}) {
     return [defaultRow(), ...load()].map((row) => ({ ...row, apiKey: dirHasApiKey(row.configDir) }));
   }
 
+  function listStrict() {
+    const rows = list();
+    if (registryUnreadable) throw Object.assign(new Error(ACCOUNT_UNREADABLE), { code: 'ACCOUNT_UNREADABLE' });
+    return rows;
+  }
+
   function configDirFor(label) {
     const want = String(label || '');
     if (want === DEFAULT_LABEL) return claudeHome;
@@ -396,6 +402,7 @@ function createAccounts(deps = {}) {
     registryFile,
     accountsDir,
     list,
+    listStrict,
     add,
     remove,
     labelFor,

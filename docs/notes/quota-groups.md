@@ -6,7 +6,7 @@ Takes the rows of `QuotaStore.snapshotAll` and keys its result by their raw `acc
 
 ## unlabelledNames
 
-The host's inbox notice and the page payload number id-keyed readings through this one function over `snapshotAll`, so both say the same `unlabelled <n>`.
+The page payload names id-keyed readings `unlabelled <n>` through this function. The number moves when another such login appears, so no inbox notice carries it.
 
 ## pageQuotaPayload
 
