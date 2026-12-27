@@ -8652,7 +8652,8 @@ document.getElementById('btn-plugins-reveal').addEventListener('click', async ()
 if (window.__CLODEX_WEB__) {
   const revealBtn = document.getElementById('btn-plugins-reveal');
   if (revealBtn) {
-    revealBtn.hidden = true;
+    revealBtn.textContent = 'Show Plugins Folder';
+    revealBtn.title = "Show the plugins folder on the machine running Clodex, and what is in it — a browser cannot open the host's file manager";
   }
 }
 

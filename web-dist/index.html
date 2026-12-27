@@ -42242,10 +42242,18 @@ helper=${d.helperPath}`;
           if (!sec.dir) return;
           if (window.__CLODEX_WEB__) {
             openFile(`${sec.dir}/${bundleRelPath(kind, stem)}`);
+            closeDrawerOf(kind);
             return;
           }
           if (window.api.fileReveal) window.api.fileReveal(sec.dir);
         };
+        const closeDrawerOf = (kind) => ({
+          skills: closeSkillsDrawer,
+          agents: closeAgentsDrawer,
+          "prompts/system": closePromptsDrawer,
+          "prompts/append": closePromptsDrawer,
+          templates: closeTemplatesDrawer
+        })[kind]();
         const bundleRelPath = (kind, stem) => ({
           skills: `skills/${stem}/SKILL.md`,
           agents: `agents/${stem}.md`,
@@ -66938,7 +66946,8 @@ ${res.stderr}` : "");
       if (window.__CLODEX_WEB__) {
         const revealBtn = document.getElementById("btn-plugins-reveal");
         if (revealBtn) {
-          revealBtn.hidden = true;
+          revealBtn.textContent = "Show Plugins Folder";
+          revealBtn.title = "Show the plugins folder on the machine running Clodex, and what is in it \u2014 a browser cannot open the host's file manager";
         }
       }
       document.getElementById("btn-plugins-rescan").addEventListener("click", async () => {
