@@ -7,6 +7,7 @@ const { readMenuRows } = require('./lib/menu-rows');
 const { rowCells } = require('./lib/menu-cells');
 const { createPaintDelta, mergeByTs, isBusyScreen, blockText } = require('./lib/paint-delta');
 const { readStatusRows } = require('./lib/status-rows');
+const { chordTip } = require('./lib/web-shortcuts');
 
 const TRANSCRIPT_PULL_MS = 1000;
 const UNREAD_GRACE_MS = 15000;
@@ -72,7 +73,7 @@ function modeBar(doc, paneEl, mode, onMode = NOOP, { onHelp = null, onTerminal =
   views.appendChild(control);
   const help = onHelp ? barButton(doc, 'transcript-help-btn', '?', HELP_TITLE, () => onHelp()) : null;
   if (help) views.appendChild(help);
-  const terminalBtn = onTerminal ? barButton(doc, 'transcript-mode-btn transcript-terminal-btn', 'Screen', TERMINAL_TITLE, () => onTerminal()) : null;
+  const terminalBtn = onTerminal ? barButton(doc, 'transcript-mode-btn transcript-terminal-btn', 'Screen', chordTip(TERMINAL_TITLE), () => onTerminal()) : null;
   if (terminalBtn) views.appendChild(terminalBtn);
   function paint() {
     TRANSCRIPT_MODES.forEach(([value], i) => buttons[i].setAttribute('aria-pressed', !rawOn && value === current ? 'true' : 'false'));

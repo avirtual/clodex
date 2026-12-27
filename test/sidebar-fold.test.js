@@ -10,6 +10,7 @@ const rendererSrc = fs.readFileSync(path.join(ROOT, 'renderer', 'renderer.js'), 
 const html = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'renderer', 'styles.css'), 'utf8');
 const { classifySender } = require('../renderer/lib/sender-class');
+const { chordTip } = require('../renderer/lib/web-shortcuts');
 const { clampSidebarWidth, effectiveSidebarWidth, SIDEBAR_WIDTH_DEFAULT } = require('../sidebar-width');
 
 function sliceFn(name) {
@@ -101,7 +102,7 @@ test('a local row takes the note of the empty list with it and lands above the p
   assert.deepStrictEqual(rows.map((r) => r.name), ['first', 'peer']);
 });
 
-function loadFoldIife({ stored = {}, settings = {} } = {}) {
+function loadFoldIife({ stored = {}, settings = {}, web = false } = {}) {
   const start = rendererSrc.indexOf('(function initSidebarResize()');
   assert.ok(start >= 0, 'ENTER: initSidebarResize was not found');
   const end = rendererSrc.indexOf('\n})();\n', start);
@@ -132,6 +133,7 @@ function loadFoldIife({ stored = {}, settings = {} } = {}) {
     requestAnimationFrame: () => 1,
     cancelAnimationFrame() {},
     clampSidebarWidth, effectiveSidebarWidth, SIDEBAR_WIDTH_DEFAULT,
+    chordTip: (text) => chordTip(text, { web, platform: 'MacIntel' }),
   };
   const names = Object.keys(env);
   const toggle = new Function(...names, `return ${src}`)(...names.map((n) => env[n]));
@@ -154,6 +156,27 @@ test('toggleSidebarFold folds to the rail, persists both mirrors, and unfolding 
   assert.equal(h.els['sidebar-fold'].textContent, '‹');
   assert.equal(h.ls['clodex-sidebar-folded'], '0');
   assert.deepStrictEqual(h.saved.at(-1), { sidebarFolded: false });
+});
+
+test('on the web page the fold button names no key, folded or not', async () => {
+  const h = loadFoldIife({ settings: { sidebarWidth: 300, sidebarFolded: false }, web: true });
+  await h.settle();
+  assert.equal(h.els['sidebar-fold'].dataset.tip, 'Fold sidebar');
+  h.toggle();
+  assert.equal(h.els['sidebar-fold'].dataset.tip, 'Unfold sidebar');
+});
+
+test('the + button names the page\'s own chord on the web and Cmd+T on the desktop', () => {
+  const shipped = /<button id="btn-new" data-tip="([^"]*)">/.exec(html)[1];
+  const start = rendererSrc.indexOf("const newSessionBtn = document.getElementById('btn-new');");
+  const end = rendererSrc.indexOf('newSessionBtn.addEventListener(', start);
+  assert.ok(start >= 0 && end > start, 'ENTER: the + button wiring was not found');
+  for (const [web, want] of [[true, 'New session (Alt+T)'], [false, 'New session (Cmd+T)']]) {
+    const btn = { dataset: { tip: shipped } };
+    new Function('document', 'chordTip', rendererSrc.slice(start, end))(
+      { getElementById: () => btn }, (text) => chordTip(text, { web, platform: 'Win32' }));
+    assert.equal(btn.dataset.tip, want);
+  }
 });
 
 test('a stored fold is applied on load, and the chevron button drives the same toggle', async () => {

@@ -38,6 +38,7 @@ const path = require('node:path');
 const {
   MODAL_OVERLAY_IDS, MODAL_OVERLAY_CLASSES, openOverlayIds, dialogOverlayIds, anyOverlayOpen, performCloseChord,
 } = require('../renderer/lib/chord-guard');
+const { altChordAction, isMenuChord } = require('../renderer/lib/web-shortcuts');
 
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -589,6 +590,48 @@ test('Cmd+F, Alt+Shift+F and the menu row share one find condition', () => {
     assert.strictEqual(opens, opened, `session ${activeSession}, console up ${up}`);
   }
 });
+
+const MENU_CHORD_KEYS = [
+  ['KeyN', true, 'new-workspace'],
+  ['Comma', false, 'preferences'],
+  ['KeyB', true, 'ipc-traffic'],
+  ['KeyT', true, 'screen'],
+  ['KeyA', true, 'new-agent'],
+  ['KeyS', true, 'new-skill'],
+];
+
+function pressWebChord(key, { overlaysOpen = false, drawerFocused = false } = {}) {
+  const src = read('renderer/renderer.js');
+  const body = src.match(/\(e\) => \{\n  if \(!window\.__CLODEX_WEB__\) return;\n  const action = altChordAction\(e\);[\s\S]*?\n\}(?=, true\);)/);
+  assert.ok(body, 'ENTER: the web Alt chord handler is found');
+  const log = [];
+  const env = {
+    window: { __CLODEX_WEB__: true },
+    altChordAction, isMenuChord,
+    drawerHost: { hasFocus: () => drawerFocused },
+    overlayProbes: {},
+    anyOverlayOpen: () => overlaysOpen,
+    document: { dispatchEvent: (event) => log.push([event.type, event.detail]) },
+  };
+  const names = Object.keys(env);
+  new Function(...names, `return ${body[0]};`)(...names.map((n) => env[n]))({
+    altKey: true, ctrlKey: false, metaKey: false, key: '†', ...key,
+    preventDefault: () => log.push('preventDefault'),
+    stopPropagation: () => log.push('stopPropagation'),
+  });
+  return log;
+}
+
+for (const [code, shiftKey, type] of MENU_CHORD_KEYS) {
+  test(`the ${type} chord reaches the menu bar inside the key event, and an open overlay or a focused drawer keeps the key`, () => {
+    assert.deepStrictEqual(pressWebChord({ code, shiftKey }),
+      ['preventDefault', 'stopPropagation', ['clodex-menu-chord', type]]);
+    assert.deepStrictEqual(pressWebChord({ code, shiftKey }, { overlaysOpen: true }), []);
+    assert.deepStrictEqual(pressWebChord({ code, shiftKey }, { drawerFocused: true }), []);
+    assert.deepStrictEqual(pressWebChord({ code, shiftKey, repeat: true }), ['preventDefault', 'stopPropagation'],
+      'a held chord acts once');
+  });
+}
 
 test('renderer.js hands the guard BOTH probes, not just the id lookup', () => {
   // Found by mutation: dropping `byClass` from the probes object left all 21

@@ -24,6 +24,7 @@ const { menuRows: testBoxMenuRows } = require('../../suite-activity-view');
 const { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require('../../team-delete-text');
 const { workspaceCountSuffix } = require('../../workspace-delete');
 const { RENAME_HASH, openInNewTab, newWorkspaceInNewTab } = require('../lib/web-new-tab');
+const { altGlyph } = require('../lib/web-shortcuts');
 
 const BAR_H = 30; // px — kept in sync with the .has-web-menubar offset in styles.css
 
@@ -32,10 +33,7 @@ const FOLD_AT = 16;
 const CLODEX_REPO_URL = 'https://github.com/avirtual/clodex';
 const CLODEX_PLUGINS_REPO_URL = 'https://github.com/avirtual/clodex-plugins';
 
-// The physical key is Alt everywhere; only the GLYPH is platform-cosmetic.
-// Browsers reach this page from any OS, so show ⌥ on Macs and "Alt+" elsewhere.
-// (navigator is global in Node 21+ too, so tests see the host platform's form.)
-const ACCEL_ALT = (typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '')) ? '⌥' : 'Alt+';
+const ACCEL_ALT = altGlyph();
 
 const THEMES = [
   { key: 'midnight', label: 'Midnight' },
@@ -93,6 +91,17 @@ async function deleteWorkspace(api, id) {
     && typeof window !== 'undefined' && typeof window.alert === 'function') window.alert(res.error);
 }
 
+function chordRows({ emit, newWorkspace }) {
+  return {
+    'new-workspace': { accel: `${ACCEL_ALT}⇧N`, run: () => newWorkspace() },
+    preferences: { accel: `${ACCEL_ALT},`, run: () => emit('request-open-preferences') },
+    'ipc-traffic': { accel: `${ACCEL_ALT}⇧B`, run: () => emit('request-open-ipc-log') },
+    screen: { accel: `${ACCEL_ALT}⇧T`, run: () => emit('request-toggle-raw-terminal') },
+    'new-agent': { accel: `${ACCEL_ALT}⇧A`, run: () => emit('request-open-agents-drawer', ':new') },
+    'new-skill': { accel: `${ACCEL_ALT}⇧S`, run: () => emit('request-open-skills-drawer', ':new') },
+  };
+}
+
 // Build the declarative menu tree from an injected side-effect context so the
 // whole structure is unit-testable without a DOM: ctx = { emit, invoke, openWorkspace,
 // newWorkspace, api, getTheme, edit, find, reload, logFile, openNodeFile }. Each top menu is { label, items } where items()
@@ -100,18 +109,19 @@ async function deleteWorkspace(api, id) {
 // ({head}), an action ({label, accel?, disabled?, run}) or a submenu
 // ({label, submenu:()=>rows}).
 function buildMenus(ctx) {
-  const { emit, invoke, openWorkspace, newWorkspace, api, getTheme, edit, find, reload, logFile, openNodeFile } = ctx;
+  const { emit, invoke, openWorkspace, api, getTheme, edit, find, reload, logFile, openNodeFile } = ctx;
+  const chords = chordRows(ctx);
   return [
     {
       label: 'File',
       items: async () => [
-        { label: 'New Workspace', run: () => newWorkspace() },
+        { label: 'New Workspace', ...chords['new-workspace'] },
         { label: 'New Session…', accel: `${ACCEL_ALT}T`, run: () => emit('request-open-new-dialog') },
         { label: 'Discover Sessions…', run: () => emit('request-open-discovery') },
         { label: 'Messages…', run: () => emit('request-open-messages') },
         { sep: true },
         { label: 'Rename Workspace…', run: () => emit('request-rename-workspace') },
-        { label: 'Preferences…', run: () => emit('request-open-preferences') },
+        { label: 'Preferences…', ...chords.preferences },
         ...((await pluginsTopMenu(ctx)) ? [] : [{ label: 'Plugins…', run: () => emit('request-open-plugins-dialog') }]),
         { sep: true },
         ...(await updateRows(api)),
@@ -141,8 +151,8 @@ function buildMenus(ctx) {
         return [
           { label: 'Reload', run: () => reload() },
           ...(log ? [{ label: 'Open Log File', run: () => openNodeFile(log, { tail: true }) }] : []),
-          { label: 'Show IPC Traffic…', run: () => emit('request-open-ipc-log') },
-          { label: 'Screen', run: () => emit('request-toggle-raw-terminal') },
+          { label: 'Show IPC Traffic…', ...chords['ipc-traffic'] },
+          { label: 'Screen', ...chords.screen },
           { sep: true },
           {
             label: 'Theme',
@@ -164,7 +174,7 @@ function buildMenus(ctx) {
     {
       label: 'Window',
       items: async () => {
-        const rows = [{ label: 'New Workspace', run: () => newWorkspace() }];
+        const rows = [{ label: 'New Workspace', ...chords['new-workspace'] }];
         const [wss, cur] = await Promise.all([
           Promise.resolve(api.listWorkspaces ? api.listWorkspaces() : []).catch(() => []),
           Promise.resolve(api.currentWorkspace ? api.currentWorkspace() : null).catch(() => null),
@@ -279,23 +289,24 @@ function categoryRows(categories, { empty, foldAt = FOLD_AT } = {}) {
 
 function buildLibraryMenu(ctx) {
   const { emit, api } = ctx;
+  const chords = chordRows(ctx);
   const read = async (fn) => {
     try { return (await Promise.resolve(fn ? fn() : [])) || []; } catch { return []; }
   };
   const teamCategories = (rows, rowFor) => [...new Set(rows.map((r) => r.team))]
     .map((team) => ({ label: `Team ${team}`, rows: rows.filter((r) => r.team === team).map(rowFor) }));
-  const tail = (channel, newLabel, manageLabel) => [
+  const tail = (channel, newLabel, manageLabel, chord) => [
     { sep: true },
-    { label: newLabel, run: () => emit(channel, ':new') },
+    { label: newLabel, ...(chord || { run: () => emit(channel, ':new') }) },
     { label: manageLabel, run: () => emit(channel, null) },
   ];
-  const kindRows = async ({ channel, library, teams = [], empty, pluginEntries, newLabel, manageLabel, bundles }) => {
+  const kindRows = async ({ channel, library, teams = [], empty, pluginEntries, newLabel, manageLabel, chord, bundles }) => {
     const rows = categoryRows([
       { label: 'Library', rows: library },
       ...teams,
       ...(await bundles()).map((b) => ({ label: b.name || b.id, rows: pluginEntries(b) })),
     ], { empty });
-    rows.push(...tail(channel, newLabel, manageLabel));
+    rows.push(...tail(channel, newLabel, manageLabel, chord));
     return rows;
   };
   const described = (e) => trunc(e.description ? `${e.name}  —  ${e.description}` : e.name);
@@ -374,6 +385,7 @@ function buildLibraryMenu(ctx) {
             pluginEntries: (b) => (b.agents || []).map((name) => bundleRow('request-open-agents-drawer', b, name)),
             newLabel: 'New Agent…',
             manageLabel: 'Manage Agent Types…',
+            chord: chords['new-agent'],
             bundles,
           }),
         },
@@ -386,6 +398,7 @@ function buildLibraryMenu(ctx) {
             pluginEntries: (b) => (b.skills || []).map((name) => bundleRow('request-open-skills-drawer', b, name)),
             newLabel: 'New Skill…',
             manageLabel: 'Manage Skills…',
+            chord: chords['new-skill'],
             bundles,
           }),
         },
@@ -747,6 +760,12 @@ function mount(shim) {
   };
 
   for (const menu of menus) bar.appendChild(makeTop(menu));
+
+  const chords = chordRows(ctx);
+  document.addEventListener('clodex-menu-chord', (e) => {
+    closeAll();
+    chords[e.detail].run();
+  });
 
   (main || document.body).appendChild(bar);
 

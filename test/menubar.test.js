@@ -237,7 +237,7 @@ test('t799: past sixteen team rows every team is its own submenu and no header r
   assert.strictEqual((await rowsOf(teams[0]))[0].label, 'shop-1  —  system');
 });
 
-test('New Session… carries the Alt+T accelerator hint (its real browser Alt chord)', async () => {
+test('New Session… carries the Alt+T accelerator hint, and the seven rows with a working chord are the labelled ones', async () => {
   const { ctx } = recordingCtx();
   const file = buildMenus(ctx).find((m) => m.label === 'File');
   const rows = await Promise.resolve(file.items());
@@ -245,10 +245,25 @@ test('New Session… carries the Alt+T accelerator hint (its real browser Alt ch
   // Platform-cosmetic glyph: ⌥ on a Mac, "Alt+" elsewhere. Node 21+ has a global
   // navigator, so the test sees the HOST's form — assert either, pinned to T.
   assert.match(newSession.accel, /^(⌥|Alt\+)T$/, 'New Session… advertises the Alt chord');
-  // No other File row advertises an accelerator — only chords with a working
-  // browser binding get a hint (New Workspace has no Alt binding).
-  const labelled = rows.filter((r) => r.accel).map((r) => r.label);
-  assert.deepEqual(labelled, ['New Session…'], 'only the honest accelerator is shown');
+  const labelled = [];
+  const collect = async (items) => {
+    for (const r of items) {
+      if (r.accel) labelled.push([r.label, r.accel.replace('⌥', 'Alt+')]);
+      if (r.submenu) await collect(await Promise.resolve(r.submenu()));
+    }
+  };
+  for (const menu of buildMenus(ctx).filter((m) => ['File', 'Library', 'View'].includes(m.label))) {
+    await collect(await Promise.resolve(menu.items()));
+  }
+  assert.deepEqual(labelled, [
+    ['New Workspace', 'Alt+⇧N'],
+    ['New Session…', 'Alt+T'],
+    ['Preferences…', 'Alt+,'],
+    ['New Agent…', 'Alt+⇧A'],
+    ['New Skill…', 'Alt+⇧S'],
+    ['Show IPC Traffic…', 'Alt+⇧B'],
+    ['Screen', 'Alt+⇧T'],
+  ], 'only the honest accelerators are shown');
 });
 
 test('Theme submenu emits set-theme for each of the four themes', async () => {
@@ -755,11 +770,12 @@ function mountBar(rects, shimExtra = {}, apiExtra = {}) {
   const head = fakeNode('head');
   const body = fakeNode('body');
   const emits = [];
+  const events = fakeNode('document');
   global.document = {
     head, body,
     getElementById: (id) => (id === 'main' ? main : null),
     createElement: (t) => fakeNode(t, rects),
-    addEventListener() {}, removeEventListener() {},
+    addEventListener: (type, fn) => events.addEventListener(type, fn), removeEventListener: (type, fn) => events.removeEventListener(type, fn),
   };
   global.window = { api: { ...recordingCtx().ctx.api, ...apiExtra }, innerWidth: 1000 };
   global.location = { search: '' };
@@ -768,7 +784,7 @@ function mountBar(rects, shimExtra = {}, apiExtra = {}) {
   const panels = () => body.children.filter((c) => c.className === 'clx-mb-drop');
   const settle = () => new Promise((r) => setTimeout(r, 0));
   const restore = () => { for (const k of Object.keys(prev)) { if (prev[k] === undefined) delete global[k]; else global[k] = prev[k]; } };
-  return { bar, body, panels, emits, settle, restore };
+  return { bar, body, document: events, panels, emits, settle, restore };
 }
 
 async function openPromptsThenSystem(m) {
@@ -950,4 +966,48 @@ test('styles.css: one body.web-frontend #sidebar-header rule trims the top paddi
   assert.ok(web, 'ENTER: no padding rule resolves onto the web #sidebar-header');
   assert.equal(web.selector, webRules[0].selector,
     `\`${web.selector}\` wins padding-top on the web #sidebar-header, not the web-frontend rule`);
+});
+
+const CHORD_ROWS = [
+  ['new-workspace', ['File'], 'New Workspace', ['open tab', 'mint workspace']],
+  ['new-workspace', ['Window'], 'New Workspace', ['open tab', 'mint workspace']],
+  ['preferences', ['File'], 'Preferences…', [['request-open-preferences']]],
+  ['ipc-traffic', ['View'], 'Show IPC Traffic…', [['request-open-ipc-log']]],
+  ['screen', ['View'], 'Screen', [['request-toggle-raw-terminal']]],
+  ['new-agent', ['Library', 'Agents'], 'New Agent…', [['request-open-agents-drawer', ':new']]],
+  ['new-skill', ['Library', 'Skills'], 'New Skill…', [['request-open-skills-drawer', ':new']]],
+];
+
+for (const [type, [top, sub], label, want] of CHORD_ROWS) {
+  test(`the ${type} chord does what ${[top, sub, label].filter(Boolean).join(' ▸ ')} does, before the key event returns`, async () => {
+    const did = [];
+    const m = mountBar(null, { emit: (...a) => did.push(a) }, { newWorkspace: async () => { did.push('mint workspace'); return null; } });
+    try {
+      global.window.open = () => { did.push('open tab'); return null; };
+      m.document.fire('clodex-menu-chord', { detail: type });
+      assert.deepEqual(did, want);
+
+      did.length = 0;
+      await m.settle();
+      m.bar.children.find((c) => c.textContent === top).fire('mousedown');
+      await m.settle();
+      if (sub) {
+        itemNamed(m.panels()[0], sub).fire('mouseenter');
+        await m.settle();
+      }
+      itemNamed(m.panels().at(-1), label).fire('mouseup');
+      assert.deepEqual(did, want);
+    } finally { await m.settle(); m.restore(); }
+  });
+}
+
+test('a menu chord closes an open menu, as a click on its row does', async () => {
+  const m = mountBar();
+  try {
+    m.bar.children.find((c) => c.textContent === 'View').fire('mousedown');
+    await m.settle();
+    assert.equal(m.panels().length, 1, 'ENTER: the View menu is open');
+    m.document.fire('clodex-menu-chord', { detail: 'ipc-traffic' });
+    assert.equal(m.panels().length, 0);
+  } finally { m.restore(); }
 });
