@@ -37,9 +37,14 @@ with "none" (`none of the guards are checked`) still counts as a must-fix.
 
 The shared parse, cached per board path on `statSync`'s `mtimeMs` + `size` and
 deep-frozen, so a caller that mutates it throws instead of corrupting the next
-reader. `load` stays a fresh parse per call for every load-mutate-save path. A caller that only reads uses `read()`; one that changes and saves uses `load()`.
+reader. A caller that only reads uses `read()` or `load()`; one that changes and saves uses `loadForSave()`.
 Measured on a 26 MB, 2,190-ticket board: a miss costs ~79 ms (parse + freeze,
 freeze ~8 ms), a hit ~0.1 ms.
+
+## loadForSave
+
+The one rule for a read that a save follows, in the same method or in one the array is handed to: only a missing file is an empty board, anything else throws with `boardUnread` set. `load` answers `[]` to a passing EMFILE too, and `save`'s own check then succeeds and replaces the board.
+A method that has already changed something catches it and says what stands; an unattended step logs it and is taken again by the next sweep.
 
 ## boardCache
 
