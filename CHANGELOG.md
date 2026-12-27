@@ -15,6 +15,7 @@ blocks a release.
 - **Memory warning**: on a Mac, Clodex now checks the machine's memory every five minutes and puts one note in Requests when the system reports memory pressure, or when one process has kept growing for about two hours. The note gives the largest processes by name and size (only your own and well-known system services are named) and says how fast the growing one grew. Clodex takes no action on its own. Preferences has the switch, on by default. Linux nodes are next.
 
 - **Headless nodes**: a restart notice that was still being typed into a session when its workspace finished starting is no longer offered to that session a second time, and the start log gives the real session count for `default` when the workspace list cannot be read.
+- **Headless nodes**: the same now holds for a restart notice that was fully typed before the workspace finished starting but whose Enter was lost: it is submitted, not typed a second time.
 - **Web page**: the log viewer goes back to the newest line after a read of the log that failed, instead of jumping to the top of its window.
 
 ## 5.307.0 — 2026-12-27
