@@ -43,7 +43,7 @@ async function rig(web, apiOver = {}) {
       onRequestOpenPromptsDrawer: (cb) => { opens.prompts = cb; },
       onRequestOpenTemplatesDrawer: (cb) => { opens.templates = cb; },
       onRequestOpenExecDrawer() {}, onRequestOpenMcpDrawer() {},
-      listAgentLib: async () => [], listPrompts: async () => [], listTeamPrompts: async () => [],
+      listAgents: async () => [], listPrompts: async () => [], listTeamPrompts: async () => [],
       listTemplates: async () => [], listPluginTemplates: async () => [], listTeamTemplates: async () => [],
       ...apiOver,
     },
