@@ -4,7 +4,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { ensureDir, atomicWriteFileSync } = require('./fs-util');
-const { createStoreJson } = require('./store-json');
+const { createStoreJson, movedAsideAt } = require('./store-json');
 const { envKeyError } = require('./env-scopes');
 const { loadEnvDefaults, planEnvSeed } = require('./env-defaults');
 const { parseAgentFrontmatter, BUILTIN_AGENTS } = require('./agents-util');
@@ -658,6 +658,7 @@ function initStores(userDataPath, {
 } = {}) {
   // Path locals — derived here so nothing needs app.getPath before whenReady.
   const PERSIST_FILE = path.join(userDataPath, 'sessions.json');
+  const PERSIST_BACKUP = `${PERSIST_FILE}.bak`;
   const LIVING_MIGRATED_FILE = path.join(userDataPath, 'intents-living-migrated');
   const TEMPLATES_FILE = path.join(userDataPath, 'templates.json'); // legacy — migration only
   const TEMPLATES_DIR = path.join(registryDir, 'library', 'templates');
@@ -708,13 +709,46 @@ function initStores(userDataPath, {
     restored: 'sessions.json was moved aside; recovered from .bak (launch snapshot)',
     incomplete: 'sessions.json was moved aside; .bak was read but the restored list could not be saved',
     lost: 'sessions.json was moved aside; no usable .bak, no session was restored',
+    blocked: 'sessions.json was moved aside; .bak could not be read, saves are refused until it can be',
   };
   const recoveryEvents = [];
   let recoveryListener = null;
   let recoveryFlushPending = false;
+  const raisedThisRun = new Set();
+  let unrecoveredCopy = null;
+  let backupStamp = null;
+
+  const isSessionList = (v) => Array.isArray(v) && (!v.length || v.some(isPlainObject));
 
   function persistBackupAt() {
-    try { return fs.statSync(PERSIST_FILE + '.bak').mtime.getTime(); } catch { return null; }
+    try { return fs.statSync(PERSIST_BACKUP).mtime.getTime(); } catch { return null; }
+  }
+
+  function backupWrittenAt(backupAt) {
+    return backupStamp && backupStamp.stampedAt === backupAt ? backupStamp.writtenAt : backupAt;
+  }
+
+  function stampBackupRecovered(writtenAt) {
+    try {
+      const now = new Date();
+      fs.utimesSync(PERSIST_BACKUP, now, now);
+      backupStamp = { stampedAt: persistBackupAt(), writtenAt };
+    } catch {}
+  }
+
+  function copyMovedAsideAfter(backupAt) {
+    let newest = null;
+    let newestAt = backupAt;
+    for (const name of fs.readdirSync(userDataPath)) {
+      const at = movedAsideAt(PERSIST_FILE, name);
+      if (at > newestAt) { newest = name; newestAt = at; }
+    }
+    return newest || unrecoveredCopy;
+  }
+
+  function endRecoveryRun() {
+    raisedThisRun.clear();
+    unrecoveredCopy = null;
   }
 
   function flushRecovery() {
@@ -730,9 +764,14 @@ function initStores(userDataPath, {
     setImmediate(flushRecovery);
   }
 
-  function raiseRecovery(kind, backupAt) {
+  function raiseRecovery(kind, kept, backupAt) {
+    if (kind === 'incomplete' || kind === 'blocked') {
+      unrecoveredCopy = kept;
+      if (raisedThisRun.has(kind)) return;
+      raisedThisRun.add(kind);
+    } else endRecoveryRun();
     storeLog.error(RECOVERY_LINES[kind]);
-    recoveryEvents.push({ kind, kept: path.basename(quarantinedFiles.get(PERSIST_FILE)), backupAt });
+    recoveryEvents.push({ kind, kept, backupAt });
     scheduleRecoveryFlush();
   }
 
@@ -756,24 +795,33 @@ function initStores(userDataPath, {
     },
     _load() {
       const primary = readStoreJson(PERSIST_FILE);
-      if (primary.state === 'ok' && !Array.isArray(primary.value)) primary.state = quarantine(PERSIST_FILE, 'is not an array');
+      if (primary.state === 'ok' && !isSessionList(primary.value)) {
+        primary.state = quarantine(PERSIST_FILE, Array.isArray(primary.value) ? 'holds no session record' : 'is not an array');
+      }
       this._unreadable = primary.state === 'unreadable';
-      let all = primary.value;
-      const backupAt = primary.state === 'quarantined' ? persistBackupAt() : null;
-      const bak = primary.state === 'quarantined' ? readStoreJson(PERSIST_FILE + '.bak') : null;
+      if (primary.state === 'ok') {
+        if (unrecoveredCopy) stampBackupRecovered(backupWrittenAt(persistBackupAt()));
+        endRecoveryRun();
+      }
+      const moved = primary.state === 'quarantined';
+      const backupAt = moved || primary.state === 'absent' ? persistBackupAt() : null;
+      let kept = null;
+      if (moved) kept = path.basename(quarantinedFiles.get(PERSIST_FILE));
+      else if (backupAt !== null) {
+        try { kept = copyMovedAsideAfter(backupAt); } catch { this._unreadable = true; return []; }
+      }
+      const bak = kept ? readStoreJson(PERSIST_BACKUP, isSessionList) : null;
       if (bak && bak.state === 'unreadable') this._unreadable = true;
       if (!this._unreadable) persistRefusedLogged = false;
-      let changed = false;
-      if (bak) {
-        if (bak.state !== 'ok') {
-          if (!this._unreadable) { markLivingMigrated(); raiseRecovery('lost', backupAt); }
-          return [];
-        }
-        all = bak.value;
-        changed = true;
-        if (!Array.isArray(all)) raiseRecovery('lost', backupAt);
+      const writtenAt = backupWrittenAt(backupAt);
+      if (bak && bak.state !== 'ok') {
+        if (!this._unreadable) markLivingMigrated();
+        raiseRecovery(this._unreadable ? 'blocked' : 'lost', kept, writtenAt);
+        return [];
       }
-      if (!Array.isArray(all)) { if (!this._unreadable) markLivingMigrated(); return []; }
+      if (!bak && primary.state !== 'ok') { if (!this._unreadable) markLivingMigrated(); return []; }
+      const all = (bak || primary).value.filter(isPlainObject);
+      let changed = !!bak;
       const touched = [];
       let rewrote = false;
       if (!livingMigrated && fs.existsSync(LIVING_MIGRATED_FILE)) livingMigrated = true;
@@ -783,13 +831,14 @@ function initStores(userDataPath, {
         const m = migrate ? migrateLivingAllowlist(e.intents) : e.intents;
         if (m !== e.intents) { e.intents = m; changed = rewrote = true; if (e.name) touched.push(e); }
       }
-      const saved = changed && !this._unreadable && this._save(all);
-      if (bak) raiseRecovery(saved ? 'restored' : 'incomplete', backupAt);
+      const saved = changed && !this._unreadable && this._save(all, null, raisedThisRun.has('incomplete'));
+      if (bak && saved) stampBackupRecovered(writtenAt);
+      if (bak) raiseRecovery(saved ? 'restored' : 'incomplete', kept, writtenAt);
       if (saved) for (const e of touched) this._writeSeatJson(e.name, e);
       if (migrate && (saved || !rewrote)) markLivingMigrated();
       return all;
     },
-    _save(entries, touched = null) {
+    _save(entries, touched = null, quiet = false) {
       recordCache = null;
       if (this._unreadable) {
         if (!persistRefusedLogged) {
@@ -804,13 +853,13 @@ function initStores(userDataPath, {
           launchBakTaken = true;
           try {
             const cur = fs.readFileSync(PERSIST_FILE, 'utf-8');
-            if (Array.isArray(JSON.parse(cur))) atomicWriteFileSync(PERSIST_FILE + '.bak', cur);
+            if (Array.isArray(JSON.parse(cur))) atomicWriteFileSync(PERSIST_BACKUP, cur);
           } catch {}
         }
         atomicWriteFileSync(PERSIST_FILE, JSON.stringify(entries, null, 2));
       } catch (e) {
         ok = false;
-        storeLog.error(`persistence save failed: ${e.code || e.message}`);
+        if (!quiet) storeLog.error(`persistence save failed: ${e.code || e.message}`);
       }
       if (ok && touched) this._writeSeatJson(touched, entries.find((s) => s && s.name === touched) || null);
       return ok;

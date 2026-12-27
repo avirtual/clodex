@@ -327,6 +327,7 @@ function sessionListNote({ kind, kept, backupAt }) {
     restored: `The session list file was damaged and was restored from the last available backup${written}. Sessions created after that backup may be missing. Sessions removed after it may be back and may have started again: check the running sessions before you continue. The damaged file was kept as ${kept}.`,
     incomplete: `The session list file was damaged. A backup was read, but the restored list could not be saved, so the session list may be incomplete or empty after the next start. The damaged file was kept as ${kept}.`,
     lost: `The session list file was damaged and no usable backup was found, so no session was restored. The damaged file was kept as ${kept}.`,
+    blocked: `The session list file was damaged, and its backup could not be read just now, so changes to sessions are not being saved. Clodex tries the backup again at every read and restores the list when it can. The damaged file was kept as ${kept}.`,
   };
   return { from: HOST_NOTE_FROM, author: 'host', kind: 'session-list', ask: false, workspaceId: null, body: bodies[kind] };
 }

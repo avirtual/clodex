@@ -67,6 +67,10 @@ persist nothing and still report ok; hasOwn cannot turn that into a real write.
 sessions.json saves skip with one warning rather than throw when the file could not be read, because
 kill()/the exit path/destroy() and keepwarm callbacks write it outside any IPC handler.
 
+## copyMovedAsideAfter
+
+The time comes from the kept file's name: a rename keeps the mtime of the damaged file's last save.
+
 ## persistStamp
 
 Taken before the read, never after: a write landing between the two then leaves an old stamp over newer

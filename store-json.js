@@ -54,6 +54,12 @@ function createStoreJson({ fs = require('fs'), log = console } = {}) {
   return { readStoreJson, quarantine, refuseUnreadable, quarantinedFiles };
 }
 
+function movedAsideAt(file, name) {
+  const prefix = `${nodePath.basename(file)}.corrupt-`;
+  const m = name.startsWith(prefix) && /^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-(\d{3}Z)$/.exec(name.slice(prefix.length));
+  return m ? Date.parse(`${m[1]}:${m[2]}:${m[3]}.${m[4]}`) : NaN;
+}
+
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function createStateFile({ dir, name, isShape = isPlainObject, fs = require('fs'), log = null, tag }) {
@@ -78,4 +84,4 @@ function createStateFile({ dir, name, isShape = isPlainObject, fs = require('fs'
   return { file, read, save, unread: () => unread, regain: () => (unread ? read() : null) };
 }
 
-module.exports = { createStoreJson, createStateFile, isPlainObject };
+module.exports = { createStoreJson, createStateFile, movedAsideAt, isPlainObject };
