@@ -143,6 +143,14 @@ test('host: exhaustion notes and dms each lead once per (subscription, reset), n
   assert.strictEqual(h.dms.length, 1);
 });
 
+test('host: a meter reset early and filled again under one reset dms the lead a second time', () => {
+  const h = mkHost();
+  h.respond(1.0);
+  h.respond(0);
+  h.respond(1.0);
+  assert.deepStrictEqual(h.dms.map((d) => d.to), ['lead', 'lead']);
+});
+
 for (const [label, reset, nowIso, want] of [
   ['the same day', '2026-12-25T14:05:00Z', '2026-12-25T11:55:00Z', 'resets 14:05 (in 2h 10m)'],
   ['another day of the same year', '2026-12-28T03:00:00Z', '2026-12-25T11:55:00Z', 'resets 28 Dec 03:00 (in 2d 15h)'],

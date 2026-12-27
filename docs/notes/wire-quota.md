@@ -20,8 +20,7 @@ Thresholds below 100 compare utilization only; 100 is the exhausted flag. A
 `rejected` status at 40% is one exhaustion note, not three. Windows with no
 utilization never vote: an org with overage disabled publishes `overage` at
 `rejected` with a null percentage on every response. The dedupe key includes the
-reset epoch, so a window that rolls over and climbs again notifies again. A
-window that publishes no reset keys on null and notifies each threshold once.
+reset epoch, so a window that rolls over and climbs again notifies again.
 
 ## movedLogin
 
@@ -39,4 +38,4 @@ A label whose org id changed is a new subscription: nothing of the old reading i
 
 ## rearm
 
-A meter can be reset early with its reset time unchanged (measured: 95% to 0), so a mark is cleared once the window is more than `REARM_POINTS` below its threshold.
+A meter can be reset early with its reset time unchanged (measured: 95% to 0), so a mark is cleared once the window is more than `REARM_POINTS` below its threshold. The 100 mark also needs a use lower than the previous reading's, because a status alone can set it; each such clearing is counted, so the lead dm can tell a second exhaustion from a repeat.

@@ -1853,7 +1853,7 @@ function createSessionManager(deps) {
       }
       for (const [lead, names] of byLead) {
         if (!this.sessions.has(lead)) continue;
-        const key = `${subscription}\0${c.reset}\0${lead}`;
+        const key = `${subscription}\0${c.reset}\0${lead}${c.again ? `\0${c.window}\0${c.again}` : ''}`;
         if (sent.has(key)) continue;
         sent.add(key);
         this._deliverMessage(lead, 'team',

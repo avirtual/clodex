@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const { QuotaStore } = require('../wire/quota');
 const { chooseAccount, isRejectedReading } = require('../account-chooser');
 const { pageQuotaPayload } = require('../quota-groups');
+const { shapeQuota, quotaChips } = require('../proxy-util');
 const { subscriptionRows, subscriptionView } = require('../renderer/lib/subscription-rows');
 
 const NOW = 1787000000;
@@ -176,4 +177,48 @@ test('Preferences shows a carried family week with its own age', () => {
   assert.strictEqual(view.read, 'read 1m ago');
   assert.match(view.meters[1].text, /^50% used · resets .* · read 2h ago$/);
   assert.doesNotMatch(view.meters[0].text, /read/);
+});
+
+const payloadOf = (store) => pageQuotaPayload(store.snapshotAll(NOW), store.snapshot(NOW));
+const chipsOf = (store) => quotaChips(payloadOf(store).accounts.map((row) => ({
+  account: row.account, quota: shapeQuota(row, { quota: true }), at: NOW * 1000,
+})), NOW * 1000);
+
+test('the top-bar chip shows no family week that the newest reply did not report', () => {
+  const full = reply({ fable: 1 });
+  full[`${PREFIX}7d_oi-status`] = 'rejected';
+  const [before] = chipsOf(storeOf([T2, full]));
+  assert.deepStrictEqual([before.level, /7d Fable 100%/.test(before.text)], ['loud', true]);
+  assert.deepStrictEqual(chipsOf(storeOf([T1, full], [T2, reply({})])), []);
+  const [kept] = chipsOf(storeOf([T1, full], [T2, reply({ week: 0.9 })]));
+  assert.deepStrictEqual([kept.level, /Fable/.test(kept.text + kept.tip)], ['warn', false]);
+});
+
+test('the page payload carries the meter age and not the held mark', () => {
+  const payload = payloadOf(storeOf([T1, reply({ fable: 0.5 })], [T2, reply({})]));
+  for (const windows of [payload.accounts[0].windows, payload.latest.windows]) {
+    assert.deepStrictEqual(Object.keys(windows['7d_oi']).sort(), ['as_of', 'remaining_pct', 'reset', 'status', 'used_pct', 'utilization', 'window']);
+  }
+  const claim = reply({});
+  claim[`${PREFIX}representative-claim`] = 'seven_day_overage_included';
+  const primary = payloadOf(storeOf([T1, reply({ fable: 0.5 })], [T2, claim])).latest.primary;
+  assert.deepStrictEqual([primary.window, 'held' in primary], ['7d_oi', false]);
+});
+
+test('a status that flaps at low use warns once of exhaustion', () => {
+  const store = new QuotaStore();
+  const taken = ['rejected', 'allowed', 'rejected'].map((status, i) => {
+    store.note(reply({ week: 0.4, status }), { status: 200, now: T1 + i, account: 'blue' });
+    return store.takeCrossings().map((c) => c.threshold);
+  });
+  assert.deepStrictEqual(taken, [[100], [], []]);
+});
+
+test('an exhaustion after an early reset is counted on the crossing', () => {
+  const store = new QuotaStore();
+  const taken = [1, 0, 1, 0, 1].map((week, i) => {
+    store.note(reply({ week }), { status: 200, now: T1 + i, account: 'blue' });
+    return store.takeCrossings().filter((c) => c.threshold === 100).map((c) => c.again || 0);
+  });
+  assert.deepStrictEqual(taken, [[0], [], [1], [], [2]]);
 });

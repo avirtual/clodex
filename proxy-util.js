@@ -329,7 +329,7 @@ function shapeQuota(q, capabilities) {
   const windows = {};
   if (q.windows && typeof q.windows === 'object') {
     for (const [k, w] of Object.entries(q.windows)) {
-      if (!w || typeof w !== 'object') continue;
+      if (!w || typeof w !== 'object' || w.as_of < q.as_of) continue;
       windows[k] = {
         usedPct: num(w.used_pct),
         remainingPct: num(w.remaining_pct),

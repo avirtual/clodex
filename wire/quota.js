@@ -142,12 +142,16 @@ const REARM_POINTS = 10;
 const reached = (lv, threshold) => !!lv && (threshold >= 100 ? lv.exhausted : lv.pct >= threshold);
 const markKey = (org, window, threshold) => `${org ? `${org}|` : ''}${window}:${threshold}`;
 
-function rearm(notified, snap, org) {
+function rearm(notified, rearmed, prev, snap, org) {
   for (const [window, level] of windowLevels(snap)) {
+    const before = prev && prev.windows[window];
+    const fell = !!before && before.utilization > snap.windows[window].utilization;
     for (const threshold of QUOTA_THRESHOLDS) {
       const key = markKey(org, window, threshold);
-      if (notified[key] === snap.windows[window].reset && !reached(level, threshold)
-        && level.pct < threshold - REARM_POINTS) delete notified[key];
+      if (notified[key] !== snap.windows[window].reset || reached(level, threshold)
+        || level.pct >= threshold - REARM_POINTS || (threshold >= 100 && !fell)) continue;
+      delete notified[key];
+      if (threshold >= 100) rearmed[key] = (rearmed[key] || 0) + 1;
     }
   }
 }
@@ -362,15 +366,18 @@ class QuotaStore {
     const notified = Object.fromEntries(Object.entries((stored && stored.notified) || {})
       .map(([k, v]) => [owner && !k.includes('|') ? `${owner}|${k}` : k, v]));
     const nextSnap = snapshotFrom(entry, 1, now);
-    rearm(notified, nextSnap, org);
-    for (const c of quotaCrossings(prev ? snapshotFrom(prev, 1, now) : null, nextSnap)) {
+    const prevSnap = prev ? snapshotFrom(prev, 1, now) : null;
+    const rearmed = { ...(stored && stored.rearmed) };
+    rearm(notified, rearmed, prevSnap, nextSnap, org);
+    for (const c of quotaCrossings(prevSnap, nextSnap)) {
       const w = nextSnap.windows[c.window];
       const key = markKey(org, c.window, c.threshold);
       if (notified[key] === w.reset) continue;
       notified[key] = w.reset;
-      this._crossings.push({ account: acct, ...(!label && entry.org_id ? { unlabelled: true } : {}), ...(org ? { sub: this._subscriptionNumber(org) } : {}), ...c, used_pct: w.used_pct, reset: w.reset });
+      this._crossings.push({ account: acct, ...(!label && entry.org_id ? { unlabelled: true } : {}), ...(org ? { sub: this._subscriptionNumber(org) } : {}), ...c, ...(c.threshold >= 100 && rearmed[key] ? { again: rearmed[key] } : {}), used_pct: w.used_pct, reset: w.reset });
     }
     if (Object.keys(notified).length) entry.notified = notified;
+    if (Object.keys(rearmed).length) entry.rearmed = rearmed;
     this._byAccount.set(acct, entry);
     this._lastAccount = acct;
     this._persist(acct, entry);
