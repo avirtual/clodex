@@ -6565,9 +6565,15 @@ function createTicketMethods(deps, shared) {
       return t && t.envKey && (t.agree || t.disagree) ? { envKey: t.envKey, agree: t.agree, disagree: t.disagree, outcomeAgreed: t.outcomeAgreed || 0, sameCounts: t.sameCounts || 0 } : null;
     },
 
+    _runnerUnknownText(team) {
+      const d = (team.droppedFields || []).find((x) => x && x.field === 'testRunner' && x.unknownKey !== undefined);
+      return d ? `off: team.json testRunner holds a setting this version does not know (${d.unknownKey || 'one unknown key'}); a newer Clodex probably wrote it. Suites run here until this node is updated or the key is removed.` : null;
+    },
+
     _runnerStored(team) {
       const cur = team.testRunner || null;
-      if (!cur) return { peer: null, hands: 'off', gate: 'off', wire: null, invalid: this._runnerInvalid(team), setup: false, env: false, tally: null };
+      const why = cur ? null : this._runnerUnknownText(team);
+      if (!cur) return { peer: null, hands: 'off', gate: 'off', wire: null, invalid: this._runnerInvalid(team), ...(why ? { why } : {}), setup: false, env: false, tally: null };
       return {
         peer: cur.peer, hands: cur.hands, gate: cur.gate || 'off', wire: cur.wire || WIRE_PUSH, invalid: false, setup: !!cur.setup, env: !!cur.env, ...(cur.fallback === 'hold' ? { fallback: 'hold' } : {}),
         tally: this._runnerTallyView(team, null),
@@ -7058,6 +7064,8 @@ function createTicketMethods(deps, shared) {
       }
       if (!intent.value) {
         if (!cur) {
+          const why = this._runnerUnknownText(team);
+          if (why) { reply(`test runner of ${team.name}: ${why}`); return; }
           const bad = this._runnerInvalid(team);
           reply(`test runner of ${team.name}: off${bad ? ' (team.json testRunner is invalid and ignored)' : ''} — [agent:team runner <peer>] names one`);
           return;

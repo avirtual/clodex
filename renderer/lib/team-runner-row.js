@@ -8,6 +8,7 @@ const RUNNER_FIELDS = { 'runner-peer': 'set-runner-peer', 'runner-hands': 'set-r
 function runnerStateLine(info) {
   if (!info) return 'The test runner cannot be read here.';
   if (!info.peer) {
+    if (info.why) return info.why;
     return info.invalid
       ? 'invalid: the testRunner in team.json is invalid and ignored — fix it there, or remove it to set a peer here'
       : 'none: hand and gate suites run on this machine';

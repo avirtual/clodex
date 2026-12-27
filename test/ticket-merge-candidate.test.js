@@ -137,8 +137,8 @@ test('t3016: a staging ticket keeps its own merge order in the candidate lane', 
 });
 
 test('t3016: both copies of MERGE_WAITS name the same states, testing-candidate included', () => {
-  const read = (file) => /const MERGE_WAITS = (?:Object\.freeze\()?(\[[^\]]+\])/.exec(fs.readFileSync(require.resolve(file), 'utf8'))[1];
-  assert.strictEqual(read('../team-tickets'), read('../operator-assistant-tools'));
+  const read = (file) => /const (?:BOARD_)?MERGE_WAITS = (?:Object\.freeze\()?(\[[^\]]+\])/.exec(fs.readFileSync(require.resolve(file), 'utf8'))[1];
+  assert.strictEqual(read('../team-tickets'), read('../remote'));
   assert.ok(read('../team-tickets').includes("'testing-candidate'"));
 });
 

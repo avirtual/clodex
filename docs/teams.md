@@ -1631,7 +1631,13 @@ it never moves, removes or mounts a folder outside the job: the job ends
 most 32 keys matching `^[A-Z_][A-Z0-9_]*$` with string values of at most 1,000
 chars. Any other key, or one value out of bounds, drops the whole setting: it is
 never applied in part, the load warns once, and `team.droppedFields` carries
-`{ field: 'testRunner', status: 'invalid' }`. `setup`, `env` and `box` are edited in
+`{ field: 'testRunner', status: 'invalid' }`. An unknown key in `testRunner` itself
+(a newer version's setting, which may make the merge check stricter) also adds
+`unknownKey`, and `[agent:team runner]` and the runner line of the Team
+dialog read "off: team.json testRunner holds a setting this version does not know
+(<key>); a newer Clodex probably wrote it. Suites run here until this node is
+updated or the key is removed." A key that does not match
+`^[a-zA-Z0-9._-]{1,64}$` is printed as "one unknown key". `setup`, `env` and `box` are edited in
 team.json only. `env` reaches every suite run of the team, on a runner or on the source
 machine, with the map of the run's kind over it (see `hand-env:` below).
 

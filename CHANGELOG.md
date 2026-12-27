@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - **Templates**: a seat template whose file is damaged is no longer saved over. The save is refused and names the file, so the template's restrictions (credential protection, disabled tools) cannot be lost by a save from a form or from a lead's `team template-save`.
+- **Teams**: when `team.json` holds a test-runner setting this version does not know, `[agent:team runner]` now names it and says a newer Clodex probably wrote it, instead of calling the whole setting invalid.
 
 ## 5.309.0 — 2026-12-27
 - **Web page**: the Plugins menu on a node's web page now shows how many plugin updates wait, as the desktop's does ("Manage Plugins… (2 updates)").
