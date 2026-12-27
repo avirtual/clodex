@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Web page**: the wirescope links in the cache and cost popovers follow the same rule, and a link is also left out when the node's proxy address is one only a browser on the node's own machine can reach.
+
 ## 5.306.0 — 2026-12-27
 - **Assistant: a project whose lead has left no note is asked at once again.** Asked what is going on in a project, the Assistant reads the lead's handoff note; where there is none, it again puts the open part to that lead in the same turn instead of waiting to be told. After a note was read, a reply that starts with "Yes," and then plainly asks for a send to a named lead ("Yes, ask the rides lead whether…") is now accepted; "Yes, ask them." still is not, because it names no lead.
 
@@ -20,7 +22,6 @@ blocks a release.
 - **Web page**: the theme is now the node's. A theme chosen on a node's web page (View ▸ Theme or Preferences) is stored on the node, its other open pages follow at once, and a browser that opens the node later starts in that theme. Before, each browser kept its own and the node never learned it. A browser that already had a theme chosen hands it to the node the first time it loads after the upgrade.
 - **Web page**: the Window menu shows for each workspace how many sessions it holds and how many of them are running, as the desktop does, and marks a workspace that another browser tab has open as "open elsewhere".
 - **Web page**: two controls that could only fail are no longer shown on a node's web page: the wirescope links in the run bar and on turns when this browser has no route to the node's proxy, and the Terminal tab of a seat that runs on a peer.
-- **Web page**: the wirescope links in the cache and cost popovers follow the same rule, and a link is also left out when the node's proxy address is one only a browser on the node's own machine can reach.
 - **Web page**: a turn that failed is now told on a node's web page as the desktop tells it, with the seat's name and the reason, and so is a Restart When Idle wait that was given up. Before, both were only written to the node's log.
 
 ## 5.305.0 — 2026-12-27

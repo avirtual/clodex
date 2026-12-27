@@ -651,17 +651,17 @@ test('STRUCTURAL: only wirescopeBase reads wirescopePublicBase, so the gate and 
     `wirescopePublicBase must be read in exactly one place (wirescopeBase); found ${readers.length}`);
   assert.match(code, /function wirescopeBase\(info\)[\s\S]{0,160}wirescopePublicBase/,
     'and that one place is wirescopeBase');
-  // And dispatchEvent must feed ONE computed base to both consumers, rather than
+  // And the decision must feed ONE computed base to both consumers, rather than
   // calling wirescopeBase twice or passing different values.
   // A missing END anchor gives `slice(N, -1)` — the whole tail of the shim —
   // and all three matches below then find their targets anywhere in the file,
   // which is exactly the single-computation claim this test makes.
-  assert.ok(code.indexOf('function onMessage') > code.indexOf('function dispatchEvent'),
+  assert.ok(code.indexOf('function dispatchEvent') > code.indexOf('function externalUrlDecision'),
     'ENTER: both anchors, in order');
-  const dispatch = code.slice(code.indexOf('function dispatchEvent'), code.indexOf('function onMessage'));
-  assert.match(dispatch, /const publicBase = wirescopeBase\(welcomeInfo\)/, 'the base is computed once');
-  assert.match(dispatch, /unreachableProxyUrl\(args\[0\], proxyBase, publicBase\)/, 'the gate is fed it');
-  assert.match(dispatch, /rewriteExternalUrl\(args\[0\], proxyBase, publicBase\)/, 'and so is the rewrite');
+  const decision = code.slice(code.indexOf('function externalUrlDecision'), code.indexOf('function dispatchEvent'));
+  assert.match(decision, /const publicBase = wirescopeBase\(welcomeInfo\)/, 'the base is computed once');
+  assert.match(decision, /unreachableProxyUrl\(href, proxyBase, publicBase\)/, 'the gate is fed it');
+  assert.match(decision, /rewriteExternalUrl\(href, proxyBase, publicBase\)/, 'and so is the rewrite');
 });
 
 // ── t445: the broad loopback rule ────────────────────────────────────────────
