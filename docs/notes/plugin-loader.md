@@ -23,11 +23,50 @@ plugin's own id into `plugins`, making picking a template GRANT it.
 
 ## writeBundleFile
 
-Three independent refusals: a `.clodex-source.json` sidecar refuses a fetched
-plugin by repo; `editable` refuses a plugin outside the user root
-even for a legal stem; `insideDir` re-checks the assembled path, so a stem
-that slipped the name regex still cannot land outside the plugin's own
-directory.
+Independent refusals, in this order: an unknown kind (looked up as an own key,
+since `constructor` and its like are found on any object literal); a stem that
+fails the name rule; a `.clodex-source.json` sidecar, which refuses a fetched
+plugin by repo; `editable`, which refuses a plugin outside the user root;
+`insideDir` on the assembled path; then containment of what the path leads to on
+disk. The parent folder is resolved to its real path and must be the plugin
+folder or below it, and an existing target must be a regular file, so a link in
+the target's own place is refused even when it points inside the plugin. A
+registered plugin is itself a link: its root is resolved the same way, so it
+stays editable.
+
+The write replaces the file by a rename, so a second hard link to it keeps the
+old bytes and the file always ends with mode 0600.
+
+A `templates` file that is there and does not parse to an object is refused: the
+fields the form does not own could not be read from it and would be lost.
+
+The desktop and a node's web page use the same call with the same limits; a page
+needs the right to write to terminals (`viaOperator` in ipc-handlers.js).
+
+When an edit takes effect, on the desktop and on the web page alike: the write
+re-reads nothing. The bodies a seat gets are the ones `discover` read when the
+plugin was loaded; a Re-scan (desktop only, and not for a plugin marked as needing
+a restart) re-reads them, and so do switching the plugin off and on and a restart
+of the app or node. After that a seat gets them at its next start, and a Claude
+seat gets a changed append prompt already at its next clear or compact. One
+exception: a Claude or Clodent seat is given its system prompt as a path into the
+plugin folder, so an edit of a system prompt already listed at that load reaches
+it at its next start with no Re-scan. Until a Re-scan the template editor also
+opens on the values read at load, and saving again writes those back.
+
+## isPluginCode
+
+A manifest may name any file in the plugin folder as its engine, renderer or seat
+binary, a bundle file included, and a link inside the plugin can put a bundle
+folder over the plugin root. Containment allows both, so the write also refuses a
+target that is one of those files, `manifest.json` or `package.json`. The compare
+ignores case because the macOS file system does.
+
+## realPathOf
+
+Answers `null`, never a guess, when a component exists and cannot be resolved (a
+link that leads nowhere, a loop): treating it as missing would let the later
+`mkdir` or write follow it.
 
 ## mkFetchDir / fetchAndValidate / renameOrCopy / applyUpdate
 

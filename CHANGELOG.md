@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - **Templates**: a seat template whose file is damaged is no longer saved over. The save is refused and names the file, so the template's restrictions (credential protection, disabled tools) cannot be lost by a save from a form or from a lead's `team template-save`.
+- **Web page**: the skills, agents, prompts and templates of a plugin in your own plugins folder can now be edited from a node's web page, as on the desktop. A fetched or built-in plugin stays read-only, and a plugin's code and manifest cannot be written this way. On every surface such a save now refuses a file that is a link leading out of the plugin's folder, and a template whose file is damaged is no longer saved over.
 
 ## 5.309.0 — 2026-12-27
 - **Web page**: the Plugins menu on a node's web page now shows how many plugin updates wait, as the desktop's does ("Manage Plugins… (2 updates)").

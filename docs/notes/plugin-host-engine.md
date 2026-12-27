@@ -42,7 +42,9 @@ CHANGED case (restart-required), not a fresh load.
 
 Loading a plugin runs its engine half in the host's main process, so every
 `_host` method that puts, enables, re-scans or removes one refuses a non-desktop
-caller. `plugin:setEnabled` and `plugins:writeBundleFile` are the same capability
-on their own channels, and `settings:set` with a `plugins` key writes the enabled
-list directly: gating any one of them alone leaves the others as the way in.
+caller. `plugin:setEnabled` is the same capability on its own channel, and
+`settings:set` with a `plugins` key writes the enabled list directly: gating any
+one of them alone leaves the others as the way in. `plugins:writeBundleFile` is not
+one of them: it cannot reach a plugin's code or manifest, so a page that may write
+to terminals has it.
 A new `_host` method answers the web surface until it is named in this set.

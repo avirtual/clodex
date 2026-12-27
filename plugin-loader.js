@@ -9,6 +9,7 @@ const { AGENT_NAME_RE } = require('./catalogs');
 const { ENV_KEY_RE } = require('./env-scopes');
 const { PLUGIN_VERB_RE } = require('./intent-registry');
 const { createPluginSource } = require('./plugin-source');
+const { atomicWriteFileSync } = require('./fs-util');
 
 function seatBinError(sb) {
   if (typeof sb !== 'object' || Array.isArray(sb)) return 'manifest.seatBin must be an object';
@@ -275,6 +276,23 @@ function isNewerVersion(a, b) {
 function insideDir(path, dir, rel) {
   const resolved = path.resolve(dir, rel);
   return resolved === dir || resolved.startsWith(dir + path.sep);
+}
+
+function realPathOf(fs, path, target) {
+  const missing = [];
+  for (let at = target; ; at = path.dirname(at)) {
+    try { return path.join(fs.realpathSync(at), ...missing); } catch {}
+    try { fs.lstatSync(at); return null; } catch (e) { if (!e || e.code !== 'ENOENT') return null; }
+    if (path.dirname(at) === at) return null;
+    missing.unshift(path.basename(at));
+  }
+}
+
+function isTemplateText(text) {
+  try {
+    const parsed = JSON.parse(text);
+    return !!parsed && typeof parsed === 'object' && !Array.isArray(parsed);
+  } catch { return false; }
 }
 
 function checkEntryPaths(path, dir, manifest) {
@@ -1296,9 +1314,19 @@ function createPluginLoader(deps) {
     templates: (stem) => ['templates', `${stem}.json`],
   };
 
+  function isPluginCode(rec, target) {
+    const { entry, seatBin } = rec.manifest;
+    return ['manifest.json', 'package.json', entry.engine, entry.renderer, seatBin && seatBin.src].filter(Boolean).some((rel) => {
+      const code = realPathOf(fs, path, path.resolve(rec.dir, rel));
+      return !!code && insideDir(path, code.toLowerCase(), target.toLowerCase());
+    });
+  }
+
   function writeBundleFile(id, kind, stem, body, { overPrior = null } = {}) {
-    const rel = BUNDLE_FILE_PATHS[String(kind)];
-    if (!rel) return { ok: false, error: `unknown bundle kind: ${kind}` };
+    if (typeof kind !== 'string' || !Object.hasOwn(BUNDLE_FILE_PATHS, kind)) {
+      return { ok: false, error: `unknown bundle kind: ${typeof kind === 'string' ? kind : typeof kind}` };
+    }
+    const rel = BUNDLE_FILE_PATHS[kind];
     const name = String(stem || '');
     if (!AGENT_NAME_RE.test(name)) return { ok: false, error: `invalid name: ${JSON.stringify(stem)}` };
     const rec = discover().find((r) => r.id === String(id));
@@ -1322,10 +1350,24 @@ function createPluginLoader(deps) {
       return { ok: false, error: `${relPath} escapes the plugin directory` };
     }
     const file = path.join(rec.dir, relPath);
+    const realRoot = realPathOf(fs, path, rec.dir);
+    const realParent = realPathOf(fs, path, path.dirname(file));
+    if (!realRoot || !realParent || !insideDir(path, realRoot, realParent)) {
+      return { ok: false, error: `${relPath} does not lead to a place inside the plugin directory` };
+    }
+    const target = path.join(realParent, path.basename(file));
+    if (isPluginCode(rec, target)) {
+      return { ok: false, error: `${relPath} is part of this plugin's code or manifest, so it is read-only here` };
+    }
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
       const text = String(body ?? '');
-      fs.writeFileSync(file, overPrior && fs.existsSync(file) ? overPrior(fs.readFileSync(file, 'utf8'), text) : text, { mode: 0o600 });
+      const st = fs.lstatSync(target, { throwIfNoEntry: false });
+      if (st && !st.isFile()) return { ok: false, error: `${relPath} is not a regular file, so it is read-only here` };
+      const prior = st && kind === 'templates' ? fs.readFileSync(target, 'utf8') : null;
+      if (prior !== null && !isTemplateText(prior)) {
+        return { ok: false, error: `${relPath} cannot be read as a template, so it is not saved over — repair or remove the file first` };
+      }
+      atomicWriteFileSync(target, prior !== null && overPrior ? overPrior(prior, text) : text);
     } catch (e) {
       return { ok: false, error: `could not write ${file} — ${(e && e.message) || e}` };
     }

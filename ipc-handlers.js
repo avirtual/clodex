@@ -1398,13 +1398,12 @@ function registerIpcHandlers(deps) {
   handle('file:reveal', (_e, filePath) => { showItemInFolder(filePath); });
   const fromDesktop = (e) => (typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) === 'desktop';
   const viaPluginAdmin = (fn) => (e, ...args) => (fromDesktop(e) ? fn(e, ...args) : errorEnvelope(NOT_ON_THIS_SURFACE));
-  if (enablePluginAdmin) {
-    handle('plugins:writeBundleFile', viaPluginAdmin((_e, pluginId, kind, stem, body) => {
-      const loader = getPluginLoader && getPluginLoader();
-      if (!loader) return { ok: false, error: 'no plugin loader' };
-      return loader.writeBundleFile(String(pluginId || ''), String(kind || ''), String(stem || ''), body, kind === 'templates' ? { overPrior: overPriorTemplateText } : {});
-    }));
-  }
+  const viaOperator = (fn) => (e, ...args) => (isOperator(e) ? fn(e, ...args) : errorEnvelope(NOT_ON_THIS_SURFACE));
+  handle('plugins:writeBundleFile', viaOperator((_e, pluginId, kind, stem, body) => {
+    const loader = getPluginLoader && getPluginLoader();
+    if (!loader) return { ok: false, error: 'no plugin loader' };
+    return loader.writeBundleFile(String(pluginId || ''), kind, String(stem || ''), body, kind === 'templates' ? { overPrior: overPriorTemplateText } : {});
+  }));
 
   handle('session:setTools', (_e, name, disabledTools) => {
     if (!persistence.get(name)) return { ok: false, error: 'Session not found in persistence' };
@@ -1740,7 +1739,7 @@ function registerIpcHandlers(deps) {
   handle('plugin:catalog', (_e) => {
     const host = getPluginHost && getPluginHost();
     const rows = host ? host.catalog() : [];
-    return fromDesktop(_e) ? rows : rows.map((r) => ({ ...r, editable: false }));
+    return isOperator(_e) ? rows : rows.map((r) => ({ ...r, editable: false }));
   });
   if (enablePluginAdmin) {
     handle('plugin:setEnabled', viaPluginAdmin(async (_e, pluginId, enabled) => {

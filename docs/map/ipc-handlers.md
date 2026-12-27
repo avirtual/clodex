@@ -240,7 +240,7 @@
 | `handle:file:saveBytes` | writes fetched bytes where a save dialog points | file on disk | showSaveDialog | remote-file-save.test.js |
 | `handle:file:openBytes` | writes fetched bytes to a 0600 temp copy and opens it, images in the default browser | temp file on disk | openInBrowser, openExternal, openPath, showItemInFolder | remote-file-save.test.js |
 | `handle:file:reveal` | reveals a file in the OS file manager | none | showItemInFolder | unpinned |
-| `handle:plugins:writeBundleFile` | writes a template or prompt file into a plugin's bundle; a template keeps the keys of the file on disk that the editor does not own | plugin bundle on disk | getPluginLoader, loader.writeBundleFile | plugin-template-spawn.test.js |
+| `handle:plugins:writeBundleFile` | writes a skill, agent, prompt or template file into a plugin's bundle, for the desktop or a web connection that may write to terminals; a template keeps the keys of the file on disk that the editor does not own | plugin bundle on disk | isOperator, getPluginLoader, loader.writeBundleFile | plugin-template-spawn.test.js, plugin-web-admin.test.js |
 
 ### Invariants
 - `handle:file:write` takes a session name because the session's cwd is what confines the write; there is no nameless form.
@@ -318,7 +318,7 @@
 |---|---|---|---|---|
 | `pluginRefusal` | the shaped no-such-method envelope a missing plugin host answers with | none | plugin-api.errorEnvelope | unpinned |
 | `handle:plugin:invoke` | one multiplexed call into a plugin method, carrying the caller surface and whether the caller is an operator | plugin host | host.dispatch, surfaceOfSender, isOperator | plugin-surface-gate.test.js plugin-boundary.test.js plugin-kill-switch.test.js |
-| `handle:plugin:catalog` | the plugin catalog, empty with no host | plugin host (read) | host.catalog | plugin-kill-switch.test.js plugin-fake.test.js |
+| `handle:plugin:catalog` | the plugin catalog, empty with no host; `editable` is false for a sender that is not the operator | plugin host (read) | host.catalog, isOperator | plugin-kill-switch.test.js plugin-fake.test.js |
 | `handle:plugin:setEnabled` | enables or disables a plugin | plugin host | host.setEnabled | plugin-kill-switch.test.js |
 | `handle:help:index` | the in-app help index | help corpus (read) | getHelpCorpus | ipc-handlers-help.test.js |
 | `handle:help:page` | one help page's title and content | help corpus (read) | getHelpCorpus | ipc-handlers-help.test.js |
