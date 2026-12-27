@@ -82,29 +82,21 @@ summary lands (`_freshBakeOnce` makes that one `create()` bake with `reuse` fals
 ## systemGap
 
 Measured on 2026-12-27, Claude CLI 2.1.358, `-p` runs: a session resumed with a changed
-`--system-prompt-file` answers from the text of its first launch, a new session takes the new text, and
-`--system-prompt-snapshot off` makes the resume take the new text. The CLI's help says the record is kept
-"until the conversation is compacted" and that `--append-system-prompt-file` is recorded the same way.
-Not measured: an interactive (terminal) seat, a changed append file under this version, whether a compact
-takes the new system file, what a `/clear` inside a resumed process runs. Nothing here relies on any of
-them: when a compact did take the new file, the seat is told once more what its prompt already says.
-Clodex does not pass the snapshot flag: `off` rewrites the head of the conversation, and an older CLI may
-refuse the flag.
+`--system-prompt-file` answers from the text of its first launch, a new session takes the new text. The
+CLI's help says the record is kept "until the conversation is compacted" and that the append file is
+recorded the same way. Not measured: an interactive (terminal) seat, a changed append file, whether a
+compact takes the new system file, a `/clear` inside a resumed process. Nothing relies on them: if a compact
+did take the file, the seat is told once more what its prompt says. `--system-prompt-snapshot off` is not
+passed: it rewrites the head of the conversation, and an older CLI may refuse it.
 
-`system.md` is the body the conversation was launched with, `system-notified.md` the last body the seat
-was told, `system-next.md` what the staged `delta.md` advances it to: the same three roles as `session.md`,
-`notified.md` and `next.md`, and one `delta.md` carries both diffs under one header. `at` says what
-`create()` or `refreshPrompt` is doing:
-
-- `launch` (a new conversation, or a mint): both records become the present body, nothing is staged.
-- `resume`: the present body is diffed against `system-notified.md`.
-- `reset` (a compact or clear, and the `_freshBakeOnce` resume of a compact): `system-notified.md` goes back
-  to `system.md` first, because the reset dropped every delivered update. `system.md` never moves here.
-- `unreachable` (a resume whose own `--settings` drops the hooks): the records stay and nothing is staged.
-
-With no `system.md` (a seat first launched before this record existed, or launched without a system file) the
-records are made from the present file and nothing is staged: a change such a seat already missed cannot be
-known. An absent or unreadable file stages nothing and keeps the records, so it is never told as a removal.
+`system.md` (launched with), `system-notified.md` (last told) and `system-next.md` (staged) mirror
+`session.md`, `notified.md` and `next.md`; one `delta.md` carries both diffs. By `at`:
+`launch` (new conversation or mint) records the present body and stages nothing; `resume` diffs against
+`system-notified.md`; `reset` (compact, clear, the `_freshBakeOnce` resume) first takes
+`system-notified.md` back to `system.md`, which never moves here; `unreachable` (own `--settings`, no hooks)
+keeps the records and stages nothing. With no `system.md` (a seat first launched before the record existed,
+or without a system file) the records are made from the present file and nothing is staged: a change it
+missed cannot be known. An absent or unreadable file stages nothing, so it is never told as a removal.
 
 ## restageAtReset
 
