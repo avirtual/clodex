@@ -100,3 +100,7 @@ The question sender goes to `createActs` as `ownQuestion.send` and not as `deliv
 ## runFollowUp
 
 The answer to an own question is passed as a context part, not as the turn's text: `topics.commit` writes the turn's text to `topics/<member>.json`, and that answer may be stored only in `replies.json` and the act log.
+
+## questionCounts
+
+The page asks for `state` often and the log keeps every month. Outcome rows of a claim carry no `verb`, so `durable` finds it by the claim; one whose claim is older than this process shows within `COUNTS_KEPT_MS`.

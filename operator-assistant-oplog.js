@@ -135,11 +135,11 @@ function appendDurable(dir, entry, now, fsImpl = fs) {
   return line;
 }
 
-function readDurable(dir, fsImpl = fs) {
+function readDurable(dir, fsImpl = fs, fromMonth = '') {
   let names;
   try { names = fsImpl.readdirSync(dir); } catch { return []; }
   const out = [];
-  for (const name of names.filter((n) => /^\d{4}-\d{2}\.jsonl$/.test(n)).sort()) {
+  for (const name of names.filter((n) => /^\d{4}-\d{2}\.jsonl$/.test(n) && n.slice(0, 7) >= fromMonth).sort()) {
     let text;
     try { text = fsImpl.readFileSync(path.join(dir, name), 'utf8'); } catch { continue; }
     for (const raw of text.split('\n')) {

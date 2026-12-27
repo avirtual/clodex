@@ -71,7 +71,7 @@ The lead's name comes from the team manifest (`leadOf`) and not from `resolveLea
 Two turns are kept per conversation: once a turn has left its own row, a second `same` call in it still needs the rows of the turn before. The row is written before it is bound, so a restart never knows less than the running process.
 
 ## cannotAsk
-Runs only under `on`, after the checks a dry question goes through too. `lead idle` is written with `wait`, not `denied`: that row binds the subject to the turn, so "ask anyway" with `same` finds it, also after a restart.
+Runs only under `on`, after the checks a dry question goes through too. The lead is read once, in the step that sends: `questionRun` decides about the wait from the same reading. `lead idle` is written with `wait`, not `denied`: that row binds the subject to the turn, so "ask anyway" with `same` finds it, also after a restart.
 
 ## keepSent
 Sent questions have a book of their own (`sentAsks`), not evicted: `puts` goes into the claim's `op`, and an evicted key would start again at an `op` already claimed. A key whose claim surely did not reach the seat, or was abandoned by the operator, falls back to the put before it (`reachedPut`), or counts as not put when there is none; one with an unknown outcome is held back at any age. `spent` counts claims, whatever became of them.

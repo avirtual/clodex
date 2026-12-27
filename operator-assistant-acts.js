@@ -8,7 +8,7 @@ const { fence, cut, SEAT_VERB: SEAT, SETTLED } = require('./operator-assistant-r
 const { asksForSend, asksToSendTo } = require('./operator-assistant-address');
 const { defuseSenderLines } = require('./review-gate');
 const { TEXT_MAX: PEER_TEXT_MAX } = require('./operator-ops');
-const { ASK_LEAD, ABOUT, ABOUT_MAX, LEAD_FRAME, CHANNEL, BOARD_ANSWER, ownSend, askOf, asksAgain, asksAnyway, LEAD_IDLE, NOT_ENROLLED, DAILY_LIMIT, NO_SENDER, LEAD_NOW, isBinding, continueAsk, NOTHING_TO_CONTINUE, boardVersion, questionKey, questionId, closedState, lastEventAt } = require('./operator-assistant-question');
+const { ASK_LEAD, ABOUT, ABOUT_MAX, LEAD_FRAME, CHANNEL, BOARD_ANSWER, ownSend, askOf, asksAgain, asksAnyway, LEAD_IDLE, LEAD_TYPE, NOT_ENROLLED, DAILY_LIMIT, NO_SENDER, LEAD_NOW, isBinding, continueAsk, NOTHING_TO_CONTINUE, boardVersion, questionKey, questionId, closedState, lastEventAt } = require('./operator-assistant-question');
 
 const ACT_VERBS = Object.freeze(['request_status', 'message_lead', SEAT, 'answer_permission']);
 const SEND_VERBS = new Set(['request_status', 'message_lead', SEAT]);
@@ -44,6 +44,7 @@ const REPEAT_MS = 30 * 60 * 1000;
 const TRIES_MAX = 3;
 const TURNS_KEPT = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ASK_WEEK_MS = 7 * DAY_MS;
 const ASKS_PER_DAY_TEAM = 6;
 const ASKS_PER_DAY = 12;
 const COLD_MS = 60 * 60 * 1000;
@@ -316,17 +317,19 @@ function createActs({
     return day.filter((s) => s.team === team).length >= ASKS_PER_DAY_TEAM ? `${ASKS_PER_DAY_TEAM} questions to the lead of this team` : null;
   }
   function leadState(to, born) {
-    const { state, idleMs } = ownQuestion.send.leadNow(to.seat);
+    const { state, idleMs, type } = ownQuestion.send.leadNow(to.seat);
     if (state === 'gone' || state === 'archived') return { state };
     const lead = typeof ownQuestion.leadOf === 'function' ? ownQuestion.leadOf(to.team) : to.seat;
     if (!Number.isFinite(born)) return null;
     if (ownQuestion.send.bornOf(to.seat) !== born || lead !== to.seat) return { state: 'replaced' };
-    return { state, idleMs };
+    return { state, idleMs, type };
   }
-  function cannotAsk({ to, born, sentence, at }) {
+  function readLead(to, born) {
+    try { return leadState(to, born); } catch { return null; }
+  }
+  function cannotAsk({ to, lead, sentence, at }) {
     if (!ownQuestion.send.teams.includes(to.team)) return refuse(NOT_ENROLLED, `this team's lead is not asked by the Assistant; ${NOT_ASKED}`);
-    let lead = null;
-    try { lead = leadState(to, born); } catch { lead = null; }
+    if (lead && lead.type === 'codex') return refuse(LEAD_TYPE, `this lead's transcript cannot show which message an answer belongs to; ${NOT_ASKED}`);
     const readable = !!lead && (lead.state === 'ready' ? Number.isFinite(lead.idleMs) : !!LEAD_NOW[lead.state]);
     if (!readable || typeof ownQuestion.send.deliver !== 'function') return refuse(NO_SENDER, `this Clodex cannot reach the lead or read its state; ${NOT_ASKED}`);
     if (lead.state !== 'ready') return refuse(`lead ${lead.state}`, `${LEAD_NOW[lead.state]}; ${NOT_ASKED}`);
@@ -632,7 +635,8 @@ function createActs({
         if (!answered && known.tries >= TRIES_MAX) return wait(refuse(WAITING, `the same question was asked ${known.tries} times, no answer; the last time at ${when}; it was not put again; answer from what you read`), at);
       }
       if (spentTurn(turnKey)) return denied(onePerTurn(ASK_LEAD, turnKey), about);
-      const refusal = live ? cannotAsk({ to, born, sentence: job.sentence, at }) : null;
+      const lead = live ? readLead(to, born) : null;
+      const refusal = live ? cannotAsk({ to, lead, sentence: job.sentence, at }) : null;
       if (refusal) return refusal.status === LEAD_IDLE ? wait(refusal, at) : denied(refusal, about);
       const tries = known && !answered ? known.tries + 1 : 1;
       const puts = (newest ? newest.puts : 0) + 1;
@@ -654,7 +658,7 @@ function createActs({
         return refuse(after.refusal.status, `${after.refusal.error}: claimed, not dispatched; nothing was sent`);
       }
       const sent = dispatchLocal({ job, verb: ASK_LEAD, r: { to, op, payload: ask.text, key }, ref, turnKey, born, deliver: (opts) => ownQuestion.send.deliver(to.seat, ask.text, { ...opts, born }) });
-      return sent.ok ? { ok: true, status: ASKED, reply: `${ask.text}\n${ASKED_TEXT}`, ...(sent.status === 'delivered' && sent.op ? { op: sent.op } : {}) } : sent;
+      return sent.ok ? { ok: true, status: ASKED, reply: `${ask.text}\n${ASKED_TEXT}`, ...(sent.op && !sent.parked && lead.idleMs > 0 ? { op: sent.op } : {}) } : sent;
     });
     if (done) return done;
     const answer = await standIn(ask, to);
@@ -668,9 +672,14 @@ function createActs({
     let res;
     let registered = false;
     let early = null;
+    let diverted = false;
     const onWrite = (disposition) => {
       if (disposition !== 'injected' && disposition !== 'parked') return;
-      if (!registered) { if (early !== 'injected') early = disposition; return; }
+      if (!registered) {
+        if (early !== 'injected') early = disposition;
+        diverted = verb === ASK_LEAD && disposition === 'parked';
+        return;
+      }
       try {
         if (disposition === 'injected') watch.written(r.op);
         else watch.parked(r.op);
@@ -691,13 +700,13 @@ function createActs({
     sentTo(job, r.to, true, verb);
     if (!watch) return sent;
     try {
-      watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, ...(r.source && r.source !== 'none' ? { bytes: Buffer.byteLength(r.sent) } : {}), ...(born === undefined ? {} : { born }), ...(r.key === undefined ? {} : { key: r.key }), job, written: early === 'injected' || outcome.state === 'delivered', parked: early === 'parked' });
+      watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, ...(r.source && r.source !== 'none' ? { bytes: Buffer.byteLength(r.sent) } : {}), ...(born === undefined ? {} : { born }), ...(r.key === undefined ? {} : { key: r.key }), job, written: !diverted && (early === 'injected' || outcome.state === 'delivered'), parked: diverted || early === 'parked' });
     } catch (e) {
       if (log) log.warn('assistant-acts', `reply watch for ${r.op} not registered: ${(e && e.message) || e}`);
       return sent;
     }
     registered = true;
-    return { ...sent, op: r.op };
+    return { ...sent, op: r.op, ...(diverted ? { parked: true } : {}) };
   }
 
   function patchClaim(op, patch) {
@@ -1271,7 +1280,7 @@ function askCounts(rows, now) {
     const teams = [...new Set(list.map((p) => p.team))].sort();
     return { all: count(list), teams: Object.fromEntries(teams.map((t) => [t, count(list.filter((p) => p.team === t))])) };
   };
-  return { day: within(DAY_MS), week: within(7 * DAY_MS) };
+  return { day: within(DAY_MS), week: within(ASK_WEEK_MS) };
 }
 
-module.exports = { createActs, askCounts, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };
+module.exports = { createActs, askCounts, ASK_WEEK_MS, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };

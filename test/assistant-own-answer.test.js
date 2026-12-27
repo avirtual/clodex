@@ -88,7 +88,7 @@ test('a clean turn: the answer is logged once, framed and given to the follow-up
 test('each turn that is not proven clean ends the question unanswered at the turn end, with its reason and one line, and nothing is captured', async () => {
   const words = {
     mixed: 'it reached the lead together with other messages, so no answer can be told apart',
-    'second-inbound': 'another message reached the lead before that turn ended',
+    'second-inbound': 'another message reached the lead, or its turn was stopped, before that turn ended',
     compacted: 'the lead\'s context was compacted, cleared or restarted in between',
   };
   for (const [label, why, ...records] of [
@@ -371,7 +371,7 @@ test('a waiting tool call gets the framed answer, the reason, or the late text; 
   const none = v.r.wait('op1');
   v.add(taken, tool, queued('also t2'), said('Fine.'));
   await v.turnEnd();
-  assert.strictEqual(await none, 'The Assistant put a question of its own to lead-a on team a; it has no answer: another message reached the lead before that turn ended. The question: What is t1?\nAnswer from what you read; do not put the question again.');
+  assert.strictEqual(await none, 'The Assistant put a question of its own to lead-a on team a; it has no answer: another message reached the lead, or its turn was stopped, before that turn ended. The question: What is t1?\nAnswer from what you read; do not put the question again.');
   const w = unit();
   w.send();
   const released = w.r.wait('op1');
@@ -425,6 +425,121 @@ test('a crash between the row of an ended question and its removal: the line to 
     v.told = told;
     v.r.resume();
     assert.deepStrictEqual([v.log, v.ended.length, v.r.pending()], [[], lines, []]);
+  }
+});
+
+
+test('a terminal lead: the wait lasts from the write to the turn end, and ends early when the question goes behind a turn or is not written', async () => {
+  const LATE = /the lead has not answered yet/;
+  const queuedPty = (u) => { u.send({ written: false }); let got = null; u.r.wait('op1').then((text) => { got = text; }); u.got = async () => { await new Promise((r) => setImmediate(r)); return got; }; };
+  const u = unit();
+  queuedPty(u);
+  u.r.written('op1');
+  await u.r.seatActivity('lead-a', 'thinking', false);
+  u.t += 60000;
+  await u.r.tick();
+  assert.strictEqual(await u.got(), null, 'ENTER: written, the lead works, still waiting');
+  u.add(taken, said('Yes.'));
+  await u.turnEnd();
+  assert.strictEqual(await u.got(), `What is t1?\n${LEAD_FRAME}\n<<<\nYes.\n>>>`);
+  assert.deepStrictEqual([u.log.map((e) => e.late), u.late], [[false], []]);
+  for (const [label, held, change] of [
+    ['parked after the return', null, (v) => v.r.parked('op1')],
+    ['parked by the divert, which comes after the write was reported', (v) => v.r.written('op1'), (v) => { v.r.parked('op1'); const [p] = v.r.pending(); assert.deepStrictEqual([p.deliveredAt, p.parked], [null, true]); }],
+    ['busy before the write', null, (v) => v.r.seatActivity('lead-a', 'thinking', false)],
+    ['no write for 15 seconds', async (v) => { v.t += 14999; await v.r.tick(); }, (v) => { v.t += 1; return v.r.tick(); }],
+  ]) {
+    const v = unit();
+    queuedPty(v);
+    if (held) await held(v);
+    assert.strictEqual(await v.got(), null, `ENTER: ${label}`);
+    await change(v);
+    assert.match(await v.got(), LATE, label);
+    assert.deepStrictEqual([v.timers, v.log, v.r.pending().length], [1, [], 1], label);
+    v.add(taken, said('Yes.'));
+    await v.turnEnd();
+    assert.deepStrictEqual([v.log.map((e) => [e.state, e.late]), v.late.map((l) => l[1])], [[['answered', true]], ['Yes.']], label);
+  }
+  for (const [label, first] of [['parked', (v) => v.r.parked('op1')], ['busy', (v) => v.r.seatActivity('lead-a', 'thinking', false)]]) {
+    const v = unit();
+    v.send({ written: false });
+    await first(v);
+    const got = v.r.wait('op1');
+    assert.strictEqual(v.timers, 0, `${label} before the call waits: no timer`);
+    assert.match(await got, LATE, label);
+  }
+});
+
+test('the watch of an operator\'s message to a lead keeps waiting where an own question stops', async () => {
+  const u = unit();
+  u.send({ op: 'op2', verb: 'message_lead', written: false });
+  let got = null;
+  u.r.wait('op2').then((text) => { got = text; });
+  u.r.parked('op2');
+  await u.r.seatActivity('lead-a', 'thinking', false);
+  u.t += 20000;
+  await u.r.tick();
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual([got, u.timers], [null, 1]);
+});
+
+test('a clodent lead: hook blocks in the prompt record are no words of a prompt, unless one hands over a message', async () => {
+  const t = (text) => ({ type: 'text', text });
+  const hookOf = (event, body) => `<hook-context event="${event}">\n${body}\n</hook-context>`;
+  const START = t(hookOf('SessionStart', 'You are the clodex agent named lead-a.'));
+  const ROSTER = t(hookOf('UserPromptSubmit', '[agent:from team] [team a] roster'));
+  const PARKED = t(hookOf('UserPromptSubmit', '[agent:from team] [team a] roster\n[agent:from hand-a] done'));
+  const used = (body) => user([{ type: 'tool_result', tool_use_id: 'u', content: 'x' }, ...(body ? [t(body)] : [])]);
+  const looked = said('Let me look.', { id: 'm0', stop: 'tool_use' });
+  for (const [label, ends, ...records] of [
+    ['hook block first (0.5 to 0.9)', ['answered', null], user([START, t(ASK)]), said('Yes.')],
+    ['hook block and prompt in one text', ['answered', null], user(`${START.text}\n${ASK}`), said('Yes.')],
+    ['prompt first, hook blocks behind it (0.10)', ['answered', null], user([t(ASK), START, ROSTER]), said('Yes.')],
+    ['a question that quotes the element', ['answered', null], user([t(`${HEAD} │ What is "<hook-context event="x">a</hook-context>"?`), ROSTER]), said('Yes.')],
+    ['a hook speaks after a tool', ['answered', null], user([t(ASK), ROSTER]), looked, used(hookOf('PostToolUse', 'note')), said('Yes.')],
+    ['prompt first, a trailing block holds a parked message', ['unanswered', 'mixed'], user([t(ASK), PARKED]), said('Yes.')],
+    ['hook block first, it holds a message', ['unanswered', 'mixed'], user([PARKED, t(ASK)]), said('Yes.')],
+    ['a message on the line of the opening tag', ['unanswered', 'mixed'], user([t(ASK), t('<hook-context event="UserPromptSubmit">[agent:from hand-a] done</hook-context>')]), said('Yes.')],
+    ['a hook hands over a message after a tool', ['unanswered', 'mixed'], user([t(ASK)]), looked, used(hookOf('PostToolUse', '[agent:from hand-a] done')), said('Yes.')],
+    ['a prompt folded in after a tool', ['unanswered', 'second-inbound'], user([t(ASK)]), looked, used('also t2'), said('Yes.')],
+    ['the question itself came in a hook block', ['unanswered', 'mixed'], user([t('go on'), t(hookOf('UserPromptSubmit', ASK))]), said('Yes.')],
+    ['the turn before was interrupted', ['unanswered', 'mixed'], user([t(ASK), t('[clodent: previous turn interrupted by the user]'), ROSTER]), said('Yes.')],
+    ['operator words beside the hook block', ['unanswered', 'mixed'], user([t('look at t2'), START, t(ASK)]), said('Yes.')],
+    ['words on the line of the closing tag', ['unanswered', 'mixed'], user(`${ASK}\n${START.text}and look at t2`), said('Yes.')],
+    ['an element opened in the question does not hide the words up to the next close', ['unanswered', 'mixed'], user([t(`${HEAD} │ What is "<hook-context event="x">"?`), t('look at t2'), ROSTER]), said('Yes.')],
+  ]) {
+    const u = unit();
+    u.send();
+    u.add(...records);
+    assert.strictEqual(await u.turnEnd(), true, label);
+    assert.deepStrictEqual([u.ends(), u.late.map((l) => l[1])], [[ends], ends[0] === 'answered' ? ['Yes.'] : []], label);
+  }
+  const v = unit();
+  v.send();
+  v.add(user([t(ASK), ROSTER]), looked, used(hookOf('PostToolUse', 'note')), thought('m2'));
+  await v.turnEnd();
+  await v.ticks(6);
+  assert.deepStrictEqual([v.ends(), v.late], [[['unanswered', 'no-prose']], []], 'words before a tool are no answer');
+});
+
+test('a turn that ended without prose settles on the read that shows a later prompt, and stays open while its end is the last record', async () => {
+  for (const [label, ...next] of [
+    ['a later prompt', user('go on'), said('Later prose.', { id: 'm9' })],
+    ['a background task', notified],
+    ['a later answer after a stop hook', user('go on', { isMeta: true }), said('Later prose.', { id: 'm9' })],
+    ['a compact', summary],
+  ]) {
+    const u = unit();
+    u.send();
+    u.add(taken, thought('m1'));
+    assert.strictEqual(await u.turnEnd(), false, `ENTER: ${label}`);
+    assert.deepStrictEqual([u.log, u.r.pending().length], [[], 1], label);
+    u.add(row({ type: 'system', subtype: 'turn_duration', durationMs: 1 }));
+    await u.r.tick();
+    assert.deepStrictEqual(u.log, [], `a record of the host keeps it open: ${label}`);
+    u.add(...next);
+    await u.r.tick();
+    assert.deepStrictEqual([u.ends(), u.late], [[['unanswered', 'no-prose']], []], label);
   }
 });
 

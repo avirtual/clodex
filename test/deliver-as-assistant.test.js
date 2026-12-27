@@ -77,17 +77,18 @@ test('with own true the envelope says the question is the Assistant\'s own; any 
   }
 });
 
-test('leadNow names the state that keeps a lead from taking a question, and how long a ready one has been idle', (t) => {
+test('leadNow names the state that keeps a lead from taking a question, how long a ready one has been idle, and its type', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
   const persisted = (rows) => ({ getPersistence: () => ({ list: () => [], get: (n) => rows[n] || null }) });
-  for (const [seat, state, idleMs = null, deps = {}, hold = null] of [
-    [null, 'gone'],
-    [null, 'archived', null, persisted({ alice: { archivedAt: 1 } })],
-    [null, 'restarting', null, {}, { respawn: true, state: 'armed', kind: 'reload' }],
+  for (const [seat, state, idleMs = null, deps = {}, hold = null, type = 'claude'] of [
+    [null, 'gone', null, {}, null, null],
+    [null, 'gone', null, persisted({ alice: { type: 'muse' } }), null, 'muse'],
+    [null, 'archived', null, persisted({ alice: { archivedAt: 1, type: 'codex' } }), null, 'codex'],
+    [null, 'restarting', null, {}, { respawn: true, state: 'armed', kind: 'reload' }, null],
     [{ _archived: true }, 'archived'],
     [{ _dead: true }, 'gone'],
     [{ clone: true }, 'gone'],
-    [{ agentType: null }, 'gone'],
+    [{ agentType: null }, 'gone', null, {}, null, null],
     [{ io: 'stream', stream: null }, 'gone'],
     [{ _respawning: true, _userKilled: true }, 'restarting'],
     [{ _moving: true }, 'restarting'],
@@ -110,11 +111,13 @@ test('leadNow names the state that keeps a lead from taking a question, and how 
     [{ activityState: 'thinking', activityTs: 1 }, 'ready', 0],
     [{ streamBusy: true, activityTs: 1 }, 'ready', 0],
     [{ spawnedAt: 999000 }, 'ready', 1000],
+    [{ agentType: 'codex', activityTs: 999000 }, 'ready', 1000, {}, null, 'codex'],
+    [{ agentType: 'clodent', _bootDialog: 'trust' }, 'held', null, {}, null, 'clodent'],
   ]) {
     const { m } = rig(deps);
     if (seat) m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle', ...seat });
     if (hold) m._ctxHoldMap().set('alice', hold);
-    assert.deepStrictEqual(m.leadNow('alice'), { state, idleMs }, JSON.stringify([seat, hold]));
+    assert.deepStrictEqual(m.leadNow('alice'), { state, idleMs, type }, JSON.stringify([seat, hold]));
   }
 });
 
@@ -351,6 +354,27 @@ function steppedSeat(extra = {}) {
   };
   return { m, s, sleeps, step, settle, written, outcomes, onWrites, parked, send };
 }
+
+test('a question set aside at the moment of the write reports the write first and the park after it, and ends the wait of the reply watch', async () => {
+  const r = steppedSeat();
+  r.m._anyDraftOpen = () => true;
+  const dir = mkTmpRoot('assistant-divert-');
+  const file = path.join(dir, 'seat.jsonl');
+  fs.writeFileSync(file, '{}\n');
+  let timers = 0;
+  const watch = createReplies({
+    home: dir, cursorOf: () => ({ file, bytes: 3 }), seatState: () => 'idle', bornOf: () => 1, every: () => 1, stopEvery() {}, setTimer: () => { timers += 1; return 1; }, clearTimer() {},
+  });
+  watch.register({ op: 'o', key: 'k', ref: REF, verb: 'ask_lead', team: 'beta', seat: 'alice', born: 1, thread: 'a', question: 'What is t1?' });
+  const seen = [];
+  assert.strictEqual(r.m.deliverAsAssistant('alice', 'What is t1?', { ref: REF, own: true, onWrite: (d) => { seen.push(d); if (d === 'injected') watch.written('o'); else watch.parked('o'); } }).status, 'queued');
+  const got = watch.wait('o');
+  assert.deepStrictEqual([seen, timers], [[], 1], 'ENTER: the call waits before the queue ran');
+  await r.settle();
+  assert.deepStrictEqual([seen, r.parked().length, r.written], [['injected', 'parked'], 1, []]);
+  assert.match(await got, /the lead has not answered yet/);
+  clearTimeout(r.s._parkCapTimer);
+});
 
 test('a message withdrawn while the terminal queue waits for the boot gate is never reported as delivered', async () => {
   const r = steppedSeat({ _bootReadySeen: false });

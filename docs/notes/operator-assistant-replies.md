@@ -47,3 +47,15 @@ The service calls it on Stop and after every operator turn: a waiter left from a
 ## answer
 
 A late reply stays in `answered` on disk until its follow-up turn answers; `resume` re-queues those on start. A follow-up that fails leaves one note carrying the reply (`failedText`).
+
+## waitNoMore
+
+An own question ends the wait of its call but keeps its row. The terminal queue reports `injected` before its divert check, so a set-aside write reaches `written` first and `parked` after it: `parked` takes the delivered stamp back. The mark in `answersLate` holds for a report that comes between `register` and `wait`.
+
+## splitHooks
+
+Clodent writes hook output as `<hook-context>` text blocks of the prompt record, and of the last tool result record of a round for `PostToolUse`; it escapes the tag inside them (0.12.0). A message drained from the park lies in such a block. An element that starts inside a line is left in place: the question can quote an opening tag, and removing up to the next close would hide the words between.
+
+## ownedReply
+
+A tool result record that holds hook context reads as a user message without words, so it does not end the turn. The prose before it folds as final, so only prose after the last such record can be the answer.
