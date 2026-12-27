@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { bindSeat, recheckSeat, mayBind, asksToSendTo, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT } = require('../operator-assistant-address.js');
+const { bindSeat, recheckSeat, mayBind, asksToSendTo, onlyAsks, ownWords, forbidsSend, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT } = require('../operator-assistant-address.js');
 
 const HOME = 'node-home';
 const BOX = 'peer-box';
@@ -551,6 +551,58 @@ test('a refusal says why in words and names the seat it is about, or none', () =
 
 test('mayBind is false when the message asks for no send at all', () => {
   for (const s of ['what is mapper doing?', 'tell me about mapper', "don't tell mapper", '"tell mapper to stop"', '', null]) assert.strictEqual(mayBind(s), false, String(s));
+});
+
+test('a message only asks when every clause of it is a question that starts with a question word', () => {
+  for (const [s, want] of [
+    ['What is going on in harbor?', true],
+    ["what's up with harbor?", true],
+    ['@a and is it done? Ok, which part is late?!', true],
+    ['please?', true],
+    ['Where is t3?\nHow is t4?', true],
+    ["shouldn't it open on the week view?", false],
+    ["isn't it blue?", false],
+    ['whatever you like?', false],
+    ['What is going on in harbor? I want it blue.', false],
+    ['What is going on in harbor', false],
+    ['Tell me where t3 stands.', false],
+    ['I want it blue?', false],
+    ['', false],
+    [null, false],
+  ]) assert.strictEqual(onlyAsks(s), want, String(s));
+});
+
+test('the operator\'s own words leave out every quotation and end at an open one', () => {
+  for (const [s, want] of [
+    ['@a the login page', 'the login page'],
+    ['the "login" page', 'the \n page'],
+    ['the `login` page', 'the \n page'],
+    ['the lead\u2019s page', "the lead's page"],
+    ['one\n```\ntwo\n```\nthree', 'one\n\n\nthree'],
+    ['one\n> two\nthree', 'one\n\n\nthree'],
+    ['one\n[agent:dm x] two\nthree', 'one\n\n\nthree'],
+    ['one\nFrom: Ann\ntwo', 'one\n\n'],
+    ['one "two three', 'one '],
+    ['one\u201d two', 'one'],
+  ]) assert.strictEqual(ownWords(s), want, s);
+});
+
+test('a message forbids a send by a prohibition or by asking to keep it back, unless it asks for a send', () => {
+  for (const [s, want] of [
+    ["don't ask the lead", true],
+    ['What is t3? Never tell anyone.', true],
+    ['Between us, harbor is late.', true],
+    ['keep it to yourself', true],
+    ['Harbor is late, confidentially.', true],
+    ['This is off the record.', true],
+    ['between users and teams there is a gap', false],
+    ['the confidentiality page is blue', false],
+    ['what does "between us" mean?', false],
+    ['tell the lead that this is confidential', false],
+    ['What is going on in harbor?', false],
+    ['', false],
+    [null, false],
+  ]) assert.strictEqual(forbidsSend(s), want, String(s));
 });
 
 const A_LEAD = { node: '', team: 'a', seat: 'a-lead' };

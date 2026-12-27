@@ -12,6 +12,12 @@ The gate for a send to a lead after a handoff note was read, so it fails closed 
 After a bare "the lead" (`ONE_LEAD`) a clause that can describe a lead refuses: "that", "who" or "which" with no subject word after it, and one with a subject word when a colon or a later "to", "about", "that" or "whether" could end the description ("the lead I put on b to stop"). After "message the lead" a subject word refuses at once, and after "to the lead" so does "that". Real requests of that shape ("tell the lead that blue is out", "tell the lead I want to ship") are refused with it. Not told apart from a request, so they pass: "tell the lead I put on b the restart is on", "tell the lead I put on b, hold the release", "message the lead that I put on b" and "tell the lead we have on b. Hold the release.". Text after "let the lead know" cannot describe the lead and is not checked.
 A team named "a", "it" or another word of `NOT_NAMES` or `PRONOUNS` is not read bare ("tell a to stop"), only as "team a" or "the lead of a". A lead's seat name on another machine is not known to the act, so it does not count as naming it.
 
+## ownWords
+Cut at an open quote mark, because what follows may be the quotation. Each left-out part is a line break, so words on its two sides are never one subject.
+
+## forbidsSend
+`PROHIBIT` does not tell a prohibition to the Assistant from one inside a wish: "the page must not send a mail" and "why don't you ask the lead?" read as forbidding.
+
 ## recheckSeat
 Compares the exact node, name, team source and creation stamp of an earlier binding. It does not look at the sentence again and never returns another seat.
 
