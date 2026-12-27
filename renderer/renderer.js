@@ -10818,6 +10818,16 @@ document.getElementById('btn-args-save').addEventListener('click', async () => {
 });
 
 
+function openNodeFileBeside(filePath, opts) {
+  return openNodeFile(filePath, {
+    activeSession,
+    isLocalSession: (n) => { const s = sessions.get(n); return !!s && !s.peer; },
+    openFilePeek, showToast,
+  }, opts);
+}
+
+if (window.__CLODEX_WEB__) window.__CLODEX_OPEN_NODE_FILE__ = openNodeFileBeside;
+
 ({ refreshTemplatesList: templatesDrawerRefresh,
   closePromptEditor, closeAgentEditor, closeSkillEditor, closeExecEditor, closeMcpEditor,
   openTeamTemplate: templatesDrawerOpenTeam } = initLibraryDrawers({
@@ -10834,11 +10844,7 @@ document.getElementById('btn-args-save').addEventListener('click', async () => {
     return (row && row.dataset.cwd) || '';
   },
   openEnvPreferences: () => openPrefs('env'),
-  openFile: (filePath) => openNodeFile(filePath, {
-    activeSession,
-    isLocalSession: (n) => { const s = sessions.get(n); return !!s && !s.peer; },
-    openFilePeek, showToast,
-  }),
+  openFile: openNodeFileBeside,
 }));
 
 

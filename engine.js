@@ -362,6 +362,7 @@ function createEngine({ userDataPath, seams = {}, log }) {
   const thumbnail = seams.thumbnail || null;
 
   const logFile = seams.logFile || null;
+  const getNodeLogFile = logFile ? () => logFile : undefined;
 
   const noSeed = !!seams.noSeed;
   if (noSeed && !process.env.NODE_TEST_CONTEXT) throw new Error('createEngine: seams.noSeed is a test seam');
@@ -2158,7 +2159,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   // Read per hello, so a peer sees the gate change (proxy disabled, port moved,
   // CLODEX_WIRESCOPE=off) without the box restarting.
   getWirescopeInfo: () => wirescope.localReach(),
-  getNodeLogFile: logFile ? () => logFile : undefined,
+  getNodeLogFile,
   thumbnail,
   getBoxOffer, getOfferFacts, offerDirectory, dialers,
   suiteDesk,
@@ -2814,6 +2815,7 @@ const toolCache = createToolCache({ whichBin });
     invalidateToolCache: () => toolCache.invalidate(),
     fetchProxyContext, fetchProxyReport, fetchProxyBust,
     fetchSessionFiles, fetchFilePeek, fetchFileDiff, writeFilePeek, resolveFilePath,
+    getNodeLogFile,
     restartClodex: restartHost,
     restartUnavailable,
     restartSession, waitForSessionExit,

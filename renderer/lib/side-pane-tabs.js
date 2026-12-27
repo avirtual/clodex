@@ -14,8 +14,8 @@ function emptyTabSet() {
   return { tabs: [], active: null, open: false, clock: 0 };
 }
 
-function fileTabId(seat, filePath) {
-  return `file:${seat}:${filePath}`;
+function fileTabId(seat, filePath, tail = false) {
+  return `${tail ? 'tail' : 'file'}:${seat}:${filePath}`;
 }
 
 function sidePaneFits(windowPx) {
@@ -84,6 +84,7 @@ function openTab(set, a) {
     id: a.id, kind: a.kind || 'file', path: a.path, preview: false,
     view: a.view || null, line: a.line != null ? a.line : null, pushedBy: a.pushedBy || null,
     dirty: false, stale: false, banner: false, deleted: false, mtime: null, used: clock,
+    ...(a.tail ? { tail: true } : {}),
   };
   const tabs = set.tabs.concat(tab);
   return { set: evictOverCap({ ...set, tabs, open: true, active: tab.id, clock }), effect: 'fetch' };

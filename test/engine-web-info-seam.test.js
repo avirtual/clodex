@@ -254,3 +254,8 @@ test('remote-wiring passes the suite desk through unchanged, and null without on
   assert.strictEqual(captureRemoteOptions({ suiteDesk: desk }).suiteDesk, desk);
   assert.strictEqual(captureRemoteOptions({}).suiteDesk, null);
 });
+
+test('the engine hands the web host its log file, and nothing when the host keeps none', () => {
+  assert.strictEqual(mkEngine({ logFile: '/n/node.log' }).getNodeLogFile(), '/n/node.log');
+  assert.strictEqual(mkEngine({}).getNodeLogFile, undefined);
+});

@@ -4,9 +4,6 @@
 // is the live poll-payload Map (base/sessionId for the dashboard link).
 // openExternal/openWirescope are window.api shell actions (external-link, not
 // the local-vs-peer data seam).
-//
-// The painters are DOM-bound, so no unit tests per the R1 rule; the reduction in
-// renderer/lib/cost-report-view.js is tested.
 
 const { esc, fmtUsd, fmtAgo } = require('../lib/format');
 const { costStackBlock } = require('../lib/render-html');

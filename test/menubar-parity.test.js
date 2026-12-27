@@ -7,9 +7,7 @@
 // problem solved by a parity test; the menus did not.
 //
 // SCOPE, deliberately narrow: Window-menu section ORDER and manage-row PRESENCE
-// only. The two trees legitimately differ elsewhere — `Open Log File` is
-// main-process-only and would be WRONG to mirror — so
-// this file must never assert top-level-menu-set equality.
+// only. The two trees legitimately differ elsewhere, so this file must never assert top-level-menu-set equality.
 //
 // THE TRAP THIS FILE AVOIDS: the expected sequence is a LITERAL written below,
 // derived from neither tree. A parity test that computes its expectation from

@@ -24,7 +24,7 @@ const silentLog = { info() {}, warn() {}, error() {} };
 
 // Fake engine: records registerWindow/unregisterWindow and serves listForWorkspace
 // so the scrollback replay + handle-timing paths run without a real SessionManager.
-function fakeEngine(sessions = {}, stores = {}) {
+function fakeEngine(sessions = {}, stores = {}, logFile = null) {
   const registered = [];   // { workspaceId, handle }
   const unregistered = []; // workspaceId
   const manager = {
@@ -32,11 +32,11 @@ function fakeEngine(sessions = {}, stores = {}) {
     unregisterWindow: (workspaceId) => unregistered.push(workspaceId),
     listForWorkspace: (workspaceId) => sessions[workspaceId] || [],
   };
-  return { engine: { manager, stores }, registered, unregistered };
+  return { engine: { manager, stores, getNodeLogFile: logFile ? () => logFile : undefined }, registered, unregistered };
 }
 
-async function startHost({ registerHandlers, token, insecure, sessions, stores, userDataPath } = {}) {
-  const { engine, registered, unregistered } = fakeEngine(sessions, stores);
+async function startHost({ registerHandlers, token, insecure, sessions, stores, userDataPath, logFile } = {}) {
+  const { engine, registered, unregistered } = fakeEngine(sessions, stores, logFile);
   const host = createWebHost({
     engine, log: silentLog, host: '127.0.0.1', port: 0, token: token || null, insecure: insecure || false,
     userDataPath: userDataPath || os.tmpdir(), registerHandlers: registerHandlers || (() => {}),
@@ -112,6 +112,37 @@ test('hello gate: pre-hello frames close the socket; a valid hello yields welcom
     assert.equal(welcome.workspaceId, 'default');
     assert.equal(typeof welcome.appVersion, 'string');
     ok.close();
+  } finally { host.close(); }
+});
+
+test('welcome names the node log for a connection that may write to terminals; a refused hello gets no frame at all', async () => {
+  const { host, port } = await startHost({ token: 'secret', logFile: '/n/node.log' });
+  try {
+    const good = connect(port, { token: 'secret' });
+    const welcome = await helloWelcome(good, { workspaceId: 'default', token: 'secret' });
+    assert.strictEqual(welcome.logFile, '/n/node.log');
+    good.close();
+
+    const refused = connect(port, { token: 'secret' });
+    await refused.open();
+    const frames = [];
+    refused.ws.on('message', (raw) => frames.push(String(raw)));
+    refused.send({ t: 'hello', workspaceId: 'default', token: 'wrong' });
+    await refused.closed();
+    assert.deepStrictEqual(frames, []);
+  } finally { host.close(); }
+  const src = fs.readFileSync(path.join(__dirname, '..', 'web-host.js'), 'utf8');
+  assert.match(src, /const file = canWriteTerminals\(conn\) && engine\.getNodeLogFile \?/);
+});
+
+test('welcome has no logFile field when the engine has no log file', async () => {
+  const { host, port } = await startHost();
+  try {
+    const c = connect(port);
+    const welcome = await helloWelcome(c, { workspaceId: 'default' });
+    assert.strictEqual(welcome.t, 'welcome');
+    assert.strictEqual('logFile' in welcome, false);
+    c.close();
   } finally { host.close(); }
 });
 

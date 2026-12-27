@@ -7,12 +7,13 @@ function openSeatTerminal(name, { hasSession, switchSession, hasTerminalTab, ope
   return true;
 }
 
-function openNodeFile(filePath, { activeSession, isLocalSession, openFilePeek, showToast }) {
+function openNodeFile(filePath, { activeSession, isLocalSession, openFilePeek, showToast }, { tail = false } = {}) {
   if (!activeSession || !isLocalSession(activeSession)) {
     showToast('Select a session on this machine to view the file beside it.', { kind: 'warn' });
     return false;
   }
-  openFilePeek(activeSession, filePath, 'file');
+  if (tail) openFilePeek(activeSession, filePath, 'file', null, false, null, { tail: true });
+  else openFilePeek(activeSession, filePath, 'file');
   return true;
 }
 

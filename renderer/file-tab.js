@@ -155,8 +155,10 @@ function createFileTab({ doc = document, filePath, editable, showOpen, on }) {
     if (peekRes.binary) return paintNote(`Binary file (${peekRes.size} bytes) — ${useHint}`);
     const nodes = [];
     if (peekRes.truncated) {
+      const shown = Math.round(peekRes.content.length / 1024);
+      const whole = Math.round(peekRes.size / 1024);
       nodes.push(el(doc, 'div', 'cost-note',
-        `Showing the first ${Math.round(peekRes.content.length / 1024)}KB of ${Math.round(peekRes.size / 1024)}KB.`));
+        peekRes.tail ? `Showing the last ${shown} KB of ${whole} KB.` : `Showing the first ${shown}KB of ${whole}KB.`));
     }
     const raw = peekRes.content.split('\n');
     const w = String(raw.length).length;

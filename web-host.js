@@ -411,6 +411,11 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     });
   });
 
+  function nodeLogFile(conn) {
+    const file = canWriteTerminals(conn) && engine.getNodeLogFile ? engine.getNodeLogFile() : null;
+    return file ? { logFile: file } : {};
+  }
+
   function onFrame(conn, frame) {
     if (!canWriteTerminals(conn)) {
       if (!frame || frame.t !== 'hello' || !checkToken(frame.token)) { conn.ws.close(); return; }
@@ -418,7 +423,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
       conn.workspaceId = frame.workspaceId || DEFAULT_WORKSPACE_ID;
       conn.viaTunnel = frame.viaTunnel === true;
       attachConn(conn);
-      conn.send({ t: 'welcome', workspaceId: conn.workspaceId, appVersion: APP_VERSION, home: os.homedir(), ...wirescopeReach(), viewerOnHost: conn.viewerOnHost === true });
+      conn.send({ t: 'welcome', workspaceId: conn.workspaceId, appVersion: APP_VERSION, home: os.homedir(), ...wirescopeReach(), ...nodeLogFile(conn), viewerOnHost: conn.viewerOnHost === true });
       replayScrollback(conn);
       return;
     }

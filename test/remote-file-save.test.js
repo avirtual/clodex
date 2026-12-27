@@ -210,6 +210,19 @@ test('local file:peek forwards a raw range and drops a non-raw opts', async (t) 
   assert.deepStrictEqual(f.peeks, [['/a', { raw: true, offset: 3, length: 9 }], ['/b', {}], ['/c', {}]]);
 });
 
+test('local file:peek forwards tail only for a literal true', async (t) => {
+  const f = ipcFixture(t);
+  await f.call('file:peek', '/a', { tail: true, offset: 3 });
+  await f.call('file:peek', '/b', { tail: 'yes' });
+  await f.call('file:peek', '/c', { tail: 1 });
+  await f.call('file:peek', '/d', { tail: {} });
+  await f.call('file:peek', '/e', { tail: true, raw: true, offset: 3, length: 9 });
+  assert.deepStrictEqual(f.peeks, [
+    ['/a', { tail: true }], ['/b', {}], ['/c', {}], ['/d', {}],
+    ['/e', { raw: true, offset: 3, length: 9, tail: true }],
+  ]);
+});
+
 const { defaultBrowserMac, launchInBrowser, MAC_LS_DOMAIN } = require('../browser-launch');
 
 const LS_HANDLERS = `(
