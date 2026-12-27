@@ -24,7 +24,7 @@ const shownTemplateDiff = (diff) => diff.replace(/("proxy"\s*:\s*")((?:[^"\\]|\\
 function createPluginTemplateView({ fs, isTemplateFile }) {
   const shownTemplatePeek = (file, opts, got) => {
     if (!got || !got.ok || (got.binary && !opts.raw)) return got;
-    if (!opts.raw && !got.truncated) {
+    if (!opts.raw && !got.truncated && !got.offset) {
       const content = shownTemplateText(got.content);
       if (content === got.content) return got;
       const length = Buffer.byteLength(content);

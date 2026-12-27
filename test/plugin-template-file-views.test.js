@@ -132,6 +132,12 @@ test('a linked node reads a plugin template without the password and any other f
   assert.ok(clean(peek));
   const raw = query('filePeek', file, { raw: true, offset: 0, length: 4096 });
   assert.strictEqual(JSON.parse(Buffer.from(raw.content, 'base64')).proxy, SHOWN);
+  const before = fs.readFileSync(file, 'utf8').indexOf('http');
+  for (const range of [{ offset: 1 }, { offset: before - 1 }, { offset: 0, length: 40 }]) {
+    assert.ok(clean(query('filePeek', file, range)), JSON.stringify(range));
+  }
+  const whole = fs.readFileSync(notes, 'utf8');
+  assert.strictEqual(query('filePeek', notes, { offset: 1 }).content, whole.slice(1));
   const diff = await query('fileDiff', file);
   assert.ok(diff.diff.includes(`"proxy":"${SHOWN}"`), 'ENTER: the peer got the diff');
   assert.ok(clean(diff));
