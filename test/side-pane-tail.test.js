@@ -66,19 +66,19 @@ test('a tail tab says which part it shows, and a plain tab on the same file keep
   assert.deepStrictEqual(r.tabs().map((x) => x.note), ['Showing the last 512 KB of 1024 KB.', 'Showing the first 512KB of 1024KB.']);
 });
 
-test('a refresh, a reopen and a session rename keep tail', async (t) => {
+test('a refresh keeps tail, also after a session rename, and a second open reuses the tab', async (t) => {
   const r = setup(t, () => answer({ tail: true, offset: 524288 }));
   const open = (seat) => r.openFilePeek(seat, '/n/made-up.log', 'file', null, false, null, { tail: true });
   open('A');
   await flush();
   r.sidePane.showSeat('A');
   await flush();
-  open('A');
-  await flush();
   r.sidePane.renameSeat('A', 'B');
+  r.sidePane.showSeat('B');
+  await flush();
   open('B');
   await flush();
-  assert.deepStrictEqual(r.peeks, Array(4).fill(['/n/made-up.log', { tail: true }]));
+  assert.deepStrictEqual(r.peeks, Array(3).fill(['/n/made-up.log', { tail: true }]));
   assert.strictEqual(r.tabs().length, 1);
 });
 
