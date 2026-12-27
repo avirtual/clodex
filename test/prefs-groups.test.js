@@ -24,7 +24,7 @@ function prefsMarkup() {
 const CONTROLS = [
   'prefs-overlay', 'prefs-dialog', 'prefs-assistant-row', 'prefs-assistant-open', 'prefs-theme', 'prefs-terminal-webgl', 'prefs-seat-view', 'prefs-show-thinking',
   'prefs-voice-submit', 'prefs-voice-submit-phrase',
-  'prefs-speak-replies', 'prefs-speak-voice', 'prefs-speak-rate',
+  'prefs-speak-replies', 'prefs-speak-voice', 'prefs-speak-rate', 'prefs-speak-replies-label', 'prefs-speak-hint', 'prefs-speak-voices-note',
   'prefs-claude-components', 'prefs-claude-sl-cmd', 'prefs-codex-components',
   'prefs-proxy-enabled', 'ws-dot', 'ws-status-text', 'ws-restart-btn',
   'prefs-compact-on-resume', 'prefs-compact-on-resume-why', 'prefs-spill-tickets', 'prefs-spill-messages', 'prefs-spill-prose',

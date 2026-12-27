@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF, pageLine, missedTarget } = require('../scripts/web-smoke.js');
+const { SPEECH, SPEECH_NONE, speechWatch, JOURNEY, JOURNEY_END, SESSION_SHELL, TYPED_FILE, TYPED_COMMAND, TYPED_PROOF, SHOWN_PROOF, pageLine, missedTarget } = require('../scripts/web-smoke.js');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-smoke.js'), 'utf8');
 const sh = (cwd, args, opts = {}) => execFileSync('/bin/sh', args, { cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL', ...opts });
@@ -19,10 +19,33 @@ test('the journey has the steps written here, in this order', () => {
   assert.deepStrictEqual(SRC.match(/^.*(?:const trip =|runSteps\(').*$/gm).map((l) => l.trim()), [
     'const trip = { inPage, waitVisible, press, send, work };',
     "if (!failures.length) await runSteps('journey', JOURNEY, trip);",
+    "if (!failures.length) await runSteps('speech', SPEECH, trip);",
     "await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });",
     "if (!failures.length) await runSteps('journey', JOURNEY_END, trip);",
   ], 'the phone page is read while the shell session lives, and both journey halves share the pid');
   for (const s of [...JOURNEY, ...JOURNEY_END]) assert.strictEqual(typeof s.run, 'function', s.name);
+});
+
+test('the speech check silences every utterance before the browser gets it, and keeps the page socket', () => {
+  const given = [];
+  class SpeechSynthesis { speak(u) { given.push(u.volume); } }
+  class WebSocket { constructor(url) { this.url = url; } }
+  const win = { SpeechSynthesis, WebSocket };
+  speechWatch(win);
+  const utterance = { text: 'line', volume: 1, voice: { name: 'Daniel', localService: true }, addEventListener() {} };
+  new win.SpeechSynthesis().speak(utterance);
+  assert.deepStrictEqual(given, [0]);
+  assert.deepStrictEqual(win.__webSmoke.spoken, [{ text: 'line', volume: 0, voice: 'Daniel', local: true }]);
+  const socket = new win.WebSocket('ws://x/');
+  assert.ok(win.__webSmoke.socket === socket && socket.url === 'ws://x/');
+  const at = ["send('Page.addScriptToEvaluateOnNewDocument', { source: `(${speechWatch})(window)` });", 'await load(WELCOME_BOUND_MS);'].map((s) => SRC.indexOf(s));
+  assert.ok(at[0] > 0 && at[0] < at[1], 'it is in place before the page loads');
+});
+
+test('the speech check reads the text the page shows without an on-device voice', () => {
+  assert.strictEqual(SPEECH_NONE, 'Speech is not available in this browser: it has no voice that runs on this device.');
+  assert.strictEqual(SPEECH_NONE, require('../renderer/lib/web-speech').TEXT.unavailable);
+  assert.deepStrictEqual(SPEECH.map((s) => s.name), ['open Preferences at Spoken replies', 'tick the box and hear a reply']);
 });
 
 test('the delete step presses nothing while the note of the empty list still holds the row down', async () => {

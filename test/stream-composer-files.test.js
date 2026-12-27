@@ -64,6 +64,7 @@ function streamHarness() {
     fitComposer() {},
     triggerSubmit: { resetSpan() {} },
     pull() {},
+    webSpeech: null,
     fileTile, attachFiles, splitAttachable, rejectedNotice, readAttachFile, readImageFile,
   };
   const names = Object.keys(env);

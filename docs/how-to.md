@@ -79,6 +79,8 @@ In the browser GUI these chords ride Alt: `⌥T`, `⌥W`, `⌥1` … `⌥9`, `�
 
 The controls disable themselves on a node whose CLI cannot record (no SoX, or on Linux no capture device), and the popover names the reason.
 
+**Hear replies from a node's web page:** **Preferences…** ▸ **Voice input** ▸ tick **Speak replies on this device** ▸ **Save**. The final reply of the session you are looking at is spoken by your browser, with a voice that runs on your device, while the page is in front. One browser at a time speaks; ticking it on another device moves speech there.
+
 ## Build the DMG
 
 When you want an installable artifact from your own tree — an Intel build, a

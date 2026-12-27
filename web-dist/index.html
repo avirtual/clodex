@@ -12131,10 +12131,10 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         </div>
         <span class="hint-text" style="display: block; margin-top: 6px;">Matched at the end of what you have dictated, ignoring case and any punctuation dictation adds. Pick something you would never say mid-sentence — a short one like &ldquo;send it&rdquo; will fire while you are still talking. Clear the box to go back to the default.</span>
         <h5>Spoken replies</h5>
-        <p class="hint-text">Reads the agent&rsquo;s final answer aloud when it finishes a turn &mdash; the prose only, with code, paths, tables and diffs dropped rather than spelled out, and long replies cut at a sentence. Synthesized on this machine by <code>say</code>: no audio and no text leave the box. It stays quiet while you are dictating, and stops mid-sentence if you tap the microphone. The same settings live on the &#127908; button in the session bar.</p>
+        <p class="hint-text" id="prefs-speak-hint">Reads the agent&rsquo;s final answer aloud when it finishes a turn &mdash; the prose only, with code, paths, tables and diffs dropped rather than spelled out, and long replies cut at a sentence. Synthesized on this machine by <code>say</code>: no audio and no text leave the box. It stays quiet while you are dictating, and stops mid-sentence if you tap the microphone. The same settings live on the &#127908; button in the session bar.</p>
         <label class="prefs-check">
           <input type="checkbox" id="prefs-speak-replies">
-          <span>Speak the final reply aloud</span>
+          <span id="prefs-speak-replies-label">Speak the final reply aloud</span>
         </label>
         <div class="prefs-row" style="margin-top: 6px;">
           <span>Voice</span>
@@ -12149,7 +12149,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             <option value="240">240 &mdash; fast</option>
           </select>
         </div>
-        <span class="hint-text" style="display: block; margin-top: 6px;">The voice list is what <code>say</code> reports installed on this machine; install more in System Settings &rsaquo; Accessibility &rsaquo; Spoken Content. An empty list means <code>say</code> has not answered yet &mdash; the configured name is still what gets spoken.</span>
+        <span class="hint-text" id="prefs-speak-voices-note" style="display: block; margin-top: 6px;">The voice list is what <code>say</code> reports installed on this machine; install more in System Settings &rsaquo; Accessibility &rsaquo; Spoken Content. An empty list means <code>say</code> has not answered yet &mdash; the configured name is still what gets spoken.</span>
       </details>
       <details class="prefs-group" data-group="statusline">
         <summary><h4>Statusline</h4><span class="prefs-group-sub">What each agent shows above its prompt</span></summary>
@@ -39284,6 +39284,312 @@ ${m[2].replace(/^\r?\n/, "")}`;
     }
   });
 
+  // renderer/lib/web-speech.js
+  var require_web_speech = __commonJS({
+    "renderer/lib/web-speech.js"(exports, module) {
+      "use strict";
+      var { isHumanPtyInput } = require_proxy_util();
+      var STORE_KEY = "clodex-web-speech";
+      var DEFAULT_WPM = 210;
+      var HELD_MS = 2e3;
+      var TEXT = {
+        label: "Speak replies on this device",
+        hint: "Spoken by this browser with a voice that runs on this device, when this page is in front and shows the session. Ticking it on another device moves speech there.",
+        unavailable: "Speech is not available in this browser: it has no voice that runs on this device.",
+        blocked: "The browser blocked speech. Click anywhere on this page once, and replies will be spoken.",
+        switchedOff: 'Speech on this device was switched off. Tick "Speak replies on this device" in Preferences to turn it on again.',
+        moved: "Speech moved to another device.",
+        claimFailed: "Speech could not be switched on. The node did not answer or refused."
+      };
+      var primaryTag = (lang) => String(lang || "").toLowerCase().split(/[-_]/)[0];
+      function chooseVoice(voices, { stored, host, lang }) {
+        const local = voices.filter((v) => v && v.localService === true);
+        const named = (name) => name ? local.find((v) => v.name === name) : null;
+        const spoken = (tag) => tag ? local.find((v) => primaryTag(v.lang) === tag) : null;
+        return named(stored) || named(host) || spoken(primaryTag(lang)) || spoken("en") || local[0] || null;
+      }
+      var utteranceRate = (wpm) => Math.min(2, Math.max(0.5, wpm / 200));
+      function createWebSpeech({
+        synth,
+        Utterance,
+        storage,
+        now = Date.now,
+        lang,
+        page,
+        own: askHost,
+        activeSession,
+        inTurn,
+        isRecording,
+        notify,
+        onChange = () => {
+        }
+      }) {
+        let owns = false;
+        let ticked = false;
+        let token = null;
+        let hostVoice = null;
+        let lastN = 0;
+        let current = null;
+        let held = null;
+        let blockedShown = false;
+        let calls = Promise.resolve();
+        function read() {
+          let rec = null;
+          try {
+            rec = JSON.parse(storage.getItem(STORE_KEY));
+          } catch {
+          }
+          const o = rec && typeof rec === "object" ? rec : {};
+          return {
+            ...typeof o.token === "string" && o.token ? { token: o.token } : {},
+            ...typeof o.voice === "string" && o.voice ? { voice: o.voice } : {},
+            ...Number.isFinite(o.rate) ? { rate: o.rate } : {}
+          };
+        }
+        function write(rec) {
+          try {
+            storage.setItem(STORE_KEY, JSON.stringify(rec));
+          } catch {
+          }
+        }
+        function dropToken(dead) {
+          token = null;
+          const { token: stored, ...rest } = read();
+          if (stored && stored === dead) write(rest);
+        }
+        function voices() {
+          if (!synth || !Utterance) return [];
+          let all = [];
+          try {
+            all = Array.from(synth.getVoices() || []);
+          } catch {
+          }
+          return all.filter((v) => v && v.localService === true);
+        }
+        const voice = () => chooseVoice(voices(), { stored: read().voice, host: hostVoice, lang });
+        const wpm = () => read().rate || DEFAULT_WPM;
+        function cancel() {
+          held = null;
+          if (!current) return;
+          current = null;
+          try {
+            synth.cancel();
+          } catch {
+          }
+        }
+        function blocked() {
+          if (blockedShown) return;
+          blockedShown = true;
+          notify(TEXT.blocked);
+        }
+        function say(session, text) {
+          const chosen = voice();
+          if (!chosen) return;
+          cancel();
+          try {
+            const u = new Utterance(text);
+            u.voice = chosen;
+            u.lang = chosen.lang;
+            u.rate = utteranceRate(wpm());
+            const mine = { session, u };
+            u.onend = () => {
+              if (current === mine) current = null;
+            };
+            u.onerror = (e) => {
+              if (current === mine) current = null;
+              if (e && e.error === "not-allowed") blocked();
+            };
+            current = mine;
+            synth.speak(u);
+          } catch {
+            current = null;
+            blocked();
+          }
+        }
+        const mayspeak = (session) => owns && page.visibilityState === "visible" && page.hasFocus() && session === activeSession() && !isRecording();
+        function speak(ev) {
+          const { session, text, n } = ev || {};
+          if (typeof text !== "string" || !text || !(n > lastN)) return;
+          lastN = n;
+          if (!mayspeak(session)) return;
+          if (inTurn(session)) {
+            held = { session, text, at: now() };
+            return;
+          }
+          say(session, text);
+        }
+        function activity(session, state2, turnEnd) {
+          if (state2 === "thinking") {
+            if (current && current.session === session) cancel();
+            if (held && held.session === session) held = null;
+            return;
+          }
+          if (!turnEnd || !held || held.session !== session) return;
+          const { text, at } = held;
+          held = null;
+          if (now() - at <= HELD_MS && mayspeak(session)) say(session, text);
+        }
+        function shown(session) {
+          if (current && current.session !== session || held && held.session !== session) cancel();
+        }
+        const ask = (action, extra) => askHost({ action, ...extra });
+        const queue = (fn) => {
+          const run = calls.then(fn);
+          calls = run.catch(() => {
+          });
+          return run;
+        };
+        function off() {
+          cancel();
+          owns = false;
+          ticked = false;
+          dropToken(token);
+          onChange("tick");
+        }
+        function connected() {
+          token = read().token || null;
+          if (!token) return Promise.resolve();
+          ticked = true;
+          return queue(async () => {
+            while (token) {
+              const sent = token;
+              let res;
+              try {
+                res = await ask("resume", { token: sent });
+              } catch {
+                return;
+              }
+              if (token !== sent) return;
+              if (res && res.ok === true) {
+                owns = true;
+                return;
+              }
+              const stored = read().token;
+              if (stored && stored !== sent) {
+                token = stored;
+                continue;
+              }
+              off();
+              notify(TEXT.switchedOff);
+            }
+          });
+        }
+        function disconnected() {
+          owns = false;
+          cancel();
+        }
+        function ownerEvent(ev) {
+          if (!ev || ev.own !== false) return;
+          off();
+          if (ev.reason === "moved") notify(TEXT.moved);
+        }
+        function setTicked(want) {
+          if (want === ticked) return Promise.resolve(true);
+          if (!want) {
+            cancel();
+            return queue(async () => {
+              const sent = token;
+              const owned = owns;
+              off();
+              try {
+                if (!owned && sent) await ask("resume", { token: sent });
+                await ask("release");
+              } catch {
+              }
+              return true;
+            });
+          }
+          return queue(async () => {
+            let res = null;
+            try {
+              res = await ask("claim");
+            } catch {
+            }
+            if (!res || res.ok !== true || typeof res.token !== "string") {
+              notify(TEXT.claimFailed);
+              return false;
+            }
+            token = res.token;
+            owns = true;
+            ticked = true;
+            write({ ...read(), token });
+            onChange("tick");
+            return true;
+          });
+        }
+        function setVoice({ voice: name, rate }) {
+          const rec = read();
+          if (name) rec.voice = name;
+          if (Number.isFinite(rate) && rate > 0) rec.rate = rate;
+          write(rec);
+        }
+        function state() {
+          const chosen = voice();
+          return {
+            available: !!chosen,
+            ticked,
+            voices: [...new Set(voices().map((v) => v.name))],
+            voice: chosen ? chosen.name : "",
+            rate: wpm()
+          };
+        }
+        return {
+          speak,
+          cancel,
+          activity,
+          shown,
+          connected,
+          disconnected,
+          ownerEvent,
+          setTicked,
+          setVoice,
+          state,
+          typed: (data) => {
+            if (isHumanPtyInput(data)) cancel();
+          },
+          setHostVoice: (name) => {
+            hostVoice = typeof name === "string" ? name : null;
+          }
+        };
+      }
+      function openWebSpeech(win, deps) {
+        const { document: doc, api } = win;
+        const synth = win.speechSynthesis || null;
+        let storage = null;
+        try {
+          storage = win.localStorage;
+        } catch {
+        }
+        const speech = createWebSpeech({
+          synth,
+          Utterance: win.SpeechSynthesisUtterance || null,
+          storage,
+          lang: win.navigator && win.navigator.language,
+          page: doc,
+          own: (payload) => api.speechOwn(payload),
+          ...deps
+        });
+        api.onSpeak((ev) => speech.speak(ev));
+        api.onSpeechOwner((ev) => speech.ownerEvent(ev));
+        doc.addEventListener("visibilitychange", () => {
+          if (doc.visibilityState !== "visible") speech.cancel();
+        });
+        win.addEventListener("clodex-web-disconnected", () => speech.disconnected());
+        if (synth && typeof synth.addEventListener === "function") synth.addEventListener("voiceschanged", () => deps.onChange("voices"));
+        else if (synth) synth.onvoiceschanged = () => deps.onChange("voices");
+        try {
+          if (synth) synth.getVoices();
+        } catch {
+        }
+        Promise.resolve(api.getSettings()).then((s) => speech.setHostVoice(s && s.speakVoice)).catch(() => {
+        });
+        speech.connected();
+        return speech;
+      }
+      module.exports = { STORE_KEY, TEXT, chooseVoice, utteranceRate, createWebSpeech, openWebSpeech };
+    }
+  });
+
   // renderer/lib/live-split.js
   var require_live_split = __commonJS({
     "renderer/lib/live-split.js"(exports, module) {
@@ -52151,6 +52457,7 @@ ${m.body}`;
       var { esc } = require_format();
       var { VOICE_ITEMS } = require_voice_control();
       async function readSpeakSettings() {
+        if (window.__CLODEX_WEB__) return null;
         try {
           const s = await window.api.getSettings();
           return {
@@ -58903,6 +59210,7 @@ ${detail}` });
       var { SEAT_IMAGE_MAX } = require_seat_images();
       var { createMenuMirror } = require_menu_mirror();
       var { openWebDrafts } = require_web_drafts();
+      var { TEXT: WEB_SPEECH_TEXT, openWebSpeech } = require_web_speech();
       var { VOICE_ENGINE_NAME } = require_voice_engine();
       var {
         DEFAULT_SUBMIT_PHRASE,
@@ -58949,6 +59257,15 @@ ${detail}` });
       var sessions = /* @__PURE__ */ new Map();
       var transcriptChangedSubs = /* @__PURE__ */ new Set();
       var webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
+      var webSpeech = window.__CLODEX_WEB__ ? openWebSpeech(window, {
+        activeSession: () => activeSession,
+        inTurn: (name) => rowInTurn(name),
+        isRecording: () => voiceRecordingSeat !== null,
+        notify: (text) => showToast(text, { duration: 1e4 }),
+        onChange: (what) => {
+          if (!prefsOverlay.classList.contains("hidden")) paintWebSpeech(what);
+        }
+      }) : null;
       window.addEventListener("clodex-web-disconnected", () => {
         for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected();
       });
@@ -61089,6 +61406,7 @@ ${detail}` });
             renderAttachments();
           };
           const body = [text, ...paths.map((p) => `File: ${p}`)].filter((s) => s.trim()).join("\n");
+          if (webSpeech) webSpeech.cancel();
           Promise.resolve(window.api.seatSend(name, body, images)).then((res) => {
             if (res && res.ok === false) {
               showToast(`Send failed: ${res.error || "unknown error"}`, { kind: "error", name });
@@ -61399,6 +61717,7 @@ ${detail}` });
         const writePty = (data) => {
           const seat2 = sessions.get(name);
           if (seat2) seat2.typedSinceEnter = ptyTypedSinceEnter(seat2.typedSinceEnter, data);
+          if (webSpeech) webSpeech.typed(data);
           window.api.writeToSession(name, data);
         };
         const ptyVoice = peer ? null : createPtyVoiceDraft({
@@ -61427,6 +61746,7 @@ ${detail}` });
         terminal.open(wrapperEl);
         const webgl = loadWebglIfEnabled(terminal, terminalWebglEnabled);
         terminal.onData((data) => {
+          if (webSpeech) webSpeech.typed(data);
           if (peer) {
             if (peer.controlled) {
               if (peer.pendingInput && peer.pendingInput.size) {
@@ -61713,6 +62033,7 @@ ${detail}` });
               read: (f) => readAttachFile(f, FileReader),
               upload: (list) => window.api.seatFileUpload(name, list),
               write: (text2) => {
+                if (webSpeech) webSpeech.cancel();
                 window.api.writeToSession(name, text2);
                 refocus();
               },
@@ -63464,6 +63785,7 @@ ${detail}` });
         return (own || seatVoices.get(name) || null) === mode;
       }
       function setSeatRecording(name, on) {
+        if (on && webSpeech) webSpeech.cancel();
         if (on) voiceRecordingSeat = name;
         else if (voiceRecordingSeat === name) voiceRecordingSeat = null;
         const sink = voiceSinkFor(name);
@@ -63582,7 +63904,11 @@ ${detail}` });
         if (seat.liveSplit) seat.liveSplit.setTurnRunning(activity, since);
         if (seat.composerEl) seat.composerEl.placeholder = activity === "thinking" || activity === "attention" ? COMPOSER_RUNNING_PLACEHOLDER : COMPOSER_PLACEHOLDER;
       }
-      window.api.onSessionActivity((name, state) => {
+      function rowInTurn(name) {
+        const row = name ? sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`) : null;
+        return !!row && row.dataset.activity === "thinking";
+      }
+      window.api.onSessionActivity((name, state, turnEnd) => {
         const seat = sessions.get(name);
         const el = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
         const since = state !== "thinking" ? null : el && el.dataset.activity === "thinking" && el.dataset.thinkingSince ? Number(el.dataset.thinkingSince) : Date.now();
@@ -63595,6 +63921,7 @@ ${detail}` });
           applyThinkBadge(el);
         }
         el.dataset.activity = state;
+        if (webSpeech) webSpeech.activity(name, state, turnEnd);
         sidebarMeta.set(name, { ...sidebarMeta.get(name) || {}, lastActivityTs: Date.now() });
         scheduleSidebarRelayout();
       });
@@ -64687,6 +65014,7 @@ Click for live activity`;
           window.api.noteFocusedSession(activeSession);
         } catch {
         }
+        if (webSpeech) webSpeech.shown(activeSession);
         try {
           voiceCore.refresh();
         } catch {
@@ -65245,6 +65573,9 @@ Click for live activity`;
       var prefsSpeakReplies = document.getElementById("prefs-speak-replies");
       var prefsSpeakVoice = document.getElementById("prefs-speak-voice");
       var prefsSpeakRate = document.getElementById("prefs-speak-rate");
+      var prefsSpeakLabel = document.getElementById("prefs-speak-replies-label");
+      var prefsSpeakHint = document.getElementById("prefs-speak-hint");
+      var prefsSpeakVoicesNote = document.getElementById("prefs-speak-voices-note");
       var prefsCtxNudge = document.getElementById("prefs-ctx-nudge");
       var prefsCtxEscalate = document.getElementById("prefs-ctx-escalate");
       var prefsCtxModels = document.getElementById("prefs-ctx-models");
@@ -68478,7 +68809,29 @@ ${res.stderr}` : "");
         });
         prefsCtxModels.textContent = rows.length ? `Models with their own thresholds, which the baseline above does not change \u2014 ${rows.join("; ")}.` : "";
       }
+      function paintWebSpeech(what = "all") {
+        const st = webSpeech.state();
+        if (what !== "voices") prefsSpeakReplies.checked = st.ticked;
+        if (what === "tick") return;
+        prefsSpeakLabel.textContent = WEB_SPEECH_TEXT.label;
+        prefsSpeakHint.textContent = st.available ? WEB_SPEECH_TEXT.hint : WEB_SPEECH_TEXT.unavailable;
+        prefsSpeakVoicesNote.style.display = "none";
+        prefsSpeakReplies.disabled = !st.available;
+        const picked = what === "voices" && prefsSpeakVoice.value !== prefsSpeakVoice.dataset.painted ? prefsSpeakVoice.value : "";
+        const want = st.voices.includes(picked) ? picked : st.voice;
+        prefsSpeakVoice.innerHTML = st.voices.map((n) => `<option value="${esc(n)}"${n === want ? " selected" : ""}>${esc(n)}</option>`).join("");
+        prefsSpeakVoice.dataset.painted = st.voice;
+        if (what === "all") prefsSpeakRate.value = String(st.rate);
+      }
+      async function saveWebSpeech() {
+        webSpeech.setVoice({ voice: prefsSpeakVoice.value, rate: Number(prefsSpeakRate.value) });
+        if (!prefsSpeakReplies.disabled) await webSpeech.setTicked(prefsSpeakReplies.checked);
+      }
       function setSpeakSettings(s) {
+        if (webSpeech) {
+          paintWebSpeech();
+          return;
+        }
         if (prefsSpeakReplies) prefsSpeakReplies.checked = s.speakReplies === true;
         if (prefsSpeakRate && Number.isInteger(s.speakRate)) prefsSpeakRate.value = String(s.speakRate);
         if (!prefsSpeakVoice) return;
@@ -68688,13 +69041,13 @@ ${res.stderr}` : "");
           selectionHints: prefsSelectionHints ? prefsSelectionHints.checked : false,
           voiceSubmit: prefsVoiceSubmit ? prefsVoiceSubmit.checked : false,
           voiceSubmitPhrase: prefsVoiceSubmitPhrase ? prefsVoiceSubmitPhrase.value.trim() : "",
-          speakReplies: prefsSpeakReplies ? prefsSpeakReplies.checked : false,
+          ...webSpeech ? {} : { speakReplies: prefsSpeakReplies ? prefsSpeakReplies.checked : false },
           // Both omitted rather than sent blank when the control is missing: the store
           // treats an absent key as "keep the current value" and a blank/invalid one
           // as "reset to the default", so a Save from a dialog without these rows must
           // not silently overwrite what the popover set.
-          ...prefsSpeakVoice && prefsSpeakVoice.value ? { speakVoice: prefsSpeakVoice.value } : {},
-          ...prefsSpeakRate && prefsSpeakRate.value ? { speakRate: Number(prefsSpeakRate.value) } : {},
+          ...!webSpeech && prefsSpeakVoice && prefsSpeakVoice.value ? { speakVoice: prefsSpeakVoice.value } : {},
+          ...!webSpeech && prefsSpeakRate && prefsSpeakRate.value ? { speakRate: Number(prefsSpeakRate.value) } : {},
           // A blank pair sends `default: null`, which the store's sanitizer drops —
           // that is how the operator gets the shipped values back, and it is why this
           // key is not omitted when the boxes are empty the way speakVoice is.
@@ -68714,6 +69067,7 @@ ${res.stderr}` : "");
           remoteEnabled: prefsRemoteEnabled.checked,
           ...prefsRemoteBasePath ? patchUnlessEnvLocked(prefsEnvLocked, "remoteBasePath", prefsRemoteBasePath.value) : {}
         });
+        if (webSpeech) await saveWebSpeech();
         terminalWebglEnabled = prefsTerminalWebgl ? prefsTerminalWebgl.checked : false;
         const thinkingChanged = Boolean(prefsShowThinking) && prefsShowThinking.checked !== showThinkingEnabled;
         if (thinkingChanged) showThinkingEnabled = prefsShowThinking.checked;

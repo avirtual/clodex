@@ -24,6 +24,7 @@ const { esc } = require('../lib/format');
 const { VOICE_ITEMS } = require('../voice-control');
 
 async function readSpeakSettings() {
+  if (window.__CLODEX_WEB__) return null;
   try {
     const s = await window.api.getSettings();
     return {
