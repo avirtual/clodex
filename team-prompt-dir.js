@@ -110,15 +110,17 @@ function noTeamOrStem(team, stem, what) {
 function priorTemplate(deps, file) {
   try {
     const prior = JSON.parse(deps.fs.readFileSync(file, 'utf-8'));
-    return prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {};
-  } catch { return {}; }
+    return prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : null;
+  } catch (err) { return err && err.code === 'ENOENT' ? undefined : null; }
+}
+
+function damagedPrior(stem) {
+  return { ok: false, error: `template "${stem}" not saved: ${stem}.json cannot be read as a template — repair or remove it first` };
 }
 
 const RESTRICTION_FIELDS = ['protectCredentials', 'disabledTools'];
 
-function replacedTemplate(deps, file, stem) {
-  const own = priorTemplate(deps, file);
-  if (deps.fs.existsSync(file)) return own;
+function libraryTemplate(deps, stem) {
   return priorTemplate(deps, deps.path.join(deps.path.dirname(deps.teamsDir), 'library', 'templates', `${stem}.json`));
 }
 
@@ -231,17 +233,21 @@ function teamTemplateSave(deps, team, stem, body, opts = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.type !== 'string') {
     return { ok: false, error: 'a template body must be an object with a string type' };
   }
-  let out = opts && opts.operator === true && opts.overPrior ? opts.overPrior(priorTemplate(deps, file), body) : body;
+  const own = priorTemplate(deps, file);
+  if (own === null) return damagedPrior(stem);
+  const prior = own || {};
+  let out = opts && opts.operator === true && opts.overPrior ? opts.overPrior(prior, body) : body;
   let mcpIgnored = false;
   const stripped = [];
   let keptFields = [];
   if (!(opts && opts.operator === true)) {
-    const restrictions = keepRestrictions(replacedTemplate(deps, file, stem), body);
+    const replaced = own === undefined ? libraryTemplate(deps, stem) : own;
+    if (replaced === null) return damagedPrior(stem);
+    const restrictions = keepRestrictions(replaced || {}, body);
     if (restrictions.loosened.length) {
       return { ok: false, error: `template "${stem}" not saved: ${restrictions.loosened.join('; ')} — only the operator loosens these, by editing ${file} himself` };
     }
     keptFields = Object.keys(restrictions.values);
-    const prior = priorTemplate(deps, file);
     const { mcpServers, grantable, ...rest } = body;
     mcpIgnored = mcpServers !== undefined;
     if (grantable !== undefined) stripped.push('grantable');

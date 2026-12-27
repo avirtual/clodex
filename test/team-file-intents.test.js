@@ -24,6 +24,7 @@ const path = require('node:path');
 const { createTicketMethods } = require('../team-tickets');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { initStores } = require('../stores');
+const { teamTemplateSave } = require('../team-prompt-dir');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 // `roles` is the manifest half every -rm guard reads; the fixture's default names
@@ -397,4 +398,60 @@ test('template-save keeps the restrictions of the library template it shadows', 
   fs.writeFileSync(path.join(lib, 'runner.json'), JSON.stringify(LOCKED));
   b.m._handleTeam(b.lead, { type: 'team', sub: 'template-save', stem: 'runner', body: '{"type":"claude"}' });
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(b.tplFile('runner'), 'utf-8')), LOCKED);
+});
+
+const DAMAGED = [
+  ['cut in the middle', JSON.stringify(LOCKED).slice(0, 40)],
+  ['holding []', '[]'],
+  ['holding null', 'null'],
+  ['holding a number', '7'],
+];
+
+const REFUSED = /error: template "runner" not saved: runner\.json cannot be read as a template — repair or remove it first$/;
+
+for (const [label, bytes] of DAMAGED) {
+  test(`template-save over a team template ${label} is refused and the bytes stay`, () => {
+    const b = lockedBox();
+    fs.writeFileSync(b.tplFile('runner'), bytes);
+    b.save({ type: 'claude', protectCredentials: false });
+    assert.strictEqual(fs.readFileSync(b.tplFile('runner'), 'utf-8'), bytes);
+    assert.match(b.last(), REFUSED);
+    assert.ok(!b.last().includes(b.teamsDir), 'no folder path');
+  });
+
+  test(`template-save shadowing a library template ${label} is refused and writes nothing`, () => {
+    const b = mkBox();
+    const lib = path.join(path.dirname(b.teamsDir), 'library', 'templates');
+    fs.mkdirSync(lib, { recursive: true });
+    fs.writeFileSync(path.join(lib, 'runner.json'), bytes);
+    b.m._handleTeam(b.lead, { type: 'team', sub: 'template-save', stem: 'runner', body: '{"type":"claude"}' });
+    assert.strictEqual(fs.existsSync(b.tplFile('runner')), false);
+    assert.match(b.last(), REFUSED);
+  });
+
+  test(`the drawer save over a team template ${label} is refused and the bytes stay`, () => {
+    const b = lockedBox();
+    fs.writeFileSync(b.tplFile('runner'), bytes);
+    const res = teamTemplateSave({ fs, path, teamsDir: b.teamsDir, listTeams: () => ['clodex'] },
+      'clodex', 'runner', { type: 'claude' }, { operator: true, overPrior: (p, t) => ({ ...p, ...t }) });
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(fs.readFileSync(b.tplFile('runner'), 'utf-8'), bytes);
+  });
+}
+
+test('a team template that cannot be opened is not saved over', () => {
+  const b = lockedBox();
+  const denied = { ...fs, readFileSync: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } };
+  const res = teamTemplateSave({ fs: denied, path, teamsDir: b.teamsDir, listTeams: () => ['clodex'] },
+    'clodex', 'runner', { type: 'claude' });
+  assert.strictEqual(res.ok, false);
+  assert.match(res.error, /runner\.json cannot be read/);
+  assert.deepStrictEqual(b.read(), LOCKED);
+});
+
+test('template-rm removes a damaged team template', () => {
+  const b = lockedBox();
+  fs.writeFileSync(b.tplFile('runner'), '{"type":');
+  b.m._handleTeam(b.lead, { type: 'team', sub: 'template-rm', stem: 'runner' });
+  assert.strictEqual(fs.existsSync(b.tplFile('runner')), false, b.last());
 });
