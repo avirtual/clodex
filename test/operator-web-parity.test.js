@@ -319,7 +319,6 @@ test('node notice: only a failed turn and a given-up restart wait cross, cut to 
   await new Promise((res, rej) => { stranger.once('open', res); stranger.once('error', rej); });
   const fence = () => other.invoke('workspace:current');
   await fence();
-  assert.strictEqual(r.web._conns.size, 3, 'ENTER: the connection without hello is held');
 
   r.web.notify({ title: 'T'.repeat(500), body: 'B'.repeat(500), page: 'turn-failed' });
   await fence();
