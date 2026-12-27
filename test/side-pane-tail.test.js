@@ -112,12 +112,12 @@ async function openRows(t, tail) {
   let mtime = 0;
   let rows = 100;
   const r = setup(t, () => answer({ tail, mtime: ++mtime, truncated: false, content: Array(rows).fill('made up').join('\n') }));
-  const open = async () => {
+  const open = async (first) => {
     r.openFilePeek('A', '/n/made-up.log', 'file', null, false, null, { tail });
-    if (mtime === 0) Object.assign(r.bodyOf(), { scrollHeight: 1000, clientHeight: 200 });
+    if (first) Object.assign(r.bodyOf(), { scrollHeight: 1000, clientHeight: 200 });
     await flush();
   };
-  await open();
+  await open(true);
   const grow = async () => {
     rows = 150;
     r.bodyOf().scrollHeight = 1500;
