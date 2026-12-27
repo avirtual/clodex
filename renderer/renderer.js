@@ -127,6 +127,7 @@ const { initPluginHost } = require('./plugin-host');
 const sessions = new Map();
 const transcriptChangedSubs = new Set();
 const webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
+window.addEventListener('clodex-web-disconnected', () => { for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected(); });
 const streamSeatNames = new Set();
 const seatIoKind = (io) => (io === 'stream' ? 'stream' : 'pty');
 function markSeatIo(name, io) {
@@ -2691,7 +2692,7 @@ function createTerminal(name, peer = null) {
     composerTrigger.resetSpan();
     const mirrored = menuMirror.on() ? menuMirror.draft(text) : [];
     const writes = menuMirror.on() ? menuMirror.submit() : ptyComposerWrites(expandAttachChips(text, { images: imagePaths, files: filePaths }));
-    for (const w of [...mirrored, ...writes]) writePty(w);
+    for (const w of [...menuMirror.settle(), ...mirrored, ...writes]) writePty(w);
     if (liveSplit) liveSplit.composerSent(text);
   };
   const syncMenuMirror = () => {
@@ -2824,10 +2825,10 @@ function createTerminal(name, peer = null) {
     const typed = webDrafts.take(`pty:${name}`);
     if (typed) {
       composerEl.value = typed;
-      menuMirror.carry(typed);
+      menuMirror.carry(typed, webDrafts.takeLeft(`pty:${name}`));
       composerKit.fit();
     }
-    dropDraft = webDrafts.register(`pty:${name}`, () => pastedThumbs.reduce((text, it) => removeChip(text, it.kind, it.n), composerEl.value));
+    dropDraft = webDrafts.register(`pty:${name}`, () => pastedThumbs.reduce((text, it) => removeChip(text, it.kind, it.n), composerEl.value), () => menuMirror.leftover());
   }
   const agentSeat = !peer;
   const seat = agentSeat ? createSeatView(initialViewFor(name)) : {};

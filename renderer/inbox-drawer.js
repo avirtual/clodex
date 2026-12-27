@@ -2,6 +2,7 @@ const { fmtAgo } = require('./lib/format');
 const { scanLinks } = require('./lib/path-scan');
 const { coverageText } = require('../open-requests');
 const { dayClock } = require('../day-clock');
+const { MAX_TEXT } = require('./lib/web-drafts');
 
 const REFRESH_MS = 30000;
 
@@ -33,7 +34,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat, webDrafts = nul
       if (Array.isArray(pair) && typeof pair[1] === 'string') drafts.set(pair[0], pair[1]);
     }
     webDrafts.register('inbox', () => {
-      const typed = [...drafts].filter(([, text]) => text.trim());
+      const typed = [...drafts].filter(([, text]) => text.trim() && text.length <= MAX_TEXT);
       return typed.length ? JSON.stringify(typed) : '';
     });
   }

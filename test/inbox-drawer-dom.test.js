@@ -465,6 +465,18 @@ test('an answer typed before a page reload is in the box of its note after it', 
   assert.strictEqual(storage.data.has('clodex-web-drafts'), false, 'an emptied answer leaves nothing to save');
 });
 
+test('one answer over the saved limit is left out and the others are saved', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { createWebDrafts } = require('../renderer/lib/web-drafts');
+  const storage = savedStorage(JSON.stringify({ inbox: { text: JSON.stringify([['other-1', 'short one'], ['other-2', 'short two']]), at: Date.now() } }));
+  const drafts = createWebDrafts({ storage });
+  const ta = await openReplyBox(harness({ snapshot: shoutSnap, webDrafts: drafts }));
+  ta.value = 'x'.repeat(200001);
+  await ta.fire('input');
+  drafts.saveAll();
+  assert.deepStrictEqual(JSON.parse(JSON.parse(storage.data.get('clodex-web-drafts')).inbox.text), [['other-1', 'short one'], ['other-2', 'short two']]);
+});
+
 test('saved answers that are not a list of pairs leave the drawer empty and working', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { createWebDrafts } = require('../renderer/lib/web-drafts');

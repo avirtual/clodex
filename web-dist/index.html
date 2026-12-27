@@ -13569,10 +13569,13 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (!api.newWorkspace) return;
         const tab = win.open("", "_blank");
         if (tab) disown(tab);
+        const closeBlank = () => tab.close();
+        if (tab) win.addEventListener("pagehide", closeBlank);
         let id = null;
         try {
           id = await api.newWorkspace();
         } finally {
+          if (tab) win.removeEventListener("pagehide", closeBlank);
           if (!id && tab) tab.close();
         }
         if (!id) return;
@@ -13594,7 +13597,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           });
         };
       }
-      module.exports = { RENAME_HASH, openInNewTab, newWorkspaceInNewTab, takeRenameFragment, renameAfterRestore: renameAfterRestore2 };
+      module.exports = { RENAME_HASH, openInNewTab, newWorkspaceInNewTab, renameAfterRestore: renameAfterRestore2 };
     }
   });
 
@@ -35645,6 +35648,101 @@ ${m[2].replace(/^\r?\n/, "")}`;
     }
   });
 
+  // renderer/lib/web-drafts.js
+  var require_web_drafts = __commonJS({
+    "renderer/lib/web-drafts.js"(exports, module) {
+      "use strict";
+      var STORE_KEY = "clodex-web-drafts";
+      var MAX_AGE_MS = 24 * 60 * 60 * 1e3;
+      var MAX_TEXT = 2e5;
+      function parseEntries(raw, nowMs) {
+        const entries = /* @__PURE__ */ new Map();
+        let parsed = null;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return entries;
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return entries;
+        for (const [key, entry] of Object.entries(parsed)) {
+          if (!entry || typeof entry.text !== "string" || !Number.isFinite(entry.at)) continue;
+          if (nowMs - entry.at > MAX_AGE_MS) continue;
+          const left = Number.isInteger(entry.left) && entry.left > 0 && entry.left <= MAX_TEXT ? { left: entry.left } : {};
+          entries.set(key, { text: entry.text, at: entry.at, ...left });
+        }
+        return entries;
+      }
+      function createWebDrafts({ storage, now = Date.now }) {
+        const inputs = /* @__PURE__ */ new Map();
+        const handed = /* @__PURE__ */ new Map();
+        const owed = /* @__PURE__ */ new Map();
+        let raw = null;
+        try {
+          raw = storage.getItem(STORE_KEY);
+          storage.removeItem(STORE_KEY);
+        } catch {
+        }
+        const loaded = parseEntries(raw, now());
+        function register(key, read, readLeft = () => 0) {
+          const input = { read, readLeft };
+          inputs.set(key, input);
+          return () => {
+            if (inputs.get(key) === input) inputs.delete(key);
+          };
+        }
+        function take(key) {
+          const entry = loaded.get(key);
+          loaded.delete(key);
+          if (!entry) return "";
+          handed.set(key, entry);
+          if (entry.left) owed.set(key, entry.left);
+          return entry.text;
+        }
+        function takeLeft(key) {
+          const left = owed.get(key) || 0;
+          owed.delete(key);
+          return left;
+        }
+        function saveAll() {
+          const out = new Map(loaded);
+          const at = now();
+          for (const [key, { read, readLeft }] of inputs) {
+            let text = "";
+            let left = 0;
+            try {
+              text = String(read() || "");
+            } catch {
+            }
+            try {
+              left = readLeft();
+            } catch {
+            }
+            if (!text.trim() || text.length > MAX_TEXT) continue;
+            const prev = handed.get(key);
+            out.set(key, { text, at: prev && prev.text === text ? prev.at : at, ...left > 0 ? { left } : {} });
+          }
+          try {
+            if (out.size) storage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(out)));
+            else storage.removeItem(STORE_KEY);
+          } catch {
+          }
+        }
+        return { register, take, takeLeft, saveAll };
+      }
+      function openWebDrafts(win) {
+        let storage = null;
+        try {
+          storage = win.sessionStorage;
+        } catch {
+        }
+        const drafts = createWebDrafts({ storage });
+        win.addEventListener("pagehide", () => drafts.saveAll());
+        return drafts;
+      }
+      module.exports = { MAX_TEXT, createWebDrafts, openWebDrafts };
+    }
+  });
+
   // renderer/inbox-drawer.js
   var require_inbox_drawer = __commonJS({
     "renderer/inbox-drawer.js"(exports, module) {
@@ -35652,6 +35750,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
       var { scanLinks } = require_path_scan();
       var { coverageText } = require_open_requests();
       var { dayClock } = require_day_clock();
+      var { MAX_TEXT } = require_web_drafts();
       var REFRESH_MS = 3e4;
       function createInboxDrawer({ openFilePeek, showToast, focusSeat, webDrafts = null }) {
         const drawer = document.getElementById("inbox-drawer");
@@ -35684,7 +35783,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
             if (Array.isArray(pair) && typeof pair[1] === "string") drafts.set(pair[0], pair[1]);
           }
           webDrafts.register("inbox", () => {
-            const typed = [...drafts].filter(([, text]) => text.trim());
+            const typed = [...drafts].filter(([, text]) => text.trim() && text.length <= MAX_TEXT);
             return typed.length ? JSON.stringify(typed) : "";
           });
         }
@@ -38875,6 +38974,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
         let slack = 0;
         let stale = false;
         let read = null;
+        let owed = 0;
+        let cut = null;
         const hasRows = () => !!(read && Array.isArray(read.rows) && read.rows.length > 0);
         function reset() {
           on = false;
@@ -38886,15 +38987,37 @@ ${m[2].replace(/^\r?\n/, "")}`;
         function erase() {
           return BACKSPACE.repeat(lengthOf(sent) + slack);
         }
-        function carry(text) {
+        function carry(text, left = 0) {
           const next = String(text == null ? "" : text);
-          if (!isMirrorDraft(next)) return;
+          if (!isMirrorDraft(next)) {
+            if (left > 0) owed = left + 1;
+            return;
+          }
           on = true;
           sent = next;
-          slack = 1;
+          slack = 1 + Math.max(0, left - lengthOf(next));
           stale = true;
         }
+        function settle() {
+          if (!owed) return [];
+          const writes = [BACKSPACE.repeat(owed)];
+          owed = 0;
+          return writes;
+        }
+        const held = () => on ? lengthOf(sent) + Math.max(0, slack - 1) : 0;
+        function disconnected() {
+          if (cut === null) cut = owed ? owed - 1 : held();
+        }
+        function leftover() {
+          if (cut !== null) return cut;
+          if (owed) return owed - 1;
+          return slack > 1 ? held() : 0;
+        }
         function draft(text) {
+          const writes = mirrorWrites(text);
+          return writes.length ? [...settle(), ...writes] : writes;
+        }
+        function mirrorWrites(text) {
           const next = String(text == null ? "" : text);
           if (!isMirrorDraft(next)) {
             if (!on) return [];
@@ -38955,90 +39078,20 @@ ${m[2].replace(/^\r?\n/, "")}`;
             read = on ? result || null : null;
           },
           carry,
+          settle,
+          disconnected,
+          leftover,
           draft,
           key,
           submit,
-          dispose: reset
+          dispose() {
+            reset();
+            owed = 0;
+            cut = null;
+          }
         };
       }
       module.exports = { BACKSPACE, isMirrorDraft, createMenuMirror };
-    }
-  });
-
-  // renderer/lib/web-drafts.js
-  var require_web_drafts = __commonJS({
-    "renderer/lib/web-drafts.js"(exports, module) {
-      "use strict";
-      var STORE_KEY = "clodex-web-drafts";
-      var MAX_AGE_MS = 24 * 60 * 60 * 1e3;
-      var MAX_TEXT = 2e5;
-      function parseEntries(raw, nowMs) {
-        const entries = /* @__PURE__ */ new Map();
-        let parsed = null;
-        try {
-          parsed = JSON.parse(raw);
-        } catch {
-          return entries;
-        }
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return entries;
-        for (const [key, entry] of Object.entries(parsed)) {
-          if (!entry || typeof entry.text !== "string" || !Number.isFinite(entry.at)) continue;
-          if (nowMs - entry.at > MAX_AGE_MS) continue;
-          entries.set(key, { text: entry.text, at: entry.at });
-        }
-        return entries;
-      }
-      function createWebDrafts({ storage, now = Date.now }) {
-        const inputs = /* @__PURE__ */ new Map();
-        let raw = null;
-        try {
-          raw = storage.getItem(STORE_KEY);
-          storage.removeItem(STORE_KEY);
-        } catch {
-        }
-        const loaded = parseEntries(raw, now());
-        function register(key, read) {
-          inputs.set(key, read);
-          return () => {
-            if (inputs.get(key) === read) inputs.delete(key);
-          };
-        }
-        function take(key) {
-          const entry = loaded.get(key);
-          loaded.delete(key);
-          return entry ? entry.text : "";
-        }
-        function saveAll() {
-          const out = new Map(loaded);
-          const at = now();
-          for (const [key, read] of inputs) {
-            let text = "";
-            try {
-              text = String(read() || "");
-            } catch {
-            }
-            if (!text.trim() || text.length > MAX_TEXT) continue;
-            out.set(key, { text, at });
-          }
-          try {
-            if (out.size) storage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(out)));
-            else storage.removeItem(STORE_KEY);
-          } catch {
-          }
-        }
-        return { register, take, saveAll };
-      }
-      function openWebDrafts(win) {
-        let storage = null;
-        try {
-          storage = win.sessionStorage;
-        } catch {
-        }
-        const drafts = createWebDrafts({ storage });
-        win.addEventListener("pagehide", () => drafts.saveAll());
-        return drafts;
-      }
-      module.exports = { createWebDrafts, openWebDrafts };
     }
   });
 
@@ -58656,6 +58709,9 @@ ${detail}` });
       var sessions = /* @__PURE__ */ new Map();
       var transcriptChangedSubs = /* @__PURE__ */ new Set();
       var webDrafts = window.__CLODEX_WEB__ ? openWebDrafts(window) : null;
+      window.addEventListener("clodex-web-disconnected", () => {
+        for (const s of sessions.values()) if (s.menuMirror) s.menuMirror.disconnected();
+      });
       var streamSeatNames = /* @__PURE__ */ new Set();
       var seatIoKind = (io) => io === "stream" ? "stream" : "pty";
       function markSeatIo(name, io) {
@@ -61205,7 +61261,7 @@ ${detail}` });
           composerTrigger.resetSpan();
           const mirrored = menuMirror.on() ? menuMirror.draft(text) : [];
           const writes = menuMirror.on() ? menuMirror.submit() : ptyComposerWrites(expandAttachChips(text, { images: imagePaths, files: filePaths }));
-          for (const w of [...mirrored, ...writes]) writePty(w);
+          for (const w of [...menuMirror.settle(), ...mirrored, ...writes]) writePty(w);
           if (liveSplit) liveSplit.composerSent(text);
         };
         const syncMenuMirror = () => {
@@ -61344,10 +61400,10 @@ ${detail}` });
           const typed = webDrafts.take(`pty:${name}`);
           if (typed) {
             composerEl.value = typed;
-            menuMirror.carry(typed);
+            menuMirror.carry(typed, webDrafts.takeLeft(`pty:${name}`));
             composerKit.fit();
           }
-          dropDraft = webDrafts.register(`pty:${name}`, () => pastedThumbs.reduce((text, it) => removeChip(text, it.kind, it.n), composerEl.value));
+          dropDraft = webDrafts.register(`pty:${name}`, () => pastedThumbs.reduce((text, it) => removeChip(text, it.kind, it.n), composerEl.value), () => menuMirror.leftover());
         }
         const agentSeat = !peer;
         const seat = agentSeat ? createSeatView(initialViewFor(name)) : {};
