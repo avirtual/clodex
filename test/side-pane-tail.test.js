@@ -24,8 +24,15 @@ function el(tag) {
     remove() {},
     setAttribute() {},
     addEventListener: (ev, fn) => { listeners[ev] = fn; },
-    querySelector: () => null,
-    querySelectorAll: () => [],
+    querySelector: (sel) => n.querySelectorAll(sel).find((r) => sel.includes(`="${r.dataset.line}"`)) || null,
+    querySelectorAll: () => {
+      const walk = (x) => (x.children || []).flatMap((c) => [c, ...walk(c)]);
+      return walk(n).filter((c) => c.dataset && c.dataset.line);
+    },
+    get offsetTop() { return n.dataset.line ? (Number(n.dataset.line) - 1) * 10 : 0; },
+    get offsetHeight() { return n.dataset.line ? 10 : 0; },
+    scrollIntoView() {},
+    scrollTop: 0, scrollHeight: 0, clientHeight: 0,
   };
   return n;
 }
@@ -49,7 +56,8 @@ function setup(t, reply) {
     const [, , edit] = root.children[0].children[2].children;
     return { edit: edit.style.display, readOnly: root.children[3].readOnly, note: root.children[2].children[0].textContent };
   });
-  return { sidePane, openFilePeek, peeks, tabs };
+  const bodyOf = () => byId('side-pane-body').children[0].children[2];
+  return { sidePane, openFilePeek, peeks, tabs, bodyOf };
 }
 
 const flush = () => new Promise((r) => setImmediate(r));
@@ -78,7 +86,8 @@ test('a refresh keeps tail, also after a session rename, and a second open reuse
   await flush();
   open('B');
   await flush();
-  assert.deepStrictEqual(r.peeks, Array(3).fill(['/n/made-up.log', { tail: true }]));
+  assert.deepStrictEqual(r.peeks, Array(4).fill(['/n/made-up.log', { tail: true }]));
+  assert.deepStrictEqual(r.peeks[3], ['/n/made-up.log', { tail: true }]);
   assert.strictEqual(r.tabs().length, 1);
 });
 
@@ -88,4 +97,56 @@ test('a tail tab is read-only for a file that fits whole, where a plain tab can 
   r.openFilePeek('A', '/n/made-up.log', 'file');
   await flush();
   assert.deepStrictEqual(r.tabs().map((x) => [x.edit, x.readOnly]), [['none', true], ['', false]]);
+});
+
+test('a second open of an ordinary tab that is showing fetches nothing', async (t) => {
+  const r = setup(t, () => answer({}));
+  r.openFilePeek('A', '/n/made-up.log', 'file');
+  await flush();
+  r.openFilePeek('A', '/n/made-up.log', 'file');
+  await flush();
+  assert.deepStrictEqual(r.peeks, [['/n/made-up.log']]);
+});
+
+async function openRows(t, tail) {
+  let mtime = 0;
+  let rows = 100;
+  const r = setup(t, () => answer({ tail, mtime: ++mtime, truncated: false, content: Array(rows).fill('made up').join('\n') }));
+  const open = async () => {
+    r.openFilePeek('A', '/n/made-up.log', 'file', null, false, null, { tail });
+    if (mtime === 0) Object.assign(r.bodyOf(), { scrollHeight: 1000, clientHeight: 200 });
+    await flush();
+  };
+  await open();
+  const grow = async () => {
+    rows = 150;
+    r.bodyOf().scrollHeight = 1500;
+    if (tail) await open();
+    else { r.sidePane.showSeat('A'); await flush(); }
+    assert.strictEqual(r.bodyOf().querySelectorAll('.diff-line[data-line]').length, 150);
+  };
+  return { body: r.bodyOf(), grow };
+}
+
+test('a tail tab opens at the bottom and stays there when a refresh finds it there', async (t) => {
+  const { body, grow } = await openRows(t, true);
+  assert.strictEqual(body.scrollTop, 1000);
+  body.scrollTop = 790;
+  await grow();
+  assert.strictEqual(body.scrollTop, 1500);
+});
+
+test('a refresh of a tail tab that was scrolled up keeps the row', async (t) => {
+  const { body, grow } = await openRows(t, true);
+  body.scrollTop = 420;
+  await grow();
+  assert.strictEqual(body.scrollTop, 420);
+});
+
+test('an ordinary tab opens at the top and a refresh at its bottom keeps the row', async (t) => {
+  const { body, grow } = await openRows(t, false);
+  assert.strictEqual(body.scrollTop, 0);
+  body.scrollTop = 800;
+  await grow();
+  assert.strictEqual(body.scrollTop, 800);
 });

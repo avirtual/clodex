@@ -78,7 +78,7 @@ function openTab(set, a) {
     const next = patchTab({ ...set, open: true, active: a.id, clock }, a.id, {
       used: clock, line: a.line != null ? a.line : existing.line, stale: false,
     });
-    return { set: next, effect: existing.stale ? 'reload' : (wasShowing ? 'show' : 'revalidate') };
+    return { set: next, effect: existing.stale ? 'reload' : (wasShowing && !existing.tail ? 'show' : 'revalidate') };
   }
   const tab = {
     id: a.id, kind: a.kind || 'file', path: a.path, preview: false,

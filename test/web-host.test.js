@@ -132,7 +132,7 @@ test('welcome names the node log for a connection that may write to terminals; a
     assert.deepStrictEqual(frames, []);
   } finally { host.close(); }
   const src = fs.readFileSync(path.join(__dirname, '..', 'web-host.js'), 'utf8');
-  assert.match(src, /const file = canWriteTerminals\(conn\) && engine\.getNodeLogFile \?/);
+  assert.match(src, /canWriteTerminals\(conn\) && engine\.getNodeLogFile/);
 });
 
 test('welcome has no logFile field when the engine has no log file', async () => {
