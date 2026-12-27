@@ -365,6 +365,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     } catch (err) {
       try { fs.unlinkSync(tmp); } catch {}
       log.error('web', `speech-owner.json could not be written: ${err.code || 'unknown error'}`);
+      removeOwnerFile();
     }
   };
   const removeOwnerFile = () => {

@@ -441,10 +441,11 @@ test('release removes the owner file; a new host refuses the old token', async (
   assert.deepStrictEqual(await next.page().own({ action: 'resume', token }), { ok: false });
 });
 
-for (const [label, text] of [
-  ['not JSON', 'violet-heron{'],
-  ['a number for the hash', '{ "sha256": 5 }'],
-  ['a 63-character hash', '{ "sha256": "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabc" }'],
+for (const [label, text, fragment] of [
+  ['not JSON', 'violet-heron{', 'violet-heron'],
+  ['a number for the hash', '{ "sha256": 5, "note": "amber-otter" }', 'amber-otter'],
+  ['a 63-character hash', '{ "sha256": "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabc" }',
+    'abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabc'],
 ]) {
   test(`a malformed owner file (${label}): no owner, file untouched, one log line without its text`, async (t) => {
     const dir = mkTmpRoot('clx-page-speech-');
@@ -454,9 +455,22 @@ for (const [label, text] of [
     assert.strictEqual(fs.readFileSync(ownerFile(dir), 'utf8'), text);
     const said = r.log.lines.filter((l) => l.includes('speech-owner'));
     assert.strictEqual(said.length, 1);
-    assert.strictEqual(said[0].includes(text), false);
+    assert.strictEqual(said[0].includes(fragment), false);
   });
 }
+
+test('a failed write of a new claim leaves no owner on disk for a restart', async (t) => {
+  const r = await rig(t);
+  const first = await r.page().own({ action: 'claim' });
+  assert.strictEqual(fs.existsSync(ownerFile(r.dir)), true, 'ENTER: the first claim wrote the file');
+  const broken = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); });
+  const second = await r.page().own({ action: 'claim' });
+  assert.strictEqual(second.ok, true);
+  broken.mock.restore();
+  const next = await rig(t, r.dir);
+  assert.deepStrictEqual(await next.page().own({ action: 'resume', token: first.token }), { ok: false });
+  assert.deepStrictEqual(await next.page().own({ action: 'resume', token: second.token }), { ok: false });
+});
 
 test('a failed write keeps the claim in memory and logs one line with no secret', async (t) => {
   const r = await rig(t);

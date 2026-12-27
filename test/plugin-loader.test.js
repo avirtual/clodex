@@ -1647,3 +1647,16 @@ test('status().skipped lists a core and a user plugin the host cannot run, and e
   fs.rmSync(path.join(user, 'beta'), { recursive: true, force: true });
   assert.deepStrictEqual(loader.status().skipped, []);
 });
+
+test('status().skipped lists a plugin held by both roots once, and not at all when one copy loads', () => {
+  const files = { 'engine.js': engineFile, 'renderer.js': '', 'style.css': '' };
+  const needs = { ...OK_MANIFEST, requires: ['electron'] };
+  const core = mkTree({ alpha: { manifest: needs, files } });
+  const user = mkTree({ alpha: { manifest: { ...needs, name: 'Second' }, files } });
+  const roots = [{ id: 'core', dir: core, label: 'Built in' }, { id: 'user', dir: user, label: 'User' }];
+  assert.deepStrictEqual(mkMultiLoader(roots, {}, []).loader.status().skipped, [{ id: 'alpha', name: 'Alpha', requires: 'electron' }]);
+  const plain = mkTree({ alpha: { manifest: OK_MANIFEST, files } });
+  const status = mkMultiLoader([{ id: 'core', dir: plain, label: 'Built in' }, roots[1]], {}, []).loader.status();
+  assert.deepStrictEqual(status.plugins.map((p) => p.id), ['alpha'], 'ENTER: the core copy loaded');
+  assert.deepStrictEqual(status.skipped, []);
+});

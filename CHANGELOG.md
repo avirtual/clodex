@@ -20,6 +20,7 @@ blocks a release.
 
 - **Web page**: six more menu commands have a keyboard shortcut on a node's web page: New Workspace (Alt+Shift+N), Preferences (Alt+,), Show IPC Traffic (Alt+Shift+B), Screen (Alt+Shift+T), New Agent (Alt+Shift+A) and New Skill (Alt+Shift+S). The menus show them, and tooltips on the page no longer name Cmd keys that do nothing there.
 - **Web page**: with two pages open on one workspace, the page you are using now sets the terminal size. A page sends its size again when it comes to the front, so the terminal no longer keeps the size of the page you left.
+- **Headless nodes**: a restart notice whose Enter was lost no longer counts as delivered when another message was written into that session in between; it is typed again in full.
 
 ## 5.308.0 — 2026-12-27
 - **Memory warning**: Clodex now checks its machine's memory every five minutes and puts a note in Requests when memory runs short, or when one process has kept growing for one to two hours. On a Mac "short" is the system's own pressure warning. On a Linux node with a memory limit it is programs holding three quarters of that limit, and a node whose container has no limit gets the growing-process warning and the kill notice only. A second note comes only if it turns critical, and on Linux a separate one says so when the kernel killed a process for lack of memory. The note gives the largest processes by name and size (only your own and well-known system services are named). Clodex takes no action on its own. Preferences has the switch, on by default.

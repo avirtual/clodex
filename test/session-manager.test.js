@@ -26631,9 +26631,24 @@ test('an unrelated message written while an offline reboot notice is on record i
   assert.ok(box.passAt >= 5_000, 'ENTER: the pass ran');
   assert.strictEqual(box.parkedAtPass, 0, 'ENTER: with no parked copy left to claim');
   assert.ok(s._injectStuck && s._injectStuck.entered, 'ENTER: the unit is marked stuck, so the stamp decides the rung');
-  assert.strictEqual(box.stampAtPass, undefined, 'the unrelated write left no notice stamp');
+  assert.ok(!Number.isFinite(box.stampAtPass), 'the unrelated write left no notice stamp');
   await advance(71_000);
   assert.deepStrictEqual(box.writes.filter((w) => w.at >= 29_000).slice(0, 3).map((w) => (countNotice(w.b) ? 'notice' : w.b)), ['\x15', 'notice', '\r'],
+    'the 30-second rung offered the notice in full instead of a bare Enter');
+});
+
+test('a message written between the boot drain and the restore pass clears the notice stamp, and the notice is typed again in full', async (t) => {
+  const { p, s, box, advance } = await bootNoticeSeat(t, { passAfterEnterMs: 5_000 });
+  for (let i = 0; i < 400 && !Number.isFinite(s._rebootNoticeWrittenAt); i++) await advance(50);
+  assert.ok(Number.isFinite(s._rebootNoticeWrittenAt), 'ENTER: the drain typed the notice and stamped it');
+  assert.strictEqual(box.passAt, null, 'ENTER: the pass has not run yet');
+  p.m._injectQueueFor(s).enqueue('an unrelated message');
+  await advance(29_000);
+  assert.strictEqual(box.draft, 'an unrelated message', 'ENTER: the unrelated message replaced the notice in the composer');
+  assert.ok(box.passAt !== null, 'ENTER: the pass ran');
+  assert.ok(!Number.isFinite(box.stampAtPass), 'ENTER: written before the pass, it cleared the stamp');
+  await advance(71_000);
+  assert.deepStrictEqual(box.writes.filter((w) => w.at >= box.passAt + 30_000).slice(0, 3).map((w) => (countNotice(w.b) ? 'notice' : w.b)), ['\x15', 'notice', '\r'],
     'the 30-second rung offered the notice in full instead of a bare Enter');
 });
 
