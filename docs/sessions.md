@@ -322,6 +322,27 @@ grouping is done on the host by `groupLabelsByOrg` (quota-groups.js), so no org 
 reaches a page. A node's web page shows the same rows, and only a connection that
 passed the token gate gets them. The list chooses nothing and moves no seat.
 
+**Shadow mode for the login of ticket seats (account-shadow.js).** Above that list
+is a select, Off or Shadow, and each registered account without an API key has a
+tick "in the pool". They are one ui setting, `accountAuto: { mode, pool }`, off
+and empty by default. Only the operator writes it, through `settings:set`:
+`isOperator` (ipc-handlers.js) must answer true, which is the desktop app or a
+node's web page whose connection may write to terminals. From any other caller the
+key is taken out of the patch, as `suiteRunner` and `boxOffer` are from every
+caller. A mode other than `off` and `shadow` refuses the whole patch, and a pool
+label that is not registered or has an API key is dropped, named with its reason in
+`accountAutoDropped`. No intent, exec command, clodexctl verb, peer or phone route
+sets it.
+
+In shadow, each ticket seat (see [teams.md](teams.md)) gets one line in
+`~/.clodex/account-shadow.jsonl` (`0600`, the newest 2,000 lines): the login the
+seat got, the one `chooseAccount` would have picked, why, and each candidate's
+weekly numbers. When the seat ends a second line says whether either login was
+refused meanwhile and how much of each is used, or `unknown`. A line holds labels
+and reason words, never an id, an e-mail or a path. `accounts:list` returns the
+setting and the counts to an operator's page only. The seat starts exactly as it
+would with the mode off.
+
 The UI half (t812) adds no state of its own — the env TEXT stays the single
 source. Preferences ▸ Accounts lists every row from `accounts:list` with its
 email, plan, config dir and live-seat count, plus **Log in** (every row),

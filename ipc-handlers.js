@@ -1700,7 +1700,9 @@ function registerIpcHandlers(deps) {
     handle('accounts:list', (e) => {
       if (!accounts) return { ok: false, error: 'accounts not supported on this host' };
       const listed = { ok: true, accounts: accounts.list() };
-      return isOperator(e) ? { ...listed, auto: { ...uiSettings.get().accountAuto, counts: manager.accountShadow().counts() } } : listed;
+      if (!isOperator(e)) return listed;
+      try { return { ...listed, auto: { ...uiSettings.get().accountAuto, counts: manager.accountShadow().counts() } }; }
+      catch { return listed; }
     });
     handle('accounts:add', (_e, params) => {
       if (!accounts) return { ok: false, error: 'accounts not supported on this host' };

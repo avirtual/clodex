@@ -5089,6 +5089,19 @@ body.drawer-dragging #work-row {
   flex: 1 1 auto;
   min-width: 0;
 }
+#prefs-account-auto {
+  margin-top: 8px;
+}
+.prefs-auto-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.prefs-account-row .prefs-account-pool {
+  flex: none;
+  white-space: nowrap;
+}
 #prefs-subscriptions-list {
   margin-top: 8px;
 }
@@ -12242,6 +12255,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       <details class="prefs-group" data-group="accounts">
         <summary><h4>Accounts</h4><span class="prefs-group-sub">Your registered Claude subscriptions, and which seats run on them</span></summary>
         <p class="hint-text">Each account is a label plus the <code>CLAUDE_CONFIG_DIR</code> a seat on it spawns with; <code>default</code> is <code>~/.claude</code> and is never stored. Adding an account with no config dir mints one that shares transcripts, plugins and skills with the default. A seat picks its account in the New Session and Edit Session dialogs. An <code>api</code> account can hold an Anthropic API key; it is written only to that account's settings.json (0600), which clodent and Console-billed claude seats read.</p>
+        <div id="prefs-account-auto"></div>
         <div id="prefs-subscriptions-list"></div>
         <div id="prefs-accounts-list" style="margin-top: 8px;"></div>
         <div class="prefs-row" style="gap: 6px; margin-top: 8px;">
@@ -33679,6 +33693,91 @@ Allow?`;
         };
       }
       module.exports = { subscriptionRows, subscriptionView, buildSubscriptionRow, createSubscriptionList };
+    }
+  });
+
+  // renderer/lib/account-auto.js
+  var require_account_auto = __commonJS({
+    "renderer/lib/account-auto.js"(exports, module) {
+      "use strict";
+      var MODE_LABEL = "Choose the login for ticket seats:";
+      var MODE_CHOICES = [["off", "Off"], ["shadow", "Shadow (record only)"]];
+      function countsText(counts) {
+        const n = (key) => counts && Number.isFinite(counts[key]) ? counts[key] : 0;
+        return `Shadow record: ${n("decisions")} decisions \xB7 ${n("wouldDiffer")} would differ \xB7 ${n("noneEligible")} with no eligible login \xB7 ${n("unknownCandidate")} with an unknown login \xB7 ${n("error")} errors \xB7 refused while the seat ran: its login ${n("actualRefused")}, the other choice ${n("wouldPickRefused")}`;
+      }
+      function droppedText(dropped) {
+        const rows = Array.isArray(dropped) ? dropped : [];
+        return rows.length ? `Not in the pool: ${rows.map((d) => `${d.label} (${d.why})`).join(", ")}.` : "";
+      }
+      function createAccountAuto({ doc, el, save, say, reload }) {
+        let auto = null;
+        let order = [];
+        async function write(patch) {
+          let res;
+          try {
+            res = await save({ accountAuto: patch });
+          } catch {
+            res = null;
+          }
+          if (!res || res.ok === false) say(res && res.error || "The setting could not be saved.", "error");
+          else say(droppedText(res.accountAutoDropped), "error");
+          return reload();
+        }
+        function paint() {
+          if (!el) return;
+          el.textContent = "";
+          if (!auto) return;
+          const line = doc.createElement("label");
+          line.className = "prefs-auto-mode";
+          const name = doc.createElement("span");
+          name.textContent = MODE_LABEL;
+          const select = doc.createElement("select");
+          for (const [value, text] of MODE_CHOICES) {
+            const opt = doc.createElement("option");
+            opt.value = value;
+            opt.textContent = text;
+            select.appendChild(opt);
+          }
+          select.value = auto.mode;
+          select.addEventListener("change", () => write({ mode: select.value }));
+          line.appendChild(name);
+          line.appendChild(select);
+          el.appendChild(line);
+          const counts = doc.createElement("div");
+          counts.className = "hint-text prefs-auto-counts";
+          counts.textContent = countsText(auto.counts);
+          el.appendChild(counts);
+        }
+        return {
+          load(next, accounts) {
+            auto = next ? { ...next, pool: new Set(next.pool || []) } : null;
+            order = (accounts || []).map((a) => a.label);
+            paint();
+          },
+          addTick(row, account) {
+            if (!auto || !account || account.apiKey === true) return null;
+            const label = doc.createElement("label");
+            label.className = "prefs-check prefs-account-pool";
+            const box = doc.createElement("input");
+            box.type = "checkbox";
+            box.checked = auto.pool.has(account.label);
+            const pool = auto.pool;
+            box.addEventListener("change", () => {
+              if (box.checked) pool.add(account.label);
+              else pool.delete(account.label);
+              return write({ pool: order.filter((l) => pool.has(l)) });
+            });
+            const text = doc.createElement("span");
+            text.textContent = "in the pool";
+            label.appendChild(box);
+            label.appendChild(text);
+            row.appendChild(label);
+            return box;
+          }
+        };
+      }
+      module.exports = { createAccountAuto, countsText, droppedText };
     }
   });
 
@@ -59443,6 +59542,7 @@ ${detail}` });
       var { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require_account_select();
       var { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require_account_row();
       var { createSubscriptionList } = require_subscription_rows();
+      var { createAccountAuto } = require_account_auto();
       var { isToolInstallSession } = require_tool_doctor();
       var { SANDBOX_PLACEMENT_CWD, showPlacementSelector, nextCwd: placementNextCwd, richFieldsGreyed } = require_placement();
       var { dropText } = require_drop_paths();
@@ -66048,27 +66148,39 @@ Click for live activity`;
         listSessions: () => window.api.listSessions(),
         isShown: () => !prefsOverlay.classList.contains("hidden")
       });
+      var prefsAccountAuto = createAccountAuto({
+        doc: document,
+        el: document.getElementById("prefs-account-auto"),
+        save: (patch) => window.api.setSettings(patch),
+        say: (msg, kind) => setPrefsAccountsState(msg, kind),
+        reload: () => refreshPrefsAccounts()
+      });
       function setPrefsAccountsState(msg, kind) {
         if (!prefsAccountsState) return;
         prefsAccountsState.textContent = msg || "";
         prefsAccountsState.style.color = kind === "error" ? "var(--warn, #d9a55b)" : "var(--muted, #8b949e)";
       }
+      var prefsAccountsRun = 0;
       async function refreshPrefsAccounts() {
         if (!prefsAccountsList) return;
+        const run = ++prefsAccountsRun;
         let res;
         try {
           res = await window.api.accountsList();
         } catch {
           res = null;
         }
+        if (run !== prefsAccountsRun) return;
         prefsAccountsList.textContent = "";
         if (!res || res.ok === false) {
           setPrefsAccountsState(res && res.error || "Accounts are unavailable on this host.", "error");
           if (prefsAccountModel) prefsAccountModel.textContent = "";
           prefsSubscriptions.load(null);
+          prefsAccountAuto.load(null);
           return;
         }
         const accounts = res.accounts || [];
+        prefsAccountAuto.load(res.auto, accounts);
         let live = [];
         let seats = null;
         try {
@@ -66076,6 +66188,7 @@ Click for live activity`;
           if (Array.isArray(l)) live = seats = l;
         } catch {
         }
+        if (run !== prefsAccountsRun) return;
         prefsSubscriptions.load(accounts, seats);
         const seatsBy = /* @__PURE__ */ new Map();
         for (const s of live) {
@@ -66180,6 +66293,7 @@ Click for live activity`;
               refreshPrefsAccounts();
             });
           }
+          prefsAccountAuto.addTick(row, account);
           prefsAccountsList.appendChild(row);
         }
       }
