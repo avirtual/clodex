@@ -1322,8 +1322,12 @@ function createPluginLoader(deps) {
       if (base && folders.some((at) => path.basename(at) === 'templates' && path.dirname(path.dirname(at)) === base.toLowerCase())) return true;
       let names;
       try { names = fs.readdirSync(root.dir); } catch { return false; }
+      const lostTarget = (name) => {
+        const dir = base || root.dir;
+        try { return realPathOf(fs, path, path.resolve(dir, fs.readlinkSync(path.join(dir, name)), 'templates')); } catch { return null; }
+      };
       return names.some((name) => {
-        const templates = realPathOf(fs, path, path.join(root.dir, name, 'templates'));
+        const templates = realPathOf(fs, path, path.join(root.dir, name, 'templates')) || lostTarget(name);
         return !!templates && folders.includes(templates.toLowerCase());
       });
     });

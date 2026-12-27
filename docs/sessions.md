@@ -1141,7 +1141,8 @@ is not recovered: sessions.json is absent and the newest
 deleting sessions.json alone resets the seat list; after damage not yet recovered
 the list comes back from `.bak`, and a reset then means removing `.bak` as well.
 An unreadable sessions.json refuses to persist and starts empty without reading
-`.bak`. The outcome of the fallback reaches the operator as a `session-list` host
+`.bak`. So does an absent one while its folder cannot be listed or the date of
+`.bak` cannot be read, and no note is raised for that. The outcome of the fallback reaches the operator as a `session-list` host
 note in the inbox, through `setRecoveryListener`:
 
 - `restored`: the list was written back. The mtime of `.bak` is then set to now,

@@ -1747,7 +1747,10 @@ async function fetchFileDiff(name, filePath) {
   if (/^\d+ tree /.test(inHead) || (isFile === null && !/^1\d{5} blob [^\n]*\n$/.test(inHead))) return noFile;
   if (status.startsWith('??')) return { ok: true, untracked: true, clean: false, diff: '' };
   let diff = await git(['diff', 'HEAD', '--no-color', '--', at]);
-  if (diff == null) diff = await git(['diff', '--no-color', '--', at]);
+  if (diff == null) {
+    diff = await git(['diff', '--no-color', '--', at]);
+    if (isFile && /^deleted file mode /m.test(diff || '')) return noFile;
+  }
   if (diff == null) return { ok: false, error: 'git diff failed' };
   return templateView.diff(at, { ok: true, untracked: false, clean: !status.trim(), diff });
 }

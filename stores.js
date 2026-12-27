@@ -682,6 +682,7 @@ function initStores(userDataPath, {
   let orphanWorkspacesSynthesized = false;
 
   let persistRefusedLogged = false;
+  let persistUncheckedLogged = false;
   const storeSay = (level) => (line) => {
     const text = line.replace(/(moved aside to ).*[\\/]/, '$1');
     if (log && log[level]) log[level]('stores', text);
@@ -721,7 +722,14 @@ function initStores(userDataPath, {
   const isSessionList = (v) => Array.isArray(v) && (!v.length || v.some(isPlainObject));
 
   function persistBackupAt() {
-    try { return fs.statSync(PERSIST_BACKUP).mtime.getTime(); } catch { return null; }
+    try { return fs.statSync(PERSIST_BACKUP).mtime.getTime(); } catch (e) {
+      if (e && e.code === 'ENOENT') return null;
+      throw e;
+    }
+  }
+
+  function persistBackupAtIfKnown() {
+    try { return persistBackupAt(); } catch { return null; }
   }
 
   function backupWrittenAt(backupAt) {
@@ -800,19 +808,28 @@ function initStores(userDataPath, {
       }
       this._unreadable = primary.state === 'unreadable';
       if (primary.state === 'ok') {
-        if (unrecoveredCopy) stampBackupRecovered(backupWrittenAt(persistBackupAt()));
+        if (unrecoveredCopy) stampBackupRecovered(backupWrittenAt(persistBackupAtIfKnown()));
         endRecoveryRun();
       }
       const moved = primary.state === 'quarantined';
-      const backupAt = moved || primary.state === 'absent' ? persistBackupAt() : null;
-      let kept = null;
-      if (moved) kept = path.basename(quarantinedFiles.get(PERSIST_FILE));
-      else if (backupAt !== null) {
-        try { kept = copyMovedAsideAfter(backupAt); } catch { this._unreadable = true; return []; }
+      let backupAt = moved ? persistBackupAtIfKnown() : null;
+      let kept = moved ? path.basename(quarantinedFiles.get(PERSIST_FILE)) : null;
+      if (primary.state === 'absent') {
+        try {
+          backupAt = persistBackupAt();
+          if (backupAt !== null) kept = copyMovedAsideAfter(backupAt);
+        } catch (e) {
+          this._unreadable = true;
+          if (!persistUncheckedLogged) {
+            persistUncheckedLogged = true;
+            storeLog.error(`sessions.json is missing and its folder or .bak could not be checked (${(e && e.code) || 'no error code'})`);
+          }
+          return [];
+        }
       }
       const bak = kept ? readStoreJson(PERSIST_BACKUP, isSessionList) : null;
       if (bak && bak.state === 'unreadable') this._unreadable = true;
-      if (!this._unreadable) persistRefusedLogged = false;
+      if (!this._unreadable) persistRefusedLogged = persistUncheckedLogged = false;
       const writtenAt = backupWrittenAt(backupAt);
       if (bak && bak.state !== 'ok') {
         if (!this._unreadable) markLivingMigrated();
@@ -843,7 +860,7 @@ function initStores(userDataPath, {
       if (this._unreadable) {
         if (!persistRefusedLogged) {
           persistRefusedLogged = true;
-          storeLog.error('sessions.json could not be read; changes this launch are not persisted');
+          storeLog.error('the session list could not be read or restored; changes are not saved until it can be');
         }
         return false;
       }

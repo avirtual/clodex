@@ -2775,7 +2775,10 @@ function createTicketMethods(deps, shared) {
       const target = shortRef(key.ref);
       let row;
       try { row = this._ticketRow(team, entry.ticket); } catch (e) {
-        this._oweToBoard(team, entry.ticket, `notice of its merge hold on ${target}`, e, () => { if (holdUntold(mergeHold.read(key))) this._tellStaleHold(team, key, entry, again); });
+        this._oweToBoard(team, entry.ticket, `notice of its merge hold on ${target}`, e, () => {
+          const now = mergeHold.read(key);
+          if (holdUntold(now) && now.since === record.since) this._tellStaleHold(team, key, entry, again);
+        });
         return;
       }
       const told = () => mergeHold.update(key, (r) => {
@@ -8817,11 +8820,13 @@ function createTicketMethods(deps, shared) {
       if (team && team.solo) return null;
       if (this._isRemoteSeat(seatName)) return null;
       if (!ticketStarted(closed)) return null;
+      const step = `advance of seat ${seatName}`;
       let queue;
       try { queue = this._openTicketsFor(team, seatName, closed && closed.id); } catch (e) {
-        this._oweToBoard(team, closed.id, `advance of seat ${seatName}`, e, () => { this._advanceSeat(team, seatName, closed); });
+        this._oweToBoard(team, null, step, e, () => { this._advanceSeat(team, seatName, closed); });
         return null;
       }
+      if (this._boardOwed instanceof Map) this._boardOwed.delete(this._boardOwedKey(team, null, step));
       const next = queue.find((t) => this._ticketAssigneeSeat(team, t) === seatName);
       if (!next) return null;
       if (next !== queue[0]) {
@@ -10799,6 +10804,7 @@ function createTicketMethods(deps, shared) {
         fail(atStep, `the loop threw: ${e && e.message ? e.message : String(e)}`,
           atStep === 'review' ? `${reviewFirst ? 'the review diff was written, and no suite has run on the branch' : 'verify passed and the diff was written'}; the throw came at or after the review spawn` : 'no reviewer spawned', 'infra');
       } finally {
+        if (this._verifyRuns.get(loopKey) === run) this._verifyRuns.delete(loopKey);
         if (!held && !superseded) this._stampVerifyHold(team, ticketId, null);
         if (!retryKept && !superseded) this._stampBoxRetry(team, ticketId, null);
         if (ownPid) this._stampRunnerPid(team, ticketId, null, ownPid);

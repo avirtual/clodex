@@ -216,6 +216,58 @@ test('a deleted template is diffed without the password when its templates folde
   }
 });
 
+test('a file that replaced a staged folder is refused in a repo with no commit, and a staged file there is diffed', async () => {
+  const root = mkTmpRoot('clodex-t3467-unborn-');
+  const dir = path.join(root, 'templates');
+  const other = path.join(root, 'plain.txt');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'audit.json'), `{"proxy":"${CRED}"}\n`);
+  fs.writeFileSync(other, 'one\n');
+  const run = (...args) => execFileSync('git', ['-C', root, ...args], { ...RUN, encoding: 'utf8' });
+  run('init', '-q');
+  run('add', 'templates', 'plain.txt');
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, 'x');
+  fs.writeFileSync(other, 'two\n');
+  assert.ok(run('diff', '--', 'templates').includes(CRED), 'ENTER: git shows the staged child as deleted');
+  engine.manager.sessions.set('seat', { name: 'seat', cwd: root });
+  try {
+    const got = await engine.fetchFileDiff('seat', 'templates');
+    assert.ok(clean(got));
+    assert.deepStrictEqual(got, NO_FILE);
+    const plain = await engine.fetchFileDiff('seat', 'plain.txt');
+    assert.ok(plain.ok && plain.diff.includes('+two'));
+  } finally { engine.manager.sessions.delete('seat'); }
+});
+
+for (const [form, target] of [['full', (dev) => dev], ['relative', (dev, root) => path.relative(fs.realpathSync(root), fs.realpathSync(dev))]]) {
+  test(`a template of a registered plugin is still known by its real path when the linked folder is gone: a ${form} link`, async () => {
+    const root = path.join(reg, 'plugins');
+    const repo = mkTmpRoot('clodex-t3467-dev-');
+    const dev = path.join(repo, 'linked');
+    const link = path.join(root, 'linked');
+    const tpl = path.join(dev, 'templates', 'audit.json');
+    fs.mkdirSync(path.dirname(tpl), { recursive: true });
+    fs.writeFileSync(tpl, `{"proxy":"${CRED}"}\n`);
+    fs.symlinkSync(target(dev, root), link, 'dir');
+    const run = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], RUN);
+    run('init', '-q');
+    run('add', 'linked');
+    run('commit', '-qm', 'one');
+    assert.ok(fs.existsSync(path.join(link, 'templates', 'audit.json')), 'ENTER: the link leads to the folder');
+    fs.rmSync(dev, { recursive: true });
+    engine.manager.sessions.set('seat', { name: 'seat', cwd: repo });
+    try {
+      const got = await engine.fetchFileDiff('seat', tpl);
+      assert.ok(got.diff.includes(`"proxy":"${SHOWN}"`), 'the deletion is shown without the credential');
+      assert.ok(clean(got));
+    } finally {
+      engine.manager.sessions.delete('seat');
+      fs.unlinkSync(link);
+    }
+  });
+}
+
 test('the Assistant reads a plugin template of a seat without the password and any other file as it is', async () => {
   const ports = createLocalPorts({
     sessions: () => [{ name: 'seat', cwd: plugin }], loadManifest: () => null, execFile, fs, path,
