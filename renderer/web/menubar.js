@@ -22,6 +22,7 @@
 
 const { menuRows: testBoxMenuRows } = require('../../suite-activity-view');
 const { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require('../../team-delete-text');
+const { workspaceCountSuffix } = require('../../workspace-delete');
 const { RENAME_HASH, openInNewTab, newWorkspaceInNewTab } = require('../lib/web-new-tab');
 
 const BAR_H = 30; // px — kept in sync with the .has-web-menubar offset in styles.css
@@ -145,10 +146,10 @@ function buildMenus(ctx) {
             label: 'Theme',
             submenu: () => THEMES.map((t) => ({
               label: `${cur === t.key ? '● ' : ''}${t.label}`,
-              // set-theme is the same on-channel the desktop's cross-window sync
-              // uses; the renderer's onSetTheme → applyTheme persists to
-              // localStorage, so no server round-trip is needed in one tab.
-              run: () => emit('set-theme', t.key),
+              run: () => {
+                emit('set-theme', t.key);
+                if (api.setTheme) Promise.resolve(api.setTheme(t.key)).catch(() => {});
+              },
             })),
           },
         ];
@@ -171,7 +172,7 @@ function buildMenus(ctx) {
           for (const ws of wss) {
             const isCur = ws.id === cur;
             rows.push({
-              label: `${isCur ? '● ' : ''}${ws.name || ws.id}`,
+              label: `${isCur ? '● ' : ''}${ws.name || ws.id}${workspaceCountSuffix(ws.running || 0, ws.saved || 0)}${!isCur && ws.attached ? ' · open elsewhere' : ''}`,
               submenu: () => [
                 ...(isCur
                   ? [{ label: 'Rename…', run: () => emit('request-rename-workspace') }]

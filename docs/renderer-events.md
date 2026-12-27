@@ -212,8 +212,9 @@ them.
   - `request-open-templates-drawer` — library the template id (or name), plugin `{ plugin, name }`, team `{ team, name }`, `:new`, or `null`.
   - `request-open-agents-drawer` — library a bare name, plugin `{ plugin, name }`, `:new`, or `null`.
   - `request-open-skills-drawer` — library a bare name, plugin `{ plugin, name }`, `:new`, or `null`.
-- **`set-theme`** (`name`) — app-menus theme submenu (the browser sets its own
-  theme in-page).
+- **`set-theme`** (`name`) — app-menus theme submenu; on a node, web-host pushes
+  it to the other pages when one page chooses a theme (the choosing page sets its
+  own in-page).
 - **`zoom-nudge`** — Electron `zoomFactor` refit (app-menus + main.js
   `did-finish-load`); the browser uses native zoom, no nudge.
 

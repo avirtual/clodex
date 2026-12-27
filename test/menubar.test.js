@@ -252,11 +252,30 @@ test('New Session… carries the Alt+T accelerator hint (its real browser Alt ch
 
 test('Theme submenu emits set-theme for each of the four themes', async () => {
   const { ctx, rec } = recordingCtx();
+  const told = [];
+  ctx.api.setTheme = async (k) => { told.push(k); };
   const view = buildMenus(ctx).find((m) => m.label === 'View');
   const themeRow = (await Promise.resolve(view.items())).find((r) => r.label === 'Theme');
   await walkRows([themeRow]);
   const themed = rec.emits.filter((e) => e[0] === 'set-theme').map((e) => e[1]);
   assert.deepEqual(themed, THEMES.map((t) => t.key), 'one set-theme per theme, in order');
+  assert.deepEqual(told, ['midnight', 'claude', 'paper', 'light'], 'and the node is told the same');
+});
+
+test('Window rows show session counts and what is open elsewhere', async () => {
+  const { ctx } = recordingCtx();
+  const rows = async (cur) => {
+    ctx.api.listWorkspaces = async () => [
+      { id: 'w1', name: 'Alpha', running: 2, saved: 1, attached: true },
+      { id: 'w2', name: 'Beta', running: 1, saved: 0, attached: true },
+      { id: 'w3', name: 'Gamma', running: 0, saved: 0, attached: false },
+    ];
+    ctx.api.currentWorkspace = async () => cur;
+    const win = await buildMenus(ctx).find((m) => m.label === 'Window').items();
+    return win.map((r) => r.label).filter((l) => /Alpha|Beta|Gamma/.test(l || ''));
+  };
+  assert.deepEqual(await rows('w1'), ['● Alpha — 3 sessions (2 running)', 'Beta — 1 session · open elsewhere', 'Gamma']);
+  assert.deepEqual(await rows('w2'), ['Alpha — 3 sessions (2 running) · open elsewhere', '● Beta — 1 session', 'Gamma']);
 });
 
 test('Restart rides the browser-only app:restart invoke; navigation rides ?workspace=', async () => {

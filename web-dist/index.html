@@ -13549,6 +13549,44 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
     }
   });
 
+  // workspace-delete.js
+  var require_workspace_delete = __commonJS({
+    "workspace-delete.js"(exports, module) {
+      "use strict";
+      function worktreeClause(trees) {
+        if (!trees) return "";
+        return ` ${trees === 1 ? "1 of them is a ticket worktree" : `${trees} of them are ticket worktrees`}: one without uncommitted work is removed from disk; one with uncommitted work, or that cannot be inspected, is kept, its seat archived in the default workspace, and listed afterwards.`;
+      }
+      function deleteWorkspaceDetail(running, saved, trees = 0) {
+        return deleteWorkspaceSessions(running, saved) + worktreeClause(trees);
+      }
+      function deleteWorkspaceSessions(running, saved) {
+        const s = (n) => n === 1 ? "" : "s";
+        if (running > 0 && saved > 0) {
+          return `This will kill ${running} running session${s(running)} and delete ${saved} archived or saved session${s(saved)}, then remove the workspace. Transcripts stay on disk \u2014 recent ones can be re-adopted with Discover Sessions\u2026.`;
+        }
+        if (saved > 0) {
+          return `This workspace is not empty: it holds ${saved} archived or saved session${s(saved)}, which this deletes along with the workspace record. Transcripts stay on disk \u2014 recent ones can be re-adopted with Discover Sessions\u2026.`;
+        }
+        if (running > 0) {
+          return `This will kill ${running} running session${s(running)} and remove the workspace. Conversation transcripts on disk are preserved and can be resumed in a new workspace.`;
+        }
+        return "This removes the empty workspace record. No sessions will be affected.";
+      }
+      function keptWorktreesMessage(kept) {
+        const list = kept.map((k) => `${k.name} (${k.path}${k.why ? `: ${k.why}` : ""})`).join(", ");
+        return `${kept.length} worktree(s) were kept and their seats stay archived: ${list}`;
+      }
+      function workspaceCountSuffix(running, saved) {
+        const total = running + saved;
+        if (total === 0) return "";
+        const s = total === 1 ? "" : "s";
+        return saved > 0 && running > 0 ? ` \u2014 ${total} session${s} (${running} running)` : ` \u2014 ${total} session${s}`;
+      }
+      module.exports = { deleteWorkspaceDetail, keptWorktreesMessage, workspaceCountSuffix };
+    }
+  });
+
   // renderer/lib/web-new-tab.js
   var require_web_new_tab = __commonJS({
     "renderer/lib/web-new-tab.js"(exports, module) {
@@ -13607,6 +13645,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       "use strict";
       var { menuRows: testBoxMenuRows } = require_suite_activity_view();
       var { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require_team_delete_text();
+      var { workspaceCountSuffix } = require_workspace_delete();
       var { RENAME_HASH, openInNewTab, newWorkspaceInNewTab } = require_web_new_tab();
       var BAR_H = 30;
       var FOLD_AT = 16;
@@ -13706,10 +13745,11 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
                   label: "Theme",
                   submenu: () => THEMES.map((t) => ({
                     label: `${cur === t.key ? "\u25CF " : ""}${t.label}`,
-                    // set-theme is the same on-channel the desktop's cross-window sync
-                    // uses; the renderer's onSetTheme → applyTheme persists to
-                    // localStorage, so no server round-trip is needed in one tab.
-                    run: () => emit("set-theme", t.key)
+                    run: () => {
+                      emit("set-theme", t.key);
+                      if (api.setTheme) Promise.resolve(api.setTheme(t.key)).catch(() => {
+                      });
+                    }
                   }))
                 }
               ];
@@ -13732,7 +13772,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
                 for (const ws of wss) {
                   const isCur = ws.id === cur;
                   rows.push({
-                    label: `${isCur ? "\u25CF " : ""}${ws.name || ws.id}`,
+                    label: `${isCur ? "\u25CF " : ""}${ws.name || ws.id}${workspaceCountSuffix(ws.running || 0, ws.saved || 0)}${!isCur && ws.attached ? " \xB7 open elsewhere" : ""}`,
                     submenu: () => [
                       ...isCur ? [{ label: "Rename\u2026", run: () => emit("request-rename-workspace") }] : [
                         { label: "Open", run: () => openWorkspace(ws.id) },
@@ -42238,10 +42278,27 @@ helper=${d.helperPath}`;
     }
   });
 
+  // renderer/lib/theme-sync.js
+  var require_theme_sync = __commonJS({
+    "renderer/lib/theme-sync.js"(exports, module) {
+      "use strict";
+      var { THEMES } = require_constants();
+      var THEME_MARK = "clodex-theme-node";
+      function themeSync({ stored, marked, node }) {
+        const known = (t) => Object.prototype.hasOwnProperty.call(THEMES, t);
+        if (!marked && known(stored)) return { report: stored, apply: null, mark: true };
+        const page = known(stored) ? stored : "midnight";
+        return { report: null, apply: known(node) && node !== page ? node : null, mark: typeof node === "string" };
+      }
+      module.exports = { themeSync, THEME_MARK };
+    }
+  });
+
   // renderer/themes.js
   var require_themes = __commonJS({
     "renderer/themes.js"(exports, module) {
       var { THEMES } = require_constants();
+      var { themeSync, THEME_MARK } = require_theme_sync();
       function initThemes({ sessions }) {
         const THEME_DEFAULT = "midnight";
         function themeName() {
@@ -42254,7 +42311,9 @@ helper=${d.helperPath}`;
         function currentEchoPalette() {
           return THEMES[themeName()].echo || null;
         }
+        let applied = 0;
         function applyTheme(name) {
+          applied++;
           if (!THEMES[name]) name = THEME_DEFAULT;
           localStorage.setItem("clodex-theme", name);
           if (name === THEME_DEFAULT) delete document.documentElement.dataset.theme;
@@ -42279,8 +42338,26 @@ helper=${d.helperPath}`;
             window.api.setTheme(sel.value);
           });
         })();
+        async function syncNodeTheme() {
+          const stored = localStorage.getItem("clodex-theme");
+          const marked = localStorage.getItem(THEME_MARK) !== null;
+          let act = themeSync({ stored, marked, node: null });
+          try {
+            if (act.report) await window.api.setTheme(act.report);
+            else {
+              const before = applied;
+              const settings = await window.api.getSettings();
+              if (applied !== before) act = { apply: null, mark: true };
+              else act = themeSync({ stored, marked, node: settings && settings.theme });
+            }
+            if (act.apply) applyTheme(act.apply);
+            if (act.mark) localStorage.setItem(THEME_MARK, "1");
+          } catch {
+          }
+        }
         window.api.onSetTheme((name) => applyTheme(name));
-        try {
+        if (window.__CLODEX_WEB__) syncNodeTheme();
+        else try {
           window.api.setTheme(themeName());
         } catch {
         }

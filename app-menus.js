@@ -18,28 +18,12 @@
 const { app, BrowserWindow, Menu, Tray, dialog, shell, nativeImage } = require('electron');
 const fs = require('fs');
 const { categoryMenu } = require('./library-menu-shape');
-const { deleteWorkspaceDetail, keptWorktreesMessage } = require('./workspace-delete');
+const { deleteWorkspaceDetail, keptWorktreesMessage, workspaceCountSuffix } = require('./workspace-delete');
 const { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require('./team-delete-text');
 const { menuRows: testBoxMenuRows, nextQuietAt: testBoxQuietAt } = require('./suite-activity-view');
 
 const CLODEX_REPO_URL = 'https://github.com/avirtual/clodex';
 const CLODEX_PLUGINS_REPO_URL = 'https://github.com/avirtual/clodex-plugins';
-
-// The workspace-row suffix in the Window menu, counting BOTH populations for
-// the same reason the confirm copy does: a workspace holding only archived
-// seats read as bare (no suffix at all), then its delete dialog warned about
-// losing them. The two numbers are disjoint by construction —
-// savedForWorkspace excludes anything in the live map — so they sum.
-function workspaceCountSuffix(running, saved) {
-  const total = running + saved;
-  if (total === 0) return '';
-  const s = total === 1 ? '' : 's';
-  // Only the running count needs qualifying, and only when it is not the whole
-  // story: "3 sessions (1 running)" tells the operator which ones a click reaches.
-  return saved > 0 && running > 0
-    ? ` — ${total} session${s} (${running} running)`
-    : ` — ${total} session${s}`;
-}
 
 function showKeptWorktrees(kept) {
   if (!kept || !kept.length) return;

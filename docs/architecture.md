@@ -563,7 +563,10 @@ bundle), whose packaged form is the Docker image under
   `detachTree` repacks a job tree off its mirror's alternates. In
   SCANNED_MODULES.
 - **workspace-delete.js** — the Delete Workspace… confirm copy and the kept-worktrees message, shared by
-  `app-menus.js` and the `workspace:delete` handler.
+  `app-menus.js` and the `workspace:delete` handler, and the Window menu session-count suffix, shared by
+  `app-menus.js` and the web menubar.
+- **renderer/lib/theme-sync.js** — `themeSync`: what a web page reports to its node and applies from it
+  at load.
 - **suite-activity-view.js** — pure rows from the runner's `activity()` snapshot: `menuRows`
   (the Window menu Test Boxes section, desktop and browser) and `activityView` (the Test Box Activity dialog).
 - **renderer/lib/web-seat-actions.js** — `openSeatTerminal` (select a seat, then open the bottom Terminal tab)
