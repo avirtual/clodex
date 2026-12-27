@@ -114,8 +114,8 @@ function priorTemplate(deps, file) {
   } catch (err) { return err && err.code === 'ENOENT' ? undefined : null; }
 }
 
-function damagedPrior(stem) {
-  return { ok: false, error: `template "${stem}" not saved: ${stem}.json cannot be read as a template — repair or remove it first` };
+function damagedPrior(stem, where = '') {
+  return { ok: false, error: `template "${stem}" not saved: ${where}${stem}.json cannot be read as a template — repair or remove it first` };
 }
 
 const RESTRICTION_FIELDS = ['protectCredentials', 'disabledTools'];
@@ -242,7 +242,7 @@ function teamTemplateSave(deps, team, stem, body, opts = {}) {
   let keptFields = [];
   if (!(opts && opts.operator === true)) {
     const replaced = own === undefined ? libraryTemplate(deps, stem) : own;
-    if (replaced === null) return damagedPrior(stem);
+    if (replaced === null) return damagedPrior(stem, own === undefined ? 'library template ' : '');
     const restrictions = keepRestrictions(replaced || {}, body);
     if (restrictions.loosened.length) {
       return { ok: false, error: `template "${stem}" not saved: ${restrictions.loosened.join('; ')} — only the operator loosens these, by editing ${file} himself` };

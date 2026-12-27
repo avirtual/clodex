@@ -408,6 +408,7 @@ const DAMAGED = [
 ];
 
 const REFUSED = /error: template "runner" not saved: runner\.json cannot be read as a template — repair or remove it first$/;
+const REFUSED_LIBRARY = /error: template "runner" not saved: library template runner\.json cannot be read as a template — repair or remove it first$/;
 
 for (const [label, bytes] of DAMAGED) {
   test(`template-save over a team template ${label} is refused and the bytes stay`, () => {
@@ -426,7 +427,7 @@ for (const [label, bytes] of DAMAGED) {
     fs.writeFileSync(path.join(lib, 'runner.json'), bytes);
     b.m._handleTeam(b.lead, { type: 'team', sub: 'template-save', stem: 'runner', body: '{"type":"claude"}' });
     assert.strictEqual(fs.existsSync(b.tplFile('runner')), false);
-    assert.match(b.last(), REFUSED);
+    assert.match(b.last(), REFUSED_LIBRARY);
   });
 
   test(`the drawer save over a team template ${label} is refused and the bytes stay`, () => {
@@ -435,6 +436,7 @@ for (const [label, bytes] of DAMAGED) {
     const res = teamTemplateSave({ fs, path, teamsDir: b.teamsDir, listTeams: () => ['clodex'] },
       'clodex', 'runner', { type: 'claude' }, { operator: true, overPrior: (p, t) => ({ ...p, ...t }) });
     assert.strictEqual(res.ok, false);
+    assert.match(res.error, /: runner\.json cannot be read/);
     assert.strictEqual(fs.readFileSync(b.tplFile('runner'), 'utf-8'), bytes);
   });
 }

@@ -174,6 +174,42 @@ test('persistence: an absent primary with an unreadable .bak is an empty store t
   }
 });
 
+test('persistence: a restore from the launch backup puts one line naming the moved copy in the app log', () => {
+  const userData = mkTmpRoot('stores-ud-');
+  const registryDir = mkTmpRoot('stores-reg-');
+  const lines = [];
+  const say = (tag, message) => lines.push(`${tag} ${message}`);
+  const file = path.join(userData, 'sessions.json');
+  const rec = (name) => ({ name, type: 'claude', workspaceId: 'default' });
+  try {
+    fs.writeFileSync(file, JSON.stringify([rec('one')]));
+    const stores = initStores(userData, { log: { info: say, warn: say, error: say }, registryDir,
+      resourcesDir: path.join(registryDir, '__no_seed__'),
+      skillsResourcesDir: path.join(registryDir, '__no_seed_skills__'),
+      envDefaultsFile: path.join(registryDir, '__no_env_defaults__.json') });
+    stores.persistence.upsert(rec('two'));
+    stores.persistence.upsert(rec('three'));
+    assert.deepStrictEqual(stores.persistence.list().map((e) => e.name), ['one', 'two', 'three'], 'ENTER: three before the damage');
+    fs.writeFileSync(file, '');
+    lines.length = 0;
+    assert.deepStrictEqual(stores.persistence.list().map((e) => e.name), ['one']);
+    const moved = fs.readdirSync(userData).filter((n) => n.startsWith('sessions.json.corrupt-'));
+    assert.strictEqual(moved.length, 1);
+    assert.deepStrictEqual(lines, [
+      `stores sessions.json could not be parsed; moved aside to ${moved[0]}`,
+      'stores sessions.json was moved aside; recovered from .bak (launch snapshot)',
+    ]);
+    stores.persistence.list();
+    assert.strictEqual(lines.length, 2, 'a second load says nothing more');
+    fs.unlinkSync(file);
+    stores.persistence.list();
+    assert.strictEqual(lines.length, 2, 'a missing file says nothing');
+  } finally {
+    fs.rmSync(userData, { recursive: true, force: true });
+    fs.rmSync(registryDir, { recursive: true, force: true });
+  }
+});
+
 for (const row of [
   { state: 'absent', primary: null, rows: [], unreadable: false, recovered: false },
   { state: 'quarantined', primary: '{not json', rows: ['from-bak'], unreadable: false, recovered: true },
@@ -4624,6 +4660,18 @@ const DAMAGED_TEMPLATES = [
   ['holding null', 'null'],
   ['holding a number', '7'],
 ];
+
+test('templates: a library template that cannot be opened is not saved over', () => {
+  const { registryDir, stores, cleanup } = freshStores();
+  try {
+    stores.templates.saveByName({ name: 'other', type: 'claude' });
+    const file = tplFile(registryDir, 'hurt');
+    fs.mkdirSync(file);
+    assert.throws(() => stores.templates.saveByName({ name: 'hurt', type: 'claude' }),
+      { message: 'template not saved: hurt.json cannot be read as a template — repair or remove it first' });
+    assert.ok(fs.statSync(file).isDirectory());
+  } finally { cleanup(); }
+});
 
 for (const [label, bytes] of DAMAGED_TEMPLATES) {
   test(`templates: no library save writes over a file ${label}`, () => {
