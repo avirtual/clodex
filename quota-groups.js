@@ -17,9 +17,17 @@ function groupLabelsByOrg(readings) {
   return Object.fromEntries(out);
 }
 
+const withoutHeld = (window) => {
+  if (!window) return window;
+  const { held: _held, ...rest } = window;
+  return rest;
+};
+
 function withoutIds(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return null;
   const { org_id: _org, workspace_id: _workspace, ...rest } = snapshot;
+  if (rest.windows) rest.windows = Object.fromEntries(Object.entries(rest.windows).map(([k, w]) => [k, withoutHeld(w)]));
+  if (rest.primary) rest.primary = withoutHeld(rest.primary);
   return rest;
 }
 

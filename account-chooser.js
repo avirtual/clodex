@@ -11,7 +11,7 @@ const CODES = Object.freeze([
   'no-pool', 'none-eligible', 'only', 'only-eligible', 'family-spent', 'earliest-reset', 'pool-order',
   'has-room',
   'refused', 'rejected', 'over-margin',
-  'no-reading', 'no-org', 'stale', 'reset-passed', 'no-week-meter', 'no-family-meter',
+  'no-reading', 'no-org', 'stale', 'reset-passed', 'no-week-meter', 'no-family-meter', 'family-stale',
 ]);
 
 function familyOf(modelId) {
@@ -24,6 +24,7 @@ const windowOf = (reading, name) => (reading.windows && Object.hasOwn(reading.wi
 const isRejected = (w) => w.status === 'rejected';
 const isMeter = (w) => !!w && (isRejected(w) || (Number.isFinite(w.utilization) && Number.isFinite(w.reset)));
 const isWeekly = (name) => name === '7d' || name.startsWith('7d_');
+const isFresh = (reading, w, now) => now - (Number.isFinite(w.as_of) ? w.as_of : reading.as_of) <= READING_MAX_AGE_S;
 
 function isSpent(w, seats) {
   return isRejected(w) || w.utilization + RESERVE_PER_SEAT * seats >= MARGIN;
@@ -35,7 +36,7 @@ function isRefusedWhole(reading, familyWindow) {
   if (reading.status !== 'rejected') return false;
   return !Object.values(FAMILY_WINDOW).some((name) => {
     const w = name === familyWindow ? null : windowOf(reading, name);
-    return !!w && isRejected(w);
+    return !!w && !w.held && isRejected(w);
   });
 }
 
@@ -48,6 +49,7 @@ function unknownWhy(reading, familyWindow, now) {
   }
   if (!isMeter(windowOf(reading, '7d'))) return 'no-week-meter';
   if (familyWindow && !isMeter(windowOf(reading, familyWindow))) return 'no-family-meter';
+  if (familyWindow && !isFresh(reading, windowOf(reading, familyWindow), now)) return 'family-stale';
   return null;
 }
 
@@ -89,7 +91,7 @@ function judge(group, own, familyWindow, seats, now) {
   if (why) return { row: verdict('out', why, windows) };
   const familyRoom = Object.values(FAMILY_WINDOW).some((name) => {
     const w = windowOf(newest, name);
-    return isMeter(w) && !isSpent(w, seats);
+    return isMeter(w) && isFresh(newest, w, now) && !isSpent(w, seats);
   });
   return { row: verdict('eligible', 'has-room', windows), familyRoom, reset: windowOf(newest, '7d').reset };
 }
@@ -97,7 +99,7 @@ function judge(group, own, familyWindow, seats, now) {
 function isRejectedReading(reading, family) {
   const familyWindow = familyWindowOf(family);
   return isRefusedWhole(reading, familyWindow)
-    || applyingWindows(reading, familyWindow).some(([, w]) => !!w && isRejected(w));
+    || applyingWindows(reading, familyWindow).some(([, w]) => !!w && !w.held && isRejected(w));
 }
 
 function chooseAccount({ pool, readings, family = null, outstanding = {}, now }) {
@@ -135,5 +137,5 @@ function chooseAccount({ pool, readings, family = null, outstanding = {}, now })
 }
 
 module.exports = {
-  chooseAccount, familyOf, familyWindowOf, isRejectedReading, CODES, FAMILY_WINDOW, READING_MAX_AGE_S, MARGIN, RESERVE_PER_SEAT,
+  chooseAccount, familyOf, familyWindowOf, isFresh, isRejectedReading, CODES, FAMILY_WINDOW, READING_MAX_AGE_S, MARGIN, RESERVE_PER_SEAT,
 };

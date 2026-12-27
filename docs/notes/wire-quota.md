@@ -20,11 +20,22 @@ Thresholds below 100 compare utilization only; 100 is the exhausted flag. A
 `rejected` status at 40% is one exhaustion note, not three. Windows with no
 utilization never vote: an org with overage disabled publishes `overage` at
 `rejected` with a null percentage on every response. The dedupe key includes the
-reset epoch, so a window that rolls over and climbs again notifies again. A
-window that publishes no reset keys on null and notifies each threshold once.
+reset epoch, so a window that rolls over and climbs again notifies again.
 
 ## movedLogin
 
 A label whose org id changed is a new subscription: nothing of the old reading is a baseline for it, or a window already past a threshold on both never warns. A missing org id proves no change, so the comparison uses `last_org`, which outlives such a reading; `org_id` stays null there.
 
 `notified` is the one thing kept across the change, keyed `<org>|<window>:<threshold>`, so a flip back to a subscription already warned in this window is silent. Keys stored without an org go to the last-known one.
+
+## mergeWindows
+
+`7d_oi` comes only on Fable replies, so a reply without it keeps the stored one until its reset. `5h` and `overage` are never kept.
+
+## learnScope
+
+`anthropic-ratelimit-unified-usage-scopes` names meters by opaque ids. The id of `7d_oi` is taken only from a `claimed` entry equal to that window; other replies then report it under `others`.
+
+## rearm
+
+A meter can be reset early with its reset time unchanged (measured: 95% to 0), so a mark is cleared once the window is more than `REARM_POINTS` below its threshold. The 100 mark also needs a use lower than the previous reading's, because a status alone can set it; each such clearing is counted, so the lead dm can tell a second exhaustion from a repeat.

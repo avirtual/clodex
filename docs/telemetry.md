@@ -186,12 +186,13 @@ host side pairs it with operator-inbox notes: `QuotaStore.note` runs
 crossing per window per threshold crossed upward — 80, 95 and 100 (100 is
 utilization ≥ 1.0 or a `rejected` window or top-level status) — deduped in the
 entry's `notified` map on `(window, threshold, reset)`, so a reset re-arms it and
-a repeat reading does not. A label whose org id changed starts afresh, without
+a repeat reading does not. A meter that falls more than 10 points below a threshold under
+the same reset re-arms that threshold too. A label whose org id changed starts afresh, without
 the old `last_429`; the map keys each mark by org id too, so the new subscription
 warns and a flip back to one already warned stays silent. `_noteQuotaCrossings` (session-manager.js) adds each
 as an inbox note from `Clodex (app)` naming the reset and the seats on the account; an
 exhaustion also dms each lead of a team with a live seat on it, each lead once per
-`(subscription, reset)`. A 429 carries no headers and never produces a note.
+`(subscription, reset)`, and again when a meter was reset early and filled a second time. A 429 carries no headers and never produces a note.
 
 `proxy.auth_refresh.stalled` on `/_status` (wirescope v0.6.59+) means the
 OAuth refresh token itself is dead — the proxy cannot renew and a human

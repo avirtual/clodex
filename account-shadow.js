@@ -1,6 +1,6 @@
 'use strict';
 
-const { chooseAccount, familyOf, familyWindowOf, isRejectedReading, READING_MAX_AGE_S } = require('./account-chooser');
+const { chooseAccount, familyOf, familyWindowOf, isFresh, isRejectedReading, READING_MAX_AGE_S } = require('./account-chooser');
 const { groupLabelsByOrg } = require('./quota-groups');
 const { effectiveModel, LABEL_RE, DEFAULT_LABEL } = require('./accounts');
 
@@ -57,7 +57,7 @@ function usedOf(label, readings, family, nowS) {
   const used = {};
   for (const name of ['7d', familyWindowOf(family)].filter(Boolean)) {
     const w = newest.windows && newest.windows[name];
-    if (w && Number.isFinite(w.utilization) && Number.isFinite(w.reset) && nowS < w.reset) used[name] = pct(w.utilization);
+    if (w && Number.isFinite(w.utilization) && Number.isFinite(w.reset) && nowS < w.reset && isFresh(newest, w, nowS)) used[name] = pct(w.utilization);
   }
   return Object.keys(used).length ? used : UNKNOWN;
 }

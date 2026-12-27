@@ -10,6 +10,10 @@
 
 The record is the state. The counts are taken from its lines, so they fall when old lines are dropped and are the same after a restart. A line that could not be written is counted as an error until the restart only. A record that cannot be read is never written over.
 
+## usedOf
+
+A family window older than `READING_MAX_AGE_S` is left out, as `unknownWhy` answers `family-stale` for it in a candidate's `why`.
+
 ## observe
 
 A refusal is an event: the store keeps the newest reading only, and `note` files no `last_429` for a 429 that carries quota headers. A response without quota headers leaves the old reading standing, and the store comes back from disk at start, so a rejected reading counts only for a seat minted before it was taken. A seat whose life crossed a restart or a time with the mode off was not watched throughout, so it ends with `unknown`, not `false`.
