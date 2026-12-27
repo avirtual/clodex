@@ -102,6 +102,14 @@ test('a diff of a folder is refused and a path relative to the session folder is
   }
 }));
 
+test('a file whose name is a git pattern is diffed alone', () => asSeat(async () => {
+  const star = path.join(plugin, 't*');
+  fs.writeFileSync(star, 'x');
+  try {
+    assert.deepStrictEqual(await engine.fetchFileDiff('seat', star), { ok: true, untracked: true, clean: false, diff: '' });
+  } finally { fs.rmSync(star); }
+}));
+
 test('a deleted file is still diffed, without the password, and a deleted folder is not', () => asSeat(async () => {
   const kept = fs.readFileSync(file);
   fs.rmSync(file);
