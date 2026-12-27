@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.305.0 — 2026-12-27
+
 - **Web page**: Restart Clodex… on a node's web page now asks as the desktop does. With seats working it offers Restart When Idle beside Restart Now and says who is busy; with a restart already pending it offers to cancel it or keep waiting. Before, it restarted at once and cut running turns. On the desktop and the web alike, an answer to the pending-restart question is dropped when that pending restart was replaced in the meantime.
 - **Assistant**: asked how a project stands, the Assistant reads the lead's note and no longer tries to put a question to that lead in the same answer, which Clodex refused and which left the answer saying only that nothing was sent. It now says which part it could not confirm, and asks the lead when you tell it to.
 - **Web page**: Forget in the Memory viewer works on a node's web page, for a page that may type into terminals; before, the button was shown and always failed. On the desktop and the web alike, Forget is now refused when that memory was changed or removed elsewhere since the list was read, and the list is read again.
