@@ -13,12 +13,12 @@ test('claude lists the default then its five levels', () => {
   assert.deepStrictEqual(effortOptions('claude', '')[0], { value: '', label: '(CLI default)' });
 });
 
-test('codex lists the default then its eight levels', () => {
+test('codex lists the default then its seven levels', () => {
   assert.deepStrictEqual(values(effortOptions('codex', '')),
-    ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+    ['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
 });
 
-test('muse lists the same nine rows as codex', () => {
+test('muse lists the default then its eight levels', () => {
   assert.deepStrictEqual(values(effortOptions('muse', '')),
     ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 });
@@ -30,7 +30,7 @@ test('bash and an unknown type get the default row only', () => {
 
 test('a valid current value adds no extra row', () => {
   assert.deepStrictEqual(values(effortOptions('codex', 'xhigh')),
-    ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+    ['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
 });
 
 test('a stale current value is appended once and marked with the adapter label', () => {
@@ -66,7 +66,7 @@ test('opening Edit Session on a codex seat with effort ultra selects ultra', () 
   new Function('effortOptions', 'document', 'argsEffort', 'res', `${fill[1]}\n${line[1]}`)(effortOptions, document, argsEffort, res);
   assert.strictEqual(argsEffort.value, 'ultra');
   assert.deepStrictEqual(argsEffort.options.map((o) => o.value),
-    ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+    ['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
   assert.ok(argsEffort.options.every((o) => o.tag === 'option'));
 });
 

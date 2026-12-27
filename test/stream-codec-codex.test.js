@@ -237,11 +237,13 @@ test('under bypass an approval request is other, but the decline still rides sen
 
 test('an error for turn/start or compact is an error result, for the opening thread/start init-failed; for anything else it is other with one warning', () => {
   const [err] = wire('error');
+  const refused = { ...err, error: { ...err.error, message: `Unsupported value\n${'x'.repeat(400)}` } };
+  const REASON = `Unsupported value ${'x'.repeat(282)}`;
   const { codec, warns } = started();
   const turn = codec.encodeUser('hi', []);
-  assert.deepStrictEqual(codec.decode({ ...err, id: turn.id }), { kind: 'result', durationMs: null, costUsd: null, isError: true });
+  assert.deepStrictEqual(codec.decode({ ...refused, id: turn.id }), { kind: 'result', durationMs: null, costUsd: null, isError: true, errorText: REASON, apiError: true });
   const compact = codec.encodeContext('compact');
-  assert.deepStrictEqual(codec.decode({ ...err, id: compact.id }), { kind: 'result', durationMs: null, costUsd: null, isError: true });
+  assert.deepStrictEqual(codec.decode({ ...refused, id: compact.id }), { kind: 'result', durationMs: null, costUsd: null, isError: true, errorText: REASON, apiError: true });
   assert.strictEqual(warns.length, 0);
   const h = opened();
   assert.deepStrictEqual(h.codec.decode({ ...err, id: h.open[0].id }), { kind: 'other' });

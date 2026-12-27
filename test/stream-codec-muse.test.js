@@ -335,14 +335,16 @@ test('-32051 approvalAlreadyResolved on a decide is other with no warning', () =
 
 test('an error for turn/start or session/compact is an error result with one warning, for the opening session/start init-failed; anything else is other', () => {
   const [, rejected] = lines('rejected').map((l) => l.m);
+  const refused = { ...rejected, error: { ...rejected.error, message: `Unsupported value\n${'x'.repeat(400)}` } };
+  const REFUSED = { ...RESULT(true), errorText: `Unsupported value ${'x'.repeat(282)}`, apiError: true };
   const { codec, warns } = started();
   const turn = codec.encodeUser('hi', []);
-  assert.deepStrictEqual(codec.decode({ ...rejected, id: turn.id }), RESULT(true));
+  assert.deepStrictEqual(codec.decode({ ...refused, id: turn.id }), REFUSED);
   const again = codec.encodeUser('hi', []);
-  assert.deepStrictEqual(codec.decode({ ...rejected, id: again.id }), RESULT(true));
+  assert.deepStrictEqual(codec.decode({ ...refused, id: again.id }), REFUSED);
   assert.strictEqual(warns.length, 1);
   const compact = codec.encodeContext('compact');
-  assert.deepStrictEqual(codec.decode({ ...rejected, id: compact.id }), RESULT(true));
+  assert.deepStrictEqual(codec.decode({ ...refused, id: compact.id }), REFUSED);
   assert.strictEqual(warns.length, 2);
   const h = opened();
   assert.deepStrictEqual(h.codec.decode({ ...rejected, id: h.open[2].id }), { kind: 'init-failed', error: JSON.stringify(rejected.error).slice(0, 300) });

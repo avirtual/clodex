@@ -25440,6 +25440,31 @@ test('t3190: the captured codex failed turn marks the seat turn failed with its 
   assert.match(s.turnFailed.text, /'not-a-real-model' model is not supported/);
 });
 
+test('a codex seat whose turn/start the server refuses is marked turn failed with its reason', async (t) => {
+  const { h, start, clearTimers } = mkRealCodexSeat();
+  t.after(() => h.stopAll());
+  await h.create('cxr1', null, 'stream', 'codex');
+  const s = h.m.sessions.get('cxr1');
+  t.after(() => clearTimers(s));
+  start('cxr1');
+  h.m.seatSend('cxr1', 'go');
+  const turn = h.handles[0].sent.find((o) => o.method === 'turn/start');
+  assert.ok(turn, 'ENTER: the turn/start request went out');
+  h.line('cxr1', { id: turn.id, error: { code: -32600, message: 'Unsupported value: minimal' } });
+  assert.strictEqual(s.turnFailed.text, 'Unsupported value: minimal');
+});
+
+test('a codex seat saved with effort minimal starts at the default effort with one warning', async (t) => {
+  const { h, clearTimers } = mkRealCodexSeat();
+  t.after(() => h.stopAll());
+  const res = await h.m.create('cxe1', 'codex', require('node:os').tmpdir(), [], null, 'ws', null, false, null,
+    [], [], [], [], [], null, [], [], null, null, false, false, null, null, null, 'stream', 'minimal');
+  t.after(() => clearTimers(h.m.sessions.get('cxe1')));
+  assert.strictEqual(h.spawns.length, 1, 'ENTER: the seat spawned');
+  assert.ok(!h.spawns[0].args.some((a) => a.includes('model_reasoning_effort')));
+  assert.deepStrictEqual(res.warnings, ['effort "minimal" is not one of low, medium, high, xhigh, max, ultra, persistent (Codex), or default; spawned at the CLI\'s default effort.']);
+});
+
 const wireLine = (dir, name, method) => require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures', dir, `${name}.jsonl`), 'utf8')
   .split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.d === 'in' && l.m.method === method).m;
 

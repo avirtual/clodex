@@ -118,7 +118,7 @@ function create({ cwd = null, resumeId = null, fork = false, bypass = false, rea
     const method = pending.get(obj.id);
     pending.delete(obj.id);
     if (obj.error !== undefined) {
-      if (TURN_REQUESTS.has(method)) return { kind: 'result', durationMs: null, costUsd: null, isError: true };
+      if (TURN_REQUESTS.has(method)) return { kind: 'result', durationMs: null, costUsd: null, isError: true, ...failureOf(obj.error) };
       if (method === 'thread/resume') {
         warnOnce('error:thread/resume', `thread/resume failed, starting a fresh thread: ${JSON.stringify(obj.error).slice(0, 300)}`);
         return { kind: 'other', send: [threadStart()] };
