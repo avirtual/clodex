@@ -14,7 +14,7 @@ const { COST_BUCKETS } = require('../lib/constants');
 const { costByLine } = require('../lib/cost-by-line');
 const { costReportModel } = require('../lib/cost-report-view');
 
-function initCostPopover({ popoverApi, proxyState, barPopovers }) {
+function initCostPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope = () => true }) {
   // --- Cost summary popover ------------------------------------------------
   // Fetched WITHOUT detail=1: the per-request `series` is megabytes and 50s of
   // proxy work on a long session, so the popover always timed out to show a
@@ -28,7 +28,7 @@ function initCostPopover({ popoverApi, proxyState, barPopovers }) {
 
   function renderCostSummary(d, base, sid, stale) {
     const m = costReportModel(d);
-    const link = (base && sid)
+    const link = (base && sid && canOpenWirescope(base))
       ? `<span class="px-link-ext" data-url="${esc(base + '/_timeline?session=' + encodeURIComponent(sid))}" title="Open in a clodex window (⌘-click for browser)">Open full dashboard →</span>`
       : '';
     let html = '';

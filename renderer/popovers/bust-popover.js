@@ -59,7 +59,7 @@ function initBustPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope
     const triad = bustTriad(summary);
     const busts = Array.isArray(d && d.busts) ? d.busts : [];
     const nT = num(d && d.count);
-    const link = (base && sid)
+    const link = (base && sid && canOpenWirescope(base))
       ? `<span class="px-link-ext" data-url="${esc(`${base}/_session?session=${encodeURIComponent(sid)}`)}" title="Open the session in the wirescope navigator (⌘-click for browser)">Open navigator →</span>`
       : '';
     // Genuine busts (content / environment) are the investigation; the fault:self

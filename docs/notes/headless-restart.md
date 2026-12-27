@@ -18,9 +18,10 @@ and t910 fixed both:
 
 `notify` (the give-up at the wait's cap) logs at WARN, which is what
 `journalctl`/`docker logs` show, and hands the desktop's title and text to the
-host's `notifyOS` with `page: 'restart-gave-up'` for the web page. `onAbandon` still reaches the requesting seat
-through the waiter — that callback is the only way an agent learns its relaunch
-is never coming, and losing it strands the seat silently.
+host's `notifyOS` with `page: 'restart-gave-up'` for the web page. `onAbandon`
+still reaches the requesting seat through the waiter — that callback is the
+only way an agent learns its relaunch is never coming, and losing it strands
+the seat silently.
 
 `disarm` is called only by an answer to the web page's restart question
 (`askRestart`, handed over as `createWebHost`'s `restartWaiter`). Shutdown does
