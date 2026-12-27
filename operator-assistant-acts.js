@@ -223,14 +223,27 @@ function createActs({
     if (asked.size > ASKED_KEEP) asked.delete(asked.keys().next().value);
   };
   const onePerTurn = (verb, key) => refuse(ONE_PER_TURN, `this turn already sent ${verb === SEAT || asked.get(key) === SEAT ? 'a message' : 'a question to a lead'}; only one is sent per turn`);
-  function stillWaiting(verb, r) {
-    if (!SEND_VERBS.has(verb) || typeof waitingFor !== 'function') return null;
+  function unanswered(to, same) {
+    if (typeof waitingFor !== 'function') return null;
     let rows = [];
-    try { rows = [].concat(waitingFor(r.to.seat, r.to) || []); } catch { rows = []; }
-    const p = rows.find((x) => (x.node || '') === r.to.node && sameQuestion(x.question, r.payload));
+    try { rows = [].concat(waitingFor(to.seat, to) || []); } catch { rows = []; }
+    const p = rows.find((x) => (x.node || '') === to.node && same(x));
     if (!p) return null;
     const at = Number.isFinite(p.sentAt) ? new Date(p.sentAt).toISOString() : null;
-    return refuse(WAITING, `${r.to.seat} on team ${r.to.team}${r.to.peer ? ` on ${r.to.peer}` : ''} has not yet answered the same question${at ? `, asked at ${at}` : ''}${p.ref ? ` (ref ${p.ref})` : ''}; not sent again`);
+    return `${at ? `, asked at ${at}` : ''}${p.ref ? ` (ref ${p.ref})` : ''}`;
+  }
+  function stillWaiting(verb, r) {
+    if (!SEND_VERBS.has(verb)) return null;
+    const when = unanswered(r.to, (x) => sameQuestion(x.question, r.payload));
+    if (when === null) return null;
+    return refuse(WAITING, `${r.to.seat} on team ${r.to.team}${r.to.peer ? ` on ${r.to.peer}` : ''} has not yet answered the same question${when}; not sent again`);
+  }
+  function statusWaiting(r, ask, version) {
+    if (ask.kind !== 'ticket') return null;
+    const op = operationId('request_status', [...r.dest, ask.ticket, version]);
+    const when = unanswered(r.to, (x) => x.op === op);
+    if (when === null) return null;
+    return refuse(WAITING, `${r.to.seat} on team ${r.to.team} has not yet answered the status request on ${ask.ticket}${when}; nothing was asked; tell the operator the answer is still awaited`);
   }
   for (const e of read()) {
     if (e.kind !== 'act' || typeof e.op !== 'string' || e.gate !== undefined) continue;
@@ -450,6 +463,8 @@ function createActs({
         gateRefusal(job, ASK_LEAD, refuse(BOARD_ANSWER, words), about);
         return { ok: true, status: BOARD_ANSWER, reply: `${BOARD_ANSWER}: ${words}. Nothing was asked; answer the operator from this.` };
       }
+      const waiting = statusWaiting(r, ask, board.version);
+      if (waiting) return gateRefusal(job, ASK_LEAD, waiting, about);
       if (questions.has(op)) return gateRefusal(job, ASK_LEAD, refuse(WAITING, `the same question was already put down at ${questions.get(op) || 'a time not recorded'} and the board has not changed since; it was not put again and no answer will follow; answer from what you read`), about);
       if (asked.has(turnKey)) return gateRefusal(job, ASK_LEAD, onePerTurn(ASK_LEAD, turnKey), about);
       const at = now();

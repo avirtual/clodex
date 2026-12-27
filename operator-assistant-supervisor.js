@@ -7,6 +7,7 @@ const nodePath = require('path');
 const { createApiBackend } = require('./operator-assistant-backend-api.js');
 const streamSeat = require('./stream-seat.js');
 const { localDay } = require('./operator-assistant-ledger.js');
+const { createStateFile } = require('./store-json.js');
 const { INTENT_SOCKET_TIMEOUT_MS } = require('./intent-socket.js');
 const { EXTEND_MS } = require('./operator-assistant-tools.js');
 
@@ -81,13 +82,13 @@ function createSupervisor({
   fs = nodeFs, path = nodePath, spawn = childProcess.spawn, spawnSync = childProcess.spawnSync,
   home, accountDir, bin, model, effort, coreFile,
   isAlive = streamSeat.isAlive, kernelStartTime = streamSeat.kernelStartTime, groupKill = streamSeat.groupKill,
-  now = () => new Date(), log = () => {},
+  now = () => new Date(), log = () => {}, storeLog = null,
   procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,
   idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, turnCeilingMs = TURN_CEILING_MS, interruptWaitMs = INTERRUPT_WAIT_MS, routeLostMs = ROUTE_LOST_MS,
   killGraceMs = streamSeat.KILL_GRACE_MS, setTimer = setTimeout, clearTimer = clearTimeout, procOptions = {},
   proxyBase = null, openRelay = null, backend = createApiBackend({ fs, path, home, accountDir, bin, spawnSync }),
 }) {
-  const file = path.join(home, 'proc.json');
+  const stored = createStateFile({ dir: home, name: 'proc.json', fs, log: storeLog, tag: 'assistant-supervisor' });
   const workDir = path.join(home, 'work');
   const live = {};
   let over = false;
@@ -96,24 +97,18 @@ function createSupervisor({
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
   const say = (entry) => log(JSON.parse(redact(JSON.stringify(entry))));
 
-  function readRows() {
-    try {
-      const o = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return o && typeof o === 'object' ? o : {};
-    } catch {
-      return {};
-    }
-  }
+  const readRows = () => stored.read() || {};
 
   function writeRows() {
-    if (!Object.keys(live).length) {
-      try { fs.unlinkSync(file); } catch { }
+    if (stored.unread()) {
+      reapOrphan();
       return;
     }
-    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ ...live, hostPid })}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    if (!Object.keys(live).length) {
+      try { fs.unlinkSync(stored.file); } catch { }
+      return;
+    }
+    stored.save({ ...live, hostPid });
   }
 
   function dropRow(name, pid) {
@@ -121,17 +116,17 @@ function createSupervisor({
     if (!rows[name] || rows[name].pid !== pid) return;
     delete rows[name];
     if (!Object.keys(rows).length) {
-      try { fs.unlinkSync(file); } catch { }
+      try { fs.unlinkSync(stored.file); } catch { }
       return;
     }
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ ...rows, hostPid: host })}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    stored.save({ ...rows, hostPid: host });
   }
 
   function reapOrphan() {
     const out = [];
-    for (const [name, row] of Object.entries(readRows())) {
+    const rows = readRows();
+    if (stored.unread()) return out;
+    for (const [name, row] of Object.entries(rows)) {
       if (name === 'hostPid' || !row || typeof row !== 'object') continue;
       if (live[name] && live[name].pid === row.pid) continue;
       const pid = Number.isInteger(row.pid) && row.pid > 0 ? row.pid : null;

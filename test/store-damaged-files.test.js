@@ -9,6 +9,12 @@ const { initStores } = require('../stores');
 const { createAccounts } = require('../accounts');
 const { createSessionManager } = require('../session-manager');
 const { WireTelemetry } = require('../wire-telemetry');
+const { createReplies } = require('../operator-assistant-replies');
+const { createHolds } = require('../operator-assistant-holds');
+const { createSupervisor } = require('../operator-assistant-supervisor');
+const { createService } = require('../operator-assistant-service');
+const { createTools } = require('../operator-assistant-tools');
+const records = require('../scripts/clodex-records');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
@@ -43,6 +49,78 @@ function storesRow(file, good, wrong, load, save, expectGood, recovered) {
     },
     load: (ctx) => load(ctx.stores),
     save: (ctx) => save(ctx.stores),
+  };
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async () => { for (let i = 0; i < 40; i++) await tick(); };
+async function until(cond) {
+  for (let i = 0; i < 400 && !cond(); i++) await tick();
+  assert.ok(cond(), 'condition never held');
+}
+
+function assistantHome(root) {
+  const dir = path.join(root, 'h');
+  fs.mkdirSync(path.join(root, 'rec', 'loose', 'records'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'rec', 'loose', 'records', 'loose-20261201-aaaa.md'), 'id: loose-20261201-aaaa\nscope: loose\nnode: n\nwriter: w\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it.\n');
+  fs.mkdirSync(path.join(root, 'acct'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'acct', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'sk-ant-api03-FAKE-damaged-files' } }));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'off', phone: true }));
+  return dir;
+}
+
+function assistantService(w, over = {}) {
+  const root = path.dirname(w.dir);
+  const conn = { online: true, url: 'http://m:7900', teams(cb) { cb({ ok: true, value: [{ name: 'alpha' }] }); } };
+  const proc = {
+    async setMessages() {}, async abort() { return true; }, async stop() { return true; }, incarnation: () => 'i1', status: () => ({ proc: 'idle', needs: null, pid: null }),
+    async turn() { w.turns += 1; return { text: 'Done.\n\nclaims: 1 answered', isError: false, costUsd: 0.01, ms: 5, usage: {}, numRequests: 1 }; },
+  };
+  return createService({
+    home: w.dir, accountDir: path.join(root, 'acct'), bin: '/nonexistent/clodent', recordsRoot: path.join(root, 'rec'), records, log: w.log, routerOptions: { ask: null },
+    ports: { local: { board: async () => [], seatTeam: () => null }, peer: { board: async () => w.board.map((r) => ({ ...r })) } },
+    deliverAsOperator: () => { throw new Error('a lead was messaged'); }, resolveLead: async () => null, ticketOf: async () => null,
+    hasTeam: (t) => /^x\d$/.test(t), listTeams: () => ['x1', 'x2', 'x3', 'x9'],
+    peerRows: () => ['p1', 'p2'].map((id) => ({ id, label: id, url: `http://${id}:7900`, token: 'tok' })), peerConnection: () => conn, peerTimers: { setInterval: () => 1, clearInterval() {} },
+    makeTools: (deps) => { w.tools = deps; return createTools(deps); },
+    createChannel: async () => ({ env: {}, stop() {} }),
+    createSupervisor: () => ({ reapOrphan() {}, dispose() {}, status: () => ({ worker: { proc: 'up', needs: null } }), procs: { worker: proc }, member: () => proc, members: () => ({}), handle: () => proc }),
+    lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'utc:start-111', cmdline: () => null },
+    ...over,
+  });
+}
+
+function assistantWorld(root) {
+  const w = { dir: assistantHome(root), n: 0, turns: 0, late: [], killed: [], streams: [], board: [{ id: 't1', state: 'done' }], tools: null, on: null };
+  w.log = { info() {}, warn: (...a) => console.warn(...a), error: (...a) => console.error(...a) };
+  w.queued = () => {
+    try { return fs.readFileSync(path.join(w.dir, 'events', 'queue.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.t === 'event').map((l) => [l.ticket, l.kind]); } catch { return []; }
+  };
+  w.opClient = {
+    stored: () => true, has: () => true,
+    forNode: () => ({
+      hello: async () => ({ ok: true, value: { grants: [{ team: 'alpha', verbs: ['board', 'events'] }], records: [], inbox: false } }),
+      events: (o) => { w.streams.push(o); return { close() {}, lastSeen: () => null, cursor: () => null }; },
+    }),
+  };
+  return w;
+}
+
+function assistantRow(file, good, wrong, { start = null, load, save, expectGood, recovered }, { opClient = false } = {}) {
+  const begin = (w) => {
+    if (w.on) return;
+    if (!start) {
+      fs.writeFileSync(path.join(w.dir, 'members.json'), JSON.stringify({ rev: 0, members: { loose: { label: 'loose', scope: 'loose', sources: [{ node: 'p1', nodeGen: 1, team: 'alpha@0', peer: true }] } } }));
+    }
+    w.on = start ? start(w) : assistantService(w, opClient ? { opClient: w.opClient } : {});
+  };
+  return {
+    file, good, wrong, expectGood, recovered,
+    open: (root) => assistantWorld(root),
+    load: (w) => { begin(w); return load(w); },
+    save: (w) => { w.n += 1; return save(w); },
+    close: (w) => { if (w.on && w.on.dispose) w.on.dispose(); },
   };
 }
 
@@ -126,6 +204,78 @@ const ROWS = [
     (s) => s.skillsSeen.list(), (s) => s.skillsSeen.record(['c']),
     ['a', 'b'],
     (json) => assert.deepStrictEqual(json, ['a', 'b', 'c'])),
+  assistantRow('replies.json', '{"v":1,"pending":[{"op":"op1","ref":"as-1","verb":"message_lead","team":"a","seat":"lead-a","thread":"a","question":"one","sentAt":1,"deliveredAt":1,"cursor":null,"parked":false,"idleSeen":true,"tries":0}],"answered":[{"op":"op2","seat":"lead-c","notice":"n"}]}', '{"x":1}', {
+    start: (w) => createReplies({
+      home: w.dir, log: w.log, cursorOf: () => null, readAfter: async () => '', seatState: () => 'idle', every: () => 1, stopEvery() {}, onLate: (p) => w.late.push(p.op),
+    }),
+    load: (w) => w.on.pending().map((p) => p.op),
+    save: (w) => w.on.register({ op: `new${w.n}`, ref: `as-new${w.n}`, verb: 'message_lead', team: 'b', seat: 'lead-b', thread: 'b', question: 'two' }),
+    expectGood: ['op1'],
+    recovered: (json, w) => {
+      assert.deepStrictEqual(json.pending.map((p) => p.op).sort(), ['new3', 'op1']);
+      assert.deepStrictEqual([json.answered.map((p) => p.op), w.late], [['op2'], ['op2']]);
+    },
+  }),
+  assistantRow('holds.json', `{"v":1,"next":4,"handles":[{"n":3,"source":"s1","node":null,"peer":null,"team":"a","member":"m","seat":"h1","incarnation":null,"id":"r1","fingerprint":"${'ab'.repeat(32)}","state":"open","outcome":null,"by":null,"openedAt":1,"closedAt":null,"shown":null}],"last":{}}`, '{"x":1}', {
+    start: (w) => createHolds({ dir: w.dir, log: w.log, highest: () => 3 }),
+    load: (w) => w.on.open('m').map((h) => h.n),
+    save: (w) => w.on.sync({ key: 's2', team: 'b', member: 'm' }, [{ seat: 'h2', id: `new${w.n}`, fingerprint: 'cd'.repeat(32) }]),
+    expectGood: [3],
+    recovered: (json) => {
+      assert.deepStrictEqual(json.handles.map((h) => [h.n, h.id, h.state]), [[3, 'r1', 'open'], [4, 'new1', 'closed'], [5, 'new2', 'closed'], [6, 'new3', 'open']]);
+      assert.strictEqual(json.next, 7);
+    },
+  }),
+  assistantRow('op-cursors.json', '{"v":1,"nodes":{"p1":"b.4","p2":"b.9"}}', '{"v":1,"nodes":[]}', {
+    load: async (w) => { await until(() => w.streams.length === 1); return w.streams[0].after; },
+    save: async (w) => { w.streams[0].onEvent('ping', { cursor: `c.${w.n}` }); await settle(); },
+    expectGood: 'b.4',
+    recovered: (json) => assert.deepStrictEqual(json, { v: 1, nodes: { p1: 'c.3', p2: 'b.9' } }),
+  }, { opClient: true }),
+  assistantRow('peer-snapshots.json', '{"p1:1:alpha@0":{"t1":"open"},"p1:1:alpha@0#heard":{"esc:t9":1}}', '[1]', {
+    load: async (w) => { await w.on.pollPeers(); return w.queued(); },
+    save: async (w) => { w.board.push({ id: `t${10 + w.n}`, state: 'open' }); await w.on.pollPeers(); },
+    expectGood: [['t1', 'ticket-done']],
+    recovered: (json) => assert.deepStrictEqual(json, { 'p1:1:alpha@0': { t1: 'done', t11: 'open', t12: 'open', t13: 'open' }, 'p1:1:alpha@0#heard': { 'esc:t9': 1 } }),
+  }),
+  assistantRow('activity-marks.json', '{"v":2,"marks":{"a":5}}', '{"v":2,"marks":[]}', {
+    load: async (w) => { await w.on.setCurrent('front'); return w.tools.marks.get('a'); },
+    save: (w) => w.tools.marks.set('b', w.n),
+    expectGood: 5,
+    recovered: (json) => assert.deepStrictEqual(json, { v: 2, marks: { a: 5, b: 3 } }),
+  }),
+  assistantRow('proposals.json', '{"v":1,"seq":1,"proposals":[{"id":"p1","rev":0,"member":"loose","team":"x9","from":null,"to":"loose","change":{"kind":"add-source","id":"loose","team":"x9","key":"k9"},"by":"front","at":"2026-12-01T10:00:00.000Z","state":"pending"}]}', '{"v":1,"seq":1,"proposals":[{"id":"p1"}]}', {
+    load: async (w) => { await w.on.setCurrent('front'); return w.on.members().proposals.map((p) => [p.id, p.team]); },
+    save: (w) => assert.strictEqual(w.tools.propose({ job: { seedOf: 'loose' }, args: { member: 'loose', team: `x${w.n}` } }).ok, true),
+    expectGood: [['p1', 'x9']],
+    recovered: (json) => assert.deepStrictEqual([json.seq, json.proposals.map((p) => [p.id, p.team])], [4, [['p1', 'x9'], ['p2', 'x1'], ['p3', 'x2'], ['p4', 'x3']]]),
+  }),
+  assistantRow('phone-rev.json', '{"v":1,"rows":5,"n":2}', '{"v":1,"rows":5}', {
+    load: (w) => w.on.phoneSnapshot().rev,
+    save: async (w) => { await w.on.setConfig({ acting: w.n % 2 ? 'dry' : 'off' }, { desktop: true }); w.on.phoneSnapshot(); },
+    expectGood: 5003,
+    recovered: (json) => assert.ok(json.rows === 5 && json.n > 2, JSON.stringify(json)),
+  }),
+  assistantRow('proc.json', '{"worker":{"pid":77,"startTime":770},"hostPid":5}', '[1]', {
+    start: (w) => createSupervisor({
+      home: w.dir, accountDir: w.dir, bin: '/fake', model: 'm', effort: 'low', coreFile: '/fake/core.md', procs: ['worker'], idleMs: null, storeLog: w.log, hostPid: 99,
+      isAlive: () => true, kernelStartTime: (pid) => pid * 10, groupKill: (pid) => { w.killed.push(pid); return true; },
+      backend: {
+        preflight: () => ({ secret: null }), files: () => ({}), env: () => ({}),
+        createProc: () => ({ pid: 4242, state: 'up', start: async () => ({}), onExit() {}, kill() {} }),
+      },
+    }),
+    load: (w) => w.on.reapOrphan(),
+    save: (w) => w.on.procs.worker.ensure(),
+    expectGood: [{ proc: 'worker', pid: 77, action: 'killed' }],
+    recovered: (json, w) => assert.deepStrictEqual([json, w.killed], [{ worker: { pid: 4242, startTime: 42420 }, hostPid: 99 }, [77]]),
+  }),
+  assistantRow('state.json', '{"v":1,"current":"loose"}', '{"v":1,"current":7}', {
+    load: (w) => w.on.state().current,
+    save: async (w) => assert.strictEqual((await w.on.setCurrent(w.n % 2 ? 'front' : 'loose')).ok, true),
+    expectGood: 'loose',
+    recovered: (json) => assert.deepStrictEqual(json, { v: 1, current: 'front' }),
+  }),
 ];
 
 const DAMAGE = [
@@ -162,6 +312,7 @@ function openRow(t, row) {
   const root = mkTmpRoot('clx-damaged-');
   t.after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });
   const ctx = row.open(root);
+  if (row.close) t.after(() => row.close(ctx));
   ctx.file = path.join(ctx.dir, row.file);
   return ctx;
 }
@@ -172,7 +323,7 @@ function movedCopies(ctx, row) {
 
 for (const row of ROWS) {
   for (const dmg of DAMAGE) {
-    test(`${row.file}: a ${dmg.kind} file keeps its bytes through a load and a save, logged once`, (t) => {
+    test(`${row.file}: a ${dmg.kind} file keeps its bytes through a load and a save, logged once`, async (t) => {
       const lines = captureConsole(t);
       const ctx = openRow(t, row);
       const original = Buffer.from(dmg.body(row));
@@ -183,15 +334,15 @@ for (const row of ROWS) {
         assert.throws(() => fs.readFileSync(ctx.file), /EACCES|EPERM/, 'ENTER: the file is unreadable');
       }
 
-      row.load(ctx);
+      await row.load(ctx);
       if (dmg.moved) {
-        row.save(ctx);
+        await row.save(ctx);
         assert.ok(fs.existsSync(ctx.file), 'the save after a quarantine writes a fresh store');
       } else {
-        try { row.save(ctx); } catch {}
+        try { await row.save(ctx); } catch {}
       }
-      row.load(ctx);
-      try { row.save(ctx); } catch {}
+      await row.load(ctx);
+      try { await row.save(ctx); } catch {}
 
       const copies = movedCopies(ctx, row);
       if (dmg.moved) {
@@ -201,9 +352,9 @@ for (const row of ROWS) {
         assert.deepStrictEqual(copies, [], 'an unreadable file is not moved');
         allow();
         assert.deepStrictEqual(fs.readFileSync(ctx.file), original, 'the unreadable file is left byte-for-byte');
-        row.load(ctx);
-        row.save(ctx);
-        row.recovered(JSON.parse(fs.readFileSync(ctx.file, 'utf-8')));
+        await row.load(ctx);
+        await row.save(ctx);
+        row.recovered(JSON.parse(fs.readFileSync(ctx.file, 'utf-8')), ctx);
         assert.deepStrictEqual(movedCopies(ctx, row), [], 'a file that reads again is not moved');
       }
       const named = lines.filter((l) => l.includes(row.file));
@@ -212,17 +363,17 @@ for (const row of ROWS) {
     });
   }
 
-  test(`${row.file}: a missing file starts empty and saves; a good file loads as today`, (t) => {
+  test(`${row.file}: a missing file starts empty and saves; a good file loads as today`, async (t) => {
     captureConsole(t);
     const ctx = openRow(t, row);
     assert.ok(!fs.existsSync(ctx.file), 'ENTER: no file yet');
-    row.load(ctx);
-    row.save(ctx);
+    await row.load(ctx);
+    await row.save(ctx);
     assert.ok(fs.existsSync(ctx.file), 'the first save creates the store');
 
     const ctx2 = openRow(t, row);
     fs.writeFileSync(ctx2.file, row.good);
-    assert.deepStrictEqual(row.load(ctx2), row.expectGood);
+    assert.deepStrictEqual(await row.load(ctx2), row.expectGood);
     assert.deepStrictEqual(movedCopies(ctx2, row), [], 'a good file is never moved');
   });
 }
@@ -254,4 +405,67 @@ test('wire-totals.json: a launch that could not read the ledger folds the saved 
   assert.deepStrictEqual(after.sessions['sid-2'], saved.sessions['sid-2']);
   wt._save();
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(ctx.file, 'utf-8')), after, 'a second save repeats the same numbers');
+});
+
+test('holds.json: after a cut file the next permission request takes the number above the highest one in the event queue', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  fs.mkdirSync(path.join(w.dir, 'events'), { recursive: true });
+  const hold = (seq, handle) => JSON.stringify({ t: 'event', seq, id: `k:hold:${handle}`, member: 'loose', at: 1, kind: 'hold', team: 'x1', seat: 'h1', handle, source: 'k' });
+  fs.writeFileSync(path.join(w.dir, 'events', 'queue.jsonl'), `${hold(1, 7)}\n${hold(2, 41)}\n${hold(3, 12)}\n{"t":"event","seq":4,"handle":9`);
+  fs.writeFileSync(path.join(w.dir, 'holds.json'), '{"v":1,"next":42,"handles":[{"n":41,"sou');
+  fs.writeFileSync(path.join(w.dir, 'members.json'), JSON.stringify({ rev: 0, members: { loose: { label: 'loose', scope: 'loose', sources: [{ node: 'n0123456789abcdef', nodeGen: 1, team: 'x1@0' }] } } }));
+  fs.writeFileSync(path.join(w.dir, 'node.json'), JSON.stringify({ id: 'n0123456789abcdef', gen: 1 }));
+  const svc = assistantService(w, { localHolds: async (team) => (team === 'x1' ? [{ seat: 'h1', id: 'r9', fingerprint: 'ef'.repeat(32) }] : []) });
+  t.after(() => svc.dispose());
+  const handles = () => { try { return JSON.parse(fs.readFileSync(path.join(w.dir, 'holds.json'), 'utf8')).handles; } catch { return []; } };
+  await until(() => handles().length > 0);
+  assert.deepStrictEqual(handles().map((h) => [h.n, h.id, h.state]), [[42, 'r9', 'open']]);
+  assert.strictEqual(movedCopies(w, { file: 'holds.json' }).length, 1);
+});
+
+test('phone-requests.jsonl: a request recorded after a torn line is found after a restart and is not run a second time', async (t) => {
+  captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const file = path.join(w.dir, 'phone-requests.jsonl');
+  fs.writeFileSync(file, '{"id":"req-00000001","at":"2026-12-26T10:00:00.000Z","surface":"web","seenRev":null}\n{"id":"req-000');
+  const ask = (svc, requestId) => svc.submit({ requestId, text: '@front hello' });
+  let svc = assistantService(w);
+  try {
+    assert.deepStrictEqual(ask(svc, 'req-00000002'), { ok: true, requestId: 'req-00000002', status: 'accepted' });
+    await until(() => w.turns === 1);
+    await settle();
+  } finally {
+    svc.dispose();
+  }
+  assert.ok(fs.readFileSync(file, 'utf8').includes('{"id":"req-000\n{"id":"req-00000002",'), 'ENTER: the torn line is still there, ended');
+  svc = assistantService(w);
+  t.after(() => svc.dispose());
+  for (const id of ['req-00000001', 'req-00000002']) assert.deepStrictEqual(ask(svc, id), { ok: true, requestId: id, status: 'known' });
+  await settle();
+  assert.strictEqual(w.turns, 1);
+});
+
+test('phone-requests.jsonl: while it cannot be read a phone message is refused, and once it reads again a retry of a known one is not run', async (t) => {
+  const lines = captureConsole(t);
+  const w = assistantWorld(mkTmpRoot('clx-damaged-'));
+  const file = path.join(w.dir, 'phone-requests.jsonl');
+  const good = '{"id":"req-00000001","at":"2026-12-26T10:00:00.000Z","surface":"web","seenRev":null}\n';
+  fs.writeFileSync(file, good);
+  const orig = fs.readFileSync;
+  const undo = () => { fs.readFileSync = orig; };
+  t.after(undo);
+  fs.readFileSync = function (p, ...rest) {
+    if (p === file) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+    return orig.call(this, p, ...rest);
+  };
+  const svc = assistantService(w);
+  t.after(() => svc.dispose());
+  assert.deepStrictEqual(svc.submit({ requestId: 'req-00000001', text: '@front hello' }), { ok: false, code: 'error', detail: 'the request could not be recorded' });
+  assert.strictEqual(lines.filter((l) => l.includes('phone-requests.jsonl')).length, 1, JSON.stringify(lines));
+  undo();
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), good);
+  assert.strictEqual(svc.submit({ requestId: 'req-00000001', text: '@front hello' }).status, 'known');
+  await settle();
+  assert.strictEqual(w.turns, 0);
 });

@@ -11,17 +11,19 @@ const { createPlanBackend } = require('./operator-assistant-backend-plan');
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
 const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
-const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths, maskSecrets } = require('./operator-assistant-chat');
+const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, STATE_FILE, isThreadState, paths, maskSecrets } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay, BASES } = require('./operator-assistant-ledger');
+const { atomicWriteFileSync, lineBreakOwed, writeAllSync } = require('./fs-util');
+const { createStateFile, isPlainObject } = require('./store-json');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText, fence } = require('./operator-assistant-replies');
 const { isUnavailable, unavailable, PEER_PORTS, NO_SOURCE } = require('./operator-assistant-ports');
 const { ASK_LEAD, ASK_ROW, trialOf, withPrompt } = require('./operator-assistant-question');
 const { PROMPT_DIR } = require('./operator-assistant-prompt-file');
-const { createPool: createEventsPool, KINDS: EVENT_KINDS } = require('./operator-assistant-events');
+const { createPool: createEventsPool, highestHandle, KINDS: EVENT_KINDS } = require('./operator-assistant-events');
 const { createHolds, createPermits, SEAT_RULE } = require('./operator-assistant-holds');
 const { SEAT_ATTENTION } = require('./operator-events');
 const { destinationOf } = require('./tunnel-supervisor');
@@ -141,8 +143,10 @@ function createService({
   let holds = null;
   let holdUnsub = null;
   const anchors = new Map();
-  const proposalsFile = path.join(home, PROPOSALS_FILE);
-  const loadedProposals = readProposals();
+  const stateFile = (name, isShape) => createStateFile({ dir: home, name, isShape, fs, log, tag: 'assistant-service' });
+  const threadFile = stateFile(STATE_FILE, isThreadState);
+  const proposalsFile = stateFile(PROPOSALS_FILE, (o) => isPlainObject(o) && Array.isArray(o.proposals) && o.proposals.every((x) => proposalOf(x) !== null));
+  const loadedProposals = proposalsIn(proposalsFile.read());
   const proposals = loadedProposals.list;
   let proposalSeq = loadedProposals.seq;
   const reviews = new Map();
@@ -477,25 +481,14 @@ function createService({
     }
   }
 
-  function readSnapshots() {
-    try {
-      const o = JSON.parse(fs.readFileSync(path.join(home, SNAPSHOT_FILE), 'utf8'));
-      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
-    } catch { return {}; }
-  }
-
-  function writeSnapshots(o) {
-    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-    const file = path.join(home, SNAPSHOT_FILE);
-    fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(o)}\n`, { mode: 0o600 });
-    fs.renameSync(`${file}.tmp`, file);
-  }
-
+  const snapFile = stateFile(SNAPSHOT_FILE);
   let snapCache = null;
-  const snapshots = () => snapCache || (snapCache = readSnapshots());
+  const snapshots = () => snapCache || (snapCache = snapFile.read() || {});
 
   function saveSnapshots() {
-    try { writeSnapshots(snapshots()); } catch (e) { if (log) log.warn('assistant-service', `peer snapshots not written: ${(e && e.message) || e}`); }
+    const snaps = snapshots();
+    for (const [k, v] of Object.entries(snapFile.regain() || {})) if (!Object.hasOwn(snaps, k)) snaps[k] = v;
+    try { snapFile.save(snaps); } catch (e) { if (log) log.warn('assistant-service', `peer snapshots not written: ${(e && e.message) || e}`); }
   }
 
   async function readBoard(s, { down = false } = {}) {
@@ -759,18 +752,19 @@ function createService({
     },
   });
 
+  const marksFile = stateFile(MARKS_FILE, (o) => isPlainObject(o) && isPlainObject(o.marks));
+  const cursorFile = stateFile(CURSOR_FILE, (o) => isPlainObject(o) && isPlainObject(o.nodes));
+
   function readMarks() {
-    try {
-      const o = JSON.parse(fs.readFileSync(path.join(home, MARKS_FILE), 'utf8'));
-      const raw = o && o.marks && typeof o.marks === 'object' && !Array.isArray(o.marks) ? o.marks : {};
-      if (o.v === MARKS_V) return raw;
-      const byTeam = {};
-      for (const [key, at] of Object.entries(raw)) {
-        const team = key.includes(' ') ? key.slice(key.indexOf(' ') + 1) : key;
-        if (Number.isFinite(at) && team && !(byTeam[team] >= at)) byTeam[team] = at;
-      }
-      return byTeam;
-    } catch { return {}; }
+    const o = marksFile.read();
+    if (!o) return {};
+    if (o.v === MARKS_V) return o.marks;
+    const byTeam = {};
+    for (const [key, at] of Object.entries(o.marks)) {
+      const team = key.includes(' ') ? key.slice(key.indexOf(' ') + 1) : key;
+      if (Number.isFinite(at) && team && !(byTeam[team] >= at)) byTeam[team] = at;
+    }
+    return byTeam;
   }
 
   const activityMarks = {
@@ -779,26 +773,16 @@ function createService({
       return Number.isFinite(v) ? v : null;
     },
     set: (team, at) => {
-      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-      const file = path.join(home, MARKS_FILE);
-      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ v: MARKS_V, marks: { ...readMarks(), [team]: at } })}\n`, { mode: 0o600 });
-      fs.renameSync(`${file}.tmp`, file);
+      const marks = { ...readMarks(), [team]: at };
+      marksFile.save({ v: MARKS_V, marks });
     },
   };
 
-  function readCursors() {
-    try {
-      const o = JSON.parse(fs.readFileSync(path.join(home, CURSOR_FILE), 'utf8'));
-      return o && o.nodes && typeof o.nodes === 'object' && !Array.isArray(o.nodes) ? o.nodes : {};
-    } catch { return {}; }
-  }
+  const readCursors = () => (cursorFile.read() || { nodes: {} }).nodes;
 
   function writeCursors(nodes) {
     try {
-      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-      const file = path.join(home, CURSOR_FILE);
-      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ v: 1, nodes })}\n`, { mode: 0o600 });
-      fs.renameSync(`${file}.tmp`, file);
+      cursorFile.save({ v: 1, nodes });
     } catch (e) {
       if (log) log.warn('assistant-service', `event cursor not written: ${(e && e.message) || e}`);
     }
@@ -953,10 +937,12 @@ function createService({
   const liveRequests = new Map();
   const endedRequests = new Map();
   const stoppedRequests = new Map();
-  const phoneRevFile = path.join(home, PHONE_REV_FILE);
-  const phoneTicks = { ...readPhoneTicks(), sig: '' };
+  const phoneRevFile = stateFile(PHONE_REV_FILE, (o) => isPlainObject(o) && Number.isSafeInteger(o.rows) && o.rows >= 0 && Number.isSafeInteger(o.n) && o.n >= 0 && o.n < REV_STEP);
+  const loadedTicks = phoneRevFile.read() || { rows: -1, n: 0 };
+  const phoneTicks = { rows: loadedTicks.rows, n: loadedTicks.n, sig: '' };
   let phoneRows = null;
   let seenRequests = null;
+  let phoneUnread = null;
 
   function movedFault(name) {
     return `${CONFIG_FILE} could not be read and was moved to ${name}; its settings are reset. Enable again to start with default settings`;
@@ -1039,7 +1025,7 @@ function createService({
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner, holdOpen: (e) => { const h = holds ? holds.get(e.handle) : null; return !h || h.source !== e.source || h.state === 'open'; } });
-    holds = makeHolds({ dir: home, fs, path, now: () => now().getTime(), log });
+    holds = makeHolds({ dir: home, fs, now: () => now().getTime(), log, highest: () => highestHandle({ dir: path.join(home, 'events'), fs, path }) });
     if (typeof onHoldEvent === 'function') { try { holdUnsub = onHoldEvent(localHoldEvent); } catch { holdUnsub = null; } }
     try { refreshMany(holdSources()); } catch (e) { if (log) log.warn('assistant-service', `holds not read: ${(e && e.message) || e}`); }
     if (typeof peerRows === 'function' && ports && ports.peer) {
@@ -1198,7 +1184,7 @@ function createService({
 
   function makeReplies() {
     return createReplies({
-      home, fs, path, now: () => now().getTime(), log,
+      home, fs, now: () => now().getTime(), log,
       cursorOf: seatCursor, seatState, readAfter: readReply,
       activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
@@ -1429,7 +1415,7 @@ function createService({
 
   function makeSupervisor() {
     return createSupervisor({
-      home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: systemFile(),
+      home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: systemFile(), storeLog: log,
       procs: PROCS, channelEnv, proxyBase, openRelay, log: routeNote, ...(plan && plan !== supervisorOptions.backend ? { bin: claudeBin, backend: plan } : {}), ...supervisorOptions,
     });
   }
@@ -1548,7 +1534,7 @@ function createService({
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
       permits, answerPermission: answerLocal,
       ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard },
-      waitingFor: (seat) => (replies ? replies.pending().find((x) => x.seat === seat) || null : null),
+      waitingFor: (seat) => (replies ? replies.pending().filter((x) => x.seat === seat) : []),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
         if (!t || typeof t.assignee !== 'string' || !t.assignee || !local || typeof local.seatTeam !== 'function') return team;
@@ -1590,7 +1576,7 @@ function createService({
           ...routerOptions, ...(plan ? { ask: null } : {}),
         });
         parts.conv = createConversation({
-          home, recordsRoot, records, supervisor, secret: currentKeys, catalog, now, surface, routing,
+          home, recordsRoot, records, supervisor, secret: currentKeys, catalog, now, surface, routing, log,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []), waitingHolds,
           pool, ...(trialCore ? { coreText: () => trialCore } : {}), tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const v = members.view(); const m = v.members[id]; if (v.unlisted || (v.invalid && !(m && m.sources.length))) return null; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, unassignedOf: (id) => members.view().unassigned.some((u) => u.name === id), memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, models: memberModels, events: withCoverage(eventsQueue), lastNote,
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
@@ -1624,7 +1610,7 @@ function createService({
 
   function currentThread() {
     if (built) return built.conv.current;
-    try { return JSON.parse(fs.readFileSync(p.state, 'utf8')).current || null; } catch { return null; }
+    return (threadFile.read() || {}).current || null;
   }
 
   function visibleTeams() {
@@ -1916,32 +1902,35 @@ function createService({
     return { id: x.id, rev: x.rev, member: x.member, team: x.team, from: x.from, to: x.to, change, by: x.by, at: x.at, state: x.state };
   }
 
-  function readProposals() {
-    let raw;
-    try { raw = fs.readFileSync(proposalsFile, 'utf8'); } catch { return { list: [], seq: 0 }; }
-    let o = null;
-    try { o = JSON.parse(raw); } catch { o = null; }
-    const list = o && typeof o === 'object' && Array.isArray(o.proposals) ? o.proposals.map(proposalOf) : null;
-    if (!list || list.includes(null)) {
-      if (log) log.warn('assistant-service', `${PROPOSALS_FILE} is not readable; no proposals loaded`);
-      return { list: [], seq: 0 };
-    }
+  function proposalsIn(o) {
+    if (!o) return { list: [], seq: 0 };
+    const list = o.proposals.map(proposalOf);
     const seq = list.reduce((n, x) => Math.max(n, Number(x.id.slice(1))), Number.isSafeInteger(o.seq) && o.seq > 0 ? o.seq : 0);
     return { list: list.slice(-PROPOSALS_MAX), seq };
   }
 
+  function regainProposals() {
+    const back = proposalsFile.regain();
+    if (!back) return;
+    const { list, seq } = proposalsIn(back);
+    const mine = proposals.splice(0, proposals.length, ...list);
+    proposalSeq = seq;
+    for (const x of mine) proposals.push(Object.assign(x, { id: `p${++proposalSeq}` }));
+    while (proposals.length > PROPOSALS_MAX) proposals.shift();
+  }
+
   function writeProposals() {
+    regainProposals();
     const open = proposals.filter((x) => x.state === 'pending' || x.state === 'stale').slice(-PROPOSALS_MAX).map(proposalOf);
     try {
-      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(`${proposalsFile}.tmp`, `${JSON.stringify({ v: 1, seq: proposalSeq, proposals: open })}\n`, { mode: 0o600 });
-      fs.renameSync(`${proposalsFile}.tmp`, proposalsFile);
+      proposalsFile.save({ v: 1, seq: proposalSeq, proposals: open });
     } catch (e) {
       if (log) log.warn('assistant-service', `proposals not written: ${(e && e.message) || e}`);
     }
   }
 
   function propose(job, args) {
+    regainProposals();
     const v = members.view();
     if (args.peer !== undefined || (!v.live.has(args.team) && [...v.peerLive.values()].some((s) => s.name === args.team))) return { ok: false, status: 'not assignable', error: PEER_ONLY };
     if (!v.members[args.member]) return { ok: false, status: 'not found', error: `no member ${args.member}` };
@@ -2043,25 +2032,17 @@ function createService({
     return JSON.stringify([!!config.enabled && locked && !disposed, !!config.enabled && !locked && !disposed, actingMode(), [...phoneBusy]]);
   }
 
-  function readPhoneTicks() {
-    try {
-      const o = JSON.parse(fs.readFileSync(phoneRevFile, 'utf8'));
-      if (o && Number.isSafeInteger(o.rows) && o.rows >= 0 && Number.isSafeInteger(o.n) && o.n >= 0 && o.n < REV_STEP) return { rows: o.rows, n: o.n };
-    } catch { }
-    return { rows: -1, n: 0 };
-  }
-
   function writePhoneTicks() {
     try {
-      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(`${phoneRevFile}.tmp`, `${JSON.stringify({ v: 1, rows: phoneTicks.rows, n: phoneTicks.n })}\n`, { mode: 0o600 });
-      fs.renameSync(`${phoneRevFile}.tmp`, phoneRevFile);
+      phoneRevFile.save({ v: 1, rows: phoneTicks.rows, n: phoneTicks.n });
     } catch (e) {
       if (log) log.warn('assistant-service', `phone revision not written: ${(e && e.message) || e}`);
     }
   }
 
   function phoneRev(rows, sig) {
+    const back = phoneRevFile.regain();
+    if (back && back.rows * REV_STEP + back.n > phoneTicks.rows * REV_STEP + phoneTicks.n) Object.assign(phoneTicks, { rows: back.rows, n: back.n, sig: '' });
     const was = phoneTicks.rows * REV_STEP + phoneTicks.n;
     if (rows > phoneTicks.rows) Object.assign(phoneTicks, { rows, n: 0, sig });
     else if (sig !== phoneTicks.sig) Object.assign(phoneTicks, { n: Math.min(phoneTicks.n + 1, REV_STEP - 1), sig });
@@ -2150,9 +2131,15 @@ function createService({
 
   function seenIds() {
     if (seenRequests) return seenRequests;
-    seenRequests = new Map();
     let raw = '';
-    try { raw = fs.readFileSync(phoneFile, 'utf8'); } catch { raw = ''; }
+    phoneUnread = null;
+    try { raw = fs.readFileSync(phoneFile, 'utf8'); } catch (e) {
+      if (!e || e.code !== 'ENOENT') {
+        phoneUnread = `${PHONE_FILE} could not be read (${(e && e.code) || 'error'}); refusing to save to it`;
+        return new Map();
+      }
+    }
+    seenRequests = new Map();
     for (const l of raw.split('\n')) {
       let r = null;
       try { r = l ? JSON.parse(l) : null; } catch { r = null; }
@@ -2164,13 +2151,20 @@ function createService({
 
   function rememberRequest(rec) {
     const seen = seenIds();
+    if (phoneUnread) throw new Error(phoneUnread);
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(phoneFile, `${JSON.stringify(rec)}\n`, { mode: 0o600 });
+    const lead = lineBreakOwed(phoneFile, fs);
+    const fd = fs.openSync(phoneFile, 'a', 0o600);
+    try {
+      writeAllSync(fd, `${lead}${JSON.stringify(rec)}\n`, phoneFile);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     seen.set(rec.id, rec);
     if (seen.size <= PHONE_KEEP) return;
     while (seen.size > PHONE_KEEP) seen.delete(seen.keys().next().value);
-    fs.writeFileSync(`${phoneFile}.tmp`, [...seen.values()].map((r) => `${JSON.stringify(r)}\n`).join(''), { mode: 0o600 });
-    fs.renameSync(`${phoneFile}.tmp`, phoneFile);
+    atomicWriteFileSync(phoneFile, [...seen.values()].map((r) => `${JSON.stringify(r)}\n`).join(''));
   }
 
   function submit({ requestId, text, surface: from = 'web', seenRev = null } = {}) {

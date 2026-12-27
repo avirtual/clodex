@@ -1,6 +1,7 @@
 'use strict';
 
 const nodePath = require('path');
+const { atomicWriteFileSync } = require('./fs-util');
 
 function createStoreJson({ fs = require('fs'), log = console } = {}) {
   const unreadableLogged = new Set();
@@ -53,4 +54,28 @@ function createStoreJson({ fs = require('fs'), log = console } = {}) {
   return { readStoreJson, quarantine, refuseUnreadable, quarantinedFiles };
 }
 
-module.exports = { createStoreJson };
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function createStateFile({ dir, name, isShape = isPlainObject, fs = require('fs'), log = null, tag }) {
+  const file = nodePath.join(dir, name);
+  const say = (line) => (log ? log.warn(tag, line) : console.warn(line));
+  const { readStoreJson } = createStoreJson({ fs, log: { warn: say, error: say } });
+  let unread = false;
+
+  function read() {
+    const r = readStoreJson(file, isShape);
+    unread = r.state === 'unreadable';
+    return r.state === 'ok' ? r.value : null;
+  }
+
+  function save(value) {
+    if (unread) return false;
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    atomicWriteFileSync(file, `${JSON.stringify(value)}\n`);
+    return true;
+  }
+
+  return { file, read, save, unread: () => unread, regain: () => (unread ? read() : null) };
+}
+
+module.exports = { createStoreJson, createStateFile, isPlainObject };

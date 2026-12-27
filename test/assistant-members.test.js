@@ -401,7 +401,8 @@ test('a corrupt proposals file loads as no proposals with one log line, and a lo
   let svc = createService({ ...w.opts, log });
   try {
     assert.deepStrictEqual(svc.members().proposals, []);
-    assert.deepStrictEqual(warns.filter((l) => l.includes('proposals.json')), ['assistant-service proposals.json is not readable; no proposals loaded']);
+    const named = warns.filter((l) => l.includes('proposals.json'));
+    assert.deepStrictEqual([named.length, named[0].startsWith('assistant-service proposals.json could not be parsed; moved aside to ')], [1, true], named.join('\n'));
   } finally {
     svc.dispose();
   }
