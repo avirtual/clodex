@@ -2199,17 +2199,17 @@ function mkTwoPass(t, type) {
   return { m, state, got, parked, drain, seat, clock };
 }
 
-test('reboot notice: a non-Claude seat down in the first pass and live in the second gets one notice and keeps no parked copy', (t) => {
-  for (const type of ['codex', 'clodent']) {
+for (const type of ['codex', 'clodent']) {
+  test(`reboot notice: a ${type} seat down in the first pass and live in the second gets one notice and keeps no parked copy`, (t) => {
     const { m, state, got, parked, drain } = mkTwoPass(t, type);
     m.maybeDeliverRebootNotice();
-    assert.deepStrictEqual(parked(), [], type);
+    assert.deepStrictEqual(parked(), []);
     drain();
-    assert.strictEqual(got.length, 1, type);
+    assert.strictEqual(got.length, 1);
     assert.match(got[0], /^live a notice: Clodex restarted/);
-    assert.strictEqual(state.pendingRebootNotice, null, type);
-  }
-});
+    assert.strictEqual(state.pendingRebootNotice, null);
+  });
+}
 
 test('reboot notice: a non-Claude seat that drained the parked copy before its pass ended gets no second one', (t) => {
   const { m, state, got, parked, drain } = mkTwoPass(t, 'clodent');
@@ -2248,8 +2248,8 @@ test('reboot notice: a Claude seat that took a turn with the parked copy before 
   assert.strictEqual(state.pendingRebootNotice, null);
 });
 
-test('reboot notice: a Claude seat that drained the parked copy without a turn yet gets a second one only when no turn follows', (t) => {
-  for (const turnFollows of [true, false]) {
+for (const turnFollows of [true, false]) {
+  test(`reboot notice: a Claude seat that drained the parked copy without a turn yet ${turnFollows ? 'gets no second one once a turn follows' : 'is offered it again when no turn follows'}`, (t) => {
     const { m, state, got, parked, drain, seat, clock } = mkTwoPass(t, 'claude');
     drain();
     clock.now += 1000;
@@ -2263,8 +2263,8 @@ test('reboot notice: a Claude seat that drained the parked copy without a turn y
     drain();
     assert.strictEqual(got.length, turnFollows ? 1 : 2);
     assert.strictEqual(state.pendingRebootNotice === null, turnFollows);
-  }
-});
+  });
+}
 
 test('reboot notice: a GONE requester (no persisted entry) drops, flag still clears', () => {
   const { m, state, delivered, parks } = mkNotice({
