@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { bindSeat, recheckSeat, mayBind, asksToSendTo, onlyAsks, ownWords, forbidsSend, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT } = require('../operator-assistant-address.js');
+const { bindSeat, recheckSeat, mayBind, asksToSendTo, onlyAsks, asksToBeTold, asksToCheckWith, addressedNames, ownWords, forbidsSend, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT } = require('../operator-assistant-address.js');
 
 const HOME = 'node-home';
 const BOX = 'peer-box';
@@ -566,6 +566,11 @@ test('a message only asks when every clause of it is a question that starts with
     ['What is going on in harbor? I want it blue.', false],
     ['What is going on in harbor', false],
     ['Tell me where t3 stands.', false],
+    ['can you tell whats going on in project a', true],
+    ['can you tell anything about project a?', true],
+    ['can you tell whats going on in project a. I want it blue.', false],
+    ['tell something on the error page', false],
+    ['can you tell mapper to stop', false],
     ['I want it blue?', false],
     ['', false],
     [null, false],
@@ -587,12 +592,47 @@ test('the operator\'s own words leave out every quotation and end at an open one
   ]) assert.strictEqual(ownWords(s), want, s);
 });
 
+test('a message asks to be told something when it starts with tell and one of five words, and the unquoted part counts', () => {
+  for (const [s, want] of [
+    ['can you tell whats going on in project a', true], ["please tell what's up", true], ['can you tell anything about project a?', true],
+    ['tell something', true], ['ok, tell everything', true], ['would you tell more?', true],
+    ['tell the lead whats up', false], ['tell morena to stop', false], ['"tell whats up"', false], ['', false], [null, false],
+  ]) assert.strictEqual(asksToBeTold(s), want, String(s));
+});
+
+test('a message asks to check with a lead or a seat only when a sentence of it starts so', () => {
+  for (const [s, want] of [
+    ['Check with the lead whether it opens.', true], ['can you check with the harbor lead?', true], ['check with the team lead', true], ['Hm. Please check with hand-b.', true],
+    ['check with the customers', false], ['check with me first', false], ['check with everyone', false], ['I check with the lead', false],
+    ["don't check with the lead", false], ['what does "check with the lead" do?', false], ['', false], [null, false],
+  ]) assert.strictEqual(asksToCheckWith(s), want, String(s));
+});
+
+test('the names a message addresses are read without the @ and with their place', () => {
+  assert.deepStrictEqual(addressedNames('@harbor, @b.x what is @c?'), [{ name: 'harbor', offset: 1 }, { name: 'b.x', offset: 10 }]);
+  assert.deepStrictEqual(addressedNames('what is @c doing?'), []);
+});
+
 test('a message forbids a send by a prohibition or by asking to keep it back, unless it asks for a send', () => {
   for (const [s, want] of [
     ["don't ask the lead", true],
     ['What is t3? Never tell anyone.', true],
     ['Between us, harbor is late.', true],
     ['keep it to yourself', true],
+    ["What is t1, please don't ask the lead", true],
+    ['No need to ask the lead.', true],
+    ["Ok, actually don't pass this on.", true],
+    ["(don't even forward it)", true],
+    ["don't check with the lead", true],
+    ["The button shouldn't say Cancel.", false],
+    ["Don't let the calendar open on the month view.", false],
+    ["Don't let it send a mail", false],
+    ['It must not write the date twice.', false],
+    ['The page must not send a mail', false],
+    ['"The page" must not send a mail', false],
+    ['I want the app to never ask twice', false],
+    ["shouldn't it send a mail?", false],
+    ["I don't follow, how does the week view work?", false],
     ['Harbor is late, confidentially.', true],
     ['This is off the record.', true],
     ['between users and teams there is a gap', false],

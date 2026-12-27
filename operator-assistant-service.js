@@ -1448,6 +1448,13 @@ function createService({
     return Array.isArray(rows) ? rows : null;
   }
 
+  function priorTurn(thread, turn) {
+    const rows = oplog.log({ limit: Infinity });
+    const at = rows.findIndex((e) => e.kind === 'operator' && e.id === turn);
+    const before = at < 0 ? null : rows.slice(0, at).reverse().find((e) => e.kind === 'operator');
+    return before && rows.some((e) => e.kind === 'answer' && e.thread === thread && e.replyTo === before.id) ? before.id : null;
+  }
+
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: systemFile(), storeLog: log,
@@ -1530,9 +1537,10 @@ function createService({
     return Object.create(job, { mandate: { value: mandates.get(job).mandate, enumerable: true } });
   }
 
-  function stillOwns(job, to) {
+  function stillOwns(job, to, verb) {
     const m = mandateFor(job);
-    if (m.team !== to.team) return false;
+    const continued = verb === ASK_LEAD && m.team === '' && (m.teams || []).includes(to.team);
+    if (m.team !== to.team && !continued) return false;
     const o = members.ownerOfTeam(to.team);
     return !!o && o.member === memberOfJob(job) && (!to.source || o.key === to.source);
   }
@@ -1568,7 +1576,7 @@ function createService({
       peerSources: (job) => mandateFor(job).peers || [],
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
       permits, answerPermission: answerLocal,
-      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard },
+      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard, priorTurn },
       waitingFor: (seat) => (replies ? replies.pending().filter((x) => x.seat === seat) : []),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
