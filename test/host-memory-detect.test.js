@@ -86,6 +86,7 @@ test('T5 an unavailable sample writes nothing, changes no count and is never hea
   const noted = replay(levels(['critical'])).state;
   const after = (samples) => replay(samples, noted);
   assert.deepStrictEqual(after([...run(5, (i) => sample(1 + i, [vm()])), ...DOWN, sample(9, [vm()], { pressure: 'critical' })]).marks, []);
+  assert.deepStrictEqual(after([...run(4, (i) => sample(1 + i, [vm()])), ...DOWN, sample(8, [vm()]), sample(9, [vm()], { pressure: 'critical' })]).marks, []);
   const six = after([sample(1, [vm()]), sample(2, [vm()]), sample(3, [vm()]), ...DOWN, sample(7, [vm()]), sample(8, [vm()]), sample(9, [vm()]),
     sample(10, [vm()], { pressure: 'critical' })]);
   assert.deepStrictEqual(six.marks, [[9, 'critical']]);
