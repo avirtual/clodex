@@ -65,6 +65,7 @@ const JOURNEY_END = [
 const SPEECH = [
   { name: 'open Preferences at Spoken replies', run: openSpeechPrefs },
   { name: 'tick the box and hear a reply', run: speakOneReply },
+  { name: 'load the page again and hear its first reply', run: speakAfterReload },
 ];
 const SPEECH_TICK = '#prefs-speak-replies';
 const SPEECH_HINT = '#prefs-speak-hint';
@@ -72,6 +73,8 @@ const SPEECH_NONE = 'Speech is not available in this browser: it has no voice th
 const SPEECH_REPLY = 'The page smoke check speaks this line with the sound off.';
 const VOICES_BOUND_MS = 5000;
 const SPEECH_BOUND_MS = 10000;
+const RESUME_BOUND_MS = 10000;
+const RESUME_PAUSE_MS = 1500;
 
 const PHONE_SIZE = { width: 390, height: 844 };
 const PHONE_TITLE = 'Clodex';
@@ -349,13 +352,24 @@ async function readOutput({ inPage }) {
 }
 
 function speechWatch(win) {
-  const seen = { socket: null, spoken: [], events: [] };
+  const seen = { socket: null, resumed: null, spoken: [], events: [] };
   win.__webSmoke = seen;
   const Socket = win.WebSocket;
   win.WebSocket = class extends Socket {
     constructor(...args) {
       super(...args);
       seen.socket = this;
+    }
+
+    send(data) {
+      const frame = typeof data === 'string' && data.includes('"speech:own"') ? JSON.parse(data) : null;
+      if (frame && frame.channel === 'speech:own' && frame.args[0].action === 'resume') {
+        this.addEventListener('message', (e) => {
+          const reply = JSON.parse(e.data);
+          if (reply.t === 'reply' && reply.id === frame.id) seen.resumed = reply.ok === true && reply.value.ok === true;
+        });
+      }
+      return super.send(data);
     }
   };
   const proto = win.SpeechSynthesis && win.SpeechSynthesis.prototype;
@@ -369,6 +383,11 @@ function speechWatch(win) {
   };
 }
 
+function speechHeard() {
+  const { resumed, spoken, events } = window.__webSmoke;
+  return { resumed, spoken, events };
+}
+
 function speechState(tick, hint, voice) {
   const all = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
   const tickEl = document.querySelector(tick);
@@ -379,8 +398,6 @@ function speechState(tick, hint, voice) {
     disabled: tickEl.disabled,
     hint: document.querySelector(hint).textContent,
     listed: document.querySelector(voice).options.length,
-    spoken: window.__webSmoke.spoken,
-    events: window.__webSmoke.events,
   };
 }
 
@@ -414,7 +431,7 @@ async function openSpeechPrefs(trip) {
 }
 
 async function speakOneReply(trip) {
-  const { inPage, press, waitVisible, send, canSpeak } = trip;
+  const { inPage, press, waitVisible, canSpeak } = trip;
   if (!canSpeak) {
     const s = await readSpeech(inPage);
     if (!s.disabled || s.hint !== SPEECH_NONE) throw new Error(`without an on-device voice the tick is disabled=${s.disabled} and the hint reads ${JSON.stringify(s.hint)}`);
@@ -427,20 +444,44 @@ async function speakOneReply(trip) {
   await inPage(scrollToControl, '#btn-prefs-save');
   await press('#btn-prefs-save');
   if (!await waitVisible('#prefs-overlay', false)) throw new Error(`Preferences is still open after ${SURFACE_BOUND_MS}ms`);
+  const seen = await deliverReply(trip);
+  if (seen.events[0] !== 'start' && seen.events[0] !== 'end') throw new Error(`no start or end event after ${SPEECH_BOUND_MS}ms: ${JSON.stringify(seen.events)}`);
+  console.log(`info speech: a real utterance ran with the on-device voice "${seen.spoken[0].voice}", volume 0, first event ${seen.events[0]}; the speak event came from this script, because the node runs no agent`);
+}
+
+async function speakAfterReload(trip) {
+  const { inPage, reload, canSpeak } = trip;
+  if (!canSpeak) {
+    console.log('info speech: this browser has no on-device voice, so the page was not loaded again');
+    return;
+  }
+  await reload(WELCOME_BOUND_MS);
+  const back = await until(RESUME_BOUND_MS, async () => {
+    const { resumed } = await inPage(speechHeard);
+    const terminal = await inPage(rootVisible, SESSION_TERMINAL);
+    return { ok: resumed === true && terminal, resumed, terminal };
+  });
+  if (!back.ok) throw new Error(`${RESUME_BOUND_MS}ms after the page loaded again: speech resumed=${back.resumed} terminal=${back.terminal}`);
+  await sleep(RESUME_PAUSE_MS);
+  const seen = await deliverReply(trip);
+  if (seen.events[0] !== 'start') throw new Error(`the first reply after the page loaded again did not start in ${SPEECH_BOUND_MS}ms: ${JSON.stringify(seen.events)}`);
+  console.log(`info speech: the first reply after the page loaded again started with the on-device voice "${seen.spoken[0].voice}", volume 0`);
+}
+
+async function deliverReply({ inPage, send }) {
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const front = await inPage(menuState);
   if (!front.focus || front.visibility !== 'visible') throw new Error(`the page is not in front: focus=${front.focus} visibility=${front.visibility}`);
   await inPage(deliverEvent, 'speak', [{ session: SESSION_NAME, text: SPEECH_REPLY, n: 1 }]);
   const seen = await until(SPEECH_BOUND_MS, async () => {
-    const s = await readSpeech(inPage);
+    const s = await inPage(speechHeard);
     return { ok: s.events.length > 0, ...s };
   });
   await send('Emulation.setFocusEmulationEnabled', { enabled: false });
   const call = JSON.stringify(seen.spoken);
   if (seen.spoken.length !== 1 || seen.spoken[0].text !== SPEECH_REPLY) throw new Error(`speechSynthesis.speak was not called once with the reply: ${call}`);
   if (seen.spoken[0].local !== true || seen.spoken[0].volume !== 0) throw new Error(`the utterance has no on-device voice or is not silent: ${call}`);
-  if (seen.events[0] !== 'start' && seen.events[0] !== 'end') throw new Error(`no start or end event after ${SPEECH_BOUND_MS}ms: ${JSON.stringify(seen.events)}`);
-  console.log(`info speech: a real utterance ran with the on-device voice "${seen.spoken[0].voice}", volume 0, first event ${seen.events[0]}; the speak event came from this script, because the node runs no agent`);
+  return seen;
 }
 
 async function deleteSession({ inPage, press }) {
@@ -545,13 +586,20 @@ function runWindow() {
     await wc.debugger.sendCommand('Runtime.enable');
     await wc.debugger.sendCommand('Log.enable');
     let loads = 0;
-    wc.on('did-navigate', () => { loads += 1; if (loads > 1) fail(`the page loaded again during the check${where}`); });
+    let wanted = 1;
+    wc.on('did-navigate', () => { loads += 1; if (loads > wanted) fail(`the page loaded again during the check${where}`); });
     const load = (boundMs) => within(boundMs, 'the page did not load', win.loadURL(url), lost);
-    return { win, load, evaluate, inPage, waitVisible, send, press };
+    const reload = (boundMs) => {
+      wanted += 1;
+      const loaded = new Promise((resolve) => { wc.once('did-finish-load', resolve); });
+      wc.reload();
+      return within(boundMs, 'the page did not load again', loaded, lost);
+    };
+    return { win, load, reload, evaluate, inPage, waitVisible, send, press };
   }
 
   async function run() {
-    const { load, evaluate, inPage, waitVisible, send, press } = await openPage(`http://127.0.0.1:${port}/`, { width: 1400, height: 900 }, ALLOWED_CONSOLE_ERRORS);
+    const { load, reload, evaluate, inPage, waitVisible, send, press } = await openPage(`http://127.0.0.1:${port}/`, { width: 1400, height: 900 }, ALLOWED_CONSOLE_ERRORS);
     await send('Page.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${speechWatch})(window)` });
     await load(WELCOME_BOUND_MS);
@@ -574,7 +622,7 @@ function runWindow() {
       else console.log(`ok   welcome received, sidebar drawn, menu bar: ${state.menus.join(', ')}`);
     }
     if (!failures.length) await openSurfaces(inPage, waitVisible);
-    const trip = { inPage, waitVisible, press, send, work };
+    const trip = { inPage, waitVisible, press, send, reload, work };
     if (!failures.length) await runSteps('journey', JOURNEY, trip);
     if (!failures.length) await runSteps('speech', SPEECH, trip);
     if (!failures.length) {

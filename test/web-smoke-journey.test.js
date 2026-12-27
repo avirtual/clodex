@@ -17,7 +17,7 @@ test('the journey has the steps written here, in this order', () => {
   ]);
   assert.deepStrictEqual(JOURNEY_END.map((s) => s.name), ['delete the session', 'shell process gone']);
   assert.deepStrictEqual(SRC.match(/^.*(?:const trip =|runSteps\(').*$/gm).map((l) => l.trim()), [
-    'const trip = { inPage, waitVisible, press, send, work };',
+    'const trip = { inPage, waitVisible, press, send, reload, work };',
     "if (!failures.length) await runSteps('journey', JOURNEY, trip);",
     "if (!failures.length) await runSteps('speech', SPEECH, trip);",
     "await runSteps('phone', PHONE, { load: phone.load, inPage: phone.inPage });",
@@ -42,10 +42,42 @@ test('the speech check silences every utterance before the browser gets it, and 
   assert.ok(at[0] > 0 && at[0] < at[1], 'it is in place before the page loads');
 });
 
+test('the speech check learns from the page socket that speech was resumed, and keeps no token', () => {
+  const sent = [];
+  const listeners = [];
+  class WebSocket { send(data) { sent.push(data); } addEventListener(type, fn) { listeners.push([type, fn]); } }
+  const win = { WebSocket };
+  speechWatch(win);
+  const socket = new win.WebSocket('ws://x/');
+  const frames = [
+    { t: 'invoke', id: 3, channel: 'speech:own', args: [{ action: 'claim' }] },
+    { t: 'invoke', id: 4, channel: 'speech:own', args: [{ action: 'resume', token: 'made-up' }] },
+  ].map((f) => JSON.stringify(f));
+  for (const f of frames) socket.send(f);
+  assert.deepStrictEqual(sent, frames);
+  assert.deepStrictEqual(listeners.map(([type]) => type), ['message']);
+  const reply = (id, ok) => listeners[0][1]({ data: JSON.stringify({ t: 'reply', id, ok: true, value: { ok } }) });
+  reply(3, true);
+  assert.strictEqual(win.__webSmoke.resumed, null);
+  reply(4, false);
+  assert.strictEqual(win.__webSmoke.resumed, false);
+  reply(4, true);
+  assert.deepStrictEqual({ ...win.__webSmoke, socket: null }, { socket: null, resumed: true, spoken: [], events: [] });
+});
+
+test('the speech check after the page loaded again neither opens Preferences nor reads the voice list', () => {
+  const parts = ['async function speakAfterReload(', 'async function deliverReply(', 'function speechHeard('].map((head) => {
+    const at = SRC.indexOf(`\n${head}`);
+    assert.ok(at > 0, `ENTER: ${head} is found`);
+    return SRC.slice(at, SRC.indexOf('\n}\n', at));
+  });
+  assert.doesNotMatch(parts.join('\n'), /getVoices|readSpeech|speechState|pickMenu|SPEECH_TICK/);
+});
+
 test('the speech check reads the text the page shows without an on-device voice', () => {
   assert.strictEqual(SPEECH_NONE, 'Speech is not available in this browser: it has no voice that runs on this device.');
   assert.strictEqual(SPEECH_NONE, require('../renderer/lib/web-speech').TEXT.unavailable);
-  assert.deepStrictEqual(SPEECH.map((s) => s.name), ['open Preferences at Spoken replies', 'tick the box and hear a reply']);
+  assert.deepStrictEqual(SPEECH.map((s) => s.name), ['open Preferences at Spoken replies', 'tick the box and hear a reply', 'load the page again and hear its first reply']);
 });
 
 test('the delete step presses nothing while the note of the empty list still holds the row down', async () => {

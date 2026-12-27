@@ -179,6 +179,18 @@ test('i: a page that never reported visibility refuses nobody', async (t) => {
   assert.deepStrictEqual(h.calls, [['N', 100, 40], ['N', 80, 24]]);
 });
 
+test('i: a page that lost the focus refuses nobody, itself included, for a size it set while focused', async (t) => {
+  const h = await boot(t);
+  const a = await h.page();
+  const b = await h.page();
+  await a.focus();
+  await a.size(100, 40);
+  await a.focus(false);
+  await b.size(80, 24);
+  await a.size(100, 40);
+  assert.deepStrictEqual(h.calls, [['N', 100, 40], ['N', 80, 24], ['N', 100, 40]]);
+});
+
 test('j: a refused size gets the reply of an applied one', async (t) => {
   const h = await boot(t);
   const a = await h.page();
@@ -191,7 +203,7 @@ test('j: a refused size gets the reply of an applied one', async (t) => {
   assert.deepStrictEqual({ ...refused, id: 0 }, { ...applied, id: 0 });
 });
 
-test('j: a handler set without the gate resizes as before, and a gate admits a sender with no web connection', () => {
+test('j: a handler set without the gate resizes as before', () => {
   const calls = [];
   const handlers = new Map();
   const manager = { resize: (...args) => { calls.push(args); } };
@@ -201,7 +213,7 @@ test('j: a handler set without the gate resizes as before, and a gate admits a s
   assert.deepStrictEqual(calls, [['N', 80, 24], ['N', 90, 30]]);
 });
 
-test('j: a sender without a web connection is applied while a focused page holds the size', async (t) => {
+test('j: the gate admits a sender without a web connection', async (t) => {
   let deps;
   const manager = { sessions: new Map([['N', {}]]), registerWindow() {}, unregisterWindow() {}, listForWorkspace: () => [] };
   const host = createWebHost({

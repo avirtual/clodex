@@ -9868,11 +9868,11 @@ function setCtxThresholds(s) {
 function paintWebSpeech(what = 'all') {
   const st = webSpeech.state();
   if (what !== 'voices') prefsSpeakReplies.checked = st.ticked;
+  prefsSpeakReplies.disabled = !st.available && !st.ticked;
   if (what === 'tick') return;
   prefsSpeakLabel.textContent = WEB_SPEECH_TEXT.label;
   prefsSpeakHint.textContent = st.available ? WEB_SPEECH_TEXT.hint : WEB_SPEECH_TEXT.unavailable;
   prefsSpeakVoicesNote.style.display = 'none';
-  prefsSpeakReplies.disabled = !st.available;
   const picked = what === 'voices' && prefsSpeakVoice.value !== prefsSpeakVoice.dataset.painted ? prefsSpeakVoice.value : '';
   const want = st.voices.includes(picked) ? picked : st.voice;
   prefsSpeakVoice.innerHTML = st.voices.map((n) => `<option value="${esc(n)}"${n === want ? ' selected' : ''}>${esc(n)}</option>`).join('');

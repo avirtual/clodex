@@ -83,9 +83,9 @@ focus and has had a size for that session applied while focused. The caller gets
 the same reply either way. Without this, a background page that loads after the
 page in use (both reload after a node restart) draws it at the wrong width.
 
-The evidence is `conn.sized`, held in memory. It is dropped in three places: with
-the connection when its socket closes; for one name on every connection when
-`fanEvent` carries that session's `session-exit`; and it is never recorded for a
+The evidence is `conn.sized`, held in memory. It is dropped in two places: with
+the connection when its socket closes, and for one name on every connection when
+`fanEvent` carries that session's `session-exit`. No evidence is recorded for a
 name with no live session. A second `hello` is not read, so a connection cannot
 change workspace.
 
