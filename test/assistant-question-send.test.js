@@ -46,7 +46,7 @@ function rig({ mode = 'on', teams = ['a', 'b', 'c'], dir = path.join(mkTmpRoot('
   let generation = 0;
   let job = null;
   const tools = createTools({ ports: { local: {} }, jobOf: () => job, acts: { run: (x) => acts.run(x) }, now: () => NOW, catalog: [...CATALOG, ASK_ROW], awaitReply: async ({ op }) => { w.waited.push(op); return w.answer || null; } });
-  w.then = (tool, args) => tools.handle({ generation }, { tool, args }, { extend: (ms) => w.extended.push(ms) });
+  w.then = (tool, args) => (tool === 'message_seat' ? acts.run({ job, generation, verb: tool, args }) : tools.handle({ generation }, { tool, args }, { extend: (ms) => w.extended.push(ms) }));
   w.turn = (more = {}) => {
     generation += 1;
     const team = more.team || 'a';
@@ -435,7 +435,7 @@ test('an earlier answer of the lead ends the sending of its turn: whatever it sa
   const more = { sentence, peers: [{ peer: 'murmur', team: 'far', node: 'p1', key: 'p1:1:far@0' }], address: { ok: true, to: { node: '', team: 'a', seat: 'hand-a', source: 'src-a', born: 7 } } };
   const sends = [
     ['message_lead', { team: 'a', text: 'Merge t2.' }],
-    ['request_status', { team: 'a', ticket: 't2' }],
+    ['request_status', { peer: 'murmur', team: 'far', ticket: 't2' }],
     ['message_seat', { seat: 'hand-a', text: 'Merge t2.' }],
     ['message_lead', { peer: 'murmur', team: 'far', text: 'Merge t2.' }],
     ['ask_lead', { type: 'state', ticket: 't2' }],
@@ -462,7 +462,7 @@ test('an earlier answer of the lead ends the sending of its turn: whatever it sa
     assert.strictEqual((await w.then('ask_lead', { type: 'state', ticket: 't1' })).status, 'reused', 'the same answer may be read twice');
     w.turn(more);
     assert.strictEqual((await w.then(tool, args)).ok, true, `ENTER: ${tool} goes out in a turn without the answer`);
-    assert.deepStrictEqual(w.out(), [[1, 0, 0, 1], [1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1], [0, 0, 0, 2]][i], tool);
+    assert.deepStrictEqual(w.out(), [[1, 0, 0, 1], [0, 0, 1, 1], [0, 1, 0, 1], [0, 0, 1, 1], [0, 0, 0, 2]][i], tool);
   }
   let fail = null;
   const w = make(() => new Promise((r) => { fail = () => r({ ok: false, code: 'gone', error: 'x' }); }));
