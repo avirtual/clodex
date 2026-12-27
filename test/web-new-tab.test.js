@@ -47,9 +47,12 @@ async function page({ blocked = false, newWorkspace } = {}) {
     currentWorkspace: async () => 'ws-1',
     newWorkspace: () => { calls.push(['newWorkspace']); return newWorkspace(); },
   };
+  const hides = new Set();
   global.window = {
     api,
     innerWidth: 1000,
+    addEventListener: (type, fn) => { if (type === 'pagehide') hides.add(fn); },
+    removeEventListener: (type, fn) => { if (type === 'pagehide') hides.delete(fn); },
     open: (...a) => { calls.push(['open', ...a]); return blocked ? null : tab; },
   };
   mount({ emit() {}, invoke: () => Promise.resolve() });
@@ -62,7 +65,7 @@ async function page({ blocked = false, newWorkspace } = {}) {
     return body.children.filter((c) => c.className === 'clx-mb-drop').pop();
   };
   const restore = () => { Object.assign(global, prev); };
-  return { calls, tab, labelled, openWindowMenu, body, restore };
+  return { calls, tab, labelled, openWindowMenu, body, hides, restore };
 }
 
 async function clickOther(p, label) {
@@ -144,6 +147,21 @@ test('New Workspace with the blank tab blocked navigates this page once the id a
     assert.deepStrictEqual(p.calls, [
       ['open', '', '_blank'], ['newWorkspace'], ['assign', '?workspace=ws-9&via=tunnel'],
     ]);
+  } finally { p.restore(); }
+});
+
+test('leaving the page while the workspace is being made closes the blank tab once, and the listener goes with the call', async () => {
+  let resolve;
+  const p = await page({ newWorkspace: () => new Promise((r) => { resolve = r; }) });
+  try {
+    await clickNewWorkspace(p);
+    assert.equal(p.hides.size, 1);
+    p.hides.forEach((fn) => fn());
+    assert.deepStrictEqual(p.calls, [['open', '', '_blank'], ['newWorkspace'], ['close']]);
+    resolve('ws-9');
+    await tick();
+    assert.equal(p.hides.size, 0);
+    assert.equal(p.calls.filter(([c]) => c === 'close').length, 1);
   } finally { p.restore(); }
 });
 

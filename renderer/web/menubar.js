@@ -575,7 +575,7 @@ function mount(shim) {
 
   const openWorkspace = (id, hash = '') => openInNewTab(window, location, `${navQuery(id)}${hash}`);
   // Mint the workspace ENGINE-side (workspace:new persists the record and returns
-  // its id), then navigate to it — a client-side id mint would be a phantom absent
+  // its id) — a client-side id mint would be a phantom absent
   // from workspaces.json (missing from the switcher, gone at relaunch).
   const newWorkspace = async () => {
     try {

@@ -17,6 +17,8 @@ function createMenuMirror() {
   let slack = 0;
   let stale = false;
   let read = null;
+  let owed = 0;
+  let cut = null;
 
   const hasRows = () => !!(read && Array.isArray(read.rows) && read.rows.length > 0);
 
@@ -32,16 +34,43 @@ function createMenuMirror() {
     return BACKSPACE.repeat(lengthOf(sent) + slack);
   }
 
-  function carry(text) {
+  function carry(text, left = 0) {
     const next = String(text == null ? '' : text);
-    if (!isMirrorDraft(next)) return;
+    if (!isMirrorDraft(next)) {
+      if (left > 0) owed = left + 1;
+      return;
+    }
     on = true;
     sent = next;
-    slack = 1;
+    slack = 1 + Math.max(0, left - lengthOf(next));
     stale = true;
   }
 
+  function settle() {
+    if (!owed) return [];
+    const writes = [BACKSPACE.repeat(owed)];
+    owed = 0;
+    return writes;
+  }
+
+  const held = () => (on ? lengthOf(sent) + Math.max(0, slack - 1) : 0);
+
+  function disconnected() {
+    if (cut === null) cut = owed ? owed - 1 : held();
+  }
+
+  function leftover() {
+    if (cut !== null) return cut;
+    if (owed) return owed - 1;
+    return slack > 1 ? held() : 0;
+  }
+
   function draft(text) {
+    const writes = mirrorWrites(text);
+    return writes.length ? [...settle(), ...writes] : writes;
+  }
+
+  function mirrorWrites(text) {
     const next = String(text == null ? '' : text);
     if (!isMirrorDraft(next)) {
       if (!on) return [];
@@ -103,10 +132,17 @@ function createMenuMirror() {
     read: () => read,
     setRead(result) { read = on ? result || null : null; },
     carry,
+    settle,
+    disconnected,
+    leftover,
     draft,
     key,
     submit,
-    dispose: reset,
+    dispose() {
+      reset();
+      owed = 0;
+      cut = null;
+    },
   };
 }
 

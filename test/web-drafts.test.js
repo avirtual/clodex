@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const { createWebDrafts, openWebDrafts } = require('../renderer/lib/web-drafts');
 const { createMenuMirror } = require('../renderer/lib/menu-mirror');
-const { removeChip } = require('../renderer/lib/pty-composer');
+const { removeChip, ptyComposerWrites, expandAttachChips } = require('../renderer/lib/pty-composer');
 
 const KEY = 'clodex-web-drafts';
 const HOUR = 3600000;
@@ -247,4 +247,103 @@ test('source pins: both views unregister where they are disposed, and the drawer
   assert.match(block('createTerminal', '  sessions.set(name, Object.assign(seat, { terminal, ', '\n'), /, dropDraft, /);
   assert.ok(block('removeSession', '    if (s.liveSplit) s.liveSplit.dispose();', '    sessions.delete(name);').includes('    if (s.dropDraft) s.dropDraft();\n'));
   assert.match(SRC, /\nconst inboxDrawer = createInboxDrawer\(\{[^\n]*\bwebDrafts\b/);
+});
+
+function ptySender(page, writes) {
+  const i = SRC.indexOf('  const sendPtyComposer = () => {');
+  const j = SRC.indexOf('  const ptyImageSink = ', i);
+  assert.ok(i > 0 && j > i, 'ENTER: renderer.js carries the composer sends');
+  const env = {
+    composerEl: page.composerEl, menuMirror: page.menuMirror, writePty: (d) => writes.push(d), syncImageStrip() {},
+    composerKit: { fit() {} }, composerTrigger: { resetSpan() {} }, liveSplit: null, ptyComposerWrites, expandAttachChips,
+  };
+  const body = `let pastedImages = 0, pastedFiles = 0, pastedImagePaths = {}, pastedFilePaths = {}, pastedThumbs = [];
+${SRC.slice(i, j)}
+return { send: sendPtyComposer, sync: syncMenuMirror };`;
+  return new Function(...Object.keys(env), body)(...Object.values(env));
+}
+
+function disconnect(menuMirror) {
+  const lines = SRC.split('\n').filter((l) => l.startsWith("window.addEventListener('clodex-web-disconnected'") && l.includes('menuMirror'));
+  assert.strictEqual(lines.length, 1, 'ENTER: renderer.js tells every mirror about a disconnect on one line');
+  const heard = [];
+  new Function('window', 'sessions', lines[0])({ addEventListener: (type, fn) => heard.push(fn) }, new Map([['bash', {}], ['a', { menuMirror }]]));
+  heard[0]();
+}
+
+function reloadedAfterDisconnect(before, after) {
+  const storage = fakeStorage();
+  const drafts = open(storage);
+  const first = ptyWiring(drafts, 'a', []);
+  first.composerEl.value = before;
+  first.menuMirror.draft(before);
+  disconnect(first.menuMirror);
+  first.composerEl.value = after;
+  first.menuMirror.draft(after);
+  disconnect(first.menuMirror);
+  drafts.saveAll();
+  const entry = saved(storage)['pty:a'];
+  const page = ptyWiring(open(storage), 'a', []);
+  const writes = [];
+  return { entry, page, writes, ...ptySender(page, writes) };
+}
+
+const erased = (n) => '\x7f'.repeat(n);
+const pasted = (text) => `\x1b[200~${text}\x1b[201~`;
+
+test('the text the mirror had sent at a disconnect is erased once, ahead of the first submit after the reload', () => {
+  const p = reloadedAfterDisconnect('/copy', '/copy last message');
+  assert.strictEqual(p.entry.left, 5);
+  assert.deepStrictEqual(p.writes, []);
+  p.send();
+  assert.deepStrictEqual(p.writes, [erased(6), ...ptyComposerWrites('/copy last message')]);
+  p.writes.length = 0;
+  p.page.composerEl.value = 'again';
+  p.send();
+  assert.deepStrictEqual(p.writes, ptyComposerWrites('again'));
+});
+
+test('a restored text retyped as a slash command erases the leftover before the mirror pastes, not after', () => {
+  const p = reloadedAfterDisconnect('/copy', '/copy last message');
+  p.page.composerEl.value = '/help';
+  p.sync();
+  p.send();
+  assert.deepStrictEqual(p.writes, [erased(6), pasted('/help'), '\r']);
+});
+
+test('a restored slash command shorter than what the seat holds erases all of it', () => {
+  const p = reloadedAfterDisconnect('/copy', '/co');
+  assert.strictEqual(p.entry.left, 5);
+  p.send();
+  assert.deepStrictEqual(p.writes, [erased(6), pasted('/co'), '\r']);
+});
+
+test('the leftover outlives a second reload that comes before any submit', () => {
+  const storage = fakeStorage(JSON.stringify({ 'pty:a': { text: 'typed', at: NOW, left: 5 } }));
+  const drafts = open(storage);
+  ptyWiring(drafts, 'a', []);
+  drafts.saveAll();
+  assert.strictEqual(saved(storage)['pty:a'].left, 5);
+});
+
+test('a draft saved without a disconnect has no leftover and submits with no erase', () => {
+  const storage = fakeStorage();
+  const drafts = open(storage);
+  ptyWiring(drafts, 'a', []).composerEl.value = 'plain';
+  drafts.saveAll();
+  assert.deepStrictEqual(saved(storage), { 'pty:a': { text: 'plain', at: 1800000000000 } });
+  const page = ptyWiring(open(storage), 'a', []);
+  const writes = [];
+  ptySender(page, writes).send();
+  assert.deepStrictEqual(writes, ptyComposerWrites('plain'));
+});
+
+test('a taken entry saved again keeps its time while the text is the same, and gets a new one when it changed', () => {
+  const storage = fakeStorage(JSON.stringify({ same: { text: 'a', at: NOW - 2 * HOUR }, edited: { text: 'b', at: NOW - 2 * HOUR } }));
+  const drafts = open(storage);
+  const texts = { same: drafts.take('same'), edited: `${drafts.take('edited')}c` };
+  drafts.register('same', () => texts.same);
+  drafts.register('edited', () => texts.edited);
+  drafts.saveAll();
+  assert.deepStrictEqual(saved(storage), { same: { text: 'a', at: 1799992800000 }, edited: { text: 'bc', at: 1800000000000 } });
 });

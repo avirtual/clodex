@@ -3,9 +3,6 @@
 // test/menubar.test.js (t905) so the parity test can drive the SAME web-side
 // harness rather than growing a second one that drifts from it.
 
-// A recording context: capture every emit / invoke / nav / newWorkspace the menu
-// actions fire, and feed the async library/workspace/peer builders stub data so
-// the dynamic rows exist.
 function recordingCtx() {
   const rec = { emits: [], invokes: [], tabs: [], newWorkspaces: 0, edits: [], finds: 0, reloads: 0, updateChecks: 0, updateOpens: 0 };
   const api = {

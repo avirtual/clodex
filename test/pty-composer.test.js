@@ -432,7 +432,7 @@ function composerHarness(opts = {}) {
   const env = {
     composerEl: { value: '', offsetHeight: 40, setSelectionRange() {} },
     document,
-    menuMirror: { on: () => false },
+    menuMirror: { on: () => false, settle: () => [] },
     composerKit: { fit() {} },
     composerTrigger: { resetSpan() {} },
     liveSplit: null,
