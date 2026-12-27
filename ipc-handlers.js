@@ -3174,7 +3174,7 @@ function registerIpcHandlers(deps) {
   }
 
   // Own flag, not enableDrawerServices: session:create already hands a web client a
-  // shell on this box. drawer:* and peer:wterm* keep the drawer gate.
+  // shell on this box.
   if (enableLocalTerminal) {
     // Strict resolution: the shared helper falls back to the default workspace for a
     // gone window, so a closing window's keystroke would land in another workspace's shell.

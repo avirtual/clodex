@@ -42,7 +42,7 @@ only if that rename succeeds.
 
 ## discoverRoot
 
-An unmet `requires` does `continue` without `note(...)`: a problems row would put the plugin back in the dialog the skip exists to keep it out of. `validateCandidate` refuses the same case by name because an install that then vanishes is worse than a refusal.
+An unmet `requires` goes to `status().skipped`, not `problems`: the plugin is listed in the dialog on purpose, and the web Plugins menu counts `problems` and lists each as not loaded. `validateCandidate` refuses the same case by name because an install that then vanishes is worse than a refusal.
 
 ## watchLateFailures
 

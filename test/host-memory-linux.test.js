@@ -354,7 +354,7 @@ test('(rearm d) on macOS a sample without a level never re-arms', () => {
   assert.deepStrictEqual([state.early, state.escalated, state.healthy], [true, true, 0]);
 });
 
-test('(uid) a uid without a passwd entry still names its own processes', async () => {
+test('(uid) a uid without a passwd entry still names its own processes', { skip: !process.getuid }, async () => {
   const uid = process.getuid();
   const procs = [{ ...APP, name: 'mine', uid }, { ...APP, pid: 11, name: 'theirs', uid: uid + 1, kb: 204800 }];
   const userInfo = () => { throw new Error('uv_os_get_passwd returned ENOENT'); };

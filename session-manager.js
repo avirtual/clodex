@@ -12082,7 +12082,7 @@ function createSessionManager(deps) {
             if (session._assistantTaken && text.includes(session._assistantTaken.envelope)) session._assistantTaken.submitted = true;
             const early = this._rebootNoticeOffline;
             const noticeBodies = [session._rebootNoticeBody, early && early.name === session.name ? early.body : null];
-            if (noticeBodies.some((b) => b && text.includes(b))) session._rebootNoticeWrittenAt = Date.now();
+            session._rebootNoticeWrittenAt = noticeBodies.some((b) => b && text.includes(b)) ? Date.now() : null;
             this._shadowLog({
               type: 'inject-written', agent: session.name, chars: text.length, bytes, bracketed, pasteOn, settleMs,
               head: text.slice(0, 24), tail: text.slice(-24),

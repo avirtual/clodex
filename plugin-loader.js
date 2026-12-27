@@ -602,7 +602,8 @@ function createPluginLoader(deps) {
     for (const root of roots) discoverRoot(root, claimed, problems, shadowed, out, skipped);
     discoveryProblems = problems;
     discoveryShadowed = shadowed;
-    discoverySkipped = skipped;
+    const seen = new Set(out.map((rec) => rec.id));
+    discoverySkipped = skipped.filter((s) => !seen.has(s.id) && seen.add(s.id));
     return out;
   }
 
