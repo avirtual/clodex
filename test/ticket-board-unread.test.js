@@ -923,7 +923,7 @@ for (const [step, times, arrange] of [
   ['its own turn is owed to the same sweep', 0, queuedBehindBoard],
   ['its own turn is owed to the sweep after', 0, (w) => { const owe = () => w.f.m._oweToBoard(w.f.team, 't1', 'auto-merge', { boardUnread: true }, owe); owe(); }],
 ]) {
-  test(`a3: a waiting merge whose board could not be read at boot is requeued by the next sweep only when it is not in work: ${step}`, async () => {
+  test(`a3: a waiting merge whose board could not be read at boot is requeued by the next sweep only when _mergeInWork does not find it: ${step}`, async () => {
     const w = sweeping({ repo: mkRepo({ work: [WORK] }), bootTeams: true, t1: { ...ON_ACCEPT, loopStep: undefined, mergeWaiting: 'queued' } });
     const { m } = w.f;
     const queued = [];
