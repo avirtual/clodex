@@ -7186,6 +7186,7 @@ function mkTasks(extra = {}) {
   };
   const overrides = {
     fs: fsReal, path: pathReal, countPending: countPendingReal,
+    hasActivePending: require('../pending-store').hasActivePending, oldestDueRide: require('../pending-store').oldestDueRide,
     REGISTRY_DIR: home,
     mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     // Injected because the stall alarm reads the seat's transcript through it.
