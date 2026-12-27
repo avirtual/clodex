@@ -13,6 +13,7 @@ const { WebSocketServer } = require('ws');
 const { makeTokenGate, isLoopbackHost, originAllowed, originMismatch } = require('./auth-token');
 const { escapeSafeTail } = require('./session-manager');
 const { redactUrl } = require('./url-credentials');
+const { askRestart } = require('./restart-waiter');
 
 const APP_VERSION = require('./package.json').version;
 
@@ -77,7 +78,7 @@ function contentDisposition(base) {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(base).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`;
 }
 
-function createWebHost({ engine, log, port, host, token, insecure = false, trustedTransport = false, userDataPath, registerHandlers, updateCheck = null } = {}) {
+function createWebHost({ engine, log, port, host, token, insecure = false, trustedTransport = false, userDataPath, registerHandlers, updateCheck = null, restartWaiter } = {}) {
   const manager = engine.manager;
   const exportsDir = path.join(userDataPath || os.homedir(), 'exports');
   const webDist = path.join(__dirname, 'web-dist'); // P3b esbuild output (may not exist yet)
@@ -392,8 +393,13 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   handlers.set('app:restart', () => {
     const why = engine.restartUnavailable ? engine.restartUnavailable() : null;
     if (why) return { ok: false, error: why };
-    engine.restartClodex();
-    return { ok: true };
+    return askRestart({
+      showMessageBox,
+      waiter: restartWaiter,
+      getSessions: () => Array.from(manager.sessions.values()),
+      suiteJobs: () => engine.suiteRestartJobs(),
+      restartNow: () => engine.restartClodex(),
+    });
   });
 
   function onFrame(conn, frame) {

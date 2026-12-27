@@ -183,7 +183,7 @@ function restartClodex() {
   setTimeout(() => { app.relaunch(relaunchOptions()); app.quit(); }, 500);
 }
 
-const { classifyRestart, createIdleWaiter, giveUpBody, restartDetail, pendingDetail, createQuitGuard, quitGiveUpBody, restartWaitLogLine } = require('./restart-waiter');
+const { askRestart, createIdleWaiter, giveUpBody, createQuitGuard, quitGiveUpBody, restartWaitLogLine } = require('./restart-waiter');
 const suiteRestartJobs = () => (engine ? engine.suiteRestartJobs() : []);
 const idleWaiter = createIdleWaiter({
   getSessions: () => Array.from(manager.sessions.values()),
@@ -229,55 +229,15 @@ const quitGuard = createQuitGuard({
   clearTimer: (h) => clearTimeout(h),
 });
 
-// "Running" here means MID-TURN, not merely alive: idle seats --resume cleanly.
 async function confirmRestartClodex() {
-  if (idleWaiter.isArmed()) {
-    const { response } = await dialog.showMessageBox({
-      type: 'question',
-      buttons: ['Restart Now', 'Cancel Pending Restart', 'Keep Waiting'],
-      defaultId: 2,
-      cancelId: 2,
-      message: 'A restart is already pending.',
-      detail: pendingDetail(suiteRestartJobs(), idleWaiter.state()),
-    });
-    if (response === 0) { idleWaiter.disarm(); restartClodex(); }
-    // "Restart Now" above disarms silently — the pending request is fulfilled by
-    // the restart it takes. Cancelling is the one exit that owes every agent
-    // waiting on this restart the news that it is not coming.
-    else if (response === 1) idleWaiter.disarm({ abandoned: true });
-    return;
-  }
-
-  const { busy, idle } = classifyRestart(Array.from(manager.sessions.values()));
-  const jobs = suiteRestartJobs();
-
-  if (busy === 0 && !jobs.length) {
-    const { response } = await dialog.showMessageBox({
-      type: 'question',
-      buttons: ['Restart', 'Cancel'],
-      defaultId: 0,
-      cancelId: 1,
-      message: 'Restart Clodex?',
-      detail: idle
-        // "restored", not "resume": the idle count includes bash panes, which
-        // reopen as fresh shells — only agent seats resume with context.
-        ? `${idle} idle session${idle === 1 ? '' : 's'} will be restored after the restart.`
-        : 'The app will quit and reopen.',
-    });
-    if (response === 0) restartClodex();
-    return;
-  }
-
-  const { response } = await dialog.showMessageBox({
-    type: 'question',
-    buttons: ['Restart When Idle', 'Restart Now', 'Cancel'],
-    defaultId: 0,
-    cancelId: 2,
-    message: 'Restart Clodex?',
-    detail: restartDetail({ busy, idle, jobs }),
+  const { error } = await askRestart({
+    showMessageBox: (opts) => dialog.showMessageBox(opts),
+    waiter: idleWaiter,
+    getSessions: () => Array.from(manager.sessions.values()),
+    suiteJobs: suiteRestartJobs,
+    restartNow: () => restartClodex(),
   });
-  if (response === 0) idleWaiter.arm();
-  else if (response === 1) restartClodex();
+  if (error && !appQuitting) await dialog.showMessageBox({ type: 'info', buttons: ['OK'], message: error });
 }
 
 const { createAppMenus } = require('./app-menus');

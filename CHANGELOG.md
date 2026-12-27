@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Web page**: Restart Clodex… on a node's web page now asks as the desktop does. With seats working it offers Restart When Idle beside Restart Now and says who is busy; with a restart already pending it offers to cancel it or keep waiting. Before, it restarted at once and cut running turns. On the desktop and the web alike, an answer to the pending-restart question is dropped when that pending restart was replaced in the meantime.
+
 ## 5.304.0 — 2026-12-27
 
 - **Web page**: text typed and not yet sent, in a seat's message box, in the composer below a terminal or in an answer in Requests, is still there after the page reloads itself following a dropped connection, and after a reload by hand. It is kept in the tab's own storage and ends with the tab. Attached images and unsaved edits in a file tab are not carried.

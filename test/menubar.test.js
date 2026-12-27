@@ -261,7 +261,6 @@ test('Theme submenu emits set-theme for each of the four themes', async () => {
 
 test('Restart rides the browser-only app:restart invoke; navigation rides ?workspace=', async () => {
   const { ctx, rec } = recordingCtx();
-  // window.confirm defaults to accept when absent (headless), so Restart fires.
   for (const menu of buildMenus(ctx)) await walkRows(await Promise.resolve(menu.items()));
   assert.deepEqual(rec.invokes, [['app:restart', []]], 'Restart Clodex invokes app:restart with no args');
   assert.ok(rec.newWorkspaces >= 1, 'New Workspace mints a fresh workspace');
@@ -272,7 +271,7 @@ test('Restart rides the browser-only app:restart invoke; navigation rides ?works
 test('Restart: a refusal from app:restart reaches the operator through window.alert', async () => {
   const alerts = [];
   const prevWindow = global.window;
-  global.window = { confirm: () => true, alert: (m) => alerts.push(m) };
+  global.window = { confirm: () => assert.fail('the node asks, not the page'), alert: (m) => alerts.push(m) };
   try {
     const { ctx } = recordingCtx();
     const results = [{ ok: false, error: 'why' }, { ok: true }];

@@ -13650,13 +13650,10 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         if (typeof document !== "undefined" && typeof document.execCommand === "function") document.execCommand(command);
       }
       function confirmRestart(invoke) {
-        const ok = typeof window !== "undefined" && typeof window.confirm === "function" ? window.confirm("Restart Clodex?\n\nRunning sessions will be interrupted and resumed after the restart.") : true;
-        if (ok) {
-          Promise.resolve(invoke("app:restart", [])).then((res) => {
-            if (res && res.ok === false && res.error && typeof window !== "undefined" && typeof window.alert === "function") window.alert(res.error);
-          }).catch(() => {
-          });
-        }
+        Promise.resolve(invoke("app:restart", [])).then((res) => {
+          if (res && res.ok === false && res.error && typeof window !== "undefined" && typeof window.alert === "function") window.alert(res.error);
+        }).catch(() => {
+        });
       }
       async function deleteWorkspace(api, id) {
         const res = await Promise.resolve().then(() => api.deleteWorkspace(id)).catch((e) => ({ ok: false, error: e.message }));

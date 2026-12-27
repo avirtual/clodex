@@ -219,6 +219,7 @@ const SCANNED_MODULES = [
   // engine.js is what was extracted FROM main.js.
   'engine.js',
   'headless-main.js',
+  'restart-waiter.js',
   'headless-lock.js',
   'headless-background.js',
   'headless-control.js',

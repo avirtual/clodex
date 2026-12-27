@@ -169,12 +169,12 @@ test('main.js arms the idle waiter on the agent seam and restarts immediately on
   assert.match(src, /restartHost:\s*\(\)\s*=>\s*restartClodex\(\)/,
     'the operator/remote seam still restarts immediately');
 
-  // The menu keeps both of its exits, and only the CANCEL one abandons: a
-  // "Restart Now" disarm is followed by the restart it promised, so reporting
-  // the request as dropped there would be a lie the seat acts on.
-  assert.match(src, /idleWaiter\.disarm\(\{\s*abandoned:\s*true\s*\}\)/,
+  assert.match(src, /await askRestart\(\{[^}]*waiter:\s*idleWaiter,/,
+    'the menu asks about the same waiter the agent seam arms');
+  const ask = fs.readFileSync(path.join(__dirname, '..', 'restart-waiter.js'), 'utf8');
+  assert.match(ask, /waiter\.disarm\(\{\s*abandoned:\s*true\s*\}\)/,
     'cancelling a pending restart tells the agents waiting on it');
-  assert.match(src, /idleWaiter\.disarm\(\);\s*restartClodex\(\);/,
+  assert.match(ask, /waiter\.disarm\(\);\s*restartNow\(\);/,
     '"Restart Now" disarms silently and takes the restart itself');
 });
 
@@ -182,9 +182,11 @@ test('t2400: main.js holds the restart on runner jobs, fences on arm, and takes 
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /suiteJobs:\s*suiteRestartJobs,/);
   assert.match(src, /fence:\s*\(on\)\s*=>\s*\{\s*if \(engine\) engine\.fenceSuiteRunner\(on\);\s*\}/);
-  assert.match(src, /if \(busy === 0 && !jobs\.length\) \{/);
-  assert.match(src, /detail:\s*restartDetail\(\{ busy, idle, jobs \}\)/);
-  assert.match(src, /detail:\s*pendingDetail\(suiteRestartJobs\(\), idleWaiter\.state\(\)\)/);
+  assert.match(src, /await askRestart\(\{[\s\S]*?suiteJobs:\s*suiteRestartJobs,[\s\S]*?\}\);/);
+  const ask = fs.readFileSync(path.join(__dirname, '..', 'restart-waiter.js'), 'utf8');
+  assert.match(ask, /if \(busy === 0 && !jobs\.length\) \{/);
+  assert.match(ask, /detail:\s*restartDetail\(\{ busy, idle, jobs \}\)/);
+  assert.match(ask, /detail:\s*pendingDetail\(suiteJobs\(\), shown\)/);
   assert.match(src, /restartWaitsForSuite:\s*true,/);
 });
 
