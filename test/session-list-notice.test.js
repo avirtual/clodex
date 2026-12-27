@@ -178,6 +178,20 @@ test('an event raised before the listener is set arrives once when it is set, an
   assert.deepStrictEqual(events, [['restored', ['from-bak']]]);
 });
 
+test('a refused save of an unreadable session list is said in the app log', { skip: isRoot && 'root reads a 000 file' }, () => {
+  const w = world({ primary: '[]' });
+  fs.chmodSync(w.file, 0o000);
+  try {
+    w.open().upsert(rec('new'));
+    assert.deepStrictEqual(w.lines, [
+      'stores sessions.json could not be read (EACCES); saves to it are refused',
+      'stores sessions.json could not be read; changes this launch are not persisted',
+    ]);
+  } finally {
+    fs.chmodSync(w.file, 0o600);
+  }
+});
+
 test('the note of each kind, word for word', () => {
   const kept = 'sessions.json.corrupt-2026-12-27T10-00-00-000Z';
   const note = (body) => ({ from: 'Clodex (app)', author: 'host', kind: 'session-list', ask: false, workspaceId: null, body });
