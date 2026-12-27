@@ -17,7 +17,7 @@ The text goes in as one `Input.insertText`, so xterm gets it as text input and o
 
 It proves in a real browser that the tick claims speech from the node, that a reply reaches `speechSynthesis.speak` with an on-device voice, and that the browser runs the utterance. The `speak` event is put on the page's own socket by `deliverEvent`: the node runs only `bash` sessions, so no turn ends on it. The host half is `test/page-speech.test.js`.
 Without an on-device voice only the "not available" state is checked; the `info speech` line names which one it was.
-`speakAfterReload` proves the first reply after a page load. It learns of the resume from the page's socket, and it must not open Preferences or call `getVoices`: either one starts the load of the voice list that `openWebSpeech` has to start.
+`speakAfterReload` proves the first reply after a page load. It learns of the resume from the page's socket, and it must not open Preferences or call `getVoices`: either one asks for the voice list before the reply does. It does not pin the `getVoices()` call of `openWebSpeech`: on Electron for macOS the step stayed green without that call. `test/web-speech.test.js` pins it.
 
 ## speechWatch
 
