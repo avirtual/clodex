@@ -541,7 +541,7 @@ function unreadableAccounts() {
   return createAccounts({ clodexHome: home, claudeHome: path.join(home, 'claude') });
 }
 
-test('a pool write while the accounts registry cannot be read is refused and saves nothing', () => {
+test('a pool write while the accounts registry cannot be read is refused and saves nothing (accountAutoPlan)', () => {
   let real = null;
   const f = ipc(DESKTOP, { list: () => (real ? real.list() : ACCOUNTS), listStrict: () => (real ? real.listStrict() : ACCOUNTS) });
   f.set({ accountAuto: { mode: 'shadow', pool: ['default', 'blue'] } });

@@ -112,7 +112,7 @@
 | `_quotaWho` | how a note, log line or dm names a crossing's login: the account label, or that it is not a registered account | none | none | wire-quota-crossings.test.js |
 | `_quotaSeats` | the live seats whose account resolves to a label | `this.sessions` | accountFor | unpinned |
 | `_noteQuotaCrossings` | one operator-inbox note per 80/95/100% crossing, naming the window, the reset and up to eight seats on the account; exhaustion also tells the leads | notifications store | _quotaSeats, _quotaWho, _dmLeadsQuotaExhausted, proxy-util.fmtQuotaReset | unpinned |
-| `_dmLeadsQuotaExhausted` | dms each lead of a team with a live seat on an exhausted account, once per (subscription, reset) | `this._quotaLeadDms` | _quotaWho, _deliverMessage | wire-quota-crossings.test.js |
+| `_dmLeadsQuotaExhausted` | dms each lead of a team with a live seat on an exhausted account, each lead once per (subscription, reset) | `this._quotaLeadDms` | _quotaWho, _deliverMessage | wire-quota-crossings.test.js |
 | `_sendToSession` | sends one channel event to the session's workspace window, buffering pty-data into pendingOutput (2MB cap, cut by escapeSafeTail) when no window is live | `s.pendingOutput` | windowForSession, escapeSafeTail | session-manager.test.js exited-seat-row.test.js session-move-workspace.test.js web-host.test.js |
 | `_broadcast` | sends one channel event to every live window handle, the fan-out for keep-warm rows, quota and ipc-message lines | `this.windows` | allLiveWindows | session-manager.test.js wire-quota-seam.test.js proxy-poller-quota.test.js |
 

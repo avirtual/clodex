@@ -190,8 +190,8 @@ a repeat reading does not. A label whose org id changed starts afresh, without
 the old `last_429`; the map keys each mark by org id too, so the new subscription
 warns and a flip back to one already warned stays silent. `_noteQuotaCrossings` (session-manager.js) adds each
 as an inbox note from `Clodex (app)` naming the reset and the seats on the account; an
-exhaustion also dms each lead of a team with a live seat on it, once per
-`(account, reset)`. A 429 carries no headers and never produces a note.
+exhaustion also dms each lead of a team with a live seat on it, each lead once per
+`(subscription, reset)`. A 429 carries no headers and never produces a note.
 
 `proxy.auth_refresh.stalled` on `/_status` (wirescope v0.6.59+) means the
 OAuth refresh token itself is dead — the proxy cannot renew and a human

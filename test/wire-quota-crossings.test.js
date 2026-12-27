@@ -139,7 +139,7 @@ test('host: exhaustion notes and dms each lead once per (subscription, reset), n
     body: '[quota] account opsguru: 5-hour window exhausted, resets 19:00 — seats on it (lead, team-hand-1) will fail until then; move the role ([agent:team role-set <role> account:<other>]) or wait.',
   }]);
   h.respond(1.0);
-  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, [...h.m.sessions.values()], '5-hour window', '19:00');
+  h.m._dmLeadsQuotaExhausted({ account: ACCT, reset: R1 }, h.m._quotaSeats(ACCT), '5-hour window', '19:00');
   assert.strictEqual(h.dms.length, 1);
 });
 
@@ -270,3 +270,17 @@ test('host: two subscriptions under one label with one reset are each told to th
   assert.strictEqual(h.dms.length, 2);
   assert.doesNotMatch(JSON.stringify([h.notes, h.logs, h.dms]), /org-one|org-two/);
 });
+
+for (const [name, first] of [['another label with no team seat', 'blue'], ['a reading with no account label', null]]) {
+  test(`host: an exhaustion of ${name} told nobody, so the same subscription under a seated label still dms the lead`, () => {
+    const h = mkHost();
+    const exhaust = (account) => {
+      h.store.note({ ...orgHdrs('org-one', 1.0), 'anthropic-ratelimit-unified-5h-reset': String(R1) }, { status: 200, now: R1 - 9000, account });
+      h.m._noteQuotaCrossings(h.store.takeCrossings().filter((c) => c.threshold === 100));
+    };
+    exhaust(first);
+    assert.deepStrictEqual([h.notes.length, h.dms.length], [1, 0], 'ENTER: it crossed and no lead had a seat on it');
+    exhaust(ACCT);
+    assert.deepStrictEqual([h.notes.length, h.dms.map((d) => d.to)], [2, ['lead']]);
+  });
+}

@@ -1843,9 +1843,7 @@ function createSessionManager(deps) {
 
     _dmLeadsQuotaExhausted(c, seats, win, at) {
       const sent = this._quotaLeadDms || (this._quotaLeadDms = new Set());
-      const key = `${c.sub === undefined ? `label ${c.account}` : `sub ${c.sub}`}\0${c.reset}`;
-      if (sent.has(key)) return;
-      sent.add(key);
+      const subscription = c.sub === undefined ? `label ${c.account}` : `sub ${c.sub}`;
       const byLead = new Map();
       for (const s of seats) {
         let team; try { team = this._teamOf(s); } catch { team = null; }
@@ -1855,6 +1853,9 @@ function createSessionManager(deps) {
       }
       for (const [lead, names] of byLead) {
         if (!this.sessions.has(lead)) continue;
+        const key = `${subscription}\0${c.reset}\0${lead}`;
+        if (sent.has(key)) continue;
+        sent.add(key);
         this._deliverMessage(lead, 'team',
           `[quota] ${this._quotaWho(c)}: ${win} exhausted, resets ${at} — seats on it (${names.join(', ')}) will fail until then; `
           + 'move the role ([agent:team role-set <role> account:<other>]) or wait.', 'dm');
