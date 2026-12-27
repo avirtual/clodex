@@ -7186,6 +7186,7 @@ function mkTasks(extra = {}) {
   };
   const overrides = {
     fs: fsReal, path: pathReal, countPending: countPendingReal,
+    hasActivePending: require('../pending-store').hasActivePending, oldestDueRide: require('../pending-store').oldestDueRide,
     REGISTRY_DIR: home,
     mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     // Injected because the stall alarm reads the seat's transcript through it.
@@ -11657,6 +11658,38 @@ for (const [what, arrange] of [
     assert.deepStrictEqual(w.logged, []);
   });
 }
+
+const earlyPark = (w, { passive = false, due = null, seq = '1' } = {}) => parkDelivery(w.PENDING_DIR, 'team-hand',
+  '[agent:from lead] later', seq, null, passive, EARLY_BORN, null, due === null ? null : { due });
+
+test('early wake: only a parked entry that will start a turn keeps a Claude-hook seat from counting as waiting', (t) => {
+  const passiveOnly = mkEarly(t);
+  earlyPark(passiveOnly, { passive: true });
+  assert.deepStrictEqual(fsReal.readdirSync(pathReal.join(passiveOnly.PENDING_DIR, 'team-hand')), ['1.passive.json'],
+    'ENTER: the plain passive entry is on disk');
+  const rows = [
+    ['nothing pending', () => {}, true],
+    ['one plain passive entry', (w) => earlyPark(w, { passive: true }), true],
+    ['one active entry', (w) => earlyPark(w), false],
+    ['a ride due later', (w) => earlyPark(w, { passive: true, due: Date.now() + 3600000 }), false],
+    ['a ride already due', (w) => earlyPark(w, { passive: true, due: Date.now() - 3600000 }), false],
+    ['a plain passive entry and an active one', (w) => { earlyPark(w, { passive: true }); earlyPark(w, { seq: '2' }); }, false],
+    ['a seat without Claude hooks holding an active entry', (w) => { w.hand.agentType = 'codex'; earlyPark(w); }, true],
+  ];
+  const got = rows.map(([what, arrange]) => {
+    const w = mkEarly(t);
+    arrange(w);
+    return [what, w.m._seatAwaitsNothing(w.hand)];
+  });
+  assert.deepStrictEqual(got, rows.map(([what, , want]) => [what, want]));
+});
+
+test('early wake: a hand idle past the threshold with only a plain passive entry is eligible', (t) => {
+  const w = mkEarly(t);
+  earlyPark(w, { passive: true });
+  assert.strictEqual(w.m.pendingCountFor('team-hand'), 1, 'ENTER: the passive entry is parked for the seat');
+  assert.strictEqual(w.m._earlyWakeOpen(w.f.team, w.f.one('t1'), w.hand, w.quiet + 300000, 300000, 1800000), true);
+});
 
 test('early wake: open from the idle threshold up to the stall window, minutes rounded down', async (t) => {
   const w = mkEarly(t);
