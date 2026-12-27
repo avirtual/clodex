@@ -33,6 +33,12 @@ function finishedNotice(name, id) {
   return { title: `${name} finished`, body: 'Agent completed a turn.', tag: `clx-finished-${name}-${id}` };
 }
 
+function nodeNotice(n, id) {
+  if (!n || (n.kind !== 'turn-failed' && n.kind !== 'restart-gave-up')) return null;
+  if (typeof n.title !== 'string' || typeof n.body !== 'string') return null;
+  return { title: n.title, body: n.body, tag: `clx-${n.kind}-${id}` };
+}
+
 function updateNotice(notice, id) {
   return { title: notice.title, body: notice.body, tag: `clx-update-${id}` };
 }
@@ -78,4 +84,4 @@ function createWebNotifier(deps = {}) {
   return { ensurePermission, raise };
 }
 
-module.exports = { attentionNotice, shoutNotice, recordNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };
+module.exports = { attentionNotice, shoutNotice, recordNotice, finishedNotice, nodeNotice, updateNotice, badgeTitle, createWebNotifier };

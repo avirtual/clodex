@@ -359,6 +359,32 @@ test('t2401: supervised headless: disarm and the give-up both lift the fence', (
   });
 });
 
+test('the headless give-up raises the desktop notice through notifyOS and keeps the log line', () => {
+  const clock = fakeClock(1_000_000);
+  const notes = [];
+  const warns = [];
+  const exits = [];
+  const hr = createHeadlessRestart({
+    env: { CLODEX_SUPERVISED: '1' },
+    log: { info() {}, error() {}, warn: (_t, m) => warns.push(m) },
+    getSessions: () => [],
+    restart: () => exits.push(64),
+    lastInputAt: () => 0,
+    inFlightRuns: () => [],
+    suiteJobs: () => [{ id: 'j1', team: 'alpha' }],
+    notifyOS: (o) => notes.push(o),
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+  });
+  hr.restartHostWhenIdle({});
+  clock.advance(30 * 60_000);
+  const body = '1 suite job this machine is running did not finish — the pending restart was dropped after 30m. Still busy: test job j1 (29m). Try again when work settles.';
+  assert.deepStrictEqual(notes, [{ title: 'Restart dropped', body, silent: false, page: 'restart-gave-up' }]);
+  assert.deepStrictEqual(warns, [body]);
+  assert.deepStrictEqual(exits, []);
+});
+
 test('t2401: the forced headless restart names the suite jobs it cuts', () => {
   assert.strictEqual(restartNowLine(0), 'restart requested — shutting down, exit 64 for supervisor relaunch');
   assert.strictEqual(restartNowLine(1), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 suite job this machine is running');

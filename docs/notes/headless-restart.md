@@ -16,9 +16,9 @@ and t910 fixed both:
 - Nothing may relaunch it. Exit 64 is a contract; unsupervised it is a kill with
   extra steps.
 
-`notify` (the 30-minute give-up) logs at WARN instead of raising an OS
-notification: the ops log is what
-`journalctl`/`docker logs` show. `onAbandon` still reaches the requesting seat
+`notify` (the give-up at the wait's cap) logs at WARN, which is what
+`journalctl`/`docker logs` show, and hands the desktop's title and text to the
+host's `notifyOS` with `page: 'restart-gave-up'` for the web page. `onAbandon` still reaches the requesting seat
 through the waiter — that callback is the only way an agent learns its relaunch
 is never coming, and losing it strands the seat silently.
 

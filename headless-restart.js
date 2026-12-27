@@ -29,6 +29,7 @@ function createHeadlessRestart({
   teamOf = null,
   onEvent = null,
   held = null,
+  notifyOS = () => {},
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (h) => clearTimeout(h),
@@ -51,7 +52,10 @@ function createHeadlessRestart({
       try { log.info('app', restartWaitLogLine(ev)); } catch {}
       if (onEvent) { try { onEvent(ev); } catch {} }
     },
-    notify: (asked, why, wait) => { try { log.warn('app', giveUpBody(asked, why, wait)); } catch {} },
+    notify: (asked, why, wait) => {
+      try { log.warn('app', giveUpBody(asked, why, wait)); } catch {}
+      try { notifyOS({ title: 'Restart dropped', body: giveUpBody(asked, why, wait), silent: false, page: 'restart-gave-up' }); } catch {}
+    },
   });
   return {
     supervised,

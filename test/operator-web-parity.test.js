@@ -240,6 +240,9 @@ test('finished notice: sent as the desktop raises it — owning page unfocused o
   seat(); r.manager._emitActivity('here', 'idle', false);
   seat({ turnFailed: true }); r.manager._emitActivity('here', 'idle', true);
   assert.deepStrictEqual(await fence(), [0, 0], 'a mid-turn idle and a failed turn are not a finish');
+  r.web.notify({ title: 'here turn failed', body: 'why', silent: false, page: 'turn-failed' });
+  assert.deepStrictEqual(await fence(), [0, 0], 'a failed turn is still not a finish');
+  assert.strictEqual(other.events('node-notice').length, 1, 'and is one node notice');
 
   seat(); r.manager._emitActivity('here', 'idle', true);
   assert.deepStrictEqual(await fence(), [1, 1]);
@@ -262,7 +265,9 @@ test('finished notice: sent as the desktop raises it — owning page unfocused o
 
 test('finished notice: headless hands its notifications to the web host, and the renderer raises them with a click to the inbox', () => {
   const headless = fs.readFileSync(path.join(REPO, 'headless-main.js'), 'utf8');
-  assert.match(headless, /notifyOS: \(opts\) => \{\n[^\n]*\n\s*if \(webHost\) webHost\.notify\(opts\);/);
+  assert.match(headless, /function notifyOS\(opts\) \{\n[^\n]*\n\s*if \(webHost\) webHost\.notify\(opts\);/);
+  assert.match(headless, /\n {4}notifyOS,\n/);
+  assert.match(headless, /createHeadlessRestart\(\{\n {2}notifyOS,\n/);
   const src = fs.readFileSync(path.join(REPO, 'renderer', 'renderer.js'), 'utf8');
   const hit = /function openRequestsFromNotice\(\) \{[\s\S]*?window\.api\.onSessionFinished\([\s\S]*?\n\}\);/.exec(src);
   assert.ok(hit, 'ENTER: the renderer subscribes');
@@ -300,4 +305,42 @@ test('the lead exec grants row in the team popover is shown on every surface', (
   assert.match(html, /<label class="team-roles-lead-exec" id="team-roles-lead-exec-row"><input type="checkbox" id="team-roles-lead-exec-grants">/);
   assert.match(popover, /teamSetLeadExecGrants\(name, on\)/, 'ENTER: the checkbox saves through the shared API');
   assert.doesNotMatch(popover, /__CLODEX_WEB__|team-roles-lead-exec-row/);
+});
+
+test('node notice: only a failed turn and a given-up restart wait cross, cut to size, to pages that may write', async (t) => {
+  const r = await rig(t);
+  const owner = await page(r, 'ws-a');
+  const other = await page(r, 'ws-b');
+  owner.conn.authed = false;
+  const stranger = new WebSocket(`ws://127.0.0.1:${r.port}/`);
+  const strangerGot = [];
+  stranger.on('message', (raw) => strangerGot.push(JSON.parse(raw)));
+  const closed = new Promise((res) => stranger.once('close', res));
+  await new Promise((res, rej) => { stranger.once('open', res); stranger.once('error', rej); });
+  const fence = () => other.invoke('workspace:current');
+  await fence();
+
+  r.web.notify({ title: 'T'.repeat(500), body: 'B'.repeat(500), page: 'turn-failed' });
+  await fence();
+  assert.strictEqual(other.events('node-notice').length, 1, 'ENTER: the failed turn crossed');
+  const [[first, id]] = other.events('node-notice');
+  assert.deepStrictEqual(first, { kind: 'turn-failed', title: 'T'.repeat(120), body: 'B'.repeat(300) });
+  assert.strictEqual(typeof id, 'number');
+
+  r.web.notify({ page: 'restart-gave-up' });
+  await fence();
+  assert.deepStrictEqual(other.events('node-notice')[1][0], { kind: 'restart-gave-up', title: '', body: '' });
+
+  r.web.notify({ title: 'a', body: 'b', page: 'other' });
+  r.web.notify({ title: 'a', body: 'b' });
+  r.web.notify({ title: 'here finished', body: 'b', finished: 'here' });
+  await fence();
+  assert.strictEqual(other.events('session-finished').length, 1, 'ENTER: the finished notice was delivered');
+  assert.strictEqual(other.events('node-notice').length, 2);
+  const ownerClosed = new Promise((res) => owner.ws.once('close', res));
+  owner.send({ t: 'visible', visible: true });
+  stranger.send(JSON.stringify({ t: 'visible', visible: true }));
+  await Promise.all([ownerClosed, closed]);
+  assert.deepStrictEqual(owner.events('node-notice'), [], 'a page without the capability gets none');
+  assert.deepStrictEqual(strangerGot, []);
 });

@@ -229,7 +229,12 @@ function restartNow() {
 }
 
 const { createHeadlessRestart, restartNowLine, signalCutLine } = require('./headless-restart');
+function notifyOS(opts) {
+  log.info('notify', `${(opts && opts.title) || ''}${opts && opts.body ? ` — ${opts.body}` : ''}`);
+  if (webHost) webHost.notify(opts);
+}
 const headlessRestart = createHeadlessRestart({
+  notifyOS,
   env: process.env,
   log,
   getSessions: () => Array.from(engine.manager.sessions.values()),
@@ -252,10 +257,7 @@ const engine = createEngine({
   seams: {
     openPath: noDesktopOpenPath(log),
     hasDesktopApp: false,
-    notifyOS: (opts) => {
-      log.info('notify', `${(opts && opts.title) || ''}${opts && opts.body ? ` — ${opts.body}` : ''}`);
-      if (webHost) webHost.notify(opts);
-    },
+    notifyOS,
     setAppQuitting: (v) => { appQuitting = v; },
     logFile: LOG_FILE,
     enableOpAssistant: false,

@@ -2124,7 +2124,8 @@ and are not, which is why the judgement worth testing is pushed down here.
   plus the client-side validation worth a unit test.
 - **web-notify.js** — browser-frontend OS notifications. The desktop raises
   them through main's `notifyOS` seam; a browser tab raises its own for
-  attention, a mention and a finished turn (`session-finished`).
+  attention, a mention, a finished turn (`session-finished`), and a failed turn
+  or given-up restart wait (`node-notice`).
 - **web-drafts.js** — unsent text the web page carries across its own reload:
   `createWebDrafts` holds the registered inputs and the entries read from
   `sessionStorage`, `openWebDrafts` builds the page's one instance and saves on

@@ -29,7 +29,7 @@ const { PLATFORMS, adapterFor, isAgentType, capsFor, accountEnvKey } = require('
 const { expandTeamRoot, usesTeamRoot } = require('../team-root-expand');
 const { altChordAction } = require('./lib/web-shortcuts');
 const { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require('./lib/sidebar-filter-fold');
-const { attentionNotice, recordNotice, finishedNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
+const { attentionNotice, recordNotice, finishedNotice, nodeNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
 const { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require('./lib/sandbox-view');
 const { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require('./lib/tool-gate');
 const { bumpDefaultName, teamNamePrefill } = require('./lib/name-suggest');
@@ -5997,6 +5997,11 @@ function openRequestsFromNotice() {
 
 window.api.onSessionFinished((name, id) => {
   webNotifier.raise(finishedNotice(name, id), openRequestsFromNotice);
+});
+
+window.api.onNodeNotice((n, id) => {
+  const notice = nodeNotice(n, id);
+  if (notice) webNotifier.raise(notice, () => window.focus());
 });
 
 if (window.__CLODEX_WEB__) window.api.onIpcMessage((msg) => {

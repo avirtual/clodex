@@ -6,7 +6,7 @@ THIS is the push half. A browser frontend must receive each of these over WS
 exactly as the Electron renderer receives them over `ipcRenderer.on`.
 
 **Authoritative receiver list**: the `ipcRenderer.on(channel, …)` calls in
-`preload.js` (84 channels). This doc maps each to its emission point, its
+`preload.js` (85 channels). This doc maps each to its emission point, its
 payload shape (field NAMES, not full types), and the interception point a web
 host subscribes to.
 
@@ -136,6 +136,7 @@ today it already ends in `_broadcast`, so no change is needed.
 | Channel | Payload | Emitter(s) |
 |---|---|---|
 | `session-finished` | `name, id` — a turn ended while no page of that seat's workspace had focus. Sent to every page that can write to seat terminals, so a workspace with no page open still raises the notice. `id` is one per finish and part of the notice `tag`: several pages show one notice, and each later finish alerts again. The desktop raises its own through `notifyOS` | web-host `notify`, from the headless `notifyOS` seam |
+| `node-notice` | `{kind, title, body}, id` — a failed turn (`turn-failed`) or a given-up Restart When Idle wait (`restart-gave-up`). Sent to every page that can write to seat terminals. `title` is cut to 120 characters and `body` to 300; `id` is part of the notice `tag` | web-host `notify`, from the headless `notifyOS` seam |
 | `open-workspace` | `workspaceId` — the page navigates there; handled in renderer/web/api-shim.js, never reaches a subscriber | web-host `revealSession`, `closeWorkspaceWindow` |
 
 ## C. Sender-token channels (Phase-1 opaque token)
