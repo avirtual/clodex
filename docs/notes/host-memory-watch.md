@@ -40,7 +40,9 @@ failed read is not taken for sleep.
 ## topRows
 
 The process that keeps growing takes the third row when three others are larger,
-or the note would not show what it warns about.
+or the note would not show what it warns about. Its trend covers the samples that
+met the rule (`runawayWindow`): over the whole history, an earlier drop would hide
+the growth.
 
 ## READ_ENV
 

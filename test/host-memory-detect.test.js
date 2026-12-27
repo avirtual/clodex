@@ -55,6 +55,25 @@ test('a runaway outside the three largest still has a row', () => {
   assert.deepStrictEqual(notes.map((n) => n.top.map((r) => r.label)), [['p11', 'p12', 'p2']]);
 });
 
+test('a leak that starts after a drop is shown growing over the samples that met the rule', () => {
+  for (const [low, rss] of [[3072, 5556 * MB], [3584, 6068 * MB]]) {
+    const { marks, notes } = replay(run(70, (i) => sample(i, [vm(), proc(2, (i < 40 ? 6144 : low + 108 * (i - 40)) * MB, { name: 'leaky' })])));
+    assert.deepStrictEqual(marks, [[63, 'runaway']], `drop to ${low} MB`);
+    assert.deepStrictEqual(notes[0].top, [
+      { label: 'vm', rss: 17 * GB, trend: 'steady' },
+      { label: 'leaky', rss, trend: 'grew 2.4 GB in the last 1.9 h' },
+    ], `drop to ${low} MB`);
+  }
+});
+
+test('a process that doubled is shown growing over the whole history held', () => {
+  const { notes } = replay(run(61, (i) => sample(i, [proc(2, (512 + 108 * i) * MB)], i === 60 ? { pressure: 'critical' } : {})));
+  assert.deepStrictEqual(notes.map((n) => [n.i, n.top[0].trend]), [
+    [23, 'grew 2.4 GB in the last 1.9 h'],
+    [60, 'grew 6.3 GB in the last 5.0 h'],
+  ]);
+});
+
 test('T3 a flat process, a short build, one warn sample and a reused pid write nothing', () => {
   assert.deepStrictEqual(replay(run(300, (i) => sample(i, [vm()]))).marks, []);
   assert.deepStrictEqual(replay(run(40, (i) => sample(i, i < 4 ? [vm(), proc(2, 2 * GB * i)] : [vm()]))).marks, []);

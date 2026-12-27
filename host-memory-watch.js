@@ -69,15 +69,16 @@ function growthOf(history) {
   return { share: history.length > 1 ? growing / (history.length - 1) : 0, gain: Math.min(net, climbed) };
 }
 
-function isRunaway(history, limitBytes) {
+function runawayWindow(history, limitBytes) {
   const { rss } = history[history.length - 1];
   if (history.length >= LIMITS.R1_MIN_SAMPLES && rss >= limitBytes * LIMITS.R1_LIMIT_SHARE) {
     const { share, gain } = growthOf(history);
-    if (share >= LIMITS.GROWTH_SHARE && gain >= history[0].rss * (LIMITS.R1_FACTOR - 1)) return true;
+    if (share >= LIMITS.GROWTH_SHARE && gain >= history[0].rss * (LIMITS.R1_FACTOR - 1)) return history;
   }
-  if (history.length < LIMITS.R2_SAMPLES || rss < limitBytes * LIMITS.R2_LIMIT_SHARE) return false;
-  const { share, gain } = growthOf(history.slice(-LIMITS.R2_SAMPLES));
-  return share >= LIMITS.GROWTH_SHARE && gain >= limitBytes * LIMITS.R2_GAIN_SHARE;
+  if (history.length < LIMITS.R2_SAMPLES || rss < limitBytes * LIMITS.R2_LIMIT_SHARE) return null;
+  const recent = history.slice(-LIMITS.R2_SAMPLES);
+  const { share, gain } = growthOf(recent);
+  return share >= LIMITS.GROWTH_SHARE && gain >= limitBytes * LIMITS.R2_GAIN_SHARE ? recent : null;
 }
 
 function trendOf(history) {
@@ -101,7 +102,7 @@ function topRows(sample, procs, runaways, ownUid) {
   return rows.map((p) => {
     const name = safeName(p.name);
     const known = (ownUid !== null && p.uid === ownUid) || SYSTEM_DAEMONS.includes(name);
-    const trend = trendOf(procs.get(identityOf(p)));
+    const trend = trendOf(runaways.get(identityOf(p)) || procs.get(identityOf(p)));
     return { label: known ? name : OTHER_LABEL, rss: p.rss, ...(trend ? { trend } : {}) };
   });
 }
@@ -114,12 +115,13 @@ function detect(state, sample) {
   const eligible = sample.procs.filter((p) => p.rss >= LIMITS.MIN_RSS);
   if (eligible.length > LIMITS.MAX_TRACKED) eligible.sort((a, b) => b.rss - a.rss);
   const procs = new Map();
-  const runaways = new Set();
+  const runaways = new Map();
   for (const p of eligible.slice(0, LIMITS.MAX_TRACKED)) {
     const id = identityOf(p);
     const history = [...(state.procs.get(id) || []).slice(1 - LIMITS.MAX_SAMPLES), { at, rss: p.rss }];
     procs.set(id, history);
-    if (isRunaway(history, limitBytes)) runaways.add(id);
+    const grown = runawayWindow(history, limitBytes);
+    if (grown) runaways.set(id, grown);
   }
 
   const warns = pressure === 'warn' ? state.warns + 1 : 0;
