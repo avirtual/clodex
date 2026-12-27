@@ -2354,7 +2354,7 @@ function createSessionManager(deps) {
           const promptPath = pathFor(REGISTRY_DIR, name, 'appendPrompt');
           // Freeze on resume only with resumeId, !mint and hookInstalled: a mint must regenerate (a dead namesake's frozen bytes are
           // a stranger's prompt), and without ipcdelta.sh a staged delta is never delivered, so freezing is permanent staleness.
-          if (resumeId && !mint && !hookInstalled) {
+          if (claudeCode && resumeId && !mint && !hookInstalled) {
             warnings.push(`This session's own --settings replaces Clodex's hooks, so the IPC protocol-change channel isn't installed. Claude Code keeps the system prompt it recorded at launch until the conversation is compacted; Clodex sends later changes as a prompt update, which this session cannot receive.`);
           }
           const reuse = !!resumeId && !mint && hookInstalled && claudeCode;

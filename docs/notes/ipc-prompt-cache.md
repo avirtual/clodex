@@ -86,7 +86,7 @@ Measured on 2026-12-27, Claude CLI 2.1.358, `-p` runs: a session resumed with a 
 CLI's help says the record is kept "until the conversation is compacted" and that the append file is
 recorded the same way. Not measured: an interactive (terminal) seat, a changed append file, whether a
 compact takes the new system file, a `/clear` inside a resumed process. Nothing relies on them: if a compact
-did take the file, the seat is told once more what its prompt says. `--system-prompt-snapshot off` is not
+did take the file, the seat is told it again at each reset until a new conversation starts. `--system-prompt-snapshot off` is not
 passed: it rewrites the head of the conversation, and an older CLI may refuse it.
 
 `system.md` (launched with), `system-notified.md` (last told) and `system-next.md` (staged) mirror
