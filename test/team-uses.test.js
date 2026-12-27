@@ -277,6 +277,53 @@ test('gather keeps a team template that exists but cannot be read', { skip: type
   }
 });
 
+const OWN_PIECES = [
+  { kind: 'system', stem: 'h', rel: 'prompts/system/h.md' },
+  { kind: 'append', stem: 'proj', rel: 'prompts/append/proj.md' },
+  { kind: 'templates', stem: 'hs', rel: 'templates/hs.json' },
+  { kind: 'exec', stem: 'lib-run', rel: 'exec/lib-run.json' },
+];
+const actionsOf = (items) => items.map((i) => [i.kind, i.stem, i.action]);
+
+for (const { kind, stem, rel } of OWN_PIECES) {
+  test(`gather keeps a team ${kind} file that exists but cannot be read`, { skip: typeof process.getuid === 'function' && process.getuid() === 0 && 'root reads a 000 file' }, () => {
+    const { eng, dir } = mkHome('clx-gather-kind-000-');
+    const file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'team bytes');
+    fs.chmodSync(file, 0o000);
+    try {
+      assert.throws(() => fs.readFileSync(file), /EACCES|EPERM/, 'ENTER: the file is unreadable');
+      assert.deepStrictEqual(actionsOf(eng.gatherTeam('t', {}).items.filter((i) => i.kind === kind && i.stem === stem)), [[kind, stem, 'kept']]);
+      assert.strictEqual(fs.statSync(file).mode & 0o777, 0);
+    } finally {
+      fs.chmodSync(file, 0o600);
+    }
+    assert.strictEqual(fs.readFileSync(file, 'utf-8'), 'team bytes');
+  });
+
+  test(`gather keeps a team ${kind} link whose target is missing`, () => {
+    const { eng, dir, tmp } = mkHome('clx-gather-kind-link-');
+    const file = path.join(dir, rel);
+    const target = path.join(tmp, 'not-mounted', 'piece');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.symlinkSync(target, file);
+    assert.strictEqual(fs.existsSync(file), false, 'ENTER: the link leads nowhere');
+    assert.deepStrictEqual(actionsOf(eng.gatherTeam('t', {}).items.filter((i) => i.kind === kind && i.stem === stem)), [[kind, stem, 'kept']]);
+    assert.strictEqual(fs.readlinkSync(file), target);
+  });
+}
+
+test('gather follows no library reference for a team template that does not read', () => {
+  const { eng, dir, tmp } = mkHome('clx-gather-walk-');
+  assert.deepStrictEqual(eng.gatherTeam('t', { dry: true }).items.length, 7, 'ENTER: the library template leads to five more pieces');
+  fs.mkdirSync(path.join(dir, 'templates'), { recursive: true });
+  fs.symlinkSync(path.join(tmp, 'not-mounted', 'hs.json'), path.join(dir, 'templates', 'hs.json'));
+  const applied = eng.gatherTeam('t', {});
+  assert.deepStrictEqual(actionsOf(applied.items), [['system', 'h', 'copied'], ['templates', 'hs', 'kept']]);
+  assert.deepStrictEqual([fs.existsSync(path.join(dir, 'prompts', 'append')), fs.readdirSync(path.join(dir, 'exec'))], [false, ['own-run.json']]);
+});
+
 test('t702 the flip: applying Gather turns every `library` row into `team`, and nothing else moves', () => {
   const { eng } = mkHome('clx-t702-flip-');
   const before = flat(usesByRole(eng.gatherTeam('t', { dry: true }).items, Object.keys(T702_ROLES)));

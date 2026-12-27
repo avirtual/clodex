@@ -27,8 +27,8 @@ const { createClodentTools } = require('./clodent-tools');
 const { withUtf8Charset, withoutHostCredentials } = require('./env-scopes');
 const { withSeatLogin } = require('./node-secrets');
 const { redactUrl, hasUrlCredentials, createProxyRestore } = require('./url-credentials');
-const { KINDS: PROMPT_KINDS, badStem, teamPromptFile, teamJsonFile, readTeamJson } = require('./team-prompt-dir');
-const { planGather, applyGather } = require('./team-gather');
+const { KINDS: PROMPT_KINDS, badStem, teamPromptFile, readTeamJson } = require('./team-prompt-dir');
+const { planGather, applyGather, teamPathFor } = require('./team-gather');
 const { vetFileWrite, PEEK_MAX_BYTES } = require('./file-edit');
 const { createPluginTemplateView } = require('./plugin-template-view');
 const { resolveDisplayedPath, durableMessageCopyOf } = require('./file-resolve');
@@ -44,6 +44,7 @@ const { loadHelpCorpus } = require('./help-corpus');
 const { mcpLeaks, mcpServerOf } = require('./mcp-plan');
 const { createLoopStall } = require('./loop-stall');
 const { createHostMemoryWatch } = require('./host-memory-watch');
+const { HOST_NOTE_FROM } = require('./system-senders');
 const { createSessionMetaReader } = require('./jsonl-scan');
 // Module-level, not inside createEngine: sweepSpilledMessages is module-level and a
 // closure require would not be in scope there.
@@ -318,6 +319,16 @@ function createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName, 
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h),
   });
+}
+
+function sessionListNote({ kind, kept, backupAt }) {
+  const written = backupAt === null ? '' : ` (written ${new Date(backupAt).toISOString().slice(0, 16).replace('T', ' ')} UTC)`;
+  const bodies = {
+    restored: `The session list file was damaged and was restored from the last available backup${written}. Sessions created after that backup may be missing. Sessions removed after it may be back and may have started again: check the running sessions before you continue. The damaged file was kept as ${kept}.`,
+    incomplete: `The session list file was damaged. A backup was read, but the restored list could not be saved, so the session list may be incomplete or empty after the next start. The damaged file was kept as ${kept}.`,
+    lost: `The session list file was damaged and no usable backup was found, so no session was restored. The damaged file was kept as ${kept}.`,
+  };
+  return { from: HOST_NOTE_FROM, author: 'host', kind: 'session-list', ask: false, workspaceId: null, body: bodies[kind] };
 }
 
 function noDesktopOpenPath(log) {
@@ -658,6 +669,7 @@ function listAllPrompts(kind) {
 }
 
 function gatherSources(team) {
+  const teamHas = (kind, stem) => !!fs.lstatSync(teamPathFor(team, kind, stem), { throwIfNoEntry: false });
   return {
     libraryPath: (kind, stem) => {
       try {
@@ -673,12 +685,8 @@ function gatherSources(team) {
         return execLibrary.raw(stem);
       } catch { return null; }
     },
-    teamHas: (kind, stem) => (
-      (kind === 'system' || kind === 'append')
-        ? !!teamPromptFile({ fs, path }, team, kind, stem)
-        : !!teamJsonFile({ fs, path }, team, kind, stem) || (kind === 'templates' && fs.existsSync(path.join(team.dir, kind, `${stem}.json`)))
-    ),
-    readTemplateForWalk: (stem) => readTeamJson({ fs, path }, team, 'templates', stem) ?? templates._read(stem),
+    teamHas,
+    readTemplateForWalk: (stem) => (teamHas('templates', stem) ? readTeamJson({ fs, path }, team, 'templates', stem) : templates._read(stem)),
   };
 }
 
@@ -2635,6 +2643,7 @@ const toolCache = createToolCache({ whichBin });
   loopStall.start();
   const hostMemory = createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName: () => SELF_LABEL });
   hostMemory.start();
+  persistence.setRecoveryListener((event) => notifications.add(sessionListNote(event)));
 
   let wsFails = 0;
   let wsNextAttempt = 0;
@@ -2867,4 +2876,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, noDesktopOpenPath, createHostMemory, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, noDesktopOpenPath, createHostMemory, sessionListNote, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };

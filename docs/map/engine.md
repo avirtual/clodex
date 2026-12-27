@@ -10,6 +10,7 @@
 | `resolveSelfLabel` | this box's peer wire label: a trimmed `CLODEX_LABEL` that `validOrigin` accepts, else `wireSafeHostname` | none (pure) | wireSafeHostname, peer-outbox.validOrigin | instance-label.test.js |
 | `readOpAssistantConfig` | the Assistant's `config.json` as an object, `{}` when absent or unparsable | none (reads the file) | none | unpinned |
 | `opAssistantBinary` | the `clodent` or `claude` binary by name: the config key of that name, else `CLODEX_ASSISTANT_CLODENT` / `CLODEX_ASSISTANT_CLAUDE`, else the name, resolved on PATH when found | none | readOpAssistantConfig | unpinned |
+| `sessionListNote` | the inbox note for one damaged-session-list event of `setRecoveryListener` | none (pure) | none | session-list-notice.test.js |
 | `opAssistantUnavailable` | the stand-in service after a failed construction: state with `needs: 'error'`, every method an `error` refusal | none (pure) | none | unpinned |
 | `createOpAssistant` | the Assistant service over the engine's sources (ports.local, `deliverAsOperator`, lead, ticket, team lookup, `opAssistant:changed` push), first enable defaulting acting to dry | the service | operator-assistant-service.createService, operator-assistant-ports.createLocalPorts | assistant-wiring.test.js |
 | `diagWarning` | the single highest-priority startup banner text for a diagnostics object, or null | none (pure) | none | diag-tools.test.js |
@@ -131,7 +132,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 | `listAllTemplates` | library templates annotated `shadowedBy`, then plugin template rows, then team rows | `templates` | teamTemplateRows, plugin-prompt-refs.pluginTemplateRows | team-frontdoor-seam.test.js plugin-prompt-resolution.test.js |
 | `teamPromptRows` | one row per team-owned prompt of a known kind, plus a `kind:stem` shadow map | reads `teams/*/prompts/` | teamPromptStems, team-manifest.listTeams | unpinned |
 | `listAllPrompts` | library prompts annotated `shadowedBy`, then the team rows | `promptLibrary` | teamPromptRows | team-prompt-rows.test.js team-prompt-save-ipc.test.js |
-| `gatherSources` | the library/team probe adapter team-gather's planner walks (libraryPath, readLibrary, teamHas, readTemplateForWalk) | `promptLibrary`, `templates`, `execLibrary` | team-prompt-dir.teamJsonFile, team-prompt-dir.readTeamJson | unpinned |
+| `gatherSources` | the library/team probe adapter team-gather's planner walks (libraryPath, readLibrary, teamHas, readTemplateForWalk) | `promptLibrary`, `templates`, `execLibrary` | team-gather.teamPathFor, team-prompt-dir.readTeamJson | unpinned |
 | `gatherTeam` | copies every library item a team references into the team's own dir; `dry` returns only the plan | `teams/<team>/` | gatherSources, team-gather.planGather, team-gather.applyGather | team-gather.test.js team-uses.test.js |
 
 ### Invariants
