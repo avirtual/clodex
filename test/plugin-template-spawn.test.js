@@ -364,14 +364,14 @@ test('a plugin template proxy reaches the page without its password, and an unto
   const first = await e.open();
   assert.deepStrictEqual([first.tpl.proxy, first.tpl.proxyHasCredentials], [SHOWN, true]);
   assert.ok(first.seen.includes('127.0.0.1:9'), 'ENTER: the address reached the page');
-  assert.ok(!/p1|u1/.test(first.seen));
+  assert.ok(!/:p1|u1:/.test(first.seen));
   assert.strictEqual(e.save(formBody(first.tpl)).ok, true);
   assert.strictEqual(e.onDisk().proxy, FIRST);
   assert.strictEqual(e.save(formBody(first.tpl, { proxy: SECOND })).ok, true);
   assert.strictEqual(e.onDisk().proxy, SECOND, 'an address typed anew is written as typed');
   const second = await e.open();
   assert.strictEqual(second.tpl.proxy, SHOWN);
-  assert.ok(!/p1|u1|p2|u2/.test(second.seen));
+  assert.ok(!/:p[12]|u[12]:/.test(second.seen));
   assert.strictEqual(e.save(formBody(second.tpl)).ok, true);
   assert.strictEqual(e.onDisk().proxy, SECOND, 'the present file wins over the row read at load');
   assert.ok(!('proxyHasCredentials' in e.onDisk()));

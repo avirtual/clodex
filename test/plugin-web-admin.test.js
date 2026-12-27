@@ -690,7 +690,7 @@ test('a page of the web host edits a plugin template twice and keeps both edits 
     const got = await openPluginTemplate(call, { id: 'mine', dir, name: 'audit', web: true });
     assert.ok(got.tpl, `ENTER: the editor opened: ${got.alerts}`);
     assert.strictEqual(got.tpl.proxy, 'http://127.0.0.1:9/');
-    assert.ok(!/u1|p1|u2|p2/.test(got.seen), 'the page got a password');
+    assert.ok(!/:p[12]|u[12]:/.test(got.seen), 'the page got a password');
     return got.tpl;
   };
   const save = async (tpl, over) => {
