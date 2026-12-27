@@ -363,3 +363,39 @@ test('a web row shows the plugin state but offers no control the host would refu
     { checked: false, disabled: true, buttons: [] },
   ]);
 });
+
+async function renderStatus(status) {
+  const pluginsList = el('div');
+  await mount(pluginsList, async (_id, method) => {
+    if (method === 'plugins.status') return { ok: true, plugins: [], problems: [], ...status };
+    if (method === 'plugins.updatesAvailable') return { ok: true, updates: [] };
+    return { ok: true };
+  })();
+  return pluginsList.children;
+}
+
+function flatten(node) {
+  return [node, ...node.children.flatMap(flatten)];
+}
+
+const textsOf = (rows) => rows.flatMap(flatten).map((n) => n.textContent).filter(Boolean);
+
+test('a skipped plugin is its own row with the reason and no control', async () => {
+  const rows = await renderStatus({ skipped: [
+    { id: 'browser-pane', name: 'Browser Pane', requires: 'electron' },
+    { id: 'gp', name: '<b>x</b>', requires: 'gpu' },
+  ] });
+  assert.deepStrictEqual(rows.map((r) => textsOf([r])), [
+    ['Browser Pane', 'Not available on this node: needs the desktop app'],
+    ['<b>x</b>', 'Not available on this node: needs gpu'],
+  ]);
+  assert.deepStrictEqual(rows.flatMap(flatten).filter((n) => n.tagName === 'input' || n.tagName === 'button'), []);
+  assert.deepStrictEqual(rows.flatMap(flatten).map((n) => n.innerHTML).filter(Boolean), []);
+});
+
+test('a status with only a skipped plugin is not the empty state, and one without the key is', async () => {
+  const only = await renderStatus({ skipped: [{ id: 'a', name: 'A', requires: 'electron' }] });
+  assert.ok(!textsOf(only).includes('No plugins are installed.'));
+  assert.strictEqual(only.length, 1);
+  assert.deepStrictEqual(textsOf(await renderStatus({})), ['No plugins are installed.']);
+});
