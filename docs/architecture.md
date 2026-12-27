@@ -2157,6 +2157,11 @@ and are not, which is why the judgement worth testing is pushed down here.
   turns a `#rename-workspace` load into one rename after the session restore.
 - **web-refit.js** — `refitOnReturn`: on the web page only, a window focus or a
   visible `visibilitychange` sends the terminal sizes again, once per frame.
+- **web-speech.js** — the web page's speaker for final replies:
+  `createWebSpeech` picks a `localService` voice, checks each `speak` event
+  against the page as it is now, cancels stale speech, and keeps the ownership
+  token, voice and rate in `localStorage`; `openWebSpeech` builds the page's one
+  instance. On the desktop there is none.
 - **web-shortcuts.js** — the pure map from a keydown to a browser Alt-chord
   action. A tab reserves Cmd+T/W/1-9 for its own chrome, so the desktop Cmd
   shortcuts silently fail in-tab. A chord that stands for a menu row

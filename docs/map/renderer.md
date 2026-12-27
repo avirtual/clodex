@@ -276,7 +276,7 @@ payloads are documented in `docs/renderer-events.md`.
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| reportFocusedSession | sends this window's active seat to main as `session:focused` and refreshes the voice core | none | window.api.noteFocusedSession | external-tap-trigger.test.js |
+| reportFocusedSession | sends this window's active seat to main as `session:focused`, stops web speech of another seat and refreshes the voice core | none | window.api.noteFocusedSession | external-tap-trigger.test.js web-speech.test.js |
 | refitActiveTerminal | fits the active xterm and pushes its size to the PTY, or to the box only for a controlled peer seat | PTY size | window.api.resizeSession, window.api.peerResize | unpinned |
 | runCloseChord | Cmd+W and web Alt+W: closes the one open dialog, hides a peer row, or archives the active seat | none | lib/chord-guard.performCloseChord, archiveSessionRow | chord-overlay-guard.test.js |
 | askOnce | web-only one-shot gesture listener that asks for notification permission, then removes itself | none | createWebNotifier | unpinned |
