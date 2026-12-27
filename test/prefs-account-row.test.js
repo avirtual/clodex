@@ -149,6 +149,7 @@ test('the row classes the builder sets exist in the stylesheet', () => {
   const name = ruleOf('.prefs-account-row .prefs-account-name');
   assert.match(name, /flex: none; max-width: 20ch;/);
   assert.doesNotMatch(name, /min-width: 0/);
+  assert.match(ruleOf('#prefs-dialog .prefs-account-row select'), /width: auto; flex: none;/);
 });
 
 test('the edit prompt offers every plan, holds the current values, and uses no markup', () => {

@@ -490,6 +490,8 @@ async function checkAccountRows(win) {
     const right = list.getBoundingClientRect().right;
     return {
       ticks: list.querySelectorAll('.prefs-account-pool').length,
+      editors: [...list.querySelectorAll('.prefs-account-edit-plan')]
+        .map((el) => el.getBoundingClientRect().width / el.parentElement.getBoundingClientRect().width),
       rows: [...list.querySelectorAll('.prefs-account-row')].map((row) => {
         const name = row.querySelector('.prefs-account-name');
         return {
@@ -503,18 +505,21 @@ async function checkAccountRows(win) {
       }),
     };
   })()`);
-  const check = async (where) => {
+  const check = async (where, editors) => {
     const m = await measure();
+    if (m.editors.length !== editors || m.editors.some((share) => !(share < 0.5))) {
+      fail(`${where}: the plan select is missing or takes the line`, `  ${editors} expected, row shares ${m.editors.join(', ')}`);
+    }
     if (m.rows.length !== 4 || !m.ticks) fail(`${where}: the stubbed rows did not render`, `  ${JSON.stringify(m)}`);
     for (const r of m.rows) {
       if (!(r.width > 0) || r.need > r.width) fail(`${where}: the label of ${r.label} is cut`, `  ${r.width}px of ${r.need}px`);
       if (r.past.length) fail(`${where}: a control of ${r.label} ends right of the list`, `  ${r.past.join(', ')}`);
     }
   };
-  await check('Accounts rows');
+  await check('Accounts rows', 0);
   await shoot(win, 'Accounts rows');
   await evalIn(win, `document.querySelector('#prefs-accounts-list .prefs-account-edit').click()`);
-  await check('Accounts rows with the editor open');
+  await check('Accounts rows with the editor open', 1);
   await shoot(win, 'Accounts rows editing');
   await clickRendered(win, '#btn-prefs-cancel');
   await waitFor(win, '#prefs-overlay', false, SURFACE_BOUND_MS);
