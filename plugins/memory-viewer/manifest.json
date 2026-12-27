@@ -15,6 +15,7 @@
     "units": "any",
     "add": "any",
     "edit": "any",
-    "setPin": "any"
+    "setPin": "any",
+    "forget": "operator"
   }
 }

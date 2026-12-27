@@ -246,9 +246,6 @@ module.exports.activate = (rhost) => {
     }
 
     async function deleteUnit(agent, u, btn) {
-      // Re-entrancy guard: a double-click would otherwise raise two dialogs and
-      // fire a second forget that fails with `no unit`, reading as a broken
-      // delete rather than a duplicate one.
       if (btn.disabled) return;
       btn.disabled = true;
       try {
@@ -260,12 +257,17 @@ module.exports.activate = (rhost) => {
           // u.key, NOT u.id: core resolves a unit as `<dir>/<key>.md`, so the
           // basename is what gets unlinked. Deleting by the `id:` frontmatter
           // would aim at a different file than the one just confirmed.
-          res = await rhost.invoke('forget', { agent, id: u.key });
+          res = await rhost.invoke('forget', { agent, id: u.key, learned_at: u.learned_at, body: u.body, operatorPinned: u.operatorPinned });
         } catch (e) {
           rhost.log.error('forget failed', e);
           res = null;
         }
         if (!alive()) return;
+        if (res && res.stale) {
+          rhost.ui.showToast(res.error, { kind: 'error' });
+          await reload();
+          return;
+        }
         if (!res || res.ok !== true) {
           rhost.ui.showToast(deleteErrorText(res), { kind: 'error' });
           return;

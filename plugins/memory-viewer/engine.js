@@ -232,9 +232,14 @@ module.exports.activate = (h) => {
   // rules, and neither guard is the other's excuse. The id is NOT vetted here:
   // core's MEMORY_ID_RE owns that, and a second grammar would drift.
   host.ipc.handle('forget', (payload) => {
-    const { agent, id } = payload || {};
+    const { agent, id, learned_at, body, operatorPinned } = payload || {};
     if (agentDir(agent) === null) {
       return { ok: false, error: 'a valid agent name is required' };
+    }
+    const stored = readUnits(agent).find((u) => u.key === id);
+    if (!stored || stored.learned_at !== learned_at
+      || stored.body !== body || stored.operatorPinned !== operatorPinned) {
+      return { ok: false, stale: true, error: 'That memory was changed or removed elsewhere' };
     }
     return host.library.remove('memory', { agent, id });
   });
