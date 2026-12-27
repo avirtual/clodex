@@ -7,7 +7,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { altChordAction } = require('../renderer/lib/web-shortcuts');
+const { altChordAction, isMenuChord, chordTip } = require('../renderer/lib/web-shortcuts');
 
 // A keydown-like event. code is the physical key; key defaults to a composed
 // glyph so a mistaken e.key classifier would fail these.
@@ -73,4 +73,51 @@ test('off a Mac, Alt+digit switches whatever e.key says', () => {
 test('Alt+Shift+F finds; Alt+F is left to the shell', () => {
   assert.equal(altChordAction(ev('KeyF')), null);
   assert.deepEqual(altChordAction(ev('KeyF', { shift: true })), { type: 'find' });
+});
+
+const MENU_CHORD_ROWS = [
+  ['Alt+Shift+N', 'KeyN', true, 'new-workspace'],
+  ['Alt+,', 'Comma', false, 'preferences'],
+  ['Alt+Shift+B', 'KeyB', true, 'ipc-traffic'],
+  ['Alt+Shift+T', 'KeyT', true, 'screen'],
+  ['Alt+Shift+A', 'KeyA', true, 'new-agent'],
+  ['Alt+Shift+S', 'KeyS', true, 'new-skill'],
+];
+
+for (const [name, code, shift, type] of MENU_CHORD_ROWS) {
+  test(`${name} is the ${type} menu chord, and nothing with Ctrl or Meta held`, () => {
+    assert.deepEqual(altChordAction(ev(code, { shift })), { type });
+    assert.equal(isMenuChord(type), true);
+    assert.equal(altChordAction(ev(code, { shift, ctrl: true })), null);
+    assert.equal(altChordAction(ev(code, { shift, meta: true })), null);
+  });
+}
+
+test('Alt+B without Shift is the shell\'s word-back key and stays with the terminal', () => {
+  assert.equal(altChordAction(ev('KeyB')), null);
+});
+
+test('the letters of the menu chords are unbound without Shift, the comma with it, and Alt+Shift+G is unbound', () => {
+  for (const code of ['KeyN', 'KeyA', 'KeyS']) assert.equal(altChordAction(ev(code)), null, code);
+  assert.equal(altChordAction(ev('Comma', { shift: true })), null);
+  assert.equal(altChordAction(ev('KeyG', { shift: true })), null);
+});
+
+test('the chords that act in the page itself are not menu chords', () => {
+  for (const type of ['new', 'close', 'switch', 'cycle', 'help', 'find']) assert.equal(isMenuChord(type), false, type);
+});
+
+test('chordTip: the web page names its own chord or none, the desktop keeps its text', () => {
+  const rows = [
+    ['New session (Cmd+T)', 'New session (Alt+T)', 'New session (⌥T)'],
+    ['Fold sidebar (Cmd+B)', 'Fold sidebar', 'Fold sidebar'],
+    ['Unfold sidebar (Cmd+B)', 'Unfold sidebar', 'Unfold sidebar'],
+    ['Show the CLI\'s own screen (⌘⇧T)', 'Show the CLI\'s own screen (Alt+⇧T)', 'Show the CLI\'s own screen (⌥⇧T)'],
+    ['Agents (3)', 'Agents (3)', 'Agents (3)'],
+  ];
+  for (const [desktop, pc, mac] of rows) {
+    assert.equal(chordTip(desktop, { web: true, platform: 'Win32' }), pc);
+    assert.equal(chordTip(desktop, { web: true, platform: 'MacIntel' }), mac);
+    assert.equal(chordTip(desktop, { web: false, platform: 'MacIntel' }), desktop);
+  }
 });

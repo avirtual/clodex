@@ -71,7 +71,7 @@ process yourself, run `CLODEX_ALLOW_INSPECTOR=1 npm start -- --inspect`.
 | `⌘⇧A` | New agent type |
 | `⌘⇧S` | New skill |
 
-In the browser GUI the same chords ride Alt: `⌥T`, `⌥W`, `⌥1` … `⌥9`, `⌥⇧F` (Find in the terminal), `⌥⇧]` / `⌥⇧[`, and `⌥⇧/` for Help. On a Mac, Option with a digit that types a character such as `[` or `{` sends the character to the terminal instead.
+In the browser GUI these chords ride Alt: `⌥T`, `⌥W`, `⌥1` … `⌥9`, `⌥⇧F` (Find in the terminal), `⌥⇧]` / `⌥⇧[`, `⌥⇧/` for Help, `⌥⇧N` (New Workspace), `⌥,` (Preferences), `⌥⇧B` (IPC traffic log), `⌥⇧T` (Screen), `⌥⇧A` (New agent type) and `⌥⇧S` (New skill). The page has no chord for folding the sidebar: `⌥B` stays the shell's word-back key. A browser may keep a chord for itself, and then the page never sees it. On a Mac, Option with a digit that types a character such as `[` or `{` sends the character to the terminal instead.
 
 **Voice**
 

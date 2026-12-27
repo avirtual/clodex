@@ -1724,6 +1724,18 @@ for (const [label, title] of [
   });
 }
 
+test('on the web page the Screen button names the page\'s own chord', () => {
+  const prevWindow = global.window;
+  const titleNow = () => {
+    const doc = fakeDocument();
+    return modeBar(doc, doc.createElement('div'), 'conversation', () => {}, { onTerminal: () => {} }).terminal.title;
+  };
+  try {
+    global.window = { __CLODEX_WEB__: true };
+    assert.match(titleNow(), /^Show the CLI's own screen \((⌥|Alt\+)⇧T\)$/);
+  } finally { if (prevWindow === undefined) delete global.window; else global.window = prevWindow; }
+});
+
 const viewsOf = (m) => barOf(m).childNodes[1];
 const modeButtons = (m) => viewsOf(m).childNodes[0].childNodes;
 const terminalButton = (m) => viewsOf(m).childNodes.find((n) => /\btranscript-terminal-btn\b/.test(n.className));

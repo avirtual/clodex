@@ -2157,7 +2157,10 @@ and are not, which is why the judgement worth testing is pushed down here.
   turns a `#rename-workspace` load into one rename after the session restore.
 - **web-shortcuts.js** — the pure map from a keydown to a browser Alt-chord
   action. A tab reserves Cmd+T/W/1-9 for its own chrome, so the desktop Cmd
-  shortcuts silently fail in-tab.
+  shortcuts silently fail in-tab. A chord that stands for a menu row
+  (`isMenuChord`) reaches web/menubar.js as a `clodex-menu-chord` document event
+  and runs that row's own function. `chordTip` turns a desktop tooltip into the
+  web page's: the Alt chord instead of the Cmd one, or no chord.
 - **archive-guard.js** — the confirm text and `guardedArchive` every manual
   archive (row ✕, Cmd+W / Alt+W) goes through.
 - **sidebar-hold.js** — `createSidebarHold`: background sidebar relayouts are held while the pointer, a row rename or a row menu is on the list, and one refresh applies them on release.

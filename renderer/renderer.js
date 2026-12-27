@@ -27,7 +27,7 @@ const GUTTER_HEADER_SCAN = 400;
 const { splitModelArg, withModelArg } = require('./lib/args-model');
 const { PLATFORMS, adapterFor, isAgentType, capsFor, accountEnvKey } = require('../cli-adapters');
 const { expandTeamRoot, usesTeamRoot } = require('../team-root-expand');
-const { altChordAction } = require('./lib/web-shortcuts');
+const { altChordAction, isMenuChord, chordTip } = require('./lib/web-shortcuts');
 const { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require('./lib/sidebar-filter-fold');
 const { attentionNotice, recordNotice, finishedNotice, nodeNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
 const { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require('./lib/sandbox-view');
@@ -223,7 +223,7 @@ const toggleSidebarFold = (function initSidebarResize() {
     root.style.setProperty('--sidebar-width', effectiveSidebarWidth({ folded, width }) + 'px');
     if (sidebar) sidebar.dataset.folded = folded ? '1' : '0';
     if (foldBtn) {
-      foldBtn.dataset.tip = folded ? 'Unfold sidebar (Cmd+B)' : 'Fold sidebar (Cmd+B)';
+      foldBtn.dataset.tip = chordTip(folded ? 'Unfold sidebar (Cmd+B)' : 'Fold sidebar (Cmd+B)');
       foldBtn.textContent = folded ? '\u203A' : '\u2039';
     }
   };
@@ -4442,7 +4442,9 @@ function submitDialog() {
   else doCreate();
 }
 
-document.getElementById('btn-new').addEventListener('click', () => openDialog());
+const newSessionBtn = document.getElementById('btn-new');
+newSessionBtn.dataset.tip = chordTip(newSessionBtn.dataset.tip);
+newSessionBtn.addEventListener('click', () => openDialog());
 document.getElementById('btn-new-sandbox').addEventListener('click', () => openSandboxDialog());
 document.getElementById('btn-add-peer').addEventListener('click', () => openPeersDialog());
 document.getElementById('btn-cancel').addEventListener('click', closeDialog);
@@ -6308,16 +6310,18 @@ document.addEventListener('clodex-find', findInTerminalFromWeb);
 
 // Browser tabs reserve Cmd+T/W/1-9, so the web frontend mirrors them onto Alt. Classified
 // by e.code in web-shortcuts.js (Option composes characters on macOS).
-// Same capture-phase + preventDefault so xterm never sees them. No-op in Electron.
 document.addEventListener('keydown', (e) => {
   if (!window.__CLODEX_WEB__) return;
   const action = altChordAction(e);
   if (!action) return;
   if (drawerHost.hasFocus()) return; // same arbitration as the Cmd handler above
-  e.preventDefault();
-  e.stopPropagation();
 
   const overlaysOpen = anyOverlayOpen(overlayProbes);
+  const menuChord = isMenuChord(action.type);
+  if (menuChord && overlaysOpen) return;
+
+  e.preventDefault();
+  e.stopPropagation();
 
   if (action.type === 'new') {
     if (!overlaysOpen) openDialog();
@@ -6332,6 +6336,11 @@ document.addEventListener('keydown', (e) => {
   if (action.type === 'help') { openHelp(); return; }
 
   if (overlaysOpen) return;
+
+  if (menuChord) {
+    if (!e.repeat) document.dispatchEvent(new CustomEvent('clodex-menu-chord', { detail: action.type }));
+    return;
+  }
 
   if (action.type === 'find') {
     findInTerminalFromWeb();
