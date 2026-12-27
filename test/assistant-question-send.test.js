@@ -458,7 +458,7 @@ test('an earlier answer of the lead ends the sending of its turn: whatever it sa
     assert.strictEqual((await w.ask('t1', more)).status, 'reused', tool);
     const { error, ...got } = await w.then(tool, args);
     assert.deepStrictEqual([got, w.out(), w.gates().at(-1)], [REFUSED, [0, 0, 0, 1], [tool, 'answer given']], tool);
-    assert.match(error, /this turn was given an earlier answer of a lead, and nothing is sent after it in the same turn/, tool);
+    assert.strictEqual(error, tool === 'message_seat' ? 'this turn was given an earlier answer of a lead, and nothing is sent after it in the same turn' : `${tool} refused (answer given): this turn was given an earlier answer of a lead, and nothing is sent after it in the same turn. Do not try again; tell the operator what the lead says and what is still open. A send needs a new message of the operator. Nothing was sent.`);
     assert.strictEqual((await w.then('ask_lead', { type: 'state', ticket: 't1' })).status, 'reused', 'the same answer may be read twice');
     w.turn(more);
     assert.strictEqual((await w.then(tool, args)).ok, true, `ENTER: ${tool} goes out in a turn without the answer`);
