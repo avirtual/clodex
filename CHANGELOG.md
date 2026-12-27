@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.309.0 — 2026-12-27
 - **Web page**: the Plugins menu on a node's web page now shows how many plugin updates wait, as the desktop's does ("Manage Plugins… (2 updates)").
 
 - **Web page**: Manage Plugins on a headless node now lists a plugin the node cannot run, with the reason ("needs the desktop app" for the browser pane), instead of leaving it out without a word.
