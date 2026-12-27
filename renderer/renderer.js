@@ -1282,7 +1282,7 @@ window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, no
       moveSessionToWorkspace(name, workspaceId, workspaceName);
       break;
     case 'openTerminal':
-      openSeatTerminal(name, { hasSession: (n) => sessions.has(n), switchSession, openTerm: termTab.open });
+      openSeatTerminal(name, { hasSession: (n) => sessions.has(n), switchSession, hasTerminalTab: (n) => sessionTypeOf(n) !== 'bash', openTerm: termTab.open });
       break;
     case 'cancelClone':
       if (!clone) break;

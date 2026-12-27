@@ -46489,10 +46489,10 @@ void main() {
   var require_web_seat_actions = __commonJS({
     "renderer/lib/web-seat-actions.js"(exports, module) {
       "use strict";
-      function openSeatTerminal(name, { hasSession, switchSession, openTerm }) {
+      function openSeatTerminal(name, { hasSession, switchSession, hasTerminalTab, openTerm }) {
         if (!hasSession(name)) return false;
         switchSession(name);
-        openTerm();
+        if (hasTerminalTab(name)) openTerm();
         return true;
       }
       function openNodeFile(filePath, { activeSession, isLocalSession, openFilePeek, showToast }) {
@@ -59643,7 +59643,7 @@ ${detail}` });
             moveSessionToWorkspace(name, workspaceId, workspaceName);
             break;
           case "openTerminal":
-            openSeatTerminal(name, { hasSession: (n) => sessions.has(n), switchSession, openTerm: termTab.open });
+            openSeatTerminal(name, { hasSession: (n) => sessions.has(n), switchSession, hasTerminalTab: (n) => sessionTypeOf(n) !== "bash", openTerm: termTab.open });
             break;
           case "cancelClone":
             if (!clone) break;

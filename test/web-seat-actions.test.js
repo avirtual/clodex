@@ -8,11 +8,12 @@ const { openSeatTerminal, openNodeFile } = require('../renderer/lib/web-seat-act
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
 
-function seatRig(known) {
+function seatRig(known, shells = []) {
   const calls = [];
   const deps = {
     hasSession: (n) => known.includes(n),
     switchSession: (n) => calls.push(['switch', n]),
+    hasTerminalTab: (n) => !shells.includes(n),
     openTerm: () => calls.push(['term']),
   };
   return { calls, deps };
@@ -22,6 +23,12 @@ test('openSeatTerminal selects the named session before opening the Terminal tab
   const r = seatRig(['a']);
   assert.strictEqual(openSeatTerminal('a', r.deps), true);
   assert.deepStrictEqual(r.calls, [['switch', 'a'], ['term']]);
+});
+
+test('openSeatTerminal only selects a bash session, whose own pane is the shell', () => {
+  const r = seatRig(['sh'], ['sh']);
+  assert.strictEqual(openSeatTerminal('sh', r.deps), true);
+  assert.deepStrictEqual(r.calls, [['switch', 'sh']]);
 });
 
 test('openSeatTerminal opens nothing for a session that is gone', () => {
@@ -54,7 +61,7 @@ for (const [why, active, local] of [['no session is selected', null, true], ['th
 
 test('renderer.js routes openTerminal to openSeatTerminal with the held Terminal opener', () => {
   assert.match(SRC, /const termTab = createTermTab\(\{/);
-  assert.match(SRC, /case 'openTerminal':\s+openSeatTerminal\(name, \{ hasSession: \(n\) => sessions\.has\(n\), switchSession, openTerm: termTab\.open \}\);\s+break;/);
+  assert.match(SRC, /case 'openTerminal':\s+openSeatTerminal\(name, \{ hasSession: \(n\) => sessions\.has\(n\), switchSession, hasTerminalTab: \(n\) => sessionTypeOf\(n\) !== 'bash', openTerm: termTab\.open \}\);\s+break;/);
 });
 
 test('renderer.js hands the drawers an openFile that goes through openNodeFile and openFilePeek', () => {

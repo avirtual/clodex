@@ -1,9 +1,9 @@
 'use strict';
 
-function openSeatTerminal(name, { hasSession, switchSession, openTerm }) {
+function openSeatTerminal(name, { hasSession, switchSession, hasTerminalTab, openTerm }) {
   if (!hasSession(name)) return false;
   switchSession(name);
-  openTerm();
+  if (hasTerminalTab(name)) openTerm();
   return true;
 }
 
