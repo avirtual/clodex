@@ -370,7 +370,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
   if (perlRec) {
     fs.mkdirSync(binDir);
     const realPerl = execFileSync('bash', ['-c', 'command -v perl'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).trim();
-    fs.writeFileSync(path.join(binDir, 'perl'), `#!/bin/sh\nprintf 'perl alarm %s\\n' "$4" >> "${calls}"\nexec "${realPerl}" "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(binDir, 'perl'), `#!/bin/sh\nprintf 'perl alarm %s\\nperl runs %s\\n' "$4" "$6" >> "${calls}"\nexec "${realPerl}" "$@"\n`, { mode: 0o755 });
   }
   try {
     const res = spawnSync('bash', [POST, 'v1.1.0'], {
@@ -510,7 +510,7 @@ test('cloud-review-post: a fetch still failing at the timeout opens UNPARSED REP
 test('cloud-review-post: a hung git ls-remote is cut off at CALL_S and the timeout still opens NO REPORT', () => {
   const lsSleep = 30;
   const { calls, lsEnded } = runPoller({ hitAfter: 0, lsSleep, perlRec: true, boundMs: 2 * lsSleep * 1000, env: { CLODEX_REVIEW_CALL_S: '1', CLODEX_REVIEW_TIMEOUT_S: '2' } });
-  assert.deepStrictEqual(calls.slice(0, 2), ['perl alarm 1', 'git ls-remote origin refs/heads/claude/review-v1.1.0'], calls.join('\n'));
+  assert.deepStrictEqual(calls.slice(0, 2), ['perl alarm 1', 'perl runs ls-remote'], calls.join('\n'));
   assert.deepStrictEqual([...new Set(calls.filter((c) => c.startsWith('perl alarm ')))], ['perl alarm 1'], calls.join('\n'));
   assert.strictEqual(lsEnded, false, `a hung ls-remote ran to its end\n${calls.join('\n')}`);
   assert.ok(calls.some((c) => c.startsWith('gh [issue] [create] [-R] [avirtual/clodex] [-t] [Release review v1.1.0: NO REPORT]')), calls.join('\n'));
