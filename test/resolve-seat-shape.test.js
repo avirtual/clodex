@@ -400,8 +400,8 @@ test('a reviewer template whose adapter declares no read-only cap throws before 
 
 test('the review arm of resolveSeatShape names no platform literal', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'team-tickets.js'), 'utf-8');
-  const start = src.indexOf('    resolveSeatShape(team, roleKey, purpose, opener, templateOverride = null) {');
-  assert.ok(start >= 0, 'ENTER: resolveSeatShape is declared with the expected signature');
+  const start = src.indexOf('    _decideSeatShape(team, roleKey, purpose, opener, templateOverride) {');
+  assert.ok(start >= 0, 'ENTER: the body behind resolveSeatShape is declared with the expected signature');
   const end = src.indexOf('\n    },\n', start);
   const body = src.slice(start, end);
   assert.ok(/readOnlyCap/.test(body), 'ENTER: the arm branches on the adapter cap');

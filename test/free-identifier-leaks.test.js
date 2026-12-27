@@ -80,6 +80,7 @@ const SCANNED_MODULES = [
   'day-clock.js',
   'quota-groups.js',
   'account-chooser.js',
+  'account-shadow.js',
   'open-requests.js',
   'session-manager.js',
   'app-menus.js',
@@ -448,6 +449,7 @@ const RENDERER_SCANNED_MODULES = [
   // are assertable without a browser.
   'renderer/lib/account-row.js',
   'renderer/lib/subscription-rows.js',
+  'renderer/lib/account-auto.js',
   // The Manage Plugins origin classification (t758). A pure function of one
   // status row, read only from renderPluginsDialog — where `plugins`, `status`
   // and `p` are all in easy reach, and a classifier that read the loop's `p`

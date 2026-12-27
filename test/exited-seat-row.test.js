@@ -120,6 +120,22 @@ function mkProbe() {
   };
 }
 
+for (const [flag, ended] of [
+  [null, ['shadowed']], ['_userKilled', ['shadowed']], ['_archived', ['shadowed']],
+  ['_shuttingDown', []], ['_moving', []], ['_respawning', []],
+]) {
+  test(`onProcExit: the login shadow record ${ended.length ? 'ends with the seat' : 'stays open'} (${flag || 'a plain exit'})`, async () => {
+    const p = mkProbe();
+    const ends = [];
+    p.m._accountShadow = { end: (name) => ends.push(name), observe() {} };
+    const s = await p.spawn('shadowed');
+    if (flag) s[flag] = true;
+    p.fire({ exitCode: 0 });
+    assert.strictEqual(p.m.sessions.has('shadowed'), false, 'ENTER: the exit ran');
+    assert.deepStrictEqual(ends, ended);
+  });
+}
+
 const EXIT_ROWS = [
   { what: 'agent pty exit 0', type: 'claude', io: 'pty', flag: null, exit: { exitCode: 0 }, kept: true, stamp: { exitCode: 0 } },
   { what: 'agent pty exit 1', type: 'claude', io: 'pty', flag: null, exit: { exitCode: 1 }, kept: true, stamp: { exitCode: 1 } },

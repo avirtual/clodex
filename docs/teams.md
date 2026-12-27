@@ -2395,6 +2395,15 @@ the spawn rather than quietly booting the seat on the subscription the role was
 moved off, and a registry that cannot be READ says so in its own words instead of
 reporting a deletion that may not have happened.
 
+The shadow mode in Preferences ▸ Accounts looks at the seats the loop mints for a
+role with NO account: a Claude ticket hand, a one-shot `dispatch: spawn` seat and a
+reviewer. For each it records which login of the operator's pool the weekly meters
+would have given, and starts the seat on its usual login all the same. It never
+looks at a role with an `account:`, a template whose env names `CLAUDE_CONFIG_DIR`,
+a seat of another CLI, a seat a lead spawns by name or a standing seat. A lead
+cannot turn it on or change the pool. [sessions.md](sessions.md) has the setting and
+the record.
+
 `idle-clear:<minutes|off>` sets the role's `idleClear: {afterMs}` (the seat
 setting in [sessions.md](sessions.md)). Every seat minted for the role — a
 ticket hand, a cold reviewer, a by-name spawn that resolves to the role — gets

@@ -284,13 +284,14 @@
 | `settingsView` | an explicit whitelist of a ui-settings record plus catalogs, defaults, env-locked keys and peers with tokens reduced to hasToken; the reply of both settings channels | agent defaults | envLockedSettings, listSpeakVoices, hasRemoteToken, stores.publicPeer | unpinned |
 | `handle:setup:state` | the first-run setup marker | setup marker (read) | setupMarker.read | first-run-setup.test.js |
 | `handle:setup:complete` | records the first-run choice (and default session mode unless skipped), throwing on an unknown choice | setup marker, ui-settings defaultSessionMode | stores.SETUP_CHOICES, setupMarker.write | first-run-setup.test.js |
-| `handle:settings:set` | merges a settings patch and resyncs terminal reports, status scripts, wirescope, remote server and peers, replying with `settingsView` | ui-settings | syncTerminalReports, rebuildAllStatusScripts, syncRemoteServer, syncPeerManager, settingsView | terminal-reports-pref.test.js default-session-mode.test.js settings-token-redaction.test.js |
+| `accountAutoPlan` | the cleaned `accountAuto` record for a sent one, or a fixed refusal | accounts store (read) | account-shadow.planAccountAuto | unpinned |
+| `handle:settings:set` | merges a settings patch (`accountAuto` from an operator only) and resyncs terminal reports, status scripts, wirescope, remote server and peers, replying with `settingsView` | ui-settings | syncTerminalReports, rebuildAllStatusScripts, syncRemoteServer, syncPeerManager, settingsView | terminal-reports-pref.test.js default-session-mode.test.js settings-token-redaction.test.js |
 | `handle:remote:status` | whether the remote server runs, its port and last error | ui-settings (read) | getRemoteServer, getRemoteError | unpinned |
 | `handle:remote:setToken` | sets or clears the operator wire token and rebuilds the server gate, returning hasToken, or refusing with envOverride while CLODEX_REMOTE_TOKEN pins it | remote token file | setRemoteToken, refreshRemoteToken | remote-token.test.js |
 | `handle:envScopes:get` | a global or workspace env scope's vars, secrets returned as hasValue without the value | env scopes store (read) | envScopes.getScope | env-scopes-ipc.test.js |
 | `handle:envScopes:set` | sets one var in a global or workspace scope, optionally secret | env scopes store | envScopes.set | env-scopes-ipc.test.js |
 | `handle:envScopes:delete` | removes one var from a scope | env scopes store | envScopes.remove | env-scopes-ipc.test.js |
-| `handle:accounts:list` | the configured Claude accounts | accounts store (read) | accounts.list | accounts-ipc.test.js drawer-services-seam.test.js |
+| `handle:accounts:list` | the configured Claude accounts, and for an operator the `accountAuto` setting with its shadow counts | accounts store (read) | accounts.list | accounts-ipc.test.js account-shadow.test.js drawer-services-seam.test.js |
 | `handle:accounts:add` | adds an account (label, email, plan, configDir) | accounts store | accounts.add | accounts-ipc.test.js drawer-services-seam.test.js |
 | `handle:accounts:remove` | removes an account by label | accounts store | accounts.remove | accounts-ipc.test.js drawer-services-seam.test.js |
 | `handle:accounts:resync` | re-reads one account's config dir | accounts store | accounts.resync | accounts-ipc.test.js drawer-services-seam.test.js |

@@ -18,7 +18,7 @@ function readingsOf(notes) {
   const store = new QuotaStore();
   for (const n of notes) {
     if (n.refusedAt) { store.note({}, { status: 429, now: n.refusedAt, account: n.label }); continue; }
-    const h = { [`${PREFIX}status`]: 'allowed' };
+    const h = { [`${PREFIX}status`]: n.status || 'allowed' };
     if (n.org !== null) h['anthropic-organization-id'] = n.org || `org-of-${n.label}`;
     for (const [key, [used, reset, status = 'allowed']] of Object.entries(n.windows)) {
       if (used !== null) h[`${PREFIX}${key}-utilization`] = String(used);
@@ -116,12 +116,57 @@ test('two labels of one subscription: the newer reading gives the numbers', () =
   assert.deepStrictEqual([blueNewer.pick, blueNewer.candidates[0].windows[0].utilization], ['blue', 0.5]);
 });
 
-test('a label in a group with no fresh reading of its own is unknown', () => {
+for (const [name, blue, standing, state, why] of [
+  ['the first label has a stale reading', { at: NOW - 7 * HOUR, windows: week(0.1) }, 'green', 'eligible', 'has-room'],
+  ['the first label has a passed reset', { at: NOW - 100, windows: week(0.1, NOW - 1) }, 'green', 'eligible', 'has-room'],
+  ['the first label was rejected whole', { at: NOW - 100, status: 'rejected', windows: week(0.1) }, 'green', 'eligible', 'has-room'],
+  ['the first label is usable', { at: NOW - 100, windows: week(0.1) }, 'blue', 'eligible', 'has-room'],
+]) {
+  test(`the first label in pool order with a usable reading stands for its group: ${name}`, () => {
+    const notes = [{ label: 'blue', org: 'org-a', ...blue }, { label: 'green', org: 'org-a', at: NOW - 60, windows: week(0.9) }];
+    const r = choose(['blue', 'green'], notes);
+    assert.deepStrictEqual([r.pick, r.reason, states(r)], [standing, 'only', [[standing, state, why]]]);
+    const full = choose(['blue', 'green'], notes, { outstanding: { blue: 6, green: 4 } });
+    assert.deepStrictEqual([full.pick, states(full)], [null, [[standing, 'out', 'over-margin']]]);
+  });
+}
+
+test('a group with no usable reading is named by its first label, with that label\'s own reason', () => {
   const r = choose(['blue', 'green'], [
     { label: 'blue', org: 'org-a', at: NOW - 7 * HOUR, windows: week(0.1) },
-    { label: 'green', org: 'org-a', at: NOW - 60, windows: week(0.1) },
+    { label: 'green', org: 'org-a', at: NOW - 60, windows: week(0.1, NOW - 1) },
   ]);
   assert.deepStrictEqual([r.pick, r.reason, r.candidates], [null, 'none-eligible', [{ label: 'blue', state: 'unknown', why: 'stale', windows: [] }]]);
+});
+
+test('a reading rejected at its top level is out also when no window is rejected, and does not release a refusal', () => {
+  const top = { label: 'blue', status: 'rejected', windows: week(0.4) };
+  assert.deepStrictEqual(states(choose(['blue'], [top])), [['blue', 'out', 'rejected']]);
+  assert.deepStrictEqual(states(choose(['blue'], [{ ...top, windows: { ...week(0.4), overage: [null, null, 'rejected'] } }])), [['blue', 'out', 'rejected']]);
+  const later = (status) => states(choose(['blue'], [
+    { label: 'blue', at: NOW - 600, windows: week(0.4) },
+    { label: 'blue', refusedAt: NOW - 500 },
+    { label: 'blue', at: NOW - 400, status, windows: week(0.4) },
+  ]));
+  assert.deepStrictEqual(later('rejected'), [['blue', 'out', 'refused']]);
+  assert.deepStrictEqual(later('allowed'), [['blue', 'eligible', 'has-room']]);
+});
+
+test('a top-level rejection that the rejected family window explains keeps the login out of that family only', () => {
+  const notes = [{ label: 'blue', status: 'rejected', windows: { ...week(0.4), '7d_oi': [1, NOW + DAY, 'rejected'] } }];
+  assert.deepStrictEqual(states(choose(['blue'], notes, { family: 'fable' })), [['blue', 'out', 'rejected']]);
+  assert.deepStrictEqual(states(choose(['blue'], notes, { family: 'opus' })), [['blue', 'eligible', 'has-room']]);
+});
+
+test('isRejectedReading: what counts as a refusal for a family', () => {
+  const of = (note, family) => chooser.isRejectedReading(readingsOf([{ label: 'blue', ...note }])[0], family);
+  const familyOnly = { windows: { ...week(0.4), '7d_oi': [1, NOW + DAY, 'rejected'] } };
+  assert.deepStrictEqual([
+    of({ windows: week(0.4) }, 'opus'), of({ windows: week(1) }, 'opus'),
+    of({ windows: week(0.4, NOW + DAY, 'rejected') }, 'opus'), of({ status: 'rejected', windows: week(0.4) }, null),
+    of(familyOnly, 'opus'), of(familyOnly, 'fable'),
+    of({ windows: { ...week(0.4), '5h': [1, NOW + HOUR, 'rejected'] } }, 'opus'),
+  ], [false, false, true, true, false, true, true]);
 });
 
 for (const [name, note, family, why] of [
@@ -130,6 +175,8 @@ for (const [name, note, family, why] of [
   ['a reading whose reset is this second', { windows: week(0.1, NOW) }, null, 'reset-passed'],
   ['a passed reset of a rejected window', { windows: week(1, NOW - 1, 'rejected') }, null, 'reset-passed'],
   ['a passed reset of a family window the seat does not use', { windows: { ...week(0.1), '7d_oi': [0.1, NOW - 1] } }, 'opus', 'reset-passed'],
+  ['a passed reset of a rejected 5-hour window', { windows: { ...week(0.1), '5h': [0.4, NOW - 1, 'rejected'] } }, null, 'reset-passed'],
+  ['a passed reset of a full 5-hour window', { windows: { ...week(0.1), '5h': [1, NOW] } }, null, 'reset-passed'],
   ['no org id', { org: null, windows: week(0.1) }, null, 'no-org'],
   ['no weekly window', { windows: { '5h': [0.1, NOW + HOUR] } }, null, 'no-week-meter'],
   ['a weekly window with no number', { windows: week(null) }, null, 'no-week-meter'],
@@ -159,6 +206,7 @@ for (const [name, windows, family, seats, state, why] of [
   ['a rejected family window for another family', { ...week(0.4), '7d_oi': [0.4, NOW + DAY, 'rejected'] }, 'opus', 0, 'eligible', 'has-room'],
   ['a family window over the margin for its family', { ...week(0.4), '7d_oi': [0.96, NOW + DAY] }, 'fable', 0, 'out', 'over-margin'],
   ['a 5-hour window at 99%', { ...week(0.4), '5h': [0.99, NOW + HOUR] }, null, 0, 'eligible', 'has-room'],
+  ['a 5-hour window at 99% whose reset passed', { ...week(0.4), '5h': [0.99, NOW - 1] }, null, 0, 'eligible', 'has-room'],
   ['a 5-hour window at 100%', { ...week(0.4), '5h': [1, NOW + HOUR] }, null, 0, 'out', 'over-margin'],
   ['a rejected 5-hour window', { ...week(0.4), '5h': [0.4, NOW + HOUR, 'rejected'] }, null, 0, 'out', 'rejected'],
   ['overage enabled with a window above the margin', { ...week(0.97), overage: [0.1, NOW + DAY] }, null, 0, 'out', 'over-margin'],
@@ -201,7 +249,7 @@ test('no timer ends a refusal: days later it is still out', () => {
   assert.deepStrictEqual(states(r), [['blue', 'out', 'refused']]);
 });
 
-test('a refusal in a group: the other label\'s refusal counts, and the standing label needs its own newer reading', () => {
+test('a refusal in a group: any label\'s refusal counts until a newer reading of the group', () => {
   const both = (blueAt, greenAt, label) => states(choose(['blue', 'green'], [
     { label: 'blue', org: 'org-a', at: blueAt, windows: week(0.4) },
     { label: 'green', org: 'org-a', at: greenAt, windows: week(0.4) },
@@ -209,7 +257,8 @@ test('a refusal in a group: the other label\'s refusal counts, and the standing 
   ]));
   assert.deepStrictEqual(both(NOW - 600, NOW - 700, 'green'), [['blue', 'out', 'refused']]);
   assert.deepStrictEqual(both(NOW - 400, NOW - 700, 'green'), [['blue', 'eligible', 'has-room']]);
-  assert.deepStrictEqual(both(NOW - 700, NOW - 400, 'blue'), [['blue', 'out', 'refused']]);
+  assert.deepStrictEqual(both(NOW - 700, NOW - 400, 'blue'), [['green', 'eligible', 'has-room']]);
+  assert.deepStrictEqual(both(NOW - 700, NOW - 600, 'blue'), [['green', 'out', 'refused']]);
 });
 
 test('no eligible account: no pick, and each candidate says why', () => {

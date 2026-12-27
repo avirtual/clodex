@@ -56,6 +56,7 @@ const { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOT
 const { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require('./lib/account-select');
 const { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require('./lib/account-row');
 const { createSubscriptionList } = require('./lib/subscription-rows');
+const { createAccountAuto } = require('./lib/account-auto');
 const { isToolInstallSession } = require('../tool-doctor');
 const { SANDBOX_PLACEMENT_CWD, showPlacementSelector, nextCwd: placementNextCwd, richFieldsGreyed } = require('./lib/placement');
 const { dropText } = require('./lib/drop-paths');
@@ -6907,27 +6908,41 @@ const prefsSubscriptions = createSubscriptionList({
   isShown: () => !prefsOverlay.classList.contains('hidden'),
 });
 
+const prefsAccountAuto = createAccountAuto({
+  doc: document,
+  el: document.getElementById('prefs-account-auto'),
+  save: (patch) => window.api.setSettings(patch),
+  say: (msg, kind) => setPrefsAccountsState(msg, kind),
+  reload: () => refreshPrefsAccounts(),
+});
+
 function setPrefsAccountsState(msg, kind) {
   if (!prefsAccountsState) return;
   prefsAccountsState.textContent = msg || '';
   prefsAccountsState.style.color = kind === 'error' ? 'var(--warn, #d9a55b)' : 'var(--muted, #8b949e)';
 }
 
+let prefsAccountsRun = 0;
 async function refreshPrefsAccounts() {
   if (!prefsAccountsList) return;
+  const run = ++prefsAccountsRun;
   let res;
   try { res = await window.api.accountsList(); } catch { res = null; }
+  if (run !== prefsAccountsRun) return;
   prefsAccountsList.textContent = '';
   if (!res || res.ok === false) {
     setPrefsAccountsState((res && res.error) || 'Accounts are unavailable on this host.', 'error');
     if (prefsAccountModel) prefsAccountModel.textContent = '';
     prefsSubscriptions.load(null);
+    prefsAccountAuto.load(null);
     return;
   }
   const accounts = res.accounts || [];
+  prefsAccountAuto.load(res.auto, accounts);
   let live = [];
   let seats = null;
   try { const l = await window.api.listSessions(); if (Array.isArray(l)) live = seats = l; } catch {}
+  if (run !== prefsAccountsRun) return;
   prefsSubscriptions.load(accounts, seats);
 
   const seatsBy = new Map();
@@ -7012,6 +7027,7 @@ async function refreshPrefsAccounts() {
         refreshPrefsAccounts();
       });
     }
+    prefsAccountAuto.addTick(row, account);
     prefsAccountsList.appendChild(row);
   }
 }

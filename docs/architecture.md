@@ -717,8 +717,10 @@ bundle), whose packaged form is the Docker image under
   (`groupLabelsByOrg`, by org id), and the `wire-quota` payload with the org and
   workspace ids taken out (`pageQuotaPayload`).
 - **account-chooser.js** — `chooseAccount`: which login of a pool a ticket seat would
-  get from the weekly meters (pure; nothing calls it yet), and `familyOf`, a model id's
-  family word.
+  get from the weekly meters (pure), and `familyOf`, a model id's family word.
+- **account-shadow.js** — the shadow mode of that choice: the `accountAuto` setting's
+  cleaning, one decision per ticket seat, its record `account-shadow.jsonl` in the
+  Clodex home, and the counts Preferences shows. It changes no login.
 - **open-requests.js** — the operator's open-requests list: open permission
   dialogs (from `manager.listSeatAttention()`) plus unread shout notes, with a
   coverage sentence naming what the list cannot see. One assembly that the
@@ -1974,7 +1976,9 @@ and are not, which is why the judgement worth testing is pushed down here.
   column of live claude rows plus the four aliases),
   **subscription-rows.js** (the Preferences ▸ Accounts list of subscriptions:
   the pure `subscriptionRows`, its text and DOM, and `createSubscriptionList`,
-  which repaints on `wire-quota` and on the clock), **name-suggest.js** (`session-<counter>` minted before the global
+  which repaints on `wire-quota` and on the clock),
+  **account-auto.js** (the Off / Shadow select, the "in the pool" ticks and the
+  counts line above that list), **name-suggest.js** (`session-<counter>` minted before the global
   reserved-name set is prefetched, so it must resolve collisions),
   **name-validity.js** (whether the typed name may be created — the grammar, the
   live-vs-archived reason line, whether Create is enabled, and whether a

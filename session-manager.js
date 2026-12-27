@@ -403,6 +403,7 @@ function isSubagentSender(name) {
 
 const { SEGMENT_RE: IMPORT_SEGMENT_RE, SESSION_ID_RE: IMPORT_SESSION_ID_RE, IMPORT_MAX_BYTES } = require('./seat-import');
 const { effectiveModel } = require('./accounts');
+const { createAccountShadow } = require('./account-shadow');
 const { liveSnapshotFor, archivedSnapshotFor, exitedSnapshotFor, stampConfigFlags } = require('./session-restore');
 const { COMPACTING_VALVE_MS, COMPACT_NOTICE_CAP, noticeTextFor } = require('./compact-notices');
 const STREAM_TOOL_DRAIN_MIN_MS = 2000;
@@ -1770,12 +1771,26 @@ function createSessionManager(deps) {
       return this._quotaStore;
     }
 
+    accountShadow() {
+      if (!this._accountShadow) {
+        this._accountShadow = createAccountShadow({
+          fs, path, log, dir: REGISTRY_DIR,
+          getSetting: () => getUiSettings().get().accountAuto,
+          getAccounts: () => getAccounts(),
+          getReadings: () => { const store = this.quotaStore(); return store ? store.snapshotAll() : []; },
+          isKnownSeat: (name) => this.sessions.has(name) || this._creating.has(name) || !!getPersistence().get(name),
+        });
+      }
+      return this._accountShadow;
+    }
+
     _noteQuotaResponse(store, ev) {
       const seat = this.sessions.get(ev.agent);
       if (ev.quota === false || (seat && seat.agentType === 'clodent')) return;
       try {
         const account = ev.relay ? 'default' : this._accountForWireAgent(ev.agent);
         const snap = store.note(ev.headers, { status: ev.status, account });
+        this.accountShadow().observe({ account, status: ev.status });
         if (snap) this._broadcast('wire-quota', this._quotaPayload(store));
         if (typeof store.takeCrossings === 'function') this._noteQuotaCrossings(this._nameCrossings(store, store.takeCrossings()));
       } catch (e) {
@@ -3171,6 +3186,7 @@ function createSessionManager(deps) {
         this._cleanup(name);
         if (refusedResume) this._respawnAfterRefusedResume(session, resumeId);
         if (!session._shuttingDown && !session._moving && !session._respawning && !session.clone) {
+          this.accountShadow().end(name);
           try { this._handSeatGone(session); } catch (e) { log.warn('ticket', `hand cap auto-start after ${name} exit failed: ${e.message}`); }
         }
         if (typeof refreshTrayMenu === 'function') refreshTrayMenu();
