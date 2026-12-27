@@ -95,7 +95,7 @@ async function deleteWorkspace(api, id) {
 
 // Build the declarative menu tree from an injected side-effect context so the
 // whole structure is unit-testable without a DOM: ctx = { emit, invoke, openWorkspace,
-// newWorkspace, api, getTheme, edit, find, reload }. Each top menu is { label, items } where items()
+// newWorkspace, api, getTheme, edit, find, reload, logFile, openNodeFile }. Each top menu is { label, items } where items()
 // returns rows (or a promise of rows). A row is a separator ({sep}), a header
 // ({head}), an action ({label, accel?, disabled?, run}) or a submenu
 // ({label, submenu:()=>rows}).
