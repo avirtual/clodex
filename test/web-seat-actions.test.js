@@ -71,14 +71,19 @@ test('renderer.js hands the drawers an openFile that goes through openNodeFile a
   assert.match(block, /openFile: \(filePath\) => openNodeFile\(filePath, \{[\s\S]*openFilePeek, showToast,/);
 });
 
-for (const [where, web, hidden] of [['the web page', true, true], ['the desktop', false, false]]) {
-  test(`Open Plugins Folder is ${hidden ? 'hidden' : 'shown'} on ${where}`, () => {
+for (const [where, web, asks, text, titlePart] of [
+  ['the web page', true, ['btn-plugins-reveal'], 'Show Plugins Folder', "a browser cannot open the host's file manager"],
+  ['the desktop', false, [], 'Open Plugins Folder', 'desktop title'],
+]) {
+  test(`the plugins folder button on ${where} reads ${text}`, () => {
     const m = /\nif \(window\.__CLODEX_WEB__\) \{\n  const revealBtn[\s\S]*?\n\}\n/.exec(SRC);
     assert.ok(m, 'ENTER: the block that wires the button was found');
-    const btn = { hidden: false };
+    const btn = { hidden: false, textContent: 'Open Plugins Folder', title: 'desktop title' };
     const asked = [];
     new Function('window', 'document', m[0])({ __CLODEX_WEB__: web }, { getElementById: (id) => { asked.push(id); return btn; } });
-    assert.deepStrictEqual(asked, web ? ['btn-plugins-reveal'] : []);
-    assert.strictEqual(btn.hidden, hidden);
+    assert.deepStrictEqual(asked, asks);
+    assert.strictEqual(btn.hidden, false);
+    assert.strictEqual(btn.textContent, text);
+    assert.ok(btn.title.includes(titlePart), btn.title);
   });
 }

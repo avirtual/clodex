@@ -5,9 +5,10 @@ const assert = require('node:assert');
 
 function el() {
   const listeners = {};
+  const classes = new Set();
   const e = {
     className: '', style: {}, value: '', children: [], dataset: {},
-    classList: { add() {}, remove() {}, contains: () => false },
+    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
     appendChild(c) { e.children.push(c); return c; },
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     fire(type) { return Promise.all((listeners[type] || []).map((fn) => fn({ stopPropagation() {} }))); },
@@ -38,8 +39,12 @@ async function rig(web, apiOver = {}) {
       listSkillLib: async () => [],
       fileReveal: (p) => revealed.push(p),
       onRequestOpenSkillsDrawer: (cb) => { opens.skills = cb; },
-      onRequestOpenAgentsDrawer() {}, onRequestOpenExecDrawer() {}, onRequestOpenMcpDrawer() {},
-      onRequestOpenPromptsDrawer() {}, onRequestOpenTemplatesDrawer() {},
+      onRequestOpenAgentsDrawer: (cb) => { opens.agents = cb; },
+      onRequestOpenPromptsDrawer: (cb) => { opens.prompts = cb; },
+      onRequestOpenTemplatesDrawer: (cb) => { opens.templates = cb; },
+      onRequestOpenExecDrawer() {}, onRequestOpenMcpDrawer() {},
+      listAgents: async () => [], listPrompts: async () => [], listTeamPrompts: async () => [],
+      listTemplates: async () => [], listPluginTemplates: async () => [], listTeamTemplates: async () => [],
       ...apiOver,
     },
   };
@@ -48,7 +53,7 @@ async function rig(web, apiOver = {}) {
   const sec = { id: 'p', name: 'p', dir: '/p', editable: false, names: ['alpha'] };
   initLibraryDrawers({
     getActiveSession: () => null, setAgentLibCache() {}, setSkillLibCache() {},
-    openTemplateEditor() {}, bundleSectionsOf: (k) => (k === 'skills' ? [apiOver.sec || sec] : []),
+    openTemplateEditor() {}, bundleSectionsOf: () => [apiOver.sec || sec],
     refreshPluginCatalog: async () => {}, openFile: (p) => viewed.push(p),
   });
   const restore = () => { global.document = had.d; global.window = had.w; global.alert = had.a; };
@@ -56,8 +61,8 @@ async function rig(web, apiOver = {}) {
 }
 
 const HOSTS = [
-  { where: 'the web page', web: true, label: 'View file', viewed: ['/p/skills/alpha/SKILL.md'], revealed: [] },
-  { where: 'the desktop', web: false, label: 'Reveal plugin folder', viewed: [], revealed: ['/p'] },
+  { where: 'the web page', web: true, label: 'View file', viewed: ['/p/skills/alpha/SKILL.md'], revealed: [], closed: true },
+  { where: 'the desktop', web: false, label: 'Reveal plugin folder', viewed: [], revealed: ['/p'], closed: false },
 ];
 
 for (const h of HOSTS) {
@@ -69,8 +74,10 @@ for (const h of HOSTS) {
       const row = r.byId('skills-list').children.find((c) => c.className === 'prompt-item bundle-item');
       assert.ok(row, 'ENTER: the bundle row was drawn');
       assert.strictEqual(/<button data-action="reveal">([^<]*)<\/button>/.exec(row.innerHTML)[1], h.label);
+      assert.strictEqual(r.byId('skills-drawer').classList.contains('hidden'), false, 'ENTER: the drawer is open');
       await row.q['[data-action="reveal"]'].fire('click');
       assert.deepStrictEqual([r.viewed, r.revealed], [h.viewed, h.revealed]);
+      assert.strictEqual(r.byId('skills-drawer').classList.contains('hidden'), h.closed);
     } finally { r.restore(); }
   });
 
@@ -80,6 +87,24 @@ for (const h of HOSTS) {
       r.opens.skills({ plugin: 'p', name: 'alpha' });
       await flush();
       assert.deepStrictEqual([r.viewed, r.revealed], [h.viewed, h.revealed]);
+      assert.strictEqual(r.byId('skills-drawer').classList.contains('hidden'), h.closed);
+    } finally { r.restore(); }
+  });
+}
+
+for (const [kind, arg, drawer, file] of [
+  ['agents', { plugin: 'p', name: 'alpha' }, 'agents-drawer', '/p/agents/alpha.md'],
+  ['prompts', { plugin: 'p', name: 'alpha', kind: 'system' }, 'prompts-drawer', '/p/prompts/system/alpha.md'],
+  ['prompts', { plugin: 'p', name: 'alpha', kind: 'append' }, 'prompts-drawer', '/p/prompts/append/alpha.md'],
+  ['templates', { plugin: 'p', name: 'alpha' }, 'templates-drawer', '/p/templates/alpha.json'],
+]) {
+  test(`View file for ${file} closes ${drawer}`, async () => {
+    const r = await rig(true);
+    try {
+      r.opens[kind](arg);
+      await flush();
+      assert.deepStrictEqual(r.viewed, [file]);
+      assert.strictEqual(r.byId(drawer).classList.contains('hidden'), true);
     } finally { r.restore(); }
   });
 }

@@ -89,9 +89,16 @@ function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCac
 
   const revealBundle = (sec, kind, stem) => {
     if (!sec.dir) return;
-    if (window.__CLODEX_WEB__) { openFile(`${sec.dir}/${bundleRelPath(kind, stem)}`); return; }
+    if (window.__CLODEX_WEB__) { openFile(`${sec.dir}/${bundleRelPath(kind, stem)}`); closeDrawerOf(kind); return; }
     if (window.api.fileReveal) window.api.fileReveal(sec.dir);
   };
+  const closeDrawerOf = (kind) => ({
+    skills: closeSkillsDrawer,
+    agents: closeAgentsDrawer,
+    'prompts/system': closePromptsDrawer,
+    'prompts/append': closePromptsDrawer,
+    templates: closeTemplatesDrawer,
+  }[kind])();
   const bundleRelPath = (kind, stem) => ({
     skills: `skills/${stem}/SKILL.md`,
     agents: `agents/${stem}.md`,
