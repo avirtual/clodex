@@ -566,9 +566,9 @@
 | `handle:ctl:run` | runs one clodexctl line, returning output and exit code | none | getCtlService, svc.run | drawer-services-seam.test.js |
 | `handle:ctl:context` | the ctl tab's context | none | svc.context | drawer-services-seam.test.js |
 | `handle:ctl:help` | the ctl tab's cheat sheet | none | svc.helpIndex | drawer-services-seam.test.js |
-| `handle:drawer:armSelection` | arms the drawer selection as a tail hint on a seat's next request, text capped at 64 KiB | seat route hints via manager | manager.armSelection | drawer-services-seam.test.js |
-| `handle:drawer:inspectSelection` | the armed selection for a seat | none | manager.inspectSelection | unpinned |
-| `handle:drawer:releaseSelection` | releases the armed selection | seat route hints via manager | manager.releaseSelection | drawer-services-seam.test.js |
+| `handle:drawer:armSelection` | arms the drawer selection as a tail hint on a seat's next request, or queues it with `attach`, text capped at 64 KiB; refused unless `mayUseSelection` | seat route hints via manager | mayUseSelection, selectionOwner, manager.armSelection | web-selection.test.js, drawer-services-seam.test.js |
+| `handle:drawer:inspectSelection` | the armed selection for a seat, or `null` unless `mayUseSelection` | none | mayUseSelection, manager.inspectSelection | web-selection.test.js |
+| `handle:drawer:releaseSelection` | releases the armed selection of the calling sender only; refused unless `mayUseSelection` | seat route hints via manager | mayUseSelection, selectionOwner, manager.releaseSelection | web-selection.test.js, drawer-services-seam.test.js |
 | `obj` | a plain-object argument, else `{}` | none | none | unpinned |
 | `viaAssistant` | wraps an Assistant handler: the `unavailable` refusal with no service, a thrown error as `{ ok: false, code: 'error' }` | none | getOpAssistant | unpinned |
 | `handle:opAssistant:state` | the Assistant's state | none | svc.state | assistant-wiring.test.js |
@@ -594,14 +594,14 @@
 | `handle:workspace:delete` | confirms, purges one workspace's seats and saved records, drops its record and env scope, names kept worktrees and closes its window or pages; refused unless `isOperator` | workspaces.json, sessions, env scopes | showMessageBox, manager.purgeWorkspace, closeWorkspaceWindow | operator-web-parity.test.js |
 
 ### Invariants
-- The drawer channels from `handle:drawer:armSelection` to `handle:drawer:releaseSelection` are gated at registration by enableDrawerServices, which web-host sets false, because a registered channel is reachable by name.
+- The drawer channels from `handle:drawer:armSelection` to `handle:drawer:releaseSelection` register under enableSelectionServices, which web-host sets true, and each call passes `isOperator` and names a local session of the sender's strictly resolved workspace, because a registered channel is reachable by name.
 - The `handle:opAssistant:state` … `handle:opAssistant:setCurrent` channels register only under enableOpAssistant, which web-host sets false, so `handle:opAssistant:setConfig` and `handle:opAssistant:clearUnknown` are reachable from the desktop renderer only.
 - `handle:wterm:spawn` sits under enableLocalTerminal, not the drawer gate, because `handle:session:create` already hands a web client a shell on this box.
 - `wtermWorkspace` resolves strictly and the wterm handlers refuse an unresolved sender, so a closing window's keystroke never lands in another workspace's shell.
 - `handle:workspace:new` upserts the record itself, since the web host stubs createWindow.
 
 ### Hazards
-- Converting the enableDrawerServices gate into a body check turns `handle:drawer:armSelection` into a prompt-injection channel for any web connection.
+- `handle:drawer:armSelection` writes caller text into a seat's next request, so its boundary is three checks together: the registration flag, the terminal-write capability and the sender's workspace. Dropping either body check makes it a prompt-injection channel for any web connection, or for one page into another workspace's seat.
 - Taking the workspace from the payload in `handle:wterm:write` would let a connection type into another workspace's shell; only `seatOf` comes from the payload.
 
 ## EXEMPT

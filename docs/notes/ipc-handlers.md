@@ -18,6 +18,14 @@ there. web-host.js grants it: every web caller already reaches the ungated
 `session:restart`, which move a seat to any `CLAUDE_CONFIG_DIR`, so refusing
 the family protected nothing.
 
+## selectionOwner
+
+The owner of a peek is an id minted here per `e.sender`, never a value from the
+payload: a page that could name its owner could release another page's selection.
+`gone` is the sender's own `isDestroyed()`. On the web host that is the socket no
+longer being open, so a page whose network died without a close frame holds its
+peek until the 120 s expiry.
+
 ## enablePluginAdmin
 
 `plugin:setEnabled` and `plugins:writeBundleFile` are absent from the web host's
@@ -41,7 +49,7 @@ bridge gateway, not loopback, so `http://localhost:<port>` would be refused.
 `isOperator` answers the desktop surface or a sender this dep answers exactly
 `true` for; an absent dep refuses. It gates `messages:*`, closing and reopening
 notes, the all-workspace scope of `requests:*`, the sandbox setup log, the lead
-exec grants setting, `workspace:delete` and the plugin methods a manifest marks
+exec grants setting, the `drawer:*Selection` channels, `workspace:delete` and the plugin methods a manifest marks
 `operator`. web-host.js answers it from
 `canWriteTerminals`, the check that also admits `pty-input` frames, so a web
 connection that can type into a seat gets them and any other does not.

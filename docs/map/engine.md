@@ -41,6 +41,7 @@ seams.restartHostWhenIdle idleWaiter.arm(...)                headlessRestart.res
 seams.restartUnavailable  —                                  headlessRestart.restartUnavailable      () => null
 seams.enableSandbox       —                                  !runningInSandboxBox(env)               true
 seams.enableDrawerServices —                                 —                                       true
+seams.enableSelectionServices —                              —                                       true
 seams.enableTestBoxes     —                                  —                                       true
 seams.enableCtl           —                                  —                                       true
 seams.enableLocalTerminal —                                  —                                       true
@@ -414,7 +415,7 @@ accessors    getRemoteServer, getRemoteError, getPeerManager, getTunnelManager, 
              getPluginLoader, getPluginUpdates, refreshPluginUpdates, getHelpCorpus, checkTools, invalidateToolCache, getOpAssistant
 remote       refreshRemoteToken, setRemoteToken, hasRemoteToken, openPeerWeb, closePeerWeb,
              forgetPeerAttached, forgetPeerControlled, rememberPeerControlled
-host flags   enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant
+host flags   enableDrawerServices, enableSelectionServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant
 session      restartClodex (= seams.restartHost), restartUnavailable, restartSession, waitForSessionExit,
              readSessionArgs, applySessionArgs, readSkillCatalog, applySessionSkills, moveAccountByModel,
              sessionScopeCtx, readSessionMeta, claudeProjectDir, rebuildAllStatusScripts, syncTerminalReports
