@@ -336,13 +336,13 @@ if (Number.isInteger(webPort) && webPort > 0) {
       insecure: process.env.CLODEX_WEB_INSECURE === '1',
       trustedTransport: process.env.CLODEX_WEB_TRUSTED_TRANSPORT === '1',
       userDataPath,
-      updateCheck: { fetchLatestUpdate, refreshReleases },
       restartWaiter: {
         isArmed: headlessRestart.isArmed,
         state: headlessRestart.restartWaitState,
         arm: headlessRestart.restartHostWhenIdle,
         disarm: headlessRestart.disarm,
       },
+      updateCheck: { fetchLatestUpdate, refreshReleases },
     });
     if (process.env.CLODEX_WEB_TRUSTED_TRANSPORT === '1') log.info('web', 'CLODEX_WEB_TRUSTED_TRANSPORT=1: every web connection counts as an encrypted transport for API keys');
   } catch (e) {

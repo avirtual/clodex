@@ -169,7 +169,6 @@ bundle), whose packaged form is the Docker image under
   snapshot and actions all injected, so it is testable with a fake clock.
   `askRestart` is the dialog flow itself (plain, busy, already pending): main.js
   runs it with Electron's dialog, web-host.js's `app:restart` with the page's.
-  See [notes/restart-waiter.md](notes/restart-waiter.md).
 - **host-hold.js** — the host hold: while a restart waits, new ticket dispatch
   on this host is parked (`parkedBy: 'restart'`) and started when the wait ends
   or at boot. Driven only by the waiter events `restartWaitEvent` forwards;
