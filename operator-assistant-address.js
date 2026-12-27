@@ -17,7 +17,7 @@ const LETTER = /[\p{L}\p{N}]/u;
 
 const NEG = "(?:don'?t|do not|never|no need to|shouldn'?t|should not|mustn'?t|must not|better not)";
 const DIRECT = 'tell|ask|message|msg|ping|notify|remind';
-const OPENER = /^\s*(?:((?:can|could|would|will) you)|please|pls|ok(?:ay)?|and|then|also|now)(?![A-Za-z0-9._-])[\s,]*/i;
+const OPENER = /^\s*(?:((?:can|could|would|will) you)|please|pls|ok(?:ay)?|and|then|also|now|yes|yeah|yep)(?![A-Za-z0-9._-])[\s,]*/i;
 const LOOSE = /^\s*(?:((?:can|could|would|will) you)|please|pls|ok(?:ay)?|and|then|also|now|or|but|instead|actually|no|wait|sorry|maybe|perhaps|just|so|i mean|rather|i\.?e\.?|e\.?g\.?)(?![A-Za-z0-9._-])[\s,]*/i;
 
 const CONDITION = 'if|when|unless|once|until|till|whenever|while|after|before|whatever|wherever|as soon as|as long as|in case|in the event|provided|providing|assuming|given that|only on';
