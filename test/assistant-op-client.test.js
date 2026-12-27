@@ -527,8 +527,7 @@ for (const [name, no] of REFUSED_ROWS) {
     ['an act', async (w) => { await w.opClient.forNode(PEER, 'http://m:7900').act('alpha', { verb: 'message_lead', text: 'x' }); }],
     ['the event stream', async (w) => {
       const s = w.opClient.forNode(PEER, 'http://m:7900').events({});
-      await until(() => w.opClient.probed(PEER) === null);
-      s.close();
+      try { await until(() => w.opClient.probed(PEER) === null); } finally { s.close(); }
     }],
   ]) {
     test(`a machine probed as acting that answers ${call} with ${name} is asked again: Members shows the refusal, and acting again once the token is accepted`, async () => {
