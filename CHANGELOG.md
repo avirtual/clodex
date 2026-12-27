@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **Web page**: Restart Clodex… on a node's web page now asks as the desktop does. With seats working it offers Restart When Idle beside Restart Now and says who is busy; with a restart already pending it offers to cancel it or keep waiting. Before, it restarted at once and cut running turns. On the desktop and the web alike, an answer to the pending-restart question is dropped when that pending restart was replaced in the meantime.
+- **Assistant**: asked how a project stands, the Assistant reads the lead's note and no longer tries to put a question to that lead in the same answer, which Clodex refused and which left the answer saying only that nothing was sent. It now says which part it could not confirm, and asks the lead when you tell it to.
 
 ## 5.304.0 — 2026-12-27
 

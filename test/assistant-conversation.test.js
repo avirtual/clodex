@@ -786,6 +786,19 @@ test('core.md carries the rule that an unanswered question about a project goes 
   assert.strictEqual(row.description, 'Send your text to a team\'s lead as the operator: a message the operator asked for, a wish, a correction or a decision the operator states about that project, or one self-contained question when your records and live reads do not answer the operator\'s question about that project. At most one per turn. Never retry a result.');
 });
 
+test('core.md carries the rule that a turn that read a handoff note asks no lead, and how a send refused for it is reported', () => {
+  const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
+  const noAsk = 'When you have read a lead\'s handoff note (`mcp__clodex__brief`) in this turn, do not ask a lead in this turn: after that read the host refuses a question the operator\'s message did not ask for. This comes before every "ask the lead in this turn" above. Give what the note, the board and the activity say, name in one plain sentence the part that is not confirmed, and say that you will ask that team\'s lead when the operator tells you to. That one offer is allowed. When the operator then tells you to ask or to send, do it before you read a note in that turn.';
+  const refused = 'A send the host refused because a handoff note was read in this turn is reported in one sentence: what was not sent, and that you will send it when the operator tells you to. Do not quote the host\'s wording, and never write that it was sent.';
+  const ask = core.split('\n## When your records do not answer\n')[1].split('\n## ')[0].split('\n').filter(Boolean);
+  const at = ask.indexOf(noAsk);
+  assert.ok(at > 0, noAsk);
+  assert.ok(ask[at - 1].startsWith('Do not ask a lead when a record'), ask[at - 1]);
+  assert.ok(ask[at + 1].startsWith('Name the acting switch'), ask[at + 1]);
+  const tools = core.split('\n## Tools\n')[1].split('\n## ')[0];
+  assert.ok(tools.includes(`a refusal is final for this turn. ${refused} Never repeat`), refused);
+});
+
 test('core.md carries the rule that a wish, a correction or a decision the operator states goes to the lead in the same turn, and both tools and roles name the case', () => {
   const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
   for (const line of [
