@@ -1180,6 +1180,10 @@ const RETRY_WORDS = Object.freeze({
   'runner-restart': 'runner restarting', 'runner-unreachable': 'runner unreachable', 'box-build-interrupted': 'box build interrupted', 'queue-budget': 'runner busy',
 });
 
+function mergeRetryText(r) {
+  return `${RETRY_WORDS[r.code] || 'no result from the runner'}, retry ${r.attempts + 1} of ${r.of}`;
+}
+
 function stepAge(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return `${s}s`;
@@ -1253,7 +1257,7 @@ function mergeStep(t, hold, lock, step) {
     return step('merge-held', `accepted: waiting on ${on}`, (t.mergeWaitingHold || {}).since);
   }
   const r = t.mergeRetry;
-  const again = r ? `${RETRY_WORDS[r.code] || 'no result from the runner'}, retry ${r.attempts + 1} of ${r.of}` : null;
+  const again = r ? mergeRetryText(r) : null;
   if (state === 'verifying' || t.mergeWaiting === 'merging') {
     if (again) return step('merge-verifying', `merged: ${again}`, r.since);
     return step('merge-verifying', `merged: verifying on ${(hold && hold.ref) || 'the trunk'}`, t.mergeWaiting === 'merging' ? t.lastActivityAt : hold.since);

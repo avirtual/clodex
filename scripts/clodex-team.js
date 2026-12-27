@@ -259,6 +259,14 @@ function archivedTickets(boardDir) {
   return [...lastArchived.values()];
 }
 
+const RETRY_WORDS = Object.freeze({
+  'runner-restart': 'runner restarting', 'runner-unreachable': 'runner unreachable', 'box-build-interrupted': 'box build interrupted', 'queue-budget': 'runner busy',
+});
+
+function mergeRetryText(r) {
+  return `${RETRY_WORDS[r.code] || 'no result from the runner'}, retry ${r.attempts + 1} of ${r.of}`;
+}
+
 const HOLD_CAUSE_WORDS = Object.freeze({
   timeout: 'run cut short',
   'no-totals': 'no result',
@@ -464,6 +472,7 @@ function doTickets(payload) {
     if (!t.mergeWaiting || t.mergeWaiting === 'trunk-held') return '';
     const { ticket: ahead, team: aheadTeam } = t.mergeWaitingHold || {};
     const [withId] = ((t.mergeCandidate || {}).batch || {}).tickets || [];
+    if (t.mergeWaiting === 'testing-candidate' && t.mergeRetry) return ` (accepted: ${mergeRetryText(t.mergeRetry)})`;
     if (t.mergeWaiting === 'testing-candidate' && withId && withId !== t.id) return ` (accepted: tested together with ${withId})`;
     if (t.mergeWaiting === 'testing-candidate') return ` (accepted: testing its merge${homeSuiteMark(t.mergeWaitingHome)})`;
     const behind = ahead ? ` behind ${ahead}${aheadTeam && t.team && aheadTeam !== t.team ? ` of team ${aheadTeam}` : ''}` : '';

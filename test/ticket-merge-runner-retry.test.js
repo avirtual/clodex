@@ -18,13 +18,14 @@ const REFUSED = { unknown: 'runner refused the job: runner is restarting', res: 
 function scripted(c, said, { fallback = 'hold' } = {}) {
   const { f } = c;
   const start = Date.now();
-  const s = { asked: 0, clock: start, waits: [], paused: [], onWait: () => {}, onAsk: () => {}, pauseAt: 0, cancels: [], cancelOk: true };
+  const s = { asked: 0, clock: start, waits: [], paused: [], caps: [], onWait: () => {}, onAsk: () => {}, pauseAt: 0, cancels: [], cancelOk: true };
   const green = boxMergeClient('green', []);
   const red = boxMergeClient('red', []);
   f.deps.getSuiteClient = () => ({
     ...green.client,
     run: async (o) => {
       s.asked += 1;
+      s.caps.push(o.timeoutMs);
       s.onAsk(s);
       const now = said[Math.min(s.asked, said.length) - 1];
       if (now === 'refuse') return REFUSED;
@@ -346,7 +347,123 @@ test('t3032: _takeMergeTurn — a due retry takes its turn behind the merge that
   assert.deepStrictEqual([s.asked, c.f.landed().length, c.f.m._mergePending, c.f.esc().length], [2, 1, 0, 0]);
 });
 
-test('t3032: a reject of a candidate whose due retry waits its turn ends it at once; a restamp of the chain leaves its row alone', async () => {
+for (const [lane, step] of [['post', post], ['candidate', candidate]]) {
+  test(`t3408: _takeMergeTurn — a due retry that waited 90 minutes behind another merge still asks the runner, and the ticket lands: ${lane} lane`, async () => {
+    const { c, s } = step(['refuse', 'green']);
+    s.pauseAt = 1;
+    const ran = c.run();
+    await until(() => s.paused.length);
+    let open = null;
+    c.f.m._onMergeChain({ team: 'gamma', ticketId: 't8' }, 'another merge', () => new Promise((r) => { open = r; }));
+    resume(s);
+    await until(() => s.minutes() > 90);
+    assert.deepStrictEqual([inChain(c), s.asked], [['t8', 't1'], 1], 'ENTER: the retry is past its 75 minutes in the queue');
+    open();
+    await ran;
+    assert.deepStrictEqual([s.asked, c.f.landed().length, c.f.esc().length, c.f.one().mergeRetry], [2, 1, 0, undefined]);
+  });
+}
+
+test('t3408: _boxDecideMerge — a retry already due at boot does not count the queue of that boot', async () => {
+  const { c, s } = candidate(['refuse', 'green']);
+  s.pauseAt = 1;
+  c.run();
+  await until(() => s.paused.length);
+  let open = null;
+  c.f.m._onMergeChain({ team: 'gamma', ticketId: 't8' }, 'another merge', () => new Promise((r) => { open = r; }));
+  bootLoop(c.f);
+  await until(() => inChain(c).length === 2);
+  s.clock += 90 * MIN;
+  open();
+  await until(() => c.f.landed().length + c.f.esc().length > 0);
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual([s.asked, c.f.landed().length, c.f.esc().length], [2, 1, 0]);
+});
+
+test('t3408: _waitRunnerRetry — a restart that waits while the retry is queued counts again from the moment it is seen', async () => {
+  const { c, s } = post(['refuse', 'green']);
+  s.pauseAt = 1;
+  const ran = c.run();
+  await until(() => s.paused.length);
+  const { since } = c.f.one().mergeRetry;
+  let open = null;
+  c.f.m._onMergeChain({ team: 'gamma', ticketId: 't8' }, 'another merge', () => new Promise((r) => { open = r; }));
+  resume(s);
+  await until(() => s.minutes() >= 40);
+  hostHoldFor(c.f).onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+  await until(() => inChain(c).length === 1);
+  const moved = (c.f.one().mergeRetry.since - since) / MIN;
+  assert.ok(moved >= 39 && s.minutes() - moved < 2, `ENTER: the queue is taken off the row (${moved} of ${s.minutes()} min)`);
+  const armedAt = s.minutes();
+  await until(() => s.minutes() > armedAt + 76);
+  delete c.f.deps.hostHold;
+  open();
+  await ran;
+  assert.deepStrictEqual([s.asked, c.f.landed().length, holdOf(c.repo).cause.code], [1, 0, 'runner-undecided']);
+});
+
+const CAP_50 = 3000000;
+const raised = (c) => { c.f.manifests[c.f.team.name] = { ...c.f.team, testRunner: { ...c.f.team.testRunner, runMs: 4500000 } }; };
+
+test('t3408: _boxDecideMerge — a time limit raised during a red first run is the one of run 2 in the candidate lane, and its checkout is claimed for that long', async () => {
+  const { c, s } = candidate(['red', 'green']);
+  c.f.team.testRunner.runMs = CAP_50;
+  const { ownerFile } = await c.f.m._candidateScratch(c.f.team, 't1');
+  const ends = [];
+  s.onAsk = () => { ends.push(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).owner.deadline); if (s.asked === 1) raised(c); };
+  await c.run();
+  assert.deepStrictEqual([s.caps, c.f.landed().length], [[3000000, 4500000], 1]);
+  const more = (ends[1] - ends[0]) / MIN;
+  assert.ok(more >= 50 && more < 51, `two runs of 25 minutes more each: ${more}`);
+});
+
+test('t3408: _boxDecideMerge — a time limit raised during a red post-merge run is the one of the pre-merge run, and the hold lasts as long', async () => {
+  const { c, s } = post(['red', 'green']);
+  c.f.team.testRunner.runMs = CAP_50;
+  const ends = [];
+  s.onAsk = () => { ends.push(holdOf(c.repo).owner.deadline); if (s.asked === 1) raised(c); };
+  await c.run();
+  assert.deepStrictEqual([s.caps, c.f.one().mergeError], [[3000000, 4500000], 'suite']);
+  const more = (ends[1] - ends[0]) / MIN;
+  assert.ok(more >= 25 && more < 26, `the hold lasts 25 minutes more: ${more}`);
+});
+
+test('t3408: _boxDecideMerge — once the retries are spent, the second run asks with the time limit in force then', async () => {
+  const c = chained(undecidedMerge({}, { homes: ['red', 'green'], bootTeams: true }));
+  const s = scripted(c, ['refuse'], { fallback: 'home' });
+  c.f.team.testRunner.runMs = CAP_50;
+  s.onAsk = () => { if (s.asked === 7) raised(c); };
+  await c.run();
+  assert.deepStrictEqual([s.caps, c.homeRuns.length], [[3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 4500000], 2]);
+});
+
+test('t3408: _runnerGateNow — a manifest of the same name on another root lends no runner', () => {
+  const { c } = post(['green']);
+  assert.strictEqual(c.f.m._runnerGateNow(c.f.team).peer, 'runner-1', 'ENTER: its own manifest does');
+  c.f.manifests[c.f.team.name] = { ...c.f.team, root: '/elsewhere', testRunner: { ...c.f.team.testRunner, peer: 'runner-9' } };
+  assert.strictEqual(c.f.m._runnerGateNow(c.f.team).peer, 'runner-1');
+});
+
+test('t3408: _boxDecideMerge — a give-up after a stopped-app gap says when the runner was last asked and that it was not asked since', async () => {
+  const { c, s } = post(['refuse', 'refuse', 'green']);
+  const asks = [];
+  s.onAsk = () => asks.push(new Date(s.clock).toISOString());
+  s.pauseAt = 2;
+  c.run();
+  await until(() => s.paused.length);
+  stopApp(c);
+  s.pauseAt = 0;
+  s.clock += 120 * MIN;
+  await bootLoop(c.f);
+  await until(() => c.f.esc().length > 0);
+  await c.f.m._mergeChain;
+  assert.strictEqual(asks.length, 2, 'ENTER: it gave up without a third ask');
+  const said = `(asked again 1 time over 123 min); the runner was last asked at ${asks[1]} and was not asked since`;
+  assert.ok(holdOf(c.repo).cause.detail.includes(said), holdOf(c.repo).cause.detail);
+  assert.ok(c.f.esc()[0].body.includes(said), c.f.esc()[0].body);
+});
+
+test('t3032: a reject of a candidate whose due retry waits its turn ends it at once;a restamp of the chain leaves its row alone', async () => {
   const { c, s } = candidate(['refuse']);
   s.pauseAt = 1;
   let ended = false;
