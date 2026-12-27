@@ -236,7 +236,7 @@ test('a warning recorded before any org id was seen still counts for the subscri
   assert.deepStrictEqual(take('org-one', 0.85, R1 - 8800), []);
 });
 
-test('host: a reading with no account label is called a login that is not registered, in the note, the log and the dm', () => {
+test('host: a reading with no account label is called a login that is not registered, in the note, the log and the dm (_quotaWho)', () => {
   const h = mkHost();
   h.m._accountForWireAgent = () => null;
   const respond = (org, u5) => h.m._noteQuotaResponse(h.store, { agent: 'team-hand-1', status: 200, headers: orgHdrs(org, u5) });

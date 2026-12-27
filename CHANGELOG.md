@@ -10,9 +10,10 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- **Accounts**: a usage warning for a login without an account label now calls it a login that is not a registered account. Saving the shadow pool while the accounts list cannot be read is refused rather than saving a shorter pool.
 
 ## Unreleased
+
+- **Accounts**: a usage warning for a login without an account label now calls it a login that is not a registered account. Saving the shadow pool while the accounts list cannot be read is refused rather than saving a shorter pool.
 
 ## 5.312.0 — 2026-12-28
 - **Accounts**: Preferences ▸ Accounts lists each subscription once, also when two logins belong to it, with its weekly meters, when each resets, how old the reading is and the seats running on it. A reading from before the last reset is shown as unknown rather than as a number.
