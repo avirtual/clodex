@@ -376,6 +376,7 @@ function createEngine({ userDataPath, seams = {}, log }) {
   // A getter: web-host.js starts after createEngine returns, so nothing exists to pass now.
   // Electron omits the seam and reports null (no web host).
   const getWebInfo = seams.webInfo || (() => null);
+  const pageSpeech = seams.pageSpeech || (() => null);
 
   const thumbnail = seams.thumbnail || null;
 
@@ -1305,6 +1306,7 @@ const SessionManager = createSessionManager({
     INJECT_QUIET_MS,
     INJECT_SPEAKING_STALE_MS,
     speaker,
+    pageSpeech,
     INJECT_VOICE_DRAFT_STALE_MS,
     InjectQueue,
     JsonlWatcher,

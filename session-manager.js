@@ -1088,6 +1088,8 @@ function createSessionManager(deps) {
     speak: () => false, stop: () => false, interruptForRecorder: () => false, isSpeaking: () => false,
   };
 
+  const pageSpeech = deps.pageSpeech || (() => null);
+
   const claudeHome = deps.claudeHome || (() => path.join(os.homedir(), '.claude'));
 
   const ROSTER_SETTLE_MS = deps.rosterSettleMs || 400;
@@ -8008,18 +8010,20 @@ function createSessionManager(deps) {
       try {
         const s = this.sessions.get(name);
         if (!s || !s.agentType) return;
-        const store = getUiSettings && getUiSettings();
+        const page = pageSpeech();
+        const store = !page && getUiSettings && getUiSettings();
         const cfg = store ? store.get() : null;
-        if (!cfg || cfg.speakReplies !== true) return;
+        if (!page && (!cfg || cfg.speakReplies !== true)) return;
         // Only the seat holding control speaks: speak() kills the previous utterance. Do not reduce to
         // _micTarget alone, which is null on an alt-tabbed box before a seat is named.
         const holder = this._micTarget || this._focusedSession;
-        if (!holder || name !== holder) return;
+        if (!page && (!holder || name !== holder)) return;
         // Read the box-wide recording stamp, never s.lastVoiceRecordingTs: the recorder is reported only for the
         // active seat. Absent evidence reads as not recording.
         if (Date.now() - (this._lastVoiceRecordingTs || 0) < INJECT_SPEAKING_STALE_MS) return;
         const say = speakable(text);
         if (!say) return;
+        if (page) { page.offer(name, say); return; }
         speaker.speak(say, { voice: cfg.speakVoice, rate: cfg.speakRate, owner: name });
       } catch { /* observer-grade: speech must never break turn handling */ }
     }

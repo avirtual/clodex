@@ -49,6 +49,7 @@ seams.enableConsole       —                                  —              
 seams.enableAccounts      —                                  —                                       true
 seams.enableOpAssistant   —                                  false                                   true
 seams.webInfo             —                                  () => webHost ? webHost.info : null     () => null
+seams.pageSpeech          —                                  () => webHost ? webHost.speech : null   () => null
 seams.registryDir         — (tests only)                     — (tests only)                          defaultClodexHome(); throws under node --test
 seams.noSeed              — (tests only)                     — (tests only)                          false; true throws outside node --test
 seams.skillLister         — (tests only)                     — (tests only)                          muse-skills.createSkillLister

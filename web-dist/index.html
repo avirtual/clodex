@@ -12982,6 +12982,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "onSessionActivity", kind: "on", channel: "session-activity" },
         { name: "onSessionFinished", kind: "on", channel: "session-finished" },
         { name: "onNodeNotice", kind: "on", channel: "node-notice" },
+        { name: "speechOwn", kind: "invoke", channel: "speech:own" },
+        { name: "onSpeak", kind: "on", channel: "speak" },
+        { name: "onSpeechOwner", kind: "on", channel: "speech-owner" },
         // The seat's queued drawer attachments went out with a submit. The status
         // line claims a delivery BEFORE it happens (the queue is drained by the CLI's
         // own hook, which the app cannot observe directly), so this is what makes

@@ -137,6 +137,8 @@ today it already ends in `_broadcast`, so no change is needed.
 |---|---|---|
 | `session-finished` | `name, id` — a turn ended while no page of that seat's workspace had focus. Sent to every page that can write to seat terminals, so a workspace with no page open still raises the notice. `id` is one per finish and part of the notice `tag`: several pages show one notice, and each later finish alerts again. The desktop raises its own through `notifyOS` | web-host `notify`, from the headless `notifyOS` seam |
 | `node-notice` | `{kind, title, body}, id` — a failed turn (`turn-failed`) or a restart wait given up at its cap (`restart-gave-up`). Sent to every page that can write to seat terminals. `title` is cut to 120 characters and `body` to 300; `id` is part of the notice `tag` | web-host `notify`, from the headless `notifyOS` seam |
+| `speak` | `{session, text, n}` — a seat's final reply, cleaned by speakable.js, to be read aloud. Sent to one connection: the page that owns speech (`speech:own`), is visible and focused, and shows that seat; to none otherwise, and never later. `text` is at most 700 characters; `n` grows by one per event of a host run | web-host `speech.offer`, from session-manager `_maybeSpeak` through the headless `pageSpeech` seam |
+| `speech-owner` | `{own: false, reason}` — the page no longer owns speech: another page claimed it (`moved`), or another tab of the same browser released it (`off`). Sent to each connection that lost it | web-host `speech.own` |
 | `open-workspace` | `workspaceId` — the page navigates there; handled in renderer/web/api-shim.js, never reaches a subscriber | web-host `revealSession`, `closeWorkspaceWindow` |
 
 ## C. Sender-token channels (Phase-1 opaque token)

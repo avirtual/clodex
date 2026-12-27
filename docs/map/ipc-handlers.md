@@ -523,7 +523,8 @@
 | `on:voice:unmarkOrigin` | withdraws the armed voice-origin hint | voice origin via manager | manager.unmarkVoiceOrigin | unpinned |
 | `on:voice:recording` | reports the recorder lit on a seat, stamped by main's clock | voice state via manager | manager.noteVoiceRecording | speaking-defers-inject.test.js |
 | `on:voice:draft` | reports a dictated unsent draft on a seat, stamped by main's clock | voice state via manager | manager.noteVoiceDraft | unpinned |
-| `on:session:focused` | records the seat the operator is looking at, with the strictly resolved sender window | focused seat via manager | manager.noteFocusedSession, manager.windowForWorkspace | external-tap-trigger.test.js |
+| `on:session:focused` | records the seat the operator is looking at, with the strictly resolved sender window; on the web host also on the sending connection | focused seat via manager | manager.noteFocusedSession, manager.windowForWorkspace, speech.focused | external-tap-trigger.test.js page-speech.test.js |
+| `handle:speech:own` | claims, resumes or releases spoken replies for the sending web page; `{ok: false}` on the desktop | speech owner in web-host | speech.own | page-speech.test.js |
 
 ### Invariants
 - `handle:seat:send`, `handle:seat:commands`, `handle:seat:control`, `handle:seat:permission`, `handle:seat:interrupt` and `on:seat:draft` check the seat is in the sender's workspace and serve every surface; `handle:seat:image-upload` also checks the agent type.
