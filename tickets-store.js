@@ -80,19 +80,20 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     return root;
   }
 
-  function read(projectRoot) {
+  function read(projectRoot, { strict = false } = {}) {
     const file = ticketsPath(projectRoot);
     const key = statKey(file);
     const hit = boardCache.get(file);
     if (hit && hit.tickets && sameKey(hit.key, key)) return hit.tickets;
     boardCache.delete(file);
+    const none = () => Object.freeze(strict ? loadForSave(projectRoot) : []);
     let arr;
     try {
       arr = JSON.parse(fs.readFileSync(file, 'utf-8'));
     } catch {
-      return Object.freeze([]);
+      return none();
     }
-    if (!Array.isArray(arr)) return Object.freeze([]);
+    if (!Array.isArray(arr)) return none();
     deepFreeze(normalizeBoard(arr));
     if (key) boardCache.set(file, { key, tickets: arr });
     return arr;

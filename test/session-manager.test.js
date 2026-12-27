@@ -13414,19 +13414,15 @@ test('_teamInUse: an unreadable persistence reports saved=null, and does NOT inv
   assert.equal(used.saved, null, 'the unknown count is null, not 0 — 0 would claim nothing is saved');
 });
 
-test('_teamInUse: a CORRUPT board reads as empty and does not block — the ticket gate is only as good as the read', () => {
+test('_teamInUse: a board that will not parse is named as unread, with no ticket invented', () => {
   const f = mkTeamMut({ getPersistence: () => ({ list: () => [], get: () => null }) });
   f.tstore.save(f.team.root, [{ id: 't1', assignee: 'hand', state: 'open' }]);
   assert.deepStrictEqual(f.m._teamInUse(f.team).tickets, ['t1'],
     'ENTER: the open ticket really blocks while the board parses');
   fs.writeFileSync(f.tstore.ticketsPath(f.team.root), '{ not json');
 
-  // Documented, not endorsed: ticketsStore.load swallows a parse error and
-  // returns [], so no catch in _teamInUse could fail this closed. Survivable
-  // because the board lives under ~/.clodex/projects, which the delete keeps —
-  // the file is still there to repair after the team is gone.
-  assert.deepStrictEqual(f.m._teamInUse(f.team).tickets, [],
-    'a board that will not parse reads as no tickets at all');
+  const used = f.m._teamInUse(f.team);
+  assert.deepStrictEqual([used.tickets, used.unread], [[], 'tickets.json could not be read (not valid JSON)']);
 });
 
 test('_forgetTeam drops the deleted team\'s ticket watches and leaves every other team\'s alone', () => {
