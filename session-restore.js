@@ -23,6 +23,7 @@ const { adapterFor, postureOf } = require('./cli-adapters');
 const { stampServedAge } = require('./proxy-util');
 const { isReservedSenderName } = require('./system-senders');
 const { wakeOnOf } = require('./assistant-sleep');
+const { ARCHIVED, EXITED, NO_TYPE, startFateOf } = require('./startable-workspaces');
 
 function archivedSnapshotFor({ manager, entry }) {
   return {
@@ -117,18 +118,20 @@ async function restoreSessionsForWorkspace({
     restored.push(liveSnapshotFor({ manager, entry, session, readCtxFor, proxyPoller }));
   };
   for (const entry of saved) {
+    const running = manager.sessions.has(entry.name);
+    const fate = startFateOf(entry);
     // Archived sessions keep their record but are NOT re-spawned. Surface them
     // as archived rows so the sidebar's status filter (active/archived/all) has
     // something to show and the operator can resume them on demand.
-    if (entry.archivedAt && !manager.sessions.has(entry.name)) {
+    if (fate === ARCHIVED && !running) {
       restored.push(archivedSnapshotFor({ manager, entry }));
       continue;
     }
-    if (entry.exitedAt && !manager.sessions.has(entry.name)) {
+    if (fate === EXITED && !running) {
       restored.push(exitedSnapshotFor({ manager, entry }));
       continue;
     }
-    if (manager.sessions.has(entry.name)) {
+    if (running) {
       // Already running — report it and flush any buffered output so the
       // new terminal shows everything that happened while detached
       restored.push(liveSnapshotFor({
@@ -136,7 +139,7 @@ async function restoreSessionsForWorkspace({
       }));
       continue;
     }
-    if (!entry.type) {
+    if (fate === NO_TYPE) {
       log.info('session', `restore ${entry.name}: record has no type yet — not started`);
       continue;
     }

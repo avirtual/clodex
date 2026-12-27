@@ -111,7 +111,7 @@ test('generateCompose: dev build variant with a named work volume', () => {
   // Wirescope public URL tracks the host port.
   assert.match(yaml, /CLODEX_WIRESCOPE_PUBLIC_URL: "\$\{CLODEX_WIRESCOPE_PUBLIC_URL:-http:\/\/localhost:7811\}"/);
   // Compose interpolations survive untouched (not eaten by JS).
-  assert.match(yaml, /CLODEX_WORKSPACES: "\$\{CLODEX_WORKSPACES:-default\}"/);
+  assert.match(yaml, /CLODEX_WORKSPACES: "\$\{CLODEX_WORKSPACES:-\}"/);
   assert.doesNotMatch(yaml, /CLODEX_WEB_TOKEN/,
     'the web token reaches the box through auth.env only — an environment: line would override env_file AND leak the host process\'s own token');
   // Fixed lifecycle bits mirrored from docker/web/compose.yaml.

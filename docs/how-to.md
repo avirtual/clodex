@@ -108,7 +108,8 @@ Fix what it finds, re-run until CLEAN, then release; a CLEAN pre-release review 
 The engine runs under plain Node with no Electron, no Xvfb and no GUI
 libraries — this is what a Linux server runs. The entry point is
 `headless-main.js`, launched directly; there is no npm script for it, and it
-takes one of three options, `--background`, `--status` or `--stop` (below); any
+takes one of four options, `--background`, `--status`, `--stop` or `--startable`
+(below); any
 other `--option`, or two of these together, is refused with exit code 2.
 Everything else is environment:
 
@@ -185,6 +186,9 @@ stopped from its own terminal or service. Neither command sends a signal.
 `stale` means that the folder still holds the record of a node that ended without
 its own shutdown (a crash, a power-off, `kill -9`). Nothing is changed; the next
 start on that folder removes the record.
+
+`node headless-main.js --startable` lists the sessions a start would bring up and
+starts nothing.
 
 A background node has no supervisor: nothing starts it again after a crash or a
 reboot, and it refuses a restart request even when `CLODEX_SUPERVISED` was set

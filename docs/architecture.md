@@ -121,7 +121,9 @@ bundle), whose packaged form is the Docker image under
   log-only `notifyOS` and refusing `openPath` seams, `restartHost` that shuts down and exits
   64 for a supervisor to relaunch, the `headless-restart.js` seams for the agent
   path, and SIGTERM/SIGINT/SIGHUP → `engine.shutdown()` →
-  exit 0. It restores `DEFAULT_WORKSPACE_ID` (or `CLODEX_WORKSPACES`). Also in
+  exit 0. It restores what `workspacesToStart` (`startable-workspaces.js`) names:
+  the exact `CLODEX_WORKSPACES` list, or when that is unset or empty
+  `DEFAULT_WORKSPACE_ID` and every recorded workspace with a session to start. Also in
   `SCANNED_MODULES`. Deployment: [../peering/README.md](../peering/README.md).
 - **web-host.js** — the **browser frontend**, engine-side. Plain Node (HTTP +
   `ws`), started by `headless-main.js` when `CLODEX_WEB_PORT` is set; the
@@ -225,6 +227,13 @@ bundle), whose packaged form is the Docker image under
   workspace, `complete`) and its one `startup complete` / `startup incomplete`
   log line. Each listener is watched through `RemoteServer.start()` and
   web-host.js's `listened`.
+- **startable-workspaces.js** — pure: `startFateOf(record)` is the one answer to
+  whether a restore starts a saved session (`start`, `archived`, `exited`, `no
+  type`), used by `session-restore.js` and by `workspacesToStart`, the list of
+  workspaces a node restores at start.
+- **headless-startable.js** — `node headless-main.js --startable`: reads the stores
+  and the parked mail as files, prints what a start would bring up, and writes
+  nothing (a broken file is reported, never moved aside).
 - **host-folder-lock.js** — one cooperating host per supported file system:
   `takeHostFolders` starts `host-folder-lock-holder.js` (a child that holds
   `.host-data.lock` in the data folder and `.host-home.lock` in the Clodex home

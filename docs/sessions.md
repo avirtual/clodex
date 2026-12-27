@@ -1259,7 +1259,9 @@ web-host connection bound to a single workspace. Bounds, `lastFocusedAt` and
 Startup restores the window set that was open at quit: `open` is set by
 createWindow and cleared on close, and the clear is skipped while `appQuitting`
 so quit teardown does not wipe the set. With no flags, only the
-most-recently-focused window opens.
+most-recently-focused window opens. A headless node has no window set: it starts
+the sessions of every recorded workspace (`workspacesToStart`), or of the exact
+`CLODEX_WORKSPACES` list.
 
 Closing a window detaches its sessions rather than killing them: `pty-data`
 buffers into `session.pendingOutput` (2MB cap, oldest dropped) and replays on

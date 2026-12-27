@@ -11,7 +11,8 @@ const { SUPERVISED_ENV } = require('./headless-restart');
 const { listenersText, restoreText, startupLine } = require('./headless-startup-report');
 
 const BACKGROUND_FLAG = '--background';
-const HOST_COMMANDS = Object.freeze([BACKGROUND_FLAG, '--status', '--stop']);
+const STARTABLE_FLAG = '--startable';
+const HOST_COMMANDS = Object.freeze([BACKGROUND_FLAG, '--status', '--stop', STARTABLE_FLAG]);
 const NONCE_ENV = 'CLODEX_LAUNCH_NONCE';
 const OUTPUT_FILE = 'clodex-background.out';
 const OUTPUT_LIMIT_BYTES = 256 * 1024;
@@ -279,7 +280,7 @@ function joinLaunch(nonce, { proc = process, setTimer = setTimeout, clearTimer =
 }
 
 module.exports = {
-  BACKGROUND_FLAG, NONCE_ENV, OUTPUT_FILE, OUTPUT_LIMIT_BYTES,
+  BACKGROUND_FLAG, STARTABLE_FLAG, NONCE_ENV, OUTPUT_FILE, OUTPUT_LIMIT_BYTES,
   RESTORE_WAIT_MS, ACK_WAIT_MS, LAUNCH_WAIT_MS, STOP_WAIT_MS, DRAIN_WAIT_MS,
   parseHostArgs, takeLaunchNonce, launchBackground, joinLaunch, capOutput, openOutput, outputTail,
 };
