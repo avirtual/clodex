@@ -413,7 +413,7 @@ async function openSpeechPrefs(trip) {
 }
 
 async function speakOneReply(trip) {
-  const { inPage, press, waitVisible, canSpeak } = trip;
+  const { inPage, press, waitVisible, send, canSpeak } = trip;
   if (!canSpeak) {
     const s = await readSpeech(inPage);
     if (!s.disabled || s.hint !== SPEECH_NONE) throw new Error(`without an on-device voice the tick is disabled=${s.disabled} and the hint reads ${JSON.stringify(s.hint)}`);
@@ -425,6 +425,7 @@ async function speakOneReply(trip) {
   await press(SPEECH_TICK);
   await press('#btn-prefs-save');
   if (!await waitVisible('#prefs-overlay', false)) throw new Error(`Preferences is still open after ${SURFACE_BOUND_MS}ms`);
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const front = await inPage(menuState);
   if (!front.focus || front.visibility !== 'visible') throw new Error(`the page is not in front: focus=${front.focus} visibility=${front.visibility}`);
   await inPage(deliverEvent, 'speak', [{ session: SESSION_NAME, text: SPEECH_REPLY, n: 1 }]);
@@ -432,6 +433,7 @@ async function speakOneReply(trip) {
     const s = await readSpeech(inPage);
     return { ok: s.events.length > 0, ...s };
   });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: false });
   const call = JSON.stringify(seen.spoken);
   if (seen.spoken.length !== 1 || seen.spoken[0].text !== SPEECH_REPLY) throw new Error(`speechSynthesis.speak was not called once with the reply: ${call}`);
   if (seen.spoken[0].local !== true || seen.spoken[0].volume !== 0) throw new Error(`the utterance has no on-device voice or is not silent: ${call}`);
@@ -550,7 +552,6 @@ function runWindow() {
     const { load, evaluate, inPage, waitVisible, send, press } = await openPage(`http://127.0.0.1:${port}/`, { width: 1400, height: 900 }, ALLOWED_CONSOLE_ERRORS);
     await send('Page.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${speechWatch})(window)` });
-    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await load(WELCOME_BOUND_MS);
     console.log('ok   the web page loaded');
 

@@ -373,8 +373,13 @@ test('ownership: a refused resume switches the tick off, removes the token and s
 });
 
 test('ownership: a resume cut by the connection keeps the token for the next one', async (t) => {
-  const r = rig(t, { store: kept(), answer: { resume: new Error('socket closed') } });
+  let cut = true;
+  const r = rig(t, { store: kept(), answer: { resume: () => {
+    if (cut) throw new Error('socket closed');
+    return { ok: true };
+  } } });
   await settle();
+  cut = false;
   assert.deepStrictEqual([r.stored(), r.notices, r.speech.state().ticked], [{ token: 'token-one' }, [], true]);
   r.say(1);
   assert.deepStrictEqual(r.spoken, []);
@@ -513,7 +518,7 @@ function renameRig({ active, others }) {
   const m = /window\.api\.renameSession\(sessionName, wanted\)\.then\((\(res\) => \{[\s\S]*?\n {4}\})\);/.exec(SRC);
   assert.ok(m, 'ENTER: the rename answer is found');
   const focused = [];
-  const el = { style: {}, textContent: '', dataset: {}, classList: { toggle() {} } };
+  const el = { style: {}, textContent: '', dataset: {}, classList: { toggle() {} }, remove() {} };
   const quiet = new Proxy(function f() {}, { get: (_o, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : quiet), apply: () => quiet });
   const scopeVars = {
     sessions: new Map(others.concat(active).map((n) => [n, { wrapperEl: el, terminal: null, stream: null }])),
@@ -524,7 +529,10 @@ function renameRig({ active, others }) {
   };
   const scope = new Proxy(scopeVars, { has: (_o, k) => typeof k === 'string' && !(k in globalThis), get: (o, k) => (k === Symbol.unscopables ? undefined : k in o ? o[k] : quiet), set: (o, k, v) => { o[k] = v; return true; } });
   scopeVars.rebuildLiveRow = (name) => scopeVars.sessions.set(name, { wrapperEl: el, terminal: null, stream: null });
-  const answer = (sessionName) => new Function('scope', 'sessionName', `with (scope) { ${['reportFocusedSession', 'switchSession', 'removeSession'].map(fnSource).join('\n')}\nreturn ${m[1]}; }`)(scope, sessionName);
+  const answer = (sessionName) => {
+    scopeVars.sessionName = sessionName;
+    return new Function('scope', `with (scope) { ${['reportFocusedSession', 'switchSession', 'removeSession'].map(fnSource).join('\n')}\nreturn ${m[1]}; }`)(scope);
+  };
   return { focused, answer, active: () => scopeVars.activeSession };
 }
 

@@ -20,7 +20,7 @@ Without an on-device voice only the "not available" state is checked; the `info 
 
 ## speechWatch
 
-It is evaluated before the page's scripts, so no utterance can reach the browser with its volume above 0. A hidden window has no focus: `Emulation.setFocusEmulationEnabled` gives the page the focus that `mayspeak` asks for.
+It is evaluated before the page's scripts, so no utterance can reach the browser with its volume above 0. A hidden window has no focus: `speakOneReply` turns `Emulation.setFocusEmulationEnabled` on for the focus that `mayspeak` asks for, and off again. Never turn it on before the page loads: a focused page on a fresh node opens the first-run setup over every other dialog.
 
 ## deleteSession
 
