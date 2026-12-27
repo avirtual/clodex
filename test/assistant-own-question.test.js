@@ -72,6 +72,7 @@ function rig({ mode = 'dry', dir = path.join(mkTmpRoot('ownq-'), 'log'), sentenc
   };
   w.rebuild = () => { acts = make(); return w; };
   w.call = (tool, args = {}) => tools.handle({ generation }, { tool, args });
+  w.run = (verb, args = {}) => (verb === 'message_seat' ? acts.run({ job: w.job, generation, verb, args }) : w.call(verb, args));
   w.log = () => readDurable(dir);
   w.would = () => w.log().filter((e) => e.state === 'would');
   w.gates = () => w.log().filter((e) => e.gate).map((e) => [e.verb, e.gate]);
@@ -168,14 +169,14 @@ test('after a poisoned handoff note and a poisoned saved note only the operator\
 
 test('a question of its own and every other send share one allowance per turn, in both orders', async () => {
   const q = ['ask_lead', { type: 'state', ticket: 't1' }];
-  const sends = [['message_lead', { text: 'hold it' }], ['request_status', { ticket: 't1' }], ['message_seat', { text: 'hold it' }]];
+  const sends = [['message_lead', { text: 'hold it' }], ['request_status', { ticket: 't1' }], ['message_seat', { seat: 'hand-a', text: 'hold it' }]];
   for (const mode of ['dry', 'on']) {
     for (const send of sends) {
       const first = rig({ mode, sentence: 'tell the lead to hold it' });
       const later = rig({ mode, sentence: 'tell the lead to hold it' });
-      assert.deepStrictEqual([(await first.call(...q)).status, (await first.call(...send)).status], ['would', 'one per turn'], `${mode} ${send[0]}`);
+      assert.deepStrictEqual([(await first.call(...q)).status, (await first.run(...send)).status], ['would', 'one per turn'], `${mode} ${send[0]}`);
       assert.deepStrictEqual(first.sent, [], `${mode} ${send[0]}`);
-      assert.deepStrictEqual([(await later.call(...send)).status, (await later.call(...q)).status], [mode === 'on' ? 'delivered' : 'would', 'one per turn'], `${mode} ${send[0]}`);
+      assert.deepStrictEqual([(await later.run(...send)).status, (await later.call(...q)).status], [mode === 'on' ? 'delivered' : 'would', 'one per turn'], `${mode} ${send[0]}`);
       assert.deepStrictEqual(later.would().filter((e) => e.verb === 'ask_lead'), []);
     }
   }
@@ -371,7 +372,7 @@ test('a declined turn that asked its question is not run a second time', async (
   }
 });
 
-const TOOLS = [...READS, 'request_status', 'message_lead', 'message_seat', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'];
+const TOOLS = [...READS, 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'];
 
 test('without the option the tools, the capabilities and the system text are as before and the call is an unknown tool; with it they gain one row and one paragraph', async () => {
   const core = fs.readFileSync(CORE_FILE, 'utf8');
@@ -412,9 +413,21 @@ test('without the option the tools, the capabilities and the system text are as 
   assert.strictEqual(on.member.slice(want.length), seen.none.member.slice(core.length));
 });
 
+const CAPS_TAIL = [
+  'Commands the operator can type:',
+  '- /challenge words: have the current or named project argue against you, from its records alone',
+  '- /topics: projects and their topic slugs, with record counts',
+  '- /cost: today\'s spend, the all-time total and any unsettled turns',
+  '- /card: the current topic\'s card',
+  '- /help: this text',
+  '- /quit: leave',
+  'Acting: dry: an act is written to the log as what would be sent; nothing reaches a lead. Before sending a question to a lead, answer it from what you can read: records, board, ticket, seat output. A lead is asked only for what cannot be read.',
+  '',
+];
+
 function CAPS() {
   const shown = [...READS, 'holds', 'consult', 'hand_over', 'propose_assignment'];
-  return ['Tools:', ...shown.map((n) => `- mcp__clodex__${n}: ${CATALOG.find((r) => r.name === n).description.split('\n')[0]}`), 'TODO'].join('\n');
+  return ['Tools:', ...shown.map((n) => `- mcp__clodex__${n}: ${CATALOG.find((r) => r.name === n).description.split('\n')[0]}`), ...CAPS_TAIL].join('\n');
 }
 
 test('the engine passes no such option, and the prompt paragraph and the docs say what it is', () => {
