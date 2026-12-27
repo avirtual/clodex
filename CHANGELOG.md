@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Sessions**: when the session list file is damaged and restored from its backup, the app now says so in the log.
+- **Teams**: gathering a team's templates no longer replaces a team template file that exists but cannot be read with the library's version.
 
 ## 5.310.0 — 2026-12-27
 - **Templates**: a seat template whose file is damaged is no longer saved over. The save is refused and names the file, so the template's restrictions (credential protection, disabled tools) cannot be lost by a save from a form or from a lead's `team template-save`.

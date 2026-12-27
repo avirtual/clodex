@@ -681,7 +681,13 @@ function initStores(userDataPath, {
   let orphanWorkspacesSynthesized = false;
 
   let persistRefusedLogged = false;
-  const { readStoreJson, quarantine, refuseUnreadable, quarantinedFiles } = createStoreJson();
+  const storeSay = (level) => (line) => {
+    const text = line.replace(/(moved aside to ).*[\\/]/, '$1');
+    if (log && log[level]) log[level]('stores', text);
+    else console[level](text);
+  };
+  const storeLog = { warn: storeSay('warn'), error: storeSay('error') };
+  const { readStoreJson, quarantine, refuseUnreadable, quarantinedFiles } = createStoreJson({ log: storeLog });
   const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
   let livingMigrated = false;
@@ -728,7 +734,7 @@ function initStores(userDataPath, {
         }
         all = bak.value;
         changed = true;
-        console.error('sessions.json was moved aside; recovered from .bak (launch snapshot)');
+        storeLog.error('sessions.json was moved aside; recovered from .bak (launch snapshot)');
       }
       if (!Array.isArray(all)) { if (!this._unreadable) markLivingMigrated(); return []; }
       const touched = [];

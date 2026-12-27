@@ -676,7 +676,7 @@ function gatherSources(team) {
     teamHas: (kind, stem) => (
       (kind === 'system' || kind === 'append')
         ? !!teamPromptFile({ fs, path }, team, kind, stem)
-        : !!teamJsonFile({ fs, path }, team, kind, stem)
+        : !!teamJsonFile({ fs, path }, team, kind, stem) || (kind === 'templates' && fs.existsSync(path.join(team.dir, kind, `${stem}.json`)))
     ),
     readTemplateForWalk: (stem) => readTeamJson({ fs, path }, team, 'templates', stem) ?? templates._read(stem),
   };

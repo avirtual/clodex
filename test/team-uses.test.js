@@ -258,6 +258,25 @@ test('t702 real plan: every badge a role can show, over one real team', () => {
   assert.ok(rows.some(([, , , w]) => w === 'library'), 'ENTER: at least one piece is borrowed before the gather');
 });
 
+test('gather keeps a team template that exists but cannot be read', { skip: typeof process.getuid === 'function' && process.getuid() === 0 && 'root reads a 000 file' }, () => {
+  const { eng, dir } = mkHome('clx-gather-000-');
+  const file = path.join(dir, 'templates', 'hs.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const bytes = '{"type":"claude","protectCredentials":true}';
+  fs.writeFileSync(file, bytes);
+  fs.chmodSync(file, 0o000);
+  try {
+    assert.throws(() => fs.readFileSync(file), /EACCES|EPERM/, 'ENTER: the file is unreadable');
+    const applied = eng.gatherTeam('t', {});
+    assert.deepStrictEqual(applied.items.filter((i) => i.kind === 'templates').map((i) => i.action), ['kept']);
+    assert.strictEqual(fs.statSync(file).mode & 0o777, 0);
+    fs.chmodSync(file, 0o600);
+    assert.strictEqual(fs.readFileSync(file, 'utf-8'), bytes);
+  } finally {
+    fs.chmodSync(file, 0o600);
+  }
+});
+
 test('t702 the flip: applying Gather turns every `library` row into `team`, and nothing else moves', () => {
   const { eng } = mkHome('clx-t702-flip-');
   const before = flat(usesByRole(eng.gatherTeam('t', { dry: true }).items, Object.keys(T702_ROLES)));
