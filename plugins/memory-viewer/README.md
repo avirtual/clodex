@@ -42,8 +42,8 @@ than deleting an index entry.
 Deletion is permanent. There is no archive, no trash and no undo.
 
 A delete is refused, and the list read again, when the unit is gone or its
-`learned_at` is no longer the one that was shown. A web page can delete only if
-it may type into terminals.
+`learned_at`, body or operator pin is no longer what was shown. A web page can
+delete only if it may type into terminals.
 
 Only units created by `[agent:memory remember]` can be deleted here. This
 surface lists every `*.md` file with frontmatter that lives *inside* the agent's

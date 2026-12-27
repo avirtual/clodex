@@ -16176,7 +16176,7 @@ Its login, last page and downloads are deleted and it leaves this list.`;
               if (!confirm(confirmText(agent, u))) return;
               let res;
               try {
-                res = await rhost.invoke("forget", { agent, id: u.key, learned_at: u.learned_at });
+                res = await rhost.invoke("forget", { agent, id: u.key, learned_at: u.learned_at, body: u.body, operatorPinned: u.operatorPinned });
               } catch (e) {
                 rhost.log.error("forget failed", e);
                 res = null;

@@ -212,7 +212,7 @@ test('an ACCEPTED confirmation deletes by the FILENAME, not the id line', async 
     await new Promise((r) => setImmediate(r));
     const forgets = invokes.filter((i) => i.method === 'forget');
     assert.equal(forgets.length, 1);
-    assert.deepEqual(forgets[0].args[0], { agent: 'clodex', id: 'mem-1-aaaaaa', learned_at: '2026-07-30T10:00:00.000Z' },
+    assert.deepEqual(forgets[0].args[0], { agent: 'clodex', id: 'mem-1-aaaaaa', learned_at: '2026-07-30T10:00:00.000Z', body: 'the body of the memory', operatorPinned: undefined },
       'the delete targets the basename core resolves, not the id frontmatter');
     assert.equal(seen[0], confirmText('clodex', mismatched));
   });
@@ -238,7 +238,7 @@ test('the forget call carries the learned_at of the row that was clicked', async
   await withDom(units, true, async ({ del, invokes }) => {
     await acceptDelete(del[1]);
     assert.deepStrictEqual(invokes.filter((i) => i.method === 'forget').map((i) => i.args[0]),
-      [{ agent: 'clodex', id: 'b', learned_at: '2026-07-01T00:00:00.000Z' }]);
+      [{ agent: 'clodex', id: 'b', learned_at: '2026-07-01T00:00:00.000Z', body: 'the body of the memory', operatorPinned: undefined }]);
   });
 });
 
