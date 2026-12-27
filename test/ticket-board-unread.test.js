@@ -836,17 +836,17 @@ test('item 7: _handleTeamStaging refuses to clear or change staging on a failed 
 
 const TESTED = { mergeCandidate: { sha: 'a'.repeat(40), base: 'b'.repeat(40), tree: 'c'.repeat(40), tip: 'd'.repeat(40), target: 'master', branch: 'tl-1', suite: { summary: 'green' } }, mergeWaiting: 'testing-candidate' };
 
-for (const [step, stub, row, call, frames] of [
-  ['_requeueOneWaiting', '_requeueMergeAtBoot', { mergeWaiting: 'queued' }, (w) => w.f.m._requeueOneWaiting(w.f.team, 't1', (t) => !!t && t.mergeWaiting === 'queued', []), ['_requeueWaitingRow', '_requeueOneWaiting']],
-  ['_recoverMergeCandidate', '_settleCandidateAtBoot', TESTED, (w) => w.f.m._recoverMergeCandidate(w.f.team, 't1'), ['_recoverCandidateTurn', '_recoverMergeCandidate']],
-  ['_landMergeCandidate after its publish', '_settleLandedMerge', TESTED, (w) => w.f.m._landMergeCandidate(w.f.team, 't1', { landed: true }), ['_landMergeCandidate']],
+for (const [step, stub, row, call] of [
+  ['_requeueOneWaiting', '_requeueMergeAtBoot', { mergeWaiting: 'queued' }, (w) => w.f.m._requeueOneWaiting(w.f.team, 't1', (t) => !!t && t.mergeWaiting === 'queued', [])],
+  ['_recoverMergeCandidate', '_settleCandidateAtBoot', TESTED, (w) => w.f.m._recoverMergeCandidate(w.f.team, 't1')],
+  ['_landMergeCandidate after its publish', '_settleLandedMerge', TESTED, (w) => w.f.m._landMergeCandidate(w.f.team, 't1', { landed: true })],
 ]) {
   test(`a3: ${step} on a failed read leaves the merge record as it is, and the next sweep goes on with it`, async () => {
     const w = sweeping({ repo: mkRepo({ work: [WORK] }), t1: { ...ON_ACCEPT, loopStep: undefined, ...row } });
     let went = 0;
     w.f.m[stub] = async () => { went += 1; };
     const before = w.bytes();
-    w.flaky.outage(readsRowUnder(...frames));
+    w.flaky.outage((frames) => ROW_READS.includes(frames[0]));
 
     await call(w);
     await w.idle();

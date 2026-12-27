@@ -342,3 +342,12 @@ test('the minute sweep runs per team on a shared root: each takes its own rows, 
   await m._sweepTickets(Date.now());
   assert.deepStrictEqual(alarmed.sort(), [['a', 't1'], ['a', 't3'], ['b', 't2']]);
 });
+
+test('sharing is refused while the board of the root cannot be read, and no team is created', (t) => {
+  const h = mkHome(t);
+  h.tm.createTeam({ name: 'a', root: h.root, lead: 'a-lead' });
+  h.store.save(h.root, [row('t1', null)]);
+  fs.writeFileSync(h.store.ticketsPath(h.root), '{ not json');
+  assert.throws(() => h.tm.createTeam({ name: 'b', root: h.root, lead: 'b-lead', shareRoot: true }), (e) => e.boardUnread === true);
+  assert.ok(!fs.existsSync(path.join(h.home, 'teams', 'b', 'team.json')));
+});
