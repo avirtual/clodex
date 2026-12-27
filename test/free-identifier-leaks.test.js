@@ -503,6 +503,7 @@ const RENDERER_SCANNED_MODULES = [
   'renderer/term-search.js',
   'renderer/banners.js',
   'renderer/themes.js',
+  'renderer/lib/theme-sync.js',
   'renderer/library-drawers.js',
   // The drawer's Activity tenant (t204), which replaced subagent-popover.js.
   // Its two leaves are what the popover's untestable logic became, and both
