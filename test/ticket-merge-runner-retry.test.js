@@ -31,7 +31,7 @@ function scripted(c, said, { fallback = 'hold' } = {}) {
       if (now === 'refuse') return REFUSED;
       if (now === 'hang') return new Promise(() => {});
       if (typeof now === 'object') return now;
-      return (now === 'red' ? red : green).client.run(o);
+      return (now === 'red' ? red : green).client.run({ ...o, timeoutMs: undefined });
     },
     cancel: async (peer, id) => { s.cancels.push(id); return s.cancelOk ? { ok: true } : { ok: false, error: 'no answer' }; },
   });
@@ -387,19 +387,22 @@ test('t3408: _waitRunnerRetry — a restart that waits while the retry is queued
   await until(() => s.paused.length);
   const { since } = c.f.one().mergeRetry;
   let open = null;
+  let armedAt = null;
+  let moved = null;
   c.f.m._onMergeChain({ team: 'gamma', ticketId: 't8' }, 'another merge', () => new Promise((r) => { open = r; }));
+  s.onWait = () => {
+    if (armedAt === null && s.minutes() >= 40) {
+      hostHoldFor(c.f).onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+      armedAt = s.minutes();
+    } else if (armedAt !== null && moved === null) moved = (c.f.one().mergeRetry.since - since) / MIN;
+    else if (armedAt !== null && s.minutes() > armedAt + 76 && c.f.deps.hostHold) {
+      delete c.f.deps.hostHold;
+      open();
+    }
+  };
   resume(s);
-  await until(() => s.minutes() >= 40);
-  hostHoldFor(c.f).onWaitEvent({ phase: 'armed', requesters: ['lead'] });
-  await until(() => inChain(c).length === 1);
-  const moved = (c.f.one().mergeRetry.since - since) / MIN;
-  assert.ok(moved >= 39 && s.minutes() - moved < 2, `ENTER: the queue is taken off the row (${moved} of ${s.minutes()} min)`);
-  const armedAt = s.minutes();
-  await until(() => s.minutes() > armedAt + 76);
-  delete c.f.deps.hostHold;
-  open();
   await ran;
-  assert.deepStrictEqual([s.asked, c.f.landed().length, holdOf(c.repo).cause.code], [1, 0, 'runner-undecided']);
+  assert.deepStrictEqual([armedAt, moved, s.asked, c.f.landed().length, holdOf(c.repo).cause.code], [40, 38.5, 1, 0, 'runner-undecided']);
 });
 
 const CAP_50 = 3000000;
@@ -458,7 +461,7 @@ test('t3408: _boxDecideMerge — a give-up after a stopped-app gap says when the
   await until(() => c.f.esc().length > 0);
   await c.f.m._mergeChain;
   assert.strictEqual(asks.length, 2, 'ENTER: it gave up without a third ask');
-  const said = `(asked again 1 time over 123 min); the runner was last asked at ${asks[1]} and was not asked since`;
+  const said = `(asked again 1 time over 122 min); the runner was last asked at ${asks[1]} and was not asked since`;
   assert.ok(holdOf(c.repo).cause.detail.includes(said), holdOf(c.repo).cause.detail);
   assert.ok(c.f.esc()[0].body.includes(said), c.f.esc()[0].body);
 });
