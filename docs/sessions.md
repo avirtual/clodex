@@ -1132,12 +1132,27 @@ the first `_save` of a process copies the on-disk file to `.bak` and no later
 save touches it, so it holds the pre-launch state for the whole session — which
 is what survives an upgrade or a bug in the running build. It is only written
 from content that parses, and a missing or unparseable file writes nothing and
-leaves any existing `.bak` alone. Load falls back to it only when
-sessions.json exists but does not parse (quarantined); an absent sessions.json
-is an empty store, so deleting sessions.json alone resets the seat list, and an
-unreadable one refuses to persist and starts empty without reading `.bak`. The
-outcome of that fallback (`restored`, `incomplete`, `lost`) reaches the operator
-as one `session-list` host note in the inbox, through `setRecoveryListener`.
+leaves any existing `.bak` alone. Load falls back to it when sessions.json is
+damaged (it does not parse, is not a list, or holds rows but no session record:
+quarantined), and on every later read, also after a restart, while that damage
+is not recovered: sessions.json is absent and the newest
+`sessions.json.corrupt-<time>` was moved aside (the time in its name) later than
+`.bak` was last written. Otherwise an absent sessions.json is an empty store, so
+deleting sessions.json alone resets the seat list; after damage not yet recovered
+the list comes back from `.bak`, and a reset then means removing `.bak` as well.
+An unreadable sessions.json refuses to persist and starts empty without reading
+`.bak`. The outcome of the fallback reaches the operator as a `session-list` host
+note in the inbox, through `setRecoveryListener`:
+
+- `restored`: the list was written back. The mtime of `.bak` is then set to now,
+  its content untouched, which is what marks the damage as recovered.
+- `incomplete`: `.bak` was read but the list could not be written.
+- `blocked`: `.bak` could not be read. Every save is refused while that holds.
+- `lost`: there is no usable `.bak`. One that is damaged is moved aside too.
+
+`incomplete` and `blocked` are raised once until a read ends in `restored`, in
+`lost` or with a readable sessions.json; each read in between tries again.
+Rows of the list that are not objects are dropped.
 
 A ticket seat's `cwd` IS its worktree, and its record carries `worktree.main` —
 the shared checkout the tree was cut from. A `worktree` pointer naming a tree
