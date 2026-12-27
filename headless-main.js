@@ -269,7 +269,7 @@ const engine = createEngine({
     // than a port nothing serves.
     webInfo: () => (webHost ? webHost.info : null),
     // App-menu / tray refresh hooks default to no-ops (there is no menu here).
-    // restartHost is the human control (phone/web) and stays immediate;
+    // restartHost is the human control (phone) and stays immediate;
     // restartHostWhenIdle is [agent:reboot], scanned mid-turn, so it waits.
     restartHost: restartNow,
     restartHostWhenIdle: headlessRestart.restartHostWhenIdle,

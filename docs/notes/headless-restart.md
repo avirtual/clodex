@@ -17,7 +17,7 @@ and t910 fixed both:
   extra steps.
 
 `notify` (the 30-minute give-up) logs at WARN instead of raising an OS
-notification: there is no operator surface on this host, and the ops log is what
+notification: the ops log is what
 `journalctl`/`docker logs` show. `onAbandon` still reaches the requesting seat
 through the waiter — that callback is the only way an agent learns its relaunch
 is never coming, and losing it strands the seat silently.

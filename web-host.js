@@ -213,14 +213,17 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     if (!conn) return Promise.resolve(cancel);
     const dialogId = `dlg${dialogSeq++}`;
     return new Promise((resolve) => {
-      conn.pendingDialogs.set(dialogId, (value) => resolve(value == null ? cancel : { value }));
+      const buttonCount = (opts && opts.buttons && opts.buttons.length) || 1;
+      const unusable = (value) => value == null || (kind === 'message'
+        && !(Number.isInteger(value.response) && value.response >= 0 && value.response < buttonCount));
+      conn.pendingDialogs.set(dialogId, (value) => resolve(unusable(value) ? cancel : { value }));
       conn.send({ t: 'dialog-show', dialogId, kind, opts });
     });
   }
 
   async function showMessageBox(opts) {
     const r = await askDialog('message', opts);
-    return ('response' in r) ? r : { response: Number.isInteger(r.value && r.value.response) ? r.value.response : 0 };
+    return ('response' in r) ? r : { response: r.value.response };
   }
   async function showSaveDialog(opts) {
     const r = await askDialog('save', opts);

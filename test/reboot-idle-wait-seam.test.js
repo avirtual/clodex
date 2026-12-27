@@ -8,7 +8,7 @@
 // The fix is a SPLIT seam, and the split is the thing these pin. `restartHost`
 // stays immediate because it is a human pressing a control — the app menu, and
 // the phone/web "restart app" button that reaches it through engine's
-// `restartClodex` (remote-wiring.js `restartApp`, web-host's `app:restart`).
+// `restartClodex` (remote-wiring.js `restartApp`).
 // `restartHostWhenIdle` is the agent path and waits for the seats to settle.
 // Collapsing the two — in either direction — is the regression: one way the
 // agent race comes back, the other way an operator's phone tap silently does

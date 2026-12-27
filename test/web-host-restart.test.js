@@ -161,3 +161,63 @@ test('app:restart: an engine with no restartUnavailable seam is asked, not refus
     assert.deepStrictEqual(st.did, [['restart']]);
   } finally { st.close(); }
 });
+
+const UNUSABLE = [
+  ['no response', {}],
+  ['a text response', { response: 'x' }],
+  ['button -1', { response: -1 }],
+  ['button 99', { response: 99 }],
+];
+for (const c of DISMISSED) {
+  for (const [label, value] of UNUSABLE) {
+    test(`app:restart: ${label} to ${c.name} starts and cancels nothing`, async () => {
+      const st = await mkPage(c.on);
+      try {
+        const ask = await st.next('dialog-show');
+        assert.deepStrictEqual(ask.opts, c.asks);
+        st.send({ t: 'dialog-reply', dialogId: ask.dialogId, value });
+        assert.deepStrictEqual((await st.next('reply')).value, { ok: true });
+        assert.deepStrictEqual(st.did, []);
+        assert.strictEqual(st.pending, c.pending);
+      } finally { st.close(); }
+    });
+  }
+}
+
+const OTHER_BOXES = [
+  { name: 'a cancelId', opts: { buttons: ['Delete', 'Keep', 'Later'], cancelId: 1 }, cancel: 1, last: 2 },
+  { name: 'no cancelId', opts: { buttons: ['Delete', 'Later', 'Keep'] }, cancel: 2, last: 2 },
+  { name: 'no buttons', opts: { message: 'Done.' }, cancel: 0, last: 0 },
+];
+for (const c of OTHER_BOXES) {
+  test(`showMessageBox with ${c.name}: an unusable reply is the cancel button, a real one is kept`, async () => {
+    const got = [];
+    const host = createWebHost({
+      engine: { stores: {}, manager: { registerWindow: () => {}, unregisterWindow: () => {}, listForWorkspace: () => [], sessions: new Map() } },
+      log: silentLog, port: 0, host: '127.0.0.1', userDataPath: os.tmpdir(),
+      registerHandlers: (deps) => { deps.handle('box', async () => deps.showMessageBox(c.opts)); },
+    });
+    if (!host._server.listening) await new Promise((r) => host._server.once('listening', r));
+    const ws = new WebSocket(`ws://127.0.0.1:${host._server.address().port}`);
+    ws.on('message', (raw) => {
+      const f = JSON.parse(raw);
+      if (f.t === 'welcome') ws.send(JSON.stringify({ t: 'invoke', id: 1, channel: 'box', args: [] }));
+      if (f.t === 'dialog-show') ws.send(JSON.stringify({ t: 'dialog-reply', dialogId: f.dialogId, value: got.shift() }));
+      if (f.t === 'reply') ws.emit('answered', f.value);
+    });
+    try {
+      await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
+      const answer = (value) => new Promise((res) => {
+        got.push(value);
+        ws.once('answered', res);
+        ws.send(JSON.stringify(ws.greeted ? { t: 'invoke', id: 1, channel: 'box', args: [] } : { t: 'hello', workspaceId: 'default' }));
+        ws.greeted = true;
+      });
+      for (const [label, value] of UNUSABLE) {
+        assert.deepStrictEqual(await answer(value), { response: c.cancel }, label);
+      }
+      assert.deepStrictEqual(await answer({ response: 0 }), { response: 0 });
+      assert.deepStrictEqual(await answer({ response: c.last }), { response: c.last });
+    } finally { ws.terminate(); host.close(); }
+  });
+}

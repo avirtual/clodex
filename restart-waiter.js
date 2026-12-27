@@ -1,8 +1,7 @@
 // restart-waiter.js — the countable/waitable logic behind the "Restart Clodex"
 // dialog (T32). Pure leaf: no electron, no main.js identifiers — everything
 // (clock, timers, the session snapshot, the restart/notify actions) is injected,
-// so the sustained-idle window logic is unit-testable with a fake clock. main.js
-// is the thin shell that wires the real dialog + setTimeout + Notification onto it.
+// so the sustained-idle window logic is unit-testable with a fake clock.
 //
 // "Running" in the dialog means MID-TURN, not merely alive: an idle agent session
 // resumes cleanly (--resume) and loses nothing, so the scary "15 running sessions"
