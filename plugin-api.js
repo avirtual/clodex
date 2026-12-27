@@ -210,12 +210,11 @@ function pluginsEnabled(env = {}) {
 // one channel. The surface therefore has to ride the CALL.
 //
 // Two vocabularies, and they are deliberately not the same one. A CALLER is
-// 'desktop' or 'web' — where the invoke physically came from. A METHOD requires
-// 'desktop' or 'any' — how much reach it needs. Collapsing them would make
-// `surfaces: { "x": "web" }` writable, i.e. a method that the DESKTOP cannot
-// call, which nothing wants and which would read as a grant.
+// 'desktop' or 'web' — where the invoke physically came from. Collapsing them
+// would make `surfaces: { "x": "web" }` writable, i.e. a method that the DESKTOP
+// cannot call, which nothing wants and which would read as a grant.
 const PLUGIN_SURFACES = Object.freeze(['desktop', 'web']);
-const PLUGIN_METHOD_SURFACES = Object.freeze(['desktop', 'any']);
+const PLUGIN_METHOD_SURFACES = Object.freeze(['desktop', 'operator', 'any']);
 const DEFAULT_METHOD_SURFACE = 'desktop';
 
 // Per-METHOD, and with no per-plugin default to inherit: a plugin-level "any"
@@ -226,14 +225,15 @@ function methodSurfaceOf(manifest, method) {
   const table = manifest && manifest.surfaces;
   if (!table || typeof table !== 'object') return DEFAULT_METHOD_SURFACE;
   const want = table[String(method)];
-  return want === 'any' ? 'any' : DEFAULT_METHOD_SURFACE;
+  return want === 'any' || want === 'operator' ? want : DEFAULT_METHOD_SURFACE;
 }
 
 // Anything that is not exactly the desktop token is untrusted — including
 // undefined. A transport that forgets to declare itself must land in the
 // restricted branch, because "caller unknown ⇒ trusted" IS the defect.
-function surfaceAllows(callerSurface, requiredSurface) {
+function surfaceAllows(callerSurface, requiredSurface, callerIsOperator) {
   if (callerSurface === 'desktop') return true;
+  if (requiredSurface === 'operator') return callerIsOperator === true;
   return requiredSurface === 'any';
 }
 

@@ -15,6 +15,17 @@
     "scm.diff": "any",
     "scm.branches": "any",
     "wt.list": "any",
-    "wt.selected": "any"
+    "wt.selected": "any",
+    "fs.write": "operator",
+    "fs.setRoot": "operator",
+    "scm.stage": "operator",
+    "scm.unstage": "operator",
+    "scm.discard": "operator",
+    "scm.commit": "operator",
+    "scm.checkout": "operator",
+    "scm.remote": "operator",
+    "wt.create": "operator",
+    "wt.remove": "operator",
+    "wt.apply": "operator"
   }
 }

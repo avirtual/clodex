@@ -973,7 +973,7 @@ function createPluginHostEngine(deps) {
 // One multiplexed channel serves every plugin method, so `enableDrawerServices`
 // — a gate that works by not registering a channel — cannot see this call at
 // all; the check has to be here.
-    async dispatch(pluginId, method, args = [], callerSurface = undefined) {
+    async dispatch(pluginId, method, args = [], callerSurface = undefined, callerIsOperator = false) {
       if (String(pluginId) === HOST_PSEUDO_ID) {
         const hf = hostMethods[String(method)];
         if (typeof hf !== 'function') return errorEnvelope(NO_SUCH_METHOD);
@@ -990,7 +990,7 @@ function createPluginHostEngine(deps) {
       // enumerating the desktop-only method names.
       const rec = registered.get(String(pluginId));
       const required = methodSurfaceOf(rec && rec.manifest, method);
-      if (!surfaceAllows(callerSurface, required)) return errorEnvelope(NOT_ON_THIS_SURFACE);
+      if (!surfaceAllows(callerSurface, required, callerIsOperator)) return errorEnvelope(NOT_ON_THIS_SURFACE);
       try {
         return await fn(...args);
       } catch (e) {

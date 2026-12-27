@@ -1,11 +1,9 @@
 'use strict';
 // plugins/workbench/engine.js — the workbench pilot's ENGINE half.
 //
-// Fifteen data rows, one per fs:/scm:/worktree: IPC handler the workbench used
-// to reach through window.api. Every filesystem-touching one's FIRST line is
-// `host.sessions.fsScope(name)` (MUST-FIX 5) — the PEER refusal, including the
-// exact `'remote'` error string the renderer half renders as the remote notice,
-// is a HOST guarantee, not this plugin's code to get right.
+// Every row resolves its session through `host.sessions.fsScope(name)`
+// (MUST-FIX 5) — the PEER refusal, including the exact
+// `'remote'` error string the renderer half renders as the remote notice, is a HOST guarantee, not this plugin's code to get right.
 //
 // What fsScope is NOT: containment. It answers "what cwd, and is this local?"
 // and stops there. It does not scope to a workspace (the plugin transport
@@ -68,7 +66,7 @@ module.exports.activate = (host) => {
   // Re-validate at USE time, not only at selection time: a root can vanish under
   // a stale selection (`git worktree remove` elsewhere, our own Remove button, or
   // a browsed folder deleted in Finder). A dead selection DROPS to the session
-  // cwd rather than erroring — the operation still does the obvious right thing.
+  // cwd rather than erroring.
   // `wt.selected` reports the drop so the renderer can say so.
   function effectiveRoot(name, cwd) {
     const sel = roots.get(name);
@@ -83,9 +81,7 @@ module.exports.activate = (host) => {
   // envelope shape ({ ok:false, error }) reproduces ipc-handlers' verbatim, so
   // the renderer's existing "remote" branches keep matching.
   //
-  // The root substitution lives HERE, deliberately, so all twelve fs./scm. rows
-  // follow the selected root as one consequence of one change. Files and Source
-  // can therefore never read different roots — including when the root is a
+  // The root substitution lives HERE, deliberately. Files and Source can never read different roots — including when the root is a
   // folder in some other repo, where Source correctly shows THAT repo rather
   // than disagreeing with the tree beside it. Note this makes the selection
   // load-bearing: scm.commit/discard/checkout and push act on the selected root.
@@ -97,10 +93,30 @@ module.exports.activate = (host) => {
     return fn(effectiveRoot(name, r.cwd), ...rest);
   };
 
+  const staleView = () => ({
+    ok: false, stale: true, error: 'The Workbench folder of this session was changed elsewhere',
+  });
+  const viewRefusal = (view) => {
+    if (!view || typeof view !== 'object') return staleView();
+    const r = host.sessions.fsScope(view.name);
+    if (r.error) return { ok: false, error: r.error };
+    return effectiveRoot(view.name, r.cwd) === view.root ? null : staleView();
+  };
+  const guarded = (fn) => async (view, ...rest) => viewRefusal(view)
+    || fn({ name: view.name, root: view.root }, ...rest);
+
+  const worktreeOf = async (view, worktreePath) => {
+    const list = await gitWorktree.listWorktrees(view.root);
+    if (!list.ok) return { refusal: { ok: false, error: list.error || 'Not a git repository' } };
+    const match = list.worktrees.find((w) => w.path === worktreePath);
+    if (!match) return { refusal: { ok: false, error: 'Not a worktree of the active root\'s repository' } };
+    return { match, refusal: viewRefusal(view) };
+  };
+
   // ── File explorer + editor (./fs-explorer). Confined to the session cwd. ──
   host.ipc.handle('fs.list', scoped((cwd, rel) => fsExplorer.listDir(cwd, rel || '')));
   host.ipc.handle('fs.read', scoped((cwd, rel) => fsExplorer.readFile(cwd, rel)));
-  host.ipc.handle('fs.write', scoped((cwd, rel, content) => fsExplorer.writeFile(cwd, rel, content)));
+  host.ipc.handle('fs.write', guarded(({ root }, rel, content) => fsExplorer.writeFile(root, rel, content)));
   // The file locator's one row. Bounded inside fs-explorer (see its header) —
   // an unbounded walk on every keystroke would be worse than no locator.
   host.ipc.handle('fs.find', scoped((cwd, query, opts) => fsExplorer.findFiles(cwd, query, opts || {})));
@@ -108,30 +124,30 @@ module.exports.activate = (host) => {
   // ── Source control (./git-scm). ──
   host.ipc.handle('scm.status', scoped((cwd) => gitScm.status(cwd)));
   host.ipc.handle('scm.diff', scoped((cwd, filePath, opts) => gitScm.fileDiff(cwd, filePath, opts || {})));
-  host.ipc.handle('scm.stage', scoped((cwd, paths, opts) => gitScm.stage(cwd, paths, opts || {})));
-  host.ipc.handle('scm.unstage', scoped((cwd, paths) => gitScm.unstage(cwd, paths)));
-  host.ipc.handle('scm.discard', scoped((cwd, filePath, opts) => gitScm.discard(cwd, filePath, opts || {})));
-  host.ipc.handle('scm.commit', scoped((cwd, message, opts) => gitScm.commit(cwd, message, opts || {})));
+  host.ipc.handle('scm.stage', guarded(({ root }, paths, opts) => gitScm.stage(root, paths, opts || {})));
+  host.ipc.handle('scm.unstage', guarded(({ root }, paths) => gitScm.unstage(root, paths)));
+  host.ipc.handle('scm.discard', guarded(({ root }, filePath, opts) => gitScm.discard(root, filePath, opts || {})));
+  host.ipc.handle('scm.commit', guarded(({ root }, message, opts) => gitScm.commit(root, message, opts || {})));
   host.ipc.handle('scm.branches', scoped((cwd) => gitScm.branches(cwd)));
-  host.ipc.handle('scm.checkout', scoped((cwd, branch, opts) => gitScm.checkout(cwd, branch, opts || {})));
-  host.ipc.handle('scm.remote', scoped((cwd, op, opts) => {
+  host.ipc.handle('scm.checkout', guarded(({ root }, branch, opts) => gitScm.checkout(root, branch, opts || {})));
+  host.ipc.handle('scm.remote', guarded(({ root }, op, opts) => {
     // The op allowlist stays where it was — in the row, not in the renderer.
     if (!['push', 'pull', 'fetch'].includes(op)) return { ok: false, error: 'Bad op' };
-    return gitScm.remoteOp(cwd, op, opts || {});
+    return gitScm.remoteOp(root, op, opts || {});
   }));
 
   // ── Worktrees (host.lib.gitWorktree — core's leaf, permanently). ──
   host.ipc.handle('wt.list', scoped((cwd) => gitWorktree.listWorktrees(cwd)));
-  // NOT scoped: this takes a worktree PATH, not a session name, exactly as
-  // core's `worktree:remove` does [ipc-handlers.js:370] — which likewise has no
-  // sessionCwd guard, because the path comes from a wt.list result the user just
-  // clicked. Reproduced rather than "improved" so the move is behavior-neutral.
-  host.ipc.handle('wt.remove', (worktreePath) => gitWorktree.removeWorktree(worktreePath));
+  host.ipc.handle('wt.remove', guarded(async (view, worktreePath) => {
+    const { refusal } = await worktreeOf(view, worktreePath);
+    return refusal || gitWorktree.removeWorktree(worktreePath);
+  }));
   // The workbench's own "Create Worktree" button. Core's `worktree:create` row
   // stays for the New-Session dialog that owns it; this is the plugin's own path
   // to the same leaf, so no new renderer-side surface has to be invented for one
-  // button. Takes a repo path (from a wt.list result), like core's row does.
-  host.ipc.handle('wt.create', (repo, branch, opts) => gitWorktree.createWorktree(repo, branch, opts || null));
+  // button.
+  host.ipc.handle('wt.create', guarded(({ root }, branch, opts) => gitWorktree.createWorktree(
+    root, branch, { base: (opts && opts.base) || null })));
 
   // ── Worktree SELECTION (the plugin's own state; no core equivalent) ──────
   // The row that writes a worktree root is the row that validates it. An earlier
@@ -147,35 +163,18 @@ module.exports.activate = (host) => {
   // writers are not interchangeable, and widening this one to "any real
   // directory" would restore the defect rather than duplicate the feature.
   //
-  // Deliberately NOT `scoped`: this needs the session NAME to key the map, and
-  // `scoped` hands the handler a cwd and drops the name. So it calls `fsScope`
-  // itself — which also keeps the peer refusal identical to every other row.
-  host.ipc.handle('wt.apply', async (name, worktreePath) => {
-    const r = host.sessions.fsScope(name);
-    if (r.error) return { ok: false, error: r.error };
-    if (!worktreePath) { roots.delete(name); return { ok: true, root: null }; }
-    // Resolve the repo from the EFFECTIVE root: worktree listing answers the
-    // same set from any tree of the repo, so switching worktree-to-worktree
-    // works without first returning to the session cwd.
-    const list = await gitWorktree.listWorktrees(effectiveRoot(name, r.cwd));
-    if (!list.ok) return { ok: false, error: list.error || 'Not a git repository' };
-    const match = list.worktrees.find((w) => w.path === worktreePath);
-    // The confinement rule, enforced where the write happens: only a path that
-    // `git worktree list` returns for the repository at the ACTIVE ROOT is
-    // selectable — which is the session's own repo until a folder root moves it,
-    // and that repo's afterwards.
-    //
-    // Resolving from `r.cwd` instead would be tighter but WRONG for the UI:
-    // `wt.list` is `scoped`, so the Worktrees tab already lists the browsed
-    // repo's rows, and clicking one would then be refused. A tab that offers a
-    // choice and rejects it is a worse defect than the wider set, and the set is
-    // bounded by a folder root the operator explicitly picked.
-    if (!match) return { ok: false, error: 'Not a worktree of the active root\'s repository' };
+  // Resolving the list from the session cwd would be tighter but WRONG for the
+  // UI: `wt.list` is `scoped`, so the Worktrees tab already lists the browsed
+  // repo's rows, and clicking one would then be refused.
+  host.ipc.handle('wt.apply', guarded(async (view, worktreePath) => {
+    if (!worktreePath) { roots.delete(view.name); return { ok: true, root: null }; }
+    const { match, refusal } = await worktreeOf(view, worktreePath);
+    if (refusal) return refusal;
     // Overwrites a folder root if one is set: one entry per session is what makes
     // the two kinds mutually exclusive.
-    roots.set(name, { path: match.path, kind: 'worktree' });
+    roots.set(view.name, { path: match.path, kind: 'worktree' });
     return { ok: true, root: match.path, isMain: match.isMain };
-  });
+  }));
 
   // ── FOLDER root: browsing outside the session cwd, on purpose ────────────
   // This re-introduces the capability the block above calls a defect. Three
@@ -198,12 +197,7 @@ module.exports.activate = (host) => {
   // Setting a folder root moves scm.* with it, not just the file tree; that is
   // the one-root property the `scoped` comment above states, and it is why this
   // is not named per-panel.
-  //
-  // Deliberately NOT `scoped`, for `wt.apply`'s reason: it needs the session
-  // NAME, so it calls `fsScope` itself and the peer refusal stays identical.
-  host.ipc.handle('fs.setRoot', (name, absPath) => {
-    const r = host.sessions.fsScope(name);
-    if (r.error) return { ok: false, error: r.error };
+  host.ipc.handle('fs.setRoot', guarded(({ name }, absPath) => {
     // Mirrors `wt.apply`'s clear branch, and clears EITHER kind — one entry, so
     // the renderer's single reset gesture cannot leave a root of the other kind
     // standing.
@@ -214,7 +208,7 @@ module.exports.activate = (host) => {
     if (!st.isDirectory()) return { ok: false, error: 'Not a directory' };
     roots.set(name, { path: absPath, kind: 'folder' });
     return { ok: true, root: absPath, kind: 'folder' };
-  });
+  }));
 
   // What is the active root, what KIND is it, and did a stale selection just
   // drop? The renderer asks on every open/refresh so the indicator can never lie.
