@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - **Accounts**: Preferences ▸ Accounts lists each subscription once, also when two logins belong to it, with its weekly meters, when each resets, how old the reading is and the seats running on it. A reading from before the last reset is shown as unknown rather than as a number.
+- **Accounts**: after a login is moved to another subscription, the usage warnings start again for the new one.
 
 ## 5.311.0 — 2026-12-27
 - **Sessions**: when the saved session list is found damaged, it is restored from its last backup, and a note in your inbox says what happened: restored, could not be saved back, lost, or waiting because the backup could not be read just then. While it waits nothing is saved over the backup, and the restore is tried again, also after a restart. After a restore, sessions created since the backup may be missing and removed ones may be back and running: check them before you continue. The app log holds the same lines.
