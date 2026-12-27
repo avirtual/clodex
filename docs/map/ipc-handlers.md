@@ -87,7 +87,7 @@
 | `handle:session:scratch-cancel` | cancels the parent's scratch clone on its behalf, replying into the parent as `[agent:scratch cancel]` does; refused outside the sender's workspace, and refuses when the named clone is no longer the parent's | the parent's clone via manager | manager._scratchCloneCancel | ipc-scratch-cancel.test.js |
 | `handle:session:flushPending` | delivers the seat's parked messages now | inject queue via manager | manager.flushPending | unpinned |
 | `handle:session:peekPending` | the seat's parked messages without delivering them | inject queue via manager | manager.peekPendingFor | unpinned |
-| `handle:session:resize` | resizes the seat's PTY | pty via manager | manager.resize | unpinned |
+| `handle:session:resize` | resizes the seat's PTY; for a web page the size gate can skip it, with the same reply | pty via manager | sizeGate.admits, manager.resize | web-host-size.test.js |
 | `handle:session:setLabel` | stores a display label for the session | sessions.json via persistence | persistence.setLabel | unpinned |
 | `handle:session:setAutoCompact` | toggles auto-compact for the session | sessions.json via persistence | persistence.setAutoCompact | unpinned |
 

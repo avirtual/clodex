@@ -19,9 +19,13 @@ blocks a release.
 - **Web page**: Export as Markdown from a node's web page no longer leaves a copy on the node: the file is removed once the browser has downloaded it (or after ten minutes if it never does), and two exports of one session on the same day no longer overwrite each other.
 
 - **Web page**: six more menu commands have a keyboard shortcut on a node's web page: New Workspace (Alt+Shift+N), Preferences (Alt+,), Show IPC Traffic (Alt+Shift+B), Screen (Alt+Shift+T), New Agent (Alt+Shift+A) and New Skill (Alt+Shift+S). The menus show them, and tooltips on the page no longer name Cmd keys that do nothing there.
+
 - **Web page**: with two pages open on one workspace, the page you are using now sets the terminal size. A page sends its size again when it comes to the front, so the terminal no longer keeps the size of the page you left.
+
 - **Headless nodes**: a restart notice whose Enter was lost no longer counts as delivered when another message was written into that session in between; it is typed again in full.
+
 - **Web page**: a page left in the background no longer overrides the terminal size set by the page in use, also when both pages load again after a node restart.
+
 - **Web page**: "Speak replies on this device" now works on a node's web page: the final reply of the session you are looking at is spoken by your browser, with a voice that runs on your device (a browser without one says so, and no reply is sent to a speech service). One browser at a time speaks; ticking it on another device moves speech there. A node no longer speaks through its own speaker while its web page is served.
 
 ## 5.308.0 — 2026-12-27

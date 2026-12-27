@@ -13092,12 +13092,6 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "drawerArmSelection", kind: "invoke", channel: "drawer:armSelection" },
         { name: "drawerReleaseSelection", kind: "invoke", channel: "drawer:releaseSelection" },
         { name: "drawerInspectSelection", kind: "invoke", channel: "drawer:inspectSelection" },
-        // The drawer's terminal tenant (t215). NOT the same reasoning as the rows
-        // above, since t227: these four have handlers on BOTH surfaces. `wterm:spawn`
-        // is `$SHELL` on the host the caller is already talking to, which
-        // `session:create` (ungated, no drawer flag) also hands out as a `type:
-        // 'bash'` session — so the gate protected a tab, not a capability. Their seam
-        // is `enableLocalTerminal`.
         { name: "wtermSpawn", kind: "invoke", channel: "wterm:spawn" },
         { name: "wtermWrite", kind: "invoke", channel: "wterm:write" },
         { name: "wtermResize", kind: "invoke", channel: "wterm:resize" },
@@ -68812,11 +68806,11 @@ ${res.stderr}` : "");
       function paintWebSpeech(what = "all") {
         const st = webSpeech.state();
         if (what !== "voices") prefsSpeakReplies.checked = st.ticked;
+        prefsSpeakReplies.disabled = !st.available && !st.ticked;
         if (what === "tick") return;
         prefsSpeakLabel.textContent = WEB_SPEECH_TEXT.label;
         prefsSpeakHint.textContent = st.available ? WEB_SPEECH_TEXT.hint : WEB_SPEECH_TEXT.unavailable;
         prefsSpeakVoicesNote.style.display = "none";
-        prefsSpeakReplies.disabled = !st.available;
         const picked = what === "voices" && prefsSpeakVoice.value !== prefsSpeakVoice.dataset.painted ? prefsSpeakVoice.value : "";
         const want = st.voices.includes(picked) ? picked : st.voice;
         prefsSpeakVoice.innerHTML = st.voices.map((n) => `<option value="${esc(n)}"${n === want ? " selected" : ""}>${esc(n)}</option>`).join("");

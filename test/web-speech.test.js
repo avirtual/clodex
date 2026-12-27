@@ -451,13 +451,51 @@ test('the web dialog shows the label, the hint, the local voices of this browser
     [false, false, 'Daniel', '240', 'none']);
 });
 
-test('the web dialog without a local voice disables the tick, says why, and a save claims and releases nothing', async (t) => {
-  const r = await owner(t, { voices: [remote('Cloud', 'en-US')] });
+test('the web dialog without a local voice disables the tick of a page that does not own speech, says why, and a save claims and releases nothing', async (t) => {
+  const r = rig(t, { voices: [remote('Cloud', 'en-US')] });
   const d = dialog(r);
   d.setSpeakSettings(NODE_SETTINGS);
   assert.strictEqual(d.prefsSpeakHint.textContent, 'Speech is not available in this browser: it has no voice that runs on this device.');
-  assert.deepStrictEqual([d.prefsSpeakReplies.disabled, d.options], [true, []]);
+  assert.deepStrictEqual([d.prefsSpeakReplies.checked, d.prefsSpeakReplies.disabled, d.options], [false, true, []]);
+  d.prefsSpeakReplies.checked = true;
+  await d.saveWebSpeech();
+  assert.deepStrictEqual(r.asked, []);
+});
+
+test('the web dialog of an owner without a local voice keeps the tick checked and enabled, and says why', async (t) => {
+  const d = dialog(await owner(t, { voices: [remote('Cloud', 'en-US')] }));
+  d.setSpeakSettings(NODE_SETTINGS);
+  assert.strictEqual(d.prefsSpeakHint.textContent, 'Speech is not available in this browser: it has no voice that runs on this device.');
+  assert.deepStrictEqual([d.prefsSpeakReplies.checked, d.prefsSpeakReplies.disabled, d.options], [true, false, []]);
+});
+
+test('an owner without a local voice releases speech once by an untick and a save', async (t) => {
+  const r = await owner(t, { voices: [remote('Cloud', 'en-US')] });
+  const d = dialog(r);
+  d.setSpeakSettings(NODE_SETTINGS);
   d.prefsSpeakReplies.checked = false;
+  await d.saveWebSpeech();
+  assert.deepStrictEqual(r.asked, [{ action: 'release' }]);
+});
+
+test('an owner without a local voice sends nothing by a save with the box still ticked', async (t) => {
+  const r = await owner(t, { voices: [remote('Cloud', 'en-US')] });
+  const d = dialog(r);
+  d.setSpeakSettings(NODE_SETTINGS);
+  await d.saveWebSpeech();
+  assert.deepStrictEqual(r.asked, []);
+  assert.strictEqual(r.speech.state().ticked, true);
+});
+
+test('an open web dialog without a local voice disables the tick when speech moves away, so a save cannot claim it back', async (t) => {
+  const r = await owner(t, { voices: [remote('Cloud', 'en-US')] });
+  const d = dialog(r);
+  d.setSpeakSettings(NODE_SETTINGS);
+  assert.strictEqual(d.prefsSpeakReplies.disabled, false, 'ENTER: the owner can untick');
+  r.fire('api:speech-owner', { own: false, reason: 'moved' });
+  d.paintWebSpeech(r.changes.at(-1));
+  assert.deepStrictEqual([d.prefsSpeakReplies.checked, d.prefsSpeakReplies.disabled], [false, true]);
+  d.prefsSpeakReplies.checked = true;
   await d.saveWebSpeech();
   assert.deepStrictEqual(r.asked, []);
 });

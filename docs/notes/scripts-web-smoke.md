@@ -9,7 +9,7 @@ A node on empty folders has `proxyEnabled` true and `proxyUrl` on port 7800, so 
 
 ## JOURNEY
 
-It proves that the page can create a `bash` session, that keys reach the shell (the script reads `TYPED_FILE` from disk), that the shell's output is drawn (a row reads `SHOWN_PROOF` exactly) and that a delete by the row's menu ends the shell process. It does not prove an agent session, a second window, a reload or reconnect with a live session, a remote page, or a page with a token.
+It proves that the page can create a `bash` session, that keys reach the shell (the script reads `TYPED_FILE` from disk), that the shell's output is drawn (a row reads `SHOWN_PROOF` exactly) and that a delete by the row's menu ends the shell process. It does not prove an agent session, a second window, a reconnect with a live session, a remote page, or a page with a token.
 The rows are read from `.xterm-rows`, which only xterm's DOM renderer fills. A fresh node has the WebGL terminal off; with it on, the terminal is a canvas and `renderedRows` finds nothing.
 The text goes in as one `Input.insertText`, so xterm gets it as text input and only Enter as a key press. Mouse presses are debugger events with a real hit test, so a control covered by another element fails the step.
 
@@ -17,10 +17,11 @@ The text goes in as one `Input.insertText`, so xterm gets it as text input and o
 
 It proves in a real browser that the tick claims speech from the node, that a reply reaches `speechSynthesis.speak` with an on-device voice, and that the browser runs the utterance. The `speak` event is put on the page's own socket by `deliverEvent`: the node runs only `bash` sessions, so no turn ends on it. The host half is `test/page-speech.test.js`.
 Without an on-device voice only the "not available" state is checked; the `info speech` line names which one it was.
+`speakAfterReload` proves the first reply after a page load. It learns of the resume from the page's socket, and it must not open Preferences or call `getVoices`: either one starts the load of the voice list that `openWebSpeech` has to start.
 
 ## speechWatch
 
-It is evaluated before the page's scripts, so no utterance can reach the browser with its volume above 0. A hidden window has no focus: `speakOneReply` turns `Emulation.setFocusEmulationEnabled` on for the focus that `mayspeak` asks for, and off again. Never turn it on before the page loads: a focused page on a fresh node opens the first-run setup over every other dialog.
+It is evaluated before the page's scripts, so no utterance can reach the browser with its volume above 0. A hidden window has no focus: `deliverReply` turns `Emulation.setFocusEmulationEnabled` on for the focus that `mayspeak` asks for, and off again. Never turn it on before the page loads: a focused page on a fresh node opens the first-run setup over every other dialog.
 
 ## deleteSession
 
