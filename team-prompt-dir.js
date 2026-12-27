@@ -242,7 +242,7 @@ function teamTemplateSave(deps, team, stem, body, opts = {}) {
   let keptFields = [];
   if (!(opts && opts.operator === true)) {
     const replaced = own === undefined ? libraryTemplate(deps, stem) : own;
-    if (replaced === null) return damagedPrior(stem, own === undefined ? 'library template ' : '');
+    if (replaced === null) return damagedPrior(stem, 'library template ');
     const restrictions = keepRestrictions(replaced || {}, body);
     if (restrictions.loosened.length) {
       return { ok: false, error: `template "${stem}" not saved: ${restrictions.loosened.join('; ')} — only the operator loosens these, by editing ${file} himself` };

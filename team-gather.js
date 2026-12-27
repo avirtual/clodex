@@ -158,4 +158,4 @@ function formatGatherReport(result, { dry = false } = {}) {
   return lines.join('\n');
 }
 
-module.exports = { planGather, applyGather, formatGatherReport, usesByRole };
+module.exports = { planGather, applyGather, formatGatherReport, usesByRole, teamPathFor };

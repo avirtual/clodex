@@ -704,7 +704,43 @@ function initStores(userDataPath, {
     } catch { return null; }
   }
 
+  const RECOVERY_LINES = {
+    restored: 'sessions.json was moved aside; recovered from .bak (launch snapshot)',
+    incomplete: 'sessions.json was moved aside; .bak was read but the restored list could not be saved',
+    lost: 'sessions.json was moved aside; no usable .bak, no session was restored',
+  };
+  const recoveryEvents = [];
+  let recoveryListener = null;
+  let recoveryFlushPending = false;
+
+  function persistBackupAt() {
+    try { return fs.statSync(PERSIST_FILE + '.bak').mtime.getTime(); } catch { return null; }
+  }
+
+  function flushRecovery() {
+    recoveryFlushPending = false;
+    for (const event of recoveryEvents.splice(0)) {
+      try { recoveryListener(event); } catch { storeLog.warn('the note about the damaged sessions.json could not be delivered'); }
+    }
+  }
+
+  function scheduleRecoveryFlush() {
+    if (!recoveryListener || recoveryFlushPending || !recoveryEvents.length) return;
+    recoveryFlushPending = true;
+    setImmediate(flushRecovery);
+  }
+
+  function raiseRecovery(kind, backupAt) {
+    storeLog.error(RECOVERY_LINES[kind]);
+    recoveryEvents.push({ kind, kept: path.basename(quarantinedFiles.get(PERSIST_FILE)), backupAt });
+    scheduleRecoveryFlush();
+  }
+
   const persistence = {
+    setRecoveryListener(fn) {
+      recoveryListener = fn;
+      scheduleRecoveryFlush();
+    },
     _records() {
       const stamp = persistStamp();
       if (stamp !== null && recordCache && recordCache.stamp === stamp) return recordCache.byName;
@@ -723,18 +759,19 @@ function initStores(userDataPath, {
       if (primary.state === 'ok' && !Array.isArray(primary.value)) primary.state = quarantine(PERSIST_FILE, 'is not an array');
       this._unreadable = primary.state === 'unreadable';
       let all = primary.value;
+      const backupAt = primary.state === 'quarantined' ? persistBackupAt() : null;
       const bak = primary.state === 'quarantined' ? readStoreJson(PERSIST_FILE + '.bak') : null;
       if (bak && bak.state === 'unreadable') this._unreadable = true;
       if (!this._unreadable) persistRefusedLogged = false;
       let changed = false;
       if (bak) {
         if (bak.state !== 'ok') {
-          if (!this._unreadable) markLivingMigrated();
+          if (!this._unreadable) { markLivingMigrated(); raiseRecovery('lost', backupAt); }
           return [];
         }
         all = bak.value;
         changed = true;
-        storeLog.error('sessions.json was moved aside; recovered from .bak (launch snapshot)');
+        if (!Array.isArray(all)) raiseRecovery('lost', backupAt);
       }
       if (!Array.isArray(all)) { if (!this._unreadable) markLivingMigrated(); return []; }
       const touched = [];
@@ -747,6 +784,7 @@ function initStores(userDataPath, {
         if (m !== e.intents) { e.intents = m; changed = rewrote = true; if (e.name) touched.push(e); }
       }
       const saved = changed && !this._unreadable && this._save(all);
+      if (bak) raiseRecovery(saved ? 'restored' : 'incomplete', backupAt);
       if (saved) for (const e of touched) this._writeSeatJson(e.name, e);
       if (migrate && (saved || !rewrote)) markLivingMigrated();
       return all;
@@ -756,7 +794,7 @@ function initStores(userDataPath, {
       if (this._unreadable) {
         if (!persistRefusedLogged) {
           persistRefusedLogged = true;
-          console.error('sessions.json could not be read; changes this launch are not persisted');
+          storeLog.error('sessions.json could not be read; changes this launch are not persisted');
         }
         return false;
       }
@@ -772,7 +810,7 @@ function initStores(userDataPath, {
         atomicWriteFileSync(PERSIST_FILE, JSON.stringify(entries, null, 2));
       } catch (e) {
         ok = false;
-        console.error('persistence save failed:', e);
+        storeLog.error(`persistence save failed: ${e.code || e.message}`);
       }
       if (ok && touched) this._writeSeatJson(touched, entries.find((s) => s && s.name === touched) || null);
       return ok;

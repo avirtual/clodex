@@ -89,12 +89,13 @@
 - A new store file belongs under userDataPath or under the registryDir root, where clodex-paths.js is the authority; a file under a run/<name>/ dir is wiped on respawn, and `initStores` has no path local for one.
 - A new JSON store in `initStores` that parses with a bare try-and-default instead of `readStoreJson` will save its empty default over a file it merely could not read.
 
-## sessions.json (persistence) — _load … markDigested
+## sessions.json (persistence) — setRecoveryListener … markDigested
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
+| `setRecoveryListener` | persistence: takes the one listener for damaged-list events (`restored`, `incomplete`, `lost`), handing over the ones already raised; each is delivered from a `setImmediate`, never inside `_load` | recoveryEvents, recoveryListener (in memory) | scheduleRecoveryFlush | session-list-notice.test.js |
 | `records` | persistence: a lookup over deep-frozen records from the name-to-record map `get` also reads, rebuilt when the file's stat stamp moved or `_save` dropped it | sessions.json, recordCache | persistStamp, _load | seat-lookup-cache.test.js |
-| `_load` | persistence: every session record from sessions.json, recovering from .bak when the primary is not ok, backfilling workspaceId | sessions.json, sessions.json.bak, this._unreadable | readStoreJson | stores.test.js |
+| `_load` | persistence: every session record from sessions.json, recovering from .bak when the primary was moved aside and raising one event with the outcome, backfilling workspaceId | sessions.json, sessions.json.bak, this._unreadable | readStoreJson, raiseRecovery | stores.test.js |
 | `_save` | persistence: atomic whole-array write, a one-per-launch .bak of the prior file, and a seat.json mirror of the touched record written only when the sessions.json write landed; false when refused or failed | sessions.json, sessions.json.bak, launchBakTaken, persistRefusedLogged | fs-util.atomicWriteFileSync, _writeSeatJson | stores.test.js |
 | `listForWorkspace` | the session records of one workspace id | sessions.json | _load | app-menus-plugins.test.js exited-seat-row.test.js |
 | `_writeSeatJson` | mirrors one record into sessions/<name>/seat.json under registryDir, only when the seat layout is active and the dir exists | seat.json under registryDir | clodex-paths.seatDirFor, seat-layout.seatLayoutActive | unpinned |

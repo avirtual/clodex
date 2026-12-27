@@ -5,7 +5,7 @@ const { atomicWriteFileSync } = require('./fs-util');
 
 function createStoreJson({ fs = require('fs'), log = console } = {}) {
   const unreadableLogged = new Set();
-  const quarantinedFiles = new Set();
+  const quarantinedFiles = new Map();
 
   function readStoreJson(file, isShape = null) {
     let text;
@@ -42,7 +42,7 @@ function createStoreJson({ fs = require('fs'), log = console } = {}) {
       return 'unreadable';
     }
     unreadableLogged.delete(file);
-    quarantinedFiles.add(file);
+    quarantinedFiles.set(file, dest);
     log.warn(`${nodePath.basename(file)} ${why}; moved aside to ${dest}`);
     return 'quarantined';
   }
