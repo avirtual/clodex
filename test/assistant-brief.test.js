@@ -177,7 +177,7 @@ test('a team the job is not bound to is refused, and a team on another Clodex is
   assert.strictEqual((await mixed.call('brief', { team: 'a' })).ok, true, 'a local team of the same name is read here');
 });
 
-test('the operator protocol serves no brief: the name gets what an unknown read gets, and the read is never run', () => {
+test('the operator protocol serves no brief and no notes: the name gets what an unknown read gets, and the read is never run', () => {
   const server = Object.create(RemoteServer.prototype);
   const ran = [];
   server._opTeamReads = Object.fromEntries(['activity', 'cost', 'releases', 'brief', 'lastNote', 'notes'].map((k) => [k, () => { ran.push(k); return { ok: true, value: {} }; }]));
