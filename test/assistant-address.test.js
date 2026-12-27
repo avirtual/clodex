@@ -694,6 +694,9 @@ test('a leading yes binds a seat exactly as the same sentence without it, and bi
 test('a second instruction behind a yes is a clash, never dropped', () => {
   assert.strictEqual(got('tell mapper to stop. tell welder to stop'), 'no: several', 'ENTER: the bare pair refuses');
   assert.strictEqual(got('Yes tell mapper to stop. Yes tell welder to stop'), 'no: several');
+});
+
+test('the strict reading refuses a second instruction behind a yes', () => {
   const rows = [
     ['yes tell the lead of a to hold', true],
     ['yes tell the lead of a to hold. yes tell the lead of b to hold', false],
