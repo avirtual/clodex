@@ -14,6 +14,7 @@ const { createPluginHostEngine } = require('../plugin-host-engine');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { createWebHost } = require('../web-host');
 const { createEngine } = require('./lib/engine-isolation');
+const WebSocket = require('ws');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const silentLog = { info() {}, warn() {}, error() {}, debug() {} };
@@ -146,6 +147,7 @@ peer:visibleAdd
 peer:visibleRemove
 plugin:catalog
 plugin:invoke
+plugins:writeBundleFile
 prompts:inject
 prompts:list
 prompts:remove
@@ -424,7 +426,7 @@ async function boot() {
   assert.strictEqual(installed.ok, true, JSON.stringify(installed));
   current.bytes = v2;
 
-  const clientFor = (surface) => {
+  const clientFor = (surface, over = {}) => {
     const handlers = new Map();
     const stub = () => () => {};
     registerIpcHandlers(new Proxy({
@@ -438,6 +440,7 @@ async function boot() {
       agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [] },
       manager: { sessions, list: () => [] },
       wirescope: { autoStartWanted: () => false, stop() {} },
+      ...over,
       log: silentLog,
     }, { get: (t, k) => (k in t ? t[k] : stub()) }));
     return (ch, ...args) => handlers.get(ch)({}, ...args);
@@ -446,7 +449,7 @@ async function boot() {
     enabled: ui.plugins.enabled, ui, running: host.catalog().map((p) => p.id).sort(),
     user: snapshot(userDir), core: snapshot(path.join(base, 'core')),
   });
-  return { base, userDir, clientFor, state };
+  return { base, userDir, clientFor, state, host, loader };
 }
 
 const invoke = (method, ...args) => ['plugin:invoke', '_host', method, args];
@@ -469,7 +472,7 @@ const CALLS = (b) => [
   invoke('plugins.removeSourcePlugin', 'fetched'),
 ];
 
-test('every plugin management call from a web or undeclared surface is refused and changes nothing', async () => {
+test('every plugin management call from a web surface without terminal rights or an undeclared one is refused and changes nothing', async () => {
   const b = await boot();
   const before = b.state();
   assert.deepStrictEqual(before.enabled, ['built', 'mine'], 'ENTER: a saved enabled list exists');
@@ -521,7 +524,7 @@ test('the same calls from the desktop surface take effect', async () => {
   assert.strictEqual(b.state().user.fetched, 'dir');
 });
 
-test('the web surface keeps the reads its plugin UI uses, and no plugin reads as editable there', async () => {
+test('the web surface keeps the reads its plugin UI uses, and a plugin reads as editable only to a sender with terminal rights', async () => {
   const b = await boot();
   const web = b.clientFor('web');
   const desktop = b.clientFor('desktop');
@@ -533,6 +536,137 @@ test('the web surface keeps the reads its plugin UI uses, and no plugin reads as
   const editable = (rows) => Object.fromEntries(rows.map((r) => [r.id, r.editable]));
   assert.deepStrictEqual(editable(await desktop('plugin:catalog')), { built: false, mine: true });
   assert.deepStrictEqual(editable(await web('plugin:catalog')), { built: false, mine: false });
+  const page = b.clientFor('web', { terminalWriteOfSender: () => true });
+  assert.deepStrictEqual(editable(await page('plugin:catalog')), { built: false, mine: true });
+});
+
+const SENDERS = [
+  ['the desktop window', 'desktop', undefined, 'written'],
+  ['a web connection with terminal rights', 'web', () => true, 'written'],
+  ['a web connection without terminal rights', 'web', () => false, 'refused'],
+  ['a sender with no surface', undefined, undefined, 'refused'],
+];
+
+for (const [who, surface, terminalWriteOfSender, outcome] of SENDERS) {
+  test(`a plugin bundle save from ${who} is ${outcome}`, async () => {
+    const b = await boot();
+    const seen = [];
+    const spy = { ...b.loader, writeBundleFile: (...args) => { seen.push(args.slice(0, 4)); return b.loader.writeBundleFile(...args); } };
+    const call = b.clientFor(surface, { terminalWriteOfSender, getPluginLoader: () => spy });
+    const file = path.join(b.userDir, 'mine', 'skills', 'note', 'SKILL.md');
+    const got = await call('plugins:writeBundleFile', 'mine', 'skills', 'note', 'BODY');
+    if (outcome === 'written') {
+      assert.deepStrictEqual(got, { ok: true, id: 'mine', file });
+      assert.deepStrictEqual(seen, [['mine', 'skills', 'note', 'BODY']]);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), 'BODY');
+    } else {
+      assert.deepStrictEqual(got, REFUSED);
+      assert.deepStrictEqual(seen, []);
+      assert.strictEqual(fs.existsSync(file), false);
+    }
+  });
+}
+
+test('terminal rights open the bundle save alone: every other plugin management call is refused as before', async () => {
+  const b = await boot();
+  const call = b.clientFor('web', { terminalWriteOfSender: () => true });
+  const before = b.state();
+  const others = CALLS(b).filter(([ch]) => ch !== 'plugins:writeBundleFile');
+  assert.strictEqual(others.length, CALLS(b).length - 1, 'ENTER: one call left out');
+  for (const args of others) {
+    assert.deepStrictEqual(await call(...args), REFUSED, JSON.stringify(args));
+    assert.deepStrictEqual(b.state(), before, JSON.stringify(args));
+  }
+});
+
+test('a bundle save approves and switches on nothing', async () => {
+  const b = await boot();
+  const before = b.state();
+  const rows = b.host.catalog();
+  assert.deepStrictEqual(rows.map((r) => r.id), ['built', 'mine'], 'ENTER: the catalog has rows');
+  const linked = path.join(b.base, 'elsewhere', 'linked');
+  for (const [surface, over] of [['desktop', {}], ['web', { terminalWriteOfSender: () => true }]]) {
+    const call = b.clientFor(surface, over);
+    assert.strictEqual((await call('plugins:writeBundleFile', 'mine', 'skills', 'note', surface)).ok, true);
+    assert.strictEqual((await call('plugins:writeBundleFile', 'linked', 'agents', 'note', surface)).ok, true, 'a plugin that is off');
+    const after = b.state();
+    assert.deepStrictEqual([after.enabled, after.ui, after.running], [before.enabled, before.ui, before.running]);
+    assert.deepStrictEqual(b.host.catalog(), rows);
+    const { 'mine/skills': _a, 'mine/skills/note': _b, 'mine/skills/note/SKILL.md': body, ...rest } = after.user;
+    assert.strictEqual(body, surface);
+    assert.deepStrictEqual(rest, before.user, 'no other file in the plugins folder moved');
+    assert.strictEqual(fs.readFileSync(path.join(linked, 'agents', 'note.md'), 'utf8'), surface);
+  }
+});
+
+async function webPage(b) {
+  const stub = () => () => {};
+  const web = createWebHost({
+    engine: {
+      stores: {}, enablePluginAdmin: true,
+      manager: { sessions: new Map(), list: () => [], listForWorkspace: () => [], registerWindow() {}, unregisterWindow() {} },
+      getPluginHost: () => b.host, getPluginLoader: () => b.loader,
+    },
+    log: silentLog, port: 0, host: '127.0.0.1', userDataPath: b.base,
+    registerHandlers: (deps) => registerIpcHandlers(new Proxy(deps, {
+      get: (t, k) => (k in t || (typeof k === 'string' && k.startsWith('enable')) ? t[k] : stub()),
+      has: (t, k) => k in t,
+    })),
+  });
+  if (!web._server.listening) await new Promise((res) => web._server.once('listening', res));
+  const ws = new WebSocket(`ws://127.0.0.1:${web._server.address().port}`);
+  const waiting = new Map();
+  let welcomed;
+  const welcome = new Promise((res) => { welcomed = res; });
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    if (m.t === 'welcome') welcomed();
+    if (m.t === 'reply' && waiting.has(m.id)) waiting.get(m.id)(m);
+  });
+  await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
+  ws.send(JSON.stringify({ t: 'hello', workspaceId: 'default' }));
+  await welcome;
+  let id = 0;
+  return {
+    call: (channel, ...args) => new Promise((res) => {
+      id += 1;
+      waiting.set(id, res);
+      ws.send(JSON.stringify({ t: 'invoke', id, channel, args }));
+    }),
+    close: () => { ws.close(); web.close(); },
+  };
+}
+
+test('a page of the web host edits a prompt of the user\'s own plugin, and no fetched or built-in one', async () => {
+  const b = await boot();
+  const file = path.join(b.userDir, 'mine', 'prompts', 'system', 'strict.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'before');
+  const page = await webPage(b);
+  try {
+    const rows = await page.call('plugin:catalog');
+    assert.deepStrictEqual(rows.value.map((r) => [r.id, r.editable]), [['built', false], ['mine', true]]);
+
+    const wrote = await page.call('plugins:writeBundleFile', 'mine', 'prompts/system', 'strict', 'after');
+    assert.deepStrictEqual([wrote.ok, wrote.value], [true, { ok: true, id: 'mine', file }]);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'after');
+
+    const before = b.state();
+    const fetched = await page.call('plugins:writeBundleFile', 'fetched', 'prompts/system', 'strict', 'after');
+    assert.deepStrictEqual(fetched.value, {
+      ok: false,
+      error: '"fetched" was fetched from owner/repo and is read-only here — copy it into your plugins folder under a new id to edit it',
+    });
+    const built = await page.call('plugins:writeBundleFile', 'built', 'prompts/system', 'strict', 'after');
+    assert.deepStrictEqual(built.value, {
+      ok: false,
+      error: '"built" comes from Built in and is read-only here — only a plugin in your own plugins folder can be edited in the app.',
+    });
+    assert.deepStrictEqual(b.state(), before);
+
+    const off = await page.call('plugin:setEnabled', 'mine', false);
+    assert.deepStrictEqual([off.ok, off.error], [false, 'no handler: plugin:setEnabled']);
+  } finally { page.close(); }
 });
 
 test('a web settings write without the plugins key still lands', async () => {
@@ -542,11 +676,11 @@ test('a web settings write without the plugins key still lands', async () => {
   assert.deepStrictEqual(b.state().enabled, ['built', 'mine']);
 });
 
-test('the web host registers exactly these channels, with no plugin management channel among them', () => {
+test('the web host registers exactly these channels, and plugin:setEnabled is not among them', () => {
   const got = webHostChannels();
   assert.deepStrictEqual(got, WEB_CHANNELS);
-  for (const ch of ['plugin:setEnabled', 'plugins:writeBundleFile']) assert.ok(!got.includes(ch), ch);
-  assert.ok(got.includes('plugin:invoke') && got.includes('plugin:catalog'), 'the plugin reads stay registered');
+  assert.ok(!got.includes('plugin:setEnabled'));
+  for (const ch of ['plugin:invoke', 'plugin:catalog', 'plugins:writeBundleFile']) assert.ok(got.includes(ch), ch);
 });
 
 test('the engine grants plugin management by default, so the desktop registers it', () => {

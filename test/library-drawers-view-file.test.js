@@ -124,3 +124,30 @@ for (const [where, web, tail] of [
     } finally { r.restore(); }
   });
 }
+
+for (const [where, web] of [['the web page', true], ['the desktop', false]]) {
+  test(`an editable bundle row on ${where} offers Edit, and the save goes to the plugin`, async () => {
+    const writes = [];
+    const sec = { id: 'p', name: 'p', dir: '/p', editable: true, names: ['alpha'] };
+    const r = await rig(web, {
+      sec,
+      filePeek: async (p) => ({ ok: true, content: `body of ${p}` }),
+      writePluginBundleFile: async (...a) => { writes.push(a); return { ok: true }; },
+    });
+    try {
+      r.opens.skills();
+      await flush();
+      const row = r.byId('skills-list').children.find((c) => c.className === 'prompt-item bundle-item');
+      assert.ok(row, 'ENTER: the bundle row was drawn');
+      assert.match(row.innerHTML, /<button data-action="edit">Edit<\/button>/);
+      assert.doesNotMatch(row.innerHTML, /data-action="reveal"/);
+      await row.q['[data-action="edit"]'].fire('click');
+      await flush();
+      assert.strictEqual(r.byId('skill-content').value, 'body of /p/skills/alpha/SKILL.md');
+      await r.byId('skill-save').fire('click');
+      await flush();
+      assert.deepStrictEqual(writes, [['p', 'skills', 'alpha', 'body of /p/skills/alpha/SKILL.md']]);
+      assert.deepStrictEqual([r.alerts, r.viewed, r.revealed], [[], [], []]);
+    } finally { r.restore(); }
+  });
+}

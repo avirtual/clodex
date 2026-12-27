@@ -285,8 +285,13 @@ test('a plugin template saved from the editor keeps every key the editor does no
   assert.strictEqual(save('fresh', '{"type":"claude"}').ok, true);
   assert.strictEqual(read('fresh'), '{"type":"claude"}');
   fs.writeFileSync(path.join(dir, 'templates', 'torn.json'), '{"class":');
-  assert.strictEqual(save('torn', '{"type":"claude"}').ok, true);
-  assert.strictEqual(read('torn'), '{"type":"claude"}', 'a file that cannot be read is replaced');
+  const refused = save('torn', '{"type":"claude"}');
+  assert.strictEqual(refused.ok, false);
+  assert.match(refused.error, /^templates\/torn\.json cannot be read as a template/);
+  assert.strictEqual(read('torn'), '{"class":', 'a file that cannot be read is not saved over');
+  const listed = save('audit', '{"type":"claude"}', ['templates']);
+  assert.strictEqual(listed.ok, false, 'a kind that only turns into the word "templates" would skip the merge');
+  assert.deepStrictEqual(JSON.parse(read('audit')), { ...kept, type: 'codex', name: 'audit' });
   assert.strictEqual(save('strict', '{"type":"claude"}', 'prompts/system').ok, true);
   assert.strictEqual(fs.readFileSync(path.join(dir, 'prompts', 'system', 'strict.md'), 'utf8'), '{"type":"claude"}');
 });

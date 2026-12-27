@@ -28,12 +28,21 @@ peek until the 120 s expiry.
 
 ## enablePluginAdmin
 
-`plugin:setEnabled` and `plugins:writeBundleFile` are absent from the web host's
-handler map and also refuse a non-desktop caller where they are registered. The
-other plugin management calls ride the shared `plugin:invoke`, which has to stay
-registered, so `HOST_DESKTOP_ONLY` in plugin-host-engine.js gates those per call.
-`plugin:catalog` answers `editable: false` off the desktop, so the library drawers
-offer no save the host would refuse.
+`plugin:setEnabled` is absent from the web host's handler map and also refuses a
+non-desktop caller where it is registered. The other plugin management calls ride
+the shared `plugin:invoke`, which has to stay registered, so `HOST_DESKTOP_ONLY`
+in plugin-host-engine.js gates those per call.
+
+## viaOperator
+
+`plugins:writeBundleFile` is registered on every host, outside `enablePluginAdmin`,
+and answers the desktop window or a web connection that may write to terminals:
+such a page can change the same files through a shell. What may be written is
+decided in the loader's `writeBundleFile`, the same for both. `plugin:catalog`
+answers the real `editable` to the same senders and `false` to the rest, so the
+library drawers offer no save the host would refuse. The kind goes to the loader
+as it came: turned into a string first, `['templates']` would be written without
+the merge that keeps the fields the form does not own.
 
 ## secureTransportOfSender
 
