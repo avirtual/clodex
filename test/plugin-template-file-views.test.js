@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 process.env.CLODEX_HOME = mkTmpRoot('clodex-t3452-home-');
@@ -13,6 +13,8 @@ process.env.CLODEX_DATA_DIR = mkTmpRoot('clodex-t3452-data-');
 const { createEngine } = require('./lib/engine-isolation');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { createRemoteWiring } = require('../remote-wiring');
+const { createLocalPorts } = require('../operator-assistant-ports');
+const { createPluginTemplateView } = require('../plugin-template-view');
 
 const CRED = 'http://u1:p1@127.0.0.1:9/';
 const SHOWN = 'http://127.0.0.1:9/';
@@ -37,7 +39,7 @@ const engine = createEngine({
   userDataPath: mkTmpRoot('clodex-t3452-ud-'), seams: { noSeed: true, registryDir: reg }, log: { info() {}, warn() {}, error() {} },
 });
 
-function localCall(operator) {
+function localCall(operator, over = {}) {
   const handlers = {};
   const base = {
     handle: (ch, fn) => { handlers[ch] = fn; }, on: () => {},
@@ -47,6 +49,7 @@ function localCall(operator) {
     getPluginLoader: () => ({ isTemplateFile: (at) => at === file }),
     surfaceOfSender: () => (operator ? 'desktop' : 'web'), terminalWriteOfSender: () => false,
     log: { info() {}, warn() {}, error() {} },
+    ...over,
   };
   registerIpcHandlers(new Proxy(base, { get: (t, k) => (k in t ? t[k] : () => () => {}) }));
   return (channel, ...args) => handlers[channel]({}, ...args);
@@ -134,7 +137,9 @@ test('a linked node reads a plugin template without the password and any other f
   assert.strictEqual(JSON.parse(Buffer.from(raw.content, 'base64')).proxy, SHOWN);
   const before = fs.readFileSync(file, 'utf8').indexOf('http');
   for (const range of [{ offset: 1 }, { offset: before - 1 }, { offset: 0, length: 40 }]) {
-    assert.ok(clean(query('filePeek', file, range)), JSON.stringify(range));
+    const got = query('filePeek', file, range);
+    assert.ok(clean(got), JSON.stringify(range));
+    assert.strictEqual(got.error, 'this template can only be shown whole', JSON.stringify(range));
   }
   const whole = fs.readFileSync(notes, 'utf8');
   assert.strictEqual(query('filePeek', notes, { offset: 1 }).content, whole.slice(1));
@@ -158,3 +163,88 @@ test('the text a linked node or a local page was shown, saved by the file tab, k
     }
   } finally { fs.writeFileSync(file, before); }
 }));
+
+test('a save to a relative template path, or one with outer spaces, keeps the password', () => asSeat(async () => {
+  const call = localCall(true, { writeFilePeek: engine.writeFilePeek });
+  const before = fs.readFileSync(file);
+  try {
+    for (const at of ['templates/audit.json', `  ${file}  `]) {
+      const sent = `{"type":"claude","proxy":"${SHOWN}"}\n`;
+      assert.strictEqual((await call('file:write', 'seat', at, sent, Math.trunc(fs.statSync(file).mtimeMs))).ok, true, 'ENTER: the save landed');
+      assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).proxy, CRED, at);
+    }
+  } finally { fs.writeFileSync(file, before); }
+}));
+
+test('a diff of a file that replaced a folder of HEAD is refused', () => asSeat(async () => {
+  const dir = path.dirname(file);
+  const kept = fs.readFileSync(file);
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, 'x');
+  try {
+    assert.deepStrictEqual(await engine.fetchFileDiff('seat', 'templates'), NO_FILE);
+  } finally {
+    fs.rmSync(dir);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(file, kept);
+  }
+}));
+
+test('a deleted template is diffed without the password when its templates folder or its plugin folder is gone', async () => {
+  const root = path.join(reg, 'plugins');
+  const gone = path.join(root, 'gone');
+  const tpl = path.join(gone, 'templates', 'audit.json');
+  fs.mkdirSync(path.dirname(tpl), { recursive: true });
+  fs.writeFileSync(path.join(gone, 'manifest.json'), '{}');
+  fs.writeFileSync(tpl, `{"proxy":"${CRED}"}\n`);
+  const run = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], RUN);
+  run('init', '-q');
+  run('add', 'gone');
+  run('commit', '-qm', 'one');
+  engine.manager.sessions.set('seat', { name: 'seat', cwd: root });
+  try {
+    for (const removed of [path.dirname(tpl), gone]) {
+      fs.rmSync(removed, { recursive: true });
+      const got = await engine.fetchFileDiff('seat', tpl);
+      assert.ok(got.diff.includes(`"proxy":"${SHOWN}"`), 'ENTER: the deletion is in the diff');
+      assert.ok(clean(got));
+    }
+  } finally {
+    engine.manager.sessions.delete('seat');
+    fs.rmSync(path.join(root, '.git'), { recursive: true, force: true });
+    fs.rmSync(gone, { recursive: true, force: true });
+  }
+});
+
+test('the Assistant reads a plugin template of a seat without the password and any other file as it is', async () => {
+  const ports = createLocalPorts({
+    sessions: () => [{ name: 'seat', cwd: plugin }], loadManifest: () => null, execFile, fs, path,
+    templateView: createPluginTemplateView({ fs, isTemplateFile: (at) => at === file }),
+  });
+  const read = (kind, at) => ports.seatFiles({ seat: 'seat', kind, path: at });
+  const peek = await read('filePeek', 'templates/audit.json');
+  assert.ok(peek.includes(SHOWN), 'ENTER: the template was read');
+  assert.ok(clean(peek));
+  for (const at of ['templates/audit.json', 'templates']) {
+    const diff = await read('fileDiff', at);
+    assert.ok(diff.includes(SHOWN), `ENTER: ${at}`);
+    assert.ok(clean(diff), at);
+  }
+  assert.strictEqual(await read('filePeek', 'notes.json'), `notes.json:\n${fs.readFileSync(notes, 'utf8')}`);
+  const dir = path.dirname(file);
+  const kept = fs.readFileSync(file);
+  fs.writeFileSync(notes, `{"proxy":"${CRED}","n":1}\n`);
+  assert.ok((await read('fileDiff', 'notes.json')).includes(CRED), 'another file\'s diff is as git wrote it');
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, 'x');
+  try {
+    const diff = await read('fileDiff', 'templates');
+    assert.ok(diff.includes(SHOWN), 'ENTER: the old child is in the diff');
+    assert.ok(clean(diff));
+  } finally {
+    fs.rmSync(dir);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(file, kept);
+    fs.writeFileSync(notes, `{"proxy":"${CRED}"}\n`);
+  }
+});
