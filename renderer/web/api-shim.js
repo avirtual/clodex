@@ -630,7 +630,11 @@ function emit(channel, ...args) { dispatchEvent(channel, args); }
 // answer would come from the very bundle whose freshness is in question.
 function appVersion() { return (welcomeInfo && welcomeInfo.appVersion) || null; }
 
+function canOpenWirescope(url) {
+  return !unreachableProxyUrl(url, welcomeInfo && welcomeInfo.proxyBase, wirescopeBase(welcomeInfo));
+}
+
 module.exports = {
-  start, emit, toast, messageBox, invoke, rewriteExternalUrl, unreachableProxyUrl, wirescopeBase, appVersion,
+  start, emit, toast, messageBox, invoke, rewriteExternalUrl, unreachableProxyUrl, wirescopeBase, appVersion, canOpenWirescope,
   isLoopbackHost, browserSharesEngineHost, refuseExternalUrl,
 };

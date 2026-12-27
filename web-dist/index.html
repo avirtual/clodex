@@ -14984,6 +14984,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       function appVersion() {
         return welcomeInfo && welcomeInfo.appVersion || null;
       }
+      function canOpenWirescope(url) {
+        return !unreachableProxyUrl(url, welcomeInfo && welcomeInfo.proxyBase, wirescopeBase(welcomeInfo));
+      }
       module.exports = {
         start,
         emit,
@@ -14994,6 +14997,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         unreachableProxyUrl,
         wirescopeBase,
         appVersion,
+        canOpenWirescope,
         isLoopbackHost,
         browserSharesEngineHost,
         refuseExternalUrl
@@ -29548,7 +29552,12 @@ ${LOOP_TIPS[state]}`;
       function bustSnip(s) {
         return esc(s).replace(/\n/g, '<span class="bust-nl">\u23CE</span>');
       }
-      function bustRow(t, base, sid) {
+      function wirescopeSegment(base, sid, canOpen = true) {
+        if (!canOpen || !base || !sid) return "";
+        const url = `${base}/_session?session=${encodeURIComponent(sid)}`;
+        return `<a class="px-seg px-link" data-url="${esc(url)}" data-tip="Open this session's wirescope page in a clodex window (\u2318-click for browser)">\u{1F50D} wirescope</a>`;
+      }
+      function bustRow(t, base, sid, canOpen = true) {
         const sev = t.severity || (t.bust ? "bust" : "append");
         const loc = t.locus || {};
         const what = loc.label || (loc.segment ? `${loc.segment}${loc.index != null ? `[${loc.index}]` : ""} changed` : "divergence");
@@ -29560,7 +29569,7 @@ ${LOOP_TIPS[state]}`;
         const healBadge = inherentCompact ? '<span class="bust-badge bust-badge-heal">/compact rewrote messages[0] \xB7 inherent</span>' : deployTax ? '<span class="bust-badge bust-badge-heal">one-time deploy tax \xB7 self-heals</span>' : "";
         const hint = t.fix_hint && !calm ? `<div class="bust-hint">${esc(t.fix_hint)}</div>` : "";
         const mag = `<span class="bust-mag">${fmtBustTokens(t.write_tokens)} tok rewritten${t.write_frac != null ? ` \xB7 ${Math.round(t.write_frac * 100)}%` : ""}</span>`;
-        const turnLink = base && sid && t.i != null ? `<span class="px-link-ext" data-url="${esc(`${base}/_session?session=${encodeURIComponent(sid)}&turn=${t.i}`)}" title="Open this turn in the wirescope navigator (\u2318-click for browser)">turn ${esc(String(t.i))} \u2192</span>` : `<span class="bust-turn-static">turn ${t.i != null ? esc(String(t.i)) : "?"}</span>`;
+        const turnLink = canOpen && base && sid && t.i != null ? `<span class="px-link-ext" data-url="${esc(`${base}/_session?session=${encodeURIComponent(sid)}&turn=${t.i}`)}" title="Open this turn in the wirescope navigator (\u2318-click for browser)">turn ${esc(String(t.i))} \u2192</span>` : `<span class="bust-turn-static">turn ${t.i != null ? esc(String(t.i)) : "?"}</span>`;
         const stampStr = t.ts ? fmtBustStamp(t.ts) : "";
         const stamp = stampStr ? `<span class="bust-stamp">${esc(stampStr)}</span>` : "";
         const oldSnip = typeof loc.old === "string" ? loc.old : "";
@@ -29569,7 +29578,7 @@ ${LOOP_TIPS[state]}`;
         const diff = oldSnip || newSnip ? `<div class="bust-diff">${at}<div class="diff-line diff-del">- ${bustSnip(oldSnip)}</div><div class="diff-line diff-add">+ ${bustSnip(newSnip)}</div></div>` : "";
         return `<div class="bust-row bust-sev-${esc(sev)}"><div class="bust-row-head"><span class="bust-what">${esc(what)}</span>${faultBadge}${healBadge}</div><div class="bust-row-meta"><span class="bust-sev">${esc(sev)}</span>${mag}${stamp}${turnLink}</div>` + hint + diff + `</div>`;
       }
-      module.exports = { renderDiffHtml, costStackBlock, bustRow, isZeroCostBust, genuineBustWeight, genuineBustCount };
+      module.exports = { renderDiffHtml, costStackBlock, bustRow, isZeroCostBust, genuineBustWeight, genuineBustCount, wirescopeSegment };
     }
   });
 
@@ -44592,7 +44601,7 @@ Opening it here and saving would overwrite the file with what this editor could 
       function termBackendFor(seat) {
         const type = seat && seat.type;
         if (type === "bash") return null;
-        if (type === "remote") return seat && seat.peerHasShell ? "peer" : null;
+        if (type === "remote") return seat && seat.peerHasShell && !seat.webPage ? "peer" : null;
         return "local";
       }
       var TERM_EXEC_MAX = 2048;
@@ -46569,7 +46578,8 @@ void main() {
         const shellCap = () => !!(getSeatShellCap && getSeatShellCap());
         const backendNow = () => termBackendFor({
           type: getSeatType ? getSeatType() : null,
-          peerHasShell: shellCap()
+          peerHasShell: shellCap(),
+          webPage: !!window.__CLODEX_WEB__
         });
         let backend = null;
         function flushPending(upto) {
@@ -46761,8 +46771,7 @@ void main() {
           // Pinned by test/drawer-services-seam.test.js, because this file is
           // DOM-bound and has no behavioural test that would notice its return.
           // The seat axis, re-evaluated on every session switch (drawer-host's
-          // `availableFor`). A bash seat already IS a shell, so it never gets a tab;
-          // a peer seat gets one only while that box advertises the `shell` cap.
+          // `availableFor`). A bash seat already IS a shell, so it never gets a tab.
           //
           // The host passes the seat TYPE, but the peer case needs a second fact, so
           // this reads `getSeatType`/`getSeatShellCap` directly and ignores the
@@ -50486,7 +50495,7 @@ ${m.body}`;
         }
         return `<div class="bust-span" title="Last bust ${esc(absLast)}">Last bust ${esc(absLast)} \xB7 <b>${esc(age)}</b></div>`;
       }
-      function initBustPopover({ popoverApi, proxyState, barPopovers }) {
+      function initBustPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope = () => true }) {
         const bustPopover = document.getElementById("bust-popover");
         const bustPopoverName = document.getElementById("bust-popover-name");
         const bustPopoverBody = document.getElementById("bust-popover-body");
@@ -50511,7 +50520,7 @@ ${m.body}`;
           }
           const nStatic = num(d.n_static_prefix_busts);
           const head = `<div class="cost-head"><b>${counted.length}</b> genuine cache-bust${counted.length === 1 ? "" : "s"}` + (nT != null ? ` over <b>${nT}</b> transitions` : "") + (nStatic ? ` \xB7 <b>${nStatic}</b> touched the static prefix` : "") + `</div>`;
-          const rows = listed.slice().reverse().map((t) => bustRow(t, base, sid)).join("");
+          const rows = listed.slice().reverse().map((t) => bustRow(t, base, sid, canOpenWirescope(base))).join("");
           const designedNote = designed.length ? `<div class="cost-note">+ ${designed.length} designed strip-cost microbust${designed.length === 1 ? "" : "s"} (fault:self) \u2014 expected every turn, not shown.</div>` : "";
           const note = '<div class="cost-note">Amber = a real injected-prefix change worth fixing (model swap, date rollover, CLAUDE.md edit). Dim = expected (a one-time deploy tax that self-heals, or a compact rewriting its own summary).</div>';
           return triad + head + `<div class="bust-list">${rows}</div>` + designedNote + lapseNote + (listed.length ? note : "") + link;
@@ -58678,7 +58687,7 @@ ${detail}` });
       var { versionSeverity, updateApplies, releaseAgeInfo, quotaChips, shapeQuota, isHumanPtyInput, proxyReceivedAt } = require_proxy_util();
       var { STRIP_LEVELS, SEV_LINE, CTX_CAT_LABELS, COST_SPINE, COST_CONTENT, BUST_FAULT, REP_BUCKET_COLOR, REP_BUCKET_LABEL, REP_CAT_COLOR } = require_constants();
       var { esc, baseName, fmtTokens, fmtCountdown, fmtMinutes, fmtAgo, fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, forgetConfirmText, asleepLabel } = require_format();
-      var { renderDiffHtml, costStackBlock, bustRow, genuineBustWeight, genuineBustCount } = require_render_html();
+      var { renderDiffHtml, costStackBlock, bustRow, genuineBustWeight, genuineBustCount, wirescopeSegment } = require_render_html();
       var { effortOptions } = require_effort_options();
       var { renderMarkdown } = require_render_markdown();
       var { placeAboveAnchor } = require_popover_place();
@@ -63733,6 +63742,9 @@ ${detail}` });
         }
         el.innerHTML = btns.join("") + pluginBar.statusBarHtml() + (holdHtml || "");
       }
+      function canOpenWirescope(url) {
+        return !window.__CLODEX_WEB__ || require_api_shim().canOpenWirescope(url);
+      }
       function renderProxyBar() {
         const bar = document.getElementById("proxy-bar");
         if (!bar) return;
@@ -63834,10 +63846,8 @@ ${detail}` });
             segs.push(`<span class="${cls}"${attrs} data-tip="${tip}">\u{1F4A5} ${genuineCount}</span>`);
           }
         }
-        if (p.base && p.sessionId) {
-          const url = `${p.base}/_session?session=${encodeURIComponent(p.sessionId)}`;
-          segs.push(`<a class="px-seg px-link" data-url="${esc(url)}" data-tip="Open this session's wirescope page in a clodex window (\u2318-click for browser)">\u{1F50D} wirescope</a>`);
-        }
+        const wsSeg = wirescopeSegment(p.base, p.sessionId, canOpenWirescope(p.base));
+        if (wsSeg) segs.push(wsSeg);
         tele.innerHTML = segs.join('<span class="px-sep">\xB7</span>');
         renderSessionActions(buildProxyExtras(p));
       }
@@ -64412,7 +64422,7 @@ Click for live activity`;
       var barPopovers = createPopoverGroup();
       var { openCostPopover } = initCostPopover({ popoverApi, proxyState, barPopovers });
       var { openSessionInfoPopover, closeIfShowing: closeSessionInfoIfShowing } = initSessionInfoPopover({ sessionList });
-      var { openBustPopover } = initBustPopover({ popoverApi, proxyState, barPopovers });
+      var { openBustPopover } = initBustPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope });
       var sidePane = createSidePane({
         dock,
         popoverApi,

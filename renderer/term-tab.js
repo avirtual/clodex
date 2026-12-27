@@ -52,6 +52,7 @@ function createTermTab({ host, xtermTheme, getActiveSession, getSeatType = null,
   const backendNow = () => termBackendFor({
     type: getSeatType ? getSeatType() : null,
     peerHasShell: shellCap(),
+    webPage: !!window.__CLODEX_WEB__,
   });
   // Which backend the CURRENT pane contents came from — 'local', 'peer', or
   // null. The three senders below read this rather than backendNow() so a pane
@@ -420,8 +421,7 @@ function createTermTab({ host, xtermTheme, getActiveSession, getSeatType = null,
     // Pinned by test/drawer-services-seam.test.js, because this file is
     // DOM-bound and has no behavioural test that would notice its return.
     // The seat axis, re-evaluated on every session switch (drawer-host's
-    // `availableFor`). A bash seat already IS a shell, so it never gets a tab;
-    // a peer seat gets one only while that box advertises the `shell` cap.
+    // `availableFor`). A bash seat already IS a shell, so it never gets a tab.
     //
     // The host passes the seat TYPE, but the peer case needs a second fact, so
     // this reads `getSeatType`/`getSeatShellCap` directly and ignores the

@@ -177,7 +177,13 @@ function bustSnip(s) {
 }
 
 // One transition row. Everything except fault/fix_hint is v0.6.19-present.
-function bustRow(t, base, sid) {
+function wirescopeSegment(base, sid, canOpen = true) {
+  if (!canOpen || !base || !sid) return '';
+  const url = `${base}/_session?session=${encodeURIComponent(sid)}`;
+  return `<a class="px-seg px-link" data-url="${esc(url)}" data-tip="Open this session's wirescope page in a clodex window (⌘-click for browser)">🔍 wirescope</a>`;
+}
+
+function bustRow(t, base, sid, canOpen = true) {
   const sev = t.severity || (t.bust ? 'bust' : 'append');
   const loc = t.locus || {};
   // locus.label is wirescope's human string ("system[2] … +SHELL COMMANDS:",
@@ -207,7 +213,7 @@ function bustRow(t, base, sid) {
   const hint = (t.fix_hint && !calm) ? `<div class="bust-hint">${esc(t.fix_hint)}</div>` : '';
   const mag = `<span class="bust-mag">${fmtBustTokens(t.write_tokens)} tok rewritten${t.write_frac != null ? ` · ${Math.round(t.write_frac * 100)}%` : ''}</span>`;
   // Deep-link into wirescope's per-turn navigator (v0.6.20 adds bust-jump nav).
-  const turnLink = (base && sid && t.i != null)
+  const turnLink = (canOpen && base && sid && t.i != null)
     ? `<span class="px-link-ext" data-url="${esc(`${base}/_session?session=${encodeURIComponent(sid)}&turn=${t.i}`)}" title="Open this turn in the wirescope navigator (⌘-click for browser)">turn ${esc(String(t.i))} →</span>`
     : `<span class="bust-turn-static">turn ${t.i != null ? esc(String(t.i)) : '?'}</span>`;
   const stampStr = t.ts ? fmtBustStamp(t.ts) : '';
@@ -240,5 +246,5 @@ function bustRow(t, base, sid) {
     + `</div>`;
 }
 
-module.exports = { renderDiffHtml, costStackBlock, bustRow, isZeroCostBust, genuineBustWeight, genuineBustCount };
+module.exports = { renderDiffHtml, costStackBlock, bustRow, isZeroCostBust, genuineBustWeight, genuineBustCount, wirescopeSegment };
 

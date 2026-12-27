@@ -38,7 +38,7 @@ function bustTriad(summary) {
   return `<div class="bust-span" title="Last bust ${esc(absLast)}">Last bust ${esc(absLast)} · <b>${esc(age)}</b></div>`;
 }
 
-function initBustPopover({ popoverApi, proxyState, barPopovers }) {
+function initBustPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope = () => true }) {
   // ── Cache-bust inspector (wirescope /_bust) ───────────────────────────
   // Turn-by-turn cache-divergence forensics: WHEN the prefix broke, HOW big the
   // re-write was, and WHAT changed (the locus). Opened from the 💥 bar chip.
@@ -92,7 +92,7 @@ function initBustPopover({ popoverApi, proxyState, barPopovers }) {
       + (nStatic ? ` · <b>${nStatic}</b> touched the static prefix` : '')
       + `</div>`;
     // Newest first — the operator usually cares about what just broke.
-    const rows = listed.slice().reverse().map((t) => bustRow(t, base, sid)).join('');
+    const rows = listed.slice().reverse().map((t) => bustRow(t, base, sid, canOpenWirescope(base))).join('');
     const designedNote = designed.length
       ? `<div class="cost-note">+ ${designed.length} designed strip-cost microbust${designed.length === 1 ? '' : 's'} (fault:self) — expected every turn, not shown.</div>`
       : '';

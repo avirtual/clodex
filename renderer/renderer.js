@@ -11,7 +11,7 @@ const { PendingInput } = require('../peer-input-queue');
 const { versionSeverity, updateApplies, releaseAgeInfo, quotaChips, shapeQuota, isHumanPtyInput, proxyReceivedAt } = require('../proxy-util');
 const { STRIP_LEVELS, SEV_LINE, CTX_CAT_LABELS, COST_SPINE, COST_CONTENT, BUST_FAULT, REP_BUCKET_COLOR, REP_BUCKET_LABEL, REP_CAT_COLOR } = require('./lib/constants');
 const { esc, baseName, fmtTokens, fmtCountdown, fmtMinutes, fmtAgo, fmtUsd, fmtDur, shortTs, fmtBustTokens, fmtBytes, forgetConfirmText, asleepLabel } = require('./lib/format');
-const { renderDiffHtml, costStackBlock, bustRow, genuineBustWeight, genuineBustCount } = require('./lib/render-html');
+const { renderDiffHtml, costStackBlock, bustRow, genuineBustWeight, genuineBustCount, wirescopeSegment } = require('./lib/render-html');
 const { effortOptions } = require('./lib/effort-options');
 const { renderMarkdown } = require('./lib/render-markdown');
 const { placeAboveAnchor } = require('./lib/popover-place');
@@ -5162,6 +5162,10 @@ function renderSessionActions(holdHtml = '') {
   el.innerHTML = btns.join('') + pluginBar.statusBarHtml() + (holdHtml || '');
 }
 
+function canOpenWirescope(url) {
+  return !window.__CLODEX_WEB__ || require('./web/api-shim').canOpenWirescope(url);
+}
+
 function renderProxyBar() {
   const bar = document.getElementById('proxy-bar');
   if (!bar) return;
@@ -5287,10 +5291,8 @@ function renderProxyBar() {
       segs.push(`<span class="${cls}"${attrs} data-tip="${tip}">💥 ${genuineCount}</span>`);
     }
   }
-  if (p.base && p.sessionId) {
-    const url = `${p.base}/_session?session=${encodeURIComponent(p.sessionId)}`;
-    segs.push(`<a class="px-seg px-link" data-url="${esc(url)}" data-tip="Open this session's wirescope page in a clodex window (⌘-click for browser)">🔍 wirescope</a>`);
-  }
+  const wsSeg = wirescopeSegment(p.base, p.sessionId, canOpenWirescope(p.base));
+  if (wsSeg) segs.push(wsSeg);
 
   tele.innerHTML = segs.join('<span class="px-sep">·</span>');
   renderSessionActions(buildProxyExtras(p));
@@ -5945,7 +5947,7 @@ const { openCostPopover } = initCostPopover({ popoverApi, proxyState, barPopover
 const { openSessionInfoPopover, closeIfShowing: closeSessionInfoIfShowing } = initSessionInfoPopover({ sessionList });
 
 
-const { openBustPopover } = initBustPopover({ popoverApi, proxyState, barPopovers });
+const { openBustPopover } = initBustPopover({ popoverApi, proxyState, barPopovers, canOpenWirescope });
 
 const sidePane = createSidePane({
   dock, popoverApi, showToast,
