@@ -547,6 +547,12 @@ puts by itself; framing, refusals and withdrawal stay the same:
   given and not the seat's `createdAt`), `marker-taken` (a session or record
   is named `operator-assistant`; new ones are refused by the reserved-name
   check), `held`, `empty`, `delivery`. Success has the shape `deliverAsOperator` returns.
+- *The lead beforehand* (`leadNow(name)`): `{ state, idleMs }`, state `gone`,
+  `archived`, `restarting`, `stopping`, `compacting`, `held` or `ready`; only
+  `ready` has `idleMs`, 0 in a turn. It reads flags kept for other reasons, so
+  it does not see an app restart that is queued, a compaction the CLI did not
+  announce, or a seat between two processes outside a context hold (`gone`).
+  Of these `deliverAsAssistant` itself refuses only gone, archived and held.
 - *Lead notice*: when the seat's team has another live seat as lead, that lead
   gets a `_deliverPassive` notice from `team` with the ref and the first 2000
   bytes of the text, framed the same way between `<<<` and `>>>`; three or
