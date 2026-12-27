@@ -8827,8 +8827,6 @@ function createTicketMethods(deps, shared) {
         : `stamped ${ticketId} delivered to ${session.name} (spawn)`);
     },
 
-    // Returns whether the pass is finished; false means only that a candidate was held, so the caller keeps
-    // its one-shot armed.
     _replayOpenTickets(session) {
       if (!session || !session.agentType || session._dead) return true;
       let team; try { team = this._teamOf(session) || this._soloContext(session); } catch { return true; }
