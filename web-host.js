@@ -502,7 +502,10 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404).end('not found'); return; }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': contentDisposition(delivered ? delivered.name : base) });
-      if (delivered && req.method === 'GET') res.once('finish', () => removeDelivered(file));
+      if (delivered && req.method === 'GET') {
+        const { socket } = req;
+        res.once('finish', () => { if (!socket.destroyed && !socket.errored) removeDelivered(file); });
+      }
       res.end(buf);
     });
   }

@@ -1094,6 +1094,34 @@ test('export download: a failed read removes nothing, and the file can still be 
   assert.strictEqual((await request(x.port, 'GET', one.url)).body, 'one');
 });
 
+test('export download: a download the client aborts keeps the file, and the next full one removes it', async (t) => {
+  const x = await exportHost(t);
+  const body = 'a'.repeat(32 * 1024 * 1024);
+  const one = x.exportFile(body);
+  const seen = [];
+  const closed = new Promise((resolve) => {
+    x.host._server.once('request', (_req, res) => {
+      res.once('finish', () => seen.push('finish'));
+      res.once('close', resolve);
+    });
+  });
+  let got = 0;
+  const client = http.get({ host: '127.0.0.1', port: x.port, path: one.url, agent: false }, (res) => {
+    res.on('error', () => {});
+    res.once('data', (c) => { got = c.length; res.destroy(); });
+  });
+  client.on('error', () => {});
+  await closed;
+  assert.ok(got > 0 && got < body.length, `ENTER: the client left after ${got} bytes`);
+  assert.deepStrictEqual(seen, ['finish'], 'ENTER: an aborted response finishes too');
+  assert.strictEqual(fs.existsSync(one.file), true);
+  assert.strictEqual(x.timers[0].cleared, 0);
+  const again = await request(x.port, 'GET', one.url);
+  assert.ok(again.status === 200 && again.body === body, 'the whole file on the second try');
+  assert.strictEqual((await request(x.port, 'GET', one.url)).status, 404);
+  assert.strictEqual(fs.existsSync(one.file), false);
+});
+
 test('export download: a file saved through the Save dialog is served twice and stays on disk', async (t) => {
   const x = await exportHost(t);
   const c = connect(x.port);

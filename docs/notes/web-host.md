@@ -54,6 +54,9 @@ carries the path.
 
 ## serveExports
 
-Only a GET removes a delivered file: a HEAD finishes too, with no bytes sent. The
-page's link has an empty `download` attribute so that every browser takes the
+Only a GET removes a delivered file: a HEAD finishes too, with no bytes sent.
+`finish` also fires for a response the client aborted (measured on Node 22, 24
+and 25: the socket has `errored` EPIPE and is not yet `destroyed`), so the socket
+checks decide whether the file was sent. `res.socket` is already detached then.
+The page's link has an empty `download` attribute so that every browser takes the
 name from `Content-Disposition`.
