@@ -16,7 +16,10 @@ A team named "a", "it" or another word of `NOT_NAMES` or `PRONOUNS` is not read 
 Cut at an open quote mark, because what follows may be the quotation. Each left-out part is a line break, so words on its two sides are never one subject.
 
 ## forbidsSend
-`PROHIBIT` does not tell a prohibition to the Assistant from one inside a wish: "the page must not send a mail" and "why don't you ask the lead?" read as forbidding.
+Not `PROHIBIT`, which reads a wish ("the page must not send a mail") as a prohibition. Still read as one: a wish that starts with the negation ("Never send the mail twice", "Don't tell me it is late"). Not read as one: "You must not ask the lead", "What is t1, but don't ask the lead".
+
+## asksToCheckWith
+No roster is read, so any plain word after "check with" counts as a seat name; "the" with another word than a lead does not.
 
 ## recheckSeat
 Compares the exact node, name, team source and creation stamp of an earlier binding. It does not look at the sentence again and never returns another seat.
