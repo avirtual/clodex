@@ -335,7 +335,7 @@ test('cloud-review: with no claude/review-<tag> on origin the launcher deletes n
   assert.doesNotMatch(out, /removed stale/);
 });
 
-function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep = 0, ctAges = null, perlRec = false, windowMs = 0 }) {
+function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep = 0, ctAges = null, perlRec = false, windowMs = 0, boundMs = FIFO_BOUND_MS }) {
   const dir = mkTmpRoot('clodex-cloud-review-post-');
   const calls = path.join(dir, 'calls');
   const count = path.join(dir, 'count');
@@ -375,7 +375,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
   try {
     const res = spawnSync('bash', [POST, 'v1.1.0'], {
       encoding: 'utf-8',
-      timeout: windowMs || FIFO_BOUND_MS, killSignal: 'SIGKILL',
+      timeout: windowMs || boundMs, killSignal: 'SIGKILL',
       ...(windowMs ? { stdio: 'ignore', killSignal: 'SIGKILL' } : {}),
       env: {
         ...process.env, HOME: dir, CLODEX_GH_BIN: gh, CLODEX_GIT_BIN: git, CLODEX_REVIEW_TEST: '1',
@@ -392,7 +392,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
     if (fs.existsSync(logsDir)) {
       for (const f of fs.readdirSync(logsDir)) if (f.startsWith('prerelease-clean-')) markers[f] = fs.readFileSync(path.join(logsDir, f), 'utf-8');
     }
-    return { out: res.stdout, status: res.status, log, calls: fs.readFileSync(calls, 'utf-8').split('\n').filter(Boolean), body, markers };
+    return { out: res.stdout, status: res.status, log, calls: fs.readFileSync(calls, 'utf-8').split('\n').filter(Boolean), body, markers, lsEnded: fs.existsSync(count) };
   } finally {
     killMatching(dir);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -508,8 +508,11 @@ test('cloud-review-post: a fetch still failing at the timeout opens UNPARSED REP
 });
 
 test('cloud-review-post: a hung git ls-remote is cut off at CALL_S and the timeout still opens NO REPORT', () => {
-  const { calls } = runPoller({ hitAfter: 0, lsSleep: 30, env: { CLODEX_REVIEW_CALL_S: '1', CLODEX_REVIEW_TIMEOUT_S: '2' } });
-  assert.ok(calls.some((c) => c.startsWith('git ls-remote')), calls.join('\n'));
+  const lsSleep = 30;
+  const { calls, lsEnded } = runPoller({ hitAfter: 0, lsSleep, perlRec: true, boundMs: 2 * lsSleep * 1000, env: { CLODEX_REVIEW_CALL_S: '1', CLODEX_REVIEW_TIMEOUT_S: '2' } });
+  assert.deepStrictEqual(calls.slice(0, 2), ['perl alarm 1', 'git ls-remote origin refs/heads/claude/review-v1.1.0'], calls.join('\n'));
+  assert.deepStrictEqual([...new Set(calls.filter((c) => c.startsWith('perl alarm ')))], ['perl alarm 1'], calls.join('\n'));
+  assert.strictEqual(lsEnded, false, `a hung ls-remote ran to its end\n${calls.join('\n')}`);
   assert.ok(calls.some((c) => c.startsWith('gh [issue] [create] [-R] [avirtual/clodex] [-t] [Release review v1.1.0: NO REPORT]')), calls.join('\n'));
 });
 
