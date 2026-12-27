@@ -42211,7 +42211,7 @@ helper=${d.helperPath}`;
           for (const entry of sec.entries || sec.names.map((n) => ({ name: n }))) {
             const el = document.createElement("div");
             el.className = "prompt-item bundle-item";
-            const action = sec.editable ? onEdit ? '<button data-action="edit">Edit</button>' : "" : onReveal ? '<button data-action="reveal">Reveal plugin folder</button>' : "";
+            const action = sec.editable ? onEdit ? '<button data-action="edit">Edit</button>' : "" : onReveal ? `<button data-action="reveal">${window.__CLODEX_WEB__ ? "View file" : "Reveal plugin folder"}</button>` : "";
             const badge = sec.kind ? ` <span class="prompt-kind-badge">${esc(sec.kind)}</span>` : "";
             el.innerHTML = `
         <div class="prompt-item-title">${esc(entry.name)}${badge}</div>
@@ -42236,11 +42236,15 @@ helper=${d.helperPath}`;
           }
         }
       }
-      function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCache, openTemplateEditor, showToast, bundleSectionsOf, refreshPluginCatalog, getActiveCwd, openEnvPreferences }) {
+      function initLibraryDrawers({ getActiveSession, setAgentLibCache, setSkillLibCache, openTemplateEditor, showToast, bundleSectionsOf, refreshPluginCatalog, getActiveCwd, openEnvPreferences, openFile }) {
         const bundleGroups = (kind) => typeof bundleSectionsOf === "function" ? bundleSectionsOf(kind) : [];
-        const revealBundle = (sec) => {
-          if (!sec.dir || !window.api.fileReveal) return;
-          window.api.fileReveal(sec.dir);
+        const revealBundle = (sec, kind, stem) => {
+          if (!sec.dir) return;
+          if (window.__CLODEX_WEB__) {
+            openFile(`${sec.dir}/${bundleRelPath(kind, stem)}`);
+            return;
+          }
+          if (window.api.fileReveal) window.api.fileReveal(sec.dir);
         };
         const bundleRelPath = (kind, stem) => ({
           skills: `skills/${stem}/SKILL.md`,
@@ -42256,7 +42260,7 @@ helper=${d.helperPath}`;
             const why = !r || !r.ok ? r && r.error || "it could not be read" : r.binary ? "it is not text" : r.editable === false ? { crlf: "it has CRLF line endings", "non-utf8": "it is not UTF-8" }[r.encoding] || "it is not editable here" : "it is too large to edit here";
             alert(`Can't open ${stem} from the ${sec.name} plugin: ${why}.
 
-Opening it here and saving would overwrite the file with what this editor could show, so use Reveal plugin folder and edit it in place.`);
+Opening it here and saving would overwrite the file with what this editor could show, ` + (window.__CLODEX_WEB__ ? "so edit the file on the node itself." : "so use Reveal plugin folder and edit it in place."));
             return null;
           }
           return r.content;
@@ -42279,7 +42283,7 @@ Opening it here and saving would overwrite the file with what this editor could 
           const t = bundleTarget(kind, arg);
           if (!t) return;
           if (!t.sec.editable) {
-            revealBundle(t.sec);
+            revealBundle(t.sec, kind, t.name);
             return;
           }
           const body = await readBundle(t.sec, kind, t.name);
@@ -42401,7 +42405,7 @@ Opening it here and saving would overwrite the file with what this editor could 
               const body = await readBundle(sec, `prompts/${sec.kind}`, entry.name);
               if (body != null) openPromptEditor({ kind: sec.kind, name: entry.name, body }, sec);
             },
-            onReveal: revealBundle
+            onReveal: (sec, entry) => revealBundle(sec, `prompts/${sec.kind}`, entry.name)
           });
           return items;
         }
@@ -42571,7 +42575,7 @@ Opening it here and saving would overwrite the file with what this editor could 
               const body = await readBundle(sec, "agents", entry.name);
               if (body != null) openAgentEditor({ name: entry.name, body }, sec);
             },
-            onReveal: revealBundle
+            onReveal: (sec, entry) => revealBundle(sec, "agents", entry.name)
           });
         }
         async function openAgentsDrawer(name) {
@@ -42704,7 +42708,7 @@ Opening it here and saving would overwrite the file with what this editor could 
               const body = await readBundle(sec, "skills", entry.name);
               if (body != null) openSkillEditor({ name: entry.name, body }, sec);
             },
-            onReveal: revealBundle
+            onReveal: (sec, entry) => revealBundle(sec, "skills", entry.name)
           });
         }
         async function openSkillsDrawer(name) {
@@ -43311,7 +43315,7 @@ Opening it here and saving would overwrite the file with what this editor could 
               closeTemplatesDrawer();
               openTemplateEditor({ ...tpl, name: entry.name, id }, sec);
             },
-            onReveal: revealBundle
+            onReveal: (sec, entry) => revealBundle(sec, "templates", entry.name)
           });
           return { items, pluginTemplates };
         }
@@ -43333,7 +43337,7 @@ Opening it here and saving would overwrite the file with what this editor could 
             const t = bundleTarget("templates", arg);
             if (!t) return;
             if (!t.sec.editable) {
-              revealBundle(t.sec);
+              revealBundle(t.sec, "templates", t.name);
               return;
             }
             const id = `${t.sec.id}:${t.name}`;
@@ -46583,6 +46587,28 @@ void main() {
         return { open: () => host.open("term") };
       }
       module.exports = { createTermTab };
+    }
+  });
+
+  // renderer/lib/web-seat-actions.js
+  var require_web_seat_actions = __commonJS({
+    "renderer/lib/web-seat-actions.js"(exports, module) {
+      "use strict";
+      function openSeatTerminal(name, { hasSession, switchSession, hasTerminalTab, openTerm }) {
+        if (!hasSession(name)) return false;
+        switchSession(name);
+        if (hasTerminalTab(name)) openTerm();
+        return true;
+      }
+      function openNodeFile(filePath, { activeSession, isLocalSession, openFilePeek, showToast }) {
+        if (!activeSession || !isLocalSession(activeSession)) {
+          showToast("Select a session on this machine to view the file beside it.", { kind: "warn" });
+          return false;
+        }
+        openFilePeek(activeSession, filePath, "file");
+        return true;
+      }
+      module.exports = { openSeatTerminal, openNodeFile };
     }
   });
 
@@ -58544,6 +58570,7 @@ ${detail}` });
       var { createCtlTab } = require_ctl_tab();
       var { createConsoleTab } = require_console_tab();
       var { createTermTab } = require_term_tab();
+      var { openSeatTerminal, openNodeFile } = require_web_seat_actions();
       var { loadWebglIfEnabled } = require_term_webgl();
       var { classifySubagent } = require_subagent_policy();
       var { initSessionHovercard } = require_session_hovercard();
@@ -59721,6 +59748,9 @@ ${detail}` });
             break;
           case "moveToWorkspace":
             moveSessionToWorkspace(name, workspaceId, workspaceName);
+            break;
+          case "openTerminal":
+            openSeatTerminal(name, { hasSession: (n) => sessions.has(n), switchSession, hasTerminalTab: (n) => sessionTypeOf(n) !== "bash", openTerm: termTab.open });
             break;
           case "cancelClone":
             if (!clone) break;
@@ -64265,7 +64295,7 @@ Click for live activity`;
         getActiveSession: () => activeSession,
         getSeatType: () => activeSession ? sessionTypeOf(activeSession) : null
       });
-      createTermTab({
+      var termTab = createTermTab({
         host: drawerHost,
         xtermTheme: currentXtermTheme,
         getActiveSession: () => activeSession,
@@ -66908,8 +66938,7 @@ ${res.stderr}` : "");
       if (window.__CLODEX_WEB__) {
         const revealBtn = document.getElementById("btn-plugins-reveal");
         if (revealBtn) {
-          revealBtn.textContent = "Show Plugins Folder";
-          revealBtn.title = "Show the plugins folder on the machine running Clodex, and what is in it \u2014 a browser cannot open the host's file manager";
+          revealBtn.hidden = true;
         }
       }
       document.getElementById("btn-plugins-rescan").addEventListener("click", async () => {
@@ -69094,7 +69123,16 @@ ${res.stderr}` : "");
           const row = activeSession ? sessionList.querySelector(`[data-name="${CSS.escape(activeSession)}"]`) : null;
           return row && row.dataset.cwd || "";
         },
-        openEnvPreferences: () => openPrefs("env")
+        openEnvPreferences: () => openPrefs("env"),
+        openFile: (filePath) => openNodeFile(filePath, {
+          activeSession,
+          isLocalSession: (n) => {
+            const s = sessions.get(n);
+            return !!s && !s.peer;
+          },
+          openFilePeek,
+          showToast
+        })
       }));
       function mountRestoredSession(entry) {
         markSeatIo(entry.name, entry.io);

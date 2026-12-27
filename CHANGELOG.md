@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **Web page**: text typed and not yet sent, in a seat's message box, in the composer below a terminal or in an answer in Requests, is still there after the page reloads itself following a dropped connection, and after a reload by hand. It is kept in the tab's own storage and ends with the tab. Attached images and unsaved edits in a file tab are not carried.
+- **Web page**: a session's right-click menu no longer offers the two Reveal in Finder rows, which a browser cannot carry out, and Open in Terminal there selects the session and opens the bottom panel's Terminal tab. A plugin's read-only prompt, agent, skill or template opens in the side panel (View file) where the desktop reveals the plugin's folder, and the Workbench's Open Plugins Folder button is not shown.
 
 ## 5.303.0 — 2026-12-27
 

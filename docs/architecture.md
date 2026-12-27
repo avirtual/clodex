@@ -564,6 +564,8 @@ bundle), whose packaged form is the Docker image under
   `app-menus.js` and the `workspace:delete` handler.
 - **suite-activity-view.js** — pure rows from the runner's `activity()` snapshot: `menuRows`
   (the Window menu Test Boxes section, desktop and browser) and `activityView` (the Test Box Activity dialog).
+- **renderer/lib/web-seat-actions.js** — `openSeatTerminal` (select a seat, then open the bottom Terminal tab)
+  and `openNodeFile` (a node-side path in the selected local seat's side panel).
 - **renderer/lib/testjob-output.js** — the Test Box Activity output pane's pure half: `sanitizeOutput`, the capped
   `createOutputBuffer` and the polling `createOutputFollower`.
 - **suite-runner.js** — runner-mode engine for remote suite jobs, plain methods

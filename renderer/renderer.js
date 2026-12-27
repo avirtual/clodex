@@ -95,6 +95,7 @@ const { createActivityTab } = require('./activity-tab');
 const { createCtlTab } = require('./ctl-tab');
 const { createConsoleTab } = require('./console-tab');
 const { createTermTab } = require('./term-tab');
+const { openSeatTerminal, openNodeFile } = require('./lib/web-seat-actions');
 const { loadWebglIfEnabled } = require('./lib/term-webgl');
 const { classifySubagent } = require('./lib/subagent-policy');
 const { initSessionHovercard } = require('./session-hovercard');
@@ -1281,6 +1282,9 @@ window.api.onSessionContextAction(({ action, name, type, cwd, error, backend, no
       break;
     case 'moveToWorkspace':
       moveSessionToWorkspace(name, workspaceId, workspaceName);
+      break;
+    case 'openTerminal':
+      openSeatTerminal(name, { hasSession: (n) => sessions.has(n), switchSession, hasTerminalTab: (n) => sessionTypeOf(n) !== 'bash', openTerm: termTab.open });
       break;
     case 'cancelClone':
       if (!clone) break;
@@ -6048,7 +6052,7 @@ const consoleTab = createConsoleTab({
 // the coupling drawer-host's injection seam exists to avoid.
 // getSeatShellCap: the active seat's peer box advertises `shell`. A non-peer
 // seat answers false and termBackendFor never consults it.
-createTermTab({
+const termTab = createTermTab({
   host: drawerHost,
   xtermTheme: currentXtermTheme,
   getActiveSession: () => activeSession,
@@ -8648,8 +8652,7 @@ document.getElementById('btn-plugins-reveal').addEventListener('click', async ()
 if (window.__CLODEX_WEB__) {
   const revealBtn = document.getElementById('btn-plugins-reveal');
   if (revealBtn) {
-    revealBtn.textContent = 'Show Plugins Folder';
-    revealBtn.title = "Show the plugins folder on the machine running Clodex, and what is in it — a browser cannot open the host's file manager";
+    revealBtn.hidden = true;
   }
 }
 
@@ -10822,6 +10825,11 @@ document.getElementById('btn-args-save').addEventListener('click', async () => {
     return (row && row.dataset.cwd) || '';
   },
   openEnvPreferences: () => openPrefs('env'),
+  openFile: (filePath) => openNodeFile(filePath, {
+    activeSession,
+    isLocalSession: (n) => { const s = sessions.get(n); return !!s && !s.peer; },
+    openFilePeek, showToast,
+  }),
 }));
 
 

@@ -80,7 +80,7 @@ test('session:forget falls back to the sender\'s workspace for a record with no 
   }
 });
 
-function mkContextMenu(entry, openInTerminal) {
+function mkContextMenu(entry, openInTerminal, { surface, sent = [] } = {}) {
   let template = null;
   const handlers = new Map();
   registerIpcHandlers({
@@ -94,8 +94,9 @@ function mkContextMenu(entry, openInTerminal) {
     openInTerminal,
     workspaces: { list: () => [] },
     workspaceOfSender: () => 'ws1',
+    ...(surface ? { surfaceOfSender: () => surface } : {}),
   });
-  handlers.get('session:context-menu')({ sender: { send() {} } }, { name: entry.name, cwd: entry.cwd });
+  handlers.get('session:context-menu')({ sender: { send: (...a) => sent.push(a) } }, { name: entry.name, cwd: entry.cwd });
   return template;
 }
 
@@ -113,6 +114,41 @@ test('Open in Terminal hands the cwd to the injected openInTerminal seam', () =>
   item.click();
   assert.deepStrictEqual(opened, ['/x']);
 });
+
+function assertSeparatorsTidy(template) {
+  const types = template.map((i) => i.type === 'separator');
+  assert.ok(types.includes(true), 'ENTER: the menu has separators to judge');
+  assert.strictEqual(types[0], false, 'no leading separator');
+  assert.strictEqual(types[types.length - 1], false, 'no trailing separator');
+  assert.ok(!types.some((s, i) => s && types[i + 1]), 'no two separators together');
+}
+
+test('a web caller gets no Reveal rows, and Open in Terminal asks the page for its Terminal tab', () => {
+  const opened = [];
+  const sent = [];
+  const tpl = mkContextMenu({ name: 'a', type: 'claude', cwd: '/x' }, (cwd) => opened.push(cwd), { surface: 'web', sent });
+  const labels = tpl.map((i) => i.label).filter(Boolean);
+  assert.ok(labels.includes('Open in Terminal'), 'ENTER: the menu was built');
+  assert.deepStrictEqual(labels.filter((l) => l.includes('Reveal')), []);
+  assertSeparatorsTidy(tpl);
+  findItem(tpl, 'Open in Terminal').click();
+  assert.deepStrictEqual(sent, [['session:context-action', { action: 'openTerminal', name: 'a' }]]);
+  assert.deepStrictEqual(opened, []);
+});
+
+for (const [who, surface] of [['the desktop', 'desktop'], ['a host with no surfaceOfSender', undefined]]) {
+  test(`${who} keeps both Reveal rows and Open in Terminal opens the cwd`, () => {
+    const opened = [];
+    const sent = [];
+    const tpl = mkContextMenu({ name: 'a', type: 'claude', cwd: '/x' }, (cwd) => opened.push(cwd), { surface, sent });
+    const labels = tpl.map((i) => i.label).filter((l) => l && /Reveal|Terminal/.test(l));
+    assert.deepStrictEqual(labels, ['Reveal Working Directory in Finder', 'Reveal Seat Folder in Finder', 'Open in Terminal']);
+    assertSeparatorsTidy(tpl);
+    findItem(tpl, 'Open in Terminal').click();
+    assert.deepStrictEqual(opened, ['/x']);
+    assert.deepStrictEqual(sent, []);
+  });
+}
 
 test('ipc-handlers.js requires no child_process: every native touch rides a seam', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'ipc-handlers.js'), 'utf8');

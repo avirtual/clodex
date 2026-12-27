@@ -2498,6 +2498,7 @@ function registerIpcHandlers(deps) {
         }),
       };
     };
+    const webCaller = typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'web';
     popupMenu([
       {
         label: 'Rename…',
@@ -2523,7 +2524,7 @@ function registerIpcHandlers(deps) {
       ...(entry.type === 'claude' ? [movePeerItem()] : []),
       moveWorkspaceItem(),
       { type: 'separator' },
-      {
+      ...(webCaller ? [] : [{
         label: 'Reveal Working Directory in Finder',
         enabled: !!cwd,
         click: () => { if (cwd) showItemInFolder(cwd); },
@@ -2532,11 +2533,13 @@ function registerIpcHandlers(deps) {
         label: 'Reveal Seat Folder in Finder',
         enabled: isAgent && seatDirExists,
         click: () => showItemInFolder(seatDir),
-      },
+      }]),
       {
         label: 'Open in Terminal',
         enabled: !!cwd,
-        click: () => { if (cwd) openInTerminal(cwd); },
+        click: webCaller
+          ? () => e.sender.send('session:context-action', { action: 'openTerminal', name })
+          : () => { if (cwd) openInTerminal(cwd); },
       },
       { type: 'separator' },
       {
