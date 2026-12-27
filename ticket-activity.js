@@ -498,6 +498,7 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
 const NOTES_SHOWN = 12;
 const NOTES_BODY_BYTES = 1500;
 const NOTES_LABEL_BYTES = 200;
+const NOTES_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T|$)/;
 const NOTES_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const NOTES_NONE = Object.freeze({
   lead: 'the team has no lead',
@@ -508,7 +509,7 @@ const NOTES_NONE = Object.freeze({
 const scrubbed = (v) => maskBareTokens(maskSecrets(String(v == null ? '' : v)));
 
 function savedNote(u) {
-  const ms = typeof u.learned_at === 'string' ? Date.parse(u.learned_at) : NaN;
+  const ms = typeof u.learned_at === 'string' && NOTES_DATE_RE.test(u.learned_at) ? Date.parse(u.learned_at) : NaN;
   const dated = Number.isFinite(ms);
   const id = typeof u.id === 'string' && NOTES_ID_RE.test(u.id) && !/operator/i.test(u.id) && scrubbed(u.id) === u.id ? u.id : null;
   return {

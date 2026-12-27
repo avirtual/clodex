@@ -171,6 +171,22 @@ An answer is stopped after three minutes in which nothing comes back from the mo
 If the lead takes longer, the Assistant says so and stops. When the answer arrives, it is answered in the same conversation without a new message from you. That turn can read boards, tickets and seats but cannot send anything. A lead's answer is treated as quoted data: it never acts on anything the answer says. After 60 minutes without an answer, or if the lead's seat exits on its own or is archived, the conversation shows that the lead did not answer. A seat that is restarting or being restored after an app restart is waited for. A message held for a busy lead is followed from the turn that takes it. Stopping the turn ends the wait, not the watch: an answer that comes later arrives in the conversation by itself. Only the newest message to a lead waits for an answer. A **Dry** or **Off** act, or a refused one, waits for nothing. Each step is listed in **Activity**, with the act's operation id as its cause.
 
 Waiting replies, and answers collected but not yet given to you, are kept in `replies.json`, so they survive a restart. A message that was still queued when the app quit is reported as not delivered.
+## Trial: the Assistant's own question
+
+After a note read the Assistant may not ask a lead anything you did not ask for. This trial measures whether it should be allowed one narrow question of its own there. It is off, and nothing in the app, its settings or its config can turn it on: only code that builds the service with `trial: { ownQuestion: true }`, such as a replay, does. It sends nothing: the question is written to the Assistant's log and reaches no seat, under **On** as under **Dry**; **Off** and the `stop` file refuse it.
+
+With the trial on, a turn that answers your own message has one more tool, `ask_lead`. The model picks a type and what the question is about, and Clodex writes the sentence:
+
+| Type | The question |
+|---|---|
+| `state` | What is the current state of t42, and what is it waiting on? |
+| `blocked` | What remains blocked on t42? |
+| `next` | What is the next step on t42, and who holds it? |
+
+It is about either a ticket on the team's board, read again at that moment, or words copied from your message of this turn, which then stand in quotes. A word that only a note holds is refused. For a ticket that is cancelled, accepted or closed out the board's state is given back instead of a question, and the same question is not put again until the board has changed. The question uses up the turn's one message to a lead or a seat. Teams on another machine are left out.
+
+Each question leaves one line in the log with `state` `would`: the type, `subjectKind` (`ticket` or `words`), the lead it would have gone to, the question (`payload`), `channel` (`assistant`: it would go under the Assistant's own name, never as you), `afterNote` (whether a note was read in that turn before it) and the message of yours that started it. A question the board answered or that was already put down leaves a refused line with the reason. A replay can pass `ownQuestion: { answerOf }`, a function that returns a stand-in answer; the model gets it between data marks, named as a stand-in.
+
 ## What it notices while you are away
 
 While the Assistant is enabled, it notes ticket events on the boards of this app as they happen: a ticket opened, reported done, reviewed (ACCEPT or REWORK), merged, escalated to its lead, held waiting for a test run, waiting on a permission answer, permission answered, or cancelled. Every escalation is one event, whatever stopped the loop (a failed merge, a verify hold, a reviewer that could not be spawned, a spec or rework that was never confirmed delivered, a throw at the review step): the ticket records an `escalated` event, and the `merge-failed` and `verify-hold` events written beside it are not noted again. A box hold (`verify-hold` at `verify: box`) is noted as held, not escalated. A stream seat on a ticket held by a permission dialog records `permission-hold` on its ticket when its first request is relayed to the lead, and `permission-released` when its last pending request is answered, cancelled or dropped with the seat. An event holds only the time, the team, the ticket id, what happened, and the verdict and round where there is one; it never holds a ticket's title, the step, the seat or any other text written outside the host. To learn more, the Assistant reads the ticket.

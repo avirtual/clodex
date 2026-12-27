@@ -393,4 +393,4 @@ function createReplies({
   };
 }
 
-module.exports = { createReplies, fence, replyText, lateText, supersededText, noticeText, endedText, failedText, needlesOf, seatNeedle, SEAT_VERB, QUOTE_RULE, FILE, WAIT_MS, EXPIRE_MS, TICK_MS, RETRIES };
+module.exports = { createReplies, fence, cut, replyText, lateText, supersededText, noticeText, endedText, failedText, needlesOf, seatNeedle, SEAT_VERB, QUOTE_RULE, FILE, WAIT_MS, EXPIRE_MS, TICK_MS, RETRIES };

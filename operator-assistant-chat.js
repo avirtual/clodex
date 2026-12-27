@@ -20,6 +20,7 @@ const { TOKEN_PREFIX } = require('./operator-clients.js');
 const { callName } = require('./operator-assistant-channel.js');
 const { REFUSED_TEXT } = require('./operator-assistant-proc.js');
 const { EXTEND_MS } = require('./operator-assistant-tools.js');
+const { ASK_LEAD } = require('./operator-assistant-question.js');
 
 const TIMED_OUT_TEXT = 'I could not answer this: I ran out of time before finishing.';
 const timedOutText = (err) => (err.reason ? `I could not answer this: ${err.reason}` : TIMED_OUT_TEXT);
@@ -832,7 +833,7 @@ function createConversation({
     }
     const extra = [fed, front, batch && batch.text, tail.text, typeof waits === 'string' ? waits : null, ...parts];
     let r = await runJob(job, text, extra, { siblings, replyTo });
-    const acted = job.sent.length > 0 || r.tools.some((c) => ASK_WORDS[c.tool]);
+    const acted = job.sent.length > 0 || r.tools.some((c) => ASK_WORDS[c.tool] || c.tool === ASK_LEAD);
     const yours = r.outcome === 'decline' && !acted && !job.handedTo && !(request && request.stopped) ? ownSource(thread, r.needs) : null;
     if (yours) {
       const first = { r, job };
