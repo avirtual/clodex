@@ -221,14 +221,15 @@ unlisted method gets, before your handler runs:
 A plugin with no `surfaces` field at all is entirely desktop-only, so a renderer
 half plus no table is a UI whose every button fails in the browser. **So: if you
 wrote a renderer half, write the table.** List every method the renderer
-invokes — then take back out the ones below.
+invokes — then take back out the ones below. A method that changes something may
+be marked `"operator"` instead: it answers the desktop and a browser page that
+may type into the node's terminals, and refuses every other caller.
 
-**What to leave off.** Anything a remote caller should not reach: a method that
+**What not to mark `"any"`.** Anything a remote caller should not reach: a method that
 writes a file, commits, discards, pushes, changes a setting another method acts
 on, or — the category people miss — **takes a caller-supplied host path**. A
-folder picker's `setRoot` is the canonical one: the path means nothing on the
-browser's machine and everything on the desktop's. Choose the root on the
-desktop, let the browser read it.
+folder picker's `setRoot` is the canonical one: marked `"any"`, it turns every
+read that follows the root into a reader of any directory.
 
 Three traps:
 

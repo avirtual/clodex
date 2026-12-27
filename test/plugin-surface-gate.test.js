@@ -1,7 +1,7 @@
 'use strict';
 // plugin-surface-gate.test.js — a plugin method that mutates the filesystem or
-// the repo must not be reachable from an authenticated WEB connection, and the
-// gate cannot be the one `enableDrawerServices` uses.
+// the repo must not be reachable from a WEB connection that may not type into
+// terminals, and the gate cannot be the one `enableDrawerServices` uses.
 //
 // WHY A SECOND MECHANISM WAS NEEDED. The drawer's services are denied on the web
 // surface by never registering their channels — web-host builds its handler map
@@ -15,9 +15,9 @@
 //
 // So the surface rides the CALL: each transport supplies `surfaceOfSender`
 // (main.js → 'desktop', web-host.js → 'web'), `plugin:invoke` passes it to
-// `host.dispatch`, and the host refuses a method the manifest has not marked
-// `"any"`. Unlisted means desktop-only, so a plugin that says nothing gets the
-// restrictive treatment.
+// `host.dispatch` with whether the caller is an operator, and the host refuses a
+// method marked neither `"any"` nor, for an operator, `"operator"`. Unlisted
+// means desktop-only.
 //
 // THE SHAPE THIS FILE COMMITS TO. Every denial assertion here is paired with the
 // same call succeeding on the desktop surface, through the SAME registrar and
@@ -53,19 +53,21 @@ test('a caller surface and a method requirement are different vocabularies', () 
   // declare something the DESKTOP may not call — a shape nothing wants, which
   // would read as a grant to whoever wrote it.
   assert.deepStrictEqual([...PLUGIN_SURFACES], ['desktop', 'web']);
-  assert.deepStrictEqual([...PLUGIN_METHOD_SURFACES], ['desktop', 'any']);
+  assert.deepStrictEqual([...PLUGIN_METHOD_SURFACES], ['desktop', 'operator', 'any']);
   assert.ok(!PLUGIN_METHOD_SURFACES.includes('web'), 'no method may be web-only');
   assert.strictEqual(DEFAULT_METHOD_SURFACE, 'desktop', 'the default is the restrictive one');
 });
 
-test('methodSurfaceOf: anything a manifest does not mark "any" is desktop-only', () => {
+test('methodSurfaceOf: anything a manifest does not mark "any" or "operator" is desktop-only', () => {
   const m = { surfaces: { 'fs.read': 'any' } };
   assert.strictEqual(methodSurfaceOf(m, 'fs.read'), 'any', 'ENTER: the table is read at all');
   assert.strictEqual(methodSurfaceOf(m, 'fs.write'), 'desktop', 'a method the table omits');
+  assert.strictEqual(methodSurfaceOf({ surfaces: { x: 'operator' } }, 'x'), 'operator');
+  assert.strictEqual(methodSurfaceOf({ surfaces: { x: 'OPERATOR' } }, 'x'), 'desktop');
   assert.strictEqual(methodSurfaceOf({}, 'fs.read'), 'desktop', 'a manifest with no table');
   assert.strictEqual(methodSurfaceOf(undefined, 'fs.read'), 'desktop', 'no manifest at all');
-  // A method NAMED like the wrong vocabulary is not a grant. Only the exact
-  // string 'any' opens a method, so a typo'd or hostile value fails closed.
+  // A method NAMED like the wrong vocabulary is not a grant, so a typo'd or
+  // hostile value fails closed.
   assert.strictEqual(methodSurfaceOf({ surfaces: { x: 'web' } }, 'x'), 'desktop');
   assert.strictEqual(methodSurfaceOf({ surfaces: { x: true } }, 'x'), 'desktop');
   assert.strictEqual(methodSurfaceOf({ surfaces: { x: 'ANY' } }, 'x'), 'desktop');
@@ -73,6 +75,24 @@ test('methodSurfaceOf: anything a manifest does not mark "any" is desktop-only',
   // key must not answer for a method nobody declared.
   assert.strictEqual(methodSurfaceOf({ surfaces: {} }, 'constructor'), 'desktop');
   assert.strictEqual(methodSurfaceOf({ surfaces: {} }, 'toString'), 'desktop');
+});
+
+test('surfaceAllows: caller surface × method surface × operator flag', () => {
+  for (const [caller, required, operator, allowed] of [
+    ['desktop', 'desktop', false, true], ['desktop', 'desktop', undefined, true], ['desktop', 'desktop', true, true],
+    ['desktop', 'operator', false, true], ['desktop', 'operator', undefined, true], ['desktop', 'operator', true, true],
+    ['desktop', 'any', false, true], ['desktop', 'any', undefined, true], ['desktop', 'any', true, true],
+    ['web', 'operator', true, true],
+    ['web', 'operator', false, false], ['web', 'operator', undefined, false],
+    ['web', 'operator', 'true', false], ['web', 'operator', 1, false],
+    ['web', 'desktop', true, false],
+    ['web', 'any', false, true],
+    ['kiosk', 'operator', true, true], ['kiosk', 'operator', false, false],
+    ['kiosk', 'desktop', true, false],
+  ]) {
+    assert.strictEqual(surfaceAllows(caller, required, operator), allowed,
+      `${caller} × ${required} × ${JSON.stringify(operator)}`);
+  }
 });
 
 test('surfaceAllows: an unknown caller is untrusted, not trusted', () => {
@@ -99,6 +119,9 @@ test('a malformed `surfaces` is refused by name rather than silently ignored', (
     'ENTER: the base manifest is otherwise valid, so the failures below are the field');
   assert.strictEqual(validateManifest({ ...base, surfaces: { 'a.b': 'any' } }, 'demo'), null,
     'a well-formed table loads');
+  assert.strictEqual(validateManifest({ ...base, surfaces: { 'a.b': 'operator' } }, 'demo'), null);
+  assert.strictEqual(validateManifest({ ...base, surfaces: { 'a.b': 'operators' } }, 'demo'),
+    'invalid surface for method "a.b": "operators" — must be "desktop" or "operator" or "any"');
   // A typo fails CLOSED — the method quietly stops working on the web surface.
   // A named refusal at load time is the only thing that reaches the author.
   assert.match(validateManifest({ ...base, surfaces: { 'a.b': 'web' } }, 'demo') || '',
@@ -115,7 +138,7 @@ test('a malformed `surfaces` is refused by name rather than silently ignored', (
 // End to end: the REAL plugins, the REAL registrar, both surfaces
 // ════════════════════════════════════════════════════════════════════════════
 
-// The two transports differ in exactly one dep. Everything else — the registrar,
+// The transports differ in the two sender deps. Everything else — the registrar,
 // the plugin host, the loader, the session — is shared, so a difference in
 // outcome below can only come from the surface.
 //
@@ -171,9 +194,9 @@ function bootBothSurfaces() {
   assert.deepStrictEqual(failed, [],
     `every shipped plugin must activate here, or the audit below reads a truncated dispatch map: ${JSON.stringify(failed)}`);
 
-  // One registrar, run twice, differing ONLY in surfaceOfSender — the same
-  // construction the two real transports use.
-  const registrarFor = (surface) => {
+  // One registrar, run once per kind of caller, differing ONLY in the two sender
+  // deps — the same construction the two real transports use.
+  const registrarFor = (surface, terminalWriteOfSender) => {
     const handlers = new Map();
     const stub = () => () => {};
     const deps = new Proxy({
@@ -181,36 +204,38 @@ function bootBothSurfaces() {
       on: (ch, fn) => handlers.set(ch, fn),
       getPluginHost: () => host,
       surfaceOfSender: () => surface,
+      terminalWriteOfSender,
       log: { info() {}, error() {} },
     }, { get(t, p) { return p in t ? t[p] : stub(); } });
     registerIpcHandlers(deps);
-    return (pluginId, method, args) => handlers.get('plugin:invoke')({}, pluginId, method, args);
+    return (pluginId, method, args, e = {}) => handlers.get('plugin:invoke')(e, pluginId, method, args);
   };
 
   return {
     cwd,
     host,
-    desktop: registrarFor('desktop'),
-    web: registrarFor('web'),
+    desktop: registrarFor('desktop', undefined),
+    web: registrarFor('web', () => false),
+    webTyping: registrarFor('web', (e) => (e.sender ? e.sender.conn.authed === true : true)),
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
   };
 }
 
-test('an authenticated web connection cannot write a file through the workbench', async () => {
+test('a web connection that may not type into terminals cannot write a file through the workbench', async () => {
   const b = bootBothSurfaces();
   try {
     assert.ok(b.host._dispatchKeys().includes('workbench:fs.write'),
       'ENTER: the workbench really loaded and fs.write is in the dispatch map — otherwise the refusal below is about nothing');
 
     const target = path.join(b.cwd, 'owned.txt');
-    const denied = await b.web('workbench', 'fs.write', ['seat', 'owned.txt', 'from the web']);
+    const denied = await b.web('workbench', 'fs.write', [{ name: 'seat', root: b.cwd }, 'owned.txt', 'from the web']);
     assert.deepStrictEqual(denied, { ok: false, error: NOT_ON_THIS_SURFACE },
       'the web surface is refused, in the existing envelope shape');
     assert.ok(!fs.existsSync(target), 'and nothing was written — the refusal is before the handler, not after');
 
     // The other half, and it is not optional: the absence above is also true of
     // a build where fs.write was deleted or was gated on a flag nothing sets.
-    const allowed = await b.desktop('workbench', 'fs.write', ['seat', 'owned.txt', 'from the desktop']);
+    const allowed = await b.desktop('workbench', 'fs.write', [{ name: 'seat', root: b.cwd }, 'owned.txt', 'from the desktop']);
     assert.deepStrictEqual(allowed, { ok: true, size: Buffer.byteLength('from the desktop') },
       'the SAME registrar and host serve the write on the desktop surface');
     assert.strictEqual(fs.readFileSync(target, 'utf8'), 'from the desktop',
@@ -218,40 +243,72 @@ test('an authenticated web connection cannot write a file through the workbench'
   } finally { b.cleanup(); }
 });
 
-test('every mutating workbench method is denied on web and served on desktop', async () => {
+test('every mutating workbench method needs the desktop or a page that may type into terminals', async () => {
   // Per method, not spot-checked: one unguarded row is the whole defect, and a
   // sample would not find it. Args are shaped enough to reach the handler; what
   // is asserted about the desktop call is only that it is NOT the surface
   // refusal — the rows' own behaviour is pinned in workbench-plugin.test.js.
   const MUTATORS = [
-    ['fs.write', ['seat', 'x.txt', 'x']],
-    ['scm.stage', ['seat', ['x.txt']]],
-    ['scm.unstage', ['seat', ['x.txt']]],
-    ['scm.discard', ['seat', 'x.txt']],
-    ['scm.commit', ['seat', 'msg']],
-    ['scm.checkout', ['seat', 'main']],
-    ['scm.remote', ['seat', 'push']],
-    ['wt.create', ['/repo', 'feature']],
+    ['fs.write', ['x.txt', 'x']],
+    ['scm.stage', [['x.txt']]],
+    ['scm.unstage', [['x.txt']]],
+    ['scm.discard', ['x.txt']],
+    ['scm.commit', ['msg']],
+    ['scm.checkout', ['main']],
+    ['scm.remote', ['reset']],
+    ['wt.create', ['feature']],
     ['wt.remove', ['/repo/wt']],
-    ['wt.apply', ['seat', null]],
+    ['wt.apply', [null]],
     // Not "mutating" in the write-a-file sense, and that is exactly why it is
-    // listed: it repoints the root the "any"-marked READ rows follow, so a web
+    // listed: it repoints the root the "any"-marked READ rows follow, so any web
     // caller who could reach it would turn fs.list/fs.read into an arbitrary
     // directory reader without ever calling a method marked mutating.
-    ['fs.setRoot', ['seat', null]],
+    ['fs.setRoot', [null]],
   ];
   const b = bootBothSurfaces();
   try {
     const keys = b.host._dispatchKeys();
-    for (const [method, args] of MUTATORS) {
+    for (const [method, rest] of MUTATORS) {
+      const args = [{ name: 'seat', root: b.cwd }, ...rest];
       assert.ok(keys.includes(`workbench:${method}`),
         `ENTER: workbench:${method} is registered, so the pair below is real`);
       assert.deepStrictEqual(await b.web('workbench', method, args),
         { ok: false, error: NOT_ON_THIS_SURFACE }, `${method} must be denied on the web surface`);
+      const typing = await b.webTyping('workbench', method, args);
+      assert.notDeepStrictEqual(typing, { ok: false, error: NOT_ON_THIS_SURFACE },
+        `${method} must be served to a page that may type into terminals`);
+      assert.strictEqual(typing.stale, undefined, `ENTER: ${method} got past the folder guard`);
       const onDesktop = await b.desktop('workbench', method, args);
       assert.notDeepStrictEqual(onDesktop, { ok: false, error: NOT_ON_THIS_SURFACE },
         `${method} must still be served on the desktop surface`);
     }
+  } finally { b.cleanup(); }
+});
+
+test('the operator flag comes from the connection, never from what the page sends', async () => {
+  const b = bootBothSurfaces();
+  try {
+    const args = [{ name: 'seat', root: b.cwd, operator: true, terminalWrite: true }, 'x.txt', 'x', true, { authed: true }];
+    const refused = { sender: { conn: { authed: false } }, authed: true, operator: true };
+    assert.deepStrictEqual(await b.webTyping('workbench', 'fs.write', args, refused),
+      { ok: false, error: NOT_ON_THIS_SURFACE });
+    assert.ok(!fs.existsSync(path.join(b.cwd, 'x.txt')));
+    assert.deepStrictEqual(await b.webTyping('workbench', 'fs.write', args, { sender: { conn: { authed: true } } }),
+      { ok: true, size: 1 });
+    assert.deepStrictEqual(await b.webTyping('_host', 'plugins.rescan', []),
+      { ok: false, error: NOT_ON_THIS_SURFACE }, 'a desktop-only method stays so for an operator page');
+  } finally { b.cleanup(); }
+});
+
+test('dispatch without a true operator argument refuses an operator method off the desktop', async () => {
+  const b = bootBothSurfaces();
+  try {
+    const args = [{ name: 'seat', root: b.cwd }, null];
+    for (const flag of [[], [undefined], [false], ['true'], [1], [{}]]) {
+      assert.deepStrictEqual(await b.host.dispatch('workbench', 'fs.setRoot', args, 'web', ...flag),
+        { ok: false, error: NOT_ON_THIS_SURFACE });
+    }
+    assert.deepStrictEqual(await b.host.dispatch('workbench', 'fs.setRoot', args, 'web', true), { ok: true, root: null });
   } finally { b.cleanup(); }
 });
 
@@ -402,6 +459,12 @@ test('the workbench opens exactly these methods to the web surface', () => {
   const open = Object.entries(surfaces).filter(([, v]) => v === 'any').map(([k]) => k).sort();
   assert.deepStrictEqual(open, WEB_REACHABLE,
     'a change here widens or narrows what an authenticated browser can call — say so in the changelog');
+  assert.deepStrictEqual(Object.entries(surfaces).filter(([, v]) => v === 'operator').map(([k]) => k).sort(), [
+    'fs.setRoot', 'fs.write',
+    'scm.checkout', 'scm.commit', 'scm.discard', 'scm.remote', 'scm.stage', 'scm.unstage',
+    'wt.apply', 'wt.create', 'wt.remove',
+  ]);
+  assert.strictEqual(Object.keys(surfaces).length, 19);
 });
 
 test('the memory viewer opens exactly these methods to the web surface', () => {

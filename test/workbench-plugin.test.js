@@ -14,9 +14,9 @@
 //   2. The row set is COMPLETE and namespaced. Fourteen rows replace fourteen
 //      window.api rows one-for-one; `wt.create` is the fifteenth (the workbench's
 //      own Create Worktree button, which the plan left without a path).
-//   3. `wt.remove` is deliberately NOT scoped — it takes a worktree PATH, exactly
-//      as core's `worktree:remove` does (which likewise has no sessionCwd guard).
-//      Pinned so a future "consistency" fix has to argue with a test.
+//   3. A row that changes something takes { name, root } and is refused when
+//      `root` is not the session's current root. The refusals themselves are
+//      driven on real repos in workbench-stale-root.test.js.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -136,6 +136,14 @@ function boot({ worktrees = null, repos = null } = {}) {
   return { engine, calls, cleanup, realCwd };
 }
 
+const CHANGE_ROWS = ['fs.write', 'fs.setRoot', 'scm.stage', 'scm.unstage', 'scm.discard',
+  'scm.commit', 'scm.checkout', 'scm.remote', 'wt.create', 'wt.remove', 'wt.apply'];
+const run = async (engine, method, name, ...args) => {
+  if (!CHANGE_ROWS.includes(method)) return engine.dispatch('workbench', method, [name, ...args], 'desktop');
+  const { root } = await engine.dispatch('workbench', 'wt.selected', [name], 'desktop');
+  return engine.dispatch('workbench', method, [{ name, root }, ...args], 'desktop');
+};
+
 // The fourteen rows that replace core's fourteen window.api rows, plus wt.create,
 // plus the locator row (fs.find) and worktree selection (wt.apply/selected).
 const NAME_SCOPED_ROWS = [
@@ -173,7 +181,7 @@ test('every session-scoped row resolves the cwd through the host and delegates',
   const { engine, calls, cleanup } = boot();
   for (const [method, args] of NAME_SCOPED_ROWS) {
     calls.length = 0;
-    const res = await engine.dispatch('workbench', method, args, 'desktop');
+    const res = await run(engine, method, ...args);
     assert.equal(res.ok, true, `${method} should succeed for a local session`);
     assert.equal(calls.length, 1, `${method} should delegate exactly once`);
     assert.equal(calls[0].args[0], '/repo/seat',
@@ -186,7 +194,7 @@ test('MUST-FIX 5: EVERY session-scoped row refuses a peer session with "remote"'
   const { engine, calls, cleanup } = boot();
   for (const [method, args] of NAME_SCOPED_ROWS) {
     calls.length = 0;
-    const res = await engine.dispatch('workbench', method, ['far', ...args.slice(1)], 'desktop');
+    const res = await run(engine, method, 'far', ...args.slice(1));
     assert.deepEqual(res, { ok: false, error: 'remote' },
       `${method} must refuse a peer session with the exact string the renderer renders`);
     assert.deepEqual(calls, [], `${method} must not touch the filesystem for a peer session`);
@@ -206,8 +214,8 @@ test('the other two fsScope refusals reach the caller unchanged', async () => {
 
 test('scm.stage and scm.remote hand the operator\'s confirm through to git-scm', async () => {
   const { engine, calls, cleanup } = boot();
-  await engine.dispatch('workbench', 'scm.stage', ['seat', ['sub'], { confirmed: ['sub'] }], 'desktop');
-  await engine.dispatch('workbench', 'scm.remote', ['seat', 'push', { confirmed: ['/r'] }], 'desktop');
+  await run(engine, 'scm.stage', 'seat', ['sub'], { confirmed: ['sub'] });
+  await run(engine, 'scm.remote', 'seat', 'push', { confirmed: ['/r'] });
   assert.deepStrictEqual(calls.map((c) => [c.method, c.args.slice(1)]), [
     ['stage', [['sub'], { confirmed: ['sub'] }]],
     ['remoteOp', ['push', { confirmed: ['/r'] }]],
@@ -218,31 +226,35 @@ test('scm.stage and scm.remote hand the operator\'s confirm through to git-scm',
 test('scm.remote keeps the op allowlist on the ENGINE side', async () => {
   const { engine, calls, cleanup } = boot();
   for (const op of ['push', 'pull', 'fetch']) {
-    assert.equal((await engine.dispatch('workbench', 'scm.remote', ['seat', op], 'desktop')).ok, true);
+    assert.equal((await run(engine, 'scm.remote', 'seat', op)).ok, true);
   }
   calls.length = 0;
-  assert.deepEqual(await engine.dispatch('workbench', 'scm.remote', ['seat', 'reset --hard'], 'desktop'),
+  assert.deepEqual(await run(engine, 'scm.remote', 'seat', 'reset --hard'),
     { ok: false, error: 'Bad op' });
   assert.deepEqual(calls, [], 'a refused op never reaches git');
   cleanup();
 });
 
-test('wt.remove takes a PATH and is deliberately unscoped, like core\'s row', async () => {
-  const { engine, calls, cleanup } = boot();
-  const res = await engine.dispatch('workbench', 'wt.remove', ['/tmp/some-worktree'], 'desktop');
-  assert.equal(res.ok, true);
-  assert.deepEqual(calls, [{ leaf: 'wt', method: 'removeWorktree', args: ['/tmp/some-worktree'] }],
-    'the path is passed straight through — core\'s worktree:remove has no sessionCwd guard either');
+test('wt.remove takes only a worktree of the folder\'s repo, and passes no options', async () => {
+  const { engine, calls, cleanup } = boot({ worktrees: ['/repo/seat', '/repo/seat-wt'] });
+  assert.deepStrictEqual(await run(engine, 'wt.remove', 'seat', '/tmp/some-worktree', { deleteBranch: 'main' }),
+    { ok: false, error: 'Not a worktree of the active root\'s repository' });
+  assert.deepStrictEqual(calls.filter((c) => c.method === 'removeWorktree'), []);
+  assert.equal((await run(engine, 'wt.remove', 'seat', '/repo/seat-wt', { deleteBranch: 'main' })).ok, true);
+  assert.deepStrictEqual(calls.filter((c) => c.method === 'removeWorktree'),
+    [{ leaf: 'wt', method: 'removeWorktree', args: ['/repo/seat-wt'] }]);
   cleanup();
 });
 
-test('wt.create reaches core\'s permanent gitWorktree leaf, opts defaulted to null', async () => {
+test('wt.create works on the session\'s folder and hands on the base alone', async () => {
   const { engine, calls, cleanup } = boot();
-  await engine.dispatch('workbench', 'wt.create', ['/repo', 'feature', { base: 'main' }], 'desktop');
-  await engine.dispatch('workbench', 'wt.create', ['/repo', 'feature'], 'desktop');
-  assert.deepEqual(calls.map((c) => c.args), [
-    ['/repo', 'feature', { base: 'main' }],
-    ['/repo', 'feature', null],
+  await run(engine, 'wt.create', 'seat', 'feature', { base: 'main', targetPath: '/elsewhere' });
+  await run(engine, 'wt.create', 'seat', 'feature');
+  await run(engine, 'wt.create', 'seat', 'feature', '/elsewhere');
+  assert.deepStrictEqual(calls.map((c) => c.args), [
+    ['/repo/seat', 'feature', { base: 'main' }],
+    ['/repo/seat', 'feature', { base: null }],
+    ['/repo/seat', 'feature', { base: null }],
   ]);
   cleanup();
 });
@@ -377,7 +389,7 @@ test('wt.apply refuses a REAL directory that is not a worktree of this repo', as
   const outsider = mkTmpRoot('clodex-outsider-');
   try {
     assert.ok(fs.statSync(outsider).isDirectory(), 'fixture really exists');
-    const res = await engine.dispatch('workbench', 'wt.apply', ['seat', outsider], 'desktop');
+    const res = await run(engine, 'wt.apply', 'seat', outsider);
     assert.strictEqual(res.ok, false, 'an arbitrary real directory is not selectable');
 
     // And nothing was written: the rows still read the session cwd.
@@ -394,7 +406,7 @@ test('wt.apply refuses a REAL directory that is not a worktree of this repo', as
 
 test('wt.apply with null clears back to the session cwd', async () => {
   const { engine, cleanup } = boot();
-  const res = await engine.dispatch('workbench', 'wt.apply', ['seat', null], 'desktop');
+  const res = await run(engine, 'wt.apply', 'seat', null);
   assert.deepStrictEqual(res, { ok: true, root: null });
   cleanup();
 });
@@ -440,7 +452,7 @@ test('a selected root that no longer exists DROPS to the session cwd, it does no
   // what `git worktree remove` (or our own Remove button) does in practice.
   const gone = mkTmpRoot('clodex-gone-');
   const { engine, calls, cleanup } = boot({ worktrees: ['/repo/seat', gone] });
-  const applied = await engine.dispatch('workbench', 'wt.apply', ['seat', gone], 'desktop');
+  const applied = await run(engine, 'wt.apply', 'seat', gone);
   assert.strictEqual(applied.ok, true, 'a genuine worktree is selectable');
   fs.rmSync(gone, { recursive: true, force: true });
 
@@ -463,12 +475,12 @@ test('the selection moves EVERY scoped row together — Files and Source cannot 
   // required now, since apply validates and effectiveRoot re-checks at use time.
   const real = mkTmpRoot('clodex-wt-');
   const { engine, calls, cleanup } = boot({ worktrees: ['/repo/seat', real] });
-  const applied = await engine.dispatch('workbench', 'wt.apply', ['seat', real], 'desktop');
+  const applied = await run(engine, 'wt.apply', 'seat', real);
   assert.strictEqual(applied.ok, true, 'selection succeeded');
   try {
     for (const [method, args] of NAME_SCOPED_ROWS) {
       calls.length = 0;
-      await engine.dispatch('workbench', method, args, 'desktop');
+      await run(engine, method, ...args);
       assert.strictEqual(calls[0].args[0], real,
         `${method} must follow the selected worktree, not the session cwd`);
     }
@@ -480,7 +492,7 @@ test('the selection moves EVERY scoped row together — Files and Source cannot 
 
 test('the peer refusal is untouched by selection — fsScope still runs first', async () => {
   const { engine, cleanup } = boot();
-  await engine.dispatch('workbench', 'wt.apply', ['far', '/anything'], 'desktop');
+  await run(engine, 'wt.apply', 'far', '/anything');
   const res = await engine.dispatch('workbench', 'fs.list', ['far', ''], 'desktop');
   assert.deepStrictEqual(res, { ok: false, error: 'remote' },
     'a selection cannot smuggle a peer session past MUST-FIX 5');
@@ -504,11 +516,11 @@ test('fs.setRoot accepts a real absolute directory and moves EVERY scoped row', 
   const real = mkTmpRoot('clodex-folder-');
   const { engine, calls, cleanup } = boot();
   try {
-    const res = await engine.dispatch('workbench', 'fs.setRoot', ['seat', real], 'desktop');
+    const res = await run(engine, 'fs.setRoot', 'seat', real);
     assert.deepStrictEqual(res, { ok: true, root: real, kind: 'folder' });
     for (const [method, args] of NAME_SCOPED_ROWS) {
       calls.length = 0;
-      await engine.dispatch('workbench', method, args, 'desktop');
+      await run(engine, method, ...args);
       assert.strictEqual(calls[0].args[0], real,
         `${method} must follow the folder root — Files and Source cannot diverge`);
     }
@@ -527,18 +539,18 @@ test('fs.setRoot refuses a file, a missing path and a relative path — and writ
     // A FILE is the case a bare existence check would wave through: it exists,
     // and effectiveRoot's statSync would not have objected to the path itself.
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['seat', filePath], 'desktop'),
+      await run(engine, 'fs.setRoot', 'seat', filePath),
       { ok: false, error: 'Not a directory' });
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['seat', path.join(dir, 'nope')], 'desktop'),
+      await run(engine, 'fs.setRoot', 'seat', path.join(dir, 'nope')),
       { ok: false, error: 'No such directory' });
     // Relative is refused BEFORE stat: a relative path would otherwise resolve
     // against the Clodex process's cwd, which is not any session's directory.
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['seat', 'plugins'], 'desktop'),
+      await run(engine, 'fs.setRoot', 'seat', 'plugins'),
       { ok: false, error: 'Not an absolute path' });
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['seat', { path: dir }], 'desktop'),
+      await run(engine, 'fs.setRoot', 'seat', { path: dir }),
       { ok: false, error: 'Not an absolute path' }, 'a non-string is not a path');
 
     // None of the four wrote: the rows still read the session cwd.
@@ -557,10 +569,10 @@ test('fs.setRoot with null clears back to the session cwd', async () => {
   const real = mkTmpRoot('clodex-folder-clear-');
   const { engine, calls, cleanup } = boot();
   try {
-    assert.strictEqual((await engine.dispatch('workbench', 'fs.setRoot', ['seat', real], 'desktop')).ok,
+    assert.strictEqual((await run(engine, 'fs.setRoot', 'seat', real)).ok,
       true, 'ENTER: a root must actually be set, or "cleared" is vacuous');
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['seat', null], 'desktop'),
+      await run(engine, 'fs.setRoot', 'seat', null),
       { ok: true, root: null });
     calls.length = 0;
     await engine.dispatch('workbench', 'fs.list', ['seat', ''], 'desktop');
@@ -583,18 +595,18 @@ test('a folder root and a worktree root are MUTUALLY EXCLUSIVE, in both directio
     return calls[0].args[0];
   };
   try {
-    assert.strictEqual((await engine.dispatch('workbench', 'wt.apply', ['seat', wt], 'desktop')).ok, true);
+    assert.strictEqual((await run(engine, 'wt.apply', 'seat', wt)).ok, true);
     assert.strictEqual(await rootOfNextList(), wt, 'ENTER: the worktree root is really active');
 
     // Folder over worktree.
-    assert.strictEqual((await engine.dispatch('workbench', 'fs.setRoot', ['seat', folder], 'desktop')).ok, true);
+    assert.strictEqual((await run(engine, 'fs.setRoot', 'seat', folder)).ok, true);
     assert.strictEqual(await rootOfNextList(), folder, 'the folder root replaced the worktree');
     let sel = await engine.dispatch('workbench', 'wt.selected', ['seat'], 'desktop');
     assert.strictEqual(sel.kind, 'folder', 'and the indicator is told which kind it is');
     assert.strictEqual(sel.selected, folder);
 
     // Worktree back over folder.
-    assert.strictEqual((await engine.dispatch('workbench', 'wt.apply', ['seat', wt], 'desktop')).ok, true);
+    assert.strictEqual((await run(engine, 'wt.apply', 'seat', wt)).ok, true);
     assert.strictEqual(await rootOfNextList(), wt, 'the worktree root replaced the folder');
     sel = await engine.dispatch('workbench', 'wt.selected', ['seat'], 'desktop');
     assert.strictEqual(sel.kind, 'worktree', 'and is labelled a worktree again');
@@ -610,16 +622,16 @@ test('fs.setRoot refuses a peer session with the exact "remote" string', async (
   const { engine, calls, cleanup } = boot();
   try {
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['far', real], 'desktop'),
+      await run(engine, 'fs.setRoot', 'far', real),
       { ok: false, error: 'remote' },
       'fsScope runs FIRST here too — a new row must not be the one that forgets');
     assert.deepStrictEqual(calls, [], 'a peer session never reaches the filesystem');
     // And the other two fsScope refusals reach the caller unchanged.
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['nobody', real], 'desktop'),
+      await run(engine, 'fs.setRoot', 'nobody', real),
       { ok: false, error: 'Session not found' });
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'fs.setRoot', ['bare', real], 'desktop'),
+      await run(engine, 'fs.setRoot', 'bare', real),
       { ok: false, error: 'Session has no working directory' });
   } finally {
     fs.rmSync(real, { recursive: true, force: true });
@@ -630,7 +642,7 @@ test('fs.setRoot refuses a peer session with the exact "remote" string', async (
 test('a folder root that vanishes DROPS to the session cwd, like a worktree does', async () => {
   const gone = mkTmpRoot('clodex-folder-gone-');
   const { engine, cleanup } = boot();
-  assert.strictEqual((await engine.dispatch('workbench', 'fs.setRoot', ['seat', gone], 'desktop')).ok,
+  assert.strictEqual((await run(engine, 'fs.setRoot', 'seat', gone)).ok,
     true, 'ENTER: the folder root is set before it is destroyed');
   fs.rmSync(gone, { recursive: true, force: true });
   const sel = await engine.dispatch('workbench', 'wt.selected', ['seat'], 'desktop');
@@ -672,22 +684,6 @@ test('t277: the renderer half never reaches window.api', () => {
   assert.ok(!/window\.api/.test(code), 'the native dialog arrives through the host surface, never window.api');
 });
 
-// The web-surface removal of the browse controls is asserted in
-// test/workbench-renderer.test.js, by MOUNTING the overlay under the web flag
-// and reading the resulting DOM. It was a source regex here, matching the
-// removal expression verbatim — which pinned a null re-query below it as
-// required text, so the overlay-wide throw it caused could not be fixed without
-// failing this file. A source match cannot see that wire() aborted.
-test('t277: the writer that runs on every root change tolerates the removal', () => {
-  // Kept as source, because there is no root change to drive in a mounted test:
-  // syncUpButton runs on a real refresh, after the node is already detached.
-  const code = rendererSrc.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(code, /window\.__CLODEX_WEB__/,
-    'ENTER: the renderer half branches on the web-frontend flag at all');
-  assert.match(code, /if \(!upBtn\.isConnected\) return;/,
-    'syncUpButton bails on the detached node instead of assigning to it');
-});
-
 test('t277: Refresh re-asks for the root before repainting the tree', () => {
   // fs.list re-resolves through effectiveRoot, so a root that died since the
   // last wt.selected leaves the scope bar naming a dead directory while the tree
@@ -715,7 +711,7 @@ test('wt.selected reports no kind when the root resolves to the session cwd', as
   // what `realCwd` is for.
   const { engine, cleanup, realCwd } = boot();
   try {
-    const applied = await engine.dispatch('workbench', 'fs.setRoot', ['real', realCwd], 'desktop');
+    const applied = await run(engine, 'fs.setRoot', 'real', realCwd);
     assert.deepStrictEqual(applied, { ok: true, root: realCwd, kind: 'folder' },
       'ENTER: the map really holds a live folder entry — otherwise this proves nothing');
     const sel = await engine.dispatch('workbench', 'wt.selected', ['real'], 'desktop');
@@ -749,11 +745,11 @@ test('wt.apply resolves from the ACTIVE ROOT, so a folder root in repo B offers 
     // without this the success below could be a fixture that says yes to
     // everything.
     assert.deepStrictEqual(
-      await engine.dispatch('workbench', 'wt.apply', ['seat', wtB], 'desktop'),
+      await run(engine, 'wt.apply', 'seat', wtB),
       { ok: false, error: 'Not a worktree of the active root\'s repository' },
       'before browsing, only the session repo\'s worktrees are selectable');
 
-    assert.strictEqual((await engine.dispatch('workbench', 'fs.setRoot', ['seat', repoB], 'desktop')).ok,
+    assert.strictEqual((await run(engine, 'fs.setRoot', 'seat', repoB)).ok,
       true, 'ENTER: the folder root really moved into repo B');
 
     // wt.list is `scoped`, so the tab now lists B's rows...
@@ -763,7 +759,7 @@ test('wt.apply resolves from the ACTIVE ROOT, so a folder root in repo B offers 
       'the Worktrees tab offers repo B\'s worktrees');
 
     // ...and clicking one is accepted, rather than offered-then-refused.
-    const applied = await engine.dispatch('workbench', 'wt.apply', ['seat', wtB], 'desktop');
+    const applied = await run(engine, 'wt.apply', 'seat', wtB);
     assert.strictEqual(applied.ok, true, 'a row the tab offered must be selectable');
     assert.strictEqual(applied.root, wtB);
 
@@ -776,7 +772,7 @@ test('wt.apply resolves from the ACTIVE ROOT, so a folder root in repo B offers 
     const outsider = mkTmpRoot('clodex-outsider-b-');
     try {
       assert.deepStrictEqual(
-        await engine.dispatch('workbench', 'wt.apply', ['seat', outsider], 'desktop'),
+        await run(engine, 'wt.apply', 'seat', outsider),
         { ok: false, error: 'Not a worktree of the active root\'s repository' });
     } finally { fs.rmSync(outsider, { recursive: true, force: true }); }
   } finally {

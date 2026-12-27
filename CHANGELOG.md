@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- **Web page**: the Workbench works in full on a node's web page: saving a file, staging, unstaging, discarding and committing, switching and creating branches, fetch, pull and push, creating and removing worktrees, and moving to another folder or worktree (Up and Go to folder are back). On the desktop and the web alike, a change is now refused when the session's Workbench folder was changed from another window in the meantime, instead of landing in the other folder. A plugin can mark a method "operator" in its manifest: callable from the desktop and from a web page that may type into terminals.
 
 ## Unreleased
 

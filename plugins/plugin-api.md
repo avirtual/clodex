@@ -171,7 +171,7 @@ the menu bar has a tick next to it.
 | `announce` | no | One sentence describing what the plugin does. Shown as the description line in the Manage Plugins dialog. |
 | `scope` | no | `"global"` (the default) or `"session"`. A `session`-scoped plugin **consumes seat data and therefore offers capability grants** — see §2.1. It no longer decides visibility: every plugin is gated by the seat's own plugin list. Absent means `global`. |
 | `reads` | no | An array drawn from `turns`, `thinking`, `toolInputs` — which of the three grants (§2.1) this plugin actually consumes. Declaring it makes the seat's *Plugin Access* block dim the rows you never read, instead of offering all three as equals. A non-empty `reads` requires `"scope": "session"`; `[]` is legal at either scope and says the plugin reads none of them. Absent means undeclared, and every row is offered live — today's behaviour. It is advisory for the UI and **not** the enforcement; see §2.1. |
-| `surfaces` | no | An object mapping a method name to `"any"`. A method listed as `"any"` may be called from the browser surface as well as the desktop app; **anything you do not list is desktop-only**. Absent means the whole plugin is desktop-only. See §2.2 — this is the one manifest field whose default costs you reach rather than granting it. |
+| `surfaces` | no | An object mapping a method name to `"any"`, `"operator"` or `"desktop"`; any other value refuses the plugin at load. A method listed as `"any"` may be called from the browser surface as well as the desktop app; `"operator"` means from the desktop app and from a browser connection that may type into this node's terminals; **anything you do not list is desktop-only**. Absent means the whole plugin is desktop-only. See §2.2 — this is the one manifest field whose default costs you reach rather than granting it. |
 | `requires` | no | An array drawn from `electron`: host capabilities the plugin cannot run without. A host that lacks one **skips** the plugin — not refused, not listed: it does not appear in Manage Plugins, registers no verb, ships no renderer half, and is absent from every seat's plugin list. The app log names it. `"electron"` means `host.runtime.electronChild` works, which the headless host (`node headless-main.js`) never provides; a browser client of a desktop Clodex still has it. Absent means no requirement. |
 | `seatBin` | no | `{"name", "src", "env"?, "verb"?}`: a command the host installs for a seat. `src` is a file inside the plugin directory (one that escapes it refuses the plugin at load); `name` follows the session-name rule (letters, digits, `.` `_` `-`, 1–64, not dots only). At spawn, a Claude or Codex seat whose intents list `verb` and whose plugins include this plugin gets the file copied to `run/<seat>/bin/<name>` (executable, first on `PATH`), and each `env` key set to its absolute path unless the seat's env scopes or template env set that key. `verb` defaults to the first intent the plugin registers. |
 
@@ -420,7 +420,8 @@ the distinction rides the call instead, and `surfaces` is where you declare it.
 "surfaces": {
   "fs.list": "any",
   "fs.read": "any",
-  "scm.status": "any"
+  "scm.status": "any",
+  "fs.write": "operator"
 }
 ```
 
@@ -435,6 +436,16 @@ and your handler never runs. A plugin with no `surfaces` field at all is
 entirely desktop-only, which is why the field is worth adding the moment your
 plugin has a renderer half you expect to work in the browser.
 
+**`"operator"` sits between the two.** Such a method answers the desktop app, and
+it answers a browser connection that may type into this node's terminals. The
+host makes that test itself, with the same check that admits the page's
+keystrokes to a terminal; nothing the page sends in the call can claim it, and
+any other caller gets the refusal above. A page that can type into a shell could
+already do what your method does, so opening a method this way gives it no new
+authority. It says nothing about *which* page: two pages and the desktop can call
+the method at the same moment, so a method that acts on shared state should be
+told what the caller was looking at and refuse when that has moved.
+
 **The default is restrictive on purpose, and it is not symmetric.** A method
 you forget to list stops working in the browser — visible, annoying, and fixed
 by one line. A permissive default would instead mean that every method you add
@@ -445,10 +456,12 @@ always an explicit act recorded in your manifest.
 
 **What to mark `"any"`.** Reads. Listing a directory, reading a file, showing
 `git status`, enumerating worktrees — the browser client's UI needs these and
-they change nothing. **What to leave off:** anything that writes a file, commits,
-discards, checks out, pushes, creates or removes a worktree, or changes a
-setting another method then acts on. The shipped workbench follows exactly that
-line: eight reads are `"any"`, and its ten mutating methods are not.
+they change nothing. **What to mark `"operator"`, or leave off:** anything that
+writes a file, commits, discards, checks out, pushes, creates or removes a
+worktree, or changes a setting another method then acts on. The shipped workbench
+follows that line: its eight reads are `"any"` and its eleven changes are
+`"operator"`. Each of the eleven also takes the folder the view shows and is
+refused when the session's folder is another one by then.
 
 Note the last clause. A method that only *selects* something can still be
 load-bearing if other methods act on the selection — gating the writers while
@@ -2304,7 +2317,8 @@ that runs with the app's full access, so install only plugins whose source you t
   methods are unreachable across the network by construction.
 - **A desktop-only method, from the browser client.** The browser surface is a
   real caller of your engine half — that is the point of it — but only for the
-  methods you marked `"any"` (§2.2). Everything else is refused in the host
+  methods you marked `"any"`, and for those marked `"operator"` when the page may
+  type into terminals (§2.2). Everything else is refused in the host
   before your handler runs. This one is not a decision *you* are exempt from
   making: the default denies, so a plugin that never thinks about surfaces is
   desktop-only rather than accidentally networked. Scope it exactly, though:

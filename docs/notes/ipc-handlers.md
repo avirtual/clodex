@@ -41,7 +41,8 @@ bridge gateway, not loopback, so `http://localhost:<port>` would be refused.
 `isOperator` answers the desktop surface or a sender this dep answers exactly
 `true` for; an absent dep refuses. It gates `messages:*`, closing and reopening
 notes, the all-workspace scope of `requests:*`, the sandbox setup log, the lead
-exec grants setting and `workspace:delete`. web-host.js answers it from
+exec grants setting, `workspace:delete` and the plugin methods a manifest marks
+`operator`. web-host.js answers it from
 `canWriteTerminals`, the check that also admits `pty-input` frames, so a web
 connection that can type into a seat gets them and any other does not.
 Do not replace it with a surface test or `viewerOnHost`.

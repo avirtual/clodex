@@ -10,16 +10,6 @@
 // throw were never attached and the tree was never painted. A half-wired overlay
 // is indistinguishable from an overlaid one by eye, which is why this is pinned
 // behaviourally rather than by looking at the source.
-//
-// The mechanism: 6123c89 removed the two browse controls on the web frontend,
-// but `$` queries the LIVE tree, so the later `$('wb-files-goto')` re-query
-// returned null and `null.addEventListener` threw. Desktop never hit it — the
-// removal branch is web-only — so the suite and every desktop run stayed green.
-//
-// The old source-regex test asserted `$('wb-files-goto').remove();` verbatim,
-// i.e. it pinned the defect: the fix could not land without failing it. Replaced
-// here by "mount() completes under the web flag", which the removal shape cannot
-// satisfy by accident.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -195,7 +185,7 @@ async function openFilesSession({
     pickAnswer,
     answers: {
       'fs.list': (name, rel) => ({ ok: true, dir: rel, entries: rel === '' ? entries : [] }),
-      'wt.selected': { ok: true, selected: null },
+      'wt.selected': { ok: true, root: cwd, cwd, selected: null },
       ...answers,
     },
   });
@@ -239,10 +229,6 @@ test('the overlay wires completely on the WEB frontend', () => {
 });
 
 test('the overlay wires completely on the DESKTOP frontend', () => {
-  // The control arm. Desktop never took the removal branch, which is precisely
-  // why the suite stayed green through the regression — so this passing is not
-  // evidence about the web path, and is here to show the harness itself is not
-  // what makes the test above pass.
   const { error } = mountWorkbench({ web: false });
   assert.equal(error, null, `mount() threw on desktop: ${error && error.stack}`);
 });
@@ -254,8 +240,7 @@ test('wiring reaches the END of wire(), not merely past the browse controls', ()
   // and the throw sat roughly a third of the way in — so a listener on it means
   // everything between was reached too.
   //
-  // Asserted on BOTH surfaces: the point is that the web build wires the same
-  // set as desktop, minus the two controls it deliberately drops.
+  // Asserted on BOTH surfaces: the web build wires the same set as desktop.
   for (const web of [true, false]) {
     const { listeners } = mountWorkbench({ web }).dom;
     const ids = new Set(listeners.map((l) => l.id));
@@ -268,34 +253,18 @@ test('wiring reaches the END of wire(), not merely past the browse controls', ()
   }
 });
 
-test('the browse controls are REMOVED on web and PRESENT on desktop', () => {
-  // The original intent of 6123c89, kept: fs.setRoot is desktop-only by the
-  // surface gate, so on the web every Up / Go to Folder click would end in a
-  // "Can't use that folder" toast. Removal, not `disabled` — a disabled control
-  // still advertises a capability this surface does not have.
-  //
-  // Pinned by DOM outcome rather than by the source expression that performs it.
-  // The previous version of this test matched `$('wb-files-goto').remove();`
-  // verbatim, which made the null re-query below it un-fixable without failing
-  // the test.
-  const web = mountWorkbench({ web: true });
-  assert.ok(web.dom.removed.has('wb-files-up'), 'Up is removed on the web surface');
-  assert.ok(web.dom.removed.has('wb-files-goto'), 'Go to Folder is removed on the web surface');
-
-  const desktop = mountWorkbench({ web: false });
-  assert.equal(desktop.dom.removed.size, 0,
-    'desktop removes neither control');
-});
-
-test('the web build still attaches the browse listeners, to the DETACHED nodes', () => {
-  // Not a leak and not an accident: capturing both handles BEFORE the removal is
-  // what keeps the later wiring from re-querying a null. A listener on a
-  // detached node can never fire, so wiring it is inert — and it is what lets
-  // the two code paths stay identical below the branch instead of forking.
-  const { dom } = mountWorkbench({ web: true });
-  const ids = new Set(dom.listeners.map((l) => l.id));
-  assert.ok(ids.has('wb-files-goto'),
-    'ENTER: the goto listener is still attached (to the detached node) on web');
+test('Up and Go to Folder exist and move the folder on web and on desktop', async () => {
+  for (const web of [true, false]) {
+    assert.deepStrictEqual([...mountWorkbench({ web }).dom.removed], [], 'no control is removed');
+    const s = await openFilesSession({ web, pickAnswer: '/picked' });
+    try {
+      await s.fire('wb-files-up');
+      await s.fire('wb-files-goto');
+      assert.equal(s.state.picks, 1);
+      assert.deepStrictEqual(setRoots(s.state), [[VIEW, '/tmp'], [VIEW, '/picked']]);
+      assert.deepStrictEqual(s.state.toasts, []);
+    } finally { s.restore(); }
+  }
 });
 
 // ── File-row meta: size, and the null-vs-zero distinction ───────────────────
@@ -377,6 +346,7 @@ test('a file size never reaches innerHTML unescaped by luck — the formatter is
   }
 });
 
+const VIEW = { name: 'seat', root: '/tmp/seat' };
 const setRoots = (state) => state.invokes.filter((i) => i.method === 'fs.setRoot').map((i) => i.args);
 
 const DIRTY_OPTS = {
@@ -436,7 +406,7 @@ test('a Go to Folder click asks about unsaved edits exactly ONCE', async () => {
     await s.fire('wb-files-goto');
     assert.equal(s.state.confirms, 1, 'one modal per click, not one before the dialog and one in setFolderRoot');
     assert.equal(s.state.picks, 1, 'the dialog opened once');
-    assert.deepStrictEqual(setRoots(s.state), [['seat', '/picked']], 'the picked folder became the root');
+    assert.deepStrictEqual(setRoots(s.state), [[VIEW, '/picked']], 'the picked folder became the root');
   } finally { s.restore(); }
 });
 
@@ -446,7 +416,7 @@ test('an Up click with unsaved edits asks exactly once and moves to the parent',
     await dirtyEditor(s);
     await s.fire('wb-files-up');
     assert.equal(s.state.confirms, 1, 'Up never asked itself, so setFolderRoot asks for it');
-    assert.deepStrictEqual(setRoots(s.state), [['seat', '/tmp']], 'the root moved to the parent');
+    assert.deepStrictEqual(setRoots(s.state), [[VIEW, '/tmp']], 'the root moved to the parent');
   } finally { s.restore(); }
 });
 
@@ -470,8 +440,8 @@ for (const web of [false, true]) {
         await s.fire('wb-push');
         const sent = s.state.invokes.filter((i) => i.method === 'scm.remote').map((i) => i.args);
         assert.deepStrictEqual(sent, confirmAnswer
-          ? [['seat', 'push'], ['seat', 'push', { confirmed: ['/srv/x\u202egit'] }]]
-          : [['seat', 'push']]);
+          ? [[VIEW, 'push'], [VIEW, 'push', { confirmed: ['/srv/x\u202egit'] }]]
+          : [[VIEW, 'push']]);
         assert.deepStrictEqual(s.state.confirmTexts, [
           'This push writes to a git repository on this machine:\n\n/srv/x\\u{202e}git\n\nPushing runs that repository\'s own hooks. Push anyway?']);
         assert.deepStrictEqual(s.state.toasts, confirmAnswer ? ['git push: pushed'] : []);
@@ -495,7 +465,7 @@ for (const web of [false, true]) {
       assert.strictEqual(s.state.confirmTexts.length, 2);
       assert.strictEqual(s.state.confirmTexts[1],
         `This push runs a helper program on this machine:\n\n${helper}\n\nGit's settings here chose the program and the address. Push anyway?`);
-      assert.deepStrictEqual(s.state.invokes.filter((i) => i.method === 'scm.remote').pop().args, ['seat', 'push', { confirmed: ['/srv/r', helper] }]);
+      assert.deepStrictEqual(s.state.invokes.filter((i) => i.method === 'scm.remote').pop().args, [VIEW, 'push', { confirmed: ['/srv/r', helper] }]);
       assert.deepStrictEqual(s.state.toasts, ['git push: pushed']);
     } finally { s.restore(); }
   });
@@ -517,8 +487,8 @@ for (const web of [false, true]) {
           await drain();
           const sent = s.state.invokes.filter((i) => i.method === 'scm.stage').map((i) => i.args);
           assert.deepStrictEqual(sent, confirmAnswer
-            ? [['seat', sentPaths], ['seat', sentPaths, { confirmed: ['sub', 'dir/deep'] }]]
-            : [['seat', sentPaths]]);
+            ? [[VIEW, sentPaths], [VIEW, sentPaths, { confirmed: ['sub', 'dir/deep'] }]]
+            : [[VIEW, sentPaths]]);
           assert.deepStrictEqual(s.state.confirmTexts, [
             'These paths are separate git repositories inside this one:\n\nsub\ndir/deep\n\nStaging them can run their own hooks and filters. Stage anyway?']);
           assert.deepStrictEqual(s.state.toasts, []);
@@ -527,3 +497,163 @@ for (const web of [false, true]) {
     }
   });
 }
+
+const CHANGE_METHODS = ['fs.write', 'fs.setRoot', 'scm.stage', 'scm.unstage', 'scm.discard',
+  'scm.commit', 'scm.checkout', 'scm.remote', 'wt.create', 'wt.remove', 'wt.apply'];
+const changesOf = (state) => state.invokes.filter((i) => CHANGE_METHODS.includes(i.method));
+
+const click = async (el, e = {}) => {
+  await Promise.all(el.listeners.filter((l) => l.type === 'click').map((l) => l.fn(
+    { stopPropagation() {}, target: { closest: () => null }, ...e })));
+  await drain();
+};
+const painted = (s, what, match) => {
+  const el = s.created.filter(match).pop();
+  assert.ok(el, `ENTER: ${what} was painted`);
+  return el;
+};
+const button = (s, group, label) => painted(s, label, (el) => el.textContent === label && (!group || el.title === group));
+
+const SITES = [
+  ['fs.write', ['a.txt', 'b'], async (s) => { await dirtyEditor(s); await s.fire('wb-save'); }],
+  ['fs.setRoot', [null], (s) => s.fire('wb-root-indicator')],
+  ['fs.setRoot', ['/picked'], (s) => s.fire('wb-files-goto')],
+  ['fs.setRoot', ['/repo'], (s) => s.fire('wb-files-up')],
+  ['scm.stage', [['dirty.txt']], (s) => click(button(s, null, 'Stage all'))],
+  ['scm.stage', ['dirty.txt'], (s) => click(button(s, 'Stage', '+'))],
+  ['scm.unstage', [['in.txt']], (s) => click(button(s, null, 'Unstage all'))],
+  ['scm.unstage', ['in.txt'], (s) => click(button(s, 'Unstage', '−'))],
+  ['scm.discard', ['dirty.txt', { untracked: false }], (s) => click(button(s, 'Discard changes', '⨯'))],
+  ['scm.commit', ['a message', {}], (s) => { s.dom.resolve('#wb-commit-msg').value = 'a message'; return s.fire('wb-commit-btn'); }],
+  ['scm.checkout', ['other', {}], (s) => { s.dom.resolve('#wb-branch-select').value = 'other'; return s.fire('wb-branch-select', 'change'); }],
+  ['scm.checkout', ['new-branch', { create: true }], (s) => s.fire('wb-newbranch')],
+  ['scm.remote', ['fetch'], (s) => s.fire('wb-fetch')],
+  ['scm.remote', ['pull'], (s) => s.fire('wb-pull')],
+  ['scm.remote', ['push'], (s) => s.fire('wb-push')],
+  ['wt.apply', ['/repo/linked'], (s) => click(painted(s, 'the linked row', (el) => el.className === 'worktree-item'))],
+  ['wt.remove', ['/repo/linked'], (s) => click(button(s, null, 'Remove'))],
+  ['wt.create', ['tree-branch', { base: 'main' }], (s) => {
+    s.dom.resolve('#wb-worktree-branch').value = 'tree-branch';
+    s.dom.resolve('#wb-worktree-base').value = 'main';
+    return s.fire('wb-worktree-add');
+  }],
+];
+
+const SHOWN = { name: 'seat', root: '/repo/shown' };
+
+async function sitesSession({ web, method, reply }) {
+  const root = { now: '/repo/shown' };
+  const s = await openFilesSession({
+    ...DIRTY_OPTS, web, confirmAnswer: true, pickAnswer: '/picked',
+    answers: {
+      ...DIRTY_OPTS.answers,
+      'wt.selected': () => ({ ok: true, root: root.now, cwd: '/tmp/seat', selected: root.now, kind: 'folder' }),
+      'scm.status': { ok: true, branch: 'main', files: [
+        { path: 'in.txt', x: 'M', y: ' ', staged: true, untracked: false },
+        { path: 'dirty.txt', x: ' ', y: 'M', staged: false, untracked: false }] },
+      'scm.branches': { ok: true, current: 'main', local: ['main', 'other'] },
+      'wt.list': { ok: true, repo: '/repo', worktrees: [
+        { path: '/repo', branch: 'main', isMain: true }, { path: '/repo/linked', branch: 'l', isMain: false }] },
+      [method]: () => { if (reply.stale) root.now = '/other/shown'; return reply; },
+    },
+  });
+  const savedPrompt = global.prompt;
+  global.prompt = () => 'new-branch';
+  await s.fire('wb-scm-refresh');
+  await s.fire('wb-worktrees-refresh');
+  return { ...s, root, restore: () => {
+    if (savedPrompt === undefined) delete global.prompt; else global.prompt = savedPrompt;
+    s.restore();
+  } };
+}
+
+test('every change a view starts names the session and the folder the view shows', async () => {
+  assert.deepStrictEqual([...new Set(SITES.map(([m]) => m))].sort(), [...CHANGE_METHODS].sort());
+  for (const web of [false, true]) {
+    for (const [method, args, act] of SITES) {
+      const s = await sitesSession({ web, method, reply: { ok: true } });
+      try {
+        await act(s);
+        assert.deepStrictEqual(changesOf(s.state), [{ method, args: [SHOWN, ...args] }], `${method} ${JSON.stringify(args)}`);
+      } finally { s.restore(); }
+    }
+  }
+});
+
+test('the renderer sends no change except through the one call that reads a stale reply', () => {
+  const src = require('node:fs').readFileSync(PLUGIN, 'utf8');
+  for (const m of CHANGE_METHODS) assert.ok(!src.includes(`h.invoke('${m}'`), m);
+  const sent = [...src.matchAll(/change(?:Asking)?\('([a-zA-Z.]+)'/g)].map((m) => m[1]);
+  assert.deepStrictEqual(sent.sort(), ['fs.setRoot', 'fs.setRoot', 'fs.write', 'scm.checkout', 'scm.checkout',
+    'scm.commit', 'scm.discard', 'scm.remote', 'scm.stage', 'scm.unstage', 'scm.unstage',
+    'wt.apply', 'wt.create', 'wt.remove']);
+});
+
+test('a stale reply gives one toast and asks for the folder and the list again', async () => {
+  const stale = { ok: false, stale: true, error: 'The Workbench folder of this session was changed elsewhere' };
+  const reads = (s) => s.state.invokes.filter((i) => ['wt.selected', 'fs.list'].includes(i.method)).map((i) => i.method);
+  for (const [method, args, act] of SITES) {
+    const s = await sitesSession({ web: false, method, reply: stale });
+    try {
+      s.state.toasts.length = 0;
+      const before = reads(s).length;
+      await act(s);
+      assert.deepStrictEqual(s.state.toasts,
+        ['Nothing was changed: this session\'s Workbench folder was changed in another window.'], `${method} ${JSON.stringify(args)}`);
+      const after = reads(s).slice(before);
+      assert.deepStrictEqual(after.slice(0, 2), ['wt.selected', 'fs.list'], `${method} ${JSON.stringify(args)}`);
+      assert.equal(s.dom.resolve('#wb-root-indicator').title, '/other/shown');
+      assert.equal(s.dom.resolve('#wb-files-scope').textContent, '/other/shown');
+    } finally { s.restore(); }
+  }
+});
+
+test('a stale save keeps the text and the unsaved mark, and a second save still names the folder the file was read from', async () => {
+  const s = await sitesSession({ web: false, method: 'fs.write', reply: { ok: false, stale: true, error: 'x' } });
+  try {
+    const marks = [];
+    s.dom.resolve('#wb-dirty').classList.toggle = (cls, on) => marks.push([cls, on]);
+    await dirtyEditor(s);
+    assert.deepStrictEqual(marks.pop(), ['hidden', false], 'ENTER: the unsaved mark is on');
+    marks.length = 0;
+    await s.fire('wb-save');
+    assert.deepStrictEqual(marks, [], 'nothing touched the mark');
+    assert.equal(s.dom.resolve('#wb-textarea').value, 'b');
+    assert.equal(s.dom.resolve('#wb-save').disabled, false);
+    assert.equal(s.dom.resolve('#wb-files-scope').textContent, '/other/shown', 'ENTER: the view moved on to the other folder');
+    await s.fire('wb-save');
+    assert.deepStrictEqual(changesOf(s.state).map((i) => i.args), [[SHOWN, 'a.txt', 'b'], [SHOWN, 'a.txt', 'b']]);
+  } finally { s.restore(); }
+});
+
+test('a change that fails is reported, the per-file Unstage and Discard included', async () => {
+  const said = {
+    'fs.write': 'Save failed', 'scm.stage': 'Stage failed', 'scm.unstage': 'Unstage failed', 'scm.discard': 'Discard failed',
+    'scm.commit': 'Commit failed', 'scm.remote': 'git fetch failed', 'wt.apply': 'Can\'t use that worktree',
+    'wt.remove': 'Remove failed', 'wt.create': 'Create worktree failed',
+  };
+  let seen = 0;
+  for (const [method, args, act] of SITES) {
+    if (!said[method] || ['pull', 'push'].includes(args[0])) continue;
+    const s = await sitesSession({ web: false, method, reply: { ok: false, error: 'why' } });
+    try {
+      await act(s);
+      assert.deepStrictEqual(s.state.toasts, [`${said[method]}: why`], `${method} ${JSON.stringify(args)}`);
+      seen += 1;
+    } finally { s.restore(); }
+  }
+  assert.equal(seen, 11, 'ENTER: both Unstage buttons and Discard were pressed');
+});
+
+test('removing the worktree the view stands in asks for the folder again and sends nothing more', async () => {
+  const s = await sitesSession({ web: false, method: 'wt.remove', reply: { ok: true } });
+  try {
+    s.root.now = '/repo/linked';
+    await s.fire('wb-files-refresh');
+    await s.fire('wb-worktrees-refresh');
+    const before = s.state.invokes.filter((i) => i.method === 'wt.selected').length;
+    await click(button(s, null, 'Remove'));
+    assert.deepStrictEqual(changesOf(s.state), [{ method: 'wt.remove', args: [{ name: 'seat', root: '/repo/linked' }, '/repo/linked'] }]);
+    assert.equal(s.state.invokes.filter((i) => i.method === 'wt.selected').length, before + 1);
+  } finally { s.restore(); }
+});
