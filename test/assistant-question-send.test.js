@@ -458,7 +458,7 @@ async function throughService(trial, steps, { over = {}, says = null, before = n
   let call = null;
   const proc = () => ({
     async setMessages() {}, incarnation: () => 'i', status: () => ({ proc: 'idle', needs: null, pid: null }), async stop() { return true; }, async abort() { return true; },
-    async turn(messages) { w.turns.push(JSON.stringify(messages)); const s = steps.shift(); if (s) w.got.push(await call({ tool: s[0], args: s[1] }, { extend() {} })); return { text: 'Done.\n\nclaims: 1 answered', isError: false, costUsd: 0.01, ms: 5, usage: {}, numRequests: 1 }; },
+    async turn(...a) { w.turns.push(JSON.stringify(a)); const s = steps.shift(); if (s) w.got.push(await call({ tool: s[0], args: s[1] }, { extend() {} })); return { text: 'Done.\n\nclaims: 1 answered', isError: false, costUsd: 0.01, ms: 5, usage: {}, numRequests: 1 }; },
   });
   const from = given.length;
   const svc = createService({
@@ -605,7 +605,7 @@ test('the service logs and delivers a captured answer left by a crash once, and 
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ v: 1, pending: [], answered: [kept] }));
     const w = await throughService(SEND, [], { root, says: [], after: (svc, x) => x.idle() });
-    seen.push([w.log().filter((e) => e.state === 'answered').map((e) => [e.op, e.ms, e.answer]), w.turns.filter((t) => t.includes('the framed notice')).length, JSON.parse(fs.readFileSync(file, 'utf8')).answered]);
+    seen.push([w.log().filter((e) => e.state === 'answered').map((e) => [e.op, e.ms, e.answer]), w.turns.filter((t) => t.includes('put by itself, not at the operator') && t.includes('It waits on t2.')).length, JSON.parse(fs.readFileSync(file, 'utf8')).answered]);
   }
   const row = [['o1', 4000, 'It waits on t2.']];
   assert.deepStrictEqual(seen, [[row, 1, []], [row, 0, []]]);

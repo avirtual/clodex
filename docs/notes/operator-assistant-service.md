@@ -96,3 +96,7 @@ Counts every `operator` entry, a bare topic switch or a message to another conve
 
 ## makeActs
 The question sender goes to `createActs` as `ownQuestion.send` and not as `deliverAssistant`: `seatRun` arms `message_seat` once `deliverAssistant` and `seatOf` are there. An own question leaves `anchors` alone, or it would move where the operator's next message goes by default.
+
+## runFollowUp
+
+The answer to an own question is passed as a context part, not as the turn's text: `topics.commit` writes the turn's text to `topics/<member>.json`, and that answer may be stored only in `replies.json` and the act log.

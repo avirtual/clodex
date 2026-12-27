@@ -873,8 +873,8 @@ function createConversation({
     return { outcome: r.outcome, id: line.id, via };
   }
 
-  async function followUp({ thread, text, op, replyTo = null }) {
-    const r = await turn('followup', thread, String(text || ''), { replyTo, followUp: String(op || '') || null });
+  async function followUp({ thread, text, op, replyTo = null, parts = [] }) {
+    const r = await turn('followup', thread, String(text || ''), { replyTo, parts, followUp: String(op || '') || null });
     return { outcome: r.outcome, id: r.id };
   }
 

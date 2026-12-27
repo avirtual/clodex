@@ -78,7 +78,7 @@ test('a clean turn: the answer is logged once, framed and given to the follow-up
   u.t += 7000;
   assert.strictEqual(await u.turnEnd(), true);
   assert.deepStrictEqual(u.log, [{ kind: 'act', verb: 'ask_lead', op: 'op1', key: 'k1', state: 'answered', why: null, late: true, ms: 7000, seat: 'lead-a', born: 5, answer: 'It waits on t2.' }]);
-  assert.deepStrictEqual(u.late, [['op1', 'It waits on t2.', `A lead answered a question that the Assistant put by itself, not at the operator's request. The question to lead-a on team a:\n<<<\nWhat is t1?\n>>>\n${LEAD_FRAME}\n<<<\nIt waits on t2.\n>>>\nTell the operator what the lead says. This turn can read but cannot send anything.`]]);
+  assert.deepStrictEqual(u.late, [['op1', 'It waits on t2.', `A lead answered a question that the Assistant put by itself, not at the operator's request. The question to lead-a on team a:\n<<<\nWhat is t1?\n>>>\nTell the operator what the lead says; its words are given in this turn only. This turn can read but cannot send anything.\nWhat lead-a on team a answered (ref ${REF}). ${LEAD_FRAME}\n<<<\nIt waits on t2.\n>>>`]]);
   assert.deepStrictEqual([u.ended, u.r.pending(), u.withdrawn], [[], [], []]);
   assert.strictEqual(await u.turnEnd(), false);
   await u.ticks(8);

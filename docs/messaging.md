@@ -565,7 +565,8 @@ puts by itself; framing, refusals and withdrawal stay the same:
   copy waiting behind a boot dialog counts as queued although `onWrite`
   already said `injected`. False means the text was typed or submitted, or the
   ref is unknown here. If it was typed and the seat dies before Enter, it is
-  not parked again and its row then reads `withdrawn`.
+  not parked again and its row then reads `withdrawn`. Its one caller is the
+  `withdrawQuestion` dep engine.js hands the Assistant service.
 
 ## 4. DM federation (`name@origin`)
 

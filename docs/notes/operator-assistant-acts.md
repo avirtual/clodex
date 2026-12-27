@@ -73,4 +73,8 @@ Two turns are kept per conversation: once a turn has left its own row, a second 
 Runs only under `on`, after the checks a dry question goes through too. `lead idle` is written with `wait`, not `denied`: that row binds the subject to the turn, so "ask anyway" with `same` finds it, also after a restart.
 
 ## keepSent
-Sent questions have a book of their own (`sentAsks`), not evicted: `puts` goes into the claim's `op`, and an evicted key would start again at an `op` already claimed. A key whose claim surely did not reach the seat, or was abandoned by the operator, counts as not put; one with an unknown outcome is held back at any age. `spent` counts claims, whatever became of them.
+Sent questions have a book of their own (`sentAsks`), not evicted: `puts` goes into the claim's `op`, and an evicted key would start again at an `op` already claimed. A key whose claim surely did not reach the seat, or was abandoned by the operator, falls back to the put before it (`reachedPut`), or counts as not put when there is none; one with an unknown outcome is held back at any age. `spent` counts claims, whatever became of them.
+
+## reachedPut
+
+A put that surely was not sent stays in the chain for `puts`, so that no operation id comes twice; the repeat rule reads the newest put whose claim is not surely unsent.

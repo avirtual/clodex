@@ -161,9 +161,14 @@ function ownLateText(p) {
   return `${p.question}\nThis question was put to ${p.seat} on team ${p.team} under the Assistant's own name (ref ${p.ref}); the lead has not answered yet. Tell the operator that the lead was asked and answer from what you read. If an answer comes, the host gives it to you in a later turn; do not put the question again.`;
 }
 
-function ownNoticeText(p, report) {
-  return `A lead answered a question that the Assistant put by itself, not at the operator's request. The question to ${p.seat} on team ${p.team}:\n<<<\n${fence(p.question)}\n>>>\n${LEAD_FRAME}\n<<<\n${report}\n>>>\nTell the operator what the lead says. This turn can read but cannot send anything.`;
+function ownNoticeParts(p, report) {
+  return [
+    `A lead answered a question that the Assistant put by itself, not at the operator's request. The question to ${p.seat} on team ${p.team}:\n<<<\n${fence(p.question)}\n>>>\nTell the operator what the lead says; its words are given in this turn only. This turn can read but cannot send anything.`,
+    `What ${p.seat} on team ${p.team} answered (ref ${p.ref}). ${LEAD_FRAME}\n<<<\n${report}\n>>>`,
+  ];
 }
+
+const ownNoticeText = (p, report) => ownNoticeParts(p, report).join('\n');
 
 const WITHDRAWN_WORDS = {
   expired: (ms) => `the lead did not take it within ${minutes(ms)} minutes`,
@@ -730,4 +735,4 @@ function createReplies({
   };
 }
 
-module.exports = { createReplies, ownedReply, reportText, ownReplyText, ownLateText, ownNoticeText, ownEndedText, SETTLED, CUT_LINE, fence, cut, replyText, lateText, supersededText, noticeText, endedText, failedText, needlesOf, seatNeedle, SEAT_VERB, QUOTE_RULE, FILE, WAIT_MS, EXPIRE_MS, TICK_MS, RETRIES };
+module.exports = { createReplies, ownedReply, reportText, ownReplyText, ownLateText, ownNoticeParts, ownNoticeText, ownEndedText, SETTLED, CUT_LINE, fence, cut, replyText, lateText, supersededText, noticeText, endedText, failedText, needlesOf, seatNeedle, SEAT_VERB, QUOTE_RULE, FILE, WAIT_MS, EXPIRE_MS, TICK_MS, RETRIES };

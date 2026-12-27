@@ -20,3 +20,6 @@ Kept out of `sendAsked`, because `asksForSend` reads "can you tell whats going o
 
 ## asksAnyway
 Read per sentence, from its start, over `ownWords`. "wake the lead" needs an end, a pause or "and" after it, so "wake the lead page" is not one. It is used only for the idle refusal; a ban is read before and wins.
+
+## LEAD_FRAME
+Used for the answer in the turn, for the late notice and for one given again; `STAND_IN_FRAME` in operator-assistant-acts.js is only for a trial's stand-in.

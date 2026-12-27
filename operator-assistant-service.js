@@ -19,7 +19,7 @@ const { atomicWriteFileSync, lineBreakOwed, writeAllSync } = require('./fs-util'
 const { createStateFile, isPlainObject } = require('./store-json');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
-const { createReplies, failedText, fence, SETTLED } = require('./operator-assistant-replies');
+const { createReplies, failedText, fence, ownNoticeParts, SETTLED } = require('./operator-assistant-replies');
 const { isUnavailable, unavailable, PEER_PORTS, NO_SOURCE } = require('./operator-assistant-ports');
 const { ASK_LEAD, ASK_ROW, trialOf, withPrompt } = require('./operator-assistant-question');
 const { PROMPT_DIR } = require('./operator-assistant-prompt-file');
@@ -1250,7 +1250,8 @@ function createService({
     try {
       if (planState().failed) throw new Error('the Claude plan has stopped the Assistant');
       const b = await build();
-      const r = await b.conv.followUp({ thread: pending.thread, text: notice, op: pending.op, replyTo: pending.replyTo });
+      const [text, ...parts] = pending.verb === ASK_LEAD ? ownNoticeParts(pending, pending.reply) : [notice];
+      const r = await b.conv.followUp({ thread: pending.thread, text, op: pending.op, replyTo: pending.replyTo, ...(parts.length ? { parts } : {}) });
       answered = !!r && (r.outcome === 'answer' || r.outcome === 'decline');
     } catch (e) {
       if (log) log.warn('assistant-service', `follow-up for ${pending.op} failed: ${(e && e.message) || e}`);
