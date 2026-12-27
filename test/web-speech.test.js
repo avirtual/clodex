@@ -29,9 +29,9 @@ function memoryStore(seed = {}) {
   };
 }
 
-function rig(t, { voices = [DANIEL], store = memoryStore(), answer = {}, hostVoice = 'Nobody', language = 'en-US', noSynth = false, refuses = null } = {}) {
+function rig(t, { voices = [DANIEL], store = memoryStore(), answer = {}, hostVoice = 'Nobody', language = 'en-US', noSynth = false, refuses = null, lazy = false } = {}) {
   const r = {
-    store, voices, spoken: [], cancels: 0, asked: [], notices: [], changes: [],
+    store, voices, spoken: [], cancels: 0, asked: [], notices: [], changes: [], listAsks: [],
     active: 'seatA', thinking: new Set(), recording: false, clock: 1000, refuses,
   };
   const on = {};
@@ -40,7 +40,7 @@ function rig(t, { voices = [DANIEL], store = memoryStore(), answer = {}, hostVoi
   const page = { visibilityState: 'visible', focused: true, hasFocus: () => page.focused, addEventListener: listen('page') };
   r.page = page;
   const synth = {
-    getVoices: () => r.voices,
+    getVoices: () => { r.listAsks.push(!!on['synth:voiceschanged']); return lazy && r.listAsks.length === 1 ? [] : r.voices; },
     addEventListener: listen('synth'),
     cancel: () => { r.cancels += 1; },
     speak: (u) => {
@@ -358,6 +358,14 @@ test('ownership: a stored token is resumed at connect and again at the reconnect
   await settle();
   assert.deepStrictEqual(again.asked, [{ action: 'resume', token: 'token-one' }]);
   assert.match(read('renderer/web/api-shim.js'), /if \(everWelcomed\) \{ location\.reload\(\); return; \}/);
+});
+
+test('ownership: a resumed page speaks its first reply though the browser starts to load its voices only when asked', async (t) => {
+  const r = rig(t, { store: kept(), lazy: true });
+  await settle();
+  r.say(1);
+  assert.deepStrictEqual(r.spoken.map((u) => [u.text, u.voice.name]), [['The violet heron landed on the north pier.', 'Daniel']]);
+  assert.strictEqual(r.listAsks[0], true, 'the first ask comes after the voiceschanged listener');
 });
 
 test('ownership: a refused resume switches the tick off, removes the token and says so once', async (t) => {

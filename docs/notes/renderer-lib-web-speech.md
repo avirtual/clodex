@@ -29,6 +29,12 @@ is not a refusal: only `{ ok: false }` removes the token.
 The storage is shared by every tab of the browser. A tab removes only the token
 it held, never one that another tab stored after it.
 
+## openWebSpeech
+
+Chromium starts to load its voices at the first `getVoices()`, which returns an
+empty list; a `voiceschanged` listener alone does not start it. The unused call
+is what lets the first reply after a page load find a voice.
+
 ## typed
 
 xterm sends terminal replies and mouse reports through `onData` too; only

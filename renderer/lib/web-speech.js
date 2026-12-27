@@ -257,6 +257,7 @@ function openWebSpeech(win, deps) {
   win.addEventListener('clodex-web-disconnected', () => speech.disconnected());
   if (synth && typeof synth.addEventListener === 'function') synth.addEventListener('voiceschanged', () => deps.onChange('voices'));
   else if (synth) synth.onvoiceschanged = () => deps.onChange('voices');
+  try { if (synth) synth.getVoices(); } catch {}
   Promise.resolve(api.getSettings()).then((s) => speech.setHostVoice(s && s.speakVoice)).catch(() => {});
   speech.connected();
   return speech;

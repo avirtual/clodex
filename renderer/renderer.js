@@ -10107,7 +10107,7 @@ async function writePrefsSettings() {
     // as "reset to the default", so a Save from a dialog without these rows must
     // not silently overwrite what the popover set.
     ...(!webSpeech && prefsSpeakVoice && prefsSpeakVoice.value ? { speakVoice: prefsSpeakVoice.value } : {}),
-    ...(!webSpeech && prefsSpeakRate &&prefsSpeakRate.value ? { speakRate: Number(prefsSpeakRate.value) } : {}),
+    ...(!webSpeech && prefsSpeakRate && prefsSpeakRate.value ? { speakRate: Number(prefsSpeakRate.value) } : {}),
     // A blank pair sends `default: null`, which the store's sanitizer drops —
     // that is how the operator gets the shipped values back, and it is why this
     // key is not omitted when the boxes are empty the way speakVoice is.
