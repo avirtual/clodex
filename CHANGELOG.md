@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.306.0 — 2026-12-27
 - **Assistant: a project whose lead has left no note is asked at once again.** Asked what is going on in a project, the Assistant reads the lead's handoff note; where there is none, it again puts the open part to that lead in the same turn instead of waiting to be told. After a note was read, a reply that starts with "Yes," and then plainly asks for a send to a named lead ("Yes, ask the rides lead whether…") is now accepted; "Yes, ask them." still is not, because it names no lead.
 
 - **Teams**: a ticket seat that goes idle with its ticket still open now gets one message from the ticket watchdog after 5 idle minutes and two further checks, a minute apart, that nothing is moving; before, the first came at about minute 32. It goes out once per ticket round and seat, only when that seat has no command, test run or monitor running, nothing waiting to be delivered and no text being typed, and it tells the seat to keep waiting if it is waiting for something. The lead is not told. `earlyWakeMs` in the team's team.json sets the idle time (0 turns it off). The wake and the alarm to the lead after 30 minutes are unchanged.
