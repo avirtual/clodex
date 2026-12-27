@@ -646,6 +646,8 @@ test('a tab switch overtaken before the folder answers reads no list of its own'
     answers: {
       'wt.selected': () => (hold ? new Promise((r) => pending.push(r)) : answer),
       'wt.list': { ok: true, repo: '/repo', worktrees: [] },
+      'scm.status': { ok: true, branch: 'main', files: [] },
+      'scm.branches': { ok: true, current: 'main', local: [] },
     },
   });
   try {
