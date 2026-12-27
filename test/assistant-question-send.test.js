@@ -337,7 +337,7 @@ test('the reply watch finds an own question by its ref and the seat\'s stamp, be
 
 const RECORD = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: lead-a\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it.\n';
 
-async function throughService(trial, steps) {
+async function throughService(trial, steps, { over = {}, says = null, before = null } = {}) {
   const root = mkTmpRoot('askq-svc-');
   const home = path.join(root, 'h');
   for (const d of [home, path.join(root, 'acct'), path.join(root, 'rec', 'a', 'records')]) fs.mkdirSync(d, { recursive: true });
@@ -367,10 +367,11 @@ async function throughService(trial, steps) {
       const worker = proc();
       return { reapOrphan() {}, dispose() {}, status: () => ({ worker: { proc: 'up', needs: null } }), procs: { worker }, member, members: () => ({}), handle: (name) => (name === 'worker' ? worker : members.get(name) || null) };
     },
-    trial,
+    trial, ...over,
   });
   try {
-    for (const text of w.says || Array(steps.length).fill('@a where is t1?')) await svc.send({ text });
+    if (before) await before(svc);
+    for (const text of says || Array(steps.length).fill('@a where is t1?')) await svc.send({ text });
     w.pending = JSON.parse(fs.existsSync(path.join(home, 'replies.json')) ? fs.readFileSync(path.join(home, 'replies.json'), 'utf8') : '{"pending":[]}').pending;
     [w.built] = given.slice(from);
   } finally {
@@ -399,4 +400,15 @@ test('through the service the old forms of the option hand the act gate no sende
     const w = await throughService({ ownQuestion }, [['ask_lead', { type: 'state', ticket: 't1' }]]);
     assert.deepStrictEqual([w.got[0].status, w.sent, Object.keys(w.built.deps.ownQuestion).sort()], ['would', [], ['answerOf', 'leadOf', 'openBoard', 'priorTurn']]);
   }
+});
+
+test('through the service a question of its own does not change where the operator\'s next message goes', async () => {
+  const LEADS = { a: 'lead-a', b: 'lead-b' };
+  const over = { hasTeam: (t) => t in LEADS, listTeams: () => ['a', 'b'], teamStamp: () => 7, leadOf: (t) => LEADS[t], resolveLead: async (t) => LEADS[t] };
+  const before = async (svc) => { assert.strictEqual((await svc.membersApply({ rev: 0, change: { kind: 'add-source', id: 'a', team: 'b' } })).ok, true); };
+  const w = await throughService({ ownQuestion: { send: true, teams: ['b'] } }, [['message_lead', { text: 'The page is blue.' }], ['ask_lead', { type: 'state', ticket: 't1' }], ['message_lead', { text: 'The page is red.' }]], {
+    over, before, says: ['@a tell the lead of a that the page is blue', '@a where is t1 of b?', '@a tell the lead that the page is red'],
+  });
+  assert.deepStrictEqual(w.got.map((r) => r.status), ['delivered', 'asked', 'delivered']);
+  assert.deepStrictEqual([w.sent.map((s) => s[0]), w.asOperator.map((s) => s[0])], [['lead-b'], ['lead-a', 'lead-a']]);
 });
