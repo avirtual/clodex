@@ -26644,7 +26644,7 @@ test('a message written between the boot drain and the restore pass clears the n
   assert.strictEqual(box.passAt, null, 'ENTER: the pass has not run yet');
   p.m._injectQueueFor(s).enqueue('an unrelated message');
   await advance(29_000);
-  assert.strictEqual(box.draft, 'an unrelated message', 'ENTER: the unrelated message replaced the notice in the composer');
+  assert.ok(box.writes.some((w) => w.b === 'an unrelated message' && w.at < box.passAt), 'ENTER: the unrelated message was written before the pass');
   assert.ok(box.passAt !== null, 'ENTER: the pass ran');
   assert.ok(!Number.isFinite(box.stampAtPass), 'ENTER: written before the pass, it cleared the stamp');
   await advance(71_000);

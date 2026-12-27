@@ -13089,11 +13089,6 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "ctlHelp", kind: "invoke", channel: "ctl:help" },
         { name: "consoleRead", kind: "invoke", channel: "console:read" },
         { name: "consoleLive", kind: "invoke", channel: "console:live" },
-        // The drawer's selection → wirescope tail hint. Under the SAME gate as the
-        // rest of the drawer family and for a sharper reason than either: it puts
-        // caller-supplied text into an agent's next request, so an ungated
-        // registration is a prompt-injection channel for any authenticated web
-        // connection.
         { name: "drawerArmSelection", kind: "invoke", channel: "drawer:armSelection" },
         { name: "drawerReleaseSelection", kind: "invoke", channel: "drawer:releaseSelection" },
         { name: "drawerInspectSelection", kind: "invoke", channel: "drawer:inspectSelection" },
