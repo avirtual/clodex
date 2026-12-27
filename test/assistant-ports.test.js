@@ -328,8 +328,9 @@ test('the terminal bench hands createLocalPorts every dep the engine passes, but
   let body = engine.slice(start + 'const local = createLocalPorts({'.length, engine.indexOf('\n    });', start));
   for (let prev = ''; prev !== body;) { prev = body; body = body.replace(/\{[^{}]*\}|\([^()]*\)/g, ''); }
   const engineKeys = body.split(',').map((s) => s.trim().match(/^(\w+)/)).filter(Boolean).map((m) => m[1]);
-  assert.deepStrictEqual(engineKeys, ['ticketsStore', 'loadManifest', 'teamOfSeat', 'sessions', 'transcriptPath', 'tailMessages', 'execFile', 'fs', 'path', 'notifications', 'recordsLib', 'recordsRoot', 'hostInfo', 'teamReads', 'archivedSeats']);
-  assert.deepStrictEqual(SCRIPT_LEAVES_OUT, ['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications', 'archivedSeats']);
+  assert.deepStrictEqual(engineKeys, ['ticketsStore', 'loadManifest', 'teamOfSeat', 'sessions', 'transcriptPath', 'tailMessages', 'execFile', 'fs', 'path', 'notifications', 'recordsLib', 'recordsRoot', 'hostInfo', 'teamReads', 'templateView', 'archivedSeats']);
+  assert.match(engine, /createOpAssistant\(\{[^\n]*teamReads: operatorTeamReads, templateView,/);
+  assert.deepStrictEqual(SCRIPT_LEAVES_OUT, ['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications', 'templateView', 'archivedSeats']);
   const deps = localPortDeps({ ticketsStore: {}, loadManifest: () => null, fs: {}, recordsRoot: '/mem', hostInfo: () => ({}) });
   assert.deepStrictEqual(Object.keys(deps).sort(), engineKeys.filter((k) => !SCRIPT_LEAVES_OUT.includes(k)).sort());
   assert.strictEqual(deps.execFile, require('node:child_process').execFile);

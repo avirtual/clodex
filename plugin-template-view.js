@@ -1,7 +1,7 @@
 'use strict';
 
 const { redactUrl, hasUrlCredentials, redactProxy } = require('./url-credentials');
-const { peekFile, peekInt, RAW_CHUNK_MAX } = require('./file-peek');
+const { peekFile, peekInt, RAW_CHUNK_MAX, PEEK_MAX_BYTES } = require('./file-peek');
 
 const templateOf = (text) => {
   try {
@@ -35,13 +35,17 @@ function createPluginTemplateView({ fs, isTemplateFile }) {
     catch (err) { return { ok: false, code: 'unreadable', error: err.message }; }
     const text = bytes.toString('utf8');
     const shown = shownTemplateText(text);
-    if (!opts.raw) return shown === text ? got : { ok: false, code: 'unreadable', error: 'this template is too large to show here' };
+    if (!opts.raw) {
+      const error = bytes.length > PEEK_MAX_BYTES ? 'this template is too large to show here' : 'this template can only be shown whole';
+      return shown === text ? got : { ok: false, code: 'unreadable', error };
+    }
     const all = shown === text ? bytes : Buffer.from(shown);
     const offset = Math.min(peekInt(opts.offset, 0), all.length);
     const chunk = all.subarray(offset, offset + Math.min(peekInt(opts.length, RAW_CHUNK_MAX), RAW_CHUNK_MAX));
     return { ...got, size: all.length, offset, length: chunk.length, truncated: offset + chunk.length < all.length, content: chunk.toString('base64') };
   };
   return {
+    text: (file, text) => (isTemplateFile(file) ? shownTemplateText(text) : text),
     peek: (file, opts = {}) => {
       const got = peekFile(file, opts);
       return isTemplateFile(file) ? shownTemplatePeek(file, opts, got) : got;
@@ -50,4 +54,4 @@ function createPluginTemplateView({ fs, isTemplateFile }) {
   };
 }
 
-module.exports = { createPluginTemplateView, templateOf };
+module.exports = { createPluginTemplateView, templateOf, shownTemplateDiff };

@@ -31,6 +31,7 @@ const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const NO_SOURCE = Symbol('no source');
 const retrieve = require('./operator-assistant-retrieve.js');
 const { safeGitArgsFor } = require('./git-safe');
+const { shownTemplateDiff } = require('./plugin-template-view');
 const { terms } = require('./hint-retrieve.js');
 const { unwrapInjected, RUNTIME_RE } = require('./transcript-records');
 
@@ -621,7 +622,7 @@ function reachVia(opClient) {
 
 function createLocalPorts({
   ticketsStore, loadManifest, teamOfSeat = null, sessions, transcriptPath, tailMessages,
-  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, teamReads = null, archivedSeats = null, now = Date.now,
+  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, teamReads = null, archivedSeats = null, templateView = null, now = Date.now,
 }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
@@ -771,6 +772,12 @@ function createLocalPorts({
     return { full: real, rel: path.relative(realBase, real) };
   }
 
+  function shownDiff(named, full, diff) {
+    let file = false;
+    try { file = fs.statSync(full).isFile(); } catch {}
+    return !file || /^deleted file mode /m.test(diff) ? shownTemplateDiff(diff) : templateView.diff(named, { diff }).diff;
+  }
+
   async function seatFiles({ seat, team, kind, path: rel } = {}) {
     const row = rowOf(seat);
     if (!row || typeof row.cwd !== 'string' || !row.cwd) return null;
@@ -787,7 +794,8 @@ function createLocalPorts({
     if (kind === 'fileDiff') {
       const diff = await git(cwd, ['diff', '--no-color', '--', at.rel]);
       if (diff === null) return null;
-      return [`diff of ${at.rel}:`, headBytes(diff, GIT_CAP).trimEnd() || '(no unstaged change)'].join('\n');
+      const shown = templateView ? shownDiff(path.resolve(cwd, rel), at.full, diff) : diff;
+      return [`diff of ${at.rel}:`, headBytes(shown, GIT_CAP).trimEnd() || '(no unstaged change)'].join('\n');
     }
     if (kind === 'filePeek') {
       let text;
@@ -795,6 +803,7 @@ function createLocalPorts({
         if (!fs.statSync(at.full).isFile()) return null;
         text = fs.readFileSync(at.full, 'utf8');
       } catch { return null; }
+      if (templateView) text = templateView.text(path.resolve(cwd, rel), text);
       return [`${at.rel}:`, headBytes(text, PEEK_CAP)].join('\n');
     }
     return null;

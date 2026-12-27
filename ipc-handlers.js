@@ -1364,8 +1364,11 @@ function registerIpcHandlers(deps) {
     return fetchFileDiff(name, filePath);
   });
   // Takes a name, unlike file:peek: the session's cwd confines the write.
-  handle('file:write', (_e, name, filePath, content, expectMtime) =>
-    writeFilePeek(name, filePath, isPluginTemplate(filePath) ? keptTemplateFile(filePath, content) : content, expectMtime));
+  handle('file:write', (_e, name, filePath, content, expectMtime) => {
+    const seat = manager.sessions?.get(name);
+    const at = seat && seat.cwd ? path.resolve(seat.cwd, String(filePath || '').trim()) : filePath;
+    return writeFilePeek(name, filePath, isPluginTemplate(at) ? keptTemplateFile(at, content) : content, expectMtime);
+  });
   handle('file:resolve', (_e, name, raw, baseDir) => resolveFilePath(name, raw, baseDir));
   const launchRefusal = (st, resolved) => {
     const ext = path.extname(resolved).toLowerCase();
