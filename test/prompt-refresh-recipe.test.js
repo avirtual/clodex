@@ -578,6 +578,25 @@ for (const order of ['hook-first', 'refresh-first']) {
   }
 }
 
+for (const source of ['clear', 'compact']) {
+  test(`system file: the hook alone at a ${source} drops an update staged over a delivered one and resets the record`, async () => {
+    const { root, name, sysFile, h, resume } = systemRig();
+    try {
+      await spawn(h, name);
+      fs.writeFileSync(sysFile, SYSTEM_V2);
+      await resume();
+      assert.ok(deliver(root, name), 'ENTER: the first update was delivered');
+      fs.writeFileSync(sysFile, `${SYSTEM_V2}RULE four\n`);
+      await resume();
+      assert.ok(readCache(root, name, 'delta').includes('+RULE four'), 'ENTER: a second one is staged over it');
+
+      runSessionStart(root, name, source);
+
+      assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V1, next: null, delta: null });
+    } finally { h.stop(name); }
+  });
+}
+
 // --- clear site: the PRIOR conversation's transcript is the one with rows ---
 
 function plantAccountTranscript(accountDir, cwd, sid, block) {
