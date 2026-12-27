@@ -32,6 +32,26 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     }
   }
 
+  function loadForSave(projectRoot) {
+    const file = ticketsPath(projectRoot);
+    const refuse = (msg) => { throw Object.assign(new Error(msg), { boardUnread: true }); };
+    let raw;
+    try {
+      raw = fs.readFileSync(file, 'utf-8');
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return [];
+      refuse(`the board could not be read; nothing was changed (${(e && e.code) || 'error'} on ${file})`);
+    }
+    let arr;
+    try {
+      arr = JSON.parse(raw);
+    } catch {
+      refuse(`tickets board at ${file} is not valid JSON; refusing to overwrite`);
+    }
+    if (!Array.isArray(arr)) refuse(`tickets board at ${file} is not an array; refusing to overwrite`);
+    return normalizeBoard(arr);
+  }
+
   const boardCache = new Map();
 
   function statKey(file) {
@@ -203,7 +223,7 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
   }
 
   function restore(projectRoot, id) {
-    const tickets = load(projectRoot);
+    const tickets = loadForSave(projectRoot);
     if (tickets.some((t) => t && t.id === id)) return null;
     const scan = scanArchive(projectRoot);
     const archived = scan.lastArchived.get(id);
@@ -276,7 +296,7 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
 
   function archiveOldTickets(projectRoot, { now = Date.now(), minAgeMs = ARCHIVE_MIN_AGE_MS, maxRows = ARCHIVE_MAX_ROWS } = {}) {
     const started = Date.now();
-    const tickets = load(projectRoot);
+    const tickets = loadForSave(projectRoot);
     const eligible = tickets
       .filter((t) => t && typeof t.id === 'string' && t.id && archivable(t, now, minAgeMs))
       .map((t) => ({ t, at: lastTouch(t) }))
@@ -293,7 +313,7 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     return { moved: picked.length, remaining: eligible.length - picked.length, ms: Date.now() - started };
   }
 
-  return { load, read, save, onSave, ticketsPath, archivePath, metaPath, readArchive, archivedOffBoard, archiveMaxId, appendArchive, appendRestore, restore, withArchive, readMeta, writeMeta, archiveOldTickets };
+  return { load, loadForSave, read, save, onSave, ticketsPath, archivePath, metaPath, readArchive, archivedOffBoard, archiveMaxId, appendArchive, appendRestore, restore, withArchive, readMeta, writeMeta, archiveOldTickets };
 }
 
 const ARCHIVE_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;

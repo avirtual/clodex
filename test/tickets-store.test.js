@@ -738,3 +738,56 @@ test('a REWORK with a none marker stays a REWORK with zero must-fixes', () => {
   assert.strictEqual(extractMustFix(text), '(none)');
   assert.strictEqual(countOf(text), 0);
 });
+
+for (const row of [
+  { name: 'malformed', bytes: '{ not json', says: (f) => `tickets board at ${f} is not valid JSON; refusing to overwrite` },
+  { name: 'non-array', bytes: '{}', says: (f) => `tickets board at ${f} is not an array; refusing to overwrite` },
+  { name: 'busy', bytes: '[{"id":"t1"}]', code: 'EBUSY', says: (f) => `the board could not be read; nothing was changed (EBUSY on ${f})` },
+  { name: 'out-of-handles', bytes: '[{"id":"t1"}]', code: 'EMFILE', says: (f) => `the board could not be read; nothing was changed (EMFILE on ${f})` },
+]) {
+  test(`tickets-store loadForSave: a ${row.name} board throws where load and read answer an empty one`, () => {
+    const home = tmpHome();
+    const root = tmpRoot();
+    let fail = row.code || null;
+    const store = createTicketsStore({
+      clodexHome: home,
+      fs: { ...fs, readFileSync: (...a) => { if (fail) throw Object.assign(new Error(fail), { code: fail }); return fs.readFileSync(...a); } },
+    });
+    const file = store.ticketsPath(root);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, row.bytes);
+
+    assert.throws(() => store.loadForSave(root), (e) => e.boardUnread === true && e.message === row.says(file));
+    assert.deepStrictEqual([store.load(root), store.read(root)], [[], []], 'the lenient reads are as before');
+    if (row.code) {
+      fail = null;
+      assert.deepStrictEqual(store.loadForSave(root), [{ id: 't1' }], 'the next read answers the board');
+    }
+  });
+}
+
+test('tickets-store loadForSave: a missing board is an empty one', () => {
+  const store = createTicketsStore({ clodexHome: tmpHome() });
+  assert.deepStrictEqual(store.loadForSave(tmpRoot()), []);
+});
+
+test('tickets-store: restore and the archive pass refuse an unreadable board and leave board and archive untouched', () => {
+  const root = tmpRoot();
+  let fail = false;
+  const store = createTicketsStore({
+    clodexHome: tmpHome(),
+    fs: { ...fs, readFileSync: (f, ...a) => { if (fail && path.basename(f) === 'tickets.json') throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' }); return fs.readFileSync(f, ...a); } },
+  });
+  store.save(root, [{ id: 't1', state: 'cancelled', closedAt: 1 }]);
+  store.appendArchive(root, [{ id: 't2', state: 'done' }]);
+  const seen = () => [store.ticketsPath(root), store.archivePath(root)].map((f) => fs.readFileSync(f, 'utf8'));
+  const before = seen();
+  fail = true;
+  for (const act of [() => store.restore(root, 't2'), () => store.archiveOldTickets(root)]) {
+    assert.throws(act, /^Error: the board could not be read; nothing was changed \(EMFILE on /);
+  }
+  assert.deepStrictEqual(seen(), before);
+  fail = false;
+  assert.strictEqual(store.restore(root, 't2').id, 't2');
+  assert.deepStrictEqual(store.load(root).map((t) => t.id), ['t1', 't2']);
+});

@@ -1880,13 +1880,17 @@ function createTicketMethods(deps, shared) {
     _discardStaleVerdict(session, rec, stale, verdict) {
       const team = this._teamOfOrNull(session);
       const ticketId = rec.reviewTicket;
-      const tickets = team ? ticketsStore.load(team.root) : [];
+      let tickets = [];
+      let unread = null;
+      try { if (team) tickets = ticketsStore.loadForSave(team.root); } catch (e) { unread = e.message; }
       const ticket = tickets.find((t) => t.id === ticketId) || null;
       const said = scanVerdict(verdict).verdict || 'verdict';
       const at = (sha) => (sha ? sha8(sha) : 'no recorded commit');
       const where = stale.branch || 'the branch';
       let next;
-      if (!ticket) {
+      if (unread) {
+        next = `No new reviewer was spawned: ${unread}`;
+      } else if (!ticket) {
         next = `the ticket is no longer on the board.`;
       } else if (ticket.state === 'open') {
         next = `The ticket is with ${ticket.assignee || 'its hand'} in rework round ${stale.nowRework}; nothing else is owed.`;
@@ -1925,7 +1929,10 @@ function createTicketMethods(deps, shared) {
 
     _saveRoundVerdict(team, ticketId, by, landed, unreviewed = null) {
       let tickets;
-      try { tickets = ticketsStore.load(team.root); } catch { return null; }
+      try { tickets = ticketsStore.loadForSave(team.root); } catch (e) {
+        log.error('ticket', `verdict for ${ticketId} not landed: ${e.message}`);
+        return null;
+      }
       const ticket = tickets.find((t) => t.id === ticketId);
       if (!ticket) return null;
       // Guard on ticketInFlight, not on state alone: the loop spawns its reviewer after `task done` has written state `done`,
@@ -2279,7 +2286,7 @@ function createTicketMethods(deps, shared) {
     _stampMergeAhead(team, ticketId, chain = Array.isArray(this._mergeHeld) ? this._mergeHeld : []) {
       if (!testsBeforeMerge(team)) return false;
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const row = tickets.find((t) => t.id === ticketId);
         if (!row || row.staging) return false;
         const ahead = chain.filter((h) => !(h.team === team.name && h.ticketId === ticketId) && this._willMerge(h)).pop();
@@ -2389,7 +2396,11 @@ function createTicketMethods(deps, shared) {
       this._verifyHostHeld = new Map();
       for (const [key, h] of held) {
         let tickets;
-        try { tickets = ticketsStore.load(h.team.root); } catch { continue; }
+        try { tickets = ticketsStore.loadForSave(h.team.root); } catch (e) {
+          if (this._verifyLooped) this._verifyLooped.delete(key);
+          log.error('ticket', `held verify of ${h.ticketId} left to the next sweep: ${e.message}`);
+          continue;
+        }
         const t = tickets.find((x) => x.id === h.ticketId);
         if (!t || t.state !== 'done' || t.loopStep !== 'verify' || t.verifyHold) continue;
         t.lastActivityAt = Date.now();
@@ -3236,7 +3247,7 @@ function createTicketMethods(deps, shared) {
 
     _stampMergeError(team, ticketId, step) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!step) { if (!('mergeError' in rec) && !('escalationUndelivered' in rec)) return; delete rec.mergeError; }
@@ -3255,7 +3266,7 @@ function createTicketMethods(deps, shared) {
 
     _stampMergeHold(team, ticketId, hold) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (hold) rec.mergeHold = hold;
@@ -3269,7 +3280,7 @@ function createTicketMethods(deps, shared) {
     // Kept apart from mergeError, which reads as needs a human; a ticket waiting its turn needs none.
     _stampMergeWaiting(team, ticketId, why, sha = null, hold = null, unsure = null) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!why) {
@@ -3295,7 +3306,7 @@ function createTicketMethods(deps, shared) {
 
     _stampMergeCandidate(team, ticketId, change) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return false;
         if (change) rec.mergeCandidate = change;
@@ -3755,7 +3766,7 @@ function createTicketMethods(deps, shared) {
 
     _stampMergeBatch(team, both, change) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rows = both.map((x) => tickets.find((t) => t.id === x.ticketId));
         rows.forEach((row, i) => { if (row) change(row, i); });
         ticketsStore.save(team.root, tickets);
@@ -4786,7 +4797,7 @@ function createTicketMethods(deps, shared) {
         // has run; wrapped so a throw costs the close-out, not the notice.
         let closeOut = null;
         try {
-          const fresh = ticketsStore.load(team.root);
+          const fresh = ticketsStore.loadForSave(team.root);
           const row = fresh.find((t) => t.id === ticketId);
           // state before acceptedAt: a reopened row can still carry an older acceptedAt.
           const rejectedSince = !!row && this._verdictRejectedSince(row, landedOn);
@@ -5858,14 +5869,14 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (!(this._promoting instanceof Set)) this._promoting = new Set();
-      const open = teamStaging.openPromotion(ticketsStore.load(team.root), team.name);
+      const open = teamStaging.openPromotion(ticketsStore.loadForSave(team.root), team.name);
       if (open || this._promoting.has(team.name)) {
         reply(open
           ? `error: promotion ${open.id} of ${team.name} is already open — it ends merged or stopped, or [agent:task cancel ${open.id}] drops it`
           : `error: a promotion of ${team.name} is being filed — not filed again`);
         return;
       }
-      const boardNow = ticketsStore.load(team.root);
+      const boardNow = ticketsStore.loadForSave(team.root);
       const busy = this._mergesInHand().filter((h) => h.team === team.name)
         .map((h) => (h.check ? `the staging check of ${h.branch}` : (boardNow.find((t) => t.id === h.ticketId) || {}).staging ? `the staging merge of ${h.ticketId}` : null))
         .filter(Boolean);
@@ -5910,7 +5921,7 @@ function createTicketMethods(deps, shared) {
           if (e) log.warn('worktree', `promotion tree ${r.path}: ${e}`);
         }
         for (const w of this._linkSetupPaths(team, r.path)) log.warn('worktree', `promotion tree ${r.path}: ${w}`);
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const now = Date.now();
         const id = nextTicketId(tickets, Math.max(ticketsStore.readMeta(team.root).maxId, ticketsStore.archiveMaxId(team.root)));
         const title = teamStaging.promotionTitle({ staging, trunk, count: ahead.count, ids: ahead.ids });
@@ -5941,7 +5952,7 @@ function createTicketMethods(deps, shared) {
     },
 
     _stopPromotion(team, ticketId, { what, evidence }) {
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === ticketId);
       if (!ticket) return { ok: false, error: `ticket ${ticketId} is gone` };
       const now = Date.now();
@@ -7179,13 +7190,19 @@ function createTicketMethods(deps, shared) {
         const ack = (msg) => this._taskAck(lead, `[agent:task] ${head}: ${msg}`);
         const { cap } = this._handCap(team);
         if (t.parkedBy === 'cap' && cap != null && this._liveHandCount(team) >= cap) continue;
-        this._taskStart(lead, team, { id: t.id, reviewer: null }, reply, ack);
-        if (refused && t.parkedBy === 'restart') this._dropRestartPark(team, t.id);
+        try {
+          this._taskStart(lead, team, { id: t.id, reviewer: null }, reply, ack);
+          if (refused && t.parkedBy === 'restart') this._dropRestartPark(team, t.id);
+        } catch (e) {
+          if (!e.boardUnread) throw e;
+          log.error('ticket', `${head}: ${t.id} left parked for the next sweep: ${e.message}`);
+          return;
+        }
       }
     },
 
     _dropRestartPark(team, id) {
-      const tickets = ticketsStore.load(team.root) || [];
+      const tickets = ticketsStore.loadForSave(team.root) || [];
       const row = tickets.find((x) => x.id === id);
       if (!row || row.state !== 'open' || row.parkedBy !== 'restart') return;
       delete row.parkedBy;
@@ -7853,7 +7870,7 @@ function createTicketMethods(deps, shared) {
 
     _recordTicketEvent(root, ticketId, ev) {
       try {
-        const tickets = ticketsStore.load(root);
+        const tickets = ticketsStore.loadForSave(root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return false;
         recordEvent(rec, ev);
@@ -8176,7 +8193,7 @@ function createTicketMethods(deps, shared) {
         (disposition, why) => {
           try { this._armSpecConfirm(seat, ticket.id, disposition, null, why); }
           catch (e) { log.error('intent', `spec latch arm failed for ${seat} on ${ticket.id}: ${e.message}`); }
-          finally { if (onWrite) { try { onWrite(disposition, seat); } catch {} } }
+          finally { if (onWrite) { try { onWrite(disposition, seat); } catch (e) { log.error('intent', `delivery stamp for ${seat} on ${ticket.id} failed: ${e.message}`); } } }
         }, { ticketMessage: true });
       if (!r || r.error) return { undelivered: true };
       if (r.parked) return { parked: r.parked, reason: r.reason || null };
@@ -8691,10 +8708,10 @@ function createTicketMethods(deps, shared) {
       // Reloaded from the store: the array `_openTicketsFor` built is filtered, not the array on disk.
       if (this._repinTicketToSeat(team, next)) {
         try {
-          const all = ticketsStore.load(team.root);
+          const all = ticketsStore.loadForSave(team.root);
           const t = all.find((x) => x.id === next.id);
           if (t) { t.role = next.role; t.assignee = next.assignee; ticketsStore.save(team.root, all); }
-        } catch { /* best-effort: the pin is a measurement, never a reason the hand-off fails */ }
+        } catch (e) { log.error('intent', `pin of ${next.id} to ${seatName} not saved: ${e.message}`); }
       }
       // REPLAY-marked: every ticket reachable here was already dispatched once via `start` or `assign`, and
       // unmarked the seat compacts and starts clean over work in flight.
@@ -8706,7 +8723,7 @@ function createTicketMethods(deps, shared) {
 
     _stampSpecDelivered(team, ticketId, session, { repin } = {}) {
       if (!session) return;
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const rec = tickets.find((x) => x.id === ticketId);
       if (!rec) return;
       // Re-checked at write time, up to 5 minutes after the decision to deliver: a wrong stamp suppresses the
@@ -9347,27 +9364,28 @@ function createTicketMethods(deps, shared) {
       // Reloaded from the store, not the caller's array, which may no longer be what is on disk.
       const unpin = () => {
         try {
-          const all = ticketsStore.load(team.root);
+          const all = ticketsStore.loadForSave(team.root);
           const t = all.find((x) => x.id === ticket.id);
           if (!t) return;
           t.assignee = roleKey;
           delete t.role;
+          if (isSpawn) delete t.worktree;
           // The dispatch is rolled back, so its stamp goes too or `start` refuses the ticket forever; memory follows disk because the catch reads the in-memory copy.
           t.startedAt = null;
           ticket.startedAt = null;
           ticketsStore.save(team.root, all);
-        } catch { /* best-effort — the reply below is the operator-visible half */ }
+        } catch (e) { log.error('intent', `ticket ${ticket.id} not released from ${seat.name}: ${e.message}`); }
       };
       const clearTicketTree = () => {
         try {
-          const all = ticketsStore.load(team.root);
+          const all = ticketsStore.loadForSave(team.root);
           const t = all.find((x) => x.id === ticket.id);
           // Memory follows disk even on the early return: the catch's un-pin reads `ticket.worktree` in memory, and a save that threw earlier would leave the two disagreeing.
           if (!t || !t.worktree) { delete ticket.worktree; return; }
           delete t.worktree;
           ticketsStore.save(team.root, all);
           delete ticket.worktree;
-        } catch { /* best-effort */ }
+        } catch (e) { log.error('intent', `ticket ${ticket.id} still names its old tree on the board: ${e.message}`); }
       };
       const claimTree = (w) => {
         if (!w || !w.path) return;
@@ -9389,11 +9407,12 @@ function createTicketMethods(deps, shared) {
         // A reused tree carries the only commits that survived the previous seat, so only a tree this spawn created is rolled back.
         let reused = false;
         let linkWarn = '';
+        let stampWarn = '';
         try {
           const existing = isSpawn ? null : await this._existingTicketTree(team, ticket);
           // A spawn dispatch clears a tree already on the record (worktree role first, re-assigned to spawn after that seat died): left in place
           // it outvotes the mode in readers such as `loopEligible` and _taskAccept's destroy arm.
-          if (isSpawn) { clearTicketTree(); }
+          if (isSpawn) { clearTicketTree(); delete ticket.worktree; }
           else if (existing) { wt = existing; reused = true; }
           else {
             // Fork from HEAD, not the default branch: a ticket is written against the lead's tree, which may have unpushed commits,
@@ -9429,12 +9448,15 @@ function createTicketMethods(deps, shared) {
           }
           // Skipped for a spawn seat rather than writing `worktree: null`: absent is what every reader tests for, and a stored null is a second spelling of it.
           if (!isSpawn) {
+            ticket.worktree = wt;
             try {
-              const all = ticketsStore.load(team.root);
+              const all = ticketsStore.loadForSave(team.root);
               const rec = all.find((x) => x.id === ticket.id);
               if (rec) { rec.worktree = wt; ticketsStore.save(team.root, all); }
-              ticket.worktree = wt;
-            } catch { /* best-effort — the spec below still carries it from `ticket` */ }
+            } catch (e) {
+              log.error('intent', `ticket ${ticket.id}: tree ${wt.path} not stamped on the board: ${e.message}`);
+              stampWarn = ` — NOTE: tree ${wt.path} was not stamped on the ticket's board row: ${e.message}`;
+            }
           }
           // Warns, never aborts: a dep-less tree can still read and commit. Gated on package.json because the
           // `npm install` advice is false for a non-node root.
@@ -9505,7 +9527,7 @@ function createTicketMethods(deps, shared) {
           const seatSuffix = this._ticketDeliverySuffix(d, seat.name, team, ticket);
           const seatWarn = isSpawn
             ? `${seatSuffix}${envWarn}${cwdWarn}${promptWarn}`
-            : `${seatSuffix}${envWarn}${cwdWarn}${promptWarn}${linkWarn}${cwdDirWarn}`;
+            : `${seatSuffix}${envWarn}${cwdWarn}${promptWarn}${stampWarn}${linkWarn}${cwdDirWarn}`;
           (seatWarn ? reply : ack)(isSpawn
             ? `ticket ${ticket.id} → ${seat.name} in the shared checkout ${shape.cwd} (no branch, no worktree)${seatWarn}`
             : `ticket ${ticket.id} → ${seat.name} on ${reused ? 'its existing tree, branch' : 'branch'} ${wt.branch}${seatWarn}`);
@@ -9586,7 +9608,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
       }
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const now = Date.now();
       const title = ticketTitle(spec);
       const twin = intent.dup === true ? null : tickets.find((t) => t.state === 'open' && t.title === title);
@@ -9626,11 +9648,16 @@ function createTicketMethods(deps, shared) {
         const startMsgs = [];
         let startWarned = false;
         let late = false;
-        this._taskStart(session, team, { id: ticket.id, reviewer: null },
-          (m) => { if (late) { reply(m); return; } startWarned = true; startMsgs.push(String(m)); },
-          (m) => { if (late) { ack(m); return; } startMsgs.push(String(m)); });
+        try {
+          this._taskStart(session, team, { id: ticket.id, reviewer: null },
+            (m) => { if (late) { reply(m); return; } startWarned = true; startMsgs.push(String(m)); },
+            (m) => { if (late) { ack(m); return; } startMsgs.push(String(m)); });
+        } catch (e) {
+          if (!e.boardUnread) throw e;
+          startMsgs.push(`error: task start failed: ${e.message}`);
+        }
         late = true;
-        const after = (ticketsStore.load(team.root) || []).find((t) => t.id === ticket.id);
+        const after = (ticketsStore.read(team.root) || []).find((t) => t.id === ticket.id);
         const raw = startMsgs.join(' ').trim();
         if (after && (after.parkedBy === 'cap' || after.parkedBy === 'restart')) {
           ack(`ticket ${ticket.id} created and ${raw.replace(new RegExp(`^ticket ${ticket.id}\\s*`), '').trim()}${rvNote}`);
@@ -9655,7 +9682,7 @@ function createTicketMethods(deps, shared) {
     _taskStart(session, team, intent, reply, ack = reply) {
       if (team.lead !== session.name) { reply(`error: only the team lead (${team.lead}) can start a ticket`); return; }
       if (!intent.id) { reply('error: start needs a ticket id — [agent:task start <id>]'); return; }
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === intent.id);
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
@@ -9780,7 +9807,10 @@ function createTicketMethods(deps, shared) {
         setImmediate(() => {
           this._mintRemoteTicketTree(team, ticket.id, this._ticketBranchName(ticket), reply, assignee)
             .then((all) => { if (all) dispatch(all, all.find((x) => x.id === ticket.id)); })
-            .catch((e) => log.error('intent', `ticket ${ticket.id} remote tree failed: ${e.message}`));
+            .catch((e) => {
+              log.error('intent', `ticket ${ticket.id} remote tree failed: ${e.message}`);
+              if (e.boardUnread) reply(`error: ticket ${ticket.id} is started without its remote worktree and nothing was sent: ${e.message}`);
+            });
         });
         return;
       }
@@ -9841,17 +9871,17 @@ function createTicketMethods(deps, shared) {
     async _mintRemoteTicketTree(team, ticketId, branch, reply, assignee) {
       const oldGit = gitWorktree.relativePointersRefusal();
       if (oldGit) {
-        const all = ticketsStore.load(team.root);
+        const all = ticketsStore.loadForSave(team.root);
         const rec = all.find((x) => x.id === ticketId);
         if (rec) { rec.startedAt = null; ticketsStore.save(team.root, all); }
         reply(`ticket ${ticketId}: worktree "${branch}" could not be created (${oldGit}) — nothing sent, ticket left assigned to "${assignee}" and unstarted`);
         return null;
       }
       const { targetPath } = this._inRootTreeTarget(team, branch);
-      const staged = (ticketsStore.load(team.root).find((x) => x.id === ticketId) || {}).staging || null;
+      const staged = (ticketsStore.loadForSave(team.root).find((x) => x.id === ticketId) || {}).staging || null;
       const base = staged ? { branch: staged } : await this._rootBaseBranch(team);
       if (base.error) {
-        const all = ticketsStore.load(team.root);
+        const all = ticketsStore.loadForSave(team.root);
         const rec = all.find((x) => x.id === ticketId);
         if (rec) { rec.startedAt = null; ticketsStore.save(team.root, all); }
         reply(base.error);
@@ -9859,11 +9889,13 @@ function createTicketMethods(deps, shared) {
       }
       const r = await gitWorktree.createWorktree(team.root, branch, { base: staged || 'HEAD', targetPath });
       const rel = (r && r.ok) ? gitWorktree.relativizeWorktreePointers(team.root, r.path) : null;
-      const all = ticketsStore.load(team.root);
+      let all = [];
+      let unread = null;
+      try { all = ticketsStore.loadForSave(team.root); } catch (e) { unread = e.message; }
       const rec = all.find((x) => x.id === ticketId);
-      const moved = !rec ? 'ticket gone'
+      const moved = unread || (!rec ? 'ticket gone'
         : rec.state !== 'open' ? `ticket is ${rec.state}`
-          : rec.assignee !== assignee ? `ticket was reassigned to ${rec.assignee}` : null;
+          : rec.assignee !== assignee ? `ticket was reassigned to ${rec.assignee}` : null);
       if (!r || !r.ok || !rel || !rel.ok || moved) {
         if (r && r.ok) {
           const rm = await gitWorktree.removeWorktree(r.path, { repo: team.root, ...(r.base ? { deleteBranch: r.branch } : {}) })
@@ -9888,7 +9920,7 @@ function createTicketMethods(deps, shared) {
       if (team.lead !== session.name) { reply(`error: only the team lead (${team.lead}) can assign a ticket`); return; }
       if (!intent.id) { reply('error: assign needs a ticket id — [agent:task assign <id> <role|name>]'); return; }
       if (!intent.who) { reply('error: assign needs an assignee — [agent:task assign <id> <role|name>]'); return; }
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === intent.id);
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
@@ -10006,7 +10038,7 @@ function createTicketMethods(deps, shared) {
       const report = String(intent.body == null ? '' : intent.body).trim();
       if (!intent.id) { reply(`error: done needs a ticket id — [agent:task done <id>] <report>${this._spillRejectedPayload(session, 'task done', report)}`); return; }
       if (!report) { reply('error: done needs a report — [agent:task done <id>] <what you did>'); return; }
-      const tickets = team.lead === session.name ? this._loadBoardForId(team, intent.id) : ticketsStore.load(team.root);
+      const tickets = team.lead === session.name ? this._loadBoardForId(team, intent.id) : ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === intent.id);
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}${this._spillRejectedPayload(session, 'task done', report)}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
@@ -10180,7 +10212,7 @@ function createTicketMethods(deps, shared) {
     _resumeOrphanedVerify(team) {
       if (!team || team.solo) return;
       if (!this._verifyLooped) this._verifyLooped = new Set();
-      let tickets; try { tickets = ticketsStore.load(team.root); } catch { return; }
+      let tickets; try { tickets = ticketsStore.loadForSave(team.root); } catch (e) { log.error('ticket', `verify resume left to the next sweep: ${e.message}`); return; }
       const resume = [];
       const landing = [];
       let cleared = false;
@@ -11103,7 +11135,7 @@ function createTicketMethods(deps, shared) {
 
     _stampMergeRetry(team, ticket, next) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticket.id);
         if (!rec) return;
         if (next) {
@@ -11149,7 +11181,7 @@ function createTicketMethods(deps, shared) {
 
     _takeHomeBypass(team, ticket) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticket.id);
         if (!rec || !('homeBypass' in rec)) return null;
         const hb = rec.homeBypass;
@@ -11595,7 +11627,7 @@ function createTicketMethods(deps, shared) {
 
     _retireFinishedHand(team, ticketId, name, why) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const ticket = tickets.find((t) => t.id === ticketId);
         if (ticket) {
           recordEvent(ticket, { kind: 'seat-retired', by: 'ticket-loop', seat: name, why });
@@ -11754,7 +11786,7 @@ function createTicketMethods(deps, shared) {
     _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null, sentBackBy = null, conflictReturn = null, treeReturn = null } = {}) {
       let reopened = false;
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const ticket = tickets.find((t) => t.id === ticketId);
         if (!ticket) return { ok: false, error: `ticket ${ticketId} is gone` };
         if (conflictReturn && ticket.conflictReturn) return { ok: false, error: `ticket ${ticketId} already used its one automatic conflict return` };
@@ -11918,9 +11950,9 @@ function createTicketMethods(deps, shared) {
     },
 
     _loadBoardForId(team, ticketId) {
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       if (!ticketId || tickets.some((t) => t && t.id === ticketId)) return tickets;
-      return ticketsStore.restore(team.root, ticketId) ? ticketsStore.load(team.root) : tickets;
+      return ticketsStore.restore(team.root, ticketId) ? ticketsStore.loadForSave(team.root) : tickets;
     },
 
     _notifyHandOfHold(team, ticketId, step, evidence) {
@@ -12046,7 +12078,9 @@ function createTicketMethods(deps, shared) {
 
     _reverifyBoxHeld(team, cause) {
       let tickets;
-      try { tickets = ticketsStore.load(team.root); } catch { return 0; }
+      try { tickets = ticketsStore.loadForSave(team.root); } catch (e) {
+        throw new Error(`the runner setting is saved, but tickets held at "${BOX_HOLD_STEP}" were not re-verified: ${e.message}`);
+      }
       const own = this._ownRowFilter(team);
       const ids = [];
       for (const t of tickets) {
@@ -12098,7 +12132,7 @@ function createTicketMethods(deps, shared) {
         reply(`error: a home verify reason is capped at ${HOME_BYPASS_REASON_MAX} characters; this one has ${reason.length}`);
         return;
       }
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === intent.id);
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
@@ -12195,7 +12229,7 @@ function createTicketMethods(deps, shared) {
     _taskRetry(session, team, intent, reply, ack = reply) {
       if (team.lead !== session.name) { reply(`error: only the team lead (${team.lead}) can re-run an escalated ticket's step`); return; }
       if (!intent.id) { reply('error: retry needs a ticket id — [agent:task retry <id>]'); return; }
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === intent.id);
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
@@ -12347,7 +12381,7 @@ function createTicketMethods(deps, shared) {
 
     _stampBoxRetry(team, ticketId, next) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!next) { if (!('boxRetry' in rec)) return; delete rec.boxRetry; } else rec.boxRetry = next;
@@ -12361,7 +12395,7 @@ function createTicketMethods(deps, shared) {
       const now = this._boxRetryNow();
       const out = { outcome: 'notice' };
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return out;
         const prior = rec.boxRetry && rec.boxRetry.inFlight ? rec.boxRetry : null;
@@ -12448,7 +12482,10 @@ function createTicketMethods(deps, shared) {
 
     _boxRetryNotAdmitted(team, ids, reasons, now) {
       let tickets;
-      try { tickets = ticketsStore.load(team.root); } catch { return; }
+      try { tickets = ticketsStore.loadForSave(team.root); } catch (e) {
+        log.error('ticket', `box retry admission stamp for ${team.name} failed: ${e.message}`);
+        return;
+      }
       const said = [];
       let changed = false;
       for (const t of tickets) {
@@ -12478,8 +12515,7 @@ function createTicketMethods(deps, shared) {
       if (!tr || !tr.peer || tr.gate !== 'on' || (tr.fallback !== 'hold' && !homeArchHold(tr, deps.hostArch))) return null;
       if (deps.hostHold && deps.hostHold.active()) return null;
       const own = this._ownRowFilter(team);
-      let tickets;
-      try { tickets = ticketsStore.load(team.root); } catch { return null; }
+      let tickets = ticketsStore.loadForSave(team.root);
       if (!this._boxRetryExpire(team, tickets, own, now)) return null;
       const due = this._boxRetryDue(tickets, own, now);
       if (!due.length) return null;
@@ -12523,7 +12559,7 @@ function createTicketMethods(deps, shared) {
           return { key: `unconfirmed ${u.jobId}`, text: `box job ${u.jobId} is not confirmed cancelled — ${u.error}` };
         }, now);
       }
-      try { tickets = ticketsStore.load(team.root); } catch { return null; }
+      tickets = ticketsStore.loadForSave(team.root);
       const claimed = [];
       for (const t of this._boxRetryDue(tickets, own, now)) {
         if (!ids.includes(t.id) || pending.has(t.id)) continue;
@@ -12544,7 +12580,7 @@ function createTicketMethods(deps, shared) {
 
     _stampBoxRetryRun(team, ticketId, run) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec || !rec.boxRetry || !rec.boxRetry.inFlight) return;
         if (!run) { if (!('run' in rec.boxRetry)) return; const { run: _run, ...rest } = rec.boxRetry; rec.boxRetry = rest; }
@@ -12557,7 +12593,7 @@ function createTicketMethods(deps, shared) {
 
     _stampVerifyHold(team, ticketId, hold) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!hold) { if (!('verifyHold' in rec)) return; delete rec.verifyHold; delete rec.boxHoldReason; }
@@ -12581,7 +12617,7 @@ function createTicketMethods(deps, shared) {
 
     _stampConflictHeld(team, ticketId, held) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         rec.conflictHeld = held;
@@ -12682,7 +12718,7 @@ function createTicketMethods(deps, shared) {
 
     _stampRunnerPid(team, ticketId, pid, only = null, runId = null) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (pid) { rec.runnerPid = pid; rec.runnerOwner = RUNNER_OWNER; if (runId) rec.runnerRunId = runId; else delete rec.runnerRunId; }
@@ -12695,7 +12731,7 @@ function createTicketMethods(deps, shared) {
     },
 
     _stampSuiteAfterAccept(team, ticketId, on) {
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const rec = tickets.find((t) => t.id === ticketId);
       if (!rec || !!rec.suiteAfterAccept === on) return;
       if (on) rec.suiteAfterAccept = true;
@@ -12719,7 +12755,7 @@ function createTicketMethods(deps, shared) {
 
     _stampSuiteSlow(team, ticketId, names) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!names || !names.length) { if (!('suiteSlow' in rec)) return; delete rec.suiteSlow; } else rec.suiteSlow = names.slice(0, 20).map((n) => String(n).slice(0, 200));
@@ -12751,7 +12787,7 @@ function createTicketMethods(deps, shared) {
 
     _stampSuiteProvenance(team, ticketId, which, suite) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         rec.suiteProvenance = { ...suiteProvenanceOf(rec), [which]: suite ? this._suiteProvenance(suite) : null };
@@ -12763,7 +12799,7 @@ function createTicketMethods(deps, shared) {
 
     _stampOwnVerify(team, ticketId, row) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         rec.ownVerify = row;
@@ -12775,7 +12811,7 @@ function createTicketMethods(deps, shared) {
 
     _stampSuiteRemeasured(team, ticketId, first) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!first) { if (!('suiteRemeasured' in rec)) return; delete rec.suiteRemeasured; }
@@ -12795,7 +12831,7 @@ function createTicketMethods(deps, shared) {
 
     _stampFlakyFirstRun(team, ticketId, first) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec || (!first && !('flakyFirstRun' in rec))) return;
         if (first) {
@@ -12810,7 +12846,7 @@ function createTicketMethods(deps, shared) {
 
     _stampVerifyPhase(team, ticketId, phase) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!phase) { if (!('verifyPhase' in rec)) return; delete rec.verifyPhase; } else rec.verifyPhase = phase;
@@ -12822,7 +12858,7 @@ function createTicketMethods(deps, shared) {
 
     _stampHomeSuite(team, ticketId, merge, home) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (merge) {
@@ -12841,7 +12877,7 @@ function createTicketMethods(deps, shared) {
 
     _stampMerged(team, ticketId, sha) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         rec.mergedAt = Date.now();
@@ -12868,7 +12904,7 @@ function createTicketMethods(deps, shared) {
 
     _stampRoundFile(team, ticketId, round, field, value) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec || !Array.isArray(rec.rounds)) return;
         const entry = rec.rounds.find((r) => r && Number(r.round) === Number(round));
@@ -12882,7 +12918,7 @@ function createTicketMethods(deps, shared) {
 
     _stampMergeMsgFile(team, ticketId, basename) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         rec.mergeMsgFile = basename;
@@ -12894,7 +12930,7 @@ function createTicketMethods(deps, shared) {
 
     _setLoopStep(team, ticketId, step) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (step) rec.loopStep = step; else delete rec.loopStep;
@@ -13123,7 +13159,7 @@ function createTicketMethods(deps, shared) {
           return { ok: false, recovery: 'infra', error: `the artifact snapshot ${manifest} could not be written: ${e.message}`,
             tried: 'hashed the artifact set; no reviewer spawned' };
         }
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const row = tickets.find((t) => t.id === ticket.id);
         if (row) {
           row.artifact = { dir, round, files: files.length, digest };
@@ -13213,7 +13249,7 @@ function createTicketMethods(deps, shared) {
       const before = this._loadTicket(team, ticketId);
       if (!before) return null;
       const tree = await this._reportTreeState(team, before);
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === ticketId);
       const same = (k) => (Number(ticket[k]) || 0) === (Number(before[k]) || 0);
       if (!ticket || ticket.state !== 'done' || ticket.acceptedAt || !same('reviewRound') || !same('reworkRound')) {
@@ -13244,7 +13280,7 @@ function createTicketMethods(deps, shared) {
 
     async _landArtifactAccept(team, ticketId) {
       (this._verifyLooped || (this._verifyLooped = new Set())).add(`${team.root}\0${ticketId}`);
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === ticketId);
       if (!ticket) return null;
       const was = ticket.artifact && ticket.artifact.digest ? ticket.artifact : null;
@@ -13344,7 +13380,7 @@ function createTicketMethods(deps, shared) {
           log.info('ticket', `ticket ${ticketId} escalation at ${step} parked for ${team.lead} after the queue returned`);
           if (keepHold || !released) return;
           try {
-            const tickets = ticketsStore.load(team.root);
+            const tickets = ticketsStore.loadForSave(team.root);
             const rec = tickets.find((t) => t.id === ticketId);
             if (!rec || rec.state !== 'done' || rec.loopStep || rec.acceptedAt || rec.closedOut) return;
             rec.loopStep = released;
@@ -13682,10 +13718,15 @@ function createTicketMethods(deps, shared) {
       ticketsStore.save(team.root, tickets);
       log.info('intent', `task respec ${ticket.id} by ${session.name} while its merge was tested → spec replaced, reopened`);
       const said = (say) => (text) => say(`ticket ${ticket.id} respec'd. ${text}`);
-      this._taskReject(session, team, {
-        type: 'task', sub: 'reject', id: ticket.id,
-        body: `the lead replaced this ticket's spec while its merge was being tested. Your branch keeps its commits; carry out this spec on it:\n\n${spec}`,
-      }, said(reply), said(ack));
+      try {
+        this._taskReject(session, team, {
+          type: 'task', sub: 'reject', id: ticket.id,
+          body: `the lead replaced this ticket's spec while its merge was being tested. Your branch keeps its commits; carry out this spec on it:\n\n${spec}`,
+        }, said(reply), said(ack));
+      } catch (e) {
+        if (!e.boardUnread) throw e;
+        said(reply)(`error: task reject failed: ${e.message}`);
+      }
     },
 
     _taskCancel(session, team, intent, reply, ack = reply) {
@@ -13864,11 +13905,14 @@ function createTicketMethods(deps, shared) {
       let seatId = null;
       try {
         if (ticketId == null) {
-          const archived = [...ticketsStore.archivedOffBoard(team.root, ticketsStore.load(team.root)).values()].find((t) => t.assignee === seatName && !t.revival);
+          const archived = [...ticketsStore.archivedOffBoard(team.root, ticketsStore.loadForSave(team.root)).values()].find((t) => t.assignee === seatName && !t.revival);
           if (archived && ticketsStore.restore(team.root, archived.id)) seatId = archived.id;
         }
-        tickets = ticketsStore.load(team.root);
-      } catch { return null; }
+        tickets = ticketsStore.loadForSave(team.root);
+      } catch (e) {
+        log.error('ticket', `revival stamp for ${seatName} failed: ${e.message}`);
+        return null;
+      }
       // `ticketId != null`, not truthiness: a falsy id is a caller bug and must fail closed (match nothing)
       // rather than fall back to the ambiguous seat-name lookup.
       const ticket = ticketId != null
@@ -13932,7 +13976,7 @@ function createTicketMethods(deps, shared) {
       // Unconditional, unlike mergeError: it has one writer and one value, so a compare cannot tell a stamp this accept never saw.
       if (closedOut) { delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeUnsure; }
       // Re-read: the teardown stamped revival onto its own copy.
-      const fresh = ticketsStore.load(team.root);
+      const fresh = ticketsStore.loadForSave(team.root);
       const row = fresh.find((t) => t.id === ticket.id);
       if (row) {
         row.acceptedAt = ticket.acceptedAt;
@@ -14006,7 +14050,11 @@ function createTicketMethods(deps, shared) {
       const why = err ? String(err.message || err).split('\n')[0] : null;
       if (!why && !ticket.closeOutError) return;
       if (why) ticket.closeOutError = why; else delete ticket.closeOutError;
-      const fresh = ticketsStore.load(team.root);
+      let fresh;
+      try { fresh = ticketsStore.loadForSave(team.root); } catch (e) {
+        log.error('ticket', `close-out error stamp for ${ticket.id} failed: ${e.message}`);
+        return;
+      }
       const row = fresh.find((t) => t.id === ticket.id);
       if (!row) return;
       if (why) row.closeOutError = why; else delete row.closeOutError;
@@ -14200,7 +14248,7 @@ function createTicketMethods(deps, shared) {
         // that a check is still owed once this terminal arm clears the mark.
         if (seatName) this._stampTicketRevival(team, seatName, { accepted: true, mergeVetoed: mergeStamp }, ticket.id);
         try {
-          const board = ticketsStore.load(team.root);
+          const board = ticketsStore.loadForSave(team.root);
           const row = board.find((t) => t.id === ticket.id);
           if (row && row.revival && row.revival.mergeVetoed !== mergeStamp) {
             row.revival.mergeVetoed = mergeStamp;
@@ -14261,7 +14309,7 @@ function createTicketMethods(deps, shared) {
         // Supersede a mergeVetoed left by an earlier accept: the write-once stamp above no-ops on a second accept,
         // and a stale veto trace would outlive the check it asked for.
         try {
-          const fresh = ticketsStore.load(team.root);
+          const fresh = ticketsStore.loadForSave(team.root);
           const row = fresh.find((t) => t.id === ticket.id);
           if (row && row.revival && (row.revival.mergeVetoed || row.revival.mergedInto === undefined)) {
             if (row.revival.mergeVetoed) row.revival.mergeVetoedClearedAt = Date.now();
@@ -14416,7 +14464,7 @@ function createTicketMethods(deps, shared) {
     _taskPark(session, team, intent, reply, ack = reply) {
       if (team.lead !== session.name) { reply(`error: only the team lead (${team.lead}) can park a ticket`); return; }
       if (!intent.id) { reply('error: park needs a ticket id — [agent:task park <id>]'); return; }
-      const tickets = ticketsStore.load(team.root);
+      const tickets = ticketsStore.loadForSave(team.root);
       const ticket = tickets.find((t) => t.id === intent.id);
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
@@ -14616,7 +14664,11 @@ function createTicketMethods(deps, shared) {
     _reconcileTickets(team) {
       this._cancelBoxRuns(team);
       if (team && team.solo) return;
-      const tickets = ticketsStore.load(team.root);
+      let tickets;
+      try { tickets = ticketsStore.loadForSave(team.root); } catch (e) {
+        log.error('ticket', `reconcile of ${team.name}'s board left to the next sweep: ${e.message}`);
+        return;
+      }
       const unstamped = tickets.filter((t) => t && typeof t === 'object' && !t.team);
       if (unstamped.length && this._teamsOnRoot(team.root).length === 1) {
         for (const t of unstamped) t.team = team.name;
@@ -14638,7 +14690,11 @@ function createTicketMethods(deps, shared) {
     _touchTicketActivity(name) {
       const w = this._ticketWatch.get(name);
       if (!w) return;
-      const tickets = ticketsStore.load(w.root);
+      let tickets;
+      try { tickets = ticketsStore.loadForSave(w.root); } catch (e) {
+        log.error('ticket', `activity of ${name} not stamped: ${e.message}`);
+        return;
+      }
       let changed = false;
       const now = Date.now();
       let team = null;
@@ -14899,7 +14955,7 @@ function createTicketMethods(deps, shared) {
         produce: () => {
           try {
             if (!this._wakeSeatEligible(team, seat, now, stallMs)) return null;
-            const fresh = ticketsStore.load(team.root);
+            const fresh = ticketsStore.loadForSave(team.root);
             const rec = fresh.find((x) => x.id === tid);
             if (!rec) return null;
             if (!ticketInFlight(rec)) return null;
@@ -14959,7 +15015,7 @@ function createTicketMethods(deps, shared) {
       this._injectText(seat, '', {
         produce: () => {
           try {
-            const fresh = ticketsStore.load(team.root);
+            const fresh = ticketsStore.loadForSave(team.root);
             const rec = fresh.find((x) => x.id === tid);
             if (!rec || (rec.lastActivityAt || null) !== seenAt || (seat.activityTs || 0) !== seenSeatAt) return null;
             if ((Number(rec.reworkRound) || 0) !== round || this._bornFor(seat.name) !== born) return null;
@@ -14998,7 +15054,7 @@ function createTicketMethods(deps, shared) {
 
     _stampEscalationUndelivered(team, ticketId, step, body) {
       try {
-        const tickets = ticketsStore.load(team.root);
+        const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec || !rec.mergeError) return false;
         rec.escalationUndelivered = { step, body };
@@ -15021,7 +15077,7 @@ function createTicketMethods(deps, shared) {
         const r = this._gatedDeliver(team.lead, 'ticket-watchdog', body, true, `[ticket ${tid} ESCALATED]`);
         if (!(r && (r.queued || r.parked))) continue;
         try {
-          const fresh = ticketsStore.load(team.root);
+          const fresh = ticketsStore.loadForSave(team.root);
           const rec = fresh.find((x) => x.id === tid);
           if (rec && rec.escalationUndelivered) { delete rec.escalationUndelivered; ticketsStore.save(team.root, fresh); }
         } catch (e) { log.error('ticket', `undelivered escalation clear for ${tid} failed: ${e.message}`); }
@@ -15045,7 +15101,7 @@ function createTicketMethods(deps, shared) {
           `[ticket ${tid} merged, not accepted]`,
           () => {
             try {
-              const fresh = ticketsStore.load(team.root);
+              const fresh = ticketsStore.loadForSave(team.root);
               const rec = fresh.find((x) => x.id === tid);
               if (!rec) return;
               if (rec.mergedNudgedAt) return;
@@ -15070,7 +15126,7 @@ function createTicketMethods(deps, shared) {
         + `Retire a finished hand, raise the cap ([agent:team hands ${cap + 1}]), or park it on purpose ([agent:task park ${tid}]).`;
       this._gatedDeliver(team.lead, 'ticket-watchdog', body, false, '', () => {
         try {
-          const fresh = ticketsStore.load(team.root);
+          const fresh = ticketsStore.loadForSave(team.root);
           const rec = fresh.find((x) => x.id === tid);
           if (!rec || !rec.parked || rec.parkedBy !== 'cap') return;
           if ((rec.lastActivityAt || null) !== seenAt) return;
@@ -15102,7 +15158,7 @@ function createTicketMethods(deps, shared) {
       const earlyMs = typeof team.earlyWakeMs === 'number' ? team.earlyWakeMs : EARLY_WAKE_MS;
       const early = [];
       const own = this._ownRowFilter(team);
-      const tickets = ticketsStore.load(team.root).filter((t) => (t && t.team === team.name) || (unstamped && own(t)));
+      const tickets = ticketsStore.loadForSave(team.root).filter((t) => (t && t.team === team.name) || (unstamped && own(t)));
       try { this._sweepMergedUnaccepted(team, tickets, now); } catch (e) {
         log.error('ticket', `merged-unaccepted sweep failed: ${e.message}`);
       }
@@ -15164,7 +15220,7 @@ function createTicketMethods(deps, shared) {
             try { seatInfo = await this._probeReviewSeat(team, t, now, stallMs); }
             catch { /* a failed probe alarms unqualified — never silences */ }
             finally { this._stallProbing.delete(tid); }
-            const after = ticketsStore.load(team.root).find((x) => x.id === tid);
+            const after = ticketsStore.loadForSave(team.root).find((x) => x.id === tid);
             if (!after || !ticketInFlight(after) || after.loopStep !== 'review') continue;
             if ((after.lastActivityAt || null) !== seenAt) continue;
             // Moving or unknown defers a sweep: unknown is a live reviewer with no baseline yet,
@@ -15210,7 +15266,7 @@ function createTicketMethods(deps, shared) {
           try { ev = await this._stallEvidence(team, t); } catch { /* alarm without evidence beats no alarm */ }
           finally { this._stallProbing.delete(tid); }
           // Re-read after the await: a seat that woke while git ran would otherwise get a false alarm.
-          const after = ticketsStore.load(team.root).find((x) => x.id === tid);
+          const after = ticketsStore.loadForSave(team.root).find((x) => x.id === tid);
           if (!after || !ticketInFlight(after) || (after.lastActivityAt || null) !== seenAt) continue;
           if (assigneeSession && typeof assigneeSession.activityTs === 'number' && assigneeSession.activityTs > seatActivityTs) continue;
           // Re-resolve the seat after the await instead of reusing `live`: a seat spawned during the
@@ -15265,7 +15321,7 @@ function createTicketMethods(deps, shared) {
           body, false, '',
           () => {
             try {
-              const fresh = ticketsStore.load(team.root);
+              const fresh = ticketsStore.loadForSave(team.root);
               const rec = fresh.find((x) => x.id === tid);
               if (!rec) return;
               if ((rec.nudgedAt || null) !== seenNudge) return;
