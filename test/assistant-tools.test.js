@@ -328,6 +328,11 @@ test('rows shaped like the real store: only the done ticket the loop still holds
   assert.strictEqual((await merging.tools.handle(merging.proc, { tool: 'board', args: {} })).reply.split('\n')[1], 'board a: 0 open, 2 in verify, 2 closed');
 });
 
+test('a done ticket with a merge state this version does not know is in verify until it is closed out', async () => {
+  const skew = rig({ impl: { board: () => [{ id: 't1', state: 'done', mergeWaiting: 'some-future-state', spec: 'new' }, { id: 't2', state: 'done', closedOut: true, mergeWaiting: 'some-future-state', spec: 'stale' }] } });
+  assert.deepStrictEqual((await skew.tools.handle(skew.proc, { tool: 'board', args: {} })).reply.split('\n').slice(1, 4), ['board a: 0 open, 1 in verify, 1 closed', BOARD_RULE, 't1 done, in verify <<< new >>>']);
+});
+
 test('board with no team under an all-teams mandate returns one count line per visible team', async () => {
   const job = { state: 'running', generation: 1, mandate: { node: '', team: '*', verbs: READ_VERBS }, calls: [] };
   const boards = {

@@ -11,6 +11,7 @@ const { intentEnabled } = require('../intent-catalog');
 const registry = require('../intent-registry');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createSuiteClient } = require('../suite-client');
+const { runnerStateLine } = require('../renderer/lib/team-runner-row');
 
 function compareClient(home, records) {
   const compareFile = path.join(home, 'logs', 'suite-compare.jsonl');
@@ -108,7 +109,7 @@ for (const [name, input] of REJECT_ROWS) {
       console.warn = orig;
     }
     assert.strictEqual('testRunner' in team, false);
-    assert.deepStrictEqual(team.droppedFields, INVALID);
+    assert.deepStrictEqual(team.droppedFields, name === 'unknown top-level key' ? [{ ...INVALID[0], unknownKey: 'extra' }] : INVALID);
     assert.strictEqual(warns.length, 1);
     assert.match(warns[0], /testRunner is invalid and ignored as a whole/);
   });
@@ -216,6 +217,27 @@ test('_handleTeamRunner: [agent:team runner] with no setting shows off and how t
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'),
     ['[agent:team] test runner of team: off — [agent:team runner <peer>] names one']);
 });
+
+const UNKNOWN_ROWS = [
+  ['a plain key is named', 'extra', 'extra'],
+  ['a key holding a newline is not printed', 'ex\ntra', 'one unknown key'],
+];
+
+for (const [name, key, shown] of UNKNOWN_ROWS) {
+  test(`[agent:team runner] with an unknown testRunner key: ${name}`, async () => {
+    const orig = console.warn;
+    console.warn = () => {};
+    try {
+      const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'r', [key]: 1 } } });
+      const why = `off: team.json testRunner holds a setting this version does not know (${shown}); a newer Clodex probably wrote it. Suites run here until this node is updated or the key is removed.`;
+      assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'), [`[agent:team] test runner of team: ${why}`]);
+      const stored = f.m._runnerStored(f.tm.loadManifest('team'));
+      assert.deepStrictEqual([stored.invalid, runnerStateLine(stored)], [true, why]);
+    } finally {
+      console.warn = orig;
+    }
+  });
+}
 
 test('[agent:team runner] with an invalid hand-written setting says it is ignored', async () => {
   const orig = console.warn;

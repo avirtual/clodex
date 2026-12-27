@@ -44,7 +44,6 @@ const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 *
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox', 'host', 'activity', 'cost', 'releases', 'brief']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over', 'propose_assignment', 'holds'];
-const MERGE_WAITS = ['suite-in-flight', 'queued', 'testing-candidate', 'merging', 'trunk-held'];
 const LIVE_READS = new Set(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'host', 'activity', 'cost', 'releases', 'brief']);
 
 function cutBytes(text, cap, line) {
@@ -425,7 +424,7 @@ function waitingOn(t, peer) {
 function boardClass(t) {
   if (t.state === 'open') return 'open';
   if (t.state !== 'done' || t.closedOut) return 'closed';
-  if (ticketInFlight(t) || MERGE_WAITS.includes(t.mergeWaiting)) return 'verify';
+  if (ticketInFlight(t) || (typeof t.mergeWaiting === 'string' && t.mergeWaiting)) return 'verify';
   return 'closed';
 }
 
