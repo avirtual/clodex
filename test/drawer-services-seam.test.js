@@ -27,9 +27,8 @@
 // they are read-only reads of a seat's OWN Bash records, which a client that can
 // already open a shell on the box could gather itself.
 //
-// THE `drawer:*` SELECTION TRIO LEFT THAT SET, on its own
-// `enableSelectionServices` seam, and this file pins its PRESENCE on the web
-// surface; who may use it there is test/web-selection.test.js's subject.
+// THE `drawer:*` SELECTION TRIO LEFT THAT SET, on its own `enableSelectionServices`
+// seam; who may use it on the web surface is test/web-selection.test.js's subject.
 //
 // Every gated prefix has handlers behind it, so the absence assertion is not
 // vacuous — it fails the moment one is registered ungated.
