@@ -67,7 +67,7 @@ test('--startable lists what a start would bring up and changes no file', async 
     '  b1 (claude)',
     '  b2 (bash)',
     '  staying down: 1 archived, 1 exited, 1 with no type',
-    '  waiting for the sessions to start: 2 parked deliveries, 1 due reminder',
+    '  waiting for the sessions to start: 3 parked deliveries, 1 due reminder',
     'workspace attic is not started: 1 session (none of them would start)',
     'workspace nowhere is not started: 1 session (it has no workspace record)',
     '',

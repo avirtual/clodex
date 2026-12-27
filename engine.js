@@ -957,7 +957,7 @@ const { renderClaudeStatusScript, codexStatusLineArg, normalizeProxyBase, resolv
 const { exportMarkdown, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
 const { initStores } = require('./stores');
 const { createAccounts, sweepAccountMove } = require('./accounts');
-const { restoreSessionsForWorkspace: restoreSessionsCore, isAsleepAssistant } = require('./session-restore');
+const { restoreSessionsForWorkspace: restoreSessionsCore, rowsToShow, isAsleepAssistant } = require('./session-restore');
 const { singleFlightByKey } = require('./single-flight');
 const { CLAUDE_TOOLS, CLAUDE_SKILLS, SKILL_REENABLE_CONFIRMED, DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, THEME_KEYS } = require('./catalogs');
 const { isSkillDenyDirective } = require('./skills-off');
@@ -1799,10 +1799,10 @@ const readCtxFor = (name, agentType) => {
 };
 
 let ctlAdminSweepArmed = false;
-async function runRestoreForWorkspace(workspaceId) {
+async function runRestoreForWorkspace(workspaceId, { quiet }) {
   const restored = await restoreSessionsCore({
     workspaceId, persistence, manager, proxyPoller,
-    maybeCompactBeforeResume, readCtxFor, log,
+    maybeCompactBeforeResume, readCtxFor, log, quiet,
   });
   try { manager.maybeDeliverRebootNotice(); } catch (e) { log.error('intent', `reboot notice delivery failed: ${e.message}`); }
   try { manager.deliverLostExecRuns(); } catch (e) { log.error('intent', `lost exec run delivery failed: ${e.message}`); }
@@ -1820,7 +1820,8 @@ async function runRestoreForWorkspace(workspaceId) {
   }
   return restored;
 }
-const restoreSessionsForWorkspace = singleFlightByKey(runRestoreForWorkspace);
+const rowsForJoinedPage = (workspaceId, rows) => rowsToShow({ rows, workspaceId, persistence, manager, proxyPoller, readCtxFor });
+const restoreSessionsForWorkspace = singleFlightByKey(runRestoreForWorkspace, rowsForJoinedPage);
 
 function sessionScopeCtx(name) {
   const entry = persistence.get(name);

@@ -59,9 +59,9 @@ function exitedSnapshotFor({ manager, entry }) {
   };
 }
 
-function liveSnapshotFor({ manager, entry, session, readCtxFor, proxyPoller }) {
-  const replay = session.pendingOutput || null;
-  session.pendingOutput = '';
+function liveSnapshotFor({ manager, entry, session, readCtxFor, proxyPoller, quiet = false }) {
+  const replay = (!quiet && session.pendingOutput) || null;
+  if (!quiet) session.pendingOutput = '';
   return {
     name: entry.name,
     type: entry.type,
@@ -109,13 +109,13 @@ async function startedElsewhere(manager, name, sleepFn) {
 
 async function restoreSessionsForWorkspace({
   workspaceId, persistence, manager, proxyPoller,
-  maybeCompactBeforeResume, readCtxFor, log, sleepFn = defaultSleep,
+  maybeCompactBeforeResume, readCtxFor, log, quiet = false, sleepFn = defaultSleep,
 }) {
   const saved = persistence.listForWorkspace(workspaceId);
   const restored = [];
   const reportStartedElsewhere = (entry, session) => {
     log.info('session', `restore ${entry.name}: already started by another path — reported as running`);
-    restored.push(liveSnapshotFor({ manager, entry, session, readCtxFor, proxyPoller }));
+    restored.push(liveSnapshotFor({ manager, entry, session, readCtxFor, proxyPoller, quiet }));
   };
   for (const entry of saved) {
     const running = manager.sessions.has(entry.name);
@@ -135,7 +135,7 @@ async function restoreSessionsForWorkspace({
       // Already running — report it and flush any buffered output so the
       // new terminal shows everything that happened while detached
       restored.push(liveSnapshotFor({
-        manager, entry, session: manager.sessions.get(entry.name), readCtxFor, proxyPoller,
+        manager, entry, session: manager.sessions.get(entry.name), readCtxFor, proxyPoller, quiet,
       }));
       continue;
     }
@@ -203,7 +203,7 @@ async function restoreSessionsForWorkspace({
       const raced = await startedElsewhere(manager, entry.name, sleepFn);
       if (raced && err.code !== 'ESESSIONEXISTS') {
         log.warn('session', `restore ${entry.name}: create() threw after the seat went live (${err.message}) — reported as running`);
-        restored.push(liveSnapshotFor({ manager, entry, session: raced, readCtxFor, proxyPoller }));
+        restored.push(liveSnapshotFor({ manager, entry, session: raced, readCtxFor, proxyPoller, quiet }));
         continue;
       }
       if (raced) {
@@ -237,10 +237,22 @@ async function restoreSessionsForWorkspace({
   return restored;
 }
 
+function rowsToShow({ rows, workspaceId, persistence, manager, proxyPoller, readCtxFor }) {
+  if (!manager.windowForWorkspace(workspaceId)) return rows;
+  return rows.map((row) => {
+    const session = manager.sessions.get(row.name);
+    const entry = persistence.get(row.name);
+    if (!session || !entry || session.workspaceId !== workspaceId) return row;
+    const live = stampConfigFlags(liveSnapshotFor({ manager, entry, session, readCtxFor, proxyPoller }), entry);
+    if (live.proxy) live.proxy = stampServedAge(live.proxy);
+    return live;
+  });
+}
+
 function isAsleepAssistant(entry) {
   return !!(entry && entry.class === 'assistant' && entry.archivedAt && entry.asleepAt);
 }
 
 module.exports = {
-  isAsleepAssistant, restoreSessionsForWorkspace, liveSnapshotFor, archivedSnapshotFor, exitedSnapshotFor, stampConfigFlags,
+  isAsleepAssistant, restoreSessionsForWorkspace, rowsToShow, liveSnapshotFor, archivedSnapshotFor, exitedSnapshotFor, stampConfigFlags,
 };

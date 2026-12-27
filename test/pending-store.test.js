@@ -540,6 +540,27 @@ test('Y1: a look-alike seat\'s own dead claim is not swept into the shorter-name
   assert.deepStrictEqual(drainPending(root, 'a.draining.99999', 'idle.1'), ['for the other seat']);
 });
 
+test('countPending without rehome counts a dead claim, not a live one, writes nothing, and agrees with the count after a rehome', () => {
+  const root = tmpRoot();
+  const claim = (tag, ...files) => {
+    const dir = path.join(claimsDir(root), `a.draining.${tag}`);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of files) fs.writeFileSync(path.join(dir, f), JSON.stringify({ text: 'x' }));
+  };
+  parkDelivery(root, 'a', 'one', '0001');
+  claim('idle.999999', '0001.json', '0002.json', '.0003.json');
+  claim('hook.999998', '0002.json', '0004.json');
+  claim(`idle.${process.ppid}`, '0005.json');
+  for (const pid of [999999, 999998]) assert.throws(() => process.kill(pid, 0));
+  const names = () => fs.readdirSync(root, { recursive: true }).sort();
+  const before = names();
+  assert.strictEqual(before.length, 12, 'ENTER: one park, two dead claims and a live one');
+  assert.strictEqual(countPending(root, 'a', { rehome: false }), 3);
+  assert.deepStrictEqual(names(), before);
+  assert.strictEqual(countPending(root, 'a'), 3);
+  assert.notDeepStrictEqual(names(), before, 'ENTER: the default count rehomed the dead claims');
+});
+
 test('a dead claim rehomed while the seat is held goes to the held dir, out of the hook\'s reach', () => {
   const root = tmpRoot();
   const { hideParked, heldDir } = require('../pending-store');

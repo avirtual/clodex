@@ -114,7 +114,7 @@ test('a restore starts a saved session exactly when the predicate says so, and a
   assert.deepStrictEqual(read('sessions.json').map((r) => r.name), SAVED.map((r) => r.name));
   assert.deepStrictEqual(read('workspaces.json'), PLACES, 'the start gives an orphan id no workspace record');
   assert.deepStrictEqual(boot.lines, [
-    'info CLODEX_WORKSPACES not set, workspaces to restore: default (2 sessions), b (2 sessions), c (1 session)',
+    'info CLODEX_WORKSPACES is unset or empty, workspaces to restore: default (2 sessions), b (2 sessions), c (1 session)',
     'warn not restored, no workspace record: nowhere (1 session)',
     'info restored workspace default: 3 entries',
     'info restored workspace b: 4 entries, 1 failed',
@@ -175,6 +175,34 @@ test('a session store that throws still restores the default workspace', async (
   const boot = await bootRestore({ engine });
   assert.deepStrictEqual(restored, ['default']);
   assert.strictEqual(boot.lines[0], 'error saved sessions could not be read for the restore list: bad row');
+});
+
+test('an unreadable workspaces.json is reported as unreadable, never as missing workspace records; default is restored', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { stores } = savedNode();
+  const read = fs.readFileSync;
+  let refused = 0;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (path.basename(String(file)) !== 'workspaces.json') return read(file, ...rest);
+    refused += 1;
+    throw Object.assign(new Error('refused'), { code: 'EACCES' });
+  });
+  const run = start(stores);
+  const boot = await bootRestore({ engine: run.engine });
+  assert.ok(refused > 0, 'ENTER: the store was read and refused');
+  assert.deepStrictEqual(run.created, [['agent', 'default'], ['unplaced', 'default']]);
+  assert.strictEqual(boot.lines[0], 'error saved sessions could not be read for the restore list: workspaces.json could not be read');
+  assert.deepStrictEqual(boot.lines.filter((l) => l.includes('no workspace record')), []);
+  assert.deepStrictEqual(boot.rows, [{ workspace: 'default', restored: 2, failed: 0 }]);
+});
+
+test('a missing workspaces.json is an empty record list, not an error', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const dir = mkTmpRoot('startable-first-');
+  const stores = initStores(dir, { log: console, registryDir: mkTmpRoot('startable-home-') });
+  assert.deepStrictEqual(stores.workspaces.recorded(), []);
+  const boot = await bootRestore({ engine: start(stores).engine });
+  assert.strictEqual(boot.lines[0], 'info CLODEX_WORKSPACES is unset or empty, workspaces to restore: default (0 sessions)');
 });
 
 test('both compose files pass an unset CLODEX_WORKSPACES on as empty', () => {

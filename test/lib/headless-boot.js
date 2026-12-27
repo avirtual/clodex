@@ -5,7 +5,7 @@ const path = require('node:path');
 const { DEFAULT_WORKSPACE_ID } = require('../../catalogs');
 const { restoreRow, notRestoredRow } = require('../../headless-startup-report');
 
-const FROM = "const { workspacesToStart, startableIn, sessionCount } = require('./startable-workspaces');\n";
+const FROM = "const { workspacesToStart, startableIn, sessionCount, DISCOVERED_WHEN } = require('./startable-workspaces');\n";
 const TO = "      restoreRows.push(notRestoredRow(wsId, 'restore failed'));\n    }\n  }\n})();\n";
 
 function restoreBlock() {
