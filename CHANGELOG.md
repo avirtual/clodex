@@ -20,6 +20,7 @@ blocks a release.
 - **Plugins**: editing a plugin's template twice without a Re-scan no longer undoes the first edit, a save no longer drops the credentials in the template's proxy address, and a body that is not a template is refused instead of written.
 - **Assistant**: a machine that refuses the connection's token is now shown as such in Members, instead of as running an older Clodex.
 - **Assistant**: its small state files (pending replies, permission requests, proposals) now survive a crash of the machine: a damaged file is kept aside and named in the log instead of being read as empty and saved over.
+- **Sessions**: a Claude seat resumed after its role's system prompt file was edited now gets the change as a prompt update. Before, the CLI kept the text from the seat's first launch until the next compact, and nothing said so.
 
 ## 5.309.0 — 2026-12-27
 - **Web page**: the Plugins menu on a node's web page now shows how many plugin updates wait, as the desktop's does ("Manage Plugins… (2 updates)").

@@ -3,7 +3,9 @@
 const { test } = require('node:test');
 require('./lib/unref-timers').unrefTimersAtEnd();
 const assert = require('node:assert');
+const fs = require('node:fs');
 const os = require('node:os');
+const path = require('node:path');
 const { readCache, writeCache } = require('../ipc-prompt-cache');
 const { enqueueNotice, parseNotices } = require('../notice-queue');
 const { mkTmpRoot } = require('./lib/tmp-roots');
@@ -139,5 +141,51 @@ test('pending means exactly what the staging path would stage: a difference ipcD
     assert.strictEqual(seen.length, 1, 'the predicate asked ipcDelta once');
     assert.notStrictEqual(seen[0][0], seen[0][1], 'ENTER: the two texts differ byte-wise, so a byte compare would have said pending');
     assert.ok(seen[0][1].includes('NEW TEAM BLOCK'));
+  } finally { h.stop(name); }
+});
+
+function systemFileManager(root) {
+  const sysFile = path.join(root, 'role.md');
+  fs.writeFileSync(sysFile, 'RULE one\n');
+  return { sysFile, h: mkManager(root, { deps: { resolveSystemPromptFile: () => sysFile } }) };
+}
+
+test('compact with only the system prompt file edited: no respawn, refreshPrompt(compact) once', async () => {
+  const root = mkTmpRoot('clodex-regen-'), name = 'rx';
+  const { h, sysFile } = systemFileManager(root);
+  try {
+    const s = await spawn(h, name);
+    fs.writeFileSync(sysFile, 'RULE two\n');
+    assert.strictEqual(h.m._promptDeltaPending(name), true, 'ENTER: the edit is a pending change');
+
+    h.m._handleContextIntent(s, 'compact', 'carry on from step 3');
+    landSummary(h, name);
+    await settle(h, 1);
+
+    assert.deepStrictEqual(h.refreshes, [[name, 'compact']]);
+    assert.strictEqual(readCache(root, name, 'system'), 'RULE one\n');
+  } finally { h.stop(name); }
+});
+
+test('compact that respawns for a moved team block keeps the system file record and stages its change', async () => {
+  const root = mkTmpRoot('clodex-regen-'), name = 'rx';
+  const { h, sysFile } = systemFileManager(root);
+  try {
+    const s = await spawn(h, name);
+    fs.writeFileSync(sysFile, 'RULE two\n');
+    writeCache(root, name, 'systemNotified', 'RULE two\n');
+    moveTruth(h);
+
+    h.m._handleContextIntent(s, 'compact', 'carry on from step 3');
+    landSummary(h, name);
+    await settle(h, 2);
+
+    assert.ok(h.spawns[1].args.includes('--resume'), 'ENTER: the compact respawned over the same conversation');
+    assert.strictEqual(readCache(root, name, 'system'), 'RULE one\n');
+    assert.strictEqual(readCache(root, name, 'systemNotified'), 'RULE one\n');
+    const delta = readCache(root, name, 'delta');
+    assert.ok(delta && delta.includes('-RULE one') && delta.includes('+RULE two'));
+    assert.ok(!delta.includes('NEW TEAM BLOCK'), 'the regenerated append prompt is not repeated in the update');
+    assert.strictEqual(readCache(root, name, 'systemNext'), 'RULE two\n');
   } finally { h.stop(name); }
 });

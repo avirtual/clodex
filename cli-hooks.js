@@ -165,7 +165,11 @@ let session = null;
 try { session = fs.readFileSync(path.join(d, 'session.md'), 'utf8'); } catch (e) { process.exit(0); }
 let notified = null;
 try { notified = fs.readFileSync(path.join(d, 'notified.md'), 'utf8'); } catch (e) {}
-if (notified === session) process.exit(0);
+let system = null, told = null;
+try { system = fs.readFileSync(path.join(d, 'system.md'), 'utf8'); } catch (e) {}
+try { told = fs.readFileSync(path.join(d, 'system-notified.md'), 'utf8'); } catch (e) {}
+const systemMoved = system !== null && told !== system;
+if (notified === session && !systemMoved) process.exit(0);
 // A staged pair computed against an ADVANCED baseline is invalidated FIRST:
 // draining it after the reset would advance notified.md past a delta this reset
 // just made wrong. A pair computed against session.md itself (notified.md equals
@@ -175,11 +179,16 @@ if (notified === session) process.exit(0);
 // the next spawn simply re-stages.
 try { fs.unlinkSync(path.join(d, 'delta.md')); } catch (e) {}
 try { fs.unlinkSync(path.join(d, 'next.md')); } catch (e) {}
-const tmp = path.join(d, 'notified.md.tmp.reset.' + process.pid + '.' + Date.now());
-try {
-  fs.writeFileSync(tmp, session, { mode: 0o600 });
-  fs.renameSync(tmp, path.join(d, 'notified.md'));
-} catch (e) { try { fs.unlinkSync(tmp); } catch (e2) {} }
+try { fs.unlinkSync(path.join(d, 'system-next.md')); } catch (e) {}
+const reset = (file, text) => {
+  const tmp = path.join(d, file + '.tmp.reset.' + process.pid + '.' + Date.now());
+  try {
+    fs.writeFileSync(tmp, text, { mode: 0o600 });
+    fs.renameSync(tmp, path.join(d, file));
+  } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) {} }
+};
+reset('notified.md', session);
+if (systemMoved) reset('system-notified.md', system);
 // This hook does NOT touch session.md, and must not start: the frozen prompt is
 // written by create() alone, and refreshPrompt only follows the CLI's own
 // transcript snapshot. Unlinking it here once stranded a live seat with NO
@@ -862,6 +871,7 @@ console.log(JSON.stringify({ hookSpecificOutput: {
   hookEventName: "UserPromptSubmit", additionalContext: body } }));
 // Only NOW advance last_ipc, and only by atomic rename.
 try { fs.renameSync(path.join(d, 'next.md'), path.join(d, 'notified.md')); } catch (e) {}
+try { fs.renameSync(path.join(d, 'system-next.md'), path.join(d, 'system-notified.md')); } catch (e) {}
 try { fs.unlinkSync(path.join(d, 'delta.md')); } catch (e) {}
 JSEOF
 `, { mode: 0o700 });
