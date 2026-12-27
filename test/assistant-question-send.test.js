@@ -359,7 +359,7 @@ async function throughService(trial, steps, { over = {}, says = null, before = n
     deliverQuestion: (seat, text, opts) => { w.sent.push([seat, text, opts.born]); opts.onWrite('injected'); return { ok: true, status: 'delivered' }; },
     leadNow: () => ({ state: 'ready', idleMs: 0 }), seatBorn: () => 5,
     resolveLead: async () => 'lead-a', leadOf: () => 'lead-a', ticketOf: async () => T1, hasTeam: (t) => t === 'a',
-    seatCursor: () => ({ file: '/nonexistent/lead-a.jsonl', bytes: 0 }), seatState: () => 'idle', replyOptions: { every: () => 1, stopEvery() {} },
+    seatCursor: () => ({ file: '/nonexistent/lead-a.jsonl', bytes: 0 }), seatState: () => 'idle', replyOptions: { setTimer: (fn) => { setImmediate(fn); return 1; }, clearTimer() {}, every: () => 1, stopEvery() {} },
     createChannel: async ({ handle }) => { call = handle; return { env: {}, stop() {} }; },
     createSupervisor: (o) => {
       const members = new Map();
