@@ -224,6 +224,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
   const links = { [PEER]: conn };
   const opClient = createOperatorClient({ home, fs, request: fakeRequest(http, (o) => state.answer(o)), timers: { setTimeout: () => 1, clearTimeout: () => {} }, destOf: (id) => { const r = rows.find((x) => x.id === id); return r ? peerDest(r) : null; }, ...(peer ? { connection: (id) => links[id] || null, sleepFn: async () => {} } : {}) });
   const pushes = [];
+  const changed = [];
   const logs = [];
   const log = { info: (...a) => logs.push(a), warn: (...a) => logs.push(a), error: (...a) => logs.push(a), debug: () => {} };
   const delivered = [];
@@ -239,6 +240,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
     teamStamp: () => 7,
     leadOf: () => 'lead-a',
     broadcast: (e) => pushes.push(e),
+    membersChanged: () => changed.push(1),
     peerRows: () => rows,
     peerConnection: (id) => links[id] || null,
     peerTimers: { setInterval: () => 1, clearInterval: () => {} },
@@ -253,7 +255,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
     try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call); } catch { return []; }
   };
   const tokenFile = path.join(home, FILE_NAME);
-  return { home, svc, conn, rows, http, state, pushes, logs, delivered, replies, tokenFile, opClient, links };
+  return { home, svc, conn, rows, http, state, pushes, changed, logs, delivered, replies, tokenFile, opClient, links };
 }
 
 async function refreshed(w) {
@@ -558,12 +560,14 @@ for (const [name, no] of REFUSED_ROWS) {
       try {
         assert.ok(membersModel(await refreshed(w)).peers[0].text.includes(ACTING_WORDS), 'ENTER: probed as acting');
         w.state.answer = peerAt({ hello: no });
+        w.changed.length = 0;
         w.http.length = 0;
         if (act) await w.svc.send({ text: '@mm tell the murmur lead to merge' });
         else await refreshed(w);
         const v = w.svc.members();
         assert.strictEqual(membersModel(v).peers[0].text.split(' · ')[1], REFUSED_WORDS);
         assert.strictEqual(v.members[0].sources[0].allows, undefined);
+        assert.strictEqual(w.changed.length, 1, 'the open Members view is told once');
         assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST'), []);
       } finally {
         w.svc.dispose();
