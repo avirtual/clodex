@@ -765,7 +765,7 @@ test('the in-repo workbench plugin is discovered and loads its engine half', () 
 // project did not author — the first real user plugin will be the first
 // directory in a plugins root that we did not put there ourselves.
 
-function mkMultiLoader(roots, uiState = {}) {
+function mkMultiLoader(roots, uiState = {}, hostFeatures) {
   const ui = fakeUiSettings(uiState);
   const logged = [];
   const loader = createPluginLoader({
@@ -774,6 +774,7 @@ function mkMultiLoader(roots, uiState = {}) {
     getUiSettings: () => ui.store,
     log: { info: (scope, msg) => logged.push(`${scope}: ${msg}`) },
     requireModule: (p) => require(p),
+    hostFeatures,
   });
   return { loader, ui, logged };
 }
@@ -1627,4 +1628,22 @@ test('listUserRoot takes no argument that could redirect it', () => {
 test('listUserRoot returns null when there is no user root', () => {
   const { loader } = mkLoader(mkTree({}));
   assert.strictEqual(loader.listUserRoot(), null);
+});
+
+test('status().skipped lists a core and a user plugin the host cannot run, and empties when they are gone', () => {
+  const files = { 'engine.js': engineFile, 'renderer.js': '', 'style.css': '' };
+  const core = mkTree({ alpha: { manifest: { ...OK_MANIFEST, requires: ['electron'] }, files } });
+  const user = mkTree({ beta: { manifest: { ...OK_MANIFEST, id: 'beta', name: undefined, requires: ['electron'] }, files } });
+  const roots = [{ id: 'core', dir: core, label: 'Built in' }, { id: 'user', dir: user, label: 'User' }];
+  const { loader } = mkMultiLoader(roots, {}, []);
+  assert.deepStrictEqual(loader.status().skipped, [
+    { id: 'alpha', name: 'Alpha', requires: 'electron' },
+    { id: 'beta', name: 'beta', requires: 'electron' },
+  ]);
+  const provided = mkMultiLoader(roots, {}, ['electron']).loader.status();
+  assert.deepStrictEqual(provided.skipped, []);
+  assert.deepStrictEqual(provided.plugins.map((p) => p.id), ['alpha', 'beta']);
+  fs.rmSync(path.join(core, 'alpha'), { recursive: true, force: true });
+  fs.rmSync(path.join(user, 'beta'), { recursive: true, force: true });
+  assert.deepStrictEqual(loader.status().skipped, []);
 });

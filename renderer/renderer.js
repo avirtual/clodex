@@ -7951,8 +7951,9 @@ async function renderPluginsDialog() {
   const problems = (status && status.ok && status.problems) || [];
   const webView = !!window.__CLODEX_WEB__;
   const shadowed = (status && status.ok && status.shadowed) || [];
+  const skipped = (status && status.ok && status.skipped) || [];
   pluginsList.innerHTML = '';
-  if (!plugins.length && !problems.length && !shadowed.length) {
+  if (!plugins.length && !problems.length && !shadowed.length && !skipped.length) {
     const empty = document.createElement('div');
     empty.className = 'plugin-row-note';
     empty.textContent = 'No plugins are installed.';
@@ -8205,6 +8206,28 @@ async function renderPluginsDialog() {
       d.textContent = sh.dir;
       body.appendChild(d);
     }
+    row.appendChild(body);
+    pluginsList.appendChild(row);
+  }
+  for (const sk of skipped) {
+    const row = document.createElement('div');
+    row.className = 'plugin-row';
+    const body = document.createElement('div');
+    body.className = 'plugin-row-body';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'plugin-row-name';
+    const skPad = document.createElement('span');
+    skPad.className = 'plugin-row-origin';
+    nameEl.appendChild(skPad);
+    const skName = document.createElement('span');
+    skName.textContent = sk.name;
+    nameEl.appendChild(skName);
+    body.appendChild(nameEl);
+    const n = document.createElement('div');
+    n.className = 'plugin-row-note warn';
+    const needs = sk.requires === 'electron' ? 'the desktop app' : sk.requires;
+    n.textContent = `Not available on this node: needs ${needs}`;
+    body.appendChild(n);
     row.appendChild(body);
     pluginsList.appendChild(row);
   }

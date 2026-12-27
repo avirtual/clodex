@@ -468,6 +468,7 @@ function createPluginLoader(deps) {
 
   let discoveryProblems = [];
   let discoveryShadowed = [];
+  let discoverySkipped = [];
   const skippedCore = new Set();
 
   // A symlinked plugin directory is FOLLOWED. readdirSync(withFileTypes) reports
@@ -517,7 +518,7 @@ function createPluginLoader(deps) {
     };
   }
 
-  function discoverRoot(root, claimed, problems, shadowed, out) {
+  function discoverRoot(root, claimed, problems, shadowed, out, skipped) {
     let entries;
     try {
       entries = fs.readdirSync(root.dir, { withFileTypes: true });
@@ -551,6 +552,7 @@ function createPluginLoader(deps) {
       if (unmet) {
         logIt(`skipping ${ent.name}: requires ${unmet}, which this host does not provide`);
         if (root.id === 'core') skippedCore.add(manifest.id);
+        skipped.push({ id: manifest.id, name: manifest.name || manifest.id, requires: unmet });
         continue;
       }
       const entry = manifest.entry || {};
@@ -594,11 +596,13 @@ function createPluginLoader(deps) {
     skippedCore.clear();
     const problems = [];
     const shadowed = [];
+    const skipped = [];
     const claimed = new Map(); // id -> { rec, index } — the copy currently winning
     const out = [];
-    for (const root of roots) discoverRoot(root, claimed, problems, shadowed, out);
+    for (const root of roots) discoverRoot(root, claimed, problems, shadowed, out, skipped);
     discoveryProblems = problems;
     discoveryShadowed = shadowed;
+    discoverySkipped = skipped;
     return out;
   }
 
@@ -1376,6 +1380,7 @@ function createPluginLoader(deps) {
       }),
       problems: discoveryProblems.slice(),
       shadowed: discoveryShadowed.slice(),
+      skipped: discoverySkipped.slice(),
     };
   }
 
