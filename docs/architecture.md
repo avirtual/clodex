@@ -851,6 +851,11 @@ not by size:
   seam (it scans module-scope names; a prototype lookup is not one).
   `ticket-mixin-surface.test.js` is what guards it, and its `this.*` inventory
   is the starting spec if the boundary is ever made real.
+  The stall sweep has three rungs: one early message to an idle ticket seat
+  (`_maybeEarlyWake`, `earlyWakeMs`, 5 min), the automated wake at the stall window
+  (`_wakeStalledSeat`, `watchdogMs`, 30 min) and the lead's alarm. The early rung
+  keeps its own stamp (`earlyWake`) and its own liveness samples, so the other two
+  run as if it did not exist, and a refusal there reaches nobody.
 - **team-manifest.js** — the team roster and its membership predicate.
   `createTeam` and `addRole` also give each role the team's OWN copy of its stock
   template at `templates/<role>.json` and repoint the role's `template` at

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Teams**: a ticket seat that goes idle with its ticket still open now gets one message from the ticket watchdog after 5 idle minutes and two further checks, a minute apart, that nothing is moving; before, the first came at about minute 32. It goes out once per ticket round and seat, only when that seat has no command, test run or monitor running, nothing waiting to be delivered and no text being typed, and it tells the seat to keep waiting if it is waiting for something. The lead is not told. `earlyWakeMs` in the team's team.json sets the idle time (0 turns it off). The wake and the alarm to the lead after 30 minutes are unchanged.
+
 ## 5.305.0 — 2026-12-27
 
 - **Web page**: Restart Clodex… on a node's web page now asks as the desktop does. With seats working it offers Restart When Idle beside Restart Now and says who is busy; with a restart already pending it offers to cancel it or keep waiting. Before, it restarted at once and cut running turns. On the desktop and the web alike, an answer to the pending-restart question is dropped when that pending restart was replaced in the meantime.

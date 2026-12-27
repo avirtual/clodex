@@ -1813,6 +1813,28 @@ test('watchdogMs is CLAMPED at consume (C3): below min → min, above max → ma
   assert.strictEqual(tm.loadManifest('g').watchdogMs, null, 'absent → null');
 });
 
+test('earlyWakeMs is clamped at consume between a minute and the stall window; 0 stays 0; absent and junk leave the key off', () => {
+  const home = mkHome();
+  const tm = createTeamManifest({ fs, clodexHome: home });
+  const read = (name, keys) => {
+    mkTeam(home, name, { root: `/p/${name}`, lead: 'lead', ...keys, roles: { lead: {} } });
+    const team = tm.loadManifest(name);
+    return 'earlyWakeMs' in team ? team.earlyWakeMs : 'no key';
+  };
+  assert.deepStrictEqual([
+    read('absent', {}),
+    read('zero', { earlyWakeMs: 0 }),
+    read('low', { earlyWakeMs: 1 }),
+    read('mid', { earlyWakeMs: 420000 }),
+    read('window', { earlyWakeMs: 1800000 }),
+    read('over', { earlyWakeMs: 1e12 }),
+    read('tight', { earlyWakeMs: 420000, watchdogMs: 300000 }),
+    read('wide', { earlyWakeMs: 3600000, watchdogMs: 7200000 }),
+    read('negative', { earlyWakeMs: -5 }),
+    read('junk', { earlyWakeMs: 'soon' }),
+  ], ['no key', 0, 60000, 420000, 1800000, 1800000, 300000, 3600000, 'no key', 'no key']);
+});
+
 test('setTeamWatchdog refuses a non-positive value rather than storing one that reads back as unset', () => {
   const home = mkHome();
   const tm = createTeamManifest({ fs, clodexHome: home });
