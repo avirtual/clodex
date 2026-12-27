@@ -186,6 +186,8 @@ With the trial on, a turn that answers your own message has one more tool, `ask_
 
 It is about either a ticket on the team's board, read again at that moment, or words copied from your message of this turn, which then stand in quotes. A word that only a note holds is refused. For a ticket that is cancelled, accepted or closed out the board's state is given back instead of a question, and the same question is not put again until the board has changed. While the lead still owes the answer to a status request on that ticket in its present state, the question is refused as `waiting` with the time of that request. The question uses up the turn's one message to a lead or a seat. Teams on another machine are left out.
 
+It is told to ask when a note read left something you asked about open, such as an open ticket whose progress only the note tells, and never when your question is what was decided or why. After it has asked, it does not also offer to ask about the same thing.
+
 Each question leaves one line in the log with `state` `would`: the type, `subjectKind` (`ticket` or `words`), the lead it would have gone to, the question (`payload`), `channel` (`assistant`: it would go under the Assistant's own name, never as you), `afterNote` (whether a note was read in that turn before it) and the message of yours that started it. A question the board answered or that was already put down leaves a refused line with the reason. A replay can pass `ownQuestion: { answerOf }`, a function that returns a stand-in answer; the model gets it between data marks, named as a stand-in.
 
 ## What it notices while you are away

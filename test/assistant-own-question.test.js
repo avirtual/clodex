@@ -471,6 +471,12 @@ function CAPS() {
   return ['Tools:', ...shown.map((n) => `- mcp__clodex__${n}: ${CATALOG.find((r) => r.name === n).description.split('\n')[0]}`), ...CAPS_TAIL].join('\n');
 }
 
+test('the trial prompt is a single paragraph', () => {
+  const text = fs.readFileSync(path.join(path.dirname(CORE_FILE), 'own-question.md'), 'utf8').trim();
+  assert.ok(text.includes('`mcp__clodex__ask_lead`'), 'ENTER: the prompt was read');
+  assert.ok(!/\n[ \t\r]*\n/.test(text), 'no blank line inside it');
+});
+
 test('the engine passes no such option, and the prompt paragraph and the docs say what it is', () => {
   const root = path.join(__dirname, '..');
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
