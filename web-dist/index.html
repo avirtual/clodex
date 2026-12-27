@@ -14576,7 +14576,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       function browserDownload(filename) {
         const a = document.createElement("a");
         a.href = exportHref(filename);
-        a.download = filename;
+        a.download = "";
         document.body.appendChild(a);
         a.click();
         a.remove();

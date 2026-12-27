@@ -224,7 +224,8 @@ and web-host.js sends it to every authenticated page, each from its own host's
 release check. The web host adds two synthetic channels the shim handles itself,
 outside `api-contract.js`: `update-notice` (`{ title, body, url? }, id` — the OS
 notice main.js raises, as a browser notification) and `browser-download`
-(`fileName` — a finished session export to fetch from `/exports/`).
+(`fileName` — a finished session export to fetch once from `/exports/`; the name
+to save it under comes in the response's `Content-Disposition`).
 
 ## Composer attach (renderer-only, no channel)
 

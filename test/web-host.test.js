@@ -1000,3 +1000,147 @@ test('theme:set from a page stores the name and tells the other authed pages onl
     chooser.close(); other?.close(); silent?.close(); host.close();
   }
 });
+
+const EXPORT_NAME = 'a-2026-12-27.md';
+
+function fakeExportTimers(t) {
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...rest) => {
+    if (ms !== 600000) return realSet(fn, ms, ...rest);
+    const timer = { fire: fn, unrefd: 0, cleared: 0, unref() { timer.unrefd++; return timer; } };
+    timers.push(timer);
+    return timer;
+  });
+  t.mock.method(globalThis, 'clearTimeout', (timer) => {
+    if (timers.includes(timer)) timer.cleared++;
+    else realClear(timer);
+  });
+  return timers;
+}
+
+async function exportHost(t) {
+  const timers = fakeExportTimers(t);
+  const dir = mkTmpRoot('wh-exports-');
+  const errors = [];
+  let deps;
+  const { engine } = fakeEngine();
+  const host = createWebHost({
+    engine, log: { ...silentLog, error: (tag, m) => errors.push(m) }, host: '127.0.0.1', port: 0, userDataPath: dir,
+    registerHandlers: (d) => {
+      deps = d;
+      d.handle('save', async () => {
+        const r = await d.showSaveDialog({});
+        fs.writeFileSync(r.filePath, 'saved');
+        return r.filePath;
+      });
+    },
+  });
+  if (!host._server.listening) await new Promise((res) => host._server.once('listening', res));
+  t.after(() => { host.close(); host._server.closeAllConnections(); });
+  const sent = [];
+  const e = { sender: { send: (...a) => sent.push(a) } };
+  const { prepare, deliver } = deps.browserDownload;
+  const exportFile = (body, name = EXPORT_NAME) => {
+    const file = prepare(name);
+    fs.writeFileSync(file, body);
+    deliver(e, file);
+    return { file, url: `/exports/${encodeURIComponent(sent.at(-1)[1])}` };
+  };
+  return { host, port: host._server.address().port, dir: path.join(dir, 'exports'), sent, e, prepare, deliver, exportFile, timers, errors };
+}
+
+function request(port, method, url) {
+  return new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port, path: url, method, agent: false }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, body, cd: res.headers['content-disposition'] }));
+    }).on('error', reject).end();
+  });
+}
+
+test('export download: two exports with one name get two files in the exports folder', async (t) => {
+  const x = await exportHost(t);
+  const a = x.prepare(EXPORT_NAME);
+  const b = x.prepare(EXPORT_NAME);
+  assert.notStrictEqual(a, b);
+  assert.deepStrictEqual([path.dirname(a), path.dirname(b)], [x.dir, x.dir]);
+  assert.strictEqual(path.dirname(x.prepare('../../out.md')), x.dir);
+});
+
+test('export download: a delivered file is served once under its own name, then removed; the page is sent no node path', async (t) => {
+  const x = await exportHost(t);
+  const one = x.exportFile('one');
+  const two = x.exportFile('two');
+  assert.deepStrictEqual(x.sent, [['browser-download', path.basename(one.file)], ['browser-download', path.basename(two.file)]]);
+  assert.deepStrictEqual(await request(x.port, 'HEAD', one.url).then((r) => [r.status, r.body, fs.existsSync(one.file)]), [200, '', true]);
+  assert.deepStrictEqual(await request(x.port, 'GET', one.url), {
+    status: 200, body: 'one', cd: `attachment; filename="a-2026-12-27.md"; filename*=UTF-8''a-2026-12-27.md`,
+  });
+  assert.strictEqual((await request(x.port, 'GET', one.url)).status, 404);
+  assert.deepStrictEqual(fs.readdirSync(x.dir), [path.basename(two.file)]);
+  assert.deepStrictEqual(x.timers.map((m) => m.cleared), [1, 0]);
+  assert.deepStrictEqual(x.errors, []);
+});
+
+test('export download: a failed read removes nothing, and the file can still be fetched', async (t) => {
+  const x = await exportHost(t);
+  const one = x.exportFile('one');
+  const broken = t.mock.method(fs, 'readFile', (_f, cb) => cb(Object.assign(new Error('no'), { code: 'EMFILE' })));
+  assert.strictEqual((await request(x.port, 'GET', one.url)).status, 404);
+  broken.mock.restore();
+  assert.strictEqual((await request(x.port, 'GET', one.url)).body, 'one');
+});
+
+test('export download: a file saved through the Save dialog is served twice and stays on disk', async (t) => {
+  const x = await exportHost(t);
+  const c = connect(x.port);
+  await helloWelcome(c, { workspaceId: 'default' });
+  c.send({ t: 'invoke', id: 1, channel: 'save', args: [] });
+  const show = await c.until((m) => m.t === 'dialog-show');
+  c.send({ t: 'dialog-reply', dialogId: show.dialogId, value: { filename: EXPORT_NAME } });
+  const saved = (await c.until((m) => m.t === 'reply' && m.id === 1)).value;
+  c.close();
+  assert.strictEqual(saved, path.join(x.dir, EXPORT_NAME));
+  for (let i = 0; i < 2; i++) {
+    const got = await request(x.port, 'GET', `/exports/${EXPORT_NAME}`);
+    assert.deepStrictEqual([got.status, got.body], [200, 'saved']);
+  }
+  assert.strictEqual(fs.readFileSync(saved, 'utf8'), 'saved');
+});
+
+test('export download: a file nobody fetches is removed when its ten minutes are up; close clears the timers', async (t) => {
+  const x = await exportHost(t);
+  const one = x.exportFile('one');
+  const two = x.exportFile('two');
+  assert.deepStrictEqual(x.timers.map((m) => m.unrefd), [1, 1]);
+  x.timers[0].fire();
+  assert.deepStrictEqual([fs.existsSync(one.file), fs.existsSync(two.file)], [false, true]);
+  assert.strictEqual((await request(x.port, 'GET', one.url)).status, 404);
+  assert.strictEqual(x.timers[1].cleared, 0);
+  x.host.close();
+  assert.strictEqual(x.timers[1].cleared, 1);
+});
+
+test('export download: the 65th delivery removes the oldest file and its timer', async (t) => {
+  const x = await exportHost(t);
+  const files = [];
+  for (let i = 0; i < 64; i++) files.push(x.exportFile(`b${i}`).file);
+  assert.strictEqual(fs.readdirSync(x.dir).length, 64);
+  files.push(x.exportFile('b64').file);
+  assert.deepStrictEqual(files.filter((f) => !fs.existsSync(f)), [files[0]]);
+  assert.deepStrictEqual(x.timers.flatMap((m, i) => (m.cleared ? [i] : [])), [0]);
+});
+
+test('export download: only a prepared file in the exports folder can be delivered; a removal that fails is logged without the path', async (t) => {
+  const x = await exportHost(t);
+  const outside = path.join(path.dirname(x.dir), `0123456789abcdef-${EXPORT_NAME}`);
+  for (const f of [outside, path.join(x.dir, EXPORT_NAME)]) assert.throws(() => x.deliver(x.e, f), /^Error: not a prepared export$/);
+  assert.deepStrictEqual([x.sent, x.timers], [[], []]);
+  x.exportFile('one');
+  t.mock.method(fs, 'unlinkSync', (f) => { throw Object.assign(new Error(`EPERM: ${f}`), { code: 'EPERM' }); });
+  x.timers[0].fire();
+  assert.deepStrictEqual(x.errors, ['a downloaded export was not removed: EPERM']);
+});

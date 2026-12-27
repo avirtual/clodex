@@ -236,7 +236,7 @@ const exportHref = (filename) => `/exports/${encodeURIComponent(filename)}${TOKE
 function browserDownload(filename) {
   const a = document.createElement('a');
   a.href = exportHref(filename);
-  a.download = filename;
+  a.download = '';
   document.body.appendChild(a);
   a.click();
   a.remove();
