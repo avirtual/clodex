@@ -139,25 +139,25 @@ const EMPTY = { limitBytes: 17179869184, limitKind: 'physical', pressure: null, 
 const without = (key) => { const g = { ...FULL }; delete g[key]; return g; };
 
 const MISSING = [
-  { name: 'no 0:: line', files: { ...one(FULL), '/proc/self/cgroup': '12:memory:/old\n' }, want: { ...PHYSICAL, kills: null, procs: [APP_ROW] } },
-  { name: 'memory.max is max at every level',
+  { name: 'no 0:: line', after: [false, false, true, 10], files: { ...one(FULL), '/proc/self/cgroup': '12:memory:/old\n' }, want: { ...PHYSICAL, kills: null, procs: [APP_ROW] } },
+  { name: 'memory.max is max at every level', after: [false, false, false, 10],
     files: linuxFiles({ self: '/a', groups: { '/': { max: 'max', ...FULL, kills: 9 }, '/a': { max: 'max', ...FULL } }, procs: [APP] }),
     want: { ...PHYSICAL, kills: { ...KILLS, scope: '/a' }, procs: [APP_ROW] } },
-  { name: 'no memory.stat', files: one(without('anon')), want: { ...PHYSICAL, kills: KILLS, procs: [APP_ROW] } },
-  { name: 'no memory.events', files: one(without('kills')), want: { ...GROUP, pressure: 'normal', fill: 0.3, kills: null, swapUsedBytes: 0, procs: [APP_ROW] } },
-  { name: '/proc unreadable', files: { ...one(FULL), '/proc': null }, want: { ...GROUP, pressure: 'normal', fill: 0.3, kills: KILLS, swapUsedBytes: 0, procs: null } },
-  { name: 'more than 8192 processes', files: one(FULL), pids: Array.from({ length: 8193 }, (_, i) => String(i + 1)),
+  { name: 'no memory.stat', after: [false, false, false, 10], files: one(without('anon')), want: { ...PHYSICAL, kills: KILLS, procs: [APP_ROW] } },
+  { name: 'no memory.events', after: [true, true, true, 0], files: one(without('kills')), want: { ...GROUP, pressure: 'normal', fill: 0.3, kills: null, swapUsedBytes: 0, procs: [APP_ROW] } },
+  { name: '/proc unreadable', after: [true, true, true, 0], files: { ...one(FULL), '/proc': null }, want: { ...GROUP, pressure: 'normal', fill: 0.3, kills: KILLS, swapUsedBytes: 0, procs: null } },
+  { name: 'more than 8192 processes', after: [true, true, true, 0], files: one(FULL), pids: Array.from({ length: 8193 }, (_, i) => String(i + 1)),
     want: { ...GROUP, pressure: 'normal', fill: 0.3, kills: KILLS, swapUsedBytes: 0, procs: null } },
 ];
 for (const row of MISSING) {
-  test(`(f) ${row.name}: a partial sample that never re-arms`, async () => {
+  test(`(f) ${row.name}: a partial sample and what ten of them re-arm`, async () => {
     const fsp = mapFsp(row.files, { pids: row.pids });
     const sample = await readerOf(fsp).read();
     assert.deepStrictEqual(sample, { at: T0, ...row.want });
     assert.deepStrictEqual(fsp.reads.filter((p) => p === '/proc/meminfo' || p.startsWith('/proc/pressure')), []);
     let state = { ...createState({ ownUid: 1001, platform: 'linux' }), early: true, escalated: true, killNoted: true };
     for (let i = 0; i < 10; i++) state = detect(state, { ...sample, at: T0 + i * STEP }).state;
-    assert.deepStrictEqual([state.early, state.escalated, state.killNoted, state.healthy], [true, true, true, 0]);
+    assert.deepStrictEqual([state.early, state.escalated, state.killNoted, state.healthy], row.after);
   });
 }
 
@@ -273,14 +273,14 @@ test('(k) a node without a limit says so in its note', async () => {
   assert.deepStrictEqual(marks, [[11, 'runaway']]);
   assert.deepStrictEqual(bodies[0].slice(0, 2), [
     'Memory warning on box, 2026-12-27 12:55 UTC: one process keeps growing.',
-    'Machine memory: 16.0 GB. This node has no memory limit of its own, so no fill level is read. Swap in use: unknown.',
+    'Machine memory: 16.0 GB. No memory limit was found for this node, so no fill level is read. Swap in use: unknown.',
   ]);
 });
 
 test('the watch says once per start which readings the node has, at its first sample that has any', async () => {
   const rows = [
     [one({ anon: 1 }), 'info memory memory watch: group limit'],
-    [linuxFiles({ groups: { '/': { max: 'max' } }, procs: [APP] }), 'info memory memory watch: no limit: growth check and kill notice only'],
+    [linuxFiles({ groups: { '/': { max: 'max' } }, procs: [APP] }), 'info memory memory watch: no limit found: growth check and kill notice only'],
   ];
   for (const [files, line] of rows) {
     const r = linuxRig({ '/proc': null });
@@ -315,4 +315,73 @@ test('a kill note the store could not write is written at the next tick, and a s
   await r.tick();
   await r.tick();
   assert.deepStrictEqual(kept, [KILLED]);
+});
+
+const unlimited = (kills, procs = [APP]) => linuxFiles({ groups: { '/': { max: 'max', ...(kills === null ? {} : { kills }) } }, procs });
+const ramp = (pid, step) => ({ ...APP, pid, kb: 2097152 + step * 204800 });
+
+test('(rearm a) without a limit, six samples with no rule met re-arm the growth note and five do not', async () => {
+  const grown = (secondFrom) => Array.from({ length: secondFrom + 12 }, (_, i) => unlimited(0, [
+    APP, ...(i < 12 ? [ramp(20, i)] : []), ...(i >= secondFrom ? [ramp(30, i - secondFrom)] : []),
+  ]));
+  assert.deepStrictEqual((await replay(grown(6))).marks, [[11, 'runaway']]);
+  assert.deepStrictEqual((await replay(grown(7))).marks, [[11, 'runaway'], [18, 'runaway']]);
+});
+
+test('(rearm b) without a limit, six samples with a kill counter and no rise re-arm the kill note', async () => {
+  const run = async (quiet) => (await replay([0, 1, ...quiet, 2].map((kills) => unlimited(kills)))).marks;
+  assert.deepStrictEqual(await run([1, 1, 1, 1, 1, 1]), [[1, 'killed'], [8, 'killed']]);
+  assert.deepStrictEqual(await run([1, 1, 1, null, 1, 1]), [[1, 'killed']]);
+});
+
+test('(rearm c) a sample of another limit kind sets both counts back to zero', async () => {
+  const physical = await readerOf(mapFsp(unlimited(0))).read();
+  const group = await readerOf(mapFsp(one({ anon: 300 * MB, kills: 0 }))).read();
+  let state = createState({ ownUid: 1001, platform: 'linux' });
+  const counts = [physical, physical, physical, group, physical, physical].map((sample, i) => {
+    state = detect(state, { ...sample, at: T0 + i * STEP }).state;
+    return [sample.limitKind, state.healthy, state.killFree];
+  });
+  assert.deepStrictEqual(counts, [
+    ['physical', 1, 1], ['physical', 2, 2], ['physical', 3, 3], ['group', 0, 0], ['physical', 0, 0], ['physical', 1, 1],
+  ]);
+});
+
+test('(rearm d) on macOS a sample without a level never re-arms', () => {
+  let state = { ...createState({ ownUid: 1001 }), early: true, escalated: true };
+  const sample = { limitBytes: 17179869184, limitKind: 'physical', pressure: null, fill: null, kills: null, swapUsedBytes: 0, procs: [APP_ROW] };
+  for (let i = 0; i < 10; i++) state = detect(state, { ...sample, at: T0 + i * STEP }).state;
+  assert.deepStrictEqual([state.early, state.escalated, state.healthy], [true, true, 0]);
+});
+
+test('(uid) a uid without a passwd entry still names its own processes', async () => {
+  const uid = process.getuid();
+  const procs = [{ ...APP, name: 'mine', uid }, { ...APP, pid: 11, name: 'theirs', uid: uid + 1, kb: 204800 }];
+  const userInfo = () => { throw new Error('uv_os_get_passwd returned ENOENT'); };
+  const r = linuxRig(one({ anon: 960 * MB }, procs), { os: { platform: () => 'linux', totalmem: () => MACHINE, userInfo } });
+  createHostMemoryWatch(r.deps).start();
+  await r.tick();
+  assert.deepStrictEqual(r.notes[0].body.split('\n').filter((l) => l.startsWith('- ')), ['- mine: 300 MB', "- another user's process: 200 MB"]);
+});
+
+test('a kill note refused beside a stored pressure note comes alone at the next tick', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const kept = [];
+  let refuse = null;
+  const addNote = (n) => { if (refuse && refuse.test(n.body)) throw new Error('disk full'); kept.push(n.body.split('\n')[0].split('UTC: ')[1]); };
+  const PRESSURE = "anonymous memory occupies 80 % of this memory group's limit.";
+  const KILLED = 'the kernel OOM-killed 1 process in this memory group since the last sample.';
+  const r = linuxRig(one({ anon: 800 * MB, kills: 0 }), { addNote });
+  createHostMemoryWatch(r.deps).start();
+  const later = async () => { t.mock.timers.tick(STEP); await r.tick(); };
+  await later();
+  r.fsp.files = one({ anon: 800 * MB, kills: 1 });
+  refuse = /OOM/;
+  await later();
+  assert.deepStrictEqual(kept, [PRESSURE]);
+  refuse = null;
+  await later();
+  assert.deepStrictEqual(kept, [PRESSURE, KILLED]);
+  await later();
+  assert.deepStrictEqual(kept, [PRESSURE, KILLED]);
 });

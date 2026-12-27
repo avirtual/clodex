@@ -60,7 +60,7 @@ function sizeText(bytes) {
 function createState({ ownUid = null, platform = 'darwin' } = {}) {
   return {
     ownUid, platform, procs: new Map(), lastAt: null, missed: 0, warns: 0, healthy: 0, early: false, escalated: false,
-    kills: null, killFree: 0, killNoted: false,
+    kills: null, killFree: 0, killNoted: false, lastKind: null,
   };
 }
 
@@ -159,11 +159,13 @@ function detect(state, sample) {
 
   const slept = state.lastAt !== null && isGap(state.lastAt, at, LIMITS.GAP_PERIODS + state.missed);
   const warns = warnsAfter(state, pressure, slept);
-  const broken = pressure === 'warn' || pressure === 'critical' || runaways.size > 0 || slept;
-  const complete = pressure !== null && sample.procs !== null && (limitKind !== 'group' || sample.kills !== null);
-  const countOn = (n) => (broken ? 0 : n + (complete ? 1 : 0));
-  const healthy = countOn(state.healthy);
-  const killFree = kill ? 0 : countOn(state.killFree);
+  const flipped = state.lastKind !== null && state.lastKind !== limitKind;
+  const broken = pressure === 'warn' || pressure === 'critical' || runaways.size > 0 || slept || flipped;
+  const noLevel = state.platform === 'linux' && limitKind === 'physical';
+  const complete = (pressure !== null || noLevel) && sample.procs !== null && (limitKind !== 'group' || sample.kills !== null);
+  const countOn = (n, counts) => (broken ? 0 : n + (counts ? 1 : 0));
+  const healthy = countOn(state.healthy, complete);
+  const killFree = kill ? 0 : countOn(state.killFree, complete && sample.kills !== null);
   const rearmed = healthy >= LIMITS.REARM_SAMPLES;
   let early = state.early && !rearmed;
   let escalated = state.escalated && !rearmed;
@@ -185,7 +187,7 @@ function detect(state, sample) {
   if (kill && !killNoted && trigger !== 'critical') notes.push({ trigger: 'killed', ...facts, top, kill });
   if (kill) killNoted = true;
   return {
-    state: { ...state, procs, lastAt: at, missed: 0, warns, healthy, early, escalated, kills: sample.kills || state.kills, killFree, killNoted },
+    state: { ...state, procs, lastAt: at, missed: 0, warns, healthy, early, escalated, kills: sample.kills || state.kills, killFree, killNoted, lastKind: limitKind },
     notes,
   };
 }
@@ -372,7 +374,7 @@ function limitLine(note) {
   if (note.limitKind === 'group') {
     return `Memory group limit: ${size}. Anonymous memory: ${percentOf(note.fill)} of it; file cache and shared memory are not counted, so the real use is higher. ${swap}`;
   }
-  if (note.platform === 'linux') return `Machine memory: ${size}. This node has no memory limit of its own, so no fill level is read. ${swap}`;
+  if (note.platform === 'linux') return `Machine memory: ${size}. No memory limit was found for this node, so no fill level is read. ${swap}`;
   return `Physical memory: ${size}. ${swap} Pressure level: ${note.pressure || 'unknown'}.`;
 }
 
@@ -397,7 +399,7 @@ function noteBody(note, nodeName) {
 }
 
 function ownUidOf(os) {
-  try { return os.userInfo().uid; } catch { return null; }
+  try { return os.userInfo().uid; } catch { return process.getuid ? process.getuid() : null; }
 }
 
 function createHostMemoryWatch({ addNote, notifyOS, enabled, log, nodeName, execFile, os, fsp, setTimer, clearTimer }) {
@@ -420,7 +422,7 @@ function createHostMemoryWatch({ addNote, notifyOS, enabled, log, nodeName, exec
   function describe(sample) {
     if (described || os.platform() !== 'linux' || isMissed(sample)) return;
     described = true;
-    log.info('memory', `memory watch: ${sample.limitKind === 'group' ? 'group limit' : 'no limit: growth check and kill notice only'}`);
+    log.info('memory', `memory watch: ${sample.limitKind === 'group' ? 'group limit' : 'no limit found: growth check and kill notice only'}`);
   }
 
   async function sampleOnce() {

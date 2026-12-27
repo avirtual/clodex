@@ -385,9 +385,10 @@ bundle), whose packaged form is the Docker image under
   `createMemoryReader` (async `sysctl` and `ps` on macOS; on Linux the memory
   group's files and `/proc`, no subprocess; null elsewhere) and
   `createHostMemoryWatch`, the five-minute timer that writes each note as one
-  `memory` host note to the inbox, one OS notification and one log line. engine.js wires it for both hosts in `createHostMemory` and stops
-  it in `shutdown`; the `memoryWatch` setting turns it off. It takes no action on
-  any process or seat. Constants and calibration: docs/notes/host-memory-watch.md.
+  `memory` host note to the inbox, one OS notification and one log line.
+  engine.js wires it for both hosts in `createHostMemory` and stops it in
+  `shutdown`; the `memoryWatch` setting turns it off. It takes no action on any
+  process or seat. Constants and calibration: docs/notes/host-memory-watch.md.
 - **stream-seat.js** — the electron-free child-process owner behind a stream
   seat (`io: 'stream'`, `claude -p` over stream-json): spawns detached in its
   own process group, splits stdout into JSON lines with no length cap, writes
