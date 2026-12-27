@@ -569,7 +569,7 @@ test('two types on one ticket are two questions, and a second conversation gets 
 
 test('an answer that comes in after the question was put again is not taken for the new one', async () => {
   const waits = [];
-  const w = rig({ answerOf: () => new Promise((resolve) => { waits.push(resolve); }) });
+  const w = rig({ answerOf: () => (waits.length === 2 ? null : new Promise((resolve) => { waits.push(resolve); })) });
   const until = async (n) => { for (let i = 0; i < 200 && waits.length < n; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); assert.strictEqual(waits.length, n, 'ENTER: the question was put'); };
   const first = w.call('ask_lead', LOGIN);
   await until(1);
