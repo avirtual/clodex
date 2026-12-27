@@ -1076,10 +1076,13 @@ first. Failures do **not** remove
 persistence — the entry comes back `{failed:true}` for the renderer's ghost-tab
 retry/forget UI (silently wiping it caused the pre-v0.5.3 "upgrade kills my
 agents" reports). A workspace is restored by one run at a time: engine.js's
-`restoreSessionsForWorkspace` is `singleFlightByKey(runRestoreForWorkspace)`, so
-a call that lands while a run for the same workspace is in flight (the headless
-boot restore and a web tab's `app:restore-sessions`) gets that run's rows; the
-entry clears when the run settles, a throw included, and other workspaces do not wait.
+`restoreSessionsForWorkspace` is `singleFlightByKey(runRestoreForWorkspace, rowsForJoinedPage)`,
+so a call that lands while a run for the same workspace is in flight gets that
+run's rows; the entry clears when the run settles, a throw included, and other
+workspaces do not wait. The headless start shows its rows to nobody, so it asks
+with `quiet: true` and leaves every `pendingOutput` buffered; a web page that
+joins such a run gets its live rows re-read when the run ends (`rowsToShow`),
+with the buffered output as `replay`, unless no page is on the workspace any more.
 
 ## 5. Persistence (stores.js)
 

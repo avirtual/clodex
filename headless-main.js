@@ -296,7 +296,7 @@ const askedListeners = [peerWireAsked({
   server: engine.getRemoteServer(), error: engine.getRemoteError(), port: engine.stores.uiSettings.get().remotePort,
 })];
 
-const { workspacesToStart, startableIn, sessionCount } = require('./startable-workspaces');
+const { workspacesToStart, startableIn, sessionCount, DISCOVERED_WHEN } = require('./startable-workspaces');
 function savedWork() {
   try {
     return { records: engine.stores.persistence.list(), workspaces: engine.stores.workspaces.recorded() };
@@ -310,7 +310,7 @@ const { ids: workspaceIds, source: workspaceSource, skipped: orphanWorkspaces } 
   value: process.env.CLODEX_WORKSPACES, ...saved, defaultId: DEFAULT_WORKSPACE_ID,
 });
 if (workspaceSource === 'discovered') {
-  log.info('app', `CLODEX_WORKSPACES not set, workspaces to restore: ${workspaceIds
+  log.info('app', `${DISCOVERED_WHEN}, workspaces to restore: ${workspaceIds
     .map((wsId) => `${wsId} (${sessionCount(startableIn(saved.records, wsId, DEFAULT_WORKSPACE_ID).length)})`).join(', ')}`);
 } else if (!workspaceIds.length) {
   log.warn('app', 'CLODEX_WORKSPACES is set but names no workspace: no session is restored');
@@ -327,7 +327,7 @@ const restoreDone = (async () => {
   }
   for (const wsId of workspaceIds) {
     try {
-      const rows = await engine.restoreSessionsForWorkspace(wsId);
+      const rows = await engine.restoreSessionsForWorkspace(wsId, { quiet: true });
       const failed = (rows || []).filter((r) => r && r.failed).length;
       log.info('app', `restored workspace ${wsId}: ${(rows || []).length} entr${(rows || []).length === 1 ? 'y' : 'ies'}${failed ? `, ${failed} failed` : ''}`);
       restoreRows.push(restoreRow(wsId, rows));

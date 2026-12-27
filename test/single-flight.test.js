@@ -76,9 +76,27 @@ test('two workspaces run concurrently', async () => {
   assert.deepStrictEqual(await a, ['one']);
 });
 
+test('only a caller that joins a quiet run gets the after-quiet rows, and all such callers share one pass', async () => {
+  const h = heldCore();
+  const passes = [];
+  const restore = singleFlightByKey(h.core, (key, rows) => { passes.push(key); return [...rows, `shown ${passes.length}`]; });
+  const quiet = restore('ws1', { quiet: true });
+  const joined = [restore('ws1'), restore('ws1'), restore('ws1', { quiet: true })];
+  const plain = restore('ws2');
+  const joinedPlain = [restore('ws2'), restore('ws2', { quiet: true })];
+  await flush();
+  assert.deepStrictEqual(h.calls.map((c) => c.key), ['ws1', 'ws2']);
+  h.calls[0].resolve(['one']);
+  h.calls[1].resolve(['two']);
+  assert.deepStrictEqual(await quiet, ['one']);
+  assert.deepStrictEqual(await Promise.all(joined), [['one', 'shown 1'], ['one', 'shown 1'], ['one']]);
+  assert.deepStrictEqual([await plain, ...await Promise.all(joinedPlain)], [['two'], ['two'], ['two']]);
+  assert.deepStrictEqual(passes, ['ws1']);
+});
+
 test('engine routes restoreSessionsForWorkspace through singleFlightByKey over the restore run', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf-8');
-  assert.match(src, /^const restoreSessionsForWorkspace = singleFlightByKey\(runRestoreForWorkspace\);$/m);
-  assert.match(src, /^async function runRestoreForWorkspace\(workspaceId\) \{$/m);
+  assert.match(src, /^const restoreSessionsForWorkspace = singleFlightByKey\(runRestoreForWorkspace, rowsForJoinedPage\);$/m);
+  assert.match(src, /^async function runRestoreForWorkspace\(workspaceId, \{ quiet \}\) \{$/m);
   assert.doesNotMatch(src, /function restoreSessionsForWorkspace\(/);
 });

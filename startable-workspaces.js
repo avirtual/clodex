@@ -4,6 +4,7 @@ const START = 'start';
 const ARCHIVED = 'archived';
 const EXITED = 'exited';
 const NO_TYPE = 'no type';
+const DISCOVERED_WHEN = 'CLODEX_WORKSPACES is unset or empty';
 
 function startFateOf(record) {
   if (record.archivedAt) return ARCHIVED;
@@ -40,5 +41,5 @@ function sessionCount(n) {
 }
 
 module.exports = {
-  START, ARCHIVED, EXITED, NO_TYPE, startFateOf, recordsIn, startableIn, workspacesToStart, sessionCount,
+  START, ARCHIVED, EXITED, NO_TYPE, startFateOf, recordsIn, startableIn, workspacesToStart, sessionCount, DISCOVERED_WHEN,
 };

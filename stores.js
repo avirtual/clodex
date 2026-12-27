@@ -1282,7 +1282,11 @@ function initStores(userDataPath, {
         atomicWriteFileSync(WORKSPACES_FILE, JSON.stringify(entries, null, 2));
       } catch (e) { console.error('workspaces save failed:', e); }
     },
-    recorded() { return this._load(); },
+    recorded() {
+      const all = this._load();
+      if (this._unreadable) throw new Error(`${path.basename(WORKSPACES_FILE)} could not be read`);
+      return all;
+    },
     list() {
       let all = this._load();
       let dirty = false;

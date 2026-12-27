@@ -5,7 +5,7 @@ const path = require('path');
 const { DEFAULT_WORKSPACE_ID } = require('./catalogs');
 const { countPending } = require('./pending-store');
 const {
-  ARCHIVED, EXITED, NO_TYPE, startFateOf, recordsIn, startableIn, workspacesToStart, sessionCount,
+  ARCHIVED, EXITED, NO_TYPE, startFateOf, recordsIn, startableIn, workspacesToStart, sessionCount, DISCOVERED_WHEN,
 } = require('./startable-workspaces');
 
 function readList(file) {
@@ -23,7 +23,7 @@ function readList(file) {
 }
 
 function ruleLine({ ids, source }) {
-  if (source === 'discovered') return 'rule: CLODEX_WORKSPACES is unset or empty: default first, then every workspace with a session to start';
+  if (source === 'discovered') return `rule: ${DISCOVERED_WHEN}: default first, then every workspace with a session to start`;
   if (!ids.length) return 'rule: CLODEX_WORKSPACES is set but names no workspace: nothing starts';
   return `rule: CLODEX_WORKSPACES is set: exactly ${ids.join(', ')}`;
 }

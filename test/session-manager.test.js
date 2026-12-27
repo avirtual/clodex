@@ -2163,6 +2163,109 @@ test('reboot notice: an OFFLINE-but-resumable requester is PARKED by name, flag 
   assert.ok(state.pendingRebootNotice, 'flag retained until the resumed seat takes a turn');
 });
 
+const NOTICE_KEY = 'reboot-notice:1795751258620';
+
+function mkTwoPass(t, type) {
+  const clock = { now: REQUESTED_AT + 60_000 };
+  t.mock.method(Date, 'now', () => clock.now);
+  const root = mkTmpRoot('notice-pending-');
+  const store = require('../pending-store');
+  const state = { pendingRebootNotice: { name: 'a', at: REQUESTED_AT, reason: '' } };
+  const m = mk({
+    getUiSettings: () => ({ get: () => ({ ...state }), set: (partial) => Object.assign(state, partial) }),
+    getPersistence: () => ({ list: () => [], get: (n) => (n === 'a' ? { name: 'a', type, createdAt: 1 } : null) }),
+    parkDelivery: store.parkDelivery,
+    PENDING_DIR: root,
+    INJECT_QUIET_MAXWAIT: 3_600_000,
+    log: { info() {}, error() {}, warn() {}, debug() {} },
+  });
+  const got = [];
+  m._deliverMessage = (name, sender, body) => got.push(`live ${name} ${body}`);
+  m._flushParkedNow = () => {};
+  const parked = () => {
+    try { return fsReal.readdirSync(require('node:path').join(root, 'a')).filter((f) => JSON.parse(fsReal.readFileSync(require('node:path').join(root, 'a', f), 'utf8')).key === NOTICE_KEY); } catch { return []; }
+  };
+  const drain = () => got.push(...store.drainPending(root, 'a', 'hook.1', 1));
+  const seat = { name: 'a', agentType: type, workspaceId: 'b', createdAt: 1 };
+  t.after(() => {
+    clearTimeout(seat._parkCapTimer);
+    clearTimeout(seat._rebootNoticeRetryTimer);
+    clearTimeout(seat._rebootNoticeFlushTimer);
+  });
+  m.maybeDeliverRebootNotice();
+  assert.strictEqual(parked().length, 1, 'ENTER: the first pass parked a copy for the seat that is still down');
+  clock.now += 1000;
+  m.sessions.set('a', seat);
+  return { m, state, got, parked, drain, seat, clock };
+}
+
+for (const type of ['codex', 'clodent']) {
+  test(`reboot notice: a ${type} seat down in the first pass and live in the second gets one notice and keeps no parked copy`, (t) => {
+    const { m, state, got, parked, drain } = mkTwoPass(t, type);
+    m.maybeDeliverRebootNotice();
+    assert.deepStrictEqual(parked(), []);
+    drain();
+    assert.strictEqual(got.length, 1);
+    assert.match(got[0], /^live a notice: Clodex restarted/);
+    assert.strictEqual(state.pendingRebootNotice, null);
+  });
+}
+
+test('reboot notice: a non-Claude seat that drained the parked copy before its pass ended gets no second one', (t) => {
+  const { m, state, got, parked, drain } = mkTwoPass(t, 'clodent');
+  drain();
+  assert.strictEqual(got.length, 1, 'ENTER: the seat drained the copy at its boot');
+  m.maybeDeliverRebootNotice();
+  drain();
+  assert.strictEqual(got.length, 1);
+  assert.deepStrictEqual(parked(), []);
+  assert.strictEqual(state.pendingRebootNotice, null);
+});
+
+test('reboot notice: a Claude seat down in the first pass and live in the second has one parked copy and gets one notice', (t) => {
+  const { m, got, parked, drain, seat, clock } = mkTwoPass(t, 'claude');
+  m.maybeDeliverRebootNotice();
+  assert.strictEqual(parked().length, 1, 'the second pass replaced the copy of the first');
+  drain();
+  seat._turnStartedAt = clock.now += 1000;
+  m.maybeDeliverRebootNotice();
+  seat._rebootNoticeRetryFire();
+  drain();
+  assert.strictEqual(got.length, 1);
+  assert.deepStrictEqual(parked(), []);
+});
+
+test('reboot notice: a Claude seat that took a turn with the parked copy before its pass ended gets no second one', (t) => {
+  const { m, state, got, parked, drain, seat, clock } = mkTwoPass(t, 'claude');
+  drain();
+  seat._turnStartedAt = clock.now += 1000;
+  assert.strictEqual(got.length, 1, 'ENTER: the turn took the parked copy');
+  clock.now += 1000;
+  m.maybeDeliverRebootNotice();
+  drain();
+  assert.strictEqual(got.length, 1);
+  assert.deepStrictEqual(parked(), []);
+  assert.strictEqual(state.pendingRebootNotice, null);
+});
+
+for (const turnFollows of [true, false]) {
+  test(`reboot notice: a Claude seat that drained the parked copy without a turn yet ${turnFollows ? 'gets no second one once a turn follows' : 'is offered it again when no turn follows'}`, (t) => {
+    const { m, state, got, parked, drain, seat, clock } = mkTwoPass(t, 'claude');
+    drain();
+    clock.now += 1000;
+    m.maybeDeliverRebootNotice();
+    assert.deepStrictEqual(parked(), []);
+    assert.ok(state.pendingRebootNotice, 'the notice is kept until a turn confirms it');
+    assert.ok(seat._rebootNoticeRetryTimer, 'and the retry is armed');
+    clock.now += 1000;
+    if (turnFollows) seat._turnStartedAt = clock.now;
+    seat._rebootNoticeRetryFire();
+    drain();
+    assert.strictEqual(got.length, turnFollows ? 1 : 2);
+    assert.strictEqual(state.pendingRebootNotice === null, turnFollows);
+  });
+}
+
 test('reboot notice: a GONE requester (no persisted entry) drops, flag still clears', () => {
   const { m, state, delivered, parks } = mkNotice({
     notice: { name: 'a', at: Date.now(), reason: '' }, live: false, persisted: null,

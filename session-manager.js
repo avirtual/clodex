@@ -9178,7 +9178,20 @@ function createSessionManager(deps) {
         return;
       }
       if (target && target.agentType) {
+        const early = this._rebootNoticeOffline;
+        this._rebootNoticeOffline = null;
         try {
+          const { claimed } = claimParkedByKey(PENDING_DIR, notice.name, noticeKey);
+          if (!claimed && early && early.name === notice.name && early.key === noticeKey) {
+            if (target.agentType === 'claude' && !this._turnSinceRebootPark(target, early.at)) {
+              this._armRebootNoticeRetry(target, notice);
+              log.info('intent', `reboot notice for ${notice.name} already drained from its offline park — no second copy, retry armed until a turn confirms it`);
+              return;
+            }
+            log.info('intent', `reboot notice for ${notice.name} already drained from its offline park — cleared`);
+            clear();
+            return;
+          }
           if (target.agentType === 'claude') {
             target._rebootNoticeBody = body;
             parkNotice(this._buildDeliveryText(target, 'reboot', body, 'dm'));
@@ -9206,6 +9219,7 @@ function createSessionManager(deps) {
       }
       try {
         parkNotice(this._buildDeliveryText({ name: notice.name, agentType: entry.type, io: entry.io }, 'reboot', body, 'dm'));
+        this._rebootNoticeOffline = { name: notice.name, key: noticeKey, at: Date.now() };
         log.info('intent', `reboot notice for ${notice.name} parked (offline) — drains on resume; retained until a turn confirms it`);
       } catch (e) {
         retainOrExpire(`park failed: ${e.message}`);

@@ -236,9 +236,8 @@ function claimIsStale(p) {
   try { return Date.now() - fs.statSync(p).mtimeMs > CLAIM_STALE_MS; } catch { return null; }
 }
 
-function rehomeOrphans(root, name) {
-  const dir = isHeld(root, name) ? heldDir(root, name) : agentDir(root, name);
-  const prefix = `${name}.draining.`;
+function* deadClaims(root, name) {
+  const prefix =`${name}.draining.`;
   const listings = [];
   try { listings.push([claimsDir(root), fs.readdirSync(claimsDir(root))]); } catch {}
   try { listings.push([root, fs.readdirSync(root).filter((s) => LEGACY_CLAIM_RE.test(s))]); } catch {}
@@ -250,9 +249,16 @@ function rehomeOrphans(root, name) {
     const aged = claimIsStale(path.join(parent, s));
     if (aged === null) continue;
     if (!Number.isInteger(pid) || pid <= 0 || (!staleOwn && !aged && isAlive(pid))) continue;
+    yield { claim: path.join(parent, s), aged };
+  }
+}
+
+function rehomeOrphans(root, name) {
+  const dir = isHeld(root, name) ? heldDir(root, name) : agentDir(root, name);
+  for (const { claim, aged } of deadClaims(root, name)) {
     const mine = claimPath(root, `${name}.draining.${claimTag('rehome')}`);
-    if (aged) touchClaim(path.join(parent, s));
-    try { fs.renameSync(path.join(parent, s), mine); } catch { continue; }
+    if (aged) touchClaim(claim);
+    try { fs.renameSync(claim, mine); } catch { continue; }
     touchClaim(mine);
     const json = (f) => f.endsWith('.json') && !f.startsWith('.');
     let files = [];
@@ -268,6 +274,17 @@ function rehomeOrphans(root, name) {
     try { left = fs.readdirSync(mine).filter(json); } catch {}
     if (left && !left.length) { try { fs.rmSync(mine, { recursive: true, force: true }); } catch {} }
   }
+}
+
+function countToRehome(root, name) {
+  const dir = isHeld(root, name) ? heldDir(root, name) : agentDir(root, name);
+  const files = new Set();
+  for (const { claim } of deadClaims(root, name)) {
+    try {
+      for (const f of fs.readdirSync(claim).filter(parkedJson)) if (!fs.existsSync(path.join(dir, f))) files.add(f);
+    } catch {}
+  }
+  return files.size;
 }
 
 function hasActivePending(root, name) {
@@ -294,7 +311,7 @@ function hasPending(root, name) {
 function countPending(root, name, { rehome = true } = {}) {
   try {
     if (rehome) rehomeOrphans(root, name);
-    return storeFiles(root, name).filter(({ f }) => parkedJson(f)).length;
+    return storeFiles(root, name).filter(({ f }) => parkedJson(f)).length + (rehome ? 0 : countToRehome(root, name));
   } catch {
     return 0;
   }
