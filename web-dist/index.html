@@ -16176,12 +16176,17 @@ Its login, last page and downloads are deleted and it leaves this list.`;
               if (!confirm(confirmText(agent, u))) return;
               let res;
               try {
-                res = await rhost.invoke("forget", { agent, id: u.key });
+                res = await rhost.invoke("forget", { agent, id: u.key, learned_at: u.learned_at });
               } catch (e) {
                 rhost.log.error("forget failed", e);
                 res = null;
               }
               if (!alive()) return;
+              if (res && res.stale) {
+                rhost.ui.showToast(res.error, { kind: "error" });
+                await reload();
+                return;
+              }
               if (!res || res.ok !== true) {
                 rhost.ui.showToast(deleteErrorText(res), { kind: "error" });
                 return;

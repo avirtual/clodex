@@ -473,9 +473,11 @@ test('the memory viewer opens exactly these methods to the web surface', () => {
   const open = Object.entries(surfaces).filter(([, v]) => v === 'any').map(([k]) => k).sort();
   assert.deepStrictEqual(open, WEB_REACHABLE,
     'a change here widens or narrows what an authenticated browser can call — say so in the changelog');
+  assert.deepStrictEqual(Object.entries(surfaces).filter(([, v]) => v === 'operator').map(([k]) => k), ['forget']);
+  assert.strictEqual(Object.keys(surfaces).length, 6);
 });
 
-test('memory-viewer: add, edit and setPin reach the handler from the web; forget does not', async () => {
+test('memory-viewer: add, edit and setPin reach the handler from the web; forget only from a page that may type', async () => {
   const b = bootBothSurfaces();
   try {
     const keys = b.host._dispatchKeys();
@@ -502,10 +504,11 @@ test('memory-viewer: add, edit and setPin reach the handler from the web; forget
     const forgetArgs = [{ agent: '..', id: 'm1' }];
     assert.deepStrictEqual(await b.web('memory-viewer', 'forget', forgetArgs),
       { ok: false, error: NOT_ON_THIS_SURFACE },
-      'forget is permanent deletion and must stay desktop-only');
-    assert.notDeepStrictEqual(await b.desktop('memory-viewer', 'forget', forgetArgs),
-      { ok: false, error: NOT_ON_THIS_SURFACE },
-      'the desktop still reaches forget — otherwise the web refusal above is about a dead method');
+      'a page that may not type into terminals is refused before the engine half runs');
+    assert.deepStrictEqual(await b.webTyping('memory-viewer', 'forget', forgetArgs), HANDLER_ERROR,
+      'a page that may type into terminals reaches the handler');
+    assert.deepStrictEqual(await b.desktop('memory-viewer', 'forget', forgetArgs), HANDLER_ERROR,
+      'the desktop reaches the handler');
   } finally { b.cleanup(); }
 });
 

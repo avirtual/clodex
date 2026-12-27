@@ -260,12 +260,17 @@ module.exports.activate = (rhost) => {
           // u.key, NOT u.id: core resolves a unit as `<dir>/<key>.md`, so the
           // basename is what gets unlinked. Deleting by the `id:` frontmatter
           // would aim at a different file than the one just confirmed.
-          res = await rhost.invoke('forget', { agent, id: u.key });
+          res = await rhost.invoke('forget', { agent, id: u.key, learned_at: u.learned_at });
         } catch (e) {
           rhost.log.error('forget failed', e);
           res = null;
         }
         if (!alive()) return;
+        if (res && res.stale) {
+          rhost.ui.showToast(res.error, { kind: 'error' });
+          await reload();
+          return;
+        }
         if (!res || res.ok !== true) {
           rhost.ui.showToast(deleteErrorText(res), { kind: 'error' });
           return;

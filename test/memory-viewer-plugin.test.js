@@ -48,6 +48,8 @@ function bootStore() {
   return { home, root };
 }
 
+const LEARNED = '2026-07-30T10:00:00.000Z';
+
 // `metaId` defaults to the basename, which is the well-formed case. Pass it
 // explicitly (or null) to build the two hand-authored shapes core tolerates and
 // this plugin has to survive.
@@ -56,7 +58,7 @@ function writeUnit(root, agent, base, { pinned = false, body = 'a body', metaId 
   fs.mkdirSync(dir, { recursive: true });
   const meta = [];
   if (metaId !== null) meta.push(`id: ${metaId}`);
-  meta.push('learned_at: 2026-07-30T10:00:00.000Z', `source: ${agent}`);
+  meta.push(`learned_at: ${LEARNED}`, `source: ${agent}`);
   if (pinned) meta.push('pinned: true');
   fs.writeFileSync(path.join(dir, `${base}.md`), `---\n${meta.join('\n')}\n---\n\n${body}\n`);
   return path.join(dir, `${base}.md`);
@@ -128,7 +130,7 @@ test('memory-viewer: forget forwards to the library seam and the unit goes away'
     const before = await host.dispatch('memory-viewer', 'units', ['clodex'], 'desktop');
     assert.equal(before.units.length, 1);
 
-    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: 'mem-1-aaaaaa' }], 'desktop');
+    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: 'mem-1-aaaaaa', learned_at: LEARNED }], 'desktop');
     assert.deepEqual(res, { ok: true });
     assert.deepEqual(removals, [{ agent: 'clodex', id: 'mem-1-aaaaaa' }],
       'the ref core receives carries exactly agent + id');
@@ -148,7 +150,7 @@ test('memory-viewer: the delete is the SEAM, not an unlink the plugin does itsel
   });
   try {
     const file = writeUnit(root, 'clodex', 'mem-1-aaaaaa');
-    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: 'mem-1-aaaaaa' }], 'desktop');
+    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: 'mem-1-aaaaaa', learned_at: LEARNED }], 'desktop');
     assert.deepEqual(res, { ok: false, error: 'core refused' });
     assert.ok(fs.existsSync(file),
       'a refused seam must leave the unit on disk — the plugin must not unlink it');
@@ -206,14 +208,48 @@ test('memory-viewer: add and edit vet the AGENT before the seam sees it, and sur
 test('memory-viewer: the unit id is core\'s grammar to enforce, not the plugin\'s', async () => {
   // Deliberately NOT validated plugin-side: MEMORY_ID_RE lives in core's store
   // and a second copy here would drift. The plugin forwards and core refuses.
-  const { host, removals, cleanup } = boot({
-    removeImpl: () => ({ ok: false, error: 'invalid unit id: ../evil' }),
+  const { host, root, removals, cleanup } = boot({
+    removeImpl: () => ({ ok: false, error: 'invalid unit id: project-notes' }),
   });
   try {
-    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: '../evil' }], 'desktop');
-    assert.deepEqual(res, { ok: false, error: 'invalid unit id: ../evil' });
-    assert.deepEqual(removals, [{ agent: 'clodex', id: '../evil' }],
+    writeUnit(root, 'clodex', 'project-notes');
+    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: 'project-notes', learned_at: LEARNED }], 'desktop');
+    assert.deepEqual(res, { ok: false, error: 'invalid unit id: project-notes' });
+    assert.deepEqual(removals, [{ agent: 'clodex', id: 'project-notes' }],
       'the id reaches core unmodified — core owns that refusal');
+  } finally { cleanup(); }
+});
+
+test('memory-viewer: forget with the shown learned_at removes exactly that unit', async () => {
+  const { host, root, cleanup } = boot();
+  try {
+    writeUnit(root, 'clodex', 'mem-1-aaaaaa', { body: 'goes' });
+    writeUnit(root, 'clodex', 'mem-2-bbbbbb', { body: 'stays' });
+    const before = (await host.dispatch('memory-viewer', 'units', ['clodex'], 'desktop')).units;
+    const gone = before.find((u) => u.key === 'mem-1-aaaaaa');
+    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: gone.key, learned_at: gone.learned_at }], 'desktop');
+    assert.deepEqual(res, { ok: true });
+    const after = (await host.dispatch('memory-viewer', 'units', ['clodex'], 'desktop')).units;
+    assert.deepStrictEqual(after, before.filter((u) => u.key !== 'mem-1-aaaaaa'));
+    assert.equal(after.length, 1);
+  } finally { cleanup(); }
+});
+
+test('memory-viewer: forget refuses a stale, missing or vanished unit and removes nothing', async () => {
+  const { host, root, removals, cleanup } = boot();
+  try {
+    const file = writeUnit(root, 'clodex', 'mem-1-aaaaaa');
+    const stale = { ok: false, stale: true, error: 'That memory was changed or removed elsewhere' };
+    for (const payload of [
+      { agent: 'clodex', id: 'mem-1-aaaaaa', learned_at: '2026-07-31T10:00:00.000Z' },
+      { agent: 'clodex', id: 'mem-1-aaaaaa' },
+      { agent: 'clodex', id: 'mem-9-zzzzzz', learned_at: LEARNED },
+    ]) {
+      const res = await host.dispatch('memory-viewer', 'forget', [payload], 'desktop');
+      assert.deepStrictEqual(res, stale, JSON.stringify(payload));
+    }
+    assert.deepStrictEqual(removals, []);
+    assert.ok(fs.existsSync(file));
   } finally { cleanup(); }
 });
 
@@ -236,7 +272,7 @@ test('memory-viewer: a unit whose id line disagrees with its filename deletes th
     assert.equal(shown.id, 'mem-2-bbbbbb', 'the id line is preserved for display');
     assert.equal(shown.idMismatch, true, 'the disagreement is surfaced, not silently resolved');
 
-    await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: shown.key }], 'desktop');
+    await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: shown.key, learned_at: shown.learned_at }], 'desktop');
     assert.deepEqual(removals, [{ agent: 'clodex', id: 'mem-1-aaaaaa' }]);
     assert.equal(fs.existsSync(victim), false, 'the confirmed unit is the one deleted');
     assert.ok(fs.existsSync(bystander), 'the unrelated unit named by the id line survives');
@@ -256,7 +292,7 @@ test('memory-viewer: a unit with NO id line is still deletable', async () => {
     assert.equal(u.id, 'mem-3-cccccc', 'display falls back to the basename, like core list()');
     assert.equal(u.idMismatch, false, 'an absent id line is not a disagreement');
 
-    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: u.key }], 'desktop');
+    const res = await host.dispatch('memory-viewer', 'forget', [{ agent: 'clodex', id: u.key, learned_at: u.learned_at }], 'desktop');
     assert.deepEqual(res, { ok: true });
     assert.deepEqual(removals, [{ agent: 'clodex', id: 'mem-3-cccccc' }]);
     assert.equal(fs.existsSync(file), false);
