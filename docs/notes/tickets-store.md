@@ -44,7 +44,7 @@ freeze ~8 ms), a hit ~0.1 ms.
 ## loadForSave
 
 The one rule for a read that a save follows, in the same method or in one the array is handed to: only a missing file is an empty board, anything else throws with `boardUnread` set. `load` answers `[]` to a passing EMFILE too, and `save`'s own check then succeeds and replaces the board.
-A method that has already changed something catches it and says what stands; an unattended step logs it and is taken again by the next sweep.
+A method that has already changed something catches it and says what stands, except the not-merged and check-failed arms of an accept: the seat is archived before `_finishAccept` reads, and the refusal does not name it. An unattended step logs it and is taken again by the next sweep.
 
 ## boardCache
 

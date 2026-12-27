@@ -8193,7 +8193,7 @@ function createTicketMethods(deps, shared) {
         (disposition, why) => {
           try { this._armSpecConfirm(seat, ticket.id, disposition, null, why); }
           catch (e) { log.error('intent', `spec latch arm failed for ${seat} on ${ticket.id}: ${e.message}`); }
-          finally { if (onWrite) { try { onWrite(disposition, seat); } catch {} } }
+          finally { if (onWrite) { try { onWrite(disposition, seat); } catch (e) { log.error('intent', `delivery stamp for ${seat} on ${ticket.id} failed: ${e.message}`); } } }
         }, { ticketMessage: true });
       if (!r || r.error) return { undelivered: true };
       if (r.parked) return { parked: r.parked, reason: r.reason || null };
@@ -8711,7 +8711,7 @@ function createTicketMethods(deps, shared) {
           const all = ticketsStore.loadForSave(team.root);
           const t = all.find((x) => x.id === next.id);
           if (t) { t.role = next.role; t.assignee = next.assignee; ticketsStore.save(team.root, all); }
-        } catch { /* best-effort: the pin is a measurement, never a reason the hand-off fails */ }
+        } catch (e) { log.error('intent', `pin of ${next.id} to ${seatName} not saved: ${e.message}`); }
       }
       // REPLAY-marked: every ticket reachable here was already dispatched once via `start` or `assign`, and
       // unmarked the seat compacts and starts clean over work in flight.
@@ -9369,11 +9369,12 @@ function createTicketMethods(deps, shared) {
           if (!t) return;
           t.assignee = roleKey;
           delete t.role;
+          if (isSpawn) delete t.worktree;
           // The dispatch is rolled back, so its stamp goes too or `start` refuses the ticket forever; memory follows disk because the catch reads the in-memory copy.
           t.startedAt = null;
           ticket.startedAt = null;
           ticketsStore.save(team.root, all);
-        } catch { /* best-effort — the reply below is the operator-visible half */ }
+        } catch (e) { log.error('intent', `ticket ${ticket.id} not released from ${seat.name}: ${e.message}`); }
       };
       const clearTicketTree = () => {
         try {
@@ -9384,7 +9385,7 @@ function createTicketMethods(deps, shared) {
           delete t.worktree;
           ticketsStore.save(team.root, all);
           delete ticket.worktree;
-        } catch { /* best-effort */ }
+        } catch (e) { log.error('intent', `ticket ${ticket.id} still names its old tree on the board: ${e.message}`); }
       };
       const claimTree = (w) => {
         if (!w || !w.path) return;
@@ -9406,11 +9407,12 @@ function createTicketMethods(deps, shared) {
         // A reused tree carries the only commits that survived the previous seat, so only a tree this spawn created is rolled back.
         let reused = false;
         let linkWarn = '';
+        let stampWarn = '';
         try {
           const existing = isSpawn ? null : await this._existingTicketTree(team, ticket);
           // A spawn dispatch clears a tree already on the record (worktree role first, re-assigned to spawn after that seat died): left in place
           // it outvotes the mode in readers such as `loopEligible` and _taskAccept's destroy arm.
-          if (isSpawn) { clearTicketTree(); }
+          if (isSpawn) { clearTicketTree(); delete ticket.worktree; }
           else if (existing) { wt = existing; reused = true; }
           else {
             // Fork from HEAD, not the default branch: a ticket is written against the lead's tree, which may have unpushed commits,
@@ -9446,12 +9448,15 @@ function createTicketMethods(deps, shared) {
           }
           // Skipped for a spawn seat rather than writing `worktree: null`: absent is what every reader tests for, and a stored null is a second spelling of it.
           if (!isSpawn) {
+            ticket.worktree = wt;
             try {
               const all = ticketsStore.loadForSave(team.root);
               const rec = all.find((x) => x.id === ticket.id);
               if (rec) { rec.worktree = wt; ticketsStore.save(team.root, all); }
-              ticket.worktree = wt;
-            } catch { /* best-effort — the spec below still carries it from `ticket` */ }
+            } catch (e) {
+              log.error('intent', `ticket ${ticket.id}: tree ${wt.path} not stamped on the board: ${e.message}`);
+              stampWarn = ` — NOTE: tree ${wt.path} was not stamped on the ticket's board row: ${e.message}`;
+            }
           }
           // Warns, never aborts: a dep-less tree can still read and commit. Gated on package.json because the
           // `npm install` advice is false for a non-node root.
@@ -9522,7 +9527,7 @@ function createTicketMethods(deps, shared) {
           const seatSuffix = this._ticketDeliverySuffix(d, seat.name, team, ticket);
           const seatWarn = isSpawn
             ? `${seatSuffix}${envWarn}${cwdWarn}${promptWarn}`
-            : `${seatSuffix}${envWarn}${cwdWarn}${promptWarn}${linkWarn}${cwdDirWarn}`;
+            : `${seatSuffix}${envWarn}${cwdWarn}${promptWarn}${stampWarn}${linkWarn}${cwdDirWarn}`;
           (seatWarn ? reply : ack)(isSpawn
             ? `ticket ${ticket.id} → ${seat.name} in the shared checkout ${shape.cwd} (no branch, no worktree)${seatWarn}`
             : `ticket ${ticket.id} → ${seat.name} on ${reused ? 'its existing tree, branch' : 'branch'} ${wt.branch}${seatWarn}`);

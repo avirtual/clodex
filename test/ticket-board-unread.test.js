@@ -16,7 +16,7 @@ function flakyFs() {
   const readFileSync = (file, ...rest) => {
     if (armed && path.basename(String(file)) === 'tickets.json') {
       const by = (new Error().stack.split('\n').find((l) => l.includes('team-tickets.js')) || '');
-      if (new RegExp(`\\.${armed} \\(`).test(by)) {
+      if (new RegExp(`[ .]${armed} \\(`).test(by)) {
         hits.push(armed);
         armed = null;
         throw Object.assign(new Error('EMFILE: too many open files, open'), { code: 'EMFILE' });
@@ -301,6 +301,73 @@ for (const [n, label] of [[1, 'the staging read before its tree is cut'], [2, 't
     assert.deepStrictEqual(w.rows(), ['t1 done', 't2 open']);
   });
 }
+
+const OLD_TREE = { path: '/old/tree', branch: 't2-old' };
+
+function mintWorld({ dispatch, row = {}, gitOver = null, create = null } = {}) {
+  const w = world({ gitOver });
+  const { m, tstore, team } = w.f;
+  team.roles.hand.dispatch = dispatch;
+  tstore.save(team.root, [w.f.one(), { ...T2, assignee: 'team-hand-2', role: 'hand', startedAt: 5, taskDir: 'tasks/two', ...row }]);
+  m.create = create || (async (name, type, cwd) => {
+    m.sessions.set(name, { name, type: 'claude', agentType: 'claude', cwd, pty: { pid: 1 }, activityState: 'idle' });
+    return { name, backend: null };
+  });
+  return {
+    ...w,
+    mint: (mode) => new Promise((res) => {
+      m._injectText = (_s, msg) => { res(msg); return { queued: true }; };
+      m._taskAck = (_s, msg) => res(msg);
+      w.f.gated.length = 0;
+      m._spawnTicketSeat(m.sessions.get('lead'), team, w.f.one('t2'), 'hand', { name: 'team-hand-2', branch: 't2-other' }, mode);
+    }),
+    spec: () => w.f.gated.filter((g) => g.target === 'team-hand-2').map((g) => g.body),
+  };
+}
+
+test('a minted seat whose tree stamp cannot read the board is still told its tree, and the lead is told the row lacks it', async () => {
+  const w = mintWorld({ dispatch: 'worktree', row: { done: 'report' }, gitOver: { createWorktree: async (root, branch) => ({ ok: true, path: path.join(root, 'cut-tree'), branch, baseSha: 'abc' }) } });
+  const tree = path.join(w.f.team.root, 'cut-tree');
+  w.flaky.failOnceIn('<anonymous>');
+
+  const said = await w.mint('worktree');
+
+  assert.deepStrictEqual(w.flaky.hits, ['<anonymous>'], 'ENTER: the read of the tree stamp failed');
+  assert.strictEqual(w.spec().length, 1, said);
+  assert.ok(w.spec()[0].includes(`WORK IN: ${tree} (git worktree, branch t2-other) — this is your cwd.`), w.spec()[0]);
+  assert.ok(!w.spec()[0].includes('SHARED checkout'), w.spec()[0]);
+  assert.ok(said.includes('t2 → team-hand-2 on branch t2-other'), said);
+  assert.ok(said.includes(`NOTE: tree ${tree} was not stamped on the ticket's board row: ${UNREAD}`), said);
+  assert.ok(w.errors().some((m) => m.startsWith(`ticket t2: tree ${tree} not stamped on the board: ${UNREAD}`)), w.errors().join('\n'));
+  assert.strictEqual(w.f.one('t2').worktree, undefined);
+  assert.deepStrictEqual(w.rows(), ['t1 done', 't2 open']);
+});
+
+test('a spawn-mode seat whose old tree cannot be cleared from the board is not sent into that tree', async () => {
+  const w = mintWorld({ dispatch: 'spawn', row: { worktree: OLD_TREE } });
+  w.flaky.failOnceIn('clearTicketTree');
+
+  const said = await w.mint('spawn');
+
+  assert.deepStrictEqual(w.flaky.hits, ['clearTicketTree'], 'ENTER: the read of the clear failed');
+  assert.strictEqual(w.spec().length, 1, said);
+  assert.ok(w.spec()[0].includes('You are working in the SHARED checkout'), w.spec()[0]);
+  assert.ok(!w.spec()[0].includes('WORK IN:') && !w.spec()[0].includes('/old/tree'), w.spec()[0]);
+  assert.ok(w.errors().some((m) => m.startsWith(`ticket t2 still names its old tree on the board: ${UNREAD}`)), w.errors().join('\n'));
+  assert.deepStrictEqual(w.rows(), ['t1 done', 't2 open']);
+});
+
+test('a spawn-mode seat that fails to start after an unread clear leaves a role-assigned row with no tree', async () => {
+  const w = mintWorld({ dispatch: 'spawn', row: { worktree: OLD_TREE }, create: async () => { throw new Error('no pty'); } });
+  w.flaky.failOnceIn('clearTicketTree');
+
+  const said = await w.mint('spawn');
+
+  assert.deepStrictEqual(w.flaky.hits, ['clearTicketTree'], 'ENTER: the read of the clear failed');
+  assert.ok(said.includes('failed to spawn (no pty) — ticket left assigned to "hand"'), said);
+  const { assignee, startedAt, worktree } = w.f.one('t2');
+  assert.deepStrictEqual([assignee, startedAt, worktree], ['hand', null, undefined]);
+});
 
 const TAKERS = [
   '_boxRetryExpire', '_cancelPromotion', '_closeOutBranchless', '_closeOutMergedTicket', '_finishAccept', '_holdDispatch', '_recordUndeliveredDispatch',
