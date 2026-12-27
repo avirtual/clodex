@@ -3018,15 +3018,17 @@ body.drawer-dragging #drawer, body.drawer-dragging #work-row { transition: none;
 .prefs-env-row .prefs-env-val { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prefs-env-row button { flex: none; }
 .prefs-env-shipped { flex: none; font-size: 10px; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.04em; }
-.prefs-account-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.prefs-account-row .prefs-account-name { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.prefs-account-row .prefs-account-email { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.prefs-account-row .prefs-account-dir { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prefs-account-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
+.prefs-account-row .prefs-account-name { flex: none; max-width: 20ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prefs-account-row .prefs-account-email { flex: 1 1 8ch; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prefs-account-row .prefs-account-dir { flex: 1 1 8ch; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prefs-account-row .prefs-account-seats { flex: none; }
 .prefs-account-row button { flex: none; }
 .prefs-account-plan { flex: none; font-size: 10px; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.04em; }
 .prefs-account-key { flex: none; font-size: 10px; opacity: 0.8; }
 .prefs-account-row .prefs-account-key-input { flex: 1 1 auto; min-width: 0; }
+#prefs-dialog .prefs-account-row select { width: auto; flex: none; }
+.prefs-account-row .prefs-account-edit-email { flex: 1 1 16ch; min-width: 0; }
 #prefs-account-auto { margin-top: 8px; }
 .prefs-auto-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .prefs-account-row .prefs-account-pool { flex: none; white-space: nowrap; }

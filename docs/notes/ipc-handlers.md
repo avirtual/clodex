@@ -49,7 +49,7 @@ the merge that keeps the fields the form does not own.
 `accounts:setApiKey` refuses unless this dep answers exactly `true`; an absent
 dep refuses. main.js answers `true`; web-host.js answers `true` only for a
 connection whose peer address was loopback or whose `Origin` was `https:` when
-the socket was accepted. The other six `accounts:*` channels are not gated.
+the socket was accepted. The other `accounts:*` channels are not gated.
 Unverified: a client behind a published Docker port likely arrives from the
 bridge gateway, not loopback, so `http://localhost:<port>` would be refused.
 

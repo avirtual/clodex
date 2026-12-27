@@ -21,6 +21,7 @@ const { registerIpcHandlers } = require('../ipc-handlers');
 // behaviour is pinned in test/accounts.test.js.
 function makeAccounts(rows = []) {
   const data = rows.map((r) => ({ ...r }));
+  data.updates = [];
   return {
     list: () => [{ label: 'default', email: null, configDir: '/home/u/.claude', plan: 'unknown', addedAt: null }, ...data],
     add({ label, email = null, plan = 'unknown', configDir = null }) {
@@ -34,6 +35,12 @@ function makeAccounts(rows = []) {
       const before = data.length;
       for (let i = data.length - 1; i >= 0; i--) if (data[i].label === label) data.splice(i, 1);
       return data.length !== before;
+    },
+    update(label, patch) {
+      data.updates.push([label, patch]);
+      const row = data.find((a) => a.label === label);
+      if (!row) throw new Error(`unknown account "${label}"`);
+      return Object.assign(row, patch);
     },
     resync: (label) => (data.some((a) => a.label === label) ? { ok: true, copied: true } : { ok: false, error: `unknown account "${label}"` }),
     configDirFor: (label) => (label === 'default' ? '/home/u/.claude' : (data.find((a) => a.label === label) || {}).configDir || null),
@@ -87,6 +94,18 @@ test('accounts:remove reports an unknown label rather than silently succeeding',
   assert.match(missing.error, /unknown account "sub-2"/);
 });
 
+test('accounts:update sends the label apart from the patch and turns a refusal into a result', () => {
+  const { call, accounts } = fixture({ rows: [{ label: 'sub-2', plan: 'max', configDir: '/minted/sub-2' }] });
+  assert.deepStrictEqual(call('accounts:update', { label: 'sub-2', plan: 'team' }),
+    { ok: true, account: { label: 'sub-2', plan: 'team', configDir: '/minted/sub-2' } });
+  call('accounts:update', { label: 'sub-2', configDir: '/elsewhere', email: '' });
+  assert.deepStrictEqual(accounts._rows.updates, [
+    ['sub-2', { plan: 'team' }],
+    ['sub-2', { configDir: '/elsewhere', email: '' }],
+  ]);
+  assert.deepStrictEqual(call('accounts:update', { label: 'nope' }), { ok: false, error: 'unknown account "nope"' });
+});
+
 test('accounts:resync passes the store result straight through', () => {
   const { call } = fixture({ rows: [{ label: 'sub-2', plan: 'max', configDir: '/minted/sub-2' }] });
   assert.deepStrictEqual(call('accounts:resync', { label: 'sub-2' }), { ok: true, copied: true });
@@ -103,7 +122,7 @@ test('every accounts:* handler answers { ok:false } rather than throwing on a ho
     handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
     enableAccounts: true, workspaceOfSender: () => 'ws-1', secureTransportOfSender: () => true, log: { info() {}, error() {} },
   });
-  for (const ch of ['accounts:list', 'accounts:add', 'accounts:remove', 'accounts:resync', 'accounts:setApiKey', 'accounts:clearApiKey']) {
+  for (const ch of ['accounts:list', 'accounts:add', 'accounts:remove', 'accounts:update', 'accounts:resync', 'accounts:setApiKey', 'accounts:clearApiKey']) {
     const res = handlers.get(ch)(null, { label: 'sub-2' });
     assert.strictEqual(res.ok, false, `${ch} returns a result`);
     assert.match(res.error, /not supported on this host/, `${ch} says why`);
@@ -117,7 +136,7 @@ test('enableAccounts:false registers NO accounts channel at all — the gate is 
   // Registration IS the capability on the web surface (web-host dispatches any
   // registered channel by name), so a flag the handler consults would be no gate.
   const { handlers } = fixture({ enableAccounts: false });
-  for (const ch of ['accounts:list', 'accounts:add', 'accounts:remove', 'accounts:resync', 'accounts:setApiKey', 'accounts:clearApiKey', 'accounts:move-by-model']) {
+  for (const ch of ['accounts:list', 'accounts:add', 'accounts:remove', 'accounts:update', 'accounts:resync', 'accounts:setApiKey', 'accounts:clearApiKey', 'accounts:move-by-model']) {
     assert.strictEqual(handlers.has(ch), false, `${ch} must not be registered`);
   }
   // ENTER: with the gate open they ARE registered, so the absence above is the

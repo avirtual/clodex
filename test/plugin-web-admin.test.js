@@ -30,6 +30,7 @@ accounts:move-by-model
 accounts:remove
 accounts:resync
 accounts:setApiKey
+accounts:update
 agents:get
 agents:list
 agents:remove

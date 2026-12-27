@@ -396,6 +396,27 @@ function createAccounts(deps = {}) {
     return true;
   }
 
+  function update(label, patch) {
+    const want = String(label || '');
+    if (want === DEFAULT_LABEL) throw new Error(`"${DEFAULT_LABEL}" is the implicit account and cannot be changed`);
+    const fields = patch && typeof patch === 'object' ? patch : {};
+    if (Object.keys(fields).some((k) => k !== 'plan' && k !== 'email')) throw new Error(`account "${want}": only plan and email can be changed`);
+    const hasPlan = fields.plan !== undefined;
+    if (hasPlan && !PLANS.has(fields.plan)) throw new Error(`account "${want}": invalid plan — one of ${[...PLANS].join('|')}`);
+    listStrict();
+    const rows = load();
+    if (registryUnreadable) refuseUnreadable(registryFile);
+    const row = rows.find((a) => a.label === want);
+    if (!row) throw new Error(`unknown account "${want}"`);
+    if (hasPlan && row.plan === 'api' && fields.plan !== 'api' && dirHasApiKey(row.configDir)) {
+      throw new Error(`account "${want}" holds an API key; clear the key first`);
+    }
+    if (hasPlan) row.plan = fields.plan;
+    if (fields.email !== undefined) row.email = fields.email == null || fields.email === '' ? null : String(fields.email);
+    save(rows);
+    return row;
+  }
+
   return {
     LABEL_RE,
     PLANS,
@@ -405,6 +426,7 @@ function createAccounts(deps = {}) {
     listStrict,
     add,
     remove,
+    update,
     labelFor,
     labelResolver,
     settingsModelResolver,

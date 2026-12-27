@@ -78,6 +78,64 @@ test('add/list/remove round trip, and the registry file is 0600', () => {
   assert.strictEqual(accounts.remove('sub-2'), false);
 });
 
+const storedRows = (clodexHome) => JSON.parse(fs.readFileSync(path.join(clodexHome, 'accounts.json'), 'utf8')).accounts;
+
+test('update() changes plan and e-mail and nothing else on the stored row', () => {
+  const { accounts, clodexHome } = fixture();
+  accounts.add({ label: 'sub-2', email: 'b@example.com', plan: 'max', configDir: '/tmp/sub-2-dir' });
+  accounts.add({ label: 'sub-3', plan: 'pro', configDir: '/tmp/sub-3-dir' });
+  const [before, other] = storedRows(clodexHome);
+  accounts.update('sub-2', { plan: 'team', email: 'c@example.com' });
+  assert.deepStrictEqual(storedRows(clodexHome), [{ ...before, plan: 'team', email: 'c@example.com' }, other]);
+  accounts.update('sub-2', { email: '' });
+  assert.deepStrictEqual(storedRows(clodexHome), [{ ...before, plan: 'team', email: null }, other]);
+});
+
+test('update() refuses and leaves the registry byte-identical', () => {
+  const { accounts } = fixture();
+  accounts.add({ label: 'sub-2', plan: 'max', configDir: '/tmp/sub-2-dir' });
+  const bytes = () => fs.readFileSync(accounts.registryFile, 'utf8');
+  const start = bytes();
+  for (const [label, patch, message] of [
+    ['nope', { plan: 'pro' }, /unknown account "nope"/],
+    ['default', { plan: 'pro' }, /implicit account/],
+    ['sub-2', { plan: 'gold' }, /invalid plan/],
+    ['sub-2', { label: 'sub-9' }, /only plan and email/],
+    ['sub-2', { plan: 'pro', configDir: '/tmp/other' }, /only plan and email/],
+  ]) {
+    assert.throws(() => accounts.update(label, patch), message);
+    assert.strictEqual(bytes(), start);
+  }
+});
+
+test('update() will not move a keyed account off plan api until the key is cleared', () => {
+  const { accounts, root } = fixture();
+  accounts.add({ label: 'key-c', plan: 'api', configDir: path.join(root, 'key-c') });
+  assert.deepStrictEqual(accounts.setApiKey('key-c', 'made-up-key'), { ok: true });
+  const start = fs.readFileSync(accounts.registryFile, 'utf8');
+  assert.throws(() => accounts.update('key-c', { plan: 'max' }), /clear the key first/);
+  assert.strictEqual(fs.readFileSync(accounts.registryFile, 'utf8'), start);
+  assert.strictEqual(accounts.update('key-c', { plan: 'api', email: 'k@example.com' }).email, 'k@example.com');
+  accounts.clearApiKey('key-c');
+  assert.strictEqual(accounts.update('key-c', { plan: 'max' }).plan, 'max');
+});
+
+test('update() never overwrites a registry it cannot read', () => {
+  const { accounts, clodexHome, claudeHome } = fixture();
+  accounts.add({ label: 'sub-2', plan: 'max', configDir: '/tmp/sub-2-dir' });
+  const start = fs.readFileSync(accounts.registryFile, 'utf8');
+  const locked = {
+    ...fs,
+    readFileSync: (file, ...rest) => {
+      if (file === accounts.registryFile) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fs.readFileSync(file, ...rest);
+    },
+  };
+  const blind = createAccounts({ fs: locked, path, os: require('node:os'), clodexHome, claudeHome });
+  assert.throws(() => blind.update('sub-2', { plan: 'pro' }), /could not be read/);
+  assert.strictEqual(fs.readFileSync(accounts.registryFile, 'utf8'), start);
+});
+
 test('remove() drops the registry row and NEVER the minted dir', () => {
   const { accounts, clodexHome } = fixture();
   accounts.add({ label: 'sub-2', plan: 'max' });

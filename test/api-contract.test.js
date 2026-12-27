@@ -166,7 +166,7 @@ const PINNED_NAMES = [
   'envDefaultsGet', 'envDefaultsRestore',
   // t811: registered Claude subscriptions — the registry behind every seat's
   // CLAUDE_CONFIG_DIR plus the bulk model->account move. Bound on both surfaces.
-  'accountsList', 'accountsAdd', 'accountsRemove', 'accountsResync', 'accountsSetApiKey', 'accountsClearApiKey',
+  'accountsList', 'accountsAdd', 'accountsRemove', 'accountsUpdate', 'accountsResync', 'accountsSetApiKey', 'accountsClearApiKey',
   'accountsMoveByModel',
   'opAssistantState', 'opAssistantLog', 'opAssistantSend', 'opAssistantAbort', 'opAssistantSetConfig', 'opAssistantActivity', 'opAssistantCompare',
   'opAssistantClearUnknown', 'opAssistantDigest', 'opAssistantResolveHeld', 'opAssistantSetAway', 'opAssistantSetCurrent',
@@ -260,8 +260,8 @@ test('no duplicate names and no duplicate channels', () => {
   assert.equal(new Set(channels).size, channels.length, 'channels are unique');
 });
 
-test('contract covers exactly the pinned 410-method surface', () => {
-  assert.equal(PINNED_NAMES.length, 410, 'pinned list is the full 410-method surface');
+test('contract covers exactly the pinned 411-method surface', () => {
+  assert.equal(PINNED_NAMES.length, 411, 'pinned list is the full 411-method surface');
   const contractNames = new Set(API_CONTRACT.map((r) => r.name));
   const pinned = new Set(PINNED_NAMES);
   const missing = [...pinned].filter((n) => !contractNames.has(n));
@@ -285,7 +285,7 @@ test('preload builds exactly the pinned window.api surface by looping the table'
     delete require.cache[require.resolve('../preload.js')];
     require('../preload.js');
     const generated = Object.keys(global.window.api);
-    assert.equal(generated.length, 410, 'window.api has exactly 410 methods');
+    assert.equal(generated.length, 411, 'window.api has exactly 411 methods');
     assert.deepEqual(new Set(generated), new Set(PINNED_NAMES), 'generated surface === pinned surface');
     for (const name of generated) {
       assert.equal(typeof global.window.api[name], 'function', `${name} is a function`);
