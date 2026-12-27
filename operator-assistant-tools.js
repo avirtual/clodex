@@ -6,6 +6,7 @@ const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PE
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
+const { mergeRetryText } = require('./ticket-step');
 const { parseWindow, reviewRounds, leadRejects, compactLine, WINDOW_ERRORS, MAX_WINDOW_MS, RELEASE_TICKETS_MAX: RELEASE_LISTED } = require('./ticket-activity');
 
 const PEER_STALE = 'this peer changed; confirm the assignment again';
@@ -410,7 +411,7 @@ function waitingOn(t, peer) {
     const ev = Array.from(String(hold.evidence == null ? '' : hold.evidence)).slice(0, EVIDENCE_CHARS).join('');
     if (ev) lines.push(`  ${EVIDENCE_RULE}`, '<<<', fence(ev), '>>>');
   } else if (t.boxHoldReason) lines.push(`  a box hold: waiting for a test run, not for a person (${t.boxHoldReason}), time not recorded`);
-  if (typeof t.mergeWaiting === 'string' && t.mergeWaiting) lines.push(`  ${t.mergeWaiting === 'testing-candidate' ? 'its merge is being tested before the trunk moves' : 'waiting its turn to merge'} (${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) && isObj(t.mergeWaitingHome) ? `, suite at home, limit ${Number(t.mergeWaitingHome.limitMin)} min` : ''})`);
+  if (typeof t.mergeWaiting === 'string' && t.mergeWaiting) lines.push(`  ${t.mergeWaiting !== 'testing-candidate' ? 'waiting its turn to merge' : isObj(t.mergeRetry) ? mergeRetryText(t.mergeRetry) : 'its merge is being tested before the trunk moves'} (${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) && isObj(t.mergeWaitingHome) ? `, suite at home, limit ${Number(t.mergeWaitingHome.limitMin)} min` : ''})`);
   if (t.parked === true) {
     const by = PARKED_BY[t.parkedBy];
     const ev = lastEvent(t, `${t.parkedBy}-park`);
