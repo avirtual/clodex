@@ -26,17 +26,19 @@ test('themeSync decides what the web page reports and applies', () => {
 });
 
 async function load({ web, storage = {}, settings = async () => ({ theme: 'light' }), during }) {
+  let push;
   const map = new Map(Object.entries(storage));
   const reported = [];
   const saved = { window: global.window, document: global.document, localStorage: global.localStorage };
   global.localStorage = { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)) };
-  global.document = { documentElement: { dataset: {} }, getElementById: () => null };
+  const dataset = {};
+  global.document = { documentElement: { dataset }, getElementById: () => null };
   global.window = {
     __CLODEX_WEB__: web,
     api: {
-      onSetTheme() {},
+      onSetTheme: (fn) => { push = fn; },
       setTheme: async (n) => { reported.push(n); },
-      getSettings: async () => { if (during) during(map); return settings(); },
+      getSettings: async () => { if (during) during({ map, push }); return settings(); },
     },
   };
   try {
@@ -45,19 +47,24 @@ async function load({ web, storage = {}, settings = async () => ({ theme: 'light
   } finally {
     Object.assign(global, saved);
   }
-  return { reported, theme: map.get('clodex-theme') || null, mark: map.has(THEME_MARK) };
+  return { reported, theme: map.get('clodex-theme') || null, painted: dataset.theme || null, mark: map.has(THEME_MARK) };
 }
 
 test('themes.js carries the decision out on the web page and reports on the desktop', async () => {
   assert.strictEqual(THEME_MARK, 'clodex-theme-node');
   assert.deepStrictEqual(await load({ web: false, storage: { 'clodex-theme': 'paper' } }),
-    { reported: ['paper'], theme: 'paper', mark: false }, 'desktop');
+    { reported: ['paper'], theme: 'paper', painted: 'paper', mark: false }, 'desktop');
   assert.deepStrictEqual(await load({ web: true, storage: { 'clodex-theme': 'paper' } }),
-    { reported: ['paper'], theme: 'paper', mark: true }, 'upgrade hands the theme over');
+    { reported: ['paper'], theme: 'paper', painted: 'paper', mark: true }, 'upgrade hands the theme over');
   assert.deepStrictEqual(await load({ web: true }),
-    { reported: [], theme: 'light', mark: true }, 'new browser takes the node theme');
+    { reported: [], theme: 'light', painted: 'light', mark: true }, 'new browser takes the node theme');
   assert.deepStrictEqual(await load({ web: true, settings: async () => { throw new Error('down'); } }),
-    { reported: [], theme: null, mark: false }, 'failed read');
-  assert.deepStrictEqual(await load({ web: true, during: (m) => m.set('clodex-theme', 'claude') }),
-    { reported: [], theme: 'claude', mark: true }, 'a pick during the read is kept');
+    { reported: [], theme: null, painted: null, mark: false }, 'failed read');
+  const tab = { web: true, storage: { 'clodex-theme': 'paper', [THEME_MARK]: '1' } };
+  assert.deepStrictEqual(await load({ ...tab, during: ({ push }) => push('claude') }),
+    { reported: [], theme: 'claude', painted: 'claude', mark: true }, 'a theme applied in this page during the read is kept');
+  assert.deepStrictEqual(await load({ ...tab, during: ({ push }) => push('paper') }),
+    { reported: [], theme: 'paper', painted: 'paper', mark: true }, 're-picking the stored theme during the read is kept');
+  assert.deepStrictEqual(await load({ ...tab, during: ({ map }) => map.set('clodex-theme', 'light') }),
+    { reported: [], theme: 'light', painted: 'light', mark: true }, 'another tab syncing first does not stop this one');
 });

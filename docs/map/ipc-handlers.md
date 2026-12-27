@@ -421,7 +421,7 @@
 | `handle:defaults:setToolDeny` | sets the default disabled-tools list new seats are seeded with, returning it | agent defaults | agentDefaults.setDefaultDeny | unpinned |
 | `handle:defaults:setSkillDeny` | sets the default disabled-skills list | agent defaults | agentDefaults.setDefaultSkillDeny | default-set-seeding.test.js |
 | `handle:defaults:setBuiltinDeny` | sets the default denied builtin subagents | agent defaults | agentDefaults.setDefaultBuiltinDeny | default-set-seeding.test.js |
-| `handle:theme:set` | applies a UI theme to the sender's window | ui theme | setUiTheme | sender-token-contract.test.js |
+| `handle:theme:set` | stores a UI theme and pushes it to every window or page but the sender | ui theme | setUiTheme | sender-token-contract.test.js |
 | `handle:wirescope:status` | the bundled wirescope proxy's status | wirescope process (read) | wirescope.status | unpinned |
 | `handle:wirescope:start` | starts the wirescope proxy | wirescope process | wirescope.start | unpinned |
 | `handle:wirescope:stop` | stops the wirescope proxy | wirescope process | wirescope.stop | unpinned |
@@ -433,9 +433,6 @@
 ### Invariants
 - `handle:defaults:setToolDeny` and its two siblings only change what `spawnFromParams` seeds a new seat with; existing seats keep their own lists.
 - `handle:wirescope:prune` refuses without an olderThan cutoff, so an empty options object cannot prune everything.
-
-### Hazards
-- `handle:theme:set` reaches setUiTheme, which the web host stubs to a no-op, so a web client's theme change never lands main-side.
 
 ## Sandbox boxes — withBox … handle:sandbox:deleteBox
 
@@ -547,7 +544,7 @@
 | `forgetTree` | forget of a record whose worktree is on disk: `_keepIfDirty` first (a kept tree refuses before `destroy` runs), then `destroy` with `_keepIfDirty`, refusing with `{ ok: false, error }` when the tree is kept or not removed, else `forgetRecord` | sessions.json, the worktree, pending dir | manager._keepIfDirty, manager.destroy, keptError, forgetRecord | session-forget-ipc.test.js |
 | `handle:session:forget` | refuses a running seat; routes a record whose `worktree.path` exists to `forgetTree`, any other to `forgetRecord` | sessions.json | persistence.get, fs.existsSync, forgetTree, forgetRecord | keepwarm-delete-disarm.test.js session-forget-ipc.test.js peer-shell-attached.test.js session-manager.test.js ipc-workspace-trio.test.js |
 | `forgetRecord` | drops a session record, disarms its keep-warm hold, removes its seat files and pending dir, and kills its workbench shell | sessions.json, keep-warm hold, pending dir, drawer ptys | persistence.remove, manager.clearHintForRecord, manager.endHold, manager._dropPendingDir | session-forget-ipc.test.js record-dropper-census.test.js |
-| `handle:workspace:list` | every workspace | workspaces.json (read) | workspaces.list | unpinned |
+| `handle:workspace:list` | every workspace, with its running and saved session counts and whether it is attached | workspaces.json (read) | workspaces.list, manager.listForWorkspace, manager.savedForWorkspace, manager.windowForWorkspace | workspace-list-counts.test.js |
 | `handle:workspace:current` | the sender's workspace id | none | workspaceOfSender | unpinned |
 | `handle:workspace:getView` | the sender workspace's saved view | workspaces.json (read) | workspaces.get | unpinned |
 | `handle:workspace:setView` | saves the sender workspace's view | workspaces.json | workspaces.setView | stores.test.js |

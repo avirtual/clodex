@@ -21,7 +21,9 @@ function initThemes({ sessions }) {
   function currentEchoPalette() { return THEMES[themeName()].echo || null; }
   // Apply a theme: retint chrome (data-theme), persist, and live-swap every
   // open terminal's palette. Midnight clears the attr so :root wins.
+  let applied = 0;
   function applyTheme(name) {
+    applied++;
     if (!THEMES[name]) name = THEME_DEFAULT;
     localStorage.setItem('clodex-theme', name);
     if (name === THEME_DEFAULT) delete document.documentElement.dataset.theme;
@@ -54,8 +56,9 @@ function initThemes({ sessions }) {
     try {
       if (act.report) await window.api.setTheme(act.report);
       else {
+        const before = applied;
         const settings = await window.api.getSettings();
-        if (localStorage.getItem('clodex-theme') !== stored) act = { apply: null, mark: true };
+        if (applied !== before) act = { apply: null, mark: true };
         else act = themeSync({ stored, marked, node: settings && settings.theme });
       }
       if (act.apply) applyTheme(act.apply);
