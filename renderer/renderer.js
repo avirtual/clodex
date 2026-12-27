@@ -28,6 +28,7 @@ const { splitModelArg, withModelArg } = require('./lib/args-model');
 const { PLATFORMS, adapterFor, isAgentType, capsFor, accountEnvKey } = require('../cli-adapters');
 const { expandTeamRoot, usesTeamRoot } = require('../team-root-expand');
 const { altChordAction, isMenuChord, chordTip } = require('./lib/web-shortcuts');
+const { refitOnReturn } = require('./lib/web-refit');
 const { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require('./lib/sidebar-filter-fold');
 const { attentionNotice, recordNotice, finishedNotice, nodeNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
 const { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require('./lib/sandbox-view');
@@ -6174,6 +6175,12 @@ const resizeObserver = new ResizeObserver(refitActiveTerminal);
 resizeObserver.observe(terminalContainer);
 
 window.api.onZoomNudge(refitActiveTerminal);
+refitOnReturn({
+  win: window,
+  doc: document,
+  raf: (fn) => requestAnimationFrame(fn),
+  refit: () => { refitActiveTerminal(); drawerHost.resizeVisible(); },
+});
 window.api.onRequestToggleRawTerminal(() => {
   const entry = activeSession ? sessions.get(activeSession) : null;
   if (entry && entry.view && entry.liveSplit && isAgentType(sessionTypeOf(activeSession))) toggleSeatTerminal(entry);
@@ -6318,7 +6325,10 @@ document.addEventListener('keydown', (e) => {
 
   const overlaysOpen = anyOverlayOpen(overlayProbes);
   const menuChord = isMenuChord(action.type);
-  if (menuChord && overlaysOpen) return;
+  if (menuChord && overlaysOpen) {
+    if (e.repeat) e.preventDefault();
+    return;
+  }
 
   e.preventDefault();
   e.stopPropagation();

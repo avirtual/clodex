@@ -71,7 +71,7 @@ process yourself, run `CLODEX_ALLOW_INSPECTOR=1 npm start -- --inspect`.
 | `⌘⇧A` | New agent type |
 | `⌘⇧S` | New skill |
 
-In the browser GUI these chords ride Alt: `⌥T`, `⌥W`, `⌥1` … `⌥9`, `⌥⇧F` (Find in the terminal), `⌥⇧]` / `⌥⇧[`, `⌥⇧/` for Help, `⌥⇧N` (New Workspace), `⌥,` (Preferences), `⌥⇧B` (IPC traffic log), `⌥⇧T` (Screen), `⌥⇧A` (New agent type) and `⌥⇧S` (New skill). The page has no chord for folding the sidebar: `⌥B` stays the shell's word-back key. A browser may keep a chord for itself, and then the page never sees it. On a Mac, Option with a digit that types a character such as `[` or `{` sends the character to the terminal instead.
+In the browser GUI these chords ride Alt: `⌥T`, `⌥W`, `⌥1` … `⌥9`, `⌥⇧F` (Find in the terminal), `⌥⇧]` / `⌥⇧[`, `⌥⇧/` for Help, `⌥⇧N` (New Workspace), `⌥,` (Preferences), `⌥⇧B` (IPC traffic log), `⌥⇧T` (Screen), `⌥⇧A` (New agent type) and `⌥⇧S` (New skill). The page has no chord for folding the sidebar: `⌥B` stays the shell's word-back key. A browser may keep a chord for itself, and then the page never sees it. On a Mac, Option with a digit that types a character such as `[` or `{` sends the character to the terminal instead. On a Mac, an Option+Shift chord that types a letter of your language (`Ą`, `Ă`, `Ś`, `Ș`, `Ş`, `Ń`, `Ț` or `Ţ`) types the letter and runs nothing.
 
 **Voice**
 
@@ -133,6 +133,8 @@ Its web page is at `http://127.0.0.1:<port>/`, where `<port>` is
 `http://<host>:<port>/?token=<token>`. The example above listens only on the node
 itself, so from another machine run `ssh -L <port>:127.0.0.1:<port> <host>` and open
 the `127.0.0.1` address there.
+
+On that page the bottom panel's shells belong to the workspace: they keep running after its last page closes, a page that opens the workspace again shows the same shells, and deleting the workspace ends them.
 
 Its phone page, a simple chat view, is on the wire port:
 `http://127.0.0.1:<port>/?token=<token>`, where `<port>` is `CLODEX_REMOTE_PORT` and

@@ -13658,11 +13658,18 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       }
       var ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
       var MENU_CHORDS = /* @__PURE__ */ new Set(["new-workspace", "preferences", "ipc-traffic", "screen", "new-agent", "new-skill"]);
+      var MAC_TYPED_LETTERS = /* @__PURE__ */ new Map([
+        ["KeyA", ["\u0104", "\u0102"]],
+        ["KeyS", ["\u015A", "\u0218", "\u015E"]],
+        ["KeyN", ["\u0143"]],
+        ["KeyT", ["\u021A", "\u0162"]]
+      ]);
       var WEB_CHORD_FOR = /* @__PURE__ */ new Map([["Cmd+T", "T"], ["\u2318\u21E7T", "\u21E7T"], ["Cmd+B", ""]]);
       function altChordAction(e, platform = pagePlatform()) {
         if (!e || !e.altKey || e.metaKey || e.ctrlKey) return null;
         const code = e.code || "";
         if (e.shiftKey) {
+          if (/Mac/i.test(platform) && (MAC_TYPED_LETTERS.get(code) || []).includes(e.key)) return null;
           if (code === "BracketRight") return { type: "cycle", dir: "next" };
           if (code === "BracketLeft") return { type: "cycle", dir: "prev" };
           if (code === "Slash") return { type: "help" };
@@ -14102,7 +14109,16 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           // only the menu's PRESENCE is decided at insert time (and re-decided on the
           // plugin-state broadcast; see refreshPluginsTop in mount).
           items: async () => {
-            const st = await ctx.pluginStatus();
+            const [st, updates] = await Promise.all([
+              ctx.pluginStatus(),
+              (async () => {
+                try {
+                  return ctx.pluginUpdates ? await ctx.pluginUpdates() : 0;
+                } catch {
+                  return 0;
+                }
+              })()
+            ]);
             const ps = st && st.plugins || [];
             const probs = st && st.problems || [];
             const rows = ps.map((p) => ({
@@ -14114,12 +14130,6 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               disabled: true
             }));
             for (const pr of probs) rows.push({ label: `${pr.dir} \u2014 not loaded`, disabled: true });
-            let updates = 0;
-            try {
-              updates = ctx.pluginUpdates ? await ctx.pluginUpdates() : 0;
-            } catch {
-              updates = 0;
-            }
             const manage = updates ? `Manage Plugins\u2026 (${updates} update${updates === 1 ? "" : "s"})` : "Manage Plugins\u2026";
             rows.push({ sep: true }, { label: manage, run: () => ctx.emit("request-open-plugins-dialog") });
             return rows;
@@ -31162,6 +31172,28 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
     }
   });
 
+  // renderer/lib/web-refit.js
+  var require_web_refit = __commonJS({
+    "renderer/lib/web-refit.js"(exports, module) {
+      "use strict";
+      function refitOnReturn({ win, doc, raf, refit }) {
+        if (!win.__CLODEX_WEB__) return;
+        let pending = false;
+        const schedule = () => {
+          if (pending || doc.hidden) return;
+          pending = true;
+          raf(() => {
+            pending = false;
+            if (!doc.hidden) refit();
+          });
+        };
+        win.addEventListener("focus", schedule);
+        doc.addEventListener("visibilitychange", schedule);
+      }
+      module.exports = { refitOnReturn };
+    }
+  });
+
   // renderer/lib/sidebar-filter-fold.js
   var require_sidebar_filter_fold = __commonJS({
     "renderer/lib/sidebar-filter-fold.js"(exports, module) {
@@ -34965,6 +34997,10 @@ ${m[2].replace(/^\r?\n/, "")}`;
             if (isVisible(rec.id) && rec.def.onResize) rec.def.onResize();
           });
         }
+        function resizeVisible() {
+          const rec = tenants.get(activeId);
+          if (rec && isVisible(rec.id)) dispatchResize(rec);
+        }
         function refitSessionTerminal() {
           requestAnimationFrame(refitActiveTerminal);
         }
@@ -35418,7 +35454,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
           // the FIRST activation (nothing was armed yet, so there is no peek to
           // release) — while tab availability must be right for the first seat the
           // operator lands on, which is the common case at boot.
-          syncSeatAvailability
+          syncSeatAvailability,
+          resizeVisible
         };
       }
       module.exports = { createDrawerHost, TAB_IDS };
@@ -58806,6 +58843,7 @@ ${detail}` });
       var { PLATFORMS, adapterFor, isAgentType, capsFor, accountEnvKey } = require_cli_adapters();
       var { expandTeamRoot, usesTeamRoot } = require_team_root_expand();
       var { altChordAction, isMenuChord, chordTip } = require_web_shortcuts();
+      var { refitOnReturn } = require_web_refit();
       var { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require_sidebar_filter_fold();
       var { attentionNotice, recordNotice, finishedNotice, nodeNotice, badgeTitle, createWebNotifier } = require_web_notify();
       var { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, sandboxDeleteConfirmText, sandboxDeleteToast, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require_sandbox_view();
@@ -64743,6 +64781,15 @@ Click for live activity`;
       var resizeObserver = new ResizeObserver(refitActiveTerminal);
       resizeObserver.observe(terminalContainer);
       window.api.onZoomNudge(refitActiveTerminal);
+      refitOnReturn({
+        win: window,
+        doc: document,
+        raf: (fn) => requestAnimationFrame(fn),
+        refit: () => {
+          refitActiveTerminal();
+          drawerHost.resizeVisible();
+        }
+      });
       window.api.onRequestToggleRawTerminal(() => {
         const entry = activeSession ? sessions.get(activeSession) : null;
         if (entry && entry.view && entry.liveSplit && isAgentType(sessionTypeOf(activeSession))) toggleSeatTerminal(entry);
@@ -64862,7 +64909,10 @@ Click for live activity`;
         if (drawerHost.hasFocus()) return;
         const overlaysOpen = anyOverlayOpen(overlayProbes);
         const menuChord = isMenuChord(action.type);
-        if (menuChord && overlaysOpen) return;
+        if (menuChord && overlaysOpen) {
+          if (e.repeat) e.preventDefault();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         if (action.type === "new") {

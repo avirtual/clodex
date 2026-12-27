@@ -627,6 +627,9 @@ for (const [code, shiftKey, type] of MENU_CHORD_KEYS) {
     assert.deepStrictEqual(pressWebChord({ code, shiftKey }),
       ['preventDefault', 'stopPropagation', ['clodex-menu-chord', type]]);
     assert.deepStrictEqual(pressWebChord({ code, shiftKey }, { overlaysOpen: true }), []);
+    assert.deepStrictEqual(pressWebChord({ code, shiftKey, repeat: false }, { overlaysOpen: true }), []);
+    assert.deepStrictEqual(pressWebChord({ code, shiftKey, repeat: true }, { overlaysOpen: true }), ['preventDefault'],
+      'a held chord does not type into the editor it opened');
     assert.deepStrictEqual(pressWebChord({ code, shiftKey }, { drawerFocused: true }), []);
     assert.deepStrictEqual(pressWebChord({ code, shiftKey, repeat: true }), ['preventDefault', 'stopPropagation'],
       'a held chord acts once');

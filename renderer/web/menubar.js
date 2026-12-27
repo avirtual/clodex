@@ -459,7 +459,10 @@ function buildPluginsMenu(status, ctx) {
     // only the menu's PRESENCE is decided at insert time (and re-decided on the
     // plugin-state broadcast; see refreshPluginsTop in mount).
     items: async () => {
-      const st = await ctx.pluginStatus();
+      const [st, updates] = await Promise.all([
+        ctx.pluginStatus(),
+        (async () => { try { return ctx.pluginUpdates ? await ctx.pluginUpdates() : 0; } catch { return 0; } })(),
+      ]);
       const ps = (st && st.plugins) || [];
       const probs = (st && st.problems) || [];
       const rows = ps.map((p) => ({
@@ -473,8 +476,6 @@ function buildPluginsMenu(status, ctx) {
         disabled: true,
       }));
       for (const pr of probs) rows.push({ label: `${pr.dir} — not loaded`, disabled: true });
-      let updates = 0;
-      try { updates = ctx.pluginUpdates ? await ctx.pluginUpdates() : 0; } catch { updates = 0; }
       const manage = updates ? `Manage Plugins… (${updates} update${updates === 1 ? '' : 's'})` : 'Manage Plugins…';
       rows.push({ sep: true }, { label: manage, run: () => ctx.emit('request-open-plugins-dialog') });
       return rows;

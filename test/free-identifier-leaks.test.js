@@ -359,6 +359,7 @@ const SCANNED_MODULES = [
 // R3) plus every new R3 popover module.
 const RENDERER_SCOPE = 'renderer/renderer.js';
 const RENDERER_SCANNED_MODULES = [
+  'renderer/lib/web-refit.js',
   // The terminal intent-mark classification (t402). Read by intent-highlight.js,
   // which is DOM-bound and untested, and it reaches ACROSS into a root module
   // (intent-scanner) — so the guard that it never also reaches for a

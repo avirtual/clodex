@@ -2155,6 +2155,8 @@ and are not, which is why the judgement worth testing is pushed down here.
 - **web-new-tab.js** — the web page's stand-in for a second window: opens a
   workspace in a new browser tab, falling back to this tab when blocked, and
   turns a `#rename-workspace` load into one rename after the session restore.
+- **web-refit.js** — `refitOnReturn`: on the web page only, a window focus or a
+  visible `visibilitychange` sends the terminal sizes again, once per frame.
 - **web-shortcuts.js** — the pure map from a keydown to a browser Alt-chord
   action. A tab reserves Cmd+T/W/1-9 for its own chrome, so the desktop Cmd
   shortcuts silently fail in-tab. A chord that stands for a menu row
