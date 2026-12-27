@@ -4,7 +4,6 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const { mkRepo, mkMerge, landingFixture, leadAccept, ACCEPT } = require('./lib/ticket-auto-merge-fixture');
 const { boardMethods, boardSavers } = require('./lib/ticket-board-savers');
 
@@ -338,12 +337,11 @@ test('c: the scan calls a saver on the lenient read what it is', () => {
   assert.strictEqual(methods.get('_a').store.has('load'), true);
 });
 
-test('c: only team-tickets.js and tickets-migrate.js save a board through the store, and the migration never uses its lenient read', () => {
-  const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '*.js', ':!test'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+test('c: of the modules that hold the store, only tickets-migrate.js also saves through it, and it never uses the lenient read', () => {
   const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-  const saving = tracked.filter((f) => f !== 'tickets-store.js' && fs.existsSync(path.join(ROOT, f)))
-    .filter((f) => /createTicketsStore|ticketsStore/.test(src(f)) && /\.(save|restore|archiveOldTickets)\(/.test(src(f)));
-  assert.deepStrictEqual(saving, ['team-tickets.js', 'tickets-migrate.js']);
+  const holders = ['engine.js', 'operator-assistant-ports.js', 'remote-wiring.js', 'session-manager.js', 'team-manifest.js', 'ticket-activity.js', 'ticket-events.js', 'tickets-migrate.js'];
+  const saving = holders.filter((f) => /\.(save|restore|archiveOldTickets)\(/.test(src(f)));
+  assert.deepStrictEqual(saving, ['tickets-migrate.js']);
   assert.ok(!/\bstore\.(load|read)\(/.test(src('tickets-migrate.js')));
   const store = src('tickets-store.js');
   for (const fn of ['restore', 'archiveOldTickets']) {

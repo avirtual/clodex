@@ -40,6 +40,6 @@ for (const row of ROWS) {
   test(`board-readers-cached: ${row.fn} reads the board through the cached parse`, () => {
     const body = bodyOf(row);
     assert.ok(body.includes('.read('), `${row.fn} has no .read(`);
-    assert.strictEqual(body.split('.load(').length - 1, row.loads || 0, `${row.fn} .load( count`);
+    assert.strictEqual((body.match(/\.load(?:ForSave)?\(/g) || []).length, row.loads || 0, `${row.fn} .load( count`);
   });
 }
