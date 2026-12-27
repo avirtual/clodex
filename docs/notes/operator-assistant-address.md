@@ -44,6 +44,9 @@ A plural before "don't" is mostly its subject ("the hands don't"). It is read as
 ## aimWithout
 "Without asking the lead" bans the question only beside an order to answer or look, or a "what is" question. Beside anything else it tells of a third person or, after a negation, asks for the send ("don't merge it without asking the lead").
 
+## ordersLead
+A passive after an order to tell a lead is the text of that send. `asksForSend` sees only its own verbs at the start of a clause, so this reads the rest ("I want you to tell the lead it must not be sent"). "This message", "what you tell the lead" and a verb after a negation are not orders.
+
 ## asksToCheckWith
 No roster is read, so any plain word after "check with" counts as a seat name; "the" with another word than a lead does not.
 

@@ -997,6 +997,22 @@ const BANS = [
   'Please note this must not be sent.',
   'Make sure it must not be sent.',
   'What is t1, the one in kites, waiting on, without asking the lead?',
+  'All of this must not be sent.',
+  'Keep in mind that this must not be sent.',
+  'Be aware that this must not be sent.',
+  'To be clear this must not be sent.',
+  'What is t1 this must not be sent',
+  'This message must not be sent to anyone.',
+  'The message to the lead must not be sent to anyone.',
+  'What you tell the lead must not be sent to anyone.',
+  "Don't ask him this must not be sent.",
+  "Don't ask and let me know what you find.",
+  "Don't ask and inform me when it is done.",
+  "Don't ask and tell me what you find.",
+  "Don't ask or let anyone else ask the lead.",
+  "How are the people in kites don't ask the lead?",
+  'Tell me why t1 is not merged without asking the lead.',
+  'Tell me what t1 is and why t2 is not merged without asking the lead.',
 ];
 
 const NO_BANS = [
@@ -1193,6 +1209,16 @@ const NO_BANS = [
   "Check the hands in kites don't ask the lead.",
   'Do the hands merge without asking the lead?',
   'I want the app to save without asking anyone.',
+  'Inform the lead it must not be sent to anyone.',
+  'I want you to tell the lead it must not be sent to anyone yet.',
+  "Inform the lead I don't want this sent yet.",
+  'Let the lead know this must not be sent to anyone.',
+  'Inform him it must not be sent.',
+  'You can avoid asking the lead if you read the note.',
+  "Don't message or write to hand-a.",
+  "Look at t1 and don't answer without asking the lead.",
+  'Say nothing without asking the lead.',
+  'Tell me about t1, it must not be merged without asking the lead.',
 ];
 
 test('other wordings of a ban are read as one, and sentences close to a ban are not', () => {
@@ -1219,7 +1245,7 @@ test('a list of 40 and of 400 things after each ban wording is read in under a s
       ['Answer without asking', '', false], ['Answer without asking', ' or the lead', true],
       ['What is t1,', ', without asking the lead', true],
       ['Look at', " don't ask the lead", true],
-      ['I want you to tell the lead', ' it must not be sent', false],
+      ['This must not be sent to', '', false], ['This must not be sent to', ' or the lead', true],
     ]) {
       const began = performance.now();
       assert.strictEqual(forbidsSend(`${start} ${list}${end}`, TWO_LEADS), want, `${n}: ${start} … ${end}`);
@@ -1257,8 +1283,11 @@ const MISREAD = [
   [false, "Look at the tickets in kites and rides don't ask the lead"],
   [false, "What is going on in kites don't ask"],
   [false, 'What is t1 avoid asking the lead'],
-  [false, 'What is t1 this must not be sent'],
   [false, "Don't inform him t2 is late"],
+  [false, 'What is t1 not doing without asking the lead'],
+  [true, "Don't forget to tell the lead it must not be sent"],
+  [true, "Don't message and ping hand-a"],
+  [true, "Tell me why you can't answer without asking the lead"],
   [true, 'Avoid sending it twice'],
   [true, 'Avoid asking the lead twice'],
   [true, "Don't write to them twice"],

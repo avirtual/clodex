@@ -478,7 +478,7 @@ const LOOKS_AT = /^\s*(?:(?:look|go)\s+(?:at|into|over|through)|(?:show|give)\s+
 const KEPT_OFF = new RegExp(`\\b(?:(avoid)|without)\\s+(?:${ADVERB}\\s+)*(${BAN_GERUND})(?![\\w-])`, 'gi');
 const TO_ANSWER = '(?:(?:tell|give|show)\\s+(?:me|us)|answer|reply|respond|say|explain|describe|list|summari[sz]e|let\\s+me\\s+know|know)';
 const TO_LOOK = '(?:(?:look|check|see|read|find|work|figure|try|go|carry|continue)|do\\s+(?:it|this|that|so))';
-const ORDERED = new RegExp(`^\\s*(?:(?:you\\s+(?:can|may|must|should)|(?:i\\s+)?(?:would\\s+)?(?:want|need|like)\\s+(?:you\\s+)?to)\\s+)?(?:(${TO_ANSWER})|${TO_LOOK}(?!\\s+(?:that|if|whether)\\b))(?![\\w'-])`, 'i');
+const ORDERED = new RegExp(`^\\s*(?:(?:you\\s+(?:can|may|must|should)|(?:i\\s+)?(?:would\\s+)?(?:want|need|like)\\s+(?:you\\s+)?to)\\s+)?(?:(${TO_ANSWER})|${TO_LOOK}(?!\\s+(?:that|if|whether)\\b))(?![\\w'-])(?!\\s+(?:nothing|nobody|no|none)\\b)`, 'i');
 const NOTHING = /\b(?:nothing|nobody|no\s*one|none)\b/i;
 const BAN_SCOPE =/[,;:()*\u2013\u2014]|\s-+\s|\b(?:before|until|till|unless|if|when|while|because|since|but|then|so\s+that)\b/i;
 const NOT_A_PERSON = "(?:agents?|app|board|box|customers?|designers?|developers?|engineers?|hands?|leads?'\\w*|members?|page|reviewers?|seats?|sessions?|site|users?)";
@@ -486,6 +486,8 @@ const AFTER_OBJECT = '(?:about|after|again|along|and|any\\s*more|any\\s+(?:furth
 const OBJECT_ENDS = `(?=\\s*(?:$|[,;:()*\\u2013\\u2014])|\\s+-|\\s+${AFTER_OBJECT}(?![\\w'-]))`;
 const DATIVE_ENDS = `(?=\\s*(?:$|[,;:()*\\u2013\\u2014])|\\s+(?:${AFTER_OBJECT}|an?|the|this|that|these|those|it|my|our|your|his|her|their|any\\w*|every\\w*|some\\w*|no\\w*|more|messages?|questions?)(?![\\w'-]))`;
 const OWNED = '(?:the|an?|any|my|our|your|their|his|her|its|this|that|these|those|another|other|more|further|extra|one|single|such)';
+const DENIED = new RegExp(`^\\s*(?:(?:you|we|i|it|this|that)\\s+)?${NEGATION.source}`, 'i');
+const TELLS = new RegExp(`(?<![\\w'-])(?<!\\b(?:${OWNED}|each|every|i|you|we|they|he|she)\\s+)(?:${BAN_VERB})(?![\\w-])`, 'gi');
 const ROLE = '(?:designer|developer|engineer|hand|member|reviewer)';
 const NOT_THE_LEAD = `(?!\\s+(?:${ROLE}(?![\\w-])|${ROLE}s${OBJECT_ENDS}))`;
 const NOT_THEIRS = `(?!\\s+(?:${TEAM_NOUN}\\s+)?(?:leads?\\s+)?${NOT_A_PERSON}(?![\\w-])(?!\\s+(?:(?:is|are|was|were|has|have|had|do|does|did|ca|wo|can|could|should|would|will|must|may|might)(?:n't)?|cannot|keep|need|want)(?![\\w'-])))`;
@@ -514,7 +516,7 @@ function leadWords(leads) {
   const joinedTo = `(?:${item}\\s*,\\s*)*${item}\\s*(?:,\\s*)?(?:\\b(?:or|nor|and)\\s+|[&/]\\s*)(?:to\\s+)?${who}`;
   const place = `(?:the\\s+)?(?:${TEAM_NOUN}\\s+)?${name}(?:\\s+${TEAM_NOUN})?`;
   return {
-    place: new RegExp(`(?<!(?:(?:^\\s*|\\b(?:the|these|those|our|my|your|some|all|many|most|no|other|which)\\s+(?:[\\w-]+\\s+)?)[\\w-]*[^\\Wius]s|\\b(?:all|both|many|most|none|some|people|folks|staff|team))\\s+)(?<![\\w'-])(?:about|around|at|for|from|in|into|inside|of|on|over|to|with|is|are)\\s+(?:${place}\\s*(?:,|/|&|\\b(?:and|or)\\b)\\s*)*${place}\\s*$`, 'i'),
+    place: new RegExp(`(?<!(?:(?:^\\s*|\\b(?:the|these|those|our|my|your|some|all|many|most|no|other|which)\\s+(?:[\\w-]+\\s+)?)[\\w-]*[^\\Wius]s|\\b(?:all|both|many|most|none|some|(?<!\\b(?:about|at|by|for|from|in|of|on|to|with|is|are|was|were)\\s+(?:(?:the|our|my|your)\\s+)?)(?:people|folks|staff|team)))\\s+)(?<![\\w'-])(?:about|around|at|for|from|in|into|inside|of|on|over|to|with|is|are)\\s+(?:${place}\\s*(?:,|/|&|\\b(?:and|or)\\b)\\s*)*${place}\\s*$`, 'i'),
     told: new RegExp(`^\\s+(?:${who}|${joinedTo})`, 'i'),
     given: new RegExp(`^\\s+(?:${who}|${joinedTo})${DATIVE_ENDS}`, 'i'),
     known: new RegExp(`^\\s+(?:${who}|${joinedTo}|him|her)(?:\\s*(?:,|/|&|\\b(?:and|or|nor)\\b)[^;:()]{1,40}?)?\\s+(?:${ADVERB}\\s+)*know(?![\\w-])`, 'i'),
@@ -532,8 +534,13 @@ function addresseeOf(rest, to, atStart) {
 }
 
 function bannedBy(verb, rest, to) {
-  const or = new RegExp(`^\\s+(?:(?:or|nor|and)\\s+(${BAN_VERB})|(?:or|nor)\\s+[\\w-]+)(?![\\w-])`, 'i').exec(rest);
-  if (or) return bannedBy(or[1] || verb, rest.slice(or[0].length), to);
+  const or = new RegExp(`^\\s+(?:(or|nor|and)\\s+(${BAN_VERB})|(?:or|nor)\\s+[\\w-]+)(?![\\w-])`, 'i').exec(rest);
+  if (or) {
+    const after = rest.slice(or[0].length);
+    const hit = bannedBy(or[2] || verb, after, to);
+    if (hit || !or[2]) return hit;
+    return /^and$/i.test(or[1]) ? bannedBy(verb, '', to) : /^let$/i.test(or[2]) ? bannedBy(verb, after, to) : null;
+  }
   const transfer = /^(?:send|forward|relay|pass)/i.test(verb);
   if (/^let/i.test(verb)) return to.known.test(rest) ? 'lead' : null;
   if (/^writ/i.test(verb)) return to.given.test(rest) || /^\s+(?:him|her)(?![\w'-])/i.test(rest) ? 'lead' : null;
@@ -575,7 +582,7 @@ function opens(re, text) {
 }
 
 function runsOn({ tail, joint }, before, asked, to) {
-  if (to.place.test(before) || opens(LOOKS_AT, tail) ||(!asked && ASKS_BE.test(tail) && ENDS_IN_S.test(tail))) return true;
+  if (to.place.test(before) || opens(LOOKS_AT, tail) || (!asked && ASKS_BE.test(tail) && ENDS_IN_S.test(tail))) return true;
   return !(/^(?:and|or)$/.test(joint) && !/\s\S+\s/.test(tail)) && RUN_ON.test(tail);
 }
 
@@ -597,7 +604,7 @@ function aimOf(before, neg, after, asked, to) {
   if (you) {
     const lead = tail.slice(0, you.index);
     if (WISHES.test(lead) || (SEES_TO.test(lead) && !/^did/.test(n))) return 'all';
-    if (/^(?:did|would)/.test(n) || (/^(?:not|avoid)$/.test(n) && !you[2].trim())) return null;
+    if (/^(?:did|would)/.test(n) || (/^(?:not|avoid)$/.test(n) && !you[2].trim()) || (n === 'avoid' && /\b(?:can|could|may)\b/i.test(you[2]))) return null;
     const plain = /^(?:dont|do not)$/.test(n) || (n === 'never' && !you[2].trim());
     if ((plain ? IN_CLAUSE : IN_QUESTION).test(lead)) return null;
     if (plain) return asked ? null : /^\s+(?:need|have)\s+to\s/i.test(after) ? 'all' : 'lead';
@@ -611,15 +618,26 @@ const denies = (text) => text.search(NEGATION) >= 0 || NOTHING.test(text);
 function aimWithout(before, after) {
   const said = before.replace(/(?<![\s,(\u2013\u2014-])(?:[\s,(\u2013\u2014-]|(?<![\w'-])(?:but|and|also|just|please|pls)(?![\w'-]))+$/i, '');
   if (!said) {
-    if (denies(after)) return null;
     const comma = after.indexOf(',');
     if (comma >= 0) return opens(ORDERED, after.slice(comma + 1)) || ASKS_BE.test(after.slice(comma + 1)) ? 'all' : null;
-    return /\b(?:i|you|we|they|he|she)\b/i.test(after) ? null : 'all';
+    return denies(after) || /\b(?:i|you|we|they|he|she)\b/i.test(after) ? null : 'all';
   }
-  const near = said.split(/[,(\n\u2013\u2014]|\s-\s/).pop();
-  const order = (!denies(near) && (opens(ORDERED, near) || opens(ORDERED, lastPart(said).tail))) || (!denies(said) && opens(ORDERED, said));
+  const pieces = (s) => s.split(/[,(\n\u2013\u2014]|\s-\s/).pop();
+  const { tail } = lastPart(said);
+  const near = pieces(said);
+  const order = (!denies(pieces(said.slice(0, said.length - tail.length))) && opens(ORDERED, tail)) || (!opens(DENIED, tail) && (opens(ORDERED, near) || opens(ORDERED, said)));
   if (order) return order[1] && !/\b(?:whether|if|that|why|how)\b/i.test(said) ? 'all' : 'lead';
   return !denies(said) && (ASKS_BE.test(near) || ASKS_BE.test(said)) ? 'all' : null;
+}
+
+function ordersLead(tail, to, spoken) {
+  let s = tail;
+  for (let m = leadIn(s); m; m = leadIn(s)) s = s.slice(m[0].length);
+  return [...s.matchAll(TELLS)].some((m) => {
+    const rest = s.slice(m.index + m[0].length);
+    const who = (/^let/i.test(m[0]) ? to.known : to.told).exec(rest) || /^\s+(?:him|her)(?![\w'-])/i.exec(rest);
+    return !!who && !denies(s.slice(0, m.index)) && (spoken || !!rest.slice(who[0].length).trim());
+  });
 }
 
 function bansSend(text, asked, to) {
@@ -634,13 +652,13 @@ function bansSend(text, asked, to) {
   }
   for (const m of text.matchAll(BANNED_PASSIVE)) {
     const { tail } = lastPart(text.slice(0, m.index));
-    if (asksForSend(tail) || CONDITIONAL.test(tail)) continue;
+    if (asksForSend(tail) || CONDITIONAL.test(tail) || ordersLead(tail, to, !!m[1])) continue;
     const subject = m[1] || text.slice(0, m.index);
     const rest = text.slice(m.index + m[0].length);
     if (m[2] && to.subject.test(subject)) return true;
     const who = addresseeOf(rest, to);
     if (who === 'lead' && (m[3] || /^told/i.test(m[2]))) return true;
-    if (m[3] && !who && !holdsSend(text) && (m[1] ? /(?:^|[\s,(])(?:this|that|it|these|those|anything)\s*$/i.test(m[1]) : opens(/^\s*(?:(?:note|make\s+sure)\s+)?(?:that\s+)?(?:this|that|it|these|those|anything)\s*$/i, tail)) && (!/^passed/i.test(m[3]) || /^\s+(?:on|along)\b/i.test(rest))) return true;
+    if (m[3] && !who && !holdsSend(text) && /(?:^|[\s,(])(?:this|that|it|these|those|anything)\s*$/i.test(subject) && (!/^passed/i.test(m[3]) || /^\s+(?:on|along)\b/i.test(rest))) return true;
   }
   for (const m of text.matchAll(NEGATION)) {
     const before = text.slice(0, m.index);
