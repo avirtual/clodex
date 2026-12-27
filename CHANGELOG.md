@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.312.0 — 2026-12-28
 - **Accounts**: Preferences ▸ Accounts lists each subscription once, also when two logins belong to it, with its weekly meters, when each resets, how old the reading is and the seats running on it. A reading from before the last reset is shown as unknown rather than as a number.
 - **Accounts**: after a login is moved to another subscription, the usage warnings start again for the new one.
 - **Accounts**: a usage warning for a login that has no account label no longer shows an internal id.
