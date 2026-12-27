@@ -384,9 +384,10 @@ function speechState(tick, hint, voice) {
   };
 }
 
-function openGroupAt(sel) {
+function scrollToControl(sel) {
   const el = document.querySelector(sel);
-  el.closest('details').open = true;
+  const group = el.closest('details');
+  if (group) group.open = true;
   el.scrollIntoView({ block: 'center' });
 }
 
@@ -401,7 +402,7 @@ async function openSpeechPrefs(trip) {
   const refused = await inPage(pickMenu, 'File', 'Preferences…', SURFACE_BOUND_MS);
   if (refused) throw new Error(refused);
   if (!await waitVisible('#prefs-overlay', true)) throw new Error(`Preferences is not visible after ${SURFACE_BOUND_MS}ms`);
-  await inPage(openGroupAt, SPEECH_TICK);
+  await inPage(scrollToControl, SPEECH_TICK);
   const seen = await until(VOICES_BOUND_MS, async () => {
     const s = await readSpeech(inPage);
     return { ok: s.local > 0 && !s.disabled, ...s };
@@ -423,6 +424,7 @@ async function speakOneReply(trip) {
     return;
   }
   await press(SPEECH_TICK);
+  await inPage(scrollToControl, '#btn-prefs-save');
   await press('#btn-prefs-save');
   if (!await waitVisible('#prefs-overlay', false)) throw new Error(`Preferences is still open after ${SURFACE_BOUND_MS}ms`);
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
