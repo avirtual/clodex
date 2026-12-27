@@ -1580,7 +1580,7 @@ function createService({
       peerSources: (job) => mandateFor(job).peers || [],
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
       permits, answerPermission: answerLocal,
-      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard, priorTurn },
+      ownQuestion: ownQuestion && { answerOf: ownQuestion.answerOf, openBoard, priorTurn, leadOf },
       waitingFor: (seat) => (replies ? replies.pending().filter((x) => x.seat === seat) : []),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;

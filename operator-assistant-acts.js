@@ -387,7 +387,7 @@ function createActs({
       return gateRefusal(job, verb, refuse('error', `${verb} failed: ${(e && e.message) || e}`));
     }
     if (r.refusal) return gateRefusal(job, verb, noted && !asksForSend(job.sentence) ? noteRead(noted) : r.refusal);
-    const own = ownQuestion && ownSend(verb, args, job.sentence);
+    const own = ownQuestion && ownSend(verb, args, job.sentence, knownLeads(job));
     if (own) return gateRefusal(job, verb, refuse(own.status, own.error), { to: r.to });
     if (noted && !asksToSendTo(job.sentence, r.to, heldBy(job.mandate))) return gateRefusal(job, verb, noteRead(noted), { to: r.to });
     if (secretIn && secretIn(r.payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to: r.to });
@@ -474,13 +474,24 @@ function createActs({
     return held ? held.rows : [];
   }
 
+  function knownLeads(job) {
+    const held = heldBy(job.mandate);
+    const seat = (team) => {
+      try { return (typeof ownQuestion.leadOf === 'function' && ownQuestion.leadOf(team)) || null; } catch { return null; }
+    };
+    return [...(held.teams || []).map((team) => ({ node: '', team, seat: seat(team) })), ...held.peers.map((s) => ({ node: s.node, team: s.team, seat: null }))];
+  }
+
   async function questionRun({ job, generation, incarnation, args, turnKey, mandate }) {
+    const same = args.same === true ? { same: true } : {};
+    const denied = (refusal, extra = {}) => gateRefusal(job, ASK_LEAD, refusal, { ...extra, ...same, ...(args.same === true && !extra.to && mandate.team && mandate.team !== ALL_TEAMS ? { team: mandate.team } : {}) });
+    const unlogged = (refusal, extra) => (args.same === true ? denied(refusal, extra) : refusal);
     const afterNote = !!readNote(job);
     const held = heldBy(job.mandate);
     const away = typeof args.team === 'string' && !(held.teams || []).includes(args.team) && held.peers.some((s) => s.team === args.team);
-    if (away || peerTarget(job, args) || onePeerTeam(job, args)) return refuse('not your team', 'ask_lead reaches only the lead of a team on this machine; nothing was asked');
-    const given = askOf(args, job.sentence);
-    if (given.error) return given.gated ? gateRefusal(job, ASK_LEAD, refuse('invalid', given.error)) : refuse('invalid', given.error);
+    if (away || peerTarget(job, args) || onePeerTeam(job, args)) return unlogged(refuse('not your team', 'ask_lead reaches only the lead of a team on this machine; nothing was asked'));
+    const given = askOf(args, job.sentence, knownLeads(job));
+    if (given.error) return (given.gated ? denied : unlogged)(refuse('invalid', given.error));
     const [thread, turn] = [job.thread || job.seedOf || null, job.replyTo || null];
     let ask = given;
     let r;
@@ -489,23 +500,23 @@ function createActs({
       let bound = mandate;
       if (given.same) {
         ask = continueAsk(given, await boundBefore(thread, turn));
-        if (ask.error) return refuse('invalid', ask.error);
+        if (ask.error) return denied(refuse('invalid', ask.error));
         const named = job.mandate.named || [mandate.team].filter(Boolean);
         if ((held.teams || []).includes(ask.to.team) && named.every((t) => t === ask.to.team)) bound = { ...mandate, team: ask.to.team };
-        if (bound.team !== ask.to.team) return refuse('invalid', NOTHING_TO_CONTINUE);
+        if (bound.team !== ask.to.team) return denied(refuse('invalid', NOTHING_TO_CONTINUE));
       }
       r = await resolve(job, bound, ASK_LEAD, args);
-      if (r.refusal) return gateRefusal(job, ASK_LEAD, r.refusal);
-      if (given.same && (r.to.source || null) !== (ask.to.source || null)) return refuse('invalid', NOTHING_TO_CONTINUE);
+      if (r.refusal) return denied(r.refusal);
+      if (given.same && (r.to.source || null) !== (ask.to.source || null)) return denied(refuse('invalid', NOTHING_TO_CONTINUE), { to: r.to });
       board = await versionOf(ask, r.to.team);
     } catch {
-      return gateRefusal(job, ASK_LEAD, refuse('error', 'the lead or the board could not be read, so nothing was asked'));
+      return denied(refuse('error', 'the lead or the board could not be read, so nothing was asked'));
     }
     const { to } = r;
-    if (board.unknown) return refuse('not found', `no such ticket on the board of team ${to.team}`);
+    if (board.unknown) return unlogged(refuse('not found', `no such ticket on the board of team ${to.team}`), { to });
     const about = { to, type: ask.type, subjectKind: ask.kind, afterNote };
-    if (board.refusal) return gateRefusal(job, ASK_LEAD, board.refusal, about);
-    if (secretIn && secretIn(ask.text)) return gateRefusal(job, ASK_LEAD, refuse('secret', SECRET_REASON), about);
+    if (board.refusal) return denied(board.refusal, about);
+    if (secretIn && secretIn(ask.text)) return denied(refuse('secret', SECRET_REASON), about);
     const key = questionKey(r.dest, ask);
     const row = {
       verb: ASK_LEAD, job: job.id == null ? null : job.id, trigger: job.trigger == null ? null : job.trigger, ...about,
@@ -515,19 +526,19 @@ function createActs({
       try {
         append({ kind: 'act', ...entry, ...row }, at);
       } catch {
-        return gateRefusal(job, ASK_LEAD, refuse('log unavailable', 'log unavailable: nothing was asked'), about);
+        return denied(refuse('log unavailable', 'log unavailable: nothing was asked'), about);
       }
       bind(row);
       return null;
     };
-    const wait = (refusal, at) => leave({ state: 'refused', gate: WAITING, reason: refusal.error }, at) || refusal;
+    const wait = (refusal, at) => leave({ state: 'refused', gate: WAITING, reason: refusal.error, ...same }, at) || refusal;
     let entry = null;
     const done = await serial(() => {
       const last = precheck(job, generation, ASK_LEAD, incarnation, to);
-      if (last.refusal) return gateRefusal(job, ASK_LEAD, last.refusal, about);
+      if (last.refusal) return denied(last.refusal, about);
       if (board.closed) {
         const words = `${ask.ticket} is ${board.closed}, last event at ${board.at || 'a time not recorded'}`;
-        gateRefusal(job, ASK_LEAD, refuse(BOARD_ANSWER, words), about);
+        denied(refuse(BOARD_ANSWER, words), about);
         return { ok: true, status: BOARD_ANSWER, reply: `${BOARD_ANSWER}: ${words}. Nothing was asked; answer the operator from this.` };
       }
       const at = now();
@@ -546,10 +557,10 @@ function createActs({
         if (!answered && recent) return wait(refuse(WAITING, `the same question was already put down at ${when}, and has no answer yet; it was not put again; answer from what you read`), at);
         if (!answered && known.tries >= TRIES_MAX) return wait(refuse(WAITING, `the same question was asked ${known.tries} times, no answer; the last time at ${when}; it was not put again; answer from what you read`), at);
       }
-      if (asked.has(turnKey)) return gateRefusal(job, ASK_LEAD, onePerTurn(ASK_LEAD, turnKey), about);
+      if (asked.has(turnKey)) return denied(onePerTurn(ASK_LEAD, turnKey), about);
       const tries = known && !answered ? known.tries + 1 : 1;
       const puts = (before ? before.puts : 0) + 1;
-      const failed = leave({ state: 'would', op: questionId(key, board.version, puts), try: tries, mandate: last.mandate, payload: ask.text, channel: CHANNEL, disposition: 'trial' }, at);
+      const failed = leave({ state: 'would', op: questionId(key, board.version, puts), try: tries, mandate: { ...last.mandate, team: to.team }, payload: ask.text, channel: CHANNEL, disposition: 'trial' }, at);
       if (failed) return failed;
       entry = keepAsk(key, { version: board.version, at, tries, puts, answeredAt: null, answer: null });
       asked.set(turnKey, ASK_LEAD);
