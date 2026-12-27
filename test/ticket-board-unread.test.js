@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { mkRepo, mkMerge, landingFixture, leadAccept, ACCEPT } = require('./lib/ticket-auto-merge-fixture');
+const { mkRepo, mkMerge, landingFixture, leadAccept, git, ACCEPT } = require('./lib/ticket-auto-merge-fixture');
 const { boardMethods, boardSavers } = require('./lib/ticket-board-savers');
 
 const ROOT = path.join(__dirname, '..');
@@ -919,7 +919,9 @@ for (const [step, times, arrange] of [
   ['it waits behind a merge hold', 0, (w) => { w.f.m._mergeTrunkHeld = new Map([['hold', { waiting: new Map([[rowKey(w), {}]]) }]]); }],
   ['it waits for a restart', 0, (w) => { w.f.m._mergeHostHeld = new Map([[rowKey(w), {}]]); }],
   ['it waits for the suite lock', 0, (w) => { w.f.m._mergeLockWaits = new Map([[w.f.team.root, [{ ticketId: 't1' }]]]); }],
+  ['only the check of its hold is on the merge chain', 1, (w) => { w.f.m._mergeHeld = [{ ...chainEntry, recheck: true }]; }],
   ['its own turn is owed to the same sweep', 0, queuedBehindBoard],
+  ['its own turn is owed to the sweep after', 0, (w) => { const owe = () => w.f.m._oweToBoard(w.f.team, 't1', 'auto-merge', { boardUnread: true }, owe); owe(); }],
 ]) {
   test(`a3: a waiting merge whose board could not be read at boot is requeued by the next sweep only when it is not in work: ${step}`, async () => {
     const w = sweeping({ repo: mkRepo({ work: [WORK] }), bootTeams: true, t1: { ...ON_ACCEPT, loopStep: undefined, mergeWaiting: 'queued' } });
@@ -1020,7 +1022,9 @@ test('item 7: _advanceSeat on a failed read is owed, and the next sweep sends th
 
 for (const [step, skip] of [['the reopen check', 0], ['the merge-error check', 1]]) {
   test(`an accept whose close-out cannot read the board tears nothing down and leaves the row unaccepted: ${step}`, async () => {
-    const w = world({ repo: mkRepo({ work: [WORK] }), t1: { loopStep: undefined } });
+    const repo = mkRepo({ work: [WORK] });
+    git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1: the work', 'tl-1']);
+    const w = world({ repo, t1: { loopStep: undefined } });
     const before = w.bytes();
     w.flaky.outage(readsRowUnder('_closeOutMergedTicket'), skip);
 
