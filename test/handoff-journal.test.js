@@ -237,3 +237,47 @@ test('the filed ring of a seat reads the same with a handoffs folder present', (
   assert.strictEqual(names(h.root).length, 1, 'ENTER: the folder exists');
   assert.deepStrictEqual(h.m._seedFiledRing('lead').list(), before);
 });
+
+test('a write after 40 names from a clock that was ahead is the last name, survives its own prune and is the newest', () => {
+  const root = mkTmpRoot('clodex-journal-');
+  const ahead = T + 86400000;
+  const early = mkJournal({ now: () => ahead });
+  for (let i = 0; i < 40; i++) put(early, root, { body: `ahead ${i}` });
+  assert.strictEqual(names(root).length, 40, 'ENTER: 40 names dated ahead');
+  const journal = mkJournal();
+  const file = put(journal, root, { body: 'written now' });
+  assert.ok(fs.existsSync(file));
+  assert.strictEqual(names(root).length, 40);
+  assert.strictEqual(names(root).pop(), path.basename(file));
+  const { entries } = journal.newest({ root, seat: 'lead', limit: 1 });
+  assert.deepStrictEqual(entries.map((e) => [e.body, e.at]), [['written now', AT]]);
+
+  fs.writeFileSync(path.join(folder(root), `${ahead}-9999-compact.json`), '{}');
+  assert.strictEqual(path.basename(put(journal, root)), `${ahead + 1}-0001-compact.json`);
+});
+
+test('newest with limit 1 opens one file, with O_NOFOLLOW, and a name swapped for a link after the listing is skipped; latest opens none', () => {
+  const root = mkTmpRoot('clodex-journal-');
+  const opened = [];
+  let swap = null;
+  const spying = new Proxy(fs, { get: (t, k) => {
+    if (k === 'openSync') return (file, flags) => { opened.push([path.basename(file), (flags & fs.constants.O_NOFOLLOW) !== 0]); if (swap) swap(file); return t.openSync(file, flags); };
+    if (k === 'readFileSync') return (f, ...a) => { assert.strictEqual(typeof f, 'number', 'a read goes through the opened descriptor'); return t.readFileSync(f, ...a); };
+    return t[k];
+  } });
+  let clock = T;
+  const journal = mkJournal({ fs: spying, now: () => clock++ });
+  for (const body of ['one', 'two', 'three']) put(journal, root, { body, kind: 'clear' });
+  opened.length = 0;
+  assert.deepStrictEqual(journal.latest({ root, seat: 'lead' }), { at: '2026-01-02T03:04:05.008Z', kind: 'clear' });
+  assert.strictEqual(journal.latest({ root, seat: 'nobody' }), null);
+  assert.deepStrictEqual(opened, []);
+  assert.deepStrictEqual(journal.newest({ root, seat: 'lead', limit: 1 }).entries.map((e) => e.body), ['three']);
+  assert.deepStrictEqual(opened, [[`${T + 2}-0001-clear.json`, true]]);
+
+  const outside = path.join(root, 'outside.json');
+  fs.writeFileSync(outside, JSON.stringify({ v: 1, body: 'outside' }));
+  swap = (file) => { if (file.includes(`${T + 2}-`)) { fs.unlinkSync(file); fs.symlinkSync(outside, file); } };
+  const out = journal.newest({ root, seat: 'lead', limit: 1 });
+  assert.deepStrictEqual([out.entries.map((e) => e.body), out.skipped], [['two'], 1]);
+});
