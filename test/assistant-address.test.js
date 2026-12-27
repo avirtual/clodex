@@ -596,6 +596,7 @@ test('the strict reading passes a plain request that names this lead, and nothin
     [two, 'tell a-lead to stop. but only after I confirm', false],
     [two, 'tell a-lead to stop. When I say so.', false],
     [two, 'tell a-lead to stop, maybe', false],
+    [two, 'can you tell a-lead to stop or should they ship?', false],
     [two, 'tell a-lead to stop and tell mapper to stop', false],
     [two, 'tell thisactslead to stop', false],
     [one, 'tell the lead of b to stop', false],
