@@ -268,6 +268,20 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(['a', 'b', 'c', 'none'].map(got.seatState), ['busy', 'idle', 'gone', 'gone']);
 });
 
+test('the sender for the Assistant\'s own question is the Assistant\'s delivery with own true, whatever the caller passes', () => {
+  const w = world();
+  const calls = [];
+  Object.assign(w.manager, {
+    deliverAsAssistant: (...a) => { calls.push(a); return { ok: true }; }, deliverAsOperator: () => assert.fail('never as the operator'),
+    leadNow: (seat) => ['state of', seat], _bornFor: (seat) => (seat === 'lead-a' ? 5 : null),
+  });
+  let got = null;
+  createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
+  assert.deepStrictEqual(got.deliverQuestion('lead-a', 'x', { ref: 'as-reference', born: 5, own: false }), { ok: true });
+  assert.deepStrictEqual(calls, [['lead-a', 'x', { ref: 'as-reference', born: 5, own: true }]]);
+  assert.deepStrictEqual([got.leadNow('lead-a'), got.seatBorn('lead-a'), got.seatBorn('x')], [['state of', 'lead-a'], 5, null]);
+});
+
 test('the team listing handed to the service throws when the teams folder cannot be read, and is empty when it is missing', () => {
   const w = world();
   const home = path.join(w.registryDir, 'clodex-home');

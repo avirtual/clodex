@@ -93,3 +93,6 @@ An `ask_lead` that continues the turn before goes to the team of that turn's que
 
 ## priorTurn
 Counts every `operator` entry, a bare topic switch or a message to another conversation included; either one means there is nothing to continue.
+
+## makeActs
+The question sender goes to `createActs` as `ownQuestion.send` and not as `deliverAssistant`: `seatRun` arms `message_seat` once `deliverAssistant` and `seatOf` are there. An own question leaves `anchors` alone, or it would move where the operator's next message goes by default.

@@ -301,7 +301,8 @@ function createActs({
     const { state, idleMs } = ownQuestion.send.leadNow(to.seat);
     if (state === 'gone' || state === 'archived') return { state };
     const lead = typeof ownQuestion.leadOf === 'function' ? ownQuestion.leadOf(to.team) : to.seat;
-    if (!Number.isFinite(born) || ownQuestion.send.bornOf(to.seat) !== born || lead !== to.seat) return { state: 'replaced' };
+    if (!Number.isFinite(born)) return null;
+    if (ownQuestion.send.bornOf(to.seat) !== born || lead !== to.seat) return { state: 'replaced' };
     return { state, idleMs };
   }
   function cannotAsk({ to, born, sentence, at }) {

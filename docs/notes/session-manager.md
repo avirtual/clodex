@@ -118,3 +118,6 @@ Every type's name goes into `_creating` before the first await and leaves it onl
 ## ctxWatcher
 
 The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanupSeat` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
+
+## leadNow
+Reads only flags kept for other reasons. Not told apart: a quit or restart of the app that is queued but not begun, a compaction the CLI started and did not announce through its hooks or stream, and a seat between two processes outside a context hold, which reads `gone`. `deliverAsAssistant` checks gone, replaced and held again; stopping, compacting and restarting are checked only here.
