@@ -42,11 +42,13 @@ Pure. One episode writes at most three notes: `early` marks the first,
 `escalated` the critical one, `killNoted` the kill. A missed sample (no level, no
 table, no kill counter) leaves everything but `missed` as it was; `missed` widens
 the interval allowed before the next good sample, so a failed read is not taken
-for sleep. A sample with one reading missing never counts as healthy, so a node
-without a memory limit never re-arms: one growth note and one kill note for each
-run of Clodex.
+for sleep. A sample with one reading missing never counts as healthy. A Linux
+node without a limit (`noLevel`) has no level to miss, so its table alone counts:
+waiting for a level there would never re-arm. A change of `limitKind` restarts
+both counts.
 
-`killFree` counts healthy samples since the last kill, apart from `healthy`. With
+`killFree` counts healthy samples with a kill counter since the last kill, apart
+from `healthy`. With
 one count for both, a child group killed at every sample would either write a
 note each time or hold back the re-arm of the critical note.
 
