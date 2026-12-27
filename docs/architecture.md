@@ -1360,6 +1360,10 @@ accept teardown removes.
   cut text (`SPILLED_BODY*`, the spill-cut `PLACEHOLDER` and its legacy form) and
   `STAND_INS`, a pure leaf with no `fs` so the wire cut and the transcript rows
   match ONE source; `intent-spill.js` re-exports the `SPILLED_BODY*` and `STAND_INS`.
+- **handoff-journal.js** — keeps a team lead's compact, clear and reload handoff
+  bodies, one JSON file each, newest 40, in `<root>/spill/<seat>/handoffs/`. Deps
+  object factory (`fs`, `path`, `now`, `spillDirFor`); the one writer is
+  `session-manager._handoffText`.
 - **intent-spill.js** — the FORMAT of intent-body spill (`SPILL.md` and its
   conformance suite `test_spill.py` live in the upstream wirescope repo and are
   not vendored under `vendor/wirescope/`): constants, verb set,

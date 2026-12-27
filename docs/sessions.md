@@ -500,7 +500,8 @@ project data can still exfiltrate what it reads.
 
 One seat's durable state has ONE home, `~/.clodex/sessions/<seat>/`
 (`seatDirFor` / `SEAT_KINDS`), holding `messages/ notices/ promptcache/ memory/
-spill/ monitors/ run/`. For the 6 durable kinds that dir is the real one and
+spill/ monitors/ run/` (`spill/` also holds `handoffs/`, a team lead's kept
+handoff bodies). For the 6 durable kinds that dir is the real one and
 each old spelling (`~/.clodex/{messages,notices,promptcache,spill,monitors}/<seat>`,
 `library/memory/<seat>`) becomes a SYMLINK into it, because byte-pinned hook
 bodies and every transcript carry the old spelling. `run` goes the OTHER way:
@@ -690,7 +691,10 @@ It answers the `[agent:task list]` (plus git log, plus roster) that every lead
 spent its first post-compact turn on, at no billed turn. The section is capped
 at `SNAPSHOT_MAX_BYTES` with the board truncated last-rows-first; the author's
 bytes above the `---` and the injected pointer line are unchanged. The short,
-Codex and write-failure paths type the body as before — no snapshot.
+Codex and write-failure paths type the body as before — no snapshot. A team
+lead's body is also kept, newest 40, in `spill/handoffs/` of its seat folder
+(any agent type and any size up to `SPILL_MAX_BYTES`); the author's bytes and
+the pointer line are unchanged by it, and a failure to write it is swallowed.
 
 From another node, `GET /api/sessions/:name/describe` (`describeSession` in
 remote-wiring.js, `clodexctl describe session X`) is the one assembled view of a
