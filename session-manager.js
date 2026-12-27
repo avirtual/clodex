@@ -2355,12 +2355,15 @@ function createSessionManager(deps) {
           // Freeze on resume only with resumeId, !mint and hookInstalled: a mint must regenerate (a dead namesake's frozen bytes are
           // a stranger's prompt), and without ipcdelta.sh a staged delta is never delivered, so freezing is permanent staleness.
           if (resumeId && !mint && !hookInstalled) {
-            warnings.push(`This session's own --settings replaces Clodex's hooks, so the IPC protocol-change channel isn't installed. Its system prompt will be regenerated on every resume instead of frozen — correct, but it re-reads the whole prompt each time.`);
+            warnings.push(`This session's own --settings replaces Clodex's hooks, so the IPC protocol-change channel isn't installed. Claude Code keeps the system prompt it recorded at launch until the conversation is compacted; Clodex sends later changes as a prompt update, which this session cannot receive.`);
           }
           const reuse = !!resumeId && !mint && hookInstalled && claudeCode;
           const freeze = reuse && !freshBake;
-          const baked = bakePrompt(REGISTRY_DIR, name, realIpc, freeze,
-            { snapshot: freeze ? this._snapshotBlockFor(name, cwd, accountDir, resumeId) : null });
+          const systemAt = !resumeId || mint ? 'launch' : !hookInstalled ? 'unreachable' : freshBake ? 'reset' : 'resume';
+          const baked = bakePrompt(REGISTRY_DIR, name, realIpc, freeze, {
+            snapshot: freeze ? this._snapshotBlockFor(name, cwd, accountDir, resumeId) : null,
+            system: claudeCode ? { body: this._systemFileBody(sysFile), at: systemAt } : null,
+          });
           // Enqueue per session here, not in a startup fan-out (a seat unarchived weeks later would learn nothing);
           // the else clears so a mint never delivers the undrained notice of a dead namesake.
           try {
@@ -5620,6 +5623,15 @@ function createSessionManager(deps) {
       return { cleaned, realIpc: teamBlock ? `${append}\n\n${teamBlock}\n` : append };
     }
 
+    _systemFileBody(file) {
+      if (!file) return null;
+      try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
+    }
+
+    _liveSystemBody(session, entry, team) {
+      try { return this._systemFileBody(resolveSystemPromptFile(entry.systemPromptFile || null, session.promptRecipe.plugins, team)); } catch { return null; }
+    }
+
     // Never rewrite append-prompt.md: the CLI rebuilds its system block from the transcript
     // prompt_snapshot at a reset (measured 2.1.278), so a rewrite moves session.md past the model.
     refreshPrompt(name, why, opts = {}) {
@@ -5642,7 +5654,8 @@ function createSessionManager(deps) {
         const { realIpc } = this._realIpcFor(session.promptRecipe, teamBlock, resolvedTeam, name);
         const accountDir = session.accountDir || (entry.env && entry.env.CLAUDE_CONFIG_DIR);
         const snapshot = this._snapshotBlockFor(name, entry.cwd, accountDir, opts.sid || entry.sessionId);
-        const delta = restageAtReset(REGISTRY_DIR, name, realIpc, snapshot);
+        const system = { body: this._liveSystemBody(session, entry, resolvedTeam), at: 'reset' };
+        const delta = restageAtReset(REGISTRY_DIR, name, realIpc, snapshot, system);
         if (!delta) return false;
         log.info('prompt', `restaged ${name} (${why}) — ${delta.length} bytes of delta`);
         this._broadcast('ipc-message', {
@@ -6937,7 +6950,7 @@ function createSessionManager(deps) {
       const entry = getPersistence().get(name);
       if (!entry || !entry.sessionId) return false;
       const regen = {};
-      if (!this._promptDeltaPending(name, regen)) return false;
+      if (!this._promptDeltaPending(name, regen) || regen.systemOnly) return false;
       session._compactContinuation = null;
       this._clearCompactValve(session);
       const onKilled = () => { if (sched) { try { sched.fireCompactFor(name); } catch {} } };
@@ -10366,7 +10379,11 @@ function createSessionManager(deps) {
         const accountDir = session.accountDir || (entry.env && entry.env.CLAUDE_CONFIG_DIR);
         const snapshot = this._snapshotBlockFor(name, entry.cwd, accountDir, entry.sessionId);
         const running = (typeof snapshot === 'string' && snapshot && baked !== '') ? snapshot : baked;
-        return ipcDelta(running, realIpc) != null;
+        if (ipcDelta(running, realIpc) != null) return true;
+        const systemRunning = readCache(REGISTRY_DIR, name, 'system');
+        const systemReal = this._liveSystemBody(session, entry, resolvedTeam);
+        out.systemOnly = systemRunning != null && systemReal != null && systemReal !== systemRunning;
+        return out.systemOnly;
       } catch (e) {
         this._shadowLog({ type: 'prompt-refresh-error', agent: name, error: e.message });
         return false;

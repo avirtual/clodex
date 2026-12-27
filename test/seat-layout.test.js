@@ -9,6 +9,7 @@ const {
 } = require('../seat-layout');
 const { runDirFor, seatPathFor, legacySeatPathFor, SEAT_KINDS } = require('../clodex-paths');
 const { createCliHooks } = require('../cli-hooks');
+const { writeCache, readCache } = require('../ipc-prompt-cache');
 const { createMemoryStore } = require('../memory-store');
 const { sweepSpilledMessages } = require('./lib/engine-isolation');
 const { mkTmpRoot } = require('./lib/tmp-roots');
@@ -677,6 +678,10 @@ test('removeSeat takes the home AND every legacy spelling, and leaves pending/ a
     + 'leftover from an earlier seat" refusal on rename exists to catch';
   const root = tmp();
   migratedSeat(root, 'ana');
+  const records = ['system', 'systemNotified', 'systemNext'];
+  for (const kind of records) writeCache(root, 'ana', kind, 'role prompt');
+  assert.deepStrictEqual(fs.readdirSync(seatPathFor(root, 'ana', 'promptcache')).sort(),
+    ['promptcache.txt', 'system-next.md', 'system-notified.md', 'system.md'], 'ENTER: the system prompt records are in the home');
   const pending = path.join(root, 'pending', 'ana');
   fs.mkdirSync(pending, { recursive: true });
   fs.writeFileSync(path.join(pending, 'dm-1.json'), '{}');
@@ -685,6 +690,7 @@ test('removeSeat takes the home AND every legacy spelling, and leaves pending/ a
   removeSeat({ root, name: 'ana', fs });
 
   assert.strictEqual(fs.existsSync(path.join(root, 'sessions', 'ana')), false, 'the home is gone');
+  for (const kind of records) assert.strictEqual(readCache(root, 'ana', kind), null, `${kind}: the record is gone with the seat`);
   for (const kind of ALL_KINDS) {
     assert.strictEqual(exists(legacySeatPathFor(root, 'ana', kind)), false,
       `${kind}: the legacy spelling is gone too — ${why}`);

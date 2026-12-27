@@ -26,7 +26,7 @@ const path = require('path');
 const { createSessionManager } = require('../session-manager');
 const { createCliHooks } = require('../cli-hooks');
 const { pathFor, runDirFor, claudeProjectSlug } = require('../clodex-paths');
-const { bakePrompt, promptCacheDir, readCache, cachePathFor, ipcDelta } = require('../ipc-prompt-cache');
+const { bakePrompt, promptCacheDir, readCache, cachePathFor, ipcDelta, DELTA_HEADER } = require('../ipc-prompt-cache');
 const { mergeSessionEnv } = require('../env-scopes');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
@@ -34,9 +34,10 @@ function tmp() { return mkTmpRoot('clodex-refresh-'); }
 
 // The prompt-assembly deps are REAL; only the world outside it (pty, transport,
 // watcher, os notifications) is stubbed. That split is the point of the file.
-function mkManager(root) {
+function mkManager(root, { sysFile = null } = {}) {
   const persisted = new Map();
   const watchers = [];
+  const spawns = [];
   const SessionManager = createSessionManager({
     knownSkillNames: () => [],
     REGISTRY_DIR: root,
@@ -50,10 +51,10 @@ function mkManager(root) {
     // The ASSEMBLY above is real; these two are inputs to it and live in
     // engine.js (prompt-library readers, not importable standalone). Stubbing an
     // input is safe — what a byte-equality claim cannot tolerate is a fake in the
-    // assembly, and there is none. No test here passes appendPromptFiles or a
-    // systemPromptFile, so both stubs return the empty case they would anyway.
+    // assembly, and there is none. No test here passes appendPromptFiles, and the
+    // system file goes to the CLI as a path, so neither stub hides an assembly step.
     readAppendBodies: () => [],
-    resolveSystemPromptFile: () => null,
+    resolveSystemPromptFile: () => sysFile,
     pluginGrammarLines: () => [],
     bakePrompt, promptCacheDir, readCache,
     ensureDir: (d) => fs.mkdirSync(d, { recursive: true }),
@@ -94,7 +95,7 @@ function mkManager(root) {
       }
       start() {} stop() {}
     },
-    pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999, write: () => {} }) },
+    pty: { spawn: (_cmd, args) => (spawns.push({ args: [...args] }), { onData() {}, onExit() {}, pid: 999, write: () => {} }) },
     notifyOS: () => {},
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     // The REAL generated hook — its SessionStart script is half of the
@@ -172,7 +173,7 @@ function mkManager(root) {
     clearTimeout(s._injectFlushRetry);
     clearTimeout(s._compactValveTimer);
   };
-  return { m, watchers, stop, persisted };
+  return { m, watchers, spawns, stop, persisted };
 }
 
 async function spawn(h, name, extraArgs = [], sessionEnv = null) {
@@ -409,6 +410,191 @@ for (const order of ['hook-first', 'refresh-first']) {
       } finally { h.stop(name); }
     });
   }
+}
+
+const SYSTEM_V1 = 'You are a reviewer.\nRULE one\nRULE two\n';
+const SYSTEM_V2 = 'You are a reviewer.\nRULE one\nRULE three\n';
+
+function systemRig() {
+  const root = tmp(), name = 'rx';
+  const sysFile = path.join(root, 'role.md');
+  fs.writeFileSync(sysFile, SYSTEM_V1);
+  const h = mkManager(root, { sysFile });
+  const leave = () => { h.stop(name); h.m.sessions.delete(name); };
+  const resume = async (extraArgs = []) => {
+    leave();
+    return h.m.create(name, 'claude', os.tmpdir(), extraArgs, 'conv-1', 'ws',
+      null, false, null, [], [], [], [], [], null, [], [], null, null);
+  };
+  return { root, name, sysFile, h, resume };
+}
+
+function systemState(root, name) {
+  const read = (kind) => readCache(root, name, kind);
+  return { system: read('system'), told: read('systemNotified'), next: read('systemNext'), delta: read('delta') };
+}
+
+function deliver(root, name) {
+  const r = require('child_process').spawnSync('/bin/bash', [pathFor(root, name, 'ipcdeltaScript')], {
+    timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8',
+  });
+  assert.strictEqual(r.status, 0, `drain exited ${r.status}: ${r.stderr}`);
+  return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : null;
+}
+
+test('system file: an edit reaches a resumed seat as one staged update, and a resume after its delivery stages none', async () => {
+  const { root, name, sysFile, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    fs.writeFileSync(sysFile, SYSTEM_V2);
+    await resume();
+
+    const staged = readCache(root, name, 'delta');
+    assert.ok(staged, 'the resume staged an update');
+    assert.ok(staged.startsWith(DELTA_HEADER));
+    assert.deepStrictEqual(staged.split('\n').filter((l) => /^[-+]/.test(l)), ['-RULE two', '+RULE three']);
+    await resume();
+    assert.strictEqual(readCache(root, name, 'delta'), staged, 'a resume before delivery holds the same one update');
+
+    assert.strictEqual(deliver(root, name), staged.trim());
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V2, next: null, delta: null });
+    await resume();
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V2, next: null, delta: null });
+    assert.strictEqual(deliver(root, name), null);
+  } finally { h.stop(name); }
+});
+
+test('system file: an edit and a moved team block ride one update, and one delivery advances both records', async () => {
+  const { root, name, sysFile, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    fs.writeFileSync(sysFile, SYSTEM_V2);
+    h.m._teamBlockFor = () => ({ teamBlock: 'NEW TEAM BLOCK', teamName: 't', resolvedTeam: null });
+    await resume();
+
+    const told = deliver(root, name);
+    assert.ok(told.includes('+RULE three') && told.includes('+NEW TEAM BLOCK'));
+    assert.strictEqual(told.split(DELTA_HEADER).length, 2, 'one header');
+    assert.ok(readCache(root, name, 'notified').includes('NEW TEAM BLOCK'));
+    assert.strictEqual(readCache(root, name, 'systemNotified'), SYSTEM_V2);
+    await resume();
+    assert.strictEqual(readCache(root, name, 'delta'), null);
+  } finally { h.stop(name); }
+});
+
+test('system file: an unchanged file stages nothing', async () => {
+  const { root, name, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    await resume();
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V1, next: null, delta: null });
+  } finally { h.stop(name); }
+});
+
+test('system file: a seat without a record stages nothing and is recorded from the present file', async () => {
+  const { root, name, sysFile, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    for (const kind of ['system', 'systemNotified']) fs.unlinkSync(cachePathFor(root, name, kind));
+    fs.writeFileSync(sysFile, SYSTEM_V2);
+    await resume();
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V2, told: SYSTEM_V2, next: null, delta: null });
+  } finally { h.stop(name); }
+});
+
+test('system file: a new conversation records the body sent and stages nothing, over an older record', async () => {
+  const { root, name, sysFile, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V1, next: null, delta: null });
+    fs.writeFileSync(sysFile, SYSTEM_V2);
+    await resume();
+    assert.ok(readCache(root, name, 'delta'), 'ENTER: an undelivered update is staged');
+    h.stop(name);
+    h.m.sessions.delete(name);
+    await spawn(h, name);
+    const { args } = h.spawns[h.spawns.length - 1];
+    assert.strictEqual(fs.readFileSync(args[args.indexOf('--system-prompt-file') + 1], 'utf8'), SYSTEM_V2);
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V2, told: SYSTEM_V2, next: null, delta: null });
+  } finally { h.stop(name); }
+});
+
+test('system file: a missing file on a resume stages nothing and keeps the record', async () => {
+  const { root, name, sysFile, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    fs.unlinkSync(sysFile);
+    await resume();
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V1, next: null, delta: null });
+  } finally { h.stop(name); }
+});
+
+test('system file: a resume whose own --settings drops the hooks stages nothing and keeps the record', async () => {
+  const { root, name, sysFile, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    fs.writeFileSync(sysFile, SYSTEM_V2);
+    const out = await resume(['--settings', '/tmp/mine.json']);
+    assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V1, next: null, delta: null });
+    const warning = out.warnings.find((w) => w.includes('--settings'));
+    assert.ok(warning.includes('keeps the system prompt it recorded'), warning);
+    assert.ok(!warning.includes('regenerated'), warning);
+    await resume();
+    assert.ok(readCache(root, name, 'delta').includes('+RULE three'), 'the hooks back, the change is staged');
+  } finally { h.stop(name); }
+});
+
+test('system file: the argv of a resumed seat holds no snapshot flag', async () => {
+  const { name, h, resume } = systemRig();
+  try {
+    await spawn(h, name);
+    await resume();
+    const { args } = h.spawns[1];
+    assert.strictEqual(args[args.indexOf('--resume') + 1], 'conv-1', 'ENTER: this is the resumed argv');
+    assert.ok(args.includes('--system-prompt-file'), 'ENTER: and it carries the system file');
+    assert.deepStrictEqual(args.filter((a) => String(a).includes('--system-prompt-snapshot')), []);
+  } finally { h.stop(name); }
+});
+
+for (const order of ['hook-first', 'refresh-first']) {
+  for (const source of ['clear', 'compact']) {
+    test(`system file: ${order} at a ${source} takes the record back to the launch body and stages the change again`, async () => {
+      const { root, name, sysFile, h, resume } = systemRig();
+      try {
+        await spawn(h, name);
+        fs.writeFileSync(sysFile, SYSTEM_V2);
+        await resume();
+        assert.ok(deliver(root, name), 'ENTER: the update was delivered, then lost to the reset');
+
+        if (order === 'hook-first') runSessionStart(root, name, source);
+        h.m.refreshPrompt(name, source);
+        if (order === 'refresh-first') runSessionStart(root, name, source);
+
+        const st = systemState(root, name);
+        assert.deepStrictEqual({ ...st, delta: null }, { system: SYSTEM_V1, told: SYSTEM_V1, next: SYSTEM_V2, delta: null });
+        assert.ok(st.delta && st.delta.includes('+RULE three'));
+      } finally { h.stop(name); }
+    });
+  }
+}
+
+for (const source of ['clear', 'compact']) {
+  test(`system file: the hook alone at a ${source} drops an update staged over a delivered one and resets the record`, async () => {
+    const { root, name, sysFile, h, resume } = systemRig();
+    try {
+      await spawn(h, name);
+      fs.writeFileSync(sysFile, SYSTEM_V2);
+      await resume();
+      assert.ok(deliver(root, name), 'ENTER: the first update was delivered');
+      fs.writeFileSync(sysFile, `${SYSTEM_V2}RULE four\n`);
+      await resume();
+      assert.ok(readCache(root, name, 'delta').includes('+RULE four'), 'ENTER: a second one is staged over it');
+
+      runSessionStart(root, name, source);
+
+      assert.deepStrictEqual(systemState(root, name), { system: SYSTEM_V1, told: SYSTEM_V1, next: null, delta: null });
+    } finally { h.stop(name); }
+  });
 }
 
 // --- clear site: the PRIOR conversation's transcript is the one with rows ---

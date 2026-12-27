@@ -68,7 +68,13 @@ name is refused like a same-name rename.
   `run/<name>/append-prompt.md` and rides `--append-system-prompt-file`
   (SETTLED: the IPC protocol always travels this channel;
   `CLODEX_DISABLE_IPC_PROMPT=1` in the session env leaves it out). A library system
-  prompt is pointed at directly via `--system-prompt-file`, never merged.
+  prompt is pointed at directly via `--system-prompt-file`, never merged. The
+  CLI keeps the text of that file from the conversation's first launch, so a
+  resume after an edit stages the difference as a prompt update, once, through
+  the same `delta.md` as an append-prompt change. A seat with no record (first
+  launched before the record existed) is told nothing: its record is made from
+  the present file, and a change it already missed cannot be known. What is
+  measured and what is not: docs/notes/ipc-prompt-cache.md, `systemGap`.
   Wire registration happens BEFORE the pty spawn (`_ensureWire`); failure
   falls back silently to the jsonl path. `setupClaudeHook` →
   `--settings run/<name>/hook.json`; `--add-dir` for the messages dir and, under the seat layout, for the
@@ -657,7 +663,8 @@ Codex build that sends no OSC 7501 behaves as before. Claude seats are not scann
 
 A `[agent:context clear]` on a claude seat whose prompt delta is pending
 (`_promptDeltaPending`: the freshly assembled realIpc differs from the running
-prompt `ipc-prompt-cache` records, or a `delta.md` is staged) does NOT type
+prompt `ipc-prompt-cache` records, or the system prompt file differs from
+`system.md`, the body the conversation was launched with) does NOT type
 `/clear`: it takes reload's `_coldRespawn` (kill, `_preserveAcrossRestart`,
 `create()` without `--resume`, `reattach`, the body as the reload handoff — none
 when the clear is body-less), so the fresh process boots on a regenerated
@@ -679,7 +686,9 @@ continuation becomes the fresh process's turn one through the reload handoff,
 and `refreshPrompt(name,'compact')` never fires. Shadow row
 `prompt-regen-at-compact` {agent, bytes}; ipc-message `context compact →
 resumed with a regenerated prompt`. A compact with no continuation (the CLI's
-own auto-compact, a typed `/compact`) keeps today's staging path.
+own auto-compact, a typed `/compact`) keeps today's staging path, and so does
+one where only the system prompt file changed: a resume does not take that
+file, so a respawn would gain nothing and the difference is staged again.
 
 The handoff body a compact, clear or reload resumes from goes through
 `_handoffText`. A Claude body over `SPILL_MIN_BYTES` is written to a spill file

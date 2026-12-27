@@ -126,3 +126,25 @@ test('reload still goes through the same respawn and injects its handoff', async
     assert.ok(h.msgs.includes('context reload → fresh restart'));
   } finally { h.stop(name); }
 });
+
+test('clear with only the system prompt file edited: a cold respawn, and the record is the edited body', async () => {
+  const root = mkTmpRoot('clodex-regen-'), name = 'rx';
+  const sysFile = path.join(root, 'role.md');
+  fs.writeFileSync(sysFile, 'RULE one\n');
+  const h = mkManager(root, { deps: { resolveSystemPromptFile: () => sysFile } });
+  try {
+    const s = await spawn(h, name);
+    assert.strictEqual(h.m._promptDeltaPending(name), false, 'ENTER: nothing moved');
+    fs.writeFileSync(sysFile, 'RULE two\n');
+    assert.strictEqual(h.m._promptDeltaPending(name), true);
+
+    h.m._handleContextIntent(s, 'clear', 'pick up at step 3');
+    await settle(h, 2);
+
+    assert.ok(!h.spawns[1].args.includes('--resume'));
+    assert.strictEqual(readCache(root, name, 'system'), 'RULE two\n');
+    assert.strictEqual(readCache(root, name, 'systemNotified'), 'RULE two\n');
+    assert.strictEqual(readCache(root, name, 'delta'), null);
+    assert.strictEqual(h.m._promptDeltaPending(name), false);
+  } finally { h.stop(name); }
+});

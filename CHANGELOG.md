@@ -21,6 +21,7 @@ blocks a release.
 - **Assistant**: a machine that refuses the connection's token is now shown as such in Members, instead of as running an older Clodex.
 - **Assistant**: its small state files (pending replies, permission requests, proposals) now survive a crash of the machine: a damaged file is kept aside and named in the log instead of being read as empty and saved over.
 - **Teams**: a ticket board that could not be read for a moment (for example when the system is out of file handles) is no longer replaced by the next change. The change is refused and the board stays as it was.
+- **Sessions**: a Claude seat resumed after its role's system prompt file was edited now gets the change as a prompt update. Before, the CLI kept the text from the seat's first launch until the next compact, and nothing said so.
 
 ## 5.309.0 — 2026-12-27
 - **Web page**: the Plugins menu on a node's web page now shows how many plugin updates wait, as the desktop's does ("Manage Plugins… (2 updates)").

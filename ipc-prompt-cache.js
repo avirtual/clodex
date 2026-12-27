@@ -42,7 +42,7 @@
 // installed (a user-supplied --settings replaces the whole hooks block). The
 // fallback is to REGENERATE: a frozen prompt with no delivery channel is
 // permanent silent staleness, which is strictly worse than the rewrite this
-// module exists to avoid — that session pays the token bust once and is correct.
+// module exists to avoid.
 //
 // WHAT THE RUNTIME BOUNCE DOES AND DOES NOT COVER. An agent that emits a verb
 // which no longer exists is told so by the running system (unknown → bounced;
@@ -93,6 +93,9 @@ const CACHE_FILES = {
   delta: 'delta.md',
   next: 'next.md',
   snapshot: 'snapshot.json',
+  system: 'system.md',
+  systemNotified: 'system-notified.md',
+  systemNext: 'system-next.md',
 };
 
 // One line of framing, and deliberately no more. The channel is dumb: diff in,
@@ -200,11 +203,29 @@ function unifiedDiff(oldText, newText, opts = {}) {
 // Edge-triggered: given the last prompt we announced and the current truth,
 // what (if anything) do we owe this agent? Pure — no I/O — so the rule itself
 // is testable without a filesystem.
-function ipcDelta(lastIpc, realIpc) {
-  if (lastIpc == null || realIpc === lastIpc) return null;
-  const body = unifiedDiff(lastIpc, realIpc);
-  if (!body.trim()) return null;
+function ipcDelta(lastIpc, realIpc, system = null) {
+  const diffOf = (last, real) => (last == null || real === last ? '' : unifiedDiff(last, real));
+  const body = [system ? diffOf(system.last, system.real) : '', diffOf(lastIpc, realIpc)]
+    .filter((d) => d.trim()).join('\n@@\n');
+  if (!body) return null;
   return `${DELTA_HEADER}\n\n${body}`;
+}
+
+function systemGap(root, name, system) {
+  if (!system) return null;
+  const { body, at } = system;
+  const running = at === 'launch' ? null : readCache(root, name, 'system');
+  if (running == null) {
+    for (const kind of ['system', 'systemNotified']) {
+      if (body == null) clearCache(root, name, kind);
+      else writeCache(root, name, kind, body);
+    }
+    return null;
+  }
+  if (at === 'reset' && readCache(root, name, 'systemNotified') !== running) writeCache(root, name, 'systemNotified', running);
+  if (body == null || at === 'unreachable') return null;
+  const told = readCache(root, name, 'systemNotified');
+  return { last: told == null ? running : told, real: body };
 }
 
 // Producer side, called from create(). Stages a delta for the drain hook to
@@ -212,8 +233,8 @@ function ipcDelta(lastIpc, realIpc) {
 //
 // NOTE what this does NOT do: it never writes notified.md. Only the drain does,
 // and only after it has emitted. See the module header.
-function stageDelta(root, name, lastIpc, realIpc) {
-  const delta = ipcDelta(lastIpc, realIpc);
+function stageDelta(root, name, lastIpc, realIpc, system = null) {
+  const delta = ipcDelta(lastIpc, realIpc, system);
   if (!delta) {
     // Nothing owed — and clear any delta staged by an EARLIER spawn that never
     // drained. Without this, a change that was later reverted would leave a
@@ -221,12 +242,15 @@ function stageDelta(root, name, lastIpc, realIpc) {
     // to a value that is no longer real.
     clearCache(root, name, 'delta');
     clearCache(root, name, 'next');
+    clearCache(root, name, 'systemNext');
     return null;
   }
   // next.md first: if we crash between the two writes, a next.md with no
   // delta.md is inert (the drain gates on delta.md), whereas a delta.md with no
   // next.md would emit and then fail to advance — re-delivering forever.
   writeCache(root, name, 'next', realIpc);
+  if (system) writeCache(root, name, 'systemNext', system.real);
+  else clearCache(root, name, 'systemNext');
   writeCache(root, name, 'delta', delta);
   return delta;
 }
@@ -331,11 +355,11 @@ function followSnapshot(root, name, snapshot, realIpc) {
   return snapshot;
 }
 
-function restageAtReset(root, name, realIpc, snapshot) {
+function restageAtReset(root, name, realIpc, snapshot, system = null) {
   const baseline = followSnapshot(root, name, snapshot, realIpc);
   if (baseline == null) return null;
   if (readCache(root, name, 'notified') !== baseline) writeCache(root, name, 'notified', baseline);
-  return stageDelta(root, name, baseline, realIpc);
+  return stageDelta(root, name, baseline, realIpc, systemGap(root, name, system));
 }
 
 // Boundary side. `reuse` is true for a plain resume (the whole point of this
@@ -346,6 +370,7 @@ function restageAtReset(root, name, realIpc, snapshot) {
 // Returns the blob to actually bake into append-prompt.md.
 function bakePrompt(root, name, realIpc, reuse, opts = {}) {
   const baked = reuse ? followSnapshot(root, name, opts.snapshot, realIpc) : null;
+  const system = systemGap(root, name, opts.system);
   if (baked == null) {
     // A boundary (or a first run with no cache at all). session_ipc == last_ipc
     // == real_ipc by construction, so a fresh session can never be handed a
@@ -353,8 +378,7 @@ function bakePrompt(root, name, realIpc, reuse, opts = {}) {
     // producing one would mean last_ipc was initialized wrong.
     writeCache(root, name, 'session', realIpc);
     writeCache(root, name, 'notified', realIpc);
-    clearCache(root, name, 'delta');
-    clearCache(root, name, 'next');
+    stageDelta(root, name, realIpc, realIpc, system);
     return realIpc;
   }
   // Resuming. last_ipc defaults to what is BAKED when no notified.md exists —
@@ -362,7 +386,7 @@ function bakePrompt(root, name, realIpc, reuse, opts = {}) {
   // it was written by this code, but a missing notified.md is still the
   // recoverable case, and the baked bytes are the honest baseline for it.
   const lastIpc = readCache(root, name, 'notified');
-  stageDelta(root, name, lastIpc == null ? baked : lastIpc, realIpc);
+  stageDelta(root, name, lastIpc == null ? baked : lastIpc, realIpc, system);
   return baked;
 }
 
