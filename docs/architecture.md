@@ -2115,6 +2115,9 @@ and are not, which is why the judgement worth testing is pushed down here.
   `sessionStorage`, `openWebDrafts` builds the page's one instance and saves on
   `pagehide`. The stream composer, the pty composer and inbox-drawer.js use it;
   on the desktop there is no instance.
+- **web-new-tab.js** — the web page's stand-in for a second window: opens a
+  workspace in a new browser tab, falling back to this tab when blocked, and
+  turns a `#rename-workspace` load into one rename after the session restore.
 - **web-shortcuts.js** — the pure map from a keydown to a browser Alt-chord
   action. A tab reserves Cmd+T/W/1-9 for its own chrome, so the desktop Cmd
   shortcuts silently fail in-tab.
