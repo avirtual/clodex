@@ -16,8 +16,23 @@ const LINES_RE = /\r\n|[\n\v\f\r\x85\u2028\u2029]/;
 const STATUS_ASKED_RE = /\b(?:request|ask|get)\b.*\bstatus\b/i;
 const NEGATED_RE = /\b(?:don'?t|do not|never|no need to)(?![a-z])/i;
 const ASK_AGAIN_RE = /^ask\s+again(?![\p{L}\p{N}_])/iu;
+const WAKE_LEAD_RE = /^(?:ask(?:\s+(?:the\s+lead|them|him|her))?\s+anyway|wake\s+(?:up\s+)?the\s+lead(?:\s+up)?(?=\s*(?:$|[,;:]|(?:and|anyway)(?![\p{L}\p{N}_]))))(?![\p{L}\p{N}_])/iu;
 const NOTHING_TO_CONTINUE = 'there is no single thing to continue from the message before; if your answer just before was about one open ticket, call ask_lead once more in this turn with that ticket; otherwise ask the operator which thing is meant';
 const CHANNEL = 'assistant';
+const LEAD_IDLE = 'lead idle';
+const NOT_ENROLLED = 'not-enrolled';
+const DAILY_LIMIT = 'daily-limit';
+const NO_SENDER = 'cannot ask';
+const LEAD_NOW = Object.freeze({
+  gone: 'the lead of this team is not running',
+  archived: 'the lead of this team is archived',
+  replaced: 'the lead of this team was replaced a moment ago',
+  held: 'the lead of this team is stopped at a dialog that waits for the operator',
+  stopping: 'the lead of this team is stopping',
+  compacting: 'the lead of this team is compacting its context',
+  restarting: 'the lead of this team is restarting or clearing its context',
+});
+const SEND_REFUSALS = new Set([NOT_ENROLLED, LEAD_IDLE, DAILY_LIMIT, NO_SENDER, ...Object.keys(LEAD_NOW).map((s) => `lead ${s}`)]);
 const SUBJECT_MIN = 3;
 const SUBJECT_MAX = 80;
 const TICKET_ID_RE = /^t\d{1,12}$/;
@@ -80,6 +95,10 @@ const sendAsked = (sentence) => asksForSend(sentence) && !asksToBeTold(sentence)
 
 function asksAgain(sentence) {
   return typeof sentence === 'string' && (sendAsked(sentence) || ASK_AGAIN_RE.test(afterOpeners(ownWords(sentence)).s));
+}
+
+function asksAnyway(sentence) {
+  return typeof sentence === 'string' && ownWords(sentence).split(/[.!?\n]+/).some((s) => WAKE_LEAD_RE.test(afterOpeners(s.trim()).s));
 }
 
 function ownSend(verb, args, sentence, leads) {
@@ -176,7 +195,8 @@ function lastEventAt(t) {
 function trialOf(option) {
   const own = option && typeof option === 'object' ? option.ownQuestion : null;
   if (own !== true && (!own || typeof own !== 'object')) return null;
-  const { answerOf } = own;
+  const { answerOf, send, teams } = own;
+  if (send === true) return Object.freeze({ answerOf: null, teams: Object.freeze((Array.isArray(teams) ? teams : []).filter(isText)) });
   return Object.freeze({ answerOf: typeof answerOf === 'function' ? answerOf : null });
 }
 
@@ -192,4 +212,4 @@ function withPrompt(core, paragraph) {
   return `${text.slice(0, at)}\n${paragraph.trim()}\n${text.slice(at)}`;
 }
 
-module.exports = { ASK_LEAD, ABOUT, ASK_ROW, TYPES, OWN_QUESTION, OWN_QUESTION_REASON, ownSend, CHANNEL, BOARD_ANSWER, questionText, askOf, asksAgain, isBinding, continueAsk, NOTHING_TO_CONTINUE, boardVersion, questionKey, questionId, closedState, lastEventAt, trialOf, withPrompt };
+module.exports = { ASK_LEAD, ABOUT, ASK_ROW, TYPES, OWN_QUESTION, OWN_QUESTION_REASON, ownSend, CHANNEL, BOARD_ANSWER, questionText, askOf, asksAgain, asksAnyway, LEAD_IDLE, NOT_ENROLLED, DAILY_LIMIT, NO_SENDER, LEAD_NOW, SEND_REFUSALS, isBinding, continueAsk, NOTHING_TO_CONTINUE, boardVersion, questionKey, questionId, closedState, lastEventAt, trialOf, withPrompt };

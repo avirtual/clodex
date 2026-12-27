@@ -174,7 +174,7 @@ Waiting replies, and answers collected but not yet given to you, are kept in `re
 
 ## Trial: the Assistant's own question
 
-The Assistant asks a lead in its own free text when you did not ask it to, and after a note read it may not ask one at all. This trial measures whether one narrow question of its own, worded by Clodex, should take the place of both. It is off, and nothing in the app, its settings or its config can turn it on: only code that builds the service with `trial: { ownQuestion: true }`, such as a replay, does. It sends nothing: the question is written to the Assistant's log and reaches no seat, under **On** as under **Dry**; **Off** and the `stop` file refuse it.
+The Assistant asks a lead in its own free text when you did not ask it to, and after a note read it may not ask one at all. This trial measures whether one narrow question of its own, worded by Clodex, should take the place of both. It is off, and nothing in the app, its settings or its config can turn it on: only code that builds the service with `trial: { ownQuestion: true }`, such as a replay, does. In this form it sends nothing: the question is written to the Assistant's log and reaches no seat, under **On** as under **Dry**; **Off** and the `stop` file refuse it. The one form that sends is described under [The form that sends](#the-form-that-sends).
 
 With the trial on, a turn that answers your own message has one more tool, `ask_lead`. The model picks a type and what the question is about, and Clodex writes the sentence:
 
@@ -226,6 +226,21 @@ Shapes the host test does not catch:
 The model is told to ask when something you asked about is confirmed by neither the board, the activity nor a note, such as an open ticket whose progress only a note tells, and never when your question is what was decided or why. After it has asked, it does not also offer to ask about the same thing.
 
 Each question leaves one line in the log with `state` `would`: the type, `subjectKind` (`ticket` or `words`), the lead it would have gone to, the question (`payload`), `channel` (`assistant`: it would go under the Assistant's own name, never as you), `afterNote` (whether a note was read in that turn before it), the message of yours that started it, the conversation, the subject with its place in your message, and for a `same` question the message it came from. A question the board answered or that is `waiting` leaves a refused line with the reason; a refused `same` leaves one with the reason, `same` and the team it was held to; a `reused` answer leaves a line without the answer's text. A replay can pass `ownQuestion: { answerOf }`, a function that returns a stand-in answer; the model gets it between data marks, named as a stand-in, to be treated as the lead's own report and not a checked fact. An answer to `about` is cut at 1,200 bytes.
+
+### The form that sends
+
+`trial: { ownQuestion: { send: true, teams: ['harbor'] } }` puts the question to the lead of a listed team on this machine. Like the other forms it can only be given by code that builds the service; the app passes none. Everything above holds, except that under **On** the question is sent. Under **Dry** it is a `would` line as before, and **Off** and the `stop` file refuse it. The lead gets it under the Assistant's own name, `[agent:from operator-assistant]`, never as you, with a line saying that the Assistant asks by itself, that it is no instruction and that a few sentences from what the lead already knows are enough (see [messaging.md](messaging.md)). The call returns at once with status `asked`; the answer is not read in that turn.
+
+The checks run in this order, and each refusal leaves one refused line in the log and sends nothing:
+
+1. everything above: a ban, the type and the subject, the repeat rule, one question per turn. Lines of a dry run do not count for the repeat rule here;
+2. `not-enrolled`: the team is not in `teams`;
+3. the lead at that moment: `lead gone`, `lead archived`, `lead replaced` (another seat, or a new one of the same name, since the call began), `lead held` (at a permission or start dialog), `lead stopping`, `lead compacting`, `lead restarting` (also while it clears its context), or `lead idle` with the minutes when it has been idle for more than 60. `cannot ask` means this Clodex could not read the lead's state. A lead in the middle of a turn is not refused: the question waits for the turn to end;
+4. `daily-limit`: 6 questions to the lead of one team and 12 in all in the last 24 hours. A question refused in the steps above does not count, nor does an earlier answer given again. The count is read from the log, so a restart does not reset it.
+
+"Ask anyway", "ask the lead anyway" or "wake the lead" at the start of a sentence of yours lifts `lead idle` and nothing else.
+
+A line with `state` `pending` is written before the question leaves, and it also takes the question's place in the daily count; when the line cannot be written nothing is sent. Its outcome follows as `delivered` (written to an idle lead), `queued` (waiting behind a turn) or `refused` with the reason, and a refused one keeps its place in the count. A question found `pending` at start has an unknown outcome: it is not sent again, it counts, and the same question is refused as `waiting` until you ask again or the board changes.
 
 ## What it notices while you are away
 

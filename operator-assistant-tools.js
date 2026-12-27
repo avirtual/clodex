@@ -6,7 +6,7 @@ const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
-const { ASK_LEAD, OWN_QUESTION, OWN_QUESTION_REASON } = require('./operator-assistant-question');
+const { ASK_LEAD, OWN_QUESTION, OWN_QUESTION_REASON, SEND_REFUSALS } = require('./operator-assistant-question');
 const { mergeRetryText } = require('./ticket-step');
 const { parseWindow, reviewRounds, leadRejects, compactLine, WINDOW_ERRORS, MAX_WINDOW_MS, RELEASE_TICKETS_MAX: RELEASE_LISTED } = require('./ticket-activity');
 
@@ -152,12 +152,12 @@ const ACT_REFUSED = Object.freeze({
 const DELIVERY_REFUSED = 'the seat refused the delivery; do not retry.';
 const HAND_OVER_TAIL = ' Answer the operator yourself.';
 
-const actRefusal = (status) => Object.prototype.hasOwnProperty.call(ACT_REFUSED, status) || /^refused \(/.test(status);
+const actRefusal = (status) => SEND_REFUSALS.has(status) || Object.prototype.hasOwnProperty.call(ACT_REFUSED, status) || /^refused \(/.test(status);
 const isRefusal = (status) => typeof status === 'string' && (Object.prototype.hasOwnProperty.call(REFUSED, status) || actRefusal(status));
 
 function refusalText(tool, status, detail, why = null) {
   const name = typeof tool === 'string' && tool ? tool.slice(0, 64) : 'tool';
-  if (tool === ASK_LEAD && (status === WAITING || status === 'not your team') && detail) return `${name} refused (${status}): ${detail}.`;
+  if (tool === ASK_LEAD && (status === WAITING || status === 'not your team' || SEND_REFUSALS.has(status)) && detail) return `${name} refused (${status}): ${detail}.`;
   if (status === NOTE_READ && detail === NOTES_READ_REASON) return `${name} refused (${status}): ${ACT_REFUSED[status].replace('a lead\'s handoff note', 'a lead\'s saved notes')} Nothing was sent.`;
   if (actRefusal(status)) return `${name} refused (${status}): ${ACT_REFUSED[status] || DELIVERY_REFUSED} Nothing was sent.`;
   const reason = status === 'invalid' && typeof detail === 'string' && detail ? `the arguments are not valid for this tool (${detail}).` : REFUSED[status];

@@ -17,3 +17,6 @@ Kept out of `sendAsked`, because `asksForSend` reads "can you tell whats going o
 
 ## continueAsk
 `rows` are the rows of one earlier turn. The `from` of the last row is carried on, so a chain names the operator's message that held the words.
+
+## asksAnyway
+Read per sentence, from its start, over `ownWords`. "wake the lead" needs an end, a pause or "and" after it, so "wake the lead page" is not one. It is used only for the idle refusal; a ban is read before and wins.
