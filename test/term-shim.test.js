@@ -736,6 +736,7 @@ function runInShell(bin, args, lines, ms = 9000) {
     proc.onData((d) => { raw += d; });
     const marks = () => [...raw.matchAll(/\x1b\]133;([^\x07]*)\x07/g)].map((m) => m[1]);
     let i = 0;
+    let fallback = null;
     const step = () => {
       if (i < lines.length) {
         proc.write(lines[i] + '\r');
@@ -744,13 +745,14 @@ function runInShell(bin, args, lines, ms = 9000) {
         return;
       }
       setTimeout(async () => {
+        clearTimeout(fallback);
         const out = marks();
         try { await reapPty(proc); } catch {}
         resolve({ marks: out, raw });
       }, 900);
     };
     setTimeout(step, 900);
-    setTimeout(async () => { try { await reapPty(proc); } catch {} resolve({ marks: marks(), raw }); }, ms);
+    fallback = setTimeout(async () => { try { await reapPty(proc); } catch {} resolve({ marks: marks(), raw }); }, ms);
   });
 }
 

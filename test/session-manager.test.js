@@ -3788,7 +3788,11 @@ test('_onIncoming: an unknown delivery value falls through to the normal path (o
 });
 
 test('_deliverParkedActive: parks ACTIVE (turn-earning) for a live claude target — no spawn-time inject', () => {
-  const { m, PENDING_DIR, injected } = mkPark();
+  const { m, PENDING_DIR, injected } = mkPark({
+    registry: { unregister: () => {} },
+    cleanupClaudeHook: () => {}, cleanupSkills: () => {}, cleanupAgentPlugin: () => {},
+    path: pathReal, fs: fsReal,
+  });
   const target = { name: 'a', agentType: 'claude' };
   m.sessions.set('a', target);
   m._buildDeliveryText = (t, sender, body) => `[agent:from ${sender}] ${body}`;
@@ -3797,6 +3801,7 @@ test('_deliverParkedActive: parks ACTIVE (turn-earning) for a live claude target
   assert.ok(hasPending(PENDING_DIR, 'a'), 'parked in the pending store');
   assert.strictEqual(hasActivePending(PENDING_DIR, 'a'), true, 'parked as ACTIVE — hasActivePending sees it, so an idle/boot edge drains it');
   assert.deepStrictEqual(drainPending(PENDING_DIR, 'a', 't'), ['[agent:from lead] review the fix']);
+  m._cleanup('a');
 });
 
 test('_deliverParkedActive: a codex target falls back to the normal wake path (never dropped)', () => {
@@ -3823,7 +3828,11 @@ test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the i
   // The whole T54 fix in one flow against the REAL pending store: park the scope
   // active (no spawn-time PTY write — T40/T42 stance), then an idle-class edge
   // (the boot-ready rising edge calls the SAME _drainPendingAtIdle) delivers it.
-  const { m, PENDING_DIR, injected } = mkPark();
+  const { m, PENDING_DIR, injected } = mkPark({
+    registry: { unregister: () => {} },
+    cleanupClaudeHook: () => {}, cleanupSkills: () => {}, cleanupAgentPlugin: () => {},
+    path: pathReal, fs: fsReal,
+  });
   const session = { name: 'team-reviewer-1', agentType: 'claude' };  // no draft, boot-silent
   m.sessions.set(session.name, session);
   m._buildDeliveryText = (t, sender, body) => `[agent:from ${sender}] ${body}`;
@@ -3836,6 +3845,7 @@ test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the i
   assert.deepStrictEqual(injected, ['[agent:from lead] review the boot-race fix'],
     'the idle/boot edge drained the active scope — no human ✉-click needed');
   assert.strictEqual(hasPending(PENDING_DIR, session.name), false, 'claimed + removed from the store');
+  m._cleanup(session.name);
 });
 
 test('T54: a PASSIVE park still does NOT earn the boot/idle edge (only the active scope class does)', () => {

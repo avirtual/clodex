@@ -389,3 +389,27 @@ test('a detach that lands while the attach is still opening reaps the stream whe
     teardown(conn, server, state);
   }
 });
+
+test('stop() disarms a pending events reconnect and none is attempted', async (t) => {
+  const { server, state } = box({ mode: 'die' });
+  const port = await listen(server);
+  const clock = fakeClock();
+  const conn = connect(port, clock);
+  const realSet = global.setTimeout;
+  const reconnects = [];
+  t.mock.method(global, 'setTimeout', (fn, ms, ...rest) => {
+    const handle = realSet(fn, ms, ...rest);
+    if (String(fn).includes('_openEvents')) reconnects.push(handle);
+    return handle;
+  });
+  conn.start();
+  try {
+    await waitFor('the events reconnect to be armed', () => reconnects.length === 1);
+    assert.strictEqual(reconnects[0]._destroyed, false, 'ENTER: the reconnect is pending');
+    conn.stop();
+    assert.strictEqual(reconnects[0]._destroyed, true, 'stop() left the reconnect timer armed');
+    assert.strictEqual(state.events, 1, 'no reconnect was attempted');
+  } finally {
+    teardown(conn, server, state);
+  }
+});

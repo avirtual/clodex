@@ -443,7 +443,7 @@ test('read-format: changedRegion compares through a line normaliser but reports 
   assert.strictEqual(changedRegion('a\n7:56:11\nAC On', 'a\n7:56:14\nAC Off', CHANGE_MAX, norm), 'AC Off');
 });
 
-const { filterLines, textHead, TEXT_HEAD } = require('../plugins/browser-pane/read-format');
+const { filterLines, textHead, TEXT_HEAD, wordCut } = require('../plugins/browser-pane/read-format');
 
 test('read-format: --filter on a table row keeps the table header; on a text line keeps its block, or ±1 line in a long block', () => {
   const wiki = ['Population by country', '', 'Country | Population | Year', 'Poland | 36,620,970 | 2025', 'Romania | 19,036,031 | 2025', 'Hungary | 9,539,502 | 2025', '', 'See also'];
@@ -503,6 +503,7 @@ test('read-format: the text head is cut on a word boundary and marked chrome lin
   assert.strictEqual(head.cut, true);
   assert.ok(head.lines[0].length <= TEXT_HEAD && head.lines[0].length > TEXT_HEAD - 40);
   assert.ok(words.startsWith(head.lines[0]) && words[head.lines[0].length] === ' ', 'ends at a whole word');
+  assert.strictEqual(wordCut('abc def', 7), 'abc def');
   const chrome = Array.from({ length: 30 }, (_, i) => `${CHROME_MARK}Meniu principal al asociatiei, intrarea ${i}`);
   const body = ['x'.repeat(1000)];
   const mixed = textHead([...chrome, ...body]);
@@ -544,6 +545,7 @@ test('feedLines: a full line carries every part in order; text is JSON-quoted wi
 test('feedLines: absent parts leave no empty separators; an unnumbered post prints [?]; long text is word-cut at 200', () => {
   assert.deepStrictEqual(feedLines({ posts: [MIN_POST] }), ['[12] @a · 9h · "hi" · → /a/status/1']);
   assert.deepStrictEqual(feedLines({ posts: [{ ...MIN_POST, n: null, path: null }] }), ['[?] @a · 9h · "hi"']);
+  assert.deepStrictEqual(feedLines({ posts: [{ ...MIN_POST, media: { videos: 2 } }] }), ['[12] @a · 9h · "hi" · 2 videos · → /a/status/1']);
   const long = feedLines({ posts: [{ ...MIN_POST, text: 'word '.repeat(60).trim() }] })[0];
   assert.strictEqual(JSON.parse(long.split(' · ')[2]), `${'word '.repeat(40).trim()}…`);
 });

@@ -205,6 +205,7 @@ class PeerConnection {
     this.hello = null;                // { host, version, caps, platform, srcDir }
     this.sessions = [];               // last fetched session list
     this._helloTimer = null;
+    this._eventsTimer = null;
     this._eventsReq = null;
     this._eventsOpening = false;
     this._dialectKnown = false;
@@ -253,6 +254,7 @@ class PeerConnection {
   stop() {
     this._stopped = true;
     clearTimeout(this._helloTimer);
+    clearTimeout(this._eventsTimer);
     if (this._eventsReq) { try { this._eventsReq.destroy(); } catch {} this._eventsReq = null; }
     for (const name of [...this._attachments.keys()]) this.detach(name);
     // Local teardown only — no wterm-close POST. The serving side drops its
@@ -511,7 +513,7 @@ class PeerConnection {
         if (this._stopped || !this.online) return;
         const delay = this._eventsBackoff;
         this._eventsBackoff = Math.min(this._eventsBackoff * 2, RECONNECT_MAX_MS);
-        setTimeout(() => this._openEvents(), delay);
+        this._eventsTimer = setTimeout(() => this._openEvents(), delay);
       },
     });
   }

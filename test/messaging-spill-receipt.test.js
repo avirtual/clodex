@@ -215,7 +215,7 @@ test('t1265: IMG_MAX_AGE is 24 hours', () => {
   assert.strictEqual(require('./lib/engine-isolation').IMG_MAX_AGE, 86400);
 });
 
-test("a spilled body's header states its size in bytes", () => {
+test("a spilled body's header states its size in bytes", (t) => {
   const { createEngine } = require('./lib/engine-isolation');
   const tmp = mkTmpRoot('clx-spill-bytes-');
   const registryDir = path.join(tmp, 'clodex-home');
@@ -227,6 +227,7 @@ test("a spilled body's header states its size in bytes", () => {
   eng.manager.sessions.set('bob', {
     name: 'bob', agentType: 'claude', type: 'claude', pty: { pid: -1, write() {}, kill() {} },
   });
+  t.after(() => { eng.manager.sessions.get('bob')._dead = true; });
   eng.manager._deliverMessage('bob', 'alice', 'é'.repeat(3200), 'dm');
 
   const dir = path.join(registryDir, 'messages', 'bob');
