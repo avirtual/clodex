@@ -7395,11 +7395,13 @@ function createTicketMethods(deps, shared) {
       const seat = session ? session.name : null;
       const teamDir = team.dir || path.join(teamsDir, team.name);
       const head = (r) => `box definition rev ${r.rev} · definition hash ${r.definitionHash}`;
+      const keptNote = (r) => (r.kept ? `; box.json was damaged and is kept as ${r.kept}, rev restarts at 1` : '');
       if (action === 'show') return teamBox.showBox(teamDir);
       if (action === 'clear') {
-        const r = teamBox.clearBox(teamDir, { seat });
+        const r = teamBox.clearBox(teamDir, { seat, log });
+        if (r.ok === false) return `error: ${r.error} — the stored box definition is unchanged`;
         return r.removed
-          ? `box definition cleared (was rev ${r.rev}); kept in history — the next set or init is rev ${r.rev + 1}`
+          ? `box definition cleared (was rev ${r.rev}); kept in history — the next set or init is rev ${r.rev + 1}${keptNote(r)}`
           : 'no box definition to clear';
       }
       if (action === 'set') {
@@ -7411,9 +7413,9 @@ function createTicketMethods(deps, shared) {
           text = got.text;
           read = `read ${intent.file} (${got.bytes} bytes), `;
         }
-        const r = teamBox.writeBox(teamDir, text, { seat });
+        const r = teamBox.writeBox(teamDir, text, { seat, log });
         if (!r.ok) return `error: box definition refused, the stored one is unchanged: ${r.error}`;
-        return `${head(r)} — ${read}${r.changed ? `saved to ${r.file}` : 'unchanged, nothing written'}; checked for form; not built`;
+        return `${head(r)} — ${read}${r.changed ? `saved to ${r.file}` : 'unchanged, nothing written'}; checked for form; not built${keptNote(r)}`;
       }
       if (action === 'init') {
         if (teamBox.readBox(teamDir).definition != null) return 'error: this team already has a box definition — [agent:team box clear] first';
@@ -7423,9 +7425,9 @@ function createTicketMethods(deps, shared) {
         const bootstrap = box.getConfig().bootstrap;
         const text = teamBox.definitionFromBootstrap(bootstrap);
         if (text == null) return 'error: the team sandbox bootstrap has no packages and no setup to generate from — [agent:team box set] <Dockerfile> instead';
-        const r = teamBox.writeBox(teamDir, text, { seat, fromBootstrap: teamBox.bootstrapAncestor(bootstrap) });
+        const r = teamBox.writeBox(teamDir, text, { seat, log, fromBootstrap: teamBox.bootstrapAncestor(bootstrap) });
         if (!r.ok) return `error: the generated definition was refused: ${r.error}`;
-        return `${head(r)} — generated from bootstrap ${r.meta.fromBootstrap}, saved to ${r.file}; checked for form; not built`;
+        return `${head(r)} — generated from bootstrap ${r.meta.fromBootstrap}, saved to ${r.file}; checked for form; not built${keptNote(r)}`;
       }
       return `error: box action must be set | init | show | clear (got "${action}")`;
     },

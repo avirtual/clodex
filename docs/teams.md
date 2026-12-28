@@ -1545,7 +1545,8 @@ with CRLF read as LF and one trailing newline, differs from the stored one; an
 identical `set` writes nothing. The definition hash is the sha256 of that text,
 a hash of the definition only, not of any built image. `box.json` keeps the 20
 most recent prior definitions with their rev, hash and text: that is the
-recovery path.
+recovery path. A damaged `box.json` is kept beside it under a `.corrupt-` name
+at the next set, init or clear, and the rev then restarts at 1.
 
 ## Scaling the team
 

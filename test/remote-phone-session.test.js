@@ -178,3 +178,37 @@ test('a home that cannot be written still signs the phone in: 200, the cookie wo
     assert.match(warned[0], /phone sessions: cannot write .*not-a-dir\/phone-sessions\.json \(EEXIST\)/);
   });
 });
+
+test('the session list is flushed before it replaces the file, and no temp file is left', async (t) => {
+  const home = mkTmpRoot('phone-');
+  const seen = [];
+  const { fsyncSync, renameSync } = fs;
+  await withNodes([{ clodexHome: home }], async ([n]) => {
+    t.mock.method(fs, 'fsyncSync', (fd) => { seen.push('flush'); return fsyncSync(fd); });
+    t.mock.method(fs, 'renameSync', (from, to) => { seen.push(`rename ${path.basename(to)}`); return renameSync(from, to); });
+    assert.strictEqual((await req(n.port, `/?token=${TOKEN}`)).status, 200);
+    t.mock.restoreAll();
+  });
+  const at = seen.indexOf('rename phone-sessions.json');
+  assert.ok(at > 0, 'ENTER: the list was renamed into place');
+  assert.strictEqual(seen[at - 1], 'flush');
+  assert.deepStrictEqual(fs.readdirSync(home), ['phone-sessions.json']);
+});
+
+test('a list that cannot be read is never written over: sign-ins are kept in memory and warn once', { skip: process.getuid && process.getuid() === 0 }, async () => {
+  const home = mkTmpRoot('phone-');
+  const file = path.join(home, 'phone-sessions.json');
+  const stored = '{"sessions":["0000000000000000000000000000000000000000000000000000000000000000"]}';
+  fs.writeFileSync(file, stored);
+  fs.chmodSync(file, 0);
+  const warned = [];
+  try {
+    await withNodes([{ clodexHome: home, warn: (m) => warned.push(String(m)) }], async ([n]) => {
+      const seeded = await req(n.port, `/?token=${TOKEN}`);
+      assert.strictEqual(seeded.status, 200);
+      assert.strictEqual((await req(n.port, '/api/sessions', { cookie: pair(seeded) })).status, 200);
+    });
+  } finally { fs.chmodSync(file, 0o600); }
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), stored);
+  assert.deepStrictEqual(warned, ['phone sessions: cannot read phone-sessions.json (EACCES); sessions are kept in memory until restart']);
+});

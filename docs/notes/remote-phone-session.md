@@ -11,6 +11,10 @@ file cannot test a guessed short token against it, and a token change
 invalidates every entry on its own: that is the lifetime the token-valued
 cookie had (it stopped matching when the token changed).
 
+A file that exists but cannot be read turns persistence off for this process,
+so the next sign-in cannot write over it. A file that reads but is damaged is
+not moved aside: it holds only hashes and nothing restores from it.
+
 ## _phoneSessionAdd
 
 A write that fails (read-only home, full disk) drops persistence for this

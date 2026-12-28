@@ -16,6 +16,7 @@ function host() {
   const SessionManager = createSessionManager({
     getUiSettings: () => ({ get: () => ({}) }),
     getPersistence: () => ({ list: () => Object.values(records), get: (n) => records[n] || null }),
+    countPending: () => 0,
     getAccounts: () => ({ labelFor: (dir) => (dir === '/acct/blue' ? 'blue' : null) }),
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
@@ -61,4 +62,11 @@ test('a probe whose parent is gone answers default without throwing', () => {
   assert.strictEqual(h.m.accountFor('seat-blue-probe'), 'default');
   h.reply('seat-blue-probe', 'org-one', 0.4);
   assert.deepStrictEqual(h.rows(), { default: 0.4 });
+});
+
+test('list() carries the parent account on a probe row and on its parent row', () => {
+  const h = host();
+  h.add('seat-blue-probe', { clone: 'seat-blue' });
+  const rows = Object.fromEntries(h.m.list().map((r) => [r.name, r.account]));
+  assert.deepStrictEqual([rows['seat-blue'], rows['seat-blue-probe']], ['blue', 'blue']);
 });

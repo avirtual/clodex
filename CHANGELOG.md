@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Teams**: a damaged `box.json` is no longer overwritten by the next `[agent:team box set]`, `init` or `clear`; it is kept beside the new one under a `.corrupt-` name, and `[agent:team box show]` says that it is damaged.
+
 ## 5.315.0 — 2026-12-28
 
 - **Accounts**: after an early weekly reset, running into the same limit a second time is announced again instead of staying silent.
