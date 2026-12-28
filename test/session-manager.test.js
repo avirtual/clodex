@@ -3788,7 +3788,11 @@ test('_onIncoming: an unknown delivery value falls through to the normal path (o
 });
 
 test('_deliverParkedActive: parks ACTIVE (turn-earning) for a live claude target — no spawn-time inject', () => {
-  const { m, PENDING_DIR, injected } = mkPark();
+  const { m, PENDING_DIR, injected } = mkPark({
+    registry: { unregister: () => {} },
+    cleanupClaudeHook: () => {}, cleanupSkills: () => {}, cleanupAgentPlugin: () => {},
+    path: pathReal, fs: fsReal,
+  });
   const target = { name: 'a', agentType: 'claude' };
   m.sessions.set('a', target);
   m._buildDeliveryText = (t, sender, body) => `[agent:from ${sender}] ${body}`;
@@ -3824,7 +3828,11 @@ test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the i
   // The whole T54 fix in one flow against the REAL pending store: park the scope
   // active (no spawn-time PTY write — T40/T42 stance), then an idle-class edge
   // (the boot-ready rising edge calls the SAME _drainPendingAtIdle) delivers it.
-  const { m, PENDING_DIR, injected } = mkPark();
+  const { m, PENDING_DIR, injected } = mkPark({
+    registry: { unregister: () => {} },
+    cleanupClaudeHook: () => {}, cleanupSkills: () => {}, cleanupAgentPlugin: () => {},
+    path: pathReal, fs: fsReal,
+  });
   const session = { name: 'team-reviewer-1', agentType: 'claude' };  // no draft, boot-silent
   m.sessions.set(session.name, session);
   m._buildDeliveryText = (t, sender, body) => `[agent:from ${sender}] ${body}`;
