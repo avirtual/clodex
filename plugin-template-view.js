@@ -53,8 +53,8 @@ function createHiddenTemplatePath({ fs, path, isPluginTemplate, teamsDir, librar
     const folders = asked.filter((at) => at && /\.json$/i.test(at)).map((at) => path.dirname(at).toLowerCase());
     if (!folders.length) return false;
     if (isLanding(libraryDir, folders)) return true;
-    const teams = landing(teamsDir);
-    if (teams && folders.some((at) => path.basename(at) === 'templates' && path.dirname(path.dirname(at)) === teams.toLowerCase())) return true;
+    const teams = [landing(teamsDir), underAncestor(teamsDir)].filter(Boolean).map((at) => at.toLowerCase());
+    if (folders.some((at) => path.basename(at) === 'templates' && teams.includes(path.dirname(path.dirname(at))))) return true;
     let names;
     try { names = fs.readdirSync(teamsDir); } catch { return false; }
     return names.some((name) => isLanding(path.join(teamsDir, name, 'templates'), folders));

@@ -308,10 +308,10 @@ const teamFile = path.join(teamDir, 'templates', 'audit.json');
 const libraryFile = path.join(libraryDir, 'audit.json');
 const TEMPLATE = `{"type":"claude","proxy":"${CRED}"}\n`;
 const put = (at, text = TEMPLATE) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); return at; };
-const repoOf = (root) => {
+const repoOf = (root, only = '.') => {
   const run = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], RUN);
   run('init', '-q');
-  run('add', '.');
+  run('add', only);
   run('commit', '-qm', 'one');
 };
 
@@ -414,10 +414,11 @@ test('a deleted team or library template is diffed without the password when its
     ['team folder replaced by a file', teams, teamFile, teamDir, (at) => fs.writeFileSync(at, 'x')],
     ['team templates folder replaced by a dangling link', teams, teamFile, path.dirname(teamFile), (at) => fs.symlinkSync(gone, at)],
     ['library templates folder replaced by a dangling link', library, libraryFile, libraryDir, (at) => fs.symlinkSync(gone, at)],
+    ['teams folder replaced by a dangling link', reg, teamFile, teams, (at) => fs.symlinkSync(gone, at), 'teams'],
   ];
-  for (const [row, root, at, folder, replace] of rows) {
+  for (const [row, root, at, folder, replace, only] of rows) {
     put(at);
-    repoOf(root);
+    repoOf(root, only);
     try {
       fs.rmSync(folder, { recursive: true });
       replace(folder);
