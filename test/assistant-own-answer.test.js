@@ -623,3 +623,103 @@ test('the floor is split per team and names no team that was not asked', () => {
   const rows = [...many(3, 0, { team: 'b', answer: 1 }), ...many(16, 100), ...putRows(300, { team: 'b', ago: 5 }), ...putRows(400, { team: 'c', ago: 1 })];
   assert.deepStrictEqual(pilotFloor(rows, 1, CLOCK).teams, { a: { dispatched: 16, settled: 16, timely: 0 }, b: { dispatched: 4, settled: 3, timely: 3 } });
 });
+
+const NUDGE = '[Your previous response had no visible output. Please continue and produce a user-visible response.]';
+const nudge = user(NUDGE, { isMeta: true });
+const bare = (id) => row({ type: 'assistant', message: { id, role: 'assistant', stop_reason: 'end_turn', content: [] } });
+
+test('a textless end followed directly by the CLI\'s own continuation is one turn; anything else keeps the old result', async () => {
+  const answer = said('It waits on t2.', { id: 'm3' });
+  for (const [label, ends, late, ...records] of [
+    ['continued', [['answered', null]], ['It waits on t2.'], thought('m1'), nudge, answer],
+    ['continued, the text as a block', [['answered', null]], ['It waits on t2.'], thought('m1'), user([{ type: 'text', text: NUDGE }], { isMeta: true }), answer],
+    ['continued twice', [['answered', null]], ['It waits on t2.'], thought('m1'), nudge, thought('m2'), nudge, answer],
+    ['a host record before the continuation', [['answered', null]], ['It waits on t2.'], thought('m1'), row({ type: 'system', subtype: 'turn_duration', durationMs: 1 }), nudge, answer],
+    ['text in the same message', [['answered', null]], ['It waits on t2.'], thought('m1'), said('It waits on t2.'), nudge, said('Other.', { id: 'm9' })],
+    ['an ordinary answer', [['answered', null]], ['It waits on t2.'], said('It waits on t2.'), nudge, said('Other.', { id: 'm9' })],
+    ['a hook delivery after it', [['unanswered', 'mixed']], [], thought('m1'), nudge, hook('[agent:from hand-a] done'), answer],
+    ['a hook delivery before it', [['unanswered', 'mixed']], [], thought('m1'), hook('[agent:from hand-a] done'), nudge, answer],
+    ['a queued delivery before it', [['unanswered', 'second-inbound']], [], thought('m1'), queued('also t2'), nudge, answer],
+    ['a second delivery after it', [['unanswered', 'mixed']], [], thought('m1'), nudge, user('[agent:from hand-a] done'), answer],
+    ['isMeta false', [['unanswered', 'no-prose']], [], thought('m1'), user(NUDGE), answer],
+    ['other isMeta text', [['unanswered', 'no-prose']], [], thought('m1'), user('[Your previous response had no visible output.]', { isMeta: true }), answer, user('go on')],
+    ['another meta record first', [['unanswered', 'no-prose']], [], thought('m1'), user('stop hook', { isMeta: true }), nudge, answer, user('go on')],
+    ['three textless ends', [['unanswered', 'no-prose']], [], thought('m1'), nudge, thought('m2'), nudge, thought('m3')],
+    ['a third continuation', [['unanswered', 'no-prose']], [], thought('m1'), nudge, thought('m2'), nudge, thought('m4'), nudge, answer],
+    ['the proxy\'s empty reply', [['unanswered', 'no-prose']], [], thought('m1'), nudge, bare('msg_nudgeswallow_000001')],
+  ]) {
+    const u = unit();
+    u.send();
+    u.add(taken, ...records);
+    await u.turnEnd();
+    await u.ticks(6);
+    assert.deepStrictEqual([u.ends(), u.late.map((l) => l[1]), u.r.pending()], [ends, late, []], label);
+  }
+});
+
+test('a textless end stays open until the continued answer is in the file', async () => {
+  for (const [label, ...first] of [['before the continuation', thought('m1')], ['after it', thought('m1'), nudge]]) {
+    const u = unit();
+    u.send();
+    u.add(taken, ...first);
+    assert.strictEqual(await u.turnEnd(), false, label);
+    assert.deepStrictEqual([u.log, u.r.pending().length], [[], 1], label);
+    u.add(...(first.length === 1 ? [nudge] : []), said('It waits on t2.', { id: 'm3' }));
+    assert.strictEqual(await u.turnEnd(), true, label);
+    assert.deepStrictEqual(u.log.map((e) => [e.answer, e.late]), [['It waits on t2.', true]], label);
+  }
+  const v = unit();
+  v.send();
+  const waiting = v.r.wait('op1');
+  v.add(taken, thought('m1'), nudge, said('It waits on t2.', { id: 'm3' }));
+  await v.turnEnd();
+  await waiting;
+  assert.deepStrictEqual(v.log.map((e) => [e.answer, e.late]), [['It waits on t2.', false]]);
+});
+
+test('a reply that is only filed notes is no answer; prose beside a note is one', async () => {
+  const note = '1.2 KB of prose filed at /home/u/.clodex/spill/lead-a/0123456789abcdef.md';
+  for (const [label, text, ends, late] of [
+    ['one note', note, [['unanswered', 'no-prose']], []],
+    ['two notes', `${note}\n900 B filed at /home/u/.clodex/spill/lead-a/fedcba9876543210.md`, [['unanswered', 'no-prose']], []],
+    ['prose and a note', `It waits on t2.\n${note}`, [['answered', null]], [`It waits on t2.\n${note}`]],
+  ]) {
+    const u = unit();
+    u.send();
+    u.add(taken, said(text));
+    await u.turnEnd();
+    assert.deepStrictEqual([u.ends(), u.late.map((l) => l[1]), u.r.pending()], [ends, late, []], label);
+  }
+});
+
+test('the proxy\'s empty reply to the continuation settles at once, without waiting for the ticks', async () => {
+  const u = unit();
+  u.send();
+  u.add(taken, thought('m1'), nudge, bare('msg_nudgeswallow_000001'));
+  assert.strictEqual(await u.turnEnd(), true);
+  assert.deepStrictEqual(u.ends(), [['unanswered', 'no-prose']]);
+});
+
+test('words before a tool are never the answer of a turn that ended textless', async () => {
+  const narrated = [said('Let me look.', { id: 'm0', stop: 'tool_use' }), result('x')];
+  for (const [label, ends, ...records] of [
+    ['the proxy\'s empty reply', [['unanswered', 'no-prose']], thought('m1'), nudge, bare('msg_nudgeswallow_000001')],
+    ['three textless ends', [['unanswered', 'no-prose']], thought('m1'), nudge, thought('m2'), nudge, thought('m3')],
+    ['a later prompt', [['unanswered', 'no-prose']], thought('m1'), user('go on')],
+  ]) {
+    const u = unit();
+    u.send();
+    u.add(taken, ...narrated, ...records);
+    await u.turnEnd();
+    await u.ticks(6);
+    assert.deepStrictEqual([u.ends(), u.late, u.r.pending()], [ends, [], []], label);
+  }
+  const v = unit();
+  v.send();
+  v.add(taken, ...narrated, thought('m1'));
+  assert.strictEqual(await v.turnEnd(), false);
+  assert.deepStrictEqual([v.log, v.r.pending().length], [[], 1]);
+  v.add(nudge, said('It waits on t2.', { id: 'm3' }));
+  assert.strictEqual(await v.turnEnd(), true);
+  assert.deepStrictEqual(v.log.map((e) => e.answer), ['It waits on t2.']);
+});

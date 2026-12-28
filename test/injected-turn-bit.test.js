@@ -8,6 +8,7 @@ const { createSessionManager } = require('../session-manager');
 const { isDraftOpen, isHumanPtyInput, draftChunkSignal } = require('../proxy-util');
 const { parkDelivery, drainPending, hasActivePending, countPending } = require('../pending-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { SpillFilter } = require('../wire/spill');
 
 function boot() {
   const PENDING_DIR = mkTmpRoot('clodex-injbit-');
@@ -230,4 +231,25 @@ test('an arrow key under a permission dialog is still a draft', () => {
   k.m.write('hand', '\x1b[B');
   assert.strictEqual(isDraftOpen(k.s), true, 'an arrow key moves the dialog cursor, it does not answer');
   cleanup(k);
+});
+
+test('a turn headed by the Assistant\'s delivery keeps its closing prose; a peer\'s turn has it filed', async () => {
+  const root = mkTmpRoot('clodex-injbit-spill-');
+  const prose = `${'p'.repeat(2000)}\n`;
+  for (const [label, sender, body, filed] of [
+    ['the Assistant', 'operator-assistant', 'What is t1?', 0],
+    ['a peer', 'reviewer', 'What is t1?', 1],
+    ['the marker inside a peer body', 'reviewer', 'see [agent:from operator-assistant] (ref abcdefgh)', 1],
+  ]) {
+    const h = boot();
+    h.m._deliverMessage('hand', sender, body, 'dm');
+    await settle(h);
+    const spills = [];
+    const filter = new SpillFilter({ agent: 'hand', root, verbs: ['dm'], proseSpill: h.s.lastSubmitInjected, onSpill: (i) => spills.push(i) });
+    const out = filter.feed(prose) + filter.close();
+    assert.strictEqual(spills.length, filed, label);
+    if (filed) assert.match(out, /^2\.0 KB of prose filed at \/.+\/spill\/hand\/[0-9a-f]{16}\.md\n$/, label);
+    else assert.strictEqual(out, prose, label);
+    cleanup(h);
+  }
 });
