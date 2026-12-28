@@ -6,7 +6,7 @@
 
 ## judge
 
-A group is what the last readings said, so the label that stands for it is the first in pool order that passes on its own reading: known, and not refused since. When none passes, the first label stands with its own reason. The newest reading of the group gives the numbers, except a family window: that is the one with the newest own age in the group whose reset has not passed, because only a family reply reads it. Refusals are still judged on each reading as it is. A refusal is tested before the age, so a refused login never turns from out into unknown.
+A group is what the last readings said, so the label that stands for it is the first in pool order that passes on its own reading: known, and not refused since. When none passes, the first label stands with its own reason. The newest reading of the group gives the numbers, except a family window: that is the one with the newest own age among all logins of the subscription, pooled or not, whose reset has not passed, because only a family reply reads it. Refusals are still judged on each reading as it is. A refusal is tested before the age, so a refused login never turns from out into unknown.
 
 ## isRefusedWhole
 
@@ -16,7 +16,7 @@ A top-level `rejected` is about the whole login unless the rejected window is a 
 
 A passed reset of any weekly window makes the whole reading unknown, also of a family window the seat does not use. So does the passed reset of a rejected or full `5h` window; any other `5h` window is not looked at.
 
-A family window can be older than its reading (`as_of` of its own). Past `READING_MAX_AGE_S` it answers `family-stale`, and it no longer counts as family room. `no-family-meter` is for a login with no family window at all.
+A family window can be older than its reading (`as_of` of its own). Past `READING_MAX_AGE_S` it answers `family-stale`, and it no longer counts as family room. `no-family-meter` is for when no login of the subscription has a family window.
 
 ## FAMILY_WINDOW
 

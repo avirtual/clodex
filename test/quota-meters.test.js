@@ -322,6 +322,11 @@ test('a 100 mark is cleared by use below the use it was set at', () => {
   assert.deepStrictEqual(taken, [[0], [], [], [1]]);
 });
 
+test('use that climbs past a 100 mark raises it, so a second exhaustion after an early reset is announced', () => {
+  const taken = sharedMarks(new QuotaStore(), [[0.4, RESET, 'rejected'], [1], [0.6], [1]]);
+  assert.deepStrictEqual(taken, [[0], [], [], [1]]);
+});
+
 test('a 100 mark stored as a bare reset compares with the reading before', () => {
   const store = new QuotaStore();
   sharedMarks(store, [[1]]);

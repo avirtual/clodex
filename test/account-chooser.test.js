@@ -93,6 +93,24 @@ test('a reading of a label outside the pool is no candidate', () => {
   assert.deepStrictEqual([r.pick, r.reason, states(r)], [null, 'none-eligible', [['blue', 'unknown', 'no-reading']]]);
 });
 
+test('a pooled login borrows the family meter of a login outside the pool, which is never the choice', () => {
+  const notes = [
+    { label: 'blue', org: 'org-a', windows: week(0.2) },
+    { label: 'green', org: 'org-a', windows: { ...week(0.1), '7d_oi': [0.3, NOW + DAY] } },
+  ];
+  const r = choose(['blue'], notes, { family: 'fable' });
+  assert.deepStrictEqual([r.pick, r.reason, states(r)], ['blue', 'only', [['blue', 'eligible', 'has-room']]]);
+  assert.deepStrictEqual(r.candidates[0].windows.map((w) => [w.window, w.utilization]), [['7d', 0.2], ['7d_oi', 0.3]]);
+});
+
+test('a login of another subscription outside the pool lends no family meter', () => {
+  const r = choose(['blue'], [
+    { label: 'blue', org: 'org-a', windows: week(0.2) },
+    { label: 'green', org: 'org-b', windows: { ...week(0.1), '7d_oi': [0.3, NOW + DAY] } },
+  ], { family: 'fable' });
+  assert.deepStrictEqual([r.pick, states(r)], [null, [['blue', 'unknown', 'no-family-meter']]]);
+});
+
 test('duplicate aliases: two labels of one subscription are one candidate and add no second reserve', () => {
   const notes = [
     { label: 'blue', org: 'org-a', windows: week(0.9) },
