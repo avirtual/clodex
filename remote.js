@@ -4,6 +4,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteFileSync } = require('./fs-util');
 
 const crypto = require('crypto');
 const { relayVersionOk, isQualifiedSender, isDoneTaskEnvelope, isSandboxEnvelope } = require('./relay-protocol');
@@ -1057,28 +1058,38 @@ class RemoteServer {
     const file = this._phoneSessionsFile;
     if (!file) return this._phoneSessions || (this._phoneSessions = []);
     let stat = null;
-    try { stat = fs.statSync(file); } catch { stat = null; }
+    try { stat = fs.statSync(file); } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return this._phoneSessionsUnreadable(e);
+    }
     const stamp = stat ? `${stat.mtimeMs}:${stat.size}` : 'absent';
     if (this._phoneSessions && this._phoneSessions.stamp === stamp) return this._phoneSessions.list;
     let list = [];
     if (stat) {
+      let text = '';
+      try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+        if (e.code !== 'ENOENT') return this._phoneSessionsUnreadable(e);
+      }
       let rec = null;
-      try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
+      try { rec = JSON.parse(text); } catch { rec = null; }
       if (rec && Array.isArray(rec.sessions)) list = rec.sessions.filter((h) => typeof h === 'string');
     }
     this._phoneSessions = { stamp, list };
     return list;
   }
 
+  _phoneSessionsUnreadable(e) {
+    this._phoneSessionsFile = null;
+    this._phoneSessions = (this._phoneSessions && this._phoneSessions.list) || [];
+    this._phoneWarn(`phone sessions: cannot read ${PHONE_SESSIONS_FILE} (${(e && e.code) || 'no error code'}); sessions are kept in memory until restart`);
+    return this._phoneSessions;
+  }
+
   _phoneSessionAdd(mac) {
     const list = this._phoneSessionList().concat(mac).slice(-PHONE_SESSIONS_MAX);
     const file = this._phoneSessionsFile;
     if (!file) { this._phoneSessions = list; return; }
-    const tmp = `${file}.${process.pid}.tmp`;
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(tmp, JSON.stringify({ sessions: list }), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      atomicWriteFileSync(file, JSON.stringify({ sessions: list }));
       this._phoneSessions = null;
     } catch (e) {
       this._phoneSessionsFile = null;

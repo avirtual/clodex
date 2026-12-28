@@ -278,3 +278,86 @@ test('a 36605-byte, 227-line definition is stored through the body form and thro
     `[agent:team] box definition rev 1 · definition hash ${expected} — read Dockerfile.box (36605 bytes), saved to ${f.file}; checked for form; not built`);
   assert.strictEqual(fs.readFileSync(f.file, 'utf8'), BIG);
 });
+
+const SKIP_ROOT = { skip: process.getuid && process.getuid() === 0 };
+const DAMAGED = [['cut off', '{"v":1,"rev":7,"hist'], ['the wrong shape', '[]']];
+const boxDir = (t) => path.dirname(t.meta);
+const folder = (t) => fs.readdirSync(boxDir(t)).sort().map((n) => [n, fs.readFileSync(path.join(boxDir(t), n), 'base64')]);
+const keptName = (t) => {
+  const names = fs.readdirSync(boxDir(t)).filter((n) => n.startsWith('box.json.corrupt-'));
+  assert.strictEqual(names.length, 1, 'ENTER: one copy was kept');
+  return names[0];
+};
+const damagedTeam = (text) => {
+  const t = mkTeam();
+  t.fire(t.lead, 'set', GOOD);
+  fs.writeFileSync(t.meta, text);
+  return t;
+};
+
+for (const [label, text] of DAMAGED) {
+  test(`set keeps a box.json that is ${label} aside and restarts at rev 1`, () => {
+    const t = damagedTeam(text);
+    const reply = t.fire(t.lead, 'set', GOOD.replace('jq', 'git'));
+    const kept = keptName(t);
+    assert.strictEqual(fs.readFileSync(path.join(boxDir(t), kept), 'utf8'), text);
+    assert.strictEqual(readMeta(t).rev, 1);
+    assert.ok(reply.endsWith(`checked for form; not built; box.json was damaged and is kept as ${kept}, rev restarts at 1`), reply);
+  });
+
+  test(`clear keeps a box.json that is ${label} aside and writes rev 0`, () => {
+    const t = damagedTeam(text);
+    const reply = t.fire(t.lead, 'clear');
+    const kept = keptName(t);
+    assert.strictEqual(fs.readFileSync(path.join(boxDir(t), kept), 'utf8'), text);
+    assert.strictEqual(readMeta(t).rev, 0);
+    assert.strictEqual(fs.existsSync(t.file), false);
+    assert.strictEqual(reply, `[agent:team] box definition cleared (was rev 0); kept in history — the next set or init is rev 1; box.json was damaged and is kept as ${kept}, rev restarts at 1`);
+  });
+}
+
+test('show of a damaged box.json says so and moves nothing', () => {
+  const t = damagedTeam('[]');
+  const before = folder(t);
+  assert.strictEqual(t.fire(t.lead, 'show').split('\n')[4],
+    'box.json is damaged: rev and prior definitions are unknown; the next set, init or clear keeps it aside under a .corrupt- name');
+  assert.deepStrictEqual(folder(t), before);
+});
+
+test('an identical set on a damaged box.json writes and moves nothing', () => {
+  const t = damagedTeam('[]');
+  const before = folder(t);
+  assert.match(t.fire(t.lead, 'set', GOOD), /unchanged, nothing written; checked for form; not built$/);
+  assert.deepStrictEqual(folder(t), before);
+});
+
+test('a damaged box.json that cannot be moved aside refuses set and clear and changes nothing', SKIP_ROOT, () => {
+  const t = damagedTeam('[]');
+  const before = folder(t);
+  fs.chmodSync(boxDir(t), 0o500);
+  try {
+    assert.strictEqual(t.fire(t.lead, 'set', GOOD.replace('jq', 'git')),
+      '[agent:team] error: box definition refused, the stored one is unchanged: box.json is damaged and could not be moved aside (EACCES)');
+    assert.strictEqual(t.fire(t.lead, 'clear'),
+      '[agent:team] error: box.json is damaged and could not be moved aside (EACCES) — the stored box definition is unchanged');
+  } finally { fs.chmodSync(boxDir(t), 0o700); }
+  assert.deepStrictEqual(folder(t), before);
+});
+
+test('a box.json that cannot be opened answers an error and set changes nothing', SKIP_ROOT, () => {
+  const t = mkTeam();
+  t.fire(t.lead, 'set', GOOD);
+  const before = folder(t);
+  fs.chmodSync(t.meta, 0);
+  let reply;
+  try { reply = t.fire(t.lead, 'set', GOOD.replace('jq', 'git')); } finally { fs.chmodSync(t.meta, 0o600); }
+  assert.match(reply, /^\[agent:team\] error: /);
+  assert.deepStrictEqual(folder(t), before);
+});
+
+test('the log line of a kept box.json names base names only', () => {
+  const t = damagedTeam('[]');
+  const lines = [];
+  const r = tb.writeBox(t.dir, GOOD.replace('jq', 'git'), { log: { warn: (tag, line) => lines.push([tag, line]) } });
+  assert.deepStrictEqual(lines, [['team', `box.json is damaged; moved aside to ${r.kept}`]]);
+});

@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { atomicWriteFileSync } = require('./fs-util');
+const { createStoreJson, isPlainObject } = require('./store-json');
 const { normalizeBootstrap, bootstrapScripts, bootstrapSha, BOOTSTRAP_SECRET_RE, GHCR_REPO } = require('./sandbox');
 
 const BOX_DEFINITION_MAX = 65536;
@@ -132,8 +133,21 @@ function readBox(teamDir) {
   if (metaText != null) {
     try { meta = JSON.parse(metaText); } catch { meta = null; }
   }
-  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) meta = null;
-  return { file: p.file, metaFile: p.meta, definition, meta };
+  if (!isPlainObject(meta)) meta = null;
+  return { file: p.file, metaFile: p.meta, definition, meta, metaDamaged: metaText != null && !meta };
+}
+
+function keepDamagedMeta(file, log) {
+  let code = null;
+  const renameSync = (from, to) => {
+    try { fs.renameSync(from, to); } catch (e) { code = (e && e.code) || 'no error code'; throw e; }
+  };
+  const say = (line) => { if (log) log.warn('team', line.split(path.dirname(file) + path.sep).join('')); };
+  const { quarantine, quarantinedFiles } = createStoreJson({ fs: { renameSync }, log: { warn: say, error: say } });
+  if (quarantine(file, 'is damaged') !== 'quarantined') {
+    return { ok: false, error: `${BOX_META} is damaged and could not be moved aside (${code})` };
+  }
+  return { ok: true, kept: path.basename(quarantinedFiles.get(file)) };
 }
 
 function priorEntry(meta, text) {
@@ -145,7 +159,7 @@ function cappedHistory(meta, extra) {
   return [...prior, ...extra].slice(-BOX_HISTORY_KEEP);
 }
 
-function writeBox(teamDir, input, { seat = null, writer = 'intent', fromBootstrap, now = () => new Date().toISOString() } = {}) {
+function writeBox(teamDir, input, { seat = null, writer = 'intent', fromBootstrap, now = () => new Date().toISOString(), log = null } = {}) {
   const checked = validateBoxDefinition(input);
   if (!checked.ok) return checked;
   const cur = readBox(teamDir);
@@ -166,12 +180,14 @@ function writeBox(teamDir, input, { seat = null, writer = 'intent', fromBootstra
     generatedHash: generated ? checked.definitionHash : (meta && meta.generatedHash) || null,
     history: cappedHistory(meta, cur.definition != null ? [priorEntry(meta, cur.definition)] : []),
   };
+  const moved = cur.metaDamaged ? keepDamagedMeta(cur.metaFile, log) : null;
+  if (moved && !moved.ok) return moved;
   atomicWriteFileSync(cur.file, checked.text);
   atomicWriteFileSync(cur.metaFile, `${JSON.stringify(next, null, 2)}\n`);
-  return { ok: true, changed: true, file: cur.file, rev: next.rev, definitionHash: next.definitionHash, meta: next };
+  return { ok: true, changed: true, file: cur.file, rev: next.rev, definitionHash: next.definitionHash, meta: next, kept: moved && moved.kept };
 }
 
-function clearBox(teamDir, { seat = null, now = () => new Date().toISOString() } = {}) {
+function clearBox(teamDir, { seat = null, now = () => new Date().toISOString(), log = null } = {}) {
   const cur = readBox(teamDir);
   if (cur.definition == null) return { ok: true, removed: false, file: cur.file, rev: cur.meta && Number.isInteger(cur.meta.rev) ? cur.meta.rev : 0 };
   const meta = cur.meta;
@@ -186,9 +202,11 @@ function clearBox(teamDir, { seat = null, now = () => new Date().toISOString() }
     generatedHash: null,
     history: cappedHistory(meta, [priorEntry(meta, cur.definition)]),
   };
+  const moved = cur.metaDamaged ? keepDamagedMeta(cur.metaFile, log) : null;
+  if (moved && !moved.ok) return moved;
   atomicWriteFileSync(cur.metaFile, `${JSON.stringify(next, null, 2)}\n`);
   fs.unlinkSync(cur.file);
-  return { ok: true, removed: true, file: cur.file, rev: next.rev };
+  return { ok: true, removed: true, file: cur.file, rev: next.rev, kept: moved && moved.kept };
 }
 
 function ancestryLine(meta, definition) {
@@ -210,10 +228,11 @@ function buildLine(file, definition, version) {
 
 function showBox(teamDir, { version = require('./package.json').version } = {}) {
   const cur = readBox(teamDir);
+  const damaged = cur.metaDamaged ? [`${BOX_META} is damaged: rev and prior definitions are unknown; the next set, init or clear keeps it aside under a .corrupt- name`] : [];
   const kept = cur.meta && Array.isArray(cur.meta.history) ? cur.meta.history.length : 0;
   if (cur.definition == null) {
     const rev = cur.meta && Number.isInteger(cur.meta.rev) ? cur.meta.rev : 0;
-    return `no box definition${rev ? ` (cleared at rev ${rev}; ${kept} prior kept in ${cur.metaFile})` : ''} — [agent:team box set] <Dockerfile> or [agent:team box init] makes one`;
+    return [`no box definition${rev ? ` (cleared at rev ${rev}; ${kept} prior kept in ${cur.metaFile})` : ''} — [agent:team box set] <Dockerfile> or [agent:team box init] makes one`, ...damaged].join('\n');
   }
   const rev = cur.meta && Number.isInteger(cur.meta.rev) ? cur.meta.rev : 1;
   return [
@@ -221,6 +240,7 @@ function showBox(teamDir, { version = require('./package.json').version } = {}) 
     ancestryLine(cur.meta, cur.definition),
     `checked for form; not built — build it by hand: ${buildLine(cur.file, cur.definition, version)}`,
     `${kept} prior definition${kept === 1 ? '' : 's'} kept in ${cur.metaFile}`,
+    ...damaged,
     `--- ${cur.file}`,
     cur.definition.replace(/\n$/, ''),
   ].join('\n');

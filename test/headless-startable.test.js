@@ -142,3 +142,25 @@ test('--startable with a backup that cannot be used says so and lists an empty l
     assert.deepStrictEqual(bytes(folder.data), before);
   }
 });
+
+test('--startable with a moved-aside copy and no backup lists nothing and adds no line', () => {
+  const folder = damaged({ copyDay: '05', backup: GOOD });
+  fs.unlinkSync(path.join(folder.data, 'sessions.json.bak'));
+  const got = listed(folder);
+  assert.deepStrictEqual([got.notes, got.names], [[], []]);
+});
+
+test('--startable with a backup that cannot be checked: one line, exit 1, no file changed', (t) => {
+  const folder = damaged({ copyDay: '05', backup: GOOD });
+  const before = bytes(folder.data);
+  const { statSync } = fs;
+  t.mock.method(fs, 'statSync', (file, ...rest) => {
+    if (file === path.join(folder.data, 'sessions.json.bak')) throw Object.assign(new Error('made up'), { code: 'EIO' });
+    return statSync(file, ...rest);
+  });
+  const lines = [];
+  const complaints = [];
+  const code = printStartable({ value: '', userDataPath: folder.data, home: folder.home, say: (l) => lines.push(l), complain: (l) => complaints.push(l) });
+  assert.deepStrictEqual([code, lines, complaints], [1, [], ['clodex: sessions.json is missing and its folder or backup could not be checked (EIO)']]);
+  assert.deepStrictEqual(bytes(folder.data), before);
+});

@@ -110,7 +110,7 @@
 | `accountShadow` | the login shadow recorder, built on first use | `this._accountShadow` | account-shadow.createAccountShadow, quotaStore | account-shadow.test.js |
 | `_noteQuotaResponse` | the deferred body of the wire's anthropic `response` handler: files the reading, broadcasts `wire-quota`, then hands the store's threshold crossings on | none | _accountForWireAgent, _quotaPayload, _noteQuotaCrossings | wire-quota-crossings.test.js |
 | `_quotaWho` | how a note, log line or dm names a crossing's login: the account label, or that it is not a registered account | none | none | wire-quota-crossings.test.js |
-| `_quotaSeats` | the live seats whose account resolves to a label | `this.sessions` | accountFor | unpinned |
+| `_quotaSeats` | the live seats whose account resolves to a label | `this.sessions` | accountFor | probe-account.test.js |
 | `_noteQuotaCrossings` | one operator-inbox note per 80/95/100% crossing, naming the window, the reset and up to eight seats on the account; exhaustion also tells the leads | notifications store | _quotaSeats, _quotaWho, _dmLeadsQuotaExhausted, proxy-util.fmtQuotaReset | unpinned |
 | `_dmLeadsQuotaExhausted` | dms each lead of a team with a live seat on an exhausted account, each lead once per (subscription, reset) | `this._quotaLeadDms` | _quotaWho, _deliverMessage | wire-quota-crossings.test.js |
 | `_sendToSession` | sends one channel event to the session's workspace window, buffering pty-data into pendingOutput (2MB cap, cut by escapeSafeTail) when no window is live | `s.pendingOutput` | windowForSession, escapeSafeTail | session-manager.test.js exited-seat-row.test.js session-move-workspace.test.js web-host.test.js |
@@ -324,7 +324,7 @@
 | `_settleBoot` | closes the boot window: delivers a stashed roster rendered fresh (stamping on write), then replays tickets | `session._bootSettling`, `session._pendingRoster` | `_deliverMessage` `_markRosterSent` `_teamLiveSeats` `_isEphemeralSeat` | session-manager.test.js ticket-replay.test.js |
 | `_notifyComposition` | sends a passive composition delta to the team lead only and re-bakes the digest of every other live claude teammate; a seat the manifest cannot place (no role) is not an event | teammates' digest files, lead pending store | `_deliverPassive` `_rebakeDigest` `formatCompositionDelta` | session-manager.test.js session-move.test.js reap-seat-descendants.test.js |
 | `modelFor` | a seat's effective model from its persistence record, or empty string | sessions.json (read) | `_settingsModelResolver` `effectiveModel` | unpinned |
-| `accountFor` | the account label for a seat's CLAUDE_CONFIG_DIR, or default | sessions.json (read) | `_accountResolver` | unpinned |
+| `accountFor` | the account label for a seat's CLAUDE_CONFIG_DIR (a probe answers with its parent's label), or default | `this.sessions`, sessions.json (read) | `_accountResolver` | probe-account.test.js |
 
 ### Invariants
 

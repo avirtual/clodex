@@ -138,8 +138,8 @@ increase over a known baseline (the attach seed is silent).
 
 The readout is per ACCOUNT, not per window and not window-wide: `wire-quota`
 carries `{accounts, latest, groups}`, the store keys each reading by the SEAT's account
-label (session-manager `accountFor`, off the seat's persisted
-`CLAUDE_CONFIG_DIR`) rather than by whichever `anthropic-organization-id` header
+label (session-manager `accountFor`, off the persisted
+`CLAUDE_CONFIG_DIR` of the seat, or of a probe's parent) rather than by whichever `anthropic-organization-id` header
 arrived last, and `quotaChips` runs the whole `pickQuota` selection rule once per
 label. One account renders exactly one unprefixed chip; two or more render one
 `.quota-chip` element each, `<label> · ` in text and tooltip, `default` first,

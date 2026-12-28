@@ -35,7 +35,10 @@ function restoredSessions(userDataPath) {
   try {
     backupAt = fs.statSync(backup).mtime.getTime();
     if (!fs.readdirSync(userDataPath).some((name) => movedAsideAt(file, name) > backupAt)) return none;
-  } catch { return none; }
+  } catch (e) {
+    if (e.code === 'ENOENT' && backupAt === undefined) return none;
+    throw new Error(`sessions.json is missing and its folder or backup could not be checked (${e.code || 'no error code'})`);
+  }
   let value = null;
   try { value = JSON.parse(fs.readFileSync(backup, 'utf8')); } catch {}
   if (!isSessionList(value)) {
