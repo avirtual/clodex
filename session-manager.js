@@ -1782,7 +1782,7 @@ function createSessionManager(deps) {
           isKnownSeat: (name) => {
             if (this.sessions.has(name) || this._creating.has(name)) return true;
             const record = getPersistence().get(name);
-            return !!record && !record.exitedAt;
+            return !!record && !record.exitedAt && !record.archivedAt && !record.archived;
           },
         });
       }

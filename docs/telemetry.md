@@ -170,7 +170,8 @@ in `QUOTA_WINDOW_LABEL`, against the names Claude Code's own panel uses:
 | `overage` | `overage` | overage |
 
 An unknown key uses the key itself for both. Only windows carrying a percentage
-are shown, and only those vote on the level — an org with overage disabled
+are shown, and only those vote on the level. A window older than its reading
+is left off the chip too. The percentage rule matters because an org with overage disabled
 publishes `overage` at `rejected` with a null percentage on every payload, and
 counting it would hold the chip permanently loud over a segment it does not
 render. A payload with no `windows` map (an older wirescope) falls back to the

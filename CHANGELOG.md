@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **Accounts**: every account row in Preferences ▸ Accounts shows its label again; with several controls on a row the label was squeezed away. A registered account's plan and e-mail can now be changed in place with Edit, without removing and adding the account again.
+- **Accounts**: a subscription's Fable meter stays known across the weekly reset, and when another login of the same subscription was the last to run Fable. After an early reset, a lead is no longer told twice about one limit in later weeks.
 
 ## 5.313.0 — 2026-12-28
 

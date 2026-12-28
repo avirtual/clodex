@@ -222,3 +222,109 @@ test('an exhaustion after an early reset is counted on the crossing', () => {
   });
   assert.deepStrictEqual(taken, [[0], [], [1], [], [2]]);
 });
+
+const GONE = NOW - 3600;
+const fableUntil = (reset) => reply({
+  fable: 0.5, reset, scopes: { claimed: { usage_scope: ID, ...entryOf(0.5, { resets_at: reset }) }, others: {} },
+});
+
+for (const [name, between, last, want] of [
+  ['an id that others reports on the new reset', [], reply({ scopes: others(0.2) }), [20, 'allowed', T2]],
+  ['the id after a reply without the header', [[NOW - 1800, reply({})]], reply({ scopes: others(0.2) }), [20, 'allowed', T2]],
+  ['neither window nor id on a moved login', [[NOW - 1800, reply({ org: 'org-b' })]], reply({ org: 'org-b', scopes: others(0.2) }), null],
+  ['nothing when others holds another id only', [], reply({ scopes: others(0.2, {}, 'scope-nine') }), null],
+]) {
+  test(`after the family week's reset, a later reply builds ${name}`, () => {
+    const store = storeOf([T1, fableUntil(GONE)], ...between, [T2, last]);
+    assert.deepStrictEqual(fableOf(store), want);
+    if (want) assert.strictEqual(store.snapshotAll(NOW)[0].windows['7d_oi'].reset, RESET);
+  });
+}
+
+function labelled(...notes) {
+  const store = new QuotaStore();
+  for (const [account, at, h] of notes) store.note(h, { status: 200, now: at, account });
+  return store;
+}
+
+const TEN = NOW - 600;
+const ONE = NOW - 60;
+const sharedLogin = (...more) => labelled(['default', TEN, reply({ week: 0.5, fable: 0.4 })], ['blue', ONE, reply({ week: 0.6 })], ...more);
+const chosen = (store, pool, family = 'fable') => chooseAccount({ pool, readings: store.snapshotAll(NOW), family, outstanding: {}, now: NOW });
+
+test('a family seat is judged on the family week another login of the subscription read', () => {
+  const [row] = chosen(sharedLogin(), ['blue', 'default']).candidates;
+  assert.deepStrictEqual([row.label, row.state, row.why], ['blue', 'eligible', 'has-room']);
+  assert.deepStrictEqual(row.windows.map((w) => [w.window, w.utilization]), [['7d', 0.6], ['7d_oi', 0.4]]);
+});
+
+test('a family week is never borrowed from another subscription', () => {
+  const store = sharedLogin(['green', ONE, reply({ org: 'org-b' })]);
+  const [row] = chosen(store, ['green']).candidates;
+  assert.deepStrictEqual([row.state, row.why], ['unknown', 'no-family-meter']);
+});
+
+test('a borrowed family week is judged by its own age', () => {
+  const store = labelled(['default', NOW - 21601, reply({ fable: 0.4 })], ['blue', ONE, reply({})]);
+  assert.strictEqual(chosen(store, ['blue', 'default']).candidates[0].why, 'family-stale');
+});
+
+test('a family week past its reset is not preferred over an older open one', () => {
+  const store = labelled(['default', TEN, reply({ fable: 0.4 })], ['blue', ONE, reply({ fable: 0.9, reset: NOW - 1 })], ['blue', ONE + 1, reply({})]);
+  const [row] = chosen(store, ['default', 'blue']).candidates;
+  assert.deepStrictEqual(row.windows.map((w) => [w.window, w.utilization]), [['7d', 0.4], ['7d_oi', 0.4]]);
+});
+
+test('a borrowed family week counts as family room when another model picks', () => {
+  const store = sharedLogin(['green', ONE, reply({ org: 'org-b', reset: RESET + HOUR })]);
+  const r = chosen(store, ['blue', 'default', 'green'], 'opus');
+  assert.deepStrictEqual([r.pick, r.reason], ['green', 'family-spent']);
+});
+
+const sharedRow = (store) => {
+  const readings = pageQuotaPayload(store.snapshotAll(NOW), store.snapshot(NOW));
+  return subscriptionRows({ accounts: [{ label: 'default' }, { label: 'blue' }], readings, seats: [], now: NOW * 1000 })[0];
+};
+
+test('Preferences shows the family week of the login that read it last, with its own age', () => {
+  const view = subscriptionView(sharedRow(sharedLogin()));
+  assert.strictEqual(view.read, 'read 1m ago');
+  assert.match(view.meters[1].text, /^40% used · resets .* · read 10m ago$/);
+});
+
+test('Preferences takes a family week that is older in the newest reading from the other login', () => {
+  const store = labelled(['blue', T1, reply({ fable: 0.2 })], ['default', TEN, reply({ fable: 0.4 })], ['blue', ONE, reply({})]);
+  const meter = sharedRow(store).windows[1];
+  assert.deepStrictEqual([meter.window, meter.usedPct, meter.ageS], ['7d_oi', 40, 600]);
+});
+
+const sharedMarks = (store, rows) => rows.map(([week, reset = RESET, status = 'allowed'], i) => {
+  store.note(reply({ week, reset, status }), { status: 200, now: T1 + i, account: 'blue' });
+  return store.takeCrossings().filter((c) => c.threshold === 100).map((c) => c.again || 0);
+});
+const R_NEXT = RESET + 7 * DAY;
+
+test('the count of early resets starts again under a new reset', () => {
+  assert.deepStrictEqual(sharedMarks(new QuotaStore(), [[1], [0], [1], [0, R_NEXT], [1, R_NEXT], [0, R_NEXT], [1, R_NEXT]]),
+    [[0], [], [1], [], [0], [], [1]]);
+});
+
+test('a bare count of an old row is dropped', () => {
+  const store = new QuotaStore();
+  sharedMarks(store, [[0.1]]);
+  store._byAccount.get('blue').rearmed = { 'org-a|7d:100': 3 };
+  assert.deepStrictEqual(sharedMarks(store, [[1]]), [[0]]);
+  assert.strictEqual(store._byAccount.get('blue').rearmed, undefined);
+});
+
+test('a 100 mark is cleared by use below the use it was set at', () => {
+  const taken = sharedMarks(new QuotaStore(), [[1, RESET, 'rejected'], [0, RESET, 'rejected'], [0], [0, RESET, 'rejected']]);
+  assert.deepStrictEqual(taken, [[0], [], [], [1]]);
+});
+
+test('a 100 mark stored as a bare reset compares with the reading before', () => {
+  const store = new QuotaStore();
+  sharedMarks(store, [[1]]);
+  store._byAccount.get('blue').notified['org-a|7d:100'] = RESET;
+  assert.deepStrictEqual(sharedMarks(store, [[1], [0], [1]]), [[], [], [1]]);
+});

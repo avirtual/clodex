@@ -234,6 +234,15 @@ test('the used percent at the end leaves out a family week older than the age bo
   assert.deepStrictEqual(w.rows()[1].actualUsed, { '7d': 60 });
 });
 
+test('the used percent at the end takes the family week from the login of the subscription that read it last', () => {
+  const w = rig({ pool: ['default'] });
+  reads(w.store, 'blue', 'org-one', { '7d': [0.5, NOW + DAY], '7d_oi': [0.4, NOW + DAY] }, { at: NOW - 600 });
+  reads(w.store, 'default', 'org-one', { '7d': [0.6, NOW + DAY] });
+  w.mint('s1', ['--model', 'fable']);
+  w.shadow.end('s1');
+  assert.deepStrictEqual(w.rows()[1].actualUsed, { '7d': 60, '7d_oi': 40 });
+});
+
 test('no pick: the end line says nothing about another login', () => {
   const w = rig({ pool: [] });
   twoLogins(w.store);
@@ -577,15 +586,15 @@ test('a mint while the accounts registry cannot be read records an error and mak
   assert.deepStrictEqual(f.rows().map((r) => [r.reason, r.wouldPick, r.candidates]), [['error', null, []]]);
 });
 
-for (const [name, crashed, lines] of [['a seat that crashed', true, ['decision', 'decision']], ['a seat with a live record', false, ['decision', 'decision', 'end']]]) {
-  test(`off, then ${name}, then a restart in shadow: its place is ${crashed ? 'given back' : 'held'}`, async () => {
+for (const [name, gone, lines] of [['a seat that crashed', { exitedAt: 1 }, ['decision', 'decision']], ['a seat with a live record', null, ['decision', 'decision', 'end']], ['a seat archived on a date', { archivedAt: 1 }, ['decision', 'decision']], ['a seat marked archived', { archived: true }, ['decision', 'decision']]]) {
+  test(`off, then ${name}, then a restart in shadow: its place is ${gone ? 'given back' : 'held'}`, async () => {
     const f = board();
     await f.ticket();
     const seat = f.created[0][0];
     assert.ok(f.persistence.get(seat), 'ENTER: the seat has a record');
     f.setMode('off');
     f.m.sessions.delete(seat);
-    if (crashed) { f.persistence.upsert({ name: seat, exitedAt: 1 }); f.m.accountShadow().end(seat); }
+    if (gone) { f.persistence.upsert({ name: seat, ...gone }); f.m.accountShadow().end(seat); }
     f.m._accountShadow = null;
     f.setMode('shadow');
     const next = f.m.accountShadow().decide({ extraArgs: ['--model', 'opus'], env: null });

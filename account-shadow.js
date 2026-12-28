@@ -1,6 +1,6 @@
 'use strict';
 
-const { chooseAccount, familyOf, familyWindowOf, isFresh, isRejectedReading, READING_MAX_AGE_S } = require('./account-chooser');
+const { chooseAccount, familyOf, familyWindowOf, isFresh, isRejectedReading, newestWindow, READING_MAX_AGE_S } = require('./account-chooser');
 const { groupLabelsByOrg } = require('./quota-groups');
 const { effectiveModel, LABEL_RE, DEFAULT_LABEL } = require('./accounts');
 
@@ -52,11 +52,13 @@ function summaryOf(row) {
 function usedOf(label, readings, family, nowS) {
   const groups = groupLabelsByOrg(readings);
   if (!Object.hasOwn(groups, label)) return UNKNOWN;
-  const newest = readings.filter((r) => groups[r.account] === groups[label]).reduce((a, b) => (b.as_of > a.as_of ? b : a));
+  const group = readings.filter((r) => groups[r.account] === groups[label]);
+  const newest = group.reduce((a, b) => (b.as_of > a.as_of ? b : a));
   if (!(nowS - newest.as_of <= READING_MAX_AGE_S)) return UNKNOWN;
   const used = {};
-  for (const name of ['7d', familyWindowOf(family)].filter(Boolean)) {
-    const w = newest.windows && newest.windows[name];
+  const familyWindow = familyWindowOf(family);
+  for (const name of ['7d', familyWindow].filter(Boolean)) {
+    const w = name === familyWindow ? newestWindow(group, name, nowS) : newest.windows && newest.windows[name];
     if (w && Number.isFinite(w.utilization) && Number.isFinite(w.reset) && nowS < w.reset && isFresh(newest, w, nowS)) used[name] = pct(w.utilization);
   }
   return Object.keys(used).length ? used : UNKNOWN;
