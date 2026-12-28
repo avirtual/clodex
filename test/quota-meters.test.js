@@ -333,3 +333,15 @@ test('a 100 mark stored as a bare reset compares with the reading before', () =>
   store._byAccount.get('blue').notified['org-a|7d:100'] = RESET;
   assert.deepStrictEqual(sharedMarks(store, [[1], [0], [1]]), [[], [], [1]]);
 });
+
+test('a null 100 mark and an exhausted window with no reset keep the reading', () => {
+  const store = new QuotaStore();
+  const headers = { 'anthropic-organization-id': 'org-made-up', [`${PREFIX}status`]: 'rejected', [`${PREFIX}5h-utilization`]: '1', [`${PREFIX}5h-status`]: 'rejected' };
+  store.note(headers, { status: 200, account: 'blue', now: NOW });
+  const { notified } = store._byAccount.get('blue');
+  const key = Object.keys(notified).find((k) => k.endsWith(':100'));
+  assert.ok(key, 'ENTER: the store holds a 100 mark');
+  notified[key] = null;
+  store.note({ ...headers, [`${PREFIX}5h-utilization`]: '1.04' }, { status: 200, account: 'blue', now: NOW + 5 });
+  assert.strictEqual(store.snapshotAll().find((r) => r.account === 'blue').windows['5h'].utilization, 1.04);
+});

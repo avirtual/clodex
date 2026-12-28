@@ -16,7 +16,7 @@ A top-level `rejected` is about the whole login unless the rejected window is a 
 
 A passed reset of any weekly window makes the whole reading unknown, also of a family window the seat does not use. So does the passed reset of a rejected or full `5h` window; any other `5h` window is not looked at.
 
-A family window can be older than its reading (`as_of` of its own). Past `READING_MAX_AGE_S` it answers `family-stale`, and it no longer counts as family room. `no-family-meter` is for when no login of the subscription has a family window.
+A family window can be older than its reading (`as_of` of its own). Past `READING_MAX_AGE_S` it answers `family-stale`, and it no longer counts as family room. `no-family-meter` is for when no login of the subscription has a family window whose reset is still ahead.
 
 ## FAMILY_WINDOW
 

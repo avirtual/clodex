@@ -15,6 +15,7 @@ blocks a release.
 
 - **Accounts**: after an early weekly reset, running into the same limit a second time is announced again instead of staying silent.
 - **Templates**: a team's or the library's template opened in the file tab, in a diff, from a linked node or by the Assistant no longer shows the password of its proxy address; saving the shown text keeps the password.
+- **Accounts**: the use of a probe is counted on the account of the seat that started it; it was counted on the default login, so that login's meter could show another subscription's use.
 
 ## 5.314.0 — 2026-12-28
 

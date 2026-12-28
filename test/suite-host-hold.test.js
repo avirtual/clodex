@@ -225,18 +225,20 @@ test('t2596: the cancelled wording names the cancel', () => {
 });
 
 test('suite hold notices: a cut file is moved aside and its bytes are kept', () => {
-  const n = noticeRig();
-  fs.writeFileSync(n.file, '{"seats":[{"seat":"hand-1","at":50');
-  const a = n.mk();
-  assert.strictEqual(a.boot(), 0);
-  assert.strictEqual(a.refused('hand-2', 'tm'), true);
-  const aside = fs.readdirSync(path.dirname(n.file)).filter((f) => f.startsWith('suite-hold-notices.json.corrupt-'));
-  assert.strictEqual(aside.length, 1);
-  assert.strictEqual(fs.readFileSync(path.join(path.dirname(n.file), aside[0]), 'utf8'), '{"seats":[{"seat":"hand-1","at":50');
-  assert.deepStrictEqual(n.warns, [`suite-hold-notices.json could not be parsed; moved aside to ${aside[0]}`]);
+  for (const [bytes, why] of [['{"seats":[{"seat":"hand-1","at":50', 'could not be parsed'], ['{"seats":1}', 'has the wrong shape']]) {
+    const n = noticeRig();
+    fs.writeFileSync(n.file, bytes);
+    const a = n.mk();
+    assert.strictEqual(a.boot(), 0);
+    assert.strictEqual(a.refused('hand-2', 'tm'), true);
+    const aside = fs.readdirSync(path.dirname(n.file)).filter((f) => f.startsWith('suite-hold-notices.json.corrupt-'));
+    assert.strictEqual(aside.length, 1);
+    assert.strictEqual(fs.readFileSync(path.join(path.dirname(n.file), aside[0]), 'utf8'), bytes);
+    assert.deepStrictEqual(n.warns, [`suite-hold-notices.json ${why}; moved aside to ${aside[0]}`]);
+  }
 });
 
-test('suite hold notices: a file that cannot be opened is left in place and is not overwritten', () => {
+test('suite hold notices: a file that cannot be opened is left in place and is not overwritten', { skip: process.getuid && process.getuid() === 0 }, () => {
   const n = noticeRig();
   fs.writeFileSync(n.file, '{"seats":[{"seat":"hand-1","at":5000,"ended":null}]}\n');
   fs.chmodSync(n.file, 0);

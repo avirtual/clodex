@@ -153,23 +153,24 @@ test('boot: no ledger, or an empty one, delivers nothing', () => {
   }
 });
 
-const CUT = '[{"name":"a","seq":3,"cmd":"dig';
 const WHOLE = '[{"name":"a","seq":3,"cmd":"digest","pid":2147483000,"startedAt":1000}]';
 
 test('boot: a cut ledger is moved aside and its bytes are kept', () => {
-  const { m, warns, dir, cleanup } = harness();
-  try {
-    fs.writeFileSync(path.join(dir, LEDGER), CUT);
-    assert.strictEqual(m.deliverLostExecRuns(), 0);
-    m._writeExecLedger();
-    const aside = fs.readdirSync(dir).filter((f) => f.startsWith(`${LEDGER}.corrupt-`));
-    assert.strictEqual(aside.length, 1);
-    assert.strictEqual(fs.readFileSync(path.join(dir, aside[0]), 'utf-8'), '[{"name":"a","seq":3,"cmd":"dig');
-    assert.deepStrictEqual(warns, [`${LEDGER} could not be parsed; moved aside to ${aside[0]}`]);
-  } finally { cleanup(); }
+  for (const [bytes, why] of [['[{"name":"a","seq":3,"cmd":"dig', 'could not be parsed'], ['{}', 'has the wrong shape']]) {
+    const { m, warns, dir, cleanup } = harness();
+    try {
+      fs.writeFileSync(path.join(dir, LEDGER), bytes);
+      assert.strictEqual(m.deliverLostExecRuns(), 0);
+      m._writeExecLedger();
+      const aside = fs.readdirSync(dir).filter((f) => f.startsWith(`${LEDGER}.corrupt-`));
+      assert.strictEqual(aside.length, 1);
+      assert.strictEqual(fs.readFileSync(path.join(dir, aside[0]), 'utf-8'), bytes);
+      assert.deepStrictEqual(warns, [`${LEDGER} ${why}; moved aside to ${aside[0]}`]);
+    } finally { cleanup(); }
+  }
 });
 
-test('boot: a ledger that cannot be opened is left in place and a live run does not overwrite it', async (t) => {
+test('boot: a ledger that cannot be opened is left in place and a live run does not overwrite it', { skip: process.getuid && process.getuid() === 0 }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_320_000 });
   const { m, session, children, warns, dir, cleanup } = harness();
   const file = path.join(dir, LEDGER);

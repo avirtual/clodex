@@ -6019,7 +6019,8 @@ function createSessionManager(deps) {
     accountFor(name, resolve = this._accountResolver()) {
       if (!resolve) return 'default';
       try {
-        const entry = getPersistence().get(name);
+        const session = this.sessions.get(name);
+        const entry = getPersistence().get((session && session.clone) || name);
         const key = accountEnvKey(entry && entry.type);
         const dir = entry && entry.env && entry.env[key];
         return dir ? (resolve(dir) || 'default') : 'default';

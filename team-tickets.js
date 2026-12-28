@@ -3060,7 +3060,7 @@ function createTicketMethods(deps, shared) {
         ensureDir(path.dirname(file));
         atomicWriteFileSync(file, `${JSON.stringify(asks, null, 2)}\n`);
       } catch (e) {
-        log.error('ticket', `the queued verify and check requests of ${team.name} were not written, so a restart drops them untold: ${e.message}`);
+        log.error('ticket', `the queued verify and check requests of ${team.name} were not written, so a restart drops them untold: ${e.code || e.message}`);
       }
     },
 
