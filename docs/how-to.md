@@ -192,7 +192,8 @@ its own shutdown (a crash, a power-off, `kill -9`). Nothing is changed; the next
 start on that folder removes the record.
 
 `node headless-main.js --startable` lists the sessions a start would bring up and
-starts nothing.
+starts nothing. When `sessions.json` is missing after damage and a start would
+restore it from the backup, the listing shows the backup's sessions and says so.
 
 A background node has no supervisor: nothing starts it again after a crash or a
 reboot, and it refuses a restart request even when `CLODEX_SUPERVISED` was set

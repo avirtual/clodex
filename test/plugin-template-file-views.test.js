@@ -47,6 +47,7 @@ function localCall(operator, over = {}) {
     fetchFilePeek: engine.fetchFilePeek, fetchFileDiff: engine.fetchFileDiff,
     writeFilePeek: (_name, at, content) => { fs.writeFileSync(at, content); return { ok: true }; },
     getPluginLoader: () => ({ isTemplateFile: (at) => at === file }),
+    isHiddenTemplate: engine.isHiddenTemplate,
     surfaceOfSender: () => (operator ? 'desktop' : 'web'), terminalWriteOfSender: () => false,
     log: { info() {}, warn() {}, error() {} },
     ...over,
@@ -307,10 +308,10 @@ const teamFile = path.join(teamDir, 'templates', 'audit.json');
 const libraryFile = path.join(libraryDir, 'audit.json');
 const TEMPLATE = `{"type":"claude","proxy":"${CRED}"}\n`;
 const put = (at, text = TEMPLATE) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); return at; };
-const repoOf = (root) => {
+const repoOf = (root, only = '.') => {
   const run = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], RUN);
   run('init', '-q');
-  run('add', '.');
+  run('add', only);
   run('commit', '-qm', 'one');
 };
 
@@ -337,7 +338,7 @@ for (const [kind, at] of [['team', teamFile], ['library', libraryFile]]) {
 
   test(`the shown text of a ${kind} template, saved by the file tab, keeps the password on disk`, () => asSeat(async () => {
     put(at);
-    const call = localCall(true, { writeFilePeek: engine.writeFilePeek, isHiddenTemplate: engine.isHiddenTemplate });
+    const call = localCall(true, { writeFilePeek: engine.writeFilePeek });
     const relative = path.relative(path.dirname(path.dirname(at)), at);
     for (const to of [at, relative, `  ${at}  `]) {
       const { content } = await call('file:peek', at);
@@ -350,7 +351,7 @@ for (const [kind, at] of [['team', teamFile], ['library', libraryFile]]) {
 
   test(`a ${kind} template is read by a web page as by the desktop, without the password`, () => {
     put(at);
-    const got = localCall(false, { isHiddenTemplate: engine.isHiddenTemplate })('file:peek', at);
+    const got = localCall(false)('file:peek', at);
     assert.strictEqual(JSON.parse(got.content).proxy, SHOWN);
   });
 }
@@ -390,6 +391,48 @@ test('a linked folder of templates does not get around the redaction, also when 
   } finally { fs.unlinkSync(link); }
 });
 
+test('a linked node reads and diffs a team template of a seat in the team folder without the password', () => asSeat(async () => {
+  put(teamFile);
+  repoOf(teamDir);
+  put(teamFile, TEMPLATE.replace('claude', 'codex'));
+  const query = peerQuery(teamDir);
+  try {
+    const peek = query('filePeek', teamFile);
+    assert.strictEqual(JSON.parse(peek.content).proxy, SHOWN, 'ENTER: the peer read the template');
+    assert.ok(clean(peek));
+    const diff = await query('fileDiff', teamFile);
+    assert.ok(diff.diff.includes(`"proxy":"${SHOWN}"`), 'ENTER: the peer got the diff');
+    assert.ok(clean(diff));
+  } finally { fs.rmSync(path.join(teamDir, '.git'), { recursive: true, force: true }); }
+}, teamDir));
+
+test('a deleted team or library template is diffed without the password when its folder was replaced', async () => {
+  const gone = path.join(mkTmpRoot('clodex-t3491-gone-'), 'no');
+  const teams = path.dirname(teamDir);
+  const library = path.dirname(libraryDir);
+  const rows = [
+    ['team folder replaced by a file', teams, teamFile, teamDir, (at) => fs.writeFileSync(at, 'x')],
+    ['team templates folder replaced by a dangling link', teams, teamFile, path.dirname(teamFile), (at) => fs.symlinkSync(gone, at)],
+    ['library templates folder replaced by a dangling link', library, libraryFile, libraryDir, (at) => fs.symlinkSync(gone, at)],
+    ['teams folder replaced by a dangling link', reg, teamFile, teams, (at) => fs.symlinkSync(gone, at), 'teams'],
+  ];
+  for (const [row, root, at, folder, replace, only] of rows) {
+    put(at);
+    repoOf(root, only);
+    try {
+      fs.rmSync(folder, { recursive: true });
+      replace(folder);
+      const got = await asSeat(() => engine.fetchFileDiff('seat', at), root);
+      assert.ok(got.diff.includes(`"proxy":"${SHOWN}"`), `ENTER: ${row}`);
+      assert.ok(clean(got), row);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(path.join(root, '.git'), { recursive: true, force: true });
+      put(at);
+    }
+  }
+});
+
 test('the Assistant reads and diffs a team template of a seat without the password', async () => {
   put(teamFile);
   repoOf(teamDir);
@@ -412,5 +455,15 @@ test('a json file with a proxy outside the template folders is shown as it is', 
   for (const at of [path.join(root, 'templates', 'a.json'), path.join(teamDir, 'a.json'), path.join(libraryDir, 'deep', 'a.json')]) {
     put(at);
     assert.strictEqual(engine.fetchFilePeek(at).content, TEMPLATE);
+  }
+});
+
+test('a save to a json file outside the template folders lands byte for byte', async () => {
+  const root = mkTmpRoot('clodex-t3491-write-');
+  for (const at of [path.join(root, 'templates', 'a.json'), path.join(teamDir, 'a.json'), path.join(libraryDir, 'deep', 'a.json')]) {
+    put(at);
+    const sent = `{ "type":"claude", "proxy":"${SHOWN}" }\n`;
+    assert.strictEqual((await localCall(true)('file:write', 'seat', at, sent, 1)).ok, true, 'ENTER: the save landed');
+    assert.strictEqual(fs.readFileSync(at, 'utf8'), sent);
   }
 });

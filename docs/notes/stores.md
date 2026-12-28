@@ -86,3 +86,7 @@ A destination `fs.accessSync` cannot write (EROFS/EACCES) is skipped with an inf
 ## clearSessionId
 
 `setSessionId(name, null)` would push `null` into the `sessionIds` history.
+
+## copyMovedAsideAfter and isSessionList are repeated
+
+`restoredSessions` in headless-startable.js repeats both rules for the read-only `--startable` listing; change them together.

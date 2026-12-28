@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { DEFAULT_WORKSPACE_ID } = require('./catalogs');
 const { countPending } = require('./pending-store');
+const { movedAsideAt, isPlainObject } = require('./store-json');
 const {
   ARCHIVED, EXITED, NO_TYPE, startFateOf, recordsIn, startableIn, workspacesToStart, sessionCount, DISCOVERED_WHEN,
 } = require('./startable-workspaces');
@@ -13,13 +14,37 @@ function readList(file) {
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') return [];
+    if (e.code === 'ENOENT') return null;
     throw new Error(`${file} could not be read (${e.code || e.message})`);
   }
   let value;
   try { value = JSON.parse(text); } catch { throw new Error(`${file} could not be parsed`); }
   if (!Array.isArray(value)) throw new Error(`${file} does not hold a list`);
   return value.filter(Boolean);
+}
+
+const isSessionList = (v) => Array.isArray(v) && (!v.length || v.some(isPlainObject));
+
+function restoredSessions(userDataPath) {
+  const file = path.join(userDataPath, 'sessions.json');
+  const records = readList(file);
+  if (records) return { notes: [], records };
+  const none = { notes: [], records: [] };
+  const backup = `${file}.bak`;
+  let backupAt;
+  try {
+    backupAt = fs.statSync(backup).mtime.getTime();
+    if (!fs.readdirSync(userDataPath).some((name) => movedAsideAt(file, name) > backupAt)) return none;
+  } catch { return none; }
+  let value = null;
+  try { value = JSON.parse(fs.readFileSync(backup, 'utf8')); } catch {}
+  if (!isSessionList(value)) {
+    return { notes: ['session list: sessions.json is missing after damage and the backup cannot be used; nothing would be restored'], records: [] };
+  }
+  return {
+    notes: [`session list: sessions.json is missing after damage; a start restores the backup written ${new Date(backupAt).toISOString()}`],
+    records: value.filter(isPlainObject),
+  };
 }
 
 function ruleLine({ ids, source }) {
@@ -59,15 +84,16 @@ function startableLines({ value, records, workspaces, reminders, parkedFor, now,
 function printStartable({ value, userDataPath, home, now = Date.now(), say, complain }) {
   let lines;
   try {
+    const sessions = restoredSessions(userDataPath);
     const pendingRoot = path.join(home, 'pending');
-    lines = startableLines({
+    lines = [...sessions.notes, ...startableLines({
       value,
-      records: readList(path.join(userDataPath, 'sessions.json')),
-      workspaces: readList(path.join(userDataPath, 'workspaces.json')),
-      reminders: readList(path.join(userDataPath, 'reminders.json')),
+      records: sessions.records,
+      workspaces: readList(path.join(userDataPath, 'workspaces.json')) || [],
+      reminders: readList(path.join(userDataPath, 'reminders.json')) || [],
       parkedFor: (name) => countPending(pendingRoot, name, { rehome: false }),
       now,
-    });
+    })];
   } catch (e) {
     complain(`clodex: ${e.message}`);
     return 1;

@@ -315,6 +315,7 @@ function mkEditor(prefix, templateBody, over = {}) {
     writeFilePeek: (_name, file, content) => { fs.writeFileSync(file, content); return { ok: true }; },
     fetchFileDiff: async (_name, file) => createPluginTemplateView({ fs, isTemplateFile: loader.isTemplateFile }).diff(file, { ok: true, diff: diffs[0] }),
     enablePluginAdmin: true, surfaceOfSender: () => 'desktop', getPluginLoader: () => loader,
+    isHiddenTemplate: loader.isTemplateFile,
     log: { info() {}, warn() {}, error() {} },
     ...over,
   };

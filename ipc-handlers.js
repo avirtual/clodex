@@ -1368,7 +1368,7 @@ function registerIpcHandlers(deps) {
   handle('file:write', (_e, name, filePath, content, expectMtime) => {
     const seat = manager.sessions?.get(name);
     const at = seat && seat.cwd ? path.resolve(seat.cwd, String(filePath || '').trim()) : filePath;
-    return writeFilePeek(name, filePath, isPluginTemplate(at) || (isHiddenTemplate && isHiddenTemplate(at)) ? keptTemplateFile(at, content) : content, expectMtime);
+    return writeFilePeek(name, filePath, isHiddenTemplate && isHiddenTemplate(at) ? keptTemplateFile(at, content) : content, expectMtime);
   });
   handle('file:resolve', (_e, name, raw, baseDir) => resolveFilePath(name, raw, baseDir));
   const launchRefusal = (st, resolved) => {

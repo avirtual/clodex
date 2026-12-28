@@ -35,20 +35,26 @@ function createHiddenTemplatePath({ fs, path, isPluginTemplate, teamsDir, librar
     }
     return null;
   };
-  const isLanding = (dir, folders) => {
-    const at = landing(dir);
-    return !!at && folders.includes(at.toLowerCase());
+  const underAncestor = (target) => {
+    const rest = [];
+    for (let at = target; ; at = path.dirname(at)) {
+      try { return path.join(fs.realpathSync(at), ...rest); } catch {}
+      if (path.dirname(at) === at) return null;
+      rest.unshift(path.basename(at));
+    }
   };
+  const isLanding = (dir, folders) => [landing(dir), underAncestor(dir)].some((at) => !!at && folders.includes(at.toLowerCase()));
   return (file) => {
     if (isPluginTemplate(file)) return true;
     const abs = path.resolve(String(file || ''));
     const parent = realPathOf(fs, path, path.dirname(abs));
-    const folders = [parent && path.join(parent, path.basename(abs)), realPathOf(fs, path, abs)]
-      .filter((at) => at && /\.json$/i.test(at)).map((at) => path.dirname(at).toLowerCase());
+    const asked = [parent && path.join(parent, path.basename(abs)), realPathOf(fs, path, abs)];
+    if (!asked.some(Boolean)) asked.push(underAncestor(abs));
+    const folders = asked.filter((at) => at && /\.json$/i.test(at)).map((at) => path.dirname(at).toLowerCase());
     if (!folders.length) return false;
     if (isLanding(libraryDir, folders)) return true;
-    const teams = landing(teamsDir);
-    if (teams && folders.some((at) => path.basename(at) === 'templates' && path.dirname(path.dirname(at)) === teams.toLowerCase())) return true;
+    const teams = [landing(teamsDir), underAncestor(teamsDir)].filter(Boolean).map((at) => at.toLowerCase());
+    if (folders.some((at) => path.basename(at) === 'templates' && teams.includes(path.dirname(path.dirname(at))))) return true;
     let names;
     try { names = fs.readdirSync(teamsDir); } catch { return false; }
     return names.some((name) => isLanding(path.join(teamsDir, name, 'templates'), folders));
