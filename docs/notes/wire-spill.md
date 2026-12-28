@@ -108,10 +108,9 @@ ordinary text to the line scanner, so without it the reminder would land in `tai
 and be spilled out from under it; it fences `onMimic` too. `couldBeHead(pending)`
 guards a block end likewise: an unterminated head line is an intent, not a tail.
 The floor is SHARED with the body path. Two injections leave the bit CLEAR: an
-operator dm (`_deliverMessage` passes `human` for sender `user` and the queue
-carries it to `onSubmitted` — the two of them TALKING) and a delivery headed by
-the Assistant's marker (`onSubmitted`). Read ONCE per
-request; a throwing `turnInjected` is not-injected.
+operator dm (`_deliverMessage` passes `human` for sender `user`, the queue carries
+it to `onSubmitted` — the two of them TALKING) and a delivery headed by the
+Assistant's marker. Read ONCE per request; a throwing `turnInjected` is not-injected.
 
 The tail CROSSES block boundaries: `endBlock()` is `close()` without the tail
 decision, and only `close()` — the stream end — resolves one. A non-text
