@@ -316,7 +316,9 @@ protection against a caller who already has a shell through `session:create`.
 Above those rows Preferences ▸ Accounts lists each SUBSCRIPTION once
 (`renderer/lib/subscription-rows.js`): readings of one org id are one row, with
 every registered label in it, its weekly meters, when each resets, the age of the
-newest reading and the live Claude seats of this workspace on it. A window past
+newest reading and the live Claude seats of this workspace on it. A family week
+that another of its labels read later is shown from that reading, with its own
+age. A window past
 its reset is unknown and shows no number; an account with no reading says so. A
 row with no account, no seat and only unknown windows is not listed once the
 seat list has been read. The
