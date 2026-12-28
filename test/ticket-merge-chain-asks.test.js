@@ -263,3 +263,31 @@ test('t3051: _requeueWaitingMerges — a gone lead of another team with a waitin
   await booted;
   assert.deepStrictEqual(begun, ['zeta', 'eta']);
 });
+
+const chainLines = (c) => c.f.logs.map((l) => l.msg).filter((m) => m.startsWith('chain-asks.json'));
+const NEXT = { kind: 'verify', by: 'lead', ticket: 't2', target: 'master' };
+
+test('_readChainAsks: a cut file is moved aside at boot and its bytes are kept', async () => {
+  const c = await queuedVerify();
+  c.stopApp();
+  fs.writeFileSync(c.file, '[{"id":"t1","kind":"verify","by":"le');
+  await bootLoop(c.f);
+  c.f.m._noteChainAsk({ name: 'team' }, NEXT)();
+  const aside = fs.readdirSync(path.dirname(c.file)).filter((f) => f.startsWith('chain-asks.json.corrupt-'));
+  assert.strictEqual(aside.length, 1);
+  assert.strictEqual(fs.readFileSync(path.join(path.dirname(c.file), aside[0]), 'utf8'), '[{"id":"t1","kind":"verify","by":"le');
+  assert.deepStrictEqual(chainLines(c), [`chain-asks.json could not be parsed; moved aside to ${aside[0]}`]);
+});
+
+test('_readChainAsks: a file that cannot be opened is left in place and a new ask does not overwrite it', async () => {
+  const c = await queuedVerify();
+  c.stopApp();
+  fs.writeFileSync(c.file, '[{"id":"t1","kind":"verify"}]');
+  fs.chmodSync(c.file, 0);
+  await bootLoop(c.f);
+  c.f.m._noteChainAsk({ name: 'team' }, NEXT)();
+  fs.chmodSync(c.file, 0o600);
+  c.f.m._noteChainAsk({ name: 'team' }, NEXT);
+  assert.strictEqual(fs.readFileSync(c.file, 'utf8'), '[{"id":"t1","kind":"verify"}]');
+  assert.deepStrictEqual(chainLines(c), ['chain-asks.json could not be read (EACCES); saves to it are refused']);
+});

@@ -68,7 +68,7 @@ function harness({ ledger, persisted = ['a'] } = {}) {
   m.sessions.set('a', session);
   const readLedger = () => JSON.parse(fs.readFileSync(path.join(REGISTRY_DIR, LEDGER), 'utf-8'));
   const cleanup = () => fs.rmSync(REGISTRY_DIR, { recursive: true, force: true });
-  return { m, session, replies, children, warns, readLedger, cleanup };
+  return { m, session, replies, children, warns, readLedger, cleanup, dir: REGISTRY_DIR };
 }
 
 const DEAD_RUN = { name: 'a', seq: 3, cmd: 'digest', pid: 2147483000, startedAt: 1000 };
@@ -151,4 +151,38 @@ test('boot: no ledger, or an empty one, delivers nothing', () => {
       assert.deepStrictEqual(replies, []);
     } finally { cleanup(); }
   }
+});
+
+const CUT = '[{"name":"a","seq":3,"cmd":"dig';
+const WHOLE = '[{"name":"a","seq":3,"cmd":"digest","pid":2147483000,"startedAt":1000}]';
+
+test('boot: a cut ledger is moved aside and its bytes are kept', () => {
+  const { m, warns, dir, cleanup } = harness();
+  try {
+    fs.writeFileSync(path.join(dir, LEDGER), CUT);
+    assert.strictEqual(m.deliverLostExecRuns(), 0);
+    m._writeExecLedger();
+    const aside = fs.readdirSync(dir).filter((f) => f.startsWith(`${LEDGER}.corrupt-`));
+    assert.strictEqual(aside.length, 1);
+    assert.strictEqual(fs.readFileSync(path.join(dir, aside[0]), 'utf-8'), '[{"name":"a","seq":3,"cmd":"dig');
+    assert.deepStrictEqual(warns, [`${LEDGER} could not be parsed; moved aside to ${aside[0]}`]);
+  } finally { cleanup(); }
+});
+
+test('boot: a ledger that cannot be opened is left in place and a live run does not overwrite it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_320_000 });
+  const { m, session, children, warns, dir, cleanup } = harness();
+  const file = path.join(dir, LEDGER);
+  try {
+    fs.writeFileSync(file, WHOLE);
+    fs.chmodSync(file, 0);
+    assert.strictEqual(m.deliverLostExecRuns(), 0);
+    m._handleExecIntent(session, 'digest', '{}');
+    await settle();
+    children[0].emit('exit', 0, null);
+    children[0].emit('close', 0, null);
+    fs.chmodSync(file, 0o600);
+    assert.strictEqual(fs.readFileSync(file, 'utf-8'), '[{"name":"a","seq":3,"cmd":"digest","pid":2147483000,"startedAt":1000}]');
+    assert.deepStrictEqual(warns.filter((w) => w.startsWith(LEDGER)), [`${LEDGER} could not be read (EACCES); saves to it are refused`]);
+  } finally { cleanup(); }
 });
