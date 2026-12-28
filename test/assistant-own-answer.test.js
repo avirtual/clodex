@@ -7,7 +7,7 @@ const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createReplies, ownedReply, reportText, ownReplyText, ownLateText, ownNoticeText, failedText } = require('../operator-assistant-replies.js');
 const { LEAD_FRAME } = require('../operator-assistant-question.js');
-const { askCounts } = require('../operator-assistant-acts.js');
+const { askCounts, pilotFloor } = require('../operator-assistant-acts.js');
 
 const T0 = Date.parse('2026-12-23T10:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
@@ -570,4 +570,56 @@ test('askCounts: the literal rows', () => {
     week: { all: { asked: 8, inTime: 2, late: 1, unanswered: { mixed: 1 }, withdrawn: 1, unknown: 2, open: 1, medianMs: 4000 }, teams: { a: { ...a, asked: 6, inTime: 2, medianMs: 4000 }, b } },
   });
   assert.deepStrictEqual(askCounts([], T0).day, { all: { asked: 0, inTime: 0, late: 0, unanswered: {}, withdrawn: 0, unknown: 0, open: 0, medianMs: null }, teams: {} });
+});
+
+const MIN = 60 * 1000;
+const CLOCK = Date.parse('2026-12-24T10:00:00.000Z');
+const stampOf = (at) => new Date(at).toISOString();
+
+function putRows(n, { ago = 1000, gen = 1, team = 'a', claim = { state: 'delivered' }, answer = null, late = true, end = null, ...more } = {}) {
+  const at = CLOCK - ago * MIN + n;
+  const op = `op-${n}`;
+  return [
+    { at: stampOf(at), kind: 'act', op, verb: 'ask_lead', state: 'pending', to: { team }, ...(gen === null ? {} : { gen }), ...more },
+    ...(claim ? [{ at: stampOf(at), kind: 'act', op, ...claim }] : []),
+    ...(end ? [{ at: stampOf(at + 4 * MIN), kind: 'act', op, verb: 'ask_lead', late: true, ...end }] : []),
+    ...(answer === null ? [] : [{ at: stampOf(at + answer * MIN), kind: 'act', op, verb: 'ask_lead', state: 'answered', why: null, late }]),
+  ];
+}
+
+const many = (count, first, over) => Array.from({ length: count }, (_, i) => putRows(first + i, over)).flat();
+const judged = (rows, gen = 1) => { const { teams, ...f } = pilotFloor(rows, gen, CLOCK); return f; };
+const FLOOR = { gen: 1, dispatched: 20, settled: 20, timely: 0, inTurn: 0, late: 0, decided: true, stepDown: true };
+
+test('the floor of the first 20 questions: the literal table', () => {
+  const quick = (n, first = 0) => many(n, first, { answer: 1, late: false });
+  const lost = (n, first = 100) => many(n, first);
+  for (const [label, rows, want] of [
+    ['no question', [], { ...FLOOR, dispatched: 0, settled: 0, decided: false, stepDown: false }],
+    ['19 settled and 1 open inside its 10 minutes', [...lost(19), ...putRows(300, { ago: 10 })], { ...FLOOR, settled: 19, decided: false, stepDown: false }],
+    ['20 with 5 timely', [...quick(5), ...lost(15)], { ...FLOOR, timely: 5, inTurn: 5 }],
+    ['20 with 6 timely', [...quick(6), ...lost(14)], { ...FLOOR, timely: 6, inTurn: 6, stepDown: false }],
+    ['a timely 21st', [...quick(5), ...lost(15), ...quick(1, 300)], { ...FLOOR, timely: 5, inTurn: 5 }],
+    ['the first 20 by the time of the put, not by the place in the log', [...putRows(999, { answer: 1 }), ...quick(5), ...lost(15)], { ...FLOOR, timely: 5, inTurn: 5 }],
+    ['a timeout in the turn, then a late answer after 9 minutes', [...lost(19), ...putRows(300, { answer: 9, end: { state: 'unanswered', why: 'expired' } })], { ...FLOOR, timely: 1, late: 1 }],
+    ['the same after 11 minutes', [...lost(19), ...putRows(300, { answer: 11, end: { state: 'unanswered', why: 'expired' } })], FLOOR],
+    ['an answer after 10 minutes exactly', [...lost(19), ...putRows(300, { answer: 10 })], { ...FLOOR, timely: 1, late: 1 }],
+    ['withdrawn after dispatch, inside 10 minutes', [...lost(19), ...putRows(300, { ago: 9, end: { state: 'withdrawn', why: 'expired' } })], { ...FLOOR, settled: 19, decided: false, stepDown: false }],
+    ['withdrawn after dispatch, later', [...lost(19), ...putRows(300, { ago: 11, end: { state: 'withdrawn', why: 'expired' } })], FLOOR],
+    ['a claim never patched, inside 10 minutes', [...lost(19), ...putRows(300, { ago: 9, claim: null })], { ...FLOOR, settled: 19, decided: false, stepDown: false }],
+    ['a claim never patched, later', [...lost(19), ...putRows(300, { ago: 11, claim: null })], FLOOR],
+    ['queued', [...lost(19), ...putRows(300, { claim: { state: 'queued' } })], FLOOR],
+    ['refused with an unknown outcome', [...lost(19), ...putRows(300, { claim: { state: 'refused', code: 'delivery' } })], FLOOR],
+    ['surely not sent', [...lost(19), ...putRows(300, { claim: { state: 'refused', code: 'not-dispatched' } })], { ...FLOOR, dispatched: 19, settled: 19, decided: false, stepDown: false }],
+    ['a dry question with the op of one surely not sent', [...lost(19), ...putRows(300, { claim: { state: 'refused', code: 'not-dispatched' }, end: { state: 'would' } })], { ...FLOOR, dispatched: 19, settled: 19, decided: false, stepDown: false }],
+    ['put down in a dry run', [...lost(19), ...putRows(300, { state: 'would', claim: null })], { ...FLOOR, dispatched: 19, settled: 19, decided: false, stepDown: false }],
+    ['a gate row', [...lost(19), ...putRows(300, { gate: 'waiting' })], { ...FLOOR, dispatched: 19, settled: 19, decided: false, stepDown: false }],
+    ['another generation', [...lost(19), ...putRows(300, { gen: 2 })], { ...FLOOR, dispatched: 19, settled: 19, decided: false, stepDown: false }],
+    ['no generation', [...lost(19), ...putRows(300, { gen: null })], { ...FLOOR, dispatched: 19, settled: 19, decided: false, stepDown: false }],
+  ]) assert.deepStrictEqual(judged(rows), want, label);
+});
+
+test('the floor is split per team and names no team that was not asked', () => {
+  const rows = [...many(3, 0, { team: 'b', answer: 1 }), ...many(16, 100), ...putRows(300, { team: 'b', ago: 5 }), ...putRows(400, { team: 'c', ago: 1 })];
+  assert.deepStrictEqual(pilotFloor(rows, 1, CLOCK).teams, { a: { dispatched: 16, settled: 16, timely: 0 }, b: { dispatched: 4, settled: 3, timely: 3 } });
 });

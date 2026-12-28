@@ -183,7 +183,7 @@ Without this the Assistant asks a lead in its own free text when you did not ask
 | `asking` | What the Assistant can do |
 |---|---|
 | `off`, or no such key | nothing new: it has no `ask_lead` tool, and its tools and its prompt are as if this section did not exist |
-| `dry` | it has `ask_lead`, which sends nothing: the question is written to the Assistant's log and reaches no seat |
+| `dry` | it has `ask_lead`, which sends nothing: the question is written to the Assistant's log and reaches no seat, and the answer to the model starts "nothing was sent (asking leads is set to Dry)" |
 | `on` | the question is sent when the rest of what live sending needs holds too (below) |
 
 **The teams.** `askingTeams` lists the teams whose lead may be asked, at most 16, each a team on this machine when it is written. The list is read at each question, so a change counts at once. A listed team that is no longer on this machine is not asked.
@@ -192,11 +192,24 @@ Without this the Assistant asks a lead in its own free text when you did not ask
 
 **Live sending** needs all three: `asking` on, [acting](#acting) **On**, and the team in `askingTeams`. With `asking` on and acting **Dry** the question goes to the log only; **Off** and the `stop` file refuse it, under `dry` too. Neither enabling the Assistant nor an upgrade changes `asking`.
 
-**A change of `asking`** starts the Assistant's processes again, as a change of the backend does, and stops an answer that is running. A question the lead has not taken yet is withdrawn at the next look, at most 5 seconds later, when `asking` leaves `on`, when acting leaves **On**, when the `stop` file appears and when its team leaves the list. One the lead already took is still read, and its answer comes as a late one.
+**A change of `asking`** starts the Assistant's processes again, as a change of the backend does, and stops an answer that is running. A question the lead has not taken yet is withdrawn at once. It is also withdrawn, at the next look and at most 5 seconds later, when acting leaves **On**, when the `stop` file appears and when its team leaves the list; a list of teams that cannot be read at that moment withdraws nothing. One the lead already took is still read, and its answer comes as a late one.
 
-Each change to `on` stores `askingGen`: `n`, one higher than the last, and `since`, the time. Nobody can set it. The service's `state()` holds under `asking` the `mode`, whether questions are being sent (`sending`) and why not (`why`: `off`, `dry`, `disabled`, `read-only`, `acting` or `no-team`), the listed `teams`, the teams on this machine (`local`) and `gen`. The phone page and other machines never get it.
+Each change to `on` stores `askingGen`: `n`, one higher than the last, and `since`, the time. `setConfig` refuses it from anyone. An `on` written into the file by hand gets one when the service starts. The service's `state()` holds under `asking` the `mode`, whether questions are being sent (`sending`) and why not (`why`: `off`, `dry`, `disabled`, `read-only`, `acting` or `no-team`), the listed `teams`, the teams on this machine (`local`), `gen` and `floor` ([The floor](#the-floor-of-the-first-20-questions)). The phone page and other machines never get it.
 
 Code that builds the service, such as a replay, can pass `trial: { ownQuestion: true }` (as `dry`) or `trial: { ownQuestion: { send: true, teams: ['harbor'] } }` (as `on` for those teams), which then counts in place of the two keys. The app passes none.
+
+### The floor of the first 20 questions
+
+Clodex counts the first 20 questions really sent after each change to `on`. When all 20 are settled and fewer than 6 were answered in time, it sets `asking` back to `dry`, once, and tells you with one entry in your inbox, from "Assistant · asking leads", and one line in the conversation: how many were in time, in all and per team. It never switches anything on and never changes the teams or acting.
+
+- **In time** means within 10 minutes of the send, whether the answer came in the Assistant's own turn or as a late answer.
+- **Settled** means answered, or more than 10 minutes old. A question with an unknown outcome, one withdrawn after it was sent and one a restart lost count among the 20, as not in time. One that surely never left, and one put down in a dry run, do not count. A 21st changes nothing.
+- **When.** The count is looked at when a question of the Assistant's own ends, when the service starts, and before each send, so nothing is sent past a decided step down. The call that finds it answers as a dry one. The Assistant's processes start again once no turn is running, so the step itself stops no answer.
+- **Your choice wins.** Set `asking` to anything while the 20 are being counted, and that count changes nothing any more; a new `on` starts a new count. If the step cannot be saved, `asking` stays `on`, the question at hand is not sent, and the next look tries again. If the log cannot be read, nothing is decided.
+
+`config.json` keeps the step as `askingFloor`: `n` (the generation), `at`, `dispatched`, `timely` and `told`. `state().asking.floor` holds `gen`, `since`, `dispatched`, `settled`, `timely` (`inTurn` and `late` add up to it), `of` (20), `need` (6), `withinMs` and `steppedDown` (`null`, or `at` and `timely`); it is `null` without a generation or when the log cannot be read.
+
+This is a necessary condition, not proof that asking works: six timely "I don't know" answers pass it and still need your review. What stays yours to judge is whether the answers were useful and what they cost. One misattribution, unauthorized action or duplicate: switch it off at once.
 
 ### The question
 
@@ -283,7 +296,7 @@ A line with `state` `pending` is written before the question leaves, and it also
 
 **A late answer** comes in a follow-up turn of its own, marked as automation, which can read but not send and cannot ask a lead. An answer less than 30 minutes old is given again (`reused`) only while the same seat still leads the team; it uses up the turn's one message, so nothing is sent to a lead or a seat, and no new question is put, after it in that turn (refused as `answer given`).
 
-**Withdrawal.** A question the lead has not taken yet is withdrawn after 60 minutes, when `asking` is no longer `on` or acting no longer **On** (also by the `stop` file), when its team leaves `askingTeams`, when the Assistant is turned off or the app quits, and when the lead is replaced, gone, compacting or restarting. It then never reaches the lead. What the lead already has cannot be taken back: after a stop it is still read, and the answer still arrives. Should a withdrawn question be found with the lead after all, it ends `withdrawn-late` and nothing is read. Every question that ends without an answer leaves you one line in the conversation.
+**Withdrawal.** A question the lead has not taken yet is withdrawn after 60 minutes, when `asking` is no longer `on` (moved by you or by [the floor](#the-floor-of-the-first-20-questions)) or acting no longer **On** (also by the `stop` file), when its team leaves `askingTeams`, when the Assistant is turned off or the app quits, and when the lead is replaced, gone, compacting or restarting. It then never reaches the lead. What the lead already has cannot be taken back: after a stop it is still read, and the answer still arrives. Should a withdrawn question be found with the lead after all, it ends `withdrawn-late` and nothing is read. Every question that ends without an answer leaves you one line in the conversation.
 
 **Over a restart.** Each question ends with one log line: `answered`, `unanswered` or `withdrawn`, with the reason, the time it took and, when answered, the text. An answer that was read but not yet logged or delivered when the app stopped is logged and delivered at the next start, once. No outcome gives a place in the daily count back.
 
@@ -365,7 +378,7 @@ Under `~/.clodex/assistant/`:
 
 | Path | What it holds |
 |---|---|
-| `config.json` | `enabled`, `acting`, `phone`, `backend`, `asking`, `askingTeams` and `askingGen` ([The switch](#the-switch)), `model`, `operatorModel`, `routerModel`, `effort`, `peerPollMs`, optional `clodent` and `claude` paths, and `reviewEveryMin` and `rebuildAtHour`. One that exists but is not JSON is moved to `config.json.bad-<time>`, the Assistant stays off and the console shows the reason in place of "The Assistant is disabled."; the first Enable is refused with it, the next starts with default settings. One that cannot be opened is left in place, nothing is written to it, and enabling is refused with the reason until it can be read |
+| `config.json` | `enabled`, `acting`, `phone`, `backend`, `asking`, `askingTeams` and `askingGen` ([The switch](#the-switch)), `askingFloor` ([The floor](#the-floor-of-the-first-20-questions)), `model`, `operatorModel`, `routerModel`, `effort`, `peerPollMs`, optional `clodent` and `claude` paths, and `reviewEveryMin` and `rebuildAtHour`. One that exists but is not JSON is moved to `config.json.bad-<time>`, the Assistant stays off and the console shows the reason in place of "The Assistant is disabled."; the first Enable is refused with it, the next starts with default settings. One that cannot be opened is left in place, nothing is written to it, and enabling is refused with the reason until it can be read |
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger, each row with its `basis` ([Spend](#spend)) |

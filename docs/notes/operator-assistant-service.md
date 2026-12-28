@@ -88,6 +88,15 @@ An act calls it at entry and again just before the node's act route, each time w
 
 A turn stopped by the switch can still be inside `build`; `epoch` moves at every `teardown`, so the parts it built for the old supervisor are thrown away although the service holds the lock again.
 
+## rebuildStepped
+It calls `restart` and not `switchBackend`: with no turn running there is nothing to stop, and an `await` there would let the operator's next message start on the processes that are about to go. While a turn runs it waits, or the step would kill the turn that is reading the 20th answer; `steppedDown` keeps the old act gate from sending until then.
+
+## floorRows
+`readDurable` skips a month it cannot read. Here that would lose answers and look like missed ones, so a failed read throws. Rows from before `since` are left out because `n` starts at 1 again after `config.json` was reset.
+
+## tellFloor
+`told` is written after the inbox entry: a crash between the two gives the entry a second time rather than never.
+
 ## stillOwns
 An `ask_lead` that continues the turn before goes to the team of that turn's question, unless the sentence of this turn names another (`namedTeams`). The team in `anchors` is only where the last send went, so it does not count against it; `ask_lead` without `same` is held to the mandate's team earlier, in the act gate.
 

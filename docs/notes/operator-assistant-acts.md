@@ -62,6 +62,9 @@ Refusals for the subject, the ticket or a team elsewhere return without a gate r
 A refused `same` does not mark the turn's allowance, so one call with a ticket can follow it. `ask_lead` is outside `SEND_VERBS` and `ACT_VERBS`, which stay the lists of what the product offers, so it reads and marks the turn's allowance itself.
 An answer given again under the send form spends the allowance in `reusedIn`, apart from `asked`: a send to a peer that left before it and then fails deletes its own mark in `asked`, and must not reopen the turn to what the answer says.
 
+## pilotFloor
+The time of an answer is its row's `at`, not `ms`. An answer captured before a crash and logged at the next start carries the later `at`; start judges the generation before that row is written, so with `ms` a question already judged as missed could turn timely.
+
 ## knownLeads
 The lead's name comes from the team manifest (`leadOf`) and not from `resolveLead`, which knows only a lead that is running: a ban on a stopped lead still counts.
 
