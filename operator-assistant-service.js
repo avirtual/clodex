@@ -146,7 +146,7 @@ function createService({
   let askRows = 0;
   let counted = null;
   let floored = null;
-  let floorStep = null;
+  let floorStep = false;
   const followUps = [];
   let replies = null;
   let askActs = null;
@@ -1049,7 +1049,7 @@ function createService({
   function start() {
     if (locked) return;
     holder = null;
-    floorStep = null;
+    floorStep = false;
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     takeAsking();
     const verdict = headlessLock.acquireLock(lockArgs);
@@ -1645,23 +1645,19 @@ function createService({
   }
 
   function floorCheck() {
-    if (floorStep !== null && savedAsking() === 'dry') return true;
+    if (floorStep && savedAsking() === 'dry') return true;
     if (!stepDown()) return false;
     if (savedAsking() === 'on') return true;
-    floorStep = 'due';
+    floorStep = true;
     tellFloor();
     rebuildStepped();
     return true;
   }
 
   function rebuildStepped() {
-    const owed = () => floorStep === 'due' && turns === 0 && savedAsking() === 'dry';
+    const owed = () => floorStep && turns === 0 && savedAsking() === 'dry';
     if (!owed()) return;
-    Promise.resolve().then(() => {
-      if (!owed()) return undefined;
-      floorStep = 'running';
-      return switchBackend();
-    }).catch((e) => { if (log) log.warn('assistant-service', `asking leads: the Assistant was not started again: ${(e && e.message) || e}`); });
+    Promise.resolve().then(() => { if (owed()) restart(); }).catch((e) => { if (log) log.warn('assistant-service', `asking leads: the Assistant was not started again: ${(e && e.message) || e}`); });
   }
 
   function tellFloor() {
@@ -2110,6 +2106,10 @@ function createService({
       const stopped = [...liveRequests].map(([id, pending]) => { pending.stop = true; return conv.stopRequest(id); });
       try { await Promise.all([...stopped, conv.abort()]); } catch (e) { if (log) log.warn('assistant-service', `running answers not stopped: ${(e && e.message) || e}`); }
     }
+    restart();
+  }
+
+  function restart() {
     if (disposed || !config.enabled) return;
     teardown();
     start();

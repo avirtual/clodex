@@ -908,3 +908,277 @@ test('the state says whether own questions are sent and why not', async () => {
     await throughService(trial, [], { config, over, says: [], after: (svc) => { assert.deepStrictEqual(svc.state().asking, { floor: null, ...want }, JSON.stringify(config)); } });
   }
 });
+
+const MIN = 60 * 1000;
+const GEN = { n: 1, since: '2026-12-10T00:00:00.000Z' };
+const LIVE = { ...ASKING, askingGen: GEN };
+const PIDS = (ownPid) => ({ lockOptions: { platform: 'darwin', ownPid, probe: () => {}, identity: () => 'utc:start-1', cmdline: () => null } });
+const NEXT_T1 = ['ask_lead', { type: 'next', ticket: 't1' }];
+const NEXT = 'What is the next step on t1, and who holds it?';
+const NOT_SENT = (text) => ({ ok: true, status: 'would', reply: `nothing was sent (asking leads is set to Dry); it would have gone to lead-a on team a\n${text}` });
+const TOLD = (n, teams) => `Asking leads was set back to Dry: of the first 20 questions sent, ${n} were answered within 10 minutes (6 are needed). Per team: ${teams}.`;
+
+function seeded(asked) {
+  const root = mkTmpRoot('askq-floor-');
+  const dir = path.join(root, 'h', 'log');
+  asked.forEach(({ ago = 7 * 24 * 60, answer = null, team = 'a' }, i) => {
+    const at = NOW - ago * MIN + i;
+    const row = { kind: 'act', op: `seed-${i}` };
+    appendDurable(dir, { ...row, verb: 'ask_lead', state: 'pending', key: `seed-key-${i}`, to: { node: '', team, seat: `lead-${team}`, source: null }, gen: 1 }, at);
+    appendDurable(dir, { ...row, state: 'delivered' }, at);
+    if (answer !== null) appendDurable(dir, { ...row, verb: 'ask_lead', state: 'answered', why: null, late: false, ms: answer * MIN }, at + answer * MIN);
+  });
+  return root;
+}
+const seeds = (count, timely, more = {}) => Array.from({ length: count }, (_, i) => ({ ...(i < timely ? { answer: 1 } : {}), ...more }));
+
+function floorRig(root, fsImpl = fs) {
+  const f = { at: NOW, notes: [], sent: [], from: given.length };
+  f.over = {
+    now: () => new Date(f.at), fs: fsImpl, notify: (n) => f.notes.push(n),
+    deliverQuestion: (seat, text, opts) => { f.ref = opts.ref; f.sent.push(text); opts.onWrite('parked'); return { ok: true, status: 'queued' }; },
+  };
+  f.onDisk = () => JSON.parse(fs.readFileSync(path.join(root, 'h', 'config.json'), 'utf8'));
+  f.gates = () => given.slice(f.from).map((g) => !!(g.deps.ownQuestion && g.deps.ownQuestion.send));
+  f.rows = (svc) => svc.log({ limit: 200 }).entries.filter((e) => e.kind === 'note' && e.text.startsWith('Asking leads')).map((e) => [e.thread, e.text]);
+  f.settle = async (svc, x) => {
+    x.leadTurn(f.ref, 'It waits on t2.');
+    await svc.seatActivity('lead-a', 'idle', true);
+    await x.idle();
+  };
+  return f;
+}
+
+test('the 20th question of a generation settles as a late answer: with five in time it steps down to dry, with one note; with six nothing changes', async () => {
+  for (const [timely, minutes, down] of [[5, 11, true], [5, 9, false], [6, 11, false]]) {
+    const root = seeded(seeds(19, timely, { team: 'b' }));
+    const f = floorRig(root);
+    const seen = {};
+    const at = new Date(NOW + minutes * MIN).toISOString();
+    const floor = { gen: 1, since: GEN.since, dispatched: 20, settled: 19, timely, inTurn: timely, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null };
+    const w = await throughService(null, [ASK_T1, null, NEXT_T1], {
+      root, config: LIVE, over: f.over, says: ['@a where is t1?'],
+      after: async (svc, x) => {
+        assert.deepStrictEqual([x.got[0].status, x.log().filter((e) => e.state === 'pending').at(-1).gen, svc.state().asking.floor], ['asked', 1, floor], 'ENTER');
+        f.at += minutes * MIN;
+        await f.settle(svc, x);
+        seen.state = svc.state().asking;
+        seen.rows = f.rows(svc);
+        seen.turns = x.turns.length;
+        await svc.send({ text: '@a what is next on t1?' });
+      },
+    });
+    const { asking, askingTeams, askingGen, askingFloor, acting } = f.onDisk();
+    assert.deepStrictEqual([asking, askingTeams, askingGen, acting], [down ? 'dry' : 'on', ['a'], GEN, 'on']);
+    assert.deepStrictEqual(askingFloor, down ? { n: 1, at, dispatched: 20, timely: 5, told: true } : undefined);
+    const text = TOLD(5, 'a 0 of 1, b 5 of 19');
+    assert.deepStrictEqual([f.notes, seen.rows], down ? [[{ from: 'Assistant · asking leads', body: text }], [['front', text]]] : [[], []]);
+    const late = minutes <= 10 ? 1 : 0;
+    assert.deepStrictEqual([seen.state.mode, seen.state.floor], [asking, { ...floor, settled: 20, timely: timely + late, late, steppedDown: down ? { at, timely: 5 } : null }]);
+    assert.deepStrictEqual([seen.turns, w.turns[1].includes('It waits on t2.')], [2, true], 'the late answer still gets its turn');
+    assert.deepStrictEqual([f.gates(), f.sent.length], down ? [[true, false], 1] : [[true], 2]);
+  }
+});
+
+test('the step found while a turn waits for its answer leaves that turn alone; a question put before the rebuild is not sent, and after it there is no live question', async () => {
+  const root = seeded(seeds(19, 4));
+  let svc = null;
+  let x = null;
+  let second = null;
+  const f = floorRig(root);
+  const w = await throughService(null, [ASK_T1, ASK_T1], {
+    root, config: LIVE, says: ['@a where is t1?', '@a where is t1?'],
+    over: {
+      ...f.over, replyOptions: { setTimer: () => 1, clearTimer() {}, every: () => 1, stopEvery() {} },
+      notify: (n) => {
+        f.notes.push(n);
+        const job = { id: 'j', kind: 'operator', state: 'running', generation: 9, thread: 'a', seedOf: 'a', trigger: 'e-9', replyTo: 'e-9', sentence: 'what is next on t1?', mandate: { node: '', team: 'a', teams: ['a'], named: [], peers: [], verbs: VERBS } };
+        second = given.at(-1).acts.run({ job, generation: 9, verb: 'ask_lead', args: NEXT_T1[1] }).then((r) => [r, f.gates()]);
+      },
+      deliverQuestion: (seat, text, opts) => { f.sent.push(text); opts.onWrite('injected'); setImmediate(() => { x.leadTurn(opts.ref, 'It waits on t2.'); svc.seatActivity('lead-a', 'idle', true); }); return { ok: true, status: 'delivered' }; },
+    },
+    before: (s, y) => { svc = s; x = y; },
+  });
+  assert.deepStrictEqual([f.onDisk().asking, f.onDisk().askingFloor.timely, f.notes.length], ['dry', 5, 1], 'ENTER: it stepped down');
+  assert.strictEqual(w.got[0].reply, `${TEXT('t1')}\n${LEAD_FRAME}\n<<<\nIt waits on t2.\n>>>`);
+  assert.deepStrictEqual(await second, [NOT_SENT(NEXT), [true]]);
+  assert.strictEqual(w.got[1].status, 'would');
+  assert.deepStrictEqual([f.sent, f.gates()], [[TEXT('t1')], [true, false]]);
+});
+
+test('the step found at the head of a send: that question is not sent, and one the lead did not take is withdrawn as on a manual change', async () => {
+  const root = seeded([...seeds(19, 5), { ago: 9 }]);
+  const f = floorRig(root);
+  const w = await throughService(null, [ASK_T1, NEXT_T1], {
+    root, config: LIVE, over: f.over, says: ['@a where is t1?'],
+    after: async (svc, x) => {
+      assert.deepStrictEqual([x.got.map((r) => r.status), f.onDisk().asking], [['asked'], 'on'], 'ENTER: the 20th is still open');
+      f.at += 2 * MIN;
+      await svc.send({ text: '@a what is next on t1?' });
+      await x.idle();
+      assert.deepStrictEqual([svc.state().asking.mode, svc.state().asking.floor.steppedDown], ['dry', { at: new Date(f.at).toISOString(), timely: 5 }]);
+      assert.deepStrictEqual([x.withdrawn, endsOf(x).at(-1)], [[['lead-a', f.ref]], ['withdrawn', 'stopped']], 'without a tick');
+    },
+  });
+  assert.deepStrictEqual([w.got[1], f.sent, f.notes.length], [NOT_SENT(NEXT), [TEXT('t1')], 1]);
+});
+
+test('a step found at start: the first act gate has no live question, and the note is not raised again by a later start', async () => {
+  const root = seeded(seeds(20, 5));
+  const f = floorRig(root);
+  const w = await throughService(null, [ASK_T1], { root, config: LIVE, over: f.over });
+  assert.deepStrictEqual([w.got[0].status, f.sent, f.gates(), f.notes.length], ['would', [], [false], 1]);
+  const saved = f.onDisk();
+  assert.deepStrictEqual([saved.asking, saved.askingFloor], ['dry', { n: 1, at: '2026-12-18T12:05:00.000Z', dispatched: 20, timely: 5, told: true }]);
+  await throughService(null, [], { root, config: saved, over: f.over, says: [], after: (svc) => { assert.strictEqual(f.rows(svc).length, 1); } });
+  assert.strictEqual(f.notes.length, 1);
+});
+
+test('a note that a crash left out is raised at the next start, once', async () => {
+  const root = seeded(seeds(20, 5));
+  const f = floorRig(root);
+  let config = { asking: 'dry', askingTeams: ['a'], askingGen: GEN, askingFloor: { n: 1, at: '2026-12-18T12:00:00.000Z', dispatched: 20, timely: 5, told: false } };
+  for (let start = 1; start <= 2; start += 1) {
+    await throughService(null, [], { root, config, over: f.over, says: [], after: (svc) => { assert.deepStrictEqual(f.rows(svc), [['front', TOLD(5, 'a 5 of 20')]]); } });
+    config = f.onDisk();
+    assert.strictEqual(config.askingFloor.told, true);
+  }
+  assert.deepStrictEqual(f.notes, [{ from: 'Assistant · asking leads', body: TOLD(5, 'a 5 of 20') }]);
+});
+
+test('a late settlement never overwrites a later choice of the operator', async () => {
+  const later = new Date(NOW + 11 * MIN).toISOString();
+  const set = (svc, asking) => svc.setConfig({ asking }, DESKTOP);
+  for (const [label, move, want] of [
+    ['off', (svc) => set(svc, 'off'), ['off', GEN]],
+    ['dry', (svc) => set(svc, 'dry'), ['dry', GEN]],
+    ['on again', async (svc) => { await set(svc, 'off'); return set(svc, 'on'); }, ['on', { n: 2, since: later }]],
+    ['off by hand in the file', (svc, f, x) => { fs.writeFileSync(path.join(x.home, 'config.json'), JSON.stringify({ ...f.onDisk(), asking: 'off' })); return OK; }, ['off', GEN]],
+  ]) {
+    const root = seeded(seeds(19, 5));
+    const f = floorRig(root);
+    await throughService(null, [ASK_T1], {
+      root, config: LIVE, over: f.over,
+      after: async (svc, x) => {
+        x.withdraws = false;
+        f.at += 11 * MIN;
+        assert.deepStrictEqual(await move(svc, f, x), OK);
+        await f.settle(svc, x);
+        assert.deepStrictEqual(endsOf(x).at(-1), ['answered', null], `ENTER: ${label}: the 20th settled`);
+      },
+    });
+    const { asking, askingGen, askingFloor } = f.onDisk();
+    assert.deepStrictEqual([asking, askingGen, askingFloor, f.notes], [...want, undefined, []], label);
+  }
+});
+
+test('a step that cannot be saved changes nothing and sends nothing, and is tried at the next send; answers that cannot be read decide nothing', async () => {
+  let broken = '';
+  const spy = {
+    ...fs,
+    writeFileSync: (file, ...a) => { if (broken === 'write' && String(file).endsWith('config.json.tmp')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return fs.writeFileSync(file, ...a); },
+    readFileSync: (file, ...a) => { if (broken === 'read' && /\d{4}-\d{2}\.jsonl$/.test(String(file))) throw Object.assign(new Error('busy'), { code: 'EMFILE' }); return fs.readFileSync(file, ...a); },
+  };
+  const root = seeded([...seeds(19, 5), { ago: 9 }]);
+  const f = floorRig(root, spy);
+  const lines = [];
+  await throughService(null, [ASK_T1, NEXT_T1], {
+    root, config: LIVE, over: { ...f.over, log: { info() {}, error() {}, warn: (...a) => lines.push(a.join(' ')) } }, says: [],
+    after: async (svc, x) => {
+      f.at += 2 * MIN;
+      broken = 'write';
+      await svc.send({ text: '@a where is t1?' });
+      await x.idle();
+      assert.deepStrictEqual([x.got.at(-1).status, f.sent, f.onDisk().asking, f.onDisk().askingFloor, f.notes, f.gates()], ['would', [], 'on', undefined, [], [true]]);
+      assert.ok(lines.includes('assistant-service asking leads: not saved: full'), lines.join('\n'));
+      broken = '';
+      await svc.send({ text: '@a what is next on t1?' });
+      await x.idle();
+      assert.deepStrictEqual([x.got.length, x.got.at(-1).status, f.sent, f.onDisk().asking, f.notes.length], [2, 'would', [], 'dry', 1]);
+    },
+  });
+  const unread = seeded(seeds(20, 5));
+  const g = floorRig(unread, spy);
+  broken = 'read';
+  await throughService(null, [], { root: unread, config: LIVE, over: g.over, says: [], after: (svc) => { assert.deepStrictEqual([svc.state().asking.floor, svc.state().asking.mode], [null, 'on']); broken = ''; } });
+  assert.deepStrictEqual([g.onDisk().asking, g.notes], ['on', []]);
+});
+
+test('a switch written by hand gets a generation at start; a second start leaves it, and a generation already judged is not used again', async () => {
+  const start = '2026-12-18T12:05:00.000Z';
+  const judged = { n: 1, at: start, dispatched: 20, timely: 5, told: true };
+  for (const [label, config, want] of [
+    ['no generation', ASKING, { n: 1, since: start }],
+    ['a second start', LIVE, GEN],
+    ['no number', { ...ASKING, askingGen: { since: start } }, { n: 1, since: start }],
+    ['no time', { ...ASKING, askingGen: { n: 4, since: 'soon' } }, { n: 5, since: start }],
+    ['on by hand after a step down', { ...LIVE, askingFloor: judged }, { n: 2, since: start }],
+    ['the same without its generation', { ...ASKING, askingFloor: { ...judged, n: 3 } }, { n: 4, since: start }],
+    ['dry', { ...ASKING, asking: 'dry' }, undefined],
+    ['off', { ...ASKING, asking: 'off' }, undefined],
+  ]) {
+    const root = mkTmpRoot('askq-stamp-');
+    const f = floorRig(root);
+    await throughService(null, [], { root, config, over: f.over, says: [] });
+    assert.deepStrictEqual([f.onDisk().askingGen, f.onDisk().asking], [want, config.asking], label);
+  }
+});
+
+test('questions from before the generation began are not counted, although a reset of the settings gave them the same number', async () => {
+  const root = seeded(seeds(20, 5));
+  const f = floorRig(root);
+  await throughService(null, [], { root, config: { ...ASKING, askingGen: { n: 1, since: '2026-12-15T00:00:00.000Z' } }, over: f.over, says: [], after: (svc) => { assert.deepStrictEqual([svc.state().asking.mode, svc.state().asking.floor.dispatched], ['on', 0]); } });
+});
+
+test('a service that does not hold the lock writes no generation, no step and no note', async () => {
+  for (const askingGen of [undefined, GEN]) {
+    const root = seeded(seeds(20, 5));
+    const f = floorRig(root);
+    await throughService(null, [], {
+      root, says: [], over: { ...f.over, ...PIDS(111) },
+      after: () => throughService(null, [], { root, config: { ...ASKING, askingGen }, says: [], over: { ...f.over, ...PIDS(222) }, after: (svc) => { assert.deepStrictEqual([svc.state().readOnly, svc.state().asking.why], [true, 'read-only'], 'ENTER'); } }),
+    });
+    assert.deepStrictEqual([f.onDisk().asking, f.onDisk().askingGen, f.onDisk().askingFloor, f.notes], ['on', askingGen, undefined, []]);
+  }
+});
+
+test('only a question that is sent carries the generation', async () => {
+  for (const [trial, config, want] of [[null, LIVE, ['pending', 1]], [null, { ...LIVE, asking: 'dry' }, ['would', undefined]], [null, { ...LIVE, acting: 'dry' }, ['would', undefined]], [SEND, { askingGen: GEN }, ['pending', undefined]]]) {
+    const w = await throughService(trial, [ASK_T1], { config });
+    assert.deepStrictEqual(w.log().filter((e) => e.verb === 'ask_lead' && e.op && !SETTLED.includes(e.state)).map((e) => [e.state, e.gen]), [want]);
+  }
+});
+
+test('a team list that cannot be read keeps an untaken question; a list without the team withdraws it', async () => {
+  const seen = {};
+  let list = () => ['a'];
+  const w = await throughService(null, [ASK_T1], {
+    config: LIVE, over: { ...queuedOnly(seen), listTeams: () => list() },
+    after: async (svc, x) => {
+      list = () => { throw new Error('EMFILE'); };
+      assert.deepStrictEqual(x.built.deps.ownQuestion.send.teams, [], 'the sender reads it as no team');
+      await x.tick();
+      await x.tick();
+      assert.deepStrictEqual([x.withdrawn, endsOf(x)], [[], []]);
+      list = () => [];
+      await x.tick();
+      await x.tick();
+      seen.ends = endsOf(x);
+    },
+  });
+  assert.deepStrictEqual([w.withdrawn, seen.ends], [[['lead-a', seen.ref]], [['withdrawn', 'not-enrolled']]]);
+});
+
+test('asking on with a team listed reads the list of teams once for a state call, as asking off does', async () => {
+  const calls = {};
+  for (const asking of ['off', 'on']) {
+    await throughService(null, [], {
+      config: { ...LIVE, asking }, says: [], over: { listTeams: () => { calls[asking] += 1; return ['a']; } },
+      after: (svc) => {
+        calls[asking] = 0;
+        assert.deepStrictEqual([svc.state().asking.sending, calls[asking] > 0], [asking === 'on', true]);
+      },
+    });
+  }
+  assert.strictEqual(calls.on, calls.off);
+});
