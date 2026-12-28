@@ -6,6 +6,7 @@ const { ASK_LEAD, ABOUT_MAX, LEAD_FRAME } = require('./operator-assistant-questi
 const { tailMessages } = require('./transcript.js');
 const { sniffReader } = require('./transcript-readers.js');
 const { unwrapInjected, HOOK_CONTEXT_RE } = require('./transcript-records.js');
+const { FILED_SRC } = require('./spill-grammar.js');
 
 const FILE = 'replies.json';
 const WAIT_MS = 240 * 1000;
@@ -21,6 +22,9 @@ const SEAT_VERB = 'message_seat';
 const SETTLED = Object.freeze(['answered', 'unanswered', 'withdrawn']);
 const CUT_LINE = '[cut by the host: the lead\'s answer was longer]';
 const LINE_RE = /\r\n|[\r\n]/;
+const CONTINUATION = '[Your previous response had no visible output. Please continue and produce a user-visible response.]';
+const CONTINUATIONS = 2;
+const FILED_ONLY_RE = new RegExp(String.raw`^(?:\s*${FILED_SRC})+\s*$`);
 const FROM_LINE_RE = /^[ \t]*\[agent:from /;
 const RIDE_ALONG_RE = /^[ \t]*\[agent:from (?!team\])/;
 const isOwn = (p) => p.verb === ASK_LEAD;
@@ -113,13 +117,13 @@ function ownedReply({ messages, ref, bounded = false }) {
   return final ? { reply: final.text } : { unanswered: 'no-prose' };
 }
 
-function* recordsOf(buf, start = 0) {
+function* recordsOf(buf, start = 0, meta = false) {
   let from = start;
   let nl = buf.indexOf(0x0a, from);
   while (nl >= 0) {
     let rec = null;
     try { rec = JSON.parse(buf.toString('utf8', from, nl)); } catch { rec = null; }
-    if (rec && typeof rec === 'object' && !rec.isSidechain && !rec.isMeta) yield { rec, from, end: nl + 1 };
+    if (rec && typeof rec === 'object' && !rec.isSidechain && (meta || !rec.isMeta)) yield { rec, from, end: nl + 1 };
     from = nl + 1;
     nl = buf.indexOf(0x0a, from);
   }
@@ -151,28 +155,76 @@ function ownTakenAt(buf, ref) {
   return null;
 }
 
+const textsOf = (content) => (Array.isArray(content) ? content.filter((b) => b && b.type === 'text').map((b) => b.text) : [content]);
+const shows = (content) => textsOf(content).some((t) => typeof t === 'string' && t.trim());
+
+function isContinuation(rec) {
+  if (rec.type !== 'user' || rec.isMeta !== true || !rec.message) return false;
+  const { content } = rec.message;
+  if (Array.isArray(content) && content.length !== 1) return false;
+  return textsOf(content)[0] === CONTINUATION;
+}
+
+function intrusion(rec, rows) {
+  const inbound = rec.type === 'attachment' ? rec.attachment || {} : null;
+  if (rec.type === 'compacted' || rec.subtype === 'compact_boundary' || rows.some((c) => c.compactSummary)) return 'compacted';
+  if (inbound && inbound.type === 'queued_command') return 'second-inbound';
+  if (inbound && linesOf(contextText(rec)).some((l) => RIDE_ALONG_RE.test(l))) return 'mixed';
+  if (rows.some((c) => c.prompt && !promptText(c) && c.prompt.includes('<task-notification>'))) return 'second-inbound';
+  return rows.some((c) => c.interrupted) ? 'second-inbound' : null;
+}
+
 function turnOf(buf) {
   let end = null;
   let message = null;
   let closed = false;
-  for (const { rec, end: after } of recordsOf(buf, buf.indexOf(0x0a) + 1)) {
-    const inbound = rec.type === 'attachment' ? rec.attachment || {} : null;
+  let textless = null;
+  let said = null;
+  let continued = 0;
+  for (const { rec, end: after } of recordsOf(buf, buf.indexOf(0x0a) + 1, true)) {
+    const reply = rec.type === 'assistant' ? rec.message || null : null;
+    const id = (reply && reply.id) || null;
+    if (textless) {
+      if (id && id === textless.message) {
+        textless.at = after;
+        if (shows(reply.content)) { end = after; message = id; textless = null; }
+        continue;
+      }
+      if (continued < CONTINUATIONS && isContinuation(rec)) {
+        if (textless.why) return { end: textless.at, why: textless.why };
+        continued += 1;
+        textless = null;
+        continue;
+      }
+      if (rec.type !== 'user' && !reply) {
+        const rows = sniffReader(rec).expand(rec).map((r) => sniffReader(r).classify(r));
+        textless.why = textless.why || intrusion(rec, rows);
+        textless.closed = textless.closed || rows.some((c) => c.isReply || c.prompt || c.compactSummary);
+        continue;
+      }
+      ({ at: end, message, closed } = textless);
+      textless = null;
+      if (closed) break;
+    }
+    if (rec.isMeta) continue;
     const rows = sniffReader(rec).expand(rec).map((r) => sniffReader(r).classify(r));
     if (end !== null) {
-      if (message && rec.type === 'assistant' && rec.message && rec.message.id === message) end = after;
+      if (message && id === message) end = after;
       else if (rows.some((c) => c.isReply || c.prompt || c.compactSummary)) { closed = true; break; }
       continue;
     }
-    if (rec.type === 'compacted' || rec.subtype === 'compact_boundary' || rows.some((c) => c.compactSummary)) return { end, why: 'compacted' };
-    if (inbound && inbound.type === 'queued_command') return { end, why: 'second-inbound' };
-    if (inbound && linesOf(contextText(rec)).some((l) => RIDE_ALONG_RE.test(l))) return { end, why: 'mixed' };
-    if (rows.some((c) => c.prompt && !promptText(c) && c.prompt.includes('<task-notification>'))) return { end, why: 'second-inbound' };
-    if (rows.some((c) => c.interrupted)) return { end, why: 'second-inbound' };
-    if (rows.some((c) => c.turnEnd)) {
+    const why = intrusion(rec, rows);
+    if (why) return { end, why };
+    if (id && reply && shows(reply.content)) said = id;
+    if (!rows.some((c) => c.turnEnd)) continue;
+    if (reply && continued && Array.isArray(reply.content) && !reply.content.length) return { end: after, why: null, closed: true };
+    if (reply && !shows(reply.content) && !(id && said === id)) textless = { at: after, message: id, why: null, closed: continued >= CONTINUATIONS };
+    else {
       end = after;
-      message = (rec.message && rec.message.id) || null;
+      message = id;
     }
   }
+  if (textless) return { end: textless.at, why: null, closed: textless.closed };
   return { end, why: null, closed };
 }
 
@@ -516,6 +568,7 @@ function createReplies({
   }
 
   function capture(p, reply) {
+    if (FILED_ONLY_RE.test(reply)) { finish(p, 'unanswered', 'no-prose'); return; }
     const report = reportText(redact(reply));
     const late = !waiters.has(p.op);
     const done = { ...p, reply: report, notice: ownNoticeText(p, report), answeredAt: now() };

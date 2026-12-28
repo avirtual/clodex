@@ -59,3 +59,7 @@ Clodent writes hook output as `<hook-context>` text blocks of the prompt record,
 ## ownedReply
 
 A tool result record that holds hook context reads as a user message without words, so it does not end the turn. The prose before it folds as final, so only prose after the last such record can be the answer.
+
+## isContinuation
+
+After a reply with no visible output Claude Code adds an `isMeta` user record with this text and asks again. With the proxy on, the vendored wirescope answers that request itself with an `end_turn` message that has no content block (id `msg_nudgeswallow_…`). The wire reports the turn end of the textless reply before that record need be in the file, so such an end stays open for the tick retries.

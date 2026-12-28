@@ -12159,7 +12159,7 @@ function createSessionManager(deps) {
             });
           },
           onSubmitted: (_t, meta) => {
-            session.lastSubmitInjected = !(meta && meta.human);
+            session.lastSubmitInjected = !(meta && meta.human) && !String(_t).startsWith(`[agent:from ${ASSISTANT_SENDER}] `);
             if (claudeShape && session.activityState === 'idle') session._awaitingTurnSince = Date.now();
           },
           ready: claudeShape ? () => !!session._bootReadySeen && Date.now() - (session._bootReadyAt || 0) >= BOOT_DRAIN_SETTLE_MS : undefined,

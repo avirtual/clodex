@@ -1472,7 +1472,9 @@ accept teardown removes.
   writer, confirmed by a `[clodex] the N B of prose you wrote after your last intent
   were removed from your retained transcript to save context; they reached the
   operator's log and were filed at <path>.` note, while a typed turn
-  is never touched.
+  is never touched. A turn whose submitted delivery is headed by the
+  Assistant's marker (`[agent:from operator-assistant]`) is exempt too: its
+  prose is never filed, though its intent bodies are.
 - **path-confine.js** — one caller-supplied name, one path segment, POSITIVELY
   confined to a directory Clodex owns. Positive because a charset regex is not
   containment: `.` and `..` pass `/^[a-zA-Z0-9._-]{1,64}$/`. Pure leaf, no I/O.
