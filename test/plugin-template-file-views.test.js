@@ -406,30 +406,30 @@ test('a linked node reads and diffs a team template of a seat in the team folder
   } finally { fs.rmSync(path.join(teamDir, '.git'), { recursive: true, force: true }); }
 }, teamDir));
 
-test('a deleted team or library template is diffed without the password when its folder was replaced', () => {
-  const root = mkTmpRoot('clodex-t3491-gone-');
+test('a deleted team or library template is diffed without the password when its folder was replaced', async () => {
+  const gone = path.join(mkTmpRoot('clodex-t3491-gone-'), 'no');
+  const teams = path.dirname(teamDir);
+  const library = path.dirname(libraryDir);
   const rows = [
-    ['team folder replaced by a file', teamFile, teamDir, (at) => fs.writeFileSync(at, 'x')],
-    ['team templates folder replaced by a dangling link', teamFile, path.dirname(teamFile), (at) => fs.symlinkSync(path.join(root, 'no'), at)],
-    ['library templates folder replaced by a dangling link', libraryFile, libraryDir, (at) => fs.symlinkSync(path.join(root, 'no'), at)],
+    ['team folder replaced by a file', teams, teamFile, teamDir, (at) => fs.writeFileSync(at, 'x')],
+    ['team templates folder replaced by a dangling link', teams, teamFile, path.dirname(teamFile), (at) => fs.symlinkSync(gone, at)],
+    ['library templates folder replaced by a dangling link', library, libraryFile, libraryDir, (at) => fs.symlinkSync(gone, at)],
   ];
-  return asSeat(async () => {
-    for (const [row, at, folder, replace] of rows) {
+  for (const [row, root, at, folder, replace] of rows) {
+    put(at);
+    repoOf(root);
+    try {
+      fs.rmSync(folder, { recursive: true });
+      replace(folder);
+      const got = await asSeat(() => engine.fetchFileDiff('seat', at), root);
+      assert.ok(got.diff.includes(`"proxy":"${SHOWN}"`), `ENTER: ${row}`);
+      assert.ok(clean(got), row);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(path.join(root, '.git'), { recursive: true, force: true });
       put(at);
-      repoOf(reg);
-      try {
-        fs.rmSync(folder, { recursive: true });
-        replace(folder);
-        const got = await engine.fetchFileDiff('seat', at);
-        assert.ok(got.diff.includes(`"proxy":"${SHOWN}"`), `ENTER: ${row}`);
-        assert.ok(clean(got), row);
-      } finally {
-        fs.rmSync(folder, { recursive: true, force: true });
-        fs.rmSync(path.join(reg, '.git'), { recursive: true, force: true });
-        put(at);
-      }
     }
-  }, reg);
+  }
 });
 
 test('the Assistant reads and diffs a team template of a seat without the password', async () => {
