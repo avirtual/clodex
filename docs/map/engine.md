@@ -265,10 +265,10 @@ seams.skillLister         — (tests only)                     — (tests only) 
 | `fetchProxyReport` | GET `/_report` for a linked seat, serving the last summary as stale on failure | `reportCache` (also `manager._reportCache`) | wirescope-proxy.ProxyClient | engine-report-stale-cache.test.js |
 | `fetchProxyBust` | the cache-bust series for a linked seat | none | wirescope-proxy.ProxyClient bustSeries | engine-web-info-seam.test.js file-view-api.test.js |
 | `fetchSessionFiles` | a live seat's cwd, file touches and filed-ring list | `manager.sessions` | none | engine-web-info-seam.test.js file-view-api.test.js |
-| `fetchFilePeek` | `peekFile` through plugin-template-view.js, which redacts a plugin template; session-less and unconfined | none (reads fs) | file-peek.peekFile | engine-web-info-seam.test.js file-view-api.test.js |
+| `fetchFilePeek` | `peekFile` through plugin-template-view.js, which redacts a template; session-less and unconfined | none (reads fs) | file-peek.peekFile | engine-web-info-seam.test.js file-view-api.test.js |
 | `resolveFilePath` | resolves a displayed path against a local seat's cwd and touches; refuses peer rows | `manager.sessions` | file-resolve.resolveDisplayedPath | engine-spill-resolve.test.js |
 | `writeFilePeek` | writes an edited file under a local seat's cwd after the stale-mtime vet, returning the new mtime | the target file | file-edit.vetFileWrite | file-view-api.test.js |
-| `fetchFileDiff` | git status and diff of one file in the seat's cwd; plugin-template-view.js redacts a plugin template | none (runs git) | child_process.execFile | engine-web-info-seam.test.js file-view-api.test.js |
+| `fetchFileDiff` | git status and diff of one file in the seat's cwd; plugin-template-view.js redacts a template | none (runs git) | child_process.execFile | engine-web-info-seam.test.js file-view-api.test.js |
 | `peerProxyView` | the viewer-safe subset of a proxy snapshot shipped to peers, with the queries it can answer | none (pure; reads CLODEX_WIRESCOPE_PUBLIC_URL) | proxy-util.boxWirescopeView | engine-web-info-seam.test.js context-popover-plain-column.test.js |
 
 ### Invariants

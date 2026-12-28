@@ -1456,5 +1456,5 @@ function createPluginLoader(deps) {
 
 module.exports = {
   createPluginLoader, validateManifest, isNewerVersion,
-  readBundle, namespaceTemplateRefs, BUNDLE_PROMPT_KINDS,
+  readBundle, namespaceTemplateRefs, BUNDLE_PROMPT_KINDS, realPathOf,
 };

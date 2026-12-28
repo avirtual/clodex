@@ -30,7 +30,7 @@ const { redactUrl, hasUrlCredentials, createProxyRestore } = require('./url-cred
 const { KINDS: PROMPT_KINDS, badStem, teamPromptFile, readTeamJson } = require('./team-prompt-dir');
 const { planGather, applyGather, teamPathFor } = require('./team-gather');
 const { vetFileWrite, PEEK_MAX_BYTES } = require('./file-edit');
-const { createPluginTemplateView } = require('./plugin-template-view');
+const { createPluginTemplateView, createHiddenTemplatePath } = require('./plugin-template-view');
 const { resolveDisplayedPath, durableMessageCopyOf } = require('./file-resolve');
 const { runLegacySweep, findOrphans } = require('./legacy-sweep');
 const { migrateSeatLayout } = require('./seat-layout');
@@ -1665,9 +1665,11 @@ function fetchSessionFiles(name) {
   return { ok: true, cwd: s.cwd || null, files: s.fileTouches || [], filed: s.filedRing ? s.filedRing.list() : [] };
 }
 
-const templateView = createPluginTemplateView({
-  fs, isTemplateFile: (file) => !!pluginLoader && pluginLoader.isTemplateFile(file),
+const isHiddenTemplate = createHiddenTemplatePath({
+  fs, path, teamsDir, libraryDir: path.join(REGISTRY_DIR, 'library', 'templates'),
+  isPluginTemplate: (file) => !!pluginLoader && pluginLoader.isTemplateFile(file),
 });
+const templateView = createPluginTemplateView({ fs, isTemplateFile: isHiddenTemplate });
 
 function fetchFilePeek(filePath, opts = {}) {
   return templateView.peek(filePath, opts);
@@ -2868,7 +2870,7 @@ const toolCache = createToolCache({ whichBin });
     checkTools: () => toolCache.get(),
     invalidateToolCache: () => toolCache.invalidate(),
     fetchProxyContext, fetchProxyReport, fetchProxyBust,
-    fetchSessionFiles, fetchFilePeek, fetchFileDiff, writeFilePeek, resolveFilePath,
+    fetchSessionFiles, fetchFilePeek, fetchFileDiff, writeFilePeek, resolveFilePath, isHiddenTemplate,
     getNodeLogFile,
     restartClodex: restartHost,
     restartUnavailable,
