@@ -109,7 +109,7 @@ function registerIpcHandlers(deps) {
     DEPLOY_FIX_INJECT_DELAY_MS, ProxyClient, REGISTRY_DIR,
     UPDATE_REPO, buildDeployFixBriefing, checkForUpdate, classifyDeployFolder,
     claudeProjectDir, collectSystemDiagnostics, createWindow, diagSummary,
-    checkTools, invalidateToolCache, diagWarning, fetchFileDiff, fetchFilePeek, writeFilePeek, resolveFilePath, fetchProxyBust,
+    checkTools, invalidateToolCache, diagWarning, fetchFileDiff, fetchFilePeek, writeFilePeek, resolveFilePath, fetchProxyBust, isHiddenTemplate,
     fetchProxyContext, fetchProxyReport, fetchSessionFiles, fixSessionName,
     forgetPeerAttached, forgetPeerControlled, forgetPeerToken, fs, https,
     exportMarkdown, log, manager,
@@ -1368,7 +1368,7 @@ function registerIpcHandlers(deps) {
   handle('file:write', (_e, name, filePath, content, expectMtime) => {
     const seat = manager.sessions?.get(name);
     const at = seat && seat.cwd ? path.resolve(seat.cwd, String(filePath || '').trim()) : filePath;
-    return writeFilePeek(name, filePath, isPluginTemplate(at) ? keptTemplateFile(at, content) : content, expectMtime);
+    return writeFilePeek(name, filePath, isPluginTemplate(at) || (isHiddenTemplate && isHiddenTemplate(at)) ? keptTemplateFile(at, content) : content, expectMtime);
   });
   handle('file:resolve', (_e, name, raw, baseDir) => resolveFilePath(name, raw, baseDir));
   const launchRefusal = (st, resolved) => {

@@ -2,6 +2,7 @@
 
 const { redactUrl, hasUrlCredentials, redactProxy } = require('./url-credentials');
 const { peekFile, peekInt, RAW_CHUNK_MAX, PEEK_MAX_BYTES } = require('./file-peek');
+const { realPathOf } = require('./plugin-loader');
 
 const templateOf = (text) => {
   try {
@@ -20,6 +21,39 @@ const shownTemplateDiff = (diff) => diff.replace(/("proxy"\s*:\s*")((?:[^"\\]|\\
   try { url = JSON.parse(`"${text}"`); } catch { return key; }
   return hasUrlCredentials(url) ? key + JSON.stringify(redactUrl(url)).slice(1, -1) : line;
 });
+
+function createHiddenTemplatePath({ fs, path, isPluginTemplate, teamsDir, libraryDir }) {
+  const landing = (target, hops = 0) => {
+    const real = realPathOf(fs, path, target);
+    if (real || hops > 8) return real;
+    const rest = [];
+    for (let at = target; path.dirname(at) !== at; at = path.dirname(at)) {
+      let link = null;
+      try { link = fs.readlinkSync(at); } catch {}
+      if (link !== null) return landing(path.resolve(realPathOf(fs, path, path.dirname(at)) || path.dirname(at), link, ...rest), hops + 1);
+      rest.unshift(path.basename(at));
+    }
+    return null;
+  };
+  const isLanding = (dir, folders) => {
+    const at = landing(dir);
+    return !!at && folders.includes(at.toLowerCase());
+  };
+  return (file) => {
+    if (isPluginTemplate(file)) return true;
+    const abs = path.resolve(String(file || ''));
+    const parent = realPathOf(fs, path, path.dirname(abs));
+    const folders = [parent && path.join(parent, path.basename(abs)), realPathOf(fs, path, abs)]
+      .filter((at) => at && /\.json$/i.test(at)).map((at) => path.dirname(at).toLowerCase());
+    if (!folders.length) return false;
+    if (isLanding(libraryDir, folders)) return true;
+    const teams = landing(teamsDir);
+    if (teams && folders.some((at) => path.basename(at) === 'templates' && path.dirname(path.dirname(at)) === teams.toLowerCase())) return true;
+    let names;
+    try { names = fs.readdirSync(teamsDir); } catch { return false; }
+    return names.some((name) => isLanding(path.join(teamsDir, name, 'templates'), folders));
+  };
+}
 
 function createPluginTemplateView({ fs, isTemplateFile }) {
   const shownTemplatePeek = (file, opts, got) => {
@@ -54,4 +88,4 @@ function createPluginTemplateView({ fs, isTemplateFile }) {
   };
 }
 
-module.exports = { createPluginTemplateView, templateOf, shownTemplateDiff };
+module.exports = { createPluginTemplateView, createHiddenTemplatePath, templateOf, shownTemplateDiff };

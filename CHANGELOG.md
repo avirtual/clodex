@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **Accounts**: after an early weekly reset, running into the same limit a second time is announced again instead of staying silent.
+- **Templates**: a team's or the library's template opened in the file tab, in a diff, from a linked node or by the Assistant no longer shows the password of its proxy address; saving the shown text keeps the password.
 
 ## 5.314.0 — 2026-12-28
 

@@ -44,10 +44,10 @@ fields the form does not own could not be read from it and would be lost.
 A new `templates` text that is not a JSON object is refused as well: it would
 replace a good file and then lock it, by the rule above.
 
-For a path `isTemplateFile` knows, `fetchFilePeek`, `fetchFileDiff` and the Assistant's `seatFiles` drop
-the proxy credentials; a folder diff read by the Assistant drops a credentialed proxy line from every
-file. Not redacted: library and team template views, plugins' own file readers, the workbench's own
-diff. The peer wire has no write. A save sends the shown address back, so the merge over the prior file
+For a `.json` in a plugin's (`isTemplateFile`), a team's or the library's `templates` folder, `fetchFilePeek`,
+`fetchFileDiff` and the Assistant's `seatFiles` drop the proxy credentials; a folder diff read by the
+Assistant drops a credentialed proxy line from every file. Not redacted: plugins' own file readers, the
+workbench's own diff. The peer wire has no write. A save sends the shown address back, so the merge over the prior file
 restores the credentials, from the present file first and the row read at load second
 (`overPriorPluginTemplate`); `file:write` uses the present file (`keptTemplateFile`). Neither looks
 further, as a library or team save does: the operator's own credentials would land in a folder that is
