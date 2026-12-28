@@ -262,7 +262,7 @@ test('a question delivered and not answered waits 30 minutes and is put three ti
 
 test('a question put down only in a dry run does not hold back the first one that is sent', async () => {
   const w = rig({ mode: 'dry' });
-  assert.deepStrictEqual(await w.ask('t1'), { ok: true, status: 'would', reply: `trial: nothing was sent; it would have gone to lead-a on team a\n${TEXT('t1')}` });
+  assert.deepStrictEqual(await w.ask('t1'), { ok: true, status: 'would', reply: `nothing was sent (acting is set to Dry); it would have gone to lead-a on team a\n${TEXT('t1')}` });
   assert.deepStrictEqual([w.log().map((e) => [e.state, e.disposition]), w.sent], [[['would', 'trial']], []]);
   w.mode = 'on';
   assert.strictEqual((await w.restart().ask('t1')).status, 'asked');
@@ -604,7 +604,7 @@ test('through the service the send form asks the lead and registers its watch; n
   assert.deepStrictEqual(Object.keys(deps).sort(), [
     'answerPermission', 'append', 'deliverAsOperator', 'dir', 'log', 'mode', 'note', 'now', 'onSent', 'ownQuestion', 'peerLink', 'peerSources', 'peerWatch', 'permits', 'resolveLead', 'revalidate', 'secretIn', 'sourceOf', 'ticketOf', 'ticketTeam', 'waitingFor', 'watch', 'writeMode',
   ]);
-  assert.deepStrictEqual([Object.keys(deps.ownQuestion).sort(), Object.keys(deps.ownQuestion.send).sort(), deps.ownQuestion.send.teams], [['answerOf', 'leadOf', 'openBoard', 'priorTurn', 'send'], ['bornOf', 'deliver', 'leadNow', 'teams'], ['a']]);
+  assert.deepStrictEqual([Object.keys(deps.ownQuestion).sort(), Object.keys(deps.ownQuestion.send).sort(), deps.ownQuestion.send.teams], [['answerOf', 'leadOf', 'openBoard', 'priorTurn', 'send'], ['bornOf', 'deliver', 'gen', 'leadNow', 'steppedDown', 'teams'], ['a']]);
   const job = { id: 'j', kind: 'operator', state: 'running', generation: 1, thread: 'a', seedOf: 'a', sentence: 'tell hand-a hi', address: { ok: true, to: { node: '', team: 'a', seat: 'hand-a', source: 'src-a', born: 5 } }, mandate: { node: '', team: 'a', teams: ['a'], peers: [], verbs: VERBS } };
   assert.deepStrictEqual(await acts.run({ job, generation: 1, verb: 'message_seat', args: { seat: 'hand-a', text: 'hi' } }), { ok: false, status: 'unavailable', error: 'messages to a seat are not available here; nothing was sent' });
   assert.strictEqual(w.sent.length, 1);
@@ -791,7 +791,7 @@ test('the saved switch sends as the option does, dry sends nothing and off has n
   assert.deepStrictEqual(seen, [['on', true], ['dry', true], ['off', false], ['on', true]]);
   assert.deepStrictEqual(w.got.map((r) => r.status), ['asked', 'would', 'unknown tool', 'asked']);
   assert.deepStrictEqual([w.sent.map((s) => [s[0], s[1]]), w.asOperator], [[['lead-a', TEXT('t1')], ['lead-a', 'What is the next step on t1, and who holds it?']], []]);
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).askingGen, { n: 1, since: '2026-12-18T12:05:00.000Z' });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).askingGen, { n: 2, since: '2026-12-18T12:05:00.000Z' });
 });
 
 test('a sender built while the switch was on names no team any more once it is moved', async () => {
@@ -892,17 +892,19 @@ for (const [label, why, move] of MOVES) {
 
 test('the state says whether own questions are sent and why not', async () => {
   const gen = { n: 3, since: '2026-12-10T00:00:00.000Z' };
+  const stamped = { n: 1, since: '2026-12-18T12:05:00.000Z' };
+  const floor = (n, since) => ({ gen: n, since, dispatched: 0, settled: 0, timely: 0, inTurn: 0, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null });
   const over = { listTeams: () => ['a'] };
   for (const [config, want, trial = null] of [
     [{}, { mode: 'off', sending: false, why: 'off', teams: [], local: ['a'], gen: null }],
     [{ asking: 'yes', askingTeams: 'a' }, { mode: 'off', sending: false, why: 'off', teams: [], local: ['a'], gen: null }],
     [{ asking: 'dry', askingTeams: ['a'] }, { mode: 'dry', sending: false, why: 'dry', teams: ['a'], local: ['a'], gen: null }],
-    [{ ...ASKING, askingGen: gen }, { mode: 'on', sending: true, why: null, teams: ['a'], local: ['a'], gen }],
-    [{ ...ASKING, acting: 'dry' }, { mode: 'on', sending: false, why: 'acting', teams: ['a'], local: ['a'], gen: null }],
-    [{ asking: 'on', askingTeams: ['z'] }, { mode: 'on', sending: false, why: 'no-team', teams: ['z'], local: ['a'], gen: null }],
+    [{ ...ASKING, askingGen: gen }, { mode: 'on', sending: true, why: null, teams: ['a'], local: ['a'], gen, floor: floor(3, gen.since) }],
+    [{ ...ASKING, acting: 'dry' }, { mode: 'on', sending: false, why: 'acting', teams: ['a'], local: ['a'], gen: stamped, floor: floor(1, stamped.since) }],
+    [{ asking: 'on', askingTeams: ['z'] }, { mode: 'on', sending: false, why: 'no-team', teams: ['z'], local: ['a'], gen: stamped, floor: floor(1, stamped.since) }],
     [{ ...ASKING, enabled: false }, { mode: 'on', sending: false, why: 'disabled', teams: ['a'], local: ['a'], gen: null }],
     [{ asking: 'off' }, { mode: 'on', sending: true, why: null, teams: ['a'], local: ['a'], gen: null }, SEND],
   ]) {
-    await throughService(trial, [], { config, over, says: [], after: (svc) => { assert.deepStrictEqual(svc.state().asking, want, JSON.stringify(config)); } });
+    await throughService(trial, [], { config, over, says: [], after: (svc) => { assert.deepStrictEqual(svc.state().asking, { floor: null, ...want }, JSON.stringify(config)); } });
   }
 });

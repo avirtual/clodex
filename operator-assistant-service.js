@@ -10,7 +10,7 @@ const { createSupervisor: realSupervisor } = require('./operator-assistant-super
 const { createPlanBackend } = require('./operator-assistant-backend-plan');
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
-const { createActs, askCounts, ASK_WEEK_MS, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
+const { createActs, askCounts, pilotFloor, FLOOR_ASKED, FLOOR_TIMELY, FLOOR_TIMELY_MS, ASK_WEEK_MS, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, STATE_FILE, isThreadState, paths, maskSecrets } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, readDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
@@ -145,6 +145,8 @@ function createService({
   const claimsByOp = new Map();
   let askRows = 0;
   let counted = null;
+  let floored = null;
+  let floorStep = null;
   const followUps = [];
   let replies = null;
   let askActs = null;
@@ -1047,6 +1049,7 @@ function createService({
   function start() {
     if (locked) return;
     holder = null;
+    floorStep = null;
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     takeAsking();
     const verdict = headlessLock.acquireLock(lockArgs);
@@ -1055,6 +1058,10 @@ function createService({
       return;
     }
     locked = true;
+    floored = null;
+    stampAsking();
+    if (stepDown()) takeAsking();
+    tellFloor();
     plan = planBackend();
     if (plan) {
       if (plan.health) plan.health.watch(signalMembers);
@@ -1172,6 +1179,7 @@ function createService({
       if (log) log.warn('assistant-service', `review of ${member} failed: ${why}`);
     } finally {
       turns -= 1;
+      rebuildStepped();
     }
     if (r && r.outcome === 'idle') return null;
     const outcome = r && (r.outcome === 'nothing' || r.outcome === 'posted' || r.outcome === 'deferred') ? r.outcome : 'failed';
@@ -1238,8 +1246,8 @@ function createService({
       home, fs, now: () => now().getTime(), log,
       cursorOf: seatCursor, seatState, readAfter: readReply,
       ...(seatBorn ? { bornOf: seatBorn } : {}), ...(withdrawQuestion ? { withdraw: withdrawQuestion } : {}),
-      leadOf, leadNow, mode: askingLive, enrolled: (team) => askedTeams().includes(team),
-      onSettled: (row) => { const e = durable(row, now().getTime()); if (askActs) askActs.settled(e); }, settledBefore,
+      leadOf, leadNow, mode: askingLive, enrolled: (team) => listedTeams().includes(team) && (!!givenQuestion || (knownTeams() || [team]).includes(team)),
+      onSettled: (row) => { const e = durable(row, now().getTime()); if (askActs) askActs.settled(e); floorCheck(); }, settledBefore,
       activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
       onEnded: (pending, text) => noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text }, now().getTime()),
@@ -1271,6 +1279,7 @@ function createService({
       if (!answered) noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text: failedText(pending) }, now().getTime());
       try { watch.answer(pending.op); } catch (e) { if (log) log.warn('assistant-service', `follow-up for ${pending.op} not cleared: ${(e && e.message) || e}`); }
     }
+    rebuildStepped();
   }
 
   function watchOf() {
@@ -1526,7 +1535,7 @@ function createService({
   function takeAsking() {
     const mode = askingMode();
     if (givenQuestion) ownQuestion = givenQuestion;
-    else if (mode === 'on') ownQuestion = Object.freeze({ answerOf: null, get teams() { return askedTeams(); } });
+    else if (mode === 'on') ownQuestion = Object.freeze({ answerOf: null, get teams() { return askedTeams(); }, get gen() { return (askingGen() || {}).n; }, steppedDown: floorCheck });
     else ownQuestion = mode === 'dry' ? Object.freeze({ answerOf: null }) : null;
     catalog = ownQuestion ? [...givenCatalog, ASK_ROW] : givenCatalog;
     trialCore = ownQuestion ? withPrompt(nodeFs.readFileSync(CORE_FILE, 'utf8'), nodeFs.readFileSync(TRIAL_PROMPT, 'utf8')) : null;
@@ -1541,11 +1550,11 @@ function createService({
     try { return localTeams(); } catch { return null; }
   }
 
-  function askedTeams() {
+  function askedTeams(known = knownTeams) {
     if (askingMode() !== 'on') return [];
     const listed = listedTeams();
     if (givenQuestion || !listed.length) return listed;
-    const local = knownTeams() || [];
+    const local = known() || [];
     return listed.filter((t) => local.includes(t));
   }
 
@@ -1553,8 +1562,126 @@ function createService({
 
   function askingState() {
     const mode = askingMode();
-    const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams().length ? null : 'no-team';
-    return { mode, sending: why === null, why, teams: listedTeams(), local: knownTeams() || [], gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null };
+    const local = knownTeams() || [];
+    const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams(() => local).length ? null : 'no-team';
+    return { mode, sending: why === null, why, teams: listedTeams(), local, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
+  }
+
+  function askingGen() {
+    const g = config.askingGen;
+    return isPlainObject(g) && Number.isSafeInteger(g.n) && g.n > 0 && typeof g.since === 'string' && Number.isFinite(Date.parse(g.since)) ? g : null;
+  }
+
+  function judgedStep(n) {
+    const f = config.askingFloor;
+    return isPlainObject(f) && f.n === n ? f : null;
+  }
+
+  function nextGen() {
+    const last = [config.askingGen, config.askingFloor].map((g) => (isPlainObject(g) && Number.isSafeInteger(g.n) ? g.n : 0));
+    return { n: Math.max(0, ...last) + 1, since: now().toISOString() };
+  }
+
+  function saveAsking(next) {
+    let why = null;
+    try {
+      const notWritten = writeConfig(next);
+      why = notWritten && notWritten.detail;
+    } catch (e) { why = (e && e.message) || String(e); }
+    if (why && log) log.warn('assistant-service', `asking leads: not saved: ${why}`);
+    return !why;
+  }
+
+  function stampAsking() {
+    if (givenQuestion || savedAsking() !== 'on') return;
+    const g = askingGen();
+    if (!g || judgedStep(g.n)) saveAsking({ askingGen: nextGen() });
+  }
+
+  function floorRows(since) {
+    let failed = null;
+    const strict = {
+      readdirSync: (...a) => { try { return fs.readdirSync(...a); } catch (e) { if (!e || e.code !== 'ENOENT') failed = e; throw e; } },
+      readFileSync: (...a) => { try { return fs.readFileSync(...a); } catch (e) { failed = e; throw e; } },
+    };
+    const from = Date.parse(since);
+    const rows = readDurable(p.log, strict, new Date(from).toISOString().slice(0, 7));
+    if (failed) throw failed;
+    const kept = rows.filter((e) => typeof e.op === 'string' && e.gate === undefined && Date.parse(e.at) >= from);
+    const ops = new Set(kept.filter((e) => e.gen !== undefined).map((e) => e.op));
+    return kept.filter((e) => ops.has(e.op));
+  }
+
+  function floorNow() {
+    const g = givenQuestion ? null : askingGen();
+    if (!g) return null;
+    const at = now().getTime();
+    const key = `${g.n} ${g.since}`;
+    if (floored && floored.key === key && floored.final) return floored.final;
+    if (!floored || floored.key !== key || floored.rows !== askRows || (!locked && Math.abs(at - floored.at) >= COUNTS_KEPT_MS)) floored = { key, rows: askRows, at, list: floorRows(g.since) };
+    const f = pilotFloor(floored.list, g.n, at);
+    if (f.decided && locked) floored = { key, final: f };
+    return f;
+  }
+
+  function floorState() {
+    const g = askingGen();
+    let f = null;
+    try { f = floorNow(); } catch { }
+    if (!f) return null;
+    const { dispatched, settled, timely, inTurn, late } = f;
+    const step = judgedStep(g.n);
+    return { gen: g.n, since: g.since, dispatched, settled, timely, inTurn, late, of: FLOOR_ASKED, need: FLOOR_TIMELY, withinMs: FLOOR_TIMELY_MS, steppedDown: step ? { at: step.at, timely: step.timely } : null };
+  }
+
+  function stepDown() {
+    if (disposed || !locked || givenQuestion || savedAsking() !== 'on') return false;
+    let f = null;
+    try { f = floorNow(); } catch (e) { if (log) log.warn('assistant-service', `asking leads: the answers were not counted: ${(e && e.message) || e}`); }
+    if (!f || !f.stepDown || judgedStep(f.gen)) return false;
+    const { onDisk } = readConfigFile();
+    if (!onDisk || !('asking' in onDisk) || onDisk.asking === 'on') saveAsking({ asking: 'dry', askingFloor: { n: f.gen, at: now().toISOString(), dispatched: f.dispatched, timely: f.timely, told: false } });
+    return true;
+  }
+
+  function floorCheck() {
+    if (floorStep !== null && savedAsking() === 'dry') return true;
+    if (!stepDown()) return false;
+    if (savedAsking() === 'on') return true;
+    floorStep = 'due';
+    tellFloor();
+    rebuildStepped();
+    return true;
+  }
+
+  function rebuildStepped() {
+    const owed = () => floorStep === 'due' && turns === 0 && savedAsking() === 'dry';
+    if (!owed()) return;
+    Promise.resolve().then(() => {
+      if (!owed()) return undefined;
+      floorStep = 'running';
+      return switchBackend();
+    }).catch((e) => { if (log) log.warn('assistant-service', `asking leads: the Assistant was not started again: ${(e && e.message) || e}`); });
+  }
+
+  function tellFloor() {
+    const step = config.askingFloor;
+    if (!isPlainObject(step) || step.told !== false || !Number.isSafeInteger(step.n)) return;
+    let teams = '';
+    try {
+      const f = floorNow();
+      if (f && f.gen === step.n) teams = ` Per team: ${Object.entries(f.teams).map(([t, c]) => `${t} ${c.timely} of ${c.dispatched}`).join(', ')}.`;
+    } catch { }
+    const text = `Asking leads was set back to Dry: of the first ${FLOOR_ASKED} questions sent, ${step.timely} were answered within ${FLOOR_TIMELY_MS / 60000} minutes (${FLOOR_TIMELY} are needed).${teams}`;
+    try {
+      if (typeof notify === 'function') notify(redact({ from: 'Assistant · asking leads', body: text }));
+    } catch (e) {
+      if (log) log.warn('assistant-service', `inbox entry not raised: ${(e && e.message) || e}`);
+      return;
+    }
+    const told = { askingFloor: { ...step, told: true } };
+    if (!saveAsking(told)) config = { ...config, ...told };
+    try { noted({ kind: 'note', thread: FRONT, text }, now().getTime()); } catch (e) { if (log) log.warn('assistant-service', `note not logged: ${(e && e.message) || e}`); }
   }
 
   function askingProblems(patch) {
@@ -1577,8 +1704,7 @@ function createService({
     if ('askingTeams' in patch) next.askingTeams = [...patch.askingTeams];
     if ('asking' in patch && patch.asking !== savedAsking()) {
       next.asking = patch.asking;
-      const last = isPlainObject(config.askingGen) && Number.isSafeInteger(config.askingGen.n) ? config.askingGen.n : 0;
-      if (patch.asking === 'on') next.askingGen = { n: Math.max(0, last) + 1, since: now().toISOString() };
+      if (patch.asking === 'on') next.askingGen = nextGen();
     }
     return next;
   }
@@ -1678,7 +1804,7 @@ function createService({
       peerSources: (job) => mandateFor(job).peers || [],
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
       permits, answerPermission: answerLocal,
-      ownQuestion: asks && { answerOf: asks.answerOf, openBoard, priorTurn, leadOf, ...(asks.teams ? { send: { get teams() { return asks.teams; }, deliver: deliverQuestion, bornOf: seatBorn, leadNow } } : {}) },
+      ownQuestion: asks && { answerOf: asks.answerOf, openBoard, priorTurn, leadOf, ...(asks.teams ? { send: { get teams() { return asks.teams; }, get gen() { return asks.gen; }, steppedDown: asks.steppedDown, deliver: deliverQuestion, bornOf: seatBorn, leadNow } } : {}) },
       waitingFor: (seat) => (replies ? replies.pending().filter((x) => x.seat === seat) : []),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
@@ -1901,6 +2027,7 @@ function createService({
       turns -= 1;
       if (replies) replies.release((thread) => !!b && b.conv.busy(thread));
       drainFollowUps();
+      rebuildStepped();
     }
   }
 

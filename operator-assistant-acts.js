@@ -45,6 +45,9 @@ const TRIES_MAX = 3;
 const TURNS_KEPT = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ASK_WEEK_MS = 7 * DAY_MS;
+const FLOOR_ASKED = 20;
+const FLOOR_TIMELY = 6;
+const FLOOR_TIMELY_MS = 10 * 60 * 1000;
 const ASKS_PER_DAY_TEAM = 6;
 const ASKS_PER_DAY = 12;
 const COLD_MS = 60 * 60 * 1000;
@@ -609,7 +612,8 @@ function createActs({
       const at = now();
       const waiting = statusWaiting(r, ask, board.version);
       if (waiting) return wait(waiting, at);
-      const live = !!ownQuestion.send && mode() === 'on';
+      const armed = !!ownQuestion.send && mode() === 'on';
+      const live = armed && !(typeof ownQuestion.send.steppedDown === 'function' && ownQuestion.send.steppedDown());
       const newest = (live ? sentAsks : asks).get(key) || null;
       const before = live ? reachedPut(key) : newest;
       const fate = live && before ? blockOf(claims.get(before.op)) : 'would';
@@ -642,7 +646,8 @@ function createActs({
       const puts = (newest ? newest.puts : 0) + 1;
       const op = questionId(key, board.version, puts);
       const ref = live ? mintRef() : null;
-      const put = { ...(live ? { state: 'pending', ref } : { state: 'would' }), op, try: tries, mandate: { ...last.mandate, team: to.team }, payload: ask.text, channel: CHANNEL, disposition: live ? 'on' : 'trial' };
+      const gen = live ? ownQuestion.send.gen : null;
+      const put = { ...(live ? { state: 'pending', ref } : { state: 'would' }), op, try: tries, mandate: { ...last.mandate, team: to.team }, payload: ask.text, channel: CHANNEL, disposition: live ? 'on' : 'trial', ...(Number.isSafeInteger(gen) ? { gen } : {}) };
       const failed = leave(put, at);
       if (failed) return failed;
       const kept = { version: board.version, at, tries, puts, answeredAt: null, answer: null };
@@ -662,7 +667,7 @@ function createActs({
     });
     if (done) return done;
     const answer = await standIn(ask, to);
-    if (answer === null) return { ok: true, status: 'would', reply: `trial: nothing was sent; it would have gone to ${to.seat} on team ${to.team}\n${ask.text}` };
+    if (answer === null) return { ok: true, status: 'would', reply: `nothing was sent (${ownQuestion.send && mode() !== 'on' ? 'acting' : 'asking leads'} is set to Dry); it would have gone to ${to.seat} on team ${to.team}\n${ask.text}` };
     const shown = cut(fence(answer), ask.type === ABOUT ? ABOUT_MAX : STAND_IN_MAX);
     Object.assign(entry, { answeredAt: now(), answer: shown });
     return { ok: true, status: 'would', reply: [ask.text, STAND_IN_FRAME, '<<<', shown, '>>>'].join('\n') };
@@ -1283,4 +1288,25 @@ function askCounts(rows, now) {
   return { day: within(DAY_MS), week: within(ASK_WEEK_MS) };
 }
 
-module.exports = { createActs, askCounts, ASK_WEEK_MS, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };
+function pilotFloor(rows, gen, now) {
+  const puts = new Map();
+  for (const e of rows) {
+    if (e.kind !== 'act' || typeof e.op !== 'string' || e.gate !== undefined) continue;
+    const at = Date.parse(e.at);
+    if (e.state === 'pending' && e.verb === ASK_LEAD && e.gen === gen && Number.isFinite(at)) puts.set(e.op, { at, team: (e.to && e.to.team) || '', claim: { state: 'unknown' }, answer: null });
+    const put = puts.get(e.op);
+    if (!put) continue;
+    if (e.state === 'answered') put.answer = put.answer || { at, late: e.late === true };
+    else if (OUTCOME_STATES.has(e.state)) put.claim = { state: e.state, code: e.code };
+  }
+  const first = [...puts.values()].filter(({ claim }) => claim.state !== 'refused' || blockOf(claim) !== null).sort((a, b) => a.at - b.at).slice(0, FLOOR_ASKED);
+  const isTimely = ({ at, answer }) => !!answer && answer.at - at <= FLOOR_TIMELY_MS;
+  const count = (list) => ({ dispatched: list.length, settled: list.filter((p) => p.answer || now - p.at > FLOOR_TIMELY_MS).length, timely: list.filter(isTimely).length });
+  const all = count(first);
+  const late = first.filter((p) => isTimely(p) && p.answer.late).length;
+  const decided = all.settled === FLOOR_ASKED;
+  const teams = [...new Set(first.map((p) => p.team))].sort();
+  return { gen, ...all, inTurn: all.timely - late, late, decided, stepDown: decided && all.timely < FLOOR_TIMELY, teams: Object.fromEntries(teams.map((t) => [t, count(first.filter((p) => p.team === t))])) };
+}
+
+module.exports = { createActs, askCounts, pilotFloor, FLOOR_ASKED, FLOOR_TIMELY, FLOOR_TIMELY_MS, ASK_WEEK_MS, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };

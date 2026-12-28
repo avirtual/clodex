@@ -89,7 +89,7 @@ test('each type and subject kind gives its one fixed sentence, and that sentence
   for (const [type, thing, want] of LITERALS) {
     const w = rig();
     const r = await w.call('ask_lead', { type, ...thing });
-    assert.deepStrictEqual(r, { ok: true, status: 'would', reply: `trial: nothing was sent; it would have gone to lead-a on team a\n${want}` });
+    assert.deepStrictEqual(r, { ok: true, status: 'would', reply: `nothing was sent (asking leads is set to Dry); it would have gone to lead-a on team a\n${want}` });
     const [{ op, key, version, ...row }, ...more] = w.log();
     for (const v of [op, key]) assert.match(v, /^[0-9a-f]{32}$/);
     assert.match(version, thing.ticket ? /^open#1$/ : type === 'about' ? /^about$/ : /^[0-9a-f]{64}$/);
@@ -685,7 +685,7 @@ test('a stand-in answer comes back under the question and inside the marks whate
   const lines = [];
   for (const answerOf of [null, () => null, () => ' ', () => { throw new Error('t1 text'); }]) {
     const none = rig({ answerOf, acts: { log: { warn: (...a) => lines.push(a.join(' ')) } } });
-    assert.strictEqual((await none.call('ask_lead', { type: 'state', ticket: 't1' })).reply, 'trial: nothing was sent; it would have gone to lead-a on team a\nWhat is the current state of t1, and what is it waiting on?');
+    assert.strictEqual((await none.call('ask_lead', { type: 'state', ticket: 't1' })).reply, 'nothing was sent (asking leads is set to Dry); it would have gone to lead-a on team a\nWhat is the current state of t1, and what is it waiting on?');
   }
   assert.deepStrictEqual(lines, ['assistant-acts own question trial: the stand-in answer failed']);
 });
