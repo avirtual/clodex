@@ -3043,14 +3043,19 @@ function createTicketMethods(deps, shared) {
 
     _readChainAsks(team) {
       try {
-        const asks = JSON.parse(fs.readFileSync(this._chainAsksPath(team), 'utf8'));
-        return (Array.isArray(asks) ? asks : []).filter((a) => a && a.id && a.owner && typeof a.by === 'string' && (a.kind === 'check' ? a.branch : a.kind === 'verify' && a.ticket && a.target));
+        const file = this._chainAsksPath(team);
+        if (this._chainAsksUnread && this._chainAsksUnread.has(file)) return [];
+        const say = (line) => log.error('ticket', line.split(path.dirname(file) + path.sep).join(''));
+        const r = createStoreJson({ fs, log: { warn: say, error: say } }).readStoreJson(file, Array.isArray);
+        if (r.state === 'unreadable') (this._chainAsksUnread || (this._chainAsksUnread = new Set())).add(file);
+        return (r.state === 'ok' ? r.value : []).filter((a) => a && a.id && a.owner && typeof a.by === 'string' && (a.kind === 'check' ? a.branch : a.kind === 'verify' && a.ticket && a.target));
       } catch { return []; }
     },
 
     _writeChainAsks(team, asks) {
       try {
         const file = this._chainAsksPath(team);
+        if (this._chainAsksUnread && this._chainAsksUnread.has(file)) return;
         ensureDir(path.dirname(file));
         atomicWriteFileSync(file, `${JSON.stringify(asks, null, 2)}\n`);
       } catch (e) {

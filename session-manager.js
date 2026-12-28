@@ -3383,8 +3383,11 @@ function createSessionManager(deps) {
       if (Array.isArray(this._lostExecRuns)) return this._lostExecRuns;
       let rows = [];
       try {
-        const parsed = JSON.parse(fs.readFileSync(this._execLedgerPath(), 'utf-8'));
-        if (Array.isArray(parsed)) rows = parsed;
+        const file = this._execLedgerPath();
+        const say = (line) => log.warn('intent', line.split(path.dirname(file) + path.sep).join(''));
+        const r = createStoreJson({ fs, log: { warn: say, error: say } }).readStoreJson(file, Array.isArray);
+        if (r.state === 'ok') rows = r.value;
+        this._execLedgerUnread = r.state === 'unreadable';
       } catch { rows = []; }
       this._lostExecRuns = rows.filter((r) => r && typeof r.name === 'string' && r.name
         && Number.isFinite(r.seq) && typeof r.cmd === 'string');
@@ -3394,15 +3397,13 @@ function createSessionManager(deps) {
     _writeExecLedger() {
       try {
         const rows = this._loadLostExecRuns().slice();
+        if (this._execLedgerUnread) return;
         for (const { name, run: r } of this._runningExecRuns()) {
           rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt, startTime: Number.isFinite(r.startTime) ? r.startTime : null, ...(r.state === 'stopping' ? { stopping: true } : {}) });
         }
-        const file = this._execLedgerPath();
-        const tmp = `${file}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(rows));
-        fs.renameSync(tmp, file);
+        atomicWriteFileSync(this._execLedgerPath(), JSON.stringify(rows));
       } catch (e) {
-        log.warn('intent', `exec run ledger write failed: ${e.message}`);
+        log.warn('intent', `exec run ledger write failed: ${e.code || e.message}`);
       }
     }
 

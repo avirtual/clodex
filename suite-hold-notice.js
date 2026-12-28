@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { createStoreJson } = require('./store-json');
 
 const NOTICE_KEEP_MS = 24 * 60 * 60 * 1000;
 const SEAT_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
@@ -26,21 +27,34 @@ function validRow(r) {
 function createSuiteHoldNotice({ file, now = () => Date.now(), log = null, fsImpl = fs, keepMs = NOTICE_KEEP_MS }) {
   function warn(msg) { if (log) { try { log.warn('restart', msg); } catch {} } }
 
+  const say = (line) => warn(line.split(path.dirname(file) + path.sep).join(''));
+  const { readStoreJson } = createStoreJson({ fs: fsImpl, log: { warn: say, error: say } });
+  let unread = false;
+
   function read() {
-    let j;
-    try { j = JSON.parse(fsImpl.readFileSync(file, 'utf8')); } catch { return []; }
-    return j && Array.isArray(j.seats) ? j.seats.filter(validRow) : [];
+    if (unread) return [];
+    try {
+      const r = readStoreJson(file, (j) => !!j && Array.isArray(j.seats));
+      unread = r.state === 'unreadable';
+      return r.state === 'ok' ? r.value.seats.filter(validRow) : [];
+    } catch { return []; }
   }
 
   function write(rows) {
+    if (unread) return false;
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     try {
       fsImpl.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.tmp`;
-      fsImpl.writeFileSync(tmp, `${JSON.stringify({ seats: rows })}\n`);
+      const fd = fsImpl.openSync(tmp, 'w', 0o600);
+      try {
+        fsImpl.writeFileSync(fd, `${JSON.stringify({ seats: rows })}\n`);
+        fsImpl.fsyncSync(fd);
+      } finally { fsImpl.closeSync(fd); }
       fsImpl.renameSync(tmp, file);
       return true;
     } catch (e) {
-      warn(`suite hold notices not written: ${e.message}`);
+      try { fsImpl.unlinkSync(tmp); } catch {}
+      warn(`suite hold notices not written: ${e.code || e.message}`);
       return false;
     }
   }
