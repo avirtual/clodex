@@ -268,18 +268,20 @@ const chainLines = (c) => c.f.logs.map((l) => l.msg).filter((m) => m.startsWith(
 const NEXT = { kind: 'verify', by: 'lead', ticket: 't2', target: 'master' };
 
 test('_readChainAsks: a cut file is moved aside at boot and its bytes are kept', async () => {
-  const c = await queuedVerify();
-  c.stopApp();
-  fs.writeFileSync(c.file, '[{"id":"t1","kind":"verify","by":"le');
-  await bootLoop(c.f);
-  c.f.m._noteChainAsk({ name: 'team' }, NEXT)();
-  const aside = fs.readdirSync(path.dirname(c.file)).filter((f) => f.startsWith('chain-asks.json.corrupt-'));
-  assert.strictEqual(aside.length, 1);
-  assert.strictEqual(fs.readFileSync(path.join(path.dirname(c.file), aside[0]), 'utf8'), '[{"id":"t1","kind":"verify","by":"le');
-  assert.deepStrictEqual(chainLines(c), [`chain-asks.json could not be parsed; moved aside to ${aside[0]}`]);
+  for (const [bytes, why] of [['[{"id":"t1","kind":"verify","by":"le', 'could not be parsed'], ['{}', 'has the wrong shape']]) {
+    const c = await queuedVerify();
+    c.stopApp();
+    fs.writeFileSync(c.file, bytes);
+    await bootLoop(c.f);
+    c.f.m._noteChainAsk({ name: 'team' }, NEXT)();
+    const aside = fs.readdirSync(path.dirname(c.file)).filter((f) => f.startsWith('chain-asks.json.corrupt-'));
+    assert.strictEqual(aside.length, 1);
+    assert.strictEqual(fs.readFileSync(path.join(path.dirname(c.file), aside[0]), 'utf8'), bytes);
+    assert.deepStrictEqual(chainLines(c), [`chain-asks.json ${why}; moved aside to ${aside[0]}`]);
+  }
 });
 
-test('_readChainAsks: a file that cannot be opened is left in place and a new ask does not overwrite it', async () => {
+test('_readChainAsks: a file that cannot be opened is left in place and a new ask does not overwrite it', { skip: process.getuid && process.getuid() === 0 }, async () => {
   const c = await queuedVerify();
   c.stopApp();
   fs.writeFileSync(c.file, '[{"id":"t1","kind":"verify"}]');

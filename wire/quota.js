@@ -156,7 +156,7 @@ function rearm(notified, rearmed, prev, snap, org) {
       const key = markKey(org, window, threshold);
       const mark = notified[key];
       const from = mark && typeof mark === 'object' ? mark.used : before && before.utilization;
-      if (threshold >= 100 && markReset(mark) === reset && typeof mark === 'object' && reached(level, threshold)) {
+      if (threshold >= 100 && markReset(mark) === reset && mark && typeof mark === 'object' && reached(level, threshold)) {
         notified[key] = { reset, used: Math.max(mark.used, utilization) };
         continue;
       }
