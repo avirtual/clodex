@@ -5,6 +5,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { hostRoots, launchHeadless } = require('./helpers/host-launch');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { initStores } = require('../stores');
+const { printStartable } = require('../headless-startable');
 
 const DEAD_CLAIM = path.join('.claims', `b1.draining.hook.${2 ** 30}`);
 
@@ -85,4 +88,57 @@ test('--startable with a store that cannot be read: one line, exit 1, the file s
   const r = await launchHeadless(t, root, { ...F, args: ['--startable'] }).exited;
   assert.deepStrictEqual([r.code, r.stdout, r.stderr], [1, '', `clodex: ${path.join(F.data, 'sessions.json')} could not be parsed\n`]);
   assert.deepStrictEqual(snapshot(F.data), before);
+});
+
+const BACKUP_AT = new Date('2026-03-04T05:06:07.000Z');
+const LOST = 'session list: sessions.json is missing after damage and the backup cannot be used; nothing would be restored';
+const RESTORES = `session list: sessions.json is missing after damage; a start restores the backup written ${BACKUP_AT.toISOString()}`;
+
+function damaged({ copyDay, backup }) {
+  const data = mkTmpRoot('startable-damaged-');
+  const home = mkTmpRoot('startable-damaged-home-');
+  fs.writeFileSync(path.join(data, 'workspaces.json'), JSON.stringify([{ id: 'default', name: 'Workspace' }]));
+  fs.writeFileSync(path.join(data, `sessions.json.corrupt-2026-03-${copyDay}T00-00-00-000Z`), '[{');
+  fs.writeFileSync(path.join(data, 'sessions.json.bak'), backup);
+  fs.utimesSync(path.join(data, 'sessions.json.bak'), BACKUP_AT, BACKUP_AT);
+  return { data, home };
+}
+
+const bytes = (dir) => fs.readdirSync(dir).sort().map((name) => [name, fs.readFileSync(path.join(dir, name), 'base64')]);
+
+function listed({ data, home }) {
+  const lines = [];
+  const complaints = [];
+  const code = printStartable({ value: '', userDataPath: data, home, say: (l) => lines.push(l), complain: (l) => complaints.push(l) });
+  assert.deepStrictEqual([code, complaints], [0, []]);
+  const names = lines.map((l) => /^  (\S+) \(\w+\)$/.exec(l)).filter(Boolean).map((m) => m[1]);
+  return { lines, names, notes: lines.filter((l) => l.startsWith('session list:')) };
+}
+
+const GOOD = JSON.stringify([{ name: 'kept1', type: 'claude' }, null, { name: 'kept2', type: 'bash' }]);
+
+test('--startable on a list moved aside after its backup shows what the store then restores, and writes nothing', () => {
+  const folder = damaged({ copyDay: '05', backup: GOOD });
+  const before = bytes(folder.data);
+  const got = listed(folder);
+  assert.deepStrictEqual(bytes(folder.data), before);
+  assert.strictEqual(got.lines[1], RESTORES);
+  assert.deepStrictEqual(got.names, ['kept1', 'kept2']);
+  const stores = initStores({ userDataPath: folder.data, log: { info() {}, warn() {}, error() {} }, registryDir: folder.home });
+  assert.deepStrictEqual(stores.persistence._load().map((e) => e.name), got.names);
+});
+
+test('--startable with a moved-aside copy older than the backup lists nothing and adds no line', () => {
+  const got = listed(damaged({ copyDay: '03', backup: GOOD }));
+  assert.deepStrictEqual([got.notes, got.names], [[], []]);
+});
+
+test('--startable with a backup that cannot be used says so and lists an empty list', () => {
+  for (const backup of ['[{', '{"name":"kept1"}', '[1]']) {
+    const folder = damaged({ copyDay: '05', backup });
+    const before = bytes(folder.data);
+    const got = listed(folder);
+    assert.deepStrictEqual([got.notes, got.names], [[LOST], []], backup);
+    assert.deepStrictEqual(bytes(folder.data), before);
+  }
 });
