@@ -266,7 +266,7 @@ test('a family week is never borrowed from another subscription', () => {
 
 test('a borrowed family week is judged by its own age', () => {
   const store = labelled(['default', NOW - 21601, reply({ fable: 0.4 })], ['blue', ONE, reply({})]);
-  assert.strictEqual(chosen(store, ['default', 'blue']).candidates[0].why, 'family-stale');
+  assert.strictEqual(chosen(store, ['blue', 'default']).candidates[0].why, 'family-stale');
 });
 
 test('a family week past its reset is not preferred over an older open one', () => {
