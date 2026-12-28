@@ -691,3 +691,11 @@ test('a reply that is only filed notes is no answer; prose beside a note is one'
     assert.deepStrictEqual([u.ends(), u.late.map((l) => l[1]), u.r.pending()], [ends, late, []], label);
   }
 });
+
+test('the proxy\'s empty reply to the continuation settles at once, without waiting for the ticks', async () => {
+  const u = unit();
+  u.send();
+  u.add(taken, thought('m1'), nudge, bare('msg_nudgeswallow_000001'));
+  assert.strictEqual(await u.turnEnd(), true);
+  assert.deepStrictEqual(u.ends(), [['unanswered', 'no-prose']]);
+});
