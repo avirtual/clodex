@@ -88,9 +88,11 @@ test('a process that outlives the child and holds its pipes does not hang probeO
   const pidFile = path.join(mkTmpRoot('clodex-inspector-pids-'), 'pid');
   const pid = () => (fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : 0);
   t.after(() => { if (pid()) { try { process.kill(pid(), 'SIGKILL'); } catch {} } });
-  const boot = `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
-require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(g.pid));
-process.stderr.write('left a holder', () => process.exit(3));`;
+  const boot = `const g = require('node:child_process').spawn(process.execPath, ['-e', "require('node:fs').writeSync(3, 'up'); setTimeout(() => {}, 8000)"], { stdio: ['ignore', 'inherit', 'inherit', 'pipe'] });
+g.stdio[3].once('data', () => {
+  require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(g.pid));
+  process.stderr.write('left a holder', () => process.exit(3));
+});`;
   const specFor = ({ env }) => ({ command: process.execPath, args: ['-e', boot], env });
   const r = await probeOnce({ execPath: process.execPath, isPackaged: false, specFor, graceMs: 50 });
   assert.deepStrictEqual({ code: r.code, signal: r.signal, timedOut: r.timedOut }, { code: 3, signal: null, timedOut: false });
