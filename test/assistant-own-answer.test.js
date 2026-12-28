@@ -640,7 +640,7 @@ test('a textless end followed directly by the CLI\'s own continuation is one tur
     ['a hook delivery after it', [['unanswered', 'mixed']], [], thought('m1'), nudge, hook('[agent:from hand-a] done'), answer],
     ['a hook delivery before it', [['unanswered', 'mixed']], [], thought('m1'), hook('[agent:from hand-a] done'), nudge, answer],
     ['a queued delivery before it', [['unanswered', 'second-inbound']], [], thought('m1'), queued('also t2'), nudge, answer],
-    ['a second delivery after it', [['unanswered', 'second-inbound']], [], thought('m1'), nudge, user('[agent:from hand-a] done'), answer],
+    ['a second delivery after it', [['unanswered', 'mixed']], [], thought('m1'), nudge, user('[agent:from hand-a] done'), answer],
     ['isMeta false', [['unanswered', 'no-prose']], [], thought('m1'), user(NUDGE), answer],
     ['other isMeta text', [['unanswered', 'no-prose']], [], thought('m1'), user('[Your previous response had no visible output.]', { isMeta: true }), answer, user('go on')],
     ['another meta record first', [['unanswered', 'no-prose']], [], thought('m1'), user('stop hook', { isMeta: true }), nudge, answer, user('go on')],
