@@ -1053,6 +1053,7 @@ test('a late settlement never overwrites a later choice of the operator', async 
     ['off', (svc) => set(svc, 'off'), ['off', GEN]],
     ['dry', (svc) => set(svc, 'dry'), ['dry', GEN]],
     ['on again', async (svc) => { await set(svc, 'off'); return set(svc, 'on'); }, ['on', { n: 2, since: later }]],
+    ['off, then the key taken out of the file by hand', async (svc, f, x) => { await set(svc, 'off'); const { asking, ...rest } = f.onDisk(); fs.writeFileSync(path.join(x.home, 'config.json'), JSON.stringify(rest)); return OK; }, [undefined, GEN]],
     ['off by hand in the file', (svc, f, x) => { fs.writeFileSync(path.join(x.home, 'config.json'), JSON.stringify({ ...f.onDisk(), asking: 'off' })); return OK; }, ['off', GEN]],
   ]) {
     const root = seeded(seeds(19, 5));

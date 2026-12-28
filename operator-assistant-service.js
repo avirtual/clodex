@@ -1647,7 +1647,6 @@ function createService({
   function floorCheck() {
     if (floorStep && savedAsking() === 'dry') return true;
     if (!stepDown()) return false;
-    if (savedAsking() === 'on') return true;
     floorStep = true;
     tellFloor();
     rebuildStepped();
