@@ -51,6 +51,7 @@ const { BOX_ID_RE, sizeToBytes, runningInSandboxBox, normalizeBootstrap, bootstr
 const { SANDBOX_RELAY_VERBS, SANDBOX_RELAY_BODY_MAX } = require('./relay-protocol');
 const { parseWithRegistry, pluginRowFor, intentEnabledForSeat: registryHolds } = require('./intent-registry');
 const { ensureDir: ensureDirMode700, atomicWriteFileSync } = require('./fs-util');
+const { createStoreJson } = require('./store-json');
 const { seedSandboxSessions } = require('./sandbox-seeds');
 const { openEscalation } = require('./operator-assistant-tools');
 const teamBox = require('./team-box');

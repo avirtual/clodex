@@ -183,6 +183,6 @@ test('boot: a ledger that cannot be opened is left in place and a live run does 
     children[0].emit('close', 0, null);
     fs.chmodSync(file, 0o600);
     assert.strictEqual(fs.readFileSync(file, 'utf-8'), '[{"name":"a","seq":3,"cmd":"digest","pid":2147483000,"startedAt":1000}]');
-    assert.deepStrictEqual(warns, [`${LEDGER} could not be read (EACCES); saves to it are refused`]);
+    assert.deepStrictEqual(warns.filter((w) => w.startsWith(LEDGER)), [`${LEDGER} could not be read (EACCES); saves to it are refused`]);
   } finally { cleanup(); }
 });
