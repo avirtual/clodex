@@ -107,9 +107,10 @@ stays on the wire.
 ordinary text to the line scanner, so without it the reminder would land in `tail`
 and be spilled out from under it; it fences `onMimic` too. `couldBeHead(pending)`
 guards a block end likewise: an unterminated head line is an intent, not a tail.
-The floor is SHARED with the body path. An operator dm is the ONE injection that
-leaves the bit CLEAR: `_deliverMessage` passes `human` for sender `user` and the
-queue carries it to `onSubmitted` — the two of them TALKING. Read ONCE per
+The floor is SHARED with the body path. Two injections leave the bit CLEAR: an
+operator dm (`_deliverMessage` passes `human` for sender `user` and the queue
+carries it to `onSubmitted` — the two of them TALKING) and a delivery headed by
+the Assistant's marker (`onSubmitted`). Read ONCE per
 request; a throwing `turnInjected` is not-injected.
 
 The tail CROSSES block boundaries: `endBlock()` is `close()` without the tail

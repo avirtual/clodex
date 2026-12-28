@@ -699,3 +699,27 @@ test('the proxy\'s empty reply to the continuation settles at once, without wait
   assert.strictEqual(await u.turnEnd(), true);
   assert.deepStrictEqual(u.ends(), [['unanswered', 'no-prose']]);
 });
+
+test('words before a tool are never the answer of a turn that ended textless', async () => {
+  const narrated = [said('Let me look.', { id: 'm0', stop: 'tool_use' }), result('x')];
+  for (const [label, ends, ...records] of [
+    ['the proxy\'s empty reply', [['unanswered', 'no-prose']], thought('m1'), nudge, bare('msg_nudgeswallow_000001')],
+    ['three textless ends', [['unanswered', 'no-prose']], thought('m1'), nudge, thought('m2'), nudge, thought('m3')],
+    ['a later prompt', [['unanswered', 'no-prose']], thought('m1'), user('go on')],
+  ]) {
+    const u = unit();
+    u.send();
+    u.add(taken, ...narrated, ...records);
+    await u.turnEnd();
+    await u.ticks(6);
+    assert.deepStrictEqual([u.ends(), u.late, u.r.pending()], [ends, [], []], label);
+  }
+  const v = unit();
+  v.send();
+  v.add(taken, ...narrated, thought('m1'));
+  assert.strictEqual(await v.turnEnd(), false);
+  assert.deepStrictEqual([v.log, v.r.pending().length], [[], 1]);
+  v.add(nudge, said('It waits on t2.', { id: 'm3' }));
+  assert.strictEqual(await v.turnEnd(), true);
+  assert.deepStrictEqual(v.log.map((e) => e.answer), ['It waits on t2.']);
+});

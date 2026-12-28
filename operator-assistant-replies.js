@@ -179,6 +179,7 @@ function turnOf(buf) {
   let message = null;
   let closed = false;
   let textless = null;
+  let bare = false;
   let said = null;
   let continued = 0;
   for (const { rec, end: after } of recordsOf(buf, buf.indexOf(0x0a) + 1, true)) {
@@ -204,6 +205,7 @@ function turnOf(buf) {
       }
       ({ at: end, message, closed } = textless);
       textless = null;
+      bare = true;
       if (closed) break;
     }
     if (rec.isMeta) continue;
@@ -217,15 +219,15 @@ function turnOf(buf) {
     if (why) return { end, why };
     if (id && reply && shows(reply.content)) said = id;
     if (!rows.some((c) => c.turnEnd)) continue;
-    if (reply && continued && Array.isArray(reply.content) && !reply.content.length) return { end: after, why: null, closed: true };
+    if (reply && continued && Array.isArray(reply.content) && !reply.content.length) return { end: after, why: null, closed: true, bare: true };
     if (reply && !shows(reply.content) && !(id && said === id)) textless = { at: after, message: id, why: null, closed: continued >= CONTINUATIONS };
     else {
       end = after;
       message = id;
     }
   }
-  if (textless) return { end: textless.at, why: null, closed: textless.closed };
-  return { end, why: null, closed };
+  if (textless) return { end: textless.at, why: null, closed: textless.closed, bare: true };
+  return { end, why: null, closed, bare };
 }
 
 function reportText(reply) {
@@ -546,7 +548,7 @@ function createReplies({
     if (!row) return unread;
     if (row.seq !== from) return { unanswered: 'mixed' };
     const got = ownedReply({ messages: tail.messages, ref: p.ref, bounded: true });
-    return got.unanswered === 'no-prose' || (got.reply && turn.end === null) ? { unanswered: 'no-prose', open: !turn.closed } : got;
+    return got.unanswered === 'no-prose' || (got.reply && (turn.end === null || turn.bare)) ? { unanswered: 'no-prose', open: !turn.closed } : got;
   }
 
   function collectOwn(p) {
