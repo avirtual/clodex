@@ -301,7 +301,7 @@ test('the Assistant reads a plugin template of a seat without the password and a
   }
 });
 
-const teamDir = path.join(process.env.CLODEX_HOME, 'teams', 'crew');
+const teamDir = path.join(reg, 'teams', 'crew');
 const libraryDir = path.join(reg, 'library', 'templates');
 const teamFile = path.join(teamDir, 'templates', 'audit.json');
 const libraryFile = path.join(libraryDir, 'audit.json');
