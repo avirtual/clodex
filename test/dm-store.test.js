@@ -759,6 +759,8 @@ test('reader: outcome wording and the gap line', () => {
     assert.doesNotMatch(reply, /gaps/);
     const gap = formatDmsList(store.search({ who }), { ...store.stats(), failures: 2, lastFailureTs: T0 + 86400000 });
     assert.match(gap.split('\n')[0], /, archive has gaps since 2026-12-02$/);
+    const one = formatDmsList(store.search({ who }), { ...store.stats(), failures: 1, lastFailureTs: T0 + 86400000 });
+    assert.match(one.split('\n')[0], /, archive has gaps since 2026-12-02$/);
   } finally { store.close(); }
 });
 

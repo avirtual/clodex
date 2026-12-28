@@ -3797,6 +3797,7 @@ test('_deliverParkedActive: parks ACTIVE (turn-earning) for a live claude target
   assert.ok(hasPending(PENDING_DIR, 'a'), 'parked in the pending store');
   assert.strictEqual(hasActivePending(PENDING_DIR, 'a'), true, 'parked as ACTIVE — hasActivePending sees it, so an idle/boot edge drains it');
   assert.deepStrictEqual(drainPending(PENDING_DIR, 'a', 't'), ['[agent:from lead] review the fix']);
+  m._cleanup('a');
 });
 
 test('_deliverParkedActive: a codex target falls back to the normal wake path (never dropped)', () => {
@@ -3836,6 +3837,7 @@ test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the i
   assert.deepStrictEqual(injected, ['[agent:from lead] review the boot-race fix'],
     'the idle/boot edge drained the active scope — no human ✉-click needed');
   assert.strictEqual(hasPending(PENDING_DIR, session.name), false, 'claimed + removed from the store');
+  m._cleanup(session.name);
 });
 
 test('T54: a PASSIVE park still does NOT earn the boot/idle edge (only the active scope class does)', () => {
