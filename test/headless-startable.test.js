@@ -124,7 +124,7 @@ test('--startable on a list moved aside after its backup shows what the store th
   assert.deepStrictEqual(bytes(folder.data), before);
   assert.strictEqual(got.lines[1], RESTORES);
   assert.deepStrictEqual(got.names, ['kept1', 'kept2']);
-  const stores = initStores({ userDataPath: folder.data, log: { info() {}, warn() {}, error() {} }, registryDir: folder.home });
+  const stores = initStores(folder.data, { log: { info() {}, warn() {}, error() {} }, registryDir: folder.home, resourcesDir: path.join(folder.home, 'none'), skillsResourcesDir: path.join(folder.home, 'none'), envDefaultsFile: path.join(folder.home, 'none.json') });
   assert.deepStrictEqual(stores.persistence._load().map((e) => e.name), got.names);
 });
 
