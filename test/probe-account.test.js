@@ -16,6 +16,7 @@ function host() {
   const SessionManager = createSessionManager({
     getUiSettings: () => ({ get: () => ({}) }),
     getPersistence: () => ({ list: () => Object.values(records), get: (n) => records[n] || null }),
+    countPending: () => 0,
     getAccounts: () => ({ labelFor: (dir) => (dir === '/acct/blue' ? 'blue' : null) }),
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
