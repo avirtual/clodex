@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Accounts**: after an early weekly reset, running into the same limit a second time is announced again instead of staying silent.
+
 ## 5.314.0 — 2026-12-28
 
 - **Accounts**: every account row in Preferences ▸ Accounts shows its label again; with several controls on a row the label was squeezed away. A registered account's plan and e-mail can now be changed in place with Edit, without removing and adding the account again.

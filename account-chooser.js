@@ -88,10 +88,10 @@ function isUsable(reading, view, familyWindow, now) {
     && !unknownWhy(view, familyWindow, now);
 }
 
-function judge(group, own, familyWindow, seats, now) {
+function judge(group, own, kin, familyWindow, seats, now) {
   const readingOf = (name) => own.find((r) => r.account === name);
   const readings = group.map(readingOf).filter(Boolean);
-  const viewOf = (reading) => withFamilyWindows(reading, readings, now);
+  const viewOf = (reading) => withFamilyWindows(reading, kin, now);
   const label = group.find((name) => readingOf(name) && isUsable(readingOf(name), viewOf(readingOf(name)), familyWindow, now)) || group[0];
   const verdict = (state, why, windows = []) => ({ label, state, why, windows });
   const standing = readingOf(label);
@@ -127,8 +127,14 @@ function isRejectedReading(reading, family) {
 function chooseAccount({ pool, readings, family = null, outstanding = {}, now }) {
   const labels = [...new Set((Array.isArray(pool) ? pool : []).filter((l) => typeof l === 'string' && l))];
   if (!labels.length) return { pick: null, reason: 'no-pool', candidates: [] };
-  const own = (Array.isArray(readings) ? readings : []).filter((r) => r && labels.includes(r.account));
+  const all = (Array.isArray(readings) ? readings : []).filter((r) => r && typeof r.account === 'string');
+  const own = all.filter((r) => labels.includes(r.account));
   const groupOf = groupLabelsByOrg(own);
+  const subscriptionOf = groupLabelsByOrg(all);
+  const kinOf = (group) => {
+    const wanted = new Set(group.filter((l) => Object.hasOwn(subscriptionOf, l)).map((l) => subscriptionOf[l]));
+    return all.filter((r) => wanted.has(subscriptionOf[r.account]));
+  };
   const members = new Map();
   for (const label of labels) {
     const key = Object.hasOwn(groupOf, label) ? groupOf[label] : label;
@@ -143,6 +149,7 @@ function chooseAccount({ pool, readings, family = null, outstanding = {}, now })
   const judged = [...members.values()].map((group) => judge(
     group,
     own,
+    kinOf(group),
     familyWindow,
     group.reduce((sum, label) => sum + seatsOf(label), 0),
     now,
