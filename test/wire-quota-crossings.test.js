@@ -292,3 +292,20 @@ for (const [name, first] of [['another label with no team seat', 'blue'], ['a re
     assert.deepStrictEqual([h.notes.length, h.dms.map((d) => d.to)], [2, ['lead']]);
   });
 }
+
+test('host: two labels of one subscription, one saw the early reset, tell the lead once in the next week', () => {
+  const h = mkHost();
+  h.m._quotaSeats = () => [h.m.sessions.get('lead')];
+  let at = R1 - 9000;
+  const read = (account, util, reset) => {
+    at += 1;
+    h.store.note({ ...orgHdrs('org-one', util), 'anthropic-ratelimit-unified-5h-reset': String(reset) }, { status: 200, now: at, account });
+    h.m._noteQuotaCrossings(h.store.takeCrossings().filter((c) => c.threshold === 100));
+  };
+  for (const util of [1.0, 0, 1.0]) read(ACCT, util, R1);
+  read('blue', 1.0, R1);
+  const first = h.dms.length;
+  assert.strictEqual(first, 2, 'ENTER: the first week told of both exhaustions');
+  for (const account of [ACCT, 'blue']) { read(account, 0, R2); read(account, 1.0, R2); }
+  assert.strictEqual(h.dms.length - first, 1);
+});

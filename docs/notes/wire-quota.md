@@ -30,7 +30,7 @@ A label whose org id changed is a new subscription: nothing of the old reading i
 
 ## mergeWindows
 
-`7d_oi` comes only on Fable replies, so a reply without it keeps the stored one until its reset. `5h` and `overage` are never kept.
+`7d_oi` comes only on Fable replies, so a reply without it keeps the stored one until its reset. The learned id outlives the window in the entry's `scope_ids`, so a later reply that reports it under `others` builds the window again. `5h` and `overage` are never kept.
 
 ## learnScope
 
@@ -38,4 +38,4 @@ A label whose org id changed is a new subscription: nothing of the old reading i
 
 ## rearm
 
-A meter can be reset early with its reset time unchanged (measured: 95% to 0), so a mark is cleared once the window is more than `REARM_POINTS` below its threshold. The 100 mark also needs a use lower than the previous reading's, because a status alone can set it; each such clearing is counted, so the lead dm can tell a second exhaustion from a repeat.
+A meter can be reset early with its reset time unchanged (measured: 95% to 0), so a mark is cleared once the window is more than `REARM_POINTS` below its threshold. The 100 mark also needs a use lower than the one it was set at, because a status alone can set it; a mark stored as a bare reset compares with the previous reading instead. Each such clearing is counted under its reset, so the lead dm can tell a second exhaustion from a repeat.

@@ -6,7 +6,7 @@
 
 ## judge
 
-A group is what the last readings said, so the label that stands for it is the first in pool order that passes on its own reading: known, and not refused since. When none passes, the first label stands with its own reason. The newest reading of the group gives the numbers. A refusal is tested before the age, so a refused login never turns from out into unknown.
+A group is what the last readings said, so the label that stands for it is the first in pool order that passes on its own reading: known, and not refused since. When none passes, the first label stands with its own reason. The newest reading of the group gives the numbers, except a family window: that is the one with the newest own age in the group whose reset has not passed, because only a family reply reads it. Refusals are still judged on each reading as it is. A refusal is tested before the age, so a refused login never turns from out into unknown.
 
 ## isRefusedWhole
 

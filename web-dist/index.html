@@ -33602,6 +33602,23 @@ Allow?`;
         }
         return out;
       }
+      function withGroupWindows(reading, readings) {
+        if (!reading) return reading;
+        const asOfIn = (r, key) => {
+          const w = r.windows && r.windows[key];
+          return w && typeof w === "object" ? finite(w.as_of) ?? finite(r.as_of) : null;
+        };
+        const windows = { ...reading.windows };
+        for (const key of ROW_WINDOWS.filter((k) => k.startsWith("7d_"))) {
+          let best = reading;
+          for (const r of readings) {
+            const asOf = asOfIn(r, key);
+            if (asOf != null && !(asOfIn(best, key) >= asOf)) best = r;
+          }
+          if (best !== reading) windows[key] = { ...best.windows[key], as_of: asOfIn(best, key) };
+        }
+        return { ...reading, windows };
+      }
       function subscriptionRows({ accounts, readings, seats, now = Date.now() } = {}) {
         const nowS = now / 1e3;
         const read = listOf(readings && readings.accounts);
@@ -33609,7 +33626,7 @@ Allow?`;
         const rows = /* @__PURE__ */ new Map();
         const rowFor = (label) => {
           const group = Object.hasOwn(groups, label) ? `group ${groups[label]}` : `label ${label}`;
-          if (!rows.has(group)) rows.set(group, { labels: [], reading: null, seats: [] });
+          if (!rows.has(group)) rows.set(group, { labels: [], reading: null, readings: [], seats: [] });
           return rows.get(group);
         };
         for (const a of listOf(accounts)) {
@@ -33618,6 +33635,7 @@ Allow?`;
         for (const r of read) {
           if (!r || typeof r.account !== "string") continue;
           const row = rowFor(r.account);
+          row.readings.push(r);
           if (!row.reading || (finite(r.as_of) || 0) > (finite(row.reading.as_of) || 0)) row.reading = r;
         }
         for (const s of listOf(seats)) {
@@ -33628,7 +33646,7 @@ Allow?`;
           const asOf = row.reading ? finite(row.reading.as_of) : null;
           return {
             labels: row.labels,
-            windows: windowsOf(row.reading, nowS),
+            windows: windowsOf(withGroupWindows(row.reading, row.readings), nowS),
             ageS: asOf == null ? null : Math.max(0, nowS - asOf),
             seats: names.slice(0, MAX_SEATS),
             moreSeats: Math.max(0, names.length - MAX_SEATS)

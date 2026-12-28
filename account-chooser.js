@@ -26,6 +26,26 @@ const isMeter = (w) => !!w && (isRejected(w) || (Number.isFinite(w.utilization) 
 const isWeekly = (name) => name === '7d' || name.startsWith('7d_');
 const isFresh = (reading, w, now) => now - (Number.isFinite(w.as_of) ? w.as_of : reading.as_of) <= READING_MAX_AGE_S;
 
+function newestWindow(readings, name, now) {
+  let best = null;
+  for (const r of readings) {
+    const w = windowOf(r, name);
+    if (!w || (Number.isFinite(w.reset) && now >= w.reset)) continue;
+    const asOf = Number.isFinite(w.as_of) ? w.as_of : r.as_of;
+    if (!best || asOf > best.as_of) best = { ...w, as_of: asOf };
+  }
+  return best;
+}
+
+function withFamilyWindows(reading, readings, now) {
+  const windows = { ...reading.windows };
+  for (const name of Object.values(FAMILY_WINDOW)) {
+    const w = newestWindow(readings, name, now);
+    if (w) windows[name] = w;
+  }
+  return { ...reading, windows };
+}
+
 function isSpent(w, seats) {
   return isRejected(w) || w.utilization + RESERVE_PER_SEAT * seats >= MARGIN;
 }
@@ -63,15 +83,16 @@ function isRefusedSince(r, reading, familyWindow) {
   return r.last_429 > reading.as_of || (r.last_429 > 0 && isRefusedWhole(reading, familyWindow));
 }
 
-function isUsable(reading, familyWindow, now) {
+function isUsable(reading, view, familyWindow, now) {
   return !isRefusedSince(reading, reading, familyWindow) && !isRefusedWhole(reading, familyWindow)
-    && !unknownWhy(reading, familyWindow, now);
+    && !unknownWhy(view, familyWindow, now);
 }
 
 function judge(group, own, familyWindow, seats, now) {
   const readingOf = (name) => own.find((r) => r.account === name);
   const readings = group.map(readingOf).filter(Boolean);
-  const label = group.find((name) => readingOf(name) && isUsable(readingOf(name), familyWindow, now)) || group[0];
+  const viewOf = (reading) => withFamilyWindows(reading, readings, now);
+  const label = group.find((name) => readingOf(name) && isUsable(readingOf(name), viewOf(readingOf(name)), familyWindow, now)) || group[0];
   const verdict = (state, why, windows = []) => ({ label, state, why, windows });
   const standing = readingOf(label);
   if (!standing) return { row: verdict('unknown', 'no-reading') };
@@ -79,9 +100,10 @@ function judge(group, own, familyWindow, seats, now) {
   if (isRefusedSince(standing, standing, familyWindow) || readings.some((r) => isRefusedSince(r, newest, familyWindow))) {
     return { row: verdict('out', 'refused') };
   }
-  const unknown = unknownWhy(standing, familyWindow, now) || unknownWhy(newest, familyWindow, now);
+  const view = viewOf(newest);
+  const unknown = unknownWhy(viewOf(standing), familyWindow, now) || unknownWhy(view, familyWindow, now);
   if (unknown) return { row: verdict('unknown', unknown) };
-  const applying = applyingWindows(newest, familyWindow);
+  const applying = applyingWindows(view, familyWindow);
   const windows = applying.map(([window, w]) => ({
     window, utilization: w.utilization, rejected: isRejected(w), reset: w.reset,
   }));
@@ -90,10 +112,10 @@ function judge(group, own, familyWindow, seats, now) {
     : applying.some(([name, w]) => name === '5h' || isSpent(w, seats)) ? 'over-margin' : null;
   if (why) return { row: verdict('out', why, windows) };
   const familyRoom = Object.values(FAMILY_WINDOW).some((name) => {
-    const w = windowOf(newest, name);
-    return isMeter(w) && isFresh(newest, w, now) && !isSpent(w, seats);
+    const w = windowOf(view, name);
+    return isMeter(w) && isFresh(view, w, now) && !isSpent(w, seats);
   });
-  return { row: verdict('eligible', 'has-room', windows), familyRoom, reset: windowOf(newest, '7d').reset };
+  return { row: verdict('eligible', 'has-room', windows), familyRoom, reset: windowOf(view, '7d').reset };
 }
 
 function isRejectedReading(reading, family) {
@@ -137,5 +159,5 @@ function chooseAccount({ pool, readings, family = null, outstanding = {}, now })
 }
 
 module.exports = {
-  chooseAccount, familyOf, familyWindowOf, isFresh, isRejectedReading, CODES, FAMILY_WINDOW, READING_MAX_AGE_S, MARGIN, RESERVE_PER_SEAT,
+  chooseAccount, familyOf, familyWindowOf, isFresh, isRejectedReading, newestWindow, CODES, FAMILY_WINDOW, READING_MAX_AGE_S, MARGIN, RESERVE_PER_SEAT,
 };
