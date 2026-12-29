@@ -1,0 +1,111 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync, execFileSync } = require('node:child_process');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+
+const ROOT = path.join(__dirname, '..');
+const RUN_TESTS = path.join(ROOT, 'scripts', 'clodex-run-tests.js');
+const PASS_THROUGH = JSON.stringify({ argv: ['/usr/bin/env'], env: [] });
+const EMPTY_TEST = "require('node:test').test('a', () => {});\n";
+
+function git(root, ...args) {
+  const r = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+}
+
+function put(root, rel, body) {
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(root, rel), body);
+}
+
+function cleanEnv(extra) {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^CLODEX_(SUITE|TEST|SEAT|RUN_TESTS)/.test(k)) delete env[k];
+  delete env.NODE_TEST_CONTEXT;
+  delete env.CLODEX_NODE;
+  return { ...env, ...extra };
+}
+
+function mkTree() {
+  const root = fs.realpathSync(mkTmpRoot('seat-ledger-'));
+  const tree = path.join(root, 'tree');
+  put(tree, 'scripts/run-tests.js', "require('fs').writeFileSync('../seen.json', JSON.stringify({ ledger: process.env.CLODEX_SUITE_LEDGER, mark: process.env.CLODEX_SEAT_SANDBOXED || null }));\nconsole.log('TOTALS: 1 pass, 0 fail, 1 tests');\n");
+  put(tree, 'NOTES.txt', 'v1\n');
+  git(tree, 'init', '-q', '-b', 'master');
+  git(tree, 'add', '.');
+  git(tree, 'commit', '-qm', 'base');
+  git(tree, 'checkout', '-q', '-b', 'feature');
+  put(tree, 'NOTES.txt', 'v2\n');
+  git(tree, 'commit', '-aqm', 'work');
+  return { root, tree, home: path.join(root, 'home') };
+}
+
+function runTests(fx, payload, env) {
+  const r = spawnSync(process.execPath, [RUN_TESTS], {
+    cwd: fx.tree, input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL',
+    env: cleanEnv({ HOME: fx.root, CLODEX_HOME: fx.home, ...env }),
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stderr;
+}
+
+const rows = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : null);
+
+for (const [label, env, ledger, other, mark] of [
+  ['no mark', {}, 'logs/suite-runs.jsonl', 'projects/suite-runs-seat.jsonl', null],
+  ['the outer process of a wrapped run', { CLODEX_SEAT_WRAP: PASS_THROUGH }, 'projects/suite-runs-seat.jsonl', 'logs/suite-runs.jsonl', '1'],
+  ['the re-executed process inside the wrapper', { CLODEX_SEAT_SANDBOXED: '1', CLODEX_RUN_TESTS_REEXEC: '1' }, 'projects/suite-runs-seat.jsonl', 'logs/suite-runs.jsonl', '1'],
+]) {
+  test(`seat ledger: ${label}: the runner is handed, and an empty selection writes, ${ledger}`, () => {
+    const fx = mkTree();
+    runTests(fx, '{}', env);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(fx.root, 'seen.json'), 'utf8')), { ledger: `${fx.home}/${ledger}`, mark });
+    assert.match(runTests(fx, '{"scope":"own"}', env), /own: 0 test files selected/, 'ENTER: the bin wrote its own rows');
+    const got = rows(`${fx.home}/${ledger}`);
+    assert.deepStrictEqual(got.map((r) => [r.phase, r.named, r.sandboxed]), [['start', 0, mark ? true : undefined], ['end', undefined, mark ? true : undefined]]);
+    assert.strictEqual(got.some((r) => 'sandboxed' in r), Boolean(mark));
+    assert.strictEqual(rows(`${fx.home}/${other}`), null);
+  });
+}
+
+test('seat ledger: a symlink planted at the seat ledger does not carry the outer process\'s rows into the home ledger', () => {
+  const fx = mkTree();
+  put(fx.home, 'logs/suite-runs.jsonl', '{"id":"home"}\n');
+  fs.mkdirSync(path.join(fx.home, 'projects'));
+  fs.symlinkSync(path.join(fx.home, 'logs', 'suite-runs.jsonl'), path.join(fx.home, 'projects', 'suite-runs-seat.jsonl'));
+  assert.match(runTests(fx, '{"scope":"own"}', { CLODEX_SEAT_WRAP: PASS_THROUGH }), /own: 0 test files selected/, 'ENTER: the bin reached its own rows');
+  assert.strictEqual(fs.readFileSync(path.join(fx.home, 'logs', 'suite-runs.jsonl'), 'utf8'), '{"id":"home"}\n');
+});
+
+function runRunner(file, env) {
+  const root = fs.realpathSync(mkTmpRoot('seat-ledger-run-'));
+  for (const f of ['run-tests.js', 'test-escapes.js']) put(root, `scripts/${f}`, fs.readFileSync(path.join(ROOT, 'scripts', f)));
+  put(root, 'one.test.js', EMPTY_TEST);
+  const r = spawnSync(process.execPath, ['scripts/run-tests.js', '--reporter=dot', 'one.test.js'], {
+    cwd: root, encoding: 'utf8', timeout: 120000, killSignal: 'SIGKILL', env: cleanEnv({ CLODEX_SUITE_LEDGER: file, ...env }),
+  });
+  assert.match(r.stdout, /^TOTALS: 1 pass, 0 fail, 1 tests$/m, `ENTER: the run was green: ${r.stderr}`);
+}
+
+test('seat ledger: the runner marks its start and end rows sandboxed: true under the mark, writes no such key without it, and rotates a seat ledger over 5 MB', () => {
+  const dir = mkTmpRoot('seat-ledger-rows-');
+  const seat = path.join(dir, 'projects', 'suite-runs-seat.jsonl');
+  put(dir, 'projects/suite-runs-seat.jsonl', Buffer.alloc(5 * 1024 * 1024 + 1, 0x61));
+  runRunner(seat, { CLODEX_SEAT_SANDBOXED: '1' });
+  assert.deepStrictEqual(rows(seat).map((r) => [r.phase, r.sandboxed]), [['start', true], ['end', true]]);
+  assert.strictEqual(fs.statSync(path.join(dir, 'projects', 'suite-runs-seat.jsonl.1')).size, 5 * 1024 * 1024 + 1);
+  const home = path.join(dir, 'logs', 'suite-runs.jsonl');
+  runRunner(home, {});
+  assert.deepStrictEqual(rows(home).map((r) => [r.phase, 'sandboxed' in r]), [['start', false], ['end', false]]);
+});
+
+test('seat ledger: no tracked *.js at the repo root names the seat ledger', () => {
+  const files = execFileSync('git', ['ls-files', '--', ':(glob)*.js'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const naming = (s) => files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes(s));
+  assert.ok(naming('suite-runs.jsonl').includes('team-tickets.js'), `ENTER: the scan reads the home ledger's readers among ${files.length} files`);
+  assert.deepStrictEqual(naming('suite-runs-seat'), []);
+});

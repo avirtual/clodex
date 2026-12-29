@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Tests**: a sandboxed seat's test runs are recorded again. Since the seat sandbox they were silently lost. They now go to `suite-runs-seat.jsonl` in the projects folder, apart from the ledger the ticket loop reads.
+
 ## 5.317.0 — 2026-12-29
 
 - **Teams**: `[agent:team runner off]` no longer deletes a team's runner settings. It parks them in team.json. Naming the same runner again brings them back with delegation off (`[agent:team runner <name> restore]` for a runner that dials in). Naming a different runner while settings are parked is refused and says why, and `[agent:team runner drop]` deletes the parked settings.

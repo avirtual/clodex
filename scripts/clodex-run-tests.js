@@ -78,10 +78,16 @@ function spawnGrouped(bin, args, { input = null, ...opts }, onClose) {
 
 const HOME_DIR = process.env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
 const KEEP_DIR = path.join(HOME_DIR, 'test-failures');
+function suiteLedger(env) {
+  return env.CLODEX_SEAT_WRAP || env.CLODEX_SEAT_SANDBOXED === '1'
+    ? { file: path.join(HOME_DIR, 'projects', 'suite-runs-seat.jsonl'), mark: { sandboxed: true }, flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW }
+    : { file: path.join(HOME_DIR, 'logs', 'suite-runs.jsonl'), mark: {}, flag: 'a' };
+}
+
 function ledgerEnv(base, keepRoute = false) {
   const env = {
     ...base,
-    CLODEX_SUITE_LEDGER: path.join(HOME_DIR, 'logs', 'suite-runs.jsonl'),
+    CLODEX_SUITE_LEDGER: suiteLedger(base).file,
     CLODEX_SUITE_KIND: 'hand',
   };
   if (base.CLODEX_SEAT) env.CLODEX_SUITE_SEAT = base.CLODEX_SEAT;
@@ -546,6 +552,7 @@ const OWN_TREE_READERS = [
     'test/mcp-operator-only.test.js',
     'test/proxy-status-shape.test.js',
     'test/suite-runner-setting.test.js',
+    'test/suite-seat-ledger.test.js',
   ]],
   ['tracked *.js outside test/', (rel) => rel.endsWith('.js') && !rel.startsWith('test/'), [
     'test/assistant-wiring.test.js',
@@ -1015,7 +1022,7 @@ let laneReply = null;
 function nothingSelected() {
   const at = new Date().toISOString();
   const id = runId;
-  const ledger = path.join(HOME_DIR, 'logs', 'suite-runs.jsonl');
+  const ledger = suiteLedger(process.env);
   const rows = [{
     id,
     phase: 'start',
@@ -1033,12 +1040,13 @@ function nothingSelected() {
     override: null,
     queuedAt: at,
     startedAt: at,
+    ...ledger.mark,
   }, {
-    id, phase: 'end', outcome: 'pass', pass: 0, fail: 0, tests: 0, endedAt: at, durationMs: 0,
+    id, phase: 'end', outcome: 'pass', pass: 0, fail: 0, tests: 0, endedAt: at, durationMs: 0, ...ledger.mark,
   }];
   try {
-    fs.mkdirSync(path.dirname(ledger), { recursive: true });
-    fs.appendFileSync(ledger, rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    fs.mkdirSync(path.dirname(ledger.file), { recursive: true });
+    fs.appendFileSync(ledger.file, rows.map((r) => `${JSON.stringify(r)}\n`).join(''), { flag: ledger.flag });
   } catch {}
   emit(`[${LEAF}] own: 0 test files selected for this branch (nothing run)`, 0);
 }
