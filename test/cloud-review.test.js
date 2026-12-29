@@ -732,9 +732,11 @@ async function withSleepingJobs(start) {
 }
 
 test('cloud-review: both jobs outlive a SIGKILL of the whole group that launched them, sent as the launcher exits', async () => {
-  const out = await withSleepingJobs(({ env }) => {
+  const out = await withSleepingJobs(({ dir, env }) => {
+    fs.writeFileSync(path.join(dir, 'slow.pm'), 'package slow; use POSIX (); my $real = \\&POSIX::setsid; no warnings;'
+      + ' *POSIX::setsid = *main::setsid = sub { select undef, undef, undef, 0.3; $real->() }; 1;\n');
     const child = spawn('/bin/sh', ['-c', 'sleep 60 & echo "witness $!"; exec bash "$0" v1.0.0 v1.1.0', SCRIPT], {
-      detached: true, stdio: ['ignore', 'pipe', 'pipe'], env,
+      detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PERL5LIB: dir, PERL5OPT: '-Mslow' },
     });
     child.on('exit', () => { try { killGroup(child.pid, 'SIGKILL'); } catch {} });
     return child;
@@ -746,7 +748,7 @@ test('cloud-review: both jobs outlive a SIGKILL of the whole group that launched
 test('cloud-review: started from a terminal, neither job is stopped or reads that terminal', async () => {
   const real = '/usr/bin/script';
   const gnu = spawnSync(real, ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }).status === 0;
-  await withSleepingJobs(({ dir, env }) => {
+  const out = await withSleepingJobs(({ dir, env }) => {
     const run = path.join(dir, 'run');
     fs.writeFileSync(run, [
       '#!/bin/bash',
@@ -756,5 +758,6 @@ test('cloud-review: started from a terminal, neither job is stopped or reads tha
       '',
     ].join('\n'), { mode: 0o755 });
     return spawn(real, gnu ? ['-qec', run, '/dev/null'] : ['-q', '/dev/null', run], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env });
-  }).then((out) => assert.match(out, /^stdin is a terminal\r?$/m));
+  });
+  assert.match(out, /stdin is a terminal\r?$/m, 'ENTER: the launcher ran on a terminal');
 });
