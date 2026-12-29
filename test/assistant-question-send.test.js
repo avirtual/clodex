@@ -843,15 +843,15 @@ test('the list of teams is read at each question: a change needs no rebuild, and
 });
 
 const MOVES = [
-  ['the switch moved to dry', 'stopped', (svc) => svc.setConfig({ asking: 'dry' }, DESKTOP)],
-  ['the switch moved to off', 'stopped', (svc) => svc.setConfig({ asking: 'off' }, DESKTOP)],
+  ['the switch moved to dry', 'stopped', (svc) => svc.setConfig({ asking: 'dry' }, DESKTOP), true],
+  ['the switch moved to off', 'stopped', (svc) => svc.setConfig({ asking: 'off' }, DESKTOP), true],
   ['acting moved to dry', 'stopped', (svc) => svc.setConfig({ acting: 'dry' })],
   ['the stop file', 'stopped', (svc, x) => fs.writeFileSync(path.join(x.home, 'stop'), '')],
   ['the team off the list', 'not-enrolled', (svc) => svc.setConfig({ askingTeams: [] }, DESKTOP)],
 ];
 
-for (const [label, why, move] of MOVES) {
-  test(`an own question the lead did not take is withdrawn at the next tick after ${label}, with one line to the operator`, async () => {
+for (const [label, why, move, atOnce = false] of MOVES) {
+  test(`an own question the lead did not take is withdrawn ${atOnce ? 'at once' : 'at the next tick'} after ${label}, with one line to the operator`, async () => {
     const seen = {};
     const w = await throughService(null, [ASK_T1], {
       config: ASKING, over: queuedOnly(seen),
@@ -859,6 +859,7 @@ for (const [label, why, move] of MOVES) {
         await x.tick();
         assert.deepStrictEqual([x.withdrawn, endsOf(x)], [[], []], 'ENTER: left alone before');
         await move(svc, x);
+        if (atOnce) assert.deepStrictEqual([x.withdrawn, endsOf(x)], [[['lead-a', seen.ref]], [['withdrawn', why]]], 'without a tick');
         await x.tick();
         await x.tick();
         seen.notes = svc.log({}).entries.filter((e) => e.kind === 'note').map((e) => e.text);
@@ -1055,6 +1056,7 @@ test('a late settlement never overwrites a later choice of the operator', async 
     ['on again', async (svc) => { await set(svc, 'off'); return set(svc, 'on'); }, ['on', { n: 2, since: later }]],
     ['off, then the key taken out of the file by hand', async (svc, f, x) => { await set(svc, 'off'); const { asking, ...rest } = f.onDisk(); fs.writeFileSync(path.join(x.home, 'config.json'), JSON.stringify(rest)); return OK; }, [undefined, GEN]],
     ['off by hand in the file', (svc, f, x) => { fs.writeFileSync(path.join(x.home, 'config.json'), JSON.stringify({ ...f.onDisk(), asking: 'off' })); return OK; }, ['off', GEN]],
+    ['the key taken out of the file by hand while the service holds on', (svc, f, x) => { const { asking, ...rest } = f.onDisk(); fs.writeFileSync(path.join(x.home, 'config.json'), JSON.stringify(rest)); return OK; }, [undefined, GEN]],
   ]) {
     const root = seeded(seeds(19, 5));
     const f = floorRig(root);
@@ -1091,7 +1093,7 @@ test('a step that cannot be saved changes nothing and sends nothing, and is trie
       await svc.send({ text: '@a where is t1?' });
       await x.idle();
       assert.deepStrictEqual([x.got.at(-1).status, f.sent, f.onDisk().asking, f.onDisk().askingFloor, f.notes, f.gates()], ['would', [], 'on', undefined, [], [true]]);
-      assert.ok(lines.includes('assistant-service asking leads: not saved: full'), lines.join('\n'));
+      assert.ok(lines.includes('assistant-service asking leads: not saved: config.json (ENOSPC)'), lines.join('\n'));
       broken = '';
       await svc.send({ text: '@a what is next on t1?' });
       await x.idle();
@@ -1103,6 +1105,65 @@ test('a step that cannot be saved changes nothing and sends nothing, and is trie
   broken = 'read';
   await throughService(null, [], { root: unread, config: LIVE, over: g.over, says: [], after: (svc) => { assert.deepStrictEqual([svc.state().asking.floor, svc.state().asking.mode], [null, 'on']); broken = ''; } });
   assert.deepStrictEqual([g.onDisk().asking, g.notes], ['on', []]);
+});
+
+test('a switch whose generation cannot be saved sends nothing, says so in the state, and sends again once it is stamped', async () => {
+  const judged = { n: 1, at: '2026-12-18T12:00:00.000Z', dispatched: 20, timely: 5, told: true };
+  const start = '2026-12-18T12:05:00.000Z';
+  const counted = { gen: 1, since: GEN.since, dispatched: 0, settled: 0, timely: 0, inTurn: 0, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: { at: judged.at, timely: 5 } };
+  for (const [label, config, held, stamped] of [
+    ['on written by hand', ASKING, { gen: null, floor: null }, { n: 1, since: start }],
+    ['on written by hand after a judged step', { ...LIVE, askingFloor: judged }, { gen: GEN, floor: counted }, { n: 2, since: start }],
+  ]) {
+    const root = mkTmpRoot('askq-unstamped-');
+    let full = true;
+    const f = floorRig(root, { ...fs, writeFileSync: (file, ...a) => { if (full && String(file).endsWith('config.json.tmp')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return fs.writeFileSync(file, ...a); } });
+    await throughService(null, [ASK_T1, NEXT_T1], {
+      root, config, over: { ...f.over, listTeams: () => ['a'] }, says: ['@a where is t1?'],
+      after: async (svc, x) => {
+        await x.idle();
+        assert.deepStrictEqual([x.got.map((r) => r.status), f.sent, f.gates(), f.onDisk().askingGen], [['would'], [], [true], config.askingGen], label);
+        assert.deepStrictEqual(svc.state().asking, { mode: 'on', sending: false, why: 'unstamped', teams: ['a'], local: ['a'], ...held }, label);
+        full = false;
+        await svc.send({ text: '@a what is next on t1?' });
+        await x.idle();
+        assert.deepStrictEqual([x.got.at(-1).status, f.sent, f.onDisk().askingGen, svc.state().asking.why], ['asked', [NEXT], stamped, null], label);
+      },
+    });
+  }
+});
+
+test('a decided step that was not saved is said in the state', async () => {
+  const root = seeded(seeds(20, 5));
+  const f = floorRig(root, { ...fs, writeFileSync: (file, ...a) => { if (String(file).endsWith('config.json.tmp')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return fs.writeFileSync(file, ...a); } });
+  await throughService(null, [], {
+    root, config: LIVE, over: { ...f.over, listTeams: () => ['a'] }, says: [],
+    after: (svc) => {
+      assert.deepStrictEqual(svc.state().asking, {
+        mode: 'on', sending: false, why: 'floor', teams: ['a'], local: ['a'], gen: GEN,
+        floor: { gen: 1, since: GEN.since, dispatched: 20, settled: 20, timely: 5, inTurn: 5, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null },
+      });
+    },
+  });
+});
+
+test('a damaged settings file found by the step is moved aside, said once in the log, and the step is still written', async () => {
+  const root = seeded(seeds(19, 5));
+  const f = floorRig(root);
+  const lines = [];
+  await throughService(null, [ASK_T1], {
+    root, config: LIVE, over: { ...f.over, log: { info() {}, error() {}, warn: (...a) => lines.push(a.join(' ')) } },
+    after: async (svc, x) => {
+      x.withdraws = false;
+      f.at += 11 * MIN;
+      fs.writeFileSync(path.join(x.home, 'config.json'), '{"asking":');
+      await f.settle(svc, x);
+      assert.deepStrictEqual(endsOf(x).at(-1), ['answered', null], 'ENTER: the 20th settled');
+    },
+  });
+  const [bad, ...more] = fs.readdirSync(path.join(root, 'h')).filter((n) => n.startsWith('config.json.bad-'));
+  assert.deepStrictEqual([!!bad, more, f.onDisk().asking, f.onDisk().askingFloor.timely, f.notes.length], [true, [], 'dry', 5, 1]);
+  assert.deepStrictEqual(lines.filter((l) => l.includes('config.json')).map((l) => l.includes(bad) && !l.includes(root)), [true], lines.join('\n'));
 });
 
 test('a switch written by hand gets a generation at start; a second start leaves it, and a generation already judged is not used again', async () => {

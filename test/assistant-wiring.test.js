@@ -263,6 +263,11 @@ test('a service that fails to construct logs once and reads needs error', async 
   const st = svc.state();
   assert.strictEqual(st.needs, 'error');
   assert.strictEqual(st.enabled, true);
+  const off = createOpAssistant(w.deps({ fs, which: () => null }));
+  try {
+    assert.strictEqual(off.state().asking.mode, 'off', 'ENTER');
+    assert.deepStrictEqual([st.asking.mode, st.asking.sending, Object.keys(st.asking).sort()], ['off', false, Object.keys(off.state().asking).sort()]);
+  } finally { off.dispose(); }
   const refused = { ok: false, code: 'error', detail: 'the Assistant could not start on this host; see the log' };
   assert.deepStrictEqual(await svc.send({ text: 'hi' }), refused);
   assert.deepStrictEqual(await svc.setConfig({ enabled: true }), refused);

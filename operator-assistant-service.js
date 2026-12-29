@@ -44,6 +44,9 @@ const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone', 'model', 'opera
 const ASKING_KEYS = Object.freeze(['asking', 'askingTeams']);
 const ASKING_MODES = Object.freeze(['off', 'dry', 'on']);
 const ASKING_TEAMS_MAX = 16;
+const ASKING_OFF = Object.freeze({
+  mode: 'off', sending: false, why: 'off', teams: [], local: [], gen: null, floor: null,
+});
 const BACKENDS = Object.freeze(['api', 'plan']);
 const BACKEND_DESKTOP_ONLY = 'the account the Assistant runs on is chosen only by the operator, at the desktop';
 const ASKING_DESKTOP_ONLY = 'whether the Assistant asks a lead by itself, and which teams, is chosen only by the operator, at the desktop';
@@ -1059,7 +1062,6 @@ function createService({
     }
     locked = true;
     floored = null;
-    stampAsking();
     if (stepDown()) takeAsking();
     tellFloor();
     plan = planBackend();
@@ -1563,8 +1565,19 @@ function createService({
   function askingState() {
     const mode = askingMode();
     const local = knownTeams() || [];
-    const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams(() => local).length ? null : 'no-team';
-    return { mode, sending: why === null, why, teams: listedTeams(), local, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
+    const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams(() => local).length ? heldBack() : 'no-team';
+    return { ...ASKING_OFF, mode, sending: why === null, why, teams: listedTeams(), local, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
+  }
+
+  function unstamped() {
+    const g = askingGen();
+    return !g || !!judgedStep(g.n);
+  }
+
+  function heldBack() {
+    if (givenQuestion) return null;
+    if (unstamped()) return 'unstamped';
+    try { return floorNow().stepDown ? 'floor' : null; } catch { return null; }
   }
 
   function askingGen() {
@@ -1587,15 +1600,14 @@ function createService({
     try {
       const notWritten = writeConfig(next);
       why = notWritten && notWritten.detail;
-    } catch (e) { why = (e && e.message) || String(e); }
+    } catch (e) { why = `${CONFIG_FILE} (${(e && (e.code || e.name)) || 'error'})`; }
     if (why && log) log.warn('assistant-service', `asking leads: not saved: ${why}`);
     return !why;
   }
 
   function stampAsking() {
     if (givenQuestion || savedAsking() !== 'on') return;
-    const g = askingGen();
-    if (!g || judgedStep(g.n)) saveAsking({ askingGen: nextGen() });
+    if (unstamped()) saveAsking({ askingGen: nextGen() });
   }
 
   function floorRows(since) {
@@ -1636,11 +1648,14 @@ function createService({
 
   function stepDown() {
     if (disposed || !locked || givenQuestion || savedAsking() !== 'on') return false;
+    stampAsking();
+    if (unstamped()) return true;
     let f = null;
-    try { f = floorNow(); } catch (e) { if (log) log.warn('assistant-service', `asking leads: the answers were not counted: ${(e && e.message) || e}`); }
-    if (!f || !f.stepDown || judgedStep(f.gen)) return false;
-    const { onDisk } = readConfigFile();
-    if (!onDisk || !('asking' in onDisk) || onDisk.asking === 'on') saveAsking({ asking: 'dry', askingFloor: { n: f.gen, at: now().toISOString(), dispatched: f.dispatched, timely: f.timely, told: false } });
+    try { f = floorNow(); } catch (e) { if (log) log.warn('assistant-service', `asking leads: the answers were not counted: ${path.basename(String((e && e.path) || p.log))} (${(e && (e.code || e.name)) || 'error'})`); }
+    if (!f || !f.stepDown) return false;
+    const { onDisk, fault, moved } = readConfigFile();
+    if (moved && log) log.warn('assistant-service', fault);
+    if (!onDisk || fault || onDisk.asking === 'on') saveAsking({ asking: 'dry', askingFloor: { n: f.gen, at: now().toISOString(), dispatched: f.dispatched, timely: f.timely, told: false } });
     return true;
   }
 
@@ -2525,4 +2540,4 @@ function createService({
   };
 }
 
-module.exports = { createService, CONFIG_FILE, LOCK_FILE, STOP_FILE, TOOL_PREFIX, ACTIVITY_KINDS, NOT_BUILT, PHONE_FILE, PHONE_KEEP, SUBMIT_MAX };
+module.exports = { createService, ASKING_OFF, CONFIG_FILE, LOCK_FILE, STOP_FILE, TOOL_PREFIX, ACTIVITY_KINDS, NOT_BUILT, PHONE_FILE, PHONE_KEEP, SUBMIT_MAX };
