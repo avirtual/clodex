@@ -970,7 +970,7 @@ test('the asking view: one row for each state it can be in', () => {
     ],
   };
   const harbor = { teams: [tick('harbor', true), tick('kites', false)] };
-  const floor = ['First 20: 9 sent · 8 settled · 4 answered in time (3 in turn, 1 late)', 'First 20, harbor: 5 sent · 5 settled · 3 answered in time', 'First 20, kites: 4 sent · 3 settled · 1 answered in time'];
+  const floor = ['First 20: 9 sent · 8 settled · 4 answered within 10 minutes (3 in turn, 1 late)', 'First 20, harbor: 5 sent · 5 settled · 3 answered within 10 minutes', 'First 20, kites: 4 sent · 3 settled · 1 answered within 10 minutes'];
   const counts = [
     'Last 24 hours: 0 asked · 0 answered in time · 0 answered late · 0 unanswered · 0 withdrawn · 0 unknown outcome · 0 still open',
     'Last 7 days: 5 asked · 2 answered in time · 1 answered late · 1 unanswered (mixed 1) · 1 withdrawn · 0 unknown outcome · 0 still open · median time to an answer 1.5 min',
@@ -984,18 +984,18 @@ test('the asking view: one row for each state it can be in', () => {
     ['the Assistant is off', askingState({}, { enabled: false }), 'off', { hidden: true }],
     ['dry', askingState({ mode: 'dry', why: 'dry' }), 'dry', {}],
     ['on and sending, two teams counted', askingState({ ...ON, floor: FLOOR }, { questions: QUESTIONS }), 'on', { ...harbor, status: 'Sending', counts, floor }],
-    ['the numbers of the running count', askingState({ ...ON, floor: other }), 'on', { ...harbor, status: 'Sending', floor: ['First 25: 9 sent · 8 settled · 4 answered in time (3 in turn, 1 late)'], fixed: [base.fixed[0].replace('6 of the first 20', '7 of the first 25').replace('10 minutes', '5 minutes'), ...base.fixed.slice(1)] }],
+    ['the numbers of the running count', askingState({ ...ON, floor: other }), 'on', { ...harbor, status: 'Sending', floor: ['First 25: 9 sent · 8 settled · 4 answered within 10 minutes (3 in turn, 1 late)'], fixed: [base.fixed[0].replace('6 of the first 20', '7 of the first 25').replace('10 minutes', '5 minutes'), ...base.fixed.slice(1)] }],
     ['acting', askingState(NOT_ON('acting')), 'on', { ...harbor, status: 'On, but not sending: Acting is not On' }],
     ['no-team', askingState(NOT_ON('no-team', { teams: [] })), 'on', { status: 'On, but no team is ticked' }],
     ['disabled', askingState(NOT_ON('disabled')), 'on', { ...harbor, status: 'On, but not sending: the Assistant is disabled' }],
     ['read-only', askingState(NOT_ON('read-only')), 'on', { ...harbor, status: 'On, but not sending: read only' }],
-    ['floor', askingState(NOT_ON('floor')), 'on', { ...harbor, status: 'Set back to Dry by the first-20 rule; the change could not be saved yet, nothing is sent' }],
+    ['floor', askingState(NOT_ON('floor')), 'on', { ...harbor, status: 'Held back by the first-20 rule; nothing is sent' }],
     ['unstamped', askingState(NOT_ON('unstamped')), 'on', { ...harbor, status: 'On, but not sending: the settings file could not be written' }],
     ['a reason this console does not know', askingState(NOT_ON('moon')), 'on', { ...harbor, status: 'On, but not sending: moon' }],
     ['a stale team', askingState({ ...ON, teams: ['mill', 'harbor'] }), 'on', { status: 'Sending', teams: [...harbor.teams, gone('mill')] }],
     ['the teams could not be read, one listed', askingState(NOT_ON('no-team', { teams: ['mill'], local: [], localKnown: false })), 'on', { status: 'On, but not sending: the teams could not be read', teams: [tick('mill', true, true)], teamsLine: 'The teams of this Clodex could not be read' }],
     ['the teams could not be read, none listed', askingState(NOT_ON('no-team', { teams: [], local: [], localKnown: false })), 'on', { status: 'On, but no team is ticked', teams: [], teamsLine: 'The teams of this Clodex could not be read' }],
-    ['a step down', askingState({ mode: 'dry', why: 'dry', floor: { ...FLOOR, steppedDown: { at: '2026-12-18T12:05:00.000Z', timely: 5 } } }), 'dry', { floor: [...floor, 'Set back to Dry on 2026-12-18: 5 of 20 answered in time.'] }],
+    ['a step down', askingState({ mode: 'dry', why: 'dry', floor: { ...FLOOR, steppedDown: { at: '2026-12-18T12:05:00.000Z', timely: 5 } } }), 'dry', { floor: [...floor, 'Set back to Dry on 2026-12-18: 5 of 20 answered within 10 minutes.'] }],
   ]) {
     const options = [['off', 'Off'], ['dry', 'Dry'], ['on', 'On']].map(([value, name]) => ({ value, label: name, tip: tips[value], on: value === chosen }));
     assert.deepStrictEqual(askingView(state, { dateOf: (iso) => iso.slice(0, 10) }), { ...base, options, ...want }, label);
@@ -1054,6 +1054,9 @@ test('with a team list that could not be read the ticks are disabled and no list
   assert.deepStrictEqual([boxOf(h, 'harbor').checked, boxOf(h, 'harbor').disabled, h.one('assistant-asking-teams-line').textContent, h.one('assistant-asking-stale')], [true, true, 'The teams of this Clodex could not be read', undefined]);
   await tickTeam(h, 'harbor', false);
   assert.deepStrictEqual([askingWrites(h), boxOf(h, 'harbor').checked], [[], true]);
+  const damaged = await mounted(askingState({ ...ON, teams: ['harbor', 'mill'], local: [], localKnown: false }));
+  await tickTeam(damaged, 'harbor', false);
+  assert.deepStrictEqual([askingWrites(damaged), boxOf(damaged, 'mill').checked, damaged.one('assistant-asking-stale')], [[], true, undefined]);
 });
 
 test('a refused list of teams shows the reason of the service in the row', async () => {

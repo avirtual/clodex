@@ -914,6 +914,29 @@ test('the state says whether own questions are sent and why not', async () => {
   }
 });
 
+test('a listed team whose manifest cannot be loaded makes the teams unread, a team absent from the list is gone', async () => {
+  const listTeams = () => ['a', 'mill'];
+  const throws = (t) => { if (t === 'mill') throw new Error('made-up damage'); return t === 'a'; };
+  const lost = (t) => t === 'a';
+  for (const [hasTeam, askingTeams, localKnown, local, boxes, teamsLine] of [
+    [throws, ['a', 'mill'], false, [], [['a', false, true], ['mill', false, true]], 'The teams of this Clodex could not be read'],
+    [lost, ['mill'], false, [], [['mill', false, true]], 'The teams of this Clodex could not be read'],
+    [throws, ['a', 'gone'], true, ['a'], [['a', false, false], ['gone', true, false]], ''],
+  ]) {
+    await throughService(null, [], {
+      config: { ...LIVE, askingTeams }, says: [], over: { listTeams, hasTeam },
+      after: (svc) => {
+        const state = svc.state();
+        const view = askingView(state);
+        assert.deepStrictEqual(
+          [state.asking.teams, state.asking.localKnown, state.asking.local, view.teams.map((t) => [t.name, t.stale, t.disabled]), view.teamsLine],
+          [askingTeams, localKnown, local, boxes, teamsLine], askingTeams.join());
+        assert.strictEqual(view.status, askingTeams.includes('a') ? 'Sending' : 'On, but not sending: the teams could not be read');
+      },
+    });
+  }
+});
+
 const MIN = 60 * 1000;
 const GEN = { n: 1, since: '2026-12-10T00:00:00.000Z' };
 const LIVE = { ...ASKING, askingGen: GEN };

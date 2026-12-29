@@ -35,7 +35,7 @@ const ASKING_WHY = {
   'no-team': 'On, but no team is ticked',
   disabled: 'On, but not sending: the Assistant is disabled',
   'read-only': 'On, but not sending: read only',
-  floor: 'Set back to Dry by the first-20 rule; the change could not be saved yet, nothing is sent',
+  floor: 'Held back by the first-20 rule; nothing is sent',
   unstamped: 'On, but not sending: the settings file could not be written',
 };
 const ASKING_NOTES = [
@@ -445,11 +445,12 @@ function questionLines(questions) {
 
 function floorLines(f, dateOf) {
   if (!f) return [];
-  const count = (c) => `${c.dispatched} sent · ${c.settled} settled · ${c.timely} answered in time`;
+  const within = `answered within ${f.withinMs / 60000} minutes`;
+  const count = (c) => `${c.dispatched} sent · ${c.settled} settled · ${c.timely} ${within}`;
   return [
     `First ${f.of}: ${count(f)} (${f.inTurn} in turn, ${f.late} late)`,
     ...Object.entries(f.teams || {}).map(([team, c]) => `First ${f.of}, ${team}: ${count(c)}`),
-    ...(f.steppedDown ? [`Set back to Dry on ${dateOf(f.steppedDown.at)}: ${f.steppedDown.timely} of ${f.of} answered in time.`] : []),
+    ...(f.steppedDown ? [`Set back to Dry on ${dateOf(f.steppedDown.at)}: ${f.steppedDown.timely} of ${f.of} ${within}.`] : []),
   ];
 }
 
