@@ -514,7 +514,7 @@ function leadWords(leads) {
   const owned = `${OWNED}\\s+(?!${CONJUNCTION})[\\w.@'-]`;
   const item = `(?:${owned}|(?!${owned})[\\w.@'-])[\\w.@'-]*(?:\\s+${word})?`;
   const joinedTo = `(?:${item}\\s*,\\s*)*${item}\\s*(?:,\\s*)?(?:\\b(?:or|nor|and)\\s+|[&/]\\s*)(?:to\\s+)?${who}`;
-  const place = `(?:the\\s+)?(?:${TEAM_NOUN}\\s+)?${name}(?:\\s+${TEAM_NOUN})?`;
+  const place = `(?:the\\s+)?(?:(?!${name}(?:\\s+${TEAM_NOUN})?\\s*(?:$|,|/|&|\\b(?:and|or)(?![\\w.'-])))${TEAM_NOUN}\\s+)?${name}(?:\\s+${TEAM_NOUN})?`;
   return {
     place: new RegExp(`(?<!(?:(?:^\\s*|\\b(?:the|these|those|our|my|your|some|all|many|most|no|other|which)\\s+(?:[\\w-]+\\s+)?)[\\w-]*[^\\Wius]s|\\b(?:all|both|many|most|none|some|(?<!\\b(?:about|at|by|for|from|in|of|on|to|with|is|are|was|were)\\s+(?:(?:the|our|my|your)\\s+)?)(?:people|folks|staff|team)))\\s+)(?<![\\w'-])(?:about|around|at|for|from|in|into|inside|of|on|over|to|with|is|are)\\s+(?:${place}\\s*(?:,|/|&|\\b(?:and|or)\\b)\\s*)*${place}\\s*$`, 'i'),
     told: new RegExp(`^\\s+(?:${who}|${joinedTo})`, 'i'),
