@@ -253,3 +253,16 @@ test('a turn headed by the Assistant\'s delivery keeps its closing prose; a peer
     cleanup(h);
   }
 });
+
+test('a long intent body in a turn headed by the Assistant\'s delivery is still filed', async () => {
+  const root = mkTmpRoot('clodex-injbit-body-');
+  const h = boot();
+  h.m._deliverMessage('hand', 'operator-assistant', 'What is t1?', 'dm');
+  await settle(h);
+  const spills = [];
+  const filter = new SpillFilter({ agent: 'hand', root, verbs: ['dm'], proseSpill: h.s.lastSubmitInjected, onSpill: (i) => spills.push(i) });
+  filter.feed(`[agent:dm x] ${'b'.repeat(900)}\n[agent:end]\n`);
+  filter.close();
+  assert.deepStrictEqual(spills.map((i) => i.verb), ['dm']);
+  cleanup(h);
+});

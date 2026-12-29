@@ -91,7 +91,7 @@ function fakeClock() {
 // body bytes, closed at once; 'hold' is the healthy idle shape — a live 200 held
 // open, silent but for whatever the test writes into it.
 function box({ mode = 'die', limit = null } = {}) {
-  const state = { mode, streams: [], events: 0, attaches: 0, refuseAttaches: 0, parkAttach: false, pending: [] };
+  const state = { mode, helloDown: false, streams: [], events: 0, attaches: 0, refuseAttaches: 0, parkAttach: false, pending: [] };
   const serve = (res, kind) => {
     if (kind === 'events') state.events++; else state.attaches++;
     if (kind === 'attach' && state.refuseAttaches > 0) { state.refuseAttaches--; res.writeHead(404).end(); return; }
@@ -120,6 +120,7 @@ function box({ mode = 'die', limit = null } = {}) {
   };
   const server = http.createServer((req, res) => {
     const p = req.url.split('?')[0];
+    if (state.helloDown && p === '/api/peer/hello') { res.writeHead(500).end(); return; }
     if (serveDialect(p, res)) return;
     if (p === '/api/sessions') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -390,25 +391,84 @@ test('a detach that lands while the attach is still opening reaps the stream whe
   }
 });
 
-test('stop() disarms a pending events reconnect and none is attempted', async (t) => {
-  const { server, state } = box({ mode: 'die' });
-  const port = await listen(server);
-  const clock = fakeClock();
-  const conn = connect(port, clock);
+function captureReconnects(t) {
   const realSet = global.setTimeout;
   const reconnects = [];
   t.mock.method(global, 'setTimeout', (fn, ms, ...rest) => {
     const handle = realSet(fn, ms, ...rest);
-    if (String(fn).includes('_openEvents')) reconnects.push(handle);
+    if (String(fn).includes('_openEvents')) reconnects.push({ fn, handle });
     return handle;
   });
+  return reconnects;
+}
+
+const armed = (reconnects) => reconnects.filter((r) => !r.handle._destroyed).length;
+
+function roundTrip(port) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: '/api/sessions', agent: false }, (res) => {
+      res.resume();
+      res.on('end', resolve);
+    }).on('error', reject);
+  });
+}
+
+async function armedReconnect(t) {
+  const { server, state } = box({ mode: 'die' });
+  const port = await listen(server);
+  const clock = fakeClock();
+  const conn = connect(port, clock);
+  conn._eventsBackoff = 20000;
+  const reconnects = captureReconnects(t);
   conn.start();
   try {
     await waitFor('the events reconnect to be armed', () => reconnects.length === 1);
-    assert.strictEqual(reconnects[0]._destroyed, false, 'ENTER: the reconnect is pending');
+    assert.strictEqual(armed(reconnects), 1, 'ENTER: the reconnect is pending');
+  } catch (e) {
+    teardown(conn, server, state);
+    throw e;
+  }
+  return { conn, server, state, port, reconnects };
+}
+
+test('stop() disarms a pending events reconnect and none is attempted', async (t) => {
+  const { conn, server, state, port, reconnects } = await armedReconnect(t);
+  try {
     conn.stop();
-    assert.strictEqual(reconnects[0]._destroyed, true, 'stop() left the reconnect timer armed');
+    assert.strictEqual(armed(reconnects), 0, 'stop() left the reconnect timer armed');
+    reconnects[0].fn();
+    await roundTrip(port);
     assert.strictEqual(state.events, 1, 'no reconnect was attempted');
+  } finally {
+    teardown(conn, server, state);
+  }
+});
+
+test('repoint() disarms the pending events reconnect at once, and stop() leaves none', async (t) => {
+  const { conn, server, state, port, reconnects } = await armedReconnect(t);
+  try {
+    conn.repoint(`http://127.0.0.1:${port}`);
+    assert.strictEqual(armed(reconnects), 0, 'repoint() left the reconnect timer armed');
+    conn.stop();
+    assert.strictEqual(armed(reconnects), 0, 'a reconnect timer is armed after stop()');
+  } finally {
+    teardown(conn, server, state);
+  }
+});
+
+test('a reopen from the hello loop while a reconnect is pending leaves only one timer for stop()', async (t) => {
+  const { conn, server, state, reconnects } = await armedReconnect(t);
+  const hello = () => { clearTimeout(conn._helloTimer); conn._helloLoop(); };
+  try {
+    state.helloDown = true;
+    hello();
+    await waitFor('the failed hello to take the peer offline', () => !conn.online);
+    assert.strictEqual(armed(reconnects), 1, 'ENTER: the first reconnect is still pending');
+    state.helloDown = false;
+    hello();
+    await waitFor('the reopened stream to die and arm again', () => reconnects.length === 2);
+    conn.stop();
+    assert.strictEqual(armed(reconnects), 0, 'the older reconnect timer outlived stop()');
   } finally {
     teardown(conn, server, state);
   }
