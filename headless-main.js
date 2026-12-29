@@ -11,7 +11,7 @@ const launchNonce = takeLaunchNonce(process.env);
 // — those are Electron-frontend concerns the engine does not need to run.
 //
 // Exit codes: 0 = clean SIGTERM/SIGINT/SIGHUP teardown · 1 = refused (pidfile held, a folder
-// another Clodex holds or whose ownership cannot be established, or ownership lost) · 2 = unknown option, or options that exclude each other · 3 = --stop ran out of its wait · 64 = restart requested — a supervisor does the
+// another Clodex holds or whose ownership cannot be established, a CLODEX_WORK_ROOT that cannot be used, or ownership lost) · 2 = unknown option, or options that exclude each other · 3 = --stop ran out of its wait · 64 = restart requested — a supervisor does the
 // relaunch; see docs/notes/headless-restart.md for who may ask for one.
 //
 // node-pty is built on N-API, so the dev checkout's electron-rebuilt binary also loads under
