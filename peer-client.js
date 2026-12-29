@@ -279,6 +279,7 @@ class PeerConnection {
     this._helloLoopGen++;
     clearTimeout(this._helloTimer);
     this._helloTimer = null;
+    clearTimeout(this._eventsTimer);
     if (this._eventsReq) { try { this._eventsReq.destroy(); } catch {} this._eventsReq = null; }
     this._eventsOpening = false;
     for (const att of this._attachments.values()) {
@@ -480,6 +481,7 @@ class PeerConnection {
 
   _openEvents() {
     if (this._stopped || this._eventsReq || this._eventsOpening) return;
+    clearTimeout(this._eventsTimer);
     this._eventsOpening = true;
     this._sse('/api/events', {
       onEvent: (event, data) => {

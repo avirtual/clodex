@@ -316,6 +316,21 @@ for (const [label, text] of DAMAGED) {
   });
 }
 
+test('show and init on a damaged box.json with no definition both name what is kept', () => {
+  const t = mkTeam({ bootstrap: { packages: ['jq'] } });
+  t.fire(t.lead, 'set', GOOD);
+  t.fire(t.lead, 'clear');
+  fs.writeFileSync(t.meta, '[]');
+  assert.strictEqual(t.fire(t.lead, 'show'),
+    '[agent:team] no box definition — [agent:team box set] <Dockerfile> or [agent:team box init] makes one\n'
+    + 'box.json is damaged: rev and prior definitions are unknown; the next set, init or clear keeps it aside under a .corrupt- name');
+  const reply = t.fire(t.lead, 'init');
+  const kept = keptName(t);
+  assert.strictEqual(fs.readFileSync(path.join(boxDir(t), kept), 'utf8'), '[]');
+  assert.strictEqual(readMeta(t).rev, 1);
+  assert.ok(reply.endsWith(`checked for form; not built; box.json was damaged and is kept as ${kept}, rev restarts at 1`), reply);
+});
+
 test('show of a damaged box.json says so and moves nothing', () => {
   const t = damagedTeam('[]');
   const before = folder(t);
