@@ -1107,8 +1107,9 @@ test('a step that cannot be saved changes nothing and sends nothing, and is trie
   const unread = seeded(seeds(20, 5));
   const g = floorRig(unread, spy);
   broken = 'read';
-  await throughService(null, [], { root: unread, config: LIVE, over: g.over, says: [], after: (svc) => { assert.deepStrictEqual([svc.state().asking.floor, svc.state().asking.mode], [null, 'on']); broken = ''; } });
+  await throughService(null, [], { root: unread, config: LIVE, over: { ...g.over, log: { info() {}, error() {}, warn: (...a) => lines.push(a.join(' ')) } }, says: [], after: (svc) => { assert.deepStrictEqual([svc.state().asking.floor, svc.state().asking.mode], [null, 'on']); broken = ''; } });
   assert.deepStrictEqual([g.onDisk().asking, g.notes], ['on', []]);
+  assert.ok(lines.includes('assistant-service asking leads: the answers were not counted: log (EMFILE)'), lines.join('\n'));
 });
 
 test('a switch whose generation cannot be saved sends nothing, says so in the state, and sends again once it is stamped', async () => {
