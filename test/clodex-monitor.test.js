@@ -14,7 +14,7 @@
 // SHIPPED def, validate through the REAL parseAndValidate, and compare SCRAPED
 // sets rather than sampling hand-picked negatives.
 
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -22,6 +22,7 @@ const os = require('os');
 
 const { parseAndValidate } = require('../exec-schema');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
+const { killPid } = require('./lib/kill-pid');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-monitor.js');
 // The SHIPPED def, not a copy of it (t101).
@@ -806,4 +807,52 @@ test('a flooding command is stopped at the crossing, ahead of the queued frames,
 
 test('a flooding command that traps SIGTERM gets one notice and is gone after the kill grace', async () => {
   await flood({ CMON_KILL_GRACE_MS: '1500' }, 'trap "" TERM; ', async () => {});
+});
+
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const started = [];
+after(() => assert.deepStrictEqual(started.filter(pidAlive), [], 'a process these tests started is still running'));
+
+const endedCommand = async (count, commandFor, check) => {
+  const rig = await monitorRig();
+  const file = path.join(mkTmpRoot('clodex-mon-'), 'pids');
+  const recorded = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf-8').split('\n').filter(Boolean).map(Number) : []);
+  try {
+    await rig.start(commandFor(JSON.stringify(file)));
+    await until(() => rig.got.some((f) => f.startsWith('target ')), 5000, 'the final message');
+    const pids = recorded();
+    assert.strictEqual(pids.length, count, `ENTER: ${count} pid(s) recorded, got ${JSON.stringify(pids)}`);
+    assert.ok(pids.every((p) => Number.isInteger(p) && p > 1), JSON.stringify(pids));
+    await check({ rig, pids });
+  } finally {
+    started.push(...recorded());
+    for (const pid of recorded()) { if (pidAlive(pid)) { try { killPid(pid, 'SIGKILL'); } catch {} } }
+    rig.close();
+    await until(() => !recorded().some(pidAlive), 2000, 'a recorded process did not end');
+  }
+};
+
+test('a background process ends with its command, after the last output and the exit code are delivered in order', async () => {
+  await endedCommand(1, (f) => `sleep 60 & echo $! >> ${f}; echo first; printf last; exit 3`, async ({ rig, pids }) => {
+    await until(() => !pidAlive(pids[0]), 1000, 'the background process outlived its command');
+    assert.deepStrictEqual(rig.got, ['monitoring started', 'first\nlast', 'target exited (code 3)']);
+    assert.deepStrictEqual(rig.deliveries, ['passive', 'passive', undefined]);
+  });
+});
+
+test('what two leaders cut off by SIGALRM left in the group ends with the command', async () => {
+  const cut = (f) => `/bin/sh -c 'sleep 60 & echo $! >> "$0"; kill -ALRM $$; wait' ${f}`;
+  await endedCommand(2, (f) => `${cut(f)}; ${cut(f)}; exit 0`, async ({ rig, pids }) => {
+    await until(() => !pids.some(pidAlive), 1000, 'a leftover outlived its command');
+    assert.strictEqual(rig.got.at(-1), 'target exited (code 0)');
+  });
+});
+
+test('a process started in its own session outlives the command, one in the group does not', async () => {
+  const own = "perl -MPOSIX -e '$p = fork; if ($p) { waitpid($p, 0); exit } setsid(); $c = fork; if ($c) { print \"$c\\n\"; exit } exec qw(sleep 60)'";
+  await endedCommand(2, (f) => `${own} >> ${f}; sleep 60 & echo $! >> ${f}; exit 0`, async ({ rig, pids }) => {
+    await until(() => !pidAlive(pids[1]), 1000, 'ENTER: the group was not ended');
+    await until(() => !rig.alive(), 5000, 'the watcher did not exit');
+    assert.strictEqual(pidAlive(pids[0]), true, 'the process in its own session was ended with the command');
+  });
 });

@@ -2,9 +2,10 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { killPid } = require('./lib/kill-pid');
+const { killPid, killGroup } = require('./lib/kill-pid');
+const { until } = require('./lib/poll');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'cloud-review.sh');
 const POST = path.join(__dirname, '..', 'scripts', 'cloud-review-post.sh');
@@ -678,4 +679,82 @@ test('cloud-review: the installed script launches claude with the same hostile a
   const res = launchHostile(null);
   assert.strictEqual(res.shape, '');
   assertHostileArgv(res);
+});
+
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+const JOB = (name) => [
+  '#!/bin/sh',
+  'if [ "$1" = --version ]; then exit 1; fi',
+  'if (: </dev/tty) 2>/dev/null; then read x </dev/tty; T=terminal; else T=none; fi',
+  `echo "$$ $T" > "$HOME/${name}.new"; mv "$HOME/${name}.new" "$HOME/${name}"`,
+  'exec sleep 60',
+  '',
+].join('\n');
+
+async function withSleepingJobs(start) {
+  const dir = mkTmpRoot('clodex-cloud-review-');
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'script'), JOB('launch'), { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'poller'), JOB('poller'), { mode: 0o755 });
+  const env = {
+    ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}`, CLODEX_RELEASE_NO_REVIEW: '', CLODEX_REVIEW_REF: '',
+    CLODEX_GH_BIN: 'true', CLODEX_GIT_BIN: 'true', CLODEX_CLAUDE_BIN: path.join(bin, 'claude'), CLODEX_REVIEW_POLLER_BIN: path.join(bin, 'poller'),
+  };
+  const jobs = ['launch', 'poller'];
+  const read = (name) => { try { return fs.readFileSync(path.join(dir, name), 'utf-8').trim(); } catch { return ''; } };
+  const seen = {};
+  const child = start({ dir, env });
+  const closed = new Promise((resolve) => { child.on('close', resolve); });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const printed = () => [...out.matchAll(/launched[^\n]*\(pid (\d+)\)/g)].map((m) => Number(m[1]));
+  const pids = () => [...new Set([...printed(), ...jobs.map((j) => Number(read(j).split(' ')[0]))])].filter((p) => p > 1);
+  try {
+    await until(() => jobs.every(read), 5000);
+    for (const j of jobs) seen[j] = read(j).replace(/^\d+ /, '');
+    assert.deepStrictEqual(seen, { launch: 'none', poller: 'none' }, `both jobs run on and hold no terminal\n${out}`);
+    fs.writeFileSync(path.join(dir, 'done'), '');
+    await closed;
+    assert.deepStrictEqual(printed(), jobs.map((j) => Number(read(j).split(' ')[0])), 'the printed pids are the jobs themselves');
+    assert.deepStrictEqual(printed().map(pidAlive), [true, true]);
+    return out;
+  } finally {
+    fs.writeFileSync(path.join(dir, 'done'), '');
+    try { killGroup(child.pid, 'SIGKILL'); } catch {}
+    for (const pid of pids()) { try { killPid(pid, 'SIGKILL'); } catch {} }
+    assert.ok(await until(() => !pids().some(pidAlive), 2000), 'a job this test started is still running');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('cloud-review: both jobs outlive a SIGKILL of the whole group that launched them, sent as the launcher exits', async () => {
+  const out = await withSleepingJobs(({ env }) => {
+    const child = spawn('/bin/sh', ['-c', 'sleep 60 & echo "witness $!"; exec bash "$0" v1.0.0 v1.1.0', SCRIPT], {
+      detached: true, stdio: ['ignore', 'pipe', 'pipe'], env,
+    });
+    child.on('exit', () => { try { killGroup(child.pid, 'SIGKILL'); } catch {} });
+    return child;
+  });
+  const witness = Number(/^witness (\d+)$/m.exec(out)[1]);
+  assert.ok(await until(() => !pidAlive(witness), 1000), 'ENTER: the group was signalled');
+});
+
+test('cloud-review: started from a terminal, neither job is stopped or reads that terminal', async () => {
+  const real = '/usr/bin/script';
+  const gnu = spawnSync(real, ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }).status === 0;
+  await withSleepingJobs(({ dir, env }) => {
+    const run = path.join(dir, 'run');
+    fs.writeFileSync(run, [
+      '#!/bin/bash',
+      '[ -t 0 ] && echo "stdin is a terminal"',
+      `bash "${SCRIPT}" v1.0.0 v1.1.0`,
+      'for i in $(seq 1 400); do [ -e "$HOME/done" ] && break; sleep 0.05; done',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    return spawn(real, gnu ? ['-qec', run, '/dev/null'] : ['-q', '/dev/null', run], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env });
+  }).then((out) => assert.match(out, /^stdin is a terminal\r?$/m));
 });

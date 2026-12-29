@@ -6,8 +6,8 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { hostRoots, launch, launchElectronChild, KILL_AFTER_MS } = require('./helpers/host-launch');
-const { gpuSwitches } = require('./helpers/desktop-lock-child');
+const { REPO, hostRoots, launch, launchElectronChild, KILL_AFTER_MS } = require('./helpers/host-launch');
+const { gpuSwitches, run } = require('./helpers/desktop-lock-child');
 const { SEAT_SANDBOX_ENV } = require('./lib/seat-sandbox');
 const { headlessSpec } = require('../scripts/scratch-host');
 const { wirescopeEnvGate } = require('../wirescope-supervisor');
@@ -113,4 +113,40 @@ test('the Electron test child is handed the seat-sandbox variable exactly when i
   };
   assert.strictEqual(childEnv({ [SEAT_SANDBOX_ENV]: '1' })[SEAT_SANDBOX_ENV], '1');
   assert.strictEqual(Object.hasOwn(childEnv({}), SEAT_SANDBOX_ENV), false);
+});
+
+test('the Electron test child takes PATH and TMPDIR from the environment it is given', (t) => {
+  const envFrom = (parentEnv) => {
+    let env = null;
+    launchElectronChild(t, { data: '/d', home: '/h', script: '/s.js', parentEnv, start: (_t, spec) => { env = spec.env; } });
+    return env;
+  };
+  const picked = ({ PATH, TMPDIR }) => ({ PATH, TMPDIR });
+  assert.deepStrictEqual(picked(envFrom({ PATH: '/p', TMPDIR: '/t' })), { PATH: '/p', TMPDIR: '/t' });
+  assert.deepStrictEqual(picked(envFrom({})), { PATH: undefined, TMPDIR: '/tmp' });
+});
+
+test('the Electron test child appends the in-process GPU switch at start-up only when its environment asks for it', () => {
+  const { data, home } = hostRoots('host-launch-').folders();
+  const switches = (seat) => {
+    const saved = { ...process.env };
+    const seen = [];
+    const sentinel = new Error('sentinel');
+    const app = {
+      setPath: () => {}, commandLine: { appendSwitch: (...args) => { seen.push(...args); } },
+      requestSingleInstanceLock: () => { throw sentinel; },
+    };
+    try {
+      Object.assign(process.env, { CLODEX_TEST_APP: REPO, CLODEX_DATA_DIR: data, CLODEX_HOME: home });
+      delete process.env[SEAT_SANDBOX_ENV];
+      if (seat !== undefined) process.env[SEAT_SANDBOX_ENV] = seat;
+      assert.throws(() => run({ app, BrowserWindow: null }), (e) => e === sentinel);
+    } finally {
+      for (const k of Object.keys(process.env)) if (!Object.hasOwn(saved, k)) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+    return seen;
+  };
+  assert.deepStrictEqual(switches(undefined), []);
+  assert.deepStrictEqual(switches('1'), ['in-process-gpu']);
 });
