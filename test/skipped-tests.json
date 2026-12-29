@@ -517,6 +517,18 @@
   },
   {
     "file": "test/exec-seat-wrap.test.js",
+    "name": "a path that is only read-protected can be neither renamed nor emptied by a move, while an unlisted folder beside it can",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "the wrapper holds when the folder above the data folder and the one above the cwd are really named [x], a*b or q?",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
     "name": "exec dispatch: projects is made before the declaring def is spawned; without an absolute data folder the command is refused and nothing is spawned",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"

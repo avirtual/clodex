@@ -71,8 +71,9 @@ dispatcher builds the seat's `buildCredentialSandbox` result once more
 (`_execSeatWrap`) and, on macOS where that result has a `sandbox` block, hands the
 child `CLODEX_SEAT_WRAP`: a JSON `{argv, env}` where `argv` is a
 `/usr/bin/sandbox-exec -p <profile>` prefix denying the sandbox's `denyRead` and
-`denyWrite` paths (each at its given and real spelling, a glob as a regex) plus the
-two rules below, and `env` names the variables the sandbox unsets plus `CLODEX_CLIENT_TOKEN` and
+`denyWrite` paths (each at its given and real spelling, a glob as a regex; a real
+folder name that holds `[`, `*` or `?` is quoted literally) plus the rules below,
+and `env` names the variables the sandbox unsets plus `CLODEX_CLIENT_TOKEN` and
 `CLODEX_AGENT_CRED`, whose values are the contents of files the seat is denied
 (`exec-seat-wrap.js`, `EXEC_SECRET_ENV`). The child, not
 the dispatcher, applies it, because the launcher itself must still write under
@@ -84,17 +85,23 @@ variable is consumed, never passed on, because macOS refuses a `sandbox-exec`
 inside another whose profile has any deny rule (`sandbox_apply: Operation not
 permitted`): a wrapped runner cannot start a second wrapper, so a test that
 starts one itself fails under a sandboxed seat's `clodex-run-tests` and under its
-own sandboxed shell alike. The profile closes two things that the `sandbox` block
+own sandboxed shell alike. The profile closes four things that the `sandbox` block
 does not. The whole data folder is write-denied except the contents of `projects`,
 so the wrapped code cannot make a new name there, write into one the app made after
 the profile was built, or move, remove or replace `projects`; the app makes
 `projects` when it is absent, because the wrapped code cannot. And every folder and
 link on the way to a denied path, read or write, up to `/`, cannot be moved,
-removed, replaced or created, while other names inside it stay open. The wrapper
+removed, replaced or created, while other names inside it stay open, except where a
+listed glob has a wildcard folder before further segments: there no new name matching
+it can be made. A read-protected path cannot be moved or removed, nor can a file
+below it, whether or not it also has a write rule. Mounting is refused. The wrapper
 does not hold: a hard link to a protected file that existed before the profile was
-built (a write through it reaches the file); a Linux seat, for which no wrapper is
-built; or the CLI's own shell sandbox, which is separate and does not have these two
-rules. If the profile cannot be built, the exec is refused with `seat sandbox could
+built (a write through it reaches the file); a case-only rename of a folder on a
+case-insensitive volume, which is allowed (the rules tested after it still held
+under the new spelling); a mount made on the seat's behalf by a system service,
+which was not measured; a Linux seat, for which no wrapper is built; or the CLI's
+own shell sandbox, which is separate and does not have these four rules. If the
+profile cannot be built, the exec is refused with `seat sandbox could
 not be built (<reason>)` and nothing is spawned. No wrapper is built off macOS (a Linux seat's CLI
 sandbox uses bubblewrap; nothing equivalent is handed down) or inside a box,
 where `buildCredentialSandbox` writes no `sandbox` block. Only file and env

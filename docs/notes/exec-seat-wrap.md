@@ -25,8 +25,25 @@ Two costs. The wrapped code cannot create a missing folder above a protected pat
 `~/Library/Application Support`, a worktree's `.git/worktrees/<name>/info`). `projects` must exist before a wrapped child
 starts, or the runner's ledger and failure logs have nowhere to go.
 
+Measured on macOS 27.3.1: without `(deny file-mount)` a disk image attaches over any existing folder that is not itself
+read-denied, the data folder included; with it every attach is refused. The operation has no wildcard form: with
+`file-mount*` `sandbox-exec` exits 65 and runs nothing.
+
+Measured on macOS 27.3.1: a path with a read rule and no write rule can be renamed, or its file moved out, and is then
+readable, so the read-denied filters are repeated under `file-write-unlink`. With that line for two folders, a write
+below `projects` and `git add` plus `git commit` in a linked worktree stay allowed.
+
 Not held: a hard link to a protected file made before the build (measured: the write through it succeeds); a link or
-ancestor the host makes or changes after the build, since the profile is a snapshot of one exec.
+ancestor the host makes or changes after the build, since the profile is a snapshot of one exec; a case-only rename of a
+folder on a case-insensitive volume (measured on macOS 27.3.1: allowed, and the fixed-path rules tested after it still
+held under the new spelling; wildcard rules were not tested). Not measured: a mount made on the seat's behalf by a
+system service.
+
+## splitGlob
+
+Measured on macOS 27.3.1: written as a pattern, a folder really named `[x]` is the letter `x`, and every rule below it
+names another folder. `literalHeads` of `buildCredentialSandbox` says which leading part of a path is a real name. A list
+entry that begins with a host folder gets both readings, since either may be what its author meant.
 
 ## ancestorFilters
 
