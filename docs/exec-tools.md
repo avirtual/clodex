@@ -100,7 +100,8 @@ the def the dispatcher resolves: an operator-edited library copy (`seedRoot`
 never overwrites one) or a team's `teams/<team>/exec/<cmd>.json` shadow must
 carry `runsSeatCode: true` itself or the command runs unwrapped. The team check
 (`teamPreflight`) warns about a team copy without the key when the library def of
-that name has it and the role's template carries `protectCredentials`. The stock
+that name has it and the role's template carries `protectCredentials`; a
+`proposal` or `inProcess: "ctl"` copy is never wrapped and gets no warning. The stock
 `clodex-monitor` and `clodex-run-tests` declare it; the deploy and ctl defs do
 not, since they run with the operator's credentials by design, and a def without
 the declaration is spawned with the argv and env it had before.
