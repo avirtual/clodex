@@ -16,7 +16,6 @@ const { canFireCompact } = require('../inject-queue');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { processStubs } = require('./lib/process-stubs');
 const { mk, mkPark, mkTeamCreate } = require('./lib/session-fixtures');
-const { until } = require('./lib/poll');
 const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const realProcessKill = process.kill;
