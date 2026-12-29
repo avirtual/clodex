@@ -164,7 +164,7 @@ function scripted(c, said) {
       let n = 0;
       f.m._shadowSubmit = async function (...a) { n += 1; if (n === at) fn(); return real.apply(this, a); };
     },
-    go: async () => { f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT); await settle(f.m); },
+    go: () => f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT),
   });
 }
 
