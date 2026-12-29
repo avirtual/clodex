@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.316.0 — 2026-12-29
+
 - **Teams**: a damaged `box.json` is no longer overwritten by the next `[agent:team box set]`, `init` or `clear`; it is kept beside the new one under a `.corrupt-` name, and `[agent:team box show]` says that it is damaged.
 - **Teams**: a team whose packages sit in a subfolder keeps them in its merge test checkouts after `[agent:team runner off]`, and can list such folders in team.json as `linkPaths` without having a runner. The reply to `off` now names the hand-written settings it removed.
 - **Teams**: a merge test already under way follows a runner setting changed meanwhile. A runner whose gate was turned off, or that was removed, is not asked again, and a run on this host uses the current settings and link folders. Two notices about a merge test that moved to this host now say what happened.
