@@ -430,6 +430,19 @@ test('14: restore with nothing parked is refused and writes nothing', async () =
   assert.strictEqual(await f.refused('laptop restore'), 'no runner settings are parked for team, so there is nothing to restore — [agent:team runner laptop] names it');
 });
 
+test('_runnerParkIdentity takes the row id for a push block only', () => {
+  const rows = [
+    [{ peer: 'runner-1' }, { peer: 'runner-1', peerId: 'row-1' }],
+    [{ peer: 'gone-1', wire: 'push' }, { peer: 'gone-1', peerId: null }],
+    [{ peer: 'runner-1', wire: 'pull' }, { peer: 'runner-1', peerId: null }],
+    [{ peer: 'a b' }, { peer: null, peerId: null }],
+  ];
+  for (const [testRunner, want] of rows) {
+    const f = mkFixture({ extra: { testRunner } });
+    assert.deepStrictEqual(f.m._runnerParkIdentity({ file: f.file }), want);
+  }
+});
+
 test('the word restore is read after a peer name only', () => {
   const words = (s) => { const i = registry.parseWithRegistry(`[agent:team runner ${s}]`); return [i.value, i.target, i.restore]; };
   assert.deepStrictEqual(['laptop restore', 'laptop', 'drop', 'drop restore', 'off restore', 'add restore', 'laptop other'].map(words), [
