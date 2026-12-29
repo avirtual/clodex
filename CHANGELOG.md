@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **Teams**: a damaged `box.json` is no longer overwritten by the next `[agent:team box set]`, `init` or `clear`; it is kept beside the new one under a `.corrupt-` name, and `[agent:team box show]` says that it is damaged.
+- **Teams**: a team whose packages sit in a subfolder keeps them in its merge test checkouts after `[agent:team runner off]`, and can list such folders in team.json as `linkPaths` without having a runner. The reply to `off` now names the hand-written settings it removed.
 
 ## 5.315.0 — 2026-12-28
 

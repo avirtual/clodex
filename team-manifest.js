@@ -235,6 +235,29 @@ function normalizeUnionPaths(v) {
   return out;
 }
 
+const LINK_PATHS_MAX = 16;
+const LINK_PATHS_RULE = `a list of at most ${LINK_PATHS_MAX} relative paths with no .. or empty segment and no leading / or -`;
+
+function normalizeLinkPaths(v) {
+  if (!Array.isArray(v) || v.length > LINK_PATHS_MAX || !v.every(runnerRelPath)) return null;
+  return [...new Set(v)];
+}
+
+function runnerLinkPaths(testRunner) {
+  const setup = testRunner && testRunner.setup;
+  return (setup && Array.isArray(setup.paths) ? setup.paths : []).filter((p) => !['node_modules', '.'].includes(path.normalize(p)));
+}
+
+function linkPathsAfterOff(own, copied, file) {
+  const merged = Array.isArray(own) ? [...new Set([...own, ...copied])] : null;
+  const next = normalizeLinkPaths(merged);
+  if (!next) {
+    const why = merged ? `linkPaths together with the folders of its setup.paths would hold ${merged.length} entries and is not valid` : 'linkPaths is not a list';
+    throw new Error(`testRunner is not removed and nothing is written: ${why}; it must be ${LINK_PATHS_RULE} — correct linkPaths in team.json first (${file})`);
+  }
+  return next;
+}
+
 const REGEN_PATHS_MAX = 16;
 const REGEN_SCRIPT_RE = /^[A-Za-z0-9_][A-Za-z0-9_:.@/-]{0,99}$/;
 const REGEN_PATHS_RULE = `1 to ${REGEN_PATHS_MAX} entries of { file, script, gen?: [files], check?: [files] }: file and every gen/check path a repo-relative file (as union-paths), script an npm script name, and at least one gen or check path per entry`;
@@ -972,6 +995,15 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
         console.warn(`team "${name}": unionPaths is invalid and ignored; only CHANGELOG.md conflicts are unioned at the merge — it must be 1 to ${UNION_PATHS_MAX} repo-relative files, each at most ${TEST_ROOT_LEN_MAX} characters, with no .., empty or dot segment, no glob character and no leading / or - (${file})`);
       }
     }
+    const linkPaths = m.linkPaths == null ? null : normalizeLinkPaths(m.linkPaths);
+    if (m.linkPaths != null && !linkPaths) {
+      droppedFields.push({ role: null, field: 'linkPaths', status: 'invalid', remedy: null });
+      const seen = `invalid|${file}|linkPaths`;
+      if (!warnedDrops.has(seen)) {
+        warnedDrops.add(seen);
+        console.warn(`team "${name}": linkPaths is invalid and ignored as a whole; merge test checkouts get only the links of testRunner.setup.paths — it must be ${LINK_PATHS_RULE} (${file})`);
+      }
+    }
     const regenPaths = m.regenPaths == null ? null : normalizeRegenPaths(m.regenPaths);
     if (m.regenPaths != null && !regenPaths) {
       droppedFields.push({ role: null, field: 'regenPaths', status: 'invalid', remedy: null });
@@ -982,7 +1014,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       }
     }
     const rosterState = readRoster(name, roles, lead);
-    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), ...(earlyWakeMs != null ? { earlyWakeMs } : {}), ...(doneReport ? { doneReport } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), ...(mergeBatch ? { mergeBatch } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(regenPaths ? { regenPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
+    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), ...(earlyWakeMs != null ? { earlyWakeMs } : {}), ...(doneReport ? { doneReport } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), ...(mergeBatch ? { mergeBatch } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(linkPaths ? { linkPaths } : {}), ...(regenPaths ? { regenPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
     return { team, rosterState };
   }
 
@@ -2117,6 +2149,8 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     }
     const raw = JSON.parse(fs.readFileSync(team.file, 'utf-8'));
     if (patch === null) {
+      const copied = runnerLinkPaths(team.testRunner);
+      if (copied.length) raw.linkPaths = linkPathsAfterOff(raw.linkPaths == null ? [] : raw.linkPaths, copied, team.file);
       delete raw.testRunner;
     } else {
       const next = { ...(isPlainObject(raw.testRunner) ? raw.testRunner : {}), ...patch };
@@ -2366,6 +2400,6 @@ module.exports = {
   // Exported so the retired-field warn test iterates the REAL list — a copy in
   // the test would keep passing over a field added here and never warned about.
   ROLE_KEYS, CUT_ROLE_FIELDS, HONORED_CUT_FIELDS, EDITABLE_ROLE_FIELDS, UNREACHABLE_ROLE_FIELDS, MANIFEST_VERSION,
-  ROLE_DISPATCH_VALUES, DEFAULT_ROLE_DISPATCH, normalizeTrunk, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, TEST_ROOT_LEN_MAX, normalizeUnionPaths, UNION_PATHS_MAX, normalizeRegenPaths, REGEN_PATHS_MAX, REGEN_PATHS_RULE, REGEN_SCRIPT_RE, DONE_VALUES, DEFAULT_DONE, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, WORKTREES_VALUES, normalizeWorktrees, normalizeMaxHands, effectiveHandCap, normalizeTestRunner, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE, TEST_RUNNER_WIRE_PUSH, TEST_RUNNER_POOL_MAX, TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_PHASE_ENV_KEYS, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, normalizeRunnerLanes, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX, WATCHDOG_DEFAULT_MS,
+  ROLE_DISPATCH_VALUES, DEFAULT_ROLE_DISPATCH, normalizeTrunk, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, TEST_ROOT_LEN_MAX, normalizeUnionPaths, UNION_PATHS_MAX, normalizeLinkPaths, runnerLinkPaths, normalizeRegenPaths, REGEN_PATHS_MAX, REGEN_PATHS_RULE, REGEN_SCRIPT_RE, DONE_VALUES, DEFAULT_DONE, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, WORKTREES_VALUES, normalizeWorktrees, normalizeMaxHands, effectiveHandCap, normalizeTestRunner, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE, TEST_RUNNER_WIRE_PUSH, TEST_RUNNER_POOL_MAX, TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_PHASE_ENV_KEYS, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, normalizeRunnerLanes, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX, WATCHDOG_DEFAULT_MS,
   ROLE_RE, RESERVED_ROLE_KEYS, RESERVED_ROLE_PATCH_FIELDS, NAME_RE, TEAM_ID_RE,
 };

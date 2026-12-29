@@ -902,7 +902,7 @@ and trunk tickets keep merging there. That checkout sits beside the resolved
 team root, so a root that is a symlink gets it beside the real repository; a
 worktree of the staging branch already at the path beside the symlink is used
 instead. The loop links each path the team declares under
-`testRunner.setup.paths` from the team root into that checkout and into a
+`linkPaths` or `testRunner.setup.paths` from the team root into that checkout and into a
 promotion tree, where the tree has nothing at it yet, so a project whose
 packages live in a subdirectory resolves them there. The loop installs
 nothing: the root's copy must be installed, or the link is skipped with a
@@ -944,7 +944,7 @@ refused at once; otherwise the reply is `staging check of <branch> at <sha12>
 queued`. The tip is read when the check starts, so a merge queued ahead of it
 is measured. The run is a post-merge run (suite lock at the team root, the
 team's box when `gate` is on, run at home under `fallback:hold` or an
-architecture home lacks) with the ledger kind `staging-check`. Nothing on the
+architecture home lacks) with the ledger kind `staging-check` when it runs at home (`post-merge` on a runner). Nothing on the
 branch is changed or reverted, green or red. The lead gets one `ticket-loop`
 message, `[staging check] <branch> at <sha12>: <outcome> — <summary>`, plus
 the failing tests and the path of the preserved output (under the project's
@@ -1642,6 +1642,25 @@ updated or the key is removed." A key that does not match
 team.json only. `env` reaches every suite run of the team, on a runner or on the source
 machine, with the map of the run's kind over it (see `hand-env:` below).
 
+**Link folders without a runner.** `"linkPaths": ["pkg/node_modules"]` is a key of
+team.json itself, beside `testRunner`, and is edited in team.json only: at most 16
+relative paths by the rule of `setup.paths`, duplicates removed. It names folders,
+not a command. The loop links each one from the team root into the checkouts it
+makes itself (the would-be merge, a pair of them, the trunk commit measured under a
+red one, the pre-merge checkout, the staging checkout and a promotion tree), with or
+without a runner, together with the entries of `setup.paths`; `node_modules` at the
+root is linked by its own rule and is skipped here. A hand's ticket tree does not get
+these links. An invalid list is dropped whole: the load warns once and
+`team.droppedFields` carries `{ field: 'linkPaths', status: 'invalid' }`.
+
+`[agent:team runner off]` removes the whole `testRunner` block, `setup`, `env` and
+`box` included, and first copies the `setup.paths` of a valid block (all but
+`node_modules`) to the end of `linkPaths`, so the loop's checkouts keep their links.
+When the merged list would not be valid, for example more than 16 entries, `off` is
+refused and nothing is written. The reply names which of `setup`, `env` and `box`
+were removed and the folders kept; to stop delegation and keep the block, send
+`[agent:team runner gate:off]` and `[agent:team runner hands:off]` instead.
+
 `shares` lists at most 8 `{ "share": "<name>", "version": "<v>" }`
 rows: `share` follows the session-name grammar and is unique, `version` matches
 `^[A-Za-z0-9._-]{1,64}$`, and any other key (there is no destination field) is an
@@ -1681,7 +1700,7 @@ an offline one is accepted with a warning, one online without the `suite`
 capability is refused. A first peer starts at `hands:full`, a first runner that
 dials in at `hands:off`; replacing a runner keeps the stored `hands`.
 `[agent:team runner hands:off|full|all]` sets the mode once a peer is set;
-`[agent:team runner off]` removes the whole setting; bare `[agent:team runner]`
+`[agent:team runner off]` removes the whole setting (see the link folders above); bare `[agent:team runner]`
 shows the peer, the mode, and whether the runner is reachable, with its queue
 length and environment identity. `full` sends full-scope hand runs
 (`clodex-run-tests`) to the runner and keeps own-scope and named-file runs local; `all` sends
@@ -1997,7 +2016,10 @@ is discarded and the stale job cancelled. The submit carries `shadow: true`, and
 Under `gate:on` the same `_runTicketSuite` calls (verify, its re-measure,
 post-merge) submit the tree to the runner first, always as a container job
 carrying the team's box definition, and wait for it; the home suite is not
-spawned meanwhile. The box result decides only when it is attested: the runner
+spawned meanwhile. A would-be merge of the `candidate` and `review-first` lanes
+submitted this way is written to the runner's ledger as kind `post-merge`, as is a
+staging check; the kinds `candidate` and `staging-check` are written only for a run
+on the asking machine. The box result decides only when it is attested: the runner
 answered for the snapshot's tree hash, the stamped box definition hash equals
 the team's, isolation is `container`, the outcome is `pass` or `fail`, and the
 TOTALS counts are present with `tests > 0`. It then fills the same result object
