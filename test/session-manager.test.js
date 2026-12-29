@@ -12919,7 +12919,7 @@ test('t782 create: the brief loses ONE leading newline the greedy assembler adde
   const promptFile = pathReal.join(f.home, 'teams', 'shop', 'prompts', 'append', 'team-project.md');
   assert.strictEqual(fsReal.readFileSync(promptFile, 'utf-8'), 'Ship the thing.\n\nSecond paragraph.\n',
     'exactly one newline stripped — the rest of the brief is verbatim');
-  assert.ok(await until(() => f.created.length > 0), 'timed out waiting for the lead to be spawned');
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.strictEqual(f.created.length, 1, 'and a newline-led brief is still a brief: the lead was spawned');
 });
 
@@ -13007,7 +13007,7 @@ test('t782 create: a caller with NO spawn grant still gets the lead spawned, on 
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, body: 'Ship the thing.',
   });
-  assert.ok(await until(() => f.created.length > 0), 'timed out waiting for the lead to be spawned');
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() was reached — every assertion below reads its argv');
   assert.strictEqual(f.created[0][0], 'shop-lead', 'the team\'s lead seat');
   assert.strictEqual(f.created[0][2], pathReal.resolve(f.projectRoot), 'in the team root');
@@ -13196,7 +13196,6 @@ test('t795 create: mode:interview with no brief is refused; bodyless kickstart s
   await g.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: pathReal.join(g.projectRoot, 'leaf'), lead: null, mode: null, body: '',
   });
-  assert.ok(await until(() => g.teamExists('shop')), 'timed out waiting for the team to be written');
   assert.ok(g.teamExists('shop'), 'the bodyless kickstart create is untouched');
 });
 
