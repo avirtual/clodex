@@ -27,8 +27,9 @@ const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 // A probe set where EVERYTHING resolves. Individual tests remove one thing, so
 // the finding under test is the only difference from a known-empty baseline —
 // which is what makes an emptiness assertion elsewhere mean something.
-function probes({ prompts = [], appends = [], templates = [], execs = {}, files = [], mcps = [] } = {}) {
+function probes({ prompts = [], appends = [], templates = [], execs = {}, libExecs = {}, files = [], mcps = [] } = {}) {
   return {
+    readLibraryExecDef: (id) => (id in libExecs ? libExecs[id] : null),
     readMcpEntry: (n) => (mcps.includes(n) ? { name: n } : null),
     exists: (abs) => files.includes(abs),
     listTemplates: () => templates,
@@ -955,4 +956,46 @@ test('_teamBlockFor: a seat matching NO role reports nothing', () => {
   const r = m._teamBlockFor('some-other-agent', '/repo/shop', 'claude', null);
   assert.strictEqual(r.missingPrompt, null);
   assert.ok(r.teamBlock, 'ENTER: it still resolves the team — the absence above is about the ROLE');
+});
+
+const SHADOW_NOTE = {
+  level: 'note', kind: 'exec', role: 'hand', ref: 'digest', resolvedFrom: 'team',
+  message: 'role "hand": exec command "digest" runs the team\'s own def (teams/shop/exec)',
+};
+
+function shadowRun({ team, lib, template }) {
+  return teamPreflight({ name: 'shop', root: '/repo/shop', roles: { hand: { template: 'hand-seat' } } }, probes({
+    templates: [{ name: 'hand-seat', execCommands: ['digest'], ...template }],
+    execs: { digest: { argv: ['bash'], resolvedFrom: 'team', ...team } },
+    libExecs: lib ? { digest: lib } : {},
+  }));
+}
+
+test('the fixture probe set carries every probe teamPreflight reads', () => {
+  assert.deepStrictEqual(Object.keys(probes()).sort(), [
+    'exists', 'listTemplates', 'readExecDef', 'readLibraryExecDef', 'readMcpEntry', 'resolvePrompt',
+  ]);
+});
+
+test('a team exec copy without runsSeatCode, over a library def with it, for a protected template warns', () => {
+  assert.deepStrictEqual(shadowRun({ team: {}, lib: { runsSeatCode: true }, template: { protectCredentials: [] } }), [{
+    level: 'warn', kind: 'exec', role: 'hand', ref: 'digest', resolvedFrom: 'team',
+    message: 'role "hand": exec command "digest" runs the team\'s own def (teams/shop/exec), which lacks "runsSeatCode": true while the library def of that name has it — this role\'s sandboxed seats run the command outside their file sandbox. Add the key to the team\'s copy, or delete the copy to use the library def.',
+  }]);
+});
+
+test('a team exec copy that declares runsSeatCode stays a note', () => {
+  assert.deepStrictEqual(shadowRun({ team: { runsSeatCode: true }, lib: { runsSeatCode: true }, template: { protectCredentials: [] } }), [SHADOW_NOTE]);
+});
+
+test('a library exec def without runsSeatCode leaves the team copy a note', () => {
+  assert.deepStrictEqual(shadowRun({ team: {}, lib: {}, template: { protectCredentials: [] } }), [SHADOW_NOTE]);
+});
+
+test('a template without protectCredentials leaves the team copy a note', () => {
+  assert.deepStrictEqual(shadowRun({ team: {}, lib: { runsSeatCode: true }, template: {} }), [SHADOW_NOTE]);
+});
+
+test('a team exec def with no library namesake stays a note', () => {
+  assert.deepStrictEqual(shadowRun({ team: {}, lib: null, template: { protectCredentials: [] } }), [SHADOW_NOTE]);
 });
