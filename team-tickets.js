@@ -5670,7 +5670,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           case 'runner': {
-            return this._handleTeamRunner(team, intent, reply).catch((err) => reply(`error: ${(err && err.message) || err}`));
+            return this._handleTeamRunner(team, intent, reply, session.name).catch((err) => reply(`error: ${(err && err.message) || err}`));
           }
           case 'sandbox': {
             this._handleTeamSandbox(team, intent, reply, session).catch((err) => reply(`error: ${(err && err.message) || err}`));
@@ -7099,21 +7099,85 @@ function createTicketMethods(deps, shared) {
       return `\nshares: ${each.join('; ')}`;
     },
 
-    _runnerHandWritten(team) {
+    _runnerParkIdentity(team) {
       let block = null;
       try { block = JSON.parse(fs.readFileSync(team.file, 'utf8')).testRunner; } catch { block = null; }
-      if (!block || typeof block !== 'object') block = team.testRunner || {};
-      return ['setup', 'env', 'box'].filter((k) => block[k] !== undefined);
+      const peer = block && typeof block.peer === 'string' && NODE_NAME_RE.test(block.peer) ? block.peer : null;
+      const row = peer && block.wire !== 'pull' ? this._runnerPeerStatus(peer) : null;
+      return { peer, peerId: row && row.id ? row.id : null };
     },
 
-    _runnerOffText(lost, kept) {
-      const names = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost[lost.length - 1]}` : lost[0];
+    _runnerParkedWhose(p) {
+      return `${p.wire === 'pull' ? 'pull ' : ''}runner ${p.peer || '(no name stored)'}`;
+    },
+
+    _runnerParkedKeys(p) {
+      return [...p.keys, ...(p.unknown ? [`${p.unknown} unknown key${p.unknown === 1 ? '' : 's'}`] : [])].join(', ') || 'no keys';
+    },
+
+    _runnerParkedText(team) {
+      const p = team.runnerParked;
+      if (!p) return '';
+      const drop = '[agent:team runner drop] deletes them';
+      if (p.invalid) return '\nparked: parkedRunner in team.json is not the entry that off writes, so no settings can be restored from it — correct it there, or [agent:team runner drop] deletes it';
+      const back = team.testRunner || this._runnerInvalid(team) ? 'a runner is set, so they stay parked'
+        : !p.peer ? 'no name was stored, so naming a runner does not bring them back'
+        : p.wire === 'pull' ? `[agent:team runner ${p.peer} restore] brings them back with delegation off`
+          : `[agent:team runner ${p.peer}] brings them back with delegation off, if that is still the same peer row`;
+      return `\nparked: settings of ${this._runnerParkedWhose(p)} since ${p.at}: ${this._runnerParkedKeys(p)} — ${back}; ${drop}`;
+    },
+
+    _runnerOffText(p, { dropped, rowKnown, kept }) {
+      if (!p || p.invalid) return '';
+      const back = dropped ? 'The block was ignored as invalid; it is parked as it stood and does not come back until it is corrected in team.json (parkedRunner).'
+        : p.wire === 'pull' ? `[agent:team runner ${p.peer} restore] brings them back, with delegation off.`
+          : rowKnown ? `Naming ${p.peer} again brings them back, with delegation off.`
+            : `${p.peer || 'The runner'} is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner).`;
       const links = kept.length ? ` Its link folders were kept as linkPaths: ${kept.map(oneLineOf).join(', ')}.` : '';
-      return `\nremoved with it: ${names}. No intent sets setup, env or box; they are written in team.json only.${links}`
-        + ' To stop delegation and keep the block, use [agent:team runner gate:off] and [agent:team runner hands:off] instead of off.';
+      return `\nIts settings are parked in team.json: ${this._runnerParkedKeys(p)}. ${back} [agent:team runner drop] deletes them.${links}`;
     },
 
-    async _handleTeamRunner(team, intent, reply) {
+    _runnerRestoredText(r, wire) {
+      const lanes = r.restored.includes('lanes') ? ', except a run that names one of its lanes' : '';
+      return `\nrestored from its parked settings: ${r.restored.join(', ') || 'no other keys'}${r.notRestored.length ? `; not restored: ${r.notRestored.join(', ')}` : ''}.`
+        + ` hands and the gate are off and a pool is not restored, so nothing is delegated until you turn hands or the gate on${lanes}.`
+        + (wire === 'pull' ? ' Matched by name only.' : ' Matched by its peer row, which is the configured destination and not proof of the same machine.');
+    },
+
+    _logRunnerParked(team, actor, what, p, extra = '') {
+      const about = p.invalid ? 'an invalid parkedRunner entry' : `the settings of ${this._runnerParkedWhose(p)}${extra} (${this._runnerParkedKeys(p)}; generation ${p.gen})`;
+      log.info('team', `team ${team.name}: ${actor || '-'} ${what} ${about}`);
+    },
+
+    _handleRunnerOff(team, cur, reply, actor) {
+      const r = deps.parkTeamTestRunner(team.name, this._runnerParkIdentity(team));
+      const m = r.team;
+      if (!r.parked) {
+        reply(r.already ? `test runner of ${team.name} is already off, so nothing is changed${this._runnerParkedText(m)}`
+          : `test runner of ${team.name} is already off and no settings are parked`);
+        return;
+      }
+      if (m.runnerParked) this._logRunnerParked(team, actor, 'parked', m.runnerParked);
+      this._cancelBoxRuns(team, 'runner-off', m);
+      const n = this._reverifyBoxHeld(m, 'runner-off');
+      const kept = runnerLinkPaths(cur).filter((p) => (m.linkPaths || []).includes(p));
+      reply(`test runner of ${team.name} removed${n ? ` — re-verifying ${n} ticket${n === 1 ? '' : 's'} held at "${BOX_HOLD_STEP}"` : ''}${this._runnerOffText(m.runnerParked, { dropped: !cur, rowKnown: r.rowKnown, kept })}`);
+    },
+
+    _handleRunnerDrop(team, reply, actor) {
+      const p = team.runnerParked;
+      if (!p) {
+        reply(`error: no runner settings are parked for ${team.name}, so nothing is deleted`);
+        return;
+      }
+      deps.dropTeamParkedRunner(team.name, { gen: p.gen, invalid: p.invalid === true });
+      this._logRunnerParked(team, actor, 'dropped', p);
+      const beside = team.testRunner ? `; the test runner ${team.testRunner.peer} is unchanged` : '';
+      reply(p.invalid ? `the invalid parkedRunner entry of ${team.name} is deleted from team.json${beside}`
+        : `parked settings of ${this._runnerParkedWhose(p)} deleted from team.json: ${this._runnerParkedKeys(p)}${beside}`);
+    },
+
+    async _handleTeamRunner(team, intent, reply, actor = null) {
       const cur = team.testRunner || null;
       if (intent.value === 'lane' && intent.laneOther) {
         this._handleRunnerLane(team, cur, intent, reply);
@@ -7200,28 +7264,27 @@ function createTicketMethods(deps, shared) {
       if (!intent.value) {
         if (!cur) {
           const why = this._runnerUnknownText(team);
-          if (why) { reply(`test runner of ${team.name}: ${why}`); return; }
+          if (why) { reply(`test runner of ${team.name}: ${why}${this._runnerParkedText(team)}`); return; }
           const bad = this._runnerInvalid(team);
-          reply(`test runner of ${team.name}: off${bad ? ' (team.json testRunner is invalid and ignored)' : ''} — [agent:team runner <peer>] names one`);
+          reply(`test runner of ${team.name}: off${bad ? ' (team.json testRunner is invalid and ignored)' : ''} — [agent:team runner <peer>] names one${this._runnerParkedText(team)}`);
           return;
         }
         if (this._runnerMembers(cur).length > 1) {
-          reply(await this._runnerPoolText(team, cur));
+          reply(`${await this._runnerPoolText(team, cur)}${this._runnerParkedText(team)}`);
           return;
         }
         const want = this._runnerWant(team, cur);
         const seen = want ? { sight: { team, peer: cur.peer, want } } : {};
         const reach = await this._runnerReachFor(cur, seen, want);
-        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}${homeArchLine(cur, deps.hostArch) ? `\n${homeArchLine(cur, deps.hostArch)}` : ''}${this._runnerSharesText(cur, [{ peer: cur.peer, seen }])}${this._runnerLanesText(team, cur)}`);
+        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}${homeArchLine(cur, deps.hostArch) ? `\n${homeArchLine(cur, deps.hostArch)}` : ''}${this._runnerSharesText(cur, [{ peer: cur.peer, seen }])}${this._runnerLanesText(team, cur)}${this._runnerParkedText(team)}`);
         return;
       }
       if (intent.value === 'off') {
-        const lost = this._runnerHandWritten(team);
-        const m = deps.setTeamTestRunner(team.name, null);
-        this._cancelBoxRuns(team, 'runner-off', m);
-        const n = this._reverifyBoxHeld(m, 'runner-off');
-        const kept = runnerLinkPaths(cur).filter((p) => (m.linkPaths || []).includes(p));
-        reply(`test runner of ${team.name} removed${n ? ` — re-verifying ${n} ticket${n === 1 ? '' : 's'} held at "${BOX_HOLD_STEP}"` : ''}${lost.length ? this._runnerOffText(lost, kept) : ''}`);
+        this._handleRunnerOff(team, cur, reply, actor);
+        return;
+      }
+      if (intent.value === 'drop') {
+        this._handleRunnerDrop(team, reply, actor);
         return;
       }
       if (intent.value === 'add' || intent.value === 'rm') {
@@ -7237,27 +7300,41 @@ function createTicketMethods(deps, shared) {
         return;
       }
       const peer = this._runnerPeerStatus(intent.value);
-      if (!peer && this._runnerDialedIn(intent.value)) {
-        const m = deps.setTeamTestRunner(team.name, cur ? { peer: intent.value, wire: 'pull' } : { peer: intent.value, wire: 'pull', hands: 'off' });
-        const tr = m.testRunner;
-        reply(`test runner of ${team.name} set to ${tr.peer}, wire pull, hands ${tr.hands} — ${await this._runnerPullReach(tr.peer)}`);
-        return;
-      }
-      if (!peer) {
+      const pull = !peer && !!this._runnerDialedIn(intent.value);
+      if (!peer && !pull) {
         reply(`error: "${intent.value}" is not a known peer and no node by that name has dialed in — add it as a peer first`);
         return;
       }
-      if (peer.online && !(Array.isArray(peer.caps) && peer.caps.includes('suite'))) {
+      if (peer && peer.online && !(Array.isArray(peer.caps) && peer.caps.includes('suite'))) {
         reply(`error: peer ${intent.value} is online but does not advertise the suite capability — the runner node needs CLODEX_SUITE_RUNNER=1`);
         return;
       }
-      const m = deps.setTeamTestRunner(team.name, cur ? { peer: intent.value, wire: WIRE_PUSH } : { peer: intent.value, hands: 'full', wire: WIRE_PUSH });
-      const tr = m.testRunner;
-      if (!peer.online) {
-        reply(`test runner of ${team.name} set to ${tr.peer}, hands ${tr.hands} — warning: the peer is offline, so its suite capability is unchecked`);
+      const wire = pull ? 'pull' : WIRE_PUSH;
+      const live = !!cur || this._runnerInvalid(team);
+      const parked = team.runnerParked || null;
+      if (intent.restore && live) {
+        reply(`error: a test runner is set${cur ? ` (${cur.peer})` : ''} for ${team.name}, and nothing is restored over it`);
         return;
       }
-      reply(`test runner of ${team.name} set to ${tr.peer}, hands ${tr.hands} — ${await this._runnerReach(peer)}`);
+      if (intent.restore && !parked) {
+        reply(`error: no runner settings are parked for ${team.name}, so there is nothing to restore — [agent:team runner ${intent.value}] names it`);
+        return;
+      }
+      let m;
+      let tail = '';
+      if (parked && !live) {
+        const r = deps.restoreTeamTestRunner(team.name, { gen: parked.gen, peer: intent.value, wire, peerId: peer ? peer.id : null, byName: intent.restore === true });
+        m = r.team;
+        this._logRunnerParked(team, actor, 'restored', parked, ` as ${intent.value}`);
+        tail = this._runnerRestoredText(r, wire);
+      } else {
+        m = deps.setTeamTestRunner(team.name, cur ? { peer: intent.value, wire } : { peer: intent.value, hands: pull ? 'off' : 'full', wire });
+        if (parked) tail = `\nThe parked settings${parked.invalid ? '' : ` of ${this._runnerParkedWhose(parked)}`} remain untouched; [agent:team runner drop] deletes them.`;
+      }
+      const tr = m.testRunner;
+      const reach = pull ? await this._runnerPullReach(tr.peer)
+        : !peer.online ? 'warning: the peer is offline, so its suite capability is unchecked' : await this._runnerReach(peer);
+      reply(`test runner of ${team.name} set to ${tr.peer}${pull ? ', wire pull' : ''}, hands ${tr.hands} — ${reach}${tail}`);
     },
 
     _handCap(team) {
@@ -7384,6 +7461,7 @@ function createTicketMethods(deps, shared) {
       }
       delete obj.removedRoleAccounts;
       delete obj.sandboxed;
+      delete obj.parkedRunner;
       atomicWriteFileSync(manifest, `${JSON.stringify(obj, null, 2)}\n`);
       return { dir: dest, line: `team ${team.name} shipped into the box (teams/${team.name})` };
     },

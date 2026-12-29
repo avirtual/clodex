@@ -480,6 +480,63 @@ function normalizeTestRunner(v) {
   return { peer: v.peer, hands, gate, ...(v.wire !== undefined ? { wire: v.wire } : {}), ...(setup ? { setup } : {}), ...(env ? { env } : {}), ...(v.box !== undefined ? { box: v.box } : {}), ...(pool ? { pool } : {}), ...(shares ? { shares } : {}), ...(hold ? { fallback: 'hold' } : {}), ...(runMs !== undefined ? { runMs } : {}), ...phase, ...(queueMs !== undefined ? { queueMs } : {}), ...(v.exclusive === true ? { exclusive: true } : {}), ...(arch ? { arch } : {}), ...(lanes ? { lanes } : {}) };
 }
 
+const PARKED_DROP = '[agent:team runner drop]';
+const PARKED_GEN_RE = /^[0-9a-f]{8}$/;
+const PARKED_AT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$/;
+const PARKED_NEVER_RESTORED = ['gate', 'pool', 'fallback'];
+
+function parkedRunnerShaped(v) {
+  return isPlainObject(v) && typeof v.gen === 'string' && PARKED_GEN_RE.test(v.gen)
+    && (v.peer === null || (typeof v.peer === 'string' && NAME_RE.test(v.peer)))
+    && TEST_RUNNER_WIRE.includes(v.wire)
+    && (v.peerId === undefined || (typeof v.peerId === 'string' && v.peerId !== ''))
+    && typeof v.at === 'string' && PARKED_AT_RE.test(v.at)
+    && v.block != null;
+}
+
+function parkedRunnerMark(v) {
+  if (!parkedRunnerShaped(v)) return { invalid: true };
+  const own = isPlainObject(v.block) ? Object.keys(v.block) : [];
+  return {
+    gen: v.gen, peer: v.peer, wire: v.wire, at: v.at,
+    keys: TEST_RUNNER_KEYS.filter((k) => own.includes(k)),
+    unknown: own.filter((k) => !TEST_RUNNER_KEYS.includes(k)).length,
+  };
+}
+
+function testRunnerFault(v) {
+  if (!isPlainObject(v)) return 'block is not an object';
+  const unknown = Object.keys(v).filter((k) => !TEST_RUNNER_KEYS.includes(k));
+  if (unknown.length) return `unknown key ${unknown.find((k) => NAME_RE.test(k)) || '(name not printable)'}`;
+  if (normalizeTestRunner(v)) return null;
+  const alone = (part) => normalizeTestRunner({ peer: 'runner', ...part });
+  const bad = TEST_RUNNER_KEYS.find((k) => k !== 'peer' && v[k] !== undefined && !alone({ [k]: v[k] }))
+    || TEST_RUNNER_PHASE_ENV_KEYS.find((k) => v[k] !== undefined && !alone({ env: v.env, [k]: v[k] }));
+  return `key ${bad || 'peer'}`;
+}
+
+function parkedRunnerRefusal(p, { peer, wire, peerId, byName }) {
+  const pull = p.wire === 'pull';
+  const sameWire = pull === (wire === 'pull');
+  const held = `settings of ${pull ? 'pull ' : ''}runner ${p.peer || '(no name stored)'} are parked`;
+  const fresh = `${PARKED_DROP} deletes them, and then naming ${peer} starts fresh`;
+  if (pull && sameWire && p.peer === peer) {
+    return byName === true ? null
+      : `${held}; a runner that dials in is known by its name only, so naming it does not bring them back: [agent:team runner ${peer} restore] does; ${fresh}`;
+  }
+  if (!pull && sameWire) {
+    if (!p.peerId) return `${held}, but it had no known peer row then, so it cannot be shown that ${peer} is that runner; ${fresh}`;
+    if (peerId != null && p.peerId === String(peerId)) return null;
+  }
+  if (p.peer === peer) {
+    const why = sameWire ? 'it is another peer row' : `those settings are of a ${p.wire} runner and this one is ${wire}`;
+    return `${held} and the ${peer} named here is not that runner: ${why}; ${fresh}`;
+  }
+  const back = !p.peer || (!pull && !p.peerId) ? ''
+    : pull ? `[agent:team runner ${p.peer} restore] restores them, or ` : `name ${p.peer} (by the name its peer row has now) to restore them, or `;
+  return `${held} and ${peer} is not that runner; ${back}${PARKED_DROP} deletes them, and then name ${peer}`;
+}
+
 function boxCpus(cpuMax, cpus) {
   const [quota, period] = String(cpuMax == null ? '' : cpuMax).trim().split(/\s+/).map(Number);
   if (Number.isFinite(quota) && quota > 0 && Number.isFinite(period) && period > 0) return quota / period;
@@ -1004,6 +1061,15 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
         console.warn(`team "${name}": linkPaths is invalid and ignored as a whole; merge test checkouts get only the links of testRunner.setup.paths — it must be ${LINK_PATHS_RULE} (${file})`);
       }
     }
+    const runnerParked = m.parkedRunner == null ? null : parkedRunnerMark(m.parkedRunner);
+    if (runnerParked && runnerParked.invalid) {
+      droppedFields.push({ role: null, field: 'parkedRunner', status: 'invalid', remedy: null });
+      const seen = `invalid|${file}|parkedRunner`;
+      if (!warnedDrops.has(seen)) {
+        warnedDrops.add(seen);
+        console.warn(`team "${name}": parkedRunner is invalid; no runner settings can be restored from it (${file})`);
+      }
+    }
     const regenPaths = m.regenPaths == null ? null : normalizeRegenPaths(m.regenPaths);
     if (m.regenPaths != null && !regenPaths) {
       droppedFields.push({ role: null, field: 'regenPaths', status: 'invalid', remedy: null });
@@ -1014,7 +1080,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       }
     }
     const rosterState = readRoster(name, roles, lead);
-    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), ...(earlyWakeMs != null ? { earlyWakeMs } : {}), ...(doneReport ? { doneReport } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), ...(mergeBatch ? { mergeBatch } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(linkPaths ? { linkPaths } : {}), ...(regenPaths ? { regenPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
+    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), ...(earlyWakeMs != null ? { earlyWakeMs } : {}), ...(doneReport ? { doneReport } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), ...(mergeBatch ? { mergeBatch } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(runnerParked ? { runnerParked } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(linkPaths ? { linkPaths } : {}), ...(regenPaths ? { regenPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
     return { team, rosterState };
   }
 
@@ -2173,6 +2239,64 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     return loadManifest(teamName);
   }
 
+  function parkTeamTestRunner(teamName, { peerId = null, peer = null } = {}) {
+    const team = loadManifest(teamName);
+    const raw = JSON.parse(fs.readFileSync(team.file, 'utf-8'));
+    const live = raw.testRunner != null;
+    if (raw.parkedRunner != null) {
+      if (!live) return { parked: false, already: true, team };
+      const p = parkedRunnerMark(raw.parkedRunner);
+      throw new Error(`a test runner is set and settings of ${p.peer ? `runner ${p.peer}` : 'another runner'} are parked beside it, and parked settings are never overwritten, so nothing is changed: ${PARKED_DROP} deletes the parked ones, then off parks the live ones`);
+    }
+    if (!live) return { parked: false, already: false, team };
+    const block = raw.testRunner;
+    const own = isPlainObject(block) ? block : {};
+    const name = typeof own.peer === 'string' && NAME_RE.test(own.peer) ? own.peer : null;
+    const wire = TEST_RUNNER_WIRE.includes(own.wire) ? own.wire : TEST_RUNNER_WIRE_PUSH;
+    const row = wire === TEST_RUNNER_WIRE_PUSH && peerId && (peer === null || peer === name) ? String(peerId) : null;
+    const copied = runnerLinkPaths(normalizeTestRunner(block));
+    if (copied.length) raw.linkPaths = linkPathsAfterOff(raw.linkPaths == null ? [] : raw.linkPaths, copied, team.file);
+    raw.parkedRunner = { gen: crypto.randomBytes(4).toString('hex'), peer: name, wire, ...(row ? { peerId: row } : {}), at: new Date(now()).toISOString(), block };
+    delete raw.testRunner;
+    atomicWrite(team.file, JSON.stringify(migrateRoles(raw), null, 2));
+    return { parked: true, already: false, rowKnown: !!row, team: loadManifest(teamName) };
+  }
+
+  function parkedRunnerIn(raw, gen) {
+    const p = raw.parkedRunner;
+    if (p != null && !parkedRunnerShaped(p)) throw new Error(`parkedRunner in team.json is not the entry that off writes, so no settings can be restored from it: correct it there, or ${PARKED_DROP} deletes it`);
+    if (p == null || p.gen !== gen) throw new Error('the parked settings changed meanwhile, so nothing is written: read [agent:team runner] and repeat');
+    return p;
+  }
+
+  function restoreTeamTestRunner(teamName, { gen = null, peer, wire, peerId = null, byName = false } = {}) {
+    const team = loadManifest(teamName);
+    const raw = JSON.parse(fs.readFileSync(team.file, 'utf-8'));
+    const p = parkedRunnerIn(raw, gen);
+    if (raw.testRunner != null) throw new Error('a test runner was set meanwhile and nothing is restored over it: read [agent:team runner] and repeat');
+    const refusal = parkedRunnerRefusal(p, { peer, wire, peerId, byName });
+    if (refusal) throw new Error(refusal);
+    const built = isPlainObject(p.block) ? { ...p.block, peer, wire, hands: 'off' } : null;
+    const notRestored = built ? PARKED_NEVER_RESTORED.filter((k) => built[k] !== undefined) : [];
+    for (const k of notRestored) delete built[k];
+    const fault = testRunnerFault(built);
+    if (fault) throw new Error(`the parked settings are not valid (${fault}), so nothing is restored: correct parkedRunner in team.json, or ${PARKED_DROP} deletes them`);
+    raw.testRunner = built;
+    delete raw.parkedRunner;
+    atomicWrite(team.file, JSON.stringify(migrateRoles(raw), null, 2));
+    return { restored: TEST_RUNNER_KEYS.filter((k) => built[k] !== undefined && !['peer', 'wire', 'hands'].includes(k)), notRestored, team: loadManifest(teamName) };
+  }
+
+  function dropTeamParkedRunner(teamName, { gen = null, invalid = false } = {}) {
+    const team = loadManifest(teamName);
+    const raw = JSON.parse(fs.readFileSync(team.file, 'utf-8'));
+    if (raw.parkedRunner == null) throw new Error('no runner settings are parked, so nothing is deleted');
+    if (invalid !== true || parkedRunnerShaped(raw.parkedRunner)) parkedRunnerIn(raw, gen);
+    delete raw.parkedRunner;
+    atomicWrite(team.file, JSON.stringify(migrateRoles(raw), null, 2));
+    return { team: loadManifest(teamName) };
+  }
+
   function setTeamTestRoots(teamName, roots) {
     const team = loadManifest(teamName);
     const n = roots === null ? null : normalizeTestRoots(roots);
@@ -2225,7 +2349,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   return {
     resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, seatTeamLookup, teamOf, teamsOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
     bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
-    createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamMergeLane, setTeamMergeBatch, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, setTeamRegenPaths, setTeamLeadExecGrants, setLead,
+    createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamMergeLane, setTeamMergeBatch, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, parkTeamTestRunner, restoreTeamTestRunner, dropTeamParkedRunner, setTeamTestRoots, setTeamUnionPaths, setTeamRegenPaths, setTeamLeadExecGrants, setLead,
     listKits, kitCatalog, resolveKit, teamIdentity,
     teamsDir, TEAM_FILE, ROSTER_FILE,
   };
