@@ -524,7 +524,8 @@ with `/` or `~/`; anything else is dropped.
   seat supplies — the monitor `command`, the measured tree's test runner and
   `scripts/clodex-run-tests.js` — as a `sandbox-exec` profile built from the
   same `buildCredentialSandbox` result (`exec-seat-wrap.js`, env
-  `CLODEX_SEAT_WRAP`); the same denied variables, `CLODEX_CLIENT_TOKEN` and
+  `CLODEX_SEAT_WRAP`), which also closes the data dir except `projects` and holds
+  the folders above protected paths in place (docs/exec-tools.md); the same denied variables, `CLODEX_CLIENT_TOKEN` and
   `CLODEX_AGENT_CRED` are unset for that code. Only the file and env rules are
   handed down — no network or unix-socket limit, so an `SSH_AUTH_SOCK` the
   watcher fills in reaches a monitor command. The app-owned launcher and
