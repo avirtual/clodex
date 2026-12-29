@@ -37,11 +37,6 @@ failing row, so a truncated name is recoverable from it and a truncated path
 from nothing. The no-TOTALS arm needs the dump most and has no `Failed tests:`
 block, hence the raw tail.
 
-## suiteLedger
-
-The seat ledger opens with `O_NOFOLLOW`: `nothingSelected` can run in the
-unsandboxed outer process, and a seat can plant a symlink under `projects`.
-
 ## pruneSeatKeep
 
 Keeps the newest `KEEP_PER_SEAT` (5) `.txt` logs of the writing seat's folder,

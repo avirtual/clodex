@@ -104,7 +104,7 @@ test('seat ledger: the runner marks its start and end rows sandboxed: true under
 });
 
 test('seat ledger: no tracked *.js at the repo root names the seat ledger', () => {
-  const files = execFileSync('git', ['ls-files', '--', ':(glob)*.js'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const files = execFileSync('git', ['ls-files', '--', ':(glob)*.js'], { cwd: ROOT, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' }).split('\n').filter(Boolean);
   const naming = (s) => files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes(s));
   assert.ok(naming('suite-runs.jsonl').includes('team-tickets.js'), `ENTER: the scan reads the home ledger's readers among ${files.length} files`);
   assert.deepStrictEqual(naming('suite-runs-seat'), []);
