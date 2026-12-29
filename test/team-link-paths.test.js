@@ -203,13 +203,13 @@ test('_linkSetupPaths links the union of linkPaths and setup.paths once each, an
 });
 
 const ENDS = ' [agent:team runner drop] deletes them.';
-const GONE = `runner-1 is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner).${ENDS}`;
+const GONE = `No peer row was stored for runner-1, so naming it does not bring the settings back.${ENDS}`;
 for (const [name, testRunner, want] of [
   ['setup, env and box, with a folder kept', { ...BLOCK, env: { [ENV_NAME]: ENV_VALUE }, box: true }, `peer, hands, gate, wire, setup, env, box. ${GONE} Its link folders were kept as linkPaths: pkg/node_modules.`],
   ['setup and env, nothing to copy', { peer: 'runner-1', setup: setupOf(['node_modules']), env: { [ENV_NAME]: ENV_VALUE } }, `peer, setup, env. ${GONE}`],
   ['box only', { peer: 'runner-1', box: false }, `peer, box. ${GONE}`],
   ['a dropped block: its keys are named, no folder is kept', { peer: 'runner-1', zqUnknown: 1, setup: setupOf(['pkg/node_modules']) },
-    `peer, setup, 1 unknown key. The block was ignored as invalid; it is parked as it stood and does not come back until it is corrected in team.json (parkedRunner).${ENDS}`],
+    `peer, setup, 1 unknown key. ${GONE}`],
   ['none of them', { peer: 'runner-1', hands: 'full' }, `peer, hands. ${GONE}`],
 ]) {
   test(`the reply to off names the keys it parked and none of their values: ${name}`, async () => {
