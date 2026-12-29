@@ -21,6 +21,6 @@ function answerHere({ fn, sentence, leads, args }) {
   process.stdout.write(`${JSON.stringify({ answer, ms: performance.now() - began })}\n`);
 }
 
-if (require.main === module) answerHere(JSON.parse(process.argv[2]));
+if (require.main === module && process.argv[2]) answerHere(JSON.parse(process.argv[2]));
 
 module.exports = { inChild };
