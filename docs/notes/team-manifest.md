@@ -89,3 +89,11 @@ The backfill is a read-modify-write of `team.json` and the other setters here ar
 
 `fn` must be synchronous: the shared record lookup is module state, and a batch held across an `await` would
 answer other callers from records read before the wait. Work queued with `onChain` inside a batch runs after it.
+
+## restoreTeamTestRunner
+
+`fallback` is left out with `gate`: `hold` without `gate: on` makes every later
+`setTeamTestRunner` patch fail its check.
+
+A push row id is the operator's configured destination, not the machine: a URL edit keeps the id.
+A pull runner has no identity beyond the name it sends, so `byName` must come from the lead's own word.
