@@ -392,7 +392,7 @@
 | `_advanceSeat` | On a started ticket's close hands the seat its next open ticket, re-pinning and delivering it REPLAY-marked | tickets.json role and assignee of the next ticket | _openTicketsFor, _repinTicketToSeat, _deliverTicketSpec | ticket-reminder-binding.test.js rework-context-gate.test.js ticket-replay.test.js |
 | `_stampSpecDelivered` | Write-time hook stamping deliveredTo seat and incarnation, optionally re-pinning, only if the ticket still resolves to that seat | tickets.json deliveredTo, role and assignee | _ticketAssigneeSeat, _repinTicketToSeat | session-manager.test.js |
 | `_replayOpenTickets` | After a respawn redelivers the first open ticket whose record cannot show this incarnation got its spec; returns whether the pass finished | tickets.json via stamp hook | _openTicketsFor, _deliverTicketSpec, _stampSpecDelivered | ticket-replay.test.js task-start.test.js session-manager.test.js |
-| `_replayTicketsOnce` | Runs the per-process ticket replay once whichever boot edge fires first, keeping the one-shot armed when the pass was held | session replay-pending flag | _replayOpenTickets | ticket-mixin-surface.test.js ticket-replay.test.js session-manager.test.js |
+| `_replayTicketsOnce` | Runs the per-process ticket replay once whichever boot edge fires first, keeping the one-shot armed when the pass was held | session replay-pending flag | _replayOpenTickets | ticket-mixin-surface.test.js ticket-replay.test.js session-manager-boot-replay.test.js |
 
 ### Invariants
 - `_armReviewStartCheck` stamps the arm time and transcript size on the first arm only, so the escalation's age is measured rather than a constant.

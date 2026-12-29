@@ -995,8 +995,6 @@ test('a stray child-claude sessionId rotates nothing and ends no hold', () => {
 function mkCompact(overrides = {}) {
   const injected = [];
   const armed = [];
-  // INJECT_HOLD_TIMEOUT set large so _armCompactGuard's inner _armInjectValve
-  // doesn't fire a stray 0ms timer (undefined delay) during the assertions.
   const m = mk({
     log: { info: () => {}, warn: () => {}, debug: () => {} },
     INJECT_HOLD_TIMEOUT: 60_000,
@@ -2071,7 +2069,7 @@ function mkNotice({ notice, live = false, persisted = null, deliverThrows = fals
       },
     } : {}),
     PENDING_DIR: '/tmp/pending-x',
-    // Same reason as mkPark's: unwired, _armParkCap does setTimeout(fn, undefined),
+    // Unwired, _armParkCap does setTimeout(fn, undefined),
     // which fires on the NEXT TICK rather than in 5 minutes. Every test here was
     // synchronous, so that cap never got to run and the omission stayed invisible —
     // until one awaited, and the cap fired a _flushParkedNow that the test read as
@@ -14104,6 +14102,8 @@ function mkBashCreateProbe() {
   m._sendToSession = () => {};
   return { m, persisted };
 }
+
+
 test('create: a restricted intents param is persisted by create()\'s own upsert (survives restart)', async () => {
   const { m, persisted } = mkBashCreateProbe();
   await bashCreate(m, 'b-restricted', ['dm', 'exec']);
@@ -17709,10 +17709,6 @@ test('t168 INVARIANT: an IDLE-edge drain whose write never lands leaves the mail
 // (their ids, their separation) are gone. Nothing is lost, which is why every
 // disk-presence assertion above stays green either way; what is lost is identity.
 test('t168 rework: a draft opening between the idle enqueue and the fire leaves the parked entries UNTOUCHED', async () => {
-  // INJECT_QUIET_MAXWAIT explicitly large, for the reason mkCompact documents about
-  // INJECT_HOLD_TIMEOUT: mkOnDataProbe omits it, so the park cap armed by a divert
-  // runs on setTimeout(fn, undefined) — next tick — and re-flushes the re-parked
-  // blob before any assertion, turning an identity check into a write race.
   const { m, PENDING_DIR, fireData, getSession } = mkOnDataProbe({ INJECT_QUIET_MAXWAIT: 60_000 });
   await bashCreate(m, 'idle-b', null);
   const s = getSession('idle-b');
