@@ -31,7 +31,7 @@ const { cleanCustom, customName } = require('./box-args');
 const { boxText } = require('./box-files');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
-  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, normalizeRegenPaths, REGEN_PATHS_MAX, REGEN_SCRIPT_RE, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
+  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, runnerLinkPaths, normalizeRegenPaths, REGEN_PATHS_MAX, REGEN_SCRIPT_RE, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
   TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX, WATCHDOG_DEFAULT_MS,
 } = require('./team-manifest');
 const {
@@ -7098,6 +7098,20 @@ function createTicketMethods(deps, shared) {
       return `\nshares: ${each.join('; ')}`;
     },
 
+    _runnerHandWritten(team) {
+      let block = null;
+      try { block = JSON.parse(fs.readFileSync(team.file, 'utf8')).testRunner; } catch { block = null; }
+      if (!block || typeof block !== 'object') block = team.testRunner || {};
+      return ['setup', 'env', 'box'].filter((k) => block[k] !== undefined);
+    },
+
+    _runnerOffText(lost, kept) {
+      const names = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost[lost.length - 1]}` : lost[0];
+      const links = kept.length ? ` Its link folders were kept as linkPaths: ${kept.map(oneLineOf).join(', ')}.` : '';
+      return `\nremoved with it: ${names}. No intent sets setup, env or box; they are written in team.json only.${links}`
+        + ' To stop delegation and keep the block, use [agent:team runner gate:off] and [agent:team runner hands:off] instead of off.';
+    },
+
     async _handleTeamRunner(team, intent, reply) {
       const cur = team.testRunner || null;
       if (intent.value === 'lane' && intent.laneOther) {
@@ -7201,10 +7215,12 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (intent.value === 'off') {
+        const lost = this._runnerHandWritten(team);
         const m = deps.setTeamTestRunner(team.name, null);
         this._cancelBoxRuns(team, 'runner-off', m);
         const n = this._reverifyBoxHeld(m, 'runner-off');
-        reply(`test runner of ${team.name} removed${n ? ` — re-verifying ${n} ticket${n === 1 ? '' : 's'} held at "${BOX_HOLD_STEP}"` : ''}`);
+        const kept = runnerLinkPaths(cur).filter((p) => (m.linkPaths || []).includes(p));
+        reply(`test runner of ${team.name} removed${n ? ` — re-verifying ${n} ticket${n === 1 ? '' : 's'} held at "${BOX_HOLD_STEP}"` : ''}${lost.length ? this._runnerOffText(lost, kept) : ''}`);
         return;
       }
       if (intent.value === 'add' || intent.value === 'rm') {
@@ -10872,7 +10888,7 @@ function createTicketMethods(deps, shared) {
 
     _linkSetupPaths(team, treeDir) {
       const setup = team && team.testRunner && team.testRunner.setup;
-      const paths = setup && Array.isArray(setup.paths) ? setup.paths : [];
+      const paths = [...new Set([team && team.linkPaths, setup && setup.paths].flatMap((l) => (Array.isArray(l) ? l : [])))];
       if (!paths.length) return [];
       const entry = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
       const warns = [];
