@@ -964,12 +964,20 @@ test('beside an unread team a tick and a Remove write the list the service takes
 });
 
 test('a question for an unread team is refused and not sent, whether it broke before the turn or during it', async () => {
-  for (const [breaksDuring, status, reply] of [[false, 'not in mandate', undefined], [true, 'x', 'x']]) {
-    let loads = breaksDuring;
+  for (const [when, refusal] of [
+    ['before', "ask_lead refused (not in mandate): the tool is not in this job's mandate. The data was NOT read."],
+    ['at the lead lookup', 'ask_lead refused (not your team): not your team: team a is not a live source.'],
+    ['at the lead state', "ask_lead refused (not-enrolled): this team's lead is not asked by the Assistant; nothing was asked; answer from what you read."],
+  ]) {
+    let loads = when !== 'before';
     const w = await throughService(null, [ASK_T1], {
-      config: ASKING, over: { listTeams: () => ['a'], hasTeam: () => loads, resolveLead: async () => { loads = false; return 'lead-a'; } },
+      config: ASKING, over: {
+        listTeams: () => ['a'], hasTeam: () => loads,
+        resolveLead: async () => { if (when === 'at the lead lookup') loads = false; return 'lead-a'; },
+        leadNow: () => { if (when === 'at the lead state') loads = false; return { state: 'ready', idleMs: 1000, midTurn: false, type: 'claude' }; },
+      },
     });
-    assert.deepStrictEqual([w.got.map((r) => [r.status, r.reply]), w.sent], [[[status, reply]], []], String(breaksDuring));
+    assert.deepStrictEqual([w.got.map((r) => r.error), w.sent], [[refusal], []], when);
   }
 });
 
