@@ -11,7 +11,7 @@ const launchNonce = takeLaunchNonce(process.env);
 // — those are Electron-frontend concerns the engine does not need to run.
 //
 // Exit codes: 0 = clean SIGTERM/SIGINT/SIGHUP teardown · 1 = refused (pidfile held, a folder
-// another Clodex holds or whose ownership cannot be established, or ownership lost) · 2 = unknown option, or options that exclude each other · 3 = --stop ran out of its wait · 64 = restart requested — a supervisor does the
+// another Clodex holds or whose ownership cannot be established, a CLODEX_WORK_ROOT that cannot be used, or ownership lost) · 2 = unknown option, or options that exclude each other · 3 = --stop ran out of its wait · 64 = restart requested — a supervisor does the
 // relaunch; see docs/notes/headless-restart.md for who may ask for one.
 //
 // node-pty is built on N-API, so the dev checkout's electron-rebuilt binary also loads under
@@ -57,6 +57,7 @@ const launched = joinLaunch(launchNonce);
 const { maskSecrets } = require('./log-mask');
 const { createEngine, noDesktopOpenPath } = require('./engine');
 const { runningInSandboxBox } = require('./sandbox');
+const { isWorkRootRefusal } = require('./work-root');
 const { DEFAULT_WORKSPACE_ID } = require('./catalogs');
 
 // ── userDataPath ── CLODEX_DATA_DIR wins; otherwise the platform default that
@@ -258,7 +259,17 @@ log.info('app', headlessRestart.supervised
   ? 'restart capability: supervised — [agent:reboot] will exit 64 once every session and the keyboard are idle'
   : 'restart capability: unsupervised — [agent:reboot] is refused (see CLODEX_SUPERVISED)');
 
-const engine = createEngine({
+function createEngineOrRefuse(opts) {
+  try { return createEngine(opts); } catch (e) {
+    if (!isWorkRootRefusal(e)) throw e;
+    log.error('startup', e.message);
+    if (control) control.release();
+    releasePidLock();
+    process.exit(1);
+  }
+}
+
+const engine = createEngineOrRefuse({
   userDataPath,
   log,
   seams: {

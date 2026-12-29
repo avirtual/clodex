@@ -14168,6 +14168,7 @@ function mkEnvProbe({ global = {}, workspaces = {} } = {}) {
     }),
     getEnvScopes: () => ({ all: () => ({ global, workspaces }) }),
     getUserDataPath: () => userData,
+    getWorkRoot: () => ({ root: '/work-root' }),
     resolveProxyBase: () => null,
     lastTranscriptWrite: () => null,
     pty: fakePty, os: tmpHomeOs(), path,
@@ -14215,7 +14216,7 @@ test('create → PTY env: no scopes reduces to byte-identical { ...process.env, 
     const { m, captured, registryDir } = mkEnvProbe();
     await bashCreate(m, 'env-none', null);
     assert.deepStrictEqual(captured(), {
-      ...process.env, TERM: 'xterm-256color', CLODEX_HOME: registryDir, FORCE_HYPERLINK: '1',
+      ...process.env, TERM: 'xterm-256color', CLODEX_HOME: registryDir, CLODEX_SEAT_WORK: '/work-root', FORCE_HYPERLINK: '1',
     });
   });
 });
@@ -14236,7 +14237,7 @@ test('create → PTY env: a SEEDED shipped default reaches the PTY as an ordinar
       ...process.env,
       CLAUDE_STREAM_IDLE_TIMEOUT_MS: '1800000',
       CLAUDE_CODE_TURN_UPDATES: 'false',
-      TERM: 'xterm-256color', CLODEX_HOME: registryDir, FORCE_HYPERLINK: '1',
+      TERM: 'xterm-256color', CLODEX_HOME: registryDir, CLODEX_SEAT_WORK: '/work-root', FORCE_HYPERLINK: '1',
     });
   });
 });
@@ -14406,7 +14407,7 @@ test('create → PTY env: a charset-less base env gains LC_CTYPE=UTF-8', async (
     await bashCreate(m, 'env-charset-none', null);
     assert.deepStrictEqual(captured(), {
       ...process.env,
-      TERM: 'xterm-256color', CLODEX_HOME: registryDir, FORCE_HYPERLINK: '1',
+      TERM: 'xterm-256color', CLODEX_HOME: registryDir, CLODEX_SEAT_WORK: '/work-root', FORCE_HYPERLINK: '1',
       LC_CTYPE: 'UTF-8',
     });
   });
@@ -14418,7 +14419,7 @@ test('create → PTY env: LANG alone suppresses the charset default — no LC_CT
     await bashCreate(m, 'env-charset-lang', null);
     const env = captured();
     assert.deepStrictEqual(env, {
-      ...process.env, TERM: 'xterm-256color', CLODEX_HOME: registryDir, FORCE_HYPERLINK: '1',
+      ...process.env, TERM: 'xterm-256color', CLODEX_HOME: registryDir, CLODEX_SEAT_WORK: '/work-root', FORCE_HYPERLINK: '1',
     });
     assert.strictEqual('LC_CTYPE' in env, false, 'the operator set a charset through LANG; we add no second key');
     assert.strictEqual(env.LANG, 'pl_PL.UTF-8');
@@ -14431,7 +14432,7 @@ test('create → PTY env: an explicit LC_ALL=C is the operator\'s choice and is 
     await bashCreate(m, 'env-charset-c', null);
     const env = captured();
     assert.deepStrictEqual(env, {
-      ...process.env, TERM: 'xterm-256color', CLODEX_HOME: registryDir, FORCE_HYPERLINK: '1',
+      ...process.env, TERM: 'xterm-256color', CLODEX_HOME: registryDir, CLODEX_SEAT_WORK: '/work-root', FORCE_HYPERLINK: '1',
     });
     assert.strictEqual(env.LC_ALL, 'C', 'a deliberate non-UTF-8 choice is not overridden');
     assert.strictEqual('LC_CTYPE' in env, false);

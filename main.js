@@ -24,6 +24,7 @@ const { DEFAULT_WORKSPACE_ID, THEME_KEYS } = require('./catalogs');
 const { createEngine } = require('./engine');
 const { writeHostStamp } = require('./host-stamp');
 const { takeHostFolders } = require('./host-folder-lock');
+const { isWorkRootRefusal } = require('./work-root');
 const { childSpawnSpec } = require('./electron-child');
 const { relaunchOptions } = require('./inspector-guard');
 
@@ -180,7 +181,7 @@ async function checkForUpdate(silent = true) {
 
 function restartClodex() {
   quitGuard.passThrough();
-  setTimeout(() => { app.relaunch(relaunchOptions()); app.quit(); }, 500);
+  setTimeout(() => { if (engine) engine.restoreWorkRootEnv(); app.relaunch(relaunchOptions()); app.quit(); }, 500);
 }
 
 const { askRestart, createIdleWaiter, giveUpBody, createQuitGuard, quitGiveUpBody, restartWaitLogLine } = require('./restart-waiter');
@@ -611,11 +612,19 @@ function openWindowIfNone() {
   }
 }
 
+function createEngineOrRefuse(opts) {
+  try { return createEngine(opts); } catch (e) {
+    if (!isWorkRootRefusal(e)) throw e;
+    hostLock.refuseStart(e.message);
+    return null;
+  }
+}
+
 app.whenReady().then(() => {
   if (!hostLock.take()) return;
   initLog();
   const held = new Set();
-  engine = createEngine({
+  engine = createEngineOrRefuse({
     userDataPath: app.getPath('userData'),
     log,
     seams: {
@@ -677,6 +686,7 @@ app.whenReady().then(() => {
       },
     },
   });
+  if (!engine) return;
   manager = engine.manager;
   ({ workspaces, uiSettings, agentLibrary, skillLibrary, envScopes, promptLibrary, templates, execLibrary, mcpLibrary } = engine.stores);
 
@@ -787,7 +797,7 @@ app.whenReady().then(() => {
     try {
       require('./dev-reload').installDevReload({
         app, BrowserWindow,
-        onRelaunch: () => { appQuitting = true; if (engine) engine.shutdown(); },
+        onRelaunch: () => { appQuitting = true; if (engine) { engine.restoreWorkRootEnv(); engine.shutdown(); } },
       });
     } catch (e) {
       console.error('[dev-reload] failed to install:', e.message);

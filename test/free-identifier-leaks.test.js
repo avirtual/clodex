@@ -234,6 +234,7 @@ const SCANNED_MODULES = [
   'startable-workspaces.js',
   'host-folder-lock.js',
   'host-folder-lock-holder.js',
+  'work-root.js',
   'sandbox.js',
   'sandbox-port-forwarder.js',
   'box-files.js',

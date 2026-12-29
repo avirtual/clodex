@@ -256,9 +256,26 @@ function spillDirFor(root, name) {
 // would silently relocate all of them, orphaning artifacts nobody asked to
 // move. Do not "fix" it without a migration.
 function projectDirFor(root, projectPath) {
-  const real = path.resolve(projectPath);
+  return path.join(root, 'projects', leafHashKey(projectPath));
+}
+
+function leafHashKey(p) {
+  const real = path.resolve(p);
   const hash = crypto.createHash('sha256').update(real).digest('hex').slice(0, 8);
-  return path.join(root, 'projects', `${path.basename(real)}-${hash}`);
+  return `${path.basename(real)}-${hash}`;
+}
+
+function workDirFor(root, projectPath) {
+  return path.join(root, leafHashKey(projectPath));
+}
+
+function workRootFor({ dataDir, override, inBox = false }) {
+  if (override !== undefined && override !== null) {
+    if (typeof override !== 'string' || !path.isAbsolute(override)) return { root: null, split: true, source: 'override', error: 'not-absolute' };
+    return { root: path.join(override, leafHashKey(dataDir)), split: true, source: 'override' };
+  }
+  if (inBox) return { root: path.join(dataDir, 'projects'), split: false, source: 'box' };
+  return { root: `${path.resolve(dataDir)}-work`, split: true, source: 'default' };
 }
 
 // The absolute path to one per-agent artifact. Throws on an unknown kind so a
@@ -311,7 +328,7 @@ function claudeProjectPlaceDir(projectsRoot, cwd, fs) {
 
 module.exports = {
   KINDS, LEGACY_SUFFIXES, runDirFor, fixDirFor, spillDirFor, pathFor, legacyPathsFor, legacySuffixes,
-  projectDirFor, defaultClodexHome,
+  projectDirFor, workDirFor, workRootFor, defaultClodexHome,
   SEAT_KINDS, seatDirFor, seatPathFor, legacySeatPathFor, claudeProjectSlug, claudeProjectSlugs,
   claudeProjectDirFor, claudeProjectPlaceDir,
 };

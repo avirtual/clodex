@@ -38,7 +38,8 @@ const { readVoiceCapabilityCached } = require('./voice-capability');
 const { createSpeaker, createVoiceCatalog } = require('./speaker');
 const { runTicketsMigration } = require('./tickets-migrate');
 const { validOrigin } = require('./peer-outbox');
-const { boxLabel } = require('./sandbox');
+const { boxLabel, runningInSandboxBox } = require('./sandbox');
+const { resolveWorkRoot } = require('./work-root');
 const { materializeExecScripts, materializeSeatVerb } = require('./bin-materialize');
 const { loadHelpCorpus } = require('./help-corpus');
 const { mcpLeaks, mcpServerOf } = require('./mcp-plan');
@@ -403,6 +404,10 @@ function createEngine({ userDataPath, seams = {}, log }) {
   if (noSeed && !process.env.NODE_TEST_CONTEXT) throw new Error('createEngine: seams.noSeed is a test seam');
 
   const REGISTRY_DIR = resolveRegistryDir(seams);
+
+  const { workRoot, restoreWorkRootEnv } = resolveWorkRoot({
+    env: process.env, dataDir: REGISTRY_DIR, userDataPath, home: os.homedir(), inBox: runningInSandboxBox(process.env), log,
+  });
 
 
 
@@ -1535,6 +1540,7 @@ const SessionManager = createSessionManager({
   getNotifications: () => notifications,
   getSandboxManager: () => sandboxManager,
   getUserDataPath: () => userDataPath,
+  getWorkRoot: () => workRoot,
   openPath,
   hasDesktopApp,
   notifyOS,
@@ -2831,6 +2837,8 @@ const toolCache = createToolCache({ whichBin });
     hasRemoteToken: () => hasRemoteEnvToken(userDataPath),
     listSpeakVoices: () => voiceCatalog.list(),
     REGISTRY_DIR, SELF_LABEL, proxyPoller, wirescope, ProxyClient, pty,
+    getWorkRoot: () => workRoot,
+    restoreWorkRootEnv,
     getRemoteServer: () => remoteServer,
     getRemoteError: () => remoteError,
     getPeerManager: () => peerManager,
