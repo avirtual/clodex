@@ -198,6 +198,23 @@ function removeSeatTmp({ root, name, uid = process.getuid ? process.getuid() : n
   return dir;
 }
 
+function literalHeads({ real, made, written, home, roots, cwds, fsImpl }) {
+  const out = new Map();
+  const add = (p, head) => out.set(p, [...new Set([...(out.get(p) || []), head])]);
+  const spellings = (dirs) => dirs.filter(Boolean).flatMap((d) => [path.resolve(d), realPathOr(d, fsImpl)]);
+  const longest = (p, bases) => bases.filter((b) => p === b || p.startsWith(`${b}${path.sep}`)).reduce((a, b) => (b.length > a.length ? b : a), '');
+  const hostRoots = spellings(roots);
+  const allRoots = [...hostRoots, ...spellings(cwds)];
+  for (const p of real) add(p, expandHome(p, home));
+  for (const p of made) add(p, longest(p, hostRoots));
+  for (const p of written) {
+    const full = expandHome(p, home);
+    add(p, p === full ? '' : path.join(home));
+    add(p, longest(full, allRoots));
+  }
+  return out;
+}
+
 function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = os.homedir(), inBox = false, fsImpl = fs, mcpSecretNames = [], userDataPath = null, cwd = null, codexHome = null, clodentHomes = [] }) {
   const listed = normalizeList(list);
   const t0 = t0ReadPaths(registryDir, home);
@@ -210,11 +227,12 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   const clodentKeyFiles = clodentDirs.map((d) => path.join(d, 'settings.json'));
   const denyRead = [...new Set([...t0, ...listed.filter((p) => !t0.includes(p)), ...userDataFiles, ...(userDataTokens ? [userDataTokens] : []), ...clodentKeyFiles])];
   const dataEntries = dataWriteDeny(registryDir, fsImpl);
+  const pluginPaths = pluginWriteDeny(registryDir, fsImpl);
   const clientGrants = path.join(registryDir, 'operator-clients.json');
   const realCwd = typeof cwd === 'string' && path.isAbsolute(cwd) ? realPathOr(cwd, fsImpl) : null;
   const repoGit = realCwd ? repoGitDirs(realCwd, fsImpl) : [];
   const cwdAgentDirs = realCwd ? CWD_AGENT_DIRS.map((d) => path.join(realCwd, d)) : [];
-  const denyWrite = [...new Set([...HOME_WRITE_DENY, ...normalizeList([codexHome]), ...clodentDirs, ...listed, ...dataEntries.map((e) => e.p), ...pluginWriteDeny(registryDir, fsImpl), clientGrants, APP_BUNDLE, ...userDataWrite, ...userDataFileWrite, ...repoGit.map((e) => e.p), ...cwdAgentDirs])];
+  const denyWrite = [...new Set([...HOME_WRITE_DENY, ...normalizeList([codexHome]), ...clodentDirs, ...listed, ...dataEntries.map((e) => e.p), ...pluginPaths, clientGrants, APP_BUNDLE, ...userDataWrite, ...userDataFileWrite, ...repoGit.map((e) => e.p), ...cwdAgentDirs])];
 
   const kindOf = new Map(dataEntries.map((e) => [e.p, e.dir]));
   kindOf.set(t0[0], false);
@@ -257,6 +275,12 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
     credentials,
   };
   if (seatSocket) out.sandbox.network = { allowUnixSockets: [realSocketPath(seatSocket, fsImpl)] };
+  out.literalHeads = literalHeads({
+    real: [...normalizeList([codexHome]), ...clodentDirs, ...clodentKeyFiles, ...dataEntries.map((e) => e.p), ...pluginPaths, APP_BUNDLE, ...repoGit.map((e) => e.p), ...cwdAgentDirs],
+    made: [...t0, ...userDataFiles, ...(userDataTokens ? [userDataTokens] : []), clientGrants, ...userDataWrite, ...userDataFileWrite],
+    written: [...HOME_WRITE_DENY, ...listed],
+    home, roots: [registryDir, userDataPath, home], cwds: realCwd ? [cwd, realCwd] : [], fsImpl,
+  });
   return out;
 }
 

@@ -66,13 +66,15 @@ test('seatProfile: a literal path gets literal+subpath at both its given and rea
     fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'));
     const p = seatProfile({ denyRead: [path.join(dir, 'link', 'f.txt'), path.join(dir, 'link', 's*', 'k.json')], denyWrite: ['~/.zshrc', '/h/deep/**/k[12].pem'], dataDir: '/h/data', home: '/h', fsImpl: fs }).split('\n');
     const real = fs.realpathSync(path.join(dir, 'real'));
-    assert.deepStrictEqual([p.length, [...p.slice(0, 3), p[6]].join('\n')], [8, [
+    assert.deepStrictEqual([p.length, [...p.slice(0, 3), p[6]].join('\n')], [10, [
       '(version 1)',
       '(allow default)',
       `(deny file-read* (literal "${path.join(dir, 'link', 'f.txt')}") (subpath "${path.join(dir, 'link', 'f.txt')}") (literal "${real}/f.txt") (subpath "${real}/f.txt")`
         + ` (regex #"^${path.join(dir, 'link').replace(/[.]/g, '\\.')}/s[^/]*/k\\.json(/.*)?$") (regex #"^${real.replace(/[.]/g, '\\.')}/s[^/]*/k\\.json(/.*)?$"))`,
       '(deny file-write* (literal "/h/.zshrc") (subpath "/h/.zshrc") (regex #"^/h/deep/.*/k[12]\\.pem(/.*)?$"))',
     ].join('\n')]);
+    assert.strictEqual(p[7], p[2].replace('(deny file-read* ', '(deny file-write-unlink '), 'every read-denied path takes the same filters in the unlink rule');
+    assert.strictEqual(p[9], '(deny file-mount)');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -135,8 +137,110 @@ test('seatProfile: the whole text of one fixture whose data folder is a link, in
     '(allow file-write* (subpath "/h/.clodex/projects") (subpath "/store/data/projects"))',
     '(deny file-write* (literal "/h/.clodex/projects") (literal "/store/data/projects"))',
     '(deny file-write* (literal "/h/.config/git") (subpath "/h/.config/git"))',
+    '(deny file-write-unlink (regex #"^/h/\\.clodex/teams/[^/]*/sandbox\\.json(/.*)?$") (regex #"^/store/data/teams/[^/]*/sandbox\\.json(/.*)?$") (literal "/h/.aws") (subpath "/h/.aws"))',
     '(deny file-write-unlink file-write-create (literal "/h") (literal "/h/.clodex") (literal "/store") (literal "/store/data") (literal "/store/data/teams") (regex #"^/store/data/teams/[^/]*$") (literal "/h/.config"))',
+    '(deny file-mount)',
   ].join('\n'));
+});
+
+const ruleLines = (profile, op) => profile.split('\n').filter((l) => l.startsWith(`(deny ${op} `));
+const HELD = 'file-write-unlink file-write-create';
+
+test('seatProfile: a real folder name with [, * or ? is quoted literally, and only what a list entry wrote stays a pattern', () => {
+  const rows = [
+    { what: 'a home named h[x]', home: '/u/h[x]', data: '/u/h[x]/.clodex', asPattern: '/h[x]', present: [
+      ['file-write*', '(literal "/u/h[x]/.zshrc") (subpath "/u/h[x]/.zshrc")'],
+      ['file-read*', '(literal "/u/h[x]/.clodex/cli/contexts.json") (subpath "/u/h[x]/.clodex/cli/contexts.json")'],
+      ['file-read*', '(regex #"^/u/h\\[x\\]/\\.clodex/teams/[^/]*/sandbox\\.json(/.*)?$")'],
+      ['file-write-unlink', '(regex #"^/u/h\\[x\\]/\\.clodex/teams/[^/]*/sandbox\\.json(/.*)?$")'],
+      [HELD, '(literal "/u/h[x]")'], [HELD, '(regex #"^/u/h\\[x\\]/\\.clodex/teams/[^/]*$")'],
+    ] },
+    { what: 'a data folder below [x]', data: '/d/[x]/data', asPattern: '/[x]', present: [
+      ['file-read*', '(literal "/d/[x]/data/cli/contexts.json") (subpath "/d/[x]/data/cli/contexts.json")'],
+      ['file-write-unlink', '(literal "/d/[x]/data/boxes") (subpath "/d/[x]/data/boxes")'],
+      ['file-read*', '(regex #"^/d/\\[x\\]/data/sessions/[^/]*/seat\\.json(/.*)?$")'],
+      ['file-write*', '(literal "/d/[x]/data/operator-clients.json") (subpath "/d/[x]/data/operator-clients.json")'],
+      [HELD, '(literal "/d/[x]")'], [HELD, '(literal "/d/[x]/data")'],
+    ] },
+    { what: 'a data folder that is a link to a folder below a*b', data: '/d/l', asPattern: 'a[^/]*b', fsImpl: linkFs({ links: { '/d/l': '/s/a*b' }, real: { '/d/l': '/s/a*b' } }), present: [
+      ['file-read*', '(literal "/s/a*b/cli/contexts.json") (subpath "/s/a*b/cli/contexts.json")'],
+      ['file-read*', '(regex #"^/s/a\\*b/teams/[^/]*/sandbox\\.json(/.*)?$")'],
+      [HELD, '(regex #"^/s/a\\*b/teams/[^/]*$")'],
+    ] },
+    { what: 'a user data folder below q?', userDataPath: '/v/q?/C', asPattern: 'q[^/]', present: [
+      ['file-read*', '(literal "/v/q?/C/remote.env") (subpath "/v/q?/C/remote.env")'],
+      ['file-read*', '(regex #"^/v/q\\?/C/sandbox[^/]*/tokens/[^/]*(/.*)?$")'],
+      ['file-write*', '(literal "/v/q?/C") (subpath "/v/q?/C")'], [HELD, '(literal "/v/q?")'],
+    ] },
+    { what: 'a cwd below a*b', cwd: '/w/a*b/repo', asPattern: 'a[^/]*b', present: [
+      ['file-write*', '(literal "/w/a*b/repo/.git/config") (subpath "/w/a*b/repo/.git/config")'],
+      ['file-write*', '(literal "/w/a*b/repo/.claude") (subpath "/w/a*b/repo/.claude")'],
+      [HELD, '(literal "/w/a*b") (literal "/w/a*b/repo")'],
+    ] },
+    { what: 'a cwd below q?', cwd: '/w/q?/repo', asPattern: 'q[^/]', present: [
+      ['file-write*', '(literal "/w/q?/repo/.git/config") (subpath "/w/q?/repo/.git/config")'],
+      [HELD, '(literal "/w/q?") (literal "/w/q?/repo")'],
+    ] },
+    { what: 'a CODEX_HOME named c[o]', codexHome: '/w/c[o]', asPattern: 'c[o]', present: [['file-write*', '(literal "/w/c[o]") (subpath "/w/c[o]")']] },
+    { what: 'a list entry with a glob below a home named h[x]', home: '/u/h[x]', list: ['~/k*/s[12].pem'], asPattern: '/h[x]', present: [
+      ['file-read*', '(regex #"^/u/h\\[x\\]/k[^/]*/s[12]\\.pem(/.*)?$")'],
+      ['file-write*', '(regex #"^/u/h\\[x\\]/k[^/]*/s[12]\\.pem(/.*)?$")'],
+      ['file-write-unlink', '(regex #"^/u/h\\[x\\]/k[^/]*/s[12]\\.pem(/.*)?$")'],
+      [HELD, '(regex #"^/u/h\\[x\\]/k[^/]*$")'],
+    ] },
+    { what: 'an absolute list entry that starts with the cwd a*b is read both ways', cwd: '/w/a*b', list: ['/w/a*b/s?'], present: [
+      ['file-read*', '(regex #"^/w/a[^/]*b/s[^/](/.*)?$") (regex #"^/w/a\\*b/s[^/](/.*)?$")'],
+      ['file-write*', '(literal "/w/a*b/.git/config") (subpath "/w/a*b/.git/config")'],
+    ] },
+    { what: 'a list entry spelled like no host folder stays a pattern', list: ['/w/a*b'], present: [
+      ['file-read*', '(regex #"^/w/a[^/]*b(/.*)?$")'], ['file-write-unlink', '(regex #"^/w/a[^/]*b(/.*)?$")'],
+    ] },
+    { what: 'a plain read-denied path with no write rule', present: [
+      ['file-write-unlink', '(literal "/h/.config/clodex/tokens") (subpath "/h/.config/clodex/tokens")'],
+    ] },
+  ];
+  for (const { what, home = '/h', data = '/h/.clodex', list = [], present, asPattern, fsImpl = linkFs({}), ...rest } of rows) {
+    const guard = buildCredentialSandbox({ registryDir: data, list, home, fsImpl, ...rest });
+    const profile = seatWrapFor({ guard, home, platform: 'darwin', dataDir: data, fsImpl }).argv[2];
+    for (const [op, fragment] of present) {
+      const lines = ruleLines(profile, op).filter((l) => op === HELD || !l.startsWith(`(deny ${HELD} `));
+      assert.ok(lines.length && lines.some((l) => l.includes(fragment)), `ENTER: ${what}: ${op} has ${fragment}\n${lines.join('\n')}`);
+    }
+    assert.strictEqual(profile.split('\n').filter((l) => l === '(deny file-mount)').length, 1, what);
+    if (asPattern) assert.deepStrictEqual((profile.match(/\(regex #"[^"]*"\)/g) || []).filter((r) => r.includes(asPattern)), [], `${what}: no pattern names this folder`);
+  }
+});
+
+test('seatProfile: names read from disk are quoted literally: a data entry, a plugin link target and the main repository of a linked worktree', () => {
+  const root = fs.realpathSync(mkTmpRoot('t3548-'));
+  try {
+    const data = path.join(root, 'data');
+    const gitDir = path.join(root, 'm[m]', 'repo', '.git');
+    const cwd = path.join(root, 'wt');
+    for (const d of [path.join(data, 'e[e]'), path.join(data, 'plugins'), path.join(root, 'p*p'), path.join(gitDir, 'worktrees', 'wt'), cwd]) fs.mkdirSync(d, { recursive: true });
+    fs.symlinkSync(path.join(root, 'p*p'), path.join(data, 'plugins', 'one'));
+    fs.writeFileSync(path.join(gitDir, 'worktrees', 'wt', 'commondir'), '../..\n');
+    fs.writeFileSync(path.join(cwd, '.git'), `gitdir: ${path.join(gitDir, 'worktrees', 'wt')}\n`);
+    const guard = buildCredentialSandbox({ registryDir: data, list: [], home: '/h', cwd });
+    const profile = seatWrapFor({ guard, home: '/h', platform: 'darwin', dataDir: data }).argv[2];
+    for (const tail of ['data/e[e]', 'p*p', 'm[m]/repo/.git/config', 'm[m]/repo/.git/worktrees/wt/config']) {
+      assert.ok(ruleLines(profile, 'file-write*').some((l) => l.includes(`(literal "${root}/${tail}") (subpath "${root}/${tail}")`)), `ENTER: ${tail}`);
+    }
+    assert.ok(ruleLines(profile, HELD)[0].includes(`(literal "${root}/m[m]")`));
+    assert.deepStrictEqual((profile.match(/\(regex #"[^"]*"\)/g) || []).filter((r) => /e\[e\]|p\[\^\/\]\*p|m\[m\]/.test(r)), [], 'no pattern names these folders');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('buildCredentialSandbox tells the wrapper the host-supplied part of every denied path, and only the wrapper sees it', () => {
+  const args = { registryDir: '/d/[x]/data', list: ['~/.aws', '/abs/k*'], home: '/h', cwd: '/w/a*b', userDataPath: '/ud', codexHome: '/c', clodentHomes: ['/cl'], fsImpl: linkFs({}) };
+  const guard = buildCredentialSandbox(args);
+  const { denyRead, denyWrite } = guard.sandbox.filesystem;
+  assert.ok(denyRead.length > 20 && denyWrite.length > 20, 'ENTER: both lists are filled');
+  assert.deepStrictEqual([...denyRead, ...denyWrite].filter((p) => !guard.literalHeads.has(p)), []);
+  assert.deepStrictEqual(['/d/[x]/data/teams/*/sandbox.json', '/w/a*b/.git/config', '~/.aws', '/abs/k*'].map((p) => guard.literalHeads.get(p)),
+    [['/d/[x]/data'], ['/w/a*b/.git/config'], ['/h'], ['']]);
+  assert.deepStrictEqual([Object.keys(guard).sort(), Object.keys(guard.sandbox).sort()], [['ask', 'deny', 'literalHeads', 'sandbox'], ['allowUnsandboxedCommands', 'credentials', 'enabled', 'filesystem']]);
+  assert.deepStrictEqual(Object.keys(buildCredentialSandbox({ ...args, inBox: true })).sort(), ['ask', 'deny', 'sandbox']);
 });
 
 test('ancestorFilters: every folder and link passed through on the way to a protected path, each at its resolved parent, never the path itself', () => {
@@ -163,6 +267,7 @@ test('seatProfile: projects as a link opens and holds its target, but a target t
     '(allow file-write* (subpath "/h/.clodex/projects") (subpath "/ext/pp"))',
     '(deny file-write* (literal "/h/.clodex/projects"))',
     '(deny file-write-unlink file-write-create (literal "/h") (literal "/h/.clodex") (literal "/h/.clodex/projects") (literal "/ext") (literal "/ext/pp"))',
+    '(deny file-mount)',
   ]);
   for (const target of ['.', '/h/.clodex', '..', '/h', '/']) {
     assert.strictEqual(lines(target)[3], '(allow file-write* (subpath "/h/.clodex/projects"))', target);
@@ -246,6 +351,14 @@ function refused(wrap, root, { line, see, before, after, undo }) {
 function works(wrap, root, line, see, expected) {
   const r = shIn(wrap, root, line);
   assert.deepStrictEqual([r.code, see()], [0, expected], `works under the wrapper: ${line}: ${r.err}`);
+}
+
+function unreadable(wrap, root, p) {
+  const line = `/bin/cat ${sq(p)}`;
+  const plain = shIn(null, root, line);
+  assert.deepStrictEqual([plain.code, plain.out], [0, 'x'], `CONTROL: without the wrapper it reads: ${p}: ${plain.err}`);
+  const r = shIn(wrap, root, line);
+  assert.deepStrictEqual([r.code, r.out, /Operation not permitted/.test(r.err)], [1, '', true], `the read is refused under the wrapper: ${p}: ${r.err}`);
 }
 
 const move = (a, b) => ({ line: `/bin/mv ${sq(a)} ${sq(b)}`, see: () => [has(a), has(b)], before: [true, false], after: [false, true], undo: () => fs.renameSync(b, a) });
@@ -467,6 +580,56 @@ test('projects absent: it exists before the wrapped child starts, which can writ
     if (skipNested(t, wrap)) return;
     works(wrap, fx.root, `echo x > ${sq(path.join(fx.projects, 'f'))}`, () => read(path.join(fx.projects, 'f')), 'x\n');
     refused(wrap, fx.root, make(`/bin/mkdir ${sq(path.join(fx.data, 'd'))}`, path.join(fx.data, 'd')));
+  } finally { cleanup(fx); }
+});
+
+test('a path that is only read-protected can be neither renamed nor emptied by a move, while an unlisted folder beside it can', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const { root, home } = fx;
+    const tokens = path.join(home, '.config', 'clodex', 'tokens');
+    const dropIns = path.join(home, '.config', 'systemd', 'user', 'clodex.service.d');
+    const list = buildCredentialSandbox({ registryDir: fx.data, list: [], home }).sandbox.filesystem;
+    assert.deepStrictEqual([tokens, dropIns].map((p) => [list.denyRead.includes(p), list.denyWrite.includes(p)]), [[true, false], [true, false]], 'ENTER: read-protected, with no write rule');
+    put(path.join(tokens, 'f'), path.join(dropIns, 'f'));
+    const wrap = fullWrap(fx);
+    if (skipNested(t, wrap)) return;
+    for (const dir of [tokens, dropIns]) {
+      const file = path.join(dir, 'f');
+      const beside = path.join(path.dirname(dir), 'beside');
+      unreadable(wrap, root, file);
+      refused(wrap, root, move(dir, path.join(path.dirname(dir), 'm')));
+      refused(wrap, root, move(file, path.join(home, 'm')));
+      mkdirs(beside);
+      works(wrap, root, `/bin/mv ${sq(beside)} ${sq(`${beside}2`)}`, () => [has(beside), has(`${beside}2`)], [false, true]);
+    }
+  } finally { cleanup(fx); }
+});
+
+test('the wrapper holds when the folder above the data folder and the one above the cwd are really named [x], a*b or q?', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const { root, home } = fx;
+    const rigs = [['[x]', 'x'], ['a*b', 'azb'], ['q?', 'qz']].map(([name, lookalike]) => {
+      const aboveData = path.join(root, 'd', name);
+      const aboveCwd = path.join(root, 'w', name);
+      const data = path.join(aboveData, 'data');
+      const cwd = path.join(aboveCwd, 'repo');
+      put(path.join(data, 'cli', 'contexts.json'), path.join(data, 'teams', 't', 'sandbox.json'), path.join(cwd, '.git', 'config'), path.join(root, 'd', lookalike, 'f'));
+      return { aboveData, aboveCwd, data, cwd, lookalike: path.join(root, 'd', lookalike), wrap: fullWrap({ home, data }, cwd) };
+    });
+    if (skipNested(t, rigs[0].wrap)) return;
+    for (const { aboveData, aboveCwd, data, cwd, lookalike, wrap } of rigs) {
+      refused(wrap, root, move(aboveData, path.join(root, 'd', 'm')));
+      refused(wrap, root, move(aboveCwd, path.join(root, 'w', 'm')));
+      refused(wrap, root, append(path.join(cwd, '.git', 'config')));
+      refused(wrap, root, move(cwd, path.join(aboveCwd, 'm')));
+      unreadable(wrap, root, path.join(data, 'cli', 'contexts.json'));
+      unreadable(wrap, root, path.join(data, 'teams', 't', 'sandbox.json'));
+      const n = path.join(data, 'projects', 'n');
+      works(wrap, root, `echo x > ${sq(n)}`, () => has(n) && read(n), 'x\n');
+      works(wrap, root, `/bin/mv ${sq(lookalike)} ${sq(`${lookalike}2`)}`, () => [has(lookalike), has(`${lookalike}2`)], [false, true]);
+    }
   } finally { cleanup(fx); }
 });
 
