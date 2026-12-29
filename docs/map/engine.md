@@ -411,7 +411,7 @@ What a host gets back from `createEngine`, grouped:
 
 ```
 primary      manager, stores, syncRemoteServer, syncPeerManager, restoreSessionsForWorkspace, shutdown
-infra        REGISTRY_DIR, proxyPoller, wirescope, ProxyClient, pty, accounts, sessionMeta, sessionInfo
+infra        REGISTRY_DIR, getWorkRoot, restoreWorkRootEnv, proxyPoller, wirescope, ProxyClient, pty, accounts, sessionMeta, sessionInfo
 accessors    getRemoteServer, getRemoteError, getPeerManager, getTunnelManager, getWebTunnelManager,
              getSandbox, getSandboxManager, getCtlService, getBashLive, getDrawerPtys, getPluginHost,
              getPluginLoader, getPluginUpdates, refreshPluginUpdates, getHelpCorpus, checkTools, invalidateToolCache, getOpAssistant

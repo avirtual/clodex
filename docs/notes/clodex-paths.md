@@ -16,3 +16,18 @@ the sessions-side dir is reached through it.
 not the other way round: three byte-pinned generated hook bodies build the
 shared-root path in bash, and every transcript and memory already written
 teaches agents `~/.clodex/messages/<seat>/` and `~/.clodex/run/<seat>/`.
+
+## workRootFor
+
+The default is a sibling of the data folder as it was configured, never of its
+real path: a data folder reached through a link keeps its work root beside the
+link. The override gets one subfolder per data folder, so two instances on one
+override never share a project key.
+
+`dataDir` with `inBox` is joined, not resolved, so the result is the string
+`projectDirFor` builds from the same root.
+
+## workDirFor
+
+Same key as `projectDirFor`; changing that key orphans every project folder on
+disk.

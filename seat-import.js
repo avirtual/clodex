@@ -32,6 +32,27 @@ function fail(error) {
   return { ok: false, error };
 }
 
+function isUnder(child, parent, caseInsensitive) {
+  if (typeof parent !== 'string' || !parent) return false;
+  const fold = (p) => (caseInsensitive ? p.toLowerCase() : p);
+  const base = fold(path.resolve(parent));
+  const kid = fold(child);
+  if (kid === base) return true;
+  return kid.startsWith(base.endsWith(path.sep) ? base : `${base}${path.sep}`);
+}
+
+function realish(p, fs) {
+  const rest = [];
+  let cur = path.resolve(p);
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), ...rest); } catch {}
+    const up = path.dirname(cur);
+    if (up === cur) return path.resolve(p);
+    rest.unshift(path.basename(cur));
+    cur = up;
+  }
+}
+
 function createSeatImport({
   root, claudeProjects, reminders,
   fs = require('fs'), now = Date.now, log = null, maxBytes = IMPORT_MAX_BYTES,
@@ -172,27 +193,6 @@ function createSeatImport({
     return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
   }
 
-  function isUnder(child, parent) {
-    if (typeof parent !== 'string' || !parent) return false;
-    const fold = (p) => (caseInsensitive ? p.toLowerCase() : p);
-    const base = fold(path.resolve(parent));
-    const kid = fold(child);
-    if (kid === base) return true;
-    return kid.startsWith(base.endsWith(path.sep) ? base : `${base}${path.sep}`);
-  }
-
-  function realish(p) {
-    const rest = [];
-    let cur = path.resolve(p);
-    for (;;) {
-      try { return path.join(fs.realpathSync(cur), ...rest); } catch {}
-      const up = path.dirname(cur);
-      if (up === cur) return path.resolve(p);
-      rest.unshift(path.basename(cur));
-      cur = up;
-    }
-  }
-
   function cwdRefusal(cwd) {
     const parent = path.dirname(cwd);
     let parentStat = null;
@@ -203,10 +203,10 @@ function createSeatImport({
     let own = null;
     try { own = fs.statSync(cwd); } catch { own = null; }
     if (own && !own.isDirectory()) return `far path is a file, not a folder: ${cwd}`;
-    const realCwd = realish(cwd);
+    const realCwd = realish(cwd, fs);
     for (const under of (Array.isArray(refuseUnder) ? refuseUnder : [])) {
-      if (isUnder(cwd, under)) return `far path is inside Clodex's own data: ${cwd}`;
-      if (typeof under === 'string' && under && isUnder(realCwd, realish(under))) return `far path is inside Clodex's own data: ${cwd}`;
+      if (isUnder(cwd, under, caseInsensitive)) return `far path is inside Clodex's own data: ${cwd}`;
+      if (typeof under === 'string' && under && isUnder(realCwd, realish(under, fs), caseInsensitive)) return `far path is inside Clodex's own data: ${cwd}`;
     }
     return null;
   }
@@ -478,5 +478,5 @@ function createSeatImport({
 
 module.exports = {
   createSeatImport, IMPORT_MAX_BYTES, IMPORT_CHUNK_MAX,
-  SEGMENT_RE, SESSION_ID_RE,
+  SEGMENT_RE, SESSION_ID_RE, isUnder, realish,
 };

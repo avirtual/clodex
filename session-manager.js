@@ -348,6 +348,7 @@ const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
 const { removeSeatTmp, buildCredentialSandbox } = require('./credential-sandbox');
+const { WORK_ROOT_VAR } = require('./work-root');
 const { seatWrapFor } = require('./exec-seat-wrap');
 const { runningInSandboxBox } = require('./sandbox');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
@@ -1035,10 +1036,11 @@ function createSessionManager(deps) {
     getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getDmStore, getNotifications,
     getWorkspaces, readCtxFor,
     getPluginHooks, onAttention, onActivity, onPermissionHold,
-    getUserDataPath, openPath, hasDesktopApp, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
+    getUserDataPath, getWorkRoot, openPath, hasDesktopApp, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
     suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
   } = deps;
+  const seatWorkEnv = () => (getWorkRoot ? { CLODEX_SEAT_WORK: getWorkRoot().root } : {});
   const spawnStreamSeat = deps.spawnStreamSeat || streamSeatLib.spawnStreamSeat;
   const probeClodentVersion = deps.probeClodentVersion
     || (() => childProcess.execFileSync(adapterFor('clodent').cmd, ['--version'], { timeout: 3000, encoding: 'utf-8', env: withoutHostCredentials(process.env) }));
@@ -2006,6 +2008,7 @@ function createSessionManager(deps) {
         scopedEnv = {};
       }
       const mergedEnv = { ...baseEnv, ...scopedEnv };
+      delete mergedEnv[WORK_ROOT_VAR];
 
       const accountEnvKey = adapterFor(type)?.account.envKey || null;
       const accountDir = accountEnvKey ? mergedEnv[accountEnvKey] : null;
@@ -2535,7 +2538,7 @@ function createSessionManager(deps) {
           const museBaseUrl = museRoute ? ['--base-url', museRoute] : [];
           const museEffortArgs = (effortLevel && !extraArgs.some((a) => typeof a === 'string' && (a === '--reasoning-effort' || a.startsWith('--reasoning-effort='))))
             ? ['--reasoning-effort', effortLevel] : [];
-          const museEnv = { ...mergedEnv, CLODEX_HOME: REGISTRY_DIR, MUSE_NO_AUTO_UPDATE: '1' };
+          const museEnv = { ...mergedEnv, CLODEX_HOME: REGISTRY_DIR, ...seatWorkEnv(), MUSE_NO_AUTO_UPDATE: '1' };
           museData = museDataHome({ env: museEnv, os, path });
           if (streamIo) {
             ensureDir(runDirFor(REGISTRY_DIR, name));
@@ -2583,7 +2586,7 @@ function createSessionManager(deps) {
 
       // App-owned keys applied after the scope merge override env scopes: CLODEX_HOME must match the tree the exec route uses,
       // and FORCE_HYPERLINK removes inheritance of how Clodex was launched (terminal vs Finder); link clicks scan rendered text.
-      const env = withUtf8Charset({ ...mergedEnv, TERM: 'xterm-256color', CLODEX_HOME: REGISTRY_DIR, FORCE_HYPERLINK: '1' });
+      const env = withUtf8Charset({ ...mergedEnv, TERM: 'xterm-256color', CLODEX_HOME: REGISTRY_DIR, ...seatWorkEnv(), FORCE_HYPERLINK: '1' });
       if (type === 'codex') env.WB_WRAP_NAME = name;
       const intentChannel = (runsClaudeHooks(agentType) || agentType === 'codex')
         ? { sockPath: pathFor(REGISTRY_DIR, name, 'intentSocket'), cred: mintIntentCredential(nodeCrypto) }
@@ -9742,6 +9745,7 @@ function createSessionManager(deps) {
             env: {
               ...withoutHostCredentials(process.env),
               CLODEX_HOME: REGISTRY_DIR,
+              ...seatWorkEnv(),
               CLODEX_SEAT: who,
               CLODEX_NODE: process.execPath,
               CLODEX_CTL: path.join(__dirname, 'cli', 'bin', 'clodexctl.js'),

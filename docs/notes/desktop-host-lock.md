@@ -17,3 +17,8 @@ not rotate the running host's log.
 
 The relaunch after a restart starts from `process.env`, so an override lasts
 for one start: the relaunched app takes the lock again.
+
+## refuseStart
+
+No Try Again: the refused value comes from this process's environment, so a
+second try would read the same one.

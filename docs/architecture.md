@@ -254,6 +254,14 @@ bundle), whose packaged form is the Docker image under
   and exits 1. The loser of the single-instance lock takes nothing.
   `consumeOverride` removes `CLODEX_HOST_LOCK` from `process.env` at module
   load, before the login-shell probe starts.
+- **work-root.js** — the root of the folders seats will write to. `resolveWorkRoot`
+  runs once in `createEngine`: it builds the root with `workRootFor`
+  (`clodex-paths.js`), checks it with `checkWorkRoot` (fs reads only) and hands
+  it to modules as `getWorkRoot()`. `CLODEX_WORK_ROOT` is the operator's override
+  and `CLODEX_SEAT_WORK` is what seats and exec children get; nothing writes there
+  yet. A bad override refuses the start: `headless-main.js` exits 1 with the
+  line, `main.js` goes through `refuseStart` of `desktop-host-lock.js`. A bad
+  default starts with `usable: false`.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one
