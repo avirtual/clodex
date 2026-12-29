@@ -130,12 +130,12 @@ function redRun(fx, env) {
   return r.stderr;
 }
 
-const SEAT = `seat-${'s'.repeat(59)}`;
+const LONG_SEAT = `seat-${'s'.repeat(59)}`;
 
-for (const [label, env, folder, other] of [
-  ['no mark', {}, 'test-failures', 'projects/test-failures-seat'],
-  ['the outer process of a wrapped run', { CLODEX_SEAT_WRAP: PASS_THROUGH }, 'projects/test-failures-seat', 'test-failures'],
-  ['a process inside the wrapper', { CLODEX_SEAT_SANDBOXED: '1' }, 'projects/test-failures-seat', 'test-failures'],
+for (const [label, env, folder, other, SEAT] of [
+  ['no mark', {}, 'test-failures', 'projects/test-failures-seat', 'seat-a'],
+  ['the outer process of a wrapped run', { CLODEX_SEAT_WRAP: PASS_THROUGH }, 'projects/test-failures-seat', 'test-failures', LONG_SEAT],
+  ['a process inside the wrapper', { CLODEX_SEAT_SANDBOXED: '1' }, 'projects/test-failures-seat', 'test-failures', LONG_SEAT],
 ]) {
   test(`seat keep: ${label}: a red run keeps one log under ${folder} and the digest names it`, () => {
     const fx = mkRedTree();
