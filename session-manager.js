@@ -3288,7 +3288,7 @@ function createSessionManager(deps) {
       const guard = buildCredentialSandbox({
         registryDir: REGISTRY_DIR, list: seatRec.protectCredentials, seatSocket: pathFor(REGISTRY_DIR, session.name, 'intentSocket'), home, inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd: session.cwd || null, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, scopedEnv.CLODENT_HOME],
       });
-      return seatWrapFor({ guard, home });
+      return seatWrapFor({ guard, home, dataDir: REGISTRY_DIR });
     }
 
     _execOwnerGone(owner) {

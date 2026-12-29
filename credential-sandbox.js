@@ -260,4 +260,4 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   return out;
 }
 
-module.exports = { buildCredentialSandbox, nodeSecretReadDeny, deniedRead, seatTmpDir, removeSeatTmp, HOME_WRITE_DENY, APP_BUNDLE };
+module.exports = { buildCredentialSandbox, nodeSecretReadDeny, deniedRead, seatTmpDir, removeSeatTmp, HOME_WRITE_DENY, APP_BUNDLE, DATA_WRITE_OPEN };
