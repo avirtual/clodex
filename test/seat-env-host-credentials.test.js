@@ -189,6 +189,7 @@ test('t3013: withoutHostCredentials removes the listed names from a copy and lea
 
 const REVIEWED = [
   ['fallback: engine.js always passes a stripped env', 'drawer-pty.js', `env: withUtf8Charset({ ...(env || process.env), ...((shim && shim.env) || {}), ...(shimmed && nonce ? { __CLODEX_MARK_NONCE: nonce } : {}), TERM: 'xterm-256color' }),`],
+  ['the start reads and consumes CLODEX_WORK_ROOT, no spawn', 'engine.js', 'env: process.env, dataDir: REGISTRY_DIR, userDataPath, home: os.homedir(), inBox: runningInSandboxBox(process.env), log,'],
   ['stripped', 'engine.js', 'env: withoutHostCredentials(process.env),'],
   ['stripped', 'engine.js', 'const clodentTools = createClodentTools({ env: withoutHostCredentials(process.env), log });'],
   ['stripped', 'engine.js', `env: { ...withoutHostCredentials(process.env), ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: REGISTRY_DIR, CLODEX_AGENT_CRED: AGENT_SOCK_CRED },`],
