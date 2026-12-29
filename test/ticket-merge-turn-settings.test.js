@@ -7,7 +7,7 @@ const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 
 const {
-  ACCEPT, LANDED, addMergeTicket, armRestart, boxMergeClient, holdOf, roundsAt, trunkWork, undecidedMerge,
+  ACCEPT, LANDED, MIN, addMergeTicket, armRestart, boxMergeClient, holdOf, roundsAt, trunkWork, undecidedMerge,
 } = require('./lib/ticket-auto-merge-fixture');
 const { candidateFixture, isCandidate } = require('./lib/merge-candidate-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
@@ -232,6 +232,31 @@ test('_remeasureLanded — the gate off and a restart waiting by the time a red 
   await settle(c.f.m);
   assert.deepStrictEqual([c.asked(), c.homeRuns.length, c.preRuns.length, c.f.landed().length], [1, 1, 0, 0]);
   assert.deepStrictEqual([holdOf(c.repo).state, holdOf(c.repo).runs.map((r) => r.outcome)], ['unverified', ['red', 'undecided']]);
+});
+
+const LONG = { runMs: 90 * MIN, queueMs: 30 * MIN };
+const minutesLeft = (owner) => (owner.deadline - Date.now()) / MIN;
+
+test('_verifyLandedMerge — a gate turned on during the red first run of a landed merge: the runner is asked, and the hold lasts for its job and a run here after it', async () => {
+  const left = [];
+  const c = undecidedMerge({ gate: 'off', ...LONG }, { homes: ['red'], bootTeams: true, during: () => left.push(minutesLeft(holdOf(c.repo).owner)) });
+  onHomeSpawn(c.f, (n) => { if (n === 1) c.f.manifests.team = { ...c.f.team, testRunner: { ...c.f.team.testRunner, gate: 'on' } }; });
+  c.f.m._queueAutoMerge(c.f.team, 't1', LANDED, ACCEPT);
+  await settle(c.f.m);
+  assert.strictEqual(c.homeRuns.length, 1, 'ENTER: the first run was here');
+  assert.strictEqual(left.length, 1, 'the job was submitted');
+  assert.ok(left[0] > 267 + 111 && left[0] <= 267 + 111 + 2, `267 min on the runner, 111 here, 2 of grace: ${left[0]}`);
+});
+
+test('_claimCandidateDir — a gate turned on during the red first run of a merge test: the checkout is claimed for two runs on the runner', async () => {
+  const c = scripted(candidateFixture(['red'], { bootTeams: true, ticketOver: QUEUED, during: (x, n) => { if (n === 1) x.gate('on'); } }), ['green']);
+  Object.assign(c.f.team.testRunner, { gate: 'off', ...LONG });
+  const { ownerFile } = await c.f.m._candidateScratch(c.f.team, 't1');
+  const left = [];
+  c.onAsk = () => left.push(minutesLeft(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).owner));
+  await c.go();
+  assert.deepStrictEqual([c.candidateRuns().length, left.length, c.f.landed().length], [1, 1, 1]);
+  assert.ok(left[0] > 2 * 378 + 10 && left[0] <= 2 * 378 + 12, `two runs of 378 min, 10 for the merge, 2 of grace: ${left[0]}`);
 });
 
 const LINK = 'web/node_modules';

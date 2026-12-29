@@ -4127,7 +4127,7 @@ function createTicketMethods(deps, shared) {
     _claimCandidateDir(team, file) {
       try {
         ensureDir(path.dirname(file));
-        fs.writeFileSync(file, JSON.stringify({ owner: mergeHold.owner(2 * this._postMergeCeilings(team).totalMs + MERGE_STEP_CEILING_MS) }));
+        fs.writeFileSync(file, JSON.stringify({ owner: mergeHold.owner(2 * this._postMergeCeilings(this._teamNow(team).team).totalMs + MERGE_STEP_CEILING_MS) }));
       } catch (e) {
         log.warn('ticket', `the owner of a merge candidate checkout could not be recorded, so if this run is cut short nothing removes that checkout: ${e.message}`);
       }
@@ -4571,7 +4571,7 @@ function createTicketMethods(deps, shared) {
       if (trigger !== 'boot') this._stampMergeRetry(team, ticket, null);
       ctx.runnerRetry = {
         spent: false, resume: trigger === 'boot', seat: ctx.seat,
-        extend: (ms) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: mergeHold.owner(this._postMergeCeilings(team).totalMs + ms).deadline } } : null)),
+        extend: (ms) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: mergeHold.owner(this._postMergeCeilings(this._teamNow(team).team).totalMs + ms).deadline } } : null)),
       };
       let suite = null;
       let first = null;
@@ -11254,7 +11254,7 @@ function createTicketMethods(deps, shared) {
           if (!gate) {
             stamp(null);
             rr.gateOff = r.code;
-            return box ? { ...box, why: `${box.why}; the runner gate was then turned off, so it was not asked again` } : silent(r.code,'the runner gate was turned off while the loop waited to ask the runner again');
+            return box ? { ...box, why: `${box.why}; the runner gate was then turned off, so it was not asked again` } : silent(r.code, 'the runner gate was turned off while the loop waited to ask the runner again');
           }
           if (this._boxRetryNow() - r.since >= MERGE_ASK_WINDOW_MS) {
             return spend(box || silent(r.code, `the ${MERGE_ASK_WINDOW_MS / 60000} min for asking the runner again passed during the wait`), r.attempts,
