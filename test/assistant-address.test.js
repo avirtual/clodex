@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const { inChild } = require('./helpers/address-child');
 const { bindSeat, recheckSeat, mayBind, asksToSendTo, onlyAsks, asksToBeTold, asksToCheckWith, addressedNames, ownWords, forbidsSend, WHY, OPENER, LOOSE, RETRACT_LEAD, IF_FRAGMENT } = require('../operator-assistant-address.js');
 
 const HOME = 'node-home';
@@ -1231,8 +1232,8 @@ test('other wordings of a ban are read as one, and sentences close to a ban are 
 test('a list of 40 things after a negation is read to its end and is no ban, and one that ends in the lead is', () => {
   const list = Array.from({ length: 40 }, (_, i) => `the part${i}`).join(', ');
   for (const verb of ['send', 'message', 'tell']) {
-    assert.strictEqual(forbidsSend(`Don't ${verb} ${list}.`, TWO_LEADS), false, verb);
-    assert.strictEqual(forbidsSend(`Don't ${verb} ${list} or the lead.`, TWO_LEADS), true, verb);
+    assert.strictEqual(inChild({ fn: 'forbidsSend', sentence: `Don't ${verb} ${list}.`, leads: TWO_LEADS }).answer, false, verb);
+    assert.strictEqual(inChild({ fn: 'forbidsSend', sentence: `Don't ${verb} ${list} or the lead.`, leads: TWO_LEADS }).answer, true, verb);
   }
 });
 
@@ -1249,9 +1250,9 @@ test('a list of 40 and of 400 things after each ban wording is read in under a s
       ['Look at', " don't ask the lead", true],
       ['This must not be sent to', '', false],
     ]) {
-      const began = performance.now();
-      assert.strictEqual(forbidsSend(`${start} ${list}${end}`, TWO_LEADS), want, `${n}: ${start} … ${end}`);
-      assert.ok(performance.now() - began < 1000, `${n}: ${start} … ${end} took too long`);
+      const { answer, ms } = inChild({ fn: 'forbidsSend', sentence: `${start} ${list}${end}`, leads: TWO_LEADS });
+      assert.strictEqual(answer, want, `${n}: ${start} … ${end}`);
+      assert.ok(ms < 1000, `${n}: ${start} … ${end} took too long`);
     }
   }
 });
