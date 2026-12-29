@@ -3024,7 +3024,7 @@ test('t1076 spawn arm: a Claude spawner with the Claude bypass flag spawning a C
   });
   m._handleSpawnIntent(spawner, { name: 'c1', cwd: null, template: 'codex-seat' });
   m._handleSpawnIntent(spawner, { name: 'k1', cwd: null, template: 'claude-seat' });
-  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
+  assert.ok(await until(() => replies.length === 2), 'timed out waiting for both spawn replies');
   assert.strictEqual(created.length, 2, 'ENTER: both seats reached create()');
   assert.strictEqual(created[0][1], 'codex');
   assert.deepStrictEqual(created[0][3], ['--dangerously-bypass-approvals-and-sandbox']);
@@ -3043,7 +3043,7 @@ test('spawn template: prompt refs thread into create() params 15/16', async () =
   };
   const { m, created, replies, spawner } = mkSpawn([withPrompts]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'trader-seat' });
-  assert.ok(await until(() => replies.length === 2), 'timed out waiting for both spawn replies');
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created.length, 1);
   assert.strictEqual(created[0][14], 'trader-seat');                    // systemPromptFile
   assert.deepStrictEqual(created[0][15], ['00-house-rules', '50-wake']); // appendPromptFiles
