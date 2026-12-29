@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const { spawnSync } = require('node:child_process');
 const { inChild } = require('./helpers/address-child');
 
 const sentenceOf = (pair, n) => `What is going on in ${Array(n).fill(pair).join(', ')} x don't ask the lead`;
@@ -34,4 +35,14 @@ for (const n of [40, 400]) {
 test('a team called or-tools after the noun project is still read as a place when a team is called project', () => {
   const leads = [{ node: '', team: 'project', seat: null }, { node: '', team: 'or-tools', seat: null }];
   assert.strictEqual(inChild({ fn: 'forbidsSend', sentence: "The login page in project or-tools don't ask the lead", leads }).answer, true);
+});
+
+test('forbidsSend ends with teams team and -x at 40 repeats of team team or-x', () => {
+  const leads = [{ node: '', team: 'team', seat: null }, { node: '', team: '-x', seat: null }];
+  assert.strictEqual(inChild({ fn: 'forbidsSend', sentence: sentenceOf('team team or-x', 40), leads }).answer, true);
+});
+
+test('the child helper started with no call does nothing, as when a full run sweeps it up', () => {
+  const run = spawnSync(process.execPath, [require.resolve('./helpers/address-child')], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
+  assert.deepStrictEqual({ status: run.status, stdout: run.stdout, stderr: run.stderr }, { status: 0, stdout: '', stderr: '' });
 });
