@@ -984,7 +984,7 @@ test('the asking view: one row for each state it can be in', () => {
     ['the Assistant is off', askingState({}, { enabled: false }), 'off', { hidden: true }],
     ['dry', askingState({ mode: 'dry', why: 'dry' }), 'dry', {}],
     ['on and sending, two teams counted', askingState({ ...ON, floor: FLOOR }, { questions: QUESTIONS }), 'on', { ...harbor, status: 'Sending', counts, floor }],
-    ['the numbers of the running count', askingState({ ...ON, floor: other }), 'on', { ...harbor, status: 'Sending', floor: ['First 25: 9 sent · 8 settled · 4 answered within 10 minutes (3 in turn, 1 late)'], fixed: [base.fixed[0].replace('6 of the first 20', '7 of the first 25').replace('10 minutes', '5 minutes'), ...base.fixed.slice(1)] }],
+    ['the numbers of the running count', askingState({ ...ON, floor: other }), 'on', { ...harbor, status: 'Sending', floor: ['First 25: 9 sent · 8 settled · 4 answered within 5 minutes (3 in turn, 1 late)'], fixed: [base.fixed[0].replace('6 of the first 20', '7 of the first 25').replace('10 minutes', '5 minutes'), ...base.fixed.slice(1)] }],
     ['acting', askingState(NOT_ON('acting')), 'on', { ...harbor, status: 'On, but not sending: Acting is not On' }],
     ['no-team', askingState(NOT_ON('no-team', { teams: [] })), 'on', { status: 'On, but no team is ticked' }],
     ['disabled', askingState(NOT_ON('disabled')), 'on', { ...harbor, status: 'On, but not sending: the Assistant is disabled' }],

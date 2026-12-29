@@ -16,6 +16,7 @@ const { createTools, CATALOG, EXTEND_MS } = require('../operator-assistant-tools
 const { ASK_ROW, LEAD_FRAME, asksAnyway, trialOf } = require('../operator-assistant-question');
 const { appendDurable, readDurable } = require('../operator-assistant-oplog');
 const records = require('../scripts/clodex-records');
+const { askingView } = require('../renderer/lib/assistant-console');
 
 const NOW = Date.parse('2026-12-18T12:05:00.000Z');
 const HOUR = 60 * 60 * 1000;
