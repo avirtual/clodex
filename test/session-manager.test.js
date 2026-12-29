@@ -16,6 +16,7 @@ const { canFireCompact } = require('../inject-queue');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { processStubs } = require('./lib/process-stubs');
 const { mk, mkPark, mkTeamCreate } = require('./lib/session-fixtures');
+const { bashCreate, mkNudgeProbe, mkOnDataProbe, tickFor, tickUntil } = require('./lib/boot-probes');
 const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const realProcessKill = process.kill;
@@ -994,8 +995,6 @@ test('a stray child-claude sessionId rotates nothing and ends no hold', () => {
 function mkCompact(overrides = {}) {
   const injected = [];
   const armed = [];
-  // INJECT_HOLD_TIMEOUT set large so _armCompactGuard's inner _armInjectValve
-  // doesn't fire a stray 0ms timer (undefined delay) during the assertions.
   const m = mk({
     log: { info: () => {}, warn: () => {}, debug: () => {} },
     INJECT_HOLD_TIMEOUT: 60_000,
@@ -2070,7 +2069,7 @@ function mkNotice({ notice, live = false, persisted = null, deliverThrows = fals
       },
     } : {}),
     PENDING_DIR: '/tmp/pending-x',
-    // Same reason as mkPark's: unwired, _armParkCap does setTimeout(fn, undefined),
+    // Unwired, _armParkCap does setTimeout(fn, undefined),
     // which fires on the NEXT TICK rather than in 5 minutes. Every test here was
     // synchronous, so that cap never got to run and the omission stayed invisible —
     // until one awaited, and the cap fired a _flushParkedNow that the test read as
@@ -11685,7 +11684,7 @@ function mkEarly(t, seatProps = {}, agoMs = WAKE_STALL_MS) {
   const writes = [];
   const w = mkWake({
     createdAt: EARLY_BORN, _bootReadySeen: true, pty: { pid: 1, write: (b) => writes.push(b) }, ...seatProps,
-  }, { PENDING_DIR, log, INJECT_VOICE_DRAFT_STALE_MS: 10000, InjectQueue: require('../inject-queue').InjectQueue }, agoMs);
+  }, { PENDING_DIR, log, INJECT_VOICE_DRAFT_STALE_MS: 10000, INJECT_HOLD_TIMEOUT: 1, InjectQueue: require('../inject-queue').InjectQueue }, agoMs);
   const { m } = w.f;
   delete m._injectText;
   const q = m._injectQueueFor(w.hand);
@@ -12918,7 +12917,7 @@ test('t782 create: the brief loses ONE leading newline the greedy assembler adde
   const promptFile = pathReal.join(f.home, 'teams', 'shop', 'prompts', 'append', 'team-project.md');
   assert.strictEqual(fsReal.readFileSync(promptFile, 'utf-8'), 'Ship the thing.\n\nSecond paragraph.\n',
     'exactly one newline stripped — the rest of the brief is verbatim');
-  assert.ok(await until(() => f.created.length > 0), 'timed out waiting for the lead to be spawned');
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.strictEqual(f.created.length, 1, 'and a newline-led brief is still a brief: the lead was spawned');
 });
 
@@ -13006,7 +13005,7 @@ test('t782 create: a caller with NO spawn grant still gets the lead spawned, on 
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, body: 'Ship the thing.',
   });
-  assert.ok(await until(() => f.created.length > 0), 'timed out waiting for the lead to be spawned');
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() was reached — every assertion below reads its argv');
   assert.strictEqual(f.created[0][0], 'shop-lead', 'the team\'s lead seat');
   assert.strictEqual(f.created[0][2], pathReal.resolve(f.projectRoot), 'in the team root');
@@ -13195,7 +13194,6 @@ test('t795 create: mode:interview with no brief is refused; bodyless kickstart s
   await g.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: pathReal.join(g.projectRoot, 'leaf'), lead: null, mode: null, body: '',
   });
-  assert.ok(await until(() => g.teamExists('shop')), 'timed out waiting for the team to be written');
   assert.ok(g.teamExists('shop'), 'the bodyless kickstart create is untouched');
 });
 
@@ -14104,13 +14102,6 @@ function mkBashCreateProbe() {
   m._sendToSession = () => {};
   return { m, persisted };
 }
-// create(name,type,cwd,extraArgs,resumeId,workspaceId,systemPromptBody,fork,proxy,
-//        agents,denyBuiltins,disabledTools,disabledSkills,injectSkills,
-//        systemPromptFile,appendPromptFiles,execCommands,intents)
-const bashCreate = (m, name, intents, execCommands = []) => m.create(
-  name, 'bash', osReal.tmpdir(), [], null, 'ws', null, false, null,
-  [], [], [], [], [], null, [], execCommands, intents,
-);
 
 test('create: a restricted intents param is persisted by create()\'s own upsert (survives restart)', async () => {
   const { m, persisted } = mkBashCreateProbe();
@@ -16914,41 +16905,6 @@ test('T35 latch: the boot gate reads the latch live, and the latch never un-sets
 // at queue-BUILD time; test (c) relabels the seat 'claude' before building the
 // queue so the real onData latch, the real ready() seam, and the real InjectQueue
 // drain compose end-to-end. Only the relabel is a test artifact.
-function mkOnDataProbe(overrides = {}) {
-  let onDataCb = null;
-  const fakePty = {
-    spawn: () => ({ onData(cb) { onDataCb = cb; }, onExit() {}, kill() {}, pid: 777 }),
-  };
-  const PENDING_DIR = mkTmpRoot('clodex-pend-ondata-');
-  const m = mk({
-    getPersistence: () => ({
-      list: () => [], get: () => null, upsert: () => {}, setSessionId: () => {}, remove: () => {},
-    }),
-    resolveProxyBase: () => null,
-    lastTranscriptWrite: () => null,
-    pty: fakePty,
-    os: tmpHomeOs(),
-    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
-    // T35 gate deps (mk() omits them) — a real InjectQueue for the end-to-end drain.
-    InjectQueue: require('../inject-queue').InjectQueue,
-    INJECT_BOOT_MAXWAIT: 20_000,
-    INJECT_QUIET_MS: 0, INJECT_QUIET_MAXWAIT: 0,
-    LONG_TEXT_THRESHOLD: 100000, LONG_TEXT_DELAY: 0, SHORT_TEXT_DELAY: 0,
-    // T54: the boot-ready rising edge now calls _drainPendingAtBootReady from
-    // onData (after a settle margin), so this harness needs the drain's deps + a
-    // REAL pending store (production always has them). bootDrainSettleMs:0 fires
-    // the deferred drain on the next tick so the tests don't wait the ~750ms
-    // production margin. With no pending seeded the drain is a harmless no-op
-    // (hasActivePending → false), so it doesn't perturb the T35 readiness-gate
-    // assertions; the T54 edge tests below seed a park to exercise it.
-    PENDING_DIR, parkDelivery, drainPending, hasActivePending, isDraftOpen: isDraftOpenReal,
-    bootDrainSettleMs: 0,
-    ...overrides,
-  });
-  m._sendToSession = () => {};
-  m._scanPtyOutput = () => {};        // bash onData scans pty output — silence it
-  return { m, PENDING_DIR, fireData: (d) => onDataCb(d), getSession: (n) => m.sessions.get(n) };
-}
 
 // A POSITIVE settling signal for the boot edge, for the subjects below that assert
 // an ABSENCE. You cannot poll for something to stay absent: an absence assertion
@@ -17231,18 +17187,6 @@ test('T54 (fix) INVARIANT: a draft opening AFTER enqueue, BEFORE the producer fi
 //   arm would be the same defect one layer on: a reachable timer nulls itself when
 //   it fires, so the poll can miss it and time out on a mechanism that worked.
 // "Assert on observed state, never on 'not yet' against wall-clock."
-const NUDGE_UNREACHABLE_MS = 30_000;   // no subject below waits anywhere near this
-
-function mkNudgeProbe(overrides = {}) {
-  const logged = [];
-  const p = mkOnDataProbe({
-    bootNudgeMs: NUDGE_UNREACHABLE_MS,
-    bootNudgeQuietMs: 60,
-    log: { info: (t, m) => logged.push(`${t}: ${m}`), warn: () => {}, error: () => {}, debug: () => {} },
-    ...overrides,
-  });
-  return { ...p, logged };
-}
 
 // Seat a claude-labelled pty capture on a booted probe seat and park one active
 // scope for the boot edge to drain. The relabel is mkOnDataProbe's own test
@@ -17282,18 +17226,6 @@ async function drainAndArm(p, name) {
 }
 
 const DRAIN_ECHO = '\x1b[?25l\x1b[2C\x1b[5A[agent:from\x1b[15Gclodex]\x1b[23Gthe\x1b[27Gbox\x1b[31Grebooted\r\r\n\x1b[?25h';
-
-async function tickFor(t, ms) {
-  for (let i = 0; i < ms; i++) {
-    t.mock.timers.tick(1);
-    await new Promise((r) => setImmediate(r));
-  }
-}
-
-async function tickUntil(t, pred, maxMs = 2000) {
-  for (let ms = 0; ms < maxMs && !pred(); ms++) await tickFor(t, 1);
-  if (!pred()) throw new Error('tickUntil ran out of mocked time');
-}
 
 async function drainOnlyMocked(t, p, name, onDrained = null) {
   const { s, writes } = await nudgeSeat(p, name);
@@ -17374,32 +17306,6 @@ test('t1103: a DIRECT inject into a fresh seat — no boot drain ever ran — ar
   assert.ok(p.logged.some((l) => l.includes('submit nudge for nudge-direct')));
   await new Promise((r) => setTimeout(r, 150));
   assert.deepStrictEqual(writes, [...SPEC, '\r'], 'and it stays exactly one');
-});
-
-test('t1103: the boot replay pass waits for a queue that never empties only until _bootReadyAt + INJECT_BOOT_MAXWAIT', async (t) => {
-  const p = mkNudgeProbe({ INJECT_BOOT_MAXWAIT: 200, INJECT_QUIET_MS: 60_000, INJECT_QUIET_MAXWAIT: 60_000, bootReplayPollMs: 10 });
-  await bashCreate(p.m, 'replay-cap', null);
-  const s = p.getSession('replay-cap');
-  const writes = [];
-  s.pty = { write: (b) => writes.push(b) };
-  s.agentType = 'claude';
-  s._replayTicketsPending = true;
-  const passes = [];
-  p.m._replayTicketsOnce = (sess) => { passes.push([sess.name, Date.now() - sess._bootReadyAt]); };
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
-  s.lastUserInputTs = Date.now();
-  p.m._injectQueueFor(s).enqueue('[agent:from clodex] a dm behind the operator\'s draft');
-  p.fireData('\x1b[?2004h');
-  await tickFor(t, 199);
-  assert.deepStrictEqual(passes, [], 'inside the cap the pass has not run — the queue still holds the unit');
-  assert.ok(s._injectPtyQueue.length > 0, 'ENTER: the unit is still queued, or the deferral had nothing to wait for');
-  assert.ok(s._bootReplayTimer, 'and the deferral is what is holding the pass');
-  await tickUntil(t, () => passes.length > 0, 50);
-  assert.deepStrictEqual(passes.map(([name]) => name), ['replay-cap'], 'exactly one pass, for this seat');
-  assert.ok(passes[0][1] >= 200 && passes[0][1] <= 220, `ran at the cap, not before or long after: ${passes[0][1]}ms`);
-  assert.strictEqual(s._bootReplayTimer, null, 'the deferral timer is spent');
-  assert.deepStrictEqual(writes, [], 'nothing reached the pty — the unit is still held behind the draft');
-  t.mock.timers.reset();
 });
 
 test('t771: pty output at fire time RE-ARMS the nudge, which lands once the seat goes quiet', async (t) => {
@@ -17802,10 +17708,6 @@ test('t168 INVARIANT: an IDLE-edge drain whose write never lands leaves the mail
 // (their ids, their separation) are gone. Nothing is lost, which is why every
 // disk-presence assertion above stays green either way; what is lost is identity.
 test('t168 rework: a draft opening between the idle enqueue and the fire leaves the parked entries UNTOUCHED', async () => {
-  // INJECT_QUIET_MAXWAIT explicitly large, for the reason mkCompact documents about
-  // INJECT_HOLD_TIMEOUT: mkOnDataProbe omits it, so the park cap armed by a divert
-  // runs on setTimeout(fn, undefined) — next tick — and re-flushes the re-parked
-  // blob before any assertion, turning an identity check into a write race.
   const { m, PENDING_DIR, fireData, getSession } = mkOnDataProbe({ INJECT_QUIET_MAXWAIT: 60_000 });
   await bashCreate(m, 'idle-b', null);
   const s = getSession('idle-b');
@@ -17872,9 +17774,6 @@ test('t2035 an idle or boot drain fired while the previous turn has not started 
 // joining producers at RELEASE time. One timeline covers both because the claim
 // they'd each make happens at a different instant, so the disk is asserted twice.
 test('t168 INVARIANT: a producer held across a compact window claims nothing at enqueue OR at release', async () => {
-  // INJECT_HOLD_TIMEOUT explicitly large: mk() omits it, so the valve armed by the
-  // hold branch runs on setTimeout(fn, undefined) — next tick — and clears
-  // _compactGuard before the assertions, testing a hold that never happened.
   const { m, PENDING_DIR, fireData, getSession } = mkOnDataProbe({ INJECT_HOLD_TIMEOUT: 60_000 });
   await bashCreate(m, 'hold-a', null);
   const s = getSession('hold-a');

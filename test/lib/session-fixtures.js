@@ -89,6 +89,12 @@ function mk(overrides = {}) {
     OUTBOX_DIR: sharedOutboxRoot(),
     outboxKnowsOrigin: require('../../peer-outbox').outboxKnowsOrigin,
     markOutboxOrigin: require('../../peer-outbox').markOutboxOrigin,
+    INJECT_BOOT_MAXWAIT: 20 * 1000,
+    INJECT_HOLD_TIMEOUT: 5 * 60 * 1000,
+    COMPACT_INFLIGHT_TIMEOUT: 5 * 60 * 1000,
+    COMPACT_CONTINUATION_DELAY: 1500,
+    SHORT_TEXT_DELAY: 50,
+    LONG_TEXT_DELAY: 1000,
     ...overrides,
   };
   const SessionManager = createSessionManager(deps);
@@ -109,11 +115,6 @@ function mkPark(overrides = {}) {
   const m = mk({
     PENDING_DIR, parkDelivery, drainPending, hasActivePending, isDraftOpen: isDraftOpenReal,
     INJECT_QUIET_MS: 4000, INJECT_QUIET_MAXWAIT: 3_600_000, // maxwait large: park cap won't fire mid-test
-    // Same reason as the maxwait above, and NOT decorative: _deliverParkedActive
-    // arms the parked-drain fallback with this, so leaving it undefined arms a 1ms
-    // timer against a NaN deadline. Every caller empties the store before it
-    // fires, so today that is invisible — which is exactly why it is pinned by
-    // construction rather than by luck.
     INJECT_BOOT_MAXWAIT: 60_000,
     findProjectRoot: () => null, // teams: default = no project anywhere; retire tests override
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
