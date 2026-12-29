@@ -2962,7 +2962,7 @@ test('t1075: spawn template: a type the adapter table does not name is refused, 
 });
 
 test('spawn template: name match is case-insensitive', async () => {
-  const { m, created, spawner } = mkSpawn([TRADER_SEAT]);
+  const { m, created, replies, spawner } = mkSpawn([TRADER_SEAT]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'TRADER-SEAT' });
   assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created.length, 1);
@@ -2970,7 +2970,7 @@ test('spawn template: name match is case-insensitive', async () => {
 });
 
 test('spawn template: intent cwd overrides the template cwd', async () => {
-  const { m, created, spawner } = mkSpawn([TRADER_SEAT]);
+  const { m, created, replies, spawner } = mkSpawn([TRADER_SEAT]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: '/other/dir', template: 'trader-seat' });
   assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created[0][2], pathReal.resolve('/other/dir'));
@@ -3008,7 +3008,7 @@ test('spawn template: empty template.extraArgs falls back to spawner permission 
   // Template carries no extraArgs; the spawner is persisted with yolo → the
   // child inherits ONLY that posture flag (not a full extraArgs copy).
   const bare = { ...TRADER_SEAT, extraArgs: [] };
-  const { m, created, spawner } = mkSpawn([bare], {
+  const { m, created, replies, spawner } = mkSpawn([bare], {
     clodex: { extraArgs: ['--dangerously-skip-permissions'] },
   });
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'trader-seat' });
@@ -3019,7 +3019,7 @@ test('spawn template: empty template.extraArgs falls back to spawner permission 
 test('t1076 spawn arm: a Claude spawner with the Claude bypass flag spawning a Codex template gets the CODEX bypass flag', async () => {
   const codexTpl = { id: 'tpl-c', name: 'codex-seat', type: 'codex', cwd: '/proj/desk', extraArgs: [] };
   const claudeTpl = { id: 'tpl-k', name: 'claude-seat', type: 'claude', cwd: '/proj/desk', extraArgs: [] };
-  const { m, created, spawner } = mkSpawn([codexTpl, claudeTpl], {
+  const { m, created, replies, spawner } = mkSpawn([codexTpl, claudeTpl], {
     clodex: { extraArgs: ['--dangerously-skip-permissions'] },
   });
   m._handleSpawnIntent(spawner, { name: 'c1', cwd: null, template: 'codex-seat' });
@@ -3041,7 +3041,7 @@ test('spawn template: prompt refs thread into create() params 15/16', async () =
     systemPromptFile: 'trader-seat',
     appendPromptFiles: ['00-house-rules', '50-wake'],
   };
-  const { m, created, spawner } = mkSpawn([withPrompts]);
+  const { m, created, replies, spawner } = mkSpawn([withPrompts]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'trader-seat' });
   assert.ok(await until(() => replies.length === 2), 'timed out waiting for both spawn replies');
   assert.strictEqual(created.length, 1);
@@ -3087,7 +3087,7 @@ test('spawn template: a JSON file path resolves + applies its config', async () 
 test('spawn template: a ./relative file resolves against the spawner cwd', async () => {
   const dir = tmpTplDir();
   fsReal.writeFileSync(pathReal.join(dir, 'seat.json'), JSON.stringify({ type: 'claude', cwd: '/proj/x' }));
-  const { m, created, spawner } = mkSpawn([]);
+  const { m, created, replies, spawner } = mkSpawn([]);
   spawner.cwd = dir;                                  // spawner fires from here
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: './seat.json' });
   assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
