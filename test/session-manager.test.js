@@ -11686,7 +11686,7 @@ function mkEarly(t, seatProps = {}, agoMs = WAKE_STALL_MS) {
   const writes = [];
   const w = mkWake({
     createdAt: EARLY_BORN, _bootReadySeen: true, pty: { pid: 1, write: (b) => writes.push(b) }, ...seatProps,
-  }, { PENDING_DIR, log, INJECT_VOICE_DRAFT_STALE_MS: 10000, InjectQueue: require('../inject-queue').InjectQueue }, agoMs);
+  }, { PENDING_DIR, log, INJECT_VOICE_DRAFT_STALE_MS: 10000, INJECT_HOLD_TIMEOUT: 1, InjectQueue: require('../inject-queue').InjectQueue }, agoMs);
   const { m } = w.f;
   delete m._injectText;
   const q = m._injectQueueFor(w.hand);
