@@ -1059,6 +1059,16 @@ test('with a team list that could not be read the ticks are disabled and no list
   assert.deepStrictEqual([askingWrites(damaged), boxOf(damaged, 'mill').checked, damaged.one('assistant-asking-stale')], [[], true, undefined]);
 });
 
+test('an unread team is named, has a Remove, and stays in the list every other tick writes', async () => {
+  const h = await mounted(askingState({ ...ON, teams: ['harbor', '<b>x</b>'], local: ['harbor', 'kites'], unloaded: ['<b>x</b>'] }));
+  assert.strictEqual(h.one('assistant-asking-teams-line').textContent, 'The team <b>x</b> could not be read. Repair or remove its folder, or remove it from this list.');
+  assert.deepStrictEqual(h.one('assistant-asking-teams').children.map((n) => n.textContent), ['harbor', 'kites', '<b>x</b>: could not be readRemove']);
+  await tickTeam(h, 'kites', true);
+  findAll(h.one('assistant-asking-stale'), (n) => n.tagName === 'button')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(askingWrites(h), [{ askingTeams: ['harbor', '<b>x</b>', 'kites'] }, { askingTeams: ['harbor'] }]);
+});
+
 test('a refused list of teams shows the reason of the service in the row', async () => {
   const h = await mounted(askingState(ON), { opAssistantSetConfig: () => ({ ok: false, problems: ['askingTeams must be a list of at most 16 team names'] }) });
   h.one('assistant-settings-btn').fire('click');

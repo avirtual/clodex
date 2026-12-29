@@ -49259,6 +49259,10 @@ void main() {
         "Changing this restarts the Assistant and stops an answer that is running."
       ];
       var TEAMS_UNREAD = "The teams of this Clodex could not be read";
+      function unloadedText(names) {
+        if (!names.length) return "";
+        return names.length === 1 ? `The team ${names[0]} could not be read. Repair or remove its folder, or remove it from this list.` : `The teams ${names.join(", ")} could not be read. Repair or remove their folders, or remove them from this list.`;
+      }
       var PHONE_LABEL = "Reachable from the phone";
       var PHONE_TIP = "Shows the Assistant on the phone page.";
       var OFF_CONFIRM = "Turn it off? Running answers stop, and the scheduled checks stop too, until you press Enable. Your conversations and settings are kept.";
@@ -49636,13 +49640,14 @@ void main() {
         const listed = [...new Set(a.teams || [])];
         const known = a.localKnown === true;
         const local = known ? a.local : [];
+        const unloaded = known ? listed.filter((name) => (a.unloaded || []).includes(name)) : [];
         const rule = a.floor || a.floorRule;
-        const unread = why === "no-team" && !known && listed.length > 0;
+        const unread = why === "no-team" && listed.length > 0 && (!known || unloaded.length > 0);
         return {
           hidden: state.enabled !== true,
           options: ASKING.map((o) => ({ ...o, tip: o.value === "on" && limits ? `${o.tip} At most ${limits.perTeam} in 24 hours to the lead of one team and ${limits.perDay} in all.` : o.tip, on: o.value === mode })),
-          teams: known ? [...local.map((name) => ({ name, on: listed.includes(name), stale: false, disabled: false })), ...listed.filter((name) => !local.includes(name)).map((name) => ({ name, on: false, stale: true, disabled: false }))] : listed.map((name) => ({ name, on: true, stale: false, disabled: true })),
-          teamsLine: known ? "" : TEAMS_UNREAD,
+          teams: known ? [...local.map((name) => ({ name, on: listed.includes(name), stale: false, disabled: false })), ...listed.filter((name) => !local.includes(name)).map((name) => ({ name, on: false, stale: true, disabled: false, ...unloaded.includes(name) ? { unread: true } : {} }))] : listed.map((name) => ({ name, on: true, stale: false, disabled: true })),
+          teamsLine: known ? unloadedText(unloaded) : TEAMS_UNREAD,
           status: mode !== "on" ? "" : unread ? "On, but not sending: the teams could not be read" : why === null ? "Sending" : ASKING_WHY[why] || `On, but not sending: ${why}`,
           counts: mode === "off" ? [] : questionLines(state.questions),
           floor: mode === "off" ? [] : floorLines(a.floor, dateOf),
@@ -49655,7 +49660,7 @@ void main() {
       function askingTeamsWith(state, name, on) {
         const a = state && state.asking || null;
         if (!a || a.localKnown !== true) return null;
-        const kept = [...new Set(a.teams)].filter((t) => a.local.includes(t) && t !== name);
+        const kept = [...new Set(a.teams)].filter((t) => (a.local.includes(t) || (a.unloaded || []).includes(t)) && t !== name);
         return on && a.local.includes(name) ? [...kept, name] : kept;
       }
       function settingsSummary(state, { web = false } = {}) {
@@ -50155,7 +50160,7 @@ void main() {
         function askingTeamRow(t) {
           if (t.stale) {
             const row2 = el("div", "assistant-asking-team assistant-asking-stale");
-            row2.append(el("span", "", `${t.name}: no longer a team on this Clodex`), button("assistant-action", "Remove", () => setAskingTeam(t.name, false)));
+            row2.append(el("span", "", `${t.name}: ${t.unread ? "could not be read" : "no longer a team on this Clodex"}`), button("assistant-action", "Remove", () => setAskingTeam(t.name, false)));
             return row2;
           }
           const row = el("label", "assistant-asking-team");
@@ -50176,7 +50181,7 @@ void main() {
           askingTeamsLine.textContent = v.teamsLine;
           askingCounts.replaceChildren(...lines("assistant-setting-status", [...v.counts, ...v.floor]));
           askingFixed.replaceChildren(...lines("assistant-setting-desc", v.fixed));
-          const rows = JSON.stringify(v.teams.map((t) => [t.name, t.stale]));
+          const rows = JSON.stringify(v.teams.map((t) => [t.name, t.stale, t.unread]));
           if (rows !== askingRows) {
             askingRows = rows;
             askingBoxes.clear();
@@ -50562,6 +50567,7 @@ void main() {
         actingView,
         operatorModelView,
         backendView,
+        askingTeamsWith,
         askingView,
         settingsSummary,
         threadOptions,

@@ -16,7 +16,7 @@ const { createTools, CATALOG, EXTEND_MS } = require('../operator-assistant-tools
 const { ASK_ROW, LEAD_FRAME, asksAnyway, trialOf } = require('../operator-assistant-question');
 const { appendDurable, readDurable } = require('../operator-assistant-oplog');
 const records = require('../scripts/clodex-records');
-const { askingView } = require('../renderer/lib/assistant-console');
+const { askingView, askingTeamsWith } = require('../renderer/lib/assistant-console');
 
 const NOW = Date.parse('2026-12-18T12:05:00.000Z');
 const HOUR = 60 * 60 * 1000;
@@ -892,7 +892,7 @@ for (const [label, why, move, atOnce = false] of MOVES) {
   });
 }
 
-const FIXED = { localKnown: true, limits: { perTeam: 6, perDay: 12 }, floorRule: { need: 6, of: 20, withinMs: 600000 } };
+const FIXED = { localKnown: true, unloaded: [], limits: { perTeam: 6, perDay: 12 }, floorRule: { need: 6, of: 20, withinMs: 600000 } };
 
 test('the state says whether own questions are sent and why not', async () => {
   const gen = { n: 3, since: '2026-12-10T00:00:00.000Z' };
@@ -915,27 +915,92 @@ test('the state says whether own questions are sent and why not', async () => {
   }
 });
 
-test('a listed team whose manifest cannot be loaded makes the teams unread, a team absent from the list is gone', async () => {
-  const listTeams = () => ['a', 'mill'];
-  const throws = (t) => { if (t === 'mill') throw new Error('made-up damage'); return t === 'a'; };
+const MILL_UNREAD = 'The team mill could not be read. Repair or remove its folder, or remove it from this list.';
+
+test('a listed team whose manifest cannot be loaded is named unread and the rest is read, an absent team is gone, an unreadable list is unread', async () => {
+  const listTeams = () => ['a', 'kiln', 'mill'];
+  const listThrows = () => { throw new Error('made-up damage'); };
+  const throws = (t) => { if (t === 'mill') throw new Error('made-up damage'); return t !== 'gone'; };
   const lost = (t) => t === 'a';
-  for (const [hasTeam, askingTeams, localKnown, local, boxes, teamsLine] of [
-    [throws, ['a', 'mill'], false, [], [['a', false, true], ['mill', false, true]], 'The teams of this Clodex could not be read'],
-    [lost, ['mill'], false, [], [['mill', false, true]], 'The teams of this Clodex could not be read'],
-    [throws, ['a', 'gone'], true, ['a'], [['a', false, false], ['gone', true, false]], ''],
+  const open = (name) => [name, false, false];
+  for (const [list, hasTeam, askingTeams, localKnown, local, unloaded, boxes, teamsLine, status] of [
+    [listTeams, throws, ['a', 'mill'], true, ['a', 'kiln'], ['mill'], [open('a'), open('kiln'), ['mill', true, false]], MILL_UNREAD, 'Sending'],
+    [listTeams, lost, ['mill'], true, ['a'], ['mill'], [open('a'), ['mill', true, false]], MILL_UNREAD, 'On, but not sending: the teams could not be read'],
+    [listTeams, lost, ['mill', 'kiln'], true, ['a'], ['mill', 'kiln'], [open('a'), ['mill', true, false], ['kiln', true, false]], 'The teams mill, kiln could not be read. Repair or remove their folders, or remove them from this list.', 'On, but not sending: the teams could not be read'],
+    [listTeams, throws, ['a', 'gone'], true, ['a', 'kiln'], [], [open('a'), open('kiln'), ['gone', true, false]], '', 'Sending'],
+    [listThrows, lost, ['a', 'mill'], false, [], [], [['a', false, true], ['mill', false, true]], 'The teams of this Clodex could not be read', 'On, but not sending: the teams could not be read'],
   ]) {
     await throughService(null, [], {
-      config: { ...LIVE, askingTeams }, says: [], over: { listTeams, hasTeam },
+      config: { ...LIVE, askingTeams }, says: [], over: { listTeams: list, hasTeam },
       after: (svc) => {
         const state = svc.state();
         const view = askingView(state);
         assert.deepStrictEqual(
-          [state.asking.teams, state.asking.localKnown, state.asking.local, view.teams.map((t) => [t.name, t.stale, t.disabled]), view.teamsLine],
-          [askingTeams, localKnown, local, boxes, teamsLine], askingTeams.join());
-        assert.strictEqual(view.status, askingTeams.includes('a') ? 'Sending' : 'On, but not sending: the teams could not be read');
+          [state.asking.teams, state.asking.localKnown, state.asking.local, state.asking.unloaded, view.teams.map((t) => [t.name, t.stale, t.disabled]), view.teamsLine, view.status],
+          [askingTeams, localKnown, local, unloaded, boxes, teamsLine, status], askingTeams.join());
       },
     });
   }
+});
+
+test('beside an unread team a tick and a Remove write the list the service takes, and only the Remove of its own name drops it', async () => {
+  const over = { listTeams: () => ['a', 'b', 'mill'], hasTeam: (t) => t === 'a' || t === 'b' };
+  await throughService(null, [], {
+    config: { ...LIVE, askingTeams: ['a', 'mill', 'gone'] }, says: [], over,
+    after: async (svc) => {
+      const state = svc.state();
+      assert.deepStrictEqual([state.asking.unloaded, state.asking.localKnown, state.asking.teams], [['mill'], true, ['a', 'mill', 'gone']], 'ENTER: all three listed');
+      assert.deepStrictEqual(await svc.setConfig({ askingTeams: ['a', 'gone'] }, DESKTOP), { ok: false, problems: ['askingTeams must name only teams of this Clodex'] });
+      assert.deepStrictEqual(askingTeamsWith(state, 'gone', false), ['a', 'mill']);
+      assert.deepStrictEqual(askingTeamsWith(state, 'mill', false), ['a']);
+      const ticked = askingTeamsWith(state, 'b', true);
+      assert.deepStrictEqual(ticked, ['a', 'mill', 'b']);
+      assert.deepStrictEqual(await svc.setConfig({ askingTeams: ticked }, DESKTOP), OK);
+      assert.deepStrictEqual(svc.state().asking.teams, ['a', 'mill', 'b']);
+      assert.deepStrictEqual(await svc.setConfig({ askingTeams: askingTeamsWith(svc.state(), 'mill', false) }, DESKTOP), OK);
+      assert.deepStrictEqual([svc.state().asking.teams, svc.state().asking.unloaded], [['a', 'b'], []]);
+    },
+  });
+});
+
+test('a question for an unread team is refused and not sent, whether it broke before the turn or during it', async () => {
+  for (const [when, refusal] of [
+    ['before', "ask_lead refused (not in mandate): the tool is not in this job's mandate. The data was NOT read."],
+    ['at the lead lookup', 'ask_lead refused (not your team): not your team: team a is not a live source.'],
+    ['at the lead state', "ask_lead refused (not-enrolled): this team's lead is not asked by the Assistant; nothing was asked; answer from what you read."],
+  ]) {
+    let loads = when !== 'before';
+    const w = await throughService(null, [ASK_T1], {
+      config: ASKING, over: {
+        listTeams: () => ['a'], hasTeam: () => loads,
+        resolveLead: async () => { if (when === 'at the lead lookup') loads = false; return 'lead-a'; },
+        leadNow: () => { if (when === 'at the lead state') loads = false; return { state: 'ready', idleMs: 1000, midTurn: false, type: 'claude' }; },
+      },
+    });
+    assert.deepStrictEqual([w.got.map((r) => r.error), w.sent], [[refusal], []], when);
+  }
+});
+
+test('an untaken question is kept while its team is unread and withdrawn once the team is absent', async () => {
+  const seen = {};
+  let folder = 'good';
+  const over = { ...queuedOnly(seen), listTeams: () => (folder === 'absent' ? [] : ['a']), hasTeam: (t) => folder === 'good' && t === 'a', leadOf: () => (folder === 'good' ? 'lead-a' : null) };
+  const w = await throughService(null, [ASK_T1], {
+    config: ASKING, over,
+    after: async (svc, x) => {
+      await x.tick();
+      assert.deepStrictEqual([x.withdrawn, endsOf(x)], [[], []], 'ENTER: left alone before');
+      folder = 'damaged';
+      await x.tick();
+      await x.tick();
+      assert.deepStrictEqual([svc.state().asking.unloaded, x.withdrawn, endsOf(x)], [['a'], [], []]);
+      folder = 'absent';
+      await x.tick();
+      await x.tick();
+      seen.ends = endsOf(x);
+    },
+  });
+  assert.deepStrictEqual([w.withdrawn, seen.ends], [[['lead-a', seen.ref]], [['withdrawn', 'not-enrolled']]]);
 });
 
 const MIN = 60 * 1000;

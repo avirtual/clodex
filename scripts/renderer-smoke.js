@@ -286,7 +286,7 @@ const STUBS = {
     backend: { id: 'plan', checks: 'off', failed: null, credits: null },
     spend: { usd: 0, turns: 0, allUsd: 0 },
     asking: {
-      mode: 'on', sending: true, why: null, teams: ['harbor', 'mill'], local: ['harbor', 'kites'], localKnown: true,
+      mode: 'on', sending: true, why: null, teams: ['harbor', 'mill'], local: ['harbor', 'kites'], localKnown: true, unloaded: [],
       gen: { n: 1, since: '2026-12-18T12:00:00.000Z' }, limits: { perTeam: 6, perDay: 12 }, floorRule: { need: 6, of: 20, withinMs: 600000 },
       floor: { gen: 1, since: '2026-12-18T12:00:00.000Z', dispatched: 9, settled: 8, timely: 4, inTurn: 3, late: 1, of: 20, need: 6, withinMs: 600000, steppedDown: null, teams: { harbor: { dispatched: 9, settled: 8, timely: 4 } } },
     },

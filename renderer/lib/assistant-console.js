@@ -45,6 +45,13 @@ const ASKING_NOTES = [
 ];
 const TEAMS_UNREAD = 'The teams of this Clodex could not be read';
 
+function unloadedText(names) {
+  if (!names.length) return '';
+  return names.length === 1
+    ? `The team ${names[0]} could not be read. Repair or remove its folder, or remove it from this list.`
+    : `The teams ${names.join(', ')} could not be read. Repair or remove their folders, or remove them from this list.`;
+}
+
 const PHONE_LABEL = 'Reachable from the phone';
 const PHONE_TIP = 'Shows the Assistant on the phone page.';
 const OFF_CONFIRM = 'Turn it off? Running answers stop, and the scheduled checks stop too, until you press Enable. Your conversations and settings are kept.';
@@ -465,15 +472,16 @@ function askingView(state, { dateOf = fullDate } = {}) {
   const listed = [...new Set(a.teams || [])];
   const known = a.localKnown === true;
   const local = known ? a.local : [];
+  const unloaded = known ? listed.filter((name) => (a.unloaded || []).includes(name)) : [];
   const rule = a.floor || a.floorRule;
-  const unread = why === 'no-team' && !known && listed.length > 0;
+  const unread = why === 'no-team' && listed.length > 0 && (!known || unloaded.length > 0);
   return {
     hidden: state.enabled !== true,
     options: ASKING.map((o) => ({ ...o, tip: o.value === 'on' && limits ? `${o.tip} At most ${limits.perTeam} in 24 hours to the lead of one team and ${limits.perDay} in all.` : o.tip, on: o.value === mode })),
     teams: known
-      ? [...local.map((name) => ({ name, on: listed.includes(name), stale: false, disabled: false })), ...listed.filter((name) => !local.includes(name)).map((name) => ({ name, on: false, stale: true, disabled: false }))]
+      ? [...local.map((name) => ({ name, on: listed.includes(name), stale: false, disabled: false })), ...listed.filter((name) => !local.includes(name)).map((name) => ({ name, on: false, stale: true, disabled: false, ...(unloaded.includes(name) ? { unread: true } : {}) }))]
       : listed.map((name) => ({ name, on: true, stale: false, disabled: true })),
-    teamsLine: known ? '' : TEAMS_UNREAD,
+    teamsLine: known ? unloadedText(unloaded) : TEAMS_UNREAD,
     status: mode !== 'on' ? '' : unread ? 'On, but not sending: the teams could not be read' : why === null ? 'Sending' : ASKING_WHY[why] || `On, but not sending: ${why}`,
     counts: mode === 'off' ? [] : questionLines(state.questions),
     floor: mode === 'off' ? [] : floorLines(a.floor, dateOf),
@@ -487,7 +495,7 @@ function askingView(state, { dateOf = fullDate } = {}) {
 function askingTeamsWith(state, name, on) {
   const a = (state && state.asking) || null;
   if (!a || a.localKnown !== true) return null;
-  const kept = [...new Set(a.teams)].filter((t) => a.local.includes(t) && t !== name);
+  const kept = [...new Set(a.teams)].filter((t) => (a.local.includes(t) || (a.unloaded || []).includes(t)) && t !== name);
   return on && a.local.includes(name) ? [...kept, name] : kept;
 }
 
@@ -1032,7 +1040,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   function askingTeamRow(t) {
     if (t.stale) {
       const row = el('div', 'assistant-asking-team assistant-asking-stale');
-      row.append(el('span', '', `${t.name}: no longer a team on this Clodex`), button('assistant-action', 'Remove', () => setAskingTeam(t.name, false)));
+      row.append(el('span', '', `${t.name}: ${t.unread ? 'could not be read' : 'no longer a team on this Clodex'}`), button('assistant-action', 'Remove', () => setAskingTeam(t.name, false)));
       return row;
     }
     const row = el('label', 'assistant-asking-team');
@@ -1054,7 +1062,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     askingTeamsLine.textContent = v.teamsLine;
     askingCounts.replaceChildren(...lines('assistant-setting-status', [...v.counts, ...v.floor]));
     askingFixed.replaceChildren(...lines('assistant-setting-desc', v.fixed));
-    const rows = JSON.stringify(v.teams.map((t) => [t.name, t.stale]));
+    const rows = JSON.stringify(v.teams.map((t) => [t.name, t.stale, t.unread]));
     if (rows !== askingRows) {
       askingRows = rows;
       askingBoxes.clear();
@@ -1429,7 +1437,7 @@ module.exports = {
   actingView,
   operatorModelView,
   backendView,
-  askingView,
+  askingTeamsWith, askingView,
   settingsSummary,
   threadOptions,
   needsText,
