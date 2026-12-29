@@ -16,6 +16,7 @@ const { canFireCompact } = require('../inject-queue');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { processStubs } = require('./lib/process-stubs');
 const { mk, mkPark, mkTeamCreate } = require('./lib/session-fixtures');
+const { until } = require('./lib/poll');
 const { skipWithoutPs } = require('./lib/seat-sandbox');
 
 const realProcessKill = process.kill;
@@ -2964,7 +2965,7 @@ test('t1075: spawn template: a type the adapter table does not name is refused, 
 test('spawn template: name match is case-insensitive', async () => {
   const { m, created, spawner } = mkSpawn([TRADER_SEAT]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'TRADER-SEAT' });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created.length, 1);
   assert.strictEqual(created[0][0], 't2');
 });
@@ -2972,7 +2973,7 @@ test('spawn template: name match is case-insensitive', async () => {
 test('spawn template: intent cwd overrides the template cwd', async () => {
   const { m, created, spawner } = mkSpawn([TRADER_SEAT]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: '/other/dir', template: 'trader-seat' });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created[0][2], pathReal.resolve('/other/dir'));
 });
 
@@ -3012,7 +3013,7 @@ test('spawn template: empty template.extraArgs falls back to spawner permission 
     clodex: { extraArgs: ['--dangerously-skip-permissions'] },
   });
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'trader-seat' });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.deepStrictEqual(created[0][3], ['--dangerously-skip-permissions']);
 });
 
@@ -3024,7 +3025,7 @@ test('t1076 spawn arm: a Claude spawner with the Claude bypass flag spawning a C
   });
   m._handleSpawnIntent(spawner, { name: 'c1', cwd: null, template: 'codex-seat' });
   m._handleSpawnIntent(spawner, { name: 'k1', cwd: null, template: 'claude-seat' });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created.length, 2, 'ENTER: both seats reached create()');
   assert.strictEqual(created[0][1], 'codex');
   assert.deepStrictEqual(created[0][3], ['--dangerously-bypass-approvals-and-sandbox']);
@@ -3043,7 +3044,7 @@ test('spawn template: prompt refs thread into create() params 15/16', async () =
   };
   const { m, created, spawner } = mkSpawn([withPrompts]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'trader-seat' });
-  await tick();
+  assert.ok(await until(() => replies.length === 2), 'timed out waiting for both spawn replies');
   assert.strictEqual(created.length, 1);
   assert.strictEqual(created[0][14], 'trader-seat');                    // systemPromptFile
   assert.deepStrictEqual(created[0][15], ['00-house-rules', '50-wake']); // appendPromptFiles
@@ -3071,7 +3072,7 @@ test('spawn template: a JSON file path resolves + applies its config', async () 
   }));
   const { m, created, stripCalls, replies, spawner } = mkSpawn([]); // empty library
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: file });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created.length, 1);
   assert.strictEqual(created[0][1], 'claude');
   assert.strictEqual(created[0][2], pathReal.resolve('/proj/desk'));
@@ -3090,7 +3091,7 @@ test('spawn template: a ./relative file resolves against the spawner cwd', async
   const { m, created, spawner } = mkSpawn([]);
   spawner.cwd = dir;                                  // spawner fires from here
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: './seat.json' });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created.length, 1);
   assert.strictEqual(created[0][2], pathReal.resolve('/proj/x'));
 });
@@ -3129,7 +3130,7 @@ test('spawn template (t297): an allowed env key with a NON-STRING value is dropp
     },
   }]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'env-seat' });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   // ENTER: a spawn that never reached create() makes the env assertion below
   // read as "nothing crossed", which is also true of a total failure.
   assert.strictEqual(created.length, 1, 'ENTER: create() must have been reached');
@@ -3150,7 +3151,7 @@ test('spawn template (t297): a template whose env is entirely well-typed and all
     env: { CLODEX_DISABLE_IPC_PROMPT: '1', CLODEX_SPAWNER_HINT: 'off' },
   }]);
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'ok-seat' });
-  await tick();
+  assert.ok(await until(() => replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(created[0][18], { CLODEX_DISABLE_IPC_PROMPT: '1', CLODEX_SPAWNER_HINT: 'off' });
   assert.ok(!/dropped/.test(replies.at(-1)), `clean env must not warn, got: ${replies.at(-1)}`);
@@ -3213,7 +3214,7 @@ function mkLeadSpawn({ leadTemplate = null, ownCopy = null, spawnerCwd = null, e
 test('t770: a spawner on NO team spawning a team\'s lead by name boots it on clodex-team-lead', async () => {
   const f = mkLeadSpawn({ spawnerRec: { execCommands: ['clodex-team', 'clodex-monitor', 'clodex-run-tests'] } });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   const a = f.created[0];
   assert.deepStrictEqual(a[3], ['--model', 'claude-opus-5-6[1m]'], 'the template\'s 1M model pin rides through to argv');
@@ -3233,7 +3234,7 @@ test('t770: a team created WITH the seeded lead.template boots the same lead as 
   // field is actually READ is pinned by the uninstalled-stem test below.
   const f = mkLeadSpawn({ leadTemplate: 'clodex-team-lead' });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-6[1m]'], 'the template\'s 1M model pin rides through to argv');
   assert.match(f.replies.at(-1), /via template "clodex-team-lead" \(lead of team acme\)/);
@@ -3249,7 +3250,7 @@ test('t770: a lead spawned into a SUBDIRECTORY of the team root still resolves i
   const deep = pathReal.join(f.projectRoot, 'sub');
   fsReal.mkdirSync(deep, { recursive: true });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: deep });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-6[1m]'], 'the template\'s 1M model pin rides through to argv');
   assert.deepStrictEqual(f.created[0][12], ['*'], 'the lead template still applied');
@@ -3262,7 +3263,7 @@ test('t770: an explicit template: still wins, with no lead parenthetical', async
   const file = pathReal.join(dir, 'mine.json');
   fsReal.writeFileSync(file, JSON.stringify({ type: 'claude', extraArgs: ['--model', 'claude-haiku-4-5-20251001'] }));
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot, template: file });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-haiku-4-5-20251001'], 'the explicit template\'s model');
   assert.ok(!/lead of team/.test(f.replies.at(-1)), `no parenthetical when the operator chose, got: ${f.replies.at(-1)}`);
@@ -3271,7 +3272,7 @@ test('t770: an explicit template: still wins, with no lead parenthetical', async
 test('t770: a name that is NOT the target team\'s lead spawns bare, reply unchanged', async () => {
   const f = mkLeadSpawn();
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-hand', cwd: f.projectRoot });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][3], [], 'no template extraArgs — the spawner posture, as before');
   assert.deepStrictEqual(f.created[0][16], [], 'and no grants');
@@ -3285,7 +3286,7 @@ test('t770: the team\'s OWN templates/clodex-team-lead.json wins over the librar
     ownCopy: { name: 'clodex-team-lead', type: 'claude', extraArgs: ['--model', 'claude-sonnet-5'] },
   });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-sonnet-5'],
     'the own copy, distinguishable only by an extraArg the library copy does not carry');
@@ -3297,7 +3298,7 @@ test('t770: lead.template naming an uninstalled stem spawns bare and SAYS so', a
   // lead. What they must not get is a silently unshaped one.
   const f = mkLeadSpawn({ leadTemplate: 'fable-lead' });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'the lead is spawned anyway');
   assert.deepStrictEqual(f.created[0][3], [], 'bare — no template config reached create()');
   assert.match(f.replies.at(-1),
@@ -3314,7 +3315,7 @@ test('t824: a lead spawned on a template with no execCommands carries the grant 
   const bare = { id: 'plain-lead', name: 'plain-lead', type: 'claude' };
   const f = mkLeadSpawn({ extraTemplates: [bare] });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot, template: 'plain-lead' });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: the seat really booted — the WARNING is never a refusal');
   assert.deepStrictEqual(f.created[0][16], [], 'ENTER: and it booted with no grants, which is what is warned about');
   const reply = f.replies.at(-1);
@@ -3325,7 +3326,7 @@ test('t824: a lead spawned on a template with no execCommands carries the grant 
 test('t824: a lead on clodex-team-lead holds the grant, so the reply says nothing', async () => {
   const f = mkLeadSpawn({ spawnerRec: { execCommands: ['clodex-team'] } });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.ok(f.created[0][16].includes('clodex-team'), 'ENTER: the shipped lead template really carries the grant');
   assert.ok(!/WARNING: lead seat has no clodex-team/.test(f.replies.at(-1)),
@@ -3336,7 +3337,7 @@ test('t824: a NON-lead seat with no grants is not warned — the roster line tel
   const bare = { id: 'plain-seat', name: 'plain-seat', type: 'claude' };
   const f = mkLeadSpawn({ extraTemplates: [bare] });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-hand', cwd: f.projectRoot, template: 'plain-seat' });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][16], [], 'ENTER: this seat has no grants either');
   assert.ok(!/WARNING: lead seat has no clodex-team/.test(f.replies.at(-1)),
@@ -3348,7 +3349,7 @@ test('t824: a lead spawned off any team gets no WARNING — there is no team who
   const f = mkLeadSpawn({ extraTemplates: [bare] });
   const nowhere = mkTmpRoot('t824-nowhere-');
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: nowhere, template: 'plain-lead' });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.ok(!/WARNING: lead seat has no clodex-team/.test(f.replies.at(-1)),
     `off-team spawn must not warn, got: ${f.replies.at(-1)}`);
@@ -3408,7 +3409,7 @@ test('t782 _handleSpawnIntent: opts.onReply diverts the reply, and the spawner i
   const diverted = [];
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot },
     { onReply: (msg) => diverted.push(msg) });
-  await tick();
+  assert.ok(await until(() => diverted.length > 0), 'timed out waiting for the diverted spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: the spawn really ran');
   assert.strictEqual(diverted.length, 1, 'exactly one reply, and it went to the callback');
   assert.match(diverted[0], /^ok: spawned "acme-lead"/);
@@ -3425,7 +3426,7 @@ const T822_HAND_TPL = { id: 'clodex-team-hand', name: 'clodex-team-hand', type: 
 test('t822: a roleless name spawned into a team root carries the NOTE, naming the name that WOULD bind', async () => {
   const f = mkLeadSpawn({ extraTemplates: [T822_HAND_TPL] });
   f.m._handleSpawnIntent(f.spawner, { name: 'helm-hand', cwd: f.projectRoot, template: 'clodex-team-hand' });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: the seat really booted — the NOTE is a warning, never a refusal');
   const reply = f.replies.at(-1);
   assert.match(reply, /^\[agent:spawn\] ok: spawned "helm-hand"/, 'ENTER: and the reply is the ok one the NOTE rides');
@@ -3439,7 +3440,7 @@ test('t822: a roleless name spawned into a team root carries the NOTE, naming th
 test('t822: a seat named <team>-<role> binds, so it gets no NOTE', async () => {
   const f = mkLeadSpawn({ extraTemplates: [T822_HAND_TPL] });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-hand', cwd: f.projectRoot, template: 'clodex-team-hand' });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.match(f.replies.at(-1), /^\[agent:spawn\] ok: spawned "acme-hand"/, 'ENTER: the ok reply');
   assert.ok(!/binds to NO role/.test(f.replies.at(-1)), `a binding name must not warn, got: ${f.replies.at(-1)}`);
@@ -3449,7 +3450,7 @@ test('t822: a spawn whose cwd is on no team carries no NOTE — there is no rost
   const f = mkLeadSpawn({ extraTemplates: [T822_HAND_TPL] });
   const nowhere = mkTmpRoot('t822-nowhere-');
   f.m._handleSpawnIntent(f.spawner, { name: 'helm-hand', cwd: nowhere });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.match(f.replies.at(-1), /^\[agent:spawn\] ok: spawned "helm-hand"/, 'ENTER: the ok reply');
   assert.ok(!/binds to NO role/.test(f.replies.at(-1)), `off-team spawn must not warn, got: ${f.replies.at(-1)}`);
@@ -3787,7 +3788,7 @@ test('_onIncoming: an unknown delivery value falls through to the normal path (o
   assert.deepStrictEqual(delivered, ['hi']);
 });
 
-test('_deliverParkedActive: parks ACTIVE (turn-earning) for a live claude target — no spawn-time inject', () => {
+test('_deliverParkedActive: parks ACTIVE (turn-earning) for a live claude target — no spawn-time inject', (t) => {
   const { m, PENDING_DIR, injected } = mkPark({
     registry: { unregister: () => {} },
     cleanupClaudeHook: () => {}, cleanupSkills: () => {}, cleanupAgentPlugin: () => {},
@@ -3795,13 +3796,13 @@ test('_deliverParkedActive: parks ACTIVE (turn-earning) for a live claude target
   });
   const target = { name: 'a', agentType: 'claude' };
   m.sessions.set('a', target);
+  t.after(() => m._cleanup('a'));
   m._buildDeliveryText = (t, sender, body) => `[agent:from ${sender}] ${body}`;
   m._deliverParkedActive('a', 'lead', 'review the fix', 'dm');
   assert.deepStrictEqual(injected, [], 'active PARK still writes nothing at spawn time (T40/T42 race stays fixed)');
   assert.ok(hasPending(PENDING_DIR, 'a'), 'parked in the pending store');
   assert.strictEqual(hasActivePending(PENDING_DIR, 'a'), true, 'parked as ACTIVE — hasActivePending sees it, so an idle/boot edge drains it');
   assert.deepStrictEqual(drainPending(PENDING_DIR, 'a', 't'), ['[agent:from lead] review the fix']);
-  m._cleanup('a');
 });
 
 test('_deliverParkedActive: a codex target falls back to the normal wake path (never dropped)', () => {
@@ -3824,7 +3825,7 @@ test('_deliverParkedActive: park failure falls back to a normal delivery (degrad
   assert.deepStrictEqual(delivered, [{ name: 'a', sender: 'lead', body: 'scope', mtype: 'dm' }], 'park throw → normal delivery, not dropped');
 });
 
-test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the idle/boot edge drains it', () => {
+test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the idle/boot edge drains it', (t) => {
   // The whole T54 fix in one flow against the REAL pending store: park the scope
   // active (no spawn-time PTY write — T40/T42 stance), then an idle-class edge
   // (the boot-ready rising edge calls the SAME _drainPendingAtIdle) delivers it.
@@ -3835,6 +3836,7 @@ test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the i
   });
   const session = { name: 'team-reviewer-1', agentType: 'claude' };  // no draft, boot-silent
   m.sessions.set(session.name, session);
+  t.after(() => m._cleanup(session.name));
   m._buildDeliveryText = (t, sender, body) => `[agent:from ${sender}] ${body}`;
   // 1. scope parked active — nothing injected yet (T40/T42: no draft-racing write).
   m._deliverParkedActive(session.name, 'lead', 'review the boot-race fix', 'dm');
@@ -3845,7 +3847,6 @@ test('T54 end-to-end: an active-parked scope is SILENT at spawn time, then the i
   assert.deepStrictEqual(injected, ['[agent:from lead] review the boot-race fix'],
     'the idle/boot edge drained the active scope — no human ✉-click needed');
   assert.strictEqual(hasPending(PENDING_DIR, session.name), false, 'claimed + removed from the store');
-  m._cleanup(session.name);
 });
 
 test('T54: a PASSIVE park still does NOT earn the boot/idle edge (only the active scope class does)', () => {
@@ -12896,7 +12897,7 @@ test('t773 create: a brief makes the hand per-ticket and lands on disk byte for 
   const promptFile = pathReal.join(f.home, 'teams', 'shop', 'prompts', 'append', 'team-project.md');
   assert.strictEqual(fsReal.readFileSync(promptFile, 'utf-8'), brief,
     'the brief is written verbatim — the bytes, not a shape');
-  await tick();
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.deepStrictEqual(f.toSeat('a'), [
     `[agent:team] team "shop" created — root ${pathReal.resolve(f.projectRoot)} (existing repo, untouched), lead shop-lead, `
     + `dir ${pathReal.join(f.home, 'teams', 'shop')}; hand takes a branch + worktree + seat per ticket; `
@@ -12918,7 +12919,7 @@ test('t782 create: the brief loses ONE leading newline the greedy assembler adde
   const promptFile = pathReal.join(f.home, 'teams', 'shop', 'prompts', 'append', 'team-project.md');
   assert.strictEqual(fsReal.readFileSync(promptFile, 'utf-8'), 'Ship the thing.\n\nSecond paragraph.\n',
     'exactly one newline stripped — the rest of the brief is verbatim');
-  await tick();
+  assert.ok(await until(() => f.created.length > 0), 'timed out waiting for the lead to be spawned');
   assert.strictEqual(f.created.length, 1, 'and a newline-led brief is still a brief: the lead was spawned');
 });
 
@@ -13006,7 +13007,7 @@ test('t782 create: a caller with NO spawn grant still gets the lead spawned, on 
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => f.created.length > 0), 'timed out waiting for the lead to be spawned');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() was reached — every assertion below reads its argv');
   assert.strictEqual(f.created[0][0], 'shop-lead', 'the team\'s lead seat');
   assert.strictEqual(f.created[0][2], pathReal.resolve(f.projectRoot), 'in the team root');
@@ -13020,12 +13021,12 @@ test('t782 create: a caller with NO spawn grant still gets the lead spawned, on 
 test('t2146: a seat WITHOUT team-create spawning a team\'s lead bare gets the role template clamped to its own grants', async () => {
   const f = mkLeadSpawn({ spawnerRec: { execCommands: ['clodex-team'] } });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][16], ['clodex-team']);
   const g = mkLeadSpawn({ spawnerRec: { intents: ['team-create'] } });
   g.m._handleSpawnIntent(g.spawner, { name: 'acme-lead', cwd: g.projectRoot });
-  await tick();
+  assert.ok(await until(() => g.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.deepStrictEqual(g.created[0][16], ['clodex-team', 'clodex-monitor', 'clodex-run-tests']);
 });
 
@@ -13033,7 +13034,7 @@ test('t2146: a team-create holder naming a template: explicitly is still clamped
   const bare = { id: 'granty', name: 'granty', type: 'claude', execCommands: ['clodex-ctl-admin'] };
   const f = mkLeadSpawn({ extraTemplates: [bare], spawnerRec: { intents: ['team-create'] } });
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot, template: 'granty' });
-  await tick();
+  assert.ok(await until(() => f.replies.length > 0), 'timed out waiting for the spawn reply');
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   assert.deepStrictEqual(f.created[0][16], []);
 });
@@ -13043,7 +13044,7 @@ test('t782 create: the caller sees ONE [agent:team] line and ZERO [agent:spawn] 
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.deepStrictEqual(f.toSeat('a'), [
     `[agent:team] team "shop" created — root ${pathReal.resolve(f.projectRoot)} (existing repo, untouched), lead shop-lead, `
     + `dir ${pathReal.join(f.home, 'teams', 'shop')}; hand takes a branch + worktree + seat per ticket; `
@@ -13062,7 +13063,7 @@ test('t782 create: an UNINSTALLED lead template says NOT briefed, and sends no o
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.strictEqual(f.created.length, 1, 'ENTER: the lead is spawned anyway — never a refusal');
   assert.deepStrictEqual(f.created[0][3], [], 'bare — no template config reached create()');
   const line = f.toSeat('a')[0];
@@ -13086,7 +13087,7 @@ test('t782 create: a NEW root injects the NEW opener into the lead seat', async 
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root, lead: null, body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => f.openers.length > 0), 'timed out waiting for the opener for the lead');
   assert.strictEqual(f.created.length, 1, 'ENTER: the lead was spawned — the opener goes to that seat');
   assert.strictEqual(f.openers.length, 1, 'exactly one opener, ACTIVE-PARKED rather than injected');
   assert.strictEqual(f.openers[0].to, 'shop-lead');
@@ -13104,7 +13105,7 @@ test('t782 create: a TAKEOVER root injects the takeover opener instead', async (
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => f.openers.length > 0), 'timed out waiting for the opener for the lead');
   assert.strictEqual(f.created.length, 1, 'ENTER: the lead was spawned');
   assert.strictEqual(f.openers.length, 1, 'exactly one opener, ACTIVE-PARKED rather than injected');
   assert.strictEqual(f.openers[0].to, 'shop-lead');
@@ -13127,7 +13128,7 @@ test('t795 create: interview APPENDS to the root arm, and kickstart never does',
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root, lead: null, mode: 'interview', body: 'A crypto app.',
   });
-  await tick();
+  assert.ok(await until(() => f.openers.length > 0), 'timed out waiting for the opener for the lead');
   const body = f.openers[0].body;
   assert.ok(body.includes(
     `You are the lead of team shop. This is your first turn. Root ${pathReal.resolve(root)} is a NEW project — `
@@ -13142,7 +13143,7 @@ test('t795 create: interview APPENDS to the root arm, and kickstart never does',
   await g.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: groot, lead: null, mode: null, body: 'A crypto app.',
   });
-  await tick();
+  assert.ok(await until(() => g.openers.length > 0), 'timed out waiting for the opener for the lead');
   assert.ok(!g.openers[0].body.includes('STARTING POINT'),
     'kickstart is byte-identical to before — the sentence is the whole difference');
 });
@@ -13152,7 +13153,7 @@ test('t795 create: the interview reply says the lead will ask before it files', 
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, mode: 'interview', body: 'A crypto app.',
   });
-  await tick();
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   const line = f.toSeat('a')[0];
   assert.ok(line.includes('shop-lead spawned in the root on template clodex-team-lead '
     + 'and briefed (interview mode: it will ask the operator before filing a ticket). '
@@ -13195,7 +13196,7 @@ test('t795 create: mode:interview with no brief is refused; bodyless kickstart s
   await g.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: pathReal.join(g.projectRoot, 'leaf'), lead: null, mode: null, body: '',
   });
-  await tick();
+  assert.ok(await until(() => g.teamExists('shop')), 'timed out waiting for the team to be written');
   assert.ok(g.teamExists('shop'), 'the bodyless kickstart create is untouched');
 });
 
@@ -13226,7 +13227,7 @@ test('t782 create: a spawn that FAILS leaves the team on disk and says how to re
   await f.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: f.projectRoot, lead: null, body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => f.toSeat('a').length > 0), 'timed out waiting for the team reply to the caller');
   assert.ok(f.teamExists('shop'), 'the team is still on disk');
   assert.deepStrictEqual(f.toSeat('a'), [
     `[agent:team] team "shop" created — root ${pathReal.resolve(f.projectRoot)} (existing repo, untouched), lead shop-lead, `
@@ -13264,7 +13265,7 @@ test('t798 create: a spawn failure names the arm the hand-respawned lead is in',
     mode: 'interview',
     body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => f.injected.length > 0), 'timed out waiting for the spawn-failure reply');
   assert.strictEqual(f.injected.length, 1, 'ENTER: the spawn really failed — this is the retry reply');
   assert.ok(f.injected[0].includes('Then tell it: root is NEW, interview mode — the opener is only delivered on a successful spawn.'),
     f.injected[0]);
@@ -13273,7 +13274,7 @@ test('t798 create: a spawn failure names the arm the hand-respawned lead is in',
   await g.m._handleIntent('a', {
     type: 'team-create', name: 'shop', root: g.projectRoot, lead: null, mode: null, body: 'Ship the thing.',
   });
-  await tick();
+  assert.ok(await until(() => g.injected.length > 0), 'timed out waiting for the spawn-failure reply');
   assert.strictEqual(g.injected.length, 1);
   assert.ok(g.injected[0].includes('root is an EXISTING project (TAKEOVER) — the opener'), g.injected[0]);
   assert.ok(!/interview mode/.test(g.injected[0]), 'kickstart names no mode', g.injected[0]);
