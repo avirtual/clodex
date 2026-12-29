@@ -20,7 +20,7 @@ names that exact path. `<runId>` is the ledger id of the run
 (`suiteLedger`): this bin mints it and hands it to the runner as
 `CLODEX_SUITE_RUN_ID` on a local run, and takes the host's `runId` on a remote
 one (`suite-client.js` sends the ledger record's id). A seat name failing the
-session name check goes to the `@none` folder, as does a run with no seat. A wrapped run keeps under `projects/test-failures-seat/`; `preserve` refuses a linked folder there, or the unsandboxed outer process would write and prune at the target.
+session name check goes to the `@none` folder, as does a run with no seat. The unsandboxed outer process keeps under `test-failures/<seat folder>/`. Only a run whose writer is itself sandboxed (the re-executed run of a tree whose own copy of the script differs) keeps under `projects/test-failures-seat/<seat folder>/`: no unsandboxed process may create, write or prune in that seat-writable folder.
 
 A fixed shared path was what let another seat's failing run replace a log
 before its seat read it, and any seat's green run remove it.

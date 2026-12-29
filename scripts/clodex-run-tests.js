@@ -78,8 +78,9 @@ function spawnGrouped(bin, args, { input = null, ...opts }, onClose) {
 
 const HOME_DIR = process.env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
 const seatRun = (env) => Boolean(env.CLODEX_SEAT_WRAP) || env.CLODEX_SEAT_SANDBOXED === '1';
-const SEAT_RUN = seatRun(process.env);
-const KEEP_DIR = SEAT_RUN ? path.join(HOME_DIR, 'projects', 'test-failures-seat') : path.join(HOME_DIR, 'test-failures');
+const keepsInSeatFolder = (env) => env.CLODEX_SEAT_SANDBOXED === '1';
+const KEEP_IN_SEAT_FOLDER = keepsInSeatFolder(process.env);
+const KEEP_DIR = KEEP_IN_SEAT_FOLDER ? path.join(HOME_DIR, 'projects', 'test-failures-seat') : path.join(HOME_DIR, 'test-failures');
 
 function suiteLedger(env) {
   return seatRun(env)
@@ -215,7 +216,6 @@ function preserve({
 }) {
   try {
     fs.mkdirSync(SEAT_KEEP_DIR, { recursive: true });
-    if (SEAT_RUN && fs.realpathSync(SEAT_KEEP_DIR) !== path.join(fs.realpathSync(HOME_DIR), path.relative(HOME_DIR, SEAT_KEEP_DIR))) return false;
   } catch { return false; }
   const lines = hay.split('\n');
   const sections = structured ? failureSections(lines) : null;
@@ -1306,6 +1306,6 @@ function digest(res, wallMs, note, advisoryNote) {
   emit(
     `${kept}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
-    SEAT_RUN ? Math.max(cap, kept.length) : cap,
+    KEEP_IN_SEAT_FOLDER ? Math.max(cap, kept.length) : cap,
   );
 }
