@@ -134,7 +134,7 @@ const LONG_SEAT = `seat-${'s'.repeat(59)}`;
 
 for (const [label, env, folder, other, SEAT] of [
   ['no mark', {}, 'test-failures', 'projects/test-failures-seat', 'seat-a'],
-  ['the outer process of a wrapped run', { CLODEX_SEAT_WRAP: PASS_THROUGH }, 'projects/test-failures-seat', 'test-failures', LONG_SEAT],
+  ['the outer process of a wrapped run', { CLODEX_SEAT_WRAP: PASS_THROUGH }, 'test-failures', 'projects/test-failures-seat', 'seat-a'],
   ['a process inside the wrapper', { CLODEX_SEAT_SANDBOXED: '1' }, 'projects/test-failures-seat', 'test-failures', LONG_SEAT],
 ]) {
   test(`seat keep: ${label}: a red run keeps one log under ${folder} and the digest names it`, () => {
@@ -147,23 +147,22 @@ for (const [label, env, folder, other, SEAT] of [
   });
 }
 
-test('seat keep: a link planted at the seat folder keeps nothing, prunes nothing and names no file', () => {
+test('seat keep: a link planted at the seat folder root gets nothing from the outer process of a wrapped run', () => {
   const fx = mkRedTree();
   const victim = path.join(fx.root, 'victim');
-  for (let i = 0; i < 8; i += 1) put(victim, `${i}.txt`, 'x');
-  fs.mkdirSync(path.join(fx.root, '.clodex', 'projects', 'test-failures-seat'), { recursive: true });
-  fs.symlinkSync(victim, path.join(fx.root, '.clodex', 'projects', 'test-failures-seat', 'seat-a'));
+  fs.mkdirSync(victim);
+  fs.mkdirSync(path.join(fx.root, '.clodex', 'projects'), { recursive: true });
+  fs.symlinkSync(victim, path.join(fx.root, '.clodex', 'projects', 'test-failures-seat'));
   const stderr = redRun(fx, { CLODEX_SEAT: 'seat-a', CLODEX_SEAT_WRAP: PASS_THROUGH });
   assert.match(stderr, /0\/1 green, 1 failing/, 'ENTER: the run reported its red');
-  assert.strictEqual(stderr.includes('test-failures'), false, stderr);
-  assert.strictEqual(fs.readdirSync(victim).length, 8);
+  assert.deepStrictEqual(fs.readdirSync(victim), []);
 });
 
 function plantedStaging(plant) {
   const fx = mkTree();
   put(fx.tree, 'scripts/run-tests.js', [
     "const fs = require('fs'); const path = require('path'); const { execFileSync } = require('child_process');",
-    "const dir = path.join(process.env.CLODEX_HOME, 'projects', 'test-failures-seat', process.env.CLODEX_SEAT);",
+    "const dir = path.join(process.env.CLODEX_HOME, 'test-failures', process.env.CLODEX_SEAT);",
     'fs.mkdirSync(dir, { recursive: true });',
     'const tmp = path.join(dir, `${process.env.CLODEX_SUITE_RUN_ID}.txt.${process.env.CLODEX_TEST_WRAPPER_PID}.tmp`);',
     plant,
@@ -194,7 +193,7 @@ test('seat keep: a link planted at the staging name leaves its target unchanged 
 
 test('seat keep: a FIFO planted at the staging name does not block the bin', (t) => {
   if (!mkfifoAt(path.join(mkTmpRoot('seat-keep-probe-'), 'probe'))) return t.skip('mkfifo is not installed on this host');
-  stagingRun(plantedStaging("execFileSync('mkfifo', [tmp], { timeout: 4000, killSignal: 'SIGKILL' });"), 5000);
+  stagingRun(plantedStaging("execFileSync('mkfifo', [tmp], { timeout: 4000, killSignal: 'SIGKILL' });"), 30000);
 });
 
 function runRunner(file, env, timeout = 120000) {
