@@ -17,10 +17,23 @@ function expandHome(p, home) {
   return p.startsWith('~/') ? path.join(home, p.slice(2)) : p;
 }
 
+function writtenHead(p, home) {
+  return p === '~' || p.startsWith('~/') ? path.join(home) : '';
+}
+
+function splitGlob(p, home, head) {
+  const raw = expandHome(p, home);
+  const from = raw.startsWith(head) ? head.length : 0;
+  const glob = raw.slice(from).search(GLOB_RE);
+  if (glob === -1) return { fixed: raw, rest: '' };
+  const cut = raw.lastIndexOf(path.sep, from + glob);
+  const rest = path.normalize(raw.slice(cut + 1));
+  return { fixed: raw.slice(0, cut) || path.sep, rest: rest === '.' ? '' : rest };
+}
+
 function realAnchor(p, fsImpl) {
   const segs = p.split(path.sep).filter(Boolean);
-  const firstGlob = segs.findIndex((s) => GLOB_RE.test(s));
-  for (let head = firstGlob === -1 ? segs.length : firstGlob; head > 0; head--) {
+  for (let head = segs.length; head > 0; head--) {
     const probe = path.sep + segs.slice(0, head).join(path.sep);
     try { return path.join(fsImpl.realpathSync(probe), ...segs.slice(head)); } catch {}
   }
@@ -31,8 +44,12 @@ function quote(s) {
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-function globRegex(p, tail = '(/.*)?') {
-  let out = '';
+function escapeFixed(s) {
+  return s.replace(/[.+^${}()|[\]\\*?]/g, '\\$&').replace(/"/g, '.');
+}
+
+function globRegex(fixed, p, tail = '(/.*)?') {
+  let out = escapeFixed(fixed === path.sep ? fixed : `${fixed}${path.sep}`);
   for (let i = 0; i < p.length; i++) {
     const ch = p[i];
     const close = ch === '[' ? p.indexOf(']', i + 2) : -1;
@@ -46,11 +63,11 @@ function globRegex(p, tail = '(/.*)?') {
   return `#"^${out}${tail}$"`;
 }
 
-function filtersFor(p, home, fsImpl) {
-  const raw = expandHome(p, home);
+function filtersFor(p, home, fsImpl, head) {
+  const { fixed, rest } = splitGlob(p, home, head);
   const out = [];
-  for (const q of new Set([raw, realAnchor(raw, fsImpl)])) {
-    if (GLOB_RE.test(q)) out.push(`(regex ${globRegex(q)})`);
+  for (const q of new Set([fixed, realAnchor(fixed, fsImpl)])) {
+    if (rest) out.push(`(regex ${globRegex(q, rest)})`);
     else out.push(`(literal ${quote(q)})`, `(subpath ${quote(q)})`);
   }
   return out;
@@ -77,14 +94,13 @@ function lookup(p, fsImpl) {
   return { names, end: at };
 }
 
-function ancestorFilters(p, home, fsImpl) {
-  const segs = expandHome(p, home).split(path.sep).filter(Boolean);
-  const glob = segs.findIndex((s) => GLOB_RE.test(s));
-  const fixed = glob === -1 ? segs : segs.slice(0, glob);
-  const { names, end } = lookup(path.sep + fixed.join(path.sep), fsImpl);
-  const out = names.filter((n) => glob !== -1 || n.link || n.name !== end).map((n) => `(literal ${quote(n.name)})`);
-  for (let i = glob + 1; glob !== -1 && i < segs.length; i++) {
-    out.push(`(regex ${globRegex(path.join(end, ...segs.slice(glob, i)), '')})`);
+function ancestorFilters(p, home, fsImpl, head = writtenHead(p, home)) {
+  const { fixed, rest } = splitGlob(p, home, head);
+  const { names, end } = lookup(fixed, fsImpl);
+  const out = names.filter((n) => rest || n.link || n.name !== end).map((n) => `(literal ${quote(n.name)})`);
+  const segs = rest.split(path.sep).filter(Boolean);
+  for (let i = 1; i < segs.length; i++) {
+    out.push(`(regex ${globRegex(end, segs.slice(0, i).join(path.sep), '')})`);
   }
   return out;
 }
@@ -110,17 +126,20 @@ function dataRules(dataDir, fsImpl) {
   };
 }
 
-function seatProfile({ denyRead = [], denyWrite = [], dataDir, home = os.homedir(), fsImpl = fs }) {
+function seatProfile({ denyRead = [], denyWrite = [], dataDir, home = os.homedir(), fsImpl = fs, literalHeads = new Map() }) {
   checkDataDir(dataDir);
+  const perHead = (fn, p) => (literalHeads.get(p) || [writtenHead(p, home)]).flatMap((head) => fn(p, home, fsImpl, head));
   const rule = (op, list) => {
-    const filters = [...new Set(list.flatMap((p) => filtersFor(p, home, fsImpl)))];
+    const filters = [...new Set(list.flatMap((p) => perHead(filtersFor, p)))];
     return filters.length ? `(deny ${op} ${filters.join(' ')})` : '';
   };
   const data = dataRules(dataDir, fsImpl);
   const open = [...DATA_WRITE_OPEN].map((n) => path.join(dataDir, n));
-  const above = [...new Set([...[...denyRead, ...denyWrite, ...open].flatMap((p) => ancestorFilters(p, home, fsImpl)), ...data.held])];
+  const above = [...new Set([...[...denyRead, ...denyWrite].flatMap((p) => perHead(ancestorFilters, p)),
+    ...open.flatMap((p) => ancestorFilters(p, home, fsImpl, p)), ...data.held])];
   return ['(version 1)', '(allow default)', rule('file-read*', denyRead), ...data.lines, rule('file-write*', denyWrite),
-    `(deny file-write-unlink file-write-create ${above.join(' ')})`].filter(Boolean).join('\n');
+    rule('file-write-unlink', denyRead),
+    `(deny file-write-unlink file-write-create ${above.join(' ')})`, '(deny file-mount)'].filter(Boolean).join('\n');
 }
 
 function makeOpenEntries(dataDir, fsImpl) {
@@ -135,7 +154,7 @@ function seatWrapFor({ guard, dataDir, home = os.homedir(), platform = process.p
   checkDataDir(dataDir);
   makeOpenEntries(dataDir, fsImpl);
   const files = sandbox.filesystem || {};
-  const profile = seatProfile({ denyRead: files.denyRead || [], denyWrite: files.denyWrite || [], dataDir, home, fsImpl });
+  const profile = seatProfile({ denyRead: files.denyRead || [], denyWrite: files.denyWrite || [], dataDir, home, fsImpl, literalHeads: guard.literalHeads });
   const envVars = sandbox.credentials && Array.isArray(sandbox.credentials.envVars) ? sandbox.credentials.envVars : [];
   const denied = envVars.filter((e) => e && e.mode === 'deny' && typeof e.name === 'string').map((e) => e.name);
   return { argv: [sandboxExec, '-p', profile], env: [...new Set([...denied, ...EXEC_SECRET_ENV])] };

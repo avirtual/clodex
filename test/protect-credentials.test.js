@@ -97,6 +97,17 @@ test('protectCredentials [~/.aws]: sandbox block, env scrub, file-tool denies', 
   });
 });
 
+test('the field the exec wrapper reads is not written into the seat\'s settings', () => {
+  withBoxEnv(undefined, () => {
+    const root = seededRoot();
+    assert.ok(buildCredentialSandbox({ registryDir: root, list: ['~/.aws'], home: HOME }).literalHeads.size > 20, 'ENTER: the guard carries the field');
+    const s = settingsFor(root, 'seat-e', ['~/.aws']);
+    assert.deepStrictEqual(Object.keys(s.sandbox).sort(), ['allowUnsandboxedCommands', 'credentials', 'enabled', 'filesystem', 'network']);
+    assert.deepStrictEqual(Object.keys(s.permissions), ['deny']);
+    assert.strictEqual(JSON.stringify(s).includes('literalHeads'), false);
+  });
+});
+
 test('protectCredentials []: the T0 paths alone, no env scrub', () => {
   withBoxEnv(undefined, () => {
     const root = seededRoot();
