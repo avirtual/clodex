@@ -192,7 +192,7 @@ test('t2362: runner rm drops a pool row, promotes the next on rm of the first ke
   assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'laptop', hands: 'full', wire: 'pull' });
   const before = fs.readFileSync(f.file, 'utf8');
   assert.deepStrictEqual(await f.verb('[agent:team runner rm laptop]'),
-    ['[agent:team] error: laptop is the only test runner of team — [agent:team runner off] removes it']);
+    ['[agent:team] error: laptop is the only test runner of team — [agent:team runner off] parks its settings']);
   assert.strictEqual(fs.readFileSync(f.file, 'utf8'), before);
 });
 
