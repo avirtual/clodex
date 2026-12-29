@@ -34,6 +34,7 @@ function flightLoop(testRunner) {
   const b = boxLoop(null, { extraDeps: {
     boxDecideTimers: { setTimeout: () => null, clearTimeout: () => {} },
     setTeamTestRunner: (name, patch) => ({ ...holder.f.team, testRunner: patch === null ? undefined : { ...holder.f.team.testRunner, ...patch } }),
+    parkTeamTestRunner: () => ({ parked: true, already: false, rowKnown: true, team: { ...holder.f.team, testRunner: undefined, runnerParked: { gen: '00000001', peer: 'runner-1', wire: 'push', at: '2026-01-01T00:00:00.000Z', keys: ['peer', 'gate'], unknown: 0 } } }),
   } });
   holder.f = b.f;
   b.f.team.testRunner = testRunner;

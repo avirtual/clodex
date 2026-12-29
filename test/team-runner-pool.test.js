@@ -126,7 +126,7 @@ function mkFixture({ manifestExtra = {}, peers = [], desk = null, client = {}, e
     findProjectRoot: (cwd) => (cwd && cwd.startsWith(root) ? root : null),
     teamsDir: path.join(home, 'teams'),
     refreshAppMenu: () => {},
-    setTeamTestRunner: tm.setTeamTestRunner,
+    setTeamTestRunner: tm.setTeamTestRunner, parkTeamTestRunner: tm.parkTeamTestRunner, restoreTeamTestRunner: tm.restoreTeamTestRunner, dropTeamParkedRunner: tm.dropTeamParkedRunner,
     getPeerManager: () => ({ statuses: () => peers }),
     getSuiteDesk: () => desk,
     getSuiteClient: () => client,
@@ -206,7 +206,7 @@ test('t2362: [agent:team runner <peer>] replaces the first member and keeps the 
   assert.deepStrictEqual(await f.verb('[agent:team runner runner-3]'),
     ['[agent:team] test runner of team set to runner-3, hands full — warning: the peer is offline, so its suite capability is unchecked']);
   assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-3', hands: 'full', wire: 'push', pool: [{ peer: 'runner-2', wire: 'push' }] });
-  assert.deepStrictEqual(await f.verb('[agent:team runner off]'), ['[agent:team] test runner of team removed']);
+  assert.deepStrictEqual(await f.verb('[agent:team runner off]'), ['[agent:team] test runner of team removed\nIts settings are parked in team.json: peer, hands, wire, pool. Naming runner-3 again brings them back, with delegation off. [agent:team runner drop] deletes them.']);
   assert.strictEqual('testRunner' in disk(f.file), false);
 });
 

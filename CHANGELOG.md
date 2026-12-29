@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Teams**: `[agent:team runner off]` no longer deletes a team's runner settings. It parks them in team.json. Naming the same runner again brings them back with delegation off (`[agent:team runner <name> restore]` for a runner that dials in). Naming a different runner while settings are parked is refused and says why, and `[agent:team runner drop]` deletes the parked settings.
+
 ## 5.316.0 — 2026-12-29
 
 - **Teams**: a damaged `box.json` is no longer overwritten by the next `[agent:team box set]`, `init` or `clear`; it is kept beside the new one under a `.corrupt-` name, and `[agent:team box show]` says that it is damaged.

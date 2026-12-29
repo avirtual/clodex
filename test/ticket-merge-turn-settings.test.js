@@ -37,7 +37,7 @@ function stage(said, onAsk, runner = {}) {
   const mf = createTeamManifest({ fs, clodexHome: home });
   const c = candidateFixture(['green'], {
     more: [trunkWork(2)], ticketOver: QUEUED,
-    extraDeps: { loadManifest: mf.loadManifest, setTeamTestRunner: mf.setTeamTestRunner, teamsDir: path.join(home, 'teams') },
+    extraDeps: { loadManifest: mf.loadManifest, setTeamTestRunner: mf.setTeamTestRunner, parkTeamTestRunner: mf.parkTeamTestRunner, teamsDir: path.join(home, 'teams') },
   });
   const dir = path.join(home, 'teams', 'team');
   fs.mkdirSync(dir, { recursive: true });

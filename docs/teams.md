@@ -1653,13 +1653,61 @@ root is linked by its own rule and is skipped here. A hand's ticket tree does no
 these links. An invalid list is dropped whole: the load warns once and
 `team.droppedFields` carries `{ field: 'linkPaths', status: 'invalid' }`.
 
-`[agent:team runner off]` removes the whole `testRunner` block, `setup`, `env` and
-`box` included, and first copies the `setup.paths` of a valid block (all but
+`[agent:team runner off]` takes the whole `testRunner` block out of use and parks it
+(see below), and first copies the `setup.paths` of a valid block (all but
 `node_modules`) to the end of `linkPaths`, so the loop's checkouts keep their links.
 When the merged list would not be valid, for example more than 16 entries, `off` is
-refused and nothing is written. The reply names which of `setup`, `env` and `box`
-were removed and the folders kept; to stop delegation and keep the block, send
-`[agent:team runner gate:off]` and `[agent:team runner hands:off]` instead.
+refused and nothing is written. The reply names the keys parked and the folders kept.
+
+**Parked runner settings.** `off` moves the block, as it stands in the file, to a
+top-level key of team.json:
+
+```json
+"parkedRunner": {
+  "gen": "0a1b2c3d",
+  "peer": "runner-1",
+  "wire": "push | pull",
+  "peerId": "<id of the peer row, push only, when the peer was known>",
+  "at": "2026-12-29T18:00:00.000Z",
+  "block": { "peer": "runner-1", "hands": "full", "setup": {} }
+}
+```
+
+`gen` is new at each park. Nothing reads the parked block but a restore: no job, link
+or env uses it, `team.runnerParked` carries only the generation, peer, wire, time and
+key names (`{ invalid: true }` for an entry of another shape, with a `droppedFields`
+row), and the key is never copied into the team's sandbox box. `off` with settings
+already parked and no runner set changes nothing.
+
+The settings come back when the lead names the same runner:
+
+- push: `[agent:team runner <peer>]`, when the name resolves to the peer row whose id
+  was stored. The row's label or URL may have changed. The row is the operator's
+  configured destination, not the machine: a URL edit can point the same row at
+  another machine, and Clodex cannot tell. A row deleted and added again is another
+  row, and a block parked while its peer was not known has no id: neither comes back
+  by a naming, whatever the name.
+- pull: `[agent:team runner <name> restore]` only. A runner that dials in is known by
+  its name alone, so another node with the same name would get the old install command
+  and env; the word says the lead means those settings.
+
+Nothing comes back across wires. A restore never turns delegation on: it writes
+`hands: "off"` and leaves out `gate`, `pool` and `fallback` (`hold` needs the gate).
+A restored lane can be run again whatever `hands` says, and a restored `env` again
+reaches the team's runs on this machine, as with any runner set. The block must pass
+the check a live one passes; when it does not, the reply names the key and nothing is
+written.
+
+Naming any other runner while settings are parked is refused. `[agent:team runner
+drop]` (lead only) deletes `parkedRunner` and nothing else, and is refused when nothing
+is parked; after it a naming starts fresh. A restore or a drop that saw another
+generation than the file holds is refused. When a hand edit leaves both a
+`testRunner` and a `parkedRunner`, only the live one is used: a naming changes the live
+one and says the parked one is untouched, `restore` and `off` are refused, and `drop`
+deletes the parked one. Bare `[agent:team runner]` shows what is parked. Park, restore
+and drop each write one log line with the seat, the runner, the key names and the
+generation, never a value. `drop` is reserved like `off`: a peer called `drop` cannot be
+named as the runner.
 
 `shares` lists at most 8 `{ "share": "<name>", "version": "<v>" }`
 rows: `share` follows the session-name grammar and is unique, `version` matches
@@ -1697,10 +1745,10 @@ counts, both platforms; with `box: true` the tally shown is the box's env key. O
 
 `[agent:team runner <peer>]` (lead only) sets the peer: it must be a known peer;
 an offline one is accepted with a warning, one online without the `suite`
-capability is refused. A first peer starts at `hands:full`, a first runner that
+capability is refused, and so is another runner while settings are parked (see above). A first peer starts at `hands:full`, a first runner that
 dials in at `hands:off`; replacing a runner keeps the stored `hands`.
 `[agent:team runner hands:off|full|all]` sets the mode once a peer is set;
-`[agent:team runner off]` removes the whole setting (see the link folders above); bare `[agent:team runner]`
+`[agent:team runner off]` takes the runner away and parks its settings (see above); bare `[agent:team runner]`
 shows the peer, the mode, and whether the runner is reachable, with its queue
 length and environment identity. `full` sends full-scope hand runs
 (`clodex-run-tests`) to the runner and keeps own-scope and named-file runs local; `all` sends
@@ -2106,7 +2154,7 @@ the rule `[agent:team runner <peer>]` uses and refuses with its texts; adding th
 first member or a pool member again is refused by name. `[agent:team runner rm
 <peer>]` drops a pool row; removing the first member promotes the next pool row to
 `peer`/`wire` and keeps the stored `hands`; removing the only runner is
-refused and names `[agent:team runner off]`, which removes everything.
+refused and names `[agent:team runner off]`, which parks the whole setting.
 `[agent:team runner <peer>]` still replaces the first member and leaves the pool
 alone; naming a pool member there is refused. Bare `[agent:team runner]` on a pool
 prints a head line, one line per member (name, wire, reach with its queue, and

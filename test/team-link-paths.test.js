@@ -146,7 +146,7 @@ function loopFixture(suites, pre, extra) {
   fs.mkdirSync(path.dirname(f.team.file), { recursive: true });
   fs.writeFileSync(f.team.file, JSON.stringify({ root, lead: 'lead', roles: ROLES, version: 3, ...extra }));
   const tm = createTeamManifest({ fs, clodexHome: f.home });
-  f.deps.setTeamTestRunner = tm.setTeamTestRunner;
+  Object.assign(f.deps, { setTeamTestRunner: tm.setTeamTestRunner, parkTeamTestRunner: tm.parkTeamTestRunner });
   const said = [];
   const off = () => f.m._handleTeamRunner(tm.loadManifest('team'), { type: 'team', sub: 'runner', value: 'off', hands: null, gate: null, body: '' }, (t) => said.push(t));
   const settle = () => {
@@ -202,16 +202,17 @@ test('_linkSetupPaths links the union of linkPaths and setup.paths once each, an
   assert.deepStrictEqual(fs.readdirSync(outside), []);
 });
 
-const TAIL = 'No intent sets setup, env or box; they are written in team.json only.';
-const INSTEAD = ' To stop delegation and keep the block, use [agent:team runner gate:off] and [agent:team runner hands:off] instead of off.';
+const ENDS = ' [agent:team runner drop] deletes them.';
+const GONE = `runner-1 is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner).${ENDS}`;
 for (const [name, testRunner, want] of [
-  ['setup, env and box, with a folder kept', { ...BLOCK, env: { [ENV_NAME]: ENV_VALUE }, box: true }, `\nremoved with it: setup, env and box. ${TAIL} Its link folders were kept as linkPaths: pkg/node_modules.${INSTEAD}`],
-  ['setup and env, nothing to copy', { peer: 'runner-1', setup: setupOf(['node_modules']), env: { [ENV_NAME]: ENV_VALUE } }, `\nremoved with it: setup and env. ${TAIL}${INSTEAD}`],
-  ['box only', { peer: 'runner-1', box: false }, `\nremoved with it: box. ${TAIL}${INSTEAD}`],
-  ['a dropped block: its keys are named, no folder is kept', { peer: 'runner-1', zqUnknown: 1, setup: setupOf(['pkg/node_modules']) }, `\nremoved with it: setup. ${TAIL}${INSTEAD}`],
-  ['none of them', { peer: 'runner-1', hands: 'full' }, ''],
+  ['setup, env and box, with a folder kept', { ...BLOCK, env: { [ENV_NAME]: ENV_VALUE }, box: true }, `peer, hands, gate, wire, setup, env, box. ${GONE} Its link folders were kept as linkPaths: pkg/node_modules.`],
+  ['setup and env, nothing to copy', { peer: 'runner-1', setup: setupOf(['node_modules']), env: { [ENV_NAME]: ENV_VALUE } }, `peer, setup, env. ${GONE}`],
+  ['box only', { peer: 'runner-1', box: false }, `peer, box. ${GONE}`],
+  ['a dropped block: its keys are named, no folder is kept', { peer: 'runner-1', zqUnknown: 1, setup: setupOf(['pkg/node_modules']) },
+    `peer, setup, 1 unknown key. The block was ignored as invalid; it is parked as it stood and does not come back until it is corrected in team.json (parkedRunner).${ENDS}`],
+  ['none of them', { peer: 'runner-1', hands: 'full' }, `peer, hands. ${GONE}`],
 ]) {
-  test(`the reply to off names the hand-written keys it removed and none of their values: ${name}`, async () => {
+  test(`the reply to off names the keys it parked and none of their values: ${name}`, async () => {
     const { off, said, c } = loopFixture(['green'], 'green', { testRunner });
     const logged = [];
     for (const k of ['info', 'warn', 'error', 'debug']) c.f.deps.log[k] = (...a) => logged.push(a.join(' '));
@@ -219,7 +220,7 @@ for (const [name, testRunner, want] of [
     const orig = console.warn;
     console.warn = (...a) => warned.push(a.join(' '));
     try { await off(); } finally { console.warn = orig; }
-    assert.deepStrictEqual(said, [`test runner of team removed${want}`]);
+    assert.deepStrictEqual(said, [`test runner of team removed\nIts settings are parked in team.json: ${want}`]);
     for (const secret of [SETUP_RUN, ENV_VALUE, ENV_NAME, 'zq-lock']) assert.strictEqual([...said, ...logged, ...warned].join('\n').includes(secret), false, secret);
   });
 }

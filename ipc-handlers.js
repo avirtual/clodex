@@ -505,7 +505,7 @@ function registerIpcHandlers(deps) {
         gate: p.gate === undefined ? null : p.gate,
       };
       let text = '';
-      await manager._handleTeamRunner(loadManifest(name), intent, (t) => { text = String(t); });
+      await manager._handleTeamRunner(loadManifest(name), intent, (t) => { text = String(t); }, 'operator');
       return text.startsWith('error: ') ? { ok: false, error: text } : { ok: true, message: text };
     } catch (err) { return { ok: false, error: err.message }; }
   });
