@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- **Teams**: the team check now warns when a team's own copy of an exec command definition lacks the `runsSeatCode` key that the stock definition has. Without the key, a sandboxed seat's command of that name runs outside the seat's file sandbox.
 
 ## Unreleased
 

@@ -537,6 +537,7 @@ function registerIpcHandlers(deps) {
               argv: Array.isArray(own.argv) ? own.argv : [],
               cwd: typeof own.cwd === 'string' ? own.cwd : '',
               ...(own.proposal === true ? { proposal: true } : {}),
+              ...(own.runsSeatCode === true ? { runsSeatCode: true } : {}),
               resolvedFrom: 'team',
             };
           }
@@ -547,6 +548,9 @@ function registerIpcHandlers(deps) {
           // that do not decode to a def (raw() swallows EACCES/EISDIR, so those still read as absent).
           const bytes = execLibrary.raw(id);
           return bytes == null ? null : { name: id, unreadable: true };
+        },
+        readLibraryExecDef: (id) => {
+          try { return JSON.parse(execLibrary.raw(id)); } catch { return null; }
         },
         resolvePrompt: (kind, stem) => (teamPromptFile({ fs, path }, team, kind, stem)
           ? 'team'

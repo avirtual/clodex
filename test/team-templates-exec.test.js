@@ -679,6 +679,25 @@ test('t700: team:preflight reads the team\'s own template and exec def, end to e
     'neither shadowed library copy was consulted');
 });
 
+test('team:preflight compares runsSeatCode between the team exec copy and the library def', () => {
+  const { dir, repo } = mkHome('clx-t3526-ipc-');
+  const manifest = { name: 't', root: repo, dir, roles: { hand: { template: 'hand-seat' } } };
+  writeTeamJson(dir, 'exec', 'bare', { argv: ['bash'] });
+  writeTeamJson(dir, 'exec', 'keyed', { argv: ['bash'], runsSeatCode: true });
+
+  const handlers = registerWith({
+    fs,
+    path,
+    loadManifest: () => manifest,
+    templates: { list: () => [{ name: 'hand-seat', execCommands: ['bare', 'keyed'], protectCredentials: [] }] },
+    execLibrary: { list: () => [], raw: () => '{"argv":["bash"],"runsSeatCode":true}' },
+    promptLibrary: { raw: () => 'body' },
+  });
+
+  const res = handlers['team:preflight']({}, 't');
+  assert.deepStrictEqual(res.findings.map((f) => [f.ref, f.level]), [['bare', 'warn'], ['keyed', 'note']], res.error);
+});
+
 test('team:preflight passes a team proposal def with no argv, and still warns on a non-proposal one', () => {
   const run = (def) => {
     const { dir, repo } = mkHome('clx-proposal-ipc-');

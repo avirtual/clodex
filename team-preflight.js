@@ -89,6 +89,7 @@ function teamPreflight(team, probes) {
   const resolvePrompt = typeof p.resolvePrompt === 'function' ? p.resolvePrompt : () => null;
   const listTemplates = typeof p.listTemplates === 'function' ? p.listTemplates : () => [];
   const readExecDef = typeof p.readExecDef === 'function' ? p.readExecDef : () => null;
+  const readLibraryExecDef = typeof p.readLibraryExecDef === 'function' ? p.readLibraryExecDef : () => null;
   const readTeamTemplate = typeof p.readTeamTemplate === 'function' ? p.readTeamTemplate : () => null;
   const exists = typeof p.exists === 'function' ? p.exists : () => false;
   const readMcpEntry = typeof p.readMcpEntry === 'function' ? p.readMcpEntry : () => null;
@@ -210,9 +211,16 @@ function teamPreflight(team, probes) {
       }
       const from = entry.resolvedFrom === 'team' ? 'team' : 'library';
       if (from === 'team') {
+        let lib = null;
+        if (Array.isArray(tpl.protectCredentials) && entry.runsSeatCode !== true) {
+          try { lib = readLibraryExecDef(raw); } catch { lib = null; }
+        }
+        const unwrapped = !!lib && lib.runsSeatCode === true;
         findings.push({
-          level: 'note', kind: 'exec', role, ref: raw, resolvedFrom: 'team',
-          message: `role "${role}": exec command "${raw}" runs the team's own def (teams/${teamName}/exec)`,
+          level: unwrapped ? 'warn' : 'note', kind: 'exec', role, ref: raw, resolvedFrom: 'team',
+          message: unwrapped
+            ? `role "${role}": exec command "${raw}" runs the team's own def (teams/${teamName}/exec), which lacks "runsSeatCode": true while the library def of that name has it — this role's sandboxed seats run the command outside their file sandbox. Add the key to the team's copy, or delete the copy to use the library def.`
+            : `role "${role}": exec command "${raw}" runs the team's own def (teams/${teamName}/exec)`,
         });
       }
       const argv = Array.isArray(entry.argv) ? entry.argv : [];
