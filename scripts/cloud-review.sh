@@ -93,10 +93,19 @@ if script --version >/dev/null 2>&1; then
 else
   LAUNCH=(script -q /dev/null "${CLAUDE_ARGV[@]}")
 fi
-nohup env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN "${LAUNCH[@]}" </dev/null >>"$LOG" 2>&1 &
-CLAUDE_PID=$!
-nohup "$POLLER" "$NEW" </dev/null >>"$LOG" 2>&1 &
-POST_PID=$!
+own_session() {
+  perl -MPOSIX -e '
+    defined(my $p = fork) or die "fork: $!\n";
+    if (!$p) {
+      setsid() or die "setsid: $!\n";
+      open(STDOUT, ">&", \*STDERR) or die "stdout: $!\n";
+      exec @ARGV or die "exec $ARGV[0]: $!\n";
+    }
+    print $p;
+  ' nohup "$@" </dev/null 2>>"$LOG"
+}
+CLAUDE_PID="$(own_session env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN "${LAUNCH[@]}")"
+POST_PID="$(own_session "$POLLER" "$NEW")"
 printf 'cloud-review: launched for %s..%s (pid %s)\n' "$PREV" "$NEW" "$CLAUDE_PID"
 printf 'cloud-review: issue poller launched (pid %s)\n' "$POST_PID"
 printf 'cloud-review: the cloud session URL lands in %s\n' "$LOG"

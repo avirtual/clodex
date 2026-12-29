@@ -179,9 +179,12 @@ one file). Registry: `~/.clodex/library/exec/clodex-monitor.json`.
   the receiver to close the connection (2s cap) before the next, so the exit
   frame follows the output. At shutdown it waits at most 10s for the backlog;
   after that, output still queued is dropped and the exit frame is still sent.
-  A command monitor ends when the command itself exits; a process the command
-  left running in the background is not followed, and its later output is not
-  sent.
+  A command monitor ends when the command itself exits, and what the command
+  left in its process group (a job started with `&`, a child whose parent was
+  killed) is ended with it, by SIGTERM and SIGKILL together, with no grace. A process that
+  must outlive the command has to start in its own session, and be in it before
+  the command exits. A child that makes its own session is not followed and
+  not ended.
 - **Status events are PASSIVE by default** (`delivery:'passive'` on the socket
   envelope): the core parks them to ride the agent's next organic turn (hook
   drains) instead of generating a turn each — this is where the token win over

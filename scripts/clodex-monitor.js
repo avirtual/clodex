@@ -333,6 +333,7 @@ async function runWatcher() {
     });
 
     child.on('exit', async (code, signal) => {
+      killTarget();
       if (buf.length) { pushLine(buf); buf = ''; }
       const how = signal ? `killed (${signal})` : `exited (code ${code})`;
       const tail = code ? (stderrTail.trim().split('\n').pop() || '') : '';

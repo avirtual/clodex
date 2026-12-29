@@ -135,7 +135,7 @@ function launchElectronChild(t, { data, home, script, appPath = REPO, extra = {}
   const seat = parentEnv[SEAT_SANDBOX_ENV] === undefined ? {} : { [SEAT_SANDBOX_ENV]: parentEnv[SEAT_SANDBOX_ENV] };
   const spec = childSpawnSpec({
     execPath: ELECTRON, isPackaged: false, appPath, script,
-    env: { PATH: process.env.PATH, HOME: os.homedir(), TMPDIR: process.env.TMPDIR || '/tmp', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_APP: appPath, CLODEX_WIRESCOPE: 'off', ...seat, ...extra },
+    env: { PATH: parentEnv.PATH, HOME: os.homedir(), TMPDIR: parentEnv.TMPDIR || '/tmp', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_APP: appPath, CLODEX_WIRESCOPE: 'off', ...seat, ...extra },
   });
   return start(t, spec);
 }
