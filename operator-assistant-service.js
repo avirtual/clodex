@@ -1510,9 +1510,14 @@ function createService({
     });
   }
 
-  function localTeams() {
+  function localTeams(unloaded = []) {
     if (typeof listTeams === 'function') {
-      return [...new Set(listTeams() || [])].filter((t) => { try { return hasTeam(t); } catch { return false; } }).sort();
+      return [...new Set(listTeams() || [])].filter((t) => {
+        let loads = false;
+        try { loads = hasTeam(t); } catch { loads = false; }
+        if (!loads) unloaded.push(t);
+        return loads;
+      }).sort();
     }
     return [...new Set([...scopeNames(), ...Object.keys(config.scopes || {})].map(legacyTeamOf).filter(Boolean))].sort();
   }
@@ -1549,8 +1554,8 @@ function createService({
     return (Array.isArray(config.askingTeams) ? config.askingTeams : []).filter((t) => typeof t === 'string').slice(0, ASKING_TEAMS_MAX);
   }
 
-  function knownTeams() {
-    try { return localTeams(); } catch { return null; }
+  function knownTeams(unloaded) {
+    try { return localTeams(unloaded); } catch { return null; }
   }
 
   function askedTeams(known = knownTeams) {
@@ -1565,10 +1570,12 @@ function createService({
 
   function askingState() {
     const mode = askingMode();
-    const known = knownTeams();
-    const local = known || [];
+    const unloaded = [];
+    const readable = knownTeams(unloaded);
+    const local = readable || [];
+    const known = !!readable && !listedTeams().some((t) => unloaded.includes(t));
     const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams(() => local).length ? heldBack() : 'no-team';
-    return { ...ASKING_OFF, mode, sending: why === null, why, teams: listedTeams(), local, localKnown: !!known, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
+    return { ...ASKING_OFF, mode, sending: why === null, why, teams: listedTeams(), local: known ? local : [], localKnown: known, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
   }
 
   function unstamped() {
