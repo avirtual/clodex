@@ -183,10 +183,10 @@ one file). Registry: `~/.clodex/library/exec/clodex-monitor.json`.
   after that, output still queued is dropped and the exit frame is still sent.
   A command monitor ends when the command itself exits, and what the command
   left in its process group (a job started with `&`, a child whose parent was
-  killed) is ended with it, by SIGTERM and SIGKILL together, with no grace. A process that
-  must outlive the command has to start in its own session, and be in it before
-  the command exits. A child that makes its own session is not followed and
-  not ended.
+  killed) is ended with it, by SIGTERM and SIGKILL together, with no grace. A
+  process that must outlive the command has to start in its own session, and
+  be in it before the command exits. A child that makes its own session is not
+  followed and not ended.
 - **Status events are PASSIVE by default** (`delivery:'passive'` on the socket
   envelope): the core parks them to ride the agent's next organic turn (hook
   drains) instead of generating a turn each — this is where the token win over

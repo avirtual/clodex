@@ -212,7 +212,8 @@ function teamPreflight(team, probes) {
       const from = entry.resolvedFrom === 'team' ? 'team' : 'library';
       if (from === 'team') {
         let lib = null;
-        if (Array.isArray(tpl.protectCredentials) && entry.runsSeatCode !== true) {
+        if (Array.isArray(tpl.protectCredentials) && entry.runsSeatCode !== true
+          && entry.proposal !== true && entry.inProcess !== 'ctl') {
           try { lib = readLibraryExecDef(raw); } catch { lib = null; }
         }
         const unwrapped = !!lib && lib.runsSeatCode === true;

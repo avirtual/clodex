@@ -257,19 +257,27 @@ for (const [name, over, fault] of [
 
 const CORRECT = /The block was ignored as invalid; it is parked as it stood and will not come back until corrected in team\.json \(parkedRunner\)\. /;
 const NO_ROW = /\. No peer row was stored for runner-1, so naming it does not bring the settings back\. /;
-for (const [name, block, peers, dialed, sentence, naming, restores] of [
+const BARE_FAULT = /: peer, hands, wire, setup, env, box, handEnv, 1 unknown key — the block is not valid, so a restore is refused until it is corrected in team\.json \(parkedRunner\); \[agent:team runner drop\] deletes them/;
+const BARE_NO_ROW = /: peer, hands, wire, setup, env, box, handEnv, 1 unknown key — no peer row was stored for runner-1, so naming it does not bring the settings back; \[agent:team runner drop\] deletes them/;
+for (const [name, block, peers, dialed, sentence, naming, restores, bare] of [
   ['bad hands, row known', { ...PUSH, hands: 'most' }, [R1], [], /\. Naming runner-1 again brings them back, with delegation off\. /, 'runner-1', true],
-  ['unknown key, row known', { ...PUSH, zqUnknown: 1 }, [R1], [], CORRECT, 'runner-1', false],
+  ['unknown key, row known', { ...PUSH, zqUnknown: 1 }, [R1], [], CORRECT, 'runner-1', false, BARE_FAULT],
   ['bad hands, no row', { ...PUSH, hands: 'most' }, [], [], NO_ROW, 'runner-1', false],
-  ['unknown key, no row', { ...PUSH, zqUnknown: 1 }, [], [], NO_ROW, 'runner-1', false],
+  ['unknown key, no row', { ...PUSH, zqUnknown: 1 }, [], [], NO_ROW, 'runner-1', false, BARE_NO_ROW],
   ['bad hands, pull', { ...PULL, hands: 'most' }, [], DIALED, /\. \[agent:team runner laptop restore\] brings them back, with delegation off\. /, 'laptop restore', true],
-  ['unknown key, pull', { ...PULL, zqUnknown: 1 }, [], DIALED, CORRECT, 'laptop restore', false],
+  ['unknown key, pull', { ...PULL, zqUnknown: 1 }, [], DIALED, CORRECT, 'laptop restore', false, BARE_FAULT],
 ]) {
   test(`7: the off reply says what a following naming does: ${name}`, async () => {
     const f = mkFixture({ extra: { testRunner: block }, peers, dialed });
     await quietly(async () => {
       assert.strictEqual('testRunner' in f.team(), false, 'ENTER: the live block is dropped as invalid');
       assert.match(await f.runner('off'), sentence);
+      if (bare) {
+        for (const said of [await f.runner(), await f.runner('off')]) {
+          assert.match(said, bare);
+          assert.doesNotMatch(said, /brings them back/);
+        }
+      }
       f.peers = [R1];
       if (restores) {
         assert.match(await f.runner(naming), /restored from its parked settings: /);
@@ -332,7 +340,7 @@ test('9: no parked value reaches the loaded team, a home run or the copy in the 
   await f.runner('off');
   const { parkedRunner } = disk(f.file);
   const team = f.team();
-  assert.deepStrictEqual(team.runnerParked, { gen: parkedRunner.gen, peer: 'runner-1', wire: 'push', at: parkedRunner.at, rowStored: true, keys: ['peer', 'hands', 'wire', 'setup', 'env', 'box', 'handEnv'], unknown: 0 });
+  assert.deepStrictEqual(team.runnerParked, { gen: parkedRunner.gen, peer: 'runner-1', wire: 'push', at: parkedRunner.at, rowStored: true, keys: ['peer', 'hands', 'wire', 'setup', 'env', 'box', 'handEnv'], unknown: 0, fault: false });
   assert.deepStrictEqual(localPhaseEnv(team.testRunner, 'hand'), {});
   const state = mkTmpRoot('clodex-park-box-');
   f.m._shipTeamIntoBox(team, { stateDir: () => state, translateHostPath: () => ({ container: '/work' }) });

@@ -840,6 +840,14 @@ test('a background process ends with its command, after the last output and the 
   });
 });
 
+test('a leftover that ignores SIGTERM is ended with its command', async () => {
+  const stubborn = (f) => `(trap "" TERM; : > ${f}.trapped; exec sleep 60) & echo $! >> ${f}; while [ ! -e ${f}.trapped ]; do sleep 0.02; done; exit 0`;
+  await endedCommand(1, stubborn, async ({ rig, pids }) => {
+    await until(() => !pidAlive(pids[0]), 1000, 'the leftover that ignores SIGTERM outlived its command');
+    assert.strictEqual(rig.got.at(-1), 'target exited (code 0)');
+  });
+});
+
 test('what two leaders cut off by SIGALRM left in the group ends with the command', async () => {
   const cut = (f) => `/bin/sh -c 'sleep 60 & echo $! >> "$0"; kill -ALRM $$; wait' ${f}`;
   await endedCommand(2, (f) => `${cut(f)}; ${cut(f)}; exit 0`, async ({ rig, pids }) => {

@@ -684,18 +684,20 @@ test('team:preflight compares runsSeatCode between the team exec copy and the li
   const manifest = { name: 't', root: repo, dir, roles: { hand: { template: 'hand-seat' } } };
   writeTeamJson(dir, 'exec', 'bare', { argv: ['bash'] });
   writeTeamJson(dir, 'exec', 'keyed', { argv: ['bash'], runsSeatCode: true });
+  writeTeamJson(dir, 'exec', 'local', { argv: ['bash'] });
+  writeTeamJson(dir, 'exec', 'ctl', { argv: ['bash'], inProcess: 'ctl' });
 
   const handlers = registerWith({
     fs,
     path,
     loadManifest: () => manifest,
-    templates: { list: () => [{ name: 'hand-seat', execCommands: ['bare', 'keyed'], protectCredentials: [] }] },
-    execLibrary: { list: () => [], raw: () => '{"argv":["bash"],"runsSeatCode":true}' },
+    templates: { list: () => [{ name: 'hand-seat', execCommands: ['bare', 'keyed', 'local', 'ctl'], protectCredentials: [] }] },
+    execLibrary: { list: () => [], raw: (id) => (['bare', 'keyed', 'ctl'].includes(id) ? '{"argv":["bash"],"runsSeatCode":true}' : null) },
     promptLibrary: { raw: () => 'body' },
   });
 
   const res = handlers['team:preflight']({}, 't');
-  assert.deepStrictEqual(res.findings.map((f) => [f.ref, f.level]), [['bare', 'warn'], ['keyed', 'note']], res.error);
+  assert.deepStrictEqual(res.findings.map((f) => [f.ref, f.level]), [['bare', 'warn'], ['keyed', 'note'], ['local', 'note'], ['ctl', 'note']], res.error);
 });
 
 test('team:preflight passes a team proposal def with no argv, and still warns on a non-proposal one', () => {

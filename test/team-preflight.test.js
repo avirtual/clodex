@@ -30,6 +30,7 @@ const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 function probes({ prompts = [], appends = [], templates = [], execs = {}, libExecs = {}, files = [], mcps = [] } = {}) {
   return {
     readLibraryExecDef: (id) => (id in libExecs ? libExecs[id] : null),
+    readTeamTemplate: () => null,
     readMcpEntry: (n) => (mcps.includes(n) ? { name: n } : null),
     exists: (abs) => files.includes(abs),
     listTemplates: () => templates,
@@ -973,7 +974,7 @@ function shadowRun({ team, lib, template }) {
 
 test('the fixture probe set carries every probe teamPreflight reads', () => {
   assert.deepStrictEqual(Object.keys(probes()).sort(), [
-    'exists', 'listTemplates', 'readExecDef', 'readLibraryExecDef', 'readMcpEntry', 'resolvePrompt',
+    'exists', 'listTemplates', 'readExecDef', 'readLibraryExecDef', 'readMcpEntry', 'readTeamTemplate', 'resolvePrompt',
   ]);
 });
 
@@ -987,6 +988,12 @@ test('a team exec copy without runsSeatCode, over a library def with it, for a p
 test('a team exec copy that declares runsSeatCode stays a note', () => {
   assert.deepStrictEqual(shadowRun({ team: { runsSeatCode: true }, lib: { runsSeatCode: true }, template: { protectCredentials: [] } }), [SHADOW_NOTE]);
 });
+
+for (const [name, team] of [['a proposal', { proposal: true }], ['an inProcess ctl', { inProcess: 'ctl' }]]) {
+  test(`${name} team exec copy never reaches the seat wrap, so it stays a note`, () => {
+    assert.deepStrictEqual(shadowRun({ team, lib: { runsSeatCode: true }, template: { protectCredentials: [] } }), [SHADOW_NOTE]);
+  });
+}
 
 test('a library exec def without runsSeatCode leaves the team copy a note', () => {
   assert.deepStrictEqual(shadowRun({ team: {}, lib: {}, template: { protectCredentials: [] } }), [SHADOW_NOTE]);
