@@ -17779,9 +17779,6 @@ test('t2035 an idle or boot drain fired while the previous turn has not started 
 // joining producers at RELEASE time. One timeline covers both because the claim
 // they'd each make happens at a different instant, so the disk is asserted twice.
 test('t168 INVARIANT: a producer held across a compact window claims nothing at enqueue OR at release', async () => {
-  // INJECT_HOLD_TIMEOUT explicitly large: mk() omits it, so the valve armed by the
-  // hold branch runs on setTimeout(fn, undefined) — next tick — and clears
-  // _compactGuard before the assertions, testing a hold that never happened.
   const { m, PENDING_DIR, fireData, getSession } = mkOnDataProbe({ INJECT_HOLD_TIMEOUT: 60_000 });
   await bashCreate(m, 'hold-a', null);
   const s = getSession('hold-a');
