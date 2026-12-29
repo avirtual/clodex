@@ -126,7 +126,7 @@ function mkFixture({ manifestExtra = {}, peers = [], desk = null, client = {}, e
     findProjectRoot: (cwd) => (cwd && cwd.startsWith(root) ? root : null),
     teamsDir: path.join(home, 'teams'),
     refreshAppMenu: () => {},
-    setTeamTestRunner: tm.setTeamTestRunner,
+    setTeamTestRunner: tm.setTeamTestRunner, parkTeamTestRunner: tm.parkTeamTestRunner, restoreTeamTestRunner: tm.restoreTeamTestRunner, dropTeamParkedRunner: tm.dropTeamParkedRunner,
     getPeerManager: () => ({ statuses: () => peers }),
     getSuiteDesk: () => desk,
     getSuiteClient: () => client,

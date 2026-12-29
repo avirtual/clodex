@@ -508,7 +508,7 @@ const ADVERSARIAL = [
   '[agent:team merge-batch 2]', '[agent:team merge-batch off]', '[agent:team merge-batch]', '[agent:team merge-batchx]',
   '[agent:team worktrees in-root]', '[agent:team worktrees]', '[agent:team worktreesx]',
   '[agent:team hands 3]', '[agent:team hands off]', '[agent:team hands]', '[agent:team handsx]',
-  '[agent:team runner runner-1]', '[agent:team runner off]', '[agent:team runner hands:full]', '[agent:team runner gate:on]', '[agent:team runner gate:on fallback:hold]', '[agent:team runner run:30]', '[agent:team runner run:off]', '[agent:team runner hand-env:A=1 hand-env:B= hand-env:off]', '[agent:team runner]', '[agent:team runnerx]',
+  '[agent:team runner runner-1]', '[agent:team runner off]', '[agent:team runner drop]', '[agent:team runner laptop restore]', '[agent:team runner hands:full]', '[agent:team runner gate:on]', '[agent:team runner gate:on fallback:hold]', '[agent:team runner run:30]', '[agent:team runner run:off]', '[agent:team runner hand-env:A=1 hand-env:B= hand-env:off]', '[agent:team runner]', '[agent:team runnerx]',
   '[agent:team exec-grant hand-1 my-cmd]', '[agent:team exec-revoke hand-1 my-cmd]', '[agent:team exec-list]', '[agent:team exec-grant]', '[agent:team exec-grant bob@peer my-cmd]', '[agent:team exec-grantx a b]',
   '[agent:team template-save hand-seat] {"type":"claude"}', '[agent:team template-save]',
   '[agent:team template-rm hand-seat]', '[agent:team template-rmx hand-seat]',

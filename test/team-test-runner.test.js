@@ -178,7 +178,7 @@ function mkVerbFixture({ manifestExtra = {}, peers = [], reach = null, boxFor = 
     findProjectRoot: (cwd) => (cwd && cwd.startsWith(root) ? root : null),
     teamsDir: path.join(home, 'teams'),
     refreshAppMenu: () => {},
-    setTeamTestRunner: tm.setTeamTestRunner,
+    setTeamTestRunner: tm.setTeamTestRunner, parkTeamTestRunner: tm.parkTeamTestRunner, restoreTeamTestRunner: tm.restoreTeamTestRunner, dropTeamParkedRunner: tm.dropTeamParkedRunner,
     getPeerManager: () => ({ statuses: () => peers }),
     getSuiteDesk: () => desk,
     getSuiteClient: () => ({ reachable: async (id, wire, want) => { reachCalls.push(wire ? `${id}/${wire}` : id); return want && boxFor ? { ...reach, info: { ...reach.info, box: boxFor(want) } } : reach; }, ...(compare ? { tally: compareClient(home, compare).tally, decideTally: compareClient(home, compare).decideTally } : {}), ...(shadow ? { shadow } : {}), ...(run ? { run } : {}) }),
@@ -282,7 +282,7 @@ test('[agent:team runner <peer>] online with the suite capability stores the pee
     ['[agent:team] test runner hands mode of team set to all']);
   assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'all', wire: 'push' });
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner off]'),
-    ['[agent:team] test runner of team removed']);
+    ['[agent:team] test runner of team removed\nIts settings are parked in team.json: peer, hands, wire. Naming runner-1 again brings them back, with delegation off. [agent:team runner drop] deletes them.']);
   assert.strictEqual('testRunner' in disk(f.file), false);
 });
 
@@ -379,7 +379,7 @@ for (const [label, holds, line] of HELD_TALLY_ROWS) {
   });
 }
 
-test('t2382: [agent:team runner off] re-enters every ticket held at verify: box on the home suite and names how many; with none the reply is unchanged', async () => {
+test('t2382: [agent:team runner off] re-enters every ticket held at verify: box on the home suite and names how many; with none the reply names no ticket', async () => {
   const f = mkVerbFixture({ manifestExtra: { testRunner: HOLD_ON } });
   const root = f.tm.loadManifest('team').root;
   const store = require('../tickets-store').createTicketsStore({ clodexHome: f.home });
@@ -389,13 +389,13 @@ test('t2382: [agent:team runner off] re-enters every ticket held at verify: box 
   const loops = [];
   f.m._runTicketLoop = (team, id) => { loops.push([team.testRunner || null, id]); };
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner off]'),
-    ['[agent:team] test runner of team removed — re-verifying 2 tickets held at "verify: box"']);
+    ['[agent:team] test runner of team removed — re-verifying 2 tickets held at "verify: box"\nIts settings are parked in team.json: peer, hands, gate, fallback. runner-1 is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner). [agent:team runner drop] deletes them.']);
   assert.deepStrictEqual(loops, [[null, 't1'], [null, 't3']]);
   const after = store.load(root);
   assert.deepStrictEqual(after.map((t) => [t.id, t.verifyHold ? t.verifyHold.step : null]), [['t1', null], ['t2', 'verify: diff'], ['t3', null]]);
   assert.deepStrictEqual(after[0].events.map((e) => [e.kind, e.by, e.cause]), [['verify-release', 'ticket-loop', 'runner-off']]);
   const g = mkVerbFixture({ manifestExtra: { testRunner: HOLD_ON } });
-  assert.deepStrictEqual(await g.verb('lead', '[agent:team runner off]'), ['[agent:team] test runner of team removed']);
+  assert.deepStrictEqual(await g.verb('lead', '[agent:team runner off]'), ['[agent:team] test runner of team removed\nIts settings are parked in team.json: peer, hands, gate, fallback. runner-1 is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner). [agent:team runner drop] deletes them.']);
 });
 
 const BOX_HOLD_END_ROWS = [
@@ -759,7 +759,7 @@ test('t2266: team:setRunner sets peer, hands and gate through the verb and retur
   assert.deepStrictEqual(await f.set({ gate: 'shadow' }), { ok: true, message: 'test runner gate mode of team set to shadow' });
   assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'all', gate: 'shadow', wire: 'push' });
   assert.deepStrictEqual(await f.set({ peer: 'runner-2' }), { ok: true, message: 'test runner of team set to runner-2, hands all — warning: the peer is offline, so its suite capability is unchecked' });
-  assert.deepStrictEqual(await f.set({ peer: '' }), { ok: true, message: 'test runner of team removed' });
+  assert.deepStrictEqual(await f.set({ peer: '' }), { ok: true, message: 'test runner of team removed\nIts settings are parked in team.json: peer, hands, gate, wire. Naming runner-2 again brings them back, with delegation off. [agent:team runner drop] deletes them.' });
   assert.strictEqual('testRunner' in disk(f.file), false);
   assert.deepStrictEqual(f.intents, [
     { value: 'runner-1', hands: null, gate: null },
