@@ -2,6 +2,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { SEAT_SANDBOX_ENV } = require('../lib/seat-sandbox');
+
+const gpuSwitches = (env) => (env[SEAT_SANDBOX_ENV] === '1' ? ['in-process-gpu'] : []);
+exports.gpuSwitches = gpuSwitches;
 
 function readAnswer() {
   const byte = Buffer.alloc(1);
@@ -23,7 +27,7 @@ exports.run = ({ app, BrowserWindow }) => {
   const env = consumeOverride(process.env);
   const say = (o) => fs.writeSync(1, `CHILD ${JSON.stringify(o)}\n`);
   app.setPath('userData', path.resolve(process.env.CLODEX_DATA_DIR));
-  app.commandLine.appendSwitch('in-process-gpu');
+  for (const name of gpuSwitches(process.env)) app.commandLine.appendSwitch(name);
   if (app.dock) app.dock.hide();
   const singleInstance = app.requestSingleInstanceLock();
   const lock = createDesktopHostLock({

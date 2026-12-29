@@ -6,7 +6,9 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { hostRoots, launch, KILL_AFTER_MS } = require('./helpers/host-launch');
+const { hostRoots, launch, launchElectronChild, KILL_AFTER_MS } = require('./helpers/host-launch');
+const { gpuSwitches } = require('./helpers/desktop-lock-child');
+const { SEAT_SANDBOX_ENV } = require('./lib/seat-sandbox');
 const { headlessSpec } = require('../scripts/scratch-host');
 const { wirescopeEnvGate } = require('../wirescope-supervisor');
 
@@ -91,4 +93,24 @@ test('a scratch host starts with the proxy off, and extra can replace that', () 
   assert.strictEqual(env.CLODEX_WIRESCOPE, 'off');
   assert.strictEqual(wirescopeEnvGate(env), 'disabled by CLODEX_WIRESCOPE');
   assert.strictEqual(headlessSpec(root, { ...folders(), extra: { CLODEX_WIRESCOPE: 'on' } }).env.CLODEX_WIRESCOPE, 'on');
+});
+
+test('the Electron test child switches to the in-process GPU only under the seat sandbox', () => {
+  const rows = [
+    [{ CLODEX_SEAT_SANDBOXED: '1' }, ['in-process-gpu']],
+    [{}, []],
+    [{ CLODEX_SEAT_SANDBOXED: '0' }, []],
+    [{ CLODEX_SEAT_SANDBOXED: '' }, []],
+  ];
+  for (const [env, want] of rows) assert.deepStrictEqual(gpuSwitches(env), want);
+});
+
+test('the Electron test child is handed the seat-sandbox variable exactly when its parent has it', (t) => {
+  const childEnv = (parentEnv) => {
+    let env = null;
+    launchElectronChild(t, { data: '/d', home: '/h', script: '/s.js', parentEnv, start: (_t, spec) => { env = spec.env; } });
+    return env;
+  };
+  assert.strictEqual(childEnv({ [SEAT_SANDBOX_ENV]: '1' })[SEAT_SANDBOX_ENV], '1');
+  assert.strictEqual(Object.hasOwn(childEnv({}), SEAT_SANDBOX_ENV), false);
 });
