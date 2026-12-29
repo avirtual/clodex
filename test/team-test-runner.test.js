@@ -389,13 +389,13 @@ test('t2382: [agent:team runner off] re-enters every ticket held at verify: box 
   const loops = [];
   f.m._runTicketLoop = (team, id) => { loops.push([team.testRunner || null, id]); };
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner off]'),
-    ['[agent:team] test runner of team removed — re-verifying 2 tickets held at "verify: box"\nIts settings are parked in team.json: peer, hands, gate, fallback. runner-1 is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner). [agent:team runner drop] deletes them.']);
+    ['[agent:team] test runner of team removed — re-verifying 2 tickets held at "verify: box"\nIts settings are parked in team.json: peer, hands, gate, fallback. No peer row was stored for runner-1, so naming it does not bring the settings back. [agent:team runner drop] deletes them.']);
   assert.deepStrictEqual(loops, [[null, 't1'], [null, 't3']]);
   const after = store.load(root);
   assert.deepStrictEqual(after.map((t) => [t.id, t.verifyHold ? t.verifyHold.step : null]), [['t1', null], ['t2', 'verify: diff'], ['t3', null]]);
   assert.deepStrictEqual(after[0].events.map((e) => [e.kind, e.by, e.cause]), [['verify-release', 'ticket-loop', 'runner-off']]);
   const g = mkVerbFixture({ manifestExtra: { testRunner: HOLD_ON } });
-  assert.deepStrictEqual(await g.verb('lead', '[agent:team runner off]'), ['[agent:team] test runner of team removed\nIts settings are parked in team.json: peer, hands, gate, fallback. runner-1 is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner). [agent:team runner drop] deletes them.']);
+  assert.deepStrictEqual(await g.verb('lead', '[agent:team runner off]'), ['[agent:team] test runner of team removed\nIts settings are parked in team.json: peer, hands, gate, fallback. No peer row was stored for runner-1, so naming it does not bring the settings back. [agent:team runner drop] deletes them.']);
 });
 
 const BOX_HOLD_END_ROWS = [

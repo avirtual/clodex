@@ -498,7 +498,7 @@ function parkedRunnerMark(v) {
   if (!parkedRunnerShaped(v)) return { invalid: true };
   const own = isPlainObject(v.block) ? Object.keys(v.block) : [];
   return {
-    gen: v.gen, peer: v.peer, wire: v.wire, at: v.at,
+    gen: v.gen, peer: v.peer, wire: v.wire, at: v.at, rowStored: v.peerId !== undefined,
     keys: TEST_RUNNER_KEYS.filter((k) => own.includes(k)),
     unknown: own.filter((k) => !TEST_RUNNER_KEYS.includes(k)).length,
   };
@@ -513,6 +513,13 @@ function testRunnerFault(v) {
   const bad = TEST_RUNNER_KEYS.find((k) => k !== 'peer' && v[k] !== undefined && !alone({ [k]: v[k] }))
     || TEST_RUNNER_PHASE_ENV_KEYS.find((k) => v[k] !== undefined && !alone({ env: v.env, [k]: v[k] }));
   return `key ${bad || 'peer'}`;
+}
+
+function restoredRunnerBlock(block, { peer, wire }) {
+  const built = isPlainObject(block) ? { ...block, peer, wire, hands: 'off' } : null;
+  const notRestored = built ? PARKED_NEVER_RESTORED.filter((k) => built[k] !== undefined) : [];
+  for (const k of notRestored) delete built[k];
+  return { built, notRestored, fault: testRunnerFault(built) };
 }
 
 function parkedRunnerRefusal(p, { peer, wire, peerId, byName }) {
@@ -2259,7 +2266,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     raw.parkedRunner = { gen: crypto.randomBytes(4).toString('hex'), peer: name, wire, ...(row ? { peerId: row } : {}), at: new Date(now()).toISOString(), block };
     delete raw.testRunner;
     atomicWrite(team.file, JSON.stringify(migrateRoles(raw), null, 2));
-    return { parked: true, already: false, rowKnown: !!row, team: loadManifest(teamName) };
+    return { parked: true, already: false, rowKnown: !!row, faultRemains: !!restoredRunnerBlock(block, { peer: name, wire }).fault, team: loadManifest(teamName) };
   }
 
   function parkedRunnerIn(raw, gen) {
@@ -2276,10 +2283,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     if (raw.testRunner != null) throw new Error('a test runner was set meanwhile and nothing is restored over it: read [agent:team runner] and repeat');
     const refusal = parkedRunnerRefusal(p, { peer, wire, peerId, byName });
     if (refusal) throw new Error(refusal);
-    const built = isPlainObject(p.block) ? { ...p.block, peer, wire, hands: 'off' } : null;
-    const notRestored = built ? PARKED_NEVER_RESTORED.filter((k) => built[k] !== undefined) : [];
-    for (const k of notRestored) delete built[k];
-    const fault = testRunnerFault(built);
+    const { built, notRestored, fault } = restoredRunnerBlock(p.block, { peer, wire });
     if (fault) throw new Error(`the parked settings are not valid (${fault}), so nothing is restored: correct parkedRunner in team.json, or ${PARKED_DROP} deletes them`);
     raw.testRunner = built;
     delete raw.parkedRunner;

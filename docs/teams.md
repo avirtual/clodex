@@ -1674,8 +1674,8 @@ top-level key of team.json:
 ```
 
 `gen` is new at each park. Nothing reads the parked block but a restore: no job, link
-or env uses it, `team.runnerParked` carries only the generation, peer, wire, time and
-key names (`{ invalid: true }` for an entry of another shape, with a `droppedFields`
+or env uses it, `team.runnerParked` carries only the generation, peer, wire, time,
+whether a row id was stored and key names (`{ invalid: true }` for an entry of another shape, with a `droppedFields`
 row), and the key is never copied into the team's sandbox box. `off` with settings
 already parked and no runner set changes nothing.
 

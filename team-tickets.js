@@ -6818,7 +6818,7 @@ function createTicketMethods(deps, shared) {
       if (op === 'rm') {
         if (name === cur.peer) {
           if (!pool.length) {
-            reply(`error: ${name} is the only test runner of ${team.name} — [agent:team runner off] removes it`);
+            reply(`error: ${name} is the only test runner of ${team.name} — [agent:team runner off] parks its settings`);
             return;
           }
           const [next, ...rest] = pool;
@@ -7120,6 +7120,8 @@ function createTicketMethods(deps, shared) {
       if (!p) return '';
       const drop = '[agent:team runner drop] deletes them';
       if (p.invalid) return '\nparked: parkedRunner in team.json is not the entry that off writes, so no settings can be restored from it — correct it there, or [agent:team runner drop] deletes it';
+      const noRow = !team.testRunner && !this._runnerInvalid(team) && p.peer && p.wire !== 'pull' && !p.rowStored;
+      if (noRow) return `\nparked: settings of ${this._runnerParkedWhose(p)} since ${p.at}: ${this._runnerParkedKeys(p)} — ${this._runnerNoRowText(p)}; ${drop}`;
       const back = team.testRunner || this._runnerInvalid(team) ? 'a runner is set, so they stay parked'
         : !p.peer ? 'no name was stored, so naming a runner does not bring them back'
         : p.wire === 'pull' ? `[agent:team runner ${p.peer} restore] brings them back with delegation off`
@@ -7127,12 +7129,17 @@ function createTicketMethods(deps, shared) {
       return `\nparked: settings of ${this._runnerParkedWhose(p)} since ${p.at}: ${this._runnerParkedKeys(p)} — ${back}; ${drop}`;
     },
 
-    _runnerOffText(p, { dropped, rowKnown, kept }) {
+    _runnerNoRowText(p) {
+      return `no peer row was stored for ${p.peer || 'the runner'}, so naming it does not bring the settings back`;
+    },
+
+    _runnerOffText(p, { faultRemains, rowKnown, kept }) {
       if (!p || p.invalid) return '';
-      const back = dropped ? 'The block was ignored as invalid; it is parked as it stood and does not come back until it is corrected in team.json (parkedRunner).'
-        : p.wire === 'pull' ? `[agent:team runner ${p.peer} restore] brings them back, with delegation off.`
-          : rowKnown ? `Naming ${p.peer} again brings them back, with delegation off.`
-            : `${p.peer || 'The runner'} is no known peer now, so naming it does not bring them back; they stay in team.json (parkedRunner).`;
+      const noRow = p.wire !== 'pull' && !rowKnown;
+      const back = noRow ? `${this._runnerNoRowText(p).replace(/^n/, 'N')}.`
+        : faultRemains ? 'The block was ignored as invalid; it is parked as it stood and will not come back until corrected in team.json (parkedRunner).'
+          : p.wire === 'pull' ? `[agent:team runner ${p.peer} restore] brings them back, with delegation off.`
+            : `Naming ${p.peer} again brings them back, with delegation off.`;
       const links = kept.length ? ` Its link folders were kept as linkPaths: ${kept.map(oneLineOf).join(', ')}.` : '';
       return `\nIts settings are parked in team.json: ${this._runnerParkedKeys(p)}. ${back} [agent:team runner drop] deletes them.${links}`;
     },
@@ -7161,7 +7168,7 @@ function createTicketMethods(deps, shared) {
       this._cancelBoxRuns(team, 'runner-off', m);
       const n = this._reverifyBoxHeld(m, 'runner-off');
       const kept = runnerLinkPaths(cur).filter((p) => (m.linkPaths || []).includes(p));
-      reply(`test runner of ${team.name} removed${n ? ` — re-verifying ${n} ticket${n === 1 ? '' : 's'} held at "${BOX_HOLD_STEP}"` : ''}${this._runnerOffText(m.runnerParked, { dropped: !cur, rowKnown: r.rowKnown, kept })}`);
+      reply(`test runner of ${team.name} removed${n ? ` — re-verifying ${n} ticket${n === 1 ? '' : 's'} held at "${BOX_HOLD_STEP}"` : ''}${this._runnerOffText(m.runnerParked, { faultRemains: r.faultRemains, rowKnown: r.rowKnown, kept })}`);
     },
 
     _handleRunnerDrop(team, reply, actor) {
