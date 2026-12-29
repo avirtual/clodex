@@ -159,6 +159,44 @@ test('seat keep: a link planted at the seat folder keeps nothing, prunes nothing
   assert.strictEqual(fs.readdirSync(victim).length, 8);
 });
 
+function plantedStaging(plant) {
+  const fx = mkTree();
+  put(fx.tree, 'scripts/run-tests.js', [
+    "const fs = require('fs'); const path = require('path'); const { execFileSync } = require('child_process');",
+    "const dir = path.join(process.env.CLODEX_HOME, 'projects', 'test-failures-seat', process.env.CLODEX_SEAT);",
+    'fs.mkdirSync(dir, { recursive: true });',
+    'const tmp = path.join(dir, `${process.env.CLODEX_SUITE_RUN_ID}.txt.${process.env.CLODEX_TEST_WRAPPER_PID}.tmp`);',
+    plant,
+    "fs.writeFileSync('../planted', '');",
+    "console.log('TOTALS: 0 pass, 1 fail, 1 tests');",
+    'process.exitCode = 1;',
+  ].join('\n'));
+  return fx;
+}
+
+function stagingRun(fx, timeout) {
+  const r = spawnSync(process.execPath, [RUN_TESTS], {
+    cwd: fx.tree, input: '{}', encoding: 'utf8', timeout, killSignal: 'SIGKILL',
+    env: cleanEnv({ HOME: fx.root, CLODEX_HOME: path.join(fx.root, '.clodex'), CLODEX_SEAT: 'seat-a', CLODEX_SEAT_WRAP: PASS_THROUGH }),
+  });
+  assert.deepStrictEqual([r.signal, r.status], [null, 1], r.stderr);
+  assert.strictEqual(fs.existsSync(path.join(fx.root, 'planted')), true, 'ENTER: the runner planted at the staging name');
+  assert.match(r.stderr, /0\/1 green, 1 failing/);
+  assert.strictEqual(r.stderr.includes('test-failures'), false, r.stderr);
+}
+
+test('seat keep: a link planted at the staging name leaves its target unchanged and names no file', () => {
+  const fx = plantedStaging("fs.symlinkSync(path.join(process.env.HOME, 'victim'), tmp);");
+  put(fx.root, 'victim', 'untouched\n');
+  stagingRun(fx, 30000);
+  assert.strictEqual(fs.readFileSync(path.join(fx.root, 'victim'), 'utf8'), 'untouched\n');
+});
+
+test('seat keep: a FIFO planted at the staging name does not block the bin', (t) => {
+  if (!mkfifoAt(path.join(mkTmpRoot('seat-keep-probe-'), 'probe'))) return t.skip('mkfifo is not installed on this host');
+  stagingRun(plantedStaging("execFileSync('mkfifo', [tmp], { timeout: 4000, killSignal: 'SIGKILL' });"), 5000);
+});
+
 function runRunner(file, env, timeout = 120000) {
   const root = fs.realpathSync(mkTmpRoot('seat-ledger-run-'));
   for (const f of ['run-tests.js', 'test-escapes.js']) put(root, `scripts/${f}`, fs.readFileSync(path.join(ROOT, 'scripts', f)));

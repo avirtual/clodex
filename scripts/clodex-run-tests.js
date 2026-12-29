@@ -249,7 +249,9 @@ function preserve({
   const keep = keepPath();
   const tmp = `${keep}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmp, `${out.join('\n')}\n`);
+    const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
+    const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644);
+    try { fs.writeFileSync(fd, `${out.join('\n')}\n`); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, keep);
   } catch {
     try { fs.rmSync(tmp, { force: true }); } catch {}
