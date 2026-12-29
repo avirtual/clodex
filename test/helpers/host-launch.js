@@ -11,6 +11,7 @@ const { killPid } = require('../lib/kill-pid');
 const { childSpawnSpec } = require('../../electron-child');
 const { liveHolder } = require('../../headless-lock');
 const { HEADLESS, headlessSpec } = require('../../scripts/scratch-host');
+const { SEAT_SANDBOX_ENV } = require('../lib/seat-sandbox');
 
 const REPO = path.join(__dirname, '..', '..');
 const KILL_AFTER_MS = 240000;
@@ -130,12 +131,13 @@ function electronBinary() {
 const ELECTRON = electronBinary();
 const ELECTRON_SKIP = process.platform !== 'darwin' ? 'the desktop app is macOS only' : !ELECTRON ? 'dev Electron binary missing' : false;
 
-function launchElectronChild(t, { data, home, script, appPath = REPO, extra = {} }) {
+function launchElectronChild(t, { data, home, script, appPath = REPO, extra = {}, parentEnv = process.env, start = launch }) {
+  const seat = parentEnv[SEAT_SANDBOX_ENV] === undefined ? {} : { [SEAT_SANDBOX_ENV]: parentEnv[SEAT_SANDBOX_ENV] };
   const spec = childSpawnSpec({
     execPath: ELECTRON, isPackaged: false, appPath, script,
-    env: { PATH: process.env.PATH, HOME: os.homedir(), TMPDIR: process.env.TMPDIR || '/tmp', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_APP: appPath, CLODEX_WIRESCOPE: 'off', ...extra },
+    env: { PATH: process.env.PATH, HOME: os.homedir(), TMPDIR: process.env.TMPDIR || '/tmp', CLODEX_HOME: home, CLODEX_DATA_DIR: data, CLODEX_TEST_APP: appPath, CLODEX_WIRESCOPE: 'off', ...seat, ...extra },
   });
-  return launch(t, spec);
+  return start(t, spec);
 }
 
 module.exports = {
