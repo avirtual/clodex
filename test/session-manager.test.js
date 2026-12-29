@@ -14103,7 +14103,6 @@ function mkBashCreateProbe() {
   return { m, persisted };
 }
 
-
 test('create: a restricted intents param is persisted by create()\'s own upsert (survives restart)', async () => {
   const { m, persisted } = mkBashCreateProbe();
   await bashCreate(m, 'b-restricted', ['dm', 'exec']);
