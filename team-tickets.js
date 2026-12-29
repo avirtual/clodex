@@ -7120,11 +7120,11 @@ function createTicketMethods(deps, shared) {
       if (!p) return '';
       const drop = '[agent:team runner drop] deletes them';
       if (p.invalid) return '\nparked: parkedRunner in team.json is not the entry that off writes, so no settings can be restored from it — correct it there, or [agent:team runner drop] deletes it';
-      const noRow = !team.testRunner && !this._runnerInvalid(team) && p.peer && p.wire !== 'pull' && !p.rowStored;
-      if (noRow) return `\nparked: settings of ${this._runnerParkedWhose(p)} since ${p.at}: ${this._runnerParkedKeys(p)} — ${this._runnerNoRowText(p)}; ${drop}`;
       const back = team.testRunner || this._runnerInvalid(team) ? 'a runner is set, so they stay parked'
         : !p.peer ? 'no name was stored, so naming a runner does not bring them back'
+        : p.fault && (p.wire === 'pull' || p.rowStored) ? 'the block is not valid, so a restore is refused until it is corrected in team.json (parkedRunner)'
         : p.wire === 'pull' ? `[agent:team runner ${p.peer} restore] brings them back with delegation off`
+          : !p.rowStored ? this._runnerNoRowText(p)
           : `[agent:team runner ${p.peer}] brings them back with delegation off, if that is still the same peer row`;
       return `\nparked: settings of ${this._runnerParkedWhose(p)} since ${p.at}: ${this._runnerParkedKeys(p)} — ${back}; ${drop}`;
     },

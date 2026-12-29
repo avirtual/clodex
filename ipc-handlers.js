@@ -537,6 +537,7 @@ function registerIpcHandlers(deps) {
               argv: Array.isArray(own.argv) ? own.argv : [],
               cwd: typeof own.cwd === 'string' ? own.cwd : '',
               ...(own.proposal === true ? { proposal: true } : {}),
+              ...(own.inProcess === 'ctl' ? { inProcess: 'ctl' } : {}),
               ...(own.runsSeatCode === true ? { runsSeatCode: true } : {}),
               resolvedFrom: 'team',
             };

@@ -501,6 +501,7 @@ function parkedRunnerMark(v) {
     gen: v.gen, peer: v.peer, wire: v.wire, at: v.at, rowStored: v.peerId !== undefined,
     keys: TEST_RUNNER_KEYS.filter((k) => own.includes(k)),
     unknown: own.filter((k) => !TEST_RUNNER_KEYS.includes(k)).length,
+    fault: !!restoredRunnerBlock(v.block, v).fault,
   };
 }
 

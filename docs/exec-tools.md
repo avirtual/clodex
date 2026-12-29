@@ -100,7 +100,8 @@ the def the dispatcher resolves: an operator-edited library copy (`seedRoot`
 never overwrites one) or a team's `teams/<team>/exec/<cmd>.json` shadow must
 carry `runsSeatCode: true` itself or the command runs unwrapped. The team check
 (`teamPreflight`) warns about a team copy without the key when the library def of
-that name has it and the role's template carries `protectCredentials`. The stock
+that name has it and the role's template carries `protectCredentials`; a
+`proposal` or `inProcess: "ctl"` copy is never wrapped and gets no warning. The stock
 `clodex-monitor` and `clodex-run-tests` declare it; the deploy and ctl defs do
 not, since they run with the operator's credentials by design, and a def without
 the declaration is spawned with the argv and env it had before.
@@ -183,10 +184,10 @@ one file). Registry: `~/.clodex/library/exec/clodex-monitor.json`.
   after that, output still queued is dropped and the exit frame is still sent.
   A command monitor ends when the command itself exits, and what the command
   left in its process group (a job started with `&`, a child whose parent was
-  killed) is ended with it, by SIGTERM and SIGKILL together, with no grace. A process that
-  must outlive the command has to start in its own session, and be in it before
-  the command exits. A child that makes its own session is not followed and
-  not ended.
+  killed) is ended with it, by SIGTERM and SIGKILL together, with no grace. A
+  process that must outlive the command has to start in its own session, and
+  be in it before the command exits. A child that makes its own session is not
+  followed and not ended.
 - **Status events are PASSIVE by default** (`delivery:'passive'` on the socket
   envelope): the core parks them to ride the agent's next organic turn (hook
   drains) instead of generating a turn each — this is where the token win over
