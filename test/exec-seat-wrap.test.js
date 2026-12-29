@@ -8,7 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { spawnText } = require('./lib/run-ahead');
-const { seatWrapFor, seatProfile, SEAT_WRAP_ENV, SANDBOX_EXEC, SANDBOX_SKIP_REASON, EXEC_SECRET_ENV } = require('../exec-seat-wrap');
+const { seatWrapFor, seatProfile, ancestorFilters, SEAT_WRAP_ENV, SANDBOX_EXEC, SANDBOX_SKIP_REASON, EXEC_SECRET_ENV } = require('../exec-seat-wrap');
 const { buildCredentialSandbox } = require('../credential-sandbox');
 const { validateExecDef } = require('../exec-schema');
 const { withoutHostCredentials } = require('../env-scopes');
@@ -36,7 +36,7 @@ function fakeHome() {
 }
 
 function wrapFor(fx) {
-  return seatWrapFor({ guard: buildCredentialSandbox({ registryDir: fx.registry, list: ['~/.aws'], home: fx.home }), home: fx.home, platform: 'darwin' });
+  return seatWrapFor({ guard: buildCredentialSandbox({ registryDir: fx.registry, list: ['~/.aws'], home: fx.home }), home: fx.home, platform: 'darwin', dataDir: fx.registry });
 }
 
 function under(wrap, argv, env = process.env) {
@@ -50,10 +50,10 @@ test('seatWrapFor: no wrapper off macOS or where the guard carries no sandbox; t
   try {
     const guard = buildCredentialSandbox({ registryDir: fx.registry, list: ['~/.aws'], home: fx.home });
     assert.strictEqual(seatWrapFor({ guard, home: fx.home, platform: 'linux' }), null);
-    assert.strictEqual(seatWrapFor({ guard: buildCredentialSandbox({ registryDir: fx.registry, list: ['~/.aws'], home: fx.home, inBox: true }), home: fx.home, platform: 'darwin' }), null);
-    const w = seatWrapFor({ guard, home: fx.home, platform: 'darwin' });
+    assert.strictEqual(seatWrapFor({ guard: buildCredentialSandbox({ registryDir: fx.registry, list: ['~/.aws'], home: fx.home, inBox: true }), home: fx.home, platform: 'darwin', dataDir: fx.registry }), null);
+    const w = seatWrapFor({ guard, home: fx.home, platform: 'darwin', dataDir: fx.registry });
     assert.deepStrictEqual([w.argv[0], w.argv[1], w.argv.length, w.env], [SANDBOX_EXEC, '-p', 3, ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'CLODEX_CLIENT_TOKEN', 'CLODEX_AGENT_CRED']]);
-    assert.deepStrictEqual(seatWrapFor({ guard: buildCredentialSandbox({ registryDir: fx.registry, list: [], home: fx.home }), home: fx.home, platform: 'darwin' }).env, EXEC_SECRET_ENV);
+    assert.deepStrictEqual(seatWrapFor({ guard: buildCredentialSandbox({ registryDir: fx.registry, list: [], home: fx.home }), home: fx.home, platform: 'darwin', dataDir: fx.registry }).env, EXEC_SECRET_ENV);
     assert.deepStrictEqual(w.argv[2].split('\n').slice(0, 2), ['(version 1)', '(allow default)']);
     assert.strictEqual(SEAT_WRAP_ENV, 'CLODEX_SEAT_WRAP');
   } finally { fs.rmSync(fx.home, { recursive: true, force: true }); }
@@ -117,6 +117,357 @@ test('the seat profile lets a run append to and rotate projects/suite-runs-seat.
     assert.strictEqual(rotated.code, 0, rotated.err);
     assert.strictEqual(fs.readFileSync(`${seat}.1`, 'utf8'), 'row\n');
   } finally { fs.rmSync(fx.home, { recursive: true, force: true }); }
+});
+
+function linkFs({ links = {}, real = {} }) {
+  const pick = (map) => (p) => { if (Object.hasOwn(map, p)) return map[p]; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+  return { readlinkSync: pick(links), realpathSync: pick(real) };
+}
+
+test('seatProfile: the whole text of one fixture whose data folder is a link, in rule order', () => {
+  const fsImpl = linkFs({ links: { '/h/.clodex': '/store/data' }, real: { '/h': '/h', '/h/.clodex': '/store/data' } });
+  const p = seatProfile({ denyRead: ['/h/.clodex/teams/*/sandbox.json', '~/.aws'], denyWrite: ['~/.config/git'], dataDir: '/h/.clodex', home: '/h', fsImpl });
+  assert.strictEqual(p, [
+    '(version 1)',
+    '(allow default)',
+    '(deny file-read* (regex #"^/h/\\.clodex/teams/[^/]*/sandbox\\.json(/.*)?$") (regex #"^/store/data/teams/[^/]*/sandbox\\.json(/.*)?$") (literal "/h/.aws") (subpath "/h/.aws"))',
+    '(deny file-write* (literal "/h/.clodex") (subpath "/h/.clodex") (literal "/store/data") (subpath "/store/data"))',
+    '(allow file-write* (subpath "/h/.clodex/projects") (subpath "/store/data/projects"))',
+    '(deny file-write* (literal "/h/.clodex/projects") (literal "/store/data/projects"))',
+    '(deny file-write* (literal "/h/.config/git") (subpath "/h/.config/git"))',
+    '(deny file-write-unlink file-write-create (literal "/h") (literal "/h/.clodex") (literal "/store") (literal "/store/data") (literal "/store/data/teams") (regex #"^/store/data/teams/[^/]*$") (literal "/h/.config"))',
+  ].join('\n'));
+});
+
+test('ancestorFilters: every folder and link passed through on the way to a protected path, each at its resolved parent, never the path itself', () => {
+  const at = (p, links) => ancestorFilters(p, '/h', linkFs({ links }));
+  const rows = [
+    ['a plain path', '~/.config/git', {}, ['(literal "/h")', '(literal "/h/.config")']],
+    ['a relative link in the middle', '/h/l/x/f', { '/h/l': '../s/t' }, ['(literal "/h")', '(literal "/h/l")', '(literal "/s")', '(literal "/s/t")', '(literal "/s/t/x")']],
+    ['a link as the last name', '/h/f', { '/h/f': '/dots/f' }, ['(literal "/h")', '(literal "/h/f")', '(literal "/dots")']],
+    ['an absent tail behind a link', '/h/l/gone/deeper/f', { '/h/l': '/s' }, ['(literal "/h")', '(literal "/h/l")', '(literal "/s")', '(literal "/s/gone")', '(literal "/s/gone/deeper")']],
+    ['a glob', '~/l/s*.json', { '/h/l': '/s/t' }, ['(literal "/h")', '(literal "/h/l")', '(literal "/s")', '(literal "/s/t")']],
+    ['a glob with wildcard folders before further segments', '/u/l/sandbox*/tokens/*', { '/u/l': '/s.d' }, ['(literal "/u")', '(literal "/u/l")', '(literal "/s.d")', '(regex #"^/s\\.d/sandbox[^/]*$")', '(regex #"^/s\\.d/sandbox[^/]*/tokens$")']],
+    ['a link loop ends', '/h/a/f', { '/h/a': '/h/a' }, ['(literal "/h")', '(literal "/h/a")'], true],
+  ];
+  for (const [what, p, links, expected, dedupe] of rows) {
+    const got = at(p, links);
+    assert.deepStrictEqual(dedupe ? [...new Set(got)] : got, expected, what);
+  }
+});
+
+test('seatProfile: projects as a link opens and holds its target, but a target that is or contains the data folder is never opened', () => {
+  const lines = (target) => seatProfile({ dataDir: '/h/.clodex', home: '/h', fsImpl: linkFs({ links: { '/h/.clodex/projects': target } }) }).split('\n');
+  assert.deepStrictEqual(lines('/ext/pp').slice(2), [
+    '(deny file-write* (literal "/h/.clodex") (subpath "/h/.clodex"))',
+    '(allow file-write* (subpath "/h/.clodex/projects") (subpath "/ext/pp"))',
+    '(deny file-write* (literal "/h/.clodex/projects"))',
+    '(deny file-write-unlink file-write-create (literal "/h") (literal "/h/.clodex") (literal "/h/.clodex/projects") (literal "/ext") (literal "/ext/pp"))',
+  ]);
+  for (const target of ['.', '/h/.clodex', '..', '/h', '/']) {
+    assert.strictEqual(lines(target)[3], '(allow file-write* (subpath "/h/.clodex/projects"))', target);
+  }
+});
+
+test('a wrapper asked for without a data folder is an error, and a projects folder that cannot be made is not', () => {
+  const fx = fakeHome();
+  try {
+    const guard = buildCredentialSandbox({ registryDir: fx.registry, list: ['~/.aws'], home: fx.home });
+    for (const dataDir of [undefined, null, '', 'data']) {
+      assert.throws(() => seatWrapFor({ guard, home: fx.home, platform: 'darwin', dataDir }), /no absolute data folder given/, String(dataDir));
+      assert.throws(() => seatProfile({ home: fx.home, dataDir }), /no absolute data folder given/, String(dataDir));
+    }
+    const projects = path.join(fx.registry, 'projects');
+    fs.writeFileSync(projects, 'a file\n');
+    assert.throws(() => fs.mkdirSync(projects, { recursive: true }), { code: 'EEXIST' }, 'ENTER: the folder cannot be made');
+    const profile = seatWrapFor({ guard, home: fx.home, platform: 'darwin', dataDir: fx.registry }).argv[2];
+    assert.ok(profile.split('\n')[3].startsWith(`(deny file-write* (literal "${fx.registry}") (subpath "${fx.registry}")`), profile.split('\n')[3]);
+    assert.strictEqual(fs.readFileSync(projects, 'utf8'), 'a file\n');
+  } finally { fs.rmSync(fx.home, { recursive: true, force: true }); }
+});
+
+const sq = (p) => `'${p}'`;
+const has = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
+const isLink = (p) => has(p) && fs.lstatSync(p).isSymbolicLink();
+const read = (p) => fs.readFileSync(p, 'utf8');
+const put = (...ps) => { for (const p of ps) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x\n'); } };
+const mkdirs = (...ps) => { for (const p of ps) fs.mkdirSync(p, { recursive: true }); };
+
+function realFixture() {
+  const root = fs.realpathSync(mkTmpRoot('t3541-'));
+  const home = path.join(root, 'home');
+  const data = path.join(home, '.clodex');
+  mkdirs(home);
+  return { root, home, data, projects: path.join(data, 'projects'), work: path.join(home, 'work'), other: path.join(root, 'other') };
+}
+
+function fullWrap({ home, data }, cwd = null, userDataPath = path.join(home, 'Library', 'Application Support', 'Clodex')) {
+  const guard = buildCredentialSandbox({ registryDir: data, list: ['~/.aws', '~/.config/gh'], home, cwd, userDataPath });
+  return seatWrapFor({ guard, home, platform: 'darwin', dataDir: data });
+}
+
+const GIT_ENV = {
+  PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'seat-a', GIT_AUTHOR_EMAIL: 'seat-a@x', GIT_COMMITTER_NAME: 'seat-a', GIT_COMMITTER_EMAIL: 'seat-a@x',
+};
+
+function shIn(wrap, root, line, cwd = root) {
+  const argv = [...(wrap ? wrap.argv : []), '/bin/sh', '-c', line];
+  const r = spawnSync(argv[0], argv.slice(1), { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL', cwd, env: { ...GIT_ENV, HOME: path.join(root, 'home'), TMPDIR: root } });
+  return { code: r.status, err: r.stderr.trim(), out: r.stdout.trim() };
+}
+
+function gitRepo(root, dir, worktree) {
+  put(path.join(dir, 'f.txt'));
+  const lines = ['git init -q -b main', 'git add .', 'git commit -qm a', ...(worktree ? [`git worktree add -q -b wt ${sq(worktree)}`] : [])];
+  const r = shIn(null, root, lines.join(' && '), dir);
+  assert.strictEqual(r.code, 0, `ENTER: the repo was made: ${r.err}`);
+}
+
+function skipNested(t, wrap) {
+  if (!NESTED) return false;
+  const r = under(wrap, ['/usr/bin/true']);
+  assert.deepStrictEqual([r.code, SANDBOX_APPLY_RE.test(r.err)], [71, true], `inside a sandbox the profile still compiles and the wrapper fails closed: ${r.err}`);
+  t.skip(SANDBOX_SKIP_REASON);
+  return true;
+}
+
+function refused(wrap, root, { line, see, before, after, undo }) {
+  assert.deepStrictEqual(see(), before, `ENTER: the start state of ${line}`);
+  const r = shIn(wrap, root, line);
+  assert.notStrictEqual(r.code, 0, `refused under the wrapper: ${line}`);
+  assert.match(r.err, /Operation not permitted/, line);
+  assert.deepStrictEqual(see(), before, `nothing on disk changed: ${line}`);
+  const plain = shIn(null, root, line);
+  assert.deepStrictEqual([plain.code, see()], [0, after], `CONTROL: without the wrapper it works: ${line}: ${plain.err}`);
+  undo();
+}
+
+function works(wrap, root, line, see, expected) {
+  const r = shIn(wrap, root, line);
+  assert.deepStrictEqual([r.code, see()], [0, expected], `works under the wrapper: ${line}: ${r.err}`);
+}
+
+const move = (a, b) => ({ line: `/bin/mv ${sq(a)} ${sq(b)}`, see: () => [has(a), has(b)], before: [true, false], after: [false, true], undo: () => fs.renameSync(b, a) });
+const make = (line, p) => ({ line, see: () => has(p), before: false, after: true, undo: () => fs.rmSync(p, { recursive: true }) });
+const append = (p) => ({ line: `echo y >> ${sq(p)}`, see: () => read(p), before: 'x\n', after: 'x\ny\n', undo: () => fs.writeFileSync(p, 'x\n') });
+const relink = (link, to, was) => ({
+  line: `/bin/rm ${sq(link)} && /bin/ln -s ${sq(to)} ${sq(link)}`, see: () => fs.readlinkSync(link), before: was, after: to,
+  undo: () => { fs.unlinkSync(link); fs.symlinkSync(was, link); },
+});
+const cleanup = (fx) => fs.rmSync(fx.root, { recursive: true, force: true });
+
+test('the wrapper refuses every rename of a folder above a protected path, while a new name beside it works', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const { root, home, data, work } = fx;
+    const repo = path.join(work, 'repo');
+    const wt = path.join(work, 'wt');
+    put(path.join(home, '.config', 'git', 'config'), path.join(home, 'Library', 'LaunchAgents', 'a.plist'), path.join(home, 'src', 'plugin-x', 'p.js'));
+    mkdirs(fx.projects, path.join(data, 'plugins'));
+    fs.symlinkSync(path.join(home, 'src', 'plugin-x'), path.join(data, 'plugins', 'plugin-x'));
+    gitRepo(root, repo, wt);
+    const wrap = fullWrap(fx, wt);
+    if (skipNested(t, wrap)) return;
+    const rows = [
+      [wrap, path.join(home, '.config'), path.join(home, 'moved')],
+      [wrap, path.join(home, 'Library'), path.join(home, 'moved')],
+      [fullWrap(fx, repo), path.join(repo, '.git'), path.join(repo, 'moved')],
+      [fullWrap(fx, repo), repo, path.join(work, 'moved')],
+      [wrap, path.join(repo, '.git'), path.join(repo, 'moved')],
+      [wrap, repo, path.join(work, 'moved')],
+      [wrap, wt, path.join(work, 'moved')],
+      [wrap, path.join(home, 'src'), path.join(home, 'moved')],
+      [wrap, path.join(home, 'src', 'plugin-x'), path.join(home, 'src', 'moved')],
+      [wrap, data, path.join(home, 'moved')],
+      [wrap, home, path.join(root, 'moved')],
+    ];
+    for (const [w, from, to] of rows) {
+      refused(w, root, move(from, to));
+      const beside = path.join(path.dirname(from), 'beside');
+      works(w, root, `/bin/mkdir ${sq(beside)}`, () => has(beside), true);
+      works(w, root, `/bin/mv ${sq(beside)} ${sq(to)}`, () => [has(beside), has(to)], [false, true]);
+      fs.rmdirSync(to);
+    }
+  } finally { cleanup(fx); }
+});
+
+test('the wrapper closes the data folder except projects: new names, a name made after the build, and projects moved, linked or replaced are refused; work below projects is not', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const { root, home, data, projects, work, other } = fx;
+    const n = path.join(data, 'n');
+    put(path.join(data, 'library', 'a.json'), path.join(projects, 'p1', 'f'), path.join(projects, 'p1', 'd', 'g'), path.join(other, 'f'));
+    mkdirs(work);
+    const wrap = fullWrap(fx);
+    if (skipNested(t, wrap)) return;
+    put(path.join(data, 'accounts', 'h'));
+    const accounts = path.join(data, 'accounts');
+    const swap = (away) => ({
+      line: `/bin/mv ${sq(projects)} ${sq(away)} && /bin/ln -s ${sq(other)} ${sq(projects)}`, see: () => [isLink(projects), has(away)], before: [false, false], after: [true, true],
+      undo: () => { fs.unlinkSync(projects); fs.renameSync(away, projects); },
+    });
+    const rows = [
+      make(`echo x > ${sq(n)}`, n), make(`/bin/mkdir ${sq(n)}`, n), make(`/bin/ln -s ${sq(other)} ${sq(n)}`, n),
+      move(other, n), move(path.join(projects, 'p1'), n),
+      make(`echo x > ${sq(path.join(accounts, 'n'))}`, path.join(accounts, 'n')),
+      { line: `/bin/rm ${sq(path.join(accounts, 'h'))}`, see: () => has(path.join(accounts, 'h')), before: true, after: false, undo: () => put(path.join(accounts, 'h')) },
+      move(accounts, path.join(data, 'm')), move(data, path.join(home, 'm')),
+      swap(path.join(data, 'm')), move(projects, path.join(work, 'm')),
+      append(path.join(data, 'library', 'a.json')),
+    ];
+    for (const row of rows) refused(wrap, root, row);
+
+    const p = (...s) => path.join(projects, ...s);
+    works(wrap, root, `echo x > ${sq(p('n'))} && /bin/mkdir ${sq(p('nd'))}`, () => [read(p('n')), has(p('nd'))], ['x\n', true]);
+    works(wrap, root, `echo y >> ${sq(p('p1', 'f'))} && /bin/mv ${sq(p('p1'))} ${sq(p('p2'))}`, () => [read(p('p2', 'f')), has(p('p1'))], ['x\ny\n', false]);
+    works(wrap, root, `/bin/rm ${sq(p('p2', 'f'))} ${sq(p('p2', 'd', 'g'))} && /bin/rmdir ${sq(p('p2', 'd'))} ${sq(p('p2'))}`, () => has(p('p2')), false);
+    works(wrap, root, `/bin/ln -s ${sq(work)} ${sq(p('l'))} && /bin/mv ${sq(other)} ${sq(p('e'))}`, () => [isLink(p('l')), has(p('e', 'f')), has(other)], [true, true, false]);
+    works(wrap, root, `echo x > ${sq(path.join(home, 'n'))}`, () => has(path.join(home, 'n')), true);
+
+    fs.rmSync(projects, { recursive: true });
+    mkdirs(projects, other);
+    refused(wrap, root, {
+      line: `/bin/rmdir ${sq(projects)} && /bin/ln -s ${sq(other)} ${sq(projects)}`, see: () => isLink(projects), before: false, after: true,
+      undo: () => { fs.unlinkSync(projects); fs.mkdirSync(projects); },
+    });
+  } finally { cleanup(fx); }
+});
+
+test('with the cwd inside projects its .git/config and .claude stay refused, so the listed denies come after the projects allow', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const repo = path.join(fx.projects, 'p1', 'repo');
+    gitRepo(fx.root, repo);
+    const config = path.join(repo, '.git', 'config');
+    fs.writeFileSync(config, 'x\n');
+    const wrap = fullWrap(fx, repo);
+    if (skipNested(t, wrap)) return;
+    refused(wrap, fx.root, append(config));
+    refused(wrap, fx.root, make(`/bin/mkdir ${sq(path.join(repo, '.claude'))}`, path.join(repo, '.claude')));
+    refused(wrap, fx.root, move(path.join(repo, '.git'), path.join(fx.projects, 'p1', 'm')));
+    refused(wrap, fx.root, move(path.join(fx.projects, 'p1'), path.join(fx.projects, 'm')));
+    works(wrap, fx.root, `echo y >> ${sq(path.join(repo, 'f.txt'))}`, () => read(path.join(repo, 'f.txt')), 'x\ny\n');
+  } finally { cleanup(fx); }
+});
+
+test('the wrapper holds when the home folder is reached through a link, and when the temp folder is named in its configured form', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const { root } = fx;
+    const link = path.join(root, 'hl');
+    const real = path.join(root, 'real', 'home');
+    put(path.join(real, '.config', 'git', 'f'), path.join(root, 'elsewhere', '.config', 'git', 'f'));
+    mkdirs(path.join(real, '.clodex', 'projects'));
+    fs.symlinkSync(real, link);
+    const wrap = fullWrap({ home: link, data: path.join(link, '.clodex') });
+    const configured = root.replace(/^\/private(?=\/(?:var|tmp)\/)/, '');
+    assert.notStrictEqual(configured, root, 'ENTER: the temp folder has a configured spelling that differs from its resolved one');
+    const tmpHome = path.join(configured, 'home');
+    put(path.join(tmpHome, '.config', 'git', 'f'));
+    const tmpWrap = fullWrap({ home: tmpHome, data: path.join(tmpHome, '.clodex') });
+    if (skipNested(t, wrap)) return;
+    refused(wrap, root, move(path.join(link, '.config'), path.join(link, 'm')));
+    refused(wrap, root, move(path.join(real, '.config'), path.join(real, 'm')));
+    refused(wrap, root, relink(link, path.join(root, 'elsewhere'), real));
+    refused(wrap, root, move(real, path.join(root, 'real', 'm')));
+    refused(wrap, root, move(path.join(root, 'real'), path.join(root, 'm')));
+    works(wrap, root, `echo x > ${sq(path.join(link, 'new'))}`, () => has(path.join(real, 'new')), true);
+
+    for (const base of [configured, root]) {
+      refused(tmpWrap, root, move(path.join(base, 'home', '.config'), path.join(base, 'home', 'm')));
+      refused(tmpWrap, root, append(path.join(base, 'home', '.config', 'git', 'f')));
+    }
+    works(tmpWrap, root, `echo x > ${sq(path.join(tmpHome, 'new'))}`, () => has(path.join(tmpHome, 'new')), true);
+  } finally { cleanup(fx); }
+});
+
+test('the wrapper holds when the data folder is a link, when an older link leads into it, and when projects itself is a link', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const { root, home, data, projects, other } = fx;
+    const store = path.join(root, 'store');
+    const real = path.join(store, 'data');
+    const alias = path.join(home, 'alias');
+    put(path.join(real, 'library', 'a.json'), path.join(other, 'f'));
+    mkdirs(path.join(real, 'projects'));
+    fs.symlinkSync(real, data);
+    fs.symlinkSync(data, alias);
+    const wrap = fullWrap(fx);
+    if (skipNested(t, wrap)) return;
+    for (const base of [data, real, alias]) {
+      const n = path.join(base, 'n');
+      refused(wrap, root, make(`echo x > ${sq(n)}`, n));
+      refused(wrap, root, append(path.join(base, 'library', 'a.json')));
+      works(wrap, root, `echo x > ${sq(path.join(base, 'projects', 'n'))} && /bin/rm ${sq(path.join(base, 'projects', 'n'))}`, () => has(path.join(base, 'projects', 'n')), false);
+    }
+    refused(wrap, root, relink(data, other, real));
+    refused(wrap, root, move(store, path.join(root, 'm')));
+
+    const ext = path.join(root, 'ext', 'pp');
+    mkdirs(ext);
+    fs.rmdirSync(projects);
+    fs.symlinkSync(ext, projects);
+    const linked = fullWrap(fx);
+    works(linked, root, `echo x > ${sq(path.join(projects, 'n'))}`, () => read(path.join(ext, 'n')), 'x\n');
+    refused(linked, root, relink(projects, other, ext));
+    refused(linked, root, move(ext, path.join(root, 'ext', 'm')));
+    refused(linked, root, move(path.join(root, 'ext'), path.join(root, 'm')));
+  } finally { cleanup(fx); }
+});
+
+test('the wrapper holds the folder a wildcard matches: a box folder of a user data folder that contains the data folder cannot be moved out of its read deny', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const userData = path.join(fx.home, 'ud');
+    const box = path.join(userData, 'sandbox1');
+    const token = path.join(box, 'tokens', 't');
+    put(token);
+    const wrap = fullWrap({ home: fx.home, data: path.join(userData, 'reg') }, null, userData);
+    if (skipNested(t, wrap)) return;
+    assert.strictEqual(shIn(wrap, fx.root, `/bin/cat ${sq(token)}`).out, '');
+    assert.strictEqual(shIn(null, fx.root, `/bin/cat ${sq(token)}`).out, 'x', 'CONTROL: the token reads without the wrapper');
+    refused(wrap, fx.root, move(box, path.join(userData, 'm')));
+    refused(wrap, fx.root, move(path.join(box, 'tokens'), path.join(box, 'm')));
+    works(wrap, fx.root, `echo x > ${sq(path.join(box, 'n'))} && /bin/mkdir ${sq(path.join(userData, 'beside'))}`, () => [has(path.join(box, 'n')), has(path.join(userData, 'beside'))], [true, true]);
+  } finally { cleanup(fx); }
+});
+
+test('git add, commit, checkout -b, stash and stash pop exit 0 under the wrapper in a linked worktree', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const wt = path.join(fx.work, 'wt');
+    put(path.join(fx.home, '.config', 'git', 'config'));
+    gitRepo(fx.root, path.join(fx.work, 'repo'), wt);
+    const wrap = fullWrap(fx, wt);
+    if (skipNested(t, wrap)) return;
+    put(path.join(wt, 'new.txt'));
+    const git = (args) => { const r = shIn(wrap, fx.root, `git ${args}`, wt); assert.strictEqual(r.code, 0, `git ${args}: ${r.err}`); return r.out; };
+    git('add new.txt');
+    git('commit -qm b');
+    git('checkout -q -b topic');
+    fs.appendFileSync(path.join(wt, 'f.txt'), 'y\n');
+    git('stash');
+    assert.strictEqual(read(path.join(wt, 'f.txt')), 'x\n');
+    git('stash pop');
+    assert.strictEqual(read(path.join(wt, 'f.txt')), 'x\ny\n');
+    assert.deepStrictEqual([git('branch --show-current'), git('log --format=%s')], ['topic', 'b\na']);
+    const head = path.join(fx.work, 'repo', '.git');
+    refused(wrap, fx.root, move(head, path.join(fx.work, 'repo', 'm')));
+  } finally { cleanup(fx); }
+});
+
+test('projects absent: it exists before the wrapped child starts, which can write below it and still make nothing beside it', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    mkdirs(fx.data);
+    assert.strictEqual(has(fx.projects), false, 'ENTER: projects is absent');
+    const wrap = fullWrap(fx);
+    assert.strictEqual(fs.statSync(fx.projects).isDirectory(), true);
+    if (skipNested(t, wrap)) return;
+    works(wrap, fx.root, `echo x > ${sq(path.join(fx.projects, 'f'))}`, () => read(path.join(fx.projects, 'f')), 'x\n');
+    refused(wrap, fx.root, make(`/bin/mkdir ${sq(path.join(fx.data, 'd'))}`, path.join(fx.data, 'd')));
+  } finally { cleanup(fx); }
 });
 
 async function monitorRun(fx, command, extraEnv) {
@@ -277,7 +628,7 @@ test('the stock clodex-monitor and clodex-run-tests defs declare runsSeatCode; t
   assert.deepStrictEqual(validateExecDef({ ...base, runsSeatCode: 'true' }), { ok: false, error: 'runsSeatCode: must be a boolean' });
 });
 
-function mkManager({ protectCredentials = null } = {}) {
+function mkManager({ protectCredentials = null, registryOf = (root) => root } = {}) {
   const { createSessionManager } = require('../session-manager');
   const { pathFor, runDirFor } = require('../clodex-paths');
   const { isFilenameToken, parseAndValidate } = require('../exec-schema');
@@ -292,7 +643,7 @@ function mkManager({ protectCredentials = null } = {}) {
   const os = tmpHomeOs();
   const SessionManager = createSessionManager({
     knownSkillNames: () => [],
-    REGISTRY_DIR: root,
+    REGISTRY_DIR: registryOf(root),
     fs, path, pathFor, runDirFor, isFilenameToken, parseAndValidate,
     PENDING_DIR: path.join(root, 'pending'),
     MSG_DIR: path.join(root, 'messages'),
@@ -316,7 +667,7 @@ function mkManager({ protectCredentials = null } = {}) {
     Transport: class { start() {} stop() {} },
     JsonlWatcher: class { start() {} stop() {} },
     pty: { spawn: () => ({ onData() {}, onExit() {}, write() {}, resize() {}, pid: 999, kill() {} }) },
-    childProcess: { spawn: (cmd, args, opts) => { spawns.push({ argv: [cmd, ...args], env: opts.env }); throw new Error('stop'); } },
+    childProcess: { spawn: (cmd, args, opts) => { spawns.push({ argv: [cmd, ...args], env: opts.env, projects: fs.existsSync(path.join(root, 'projects')) }); throw new Error('stop'); } },
     os,
     stripLevelOf: () => 0,
     notifyOS: () => {},
@@ -367,5 +718,26 @@ test('exec dispatch: a declaring def called by a sandboxed seat gets CLODEX_SEAT
   } finally {
     fs.rmSync(sandboxed.root, { recursive: true, force: true });
     fs.rmSync(sandboxed.home, { recursive: true, force: true });
+  }
+});
+
+test('exec dispatch: projects is made before the declaring def is spawned; without an absolute data folder the command is refused and nothing is spawned', darwinOnly, async () => {
+  const sandboxed = mkManager({ protectCredentials: ['~/.aws'] });
+  const broken = mkManager({ protectCredentials: ['~/.aws'], registryOf: (root) => path.relative(process.cwd(), root) });
+  try {
+    assert.strictEqual(fs.existsSync(path.join(sandboxed.root, 'projects')), false, 'ENTER: projects is absent');
+    await execSpawn(sandboxed.m, sandboxed.spawns, 'seatcode');
+    assert.strictEqual(sandboxed.spawns[0].projects, true, 'projects existed when the child was spawned');
+
+    const seen = [];
+    broken.m._broadcast = (channel, msg) => { if (channel === 'ipc-message') seen.push(msg); };
+    await execSpawn(broken.m, broken.spawns, 'plain');
+    seen.length = 0;
+    broken.m._handleExecIntent({ name: 's', agentType: 'claude', workspaceId: 'ws', cwd: '/tmp' }, 'seatcode', '{}');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(seen, [{ type: 'exec', from: 's', to: 'seatcode', body: 'err: seat sandbox could not be built (no absolute data folder given)' }]);
+    assert.strictEqual(broken.spawns.length, 1, 'only the plain def was spawned');
+  } finally {
+    for (const x of [sandboxed, broken]) for (const d of [x.root, x.home]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
