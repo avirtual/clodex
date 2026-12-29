@@ -45,7 +45,7 @@ const ASKING_KEYS = Object.freeze(['asking', 'askingTeams']);
 const ASKING_MODES = Object.freeze(['off', 'dry', 'on']);
 const ASKING_TEAMS_MAX = 16;
 const ASKING_OFF = Object.freeze({
-  mode: 'off', sending: false, why: 'off', teams: [], local: [], localKnown: false, gen: null, floor: null,
+  mode: 'off', sending: false, why: 'off', teams: [], local: [], localKnown: false, unloaded: [], gen: null, floor: null,
   limits: { perTeam: ASKS_PER_DAY_TEAM, perDay: ASKS_PER_DAY }, floorRule: { need: FLOOR_TIMELY, of: FLOOR_ASKED, withinMs: FLOOR_TIMELY_MS },
 });
 const BACKENDS = Object.freeze(['api', 'plan']);
@@ -1249,7 +1249,7 @@ function createService({
       home, fs, now: () => now().getTime(), log,
       cursorOf: seatCursor, seatState, readAfter: readReply,
       ...(seatBorn ? { bornOf: seatBorn } : {}), ...(withdrawQuestion ? { withdraw: withdrawQuestion } : {}),
-      leadOf, leadNow, mode: askingLive, enrolled: (team) => listedTeams().includes(team) && (!!givenQuestion || (knownTeams() || [team]).includes(team)),
+      leadOf, leadNow, mode: askingLive, enrolled: stillAsked,
       onSettled: (row) => { const e = durable(row, now().getTime()); if (askActs) askActs.settled(e); floorCheck(); }, settledBefore,
       activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
@@ -1558,6 +1558,14 @@ function createService({
     try { return localTeams(unloaded); } catch { return null; }
   }
 
+  function stillAsked(team) {
+    if (!listedTeams().includes(team)) return false;
+    if (givenQuestion) return true;
+    const unloaded = [];
+    const known = knownTeams(unloaded);
+    return !known || known.includes(team) || unloaded.includes(team);
+  }
+
   function askedTeams(known = knownTeams) {
     if (askingMode() !== 'on') return [];
     const listed = listedTeams();
@@ -1573,9 +1581,8 @@ function createService({
     const unloaded = [];
     const readable = knownTeams(unloaded);
     const local = readable || [];
-    const known = !!readable && !listedTeams().some((t) => unloaded.includes(t));
     const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams(() => local).length ? heldBack() : 'no-team';
-    return { ...ASKING_OFF, mode, sending: why === null, why, teams: listedTeams(), local: known ? local : [], localKnown: known, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
+    return { ...ASKING_OFF, mode, sending: why === null, why, teams: listedTeams(), local, localKnown: !!readable, unloaded: listedTeams().filter((t) => unloaded.includes(t)), gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
   }
 
   function unstamped() {
@@ -1711,9 +1718,10 @@ function createService({
     if (!Array.isArray(teams) || teams.length > ASKING_TEAMS_MAX || !teams.every((t) => typeof t === 'string')) problems.push(`askingTeams must be a list of at most ${ASKING_TEAMS_MAX} team names`);
     else if (new Set(teams).size !== teams.length) problems.push('askingTeams names a team twice');
     else {
-      const local = teams.length ? knownTeams() : [];
+      const unloaded = [];
+      const local = teams.length ? knownTeams(unloaded) : [];
       if (!local) problems.push('askingTeams: the teams of this Clodex could not be read');
-      else if (!teams.every((t) => local.includes(t))) problems.push('askingTeams must name only teams of this Clodex');
+      else if (!teams.every((t) => local.includes(t) || unloaded.includes(t))) problems.push('askingTeams must name only teams of this Clodex');
     }
     return problems;
   }
