@@ -213,7 +213,10 @@ test('createEngine: the override is consumed, a seat and an exec child get the r
 test('headless: an overlapping override exits 1 with the line, builds no engine and leaves no pidfile', async (t) => {
   const { root, folders: pair } = hostRoots('work-root-host-');
   const F = pair();
-  const r = await launchHeadless(t, root, { ...F, extra: { CLODEX_WORK_ROOT: path.join(F.home, 'w') } }).exited;
+  const host = launchHeadless(t, root, { ...F, extra: { CLODEX_WORK_ROOT: path.join(F.home, 'w') } });
+  await host.waitFor(/refusing to start|engine up/);
+  assert.doesNotMatch(host.out.stdout, /engine up/, host.dump());
+  const r = await host.exited;
   assert.strictEqual(r.code, 1, `${r.stdout}\n${r.stderr}`);
   const lines = r.stderr.split('\n').filter((l) => /refusing to start/.test(l));
   assert.deepStrictEqual(lines.map((l) => l.replace(/^\S+\s+/, '')), [`ERROR  [startup]  ${INSIDE_LINE}`]);
