@@ -859,7 +859,8 @@ function ledgerEnvDropped(raw) {
 function ledgerAppend(rec) {
   try {
     fs.mkdirSync(path.dirname(LEDGER), { recursive: true });
-    fs.appendFileSync(LEDGER, `${JSON.stringify({ ...rec, ...LEDGER_MARK })}\n`);
+    const flag = LEDGER_MARK.sandboxed ? fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NONBLOCK : 'a';
+    fs.appendFileSync(LEDGER, `${JSON.stringify({ ...rec, ...LEDGER_MARK })}\n`, { flag });
   } catch {}
 }
 

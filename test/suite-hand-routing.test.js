@@ -393,6 +393,8 @@ function baseEnv(home) {
   const env = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC' || k === 'CLODEX_NODE') delete env[k];
   delete env.CLODEX_SEAT;
+  delete env.CLODEX_SEAT_WRAP;
+  delete env.CLODEX_SEAT_SANDBOXED;
   delete env.NODE_TEST_CONTEXT;
   return env;
 }
