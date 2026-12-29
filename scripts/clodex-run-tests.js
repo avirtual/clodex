@@ -77,10 +77,13 @@ function spawnGrouped(bin, args, { input = null, ...opts }, onClose) {
 }
 
 const HOME_DIR = process.env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
-const KEEP_DIR = path.join(HOME_DIR, 'test-failures');
+const seatRun = (env) => Boolean(env.CLODEX_SEAT_WRAP) || env.CLODEX_SEAT_SANDBOXED === '1';
+const SEAT_RUN = seatRun(process.env);
+const KEEP_DIR = SEAT_RUN ? path.join(HOME_DIR, 'projects', 'test-failures-seat') : path.join(HOME_DIR, 'test-failures');
+
 function suiteLedger(env) {
-  return env.CLODEX_SEAT_WRAP || env.CLODEX_SEAT_SANDBOXED === '1'
-    ? { file: path.join(HOME_DIR, 'projects', 'suite-runs-seat.jsonl'), mark: { sandboxed: true }, flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW }
+  return seatRun(env)
+    ? { file: path.join(HOME_DIR, 'projects', 'suite-runs-seat.jsonl'), mark: { sandboxed: true }, flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK }
     : { file: path.join(HOME_DIR, 'logs', 'suite-runs.jsonl'), mark: {}, flag: 'a' };
 }
 
@@ -210,7 +213,10 @@ function nowIso() {
 function preserve({
   measure, head, startedIso, count, hay, structured,
 }) {
-  try { fs.mkdirSync(SEAT_KEEP_DIR, { recursive: true }); } catch { return false; }
+  try {
+    fs.mkdirSync(SEAT_KEEP_DIR, { recursive: true });
+    if (SEAT_RUN && fs.realpathSync(SEAT_KEEP_DIR) !== path.join(fs.realpathSync(HOME_DIR), path.relative(HOME_DIR, SEAT_KEEP_DIR))) return false;
+  } catch { return false; }
   const lines = hay.split('\n');
   const sections = structured ? failureSections(lines) : null;
   const out = [
@@ -1293,9 +1299,11 @@ function digest(res, wallMs, note, advisoryNote) {
   for (let m = NAME_RE.exec(hay); m; m = NAME_RE.exec(hay)) names.push(m[1]);
 
   const at = keptFor(`${pass}/${tests} green, ${fail} failing (exit ${code})`, true);
+  const kept = `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${bareWall})${plainSkips}${at}${reduced && ` (${reduced})`}`;
+  const cap = reduced ? REPLY_LINE_MAX : 180;
   emit(
-    `[${LEAF}] ${TAG}${pass}/${tests} green, ${fail} failing (${bareWall})${plainSkips}${at}${reduced && ` (${reduced})`}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
+    `${kept}${omitted.brief}${names.length ? `: ${names.join('; ')}` : ''}`,
     exitCode,
-    reduced ? REPLY_LINE_MAX : 180,
+    SEAT_RUN ? Math.max(cap, kept.length) : cap,
   );
 }

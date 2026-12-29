@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Tests**: a sandboxed seat's failed test run keeps its full log again, under `test-failures-seat` in the projects folder.
 
 ## 5.318.0 — 2026-12-29
 

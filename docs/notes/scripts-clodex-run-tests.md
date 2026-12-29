@@ -22,6 +22,11 @@ names that exact path. `<runId>` is the ledger id of the run
 one (`suite-client.js` sends the ledger record's id). A seat name failing the
 session name check goes to the `@none` folder, as does a run with no seat.
 
+A sandboxed seat's run keeps under `projects/test-failures-seat/<seat>/`
+instead. Seats can write `projects/` and the outer process is not sandboxed, so
+`preserve` refuses a folder that resolves through a link: it would otherwise
+write and prune `.txt` files wherever the link points.
+
 A fixed shared path was what let another seat's failing run replace a log
 before its seat read it, and any seat's green run remove it.
 `scripts/test-digest.sh` keys its log the same way, with `<utc stamp>-<pid>`
