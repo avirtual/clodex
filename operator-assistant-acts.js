@@ -1309,4 +1309,4 @@ function pilotFloor(rows, gen, now) {
   return { gen, ...all, inTurn: all.timely - late, late, decided, stepDown: decided && all.timely < FLOOR_TIMELY, teams: Object.fromEntries(teams.map((t) => [t, count(first.filter((p) => p.team === t))])) };
 }
 
-module.exports = { createActs, askCounts, pilotFloor, FLOOR_ASKED, FLOOR_TIMELY, FLOOR_TIMELY_MS, ASK_WEEK_MS, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };
+module.exports = { createActs, askCounts, pilotFloor, FLOOR_ASKED, FLOOR_TIMELY, FLOOR_TIMELY_MS, ASK_WEEK_MS, ASKS_PER_DAY_TEAM, ASKS_PER_DAY, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, SEND_VERBS, NOT_NAMED, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, TOKEN_REFUSED, ONE_PER_TURN, ANSWER_GIVEN, WAITING, STOPPED, NOTE_READ, NOTES_READ_REASON, NO_NOTE, NOTE_READS, PEER_REPLACED };

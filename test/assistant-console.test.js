@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const {
-  hasAssistantApi, evidenceLine, rowOf, rowsOf, spendTable, costLine, actingView, operatorModelView, backendView, countsTowardBadge,
+  hasAssistantApi, evidenceLine, rowOf, rowsOf, spendTable, costLine, actingView, operatorModelView, backendView, askingView, countsTowardBadge,
   digestCard, mountAssistantConsole, settingsSummary, workingMarks,
 } = require('../renderer/lib/assistant-console');
 
@@ -923,6 +923,9 @@ test('the header summary names the acting mode, the model and the backend, and l
     [{ acting: 'on', models: MODELS, backend: { id: 'plan' } }, 'Acting on · Lighter · Claude plan'],
     [{ acting: 'dry', models: { ...MODELS, operator: 'claude-fable-5-2' }, backend: { id: 'api' } }, 'Acting dry · Stronger · API account'],
     [{ acting: 'off' }, 'Acting off'],
+    [{ acting: 'on', asking: { mode: 'on' }, models: MODELS }, 'Acting on · Asking on · Lighter'],
+    [{ acting: 'on', asking: { mode: 'dry' } }, 'Acting on · Asking dry'],
+    [{ acting: 'on', asking: { mode: 'off' } }, 'Acting on'],
   ];
   assert.deepStrictEqual(cases.map(([s]) => settingsSummary(s)), cases.map(([, want]) => want));
   assert.strictEqual(settingsSummary(cases[0][0], { web: true }), 'Acting on · Lighter');
@@ -931,13 +934,142 @@ test('the header summary names the acting mode, the model and the backend, and l
   assert.deepStrictEqual([line.textContent, line.title], ['Acting dry · Claude plan', 'Acting dry · Claude plan']);
 });
 
+const COUNTED = { asked: 5, inTime: 2, late: 1, unanswered: { mixed: 1 }, withdrawn: 1, unknown: 0, open: 0, medianMs: 90000 };
+const NONE = { asked: 0, inTime: 0, late: 0, unanswered: {}, withdrawn: 0, unknown: 0, open: 0, medianMs: null };
+const QUESTIONS = {
+  day: { all: NONE, teams: {} },
+  week: { all: COUNTED, teams: { harbor: { ...NONE, asked: 2, inTime: 2, medianMs: 30000 }, kites: { ...NONE, asked: 3, late: 1, unanswered: { mixed: 1 }, withdrawn: 1 } } },
+};
+const FLOOR = {
+  gen: 1, since: '2026-12-10T00:00:00.000Z', dispatched: 9, settled: 8, timely: 4, inTurn: 3, late: 1,
+  teams: { harbor: { dispatched: 5, settled: 5, timely: 3 }, kites: { dispatched: 4, settled: 3, timely: 1 } }, of: 20, need: 6, withinMs: 600000, steppedDown: null,
+};
+const askingState = (over = {}, more = {}) => ({
+  enabled: true, acting: 'on', proc: 'idle', scopes: [],
+  asking: { mode: 'off', sending: false, why: 'off', teams: [], local: ['harbor', 'kites'], localKnown: true, gen: null, floor: null, limits: { perTeam: 6, perDay: 12 }, floorRule: { need: 6, of: 20, withinMs: 600000 }, ...over },
+  ...more,
+});
+const ON = { mode: 'on', sending: true, why: null, teams: ['harbor'] };
+const NOT_ON = (why, more = {}) => ({ ...ON, sending: false, why, ...more });
+const tick = (name, on, disabled = false) => ({ name, on, stale: false, disabled });
+const gone = (name) => ({ name, on: false, stale: true, disabled: false });
+
+test('the asking view: one row for each state it can be in', () => {
+  const tips = {
+    off: 'Never puts a question of its own to a lead (default).',
+    dry: 'Writes the question it would put into its log; sends nothing.',
+    on: "Puts a short question of its own to the leads ticked below, marked as the Assistant's, never as yours. At most 6 in 24 hours to the lead of one team and 12 in all.",
+  };
+  const base = {
+    hidden: false, status: '', teams: [tick('harbor', false), tick('kites', false)], teamsLine: '', counts: [], floor: [],
+    fixed: [
+      'If fewer than 6 of the first 20 questions are answered within 10 minutes, Clodex sets this back to Dry by itself and tells you in your inbox.',
+      'Passing that count proves little: quick "I don\'t know" answers pass it too. Read the answers yourself.',
+      'One wrong attribution, unauthorized action or duplicate: switch it off.',
+      'Changing this restarts the Assistant and stops an answer that is running.',
+    ],
+  };
+  const harbor = { teams: [tick('harbor', true), tick('kites', false)] };
+  const floor = ['First 20: 9 sent · 8 settled · 4 answered in time (3 in turn, 1 late)', 'First 20, harbor: 5 sent · 5 settled · 3 answered in time', 'First 20, kites: 4 sent · 3 settled · 1 answered in time'];
+  const counts = [
+    'Last 24 hours: 0 asked · 0 answered in time · 0 answered late · 0 unanswered · 0 withdrawn · 0 unknown outcome · 0 still open',
+    'Last 7 days: 5 asked · 2 answered in time · 1 answered late · 1 unanswered (mixed 1) · 1 withdrawn · 0 unknown outcome · 0 still open · median time to an answer 1.5 min',
+    'Last 7 days, harbor: 2 asked · 2 answered in time · 0 answered late · 0 unanswered · 0 withdrawn · 0 unknown outcome · 0 still open · median time to an answer 30 s',
+    'Last 7 days, kites: 3 asked · 0 answered in time · 1 answered late · 1 unanswered (mixed 1) · 1 withdrawn · 0 unknown outcome · 0 still open',
+  ];
+  const other = { ...FLOOR, need: 7, of: 25, withinMs: 300000, teams: {} };
+  for (const [label, state, chosen, want] of [
+    ['off', askingState(), 'off', {}],
+    ['off, with counts the state still holds', askingState({ floor: FLOOR }, { questions: QUESTIONS }), 'off', {}],
+    ['the Assistant is off', askingState({}, { enabled: false }), 'off', { hidden: true }],
+    ['dry', askingState({ mode: 'dry', why: 'dry' }), 'dry', {}],
+    ['on and sending, two teams counted', askingState({ ...ON, floor: FLOOR }, { questions: QUESTIONS }), 'on', { ...harbor, status: 'Sending', counts, floor }],
+    ['the numbers of the running count', askingState({ ...ON, floor: other }), 'on', { ...harbor, status: 'Sending', floor: ['First 25: 9 sent · 8 settled · 4 answered in time (3 in turn, 1 late)'], fixed: [base.fixed[0].replace('6 of the first 20', '7 of the first 25').replace('10 minutes', '5 minutes'), ...base.fixed.slice(1)] }],
+    ['acting', askingState(NOT_ON('acting')), 'on', { ...harbor, status: 'On, but not sending: Acting is not On' }],
+    ['no-team', askingState(NOT_ON('no-team', { teams: [] })), 'on', { status: 'On, but no team is ticked' }],
+    ['disabled', askingState(NOT_ON('disabled')), 'on', { ...harbor, status: 'On, but not sending: the Assistant is disabled' }],
+    ['read-only', askingState(NOT_ON('read-only')), 'on', { ...harbor, status: 'On, but not sending: read only' }],
+    ['floor', askingState(NOT_ON('floor')), 'on', { ...harbor, status: 'Set back to Dry by the first-20 rule; the change could not be saved yet, nothing is sent' }],
+    ['unstamped', askingState(NOT_ON('unstamped')), 'on', { ...harbor, status: 'On, but not sending: the settings file could not be written' }],
+    ['a reason this console does not know', askingState(NOT_ON('moon')), 'on', { ...harbor, status: 'On, but not sending: moon' }],
+    ['a stale team', askingState({ ...ON, teams: ['mill', 'harbor'] }), 'on', { status: 'Sending', teams: [...harbor.teams, gone('mill')] }],
+    ['the teams could not be read, one listed', askingState(NOT_ON('no-team', { teams: ['mill'], local: [], localKnown: false })), 'on', { status: 'On, but not sending: the teams could not be read', teams: [tick('mill', true, true)], teamsLine: 'The teams of this Clodex could not be read' }],
+    ['the teams could not be read, none listed', askingState(NOT_ON('no-team', { teams: [], local: [], localKnown: false })), 'on', { status: 'On, but no team is ticked', teams: [], teamsLine: 'The teams of this Clodex could not be read' }],
+    ['a step down', askingState({ mode: 'dry', why: 'dry', floor: { ...FLOOR, steppedDown: { at: '2026-12-18T12:05:00.000Z', timely: 5 } } }), 'dry', { floor: [...floor, 'Set back to Dry on 2026-12-18: 5 of 20 answered in time.'] }],
+  ]) {
+    const options = [['off', 'Off'], ['dry', 'Dry'], ['on', 'On']].map(([value, name]) => ({ value, label: name, tip: tips[value], on: value === chosen }));
+    assert.deepStrictEqual(askingView(state, { dateOf: (iso) => iso.slice(0, 10) }), { ...base, options, ...want }, label);
+  }
+  for (const state of [null, {}, { enabled: true, acting: 'on' }]) assert.deepStrictEqual(askingView(state), { hidden: true, options: [], teams: [], teamsLine: '', status: '', counts: [], floor: [], fixed: [] });
+  const steppedNow = askingState({ mode: 'dry', why: 'dry', floor: { ...FLOOR, teams: {}, steppedDown: { at: new Date().toISOString(), timely: 5 } } });
+  assert.match(askingView(steppedNow).floor[1], /^Set back to Dry on \d+ \w{3} \d{4} \d\d:\d\d: /, 'today is named with its date too');
+});
+
+const askingWrites = (h) => h.calls.filter((c) => c[0] === 'setConfig').map((c) => c[1]);
+const boxOf = (h, name) => findAll(h.one('assistant-asking-teams'), (n) => n.classes().has('assistant-asking-team') && n.textContent === name)[0].children[0];
+async function tickTeam(h, name, on) { const box = boxOf(h, name); box.checked = on; box.fire('change'); await flush(); }
+
+test('Ask leads by itself stands after Acting, on the desktop only, with its sentences in view in every mode; a click writes the literal patch', async () => {
+  const full = askingState({}, { models: MODELS, backend: { id: 'api' } });
+  const h = await mounted(full);
+  assert.deepStrictEqual(rowsShown(h), ['Acting', 'Ask leads by itself', 'Model for your questions', 'Backend', 'Reachable from the phone', 'Turn off']);
+  for (const mode of ['off', 'dry', 'on']) assert.strictEqual((await mounted(askingState({ mode }))).one('assistant-asking-fixed').children.length, 4, mode);
+  for (const mode of ['on', 'dry', 'off']) { findAll(h.root, (n) => n.dataset.asking === mode)[0].fire('click'); await flush(); }
+  assert.deepStrictEqual(askingWrites(h), [{ asking: 'on' }, { asking: 'dry' }, { asking: 'off' }]);
+  const web = await mounted(askingState(ON, { models: MODELS }), {}, { web: true });
+  assert.deepStrictEqual(rowsShown(web), ['Acting', 'Model for your questions', 'Reachable from the phone']);
+  assert.deepStrictEqual(findAll(web.root, (n) => n.dataset.asking || [...n.classes()].some((c) => c.startsWith('assistant-asking'))), []);
+  assert.deepStrictEqual([web.one('assistant-summary').textContent, (await mounted(askingState(ON))).one('assistant-summary').textContent], ['Acting on · Lighter', 'Acting on · Asking on']);
+  assert.ok(!rowsShown(await mounted(planState())).includes('Ask leads by itself'), 'a state without the key');
+});
+
+test('a tick writes the whole list without the names that are no team any more, and Remove takes such a name out', async () => {
+  const state = askingState({ ...ON, teams: ['mill', 'harbor'], local: ['<b>x</b>', 'harbor', 'kites'] });
+  const h = await mounted(state);
+  assert.deepStrictEqual(h.one('assistant-asking-teams').children.map((n) => n.textContent), ['<b>x</b>', 'harbor', 'kites', 'mill: no longer a team on this ClodexRemove']);
+  assert.deepStrictEqual(['<b>x</b>', 'harbor', 'kites'].map((t) => boxOf(h, t).checked), [false, true, false]);
+  await tickTeam(h, 'kites', true);
+  assert.strictEqual(boxOf(h, 'kites').checked, false, 'the box shows what is saved');
+  await tickTeam(h, 'harbor', false);
+  const stale = h.one('assistant-asking-stale');
+  assert.deepStrictEqual(findAll(stale, (n) => n.tagName === 'input'), []);
+  findAll(stale, (n) => n.tagName === 'button')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(askingWrites(h), [{ askingTeams: ['harbor', 'kites'] }, { askingTeams: [] }, { askingTeams: ['harbor'] }]);
+  assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'renderer', 'lib', 'assistant-console.js'), 'utf8'), /innerHTML|insertAdjacentHTML/);
+});
+
+test('two ticks in a row write one after the other, the second on top of the first', async () => {
+  const state = askingState({ ...ON, teams: [] });
+  const h = await mounted(state, { opAssistantSetConfig: (patch) => { state.asking = { ...state.asking, ...(patch.askingTeams ? { teams: patch.askingTeams } : {}) }; return { ok: true, problems: [] }; } });
+  for (const name of ['harbor', 'kites']) { const box = boxOf(h, name); box.checked = true; box.fire('change'); }
+  await flush();
+  await flush();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'opAssistantSetConfig').map((c) => c[1]), [{ askingTeams: ['harbor'] }, { askingTeams: ['harbor', 'kites'] }]);
+  assert.deepStrictEqual([boxOf(h, 'harbor').checked, boxOf(h, 'kites').checked], [true, true]);
+});
+
+test('with a team list that could not be read the ticks are disabled and no list is written', async () => {
+  const h = await mounted(askingState(NOT_ON('no-team', { local: [], localKnown: false })));
+  assert.deepStrictEqual([boxOf(h, 'harbor').checked, boxOf(h, 'harbor').disabled, h.one('assistant-asking-teams-line').textContent, h.one('assistant-asking-stale')], [true, true, 'The teams of this Clodex could not be read', undefined]);
+  await tickTeam(h, 'harbor', false);
+  assert.deepStrictEqual([askingWrites(h), boxOf(h, 'harbor').checked], [[], true]);
+});
+
+test('a refused list of teams shows the reason of the service in the row', async () => {
+  const h = await mounted(askingState(ON), { opAssistantSetConfig: () => ({ ok: false, problems: ['askingTeams must be a list of at most 16 team names'] }) });
+  h.one('assistant-settings-btn').fire('click');
+  await tickTeam(h, 'kites', true);
+  assert.strictEqual(findAll(h.one('assistant-asking'), (n) => n.classes().has('assistant-refusal'))[0].textContent, 'Teams not changed: askingTeams must be a list of at most 16 team names');
+});
+
 test('the header row holds the tabs, the summary, Stop and Settings, and the settings are only in the panel', async () => {
   const h = await mounted({ ...planState(), models: MODELS, proc: 'busy' });
   const [head] = h.root.children;
   assert.deepStrictEqual(head.children.map((n) => n.textContent), ['Conversation', 'Activity', 'Spend', 'Members', 'Acting dry · Lighter · Claude plan', 'Stop', 'Settings']);
   assert.strictEqual(h.one('assistant-stop').hidden, false);
   const panel = h.one('assistant-settings');
-  assert.strictEqual(findAll(panel, (n) => n.className === 'assistant-acting-opt' || n.classes().has('on')).length, 7, 'ENTER: the seven choices are in the panel');
+  assert.strictEqual(findAll(panel, (n) => n.className === 'assistant-acting-opt' || n.classes().has('on')).length, 10, 'ENTER: the ten choices are in the panel');
   assert.deepStrictEqual(findAll(panel, (n) => n.classes().has('assistant-stop')), []);
 });
 

@@ -49,7 +49,7 @@ const { createSessionMetaReader } = require('./jsonl-scan');
 // Module-level, not inside createEngine: sweepSpilledMessages is module-level and a
 // closure require would not be in scope there.
 const { allParkedTexts } = require('./pending-store');
-const { createService: createOpAssistantService, CONFIG_FILE: OP_ASSISTANT_CONFIG } = require('./operator-assistant-service');
+const { createService: createOpAssistantService, ASKING_OFF, CONFIG_FILE: OP_ASSISTANT_CONFIG } = require('./operator-assistant-service');
 const { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia } = require('./operator-assistant-ports');
 const { createOperatorClient } = require('./operator-client');
 const { peerDest } = require('./operator-assistant-members');
@@ -216,7 +216,7 @@ function opAssistantUnavailable(detail) {
       enabled: true, readOnly: true, holder: null, proc: 'down', needs: 'error', current: null, acting: 'off', busy: false, scopes: [],
       spend: { day: null, usd: 0, turns: 0, unsettled: 0, unsettledUsd: 0, monthUsd: 0, allUsd: 0, estimates: [] },
       next: null, procs: { desk: 'down', worker: null }, watch: null, away: null, held: 0, queue: 0,
-      events: {}, reviews: {},
+      events: {}, reviews: {}, asking: { ...ASKING_OFF },
     }),
     log: no, send: async () => no(), abort: async () => no(), setConfig: async () => no(), activity: no, compare: no,
     clearUnknown: async () => no(), enable: no, disable: no, digest: no, resolveHeld: no, setAway: no, setCurrent: no,

@@ -25,6 +25,26 @@ const BACKENDS = [
   { value: 'plan', label: 'Claude plan', tip: 'Answers use your Claude subscription login; scheduled checks are off.' },
 ];
 
+const ASKING = [
+  { value: 'off', label: 'Off', tip: 'Never puts a question of its own to a lead (default).' },
+  { value: 'dry', label: 'Dry', tip: 'Writes the question it would put into its log; sends nothing.' },
+  { value: 'on', label: 'On', tip: "Puts a short question of its own to the leads ticked below, marked as the Assistant's, never as yours." },
+];
+const ASKING_WHY = {
+  acting: 'On, but not sending: Acting is not On',
+  'no-team': 'On, but no team is ticked',
+  disabled: 'On, but not sending: the Assistant is disabled',
+  'read-only': 'On, but not sending: read only',
+  floor: 'Set back to Dry by the first-20 rule; the change could not be saved yet, nothing is sent',
+  unstamped: 'On, but not sending: the settings file could not be written',
+};
+const ASKING_NOTES = [
+  'Passing that count proves little: quick "I don\'t know" answers pass it too. Read the answers yourself.',
+  'One wrong attribution, unauthorized action or duplicate: switch it off.',
+  'Changing this restarts the Assistant and stops an answer that is running.',
+];
+const TEAMS_UNREAD = 'The teams of this Clodex could not be read';
+
 const PHONE_LABEL = 'Reachable from the phone';
 const PHONE_TIP = 'Shows the Assistant on the phone page.';
 const OFF_CONFIRM = 'Turn it off? Running answers stop, and the scheduled checks stop too, until you press Enable. Your conversations and settings are kept.';
@@ -401,12 +421,82 @@ function backendView(state) {
   return { options: BACKENDS.map((o) => ({ ...o, on: o.value === id })), line: parts.join(' · '), switchTo: (b && b.failed && b.failed.switchTo) || null };
 }
 
+function tookText(ms) {
+  return ms < 60000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 6000) / 10} min`;
+}
+
+function outcomesText(c) {
+  const why = Object.entries(c.unanswered || {});
+  const unanswered = why.reduce((n, [, x]) => n + x, 0);
+  return [
+    `${c.asked} asked`, `${c.inTime} answered in time`, `${c.late} answered late`,
+    `${unanswered} unanswered${why.length ? ` (${why.map(([k, n]) => `${k} ${n}`).join(', ')})` : ''}`,
+    `${c.withdrawn} withdrawn`, `${c.unknown} unknown outcome`, `${c.open} still open`,
+    ...(Number.isFinite(c.medianMs) ? [`median time to an answer ${tookText(c.medianMs)}`] : []),
+  ].join(' · ');
+}
+
+function questionLines(questions) {
+  return [['Last 24 hours', 'day'], ['Last 7 days', 'week']].flatMap(([label, key]) => {
+    const span = questions && questions[key];
+    return span ? [`${label}: ${outcomesText(span.all)}`, ...Object.entries(span.teams || {}).map(([team, c]) => `${label}, ${team}: ${outcomesText(c)}`)] : [];
+  });
+}
+
+function floorLines(f, dateOf) {
+  if (!f) return [];
+  const count = (c) => `${c.dispatched} sent · ${c.settled} settled · ${c.timely} answered in time`;
+  return [
+    `First ${f.of}: ${count(f)} (${f.inTurn} in turn, ${f.late} late)`,
+    ...Object.entries(f.teams || {}).map(([team, c]) => `First ${f.of}, ${team}: ${count(c)}`),
+    ...(f.steppedDown ? [`Set back to Dry on ${dateOf(f.steppedDown.at)}: ${f.steppedDown.timely} of ${f.of} answered in time.`] : []),
+  ];
+}
+
+function fullDate(iso) {
+  return dayClock(iso, new Date(0));
+}
+
+function askingView(state, { dateOf = fullDate } = {}) {
+  const a = (state && state.asking) || null;
+  if (!a) return { hidden: true, options: [], teams: [], teamsLine: '', status: '', counts: [], floor: [], fixed: [] };
+  const { limits, mode, why } = a;
+  const listed = [...new Set(a.teams || [])];
+  const known = a.localKnown === true;
+  const local = known ? a.local : [];
+  const rule = a.floor || a.floorRule;
+  const unread = why === 'no-team' && !known && listed.length > 0;
+  return {
+    hidden: state.enabled !== true,
+    options: ASKING.map((o) => ({ ...o, tip: o.value === 'on' && limits ? `${o.tip} At most ${limits.perTeam} in 24 hours to the lead of one team and ${limits.perDay} in all.` : o.tip, on: o.value === mode })),
+    teams: known
+      ? [...local.map((name) => ({ name, on: listed.includes(name), stale: false, disabled: false })), ...listed.filter((name) => !local.includes(name)).map((name) => ({ name, on: false, stale: true, disabled: false }))]
+      : listed.map((name) => ({ name, on: true, stale: false, disabled: true })),
+    teamsLine: known ? '' : TEAMS_UNREAD,
+    status: mode !== 'on' ? '' : unread ? 'On, but not sending: the teams could not be read' : why === null ? 'Sending' : ASKING_WHY[why] || `On, but not sending: ${why}`,
+    counts: mode === 'off' ? [] : questionLines(state.questions),
+    floor: mode === 'off' ? [] : floorLines(a.floor, dateOf),
+    fixed: [
+      ...(rule ? [`If fewer than ${rule.need} of the first ${rule.of} questions are answered within ${rule.withinMs / 60000} minutes, Clodex sets this back to Dry by itself and tells you in your inbox.`] : []),
+      ...ASKING_NOTES,
+    ],
+  };
+}
+
+function askingTeamsWith(state, name, on) {
+  const a = (state && state.asking) || null;
+  if (!a || a.localKnown !== true) return null;
+  const kept = [...new Set(a.teams)].filter((t) => a.local.includes(t) && t !== name);
+  return on && a.local.includes(name) ? [...kept, name] : kept;
+}
+
 function settingsSummary(state, { web = false } = {}) {
   const s = state || {};
   const chosen = (view) => (view.find((o) => o.on) || {}).label;
   const acting = chosen(actingView(s.acting));
   return [
     acting && `Acting ${acting.toLowerCase()}`,
+    !web && s.asking && (s.asking.mode === 'on' || s.asking.mode === 'dry') && `Asking ${s.asking.mode}`,
     s.models && chosen(operatorModelView(s.models).options),
     !web && s.backend && chosen(backendView(s).options),
   ].filter(Boolean).join(' · ');
@@ -637,6 +727,18 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   });
   const backendLine = el('div', 'assistant-setting-status assistant-backend-line');
   const backend = settingRow('backend', 'assistant-backend', 'Backend', backendButtons, [...tipLines(BACKENDS), backendLine]);
+  const askingButtons = ASKING.map((o) => {
+    const b = button('assistant-acting-opt', o.label, () => setAsking(o.value), o.tip);
+    b.dataset.asking = o.value;
+    return b;
+  });
+  const askingTips = el('div', 'assistant-asking-tips');
+  const askingLine = el('div', 'assistant-setting-status assistant-asking-line');
+  const askingTeams = el('div', 'assistant-asking-teams');
+  const askingTeamsLine = el('div', 'assistant-setting-status assistant-asking-teams-line');
+  const askingCounts = el('div', 'assistant-asking-counts');
+  const askingFixed = el('div', 'assistant-asking-fixed');
+  const asking = settingRow('asking', 'assistant-asking', 'Ask leads by itself', askingButtons, [askingTips, askingLine, askingTeams, askingTeamsLine, askingCounts, askingFixed]);
   const phoneBox = el('input', 'assistant-phone-box');
   phoneBox.type = 'checkbox';
   phoneBox.ariaLabel = PHONE_LABEL;
@@ -655,7 +757,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   const offNo = button('assistant-action assistant-off-no', 'Keep it on', () => askOff(false));
   const offText = el('div', 'assistant-setting-status assistant-off-text', OFF_CONFIRM);
   const offRow = settingRow('off', 'assistant-off', 'Turn off', [offAsk, offYes, offNo], [offText]);
-  settings.append(acting, opModel, ...(web ? [] : [backend]), phone, ...(web ? [] : [offRow]));
+  settings.append(acting, ...(web ? [] : [asking]), opModel, ...(web ? [] : [backend]), phone, ...(web ? [] : [offRow]));
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
@@ -785,6 +887,17 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   const setPhone = (on) => applySetting('phone', 'Phone setting', { phone: on });
   const setOperatorModel = (value) => applySetting('model', 'Model', { operatorModel: value });
   const setBackend = (value) => applySetting('backend', 'Backend', { backend: value });
+  const setAsking = (value) => applySetting('asking', 'Asking leads', { asking: value });
+
+  let teamWrites = Promise.resolve();
+  function setAskingTeam(name, on) {
+    const run = teamWrites.then(() => {
+      const teams = askingTeamsWith(st, name, on);
+      return teams ? applySetting('asking', 'Teams', { askingTeams: teams }) : paintState();
+    });
+    teamWrites = run.catch(() => {});
+    return run;
+  }
 
   function chooseTopic(topic) {
     return call('opAssistantSetCurrent', topic).then((r) => {
@@ -913,6 +1026,42 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     membersView.hidden = off || view !== 'members';
   }
 
+  let askingRows = '';
+  const askingBoxes = new Map();
+  function askingTeamRow(t) {
+    if (t.stale) {
+      const row = el('div', 'assistant-asking-team assistant-asking-stale');
+      row.append(el('span', '', `${t.name}: no longer a team on this Clodex`), button('assistant-action', 'Remove', () => setAskingTeam(t.name, false)));
+      return row;
+    }
+    const row = el('label', 'assistant-asking-team');
+    const box = el('input', 'assistant-asking-box');
+    box.type = 'checkbox';
+    box.addEventListener('change', () => setAskingTeam(t.name, box.checked === true));
+    askingBoxes.set(t.name, box);
+    row.append(box, el('span', '', t.name));
+    return row;
+  }
+
+  function paintAsking(s) {
+    const v = askingView(s);
+    const lines = (cls, texts) => texts.map((t) => el('div', cls, t));
+    asking.hidden = v.hidden;
+    for (const b of askingButtons) b.classList.toggle('on', v.options.some((o) => o.on && o.value === b.dataset.asking));
+    askingTips.replaceChildren(...lines('assistant-setting-desc', v.options.map((o) => `${o.label}: ${o.tip}`)));
+    askingLine.textContent = v.status;
+    askingTeamsLine.textContent = v.teamsLine;
+    askingCounts.replaceChildren(...lines('assistant-setting-status', [...v.counts, ...v.floor]));
+    askingFixed.replaceChildren(...lines('assistant-setting-desc', v.fixed));
+    const rows = JSON.stringify(v.teams.map((t) => [t.name, t.stale]));
+    if (rows !== askingRows) {
+      askingRows = rows;
+      askingBoxes.clear();
+      askingTeams.replaceChildren(...v.teams.map(askingTeamRow));
+    }
+    for (const t of v.teams) if (!t.stale) Object.assign(askingBoxes.get(t.name), { checked: t.on, disabled: t.disabled });
+  }
+
   function paintState() {
     const s = st || {};
     paintViews();
@@ -935,6 +1084,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     for (const b of backendButtons) b.classList.toggle('on', bv.options.some((o) => o.on && o.value === b.dataset.backend));
     backendLine.textContent = [bv.line, s.backend && s.backend.failed && s.backend.failed.text].filter(Boolean).join(' · ');
     backend.hidden = s.enabled !== true || !s.backend;
+    paintAsking(s);
     toApi.hidden = s.enabled !== true || !bv.switchTo;
     stop.hidden = s.proc !== 'busy';
     const opts = threadOptions(s);
@@ -1278,6 +1428,7 @@ module.exports = {
   actingView,
   operatorModelView,
   backendView,
+  askingView,
   settingsSummary,
   threadOptions,
   needsText,
