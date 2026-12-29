@@ -33,5 +33,5 @@ for (const n of [40, 400]) {
 
 test('a team called or-tools after the noun project is still read as a place when a team is called project', () => {
   const leads = [{ node: '', team: 'project', seat: null }, { node: '', team: 'or-tools', seat: null }];
-  assert.strictEqual(inChild({ fn: 'forbidsSend', sentence: "Look at the tickets in project or-tools don't ask the lead", leads }).answer, true);
+  assert.strictEqual(inChild({ fn: 'forbidsSend', sentence: "The login page in project or-tools don't ask the lead", leads }).answer, true);
 });
