@@ -561,6 +561,8 @@ test('the phone payload has neither the switch for own questions nor their count
     const snap = svc.phoneSnapshot();
     assert.deepStrictEqual(Object.keys(snap).sort(), ['acting', 'available', 'busy', 'entries', 'readOnly', 'rev']);
     assert.ok(!/asking|questions/.test(JSON.stringify(snap)));
+    const plain = createService(world({ config: { acting: 'on' } }).deps({ listTeams: () => ['clodex'] }));
+    try { assert.deepStrictEqual(snap, plain.phoneSnapshot(), 'the same as on a host without the switch'); } finally { plain.dispose(); }
   } finally {
     svc.dispose();
   }

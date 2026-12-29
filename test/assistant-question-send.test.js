@@ -891,12 +891,15 @@ for (const [label, why, move, atOnce = false] of MOVES) {
   });
 }
 
+const FIXED = { localKnown: true, limits: { perTeam: 6, perDay: 12 }, floorRule: { need: 6, of: 20, withinMs: 600000 } };
+
 test('the state says whether own questions are sent and why not', async () => {
   const gen = { n: 3, since: '2026-12-10T00:00:00.000Z' };
   const stamped = { n: 1, since: '2026-12-18T12:05:00.000Z' };
-  const floor = (n, since) => ({ gen: n, since, dispatched: 0, settled: 0, timely: 0, inTurn: 0, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null });
+  const floor = (n, since) => ({ gen: n, since, dispatched: 0, settled: 0, timely: 0, inTurn: 0, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null, teams: {} });
   const over = { listTeams: () => ['a'] };
-  for (const [config, want, trial = null] of [
+  const unread = { listTeams: () => { throw Object.assign(new Error('busy'), { code: 'EMFILE' }); } };
+  for (const [config, want, trial = null, teams = over] of [
     [{}, { mode: 'off', sending: false, why: 'off', teams: [], local: ['a'], gen: null }],
     [{ asking: 'yes', askingTeams: 'a' }, { mode: 'off', sending: false, why: 'off', teams: [], local: ['a'], gen: null }],
     [{ asking: 'dry', askingTeams: ['a'] }, { mode: 'dry', sending: false, why: 'dry', teams: ['a'], local: ['a'], gen: null }],
@@ -905,8 +908,9 @@ test('the state says whether own questions are sent and why not', async () => {
     [{ asking: 'on', askingTeams: ['z'] }, { mode: 'on', sending: false, why: 'no-team', teams: ['z'], local: ['a'], gen: stamped, floor: floor(1, stamped.since) }],
     [{ ...ASKING, enabled: false }, { mode: 'on', sending: false, why: 'disabled', teams: ['a'], local: ['a'], gen: null }],
     [{ asking: 'off' }, { mode: 'on', sending: true, why: null, teams: ['a'], local: ['a'], gen: null }, SEND],
+    [ASKING, { mode: 'on', sending: false, why: 'no-team', teams: ['a'], local: [], localKnown: false, gen: stamped, floor: floor(1, stamped.since) }, null, unread],
   ]) {
-    await throughService(trial, [], { config, over, says: [], after: (svc) => { assert.deepStrictEqual(svc.state().asking, { floor: null, ...want }, JSON.stringify(config)); } });
+    await throughService(trial, [], { config, over: teams, says: [], after: (svc) => { assert.deepStrictEqual(svc.state().asking, { ...FIXED, floor: null, ...want }, JSON.stringify(config)); } });
   }
 });
 
@@ -956,7 +960,7 @@ test('the 20th question of a generation settles as a late answer: with five in t
     const f = floorRig(root);
     const seen = {};
     const at = new Date(NOW + minutes * MIN).toISOString();
-    const floor = { gen: 1, since: GEN.since, dispatched: 20, settled: 19, timely, inTurn: timely, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null };
+    const floor = { gen: 1, since: GEN.since, dispatched: 20, settled: 19, timely, inTurn: timely, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null, teams: { a: { dispatched: 1, settled: 0, timely: 0 }, b: { dispatched: 19, settled: 19, timely } } };
     const w = await throughService(null, [ASK_T1, null, NEXT_T1], {
       root, config: LIVE, over: f.over, says: ['@a where is t1?'],
       after: async (svc, x) => {
@@ -975,7 +979,7 @@ test('the 20th question of a generation settles as a late answer: with five in t
     const text = TOLD(5, 'a 0 of 1, b 5 of 19');
     assert.deepStrictEqual([f.notes, seen.rows], down ? [[{ from: 'Assistant · asking leads', body: text }], [['front', text]]] : [[], []]);
     const late = minutes <= 10 ? 1 : 0;
-    assert.deepStrictEqual([seen.state.mode, seen.state.floor], [asking, { ...floor, settled: 20, timely: timely + late, late, steppedDown: down ? { at, timely: 5 } : null }]);
+    assert.deepStrictEqual([seen.state.mode, seen.state.floor], [asking, { ...floor, settled: 20, timely: timely + late, late, teams: { ...floor.teams, a: { dispatched: 1, settled: 1, timely: late } }, steppedDown: down ? { at, timely: 5 } : null }]);
     assert.deepStrictEqual([seen.turns, w.turns[1].includes('It waits on t2.')], [2, true], 'the late answer still gets its turn');
     assert.deepStrictEqual([f.gates(), f.sent.length], down ? [[true, false], 1] : [[true], 2]);
   }
@@ -1110,7 +1114,7 @@ test('a step that cannot be saved changes nothing and sends nothing, and is trie
 test('a switch whose generation cannot be saved sends nothing, says so in the state, and sends again once it is stamped', async () => {
   const judged = { n: 1, at: '2026-12-18T12:00:00.000Z', dispatched: 20, timely: 5, told: true };
   const start = '2026-12-18T12:05:00.000Z';
-  const counted = { gen: 1, since: GEN.since, dispatched: 0, settled: 0, timely: 0, inTurn: 0, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: { at: judged.at, timely: 5 } };
+  const counted = { gen: 1, since: GEN.since, dispatched: 0, settled: 0, timely: 0, inTurn: 0, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: { at: judged.at, timely: 5 }, teams: {} };
   for (const [label, config, held, stamped] of [
     ['on written by hand', ASKING, { gen: null, floor: null }, { n: 1, since: start }],
     ['on written by hand after a judged step', { ...LIVE, askingFloor: judged }, { gen: GEN, floor: counted }, { n: 2, since: start }],
@@ -1123,7 +1127,7 @@ test('a switch whose generation cannot be saved sends nothing, says so in the st
       after: async (svc, x) => {
         await x.idle();
         assert.deepStrictEqual([x.got.map((r) => r.status), f.sent, f.gates(), f.onDisk().askingGen], [['would'], [], [true], config.askingGen], label);
-        assert.deepStrictEqual(svc.state().asking, { mode: 'on', sending: false, why: 'unstamped', teams: ['a'], local: ['a'], ...held }, label);
+        assert.deepStrictEqual(svc.state().asking, { mode: 'on', sending: false, why: 'unstamped', teams: ['a'], local: ['a'], ...FIXED, ...held }, label);
         full = false;
         await svc.send({ text: '@a what is next on t1?' });
         await x.idle();
@@ -1140,8 +1144,8 @@ test('a decided step that was not saved is said in the state', async () => {
     root, config: LIVE, over: { ...f.over, listTeams: () => ['a'] }, says: [],
     after: (svc) => {
       assert.deepStrictEqual(svc.state().asking, {
-        mode: 'on', sending: false, why: 'floor', teams: ['a'], local: ['a'], gen: GEN,
-        floor: { gen: 1, since: GEN.since, dispatched: 20, settled: 20, timely: 5, inTurn: 5, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null },
+        mode: 'on', sending: false, why: 'floor', teams: ['a'], local: ['a'], ...FIXED, gen: GEN,
+        floor: { gen: 1, since: GEN.since, dispatched: 20, settled: 20, timely: 5, inTurn: 5, late: 0, of: 20, need: 6, withinMs: 600000, steppedDown: null, teams: { a: { dispatched: 20, settled: 20, timely: 5 } } },
       });
     },
   });

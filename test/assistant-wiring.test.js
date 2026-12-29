@@ -140,6 +140,7 @@ test('the web host and the headless host never register the Assistant channels',
     host.close();
   }
   assert.match(src('headless-main.js'), /\n {4}enableOpAssistant: false,\n/);
+  assert.doesNotMatch(src('web-host.js'), /opAssistant|getOpAssistant/);
 });
 
 test('the service is reachable only through the engine getter, the desktop IPC handlers and the remote wiring', () => {

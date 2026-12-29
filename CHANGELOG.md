@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Assistant**: it can put a short question of its own to a team's lead when your question needs something only the lead knows. Off by default: Assistant settings ▸ Ask leads by itself has Off, Dry and On and a tick per team, on the desktop app only. The lead sees it marked as the Assistant's question, never as yours, and there is a daily limit per team. The same place shows how many were asked and answered; if too few of the first 20 are answered in time, Clodex sets it back to Dry by itself and tells you.
+
 ## 5.317.0 — 2026-12-29
 
 - **Teams**: `[agent:team runner off]` no longer deletes a team's runner settings. It parks them in team.json. Naming the same runner again brings them back with delegation off (`[agent:team runner <name> restore]` for a runner that dials in). Naming a different runner while settings are parked is refused and says why, and `[agent:team runner drop]` deletes the parked settings.

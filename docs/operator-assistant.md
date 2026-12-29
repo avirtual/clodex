@@ -174,7 +174,7 @@ Waiting replies, and answers collected but not yet given to you, are kept in `re
 
 ## The Assistant's own question
 
-Without this the Assistant asks a lead in its own free text when you did not ask it to, and after a note read it may not ask one at all. With it, one narrow question of its own, worded by Clodex, takes the place of both. It is off until you switch it on, and no control in the app does that yet.
+Without this the Assistant asks a lead in its own free text when you did not ask it to, and after a note read it may not ask one at all. With it, one narrow question of its own, worded by Clodex, takes the place of both. It is off until you switch it on in the Assistant's settings ([The switch](#the-switch)).
 
 ### The switch
 
@@ -186,6 +186,8 @@ Without this the Assistant asks a lead in its own free text when you did not ask
 | `dry` | it has `ask_lead`, which sends nothing: the question is written to the Assistant's log and reaches no seat, and the answer to the model starts "nothing was sent (asking leads is set to Dry)" |
 | `on` | the question is sent when the rest of what live sending needs holds too (below) |
 
+**The control** is in the Assistant's settings: Assistant ▸ Settings ▸ **Ask leads by itself**, below Acting, on the desktop app only and only while the Assistant is on. It has Off, Dry and On, one tick for each team on this machine, whether questions are being sent and why not, the [counts](#sending-it) of the last 24 hours and 7 days, and [the count of the first 20](#the-floor-of-the-first-20-questions). A listed team that is no longer on this machine has a row of its own, "no longer a team on this Clodex", with **Remove**; every list the control writes leaves all such names out, because the service refuses a list that holds one. While the teams cannot be read, the ticks cannot be changed and no team is called gone. A list of more than 16 is refused, and the reason is shown in the row.
+
 **The teams.** `askingTeams` lists the teams whose lead may be asked, at most 16, each a team on this machine when it is written. The list is read at each question, so a change counts at once. A listed team that is no longer on this machine is not asked.
 
 **Who can answer.** The lead of a listed team on this machine, when it is a Claude, a Muse or a clodent seat. A Codex lead and a lead on another machine cannot.
@@ -194,7 +196,7 @@ Without this the Assistant asks a lead in its own free text when you did not ask
 
 **A change of `asking`** starts the Assistant's processes again, as a change of the backend does, and stops an answer that is running. A question the lead has not taken yet is withdrawn at once. It is also withdrawn, at the next look and at most 5 seconds later, when acting leaves **On**, when the `stop` file appears and when its team leaves the list; a list of teams that cannot be read at that moment withdraws nothing. One the lead already took is still read, and its answer comes as a late one.
 
-Each change to `on` stores `askingGen`: `n`, one higher than the last, and `since`, the time. `setConfig` refuses it from anyone. An `on` written into the file by hand gets one when the service starts. The service's `state()` holds under `asking` the `mode`, whether questions are being sent (`sending`) and why not (`why`: `off`, `dry`, `disabled`, `read-only`, `acting` or `no-team`), the listed `teams`, the teams on this machine (`local`), `gen` and `floor` ([The floor](#the-floor-of-the-first-20-questions)). The phone page and other machines never get it.
+Each change to `on` stores `askingGen`: `n`, one higher than the last, and `since`, the time. `setConfig` refuses it from anyone. An `on` written into the file by hand gets one when the service starts; until one can be saved, nothing is sent. The service's `state()` holds under `asking` the `mode`, whether questions are being sent (`sending`) and why not (`why`: `off`, `dry`, `disabled`, `read-only`, `acting`, `no-team`, `unstamped` or `floor`), the listed `teams`, the teams on this machine (`local`), whether those could be read (`localKnown`; when not, `local` is empty), `gen`, `floor` and its three numbers `floorRule` ([The floor](#the-floor-of-the-first-20-questions)) and the daily `limits`. `unstamped` is an `on` whose generation cannot be saved, `floor` a count that is decided while the step back to `dry` is not saved yet; under both the question at hand is not sent and the next look tries again. The phone page and other machines never get it.
 
 Code that builds the service, such as a replay, can pass `trial: { ownQuestion: true }` (as `dry`) or `trial: { ownQuestion: { send: true, teams: ['harbor'] } }` (as `on` for those teams), which then counts in place of the two keys. The app passes none.
 
@@ -205,9 +207,9 @@ Clodex counts the first 20 questions really sent after each change to `on`. When
 - **In time** means within 10 minutes of the send, whether the answer came in the Assistant's own turn or as a late answer.
 - **Settled** means answered, or more than 10 minutes old. A question with an unknown outcome, one withdrawn after it was sent and one a restart lost count among the 20, as not in time. One that surely never left, and one put down in a dry run, do not count. A 21st changes nothing.
 - **When.** The count is looked at when a question of the Assistant's own ends, when the service starts, and before each send, so nothing is sent past a decided step down. The call that finds it answers as a dry one. The Assistant's processes start again once no turn is running, so the step itself stops no answer.
-- **Your choice wins.** Set `asking` to anything while the 20 are being counted, and that count changes nothing any more; a new `on` starts a new count. If the step cannot be saved, `asking` stays `on`, the question at hand is not sent, and the next look tries again. If the log cannot be read, nothing is decided.
+- **Your choice wins.** Set `asking` to anything while the 20 are being counted, and that count changes nothing any more; a new `on` starts a new count. The step is not written over a change you made to the file by hand, another value or the key taken out; nothing is sent then either. If the step cannot be saved, `asking` stays `on`, the question at hand is not sent, and the next look tries again. If the log cannot be read, nothing is decided.
 
-`config.json` keeps the step as `askingFloor`: `n` (the generation), `at`, `dispatched`, `timely` and `told`. `state().asking.floor` holds `gen`, `since`, `dispatched`, `settled`, `timely` (`inTurn` and `late` add up to it), `of` (20), `need` (6), `withinMs` and `steppedDown` (`null`, or `at` and `timely`); it is `null` without a generation or when the log cannot be read.
+`config.json` keeps the step as `askingFloor`: `n` (the generation), `at`, `dispatched`, `timely` and `told`. `state().asking.floor` holds `gen`, `since`, `dispatched`, `settled`, `timely` (`inTurn` and `late` add up to it), `of` (20), `need` (6), `withinMs` and `steppedDown` (`null`, or `at` and `timely`), and `teams`, the `dispatched`, `settled` and `timely` of each team that was asked; it is `null` without a generation or when the log cannot be read.
 
 This is a necessary condition, not proof that asking works: six timely "I don't know" answers pass it and still need your review. What stays yours to judge is whether the answers were useful and what they cost. One misattribution, unauthorized action or duplicate: switch it off at once.
 
@@ -300,7 +302,7 @@ A line with `state` `pending` is written before the question leaves, and it also
 
 **Over a restart.** Each question ends with one log line: `answered`, `unanswered` or `withdrawn`, with the reason, the time it took and, when answered, the text. An answer that was read but not yet logged or delivered when the app stopped is logged and delivered at the next start, once. No outcome gives a place in the daily count back.
 
-**Counts.** Unless `asking` is `off`, `state()` holds under `questions`, for the last 24 hours (`day`) and 7 days (`week`), in all and per team: asked, answered in time, answered late, unanswered by reason, withdrawn, unknown outcome, still open, and the median time to an answer. No page shows them.
+**Counts.** Unless `asking` is `off`, `state()` holds under `questions`, for the last 24 hours (`day`) and 7 days (`week`), in all and per team: asked, answered in time, answered late, unanswered by reason, withdrawn, unknown outcome, still open, and the median time to an answer. Only the Assistant's settings on the desktop show them.
 
 **Residual risk.** Clodex cannot make the lead's answering turn read-only. The question says that it is no request for work, but the lead holds its tools and may act on it; nothing in the host would stop or notice that. Text that a hook adds to the lead's turn is not seen by the host either, except a message Clodex itself marked with its sender: an answer may rest on such text. And a question that waits behind a running turn usually ends `mixed`, because Clodex hands over everything that waits for a seat at once. On a Muse lead, Enter pressed before the turn began, a menu of the CLI or a compaction the host is not told of can still look idle.
 

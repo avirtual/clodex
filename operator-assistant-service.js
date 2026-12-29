@@ -10,7 +10,7 @@ const { createSupervisor: realSupervisor } = require('./operator-assistant-super
 const { createPlanBackend } = require('./operator-assistant-backend-plan');
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
-const { createActs, askCounts, pilotFloor, FLOOR_ASKED, FLOOR_TIMELY, FLOOR_TIMELY_MS, ASK_WEEK_MS, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
+const { createActs, askCounts, pilotFloor, FLOOR_ASKED, FLOOR_TIMELY, FLOOR_TIMELY_MS, ASK_WEEK_MS, ASKS_PER_DAY_TEAM, ASKS_PER_DAY, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, STATE_FILE, isThreadState, paths, maskSecrets } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, readDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
@@ -45,7 +45,8 @@ const ASKING_KEYS = Object.freeze(['asking', 'askingTeams']);
 const ASKING_MODES = Object.freeze(['off', 'dry', 'on']);
 const ASKING_TEAMS_MAX = 16;
 const ASKING_OFF = Object.freeze({
-  mode: 'off', sending: false, why: 'off', teams: [], local: [], gen: null, floor: null,
+  mode: 'off', sending: false, why: 'off', teams: [], local: [], localKnown: false, gen: null, floor: null,
+  limits: { perTeam: ASKS_PER_DAY_TEAM, perDay: ASKS_PER_DAY }, floorRule: { need: FLOOR_TIMELY, of: FLOOR_ASKED, withinMs: FLOOR_TIMELY_MS },
 });
 const BACKENDS = Object.freeze(['api', 'plan']);
 const BACKEND_DESKTOP_ONLY = 'the account the Assistant runs on is chosen only by the operator, at the desktop';
@@ -1564,9 +1565,10 @@ function createService({
 
   function askingState() {
     const mode = askingMode();
-    const local = knownTeams() || [];
+    const known = knownTeams();
+    const local = known || [];
     const why = mode !== 'on' ? mode : !config.enabled ? 'disabled' : !locked ? 'read-only' : askingLive() !== 'on' ? 'acting' : askedTeams(() => local).length ? heldBack() : 'no-team';
-    return { ...ASKING_OFF, mode, sending: why === null, why, teams: listedTeams(), local, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
+    return { ...ASKING_OFF, mode, sending: why === null, why, teams: listedTeams(), local, localKnown: !!known, gen: isPlainObject(config.askingGen) ? { ...config.askingGen } : null, floor: floorState() };
   }
 
   function unstamped() {
@@ -1641,9 +1643,9 @@ function createService({
     let f = null;
     try { f = floorNow(); } catch { }
     if (!f) return null;
-    const { dispatched, settled, timely, inTurn, late } = f;
+    const { dispatched, settled, timely, inTurn, late, teams } = f;
     const step = judgedStep(g.n);
-    return { gen: g.n, since: g.since, dispatched, settled, timely, inTurn, late, of: FLOOR_ASKED, need: FLOOR_TIMELY, withinMs: FLOOR_TIMELY_MS, steppedDown: step ? { at: step.at, timely: step.timely } : null };
+    return { gen: g.n, since: g.since, dispatched, settled, timely, inTurn, late, teams, of: FLOOR_ASKED, need: FLOOR_TIMELY, withinMs: FLOOR_TIMELY_MS, steppedDown: step ? { at: step.at, timely: step.timely } : null };
   }
 
   function stepDown() {
