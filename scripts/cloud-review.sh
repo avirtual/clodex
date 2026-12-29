@@ -95,16 +95,12 @@ else
 fi
 own_session() {
   perl -MPOSIX -e '
-    pipe(my $r, my $w) or die "pipe: $!\n";
     defined(my $p = fork) or die "fork: $!\n";
     if (!$p) {
       setsid() or die "setsid: $!\n";
       open(STDOUT, ">&", \*STDERR) or die "stdout: $!\n";
-      close $w;
       exec @ARGV or die "exec $ARGV[0]: $!\n";
     }
-    close $w;
-    <$r>;
     print $p;
   ' nohup "$@" </dev/null 2>>"$LOG"
 }

@@ -6,7 +6,7 @@ The seat-folder poll arms only when `CMON_SEAT_BOUND` is `1`, which `runLauncher
 
 At the command's own exit the group is signalled inside the exit handler, never from a pid read back later: once the group is empty its number can be given to another process. An empty group answers `ESRCH`, which is swallowed.
 
-A job that takes its own session after being put in the background (`perl -MPOSIX -e 'setsid(); exec @ARGV' … &`) loses to that signal when the command exits at once: 0 of 8 survived on macOS, against 8 of 8 when the launcher waits for the `setsid` first, as `own_session` in `scripts/cloud-review.sh` does. bash `set -m` also survives, but a job that then reads the terminal is stopped.
+A job that takes its own session after being put in the background (`perl -MPOSIX -e 'setsid(); exec @ARGV' … &`) loses to that signal when the command exits at once: 0 of 8 survived on macOS, against 8 of 8 when the launcher waits for the `setsid` first. `own_session` in `scripts/cloud-review.sh` waits through its command substitution, which ends only when the job lets go of its stdout: the job must do that after `setsid`, not before. bash `set -m` also survives, but a job that then reads the terminal is stopped.
 
 ## sendDm
 
