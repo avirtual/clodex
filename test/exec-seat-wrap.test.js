@@ -8,7 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { spawnText } = require('./lib/run-ahead');
-const { seatWrapFor, seatProfile, SEAT_WRAP_ENV, SANDBOX_EXEC, EXEC_SECRET_ENV } = require('../exec-seat-wrap');
+const { seatWrapFor, seatProfile, SEAT_WRAP_ENV, SANDBOX_EXEC, SANDBOX_SKIP_REASON, EXEC_SECRET_ENV } = require('../exec-seat-wrap');
 const { buildCredentialSandbox } = require('../credential-sandbox');
 const { validateExecDef } = require('../exec-schema');
 const { withoutHostCredentials } = require('../env-scopes');
@@ -93,6 +93,29 @@ test('the wrapper denies the listed file and a registry glob through an unresolv
     assert.strictEqual(under(w, ['cat', path.join(fx.home, 'plain.txt')]).out, 'PLAIN-OK');
     assert.notStrictEqual(under(w, ['/bin/sh', '-c', `echo x > ${fx.registry}/sessions/a/new.txt`]).code, 0, 'the data dir is write-denied');
     assert.strictEqual(fs.existsSync(path.join(fx.registry, 'sessions', 'a', 'new.txt')), false);
+  } finally { fs.rmSync(fx.home, { recursive: true, force: true }); }
+});
+
+test('the seat profile lets a run append to and rotate projects/suite-runs-seat.jsonl and refuses an append to logs/suite-runs.jsonl', darwinOnly, (t) => {
+  if (NESTED) { t.skip(SANDBOX_SKIP_REASON); return; }
+  const fx = fakeHome();
+  try {
+    for (const d of ['logs', 'projects']) fs.mkdirSync(path.join(fx.registry, d));
+    const home = path.join(fx.registry, 'logs', 'suite-runs.jsonl');
+    const seat = path.join(fx.registry, 'projects', 'suite-runs-seat.jsonl');
+    const append = (wrap, file) => under(wrap, ['/bin/sh', '-c', `echo row >> ${file}`]);
+    assert.strictEqual(append(null, home).code, 0, 'ENTER: unwrapped, the home ledger takes a row');
+    const w = wrapFor(fx);
+    const denied = append(w, home);
+    assert.notStrictEqual(denied.code, 0);
+    assert.match(denied.err, /Operation not permitted/);
+    assert.strictEqual(fs.readFileSync(home, 'utf8'), 'row\n');
+    const open = append(w, seat);
+    assert.strictEqual(open.code, 0, open.err);
+    assert.strictEqual(fs.readFileSync(seat, 'utf8'), 'row\n');
+    const rotated = under(w, ['/bin/mv', seat, `${seat}.1`]);
+    assert.strictEqual(rotated.code, 0, rotated.err);
+    assert.strictEqual(fs.readFileSync(`${seat}.1`, 'utf8'), 'row\n');
   } finally { fs.rmSync(fx.home, { recursive: true, force: true }); }
 });
 

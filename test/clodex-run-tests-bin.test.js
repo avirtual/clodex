@@ -81,6 +81,8 @@ async function run(root, payload, { home = path.join(root, 'home'), env = {}, se
   delete base.CLODEX_NODE;
   delete base.CLODEX_TEST_SLOW_ADVISORY;
   delete base.CLODEX_SEAT;
+  delete base.CLODEX_SEAT_WRAP;
+  delete base.CLODEX_SEAT_SANDBOXED;
   if (seat !== null) base.CLODEX_SEAT = seat;
   const res = await spawnText(process.execPath, [SCRIPT], {
     cwd: root,
@@ -2085,6 +2087,8 @@ function runChannel(root, payload, reply = { run: 'refused', why: 'stub host' })
   const home = path.join(root, 'home');
   const env = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   delete env.CLODEX_RUN_TESTS_REEXEC;
+  delete env.CLODEX_SEAT_WRAP;
+  delete env.CLODEX_SEAT_SANDBOXED;
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [SCRIPT], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
     const asked = [];

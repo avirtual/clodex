@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **Assistant**: it can put a short question of its own to a team's lead when your question needs something only the lead knows. Off by default: Assistant settings ▸ Ask leads by itself has Off, Dry and On and a tick per team, on the desktop app only. The lead sees it marked as the Assistant's question, never as yours, and there is a daily limit per team. The same place shows how many were asked and answered; if too few of the first 20 are answered in time, Clodex sets it back to Dry by itself and tells you.
+- **Tests**: a sandboxed seat's test runs are recorded again. Since the seat sandbox they were silently lost. They now go to `suite-runs-seat.jsonl` in the projects folder, apart from the ledger the ticket loop reads.
 
 ## 5.317.0 — 2026-12-29
 

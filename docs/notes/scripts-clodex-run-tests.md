@@ -17,7 +17,7 @@ trailing duration would be lost on the runs most worth timing.
 Each failing run writes its own file,
 `${CLODEX_HOME:-~/.clodex}/test-failures/<seat>/<runId>.txt`, and the reply
 names that exact path. `<runId>` is the ledger id of the run
-(`logs/suite-runs.jsonl`): this bin mints it and hands it to the runner as
+(`suiteLedger`): this bin mints it and hands it to the runner as
 `CLODEX_SUITE_RUN_ID` on a local run, and takes the host's `runId` on a remote
 one (`suite-client.js` sends the ledger record's id). A seat name failing the
 session name check goes to the `@none` folder, as does a run with no seat.

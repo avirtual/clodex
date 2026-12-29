@@ -460,5 +460,11 @@
     "name": "exec dispatch: a declaring def called by a sandboxed seat gets CLODEX_SEAT_WRAP built from the seat's registry and the injected home",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "the seat profile lets a run append to and rotate projects/suite-runs-seat.jsonl and refuses an append to logs/suite-runs.jsonl",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   }
 ]

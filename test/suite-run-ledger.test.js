@@ -37,6 +37,8 @@ function mkRunnerRoot(body = GREEN) {
 function cleanEnv(extra) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
+  delete env.CLODEX_SEAT_WRAP;
+  delete env.CLODEX_SEAT_SANDBOXED;
   for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_')) delete env[k];
   for (const [k, v] of Object.entries(extra)) if (v !== undefined) env[k] = v;
   return env;

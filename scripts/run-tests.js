@@ -825,6 +825,7 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 
 const LEDGER = process.env.CLODEX_SUITE_LEDGER || '';
 const LEDGER_ROTATE_BYTES = 5 * 1024 * 1024;
+const LEDGER_MARK = process.env.CLODEX_SEAT_SANDBOXED === '1' ? { sandboxed: true } : {};
 let ledgerTotals = null;
 
 function ledgerPathBytes(s) {
@@ -858,7 +859,7 @@ function ledgerEnvDropped(raw) {
 function ledgerAppend(rec) {
   try {
     fs.mkdirSync(path.dirname(LEDGER), { recursive: true });
-    fs.appendFileSync(LEDGER, `${JSON.stringify(rec)}\n`);
+    fs.appendFileSync(LEDGER, `${JSON.stringify({ ...rec, ...LEDGER_MARK })}\n`);
   } catch {}
 }
 
