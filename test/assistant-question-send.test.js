@@ -950,7 +950,7 @@ test('beside an unread team a tick and a Remove write the list the service takes
     after: async (svc) => {
       const state = svc.state();
       assert.deepStrictEqual([state.asking.unloaded, state.asking.localKnown, state.asking.teams], [['mill'], true, ['a', 'mill', 'gone']], 'ENTER: all three listed');
-      assert.deepStrictEqual(await svc.setConfig({ askingTeams: ['a', 'gone'] }, DESKTOP), { ok: false, code: 'invalid', problems: ['askingTeams must name only teams of this Clodex'] });
+      assert.deepStrictEqual(await svc.setConfig({ askingTeams: ['a', 'gone'] }, DESKTOP), { ok: false, problems: ['askingTeams must name only teams of this Clodex'] });
       assert.deepStrictEqual(askingTeamsWith(state, 'gone', false), ['a', 'mill']);
       assert.deepStrictEqual(askingTeamsWith(state, 'mill', false), ['a']);
       const ticked = askingTeamsWith(state, 'b', true);
@@ -963,9 +963,14 @@ test('beside an unread team a tick and a Remove write the list the service takes
   });
 });
 
-test('a question for an unread team is not sent', async () => {
-  const w = await throughService(null, [ASK_T1], { config: ASKING, over: { listTeams: () => ['a'], hasTeam: () => false, leadOf: () => null, resolveLead: async () => null } });
-  assert.deepStrictEqual([w.got.map((r) => [r.status, r.reply]), w.sent], [[['REFUSAL', 'REFUSAL']], []]);
+test('a question for an unread team is refused and not sent, whether it broke before the turn or during it', async () => {
+  for (const [breaksDuring, status, reply] of [[false, 'not in mandate', undefined], [true, 'x', 'x']]) {
+    let loads = breaksDuring;
+    const w = await throughService(null, [ASK_T1], {
+      config: ASKING, over: { listTeams: () => ['a'], hasTeam: () => loads, resolveLead: async () => { loads = false; return 'lead-a'; } },
+    });
+    assert.deepStrictEqual([w.got.map((r) => [r.status, r.reply]), w.sent], [[[status, reply]], []], String(breaksDuring));
+  }
 });
 
 test('an untaken question is kept while its team is unread and withdrawn once the team is absent', async () => {
@@ -982,6 +987,7 @@ test('an untaken question is kept while its team is unread and withdrawn once th
       await x.tick();
       assert.deepStrictEqual([svc.state().asking.unloaded, x.withdrawn, endsOf(x)], [['a'], [], []]);
       folder = 'absent';
+      await x.tick();
       await x.tick();
       seen.ends = endsOf(x);
     },
