@@ -211,7 +211,8 @@ test('_snapshotArtifacts: a file refused for being a link counts in artifactSha,
   assert.strictEqual(linked.artifactFiles, 1);
   assert.notStrictEqual(linked.artifactSha, alone.artifactSha);
   const dir = mkTmpRoot('clodex-host-side-');
-  w.f.m._hostTicketDir = () => ({ ok: true, dir, base: dir });
+  const seat = w.f.m._seatTicketDir(w.f.team, w.one(), { byId: true });
+  Object.assign(w.f.m, { _seatTicketDir: () => seat, _hostTicketDir: () => ({ ok: true, dir, base: dir }) });
   assert.strictEqual(snap().artifactFiles, 2);
 });
 
