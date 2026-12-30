@@ -15,6 +15,7 @@ const realGit = require('../git-worktree');
 
 const VERDICT = 'VERDICT: REWORK\n\nMUST-FIX\n- MARK-VERDICT\n';
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const mkfifo = (at) => cp.execFileSync('mkfifo', [at], { timeout: 30000, killSignal: 'SIGKILL' });
 
 function treeOf(dir) {
   const out = [];
@@ -114,7 +115,7 @@ for (const [writer, base, run] of [...WRITERS, MANIFEST]) {
 for (const [reason, plant] of [
   ['link', (other, at) => fs.symlinkSync(other, at)],
   ['hard-link', (other, at) => fs.linkSync(other, at)],
-  ['not-regular', (other, at) => cp.execFileSync('mkfifo', [at])],
+  ['not-regular', (other, at) => mkfifo(at)],
 ]) {
   test(`_writeReviewCost: ${reason} at REVIEW-COST.jsonl is refused and nothing is appended`, async () => {
     const w = world();
@@ -167,7 +168,7 @@ const PLANTED = [
   ['link', 'a-link', (dir, other) => fs.symlinkSync(other, path.join(dir, 'a-link'))],
   ['link', 'folder-link', (dir, other) => fs.symlinkSync(path.dirname(other), path.join(dir, 'folder-link'))],
   ['hard-link', 'a-hard-link', (dir, other) => fs.linkSync(other, path.join(dir, 'a-hard-link'))],
-  ['not-regular', 'a-fifo', (dir) => cp.execFileSync('mkfifo', [path.join(dir, 'a-fifo')])],
+  ['not-regular', 'a-fifo', (dir) => mkfifo(path.join(dir, 'a-fifo'))],
   ['too-big', 'a-big-file', (dir) => { fs.writeFileSync(path.join(dir, 'a-big-file'), ''); fs.truncateSync(path.join(dir, 'a-big-file'), 5 * 1024 * 1024 + 1); }],
 ];
 
@@ -226,7 +227,7 @@ test('_artifactFiles: a regular file swapped for a pipe or a link after the list
   const lying = { ...fs,
     lstatSync: (p) => { const st = fs.lstatSync(p); return /swap/.test(path.basename(p)) && !st.isDirectory() ? { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false } : st; },
     openSync: (p, fl, ...rest) => { flags.push(fl); assert.ok(fl & fs.constants.O_NONBLOCK, 'O_NONBLOCK'); assert.ok(fl & fs.constants.O_NOFOLLOW, 'O_NOFOLLOW'); return fs.openSync(p, fl, ...rest); } };
-  cp.execFileSync('mkfifo', [path.join(dir, 'swap-pipe')]);
+  mkfifo(path.join(dir, 'swap-pipe'));
   fs.symlinkSync('/etc/hosts', path.join(dir, 'swap-link'));
   const files = createTicketFiles({ fs: lying, path, ensureDir: () => {}, log: { warn: () => {} } });
   assert.deepStrictEqual(files.list({ base: dir, dir }, { max: 9 }), { files: [], refused: [{ path: 'swap-link', reason: 'link' }, { path: 'swap-pipe', reason: 'not-regular' }] });

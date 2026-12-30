@@ -36,7 +36,7 @@ test('_seatTicketStep, _ticketStepReader: a seat\'s step follows its ticket from
   await start();
   assert.strictEqual(f.created.length, 1, 'ENTER: a reviewer was spawned');
   assert.deepStrictEqual(changes(f, 'team-hand'), [
-    'checking: suite running (age)', 'in review, round 1 (age)',
+    'checking: waiting for the suite (age)', 'checking: suite running (age)', 'in review, round 1 (age)',
   ]);
   const runs = [...new Set(pushed(f, 'team-hand').filter((s) => s.code === 'checking').map((s) => s.since))];
   assert.strictEqual(runs.length, 2, 'the second run is pushed with its own start');
