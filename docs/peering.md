@@ -1274,7 +1274,7 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   ago"), then any stored ticked name that is neither, so a restart does not hide
   it. A text field adds a name by hand (node-name grammar; a duplicate is
   ignored). A node that dials this machine is named by its own label: its
-  hostname unless it set `CLODEX_LABEL`. The block shows this machine's label,
+  `CLODEX_LABEL`, else the host's name (see the wire label rule under **Invariants**). The block shows this machine's label,
   the name a node it dials will see. "Ticked peers may" chooses the scope:
   "see this offer" (`discovery`: the list is not an access control and nothing
   runs here because of it) or "see it and run their teams' test jobs on this
@@ -1539,6 +1539,17 @@ anything else leaves it running.
 - A peer is addressed by its origin (label, else host, else id — the first that
   is a valid node name), and the hub's own label is its `CLODEX_LABEL` or its
   hostname made wire-safe.
+- A node's wire label is, in this order: a usable `CLODEX_LABEL`; on macOS with
+  no fixed `HostName` (`scutil --get HostName` says it is not set), its
+  `LocalHostName`; else the hostname minus `.local`, made wire-safe. The macOS
+  rule is there because such a Mac's host name follows the network, so the label
+  changed at the next start on another one. A label of digits and dots only is
+  warned about in the log: it is an address and changes with the network. When a
+  node's label changes, name it again wherever a team's runner or a saved
+  address used the old one. A failed `scutil` read leaves the label on the host
+  name and is warned about. A label is a name, not an identity: the wire token
+  decides who may connect, not who owns a name. Two Macs with the same local
+  host name get the same label; set `CLODEX_LABEL` on one of them.
 - A ticket assigned over the wire is still owned by the board that filed it;
   no board state crosses.
 - A task envelope closes a ticket only when the board's recorded assignee
