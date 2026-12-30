@@ -320,36 +320,38 @@ function stripFileTail(p) {
   return parts.slice(0, -1).join(path.sep);
 }
 
-function resolveTaskDir({ taskDir, projectDir, projectsRoot: root, homedir, workDir = null }) {
+function resolveTaskDir({ taskDir, projectDir, projectsRoot: root, homedir, workRoot = null }) {
   const raw = String(taskDir == null ? '' : taskDir).trim();
   if (!raw) return null;
   let abs;
   if (raw === '~' || raw.startsWith('~/')) {
     if (!homedir) return null;
-    abs = fromWorkDir(raw, path.join(homedir, raw.slice(1)), projectDir, workDir);
+    abs = fromWorkRoot(raw, path.join(homedir, raw.slice(1)), root, workRoot);
   } else if (path.isAbsolute(raw)) {
-    abs = fromWorkDir(raw, raw, projectDir, workDir);
+    abs = fromWorkRoot(raw, raw, root, workRoot);
   } else {
     if (!projectDir) return null;
     abs = path.join(projectDir, raw);
   }
   abs = stripFileTail(path.resolve(abs));
   if (!root) return null;
-  return fileParentDir(root, confineUnder(root, abs));
+  return fileParentDir(root, confineUnder(root, abs), workRoot);
 }
 
-function fromWorkDir(raw, abs, projectDir, workDir) {
-  if (!workDir || !projectDir || raw.split(path.sep).includes('..')) return abs;
-  const rel = path.relative(workDir, path.resolve(abs));
-  return !rel || rel.split(path.sep)[0] === '..' ? abs : path.join(projectDir, rel);
+function fromWorkRoot(raw, abs, root, workRoot) {
+  if (!workRoot || !root || raw.split(path.sep).includes('..')) return abs;
+  const segs = path.relative(workRoot, path.resolve(abs)).split(path.sep);
+  return segs.length < 2 || segs[0] === '..' ? abs : path.join(root, ...segs);
 }
 
-function fileParentDir(root, p) {
+function fileParentDir(root, p, workRoot) {
   const segs = path.relative(path.resolve(root), p).split(path.sep);
   const i = segs.indexOf('tasks');
   if (i < 0 || segs.length - i < 3) return p;
+  const seatSide = (n) => path.join(workRoot, ...segs.slice(0, n));
   try {
-    if (!fs.lstatSync(p).isFile()) return p;
+    if (workRoot && segs.some((_, n) => n > 0 && !fs.lstatSync(seatSide(n)).isDirectory())) return p;
+    if (!fs.lstatSync(workRoot ? seatSide(segs.length) : p).isFile()) return p;
   } catch (_) {
     return p;
   }
@@ -382,9 +384,10 @@ function seatWorkBase() {
   return (host && host.paths && host.paths.seatWorkRoot) || null;
 }
 
-function seatWorkDir(projectDir) {
-  const base = seatWorkBase();
-  return base && projectDir ? path.join(base, path.basename(projectDir)) : null;
+function taskPointerOf(ticket) {
+  const named = str(ticket && ticket.taskDir).trim();
+  const byId = !named && seatWorkBase() && ticket && ticket.done === 'report' && TICKET_ID_RE.test(str(ticket.id));
+  return byId ? `tasks/${ticket.id}` : named;
 }
 
 function seatSideDir(dir) {
@@ -398,9 +401,7 @@ function seatSideDir(dir) {
 // over a display line.
 function ticketTaskDirLineFor(projectDir, ticket) {
   const split = !!seatWorkBase();
-  const named = String((ticket && ticket.taskDir) || '').trim();
-  const byId = split && !named && ticket && ticket.done === 'report' && TICKET_ID_RE.test(str(ticket.id));
-  const raw = byId ? `tasks/${ticket.id}` : named;
+  const raw = taskPointerOf(ticket);
   if (!raw) return '';
   let dir = null;
   try {
@@ -408,7 +409,7 @@ function ticketTaskDirLineFor(projectDir, ticket) {
       taskDir: raw,
       projectDir,
       projectsRoot: projectsRoot(),
-      workDir: seatWorkDir(projectDir),
+      workRoot: seatWorkBase(),
       homedir: os.homedir(),
     });
   } catch (_) {
@@ -664,7 +665,7 @@ function ticketTaskDir(t, projectDir) {
       taskDir: t.taskDir,
       projectDir,
       projectsRoot: projectsRoot(),
-      workDir: seatWorkDir(projectDir),
+      workRoot: seatWorkBase(),
       homedir: os.homedir(),
     });
   } catch (_) {
@@ -1070,13 +1071,14 @@ function ticketDetail(payload) {
   if (!rec) return { ok: false, error: `no ticket "${id}" on ${projectKey}` };
 
   let dir = null;
-  if (str(rec.taskDir)) {
+  const pointer = taskPointerOf(rec);
+  if (pointer) {
     try {
       dir = resolveTaskDir({
-        taskDir: rec.taskDir,
+        taskDir: pointer,
         projectDir: loc.dir,
         projectsRoot: projectsRoot(),
-        workDir: seatWorkDir(loc.dir),
+        workRoot: seatWorkBase(),
         homedir: os.homedir(),
       });
     } catch (e) {

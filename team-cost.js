@@ -84,36 +84,38 @@ function ticketIdFromScope(scope) {
 //    and cannot be walked around by a spelling nobody anticipated.
 // Returns the resolved absolute dir, or null when it cannot be placed.
 // Throws only on an escaping path — a caller treats that as "do not write".
-function resolveTaskDir({ taskDir, projectDir, projectsRoot, homedir, workDir = null }) {
+function resolveTaskDir({ taskDir, projectDir, projectsRoot, homedir, workRoot = null }) {
   const raw = String(taskDir == null ? '' : taskDir).trim();
   if (!raw) return null;
   let abs;
   if (raw === '~' || raw.startsWith('~/')) {
     if (!homedir) return null;
-    abs = fromWorkDir(raw, path.join(homedir, raw.slice(1)), projectDir, workDir);
+    abs = fromWorkRoot(raw, path.join(homedir, raw.slice(1)), projectsRoot, workRoot);
   } else if (path.isAbsolute(raw)) {
-    abs = fromWorkDir(raw, raw, projectDir, workDir);
+    abs = fromWorkRoot(raw, raw, projectsRoot, workRoot);
   } else {
     if (!projectDir) return null;
     abs = path.join(projectDir, raw);
   }
   abs = stripFileTail(path.resolve(abs));
   if (!projectsRoot) return null;
-  return fileParentDir(projectsRoot, confineUnder(projectsRoot, abs));
+  return fileParentDir(projectsRoot, confineUnder(projectsRoot, abs), workRoot);
 }
 
-function fromWorkDir(raw, abs, projectDir, workDir) {
-  if (!workDir || !projectDir || raw.split(path.sep).includes('..')) return abs;
-  const rel = path.relative(workDir, path.resolve(abs));
-  return !rel || rel.split(path.sep)[0] === '..' ? abs : path.join(projectDir, rel);
+function fromWorkRoot(raw, abs, projectsRoot, workRoot) {
+  if (!workRoot || !projectsRoot || raw.split(path.sep).includes('..')) return abs;
+  const segs = path.relative(workRoot, path.resolve(abs)).split(path.sep);
+  return segs.length < 2 || segs[0] === '..' ? abs : path.join(projectsRoot, ...segs);
 }
 
-function fileParentDir(root, p) {
+function fileParentDir(root, p, workRoot) {
   const segs = path.relative(path.resolve(root), p).split(path.sep);
   const i = segs.indexOf('tasks');
   if (i < 0 || segs.length - i < 3) return p;
+  const seatSide = (n) => path.join(workRoot, ...segs.slice(0, n));
   try {
-    if (!fs.lstatSync(p).isFile()) return p;
+    if (workRoot && segs.some((_, n) => n > 0 && !fs.lstatSync(seatSide(n)).isDirectory())) return p;
+    if (!fs.lstatSync(workRoot ? seatSide(segs.length) : p).isFile()) return p;
   } catch (_) {
     return p;
   }

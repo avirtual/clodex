@@ -254,6 +254,7 @@ test('createTicketFiles: with no O_NOFOLLOW the writers do what they did before'
 for (const [what, args, root] of [
   ['on and split', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: true }) }, '/w'],
   ['on and not split', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: false }) }, null],
+  ['on and split, of a root that is not usable', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: true, usable: false }) }, null],
   ['off', { seatFolderSplit: () => false, getWorkRoot: () => ({ root: '/w', split: true }) }, null],
   ['not wired', {}, null],
 ]) {

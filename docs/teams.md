@@ -182,7 +182,9 @@ with its reason. `_hostTicketDir` in team-tickets.js answers where the loop writ
 `_seatTicketDir` where the seat's files are; both give the same folder today, because
 the `seatFolderSplit` switch in engine.js is off. With it on, a `TASK DIR:` line, a
 hold notice, a replay and a rework prefix name the seat's folder, and an absolute
-pointer below this project's folder in the work root means what a relative one means.
+pointer below any project's folder, in the data folder or in the work root, keeps that
+project and means the same relative path on both sides. Whether a pointer names a file
+is then read from the seat's side.
 The loop's own files stay in the data folder, so a text that points at one of them
 (a diff, a verdict, a suite's output) names that folder on both settings.
 

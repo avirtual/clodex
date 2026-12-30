@@ -394,3 +394,55 @@ test('_landMergeCandidate: what is published is the commit that was tested, not 
   await c.run();
   assert.deepStrictEqual([c.published.map((p) => p.sha), c.f.masterHead()], [[c.built[0].sha], c.built[0].sha]);
 });
+
+async function stoppedAtSpawn() {
+  const w = world();
+  const { create } = w.f.m;
+  w.f.m.create = async () => { throw new Error('no pty'); };
+  await w.loop();
+  await until(() => w.f.esc().length > 0);
+  w.f.m.create = create;
+  assert.deepStrictEqual([w.escalated(), reviewers(w.f)], [['[ticket t1 ESCALATED] the loop stopped at: review: spawn'], []], 'ENTER');
+  w.said = [];
+  w.retry = () => w.f.m._taskRetry(w.f.m.sessions.get('lead'), w.f.team, { type: 'task', sub: 'retry', id: 't1' }, (m) => w.said.push(m));
+  return w;
+}
+
+test('_taskRetry: a seat that switched its branch after the escalation gets no reviewer until its folder is back', async () => {
+  const w = await stoppedAtSpawn();
+  git(w.wt, ['checkout', '-q', '-b', 'tl-other']);
+  const before = w.f.one();
+  w.retry();
+  await until(() => w.said.length > 0);
+  assert.match(w.said[0], /^error: ticket t1 does not match git or the team settings \(branch-mismatch\): .*; no reviewer was spawned and nothing was re-run$/);
+  assert.deepStrictEqual([w.said.length, w.f.created, reviewers(w.f), w.f.one()], [1, [], [], before]);
+
+  git(w.wt, ['checkout', '-q', 'tl-1']);
+  w.retry();
+  await until(() => w.f.created.length > 0);
+  assert.match(w.said[1], /^ticket t1 spawning its reviewer again on tl-1 at /);
+});
+
+for (const [what, meanwhile, spawned] of [
+  ['a second retry', (w) => w.retry(), 1],
+  ['a new commit on the branch', (w) => git(w.wt, ['commit', '-q', '--allow-empty', '-m', 'late']), 0],
+  ['a cancel', (w) => w.patch('t1', () => ({ state: 'cancelled' })), 0],
+]) {
+  test(`_taskRetry: ${what} while the folder is checked is refused or refuses it`, async () => {
+    const w = await stoppedAtSpawn();
+    w.retry();
+    meanwhile(w);
+    await until(() => w.said.length === 1 + spawned && w.f.created.length === spawned);
+    const refused = 'error: ticket t1 or its branch changed while its folder was checked; nothing was re-run';
+    assert.strictEqual(w.said.filter((m) => m === refused).length, 1, w.said.join('\n'));
+  });
+}
+
+test('_taskRetry: a check that throws is a reply, and the row stays as it was', async () => {
+  const w = await stoppedAtSpawn();
+  const before = w.f.one();
+  w.f.m._ticketTreeRefusal = async () => { throw new Error('the board is unread'); };
+  w.retry();
+  await until(() => w.said.length > 0);
+  assert.deepStrictEqual([w.said, w.f.created, w.f.one()], [['error: task retry failed: the board is unread'], [], before]);
+});

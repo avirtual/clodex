@@ -153,6 +153,14 @@ test('_runTicketLoop, _stampRoundEvidence: a round with no evidence, as on a tic
   assertReviewed(w);
 });
 
+test('_taskRejectFollowUp: words from the lead on the ticket the verdict reopened make an unchanged close reviewed', async () => {
+  const w = await reworked();
+  await w.say('[agent:task reject t1] the word is right, say why');
+  assert.deepStrictEqual([w.one().state, w.one().reworkRound, w.one().reworkReasons.map((r) => r.by)], ['open', 1, ['ticket-loop', 'lead']], 'ENTER: the round went on');
+  await w.close('said why');
+  assertReviewed(w);
+});
+
 test('_runTicketLoop: a reject by the lead since the verdict is reviewed', async () => {
   const w = await reworked();
   await w.close('closed');
@@ -283,6 +291,24 @@ test('_taskCancel, heldUnchanged: takes a ticket held as unchanged, and refuses 
   w.patch(() => ({ verifyHold: held }));
   await w.say('[agent:task cancel t1] not worth it');
   assert.deepStrictEqual([w.one().state, w.one().loopStep, w.one().verifyHold, w.reviewers().length], ['cancelled', undefined, undefined, 1]);
+});
+
+test('_taskCancel: a seat that went on to its next ticket when it closed the held one gets no replay of it', async () => {
+  const w = await reworked();
+  const seat = w.one().assignee;
+  w.f.tstore.save(w.f.team.root, [...w.f.tstore.load(w.f.team.root), { id: 't2', state: 'open', spec: 'the next one', assignee: seat, role: 'hand', openedAt: 2, startedAt: 2, lastActivityAt: 2 }]);
+  const to = (re) => w.f.gated.filter((g) => g.target === seat && re.test(g.body)).length;
+  await w.close('closed');
+  assertHeld(w);
+  assert.strictEqual(to(/^\[ticket t2 REPLAY\]/), 1, 'ENTER: the close advanced the seat');
+  const said = [];
+  w.f.m._taskAck = (s, text) => said.push(text);
+  w.f.injected.length = 0;
+  await w.say('[agent:task cancel t1] not worth it');
+  await until('the reply', () => said.length + w.f.injected.length > 0);
+  assert.strictEqual(w.one().state, 'cancelled');
+  assert.deepStrictEqual([to(/^\[ticket t2 REPLAY\]/), to(/^\[ticket t1 cancelled\]/)], [1, 1]);
+  assert.ok(![...said, ...w.f.injected].join('\n').includes('next: t2'), said.join('\n'));
 });
 
 const CODE = { specSha: 's', headSha: 'h', reviewBase: 'b' };

@@ -263,7 +263,8 @@ bundle), whose packaged form is the Docker image under
   gives it, and the data folder's `projects` folder otherwise. A bad override
   refuses the start: `headless-main.js` exits 1 with the
   line, `main.js` goes through `refuseStart` of `desktop-host-lock.js`. A bad
-  default starts with `usable: false`.
+  default starts with `usable: false`, which `seatWorkRoot` answers as if both
+  folders were one.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one
@@ -892,7 +893,7 @@ not by size:
   `REVIEW-COST.jsonl`) and the per-team ledger rolled up from
   `~/.clodex/teams/<team>/cost.jsonl`. A leaf: no git, no electron, no file read —
   the ledger reader takes an injected `readFile`, and callers pass every other
-  input already read. Its one file-system call is the `lstat` in `resolveTaskDir`.
+  input already read. Its only file-system call is `lstat`, in `resolveTaskDir`.
 - **team-tickets.js** — the teams/tickets half of the SessionManager class:
   board verbs, seat shaping/spawn, spec delivery, review/verdict/auto-merge, the
   ticket loop + suite, watchdog/stall sweep, team role editing, retire. It
