@@ -589,6 +589,10 @@ function unchangedSinceRework(ticket, now) {
   const same = texts.filter((k) => !(k === 'reportSha' && now.artifactFiles > 0)).every((k) => was[k] === now[k]);
   return same ? was : null;
 }
+const ARTIFACT_STEP = 'verify: artifact';
+const FOLDER_MOVED = 'folder-moved';
+const oldFolderText = ({ from, to, count }) => `${count == null ? 'an unknown number of' : count} file(s) of this ticket are in ${from}, where seats kept task files before. `
+  + `Only files under ${to} are reviewed. Copy what belongs to your submission there, then close the ticket again; files left in the old folder are not part of it.`;
 const REPORT_TREE_STEP = 'verify: report tree';
 const REPORT_TREE_TRIED = 'read the commits, the index and the files of the ticket tree; removed nothing, reset nothing, stashed nothing';
 const REPORT_TREE_LIST_MAX = 20;
@@ -9196,17 +9200,22 @@ function createTicketMethods(deps, shared) {
     },
 
     _ticketWorkRootRefusal(ticket, assignee, verb, reSend = false) {
-      if (typeof seatFolderSplit !== 'function' || seatFolderSplit() !== true) return null;
       if (reSend || this._isRemoteSeat(assignee)) return null;
-      const state = recheckWorkRoot();
-      const line = state.split === true ? workRootRefusal(state) : null;
-      if (!line) return null;
+      const unusable = this._workRootUnusable();
+      if (!unusable) return null;
       const outcome = {
         start: 'was not started. Nothing was changed.',
         assign: 'was not assigned. Nothing was changed.',
         rework: 'got no replacement seat.',
       }[verb];
-      return { reason: state.reason, text: `${line} Ticket ${ticket.id} ${outcome}` };
+      return { reason: unusable.reason, text: `${unusable.line} Ticket ${ticket.id} ${outcome}` };
+    },
+
+    _workRootUnusable() {
+      if (typeof seatFolderSplit !== 'function' || seatFolderSplit() !== true) return null;
+      const state = recheckWorkRoot();
+      const line = state.split === true ? workRootRefusal(state) : null;
+      return line ? { reason: state.reason, line } : null;
     },
 
     // Read off the persisted record, not the session's cwd: a role area sits below the tree root and a seat
@@ -10658,7 +10667,7 @@ function createTicketMethods(deps, shared) {
       let ownPid = null;
       let ownRunId = null;
       let reviewFirst = false;
-      const fail = (step, evidence, tried, recovery) => {
+      const fail = (step, evidence, tried, recovery, event = null) => {
         held = true;
         this._stampVerifyPhase(team, ticketId, null);
         // `cls` is the one predicate for the stamp, the recovery text and the hand notice, and they must agree.
@@ -10669,7 +10678,7 @@ function createTicketMethods(deps, shared) {
         if (cls) {
           this._stampVerifyHold(team, ticketId, {
             step, at: Date.now(), evidence: String(evidence), recovery: cls,
-          });
+          }, event);
         }
         this._escalateTicket(team, ticketId, step, evidence, tried,
           { keepHold: true, recovery: cls ? holdRecoveryText(cls, ticketId) : null, retry: cls === 'infra' });
@@ -10699,7 +10708,7 @@ function createTicketMethods(deps, shared) {
           return true;
         };
         if (ticket.done === 'report') {
-          atStep = 'verify: artifact';
+          atStep = ARTIFACT_STEP;
           this._stampVerifyPhase(team, ticketId, { phase: 'artifact', since: Date.now() });
           if (this._reportTreeOf(ticket)) {
             const tree = await this._reportTreeState(team, ticket);
@@ -10721,9 +10730,20 @@ function createTicketMethods(deps, shared) {
               return;
             }
           }
+          const unusable = this._workRootUnusable();
+          if (unusable) {
+            fail(ARTIFACT_STEP, unusable.line, 'checked the seat work folder; nothing snapshotted, no reviewer spawned', 'infra');
+            return;
+          }
+          const old = this._oldSeatFiles(team, ticket);
+          const mark = old && old.count !== 0 ? this._folderMark(ticket, old) : null;
+          if (mark) {
+            fail(ARTIFACT_STEP, oldFolderText(old), 'listed the folder seats used before; nothing snapshotted, no reviewer spawned', 'hand', mark);
+            return;
+          }
           const snap = this._snapshotArtifacts(team, ticket, { write: true });
           if (!snap.ok) {
-            fail('verify: artifact', snap.error, snap.tried, snap.recovery);
+            fail(ARTIFACT_STEP, snap.error, snap.tried, snap.recovery);
             return;
           }
           if (!current(row())) return;
@@ -10732,7 +10752,7 @@ function createTicketMethods(deps, shared) {
           this._stampVerifyPhase(team, ticketId, { phase: 'reviewer', since: Date.now() });
           this._setLoopStep(team, ticketId, 'review');
           atStep = 'review';
-          this._spawnTicketReview(team, ticketId, null, null, { round });
+          if (this._spawnTicketReview(team, ticketId, null, null, { round }) === ARTIFACT_STEP) held = true;
           return;
         }
         reviewFirst = reviewsBeforeSuite(team) && !ticket.staging;
@@ -12203,7 +12223,7 @@ function createTicketMethods(deps, shared) {
         const taskDir = this._seatSideDir(team, ticket, seat);
         const prefix = `REWORK on a FRESH seat: the previous seat (${seat}) was `
           + `${gone ? 'retired' : `replaced at ~${Math.round(tokens / 1000)}k tokens`}. Your branch ${wt.branch}${head ? ` at ${head}` : ''} carries its commits; read \`${range}\`, `
-          + `\`git status\` (the replaced seat may have left uncommitted edits), the diff, and JOURNAL.md in ${taskDir || 'your tree'} `
+          + `\`git status\` (the replaced seat may have left uncommitted edits), the diff, and JOURNAL.md in ${taskDir || 'your tree'}${taskDir ? this._oldJournalClause(team, ticket) : ''} `
           + `before touching anything. Then:\n${deliveryText || ''}\n`;
         try { getPersistence().setWorktree(seat, null); } catch { /* best-effort */ }
         if (gone) {
@@ -13094,7 +13114,7 @@ function createTicketMethods(deps, shared) {
       }
     },
 
-    _stampVerifyHold(team, ticketId, hold) {
+    _stampVerifyHold(team, ticketId, hold, event = null) {
       try {
         const tickets = ticketsStore.loadForSave(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
@@ -13110,6 +13130,7 @@ function createTicketMethods(deps, shared) {
           // A new escalation starts a new stall episode; a leftover `nudgedAt` would put its first alarm on a rung it never climbed.
           rec.lastActivityAt = Date.now();
           rec.nudgedAt = null;
+          if (event) recordEvent(rec, event);
           recordEvent(rec, { at: rec.lastActivityAt, kind: 'verify-hold', by: 'ticket-loop', step: String(hold.step == null ? '' : hold.step) });
         }
         ticketsStore.save(team.root, tickets);
@@ -13502,6 +13523,44 @@ function createTicketMethods(deps, shared) {
       return ticketFiles.openable(seat) ? seat.dir : null;
     },
 
+    _recordedFolderIsNow(team, ticket) {
+      const seat = this._seatTicketDir(team, ticket, { byId: true });
+      const was = ticket.artifact && ticket.artifact.dir;
+      return seat.ok && typeof was === 'string' && path.isAbsolute(was) && ticketFiles.sameFolder(was, seat.dir);
+    },
+
+    _recordMoved(team, ticket) {
+      return !!seatWorkRoot({ seatFolderSplit, getWorkRoot }) && !!ticket.artifact
+        && this._seatTicketDir(team, ticket, { byId: true }).ok && !this._recordedFolderIsNow(team, ticket);
+    },
+
+    _oldSeatFiles(team, ticket) {
+      const host = this._hostTicketDir(team, ticket, { byId: true });
+      const seat = this._seatTicketDir(team, ticket, { byId: true });
+      if (!host.ok || seat.dir === host.dir) return null;
+      const folders = { from: host.dir, to: seat.dir };
+      try {
+        const { files, refused } = this._artifactFiles(host, false);
+        return { ...folders, count: [...files, ...refused].filter((f) => !isReportCopy(ticket.id, f.path)).length };
+      } catch { return { ...folders, count: null }; }
+    },
+
+    _folderMark(ticket, old) {
+      const marked = (Array.isArray(ticket.events) ? ticket.events : []).some((e) => e && e.kind === FOLDER_MOVED);
+      return marked ? null : { kind: FOLDER_MOVED, by: 'ticket-loop', files: old.count };
+    },
+
+    _oldFolderLine(team, ticket) {
+      const old = this._oldSeatFiles(team, ticket);
+      return old && old.count !== 0
+        ? `Files written for this ticket before seats got their own work folder are in ${old.from}: read them there and write new files only under the folder above.\n` : '';
+    },
+
+    _oldJournalClause(team, ticket) {
+      const host = this._hostTicketDir(team, ticket, { byId: true });
+      try { return host.ok && fs.lstatSync(path.join(host.dir, 'JOURNAL.md')).isFile() ? ` (an older one is in ${host.dir})` : ''; } catch { return ''; }
+    },
+
     // The `rule ?` guard looks redundant with ticketTaskDirLine's own gate but must stay: without it a `~` or absolute pointer emits a bare TASK DIR line.
     _ticketTaskDirRender(team, ticket) {
       const raw = String((ticket && ticket.taskDir) || '').trim();
@@ -13510,7 +13569,10 @@ function createTicketMethods(deps, shared) {
       let dest = null;
       try { dest = this._seatTicketDir(team, ticket, { byId: split }); } catch { dest = null; }
       if (!dest || !dest.ok) return { dir: null, rule: '', line: '' };
-      if (split) return { dir: dest.dir, rule: SEAT_DIR_RULE, line: seatDirLine(dest.dir) };
+      if (split) {
+        const oldLine = () => this._oldFolderLine(team, ticket);
+        return { dir: dest.dir, rule: SEAT_DIR_RULE, get line() { return seatDirLine(dest.dir) + oldLine(); } };
+      }
       const rule = taskDirRuleClause(raw);
       return {
         dir: dest.dir,
@@ -13524,8 +13586,7 @@ function createTicketMethods(deps, shared) {
     },
 
     _seatSideLine(team, ticket, seat) {
-      const dir = this._seatSideDir(team, ticket, seat);
-      return dir ? seatDirLine(dir) : '';
+      return this._seatSideDir(team, ticket, seat) ? this._ticketTaskDirRender(team, ticket).line : '';
     },
 
     _ownTicketLine(team, ticket, sender) {
@@ -13702,11 +13763,13 @@ function createTicketMethods(deps, shared) {
       const a = ticket.artifact;
       if (!a || !a.dir) return null;
       const host = this._hostTicketDir(team, ticket, { byId: true });
-      const dest = host.ok ? host : { base: a.dir, dir: a.dir };
-      const hostDir = dest.dir;
+      if (!host.ok) return null;
+      const hostDir = host.dir;
+      const dir = seatWorkRoot({ seatFolderSplit, getWorkRoot }) ? this._seatTicketDir(team, ticket, { byId: true }).dir : a.dir;
+      const old = this._oldSeatFiles(team, ticket);
       const read = (round) => {
         try {
-          const snap = JSON.parse(ticketFiles.readText(dest, `.artifact-r${round}.json`));
+          const snap = JSON.parse(ticketFiles.readText(host, `.artifact-r${round}.json`));
           return snap && snap.ticket === ticket.id ? { files: snap.files || [], refused: snap.refused || [], report: snap.report || null } : null;
         } catch { return null; }
       };
@@ -13724,16 +13787,22 @@ function createTicketMethods(deps, shared) {
           ];
         } else changed = null;
       }
-      return { dir: a.dir, round: a.round, digest: a.digest, count: a.files, files: files.slice(0, ARTIFACT_SCOPE_LIST_MAX), ...(changed !== undefined ? { changed } : {}),
+      return { dir, round: a.round, digest: a.digest, count: a.files, files: files.slice(0, ARTIFACT_SCOPE_LIST_MAX), ...(changed !== undefined ? { changed } : {}),
         ...(refused.length ? { refused: refused.slice(0, ARTIFACT_SCOPE_LIST_MAX), refusedCount: refused.length } : {}),
-        ...(hostDir !== a.dir ? { hostDir } : {}), ...(report ? { report } : {}) };
+        ...(hostDir !== dir ? { hostDir } : {}), ...(old && old.count !== 0 ? { old: { dir: old.from, count: old.count } } : {}), ...(report ? { report } : {}) };
     },
 
-    _holdArtifact(team, ticketId, evidence, { step = 'verify: artifact', recovery = 'hand', tried = 'the artifact set was re-hashed before closing and nothing was closed' } = {}) {
+    _holdMovedRecord(team, ticket, opts) {
+      const old = this._oldSeatFiles(team, ticket);
+      this._holdArtifact(team, ticket.id, `the set under review was recorded for another folder than the one this ticket has now, so no review of it counts. ${oldFolderText(old)}`,
+        { tried: 'the recorded folder was compared with the one derived now; nothing was closed', ...opts, event: this._folderMark(ticket, old) });
+    },
+
+    _holdArtifact(team, ticketId, evidence, { step = ARTIFACT_STEP, recovery = 'hand', after = 'the reviewer returned ACCEPT', event = null, tried = 'the artifact set was re-hashed before closing and nothing was closed' } = {}) {
       this._setLoopStep(team, ticketId, 'verify');
-      this._stampVerifyHold(team, ticketId, { step, at: Date.now(), evidence: String(evidence), recovery });
+      this._stampVerifyHold(team, ticketId, { step, at: Date.now(), evidence: String(evidence), recovery }, event);
       this._escalateTicket(team, ticketId, step, evidence,
-        `the reviewer returned ACCEPT; ${tried}`,
+        `${after}; ${tried}`,
         { keepHold: true, recovery: holdRecoveryText(recovery, ticketId), retry: recovery === 'infra' });
       if (recovery === 'hand') this._notifyHandOfHold(team, ticketId, step, evidence);
     },
@@ -13852,6 +13921,15 @@ function createTicketMethods(deps, shared) {
       }
       const ticket = tickets.find((t) => t.id === ticketId);
       if (!ticket || (landedOn && this._acceptAbandonedWhy(ticket, landedOn))) return null;
+      const unusable = this._workRootUnusable();
+      if (unusable) {
+        this._holdArtifact(team, ticketId, unusable.line, { recovery: 'infra', tried: 'the seat work folder was checked, the artifact set was not read and nothing was closed' });
+        return null;
+      }
+      if (this._recordMoved(team, ticket)) {
+        this._holdMovedRecord(team, ticket);
+        return null;
+      }
       const was = ticket.artifact && ticket.artifact.digest ? ticket.artifact : null;
       const snap = this._snapshotArtifacts(team, ticket);
       const now = snap.ok ? snap.digest : null;
@@ -13897,6 +13975,18 @@ function createTicketMethods(deps, shared) {
           { keepHold: true, recovery: holdRecoveryText('infra', ticketId), retry: true });
         return HEAD_MOVED_STEP;
       }
+      const artifact = ticket.done === 'report' ? this._artifactScope(team, ticket) : null;
+      if (ticket.done === 'report' && (!artifact || this._recordMoved(team, ticket))) {
+        const after = 'no reviewer was spawned';
+        this._stampVerifyPhase(team, ticketId, null);
+        if (artifact) this._holdMovedRecord(team, ticket, { after });
+        else {
+          const host = this._hostTicketDir(team, ticket, { byId: true });
+          this._holdArtifact(team, ticketId, host.ok ? 'no artifact snapshot is recorded on this ticket' : `ticket ${ticketId} has no usable artifact dir: ${host.error}`,
+            { recovery: host.ok ? 'hand' : 'spec', after, tried: 'read the recorded artifact set; nothing was closed' });
+        }
+        return ARTIFACT_STEP;
+      }
       const suiteLater = !!ticket.suiteAfterAccept && ticket.done !== 'report';
       const ready = suiteLater ? 'the review diff was written, and no suite has run on the branch' : 'verify passed and the diff was written';
       const leadSession = this.sessions.get(team.lead);
@@ -13910,7 +14000,6 @@ function createTicketMethods(deps, shared) {
       // Uses the hand's renderer: a raw relative taskDir lands in the stale `tasks/` decoy of the reviewer's checkout,
       // and `buildReviewScope` has no raw fallback by design.
       const taskDirRender = this._ticketTaskDirRender(team, ticket);
-      const artifact = ticket.done === 'report' ? this._artifactScope(team, ticket) : null;
       const readDirs = artifact ? (artifact.hostDir ? [this._seatDirApart(team, ticket, { byId: true }), artifact.hostDir] : [artifact.dir]) : [path.dirname(diffPath), this._seatDirApart(team, ticket)];
       const scope = artifact
         ? buildReviewScope({ ticket, taskDir: artifact.dir, artifact })
