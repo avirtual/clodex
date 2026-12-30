@@ -408,6 +408,7 @@ function createEngine({ userDataPath, seams = {}, log }) {
   const { workRoot, restoreWorkRootEnv } = resolveWorkRoot({
     env: process.env, dataDir: REGISTRY_DIR, userDataPath, home: os.homedir(), inBox: runningInSandboxBox(process.env), log,
   });
+  const seatFolderSplit = () => false;
 
 
 
@@ -1541,6 +1542,7 @@ const SessionManager = createSessionManager({
   getSandboxManager: () => sandboxManager,
   getUserDataPath: () => userDataPath,
   getWorkRoot: () => workRoot,
+  seatFolderSplit,
   openPath,
   hasDesktopApp,
   notifyOS,
@@ -2179,6 +2181,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
+  getWorkRoot: () => workRoot, seatFolderSplit,
   operatorClients, operatorEvents, operatorRecords, operatorTeamReads, teamIdentity,
   teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
   seatTeams: () => { const of = seatTeamLookup(); return (seat) => { const t = of(seat); return (t && typeof t.name === 'string' && t.name) || null; }; },

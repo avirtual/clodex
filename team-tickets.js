@@ -6,7 +6,8 @@ const { holdFingerprint } = require('./permission-holds');
 const { isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { buildReviewScope, ownRunTotals, reviewBeginLine, SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE, SENT_BACK_BY_CONFLICT, quotedPaths } = require('./ticket-review-scope');
-const { projectDirFor } = require('./clodex-paths');
+const { projectDirFor, workDirFor } = require('./clodex-paths');
+const { createTicketFiles, seatWorkRoot } = require('./ticket-files');
 const { TEST_ROOTS } = require('./scripts/clodex-run-tests');
 // Not named `path`: inside createTicketMethods that name is the injected one,
 // and shadowing it would swap a fixture's probe for the real module.
@@ -824,6 +825,8 @@ function createTicketMethods(deps, shared) {
     getUiSettings,
     listAllTemplates,
     getUserDataPath,
+    getWorkRoot,
+    seatFolderSplit,
     gitWorktree,
     isAlive,
     listTeams,
@@ -834,6 +837,7 @@ function createTicketMethods(deps, shared) {
     PENDING_DIR,
     parkedTexts,
   } = deps;
+  const ticketFiles = createTicketFiles({ fs, path, ensureDir, log });
   const seedFetch = deps.fetch || ((...a) => globalThis.fetch(...a));
   const accountStore = () => {
     try { return (typeof getAccounts === 'function' && getAccounts()) || null; }
@@ -2044,13 +2048,12 @@ function createTicketMethods(deps, shared) {
       if (!team) return { ok: false, path: null, error: 'no team' };
       const ticket = this._loadTicket(team, ticketId);
       if (!ticket) return { ok: false, path: null, error: `no ticket ${ticketId}` };
-      const dest = ticket.done === 'report' ? this._artifactDir(team, ticket) : this._ticketDiffDest(team, ticket);
+      const dest = this._hostTicketDir(team, ticket, { byId: ticket.done === 'report' });
       if (!dest.ok) return { ok: false, path: null, error: dest.error };
       const round = Number(landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
       const file = path.join(dest.dir, `review-${ticketId}-r${round}.verdict.md`);
       try {
-        ensureDir(dest.dir);
-        fs.writeFileSync(file, fullVerdict);
+        ticketFiles.put(dest, path.basename(file), fullVerdict);
       } catch (e) {
         return { ok: false, path: null, error: e.message };
       }
@@ -2198,7 +2201,7 @@ function createTicketMethods(deps, shared) {
     _writeReviewCost(seatName, team, ticket, rec, round, verdict, mustFixCount) {
       try {
         if (!team || !ticket) return { ok: false, path: null, error: 'no ticket' };
-        const dest = this._ticketDiffDest(team, ticket);
+        const dest = this._hostTicketDir(team, ticket);
         if (!dest.ok) return { ok: false, path: null, error: dest.error };
         const { ledger, resolved, model } = this._seatLedger(seatName, rec);
         const row = teamCost.reviewCostRecord({
@@ -2211,9 +2214,7 @@ function createTicketMethods(deps, shared) {
           model,
           verdict, mustFix: mustFixCount, ledger, resolved,
         });
-        const file = path.join(dest.dir, teamCost.REVIEW_COST_FILE);
-        ensureDir(dest.dir);
-        fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
+        const file = ticketFiles.append(dest, teamCost.REVIEW_COST_FILE, `${JSON.stringify(row)}\n`);
         this._appendTeamLedger(team, teamCost.reviewLedgerRow(row));
         return { ok: true, path: file, error: null };
       } catch (e) {
@@ -2715,7 +2716,7 @@ function createTicketMethods(deps, shared) {
       let verdictText = null;
       const round = Array.isArray(t.rounds) ? t.rounds.find((r) => r && Number(r.round) === landedOn.reviewRound) : null;
       if (round && round.verdictFile) {
-        const dest = this._ticketDiffDest(team, t);
+        const dest = this._hostTicketDir(team, t);
         if (dest.ok) {
           try { verdictText = fs.readFileSync(path.join(dest.dir, round.verdictFile), 'utf8'); } catch { verdictText = null; }
         }
@@ -3713,11 +3714,8 @@ function createTicketMethods(deps, shared) {
         const msg = this._mergeMessage(ticket, branch, rounds);
         let msgFile = null;
         try {
-          const dest = this._ticketDiffDest(team, ticket);
-          const dir = dest.ok ? dest.dir : os.tmpdir();
-          if (dest.ok) ensureDir(dir);
-          msgFile = path.join(dir, `merge-${ticketId}.msg`);
-          fs.writeFileSync(msgFile, msg);
+          const dest = this._hostTicketDir(team, ticket);
+          msgFile = ticketFiles.put(dest.ok ? dest : { dir: os.tmpdir(), base: os.tmpdir() }, `merge-${ticketId}.msg`, msg);
           if (dest.ok) this._stampMergeMsgFile(team, ticketId, path.basename(msgFile));
         } catch (e) {
           fail('merge', `the merge message could not be written: ${e.message}`,
@@ -10760,9 +10758,16 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
+        const treeRefused = (s) => fail(`verify: ${s.refused}`, s.error, 'read `git worktree list` in the team root and the other rows of the board; nothing was linked, submitted or run in the folder, no reviewer spawned', 'infra');
+        if (wt.path) {
+          const treeKey = await this._ticketTreeRefusal(team, ticket);
+          if (!current(row())) return;
+          if (treeKey) { treeRefused({ refused: treeKey, error: rowRefusedText(ticketId, treeKey) }); return; }
+        }
+
         // Resolve the destination before computing the diff: the check is a string match, the diff a git subprocess over the branch.
         // Missing and refused task dirs stay separate arms: one spec-formatting sentence for both is false for the refused path.
-        const dest = this._ticketDiffDest(team, ticket);
+        const dest = this._hostTicketDir(team, ticket);
         if (!dest.ok) {
           // Name the defect only: the route belongs to the `spec` recovery arm, and a second route contradicts it.
           const fix = ticket.taskDir
@@ -10828,12 +10833,8 @@ function createTicketMethods(deps, shared) {
           this._queueAutoMerge(team, ticketId, landedOn, UNREVIEWED_VERDICT);
         };
         const unreviewedTail = ticket.staging ? ` — staging ticket, no review; merging into ${ticket.staging}` : '';
-        const treeRefused = (s) => fail(`verify: ${s.refused}`, s.error, 'read `git worktree list` in the team root and the other rows of the board; nothing was linked, submitted or run in the folder, no reviewer spawned', 'infra');
         let own = null;
         if (ticket.staging) {
-          const treeKey = await this._ticketTreeRefusal(team, ticket);
-          if (!current(row())) return;
-          if (treeKey) { treeRefused({ refused: treeKey, error: rowRefusedText(ticketId, treeKey) }); return; }
           let sel;
           try {
             sel = deps.selectOwnTests({
@@ -12674,7 +12675,7 @@ function createTicketMethods(deps, shared) {
       let diffPath = null;
       let deltaPath = null;
       if (!report) {
-        const dest = this._ticketDiffDest(team, ticket);
+        const dest = this._hostTicketDir(team, ticket);
         const inDir = (f) => (dest.ok && f ? path.join(dest.dir, f) : null);
         diffPath = inDir(entry.diffFile);
         if (!diffPath || !fs.existsSync(diffPath)) {
@@ -13342,13 +13343,20 @@ function createTicketMethods(deps, shared) {
 
     // Shared by the loop's pre-check and the write so they cannot disagree; taskDir is agent-written spec text, so it goes
     // through `teamCost.resolveTaskDir`'s confinement (`~` and `..` would escape the projects root).
-    _ticketDiffDest(team, ticket) {
+    _hostTicketDir(team, ticket, { byId = false } = {}) {
+      const own = projectDirFor(REGISTRY_DIR, team.root);
+      if (byId && !ticket.taskDir) {
+        const id = String(ticket.id || '');
+        if (!/^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/.test(id)) return { ok: false, dir: null, error: `ticket id "${id}" cannot name a directory` };
+        return { ok: true, dir: path.join(own, 'tasks', id), base: own, error: null };
+      }
+      const projectsRoot = path.join(REGISTRY_DIR, 'projects');
       let taskDir = null;
       try {
         taskDir = teamCost.resolveTaskDir({
           taskDir: ticket.taskDir,
-          projectDir: projectDirFor(REGISTRY_DIR, team.root),
-          projectsRoot: path.join(REGISTRY_DIR, 'projects'),
+          projectDir: own,
+          projectsRoot,
           homedir: os.homedir(),
         });
       } catch (e) {
@@ -13357,16 +13365,30 @@ function createTicketMethods(deps, shared) {
       if (!taskDir) {
         return { ok: false, dir: null, error: `ticket ${ticket.id} has no resolvable task dir to write the diff into (taskDir: ${ticket.taskDir || 'none'})` };
       }
-      return { ok: true, dir: taskDir, error: null };
+      const base = path.join(projectsRoot, path.relative(projectsRoot, taskDir).split(path.sep)[0]);
+      return { ok: true, dir: taskDir, base, error: null };
+    },
+
+    _seatTicketDir(team, ticket, opts) {
+      const host = this._hostTicketDir(team, ticket, opts);
+      const base = host.ok ? seatWorkRoot({ seatFolderSplit, getWorkRoot }) : null;
+      if (!base) return host;
+      const work = host.base === projectDirFor(REGISTRY_DIR, team.root) ? workDirFor(base, team.root) : path.join(base, path.basename(host.base));
+      return { ...host, dir: path.join(work, path.relative(host.base, host.dir)), base };
+    },
+
+    _seatDirApart(team, ticket) {
+      const seat = this._seatTicketDir(team, ticket);
+      if (!seat.ok || seat.dir === this._hostTicketDir(team, ticket).dir) return null;
+      return ticketFiles.openable(seat) ? seat.dir : null;
     },
 
     // The `rule ?` guard looks redundant with ticketTaskDirLine's own gate but must stay: without it a `~` or absolute pointer emits a bare TASK DIR line.
-    // Resolved through `_ticketDiffDest` for its confinement; a refusal drops the line and never fails the caller.
     _ticketTaskDirRender(team, ticket) {
       const raw = String((ticket && ticket.taskDir) || '').trim();
       if (!raw) return { dir: null, rule: '', line: '' };
       let dest = null;
-      try { dest = this._ticketDiffDest(team, ticket); } catch { dest = null; }
+      try { dest = this._seatTicketDir(team, ticket); } catch { dest = null; }
       if (!dest || !dest.ok) return { dir: null, rule: '', line: '' };
       const rule = taskDirRuleClause(raw);
       return {
@@ -13379,7 +13401,7 @@ function createTicketMethods(deps, shared) {
     // One file per ticket and round, not the digest's shared last.txt: an unattended second writer would overwrite another
     // ticket's failure and a hand would read it as its own.
     async _writeTicketSuiteFailure(team, ticket, suite, round = (Number(ticket.reviewRound) || 0) + 1) {
-      const dest = this._ticketDiffDest(team, ticket);
+      const dest = this._hostTicketDir(team, ticket);
       if (!dest.ok) return { ok: false, path: null, error: dest.error };
       const body = String((suite && suite.output) || '').trim();
       // An empty capture is reported, never written: an empty file reads as the runner having said nothing.
@@ -13419,32 +13441,24 @@ function createTicketMethods(deps, shared) {
         `# count: ${(suite && suite.summary) || 'unknown'}`,
         '',
       ].join('\n');
-      // Written aside and renamed so a partial dump (ENOSPC, a kill mid-write) is never at the published path;
-      // unlinking after a failed direct write could itself fail.
-      const tmp = `${file}.tmp`;
       try {
-        ensureDir(dest.dir);
-        fs.writeFileSync(tmp, `${header}${body}\n`);
-        fs.renameSync(tmp, file);
+        ticketFiles.put(dest, path.basename(file), `${header}${body}\n`, { aside: true });
       } catch (e) {
-        try { fs.unlinkSync(tmp); } catch {}
         return { ok: false, path: null, error: e.message };
       }
       return { ok: true, path: file, error: null };
     },
 
     _writeTicketDiff(team, ticket, text, headSha = null) {
-      const dest = this._ticketDiffDest(team, ticket);
+      const dest = this._hostTicketDir(team, ticket);
       if (!dest.ok) return { ok: false, path: null, round: null, prevHeadSha: null, error: dest.error };
-      const taskDir = dest.dir;
       const round = (Number(ticket.reviewRound) || 0) + 1;
       const rounds = Array.isArray(ticket.rounds) ? ticket.rounds : [];
       const prev = rounds.find((r) => r && Number(r.round) === round - 1);
       const prevHeadSha = (prev && typeof prev.headSha === 'string' && prev.headSha) || null;
-      const file = path.join(taskDir, `review-${ticket.id}-r${round}.diff`);
+      const file = path.join(dest.dir, `review-${ticket.id}-r${round}.diff`);
       try {
-        ensureDir(taskDir);
-        fs.writeFileSync(file, text);
+        ticketFiles.put(dest, path.basename(file), text);
       } catch (e) {
         return { ok: false, path: file, round, prevHeadSha, error: e.message };
       }
@@ -13458,11 +13472,11 @@ function createTicketMethods(deps, shared) {
       const none = { ok: false, path: null };
       if (!prevHeadSha || !branch || Number(round) < 2) return none;
       this._stampRoundFile(team, ticket.id, round, 'deltaFile', null);
-      const dest = this._ticketDiffDest(team, ticket);
+      const dest = this._hostTicketDir(team, ticket);
       if (!dest.ok) return none;
       const file = path.join(dest.dir, `review-${ticket.id}-r${round}.delta.diff`);
       const dropStale = () => {
-        try { fs.unlinkSync(file); } catch (e) {
+        try { ticketFiles.drop(dest, path.basename(file)); } catch (e) {
           if (e.code !== 'ENOENT') {
             log.error('ticket', `ticket ${ticket.id} r${round}: stale delta unlink failed: ${e.message}`);
           }
@@ -13477,85 +13491,66 @@ function createTicketMethods(deps, shared) {
         return dropStale();
       }
       try {
-        ensureDir(dest.dir);
-        fs.writeFileSync(file, d.text);
+        ticketFiles.put(dest, path.basename(file), d.text);
       } catch (e) {
         log.error('ticket', `ticket ${ticket.id} r${round}: delta diff write failed: ${e.message}`);
-        return dropStale();
+        return e.refused ? none : dropStale();
       }
       this._stampRoundFile(team, ticket.id, round, 'deltaFile', path.basename(file));
       return { ok: true, path: file };
     },
 
-    _artifactDir(team, ticket) {
-      if (ticket.taskDir) {
-        const dest = this._ticketDiffDest(team, ticket);
-        return dest.ok ? { ok: true, dir: dest.dir } : { ok: false, error: dest.error };
-      }
-      const id = String(ticket.id || '');
-      if (!/^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/.test(id)) return { ok: false, error: `ticket id "${id}" cannot name a directory` };
-      return { ok: true, dir: path.join(projectDirFor(REGISTRY_DIR, team.root), 'tasks', id) };
-    },
-
-    _artifactFiles(dir) {
-      const out = [];
-      const walk = (abs, rel, depth) => {
-        let names;
-        try { names = fs.readdirSync(abs); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
-        for (const name of names) {
-          const full = path.join(abs, name);
-          const relPath = rel ? `${rel}/${name}` : name;
-          const st = fs.lstatSync(full);
-          if (st.isDirectory()) {
-            if (depth >= 8) throw Object.assign(new Error(`${relPath} is nested deeper than 8 levels under ${dir}`), { hand: true });
-            walk(full, relPath, depth + 1);
-            continue;
-          }
-          if (!st.isFile() || (!rel && ARTIFACT_LOOP_FILE_RE.test(name))) continue;
-          if (out.length >= ARTIFACT_MAX_FILES) throw Object.assign(new Error(`more than ${ARTIFACT_MAX_FILES} files under ${dir}`), { hand: true });
-          const bytes = fs.readFileSync(full);
-          out.push({ path: relPath, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
-        }
-      };
-      walk(dir, '', 0);
-      return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    _artifactFiles(where, split) {
+      return ticketFiles.list(where, { skip: split ? null : ARTIFACT_LOOP_FILE_RE, max: ARTIFACT_MAX_FILES });
     },
 
     _snapshotArtifacts(team, ticket, { write = false } = {}) {
       const round = (Number(ticket.reviewRound) || 0) + 1;
-      const where = this._artifactDir(team, ticket);
+      const where = this._seatTicketDir(team, ticket, { byId: true });
       if (!where.ok) {
         return { ok: false, recovery: 'spec', error: `ticket ${ticket.id} has no usable artifact dir (taskDir: ${ticket.taskDir || 'none'}): ${where.error}`,
           tried: 'resolved the artifact dir; nothing snapshotted, no reviewer spawned' };
       }
       const dir = where.dir;
       const report = String(ticket.report == null ? '' : ticket.report).trim();
-      const reportFile = path.join(dir, `REPORT-${ticket.id}-r${round}.md`);
+      const host = this._hostTicketDir(team, ticket, { byId: true });
+      const split = host.dir !== dir;
+      const reportName = `REPORT-${ticket.id}-r${round}.md`;
       if (write && report) {
         try {
-          ensureDir(dir);
-          fs.writeFileSync(reportFile, `${report}\n`);
+          ticketFiles.put(host, reportName, `${report}\n`);
         } catch (e) {
-          return { ok: false, recovery: 'infra', error: `the report could not be written as the artifact ${reportFile}: ${e.message}`,
+          return { ok: false, recovery: 'infra', error: `the report could not be written as the artifact ${path.join(host.dir, reportName)}: ${e.message}`,
             tried: 'tried to write the task done report into the artifact dir; no reviewer spawned' };
         }
       }
       let files;
-      try { files = this._artifactFiles(dir); } catch (e) {
+      let refused;
+      let copy = null;
+      try {
+        ({ files, refused } = this._artifactFiles(where, split));
+        if (split && report) copy = ticketFiles.hashFile(host, reportName);
+      } catch (e) {
         return { ok: false, recovery: e.hand ? 'hand' : 'infra', error: `the artifact set under ${dir} could not be read: ${e.message}`,
           tried: 'walked the artifact dir; no reviewer spawned' };
       }
-      if (!files.length) {
-        return { ok: false, recovery: 'hand', error: `no artifact to review: ${dir} holds no file and the report text is blank`,
+      if (!files.length && !copy) {
+        const named = refused.length ? `; refused: ${refused.slice(0, 20).map((f) => `${f.path} (${f.reason})`).join(', ')}` : '';
+        return { ok: false, recovery: 'hand', error: `no artifact to review: ${dir} holds no file and the report text is blank${named}`,
           tried: 'snapshotted the artifact dir; nothing closed, no reviewer spawned' };
       }
-      const digest = createHash('sha256').update(files.map((f) => `${f.path}\0${f.sha256}\n`).join('')).digest('hex');
+      const digest = createHash('sha256').update([
+        ...files.map((f) => `${f.path}\0${f.sha256}\n`),
+        ...refused.map((f) => `${f.path}\0refused\0${f.reason}\n`),
+        ...(copy ? [`\0report\0${copy.sha256}\n`] : []),
+      ].join('')).digest('hex');
       if (write) {
-        const manifest = path.join(dir, `.artifact-r${round}.json`);
+        const manifest = `.artifact-r${round}.json`;
         try {
-          fs.writeFileSync(manifest, JSON.stringify({ ticket: ticket.id, round, dir, digest, files }, null, 2));
+          ticketFiles.put(host, manifest, JSON.stringify({ ticket: ticket.id, round, dir, digest, files,
+            ...(refused.length ? { refused } : {}), ...(copy ? { report: copy } : {}) }, null, 2));
         } catch (e) {
-          return { ok: false, recovery: 'infra', error: `the artifact snapshot ${manifest} could not be written: ${e.message}`,
+          return { ok: false, recovery: 'infra', error: `the artifact snapshot ${path.join(host.dir, manifest)} could not be written: ${e.message}`,
             tried: 'hashed the artifact set; no reviewer spawned' };
         }
         const tickets = ticketsStore.loadForSave(team.root);
@@ -13566,32 +13561,37 @@ function createTicketMethods(deps, shared) {
         }
         ticket.artifact = { dir, round, files: files.length, digest };
       }
-      return { ok: true, dir, round, files, digest };
+      return { ok: true, dir, round, files, refused, digest };
     },
 
-    _artifactScope(ticket) {
+    _artifactScope(team, ticket) {
       const a = ticket.artifact;
       if (!a || !a.dir) return null;
+      const host = this._hostTicketDir(team, ticket, { byId: true });
+      const hostDir = host.ok ? host.dir : a.dir;
       const read = (round) => {
         try {
-          const snap = JSON.parse(fs.readFileSync(path.join(a.dir, `.artifact-r${round}.json`), 'utf8'));
-          return snap && snap.ticket === ticket.id ? (snap.files || []) : null;
+          const snap = JSON.parse(fs.readFileSync(path.join(hostDir, `.artifact-r${round}.json`), 'utf8'));
+          return snap && snap.ticket === ticket.id ? { files: snap.files || [], refused: snap.refused || [], report: snap.report || null } : null;
         } catch { return null; }
       };
-      const files = read(a.round) || [];
+      const { files, refused, report } = read(a.round) || { files: [], refused: [], report: null };
       let changed;
       if (Number(a.round) > 1) {
         const prev = read(Number(a.round) - 1);
         if (prev) {
-          const before = new Map(prev.map((f) => [f.path, f.sha256]));
+          const before = new Map(prev.files.map((f) => [f.path, f.sha256]));
           const now = new Set(files.map((f) => f.path));
+          const barred = new Set(refused.map((f) => f.path));
           changed = [
             ...files.filter((f) => before.get(f.path) !== f.sha256).map((f) => ({ path: f.path, kind: before.has(f.path) ? 'modified' : 'added' })),
-            ...prev.filter((f) => !now.has(f.path)).map((f) => ({ path: f.path, kind: 'removed' })),
+            ...prev.files.filter((f) => !now.has(f.path)).map((f) => ({ path: f.path, kind: barred.has(f.path) ? 'refused' : 'removed' })),
           ];
         } else changed = null;
       }
-      return { dir: a.dir, round: a.round, digest: a.digest, count: a.files, files: files.slice(0, ARTIFACT_SCOPE_LIST_MAX), ...(changed !== undefined ? { changed } : {}) };
+      return { dir: a.dir, round: a.round, digest: a.digest, count: a.files, files: files.slice(0, ARTIFACT_SCOPE_LIST_MAX), ...(changed !== undefined ? { changed } : {}),
+        ...(refused.length ? { refused: refused.slice(0, ARTIFACT_SCOPE_LIST_MAX), refusedCount: refused.length } : {}),
+        ...(hostDir !== a.dir ? { hostDir } : {}), ...(report ? { report } : {}) };
     },
 
     _holdArtifact(team, ticketId, evidence, { step = 'verify: artifact', recovery = 'hand', tried = 'the artifact set was re-hashed before closing and nothing was closed' } = {}) {
@@ -13728,8 +13728,8 @@ function createTicketMethods(deps, shared) {
       const reviewing = (Number(ticket.reviewRound) || 0) + 1;
       const entry = (Array.isArray(ticket.rounds) ? ticket.rounds : []).find((r) => r && Number(r.round) === reviewing);
       const diffed = ticket.done === 'report' ? null : this._notedHead('diff', team, ticketId, reviewing);
-      if (diffed && entry && entry.headSha !== diffed) {
-        const evidence = `${rowRefusedText(ticketId, 'head-moved')}. The diff ends at ${sha12(diffed)}`;
+      if (diffed && (!entry || entry.headSha !== diffed)) {
+        const evidence = `${rowRefusedText(ticketId, 'head-moved')}. The diff ends at ${sha12(diffed)}${entry ? '' : ', and the row has no entry for this round'}`;
         this._stampVerifyPhase(team, ticketId, null);
         this._setLoopStep(team, ticketId, 'verify');
         this._stampVerifyHold(team, ticketId, { step: HEAD_MOVED_STEP, at: Date.now(), evidence, recovery: 'infra' });
@@ -13750,14 +13750,15 @@ function createTicketMethods(deps, shared) {
       // Uses the hand's renderer: a raw relative taskDir lands in the stale `tasks/` decoy of the reviewer's checkout,
       // and `buildReviewScope` has no raw fallback by design.
       const taskDirRender = this._ticketTaskDirRender(team, ticket);
-      const artifact = ticket.done === 'report' ? this._artifactScope(ticket) : null;
+      const artifact = ticket.done === 'report' ? this._artifactScope(team, ticket) : null;
+      const readDirs = artifact ? [artifact.dir, artifact.hostDir] : [path.dirname(diffPath), this._seatDirApart(team, ticket)];
       const scope = artifact
         ? buildReviewScope({ ticket, taskDir: artifact.dir, artifact })
         : buildReviewScope({ ticket, diffPath, deltaPath, taskDir: taskDirRender.dir, taskDirRule: taskDirRender.rule, omitted, reviewBase, target, sentBackBy: ticket.sentBackBy || null,
           suiteState: suiteLater ? SUITE_AFTER_ACCEPT : SUITE_GREEN, ownTotals: suiteLater ? ownRunTotals(ticket.report) : null });
       this._handleTeamReview(leadSession, scope, {
         ticketId,
-        addDirs: [artifact ? artifact.dir : path.dirname(diffPath)],
+        addDirs: readDirs.filter(Boolean),
         attach: artifact ? [] : [diffPath, ...(deltaPath ? [deltaPath] : [])],
         template: ticket.reviewerTemplate || null,
         onReply: (msg) => {
@@ -13938,9 +13939,8 @@ function createTicketMethods(deps, shared) {
     // Written even with an empty ledger: the waste counters must record a ticket that burned a worktree and produced nothing.
     _writeTicketCost(team, ticket) {
       if (!ticket || ticket.promotion) return;
-      const dest = this._artifactDir(team, ticket);
+      const dest = this._hostTicketDir(team, ticket, { byId: true });
       if (!dest.ok) { log.info('intent', `COST.json refused for ${ticket.id}: ${dest.error}`); return; }
-      const taskDir = dest.dir;
       setImmediate(async () => {
         try {
           const { seatName, entry, attribution, sessionIds } = this._costSeatFor(team, ticket);
@@ -13983,8 +13983,7 @@ function createTicketMethods(deps, shared) {
             team: team.name, ledger, worktree: wt, commits, commitsBase,
             orphans, seatResolved, attribution,
           });
-          ensureDir(taskDir);
-          fs.writeFileSync(path.join(taskDir, teamCost.COST_FILE), JSON.stringify(rec, null, 2));
+          ticketFiles.put(dest, teamCost.COST_FILE, JSON.stringify(rec, null, 2));
           this._appendTeamLedger(team, teamCost.ticketLedgerRow(rec));
         } catch (e) {
           log.info('intent', `COST.json not written for ${ticket && ticket.id}: ${e.message}`);

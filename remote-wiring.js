@@ -4,7 +4,8 @@
 // remoteError are main.js singletons this module writes and other code reads,
 // hence get+set. No electron require here: this runs under a headless host.
 
-const { pathFor, projectDirFor } = require('./clodex-paths');
+const { pathFor, projectDirFor, workDirFor } = require('./clodex-paths');
+const { seatWorkRoot } = require('./ticket-files');
 const { SYSTEM_SENDERS, isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { spillDirFor } = require('./intent-spill');
 const { durableMessageCopyOf } = require('./file-resolve');
@@ -123,15 +124,23 @@ function realpathNearest(fs, path, p) {
   }
 }
 
-function remoteReadRoots({ fs, path, REGISTRY_DIR, MSG_DIR }, sess, name) {
-  const dirs = [];
+function remoteReadRoots({ fs, path, REGISTRY_DIR, MSG_DIR, log, getWorkRoot, seatFolderSplit }, sess, name) {
+  const realOf = (d) => { const r = realpathNearest(fs, path, d); return r.ok ? r.real : null; };
+  const tasksOf = (base, ...under) => {
+    const real = realOf(path.join(base, ...under, 'tasks'));
+    const realBase = realOf(base);
+    if (real && realBase && real === path.join(realBase, ...under, 'tasks')) return real;
+    log.warn('remote', 'read root left out (folder-link): tasks');
+    return null;
+  };
+  const roots = [];
   if (sess.cwd) {
-    dirs.push(sess.cwd);
-    dirs.push(path.join(projectDirFor(REGISTRY_DIR, sess.cwd), 'tasks'));
+    roots.push(realOf(sess.cwd), tasksOf(projectDirFor(REGISTRY_DIR, sess.cwd)));
+    const work = seatWorkRoot({ seatFolderSplit, getWorkRoot });
+    if (work) roots.push(tasksOf(work, path.basename(workDirFor(work, sess.cwd))));
   }
-  dirs.push(spillDirFor(REGISTRY_DIR, name));
-  dirs.push(path.join(MSG_DIR, name));
-  return dirs.filter(Boolean).map((d) => realpathNearest(fs, path, d)).filter((r) => r.ok).map((r) => r.real);
+  roots.push(realOf(spillDirFor(REGISTRY_DIR, name)), realOf(path.join(MSG_DIR, name)));
+  return roots.filter(Boolean);
 }
 
 function suiteRunnerForced(env) {
@@ -223,7 +232,7 @@ function createRemoteWiring(deps) {
     DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, REGISTRY_DIR, MSG_DIR, OUTBOX_DIR, SELF_LABEL,
     parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
     claimOutbox, listOutboxOrigins,
-    manager, proxyPoller, loadManifest, listTeams, gitWorktree,
+    manager, proxyPoller, loadManifest, listTeams, gitWorktree, getWorkRoot, seatFolderSplit,
     operatorClients, operatorEvents, operatorRecords, operatorTeamReads, teamIdentity, teamOfSeat, seatTeams, opStartedAt,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
     restartClodex, restartClodexWhenIdle, restartUnavailable, restartSession, peerProxyView,
@@ -1354,7 +1363,7 @@ function createRemoteWiring(deps) {
             if ([path.resolve(p), src, r.real, native].some((at) => deniedRead(at, secrets))) {
               return { ok: false, code: 'outside', error: 'that file holds a node credential and is never served over the phone-access server' };
             }
-            const roots = remoteReadRoots({ fs, path, REGISTRY_DIR, MSG_DIR }, target, name);
+            const roots = remoteReadRoots({ fs, path, REGISTRY_DIR, MSG_DIR, log, getWorkRoot, seatFolderSplit }, target, name);
             if (!roots.some((root) => r.real === root || r.real.startsWith(root + path.sep))) {
               return { ok: false, code: 'outside', error: 'path is outside what this seat may read over the phone-access server' };
             }

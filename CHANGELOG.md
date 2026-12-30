@@ -23,6 +23,7 @@ blocks a release.
 - **Sessions** — a seat that compacts itself with a continuation text now gets that text even when the compact takes longer than five minutes. Before, the text was dropped and the seat stayed idle until someone wrote to it.
 - **Teams** — before the ticket loop runs a ticket's tests or merges its branch, it now checks the ticket's folder, branch and reviewed commit against git, and its staging branch against the team's settings. When they disagree nothing runs and the lead is told.
 - **Sandbox** — the seat sandbox now also denies writes to Clodex's own records inside the project's git folder (merge holds and merge candidates).
+- **Teams** — the ticket loop no longer writes its own ticket files (diffs, verdicts, cost records) through a symbolic link or into a file that has a second hard link, and it reads a report ticket's files the same careful way. A file it refuses is named to the reviewer.
 
 ## 5.318.0 — 2026-12-29
 

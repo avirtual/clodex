@@ -171,6 +171,16 @@ with the spec's `tasks/…` pointer by `team-cost.js` `resolveTaskDir`). A point
 that names a file means that file's folder. One project can be worked by several
 teams, and a board that moved with the team would split its own history.
 
+The files the loop itself writes there (diffs, verdicts, cost records, snapshots,
+the merge message, a failed suite's output) go through `ticket-files.js`. A write is
+refused when a folder between the project's folder and the task dir is a symbolic
+link. Content is written beside the final name and renamed over it, so a link or a
+second hard link at that name is replaced and never written through; the one
+appended file, `REVIEW-COST.jsonl`, is refused in that case. A refused write has the
+effect of a failed one (a diff that was refused gets no reviewer) and one log line
+with its reason. `_hostTicketDir` in team-tickets.js answers where the loop writes,
+`_seatTicketDir` where the seat's files are; both give the same folder today.
+
 Every write of the board through the app's ticket store is also a change
 event: `ticket-events.js` compares each saved board with the last one it saw
 for that project and reports every newly appended ticket event — `kind`, `by`,
@@ -2315,7 +2325,9 @@ the ticket branch, the suite, a cold review of the diff, and a merge into the tr
 reports, not branches: on `task done` the loop writes the report text to `REPORT-<id>-r<round>.md` in the ticket's task
 dir (or, with no `tasks/…` pointer in the spec, under the project's `tasks/<id>/`), hashes every file there into
 `.artifact-r<round>.json`, and spawns a cold reviewer on that snapshot — no suite, no merge. The report text alone
-qualifies as the artifact; an empty set holds the ticket at `verify: artifact`. An ACCEPT re-hashes the set: unchanged, the
+qualifies as the artifact; an empty set holds the ticket at `verify: artifact`. A link, a file with a second hard link,
+anything that is not a regular file and a file over 5 MB are not read: the snapshot and the reviewer's file list name
+each one as refused, with its reason. An ACCEPT re-hashes the set: unchanged, the
 ticket is accepted and a one-shot seat archived; changed under review, it is held at `verify: artifact` naming both
 digests, and the hand's next `task done` re-reviews. The policy is pinned on each ticket when it is filed, so
 `[agent:team done code|report]` (lead only; bare shows it) or `done:report` on `team create` affects only tickets filed

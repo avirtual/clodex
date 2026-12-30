@@ -646,6 +646,12 @@ bundle), whose packaged form is the Docker image under
   dir, read, roots})` reads each manifest row in chunks, checks name, caps,
   bytes and sha256, and publishes without overwrite; `shotsLine` is the digest
   clause. Called by suite-client.js `createChannelHost`. In SCANNED_MODULES.
+- **ticket-files.js** — how the ticket loop writes its own ticket files and reads
+  a seat's. `createTicketFiles({fs, path, ensureDir, log})` gives `put` (temp file,
+  then rename), `append`, `drop`, `list` and `hashFile` (by descriptor); each one
+  refuses a folder chain with a symbolic link in it, with a reason key.
+  `seatWorkRoot` is the one reader of the `seatFolderSplit` switch. Called by
+  team-tickets.js and remote-wiring.js. In SCANNED_MODULES.
 - **suite-desk.js** — the lead's in-memory queue of suite calls for runners
   that dial in (docs/peering.md §2e). `createSuiteDesk({now, timers, notify,
   limits, presenceMs})` returns `conn(origin)` (`suiteAsk` / `suitePut`, the
