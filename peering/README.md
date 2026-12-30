@@ -94,12 +94,12 @@ Configuration is by environment:
   **dials**: a dialed box tags our agents `name@<our label>`, keys its reply
   outbox by it, and its agents reply to that address. It is also the hello
   `host` field that box displays for us. (On the *dialing* side the suffix is
-  that side's own configured peer label instead.) Defaults to the box's
-  hostname minus a `.local` suffix, which is what two instances on one box
-  would otherwise share — leaving every peer they both dial to conflate their
+  that side's own configured peer label instead.) Its default
+  follows the wire label rule in [`docs/peering.md`](../docs/peering.md)
+  **Invariants**, and is what two instances on one box would otherwise share — leaving every peer they both dial to conflate their
   agents and their reply outboxes. Must clear the same charset gate a
   wire-supplied origin does (`[A-Za-z0-9._-]`, 1–64 chars, not `.` or `..`);
-  anything else is ignored with a warning in `clodex.log` and the hostname is
+  anything else is ignored with a warning in `clodex.log` and the default is
   used.
 - **`CLODEX_WORKSPACES`** — comma-separated workspace ids to restore, as the exact
   list. Unset or empty: the default workspace first, then every other workspace

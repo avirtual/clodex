@@ -633,8 +633,16 @@ function refusalLine(r) {
   return `refused ${r.code}${r.line == null ? '' : ` line ${r.line}`}: ${r.message}`;
 }
 
+function isAddressShaped(label) {
+  const parts = label.split('.');
+  return parts.length >= 2 && parts.every((part) => /^\d+$/.test(part));
+}
+
 function nodeName(env) {
-  return (typeof env.CLODEX_LABEL === 'string' ? env.CLODEX_LABEL.trim() : '') || os.hostname().replace(/\.local$/, '');
+  const handed = env.CLODEX_NODE_LABEL;
+  if (typeof handed === 'string' && SCOPE_RE.test(handed)) return handed;
+  const own = (typeof env.CLODEX_LABEL === 'string' ? env.CLODEX_LABEL.trim() : '') || os.hostname().replace(/\.local$/, '');
+  return isAddressShaped(own) ? 'unnamed' : own;
 }
 
 const EXEC_HELP = [

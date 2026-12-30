@@ -466,6 +466,7 @@ async function execEnvProbe(deps = {}, { token } = {}) {
     resolveTeam: () => null,
     getPersistence: () => ({ list: () => [], get: () => ({ name: 'a', execCommands: ['probe'] }) }),
     childProcess: { spawn: (cmd, args, opts) => { spawned.push(opts); throw new Error('stop'); } },
+    SELF_LABEL: 'node-made-up',
     ...deps,
   });
   m._injectText = () => {};
@@ -481,6 +482,7 @@ function hostEnv(REGISTRY_DIR, team, clientToken = '') {
     ...process.env,
     CLODEX_HOME: REGISTRY_DIR,
     CLODEX_SEAT: 'a',
+    CLODEX_NODE_LABEL: 'node-made-up',
     CLODEX_NODE: process.execPath,
     CLODEX_CTL: path.join(__dirname, '..', 'cli', 'bin', 'clodexctl.js'),
     CLODEX_TEAM: team ? team.name : '',

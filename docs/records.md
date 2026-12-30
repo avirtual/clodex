@@ -69,7 +69,7 @@ A seat writes through the `clodex-records` exec command, once the operator adds 
 
 The payload may span lines: the intent scanner keeps reading lines after the head until the JSON is complete (up to 64 KB, stopping at the next intent line), and the command caps the payload at 8192 bytes. Optional fields are `at`, `owner`, `due`, `depends_on` (ids), `names` (`{term, means}`) and `sources` (`{type, ref}`). `{"action":"help"}` lists them; `{"action":"check"}` (optional `topic`) and `{"action":"show","id":…}` read the seat's own scope.
 
-The host sets the header: `writer` is the seat (`CLODEX_SEAT`), `scope` the seat's team (`CLODEX_TEAM`) or, for a seat on no team, the seat, and `node` is this node's label, as the app names it: `CLODEX_LABEL` when set, else the host name without `.local`. A payload naming `writer`, `scope` or `node` is refused. The command mints the id, validates the file with the same rules `check` applies, and writes it once without overwriting anything; it replies `recorded <id>`.
+The host sets the header: `writer` is the seat (`CLODEX_SEAT`), `scope` the seat's team (`CLODEX_TEAM`) or, for a seat on no team, the seat, and `node` is this node's label, as the app names it: the app hands its wire label to the records command (the wire label rule in [peering.md](peering.md) **Invariants**); a run by hand outside the app uses `CLODEX_LABEL` or the host name, with `unnamed` in place of an address. A payload naming `writer`, `scope` or `node` is refused. The command mints the id, validates the file with the same rules `check` applies, and writes it once without overwriting anything; it replies `recorded <id>`.
 
 Each refusal is one line, `refused <code>: <detail>`:
 

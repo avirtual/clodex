@@ -990,7 +990,7 @@ function mkManager({ protectCredentials = null, registryOf = (root) => root } = 
   return { m, spawns, root, home: os.homedir() };
 }
 
-const EXEC_ENV_NAMES = ['CLODEX_HOME', 'CLODEX_SEAT', 'CLODEX_NODE', 'CLODEX_CTL', 'CLODEX_TEAM', 'CLODEX_TEAM_ROOT', 'CLODEX_SUITE_TEST_ROOTS', 'CLODEX_CLIENT_TOKEN', 'CLODEX_AGENT_CRED'];
+const EXEC_ENV_NAMES = ['CLODEX_HOME', 'CLODEX_SEAT', 'CLODEX_NODE_LABEL', 'CLODEX_NODE', 'CLODEX_CTL', 'CLODEX_TEAM', 'CLODEX_TEAM_ROOT', 'CLODEX_SUITE_TEST_ROOTS', 'CLODEX_CLIENT_TOKEN', 'CLODEX_AGENT_CRED'];
 const expectNames = () => [...new Set([...Object.keys(withoutHostCredentials(process.env)), ...EXEC_ENV_NAMES])].sort();
 
 async function execSpawn(m, spawns, cmd) {

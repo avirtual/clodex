@@ -84,7 +84,7 @@ yourself over a Session Manager shell and point a typed context at its loopback:
 
 ```sh
 aws ssm start-session --target i-INSTANCE
-$ docker run -d --init --name clodex-ec2ssm --restart unless-stopped \
+$ docker run -d --init --name clodex-ec2ssm --hostname ec2ssm --restart unless-stopped \
     -p 127.0.0.1:7900:7900 \
     -v clodexctl-ec2ssm-data:/data \
     -v clodexctl-ec2ssm-dot-clodex:/home/clodex/.clodex \
@@ -97,6 +97,8 @@ $ docker run -d --init --name clodex-ec2ssm --restart unless-stopped \
 ```
 
 A run that mounts only `/data` keeps only that folder when the container is removed.
+If you ran an earlier version of this recipe, keep your old volume name on the `/data` line.
+Without `--hostname` the node's wire label is the container id and changes at every recreate.
 
 Then reach it with the typed `--ssm` transport (the same context the `--ssm` deploy
 saves):

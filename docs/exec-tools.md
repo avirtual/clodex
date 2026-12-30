@@ -26,7 +26,7 @@ caller's prompt on every call.
 
 Every argv child inherits the app env minus the host credentials (`HOST_CREDENTIAL_KEYS`, see sessions.md), with these keys set explicitly over it:
 `CLODEX_HOME`, `CLODEX_SEAT_WORK`, `CLODEX_SEAT`, `CLODEX_NODE`, `CLODEX_CTL`, `CLODEX_TEAM`,
-`CLODEX_TEAM_ROOT`, and `CLODEX_CLIENT_TOKEN` — the trimmed contents of the
+`CLODEX_TEAM_ROOT`, `CLODEX_NODE_LABEL` (this node's wire label, output only), and `CLODEX_CLIENT_TOKEN` — the trimmed contents of the
 seat's `sessions/<seat>/client-token` (set by a wire create's `client.token` or
 `PUT /api/sessions/:name/client-token`, see peering.md), or `''` without one.
 The token file is read-denied inside the credential sandbox and is injected only

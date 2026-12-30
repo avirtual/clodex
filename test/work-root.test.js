@@ -515,13 +515,19 @@ test('createEngine: the override is consumed, a seat and an exec child get the f
     const execs = [];
     const realSpawn = childProcess.spawn;
     childProcess.spawn = (cmd, _args, opts) => { execs.push([cmd, opts.env]); throw new Error('stop'); };
+    const inheritedLabel = process.env.CLODEX_NODE_LABEL;
+    process.env.CLODEX_NODE_LABEL = 'made-up-inherited';
     try {
       await engine.manager._handleExecIntent({ name: 'e', agentType: 'claude', workspaceId: 'ws', cwd: F.top }, 'digest', '{}');
       await new Promise((r) => setImmediate(r));
-    } finally { childProcess.spawn = realSpawn; }
+    } finally {
+      childProcess.spawn = realSpawn;
+      if (inheritedLabel === undefined) delete process.env.CLODEX_NODE_LABEL; else process.env.CLODEX_NODE_LABEL = inheritedLabel;
+    }
+    assert.notStrictEqual(engine.SELF_LABEL, 'made-up-inherited');
     assert.deepStrictEqual(execs.map((x) => x[0]), ['/usr/bin/true'], 'ENTER: the exec command reached spawn');
     assert.deepStrictEqual(execs[0][1], {
-      ...process.env, CLODEX_HOME: F.data, CLODEX_SEAT_WORK: root, CLODEX_SEAT: 'e', CLODEX_NODE: process.execPath,
+      ...process.env, CLODEX_HOME: F.data, CLODEX_SEAT_WORK: root, CLODEX_SEAT: 'e', CLODEX_NODE: process.execPath, CLODEX_NODE_LABEL: engine.SELF_LABEL,
       CLODEX_CTL: path.join(__dirname, '..', 'cli', 'bin', 'clodexctl.js'), CLODEX_TEAM: '', CLODEX_TEAM_ROOT: '', CLODEX_SUITE_TEST_ROOTS: '', CLODEX_CLIENT_TOKEN: '', CLODEX_AGENT_CRED: '',
     });
 

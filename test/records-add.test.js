@@ -10,6 +10,7 @@ const { runExec, runCli } = require('../scripts/clodex-records.js');
 const { validateExecDef, validateAgainstSchema, parseAndValidate } = require('../exec-schema');
 const { scanIntentLines } = require('../intent-segments');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { resolveSelfLabel } = require('./lib/engine-isolation');
 const { FIXTURE, K3FQ, text, writeScope } = require('./lib/records-fixture');
 
 const ROOT = path.join(__dirname, '..');
@@ -96,14 +97,58 @@ test('a seat on no team writes under its own name', () => {
   assert.deepStrictEqual(file.split('\n').slice(0, 4), ['id: solo-20261212-ab12', 'scope: solo', 'node: murmur', 'writer: solo']);
 });
 
-test('with no CLODEX_LABEL the node is the host name without .local, as the app labels itself', () => {
+test('run outside the app with no CLODEX_LABEL, the node is the host name without .local', (t) => {
+  t.mock.method(os, 'hostname', () => 'made-up-box.local');
   const home = seeded();
   const env = envOf(home);
   delete env.CLODEX_LABEL;
   assert.strictEqual(runExec(JSON.stringify(P7MA_ONLY), { env, now: NOW, rand: randOf('nd01') }).stderr, 'recorded avh-20261212-nd01\n');
   const file = fs.readFileSync(path.join(home, 'memory', 'avh', 'records', 'avh-20261212-nd01.md'), 'utf8');
-  assert.strictEqual(file.split('\n')[2], `node: ${os.hostname().replace(/\.local$/, '')}`);
+  assert.strictEqual(file.split('\n')[2], 'node: made-up-box');
 });
+
+function nodeLine(over, id) {
+  const home = seeded();
+  const env = envOf(home, over);
+  assert.strictEqual(runExec(JSON.stringify(P7MA_ONLY), { env, now: NOW, rand: randOf(id) }).stderr, `recorded avh-20261212-${id}\n`);
+  return fs.readFileSync(path.join(home, 'memory', 'avh', 'records', `avh-20261212-${id}.md`), 'utf8').split('\n')[2];
+}
+
+const NODE_ROWS = [
+  ['the label the app hands over wins over CLODEX_LABEL', { CLODEX_NODE_LABEL: 'wire-box', CLODEX_LABEL: 'murmur' }, 'box.lan', 'node: wire-box'],
+  ['a handed label with a space falls through', { CLODEX_NODE_LABEL: 'wire box', CLODEX_LABEL: 'murmur' }, 'box.lan', 'node: murmur'],
+  ['a dot-only handed label falls through', { CLODEX_NODE_LABEL: '..', CLODEX_LABEL: 'murmur' }, 'box.lan', 'node: murmur'],
+  ['a 65 character handed label falls through', { CLODEX_NODE_LABEL: 'a'.repeat(65), CLODEX_LABEL: 'murmur' }, 'box.lan', 'node: murmur'],
+  ['an empty handed label falls through to the host name', { CLODEX_NODE_LABEL: '', CLODEX_LABEL: '' }, 'box.local', 'node: box'],
+  ['an address-shaped host name is not recorded', { CLODEX_LABEL: '' }, '192.0.2.7', 'node: unnamed'],
+  ['an address-shaped CLODEX_LABEL is not recorded', { CLODEX_LABEL: '192.0.2.7' }, 'box.lan', 'node: unnamed'],
+];
+
+for (const [title, over, hostname, line] of NODE_ROWS) {
+  test(`node line: ${title}`, (t) => {
+    t.mock.method(os, 'hostname', () => hostname);
+    assert.strictEqual(nodeLine(over, 'nd02'), line);
+  });
+}
+
+const SHAPE_ROWS = [
+  ['box', false],
+  ['box7', false],
+  ['7', false],
+  ['made-up.lan', false],
+  ['box.7', false],
+  ['4.2', true],
+  ['192.0.2.7', true],
+];
+
+for (const [name, shaped] of SHAPE_ROWS) {
+  test(`address shape: the records script and the engine agree on ${name}`, () => {
+    const warns = [];
+    resolveSelfLabel({ CLODEX_LABEL: name }, 'box', { warn: (tag, msg) => warns.push(msg) }, { platform: 'linux' });
+    assert.deepStrictEqual(warns.map((w) => w.startsWith('wire label is address-shaped')), shaped ? [true] : []);
+    assert.strictEqual(nodeLine({ CLODEX_LABEL: name }, 'nd03'), `node: ${shaped ? 'unnamed' : name}`);
+  });
+}
 
 test('check in a scope with no records yet answers empty, not a refusal', () => {
   const home = mkTmpRoot('records-add-');

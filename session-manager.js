@@ -9815,6 +9815,7 @@ function createSessionManager(deps) {
               CLODEX_HOME: REGISTRY_DIR,
               ...seatWorkEnv(),
               CLODEX_SEAT: who,
+              CLODEX_NODE_LABEL: SELF_LABEL || '',
               CLODEX_NODE: process.execPath,
               CLODEX_CTL: path.join(__dirname, 'cli', 'bin', 'clodexctl.js'),
               CLODEX_TEAM: execTeam ? execTeam.name : '',

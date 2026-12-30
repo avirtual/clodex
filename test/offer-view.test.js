@@ -52,7 +52,7 @@ test('the facts line shows the runtime capacity its boxes share, with the host b
 });
 
 test('the peer note says the list is not an access control and how a dialing node is named', () => {
-  assert.strictEqual(PEER_NOTE, 'This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its own label, which is its wire label (CLODEX_LABEL, or a name taken from the host).');
+  assert.strictEqual(PEER_NOTE, 'This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its wire label (CLODEX_LABEL, or a name taken from the host).');
   assert.ok(!/can use/.test(PEER_NOTE));
   assert.strictEqual(selfLabelLine('laptop'), "This machine's label is laptop: a node it dials sees it by that name.");
   assert.strictEqual(selfLabelLine(null), '');
@@ -158,7 +158,7 @@ test('the run line gives the isolation and names the pull-only reach when phone 
 });
 
 test('the run peer note does not claim the list is exclusive', () => {
-  assert.strictEqual(RUN_PEER_NOTE, 'The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its own label, which is its wire label (CLODEX_LABEL, or a name taken from the host).');
+  assert.strictEqual(RUN_PEER_NOTE, 'The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its wire label (CLODEX_LABEL, or a name taken from the host).');
 });
 
 test('claimLines gives one status line per claim row', () => {
