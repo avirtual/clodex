@@ -525,6 +525,7 @@ const HOLD_RECOVERY = {
     + `Once the runner can decide, [agent:task verify ${id}] tries the box again.`,
   lead: (id) => `The hand has NOT been told: this conflict is yours to read. `
     + `Decide from the files the hold's evidence names; the one verb that returns it to its hand is [agent:task reject ${id}] <must-fixes>.`,
+  unchanged: (id) => `Your call: [agent:task reject ${id}] <what to do> sends it back, [agent:task cancel ${id}] ends it, [agent:task retry ${id}] forces one review.`,
 };
 const BOX_HOLD_NEXT = {
   transient: (id) => `Try again with [agent:task verify ${id}] once the runner is back.`,
@@ -565,6 +566,28 @@ const homeRunNext = (kind, limitMin, opts) => {
 const BIN_MISSING_RETRY_MS = Object.freeze([2000, 5000, 10000]);
 const BIN_MISSING_RE = /\bresolved=NOT FOUND on PATH\b/;
 const RETRY_REVIEW_STEP = 'review: spawn';
+const REWORK_UNCHANGED_STEP = 'review: rework-unchanged';
+const heldUnchanged = (t) => t.state === 'done' && t.loopStep === 'verify' && !!t.verifyHold && t.verifyHold.step === REWORK_UNCHANGED_STEP;
+const sha256Of = (text) => createHash('sha256').update(text).digest('hex');
+const specShaOf = (t) => sha256Of(String(t.spec == null ? '' : t.spec));
+const isReportCopy = (id, name) => name.startsWith(`REPORT-${id}-r`) && /^\d+\.md$/.test(name.slice(`REPORT-${id}-r`.length));
+function unchangedSinceRework(ticket, now) {
+  if (!ticket || !now) return null;
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const round = Number(ticket.reviewRound) || 0;
+  const rework = Number(ticket.reworkRound) || 0;
+  const landed = list(ticket.rounds).filter((r) => r && Number(r.round) === round);
+  const was = round && landed.length === 1 ? landed[0] : null;
+  if (!was || was.verdict !== 'REWORK' || !Number.isFinite(was.reviewedAt)) return null;
+  if (list(ticket.reworkReasons).some((r) => !r || (r.by !== 'ticket-loop' && !(r.at < was.reviewedAt)))) return null;
+  if (list(ticket.events).some((e) => e && e.kind === 'review-forced' && e.reworkRound === rework)) return null;
+  const report = ticket.done === 'report';
+  if (report && !(Number.isInteger(was.artifactFiles) && was.artifactFiles === now.artifactFiles)) return null;
+  const texts = report ? ['specSha', 'artifactSha', 'reportSha'] : ['specSha', 'headSha', 'reviewBase'];
+  if (!texts.every((k) => typeof was[k] === 'string' && was[k] && typeof now[k] === 'string')) return null;
+  const same = texts.filter((k) => !(k === 'reportSha' && now.artifactFiles > 0)).every((k) => was[k] === now[k]);
+  return same ? was : null;
+}
 const REPORT_TREE_STEP = 'verify: report tree';
 const REPORT_TREE_TRIED = 'read the commits, the index and the files of the ticket tree; removed nothing, reset nothing, stashed nothing';
 const REPORT_TREE_LIST_MAX = 20;
@@ -10627,11 +10650,21 @@ function createTicketMethods(deps, shared) {
       try {
         const ticket = this._ticketRow(team, ticketId, { boardOnly: true });
         if (!ticket || ticket.loopStep !== 'verify') return;
+        if (heldUnchanged(ticket)) { held = true; return; }
         const round = Number(ticket.reworkRound) || 0;
         const current = (t) => {
           const ok = verifyIsCurrent(t, round);
           if (!ok) superseded = true;
           return ok;
+        };
+        const heldAsUnchanged = (evidence) => {
+          const t = row();
+          const now = t && { ...evidence, specSha: specShaOf(t) };
+          const was = unchangedSinceRework(t, now);
+          if (!was) return false;
+          held = true;
+          this._holdUnchangedRework(team, t, was, now);
+          return true;
         };
         if (ticket.done === 'report') {
           atStep = 'verify: artifact';
@@ -10662,6 +10695,8 @@ function createTicketMethods(deps, shared) {
             return;
           }
           if (!current(row())) return;
+          this._stampRoundEvidence(team, ticketId, snap.round, snap.evidence);
+          if (heldAsUnchanged(snap.evidence)) return;
           this._stampVerifyPhase(team, ticketId, { phase: 'reviewer', since: Date.now() });
           this._setLoopStep(team, ticketId, 'review');
           atStep = 'review';
@@ -10806,7 +10841,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
-        const written = this._writeTicketDiff(team, ticket, diff.text, diff.headSha);
+        const written = this._writeTicketDiff(team, ticket, diff.text, diff.headSha, reviewBase);
         if (!written.ok) {
           fail('verify: diff', `the diff could not be written for the reviewer to read: ${written.error}`,
             `ran diffText (${diff.text.length} bytes) then tried to write ${written.path || 'the task dir'}`, 'infra');
@@ -10821,6 +10856,7 @@ function createTicketMethods(deps, shared) {
         const runOpts = { onSpawn: (pid, runId) => { ownPid = pid; ownRunId = runId; runIds.set(pid, runId); this._stampRunnerPid(team, ticketId, pid, null, runId); } };
         const reap = (s, why) => this._reapRunner(ticketId, s.runnerPid, runIds.get(s.runnerPid), why);
         const toReview = (body) => {
+          if (heldAsUnchanged({ headSha: diff.headSha, reviewBase })) return;
           this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body });
           this._stampVerifyPhase(team, ticketId, { phase: 'reviewer', since: Date.now() });
           this._setLoopStep(team, ticketId, 'review');
@@ -12663,13 +12699,14 @@ function createTicketMethods(deps, shared) {
       }
       const step = String(esc.step || '');
       const hold = ticket.loopStep === 'verify' && ticket.verifyHold ? ticket.verifyHold : null;
-      const verifyStep = !!hold && hold.step === step && hold.recovery === 'infra';
+      const forced = step === REWORK_UNCHANGED_STEP && heldUnchanged(ticket);
+      const verifyStep = forced || (!!hold && hold.step === step && hold.recovery === 'infra');
       if (ticket.mergeError && step === `merge: ${ticket.mergeError}` && CANDIDATE_RETRY_STEPS.includes(ticket.mergeError)) {
         this._retryMerge(team, tickets, ticket, session.name, step, reply, ack);
         return;
       }
       if (step !== RETRY_REVIEW_STEP && !verifyStep) {
-        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}", a verify that could not start, a merge whose test did not decide or could not be published, a merge that gave up waiting for the test lock, and a merge refused because the row did not match git or the team settings. ${this._retryElsewhere(ticket, step, hold)}`);
+        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}", "${REWORK_UNCHANGED_STEP}", a verify that could not start, a merge whose test did not decide or could not be published, a merge that gave up waiting for the test lock, and a merge refused because the row did not match git or the team settings. ${this._retryElsewhere(ticket, step, hold)}`);
         return;
       }
       const report = ticket.done === 'report';
@@ -12681,8 +12718,9 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (verifyStep) {
+        if (forced) recordEvent(ticket, { kind: 'review-forced', by: session.name, reworkRound: Number(ticket.reworkRound) || 0 });
         this._retryFromVerify(team, tickets, ticket, session.name, step);
-        ack(`ticket ${id} re-verifying from the recorded state (was escalated at "${step}")`);
+        ack(`ticket ${id} re-verifying from the recorded state (was escalated at "${step}")${forced ? '; one review is forced, changed or not' : ''}`);
         return;
       }
       const round = (Number(ticket.reviewRound) || 0) + 1;
@@ -13329,6 +13367,19 @@ function createTicketMethods(deps, shared) {
       }
     },
 
+    _stampRoundEvidence(team, ticketId, round, evidence) {
+      try {
+        const tickets = ticketsStore.loadForSave(team.root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        const entry = rec && Array.isArray(rec.rounds) ? rec.rounds.find((r) => r && Number(r.round) === Number(round)) : null;
+        if (!entry) return;
+        Object.assign(entry, evidence, { specSha: specShaOf(rec) });
+        ticketsStore.save(team.root, tickets);
+      } catch (e) {
+        log.error('ticket', `evidence stamp for ${ticketId} r${round} failed: ${e.message}`);
+      }
+    },
+
     _stampMergeMsgFile(team, ticketId, basename) {
       try {
         const tickets = ticketsStore.loadForSave(team.root);
@@ -13477,7 +13528,7 @@ function createTicketMethods(deps, shared) {
       return { ok: true, path: file, error: null };
     },
 
-    _writeTicketDiff(team, ticket, text, headSha = null) {
+    _writeTicketDiff(team, ticket, text, headSha = null, reviewBase = null) {
       const dest = this._hostTicketDir(team, ticket);
       if (!dest.ok) return { ok: false, path: null, round: null, prevHeadSha: null, error: dest.error };
       const round = (Number(ticket.reviewRound) || 0) + 1;
@@ -13491,7 +13542,7 @@ function createTicketMethods(deps, shared) {
         return { ok: false, path: file, round, prevHeadSha, error: e.message };
       }
       this._stampRoundFile(team, ticket.id, round, 'diffFile', path.basename(file));
-      if (headSha) this._stampRoundFile(team, ticket.id, round, 'headSha', String(headSha));
+      this._stampRoundEvidence(team, ticket.id, round, headSha ? { headSha: String(headSha), reviewBase: reviewBase ? String(reviewBase) : null } : { reviewBase: null });
       this._noteHead('diff', team, ticket.id, round, headSha);
       return { ok: true, path: file, round, prevHeadSha, error: null };
     },
@@ -13567,11 +13618,10 @@ function createTicketMethods(deps, shared) {
         return { ok: false, recovery: 'hand', error: `no artifact to review: ${dir} holds no file and the report text is blank${named}`,
           tried: 'snapshotted the artifact dir; nothing closed, no reviewer spawned' };
       }
-      const digest = createHash('sha256').update([
-        ...files.map((f) => `${f.path}\0${f.sha256}\n`),
-        ...refused.map((f) => `${f.path}\0refused\0${f.reason}\n`),
-        ...(copy ? [`\0report\0${copy.sha256}\n`] : []),
-      ].join('')).digest('hex');
+      const lines = (set) => [...set.map((f) => `${f.path}\0${f.sha256}\n`), ...refused.map((f) => `${f.path}\0refused\0${f.reason}\n`)].join('');
+      const digest = sha256Of(`${lines(files)}${copy ? `\0report\0${copy.sha256}\n` : ''}`);
+      const handed = split ? files : files.filter((f) => !isReportCopy(ticket.id, f.path));
+      const evidence = { artifactFiles: handed.length, artifactSha: sha256Of(lines(handed)), reportSha: sha256Of(report) };
       if (write) {
         const manifest = `.artifact-r${round}.json`;
         try {
@@ -13589,7 +13639,7 @@ function createTicketMethods(deps, shared) {
         }
         ticket.artifact = { dir, round, files: files.length, digest };
       }
-      return { ok: true, dir, round, files, refused, digest };
+      return { ok: true, dir, round, files, refused, digest, evidence };
     },
 
     _artifactScope(team, ticket) {
@@ -13630,6 +13680,31 @@ function createTicketMethods(deps, shared) {
         `the reviewer returned ACCEPT; ${tried}`,
         { keepHold: true, recovery: holdRecoveryText(recovery, ticketId), retry: recovery === 'infra' });
       if (recovery === 'hand') this._notifyHandOfHold(team, ticketId, step, evidence);
+    },
+
+    _holdUnchangedRework(team, ticket, was, now) {
+      const { id } = ticket;
+      const told = openEscalation(ticket);
+      const file = was.verdictFile ? path.basename(String(was.verdictFile)) : null;
+      const compared = ticket.done === 'report'
+        ? `the artifact set of ${now.artifactFiles} file(s), ${now.artifactSha}${now.artifactFiles ? '' : `, and the report text, ${now.reportSha}`}`
+        : `the branch tip ${now.headSha} on the review base ${now.reviewBase}`;
+      const evidence = `the REWORK verdict of review round ${was.round} still stands (${file || 'its verdict file was not saved'}): ${compared} and the spec are what that round reviewed`;
+      this._stampVerifyPhase(team, id, null);
+      this._stampVerifyHold(team, id, { step: REWORK_UNCHANGED_STEP, at: Date.now(), evidence, recovery: 'unchanged' });
+      if (told && told.step === REWORK_UNCHANGED_STEP) {
+        this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${id}: closed again with nothing changed — held again, not escalated twice` });
+        log.info('ticket', `ticket ${id}: unchanged since the REWORK of round ${was.round} again; its escalation stands`);
+        return;
+      }
+      this._escalateTicket(team, id, REWORK_UNCHANGED_STEP, evidence, 'compared this close with what that round reviewed; no reviewer spawned, no verdict landed', {
+        keepHold: true,
+        recovery: holdRecoveryText('unchanged', id),
+        quoted: [
+          `STANDING MUST-FIX (review round ${was.round}):\n${was.mustFix ? defuseSenderLines(was.mustFix) : '(none could be extracted; the verdict file has them)'}`,
+          `REPORT OF THIS CLOSE:\n${defuseSenderLines(ticket.report)}`,
+        ],
+      });
     },
 
     _reportTreeOf(ticket) {
@@ -13815,7 +13890,7 @@ function createTicketMethods(deps, shared) {
 
     // Deliver before clearing `loopStep`: clearing first drops the ticket from the sweep's in-flight test, so an undelivered escalation is never surfaced.
     // keepHold is for arms whose reviewer seat is live: releasing the hold there makes its later verdict fail `_landVerdictOnTicket`'s guard.
-    _escalateTicket(team, ticketId, step, evidence, tried, { keepHold = false, recovery = null, retry = false } = {}) {
+    _escalateTicket(team, ticketId, step, evidence, tried, { keepHold = false, recovery = null, retry = false, quoted = [] } = {}) {
       try {
         this._recordTicketEvent(team.root, ticketId, { kind: 'escalated', by: 'ticket-loop', step: String(step) });
         let goneHand = null;
@@ -13825,6 +13900,7 @@ function createTicketMethods(deps, shared) {
           '',
           `EVIDENCE: ${defuseSenderLines(evidence)}`,
           `ALREADY TRIED: ${defuseSenderLines(tried)}`,
+          ...quoted.flatMap((q) => ['', q]),
           '',
           NOTHING_TORN_DOWN,
           ...(goneHand ? [`Its hand ${goneHand} is no longer live: [agent:task reject ${ticketId}] <what to fix> starts a fresh one on the same branch and tree.`] : []),
@@ -14199,7 +14275,9 @@ function createTicketMethods(deps, shared) {
       if (candidatePublishing(ticket)) { reply(`${publishingRefusal('cancel', ticket.id)}${this._spillRejectedPayload(session, 'task cancel', reason)}`); return; }
       if (ticket.promotion) return this._cancelPromotion(session, team, tickets, ticket, reason, reply, ack);
       const underTest = candidateUnderTest(ticket);
-      if (ticket.state !== 'open' && !underTest) { reply(`error: ticket ${intent.id} is ${ticket.state}, not open — cannot cancel${this._spillRejectedPayload(session, 'task cancel', reason)}`); return; }
+      const unchanged = heldUnchanged(ticket);
+      if (ticket.state !== 'open' && !underTest && !unchanged) { reply(`error: ticket ${intent.id} is ${ticket.state}, not open — cannot cancel${this._spillRejectedPayload(session, 'task cancel', reason)}`); return; }
+      if (unchanged) { delete ticket.loopStep; delete ticket.verifyHold; }
       ticket.state = 'cancelled'; delete ticket.boxRetry; delete ticket.homeBypass;
       if (underTest) { delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate; delete ticket.mergeRetry; delete ticket.mergeUnsure; }
       ticket.closedAt = Date.now();
@@ -15923,4 +16001,4 @@ function createTicketMethods(deps, shared) {
   };
 }
 
-module.exports = { createTicketMethods, ticketCloseLine, ticketCloseVerb, ticketTaskDirLine, ignoreCwdDir, REVIEWER_PROMPT_PREFIX, filterTemplateEnv, templateEnvNotes };
+module.exports = { createTicketMethods, unchangedSinceRework,ticketCloseLine, ticketCloseVerb, ticketTaskDirLine, ignoreCwdDir, REVIEWER_PROMPT_PREFIX, filterTemplateEnv, templateEnvNotes };
