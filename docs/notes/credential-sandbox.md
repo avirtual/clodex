@@ -28,3 +28,11 @@ break worktree commits (they write the main checkout's `.git`).
 The node installers write under `$HOME/.config` whatever `CLODEX_DATA_DIR` or `XDG_CONFIG_HOME` say, so these paths
 are built from the home dir, not the data dir. The drop-in folder holds the token itself on a checkout without
 `node-secrets.js`.
+
+## repoGitDirs
+
+The last row, `clodex` below the common git folder, protects Clodex's own records there: merge holds with their history
+and merge candidate owners. Only host code writes them (`merge-hold.js`, and `team-tickets.js` at the path
+`candidateOwnerFile` in `git-worktree.js` names), so nothing a seat runs needs the folder writable. It is listed while
+absent because a host makes it at the first merge. A linked tree's own git folder has no such row: nothing lives there.
+The refs, index and objects stay writable, or a commit in a worktree fails.

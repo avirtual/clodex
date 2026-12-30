@@ -500,7 +500,12 @@ with `/` or `~/`; anything else is dropped.
   covered until the seat respawns. The seat's own `run/<name>` is denied too: it holds the hook
   scripts the CLI runs outside the sandbox. The whole `<userData>` dir is
   write-denied (unless it contains the data dir), so a seat cannot plant variables in `env-override.env`, which
-  is merged into every later spawn's env.
+  is merged into every later spawn's env. In the cwd's repository, `config`,
+  `config.worktree`, `commondir`, `hooks` and `info/attributes` are denied in the
+  tree's own git folder and in the common one, and so is a `.git` that is a file or
+  a link. `clodex/` in the common git folder, where Clodex keeps its merge holds and
+  merge candidates, is denied too, listed even when absent; the rest of the git
+  folder stays writable, because a commit in a worktree writes there.
 - **Network.** No domain allowlist. Under bypass permissions the sandbox
   proxy lets every host through; in other modes a new host prompts. The one
   `network` entry is `allowUnixSockets` for the seat's own `intent.sock`, so
