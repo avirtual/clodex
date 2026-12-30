@@ -243,6 +243,7 @@ test('_autoMergeTicket: a staging row that matches the team merges into that bra
   w.f.m._taskRetry(w.f.m.sessions.get('lead'), w.f.team, { type: 'task', sub: 'retry', id: 't1' }, (m) => said.push(m));
   await w.f.m._mergeChain;
   assert.deepStrictEqual([w.at('stage-1^2'), w.at('master')], [w.repo.tips[1], w.repo.baseSha], said.join('\n'));
+  assert.match(said.join('\n'), /is queued again, on the ACCEPT/);
 });
 
 for (const [what, during, want] of [
@@ -260,6 +261,24 @@ for (const [what, during, want] of [
     assert.deepStrictEqual(queued, want[1] ? ['t1'] : []);
   });
 }
+
+test('_runTicketLoop: a staging folder switched to another branch at the staging tip selects no tests, and task retry selects them once the folder is back', async () => {
+  const picked = [];
+  const w = world({ ticketOver: { staging: 'stage-1' }, extraDeps: { selectOwnTests: ({ tree }) => { picked.push(git(tree, ['rev-parse', 'HEAD'])); return { ok: false, reason: 'nothing-touched', message: 'none' }; } } });
+  const queued = [];
+  w.f.m._queueAutoMerge = (_team, id) => queued.push(id);
+  git(w.wt, ['checkout', '-q', '-b', 'tl-other', 'stage-1']);
+  await w.loop();
+  const t = w.f.one();
+  assert.deepStrictEqual([picked, t.verdict, t.unreviewed, queued], [[], undefined, undefined, []]);
+  assert.deepStrictEqual([t.verifyHold.step, t.verifyHold.recovery, t.loopStep], ['verify: branch-mismatch', 'infra', 'verify']);
+  assert.deepStrictEqual(w.escalated(), ['[ticket t1 ESCALATED] the loop stopped at: verify: branch-mismatch']);
+
+  git(w.wt, ['checkout', '-q', 'tl-1']);
+  w.f.m._taskRetry(w.f.m.sessions.get('lead'), w.f.team, { type: 'task', sub: 'retry', id: 't1' }, () => {});
+  await until(() => queued.length);
+  assert.deepStrictEqual([picked, w.f.one().verdict, queued], [[w.repo.tips[1]], 'ACCEPT', ['t1']]);
+});
 
 test('_resumeSnapshot: the seat of an open staging ticket reads its staging branch as the target', () => {
   const w = world({ ticketOver: { staging: 'stage-1', state: 'open', loopStep: undefined } });

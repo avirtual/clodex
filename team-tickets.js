@@ -10828,8 +10828,12 @@ function createTicketMethods(deps, shared) {
           this._queueAutoMerge(team, ticketId, landedOn, UNREVIEWED_VERDICT);
         };
         const unreviewedTail = ticket.staging ? ` — staging ticket, no review; merging into ${ticket.staging}` : '';
+        const treeRefused = (s) => fail(`verify: ${s.refused}`, s.error, 'read `git worktree list` in the team root and the other rows of the board; nothing was linked, submitted or run in the folder, no reviewer spawned', 'infra');
         let own = null;
         if (ticket.staging) {
+          const treeKey = await this._ticketTreeRefusal(team, ticket);
+          if (!current(row())) return;
+          if (treeKey) { treeRefused({ refused: treeKey, error: rowRefusedText(ticketId, treeKey) }); return; }
           let sel;
           try {
             sel = deps.selectOwnTests({
@@ -10864,7 +10868,6 @@ function createTicketMethods(deps, shared) {
         if (suite.cancelled) { superseded = true; return; }
         let still = row();
         if (!current(still)) { reap(suite, 'the ticket moved on during the verify run'); return; }
-        const treeRefused = (s) => fail(`verify: ${s.refused}`, s.error, 'read `git worktree list` in the team root and the other rows of the board; nothing was linked, submitted or run in the folder, no reviewer spawned', 'infra');
         if (suite.refused) { treeRefused(suite); return; }
         if (suite.deferred) { this._deferVerifyForHold(team, ticketId); return; }
         if (suite.held) {
@@ -12732,7 +12735,7 @@ function createTicketMethods(deps, shared) {
       recordEvent(ticket, { kind: 'retry', by, step });
       ticketsStore.save(team.root, tickets);
       log.info('intent', `task retry ${id} by ${by}: merge of ${branch} re-run (was escalated at "${step}")`);
-      ack(`ticket ${id}: the merge of ${branch} is queued again and its suite runs from zero, on the ACCEPT of round ${Number(ticket.reviewRound) || 1} (was escalated at "${step}")`);
+      ack(`ticket ${id}: the merge of ${branch} is queued again${ticket.staging ? '' : ' and its suite runs from zero'}, on the ACCEPT of round ${Number(ticket.reviewRound) || 1} (was escalated at "${step}")`);
       this._requeueMergeAtBoot(team, ticket, { note: `${by} retried it after "${step}"` });
     },
 
