@@ -137,6 +137,7 @@ test('non-loopback bind with no token → 503 naming CLODEX_REMOTE_TOKEN', async
     const r = await req(port, '/');
     assert.equal(r.status, 503, 'refuses to serve');
     assert.match(r.body, /CLODEX_REMOTE_TOKEN/, 'names the env var to set');
+    assert.ok(r.body.includes('no CLODEX_REMOTE_TOKEN set'), r.body);
     // The API is refused too, not just the page.
     const api = await req(port, '/api/sessions');
     assert.equal(api.status, 503);

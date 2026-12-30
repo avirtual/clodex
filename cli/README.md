@@ -527,7 +527,7 @@ contract (task ids, completion events) is T38.
 | Verb | Transport | Notes |
 |---|---|---|
 | `deploy node <name> --ssh user@host [--port N] [--repo URL] [--branch B] [--src DIR] [--no-ctx] [--no-wirescope] [--force] [--ssh-opt X …] [--claude-token-file FILE] [--dry-run]` | system `ssh` → `bash -s` | drives `peering/clodex-deploy.sh` on the box (installs the claude/codex CLIs too), streams `::step`/`::ok` progress (`-o json` = NDJSON), verifies the wire through an ssh tunnel, then saves a `{ssh, remotePort}` context. `--claude-token-file` rides the ssh stdin into a `0600` unit drop-in |
-| `deploy node <name> --docker [--port N] [--image I] [--tag T] [--env-file F] [--host ssh://u@box] [--volume V …] [--no-ctx] [--no-wirescope] [--force] [--dry-run]` | system `docker run` | births a container node from the published image, verifies hello, saves a context (`{url}` local / `{ssh, remotePort}` remote) |
+| `deploy node <name> --docker [--port N] [--image I] [--tag T] --env-file F [--host ssh://u@box] [--volume V …] [--no-ctx] [--no-wirescope] [--force] [--dry-run]` | system `docker run` | births a container node from the published image, verifies hello, saves a context (`{url}` local / `{ssh, remotePort}` remote) |
 | `deploy node <name> --ssm i-INSTANCE [--region R] [--profile P] [--branch B] [--repo URL] [--port N] [--no-ctx] [--no-wirescope] [--force] [--claude-token-file FILE] [--dry-run]` | system `aws` → SSM RunCommand | installs an **OS-flavor** node (dedicated `clodex` host user + systemd --user service) on an SSM-managed instance with **no ssh and no open ports**: one root `AWS-RunShellScript` running the pinned installer, polled to completion, then verified through the real SSM port-forward. Saves a typed `{ssm, token}` context; `--force` is required to re-run onto an existing context. `--claude-token-file` is delivered over the encrypted wire post-verify (**never** via SSM params) |
 | `deploy node <name> --helm [--namespace NS] [--kube-context C] [--chart PATH] [--port N] [--set k=v …] [--values F] [--ctx NAME] [--no-ctx] [--force] [--force-conflicts] [--claude-token-file FILE] [--dry-run]` | system `helm` + `kubectl` | a **KUBERNETES** node from the packaged chart (`cli/deploy/helm/clodex`): mints a wire token, `helm upgrade --install … --set-file secrets.wireToken=<0600 tempfile> --wait`, saves a typed `{kubectl: svc/<name>, token}` context, then verifies hello **through the real `kubectl port-forward`** with the token. Re-run = `helm upgrade` in place, **reusing** the release's existing token |
 | `deploy node <stack> --fargate [--cluster NAME] [--region R] [--profile P] [--image URI] [--use-bedrock] [--assign-public-ip E\|D] [--subnets IDs] [--security-group ID] [--persistent true\|false] [--param K=V …] [--token-file FILE] [--ctx NAME] [--no-ctx] [--force] [--dry-run]` | system `aws` → CloudFormation | an **AWS FARGATE** node from the packaged template (`cli/deploy/clodex-fargate.yaml`): `aws cloudformation deploy` (create OR idempotent update), populates the oauth-token secret from `--token-file` (`file://`, never argv; skipped on `--use-bedrock`), reads the stack's **self-minted** wire token into a typed `{ssm-ecs CLUSTER/<stack>-node, token}` context, then (when `--persistent`, the default) verifies hello **through the real SSM tunnel**. `ClusterName` defaults to the stack name; the wire token is never rotated on re-run |
@@ -586,8 +586,8 @@ self-configuring image (`docker/web/Dockerfile` bakes `CLODEX_REMOTE_ENABLE=1`,
 `7900` in-container with no toggle to reach). One `docker run` = one node.
 
 ```
-clodexctl deploy node mybox --docker                 # local docker, image :latest
-clodexctl deploy node edge --docker --host user@box  # docker on a remote box over ssh
+clodexctl deploy node mybox --docker --env-file ./auth.env                 # local docker, image :latest
+clodexctl deploy node edge --docker --host user@box --env-file ./auth.env  # docker on a remote box over ssh
 clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
 ```
 
@@ -614,9 +614,10 @@ clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
   support (with a warning), is passed to docker as it is. Seats run as the node's
   user and can still read the mounted files. `undeploy node` deletes the tokens
   volume, with `--keep-data` too. The two keys the image
-  understands: `CLAUDE_CODE_OAUTH_TOKEN` (the agent's auth) and, optionally,
-  `CLODEX_REMOTE_TOKEN` (gates the wire). The verb works with **no** env-file at
-  all (loopback + no token = localhost trust, same posture as the dev sandbox).
+  understands: `CLAUDE_CODE_OAUTH_TOKEN` (the agent's auth) and
+  `CLODEX_REMOTE_TOKEN` (gates the wire). A node in a container needs
+  `CLODEX_REMOTE_TOKEN`: with none, the verb starts the container, stops as soon
+  as the node refuses to serve its wire, and prints the two commands that fix it.
 - **Verify + context.** After `run`, hello is polled until healthy (~60s;
   the pull already happened inside `run`). A saved `CLODEX_REMOTE_TOKEN` means
   the probe gets a **401 — that counts as success**: the node is up and

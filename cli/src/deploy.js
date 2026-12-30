@@ -37,6 +37,7 @@ const CONTAINER_WIRE_PORT = 7900;           // the wire's in-container port (bak
 const CONTAINER_WEB_PORT = 8080;            // the image's web GUI port (Dockerfile CLODEX_WEB_PORT; a FIXED port, NOT the ssh installer's wire+1)
 const DOCKER_VERIFY_TIMEOUT_MS = 60 * 1000; // pull already happened in `run`; boot is seconds
 const DOCKER_VERIFY_POLL_MS = 1000;
+const NO_WIRE_TOKEN_MARKER = 'no CLODEX_REMOTE_TOKEN set';
 
 const SSH_DEPLOY_ARGS = [
   '-o', 'BatchMode=yes',
@@ -453,6 +454,9 @@ async function pollHello(ctx, { spawnFn, timeoutMs = DOCKER_VERIFY_TIMEOUT_MS, p
       return { ok: true, hello };
     } catch (e) {
       if (e instanceof CliError && e.exitCode === EXIT.AUTH) return { ok: true, tokenGated: true };
+      if (e instanceof CliError && e.status === 503 && e.message.includes(NO_WIRE_TOKEN_MARKER)) {
+        throw Object.assign(new CliError(EXIT.SERVER, e.message), { reason: 'no-wire-token' });
+      }
       lastErr = e;
     } finally {
       if (t) { try { t.close(); } catch {} }
@@ -593,8 +597,17 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
     const poll = io.pollHello || pollHello;
     probe = await poll(ctx, { spawnFn: io.spawnFn });
   } catch (e) {
-    if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
-    else printer.line(`container started, but the wire did not answer: ${e.message}`);
+    const noToken = e.reason === 'no-wire-token';
+    const hostArg = flags.host ? ` --host ${flags.host}` : '';
+    if (json) emit({ type: 'error', reason: noToken ? e.reason : 'verify-failed', message: e.message });
+    else if (noToken) {
+      printer.line([
+        'container started, but the node refuses to serve its wire: it has no wire token.',
+        'A node in a container needs CLODEX_REMOTE_TOKEN. Remove the container and deploy again with an env-file that sets it:',
+        `  clodexctl undeploy node ${name} --docker${hostArg} --keep-data`,
+        `  clodexctl deploy node ${name} --docker${hostArg} --env-file <file>`,
+      ].join('\n'));
+    } else printer.line(`container started, but the wire did not answer: ${e.message}`);
     throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `verify failed: ${e.message}`);
   }
 

@@ -786,7 +786,7 @@ const PUT_BACK = [
   '  docker cp ./clodexctl-mybox-state/dot-codex/. clodexctl-mybox:/home/clodex/.codex',
   '  docker cp ./clodexctl-mybox-state/dot-config/. clodexctl-mybox:/home/clodex/.config',
   '  docker cp ./clodexctl-mybox-state/local-share/. clodexctl-mybox:/home/clodex/.local/share',
-  '  docker run --rm --user 0 --entrypoint chown --volumes-from clodexctl-mybox "$(docker inspect -f \'{{.Config.Image}}\' clodexctl-mybox)" -R clodex:clodex /home/clodex/.clodex /home/clodex/.claude /home/clodex/work /home/clodex/.codex /home/clodex/.config /home/clodex/.local/share',
+  '  docker run --rm --user 0 --entrypoint chown --volumes-from clodexctl-mybox "$(docker inspect -f \'{{.Config.Image}}\' clodexctl-mybox)" -R clodex:clodex /home/clodex/.clodex /home/clodex/.claude /home/clodex/work /home/clodex/.codex /home/clodex/.config /home/clodex/.local/share && \\',
   '  docker start clodexctl-mybox',
   'The copy holds the node\'s logins and tokens: delete it afterwards.',
 ];
@@ -826,6 +826,8 @@ test('undeploy docker: a container with only /data on a volume is torn down with
   assert.deepStrictEqual(r.calls, ['inspect clodexctl-mybox', 'rm -f clodexctl-mybox', 'volume rm clodexctl-mybox-tokens', 'volume rm clodexctl-mybox-data']);
   const remote = await undeployBox(OLD_SHAPE, ['--dry-run', '--host', 'user@box']);
   assert.match(remote.stdout, /into a new folder:\n\s+export DOCKER_HOST=ssh:\/\/user@box\n\s+docker stop clodexctl-mybox\n\s+mkdir /);
+  assert.match(remote.stdout, /before it starts:\n\s+export DOCKER_HOST=ssh:\/\/user@box\n\s+docker stop clodexctl-mybox\n\s+docker cp /);
+  assert.doesNotMatch(r.stdout, /export /);
 });
 
 test('undeploy docker --keep-data: refused before any removal while state folders exist only in the container', async () => {

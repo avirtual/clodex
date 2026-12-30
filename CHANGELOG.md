@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- clodexctl: `deploy node --docker` with no wire token now stops as soon as the node refuses to serve its wire and prints the two commands that fix it. Before, it waited 60 seconds and reported only that the wire did not answer, while the README said that form works. The docs now say that the env-file must be given again when a Docker node is deployed anew after `undeploy --keep-data`.
 
 ## Unreleased
 - clodexctl: a Docker node made with `clodexctl deploy node --docker` now keeps its teams, boards, messages, memory, logins and checkouts on named volumes, as the Helm chart does; before, only the settings folder was on a volume and the rest went with the container when it was replaced for an upgrade. `undeploy` deletes those volumes with the node unless `--keep-data` is given, and for a container deployed by an older version it names the folders that exist only inside the container and how to copy them out; with `--keep-data` it stops there unless `--drop-unmounted` is given.

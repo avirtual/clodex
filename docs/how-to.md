@@ -256,13 +256,14 @@ without one `headless-main.js` runs as PID 1, which does not reap, so every
 finished background process stays a zombie for the life of the container. A
 container started before you added it keeps running without one until it is
 removed and run again (`clodexctl upgrade` refuses docker nodes; use
-`undeploy node <name> --keep-data`, then `deploy node <name> --docker`). The
+`undeploy node <name> --keep-data`, then `deploy node <name> --docker`, giving
+the env-file again, because the tokens volume does not survive undeploy). The
 one-command form does all of the above and saves a
 context; it mints no token — the wire token is whatever your env-file sets:
 
 ```sh
-clodexctl deploy node edge --docker [--tag TAG] [--env-file ./auth.env] [--volume V]
-clodexctl deploy node edge --docker --host ssh://user@box   # run it on a remote daemon
+clodexctl deploy node edge --docker --env-file ./auth.env [--tag TAG] [--volume V]
+clodexctl deploy node edge --docker --env-file ./auth.env --host ssh://user@box   # run it on a remote daemon
 ```
 
 **What outlives the container.** A container made by `clodexctl deploy node --docker`
