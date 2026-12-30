@@ -91,3 +91,9 @@ The second writer of the `suiteRunner` record besides `suiteRunner:set` in ipc-h
 The receiver sees no connect event for a roster pusher, so a push arriving more
 than `RELAY_ROSTER_TTL_MS` after the previous one from that `via` counts as the
 first after a reconnect and is logged even when the count is unchanged.
+
+## remoteReadRoots
+
+The seat's `tasks` folder is compared from the work root, not from the project's
+folder in it: a seat can replace that folder, and a comparison starting at it would
+follow the link.

@@ -13561,7 +13561,7 @@ function createTicketMethods(deps, shared) {
         }
         ticket.artifact = { dir, round, files: files.length, digest };
       }
-      return { ok: true, dir, round, files, digest };
+      return { ok: true, dir, round, files, refused, digest };
     },
 
     _artifactScope(team, ticket) {

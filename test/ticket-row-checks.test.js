@@ -170,7 +170,7 @@ test('_runTicketLoop: a refused folder holds the ticket at verify, no reviewer i
 });
 
 test('_runTicketLoop: a folder that stops matching before the second measurement of a red run goes to the lead, not back to the hand', async () => {
-  const w = world({ onList: (x, n) => { if (n === 2) git(x.wt, ['checkout', '-q', '-b', 'tl-other']); } });
+  const w = world({ onList: (x, n) => { if (n === 3) git(x.wt, ['checkout', '-q', '-b', 'tl-other']); } });
   fs.writeFileSync(path.join(w.wt, 'scripts', 'run-tests.js'), SUITE_STUBS.red);
   await w.loop();
   assert.deepStrictEqual([w.escalated(), w.suites.length, w.f.one().state], [['[ticket t1 ESCALATED] the loop stopped at: verify: branch-mismatch'], 1, 'done']);
