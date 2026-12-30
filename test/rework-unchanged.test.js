@@ -222,6 +222,7 @@ test('_runTicketLoop, _resumeOrphanedVerify, _resumeHostHeldVerifies: a held row
   assertHeld(w);
   const { m, team } = w.f;
   await m._runTicketLoop(team, 't1');
+  assert.strictEqual(w.events('verify-hold').length, 1, 'the second run stops at the held row');
   assertHeld(w);
 
   const restart = async () => {
