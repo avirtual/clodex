@@ -578,7 +578,8 @@ the two directions use different transports (full wire detail in
 
 An `@origin` matches a peer's configured label, its id, or the host label it
 announced in hello — in that order, case-insensitively, through the one
-`findPeerByOrigin` resolver every site calls.
+`findPeerByOrigin` resolver every site calls. Two configured rows under one
+label log one warning per host start; the first is used.
 
 A seat closes a ticket filed on a peer's board with `task done tN@origin`; see [teams.md](teams.md#scaling-the-team).
 
@@ -604,13 +605,32 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
   existing events feed; the consumer claims via `/api/dm/claim` on either
   signal (each message is taken by its own unlink, so racing claims never hand
   one over twice). A claim with mail still queued answers `more: true`.
+  Every enqueue writes one `info` `peer` log line: sender, target seat, label,
+  `attached` or `not attached`. Attached means the label's last hello
+  (`createDialerLog`, in memory) is younger than suite-desk.js `PRESENCE_MS`
+  (45 s; an online node says hello every 15 s).
+- **What the sender is told when the label is not reachable now** (the first
+  matching row; every notice parks the same way):
+
+  | `@label` is | the dm | the sender reads |
+  |---|---|---|
+  | a configured peer row, offline | held in memory, 10 min | `peer '<label>' is offline — held; …`, later `NOT delivered …` if it expires |
+  | a dial-in seen before, not attached | queued in the outbox, no expiry, kept by label only | `queued for <target>: no node carrying the label '<label>' is attached now (last seen <age> ago). It may be delivered when that label reconnects. Queued, not failed: do not send it again.` |
+  | never seen, and no hub advertises it | not queued | `no route to '<target>' — …` |
+
+  The parenthesis is left out when no hello is on record, as after a host
+  restart, so for the first seconds after one a live label can read as not
+  attached. An attached label gets no notice, and nothing is said at the claim.
+  A repeat by `ref:` is queued again, and the claiming side drops it when it
+  delivered the first within the last 10 minutes;
+  it brings no second notice.
 - **Loop guard**: claimed mail is delivered through `_gatedDeliver`
   directly — NEVER `_handleIntent` — so a federated dm can't re-route.
   The sender tag uses OUR configured label for that peer (not the box's
   origin string) so a reply to that `[agent:from]` address routes back through
   our own config.
 - `SELF_LABEL` = `CLODEX_LABEL` if set and it clears peer-outbox's
-  `validOrigin` gate, else the hostname minus `.local` (the fallback also
+  `validOrigin` gate, else the wire label rule under **Invariants** in [peering.md](peering.md) (the fallback also
   covers a blank or rejected value, which logs one warning). It is the origin
   we present when we DIAL: the dialed box tags our agents `name@<our label>`,
   records that origin, keys our reply outbox by it, and its agents reply to
@@ -740,8 +760,8 @@ distinct `relay` cap.
   the hub's origin.
 - **Receipts — best-effort (v1), one deliberate exception to leg-2 silence.**
   There's no true end-to-end verdict across the two async legs (that's a v2
-  receipt propagation). The relay-out DOES, unlike a normal silent outbox
-  enqueue, inject a sender-side `relayed via <via> → <target>` ack — a relayed
+  receipt propagation). The relay-out DOES, unlike an outbox
+  enqueue for an attached dial-in, inject a sender-side `relayed via <via> → <target>` ack — a relayed
   path is longer and less obvious than a direct outbox reply, so silence there
   reads as a black hole. Sender-side only; the far end sends no receipt.
 
@@ -1143,7 +1163,7 @@ load runs without the store and logs `dm-store: open failed` once.
 
 | form | reply |
 |---|---|
-| `[agent:dms with <name[@peer]>] [words]` | messages between the asking seat and that party, both directions, optionally narrowed by words |
+| `[agent:dms with <name[@peer]>] [words]` | messages between the asking seat and that party, both directions, optionally narrowed by words. When `name@peer` finds nothing and the seat has rows for that name under other labels only, one more line names them: `0 under that label; this seat has rows for <name> under: <labels>` (`labelsFor`, the same visibility rule as `search`) |
 | `[agent:dms find <words>]` | messages of the asking seat matching the words |
 | `[agent:dms id <id>]` | one whole body, cut at 16 KB with the stored byte count |
 | `[agent:dms team]` | lead of a team only: per pair of participants, count, last time and bytes for rows whose `team` is the lead's team; last 24 h by default. No body, snippet or id. A non-lead is refused. |

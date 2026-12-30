@@ -277,6 +277,8 @@ test('_routeFederatedDm sends an origin that is both a known dm origin and relay
     enqueueOutbox,
     getPeerManager: () => ({ statuses: () => [] }),
     getRemoteServer: () => null,
+    log: { info() {}, warn() {} },
+    getDialers: () => ({ list: () => [{ name: HUB, at: Date.now() }] }),
   });
   m._injectText = (_s, text) => injected.push(text);
   m._broadcast = () => {};
@@ -305,7 +307,7 @@ test('_routeFederatedDm sends an origin that is both a known dm origin and relay
   assert.deepStrictEqual(claimOutbox(outboxDir, 'other-hub'), [],
     'nothing went to the third box, which would resolve findPeerByOrigin for HUB against the hub itself and drop it');
   assert.deepStrictEqual(injected, [],
-    'no bounce and no "relayed via" notice — the outbox branch delivers silently');
+    'no bounce and no "relayed via" notice — the outbox branch is silent for an attached hub');
 });
 
 test('POST /api/peer/roster keeps muse and clodent row types and maps an unknown type to claude', async () => {

@@ -1484,6 +1484,7 @@ const SessionManager = createSessionManager({
     setTeamRegenPaths,
     getSuiteClient: () => suiteClient,
     getSuiteDesk: () => suiteDesk,
+    getDialers: () => dialers,
     setLead,
     teamsDir,
     gatherTeam,

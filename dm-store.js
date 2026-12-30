@@ -328,6 +328,20 @@ function createDmStore({
     }
   }
 
+  function labelsFor({ who, withName } = {}) {
+    try {
+      if (!db || !validWho(who) || !strOrNull(withName)) return [];
+      return db.prepare(`SELECT to_peer AS peer FROM dm WHERE ${visibleWhere('dm')} `
+        + 'AND from_name = :name AND from_gen = :gen AND from_peer IS NULL AND to_name = :wname AND to_peer IS NOT NULL '
+        + `UNION SELECT from_peer AS peer FROM dm WHERE ${visibleWhere('dm')} `
+        + 'AND to_name = :name AND to_gen = :gen AND to_peer IS NULL AND from_name = :wname AND from_peer IS NOT NULL '
+        + 'ORDER BY peer').all({ name: who.name, gen: who.gen, wname: withName }).map((r) => String(r.peer));
+    } catch (e) {
+      fail('labelsFor', e);
+      return [];
+    }
+  }
+
   function get({ who, id } = {}) {
     try {
       if (!db || !validWho(who) || !strOrNull(id)) return null;
@@ -440,7 +454,7 @@ function createDmStore({
     stmts = null;
   }
 
-  return { available: !!stmts, record, outcome, sweep, stats, search, get, searchAll, getAny, meta, teamTraffic, scheduleSweeps, close };
+  return { available: !!stmts, record, outcome, sweep, stats, search, labelsFor, get, searchAll, getAny, meta, teamTraffic, scheduleSweeps, close };
 }
 
 function withDmEvents(store, emit) {

@@ -1074,3 +1074,25 @@ test('t2896 an outbox claim marks the row sent by the record\'s own row id and h
     assert.deepStrictEqual(rows(h.dbPath).map((r) => r.outcome), ['sent']);
   } finally { h.app.stop(); h.store.close(); }
 });
+
+test('dms with NAME@LABEL: 0 rows names the other labels the seat has rows under, and only its own', async () => {
+  const h = readerApp();
+  try {
+    const gen = (await h.app.spawn('alice')).createdAt;
+    const last = async (line) => (await ask(h.app, 'alice', line)).split('\n').slice(1);
+    put(h.store, { fromName: 'carol', fromGen: GEN_C, toName: 'zed', toGen: null, toPeer: 'foreignlabel', body: 'x' });
+    put(h.store, { fromGen: gen - 1, toName: 'zed', toGen: null, toPeer: 'earlierseat', body: 'x' });
+    put(h.store, { fromGen: gen, toName: 'yan', toGen: null, toPeer: 'othername', body: 'x' });
+    put(h.store, { fromGen: gen, toName: 'zed', toGen: GEN_B, body: 'local' });
+    assert.deepStrictEqual(await last('[agent:dms with zed@newlabel]'), [], '0 rows and no other label');
+    put(h.store, { fromGen: gen, toName: 'zed', toGen: null, toPeer: 'oldlabel', body: 'quokka' });
+    put(h.store, { fromName: 'zed', fromGen: null, fromPeer: 'rowlabel', toName: 'alice', toGen: gen, body: 'x' });
+    put(h.store, { fromName: 'zed', fromGen: null, fromPeer: 'oldlabel', toName: 'alice', toGen: gen, body: 'x' });
+    assert.deepStrictEqual(await last('[agent:dms with zed@newlabel]'),
+      ['0 under that label; this seat has rows for zed under: oldlabel, rowlabel']);
+    const found = await last('[agent:dms with zed@oldlabel]');
+    assert.strictEqual(found.length, 2, 'ENTER: both rows under the label');
+    assert.ok(found.every((l) => l.startsWith('│ ')), 'rows found: no label line');
+    assert.deepStrictEqual(await last('[agent:dms with zed@oldlabel] walrus'), [], 'the words ruled the rows out, not the label');
+  } finally { h.app.stop(); h.store.close(); }
+});

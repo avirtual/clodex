@@ -1537,8 +1537,7 @@ anything else leaves it running.
   own label for the source spoke on the terminal leg; that leg also strips relay
   fields (loop-prevention) and `RELAY_MAX_HOPS=1` is the belt.
 - A peer is addressed by its origin (label, else host, else id — the first that
-  is a valid node name), and the hub's own label is its `CLODEX_LABEL` or its
-  hostname made wire-safe.
+  is a valid node name).
 - A node's wire label is, in this order: a usable `CLODEX_LABEL`; on macOS with
   no fixed `HostName` (`scutil --get HostName` says it is not set), its
   `LocalHostName`; else the hostname minus `.local`, made wire-safe. The macOS
@@ -1550,6 +1549,16 @@ anything else leaves it running.
   name and is warned about. A label is a name, not an identity: the wire token
   decides who may connect, not who owns a name. Two Macs with the same local
   host name get the same label; set `CLODEX_LABEL` on one of them.
+- **Two nodes under one label.** A dm goes to the first configured peer row of
+  that label, even when that row is offline; a configured peer row wins over a
+  dial-in. The first time a doubled row label is resolved after a host start,
+  the log gets one warning. Dms held for a dial-in label go to whichever node
+  claims first (up to 512 KB per claim). A second pull-runner session for one
+  label is refused (409) until the first has been silent for 45 s with no
+  claimed call open. The host cannot tell two dial-ins under one label apart. A
+  queued dm is kept by label only: the node that later takes the label gets it,
+  whichever machine that is. Give each node its own `CLODEX_LABEL` where two
+  could share a name.
 - A ticket assigned over the wire is still owned by the board that filed it;
   no board state crosses.
 - A task envelope closes a ticket only when the board's recorded assignee
