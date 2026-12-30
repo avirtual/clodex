@@ -632,6 +632,64 @@ test('projects absent: it exists before the wrapped child starts, which can writ
   } finally { cleanup(fx); }
 });
 
+const apartWrap = ({ home, data }, workRoot, fsImpl = fs) => seatWrapFor({
+  guard: buildCredentialSandbox({ registryDir: data, list: ['~/.aws'], home, workRoot, fsImpl }), home, platform: 'darwin', dataDir: data, fsImpl,
+});
+
+test('seatProfile: with the work root apart the listed deny of the data folder is the last write rule, after the projects allow', () => {
+  const lines = (workRoot) => apartWrap({ home: '/h', data: '/h/.clodex' }, workRoot, linkFs({})).argv[2].split('\n');
+  const whole = '(literal "/h/.clodex") (subpath "/h/.clodex")';
+  const lock = '(literal "/h/.clodex-work/.lock") (subpath "/h/.clodex-work/.lock")';
+  const shape = (ls) => ls.filter((l) => / file-write\*/.test(l)).map((l) => [l.slice(0, 18), l.includes(whole), l.includes(lock)]);
+  assert.deepStrictEqual(shape(lines('/h/.clodex-work')), [
+    ['(deny file-write* ', true, false], ['(allow file-write*', false, false], ['(deny file-write* ', false, false], ['(deny file-write* ', true, true],
+  ]);
+  assert.deepStrictEqual(shape(lines(null)), [
+    ['(deny file-write* ', true, false], ['(allow file-write*', false, false], ['(deny file-write* ', false, false], ['(deny file-write* ', false, false],
+  ]);
+  const held = lines('/h/.clodex-work').filter((l) => l.startsWith(`(deny ${HELD} `));
+  assert.deepStrictEqual([held.length, held[0].includes('(literal "/h/.clodex-work")')], [1, true]);
+});
+
+test('the wrapper with the work root apart: writes below projects and new names in the data folder are refused, writes in the work folder and reads of an old task folder are not, and the work folder stays in its place', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const { root, home, data, projects } = fx;
+    const work = path.join(home, '.clodex-work');
+    const old = path.join(projects, 'p-1', 'tasks', 't1');
+    const now = path.join(work, 'p-1', 'tasks', 't1');
+    put(path.join(old, 'NOTES.md'), path.join(projects, 'p-1', 'tickets.json'));
+    mkdirs(now);
+    const wrap = apartWrap(fx, work);
+    if (skipNested(t, wrap)) return;
+    const rows = [
+      make(`echo x > ${sq(path.join(old, 'n'))}`, path.join(old, 'n')),
+      append(path.join(old, 'NOTES.md')),
+      append(path.join(projects, 'p-1', 'tickets.json')),
+      make(`/bin/mkdir ${sq(path.join(projects, 'p-2'))}`, path.join(projects, 'p-2')),
+      make(`/bin/mkdir ${sq(path.join(data, 'n'))}`, path.join(data, 'n')),
+      move(projects, path.join(home, 'moved')),
+      move(work, path.join(home, 'moved')),
+      make(`echo x > ${sq(path.join(work, '.lock'))}`, path.join(work, '.lock')),
+    ];
+    for (const row of rows) refused(wrap, root, row);
+    works(wrap, root, `echo x > ${sq(path.join(now, 'n'))} && /bin/mkdir ${sq(path.join(work, 'p-2'))}`, () => [read(path.join(now, 'n')), has(path.join(work, 'p-2'))], ['x\n', true]);
+    const seen = shIn(wrap, root, `/bin/cat ${sq(path.join(old, 'NOTES.md'))}`);
+    assert.deepStrictEqual([seen.code, seen.out], [0, 'x'], `the old task folder reads: ${seen.err}`);
+  } finally { cleanup(fx); }
+});
+
+test('the wrapper with the work root apart: a projects folder that is a link is closed at its target too', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    mkdirs(fx.data, fx.other);
+    fs.symlinkSync(fx.other, fx.projects);
+    const wrap = apartWrap(fx, path.join(fx.home, '.clodex-work'));
+    if (skipNested(t, wrap)) return;
+    for (const dir of [fx.projects, fx.other]) refused(wrap, fx.root, make(`echo x > ${sq(path.join(dir, 'n'))}`, path.join(dir, 'n')));
+  } finally { cleanup(fx); }
+});
+
 test('a path that is only read-protected can be neither renamed nor emptied by a move, while an unlisted folder beside it can', darwinOnly, (t) => {
   const fx = realFixture();
   try {

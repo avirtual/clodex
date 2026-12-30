@@ -12,6 +12,7 @@ const { hostRoots, launchHeadless } = require('./helpers/host-launch');
 const { createDesktopHostLock } = require('../desktop-host-lock');
 const { projectDirFor, workDirFor, workRootFor } = require('../clodex-paths');
 const { registerIpcHandlers } = require('../ipc-handlers');
+const { buildCredentialSandbox } = require('../credential-sandbox');
 const { checkWorkRoot, prepareWorkRoot, workRootRefusal, resolveWorkRoot, isWorkRootRefusal } = require('../work-root');
 
 const BUILT = [
@@ -107,6 +108,27 @@ test('resolveWorkRoot: pattern characters in the name of the data folder are not
   assert.deepStrictEqual(resolveWorkRoot(args).getWorkRoot(), { root: at('a[1]-work'), split: true, source: 'default', usable: true, reason: null });
   const shut = resolveWorkRoot({ ...args, env: { CODEX_HOME: at('a[1]-work', 'codex') } }).getWorkRoot();
   assert.deepStrictEqual([shut.usable, shut.reason], [false, 'protected-path'], 'ENTER: a protected path is still seen');
+});
+
+test('resolveWorkRoot: the default root and an override are usable beside the rules a protected seat gets, a root inside or above the data folder is named as such', () => {
+  const top = fs.realpathSync(mkTmpRoot('work-root-apart-'));
+  const at = (...p) => path.join(top, ...p);
+  for (const d of ['home', 'ud', 'over', 'above', 'hold/dot/in']) fs.mkdirSync(at(d), { recursive: true });
+  const dataDir = at('hold/dot');
+  const asked = (override) => resolveWorkRoot({
+    env: override ? { CLODEX_WORK_ROOT: override } : {}, dataDir, userDataPath: at('ud'), home: at('home'), inBox: false, seatFolderSplit: () => true,
+  }).getWorkRoot();
+  const byDefault = asked(null);
+  assert.deepStrictEqual(byDefault, { root: at('hold/dot-work'), split: true, source: 'default', usable: true, reason: null });
+  const over = asked(at('over'));
+  assert.deepStrictEqual([path.dirname(over.root), over.usable, over.reason], [at('over'), true, null]);
+  assert.deepStrictEqual([fs.readdirSync(byDefault.root), fs.readdirSync(over.root)], [[], []], 'the hold name is not made');
+  for (const { root } of [byDefault, over]) {
+    assert.ok(buildCredentialSandbox({ registryDir: dataDir, list: [], home: at('home'), workRoot: root }).sandbox.filesystem.denyWrite.includes(path.join(root, '.lock')), 'ENTER: a seat\'s rules hold a name in this root');
+  }
+  fs.symlinkSync(at('hold'), at('above', path.basename(over.root)));
+  assert.throws(() => asked(at('hold/dot/in')), { code: 'WORK_ROOT_REFUSED', reason: 'inside-data' });
+  assert.throws(() => asked(at('above')), { code: 'WORK_ROOT_REFUSED', reason: 'above-data' });
 });
 
 const modeOf = (p) => (fs.statSync(p).mode & 0o777).toString(8);
@@ -269,6 +291,42 @@ test('createEngine: in a box nothing is made, no check runs, the layout is one f
       assert.deepStrictEqual([fs.readdirSync(F.top).sort(), fs.existsSync(`${F.data}-work`), fs.existsSync(state.root)], [nested ? ['ud'] : ['dot', 'ud'], false, false]);
       assert.deepStrictEqual(own, [['info', 'work-root', 'seat work folder layout: one folder (source: box)']]);
       assert.strictEqual((await seatEnv(engine, 'claude')).CLODEX_SEAT_WORK, `${F.data}/projects`);
+    });
+  }
+});
+
+async function seatRules(engine, cwd) {
+  const got = [];
+  const realPty = engine.pty.spawn;
+  engine.pty.spawn = (_cmd, args) => { got.push(JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf8'))); throw new Error('stop at the pty'); };
+  try {
+    await assert.rejects(engine.manager.create('s-rules', 'claude', cwd, [], null, 'ws', null, false, null,
+      [], [], [], [], [], null, [], [], null, null, false, true, null, null, null, 'pty', null, []), /stop at the pty/);
+  } finally { engine.pty.spawn = realPty; }
+  assert.strictEqual(got.length, 1, 'ENTER: the seat reached the pty');
+  const wrap = engine.manager._execSeatWrap({ runsSeatCode: true }, { name: 's-rules', cwd, workspaceId: 'ws' }, { protectCredentials: [] });
+  return { settings: got[0], profile: wrap && wrap.argv[2] };
+}
+
+test('createEngine: the settings of a protected seat and the wrapper of its exec commands close the same data folder, also when the work root is not usable, and not in a box', async () => {
+  for (const [what, mode, box, closed] of [['usable', 0o700, false, true], ['not usable', 0o777, false, true], ['a box', 0o700, true, false]]) {
+    const F = folders();
+    const work = `${F.top}/dot-work`;
+    fs.mkdirSync(work);
+    fs.chmodSync(work, mode);
+    fs.mkdirSync(path.join(F.top, 'cwd'));
+    await withEnv(box ? { CLODEX_IN_SANDBOX: '1' } : {}, async () => {
+      const { engine } = start(F);
+      assert.strictEqual(engine.getWorkRoot().usable, mode === 0o700, `ENTER: ${what}`);
+      const { settings, profile } = await seatRules(engine, path.join(F.top, 'cwd'));
+      const rules = [`Edit(/${F.data}/**)`, `Edit(/${work}/.lock)`];
+      assert.deepStrictEqual(rules.map((r) => settings.permissions.deny.includes(r)), [closed, closed], what);
+      if (box) { assert.deepStrictEqual([settings.sandbox, profile], [undefined, null], what); return; }
+      const listed = [F.data, `${work}/.lock`];
+      assert.deepStrictEqual(listed.map((p) => settings.sandbox.filesystem.denyWrite.includes(p)), [true, true], what);
+      if (process.platform !== 'darwin') return;
+      const last = profile.split('\n').filter((l) => l.startsWith('(deny file-write* ')).pop();
+      assert.deepStrictEqual(listed.map((p) => last.includes(`(literal "${p}") (subpath "${p}")`)), [true, true], `${what}: the wrapper`);
     });
   }
 });
