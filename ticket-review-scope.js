@@ -248,6 +248,10 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
       out.push('');
       out.push(`LOOP FILES: what the ticket loop wrote for this ticket (snapshot lists, earlier verdicts) is in ${hostDir}.`);
     }
+    if (artifact.old) {
+      out.push('');
+      out.push(`OLD FOLDER: ${text(artifact.old.dir)}, where seats kept task files before, holds ${artifact.old.count == null ? 'an unknown number of' : Number(artifact.old.count)} file(s) of this ticket that are not part of this submission.`);
+    }
     out.push('');
     const prevRound = (Number(artifact.round) || 1) - 1;
     if (prevRound >= 1) {

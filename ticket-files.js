@@ -218,7 +218,18 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
     return !reason && st.isDirectory();
   }
 
-  return { put, append, drop, hashFile, readText, list, openable };
+  function canonicalDir(dir) {
+    const whole = path.resolve(dir);
+    for (let probe = whole; ; probe = path.dirname(probe)) {
+      try { return path.join(fs.realpathSync(probe), path.relative(probe, whole)); } catch {
+        if (probe === path.dirname(probe)) return whole;
+      }
+    }
+  }
+
+  const sameFolder = (a, b) => canonicalDir(a) === canonicalDir(b);
+
+  return { put, append, drop, hashFile, readText, list, openable, sameFolder };
 }
 
 module.exports = { createTicketFiles, seatWorkRoot, writeAside, openAppend, refusedWrite, SEAT_FILE_MAX_BYTES };
