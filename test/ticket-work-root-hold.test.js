@@ -11,7 +11,7 @@ const PEER = 'x@peer';
 const NEW_HAND = { id: 't2', spec: 'the second — tasks/second', taskDir: 'tasks/second', assignee: 'hand', role: undefined, startedAt: null };
 const STARTED = { startedAt: 5, assignee: HAND, role: 'hand' };
 const sentence = (w) => `The seat work folder ${w.workRoot} can be written by its group or by others; remove write access for group and others.`;
-const peerDeps = { findPeerByOrigin: () => ({ online: true, caps: ['dm'] }), getPeerManager: () => ({ statuses: () => [] }) };
+const peerDeps = { getPeerManager: () => ({ statuses: () => [{ id: 'peer', label: 'peer', online: true, caps: ['dm'] }] }) };
 
 function world(opts = {}, dispatch = null) {
   const w = seatWorld({ on: true, ...opts });
