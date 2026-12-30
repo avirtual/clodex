@@ -17,12 +17,13 @@ const until = async (what, ready) => {
   assert.ok(ready(), `ENTER: ${what}`);
 };
 
-function seatWorld({ on = false, split = true, ticketOver = {}, extraDeps = {} } = {}) {
+function seatWorld({ on = false, split = true, reason = null, ticketOver = {}, extraDeps = {} } = {}) {
   const repo = mkRepo();
   const wt = path.join(repo.dir, 'wt');
   git(repo.dir, ['worktree', 'add', '-q', wt, 'tl-1']);
   const workRoot = path.join(mkTmpRoot('clodex-work-'), 'data-work');
-  const f = mkMerge({ repo, extraDeps: { getWorkRoot: () => ({ root: workRoot, split }), seatFolderSplit: () => on, ...extraDeps }, ticketOver: {
+  const work = { state: { root: workRoot, split, usable: reason === null, reason }, checks: 0 };
+  const f = mkMerge({ repo, extraDeps: { getWorkRoot: () => work.state, recheckWorkRoot: () => { work.checks += 1; return work.state; }, seatFolderSplit: () => on, ...extraDeps }, ticketOver: {
     state: 'open', loopStep: undefined, startedAt: null, closedAt: null, closedBy: null, report: undefined, reportedBy: undefined, rounds: undefined, assignee: 'hand', role: undefined, openedAt: 1, ...ticketOver,
   } });
   const said = [];
@@ -35,7 +36,7 @@ function seatWorld({ on = false, split = true, ticketOver = {}, extraDeps = {} }
     said.push({ to: 'reviewer', text: scope }, { to: 'reviewer', text: reviewBeginLine('claude', opts.attach) });
     f.reviewer('team-reviewer-1', opts.ticketId);
   };
-  const w = { f, m: f.m, team: f.team, repo, wt, workRoot, said, projects: path.join(f.home, 'projects'),
+  const w = { f, m: f.m, team: f.team, repo, wt, workRoot, work, said, projects: path.join(f.home, 'projects'),
     host: projectDirFor(f.home, f.team.root), seat: workDirFor(workRoot, f.team.root) };
   w.add = (row) => f.tstore.save(f.team.root, [...f.tstore.load(f.team.root), { state: 'open', assignee: HAND, role: 'hand', openedAt: 2, startedAt: 2, lastActivityAt: 2, ...row }]);
   w.sess = (name) => f.m.sessions.get(name);

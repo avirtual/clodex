@@ -14160,7 +14160,7 @@ test('create: an EMPTY execCommands grant writes NO key (absent ≡ [] ≡ no gr
 // to spawn, plus a real env-scope store fake + a tmp userData (no override file).
 // This exercises the actual mergeSessionEnv wire-in, not the try/catch degrade
 // path the other bash probes fall into (they don't inject getEnvScopes/path).
-function mkEnvProbe({ global = {}, workspaces = {}, seatFolderSplit = null } = {}) {
+function mkEnvProbe({ global = {}, workspaces = {}, seatFolderSplit = null, usable = true } = {}) {
   const persisted = {};
   let capturedEnv = null;
   const fakePty = {
@@ -14179,7 +14179,7 @@ function mkEnvProbe({ global = {}, workspaces = {}, seatFolderSplit = null } = {
     }),
     getEnvScopes: () => ({ all: () => ({ global, workspaces }) }),
     getUserDataPath: () => userData,
-    getWorkRoot: () => ({ root: '/work-root', split: true }),
+    getWorkRoot: () => ({ root: '/work-root', split: true, usable }),
     ...(seatFolderSplit ? { seatFolderSplit } : {}),
     resolveProxyBase: () => null,
     lastTranscriptWrite: () => null,
@@ -14241,6 +14241,12 @@ test('create → PTY env: with the folder switch on, CLODEX_SEAT_WORK names the 
     assert.strictEqual('CLODEX_WORK_ROOT' in captured(), false);
     assert.strictEqual(m.seatWorkRoot(), on ? '/work-root' : null);
   }
+});
+
+test('create → PTY env: with the folder switch on, CLODEX_SEAT_WORK names a work root that is not usable too', async () => {
+  const { m, captured } = mkEnvProbe({ seatFolderSplit: () => true, usable: false });
+  await bashCreate(m, 'env-unusable', null);
+  assert.strictEqual(captured().CLODEX_SEAT_WORK, '/work-root');
 });
 
 test('create → PTY env: a SEEDED shipped default reaches the PTY as an ordinary global entry', async () => {

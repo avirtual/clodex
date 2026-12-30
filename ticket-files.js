@@ -11,7 +11,7 @@ const printable = (name) => String(name).replace(/[\x00-\x1f\x7f]/g, '?');
 function seatWorkRoot({ seatFolderSplit, getWorkRoot }) {
   if (typeof seatFolderSplit !== 'function' || seatFolderSplit() !== true) return null;
   const work = typeof getWorkRoot === 'function' ? getWorkRoot() : null;
-  return work && work.split === true && work.usable !== false && work.root ? work.root : null;
+  return work && work.split === true && work.root ? work.root : null;
 }
 
 function renameOver(fs, tmp, file, write) {

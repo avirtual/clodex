@@ -45,7 +45,7 @@ function world({ on = false, split = true, ticketOver = {} } = {}) {
   const wt = path.join(repo.dir, 'wt');
   git(repo.dir, ['worktree', 'add', '-q', wt, 'tl-1']);
   const workRoot = path.join(mkTmpRoot('clodex-work-'), 'data-work');
-  const f = mkMerge({ repo, ticketOver, extraDeps: { getWorkRoot: () => ({ root: workRoot, split }), seatFolderSplit: () => on } });
+  const f = mkMerge({ repo, ticketOver, extraDeps: { getWorkRoot: () => ({ root: workRoot, split, usable: true }), seatFolderSplit: () => on } });
   const host = projectDirFor(f.home, f.team.root);
   const seat = workDirFor(workRoot, f.team.root);
   const reviews = [];
@@ -252,10 +252,10 @@ test('createTicketFiles: with no O_NOFOLLOW the writers do what they did before'
 });
 
 for (const [what, args, root] of [
-  ['on and split', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: true }) }, '/w'],
-  ['on and not split', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: false }) }, null],
-  ['on and split, of a root that is not usable', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: true, usable: false }) }, null],
-  ['off', { seatFolderSplit: () => false, getWorkRoot: () => ({ root: '/w', split: true }) }, null],
+  ['on and split', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: true, usable: true }) }, '/w'],
+  ['on and not split', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: false, usable: true }) }, null],
+  ['on and split, of a root that is not usable', { seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/w', split: true, usable: false }) }, '/w'],
+  ['off', { seatFolderSplit: () => false, getWorkRoot: () => ({ root: '/w', split: true, usable: true }) }, null],
   ['not wired', {}, null],
 ]) {
   test(`seatWorkRoot: ${what}`, () => assert.strictEqual(seatWorkRoot(args), root));

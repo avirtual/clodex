@@ -17,6 +17,7 @@ const path = require('node:path');
 
 const { createPluginHostEngine } = require('../plugin-host-engine');
 const { HOST_API_VERSION, NO_SUCH_METHOD } = require('../plugin-api');
+const { seatWorkRoot } = require('../ticket-files');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 // ── fakes ──────────────────────────────────────────────────────────────────
@@ -284,6 +285,12 @@ test('a hostApi mismatch refuses to load with a named error', () => {
   // refuses all of them. Changing this line is the decision, not a consequence
   // of one — see plugin-api.js on what does and does not warrant a bump.
   assert.equal(HOST_API_VERSION, '1', 'the host API is FROZEN at "1" (Phase 3)');
+});
+
+test('host.paths.seatWorkRoot names a work root that is not usable too', () => {
+  const manager = makeManager();
+  manager.seatWorkRoot = () => seatWorkRoot({ seatFolderSplit: () => true, getWorkRoot: () => ({ root: '/work-root', split: true, usable: false }) });
+  assert.strictEqual(makeHost({ manager }).engine.register('demo', { activate() {} }).paths.seatWorkRoot, '/work-root');
 });
 
 test('host.paths.seatWorkRoot is what the session manager answers at each read, and null where it has none', () => {

@@ -574,7 +574,7 @@ test('switch on: the viewer and core place every pointer alike and render the sa
   const team = { root: PARITY_TEAM_ROOT };
   const homeOs = { ...os, homedir: () => PARITY_HOMEDIR };
   const coreOn = require('../team-tickets').createTicketMethods(
-    { REGISTRY_DIR: PARITY_CLODEX, path, os: homeOs, seatFolderSplit: () => true, getWorkRoot: () => ({ root: work, split: true }) }, {});
+    { REGISTRY_DIR: PARITY_CLODEX, path, os: homeOs, seatFolderSplit: () => true, getWorkRoot: () => ({ root: work, split: true, usable: true }) }, {});
   const at = (...rel) => path.join(work, key, 'tasks', ...rel);
   const rows = [
     ['tasks/a/SPEC.md', at('a')],

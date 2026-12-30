@@ -261,14 +261,14 @@ bundle), whose packaged form is the Docker image under
   and never reaches a seat. With the `seatFolderSplit` switch on (off today) and
   the root apart from the data folder, `prepareWorkRoot` makes the root itself and
   validates it, at start and in `recheckWorkRoot()`; an unusable one gets one
-  inbox note per reason. `workRootRefusal` words the state for a refusal and has
-  no caller outside the module yet. Nothing writes in the root yet: seats and exec children
+  inbox note per reason. `workRootRefusal` words the state for the refusal of a
+  ticket's dispatch to a local seat (team-tickets.js). Nothing writes in the root yet: seats and exec children
   get `CLODEX_SEAT_WORK`, which names it only when `seatWorkRoot` (ticket-files.js)
   gives it, and the data folder's `projects` folder otherwise. A bad override
   refuses the start: `headless-main.js` exits 1 with the
   line, `main.js` goes through `refuseStart` of `desktop-host-lock.js`. A bad
-  default starts with `usable: false`, which `seatWorkRoot` answers as if both
-  folders were one.
+  default starts with `usable: false`; with the switch on `seatWorkRoot` still
+  names it, and no other folder takes its place.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one

@@ -897,7 +897,7 @@ test('t2416: the channel host\'s resolvePeer answers the member\'s address with 
   });
   const push = { ...teamWith('all'), root: fs.realpathSync(mkTmpRoot('suite-route-tree-')) };
   let apart = false;
-  execFixture(t, 'clodex-run-tests.js', { team: push, deps: { seatFolderSplit: () => apart, getWorkRoot: () => ({ root: '/work-root', split: true }) } });
+  execFixture(t, 'clodex-run-tests.js', { team: push, deps: { seatFolderSplit: () => apart, getWorkRoot: () => ({ root: '/work-root', split: true, usable: true }) } });
   mock.timers.reset();
   execFixture(t, 'clodex-run-tests.js', { team: { ...push, testRunner: { peer: 'runner-1', hands: 'all', wire: 'pull' } } });
   await turns(2);

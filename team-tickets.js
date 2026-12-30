@@ -8,6 +8,7 @@ const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { buildReviewScope, ownRunTotals, reviewBeginLine, SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE, SENT_BACK_BY_CONFLICT, quotedPaths } = require('./ticket-review-scope');
 const { projectDirFor, workDirFor } = require('./clodex-paths');
 const { createTicketFiles, seatWorkRoot } = require('./ticket-files');
+const { workRootRefusal } = require('./work-root');
 const { TEST_ROOTS } = require('./scripts/clodex-run-tests');
 // Not named `path`: inside createTicketMethods that name is the injected one,
 // and shadowing it would swap a fixture's probe for the real module.
@@ -853,6 +854,7 @@ function createTicketMethods(deps, shared) {
     listAllTemplates,
     getUserDataPath,
     getWorkRoot,
+    recheckWorkRoot,
     seatFolderSplit,
     gitWorktree,
     isAlive,
@@ -7472,16 +7474,25 @@ function createTicketMethods(deps, shared) {
       const queue = ticketsStore.read(team.root)
         .filter((t) => own(t) && t.state === 'open' && t.parked && (t.parkedBy === 'cap' || t.parkedBy === 'restart'))
         .sort((a, b) => num(a) - num(b));
+      const told = this._capWorkRootTold || (this._capWorkRootTold = new Map());
       for (const t of queue) {
-        const head = t.parkedBy === 'restart' ? 'restart hold ended' : 'cap freed';
+        const head =t.parkedBy === 'restart' ? 'restart hold ended' : 'cap freed';
         let refused = false;
-        const reply = (msg) => { refused = true; this._injectText(lead, `[agent:task] ${head}: ${msg}`, { parkable: true }); };
+        const rowKey = `${team.root}\n${t.id}`;
+        let workRoot = null;
+        const reply = (msg, reason = null) => {
+          refused = true;
+          workRoot = reason;
+          if (reason && t.parkedBy === 'cap' && told.get(rowKey) === reason) return;
+          this._injectText(lead, `[agent:task] ${head}: ${msg}`, { parkable: true });
+        };
         const ack = (msg) => this._taskAck(lead, `[agent:task] ${head}: ${msg}`);
         const { cap } = this._handCap(team);
         if (t.parkedBy === 'cap' && cap != null && this._liveHandCount(team) >= cap) continue;
         try {
           this._taskStart(lead, team, { id: t.id, reviewer: null }, reply, ack);
-          if (refused && t.parkedBy === 'restart') this._dropRestartPark(team, t.id);
+          if (workRoot) told.set(rowKey, workRoot); else told.delete(rowKey);
+          if (refused &&t.parkedBy === 'restart') this._dropRestartPark(team, t.id);
         } catch (e) {
           if (!e.boardUnread) throw e;
           log.error('ticket', `${head}: ${t.id} left parked for the next sweep: ${e.message}`);
@@ -9184,6 +9195,20 @@ function createTicketMethods(deps, shared) {
         + `Fix: re-file it with the artifact dir on the spec's first line, or \`[agent:task respec ${ticket.id}]\` <the corrected spec> to replace it in place.`;
     },
 
+    _ticketWorkRootRefusal(ticket, assignee, verb, reSend = false) {
+      if (typeof seatFolderSplit !== 'function' || seatFolderSplit() !== true) return null;
+      if (reSend || this._isRemoteSeat(assignee)) return null;
+      const state = recheckWorkRoot();
+      const line = state.split === true ? workRootRefusal(state) : null;
+      if (!line) return null;
+      const outcome = {
+        start: 'was not started. Nothing was changed.',
+        assign: 'was not assigned. Nothing was changed.',
+        rework: 'got no replacement seat.',
+      }[verb];
+      return { reason: state.reason, text: `${line} Ticket ${ticket.id} ${outcome}` };
+    },
+
     // Read off the persisted record, not the session's cwd: a role area sits below the tree root and a seat
     // whose tree went missing resumes in the shared checkout.
     _ticketTreeHolder(treePath) {
@@ -10057,6 +10082,8 @@ function createTicketMethods(deps, shared) {
       if (noTaskDir) { log.info('intent', `task start by ${session.name}: ${ticket.id} refused — no task dir`); reply(noTaskDir); return; }
       const startReviewer = intent.reviewer || null;
       const assignee = ticket.assignee;
+      const noWorkRoot = this._ticketWorkRootRefusal(ticket, assignee, 'start', ticketStarted(ticket));
+      if (noWorkRoot) { log.info('intent', `task start by ${session.name}: ${ticket.id} refused — work folder: ${noWorkRoot.reason}`); reply(noWorkRoot.text, noWorkRoot.reason); return; }
       // The role the ticket was filed under mints the seat name; `role` is only written once a dispatch re-pins, so `assignee` still holds it here.
       const roleKey = ticket.role || assignee;
       const { mode: dispatchMode } = this._ticketDispatchMode(team, roleKey);
@@ -10308,6 +10335,10 @@ function createTicketMethods(deps, shared) {
       const noTaskDir = this._ticketTaskDirRefusal(team, ticket, 'assign',
         !!ownSeat || !!(ticket.worktree && ticket.worktree.path));
       if (noTaskDir) { log.info('intent', `task assign by ${session.name}: ${ticket.id} refused — no task dir`); reply(noTaskDir); return; }
+      const heldBy = ticketStarted(ticket) && !(minted && minted.ok) ? this._ticketAssigneeSeat(team, ticket) : null;
+      const reSend = !!heldBy && heldBy === (ownSeat || this._ticketAssigneeSeat(team, { assignee }));
+      const noWorkRoot = this._ticketWorkRootRefusal(ticket, assignee, 'assign', reSend);
+      if (noWorkRoot) { log.info('intent', `task assign by ${session.name}: ${ticket.id} refused — work folder: ${noWorkRoot.reason}`); reply(noWorkRoot.text); return; }
       // Both refusals run above the reassign notice and every field written below: past them a refusal says "nothing was changed" after the holder was told to stand down and lastActivityAt moved.
       // Occupancy keys off the ticket's tree, not the destination's role; the holder itself is exempt, being a re-send.
       if (ticket.worktree && ticket.worktree.path) {
@@ -12161,6 +12192,11 @@ function createTicketMethods(deps, shared) {
             + `every replacement name for role ${roleKey} is taken`);
           return unchanged;
         }
+        const noWorkRoot = this._ticketWorkRootRefusal(ticket, fresh, 'rework');
+        if (noWorkRoot) {
+          log.info('intent', `ticket ${ticket.id}: no replacement for seat ${seat} — work folder: ${noWorkRoot.reason}`);
+          return gone ? { ...unchanged, unsent: noWorkRoot.text } : unchanged;
+        }
         const tokens = gone ? null : s.ctxInfo.tok;
         const head = gitWorktree.headShaSync(wt.path);
         const range = wt.baseSha ? `git log --oneline ${wt.baseSha}..HEAD` : 'git log --oneline -20';
@@ -12248,7 +12284,7 @@ function createTicketMethods(deps, shared) {
         this._retireReviewSeatsFor(team, ticketId, 'rejected by the loop');
         const r = rework.replaced
           ? { queued: true }
-          : this._gatedDeliver(seat, 'ticket-loop', this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }), true,
+          : rework.unsent ? { error: rework.unsent } : this._gatedDeliver(seat, 'ticket-loop', this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }), true,
             `[ticket ${ticket.id} rejected] close with ${ticketCloseVerb(ticket.id)}`,
             (disposition, why) => this._armSpecConfirm(seat, ticket.id, disposition,
               { label: 'rejected', reason, from: 'ticket-loop' }, why), { ticketMessage: true });
@@ -12257,7 +12293,7 @@ function createTicketMethods(deps, shared) {
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: ticket.assignee || rework.seat, body: `ticket ${ticket.id} rejected: ${cause}${replaced}` });
         log.info('intent', `ticket ${ticket.id} rejected by the loop (${cause}) → ${rework.seat}${replaced}`);
         if (!(r && (r.queued || r.parked))) {
-          return { ok: false, reopened, error: `the ticket was reopened but the rework message did not reach ${rework.seat} (${(r && (r.error || r.held)) || 'unknown delivery failure'})` };
+          return { ok: false, reopened, error: `the ticket was reopened but the rework message did not reach ${rework.seat || ticket.assignee} (${(r && (r.error || r.held)) || 'unknown delivery failure'})` };
         }
         // Delivered arm only: the undelivered return above is escalated by the caller, and notifying here too would report one rejection twice.
         if (notifyLead) this._notifyLeadOfLoopRejection(team, ticket, rework.seat, reason, replaced);
@@ -12321,7 +12357,7 @@ function createTicketMethods(deps, shared) {
       let parkCarry = null;
       const r = rework.replaced
         ? { queued: true }
-        : this._gatedDeliver(seat, session.name, this._redirectDeliveryText(ticket.id, 'more must-fixes', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }), true,
+        : rework.unsent ? { error: rework.unsent } : this._gatedDeliver(seat, session.name, this._redirectDeliveryText(ticket.id, 'more must-fixes', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }), true,
           `[ticket ${ticket.id} more must-fixes] close with ${ticketCloseVerb(ticket.id)}`,
           (disposition, why) => {
             const carried = disposition === 'parked' && parkCarry ? { ...redirect, ...parkCarry } : redirect;
@@ -12339,7 +12375,7 @@ function createTicketMethods(deps, shared) {
               : null;
           } });
       if (!(r && (r.queued || r.parked))) {
-        reply(`error: ${ticket.id} is already open for rework and the follow-up did NOT reach ${rework.seat} `
+        reply(`error: ${ticket.id} is already open for rework and the follow-up did NOT reach ${rework.seat || ticket.assignee} `
           + `(${(r && (r.error || r.held)) || 'unknown delivery failure'})`
           + `${this._spillRejectedPayload(session, 'task reject', reason)}`);
         return;
@@ -14191,7 +14227,8 @@ function createTicketMethods(deps, shared) {
       const archivedSeat = !seat && wasClosedOut && wasAccepted && !ticket.worktree
         ? ` — NOTE: no live seat; its one-shot seat ${this._acceptSeatFacts(ticket).seatName || 'the seat'} was archived at close-out. Resume it from the sidebar, or [agent:task assign ${ticket.id} ${ticket.role || ticket.assignee || '<role>'}] to mint a fresh one.`
         : '';
-      ack(`ticket ${ticket.id} reopened (rework) → ${this._ticketRoleLabel(team, ticket)}${replaced}${suiteStopped}${archivedSeat}`);
+      const unsent = rework.unsent ? ` — NOTE: the rework was sent to nobody. ${rework.unsent} After the repair, [agent:task reject ${ticket.id}] <reason> sends it.` : '';
+      ack(`ticket ${ticket.id} reopened (rework) → ${this._ticketRoleLabel(team, ticket)}${replaced}${suiteStopped}${archivedSeat}${unsent}`);
     },
 
     _ticketRoleLabel(team, ticket) {

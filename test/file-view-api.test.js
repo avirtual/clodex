@@ -961,7 +961,7 @@ for (const on of [false, true]) {
     const work = path.join(mkTmpRoot('clx-fileview-'), 'work');
     const warned = [];
     const f = wiringFixture({ registry, cwd, session: { name: 'seat', agentType: 'claude', cwd, filedRing: createFiledRing() },
-      deps: { log: { info() {}, error() {}, warn: (...a) => warned.push(a) }, getWorkRoot: () => ({ root: work, split: true }), seatFolderSplit: () => on } });
+      deps: { log: { info() {}, error() {}, warn: (...a) => warned.push(a) }, getWorkRoot: () => ({ root: work, split: true, usable: true }), seatFolderSplit: () => on } });
     const host = projectDirFor(registry, cwd);
     const seat = workDirFor(work, cwd);
     const peek = (p) => { const r = f.query('seat', 'filePeek', { path: p }); return r.ok ? 'read' : r.code; };
