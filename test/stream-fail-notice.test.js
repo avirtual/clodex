@@ -109,6 +109,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     peekPending: pendingStore.peekPending,
     hasActivePending: pendingStore.hasActivePending,
     claimParkedByKey: pendingStore.claimParkedByKey,
+    parkIdInUse: pendingStore.parkIdInUse,
     shouldHoldDm: require('../proxy-util').shouldHoldDm,
     InjectQueue: require('../inject-queue').InjectQueue,
     whichBin: () => null,
@@ -223,10 +224,10 @@ test('a new conversation id starts the count at zero, in a fresh process and in 
 
 test('a clean turn ends the streak, and the next three failures send a second notice', async (t) => {
   const app = await crew(t);
-  for (const line of [FAILED, FAILED, FAILED, CLEAN, FAILED, FAILED]) app.turn('worker', line);
+  for (const [line, minute] of [[FAILED, 0], [FAILED, 0], [FAILED, 0], [CLEAN, 1], [FAILED, 5], [FAILED, 5]]) app.turn('worker', line, minute);
   assert.strictEqual(app.toLead().length, 1);
   app.turn('worker', FAILED);
-  assert.deepStrictEqual(app.toLead(), [teamLine(LINE(0)), teamLine(LINE(0))]);
+  assert.deepStrictEqual(app.toLead(), [teamLine(LINE(0)), teamLine(LINE(0).replace('07:08Z', '07:13Z'))]);
 });
 
 test('a retry inside the CLI is not a turn', async (t) => {
