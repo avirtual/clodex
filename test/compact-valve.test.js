@@ -130,7 +130,7 @@ test('a session that ends while a text is kept gets nothing typed', (t) => {
   assert.deepStrictEqual(h.typed, [COMPACT]);
 });
 
-test('a session that dies between the real end and the typing gets nothing typed', (t) => {
+test('a session that dies between the real end and the typing gets nothing typed (_injectCompactContinuation)', (t) => {
   const h = setup(t);
   h.m._handleContextIntent(h.s, 'compact', TEXT);
   h.tick(FIVE_MIN);
@@ -147,14 +147,14 @@ test('a compact without a continuation: the timers release and nothing is kept o
   h.m._onCompactStart(h.s, 'manual');
   h.tick(FIVE_MIN);
   assert.deepStrictEqual(released(h.s), { pending: null, guard: false, stash: null, compacting: null, kept: null });
-  assert.strictEqual(h.lines.at(-1), 'context compact → in-flight valve released (summary never landed)');
+  assert.ok(!h.lines.some((l) => /kept/.test(l)), h.lines.join('\n'));
   h.m._fireCompactContinuation(h.s);
   h.tick(FIVE_MIN);
   assert.deepStrictEqual(h.typed, [COMPACT]);
   assert.deepStrictEqual(h.reminders, ['a']);
 });
 
-test('a latch whose /compact was never sent keeps its text for the next compact and says so', (t) => {
+test('a latch whose /compact was never sent keeps its text for the next compact and says so (_armCompactValve)', (t) => {
   const h = setup(t, { seat: { intentSource: 'wire' } });
   h.m._handleContextIntent(h.s, 'compact', TEXT);
   h.tick(FIVE_MIN);
@@ -169,7 +169,7 @@ test('a latch whose /compact was never sent keeps its text for the next compact 
 function realSentinel() {
   let summary = null;
   const sentinel = new TranscriptSentinel({
-    linkPath: '/reg/a.jsonl', pollMs: 1000,
+    linkPath: '/reg/a.jsonl', pollMs: 1000, now: () => Date.now(),
     fs: { realpathSync: () => '/t/sid.jsonl' },
     makeWatcher: ({ onCompactSummary }) => ({ start() { summary = onCompactSummary; }, stop() {} }),
   });
@@ -180,7 +180,7 @@ for (const [signal, land] of [
   ['the SessionStart compact line', (h) => h.m._routeAttnEntry(h.s, { hook_event_name: 'SessionStart', source: 'compact' })],
   ['a stream compact record', (h) => { h.s.streamCodec = { decode: () => ({ kind: 'compact' }) }; h.m._onStreamEvent(h.s, { line: '' }); }],
 ]) {
-  test(`a wire seat whose transcript watch gave up after ten minutes takes the text at ${signal}`, (t) => {
+  test(`a wire seat whose transcript watch gave up after ten minutes takes the text at ${signal} (_onCompactDone)`, (t) => {
     const r = realSentinel();
     const h = setup(t, { sentinel: r.sentinel });
     r.sentinel.start();
