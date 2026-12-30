@@ -740,18 +740,23 @@ file, so a respawn would gain nothing and the difference is staged again.
 Two five-minute timers bound a compact that sends no end signal.
 `_armCompactValve` releases the latch and the inject guard, `_onCompactStart`'s
 clears the compacting indicator. Neither drops the continuation: the first moves
-it to `session._compactKept` (memory only, not counted as a compact in flight)
+it to `session._compactKept` (memory only, not a compact in flight for a new
+compact, though the idle pause and idle clear count it as one)
 and its `ipc-message` says the text is kept. The real end delivers it once,
-through `_fireCompactContinuation`: the transcript summary, a stream `compact`
-record, or, once the wire seat's transcript watch has given up
-(`COMPACT_ARM_TIMEOUT_MS`, 10 minutes), the SessionStart line with source
-`compact` (`_onCompactDone`). A stream compact that reports failure delivers a
-kept text too; a failure inside the five minutes still drops it. A kept text
-goes away when the session ends, at a clear or a reload, and when a newer
-compact brings its own text; an operator's Compact brings none and leaves it. A
-kept text never takes the `_compactRegen` respawn: mail held by the guard was
-typed into the CLI at the timer, so the prompt difference is staged instead. A
-latch whose `/compact` was never sent keeps its text for the seat's next compact.
+through `_fireCompactContinuation`: the transcript summary, or a stream `compact`
+record from a codec with its own context command (`encodeContext`), delivers at
+once. The SessionStart line with source `compact`, or any other stream `compact`
+record, delivers only once the wire seat's transcript watch has given up
+(`COMPACT_ARM_TIMEOUT_MS`, 10 minutes; `_onCompactDone`). A stream compact that
+reports failure delivers the continuation too, inside the five minutes or after.
+A kept text goes away when the session ends, at a clear or a reload, and when a
+newer compact brings its own text, with a log line giving its length
+(`_dropCompactKept`); an operator's Compact brings none and leaves it. A text
+delivered more than 30 minutes after it was kept gets a first line saying how old
+it is (`COMPACT_KEPT_STALE_MS`). A kept text never takes the `_compactRegen`
+respawn: mail held by the guard was typed into the CLI at the timer, so the
+prompt difference is staged instead. A latch whose `/compact` was never sent
+keeps its text for the seat's next compact.
 
 The handoff body a compact, clear or reload resumes from goes through
 `_handoffText`. A Claude body over `SPILL_MIN_BYTES` is written to a spill file

@@ -27801,9 +27801,9 @@ const CLODENT_SID2 = '5e2d9a40-1c3b-4f6e-8a7d-2b9c0e1f3a42';
 const clodentInit = (sid) => ({ type: 'system', subtype: 'init', cwd: '/w', session_id: sid, model: 'claude-opus-5-5', tools: [], permissionMode: 'bypassPermissions', slash_commands: ['compact', 'clear'], apiKeySource: 'ANTHROPIC_API_KEY', clodent_version: '0.6.1', uuid: 'u-init' });
 const clodentResult = (sid) => ({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 3, duration_api_ms: 0, num_turns: 0, session_id: sid, total_cost_usd: 0, uuid: 'u-res' });
 
-async function mkClodentStreamSeat(t, name) {
+async function mkClodentStreamSeat(t, name, extraDeps = {}) {
   const { mock } = require('node:test');
-  const h = mkStreamSeatManager({ extraDeps: { probeClodentVersion: () => 'clodent 0.6.1\n', isInjectInFlight: require('../inject-queue').isInjectInFlight } });
+  const h = mkStreamSeatManager({ extraDeps: { probeClodentVersion: () => 'clodent 0.6.1\n', isInjectInFlight: require('../inject-queue').isInjectInFlight, ...extraDeps } });
   t.after(() => h.stopAll());
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   t.after(() => mock.timers.reset());
@@ -27841,7 +27841,7 @@ test('t2217: a clodent stream seat sends /compact as a user turn; compact_bounda
 });
 
 test('t2236: a clodent stream seat whose compact fails (compact_result failed) ends the compact at once and releases the guard (_onStreamCompactFailed)', async (t) => {
-  const { h, s, mock, injected } = await mkClodentStreamSeat(t, 'cs3');
+  const { h, s, mock, injected } = await mkClodentStreamSeat(t, 'cs3', { COMPACT_CONTINUATION_DELAY: 1500, SHORT_TEXT_DELAY: 100, LONG_TEXT_DELAY: 100, LONG_TEXT_THRESHOLD: 500, INJECT_HOLD_TIMEOUT: 300_000 });
   h.m._handleContextIntent(s, 'compact', 'pick up t2236');
   h.m._routeAttnEntry(s, { hook_event_name: 'PreCompact', trigger: 'manual' });
   assert.ok(s.compacting, 'ENTER: PreCompact armed the compact');
@@ -27854,13 +27854,16 @@ test('t2236: a clodent stream seat whose compact fails (compact_result failed) e
   h.line('cs3', { type: 'system', subtype: 'status', status: 'compacting', session_id: CLODENT_SID, uuid: 'u5' });
   h.line('cs3', { type: 'system', subtype: 'status', status: null, compact_result: 'failed', session_id: CLODENT_SID, uuid: 'u6' });
   assert.strictEqual(s.compacting, null);
-  assert.strictEqual(s._compactGuard, false);
+  assert.strictEqual(s._compactGuard, true);
   assert.strictEqual(s._compactContinuation, null);
   assert.strictEqual(s._compactValveTimer, null);
-  assert.strictEqual(flushed, 1);
   assert.deepStrictEqual(s._compactNotices.map((n) => [n.outcome, n.text]), [['failed', 'Compact failed']]);
-  mock.timers.tick(1);
-  assert.deepStrictEqual(injected, []);
+  mock.timers.tick(1500);
+  assert.strictEqual(injected.length, 1);
+  assert.match(injected[0], /pick up t2236/);
+  mock.timers.tick(1000);
+  assert.strictEqual(s._compactGuard, false);
+  assert.strictEqual(flushed, 1);
 });
 
 test('t2236: a compact_result success status alone does not end a clodent stream seat compact', async (t) => {
