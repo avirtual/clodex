@@ -13729,7 +13729,7 @@ function createTicketMethods(deps, shared) {
       const entry = (Array.isArray(ticket.rounds) ? ticket.rounds : []).find((r) => r && Number(r.round) === reviewing);
       const diffed = ticket.done === 'report' ? null : this._notedHead('diff', team, ticketId, reviewing);
       if (diffed && (!entry || entry.headSha !== diffed)) {
-        const evidence = `${rowRefusedText(ticketId, 'head-moved')}. The diff ends at ${sha12(diffed)}`;
+        const evidence = `${rowRefusedText(ticketId, 'head-moved')}. The diff ends at ${sha12(diffed)}${entry ? '' : ', and the row has no entry for this round'}`;
         this._stampVerifyPhase(team, ticketId, null);
         this._setLoopStep(team, ticketId, 'verify');
         this._stampVerifyHold(team, ticketId, { step: HEAD_MOVED_STEP, at: Date.now(), evidence, recovery: 'infra' });
