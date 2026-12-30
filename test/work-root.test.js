@@ -215,13 +215,13 @@ function start({ data, ud }) {
 }
 const workNotes = (engine) => engine.stores.notifications.list().filter((n) => n.kind === 'work-folder');
 
-async function seatEnv(engine, type, scoped = null) {
+async function seatEnv(engine, type) {
   const envs = [];
   const realPty = engine.pty.spawn;
   engine.pty.spawn = (_cmd, _args, opts) => { envs.push(opts.env); throw new Error('stop at the pty'); };
   try {
     await assert.rejects(engine.manager.create(`s-${type}`, type, os.tmpdir(), [], null, 'ws', null, false, null,
-      [], [], [], [], [], null, [], [], null, scoped));
+      [], [], [], [], [], null, [], [], null, null, false, true), /stop at the pty/);
   } finally { engine.pty.spawn = realPty; }
   assert.strictEqual(envs.length, 1, `ENTER: the ${type} seat reached the pty`);
   return envs[0];
@@ -244,6 +244,9 @@ test('createEngine: by default the start makes <CLODEX_HOME>-work with mode 0700
   await withEnv({ CLODEX_SEAT_WORK: path.join(F.top, 'elsewhere') }, async () => {
     const { engine, own } = start(F);
     const work = `${process.env.CLODEX_HOME}-work`;
+    const museConfig = path.join(os.homedir(), '.config', 'muse');
+    fs.mkdirSync(museConfig, { recursive: true });
+    for (const name of ['auth.json', 'trust.json']) fs.writeFileSync(path.join(museConfig, name), '{}');
     assert.strictEqual(work, `${F.top}/dot-work`);
     assert.deepStrictEqual(engine.getWorkRoot(), { root: work, split: true, source: 'default', usable: true, reason: null });
     assert.strictEqual(engine.manager.seatWorkRoot(), work);
@@ -315,7 +318,7 @@ test('team:preflight of a real engine: a team prompt copy that names the old fol
     const dir = path.join(F.data, 'teams', 'shop');
     fs.mkdirSync(path.join(dir, 'prompts', 'system'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'prompts', 'system', 'hand.md'), 'Write below ~/.clodex/projects/<leaf>/tasks.\n');
-    fs.writeFileSync(path.join(dir, 'team.json'), JSON.stringify({ name: 'shop', root: F.top, lead: 'shop-lead', roles: { hand: { prompt: 'hand', brief: 'h' } } }));
+    fs.writeFileSync(path.join(dir, 'team.json'), JSON.stringify({ version: 3, name: 'shop', root: F.top, lead: 'shop-lead', roles: { lead: { brief: 'l' }, hand: { prompt: 'hand', brief: 'h' } } }));
     await withEnv(box ? { CLODEX_IN_SANDBOX: '1' } : {}, () => {
       const { engine } = start(F);
       const handlers = new Map();
