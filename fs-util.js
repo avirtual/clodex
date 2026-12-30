@@ -55,7 +55,11 @@ function atomicWriteFileSync(filePath, data) {
     try { fs.unlinkSync(tmp); } catch {}
     throw e;
   }
-  // fsync the directory so the rename survives a crash, not just the contents.
+  fsyncDir(dir);
+}
+
+// fsync the directory so the rename survives a crash, not just the contents.
+function fsyncDir(dir) {
   let dfd;
   try {
     dfd = fs.openSync(dir, 'r');
@@ -104,4 +108,4 @@ function createLogRotation({ file, limit }) {
   return { start, wrote };
 }
 
-module.exports = { ensureDir, atomicWriteFileSync, writeAllSync, readJsonSafe, lineBreakOwed, createLogRotation };
+module.exports = { ensureDir, atomicWriteFileSync, fsyncDir, writeAllSync, readJsonSafe, lineBreakOwed, createLogRotation };

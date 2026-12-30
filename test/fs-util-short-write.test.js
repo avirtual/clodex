@@ -48,6 +48,6 @@ for (const [name, write] of [['fs-util', coreWrite], ['tickets-viewer', viewerWr
     assert.match(thrown.message, /short write/);
     assert.strictEqual(thrown.code, 'ENOSPC');
     assert.strictEqual(fs.readFileSync(file, 'utf8'), 'GOOD-BOARD');
-    assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.includes('.tmp.')), []);
+    assert.deepStrictEqual(fs.readdirSync(dir), ['tickets.json']);
   });
 }

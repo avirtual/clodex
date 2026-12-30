@@ -68,7 +68,7 @@ function runner({ files = [], view, exit = 0, failShots = false, chunkMax = 512 
   return { st, conn: { suiteAsk: handler } };
 }
 
-function rig({ wire = 'push', runnerOpts = {}, work = null, pool = null } = {}) {
+function rig({ wire = 'push', runnerOpts = {}, work = null, pool = null, arch = null } = {}) {
   const dir = fs.realpathSync(mkTmpRoot('suite-shots-tree-'));
   const home = fs.realpathSync(mkTmpRoot('suite-shots-home-'));
   const r = runner(runnerOpts);
@@ -83,7 +83,7 @@ function rig({ wire = 'push', runnerOpts = {}, work = null, pool = null } = {}) 
   const done = new Promise((res) => { settle = res; });
   const host = createChannelHost({
     client,
-    team: { name: 'tm', lead: 'lead-1', root: dir, testRunner: wire === 'push' ? { peer: 'runner-1', hands: 'all' } : { peer: 'laptop', hands: 'all', wire: 'pull' } },
+    team: { name: 'tm', lead: 'lead-1', root: dir, testRunner: wire === 'push' ? { peer: 'runner-1', hands: 'all', ...(arch ? { arch } : {}) } : { peer: 'laptop', hands: 'all', wire: 'pull' } },
     seat: 'hand-1',
     listWorktrees: async () => ({ ok: true, worktrees: [{ path: dir }] }),
     resolvePeer: (n) => (wire === 'push' ? { peer: 'p1', wire: 'push', name: n } : { peer: 'laptop', wire: 'pull', name: n }),
@@ -233,12 +233,24 @@ test('a run that stays local with shots below the seat work root is left to the 
 
 test('a routed run that falls back to local for the architecture is not refused for shots below the seat work root', async () => {
   const work = workDir();
-  const f = rig({ work, pool: async () => ({ chosen: null, fallback: 'arch-mismatch', arch: 'arm64' }) });
+  const f = rig({ work, arch: 'arm64', pool: async () => ({ chosen: null, fallback: 'arch-mismatch', arch: 'arm64' }) });
   f.host.onMessage(ask(f.dir, { shots: path.join(work, 'shots') }));
   const m = await f.done;
   assert.deepStrictEqual([m.run, m.why], ['local', 'no runner of the required architecture']);
   assert.deepStrictEqual([f.st.bodies, fs.readdirSync(work)], [[], []]);
 });
+
+for (const [arch, picks] of [[null, 0], ['arm64', 1]]) {
+  test(`a pooled run with shots below the seat work root is refused with ${picks} pool call(s) when the runner settings ${arch ? 'name' : 'carry no'} architecture`, async () => {
+    const work = workDir();
+    let calls = 0;
+    const f = rig({ work, arch, pool: async () => { calls += 1; return { chosen: 'runner-1' }; } });
+    f.host.onMessage(ask(f.dir, { shots: path.join(work, 'shots') }));
+    const m = await f.done;
+    assert.deepStrictEqual([m.run, /^shots directory is below the seat work root; /.test(m.why), calls], ['refused', true, picks]);
+    assert.deepStrictEqual([f.st.bodies, fs.readdirSync(work)], [[], []]);
+  });
+}
 
 const BAD_ROWS = [
   ['a wrong sha256', (files) => [{ ...files[0], sha256: 'f'.repeat(64) }], 'bad.png', 'shots 1 file 3 B, 1 dropped (digest)'],

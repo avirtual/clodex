@@ -27,3 +27,8 @@ from stopping the host.
 For the loop's own files, which a caller can do without: every failure is `null`,
 and only a missing file is silent. An error that is not a refusal is logged under
 the key `unread`.
+
+## openAppend
+
+The tickets-viewer plugin holds a copy, because it cannot require core;
+`test/board-store-links.test.js` compares the two.
