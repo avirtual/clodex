@@ -431,7 +431,11 @@ step "Launching cloud release review"
 if run "$(dirname "$0")/cloud-review.sh" "$PREV_TAG" "$TAG"; then
   if [ -n "$LOG" ]; then say "$(tail -n 1 "$LOG")"; fi
 else
-  say "warn: cloud review launch failed; run scripts/cloud-review.sh $PREV_TAG $TAG manually"
+  if [ -n "$LOG" ]; then
+    LAUNCHED="$(grep '^cloud-review: launched for' "$LOG" | tail -n 1 || true)"
+    if [ -n "$LAUNCHED" ]; then say "$LAUNCHED"; fi
+  fi
+  say "warn: cloud review launch failed or incomplete; check for a \`cloud-review: launched for\` line before running scripts/cloud-review.sh $PREV_TAG $TAG again"
 fi
 
 step "Done"

@@ -927,6 +927,7 @@ test('a listed team whose manifest cannot be loaded is named unread and the rest
     [listTeams, throws, ['a', 'mill'], true, ['a', 'kiln'], ['mill'], [open('a'), open('kiln'), ['mill', true, false]], MILL_UNREAD, 'Sending'],
     [listTeams, lost, ['mill'], true, ['a'], ['mill'], [open('a'), ['mill', true, false]], MILL_UNREAD, 'On, but not sending: no ticked team could be read'],
     [listTeams, lost, ['mill', 'kiln'], true, ['a'], ['mill', 'kiln'], [open('a'), ['mill', true, false], ['kiln', true, false]], 'The teams mill, kiln could not be read. Repair or remove their folders, or remove them from this list.', 'On, but not sending: no ticked team could be read'],
+    [listTeams, lost, ['mill', 'gone'], true, ['a'], ['mill'], [open('a'), ['mill', true, false], ['gone', true, false]], MILL_UNREAD, 'On, but not sending: no ticked team could be read'],
     [listTeams, throws, ['a', 'gone'], true, ['a', 'kiln'], [], [open('a'), open('kiln'), ['gone', true, false]], '', 'Sending'],
     [listThrows, lost, ['a', 'mill'], false, [], [], [['a', false, true], ['mill', false, true]], 'The teams of this Clodex could not be read', 'On, but not sending: the teams could not be read'],
   ]) {

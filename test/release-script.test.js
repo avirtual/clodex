@@ -350,7 +350,7 @@ test('release: the inspector probe runs in the preflight and again on the built 
 test('release: the cloud review launches after the image publish and before Done', () => {
   const src = fs.readFileSync(SCRIPT, 'utf-8');
   const publish = src.indexOf('run "$(dirname "$0")/publish-image.sh"');
-  const review = src.indexOf('if run "$(dirname "$0")/cloud-review.sh" "$PREV_TAG" "$TAG"; then\n  if [ -n "$LOG" ]; then say "$(tail -n 1 "$LOG")"; fi\nelse\n  say "warn: ');
+  const review = src.indexOf('if run "$(dirname "$0")/cloud-review.sh" "$PREV_TAG" "$TAG"; then\n  if [ -n "$LOG" ]; then say "$(tail -n 1 "$LOG")"; fi\nelse\n');
   const done = src.indexOf('step "Done"');
   assert.ok(publish > 0, 'the image publish step is gone');
   assert.ok(review > 0, 'the cloud review launch is gone, no longer non-fatal, or no longer says its last line under --quiet');
@@ -526,6 +526,11 @@ function releasedBase() {
     files[`scripts/${s}`] = STUB_SCRIPT;
   }
   files['scripts/publish-image.sh'] += 'if [ -n "${FAKE_PUBLISH_FAIL:-}" ]; then exit 1; fi\n';
+  files['scripts/cloud-review.sh'] += [
+    'if [ "${FAKE_REVIEW_FAIL:-}" = launched ]; then echo "cloud-review: launched for first"; echo "cloud-review: launched for last"; echo noise; fi',
+    'if [ -n "${FAKE_REVIEW_FAIL:-}" ]; then exit 1; fi',
+    '',
+  ].join('\n');
   for (const [f, body] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
     fs.writeFileSync(path.join(repo, f), body, { mode: 0o755 });
@@ -741,7 +746,7 @@ test('release e2e: a published image adds no last line, and a resumed run whose 
   try {
     const first = await fx.run();
     assert.strictEqual(first.status, 0, first.stdout + first.stderr);
-    assert.deepStrictEqual(lastLines(first, 3).slice(1), ['released v1.0.1', 'https://example.invalid/v1.0.1']);
+    assert.deepStrictEqual(lastLines(first, 2), ['released v1.0.1', 'https://example.invalid/v1.0.1']);
     assert.doesNotMatch(first.stdout, /NOT published/);
     const res = await fx.run({ FAKE_PUBLISH_FAIL: '1' });
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
@@ -749,6 +754,22 @@ test('release e2e: a published image adds no last line, and a resumed run whose 
     assert.deepStrictEqual(lastLines(res, 3), ['released v1.0.1', 'https://example.invalid/v1.0.1', NOT_PUBLISHED]);
   } finally { fx.cleanup(); }
 }));
+
+const REVIEW_FAILED = 'warn: cloud review launch failed or incomplete; check for a `cloud-review: launched for` line before running scripts/cloud-review.sh v1.0.0 v1.0.1 again';
+
+for (const [what, mode, shown] of [
+  ['after a launched line shows the last such line and then the warning', 'launched', ['cloud-review: launched for last', REVIEW_FAILED]],
+  ['without a launched line shows only the warning', 'plain', [REVIEW_FAILED]],
+]) {
+  test(`release e2e: under --quiet a review launch that fails ${what}`, ahead(async () => {
+    const fx = releaseFixture();
+    try {
+      const res = await fx.run({ FAKE_REVIEW_FAIL: mode }, ['patch', '--quiet']);
+      assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+      assert.deepStrictEqual(res.stdout.split('\n').filter((l) => /cloud.review/.test(l)), shown, res.stdout);
+    } finally { fx.cleanup(); }
+  }));
+}
 
 const diedInPublishImage = () => diedAt('publish-image', (fx) => {
   fs.writeFileSync(path.join(fx.repo, 'scripts', 'publish-image.sh'), [

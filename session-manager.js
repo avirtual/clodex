@@ -6824,6 +6824,7 @@ function createSessionManager(deps) {
     }
 
     _onStreamCompactFailed(session) {
+      if (session._compactTyping) return;
       if (!session.compacting && !session._compactGuard && !session._compactContinuation && !session._compactKept) return;
       const { cont, keptAt } = this._takeCompactText(session);
       this._onCompactEnd(session, 'failed');
@@ -7000,6 +7001,7 @@ function createSessionManager(deps) {
     }
 
     _injectCompactContinuation(session, cont, keptAt = null) {
+      session._compactTyping = true;
       setTimeout(() => {
         if (session._dead) return;
         const body = this._handoffText(session, cont, { kind: 'compact' });
@@ -7611,6 +7613,7 @@ function createSessionManager(deps) {
 
     _releaseCompactGuard(session) {
       this._clearCompactValve(session);
+      session._compactTyping = false;
       if (!session._compactGuard) return;
       session._compactGuard = false;
       this._maybeFlushInjectQueue(session);
