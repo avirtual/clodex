@@ -161,7 +161,7 @@ test('an escaped entity ampersand does not decode', () => {
 test('the two HTML shapes, and nothing else, leave the text stream', () => {
   const ec2 = read('docs/recipes/aws-ec2.md').split('\n');
   assert.strictEqual(ec2[79], '<details><summary>The appliance variant (run the container yourself)</summary>');
-  assert.strictEqual(ec2[103], '</details>');
+  assert.strictEqual(ec2[112], '</details>');
   const lines = read('plugins/plugin-api.md').split('\n');
   const anchor = lines.find((l) => l.startsWith('<a name="callback-conventions"'));
   assert.strictEqual(anchor, '<a name="callback-conventions"></a>');
