@@ -311,6 +311,7 @@ test('each place that drops a kept text logs its length and not the text', async
     () => h.m._cleanup('a'),
   ];
   drops.forEach((drop, i) => {
+    h.s._reloadInFlight = false;
     h.s._compactGuard = false;
     h.s._compactPending = null;
     h.s._compactContinuation = null;

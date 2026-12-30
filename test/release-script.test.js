@@ -764,7 +764,7 @@ for (const [what, mode, shown] of [
   test(`release e2e: under --quiet a review launch that fails ${what}`, ahead(async () => {
     const fx = releaseFixture();
     try {
-      const res = await fx.run({ FAKE_REVIEW_FAIL: mode }, ['patch', '--quiet']);
+      const res = await fx.run({ FAKE_REVIEW_FAIL: mode, RELEASE_LOG: path.join(fx.base, 'release.log') }, ['patch', '--quiet']);
       assert.strictEqual(res.status, 0, res.stdout + res.stderr);
       assert.deepStrictEqual(res.stdout.split('\n').filter((l) => /cloud.review/.test(l)), shown, res.stdout);
     } finally { fx.cleanup(); }
