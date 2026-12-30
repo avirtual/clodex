@@ -76,15 +76,15 @@ for (const [what, opts] of [
 }
 
 test('a remote assignee is not refused, by start or by assign, and the folder is not checked for it', async () => {
-  for (const [, method, over, intent] of [
-    ['start', '_taskStart', { assignee: PEER, worktree: undefined }, {}],
-    ['assign', '_taskAssign', {}, { who: PEER }],
+  for (const [, method, over, intent, heard] of [
+    ['start', '_taskStart', { assignee: PEER, worktree: undefined }, {}, [PEER]],
+    ['assign', '_taskAssign', {}, { who: PEER }, [HAND, PEER]],
   ]) {
     const w = world({ reason: 'mode', extraDeps: peerDeps, ticketOver: over });
     w.m._mintRemoteTicketTree = async () => w.rows();
     const said = await w.verb(method, 'lead', intent);
     await new Promise((r) => setImmediate(r));
-    assert.deepStrictEqual([w.said.map((s) => s.to), w.work.checks], [[PEER], 0], said);
+    assert.deepStrictEqual([w.said.map((s) => s.to), w.work.checks], [heard, 0], said);
   }
 });
 
