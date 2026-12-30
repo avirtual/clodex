@@ -47,8 +47,8 @@ test('a label whose last hello is inside the window: queued, no notice, one info
   assert.strictEqual(claimOutbox(r.root, 'oldlabel').length, 1);
 });
 
-for (const [ms, age] of [[45000, '45s'], [59999, '59s'], [60000, '1m'], [3 * 3600000 + 5000, '3h'], [47 * 3600000, '47h'], [48 * 3600000, '2d']]) {
-  test(`a label last heard ${age} ago: one notice with that age, one info line`, async (t) => {
+for (const [ms, age] of [[45000, 'under 1m'], [59999, 'under 1m'], [60000, '1m'], [3 * 3600000 + 5000, '3h'], [47 * 3600000, '47h'], [48 * 3600000, '2d']]) {
+  test(`a label last heard ${ms} ms ago, told as ${age}: one notice with that age, one info line`, async (t) => {
     const r = rig(t);
     r.dialers.note('oldlabel');
     r.dialers.note('newlabel');

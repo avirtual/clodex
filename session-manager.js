@@ -44,15 +44,6 @@ function execElapsedLabel(ms) {
   return `${mins}m ${secs}s`;
 }
 
-function agoLabel(ms) {
-  const secs = Math.floor(ms / 1000);
-  if (secs < 60) return `${secs}s`;
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
 function execStatusKey(cmd, seq, startedAt) {
   return `exec-status.${cmd}.${seq}.${startedAt}`;
 }
@@ -11396,7 +11387,7 @@ function createSessionManager(deps) {
         this._dmOutcome(dmId, 'held');
         this._logOutboxEnqueue(senderName, name, origin, seen);
         if (!seen.attached && this._firstOutboxNotice(`${senderName}\n${target}\n${ref}`)) {
-          const last = seen.agoMs == null ? '' : ` (last seen ${agoLabel(seen.agoMs)} ago)`;
+          const last = seen.agoMs == null ? '' : ` (last seen ${fmtWaitAge(seen.agoMs)} ago)`;
           notice(`queued for ${target}: no node carrying the label '${origin}' is attached now${last}. It may be delivered when that label reconnects. Queued, not failed: do not send it again.`);
         }
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(origin); } catch {} }
