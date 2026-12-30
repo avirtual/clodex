@@ -11,7 +11,7 @@ const DELAY = 1500;
 const TEXT = 'pick up at step 3';
 const NEWER = 'pick up at step 9 instead';
 
-function setup(t, { sentinel = null, seat = {} } = {}) {
+function setup(t, { sentinel = null, seat = {}, rec = {} } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const logs = [];
   const put = (...a) => logs.push(a.join(' '));
@@ -22,7 +22,7 @@ function setup(t, { sentinel = null, seat = {} } = {}) {
     cleanupClaudeHook: () => {}, cleanupSkills: () => {}, cleanupAgentPlugin: () => {},
     LONG_TEXT_THRESHOLD: 1e9,
     canFireCompact, isInjectInFlight,
-    getPersistence: () => ({ list: () => [], get: () => ({ name: 'a', sessionId: 'sid-1' }), setSessionId: () => {} }),
+    getPersistence: () => ({ list: () => [], get: () => ({ name: 'a', sessionId: 'sid-1', ...rec }), setSessionId: () => {}, upsert: () => {} }),
     getRemindScheduler: () => ({ fireCompactFor: (name) => reminders.push(name) }),
   });
   const s = { name: 'a', type: 'claude', workspaceId: 'ws1', agentType: 'claude', sentinel, ...seat };
@@ -268,16 +268,20 @@ for (const [when, at] of [['four minutes', 240_000], ['six minutes', 360_000]]) 
 }
 
 test('the idle pause and idle clear count a kept text as in flight', (t) => {
-  const h = setup(t, { seat: { spawnedAt: 1 } });
-  const seen = [];
+  const h = setup(t, { seat: { spawnedAt: 1 }, rec: { idleClear: { afterMs: 3_600_000 } } });
+  const cleared = [];
+  h.m.seatControl = (name, verb) => { cleared.push(verb); return { ok: true }; };
   h.m._idleClearTicketBound = () => false;
-  const idlePause = () => h.m._idlePauseRow(h.s).inFlight;
-  assert.strictEqual(idlePause(), false, 'ENTER: nothing in flight');
+  const later = 1_000_000 + 3_600_000 * 2;
+  h.s.activityTs = 1_000_000;
   h.s._compactKept = TEXT;
-  assert.strictEqual(idlePause(), true);
-  seen.push(h.m._idleClearTick(h.s, 1_000_000 + FIVE_MIN * 100));
-  assert.deepStrictEqual(seen, [false]);
-  assert.deepStrictEqual(h.typed, []);
+  assert.strictEqual(h.m._idlePauseRow(h.s).inFlight, true);
+  assert.strictEqual(h.m._idleClearTick(h.s, later), false);
+  assert.deepStrictEqual(cleared, []);
+  h.s._compactKept = null;
+  assert.strictEqual(h.m._idlePauseRow(h.s).inFlight, false);
+  assert.strictEqual(h.m._idleClearTick(h.s, later), true, 'ENTER: only the kept text held the clear back');
+  assert.deepStrictEqual(cleared, ['clear']);
 });
 
 test('each place that drops a kept text logs its length and not the text', (t) => {
