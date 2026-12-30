@@ -403,7 +403,10 @@ function createPluginHostEngine(deps) {
       id: pluginId,
       hostApiVersion: HOST_API_VERSION,
       log: plog,
-      paths: Object.freeze({ dataDir }),
+      paths: Object.freeze({
+        dataDir,
+        get seatWorkRoot() { return typeof manager.seatWorkRoot === 'function' ? manager.seatWorkRoot() : null; },
+      }),
       storage,
       settings,
 

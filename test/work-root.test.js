@@ -165,7 +165,7 @@ function envMinus(env, name) {
   return out;
 }
 
-test('createEngine: the override is consumed, a seat and an exec child get the root and not the override, and a relaunch gets the override back', async () => {
+test('createEngine: the override is consumed, a seat and an exec child get the folder the loop reads and not the override, and a relaunch gets the override back', async () => {
   const F = folders();
   const override = path.join(F.top, 'over');
   fs.mkdirSync(path.join(F.data, 'library', 'exec'), { recursive: true });
@@ -173,6 +173,7 @@ test('createEngine: the override is consumed, a seat and an exec child get the r
   await withEnv({ CLODEX_WORK_ROOT: override, LC_CTYPE: 'UTF-8' }, async () => {
     const { engine } = start(F);
     const { root, usable, source } = engine.getWorkRoot();
+    assert.strictEqual(engine.manager.seatWorkRoot(), null, 'the switch is off');
     assert.deepStrictEqual([path.dirname(root), usable, source], [override, true, 'override']);
     assert.match(path.basename(root), /^dot-[0-9a-f]{8}$/);
     assert.strictEqual('CLODEX_WORK_ROOT' in process.env, false, 'every later child starts from an environment without it');
@@ -189,7 +190,7 @@ test('createEngine: the override is consumed, a seat and an exec child get the r
     if (seat) clearTimeout(seat._bootDrainTimer);
     engine.manager.sessions.delete('s');
     assert.strictEqual(envs.length, 1, 'ENTER: the seat reached the pty');
-    assert.deepStrictEqual(envs[0], { ...process.env, TERM: 'xterm-256color', CLODEX_HOME: F.data, CLODEX_SEAT_WORK: root, FORCE_HYPERLINK: '1' });
+    assert.deepStrictEqual(envs[0], { ...process.env, TERM: 'xterm-256color', CLODEX_HOME: F.data, CLODEX_SEAT_WORK: path.join(F.data, 'projects'), FORCE_HYPERLINK: '1' });
 
     engine.stores.persistence.upsert({ name: 'e', type: 'claude', cwd: F.top, execCommands: ['digest'] });
     const execs = [];
@@ -201,7 +202,7 @@ test('createEngine: the override is consumed, a seat and an exec child get the r
     } finally { childProcess.spawn = realSpawn; }
     assert.deepStrictEqual(execs.map((x) => x[0]), ['/usr/bin/true'], 'ENTER: the exec command reached spawn');
     assert.deepStrictEqual(execs[0][1], {
-      ...process.env, CLODEX_HOME: F.data, CLODEX_SEAT_WORK: root, CLODEX_SEAT: 'e', CLODEX_NODE: process.execPath,
+      ...process.env, CLODEX_HOME: F.data, CLODEX_SEAT_WORK: path.join(F.data, 'projects'), CLODEX_SEAT: 'e', CLODEX_NODE: process.execPath,
       CLODEX_CTL: path.join(__dirname, '..', 'cli', 'bin', 'clodexctl.js'), CLODEX_TEAM: '', CLODEX_TEAM_ROOT: '', CLODEX_SUITE_TEST_ROOTS: '', CLODEX_CLIENT_TOKEN: '', CLODEX_AGENT_CRED: '',
     });
 

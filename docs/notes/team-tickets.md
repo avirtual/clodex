@@ -100,3 +100,8 @@ torn-down tree would answer "nothing owned" for a branch that owns everything.
 On a stream seat, delivering the early watchdog message itself emits `thinking`,
 so `earlyWake.answeredAt` is stamped by the delivery. It does not show an answer
 there.
+
+## _seatSideLine
+
+Host-written files (diffs, verdicts, suite output) have no copy in the work root,
+so a text that points at one of them names the data folder with the switch on too.

@@ -320,15 +320,15 @@ function stripFileTail(p) {
   return parts.slice(0, -1).join(path.sep);
 }
 
-function resolveTaskDir({ taskDir, projectDir, projectsRoot: root, homedir }) {
+function resolveTaskDir({ taskDir, projectDir, projectsRoot: root, homedir, workDir = null }) {
   const raw = String(taskDir == null ? '' : taskDir).trim();
   if (!raw) return null;
   let abs;
   if (raw === '~' || raw.startsWith('~/')) {
     if (!homedir) return null;
-    abs = path.join(homedir, raw.slice(1));
+    abs = fromWorkDir(raw, path.join(homedir, raw.slice(1)), projectDir, workDir);
   } else if (path.isAbsolute(raw)) {
-    abs = raw;
+    abs = fromWorkDir(raw, raw, projectDir, workDir);
   } else {
     if (!projectDir) return null;
     abs = path.join(projectDir, raw);
@@ -336,6 +336,12 @@ function resolveTaskDir({ taskDir, projectDir, projectsRoot: root, homedir }) {
   abs = stripFileTail(path.resolve(abs));
   if (!root) return null;
   return fileParentDir(root, confineUnder(root, abs));
+}
+
+function fromWorkDir(raw, abs, projectDir, workDir) {
+  if (!workDir || !projectDir || raw.split(path.sep).includes('..')) return abs;
+  const rel = path.relative(workDir, path.resolve(abs));
+  return !rel || rel.split(path.sep)[0] === '..' ? abs : path.join(projectDir, rel);
 }
 
 function fileParentDir(root, p) {
@@ -361,18 +367,40 @@ const taskDirRuleClause = (raw) => (taskDirRelative(raw)
     + `This is the directory itself (the pointer may name a file inside it); it may not exist yet, `
     + `and its absence is not evidence that there is no artifact.`
   : '');
+const TICKET_ID_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const taskDirCreateClause = ` So create it rather than working without one.`;
 const ticketTaskDirLine = (dir, raw) => {
   const rule = taskDirRuleClause(raw);
   return `TASK DIR: ${dir}${rule}${rule ? taskDirCreateClause : ''}\n`;
 };
 
+const SEAT_DIR_RULE = ' — use this path as it stands: it is not under your cwd, and a same-named directory inside the repo is NOT it. '
+  + 'It is the directory itself, even where the spec writes another path or a file inside it; it may not exist yet, '
+  + 'and its absence is not evidence that there is no artifact.';
+
+function seatWorkBase() {
+  return (host && host.paths && host.paths.seatWorkRoot) || null;
+}
+
+function seatWorkDir(projectDir) {
+  const base = seatWorkBase();
+  return base && projectDir ? path.join(base, path.basename(projectDir)) : null;
+}
+
+function seatSideDir(dir) {
+  const base = seatWorkBase();
+  return base && dir ? path.join(base, path.relative(projectsRoot(), dir)) : dir;
+}
+
 // The outer `rule ?` guard is NOT a redundant recomputation of the clause inside
 // `ticketTaskDirLine`: it suppresses the WHOLE line for an already-placed pointer.
 // A refusing taskDir drops the line rather than throwing — a dispatch must not die
 // over a display line.
 function ticketTaskDirLineFor(projectDir, ticket) {
-  const raw = String((ticket && ticket.taskDir) || '').trim();
+  const split = !!seatWorkBase();
+  const named = String((ticket && ticket.taskDir) || '').trim();
+  const byId = split && !named && ticket && ticket.done === 'report' && TICKET_ID_RE.test(str(ticket.id));
+  const raw = byId ? `tasks/${ticket.id}` : named;
   if (!raw) return '';
   let dir = null;
   try {
@@ -380,12 +408,14 @@ function ticketTaskDirLineFor(projectDir, ticket) {
       taskDir: raw,
       projectDir,
       projectsRoot: projectsRoot(),
+      workDir: seatWorkDir(projectDir),
       homedir: os.homedir(),
     });
   } catch (_) {
     return '';
   }
   if (!dir) return '';
+  if (split) return `TASK DIR: ${seatSideDir(dir)}${SEAT_DIR_RULE}${taskDirCreateClause}\n`;
   const rule = taskDirRuleClause(raw);
   return rule ? ticketTaskDirLine(dir, raw) : '';
 }
@@ -634,6 +664,7 @@ function ticketTaskDir(t, projectDir) {
       taskDir: t.taskDir,
       projectDir,
       projectsRoot: projectsRoot(),
+      workDir: seatWorkDir(projectDir),
       homedir: os.homedir(),
     });
   } catch (_) {
@@ -1045,6 +1076,7 @@ function ticketDetail(payload) {
         taskDir: rec.taskDir,
         projectDir: loc.dir,
         projectsRoot: projectsRoot(),
+        workDir: seatWorkDir(loc.dir),
         homedir: os.homedir(),
       });
     } catch (e) {
@@ -1074,7 +1106,7 @@ function ticketDetail(payload) {
       rounds: ticketRounds(rec, dir, id),
       verifyPhase: verifyPhaseRow(rec),
       mergeMsg: mergeRaw === null ? null : capText(mergeRaw),
-      taskDirPath: dir || null,
+      taskDirPath: seatSideDir(dir) || null,
     },
   };
 }

@@ -542,6 +542,81 @@ test('the viewer dispatch renders the same TASK DIR line core does, under the sa
   } finally { viewer.setClodexHomeForTest(null); }
 });
 
+test('switch on: the viewer and core place every pointer alike and render the same line for it', () => {
+  const work = path.join(PARITY_HOMEDIR, '.clodex-work');
+  const key = path.basename(PARITY_PROJECT_DIR);
+  const team = { root: PARITY_TEAM_ROOT };
+  const homeOs = { ...os, homedir: () => PARITY_HOMEDIR };
+  const coreOn = require('../team-tickets').createTicketMethods(
+    { REGISTRY_DIR: PARITY_CLODEX, path, os: homeOs, seatFolderSplit: () => true, getWorkRoot: () => ({ root: work, split: true }) }, {});
+  const at = (...rel) => path.join(work, key, 'tasks', ...rel);
+  const rows = [
+    ['tasks/a/SPEC.md', at('a')],
+    [path.join(PARITY_PROJECT_DIR, 'tasks', 'a'), at('a')],
+    [at('a', 'SPEC.md'), at('a')],
+    [`~/.clodex-work/${key}/tasks/a`, at('a')],
+    [`~/.clodex/projects/${key}/tasks/a/`, at('a')],
+    [path.join(work, 'other-12345678', 'tasks', 'a'), null],
+    [`${work}/${key}/tasks/b/../a`, null],
+    ['tasks/../../../../etc/passwd', null],
+    ['/tmp/elsewhere/tasks/a', null],
+    ['', null],
+  ];
+  const homedir = os.homedir;
+  viewer.setClodexHomeForTest(PARITY_CLODEX);
+  viewer.setHostForTest({ paths: { seatWorkRoot: work } });
+  os.homedir = () => PARITY_HOMEDIR;
+  try {
+    for (const [taskDir, dir] of rows) {
+      const line = viewer.ticketTaskDirLineFor(PARITY_PROJECT_DIR, { id: 't1', taskDir });
+      assert.strictEqual(line, coreOn._ticketTaskDirRender(team, { id: 't1', taskDir }).line, `diverged on ${JSON.stringify(taskDir)}`);
+      assert.strictEqual(line.startsWith(`TASK DIR: ${dir} — use this path`), !!dir, taskDir);
+      assert.strictEqual(line === '', !dir, taskDir);
+    }
+    for (const row of [{ id: 't1', done: 'report' }, { id: '..', done: 'report' }, { id: 't1' }, null]) {
+      const line = viewer.ticketTaskDirLineFor(PARITY_PROJECT_DIR, row);
+      assert.strictEqual(line, coreOn._ticketTaskDirRender(team, row).line);
+      assert.strictEqual(line.startsWith(`TASK DIR: ${at('t1')} — `), !!row && row.id === 't1' && row.done === 'report');
+    }
+  } finally {
+    os.homedir = homedir;
+    viewer.setHostForTest(null);
+    viewer.setClodexHomeForTest(null);
+  }
+});
+
+test('the viewer\'s ticket detail and its dispatch name the seat-side folder with the switch on and read the loop\'s files where the loop wrote them', () => {
+  const home = mkTmpRoot('parity-seat-side-');
+  const work = path.join(mkTmpRoot('parity-seat-work-'), 'work');
+  const key = 'p-1234abcd';
+  const board = path.join(home, 'projects', key);
+  fs.mkdirSync(path.join(board, 'tasks', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(board, 'tasks', 'a', 'merge-t1.msg'), 'MARK-MERGE\n');
+  viewer.setClodexHomeForTest(home);
+  try {
+    for (const [seatWorkRoot, taskDir, want, lines] of [
+      [work, 'tasks/a', path.join(work, key, 'tasks', 'a'), 1],
+      [work, path.join(work, key, 'tasks', 'a'), path.join(work, key, 'tasks', 'a'), 1],
+      [null, 'tasks/a', path.join(board, 'tasks', 'a'), 1],
+      [undefined, path.join(board, 'tasks', 'a'), path.join(board, 'tasks', 'a'), 0],
+    ]) {
+      const sent = [];
+      viewer.setHostForTest({ paths: { seatWorkRoot }, log: { error() {}, info() {} },
+        sessions: { get: () => ({ isAlive: () => true, inject: (text) => sent.push(text) }) } });
+      fs.writeFileSync(path.join(board, 'tickets.json'), JSON.stringify([{ id: 't1', state: 'open', spec: 'the spec', taskDir, assignee: null, openedAt: 1, startedAt: null }]));
+      const got = viewer.ticketDetail({ project: key, id: 't1' });
+      assert.deepStrictEqual([got.ok, got.ticket && got.ticket.taskDirPath, got.ticket && got.ticket.mergeMsg], [true, want, 'MARK-MERGE\n']);
+      assert.strictEqual(viewer.assign({ project: key, id: 't1', assignee: 'a-seat' }).delivered, true, 'ENTER: the spec went out');
+      const dirs = [...sent[0].matchAll(/TASK DIR: (\S+)/g)].map((m) => m[1]);
+      assert.deepStrictEqual(dirs, lines ? [want] : []);
+      if (seatWorkRoot) assert.ok(!sent[0].includes(home), sent[0]);
+    }
+  } finally {
+    viewer.setHostForTest(null);
+    viewer.setClodexHomeForTest(null);
+  }
+});
+
 // ── the durable write (t557) ────────────────────────────────────────────────
 //
 // The copy whose drift CORRUPTS rather than misreports: the board is one JSON

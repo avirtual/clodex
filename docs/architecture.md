@@ -258,8 +258,10 @@ bundle), whose packaged form is the Docker image under
   runs once in `createEngine`: it builds the root with `workRootFor`
   (`clodex-paths.js`), checks it with `checkWorkRoot` (fs reads only) and hands
   it to modules as `getWorkRoot()`. `CLODEX_WORK_ROOT` is the operator's override
-  and `CLODEX_SEAT_WORK` is what seats and exec children get; nothing writes there
-  yet. A bad override refuses the start: `headless-main.js` exits 1 with the
+  and never reaches a seat. Nothing writes in the root yet: seats and exec children
+  get `CLODEX_SEAT_WORK`, which names it only when `seatWorkRoot` (ticket-files.js)
+  gives it, and the data folder's `projects` folder otherwise. A bad override
+  refuses the start: `headless-main.js` exits 1 with the
   line, `main.js` goes through `refuseStart` of `desktop-host-lock.js`. A bad
   default starts with `usable: false`.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
@@ -650,7 +652,9 @@ bundle), whose packaged form is the Docker image under
   a seat's. `createTicketFiles({fs, path, ensureDir, log})` gives `put` (temp file,
   then rename), `append`, `drop`, `list` and `hashFile` (by descriptor); each one
   refuses a folder chain with a symbolic link in it, with a reason key.
-  `seatWorkRoot` is the one reader of the `seatFolderSplit` switch. Called by
+  `readText` reads one of the loop's own files the same way, a refused one as absent.
+  `seatWorkRoot` is the one reader of the `seatFolderSplit` switch: the loop, the
+  seat environment and the tickets-viewer plugin all ask it. Called by session-manager.js,
   team-tickets.js and remote-wiring.js. In SCANNED_MODULES.
 - **suite-desk.js** — the lead's in-memory queue of suite calls for runners
   that dial in (docs/peering.md §2e). `createSuiteDesk({now, timers, notify,

@@ -238,8 +238,10 @@ On a headless node those tokens and `CLAUDE_CODE_OAUTH_TOKEN` are not in `proces
 and the voice engine. An exec command, a suite run, a plugin or git no longer sees it.
 With no scope vars set anywhere the merge reduces to `{ ...base, TERM }`
 plus what Clodex always sets (`CLODEX_HOME`, `CLODEX_SEAT_WORK`, `FORCE_HYPERLINK`, a UTF-8 charset
-fill). `CLODEX_WORK_ROOT`, the operator's override of the root `CLODEX_SEAT_WORK` names, never reaches a seat;
-nothing writes there yet. GUI: Preferences ▸
+fill). `CLODEX_SEAT_WORK` is the folder whose `<project>/tasks/` the ticket loop reads a seat's files from: the data
+folder's `projects` folder, or the work root once the `seatFolderSplit` switch is on (off today) and the two are
+apart. `CLODEX_WORK_ROOT`, the operator's override of the work root, never reaches a seat;
+nothing writes in that root yet. GUI: Preferences ▸
 Environment variables (global/workspace editor) + a per-session section in the
 New Session dialog; over the wire, `clodexctl create session --env KEY=VALUE`. The
 per-session env is also EDITABLE after create via the Edit Session dialog's

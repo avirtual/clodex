@@ -356,6 +356,7 @@ const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMe
 const { performance } = require('perf_hooks');
 const { watchSeatFiles } = require('./seat-file-watch');
 const { SEAT_KINDS, seatPathFor, legacySeatPathFor, claudeProjectDirFor } = require('./clodex-paths');
+const { seatWorkRoot } = require('./ticket-files');
 const { LIVING_MARK } = require('./intent-catalog');
 const { resolveSubagent, nameOfSubagent, clearSubq, SUBQ_DM_SUFFIX, SUBQ_NAME_RE } = require('./subq');
 
@@ -1037,11 +1038,11 @@ function createSessionManager(deps) {
     getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getDmStore, getNotifications,
     getWorkspaces, readCtxFor,
     getPluginHooks, onAttention, onActivity, onPermissionHold,
-    getUserDataPath, getWorkRoot, openPath, hasDesktopApp, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
+    getUserDataPath, getWorkRoot, seatFolderSplit, openPath, hasDesktopApp, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
     suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
   } = deps;
-  const seatWorkEnv = () => (getWorkRoot ? { CLODEX_SEAT_WORK: getWorkRoot().root } : {});
+  const seatWorkEnv = () => (getWorkRoot ? { CLODEX_SEAT_WORK: seatWorkRoot({ seatFolderSplit, getWorkRoot }) || path.join(REGISTRY_DIR, 'projects') } : {});
   const spawnStreamSeat = deps.spawnStreamSeat || streamSeatLib.spawnStreamSeat;
   const probeClodentVersion = deps.probeClodentVersion
     || (() => childProcess.execFileSync(adapterFor('clodent').cmd, ['--version'], { timeout: 3000, encoding: 'utf-8', env: withoutHostCredentials(process.env) }));
@@ -1187,6 +1188,10 @@ function createSessionManager(deps) {
         },
         write: (obj) => atomicWriteFileSync(totalsPath, JSON.stringify(obj)),
       };
+    }
+
+    seatWorkRoot() {
+      return seatWorkRoot({ seatFolderSplit, getWorkRoot });
     }
 
     _ensureWire() {

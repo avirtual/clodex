@@ -21,3 +21,9 @@ In a report ticket's folder with the switch off, the next snapshot lists it.
 The size cap is checked on the open file and again while reading, because a file
 can grow after the `fstat`. `O_NONBLOCK` is what keeps a named pipe with no writer
 from stopping the host.
+
+## readText
+
+For the loop's own files, which a caller can do without: every failure is `null`,
+and only a missing file is silent. An error that is not a refusal is logged under
+the key `unread`.

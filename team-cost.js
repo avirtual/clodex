@@ -84,15 +84,15 @@ function ticketIdFromScope(scope) {
 //    and cannot be walked around by a spelling nobody anticipated.
 // Returns the resolved absolute dir, or null when it cannot be placed.
 // Throws only on an escaping path — a caller treats that as "do not write".
-function resolveTaskDir({ taskDir, projectDir, projectsRoot, homedir }) {
+function resolveTaskDir({ taskDir, projectDir, projectsRoot, homedir, workDir = null }) {
   const raw = String(taskDir == null ? '' : taskDir).trim();
   if (!raw) return null;
   let abs;
   if (raw === '~' || raw.startsWith('~/')) {
     if (!homedir) return null;
-    abs = path.join(homedir, raw.slice(1));
+    abs = fromWorkDir(raw, path.join(homedir, raw.slice(1)), projectDir, workDir);
   } else if (path.isAbsolute(raw)) {
-    abs = raw;
+    abs = fromWorkDir(raw, raw, projectDir, workDir);
   } else {
     if (!projectDir) return null;
     abs = path.join(projectDir, raw);
@@ -100,6 +100,12 @@ function resolveTaskDir({ taskDir, projectDir, projectsRoot, homedir }) {
   abs = stripFileTail(path.resolve(abs));
   if (!projectsRoot) return null;
   return fileParentDir(projectsRoot, confineUnder(projectsRoot, abs));
+}
+
+function fromWorkDir(raw, abs, projectDir, workDir) {
+  if (!workDir || !projectDir || raw.split(path.sep).includes('..')) return abs;
+  const rel = path.relative(workDir, path.resolve(abs));
+  return !rel || rel.split(path.sep)[0] === '..' ? abs : path.join(projectDir, rel);
 }
 
 function fileParentDir(root, p) {

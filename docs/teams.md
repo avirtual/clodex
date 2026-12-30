@@ -179,7 +179,12 @@ second hard link at that name is replaced and never written through; the one
 appended file, `REVIEW-COST.jsonl`, is refused in that case. A refused write has the
 effect of a failed one (a diff that was refused gets no reviewer) and one log line
 with its reason. `_hostTicketDir` in team-tickets.js answers where the loop writes,
-`_seatTicketDir` where the seat's files are; both give the same folder today.
+`_seatTicketDir` where the seat's files are; both give the same folder today, because
+the `seatFolderSplit` switch in engine.js is off. With it on, a `TASK DIR:` line, a
+hold notice, a replay and a rework prefix name the seat's folder, and an absolute
+pointer below this project's folder in the work root means what a relative one means.
+The loop's own files stay in the data folder, so a text that points at one of them
+(a diff, a verdict, a suite's output) names that folder on both settings.
 
 Every write of the board through the app's ticket store is also a change
 event: `ticket-events.js` compares each saved board with the last one it saw
