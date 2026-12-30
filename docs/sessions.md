@@ -239,9 +239,9 @@ and the voice engine. An exec command, a suite run, a plugin or git no longer se
 With no scope vars set anywhere the merge reduces to `{ ...base, TERM }`
 plus what Clodex always sets (`CLODEX_HOME`, `CLODEX_SEAT_WORK`, `FORCE_HYPERLINK`, a UTF-8 charset
 fill). `CLODEX_SEAT_WORK` is the folder whose `<project>/tasks/` the ticket loop reads a seat's files from: the data
-folder's `projects` folder, or the work root once the `seatFolderSplit` switch is on (off today) and the two are
+folder's `projects` folder, or the work root when the `seatFolderSplit` switch is on (as engine.js sets it) and the two are
 apart. `CLODEX_WORK_ROOT`, the operator's override of the work root, never reaches a seat;
-nothing writes in that root yet, and the host makes the folder only with the switch on. GUI: Preferences ▸
+the host makes the folder only with the switch on. GUI: Preferences ▸
 Environment variables (global/workspace editor) + a per-session section in the
 New Session dialog; over the wire, `clodexctl create session --env KEY=VALUE`. The
 per-session env is also EDITABLE after create via the Edit Session dialog's

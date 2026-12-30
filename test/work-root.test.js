@@ -536,7 +536,7 @@ test('two hosts', () => {
   delete env.NODE_TEST_CONTEXT;
   delete env.CLODEX_IN_SANDBOX;
   delete env.CLODEX_WORK_ROOT;
-  const r = childProcess.spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { env, encoding: 'utf8', timeout: 60000 });
+  const r = childProcess.spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { env, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
   assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.deepStrictEqual(r.stdout.match(/MADE \S+/g).map((l) => l.replace(/data-.{6}/, 'data-X')), ['MADE data-X-work', 'MADE home-work'], 'ENTER: both hosts made their folder');
   assert.ok(fs.existsSync(path.join(tmp, 'clodex-suite')), 'ENTER: the temp folders were made here');

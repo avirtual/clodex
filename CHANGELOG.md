@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - **Teams** — the board's ticket detail now shows the review rounds and the merge text of a report ticket that was filed without a task folder.
+- **Teams** — seats now keep their task files in a work folder beside Clodex's data folder (for the default data folder that is `~/.clodex-work`); the ticket loop's own files stay in the data folder. Clodex moves no file: what a seat wrote before stays where it was, and a ticket whose earlier files are in the old folder is told both places. Inside a container made from the published image nothing changes.
 
 ## 5.319.0 — 2026-12-30
 - **Tests**: a sandboxed seat's failed test run keeps its full log also when the run is re-executed from the seat's own tree; that log is under `test-failures-seat` in the projects folder.
