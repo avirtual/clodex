@@ -656,7 +656,8 @@ bundle), whose packaged form is the Docker image under
   only to word a refusal: the host writes no picture below that root. In SCANNED_MODULES.
 - **ticket-files.js** — how the ticket loop writes its own ticket files and reads
   a seat's. `createTicketFiles({fs, path, ensureDir, log})` gives `put` (temp file,
-  then rename), `append`, `drop`, `list` and `hashFile` (by descriptor); each one
+  then rename), `append`, `drop`, `list` and `hashFile` (by descriptor), and `holdsAny`
+  (names only, up to the first); each one
   refuses a folder chain with a symbolic link in it, with a reason key.
   `readText` reads one of the loop's own files the same way, a refused one as absent.
   `seatWorkRoot` is the one reader of the `seatFolderSplit` switch: the loop, the

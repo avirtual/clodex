@@ -22,8 +22,12 @@ a tree and has no live seat gets a new seat from `_taskAssign`, so it is checked
 unusable is told once and not at every retired hand. The row keeps its cap park,
 and the first pass after the repair starts it.
 
+An entry must not outlive a repair, or a second break with the same reason is never
+told: `_workRootUnusable` empties the map whenever it finds the root usable.
+
 ## _workRootUnusable
 
 The one `recheckWorkRoot` call of the module, shared by the dispatch check, the
-close of a report ticket and the landing of its ACCEPT. It runs right before the
+close of a report ticket, the retry of its reviewer and the landing of its ACCEPT. At
+the close and the landing it runs right before the
 snapshot, with no await between, because the answer is good for one moment.
