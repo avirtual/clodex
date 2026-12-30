@@ -173,7 +173,7 @@ const SENTENCES = [
   ['not-directory', 'The seat work folder /w is not a folder; move the file at that path away, and Clodex makes the folder itself.'],
   ['owner', 'The seat work folder /w belongs to another user; make the user who runs Clodex its owner.'],
   ['mode', 'The seat work folder /w can be written by its group or by others; remove write access for group and others.'],
-  ['parent-missing', 'The seat work folder /w is to be made in a folder that does not exist; create the folder above it.'],
+  ['parent-missing', 'The seat work folder /w is to be made in a folder that does not exist; create the folder above it, or move away the file that is in its place.'],
   ['not-created', 'The seat work folder /w could not be created; check that the user who runs Clodex can write in the folder above it and that the disk has space.'],
   ['not-read', 'The seat work folder /w could not be read; give the user who runs Clodex access to the folder above it.'],
 ];
@@ -293,7 +293,7 @@ test('createEngine with the switch on: one note per reason, and a repaired folde
     const { engine } = start(F, createSwitchedEngine);
     const { root, usable, reason, source } = engine.getWorkRoot();
     assert.deepStrictEqual([path.dirname(root), usable, reason, source, fs.existsSync(over)], [over, false, 'parent-missing', 'override', false]);
-    const first = `Seats cannot be given tickets until the work folder is usable. The seat work folder ${root} is to be made in a folder that does not exist; create the folder above it.`;
+    const first = `Seats cannot be given tickets until the work folder is usable. The seat work folder ${root} is to be made in a folder that does not exist; create the folder above it, or move away the file that is in its place.`;
     const shown = () => workNotes(engine).map(({ from, author, workspaceId, ask, body }) => ({ from, author, workspaceId, ask, body }));
     const note = (body) => ({ from: 'Clodex (app)', author: 'host', workspaceId: null, ask: undefined, body });
     assert.deepStrictEqual(shown(), [note(first)]);
@@ -313,6 +313,18 @@ test('createEngine with the switch on: one note per reason, and a repaired folde
     assert.deepStrictEqual([engine.recheckWorkRoot(), engine.getWorkRoot(), engine.manager.seatWorkRoot()], [fixed, fixed, root]);
     assert.strictEqual(workNotes(engine).length, 2);
   });
+});
+
+test('createEngine with the switch on: a root whose parent is made after the first check is made at the start, and no note is written', () => {
+  const F = folders();
+  const data = path.join(F.top, 'late', 'dot');
+  const { engine, own } = start({ data, ud: F.ud }, createSwitchedEngine);
+  assert.deepStrictEqual(own.map(([level, , line]) => [level, line]), [
+    ['warn', 'the default work folder is not usable: parent-missing'],
+    ['info', 'seat work folder layout: apart (source: default)'],
+    ['info', 'the default work folder is usable now'],
+  ]);
+  assert.deepStrictEqual([engine.getWorkRoot().usable, modeOf(`${F.top}/late/dot-work`), workNotes(engine)], [true, '700', []]);
 });
 
 test('noteWorkRoot: a failed note write is logged, does not throw, and is tried again at the next check', () => {

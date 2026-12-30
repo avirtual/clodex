@@ -406,7 +406,7 @@ function createEngine({ userDataPath, seams = {}, log }) {
   const REGISTRY_DIR = resolveRegistryDir(seams);
 
   const seatFolderSplit = () => false;
-  const { getWorkRoot, recheckWorkRoot, noteWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({
+  const { getWorkRoot, recheckWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({
     env: process.env, dataDir: REGISTRY_DIR, userDataPath, home: os.homedir(), inBox: runningInSandboxBox(process.env), log,
     seatFolderSplit, addNote: (note) => notifications.add(note),
   });
@@ -2670,7 +2670,7 @@ const toolCache = createToolCache({ whichBin });
   const hostMemory = createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName: () => SELF_LABEL });
   hostMemory.start();
   persistence.setRecoveryListener((event) => notifications.add(sessionListNote(event)));
-  noteWorkRoot();
+  recheckWorkRoot();
 
   let wsFails = 0;
   let wsNextAttempt = 0;

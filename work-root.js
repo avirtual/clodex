@@ -25,7 +25,7 @@ const REASONS = Object.freeze({
   'not-directory': ['is not a folder', 'move the file at that path away, and Clodex makes the folder itself'],
   owner: ['belongs to another user', 'make the user who runs Clodex its owner'],
   mode: ['can be written by its group or by others', 'remove write access for group and others'],
-  'parent-missing': ['is to be made in a folder that does not exist', 'create the folder above it'],
+  'parent-missing': ['is to be made in a folder that does not exist', 'create the folder above it, or move away the file that is in its place'],
   'not-created': ['could not be created', 'check that the user who runs Clodex can write in the folder above it and that the disk has space'],
   'not-read': ['could not be read', 'give the user who runs Clodex access to the folder above it'],
 });
