@@ -233,3 +233,15 @@ test('a new process that does not start is reported, and the record of the seat 
   assert.deepStrictEqual(definition(app.store.get(HAND)), definition(before));
   assert.deepStrictEqual(app.freshLogs(), [['info', 'team', `fresh by boss for t-hand: conversation ${before.sessionId}, spawn-failed`]]);
 });
+
+test('_teamFresh: the checks and the stop happen in one synchronous step', async (t) => {
+  const app = await boot(t);
+  const s = app.m.sessions.get(HAND);
+  assert.strictEqual(app.m._teamFreshTicket(app.m._teamOfOrNull(s), HAND, app.store.get(HAND)), null);
+  assert.strictEqual(app.m._teamFreshRefusal(app.m.sessions.get('boss'), HAND).s, s, 'ENTER: nothing refuses the restart');
+  assert.strictEqual(!!s._streamStopping, false);
+  const done = app.m._teamFresh(app.m.sessions.get('boss'), { name: HAND });
+  assert.strictEqual(s._streamStopping, true);
+  await done;
+  assert.notStrictEqual(app.m.sessions.get(HAND), s);
+});
