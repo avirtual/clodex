@@ -15,9 +15,9 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const os = require('node:os');
+const fs = require('node:fs');
 const path = require('node:path');
-const { createEngine, resolveSelfLabel } = require('./lib/engine-isolation');
+const { createEngine, resolveSelfLabel, thisHostLabel, classifyScutil } = require('./lib/engine-isolation');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 function mkLog() {
@@ -81,6 +81,81 @@ test('a hub whose hostname has a space still lists its own sessions in a spoke r
   assert.deepStrictEqual(roster, [{ name: 'lead', origin: 'hub-team', type: 'claude' }]);
 });
 
+const ADDRESS_WARN = 'peer wire label is address-shaped: it changes when the network does; set CLODEX_LABEL to keep one name';
+
+const READ_WARN = 'peer could not read the fixed host name; the wire label follows the host name';
+const LOCAL_WARN = 'peer the local host name is not a usable wire label; the wire label follows the host name';
+const UNSET = { unset: true };
+const FAILED = { failed: true };
+
+function fakeMac(platform, answers) {
+  const reads = [];
+  return { reads, platform, read(key) { reads.push(key); return answers[key] || UNSET; } };
+}
+
+function mkFullLog() {
+  const log = mkLog();
+  const infos = [];
+  return { ...log, infos, info(tag, msg) { infos.push(`${tag} ${msg}`); } };
+}
+
+const LOCAL = { value: 'Made-Up-Mac' };
+const BOTH = ['HostName', 'LocalHostName'];
+
+const MAC_ROWS = [
+  ['darwin, HostName unset, an address hostname', 'darwin', { LocalHostName: LOCAL }, {}, '192.0.2.7',
+    'Made-Up-Mac', BOTH, 'local-host-name', []],
+  ['darwin, HostName unset, a suffixed hostname', 'darwin', { LocalHostName: LOCAL }, {}, 'made-up-mac.lan',
+    'Made-Up-Mac', BOTH, 'local-host-name', []],
+  ['darwin with a fixed HostName', 'darwin', { HostName: { value: 'fixed-name' }, LocalHostName: LOCAL }, {}, 'fixed-name',
+    'fixed-name', ['HostName'], 'host-name', []],
+  ['darwin, the HostName read failed', 'darwin', { HostName: FAILED, LocalHostName: LOCAL }, {}, '192.0.2.7',
+    '192.0.2.7', ['HostName'], 'hostname (lookup failed)', [READ_WARN, ADDRESS_WARN]],
+  ['darwin, both unset', 'darwin', {}, {}, 'made-up.local',
+    'made-up', BOTH, 'hostname (lookup failed)', [LOCAL_WARN]],
+  ['darwin, the LocalHostName read failed', 'darwin', { LocalHostName: FAILED }, {}, 'made-up.local',
+    'made-up', BOTH, 'hostname (lookup failed)', [LOCAL_WARN]],
+  ['darwin, an unusable LocalHostName', 'darwin', { LocalHostName: { value: 'not a label' } }, {}, 'made up.local',
+    'made-up', BOTH, 'hostname (lookup failed)', [LOCAL_WARN]],
+  ['linux with a reader', 'linux', { LocalHostName: LOCAL }, {}, 'box-a',
+    'box-a', [], 'hostname', []],
+  ['CLODEX_LABEL on darwin', 'darwin', { LocalHostName: LOCAL }, { CLODEX_LABEL: 'box-b' }, '192.0.2.7',
+    'box-b', [], 'env', []],
+  ['linux, an address hostname', 'linux', {}, {}, '192.0.2.7',
+    '192.0.2.7', [], 'hostname', [ADDRESS_WARN]],
+];
+
+for (const [title, platform, answers, env, hostname, label, reads, source, warns] of MAC_ROWS) {
+  test(`wire label through hostSelfLabel and isAddressShaped: ${title}`, () => {
+    const log = mkFullLog();
+    const mac = fakeMac(platform, answers);
+    assert.strictEqual(resolveSelfLabel(env, hostname, log, mac), label);
+    assert.deepStrictEqual(mac.reads, reads);
+    assert.deepStrictEqual(log.infos, [`peer wire label source: ${source}`]);
+    assert.deepStrictEqual(log.warns, warns);
+  });
+}
+
+const SCUTIL_ROWS = [
+  ['a set key', { status: 0, stdout: 'Made-Up-Mac\n', stderr: '' }, { value: 'Made-Up-Mac' }],
+  ['an unset key', { status: 1, stdout: '', stderr: 'HostName: not set\n' }, { unset: true }],
+  ['success with no output', { status: 0, stdout: '', stderr: '' }, { failed: true }],
+  ['a timeout', { status: null, stdout: '', stderr: '', error: { code: 'ETIMEDOUT' } }, { failed: true }],
+  ['another stderr', { status: 1, stdout: '', stderr: 'made-up failure\n' }, { failed: true }],
+];
+
+for (const [title, result, expected] of SCUTIL_ROWS) {
+  test(`classifyScutil: ${title}`, () => {
+    assert.deepStrictEqual(classifyScutil(result), expected);
+  });
+}
+
+test('the engine passes the platform and a reader to the label rule', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
+  assert.match(src, /^const SELF_LABEL = resolveSelfLabel\(process\.env, os\.hostname\(\), log, HOST_MAC\);$/m);
+  assert.match(src, /^const HOST_MAC = \{ platform: process\.platform, read: readScutilName \};$/m);
+});
+
 // ── the wiring: the const the whole peer wire reads ──────────────────────────
 
 // SELF_LABEL is not on createEngine's return object, so drive the real path:
@@ -122,12 +197,12 @@ function engineHostLabel(label) {
 }
 
 test('the engine const reads the env: CLODEX_LABEL reaches the wire as hostLabel', () => {
-  const hostname = os.hostname().replace(/\.local$/, '');
+  const hostname = thisHostLabel({}, mkLog());
   assert.strictEqual(engineHostLabel(undefined).hostLabel, hostname,
     'unset → the hostname, exactly as before this variable existed');
   assert.strictEqual(engineHostLabel('box-b').hostLabel, 'box-b');
   assert.strictEqual(engineHostLabel('  ').hostLabel, hostname);
   const bad = engineHostLabel('a/b');
   assert.strictEqual(bad.hostLabel, hostname);
-  assert.strictEqual(bad.warns.filter((w) => w.includes('CLODEX_LABEL')).length, 1);
+  assert.strictEqual(bad.warns.filter((w) => w.includes('CLODEX_LABEL "a/b"')).length, 1);
 });

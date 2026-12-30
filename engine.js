@@ -175,18 +175,66 @@ function wireSafeHostname(hostname, log) {
   return 'clodex';
 }
 
-function resolveSelfLabel(env, hostname, log) {
+function classifyScutil({ status, stdout, stderr, error } = {}) {
+  if (!error) {
+    const value = String(stdout || '').trim();
+    if (status === 0 && value) return { value };
+    if (typeof status === 'number' && status !== 0 && String(stderr || '').includes('not set')) return { unset: true };
+  }
+  return { failed: true };
+}
+
+function readScutilName(key) {
+  try {
+    const stdout = execFileSync('/usr/sbin/scutil', ['--get', key], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'pipe'] });
+    return classifyScutil({ status: 0, stdout });
+  } catch (err) {
+    return classifyScutil({ status: err.status, stdout: err.stdout, stderr: err.stderr, error: err.code ? err : null });
+  }
+}
+
+const HOST_MAC = { platform: process.platform, read: readScutilName };
+
+function isAddressShaped(label) {
+  const parts = String(label).split('.');
+  return parts.length >= 2 && parts.every((part) => /^\d+$/.test(part));
+}
+
+function hostSelfLabel(hostname, log, mac) {
+  const byHostname = (source, warning) => {
+    if (warning && log && typeof log.warn === 'function') log.warn('peer', warning);
+    return { label: wireSafeHostname(hostname, log), source };
+  };
+  if (!mac || mac.platform !== 'darwin') return byHostname('hostname');
+  const fixed = mac.read('HostName');
+  if (fixed.value) return byHostname('host-name');
+  if (!fixed.unset) {
+    return byHostname('hostname (lookup failed)', 'could not read the fixed host name; the wire label follows the host name');
+  }
+  const local = mac.read('LocalHostName');
+  if (local.value && validOrigin(local.value)) return { label: local.value, source: 'local-host-name' };
+  return byHostname('hostname (lookup failed)', 'the local host name is not a usable wire label; the wire label follows the host name');
+}
+
+function resolveSelfLabel(env, hostname, log, mac) {
   const raw = env ? env.CLODEX_LABEL : undefined;
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (!trimmed) return wireSafeHostname(hostname, log);
-  if (!validOrigin(trimmed)) {
-    const fallback = wireSafeHostname(hostname, log);
-    if (log && typeof log.warn === 'function') {
-      log.warn('peer', `CLODEX_LABEL ${JSON.stringify(trimmed)} is not a usable wire label; using ${fallback}`);
-    }
-    return fallback;
+  const usable = !!trimmed && validOrigin(trimmed);
+  const { label, source } = usable ? { label: trimmed, source: 'env' } : hostSelfLabel(hostname, log, mac);
+  if (trimmed && !usable && log && typeof log.warn === 'function') {
+    log.warn('peer', `CLODEX_LABEL ${JSON.stringify(trimmed)} is not a usable wire label; using ${label}`);
   }
-  return trimmed;
+  if (mac && log) {
+    if (typeof log.info === 'function') log.info('peer', `wire label source: ${source}`);
+    if (isAddressShaped(label) && typeof log.warn === 'function') {
+      log.warn('peer', 'wire label is address-shaped: it changes when the network does; set CLODEX_LABEL to keep one name');
+    }
+  }
+  return label;
+}
+
+function thisHostLabel(env, log) {
+  return resolveSelfLabel(env, os.hostname(), log, HOST_MAC);
 }
 
 const OP_ASSISTANT_CHANGED = 'opAssistant:changed';
@@ -494,7 +542,7 @@ function logStartupDiagnostics(d = collectSystemDiagnostics()) {
 const MSG_DIR = path.join(REGISTRY_DIR, 'messages');
 const PENDING_DIR = path.join(REGISTRY_DIR, 'pending');
 const OUTBOX_DIR = path.join(REGISTRY_DIR, 'peer-outbox');
-const SELF_LABEL = resolveSelfLabel(process.env, os.hostname(), log);
+const SELF_LABEL = resolveSelfLabel(process.env, os.hostname(), log, HOST_MAC);
 const MAX_MSG = 65536;
 const MSG_SPILL_THRESHOLD = 3072;
 const MSG_CLEANUP_INTERVAL = 5 * 60 * 1000;
@@ -2907,4 +2955,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, noDesktopOpenPath, createHostMemory, sessionListNote, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, noDesktopOpenPath, createHostMemory, sessionListNote, resolveRegistryDir, resolveSelfLabel, thisHostLabel, classifyScutil, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
