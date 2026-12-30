@@ -174,7 +174,7 @@ test('_taskRejectFollowUp: both bodies built again at delivery carry the line', 
   }
 });
 
-test('_reworkSeatFor: the first message of a replaced seat names the task folder once as a line and once for the journal', async () => {
+test('_reworkSeatFor, _seatSideDir: the first message of a replaced seat names the task folder once as a line and once for the journal', async () => {
   for (const [verb, label, over] of [['_taskReject', 'rejected', { state: 'done' }], ['_taskReject', 'more must-fixes', { reworkRound: 1 }], ['loop', 'rejected', { state: 'done' }]]) {
     for (const on of [true, false]) {
       const w = seatWorld({ on, ticketOver: { assignee: HAND, role: 'hand', startedAt: 1, ...over } });
