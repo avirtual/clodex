@@ -299,7 +299,7 @@ function parseTeamRunner(argStr, positional, body = '') {
 }
 
 function parseTeam(cleaned) {
-  const m = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|regen-paths|done|merge-lane|merge-batch|worktrees|hands|runner|exec-grant|exec-revoke|exec-list)\b([^\]]*)\]\s*(.*)/s);
+  const m = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|regen-paths|done|merge-lane|merge-batch|worktrees|hands|runner|exec-grant|exec-revoke|exec-list|fresh)\b([^\]]*)\]\s*(.*)/s);
   if (!m) return null;
   const sub = m[1];
   const argStr = m[2];
@@ -331,6 +331,7 @@ function parseTeam(cleaned) {
   if (sub === 'role-rename') return { type: 'team', sub, name: positional[0] || null, to: positional[1] || null, body: '' };
   if (sub === 'exec-grant' || sub === 'exec-revoke') return { type: 'team', sub, name: positional[0] || null, id: positional[1] || null, body: '' };
   if (sub === 'exec-list') return { type: 'team', sub, body: '' };
+  if (sub === 'fresh') return { type: 'team', sub, name: positional[0] || null, body: '' };
   if (sub === 'gather') return { type: 'team', sub, dry: positional[0] === 'dry', body: '' };
   if (sub === 'template-save') return { type: 'team', sub, stem: positional[0] || null, body };
   if (sub === 'template-rm') return { type: 'team', sub, stem: positional[0] || null, body: '' };
