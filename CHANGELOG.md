@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.319.0 — 2026-12-30
 - **Tests**: a sandboxed seat's failed test run keeps its full log also when the run is re-executed from the seat's own tree; that log is under `test-failures-seat` in the projects folder.
 
 - **Teams**: the team check now warns when a team's own copy of an exec command definition lacks the `runsSeatCode` key that the stock definition has. Without the key, a sandboxed seat's command of that name runs outside the seat's file sandbox.
