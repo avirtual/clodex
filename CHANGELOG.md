@@ -26,7 +26,7 @@ blocks a release.
 - **Teams** — the ticket loop no longer writes its own ticket files (diffs, verdicts, cost records) through a symbolic link or into a file that has a second hard link, and it reads a report ticket's files the same careful way. A file it refuses is named to the reviewer.
 - **Teams** — when a hand closes a ticket again after a REWORK verdict without changing anything, the loop no longer starts another reviewer. The lead is told, with the verdict that still stands, and can send it back, cancel it or force one review with `task retry`.
 - **Teams** — the ticket board is no longer written through a symbolic link or into a file that has a second hard link.
-- **Sandbox** — what the sandbox lines in this release cover: the sandbox denies direct access to the named paths, and it is not a containment of a seat. It applies to seats whose template lists paths to protect. A seat that is already running gets new rules for its own shell at its next start. Roles without a protect list, and exec commands on Linux, get none of it.
+- **Sandbox** — what the sandbox lines in this release cover: the sandbox denies direct access to the named paths, and it is not a containment of a seat. It applies to seats whose template lists paths to protect. A seat that is already running gets new rules for its own shell at its next start. Roles without a protect list, exec commands whose definition lacks `runsSeatCode`, exec commands on Linux, and seats inside a sandbox box get none of it.
 
 ## 5.318.0 — 2026-12-29
 
