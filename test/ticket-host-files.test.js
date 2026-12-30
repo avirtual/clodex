@@ -427,7 +427,7 @@ test('engine.js: the switch is one dependency that answers false, given to both 
     'const seatFolderSplit = () => false;', 'seatFolderSplit, addNote: (note) => notifications.add(note),', 'seatFolderSplit,', 'getWorkRoot, recheckWorkRoot, seatFolderSplit,',
   ]);
   assert.deepStrictEqual(src.match(/.*recheckWorkRoot.*/g).map((l) => l.trim()), [
-    'const { getWorkRoot, recheckWorkRoot, noteWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({',
-    'recheckWorkRoot,', 'getWorkRoot, recheckWorkRoot, seatFolderSplit,', 'recheckWorkRoot,',
+    'const { getWorkRoot, recheckWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({',
+    'recheckWorkRoot,', 'getWorkRoot, recheckWorkRoot, seatFolderSplit,', 'recheckWorkRoot();', 'recheckWorkRoot,',
   ]);
 });

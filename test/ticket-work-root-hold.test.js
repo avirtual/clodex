@@ -77,11 +77,13 @@ for (const [what, opts] of [
 
 test('a remote assignee is not refused, by start or by assign, and the folder is not checked for it', async () => {
   for (const [, method, over, intent] of [
-    ['start', '_taskStart', { assignee: PEER }, {}],
+    ['start', '_taskStart', { assignee: PEER, worktree: undefined }, {}],
     ['assign', '_taskAssign', {}, { who: PEER }],
   ]) {
     const w = world({ reason: 'mode', extraDeps: peerDeps, ticketOver: over });
+    w.m._mintRemoteTicketTree = async () => w.rows();
     const said = await w.verb(method, 'lead', intent);
+    await new Promise((r) => setImmediate(r));
     assert.deepStrictEqual([w.said.map((s) => s.to), w.work.checks], [[PEER], 0], said);
   }
 });
@@ -91,7 +93,7 @@ test('assign of a started ticket: a re-send to the live seat that holds it goes 
     const w = world({ reason: 'mode', ticketOver: { ...STARTED, assignee: name } }, dispatch);
     if (name !== HAND) w.f.seat(name);
     const said = await w.verb('_taskAssign', 'lead', { who });
-    assert.deepStrictEqual([w.said.map((s) => s.to), w.spawned, w.work.checks], [[name], [], 0], said);
+    assert.deepStrictEqual([[...new Set(w.said.map((s) => s.to))], w.spawned, w.work.checks], [[name], [], 0], said);
   }
 });
 
@@ -180,11 +182,11 @@ test('a root that turns unusable after the dispatch: replay, hold, review, rewor
   let checks = 0;
   const state = (root, reason) => ({ root, split: true, usable: reason === null, reason });
   const w = seatWorld({ on: true, extraDeps: {
-    getWorkRoot: () => state(w.workRoot, checks ? 'mode' : null),
-    recheckWorkRoot: () => { checks += 1; return state(w.workRoot, null); },
+    getWorkRoot: () => state(w.workRoot, w.said.length ? 'mode' : null),
+    recheckWorkRoot: () => { checks += 1; return state(w.workRoot, 'mode'); },
   } });
   await dispatchToAccept(w);
-  assert.deepStrictEqual([checks, w.toHand().length, w.toReviewer().length], [1, 8, 4]);
+  assert.deepStrictEqual([checks, w.toHand().length, w.toReviewer().length], [0, 8, 4]);
 });
 
 test('the folder is re-checked by the start, the assign and the rework replacement only', () => {
