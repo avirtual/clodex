@@ -379,12 +379,12 @@ function binRoot() {
   return root;
 }
 
-function binEnv(root) {
+function binEnv(root, extra = {}) {
   const home = path.join(root, 'h');
   const env = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC' || k === 'CLODEX_SEAT_WORK') delete env[k];
   delete env.NODE_TEST_CONTEXT;
-  return env;
+  return Object.assign(env, extra);
 }
 
 const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '';
@@ -504,7 +504,7 @@ function shotWriterRoot() {
   return root;
 }
 
-const runBin = (root, payload, env = binEnv(root)) => spawnSync(process.execPath, [SCRIPT], { cwd: root, env, input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+const runBin = (root, payload, home = root, extra = {}) => spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(home, extra), input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
 
 test('bin: a run the host sends local gives the tests the shots directory and counts what they wrote', async () => {
   const root = shotWriterRoot();
@@ -553,7 +553,7 @@ for (const [label, env, folder, refused] of [
     fs.mkdirSync(tree);
     for (const d of ['scripts', 'test']) fs.renameSync(path.join(base, d), path.join(tree, d));
     for (const d of ['h/.clodex/projects', 'work']) fs.mkdirSync(path.join(base, d), { recursive: true });
-    const run = (dir) => runBin(tree, JSON.stringify({ shots: path.join(base, dir, 't1', 'shots'), files: ['test/x.test.js'] }), { ...binEnv(base), ...env(base) });
+    const run = (dir) => runBin(tree, JSON.stringify({ shots: path.join(base, dir, 't1', 'shots'), files: ['test/x.test.js'] }), base, env(base));
     const ok = run(folder);
     assert.strictEqual(ok.status, 0, ok.stderr);
     assert.deepStrictEqual(listOut(path.join(base, folder, 't1', 'shots')), ['a.png', 'b.jpg', 'changed.png', 'notes.txt']);
