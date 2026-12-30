@@ -8,6 +8,8 @@ const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { buildReviewScope, ownRunTotals, reviewBeginLine, SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE, SENT_BACK_BY_CONFLICT, quotedPaths } = require('./ticket-review-scope');
 const { projectDirFor, workDirFor } = require('./clodex-paths');
 const { createTicketFiles, seatWorkRoot } = require('./ticket-files');
+const { closesDataFolder } = require('./credential-sandbox');
+const { canonicalPath, cwdInData } = require('./seat-import');
 const { workRootRefusal } = require('./work-root');
 const { TEST_ROOTS } = require('./scripts/clodex-run-tests');
 // Not named `path`: inside createTicketMethods that name is the injected one,
@@ -674,6 +676,10 @@ const SEAT_DIR_RULE = ' — use this path as it stands: it is not under your cwd
   + 'It is the directory itself, even where the spec writes another path or a file inside it; it may not exist yet, '
   + 'and its absence is not evidence that there is no artifact.';
 const seatDirLine = (dir) => `TASK DIR: ${dir}${SEAT_DIR_RULE}${taskDirCreateClause}\n`;
+const CWD_REFUSALS = Object.freeze({
+  'cwd-in-data': "this role has a protect list and its working folder is inside Clodex's data folder, where such a seat cannot write. Give the team or the role a working folder outside the data folder.",
+  'cwd-unreadable': "this role has a protect list and Clodex could not read where its working folder is, so it cannot tell whether such a seat can write there. Give the user who runs Clodex access to that folder and to the folders above it.",
+});
 const DEFAULT_REVIEWER_TEMPLATE = 'clodex-team-reviewer';
 const DEFAULT_LEAD_TEMPLATE = 'clodex-team-lead';
 const REVIEWER_PROMPT_PREFIX = 'clodex-team-reviewer';
@@ -9219,8 +9225,43 @@ function createTicketMethods(deps, shared) {
       if (typeof seatFolderSplit !== 'function' || seatFolderSplit() !== true) return null;
       const state = recheckWorkRoot();
       const line = state.split === true ? workRootRefusal(state) : null;
-      if (!line && this._capWorkRootTold) this._capWorkRootTold.clear();
+      if (!line) {
+        const told = this._capWorkRootTold || new Map();
+        for (const [row, reason] of told) if (!Object.hasOwn(CWD_REFUSALS, reason)) told.delete(row);
+      }
       return line ? { reason: state.reason, line } : null;
+    },
+
+    _ticketCwdRefusal(team, ticket, roleKey, verb, mode, branch) {
+      const reason = this._ticketCwdTrouble(team, ticket, roleKey, mode, branch);
+      if (reason) return { reason, text: `${verb} refused: ${CWD_REFUSALS[reason]}` };
+      if (this._capWorkRootTold) this._capWorkRootTold.delete(`${team.root}\n${ticket.id}`);
+      return null;
+    },
+
+    _ticketCwdTrouble(team, ticket, roleKey, mode, branch) {
+      const { platform } = deps;
+      const inBox = runningInSandboxBox(deps.env || process.env);
+      if (!closesDataFolder({ workRoot: seatWorkRoot({ seatFolderSplit, getWorkRoot }), inBox, platform })) return null;
+      const def = (team.roles && team.roles[roleKey]) || null;
+      const shape = this._templateShape(def && def.template, team);
+      if (!shape || !shape.protectCredentials || !shape.protectCredentials.length) return null;
+      let cwd;
+      try { cwd = this._ticketSeatCwd(team, ticket, def, mode, branch); } catch { return 'cwd-unreadable'; }
+      return cwdInData(cwd, REGISTRY_DIR, { fs, platform });
+    },
+
+    _ticketSeatCwd(team, ticket, def, mode, branch) {
+      const roleCwd = this._resolveRoleCwd(team, def).cwd;
+      if (mode === 'spawn') return roleCwd;
+      const wt = ticket.worktree;
+      if (wt && wt.path && wt.branch && fs.existsSync(path.join(wt.path, '.git'))) return seatCwdInTree(team.root, roleCwd, wt.path);
+      if (this._treesInRoot(team)) return seatCwdInTree(team.root, roleCwd, path.join(team.root, '.clodex-wt', branch));
+      const root = canonicalPath(team.root, fs);
+      let top = root;
+      while (!fs.existsSync(path.join(top, '.git')) && top !== path.dirname(top)) top = path.dirname(top);
+      if (!fs.existsSync(path.join(top, '.git'))) top = root;
+      return seatCwdInTree(team.root, roleCwd, gitWorktree.defaultWorktreePath(top, branch));
     },
 
     // Read off the persisted record, not the session's cwd: a role area sits below the tree root and a seat
@@ -10096,18 +10137,19 @@ function createTicketMethods(deps, shared) {
       if (noTaskDir) { log.info('intent', `task start by ${session.name}: ${ticket.id} refused — no task dir`); reply(noTaskDir); return; }
       const startReviewer = intent.reviewer || null;
       const assignee = ticket.assignee;
-      const noWorkRoot = this._ticketWorkRootRefusal(ticket, assignee, 'start', ticketStarted(ticket));
-      if (noWorkRoot) {
-        if (noWorkRoot.reason !== toldReason) log.info('intent', `task start by ${session.name}: ${ticket.id} refused — work folder: ${noWorkRoot.reason}`);
-        reply(noWorkRoot.text, noWorkRoot.reason);
-        return;
-      }
       // The role the ticket was filed under mints the seat name; `role` is only written once a dispatch re-pins, so `assignee` still holds it here.
       const roleKey = ticket.role || assignee;
       const { mode: dispatchMode } = this._ticketDispatchMode(team, roleKey);
       // One mint serves both modes (only `worktree` uses the branch): splitting it would put a second name-derivation rule beside the one matchSeatRole depends on.
       const oneShot = dispatchMode !== 'standing';
       const minted = oneShot ? this._mintTicketSeat(team, roleKey, ticket) : null;
+      const noWorkRoot = this._ticketWorkRootRefusal(ticket, assignee, 'start', ticketStarted(ticket))
+        || (!ticketStarted(ticket) && minted && minted.ok ? this._ticketCwdRefusal(team, ticket, roleKey, 'start', dispatchMode, minted.branch) : null);
+      if (noWorkRoot) {
+        if (noWorkRoot.reason !== toldReason) log.info('intent', `task start by ${session.name}: ${ticket.id} refused — work folder: ${noWorkRoot.reason}`);
+        reply(noWorkRoot.text, noWorkRoot.reason);
+        return;
+      }
       // The not-live diagnosis tests `!this.sessions.has` because `taken` is also true of a live seat and its reply advises Delete Session…;
       // respawning is no fix, since _spawnTicketSeat calls create() directly and would overwrite the record.
       if (minted && minted.taken && minted.name === assignee && !this.sessions.has(assignee)) {
@@ -10355,7 +10397,8 @@ function createTicketMethods(deps, shared) {
       if (noTaskDir) { log.info('intent', `task assign by ${session.name}: ${ticket.id} refused — no task dir`); reply(noTaskDir); return; }
       const heldBy = ticketStarted(ticket) && !(minted && minted.ok) ? this._ticketAssigneeSeat(team, ticket) : null;
       const reSend = !!heldBy && heldBy === (ownSeat || this._ticketAssigneeSeat(team, { assignee }));
-      const noWorkRoot = this._ticketWorkRootRefusal(ticket, assignee, 'assign', reSend);
+      const noWorkRoot = this._ticketWorkRootRefusal(ticket, assignee, 'assign', reSend)
+        || (minted && minted.ok ? this._ticketCwdRefusal(team, ticket, assignee, 'assign', dispatchMode, minted.branch) : null);
       if (noWorkRoot) { log.info('intent', `task assign by ${session.name}: ${ticket.id} refused — work folder: ${noWorkRoot.reason}`); reply(noWorkRoot.text); return; }
       // Both refusals run above the reassign notice and every field written below: past them a refusal says "nothing was changed" after the holder was told to stand down and lastActivityAt moved.
       // Occupancy keys off the ticket's tree, not the destination's role; the holder itself is exempt, being a re-send.
@@ -12221,7 +12264,8 @@ function createTicketMethods(deps, shared) {
             + `every replacement name for role ${roleKey} is taken`);
           return unchanged;
         }
-        const noWorkRoot = this._ticketWorkRootRefusal(ticket, fresh, 'rework');
+        const noWorkRoot = this._ticketWorkRootRefusal(ticket, fresh, 'rework')
+          || this._ticketCwdRefusal(team, ticket, roleKey, 'rework', 'worktree', wt.branch);
         if (noWorkRoot) {
           log.info('intent', `ticket ${ticket.id}: no replacement for seat ${seat} — work folder: ${noWorkRoot.reason}`);
           return gone ? { ...unchanged, unsent: noWorkRoot.text } : unchanged;
@@ -13576,12 +13620,12 @@ function createTicketMethods(deps, shared) {
     _oldFolderLine(team, ticket) {
       const old = this._oldFolderHasSeatFile(team, ticket);
       return old && old.answer !== false
-        ? `Files written for this ticket before seats got their own work folder are in ${old.from}: read them there and write new files only under the folder above.\n` : '';
+        ? `Files written for this ticket before seats got their own work folder are in ${old.from}: read them there, write only in the new folder.\n` : '';
     },
 
     _oldJournalClause(team, ticket) {
       const host = this._hostTicketDir(team, ticket, { byId: true });
-      try { return host.ok && fs.lstatSync(path.join(host.dir, 'JOURNAL.md')).isFile() ? ` (an older one is in ${host.dir})` : ''; } catch { return ''; }
+      try { return host.ok && fs.lstatSync(path.join(host.dir, 'JOURNAL.md')).isFile() ? ` (an older one is in ${host.dir}: read it there, write only in the new folder)` : ''; } catch { return ''; }
     },
 
     // The `rule ?` guard looks redundant with ticketTaskDirLine's own gate but must stay: without it a `~` or absolute pointer emits a bare TASK DIR line.

@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createCliHooks } = require('../cli-hooks');
-const { buildCredentialSandbox, seatTmpDir, nodeSecretReadDeny, deniedRead } = require('../credential-sandbox');
+const { buildCredentialSandbox, closesDataFolder, seatTmpDir, nodeSecretReadDeny, deniedRead } = require('../credential-sandbox');
 const { DM_STORE_FILE } = require('../dm-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
@@ -735,7 +735,7 @@ function apartFixture() {
   fs.writeFileSync(path.join(D, 'accounts.json'), '{}');
   fs.symlinkSync(path.join(top, 'src'), path.join(D, 'fix'));
   fs.symlinkSync(path.join(top, 'src', 'one'), path.join(D, 'plugins', 'one'));
-  const args = { registryDir: D, list: ['~/.aws'], home: '/h', userDataPath: '/ud', cwd: '/w', codexHome: '/cx', clodentHomes: ['/cl'], seatSocket: '/nowhere/intent.sock', mcpSecretNames: ['JIRA_TOKEN'] };
+  const args = { platform: 'darwin', registryDir: D, list: ['~/.aws'], home: '/h', userDataPath: '/ud', cwd: '/w', codexHome: '/cx', clodentHomes: ['/cl'], seatSocket: '/nowhere/intent.sock', mcpSecretNames: ['JIRA_TOKEN'] };
   return { top, D, W: path.join(top, 'data-work'), args };
 }
 
@@ -749,6 +749,22 @@ test('buildCredentialSandbox: a work root that is null, or given inside a box, c
   const boxed = buildCredentialSandbox({ ...args, inBox: true });
   assert.ok(boxed.deny.length > 50, 'ENTER: a box keeps its rules');
   assert.deepStrictEqual(buildCredentialSandbox({ ...args, inBox: true, workRoot: W }), boxed);
+});
+
+test('closesDataFolder: only on darwin, outside a box, with a work root', () => {
+  for (const [platform, inBox, workRoot, want] of [
+    ['darwin', false, '/d-work', true], ['darwin', true, '/d-work', false], ['darwin', false, null, false], ['darwin', false, undefined, false],
+    ['linux', false, '/d-work', false], ['linux', true, '/d-work', false], ['win32', false, '/d-work', false],
+  ]) assert.strictEqual(closesDataFolder({ platform, inBox, workRoot }), want, `${platform} ${inBox} ${workRoot}`);
+  assert.strictEqual(closesDataFolder({ inBox: false, workRoot: '/d-work' }), process.platform === 'darwin');
+});
+
+test('buildCredentialSandbox: on a Linux host outside a box a work root changes nothing in the built object', () => {
+  const { D, W, args } = apartFixture();
+  const without = buildCredentialSandbox({ ...args, platform: 'linux' });
+  assert.ok(without.sandbox.filesystem.denyWrite.includes(`${D}/teams`) && !holds(without.sandbox.filesystem.denyWrite, `${D}/projects`), 'ENTER: the list is filled and projects is open');
+  assert.deepStrictEqual(buildCredentialSandbox({ ...args, platform: 'linux', workRoot: W }), without);
+  assert.notDeepStrictEqual(buildCredentialSandbox({ ...args, platform: 'darwin', workRoot: W }), without);
 });
 
 test('buildCredentialSandbox: with the work root apart the data folder, projects and the hold name are the whole difference', () => {
@@ -808,24 +824,28 @@ test('setupClaudeHook warns once, with the seat\'s name and no path, when a prot
   const { top, D, W } = apartFixture();
   fs.mkdirSync(path.join(D, 'projects', 'p-1', 'wt'), { recursive: true });
   fs.symlinkSync(path.join(D, 'projects'), path.join(top, 'in'));
+  fs.symlinkSync(path.join(D, 'later'), path.join(top, 'soon'));
+  fs.symlinkSync('round', path.join(top, 'round'));
   fs.mkdirSync(`${D}-other`);
   const prior = process.env.CLODEX_IN_SANDBOX;
   const inside = path.join(D, 'projects', 'p-1', 'wt');
   const rows = [
     ['below projects', inside, true], ['the data folder itself', D, true], ['through a link', path.join(top, 'in', 'p-1', 'wt'), true],
+    ['through a link to a name not made yet', path.join(top, 'soon', 'wt'), true], ['a link to itself', path.join(top, 'round', 'wt'), true, { said: 'cwd-unreadable' }],
     ['a name that begins alike', `${D}-other`, false], ['the work folder', W, false], ['no working folder', null, false],
     ['no protect list', inside, false, { protect: null }], ['one folder', inside, false, { root: { root: W, split: false } }], ['in a box', inside, false, { box: true }],
+    ['on linux', inside, false, { platform: 'linux' }],
   ];
   try {
-    for (const [what, cwd, warns, { protect = [], root = { root: W, split: true, usable: false }, box = false } = {}] of rows) {
+    for (const [what, cwd, warns, { protect = [], root = { root: W, split: true, usable: false }, box = false, platform = 'darwin', said = 'cwd-in-data' } = {}] of rows) {
       if (box) process.env.CLODEX_IN_SANDBOX = '1'; else delete process.env.CLODEX_IN_SANDBOX;
       const lines = [];
       const h = createCliHooks({
         REGISTRY_DIR: D, memoryStore: { list: () => [] }, getUiSettings: () => ({ get: () => ({ statusline: { claude: [], claudeCommand: '' } }) }), nodeInterp: process.execPath,
-        getWorkRoot: () => root, seatFolderSplit: () => true, log: { info() {}, error() {}, warn: (...a) => lines.push(a) },
+        getWorkRoot: () => root, seatFolderSplit: () => true, platform, log: { info() {}, error() {}, warn: (...a) => lines.push(a) },
       });
       h.setupClaudeHook('s1', null, null, [], [], [], null, null, [], false, null, protect, [], [], cwd);
-      assert.deepStrictEqual(lines, warns ? [['sandbox', 's1: cwd-in-data']] : [], what);
+      assert.deepStrictEqual(lines, warns ? [['sandbox', `s1: ${said}`]] : [], what);
     }
   } finally {
     if (prior === undefined) delete process.env.CLODEX_IN_SANDBOX; else process.env.CLODEX_IN_SANDBOX = prior;

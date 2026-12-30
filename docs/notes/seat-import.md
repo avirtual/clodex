@@ -79,3 +79,9 @@ another box's home fails at the parent — which is the shape of the only move t
 has ever gone wrong here. `refuseUnder` is injected rather than computed so this
 module needs no knowledge of Electron's userData, and the containment compare folds case
 on darwin and win32, where `/users/x/.clodex` and `/Users/x/.clodex` are one directory.
+
+## canonicalPath
+
+Unlike `realish` it resolves a link that leads to a name not made yet, and throws on any
+failure but "does not exist": the caller decides about a refusal, so an unread folder must
+not pass as one outside.

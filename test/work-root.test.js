@@ -124,7 +124,7 @@ test('resolveWorkRoot: the default root and an override are usable beside the ru
   assert.deepStrictEqual([path.dirname(over.root), over.usable, over.reason], [at('over'), true, null]);
   assert.deepStrictEqual([fs.readdirSync(byDefault.root), fs.readdirSync(over.root)], [[], []], 'the hold name is not made');
   for (const { root } of [byDefault, over]) {
-    assert.ok(buildCredentialSandbox({ registryDir: dataDir, list: [], home: at('home'), workRoot: root }).sandbox.filesystem.denyWrite.includes(path.join(root, '.lock')), 'ENTER: a seat\'s rules hold a name in this root');
+    assert.ok(buildCredentialSandbox({ registryDir: dataDir, list: [], home: at('home'), workRoot: root, platform: 'darwin' }).sandbox.filesystem.denyWrite.includes(path.join(root, '.lock')), 'ENTER: a seat\'s rules hold a name in this root');
   }
   fs.symlinkSync(at('hold'), at('above', path.basename(over.root)));
   assert.throws(() => asked(at('hold/dot/in')), { code: 'WORK_ROOT_REFUSED', reason: 'inside-data' });

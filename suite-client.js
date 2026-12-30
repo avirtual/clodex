@@ -1786,7 +1786,7 @@ function createChannelHost({
     }
     let box;
     try { box = boxOf() || false; } catch (e) { return say({ run: 'remote', runner: d.peer, unknown: `the team's box could not be read: ${e.message}` }); }
-    const refuseShots = () => say({ run: 'refused', why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${msg.shots}`.slice(0, 300) });
+    const refuseShots = () => say({ run: 'refused', why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree${seatWorkRoot() ? '' : ' or below the data folder\'s `projects`'}: ${msg.shots}`.slice(0, 300) });
     if (shotsInWork && !team.testRunner.arch) return refuseShots();
     const picked = pool ? await Promise.resolve().then(() => pool(box)).catch(() => null) : null;
     if (lane && picked && picked.fallback === 'arch-mismatch') return say({ run: 'refused', why: `${FALLBACK_CODES['arch-mismatch'].reason} ${picked.arch}; a lane never runs here` });
