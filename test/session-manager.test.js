@@ -952,6 +952,17 @@ test('a stale wire turn cannot rotate the seat BACK onto a conversation it has l
   assert.strictEqual(s.sessionId, 'new-sid', 'and the seat stays on the conversation it moved to');
 });
 
+test('the wire backstop drops a kept compact text when it rotates the conversation, not on a stale turn', () => {
+  const { m, s } = rotationRig({ rec: { name: 'a' } });
+  s._compactKept = 'pick up at step 3';
+  m._onWireSessionRotated(s, 'a', 'new-sid');
+  assert.strictEqual(s.sessionId, 'new-sid', 'ENTER: the rotation ran');
+  assert.strictEqual(s._compactKept, null);
+  s._compactKept = 'pick up at step 4';
+  m._onWireSessionRotated(s, 'a', 'old-sid');
+  assert.strictEqual(s._compactKept, 'pick up at step 4');
+});
+
 test('t1983 the wire backstop on a forked seat leaves the parent\'s hold alone and spends the fork flag', () => {
   const { m, s, calls } = rotationRig({ sessionId: 'parent-sid' });
   s.forked = true;
