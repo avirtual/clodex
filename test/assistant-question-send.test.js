@@ -925,8 +925,8 @@ test('a listed team whose manifest cannot be loaded is named unread and the rest
   const open = (name) => [name, false, false];
   for (const [list, hasTeam, askingTeams, localKnown, local, unloaded, boxes, teamsLine, status] of [
     [listTeams, throws, ['a', 'mill'], true, ['a', 'kiln'], ['mill'], [open('a'), open('kiln'), ['mill', true, false]], MILL_UNREAD, 'Sending'],
-    [listTeams, lost, ['mill'], true, ['a'], ['mill'], [open('a'), ['mill', true, false]], MILL_UNREAD, 'On, but not sending: the teams could not be read'],
-    [listTeams, lost, ['mill', 'kiln'], true, ['a'], ['mill', 'kiln'], [open('a'), ['mill', true, false], ['kiln', true, false]], 'The teams mill, kiln could not be read. Repair or remove their folders, or remove them from this list.', 'On, but not sending: the teams could not be read'],
+    [listTeams, lost, ['mill'], true, ['a'], ['mill'], [open('a'), ['mill', true, false]], MILL_UNREAD, 'On, but not sending: no ticked team could be read'],
+    [listTeams, lost, ['mill', 'kiln'], true, ['a'], ['mill', 'kiln'], [open('a'), ['mill', true, false], ['kiln', true, false]], 'The teams mill, kiln could not be read. Repair or remove their folders, or remove them from this list.', 'On, but not sending: no ticked team could be read'],
     [listTeams, throws, ['a', 'gone'], true, ['a', 'kiln'], [], [open('a'), open('kiln'), ['gone', true, false]], '', 'Sending'],
     [listThrows, lost, ['a', 'mill'], false, [], [], [['a', false, true], ['mill', false, true]], 'The teams of this Clodex could not be read', 'On, but not sending: the teams could not be read'],
   ]) {
@@ -964,20 +964,23 @@ test('beside an unread team a tick and a Remove write the list the service takes
 });
 
 test('a question for an unread team is refused and not sent, whether it broke before the turn or during it', async () => {
-  for (const [when, refusal] of [
-    ['before', "ask_lead refused (not in mandate): the tool is not in this job's mandate. The data was NOT read."],
-    ['at the lead lookup', 'ask_lead refused (not your team): not your team: team a is not a live source.'],
-    ['at the lead state', "ask_lead refused (not-enrolled): this team's lead is not asked by the Assistant; nothing was asked; answer from what you read."],
+  for (const [when, errors, sends, unloaded] of [
+    ['before', ["ask_lead refused (not in mandate): the tool is not in this job's mandate. The data was NOT read."], 0, ['a']],
+    ['at the lead lookup', ['ask_lead refused (not your team): not your team: team a is not a live source.'], 0, ['a']],
+    ['at the lead state', ["ask_lead refused (not-enrolled): this team's lead is not asked by the Assistant; nothing was asked; answer from what you read."], 0, ['a']],
+    ['never', [undefined], 1, []],
   ]) {
     let loads = when !== 'before';
+    let seen = null;
     const w = await throughService(null, [ASK_T1], {
       config: ASKING, over: {
         listTeams: () => ['a'], hasTeam: () => loads,
         resolveLead: async () => { if (when === 'at the lead lookup') loads = false; return 'lead-a'; },
         leadNow: () => { if (when === 'at the lead state') loads = false; return { state: 'ready', idleMs: 1000, midTurn: false, type: 'claude' }; },
       },
+      after: (svc) => { seen = svc.state().asking.unloaded; },
     });
-    assert.deepStrictEqual([w.got.map((r) => r.error), w.sent], [[refusal], []], when);
+    assert.deepStrictEqual([w.got.map((r) => r.error), w.sent.length, seen], [errors, sends, unloaded], when);
   }
 });
 
