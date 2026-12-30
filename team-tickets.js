@@ -665,6 +665,7 @@ const ticketTaskDirLine = (dir, raw) => {
 const SEAT_DIR_RULE = ' — use this path as it stands: it is not under your cwd, and a same-named directory inside the repo is NOT it. '
   + 'It is the directory itself, even where the spec writes another path or a file inside it; it may not exist yet, '
   + 'and its absence is not evidence that there is no artifact.';
+const seatDirLine = (dir) => `TASK DIR: ${dir}${SEAT_DIR_RULE}${taskDirCreateClause}\n`;
 const DEFAULT_REVIEWER_TEMPLATE = 'clodex-team-reviewer';
 const DEFAULT_LEAD_TEMPLATE = 'clodex-team-lead';
 const REVIEWER_PROMPT_PREFIX = 'clodex-team-reviewer';
@@ -12163,7 +12164,7 @@ function createTicketMethods(deps, shared) {
         const tokens = gone ? null : s.ctxInfo.tok;
         const head = gitWorktree.headShaSync(wt.path);
         const range = wt.baseSha ? `git log --oneline ${wt.baseSha}..HEAD` : 'git log --oneline -20';
-        const taskDir = this._seatSideLine(team, ticket, seat) ? this._ticketTaskDirRender(team, ticket).dir : null;
+        const taskDir = this._seatSideDir(team, ticket, seat);
         const prefix = `REWORK on a FRESH seat: the previous seat (${seat}) was `
           + `${gone ? 'retired' : `replaced at ~${Math.round(tokens / 1000)}k tokens`}. Your branch ${wt.branch}${head ? ` at ${head}` : ''} carries its commits; read \`${range}\`, `
           + `\`git status\` (the replaced seat may have left uncommitted edits), the diff, and JOURNAL.md in ${taskDir || 'your tree'} `
@@ -12744,21 +12745,36 @@ function createTicketMethods(deps, shared) {
         const delta = inDir(entry.deltaFile);
         deltaPath = delta && fs.existsSync(delta) ? delta : null;
       }
-      const now = Date.now();
-      ticket.loopStep = 'review';
-      ticket.verifyPhase = { phase: 'reviewer', since: now };
-      ticket.lastActivityAt = now;
-      ticket.nudgedAt = null;
-      recordEvent(ticket, { kind: 'retry', by: session.name, step });
-      ticketsStore.save(team.root, tickets);
-      log.info('intent', `task retry ${id} by ${session.name}: reviewer spawn re-run${report ? '' : ` on ${wt.branch} at ${head}`}`);
-      ack(`ticket ${id} spawning its reviewer again on ${report ? 'its artifact set' : `${wt.branch} at ${sha8(head)}`} (was escalated at "${step}")`);
-      if (report) { this._spawnTicketReview(team, id, null, null, { round: Number(ticket.reworkRound) || 0 }); return; }
+      const claim = (rows, row) => {
+        const now = Date.now();
+        row.loopStep = 'review';
+        row.verifyPhase = { phase: 'reviewer', since: now };
+        row.lastActivityAt = now;
+        row.nudgedAt = null;
+        recordEvent(row, { kind: 'retry', by: session.name, step });
+        ticketsStore.save(team.root, rows);
+        log.info('intent', `task retry ${id} by ${session.name}: reviewer spawn re-run${report ? '' : ` on ${wt.branch} at ${head}`}`);
+        ack(`ticket ${id} spawning its reviewer again on ${report ? 'its artifact set' : `${wt.branch} at ${sha8(head)}`} (was escalated at "${step}")`);
+      };
+      if (report) { claim(tickets, ticket); this._spawnTicketReview(team, id, null, null, { round: Number(ticket.reworkRound) || 0 }); return; }
+      let claimed = false;
       (async () => {
-        const target = await gitWorktree.mergeTargetFor(team, ticket).catch(() => null);
+        const treeKey = await this._ticketTreeRefusal(team, ticket);
+        if (treeKey) { reply(`error: ${rowRefusedText(id, treeKey)}; no reviewer was spawned and nothing was re-run`); return; }
+        const rows = ticketsStore.loadForSave(team.root);
+        const row = rows.find((t) => t.id === id);
+        const still = row && row.state === 'done' ? openEscalation(row) : null;
+        if (!still || still.at !== esc.at || still.step !== esc.step || this._retryHead(team, row.worktree || {}) !== head || this._liveReviewerSeat(team, row)) {
+          reply(`error: ticket ${id} or its branch changed while its folder was checked; nothing was re-run`);
+          return;
+        }
+        claim(rows, row);
+        claimed = true;
+        const target = await gitWorktree.mergeTargetFor(team, row).catch(() => null);
         const reviewBase = target ? await this._reviewBase(team, wt.baseSha, target, wt.branch) : wt.baseSha;
-        this._spawnTicketReview(team, id, diffPath, deltaPath, { reviewBase, target, round: Number(ticket.reworkRound) || 0 });
+        this._spawnTicketReview(team, id, diffPath, deltaPath, { reviewBase, target, round: Number(row.reworkRound) || 0 });
       })().catch((e) => {
+        if (!claimed) { reply(`error: task retry failed: ${e.message}`); return; }
         this._stampVerifyPhase(team, id, null);
         this._escalateTicket(team, id, RETRY_REVIEW_STEP, e && e.message ? e.message : String(e),
           'task retry re-ran the reviewer spawn; it threw before a reviewer started', { retry: true });
@@ -13417,7 +13433,6 @@ function createTicketMethods(deps, shared) {
         return { ok: true, dir: path.join(own, 'tasks', id), base: own, error: null };
       }
       const projectsRoot = path.join(REGISTRY_DIR, 'projects');
-      const work = seatWorkRoot({ seatFolderSplit, getWorkRoot });
       let taskDir = null;
       try {
         taskDir = teamCost.resolveTaskDir({
@@ -13425,7 +13440,7 @@ function createTicketMethods(deps, shared) {
           projectDir: own,
           projectsRoot,
           homedir: os.homedir(),
-          workDir: work ? workDirFor(work, team.root) : null,
+          workRoot: seatWorkRoot({ seatFolderSplit, getWorkRoot }),
         });
       } catch (e) {
         return { ok: false, dir: null, error: `task dir refused: ${e.message}` };
@@ -13459,7 +13474,7 @@ function createTicketMethods(deps, shared) {
       let dest = null;
       try { dest = this._seatTicketDir(team, ticket, { byId: split }); } catch { dest = null; }
       if (!dest || !dest.ok) return { dir: null, rule: '', line: '' };
-      if (split) return { dir: dest.dir, rule: SEAT_DIR_RULE, line: `TASK DIR: ${dest.dir}${SEAT_DIR_RULE}${taskDirCreateClause}\n` };
+      if (split) return { dir: dest.dir, rule: SEAT_DIR_RULE, line: seatDirLine(dest.dir) };
       const rule = taskDirRuleClause(raw);
       return {
         dir: dest.dir,
@@ -13468,8 +13483,13 @@ function createTicketMethods(deps, shared) {
       };
     },
 
+    _seatSideDir(team, ticket, seat) {
+      return seatWorkRoot({ seatFolderSplit, getWorkRoot }) && !this._isRemoteSeat(seat) ? this._ticketTaskDirRender(team, ticket).dir : null;
+    },
+
     _seatSideLine(team, ticket, seat) {
-      return seatWorkRoot({ seatFolderSplit, getWorkRoot }) && !this._isRemoteSeat(seat) ? this._ticketTaskDirRender(team, ticket).line : '';
+      const dir = this._seatSideDir(team, ticket, seat);
+      return dir ? seatDirLine(dir) : '';
     },
 
     _ownTicketLine(team, ticket, sender) {
@@ -14233,7 +14253,7 @@ function createTicketMethods(deps, shared) {
       const dirNote = (hadTaskDir && !ticket.taskDir)
         ? ` — NOTE: the previous spec named a tasks/… dir and this one does not, so the artifact link was dropped`
         : '';
-      (deliveryNote || dirNote ? reply : ack)(`ticket ${ticket.id} respec'd → ${target}${note}${dirNote}`);
+      (deliveryNote || dirNote ? reply : ack)(`ticket ${ticket.id} respec'd → ${target}${note}${dirNote}${this._ownTicketLine(team, ticket, session.name)}`);
     },
 
     _replaceSpec(ticket, spec, by) {
@@ -14251,7 +14271,7 @@ function createTicketMethods(deps, shared) {
       this._replaceSpec(ticket, spec, session.name);
       ticketsStore.save(team.root, tickets);
       log.info('intent', `task respec ${ticket.id} by ${session.name} while its merge was tested → spec replaced, reopened`);
-      const said = (say) => (text) => say(`ticket ${ticket.id} respec'd. ${text}`);
+      const said = (say) => (text) => say(`ticket ${ticket.id} respec'd. ${text}${this._ownTicketLine(team, ticket, session.name)}`);
       try {
         this._taskReject(session, team, {
           type: 'task', sub: 'reject', id: ticket.id,
@@ -14293,7 +14313,7 @@ function createTicketMethods(deps, shared) {
       if (seat && seat !== team.lead) this._gatedDeliver(seat, session.name, `[ticket ${ticket.id} cancelled] ${reason || 'cancelled by the lead — stop work on it'}`, false, `[ticket ${ticket.id} cancelled]`, null, { ticketMessage: true });
       this._reconcileTickets(team);
       const adv = {};
-      const next = seat ? this._advanceSeat(team, seat, ticket, adv) : null;
+      const next = seat && !unchanged ? this._advanceSeat(team, seat, ticket, adv) : null;
       this._broadcast('ipc-message', { type: 'task', from: session.name, to: ticket.assignee || '(unassigned)', body: `ticket ${ticket.id} cancelled` });
       this._writeTicketCost(team, ticket);
       log.info('intent', `task cancel ${ticket.id} by ${session.name}`);
@@ -16001,4 +16021,4 @@ function createTicketMethods(deps, shared) {
   };
 }
 
-module.exports = { createTicketMethods, unchangedSinceRework,ticketCloseLine, ticketCloseVerb, ticketTaskDirLine, ignoreCwdDir, REVIEWER_PROMPT_PREFIX, filterTemplateEnv, templateEnvNotes };
+module.exports = { createTicketMethods, unchangedSinceRework, ticketCloseLine, ticketCloseVerb, ticketTaskDirLine, ignoreCwdDir, REVIEWER_PROMPT_PREFIX, filterTemplateEnv, templateEnvNotes };

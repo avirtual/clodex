@@ -461,6 +461,32 @@ test('viewer resolveTaskDir agrees with core on what is on disk, not only on the
   }
 });
 
+test('fileParentDir: with a work root, only what is on disk there decides, through no link, for viewer and core alike', () => {
+  const home = mkTmpRoot('parity-taskdir-seat-');
+  const [projectsRoot, workRoot] = ['projects', 'work'].map((leaf) => path.join(home, leaf));
+  const projectDir = path.join(projectsRoot, 'p-1234abcd');
+  const [host, seat] = [projectsRoot, workRoot].map((root) => path.join(root, 'p-1234abcd', 'tasks', 'smoke'));
+  for (const dir of [host, path.join(seat, 'dir.out')]) fs.mkdirSync(dir, { recursive: true });
+  for (const f of [path.join(seat, 'seat.out'), path.join(host, 'host.out')]) fs.writeFileSync(f, 'x');
+  fs.symlinkSync(path.join(seat, 'seat.out'), path.join(seat, 'link.out'));
+  fs.symlinkSync(seat, path.join(path.dirname(seat), 'linked'));
+  for (const [taskDir, off, on] of [
+    ['tasks/smoke/seat.out', 'tasks/smoke/seat.out', 'tasks/smoke'],
+    [path.join(seat, 'seat.out'), null, 'tasks/smoke'],
+    ['tasks/smoke/host.out', 'tasks/smoke', 'tasks/smoke/host.out'],
+    ['tasks/smoke/dir.out', 'tasks/smoke/dir.out', 'tasks/smoke/dir.out'],
+    ['tasks/smoke/link.out', 'tasks/smoke/link.out', 'tasks/smoke/link.out'],
+    ['tasks/linked/seat.out', 'tasks/linked/seat.out', 'tasks/linked/seat.out'],
+  ]) {
+    for (const side of [viewer, coreCost]) {
+      const at = (over) => side.resolveTaskDir({ taskDir, projectDir, projectsRoot, homedir: home, ...over });
+      if (off) assert.strictEqual(at({}), path.join(projectDir, off), taskDir);
+      else assert.throws(() => at({}), { message: 'invalid taskDir segment: ..' });
+      assert.strictEqual(at({ workRoot }), path.join(projectDir, on), taskDir);
+    }
+  }
+});
+
 test('viewer ticketTaskDirLine agrees with core team-tickets byte for byte', () => {
   const dir = path.join(PARITY_PROJECT_DIR, 'tasks', 'thing');
 
@@ -556,7 +582,9 @@ test('switch on: the viewer and core place every pointer alike and render the sa
     [at('a', 'SPEC.md'), at('a')],
     [`~/.clodex-work/${key}/tasks/a`, at('a')],
     [`~/.clodex/projects/${key}/tasks/a/`, at('a')],
-    [path.join(work, 'other-12345678', 'tasks', 'a'), null],
+    [path.join(work, 'other-12345678', 'tasks', 'a'), path.join(work, 'other-12345678', 'tasks', 'a')],
+    [path.join(PARITY_PROJECTS, 'other-12345678', 'tasks', 'a'), path.join(work, 'other-12345678', 'tasks', 'a')],
+    [path.join(work, 'other-12345678'), null],
     [`${work}/${key}/tasks/b/../a`, null],
     ['tasks/../../../../etc/passwd', null],
     ['/tmp/elsewhere/tasks/a', null],
@@ -592,20 +620,24 @@ test('the viewer\'s ticket detail and its dispatch name the seat-side folder wit
   const board = path.join(home, 'projects', key);
   fs.mkdirSync(path.join(board, 'tasks', 'a'), { recursive: true });
   fs.writeFileSync(path.join(board, 'tasks', 'a', 'merge-t1.msg'), 'MARK-MERGE\n');
+  fs.mkdirSync(path.join(board, 'tasks', 't1'));
+  fs.writeFileSync(path.join(board, 'tasks', 't1', 'merge-t1.msg'), 'MARK-BY-ID\n');
   viewer.setClodexHomeForTest(home);
   try {
-    for (const [seatWorkRoot, taskDir, want, lines] of [
+    for (const [seatWorkRoot, taskDir, want, lines, msg = 'MARK-MERGE\n'] of [
       [work, 'tasks/a', path.join(work, key, 'tasks', 'a'), 1],
       [work, path.join(work, key, 'tasks', 'a'), path.join(work, key, 'tasks', 'a'), 1],
       [null, 'tasks/a', path.join(board, 'tasks', 'a'), 1],
       [undefined, path.join(board, 'tasks', 'a'), path.join(board, 'tasks', 'a'), 0],
+      [work, null, path.join(work, key, 'tasks', 't1'), 1, 'MARK-BY-ID\n'],
+      [null, null, null, 0, null],
     ]) {
       const sent = [];
       viewer.setHostForTest({ paths: { seatWorkRoot }, log: { error() {}, info() {} },
         sessions: { get: () => ({ isAlive: () => true, inject: (text) => sent.push(text) }) } });
-      fs.writeFileSync(path.join(board, 'tickets.json'), JSON.stringify([{ id: 't1', state: 'open', spec: 'the spec', taskDir, assignee: null, openedAt: 1, startedAt: null }]));
+      fs.writeFileSync(path.join(board, 'tickets.json'), JSON.stringify([{ id: 't1', state: 'open', spec: 'the spec', taskDir, ...(taskDir ? {} : { done: 'report' }), assignee: null, openedAt: 1, startedAt: null }]));
       const got = viewer.ticketDetail({ project: key, id: 't1' });
-      assert.deepStrictEqual([got.ok, got.ticket && got.ticket.taskDirPath, got.ticket && got.ticket.mergeMsg], [true, want, 'MARK-MERGE\n']);
+      assert.deepStrictEqual([got.ok, got.ticket && got.ticket.taskDirPath, got.ticket && got.ticket.mergeMsg], [true, want, msg]);
       assert.strictEqual(viewer.assign({ project: key, id: 't1', assignee: 'a-seat' }).delivered, true, 'ENTER: the spec went out');
       const dirs = [...sent[0].matchAll(/TASK DIR: (\S+)/g)].map((m) => m[1]);
       assert.deepStrictEqual(dirs, lines ? [want] : []);

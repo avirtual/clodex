@@ -1202,22 +1202,25 @@ test('t375: a RENAME that fails publishes nothing and reports the reason', async
 });
 
 test('t373: a write that produced NOTHING reports its own reason, not the cleanup\'s', async () => {
-  // The write can throw BEFORE producing anything (a refused open), and the
-  // cleanup then finds no scratch file. That ENOENT must not displace the reason
-  // the caller actually needs — the open failure is what a reader can act on.
   const repo = mkRepo();
+  const refused = [];
   const f = mkLoop({
     repo,
-    wrapFs: (fs) => failingWrites(fs, () => {
-      const e = new Error('EACCES: permission denied, open');   // nothing written
-      e.code = 'EACCES';
-      throw e;
+    wrapFs: (fs) => ({
+      ...fs,
+      openSync: (p, ...rest) => {
+        if (!/suite-failure-/.test(String(p))) return fs.openSync(p, ...rest);
+        refused.push(String(p));
+        throw Object.assign(new Error('EACCES: permission denied, open'), { code: 'EACCES' });
+      },
     }),
   });
   const r = await f.m._writeTicketSuiteFailure(f.team, f.one(), {
     output: 'X.\nTOTALS: 1 pass, 1 fail, 2 tests\n', summary: '1/2', cwd: repo.dir,
   });
+  assert.strictEqual(refused.length, 1, 'ENTER: the open was refused');
   assert.strictEqual(r.ok, false);
+  assert.deepStrictEqual([keptFiles(f, f.home), keptDebris(f.home)], [[], []]);
   assert.strictEqual(r.path, null, 'nothing was created, so nothing is named');
   assert.match(r.error, /EACCES/, 'the real reason is what the caller reports');
 });

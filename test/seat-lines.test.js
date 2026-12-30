@@ -86,15 +86,20 @@ const POINTERS = [
   ['absolute, work root', (w) => `${w.seat}/tasks/x/SPEC.md`, 'tasks/x', null],
   ['~/, data folder', (w) => `~/${path.relative(w.home, w.host)}/tasks/x`, 'tasks/x', 'tasks/x'],
   ['~/, work root', (w) => `~/${path.relative(w.home, w.seat)}/tasks/x/`, 'tasks/x', null],
+  ['another project, absolute, data folder', (w) => `${w.projects}/other-12345678/tasks/x/SPEC.md`, 'tasks/x', 'tasks/x', 'other-12345678'],
+  ['another project, absolute, work root', (w) => `${w.workRoot}/other-12345678/tasks/x/SPEC.md`, 'tasks/x', null, 'other-12345678'],
+  ['another project, ~/, data folder', (w) => `~/${path.relative(w.home, w.projects)}/other-12345678/tasks/x`, 'tasks/x', 'tasks/x', 'other-12345678'],
+  ['another project, ~/, work root', (w) => `~/${path.relative(w.home, w.workRoot)}/other-12345678/tasks/x/`, 'tasks/x', null, 'other-12345678'],
+  ['another project, below no tasks folder, work root', (w) => `${w.workRoot}/other-12345678/x`, 'x', null, 'other-12345678'],
   ['the work root itself', (w) => w.workRoot, null, null],
-  ['another project of the work root', (w) => `${w.workRoot}/other-12345678/tasks/x`, null, null],
-  ['a name that only starts like the project folder', (w) => `${w.seat}x/tasks/x`, null, null],
+  ['a project folder of the work root itself', (w) => `${w.workRoot}/other-12345678`, null, null],
+  ['a name that only starts like the work root', (w) => `${w.workRoot}x/other-12345678/tasks/x`, null, null],
   ['outside both', () => '/etc/tasks/x', null, null],
   ['.. out of the project, relative', () => 'tasks/../../../x', null, null],
   ['.. out of the project, work root', (w) => `${w.seat}/../other-12345678/tasks/x`, null, null],
   ['.. that stays inside, work root', (w) => `${w.seat}/tasks/y/../x`, null, null],
 ];
-for (const [name, pointer, on, off] of POINTERS) {
+for (const [name, pointer, on, off, other] of POINTERS) {
   test(`_hostTicketDir and _seatTicketDir, pointer: ${name}`, () => {
     for (const [state, below] of [[true, on], [false, off]]) {
       const home = path.dirname(mkTmpRoot('clodex-home-'));
@@ -102,11 +107,26 @@ for (const [name, pointer, on, off] of POINTERS) {
       w.home = home;
       const row = { id: 't9', taskDir: pointer(w) };
       const at = (r) => (r.ok ? r.dir : null);
-      assert.strictEqual(at(w.m._hostTicketDir(w.team, row)), below && path.join(w.host, below), `host, on: ${state}`);
-      assert.strictEqual(at(w.m._seatTicketDir(w.team, row)), below && path.join(state ? w.seat : w.host, below), `seat, on: ${state}`);
+      const [host, seat] = other ? [`${w.projects}/${other}`, `${w.workRoot}/${other}`] : [w.host, w.seat];
+      assert.strictEqual(at(w.m._hostTicketDir(w.team, row)), below && path.join(host, below), `host, on: ${state}`);
+      assert.strictEqual(at(w.m._seatTicketDir(w.team, row)), below && path.join(state ? seat : host, below), `seat, on: ${state}`);
     }
   });
 }
+
+test('switch on, a pointer into another project: from dispatch to accept every folder line is below the work root', async () => {
+  for (const root of ['projects', 'workRoot']) {
+    const w = seatWorld({ on: true });
+    w.f.tstore.save(w.team.root, [{ ...w.f.one(), taskDir: `${w[root]}/other-12345678/tasks/far/SPEC.md` }]);
+    await dispatchToAccept(w);
+    const dirs = [...w.toHand(), ...w.toReviewer()].flatMap(dirsIn);
+    const far = path.join(w.workRoot, 'other-12345678', 'tasks', 'far');
+    assert.deepStrictEqual([dirs.length, dirs.filter((d) => d === far).length], [11, 8], root);
+    assert.deepStrictEqual(dirs.filter((d) => !d.startsWith(`${w.workRoot}/`)), []);
+    assert.ok(fs.existsSync(path.join(w.projects, 'other-12345678', 'tasks', 'far', 'review-t1-r1.diff')), 'the loop\'s own files stay in the data folder');
+    assert.strictEqual(fs.existsSync(w.workRoot), false, 'the host makes nothing in the work root');
+  }
+});
 
 test('_deliverTicketSpec: an absolute pointer gets its line only with the switch on', () => {
   for (const on of [true, false]) {
@@ -204,6 +224,24 @@ test('_ownTicketLine: task add, start and assign by the seat that holds the tick
       assert.deepStrictEqual(dirsIn(reply), []);
     }
     assert.strictEqual(w.f.one('t4').spec, 'three — tasks/three', 'ENTER: three adds before the last');
+  }
+});
+
+test('_taskRespec, _respecUnderTest: the reply to the seat that holds the ticket ends with the line of the new folder, and only then', async () => {
+  for (const [holder, on, over] of [
+    ['lead', true, { startedAt: 1 }],
+    ['lead', true, { startedAt: null }],
+    ['lead', true, { state: 'done', mergeWaiting: 'testing-candidate' }],
+    ['lead', false, { startedAt: 1 }],
+    [HAND, true, { startedAt: 1 }],
+  ]) {
+    const w = seatWorld({ on, ticketOver: { assignee: holder, startedAt: 1, ...over } });
+    const reply = await w.verb('_taskRespec', 'lead', { body: 'again — tasks/moved' });
+    assert.match(reply, /^ticket t1 respec'd/);
+    assert.strictEqual(w.f.one().taskDir, 'tasks/moved', 'ENTER: the folder changed');
+    const line = `\nTASK DIR: ${path.join(w.seat, 'tasks', 'moved')}${NEW_RULE}`;
+    const own = on && holder === 'lead';
+    assert.deepStrictEqual([reply.includes(line), reply.endsWith('without one.'), dirsIn(reply).length], [own, own, own ? 1 : 0], reply);
   }
 });
 
