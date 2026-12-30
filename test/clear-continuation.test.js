@@ -412,3 +412,19 @@ test('t1683 a warm session-id edge wipes subq/, the first id does not', async ()
     assert.strictEqual(fs.existsSync(dir), false);
   } finally { h.stop('a'); }
 });
+
+test('a kept compact text (_compactKept) survives a repeated id and is dropped at the typed-clear edge', async () => {
+  const h = mkManager();
+  try {
+    const { s, w } = await spawned(h);
+    w.onSessionId('conv-1');
+    s._compactKept = 'pick up at step 3';
+    w.onSessionId('conv-1');
+    assert.strictEqual(s._compactKept, 'pick up at step 3');
+    w.onSessionId('conv-2');
+    assert.strictEqual(s._compactKept, null);
+    h.m._fireCompactContinuation(s);
+    await tick();
+    assert.deepStrictEqual(h.injected, []);
+  } finally { h.stop('a'); }
+});
