@@ -175,18 +175,47 @@ function wireSafeHostname(hostname, log) {
   return 'clodex';
 }
 
-function resolveSelfLabel(env, hostname, log) {
+function readScutilName(key) {
+  try {
+    return execFileSync('/usr/sbin/scutil', ['--get', key], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch { return ''; }
+}
+
+const HOST_MAC = { platform: process.platform, read: readScutilName };
+
+function isAddressShaped(label) {
+  const parts = String(label).split('.');
+  return parts.length >= 2 && parts.every((part) => /^\d+$/.test(part));
+}
+
+function hostSelfLabel(hostname, log, mac) {
+  if (mac && mac.platform === 'darwin') {
+    if (mac.read('HostName')) return { label: wireSafeHostname(hostname, log), source: 'host-name' };
+    const local = mac.read('LocalHostName');
+    if (validOrigin(local)) return { label: local, source: 'local-host-name' };
+  }
+  return { label: wireSafeHostname(hostname, log), source: 'hostname' };
+}
+
+function resolveSelfLabel(env, hostname, log, mac) {
   const raw = env ? env.CLODEX_LABEL : undefined;
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (!trimmed) return wireSafeHostname(hostname, log);
-  if (!validOrigin(trimmed)) {
-    const fallback = wireSafeHostname(hostname, log);
-    if (log && typeof log.warn === 'function') {
-      log.warn('peer', `CLODEX_LABEL ${JSON.stringify(trimmed)} is not a usable wire label; using ${fallback}`);
-    }
-    return fallback;
+  const usable = !!trimmed && validOrigin(trimmed);
+  const { label, source } = usable ? { label: trimmed, source: 'env' } : hostSelfLabel(hostname, log, mac);
+  if (trimmed && !usable && log && typeof log.warn === 'function') {
+    log.warn('peer', `CLODEX_LABEL ${JSON.stringify(trimmed)} is not a usable wire label; using ${label}`);
   }
-  return trimmed;
+  if (mac && log) {
+    if (typeof log.info === 'function') log.info('peer', `wire label source: ${source}`);
+    if (isAddressShaped(label) && typeof log.warn === 'function') {
+      log.warn('peer', 'wire label is address-shaped: it changes when the network does; set CLODEX_LABEL to keep one name');
+    }
+  }
+  return label;
+}
+
+function thisHostLabel(env, log) {
+  return resolveSelfLabel(env, os.hostname(), log, HOST_MAC);
 }
 
 const OP_ASSISTANT_CHANGED = 'opAssistant:changed';
@@ -494,7 +523,7 @@ function logStartupDiagnostics(d = collectSystemDiagnostics()) {
 const MSG_DIR = path.join(REGISTRY_DIR, 'messages');
 const PENDING_DIR = path.join(REGISTRY_DIR, 'pending');
 const OUTBOX_DIR = path.join(REGISTRY_DIR, 'peer-outbox');
-const SELF_LABEL = resolveSelfLabel(process.env, os.hostname(), log);
+const SELF_LABEL = resolveSelfLabel(process.env, os.hostname(), log, HOST_MAC);
 const MAX_MSG = 65536;
 const MSG_SPILL_THRESHOLD = 3072;
 const MSG_CLEANUP_INTERVAL = 5 * 60 * 1000;
@@ -2907,4 +2936,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, noDesktopOpenPath, createHostMemory, sessionListNote, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, noDesktopOpenPath, createHostMemory, sessionListNote, resolveRegistryDir, resolveSelfLabel, thisHostLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
