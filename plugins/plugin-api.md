@@ -561,7 +561,10 @@ host = {
 
   log: { info(msg), error(msg) },        // scoped to "plugin:<id>" in the app log
 
-  paths: { dataDir },                    // absolute path, <userData>/plugins/<id>/
+  paths: {
+    dataDir,                             // absolute path, <userData>/plugins/<id>/
+    seatWorkRoot,                        // absolute path or null
+  },
 
   storage: { get(), set(obj), damaged }, // whole-file JSON, atomic
   settings: { get(), set(patch) },       // user-visible settings, shallow-merged
@@ -606,6 +609,13 @@ goes to a terminal the user is probably not looking at.
 `<userData>/plugins/<yourId>/`. Yours entirely. The directory is **not created
 for you** — `storage.set()` creates it on first write; if you want to write your
 own files there, `mkdir -p` it yourself.
+
+### `host.paths.seatWorkRoot`
+
+The root of the folders seats keep their ticket files in, when that root is kept
+apart from Clodex's data folder; `null` otherwise, which is the case on every host
+today. Read it at each use: it is a getter. An older host has no such member, so
+treat `undefined` as `null`.
 
 ### `host.storage`
 

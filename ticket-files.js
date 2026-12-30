@@ -107,7 +107,7 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
     fs.unlinkSync(path.join(dest.dir, name));
   }
 
-  function readRegular(file) {
+  function readChunks(file, take) {
     const { O_RDONLY = 0, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants || {};
     let fd;
     try { fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK); } catch (e) {
@@ -119,7 +119,6 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
       if (!st.isFile()) return { refused: 'not-regular' };
       if (st.nlink !== 1) return { refused: 'hard-link' };
       if (st.size > SEAT_FILE_MAX_BYTES) return { refused: 'too-big' };
-      const hash = crypto.createHash('sha256');
       const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES);
       let bytes = 0;
       for (;;) {
@@ -127,10 +126,30 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
         if (!n) break;
         bytes += n;
         if (bytes > SEAT_FILE_MAX_BYTES) return { refused: 'too-big' };
-        hash.update(buf.subarray(0, n));
+        take(buf.subarray(0, n));
       }
-      return { bytes, sha256: hash.digest('hex') };
+      return { bytes };
     } finally { fs.closeSync(fd); }
+  }
+
+  function readRegular(file) {
+    const hash = crypto.createHash('sha256');
+    const got = readChunks(file, (chunk) => hash.update(chunk));
+    return got.refused ? got : { ...got, sha256: hash.digest('hex') };
+  }
+
+  function readText(dest, rawName) {
+    const name = path.basename(rawName);
+    try {
+      checkChain(dest, name);
+      const parts = [];
+      const got = readChunks(path.join(dest.dir, name), (chunk) => parts.push(Buffer.from(chunk)));
+      if (got.refused) throw refusal(got.refused, name);
+      return Buffer.concat(parts).toString('utf8');
+    } catch (e) {
+      if (!e.refused && e.code !== 'ENOENT') refusal('unread', name);
+      return null;
+    }
   }
 
   function hashFile(dest, name) {
@@ -187,7 +206,7 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
     return !reason && st.isDirectory();
   }
 
-  return { put, append, drop, hashFile, list, openable };
+  return { put, append, drop, hashFile, readText, list, openable };
 }
 
 module.exports = { createTicketFiles, seatWorkRoot, SEAT_FILE_MAX_BYTES };

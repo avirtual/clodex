@@ -286,6 +286,18 @@ test('a hostApi mismatch refuses to load with a named error', () => {
   assert.equal(HOST_API_VERSION, '1', 'the host API is FROZEN at "1" (Phase 3)');
 });
 
+test('host.paths.seatWorkRoot is what the session manager answers at each read, and null where it has none', () => {
+  const manager = makeManager();
+  const { engine } = makeHost({ manager });
+  const host = engine.register('demo', { activate() {} });
+  assert.strictEqual(host.paths.seatWorkRoot, null);
+  let root = '/work-root';
+  manager.seatWorkRoot = () => root;
+  assert.strictEqual(host.paths.seatWorkRoot, '/work-root');
+  root = null;
+  assert.strictEqual(host.paths.seatWorkRoot, null);
+});
+
 test('storage is atomic whole-file JSON under the plugin data dir', () => {
   const { engine, dir } = makeHost();
   const host = engine.register('demo', { activate() {} });
