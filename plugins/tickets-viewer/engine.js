@@ -1624,6 +1624,16 @@ function deliverSpec(name, ticket, projectKey) {
   }
 }
 
+function seatLive(name) {
+  if (!name || !host || !host.sessions) return false;
+  try {
+    const handle = host.sessions.get(name);
+    return !!handle && handle.isAlive();
+  } catch (_) {
+    return false;
+  }
+}
+
 // Minted field for field as session-manager mints it: `parked` is written ONLY when
 // true (a stored `parked: false` is a state core refuses to produce).
 function add(payload) {
@@ -1747,7 +1757,7 @@ function assign(payload) {
     const reSend = !!(t.worktree && t.worktree.path);
     const refusal = ticketTaskDirRefusal(
       teamIndex().get(str(project)) ? {} : { solo: true }, t, 'assign', reSend)
-      || seatWorkRefusal(t, who, reSend);
+      || seatWorkRefusal(t, who, ticketStarted(t) && str(t.assignee) === who && seatLive(who));
     if (refusal) return { error: refusal };
     t.assignee = who;
     t.lastActivityAt = Date.now();
