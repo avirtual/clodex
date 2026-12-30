@@ -34,6 +34,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
   const wires = new Map();
   const logs = [];
   const inbox = [];
+  const spawned = [];
   let spawning = null;
   const rec = (level) => (scope, msg) => logs.push({ level, scope, msg: String(msg) });
   const SessionManager = createSessionManager({
@@ -124,21 +125,21 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     for (const k of ['_bootDrainTimer', '_injectHoldTimer', '_bootSettleTimer', '_parkCapTimer', '_replayFallbackTimer',
       '_parkedDrainFallbackTimer', '_streamInitTimer', '_streamHoldTimer', '_resultHold', '_costFoldTimer', '_sigkillTimer']) clearTimeout(s[k]);
   };
-  t.after(() => { for (const s of m.sessions.values()) quiet(s); mock.timers.reset(); });
+  t.after(() => { for (const s of spawned) quiet(s); mock.timers.reset(); });
 
   const spawn = async (name, { sid = SID_A, resume = false } = {}) => {
     spawning = name;
     const args = [name, 'claude', root, [], resume ? sid : null, 'ws'];
     args[24] = 'stream';
     await m.create(...args);
+    const s = m.sessions.get(name);
+    spawned.push(s);
     wires.get(name).onLine(INIT(sid));
-    return m.sessions.get(name);
+    return s;
   };
   const exit = async (name) => {
-    const s = m.sessions.get(name);
     await m.kill(name, { respawn: true });
     wires.get(name).onClose(0, 'SIGTERM');
-    quiet(s);
     assert.strictEqual(m.sessions.has(name), false, 'ENTER: the old process is gone');
   };
   const turn = (name, line, minute = null) => {
@@ -291,12 +292,10 @@ for (const [label, stop] of [
 ]) {
   test(`${label} drops the count, and a late failed result does not bring it back`, async (t) => {
     const app = await crew(t);
-    const s = app.m.sessions.get('worker');
     app.turn('worker', FAILED);
     assert.strictEqual(app.m._streamFails.has('worker'), true, 'ENTER: the seat has a count');
     await stop(app.m);
     if (app.m.sessions.has('worker')) app.turn('worker', FAILED);
-    clearTimeout(s._costFoldTimer);
     assert.strictEqual(app.m._streamFails.has('worker'), false);
   });
 }
@@ -330,8 +329,6 @@ for (const [label, arrange] of [
   test(`the lead ${label}: one inbox note and no message`, async (t) => {
     const teams = { worker: CREW, boss: CREW };
     const app = await crew(t, { teams });
-    const boss = app.m.sessions.get('boss');
-    t.after(() => { try { boss.ctxWatcher.close(); } catch {} });
     arrange(app, teams);
     for (let i = 0; i < 4; i++) app.turn('worker', FAILED);
     assert.deepStrictEqual(app.inbox, [noteFor(LINE(0))]);
