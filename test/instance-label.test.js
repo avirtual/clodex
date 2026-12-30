@@ -114,7 +114,7 @@ const MAC_ROWS = [
 ];
 
 for (const [title, platform, names, env, hostname, label, reads, source, warns] of MAC_ROWS) {
-  test(`wire label: ${title}`, () => {
+  test(`wire label through hostSelfLabel and isAddressShaped: ${title}`, () => {
     const log = mkFullLog();
     const mac = fakeMac(platform, names);
     assert.strictEqual(resolveSelfLabel(env, hostname, log, mac), label);

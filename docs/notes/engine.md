@@ -116,8 +116,3 @@ Seat file attachments (`file-<stamp>-<n>-<name>`) share the image 24 h class and
 ## createEngine
 
 `seams.noSeed` skips seeding the shipped library, skills and env defaults; it throws outside `NODE_TEST_CONTEXT` because production must never build an unseeded engine.
-
-## readScutilName
-
-On macOS with no fixed `HostName`, `os.hostname()` follows the network and can
-be a four-part address, so `hostSelfLabel` takes `LocalHostName` there.
