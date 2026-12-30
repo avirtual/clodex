@@ -592,7 +592,7 @@ function unchangedSinceRework(ticket, now) {
 const ARTIFACT_STEP = 'verify: artifact';
 const FOLDER_MOVED = 'folder-moved';
 const oldFolderText = ({ from, to, count }) => `${count == null ? 'an unknown number of' : count} file(s) of this ticket are in ${from}, where seats kept task files before. `
-  + `Only files under ${to} are reviewed. Copy what belongs to your submission there, then close the ticket again; files left in the old folder are not part of it.`;
+  + `Only files under ${to} are reviewed. Copy what belongs to your submission there, then close this ticket again; files left in the old folder are not part of it.`;
 const REPORT_TREE_STEP = 'verify: report tree';
 const REPORT_TREE_TRIED = 'read the commits, the index and the files of the ticket tree; removed nothing, reset nothing, stashed nothing';
 const REPORT_TREE_LIST_MAX = 20;
@@ -13542,7 +13542,7 @@ function createTicketMethods(deps, shared) {
       try {
         const { files, refused } = this._artifactFiles(host, false);
         return { ...folders, count: [...files, ...refused].filter((f) => !isReportCopy(ticket.id, f.path)).length };
-      } catch { return { ...folders, count: null }; }
+      } catch (e) { return { ...folders, count: null, unread: !e.hand }; }
     },
 
     _folderMark(ticket, old) {
@@ -13552,7 +13552,7 @@ function createTicketMethods(deps, shared) {
 
     _oldFolderLine(team, ticket) {
       const old = this._oldSeatFiles(team, ticket);
-      return old && old.count !== 0
+      return old && old.count !== 0 && !old.unread
         ? `Files written for this ticket before seats got their own work folder are in ${old.from}: read them there and write new files only under the folder above.\n` : '';
     },
 

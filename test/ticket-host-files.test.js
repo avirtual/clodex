@@ -45,7 +45,7 @@ function world({ on = false, split = true, ticketOver = {} } = {}) {
   const wt = path.join(repo.dir, 'wt');
   git(repo.dir, ['worktree', 'add', '-q', wt, 'tl-1']);
   const workRoot = path.join(mkTmpRoot('clodex-work-'), 'data-work');
-  const f = mkMerge({ repo, ticketOver, extraDeps: { getWorkRoot: () => ({ root: workRoot, split, usable: true }), seatFolderSplit: () => on } });
+  const f = mkMerge({ repo, ticketOver, extraDeps: { getWorkRoot: () => ({ root: workRoot, split, usable: true }), recheckWorkRoot: () => ({ root: workRoot, split, usable: true }), seatFolderSplit: () => on } });
   const host = projectDirFor(f.home, f.team.root);
   const seat = workDirFor(workRoot, f.team.root);
   const reviews = [];

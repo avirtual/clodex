@@ -15,7 +15,7 @@ const until = async (what, ready) => {
 };
 const REPORT = { done: 'report', worktree: undefined };
 const heldFor = (w, n) => `${n} file(s) of this ticket are in ${w.old}, where seats kept task files before. Only files under ${w.now} are reviewed. `
-  + 'Copy what belongs to your submission there, then close the ticket again; files left in the old folder are not part of it.';
+  + 'Copy what belongs to your submission there, then close this ticket again; files left in the old folder are not part of it.';
 const movedFor = (w, n) => `the set under review was recorded for another folder than the one this ticket has now, so no review of it counts. ${heldFor(w, n)}`;
 const notPart = (w, n) => `OLD FOLDER: ${w.old}, where seats kept task files before, holds ${n} file(s) of this ticket that are not part of this submission.`;
 const oldFiles = (w) => `\nFiles written for this ticket before seats got their own work folder are in ${w.old}: read them there and write new files only under the folder above.\n`;
@@ -58,7 +58,7 @@ function world({ on = true, reason = null } = {}, over = REPORT) {
 }
 const at = (w) => [w.holds().length, w.scopes().length, w.count('folder-moved'), !!w.f.one().acceptedAt];
 
-test('files only in the old folder: held once with both paths, and the same close again is reviewed on the seat folder alone, with one sentence on what is left out', async () => {
+test('_oldSeatFiles, _folderMark: files only in the old folder: held once with both paths, and the same close again is reviewed on the seat folder alone, with one sentence on what is left out', async () => {
   const w = world();
   w.put(w.old, 'a.md', 'b.md', 'COST.json', 'REPORT-t1-r1.md');
   await w.close('the first close');
@@ -111,7 +111,7 @@ test('an old folder that is empty or holds only what the loop wrote holds nothin
   assert.ok(w.holds()[0].includes(heldFor(w, 'an unknown number of')) && w.scopes()[0].includes(notPart(w, 'an unknown number of')));
 });
 
-test('a review that runs across the change: its ACCEPT does not land, the hand gets both paths, and the next close is not held for the folder again', async () => {
+test('_landArtifactAccept, _holdMovedRecord: a review that runs across the change: its ACCEPT does not land, the hand gets both paths, and the next close is not held for the folder again', async () => {
   const w = world({ on: false });
   w.put(w.old, 'a.md');
   await w.close('the close before the change');
@@ -126,7 +126,7 @@ test('a review that runs across the change: its ACCEPT does not land, the hand g
   assert.deepStrictEqual(at(w), [1, 2, 1, true]);
 });
 
-test('a record that names some third folder: no ACCEPT lands on it and no reviewer is given it', async () => {
+test('_recordMoved: a record that names some third folder: no ACCEPT lands on it and no reviewer is given it', async () => {
   const third = mkTmpRoot('clodex-third-');
   const point = (w, dir) => { const rows = w.f.tstore.load(w.team.root); rows[0].artifact.dir = dir; w.f.tstore.save(w.team.root, rows); };
   for (const on of [true, false]) {
@@ -177,7 +177,7 @@ test('_recordedFolderIsNow: the same folder through a link is the same, whether 
   assert.deepStrictEqual(at(w), [0, 1, 0, true]);
 });
 
-test('an unusable work folder holds a report close and an ACCEPT for the operator, and the same close reaches a reviewer after the repair', async () => {
+test('_workRootUnusable: an unusable work folder holds a report close and an ACCEPT for the operator, and the same close reaches a reviewer after the repair', async () => {
   const w = world({ reason: 'mode' });
   w.put(w.old, 'a.md');
   const holds = () => [w.f.one().verifyHold.step, w.f.one().verifyHold.recovery, w.f.one().verifyHold.evidence];
@@ -220,12 +220,12 @@ test('a code ticket with files in the old folder, on an unusable root: closed an
   }
 });
 
-test('the TASK DIR line of a ticket with files in the old folder says where they are, for a local seat and with the switch on only', () => {
+test('_oldFolderLine: the TASK DIR line of a ticket with files in the old folder says where they are, for a local seat and with the switch on only', () => {
   for (const [on, names, said] of [[true, ['JOURNAL.md'], true], [true, ['review-t1-r1.diff'], false], [false, ['JOURNAL.md'], false]]) {
     const w = world({ on }, {});
     w.put(w.old, ...names);
     const row = w.f.one();
-    const texts = [w.m._ticketTaskDirRender(w.team, row).line, w.m._redirectDeliveryText('t1', 'rejected', 'why', false, 'lead', { team: w.team, ticket: row, seat: HAND })];
+    const texts = [w.m._ticketTaskDirRender(w.team, row).line, w.m._redirectDeliveryText('t1', 'rejected', 'why', false, null, { team: w.team, ticket: row, seat: HAND })];
     w.m._deliverTicketSpec(w.team, row, row.spec, 'lead');
     w.m._notifyHandOfHold(w.team, 't1', 'a step', 'why');
     texts.push(...w.toHand());
@@ -235,13 +235,13 @@ test('the TASK DIR line of a ticket with files in the old folder says where they
     w.f.tstore.save(w.team.root, [far]);
     w.m._deliverTicketSpec(w.team, far, far.spec, 'lead');
     w.m._notifyHandOfHold(w.team, 't1', 'a step', 'why');
-    const remote = [...w.said.filter((s) => s.to === 'far@box').map((s) => s.text), w.m._redirectDeliveryText('t1', 'rejected', 'why', false, 'lead', { team: w.team, ticket: far, seat: 'far@box' })];
+    const remote = [...w.said.filter((s) => s.to === 'far@box').map((s) => s.text), w.m._redirectDeliveryText('t1', 'rejected', 'why', false, null, { team: w.team, ticket: far, seat: 'far@box' })];
     assert.strictEqual(remote.length, 3, 'ENTER: three texts to the remote seat');
     assert.ok(remote.every((t) => !t.includes(w.old) && !t.includes('own work folder')));
   }
 });
 
-test('_reworkSeatFor: the first message of a replacement seat names an old journal beside the new one', async () => {
+test('_reworkSeatFor, _oldJournalClause: the first message of a replacement seat names an old journal beside the new one', async () => {
   for (const [on, name, clause] of [[true, 'JOURNAL.md', true], [true, 'notes.md', false], [false, 'JOURNAL.md', false]]) {
     const w = world({ on }, { state: 'done', closedAt: 6, report: 'did it' });
     w.put(w.old, name);
