@@ -259,6 +259,20 @@ clodexctl deploy node edge --docker [--tag TAG] [--env-file ./auth.env] [--volum
 clodexctl deploy node edge --docker --host ssh://user@box   # run it on a remote daemon
 ```
 
+**Where seats' task files go.** The published image sets `CLODEX_IN_SANDBOX=1`, so
+they stay in the data folder's `projects` folder. In the image the data folder is
+`/home/clodex/.clodex`, not `/data`: `docker/web/compose.yaml` keeps it on the
+`clodex-dot` volume, while the `docker run` above mounts only `/data`, so there they
+go with the container unless you also mount a volume at `/home/clodex/.clodex`. A
+container from another image that does not set the variable is a plain host: the work
+folder is made beside the data folder, and when that place is not on a volume the
+seats' task files go with the container. Either point `CLODEX_WORK_ROOT` at a path on
+a volume that is outside the data folder and outside the settings folder (it must
+exist, and protected paths and another
+Clodex's folders are refused too), or set `CLODEX_IN_SANDBOX=1` as the published image
+does, with the data folder on a volume. The start log line `seat work folder layout:`
+names the layout in use.
+
 ## Deploy to a server, Kubernetes or Fargate
 
 **A VM you can ssh to.** Drives the idempotent installer over ssh — git clone,
@@ -277,6 +291,9 @@ Command Line Tools-only Mac can lack the C++ headers), it deletes the partial
 only if that check fails too. It installs no service on macOS and does not start
 the app.
 
+A systemd node is a plain host: seats' task files go in the work folder beside its
+data folder (see [teams.md](teams.md), "Where a seat's task files are").
+
 ```sh
 clodexctl deploy node ec2box --ssh ubuntu@ec2-host --claude-token-file ./token
 ```
@@ -291,7 +308,8 @@ clodexctl deploy node ec2ssm --ssm i-INSTANCE --region us-west-2 --profile prod
 Depth for both: [`docs/recipes/aws-ec2.md`](recipes/aws-ec2.md).
 
 **Kubernetes.** `helm upgrade --install` of the packaged chart
-(`cli/deploy/helm/clodex`), verified through a real `kubectl port-forward`.
+(`cli/deploy/helm/clodex`), verified through a real `kubectl port-forward`. For a
+custom image, set a variable such as `CLODEX_WORK_ROOT` in the chart's `extraEnv`.
 
 ```sh
 clodexctl deploy node mynode --helm --namespace clodex --claude-token-file ./token

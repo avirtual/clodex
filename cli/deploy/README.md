@@ -58,7 +58,8 @@ the node's tokens, and the container is the trust boundary (see the trust model 
   This is the *build tooling* for the published image
   (`ghcr.io/avirtual/clodex:<version>`), not a deploy asset: it produces the
   image the Fargate template, the Helm chart, and `deploy node --docker` all *run*. It
-  stays with the other Docker build files under `docker/`.
+  stays with the other Docker build files under `docker/`. Where seats' task files
+  go in a container is in `docs/how-to.md`, "Run a node in Docker".
 - **Tokens with `--docker`.** The four node tokens in `--env-file` are written into the `clodexctl-<name>-tokens` volume and mounted read-only at `/run/clodex-tokens`; the container gets the `_FILE` names only. An image with no token-file support gets the env-file unchanged, with a warning. Seats run as the node's user and can still read the mounted files.
 - **The `--docker` flavor** ships no file here — it's one `docker run` of
   that published image, assembled as argv by the CLI. The argv carries `--init`: the image has no init of its own, and without one `headless-main.js` is PID 1 and never reaps finished background processes. `clodexctl upgrade` refuses docker nodes, so a container started before `--init` keeps running without it until `undeploy node <name> --keep-data` and a fresh `deploy node <name> --docker`.

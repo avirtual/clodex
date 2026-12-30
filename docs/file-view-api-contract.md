@@ -140,7 +140,8 @@ A `filePeek` (and `fileDiff`) arriving over the phone-access server may read onl
 - the seat's `cwd` tree (resolved; symlinks inside must not escape),
 - `<REGISTRY_DIR>/spill/<seat>/`,
 - `<REGISTRY_DIR>/messages/<seat>/`,
-- the project's task-artifact dir `<REGISTRY_DIR>/projects/<leaf>-<hash>/tasks/`.
+- the project's task-artifact dir `<REGISTRY_DIR>/projects/<leaf>-<hash>/tasks/`,
+- where the work folder is apart from `<REGISTRY_DIR>`, the seat's `<work folder>/<leaf>-<hash>/tasks/`.
 
 `<REGISTRY_DIR>` is the RUNNING host's registry root (`engine.js` builds
 `MSG_DIR` from it), never a literal `~/.clodex` and never `os.homedir()` +
