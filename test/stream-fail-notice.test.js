@@ -367,6 +367,7 @@ for (const [label, decode, line, status, tail] of [
   ['claude api_error_status 401 (captured)', claudeCodec.decode, faults['401'].result, 401, 'Error class: auth, HTTP 401'],
   ['claude api_error_status 529 (captured)', claudeCodec.decode, faults['529'].result, 529, 'Error class: overloaded, HTTP 529'],
   ['claude api_error_status 502 behind a gateway (captured)', claudeCodec.decode, gateway, 502, 'Error class: overloaded, HTTP 502'],
+  ['claude api_error_status with a text that states none', claudeCodec.decode, { type: 'result', subtype: 'success', is_error: true, num_turns: 1, api_error_status: 422, result: MADE_UP }, 422, 'Error class: invalid request, HTTP 422'],
   ['clodent api_error.status', claudeCodec.decode, { type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, result: MADE_UP, api_error: { status: 413, message: MADE_UP } }, 413, 'Error class: invalid request, HTTP 413'],
   ['claude text "API Error: <status>" alone', claudeCodec.decode, { type: 'result', subtype: 'success', is_error: true, num_turns: 1, result: `Failed to authenticate. API Error: 403 ${MADE_UP}` }, 403, 'Error class: auth, HTTP 403'],
   ['claude text with no status (captured)', claudeCodec.decode, refused, undefined, 'Error class: other'],
