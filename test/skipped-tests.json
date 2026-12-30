@@ -532,5 +532,11 @@
     "name": "exec dispatch: projects is made before the declaring def is spawned; without an absolute data folder the command is refused and nothing is spawned",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "the wrapper refuses every write and create below clodex in the common git folder, absent or present, while git add and commit work in the linked worktree and in the primary checkout",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   }
 ]
