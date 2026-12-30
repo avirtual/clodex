@@ -482,7 +482,7 @@ function askingView(state, { dateOf = fullDate } = {}) {
       ? [...local.map((name) => ({ name, on: listed.includes(name), stale: false, disabled: false })), ...listed.filter((name) => !local.includes(name)).map((name) => ({ name, on: false, stale: true, disabled: false, ...(unloaded.includes(name) ? { unread: true } : {}) }))]
       : listed.map((name) => ({ name, on: true, stale: false, disabled: true })),
     teamsLine: known ? unloadedText(unloaded) : TEAMS_UNREAD,
-    status: mode !== 'on' ? '' : unread ? `On, but not sending: ${known ? 'no ticked team' : 'the teams'} could not be read` : why === null ? 'Sending' : ASKING_WHY[why] || `On, but not sending: ${why}`,
+    status: mode !== 'on' ? '' : unread ? `On, but not sending: ${known ? 'no ticked team could be read' : 'the teams could not be read'}` : why === null ? 'Sending' : ASKING_WHY[why] || `On, but not sending: ${why}`,
     counts: mode === 'off' ? [] : questionLines(state.questions),
     floor: mode === 'off' ? [] : floorLines(a.floor, dateOf),
     fixed: [
