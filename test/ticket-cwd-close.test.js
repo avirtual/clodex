@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { cwdInData } = require('../seat-import');
+const { createTicketsStore } = require('../tickets-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { mkRepo } = require('./lib/ticket-auto-merge-fixture');
 const { seatWorld, HAND } = require('./lib/seat-lines-fixture');
@@ -37,12 +38,15 @@ function world({ platform = 'darwin', env = {}, list = ['~/.aws'], dispatch = 'w
     w.team.worktrees = 'in-root';
     fs.symlinkSync(trees === 'itself' ? '.clodex-wt' : path.join(top, trees), path.join(repo.dir, '.clodex-wt'));
   }
-  w.add({ id: 't2', spec: 'the second — tasks/second', taskDir: 'tasks/second', assignee: 'hand', role: undefined, startedAt: null, ...over });
+  const board = createTicketsStore({ clodexHome: D });
+  w.save = (rows) => board.save(w.team.root, rows);
+  w.rows = () => board.load(w.team.root);
+  w.one = (id) => w.rows().find((t) => t.id === id);
+  w.save([w.f.one('t1'), { id: 't2', state: 'open', spec: 'the second — tasks/second', taskDir: 'tasks/second', assignee: 'hand', openedAt: 2, startedAt: null, lastActivityAt: 2, ...over }]);
   w.top = top;
   w.spawned = [];
   w.m._spawnTicketSeat = (opener, team, ticket, roleKey, minted) => { w.spawned.push(minted.name); };
   w.m.archive = async () => {};
-  w.rows = () => w.f.tstore.load(w.team.root);
   w.retire = () => {
     w.m.sessions.delete(HAND);
     w.f.persistence.upsert({ name: HAND, ephemeral: true, archivedAt: 7 });
@@ -55,7 +59,7 @@ const VERBS = {
   assign: (w, reply) => w.m._taskAssign(w.sess('lead'), w.team, { id: 't2', who: 'hand' }, reply),
   rework: (w, reply) => {
     w.retire();
-    const out = w.m._reworkSeatFor(w.team, w.f.one('t1'), null, 'fix it');
+    const out = w.m._reworkSeatFor(w.team, w.one('t1'), null, 'fix it');
     if (out.unsent) reply(out.unsent);
   },
 };
@@ -109,7 +113,7 @@ test('a running seat past its context limit is kept and not replaced when the ne
   w.sess(HAND).ctxInfo = { tok: 900000 };
   w.f.persistence.upsert({ name: HAND, ephemeral: true });
   const before = w.rows();
-  assert.deepStrictEqual(w.m._reworkSeatFor(w.team, w.f.one('t1'), HAND, 'fix it'), { seat: HAND, replaced: false });
+  assert.deepStrictEqual(w.m._reworkSeatFor(w.team, w.one('t1'), HAND, 'fix it'), { seat: HAND, replaced: false });
   assert.deepStrictEqual([w.spawned, w.rows()], [[], before]);
 });
 
@@ -118,7 +122,7 @@ test('a reject whose seat has retired tells the lead that nobody got the rework,
   w.retire();
   const rows = w.rows();
   Object.assign(rows[0], { state: 'done', closedAt: 6, report: 'did it' });
-  w.f.tstore.save(w.team.root, rows);
+  w.save(rows);
   const said = await w.verb('_taskReject', 'lead', { body: 'fix it' });
   assert.ok(said.endsWith(` — NOTE: the rework was sent to nobody. rework refused: ${IN_DATA} After the repair, [agent:task reject t1] <reason> sends it.`), said);
   assert.deepStrictEqual([w.spawned, w.said], [[], []]);
@@ -128,12 +132,12 @@ test('_startCapParked: two held rows refused for their working folder are told a
   const w = world({ rooted: true });
   const rows = w.rows();
   const parked = { ...rows[1], parked: true, parkedBy: 'cap', parkedCap: '1/1' };
-  w.f.tstore.save(w.team.root, [rows[0], parked, { ...parked, id: 't3' }]);
+  w.save([rows[0], parked, { ...parked, id: 't3' }]);
   const pass = () => { w.f.injected.length = 0; w.m._startCapParked(w.team, w.sess('lead')); return w.f.injected.length; };
   assert.deepStrictEqual([pass(), pass(), pass()], [2, 0, 0]);
   assert.strictEqual(w.f.logs.filter((l) => /refused — work folder: cwd-in-data/.test(l.msg)).length, 2);
   assert.deepStrictEqual([w.spawned, w.rows().slice(1).map((t) => t.parkedBy)], [[], ['cap', 'cap']]);
-  assert.strictEqual(w.m._ticketCwdRefusal(w.team, w.f.one('t2'), 'lead', 'start', 'worktree', 'b'), null, 'ENTER: a role with no list gets past');
+  assert.strictEqual(w.m._ticketCwdRefusal(w.team, w.one('t2'), 'lead', 'start', 'worktree', 'b'), null, 'ENTER: a role with no list gets past');
   assert.deepStrictEqual([pass(), pass()], [1, 0]);
 });
 

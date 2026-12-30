@@ -23119,14 +23119,16 @@ test('a protected seat restored from its record gets the write-deny list and the
     const { sandbox, permissions } = JSON.parse(fsReal.readFileSync(spawn.args[spawn.args.indexOf('--settings') + 1], 'utf8'));
     return { denyWrite: sandbox.filesystem.denyWrite, edit: permissions.deny.filter((r) => r.startsWith('Edit(')) };
   };
-  await h.m.create('st1', 'claude', cwd, [], null, 'ws', null, false, null,
+  const create = (name) => h.m.create(name, 'claude', cwd, [], null, 'ws', null, false, null,
     [], [], [], [], [], null, [], [], null, null, false, false, null, null, null, 'stream', null, ['~/.aws']);
-  const fresh = block(h.spawns[0]);
+  await create('st0');
+  await create('st1');
+  const fresh = block(h.spawns[1]);
   assert.ok(fresh.denyWrite.includes(data) && fresh.denyWrite.includes('~/.aws') && fresh.edit.includes(`Edit(/${data}/**)`), 'ENTER: the closed list of this seat');
 
   h.stopAll();
   h.m.sessions.delete('st1');
-  fsReal.rmSync(h.spawns[0].args[h.spawns[0].args.indexOf('--settings') + 1]);
+  fsReal.rmSync(h.spawns[1].args[h.spawns[1].args.indexOf('--settings') + 1]);
   const record = JSON.parse(JSON.stringify(h.store.get('st1')));
   assert.deepStrictEqual([record.type, record.cwd], ['claude', cwd], 'ENTER: the record the first start wrote');
   await restoreSessionsForWorkspace({
@@ -23138,8 +23140,8 @@ test('a protected seat restored from its record gets the write-deny list and the
     readCtxFor: () => ({}),
     log: { info: () => {}, error: () => {}, debug: () => {} },
   });
-  assert.strictEqual(h.spawns.length, 2, 'ENTER: the restore started the seat');
-  assert.deepStrictEqual(block(h.spawns[1]), fresh);
+  assert.strictEqual(h.spawns.length, 3, 'ENTER: the restore started the seat');
+  assert.deepStrictEqual(block(h.spawns[2]), fresh);
 });
 
 test('stream seat (g): a restore with io:stream reaps the persisted streamPid BEFORE spawning --resume <id>', async (t) => {
