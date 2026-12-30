@@ -405,6 +405,11 @@ function taskPointerOf(ticket) {
   return byId ? `tasks/${ticket.id}` : named;
 }
 
+function loopPointerOf(ticket) {
+  return taskPointerOf(ticket)
+    || (ticket && ticket.done === 'report' && TICKET_ID_RE.test(str(ticket.id)) ? `tasks/${ticket.id}` : '');
+}
+
 function seatSideDir(dir) {
   const base = seatWorkBase();
   return base && dir ? path.join(base, path.relative(projectsRoot(), dir)) : dir;
@@ -674,7 +679,7 @@ function rollupTeam(rows) {
 }
 
 function ticketTaskDir(t, projectDir) {
-  const pointer = taskPointerOf(t) || (t && t.done === 'report' && TICKET_ID_RE.test(str(t.id)) ? `tasks/${t.id}` : '');
+  const pointer = loopPointerOf(t);
   if (!pointer || typeof projectDir !== 'string' || !projectDir) return null;
   try {
     return resolveTaskDir({
@@ -1087,7 +1092,8 @@ function ticketDetail(payload) {
   if (!rec) return { ok: false, error: `no ticket "${id}" on ${projectKey}` };
 
   let dir = null;
-  const pointer = taskPointerOf(rec);
+  const pointer = loopPointerOf(rec);
+  const given = taskPointerOf(rec);
   if (pointer) {
     try {
       dir = resolveTaskDir({
@@ -1098,7 +1104,7 @@ function ticketDetail(payload) {
         homedir: os.homedir(),
       });
     } catch (e) {
-      return { ok: false, error: `ticket ${id}: its task dir does not resolve under ${projectsRoot()} (${(e && e.message) || 'refused'})` };
+      if (given) return { ok: false, error: `ticket ${id}: its task dir does not resolve under ${projectsRoot()} (${(e && e.message) || 'refused'})` };
     }
   }
 
@@ -1124,7 +1130,7 @@ function ticketDetail(payload) {
       rounds: ticketRounds(rec, dir, id),
       verifyPhase: verifyPhaseRow(rec),
       mergeMsg: mergeRaw === null ? null : capText(mergeRaw),
-      taskDirPath: seatSideDir(dir) || null,
+      taskDirPath: (given && seatSideDir(dir)) || null,
     },
   };
 }

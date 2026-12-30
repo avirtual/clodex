@@ -70,6 +70,7 @@ function boot(opts = {}) {
   const sessions = new Map();
   const host = createPluginHostEngine({
     manager: {
+      ...(opts.seatWorkRoot ? { seatWorkRoot: () => opts.seatWorkRoot } : {}),
       sessions,
       list: () => [...sessions.values()].map((s) => ({ name: s.name, type: s.type, cwd: s.cwd })),
       listForWorkspace: () => [],
@@ -2465,6 +2466,34 @@ test('tickets-viewer: a record with NO rounds[] derives them from the task dir, 
     assert.equal(res.ticket.rounds[0].verdictFile, 'review-t9-r1.verdict.md');
     assert.equal(res.ticket.rounds[1].diffFile, null);
   } finally { cleanup(); }
+});
+
+test('tickets-viewer: the detail reads a report ticket\'s folder by id when it names none', async () => {
+  const work = mkTmpRoot('clodex-tv-work-');
+  try {
+    for (const [name, over, seatWorkRoot, rel, rounds, merge, dirOf] of [
+      ['report, no pointer, switch off', { done: 'report', taskDir: '' }, null, 'tasks/t1', 1, 'Merge t1\n', () => null],
+      ['code, no pointer, switch off', { taskDir: '' }, null, 'tasks/t1', 0, null, () => null],
+      ['named folder, switch off', { done: 'report', taskDir: 'tasks/t1-work' }, null, 'tasks/t1-work', 1, 'Merge t1\n', (dir) => dir],
+      ['report, no pointer, switch on', { done: 'report', taskDir: '' }, work, 'tasks/t1', 1, 'Merge t1\n',
+        (dir, key) => path.join(work, key, 'tasks', 't1')],
+    ]) {
+      const { host, home, cleanup } = boot({ seatWorkRoot });
+      try {
+        const key = mkProject(home, '/hist/byid');
+        const dir = mkTaskDir(home, key, rel);
+        fs.writeFileSync(path.join(dir, 'review-t1-r1.verdict.md'), 'VERDICT: ACCEPT\n');
+        fs.writeFileSync(path.join(dir, 'merge-t1.msg'), 'Merge t1\n');
+        writeTicketsAt(home, key, [histTicket('t1', over)]);
+
+        const res = await host.dispatch('tickets-viewer', 'ticket', [{ project: key, id: 't1' }], 'desktop');
+        assert.equal(res.ok, true, name);
+        assert.deepStrictEqual(
+          [res.ticket.rounds.length, res.ticket.mergeMsg, res.ticket.taskDirPath],
+          [rounds, merge, dirOf(dir, key)], name);
+      } finally { cleanup(); }
+    }
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
 
 test('tickets-viewer: an EMPTY rounds[] still derives from disk, so a legacy ticket keeps its history', async () => {

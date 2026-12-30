@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Teams** — the board's ticket detail now shows the review rounds and the merge text of a report ticket that was filed without a task folder.
 
 ## 5.319.0 — 2026-12-30
 - **Tests**: a sandboxed seat's failed test run keeps its full log also when the run is re-executed from the seat's own tree; that log is under `test-failures-seat` in the projects folder.
