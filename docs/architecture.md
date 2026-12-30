@@ -411,6 +411,10 @@ bundle), whose packaged form is the Docker image under
   one JSON line per `send`, and fires `onClose` only after both `exit` and the
   stdio `close`. `groupKill` / `isAlive` / `kernelStartTime` are its guarded
   signal, probe and `ps -o lstart=` helpers.
+- **stream-fail-notice.js** — the count and the wording of the failed-turns
+  notice of a stream seat (`STREAM_FAIL_NOTICE_AFTER`, `nextFailStreak`,
+  `failClassOf` from the HTTP status alone, `failNoticeText`). Pure;
+  session-manager.js `_noteStreamFail` holds the counts and delivers.
 - **stream-codec-claude.js** — pure decode of the claude stream-json CONTROL
   records (`init`, `result`, `conversation_reset`, `compact_boundary`,
   `system/status`, `permission_denied`) and `encodeUser`. Content records are

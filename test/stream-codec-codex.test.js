@@ -75,7 +75,7 @@ test('turn/started is status running; turn/completed is a result, failed only wh
   assert.deepStrictEqual(codec.decode(turnCompleted), { kind: 'result', durationMs: null, costUsd: null, isError: false, numTurns: 1 });
   assert.deepStrictEqual(codec.decode(wire('turn-interrupted')[0]), { kind: 'result', durationMs: null, costUsd: null, isError: false });
   assert.deepStrictEqual(codec.decode(wire('turn-failed')[0]), {
-    kind: 'result', durationMs: null, costUsd: null, isError: true, apiError: true,
+    kind: 'result', durationMs: null, costUsd: null, isError: true, apiError: true, errorStatus: 400,
     errorText: "The 'not-a-real-model' model is not supported when using Codex with a ChatGPT account.",
   });
 });

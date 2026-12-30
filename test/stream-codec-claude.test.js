@@ -68,6 +68,7 @@ test('decode: a clodent 0.10.2 refused-turn result keeps its subtype, its API me
     kind: 'result', durationMs: 51, costUsd: 0, isError: true, text: line.result, numTurns: 0, subtype: 'error_during_execution',
     errorText: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.',
     apiError: true,
+    errorStatus: 400,
   });
 });
 
