@@ -3210,6 +3210,7 @@ function createSessionManager(deps) {
           this._dropCtxHold(name);
         }
         if (dropRecord || session.clone) this._dropExecRuns(name);
+        if (dropRecord) this._streamFails.delete(name);
         if (stampExited) {
           try { getPersistence().setExited(name, { exitCode, signal: signal || null }); } catch {}
         }
@@ -4339,8 +4340,12 @@ function createSessionManager(deps) {
       try {
         const body = failNoticeText({ team: team.name, seat: s.name, count: streak.count, firstAt: streak.firstAt, now, status });
         const lead = this._streamFailLead(team, s);
-        if (lead) this._deliverPassive(lead.name, 'team', body, 'dm');
-        else getNotifications().add({ from: HOST_NOTE_FROM, author: 'host', kind: 'stream-fail', ask: false, workspaceId: s.workspaceId || null, body });
+        const r = lead ? this._gatedDeliver(lead.name, 'team', body, false) : null;
+        if (!lead) getNotifications().add({ from: HOST_NOTE_FROM, author: 'host', kind: 'stream-fail', ask: false, workspaceId: s.workspaceId || null, body });
+        if (r && (r.error || r.held)) {
+          log.warn('session', `stream ${s.name}: failed turns notice not delivered (${r.error ? 'refused' : 'lead held'})`);
+          return;
+        }
         log.info('session', `stream ${s.name}: failed turns notice sent to ${lead ? 'lead' : 'inbox'} (team ${team.name}, class ${failClassOf(status)}, count ${streak.count})`);
       } catch (e) {
         log.warn('session', `stream ${s.name}: failed turns notice not delivered (${(e && (e.code || e.name)) || 'error'})`);
@@ -5184,6 +5189,7 @@ function createSessionManager(deps) {
           }
         }
         this._moveExecRuns(name, newName);
+        this._streamFails.delete(name);
         try { getPersistence().snapshotSeat(newName); } catch {}
         if (team && team.lead === name) {
           try { setLead(team.name, newName); } catch (e) {

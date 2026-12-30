@@ -35,6 +35,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
   const logs = [];
   const inbox = [];
   const spawned = [];
+  const sends = [];
   let spawning = null;
   const rec = (level) => (scope, msg) => logs.push({ level, scope, msg: String(msg) });
   const SessionManager = createSessionManager({
@@ -49,6 +50,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
       get: (n) => store.get(n) || null,
       upsert: (e) => store.set(e.name, { ...(store.get(e.name) || {}), ...e }),
       remove: (n) => store.delete(n),
+      rename: (from, to) => { const e = store.get(from); store.delete(from); store.set(to, { ...e, name: to }); return true; }, snapshotSeat: () => {},
       setSessionId: () => {}, setStripLevel: () => {}, setLabel: () => {}, setExited: () => {}, clearSessionId: () => {},
       setArchived: () => {}, setRosterSent: () => {}, setAutoCompact: () => {},
     }),
@@ -73,8 +75,9 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     killPid: () => {}, setAppQuitting: () => {},
     reapBeforeResume: async () => 'dead',
     spawnStreamSeat: (opts) => {
-      wires.set(spawning, opts);
-      return { pid: 7001, startedAt: 1, startTime: 1, stderrTail: '', send: () => Promise.resolve(), close() {}, kill() {} };
+      const seat = spawning;
+      wires.set(seat, opts);
+      return { pid: 7001, startedAt: 1, startTime: 1, stderrTail: '', send: (o) => { sends.push([seat, JSON.stringify(o)]); return Promise.resolve(); }, close() {}, kill() {} };
     },
     notifyOS: () => {},
     log: { info: rec('info'), warn: rec('warn'), error: rec('error'), debug: rec('debug') },
@@ -106,6 +109,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     peekPending: pendingStore.peekPending,
     hasActivePending: pendingStore.hasActivePending,
     claimParkedByKey: pendingStore.claimParkedByKey,
+    shouldHoldDm: require('../proxy-util').shouldHoldDm,
     InjectQueue: require('../inject-queue').InjectQueue,
     whichBin: () => null,
     MSG_SPILL_THRESHOLD: 3000,
@@ -137,6 +141,13 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     wires.get(name).onLine(INIT(sid));
     return s;
   };
+  const rename = async (from, to) => {
+    spawning = to;
+    const r = await m.rename(from, to);
+    assert.strictEqual(r.ok, true, 'ENTER: the seat was renamed');
+    spawned.push(m.sessions.get(to));
+    wires.get(to).onLine(INIT(SID_A));
+  };
   const exit = async (name) => {
     await m.kill(name, { respawn: true });
     wires.get(name).onClose(0, 'SIGTERM');
@@ -154,7 +165,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
   };
   const clock = () => mock.timers.enable({ apis: ['Date'], now: T0 });
   const noticeLogs = () => logs.filter((l) => /failed turns notice/.test(l.msg)).map((l) => [l.level, l.scope, l.msg]);
-  return { m, root, logs, inbox, wires, spawn, exit, turn, toLead, clock, noticeLogs };
+  return { m, root, logs, inbox, wires, sends, spawn, rename, exit, turn, toLead, clock, noticeLogs };
 }
 
 async function crew(t, opts) {
@@ -395,7 +406,7 @@ test('no word of the failure text reaches the message, the note or a notice log 
 });
 
 for (const [label, seat, arrange] of [
-  ['to the lead', 'worker', (app) => { app.m._deliverPassive = () => { app.tries += 1; throw new Error(MADE_UP); }; }],
+  ['to the lead', 'worker', (app) => { app.m._gatedDeliver = () => { app.tries += 1; throw new Error(MADE_UP); }; }],
   ['to the inbox', 'boss', () => {}],
 ]) {
   test(`a delivery ${label} that throws is one log line, is not retried, and the turn still ends`, async (t) => {
@@ -437,4 +448,50 @@ test('_noteStreamFail: a scratch clone is not counted', async (t) => {
   assert.ok(app.m.sessions.get('worker').turnFailed, 'ENTER: the turns failed');
   assert.strictEqual(app.m._streamFails.has('worker'), false);
   assert.deepStrictEqual([app.toLead(), app.inbox], [[], []]);
+});
+
+const leadSends = (app) => app.sends.filter(([seat, line]) => seat === 'boss' && line.includes('turns in a row failed')).map(([, line]) => line);
+
+test('an idle lead gets a turn started by the notice, once per streak', async (t) => {
+  const app = await crew(t);
+  const boss = app.m.sessions.get('boss');
+  Object.assign(boss, { activityTs: T0, streamBusy: false });
+  for (let i = 0; i < 2; i++) app.turn('worker', FAILED);
+  assert.deepStrictEqual([boss.streamBusy, leadSends(app)], [false, []]);
+  for (let i = 0; i < 3; i++) app.turn('worker', FAILED);
+  assert.strictEqual(boss.streamBusy, true);
+  assert.strictEqual(leadSends(app).length, 1);
+  assert.ok(leadSends(app)[0].includes(teamLine(LINE(0))));
+  assert.deepStrictEqual([boss.outbox.length, app.toLead()], [0, []]);
+});
+
+test('a lead in a turn gets the notice queued once', async (t) => {
+  const app = await crew(t);
+  const boss = app.m.sessions.get('boss');
+  Object.assign(boss, { activityTs: T0, streamBusy: true, activityState: 'thinking' });
+  for (let i = 0; i < 5; i++) app.turn('worker', FAILED);
+  assert.deepStrictEqual(boss.outbox.map((q) => q.text), [teamLine(LINE(0))]);
+  assert.deepStrictEqual([leadSends(app), app.toLead()], [[], []]);
+});
+
+test('a lead idle for a long time gets the notice held as waiting mail that can wake it, not as passive mail', async (t) => {
+  const app = await crew(t);
+  app.m.sessions.get('boss').activityTs = T0 - 24 * 3600 * 1000;
+  for (let i = 0; i < 5; i++) app.turn('worker', FAILED);
+  assert.deepStrictEqual(app.toLead(), [teamLine(LINE(0))]);
+  assert.strictEqual(pendingStore.hasActivePending(path.join(app.root, 'pending'), 'boss'), true);
+  assert.deepStrictEqual(leadSends(app), []);
+});
+
+test('a rename drops the count of the old name, so a rename back does not continue it', async (t) => {
+  const app = await crew(t);
+  for (let i = 0; i < 2; i++) app.turn('worker', FAILED);
+  await app.exit('worker');
+  await app.rename('worker', 'helper');
+  app.turn('helper', CLEAN);
+  await app.exit('helper');
+  await app.rename('helper', 'worker');
+  assert.strictEqual(app.m.sessions.get('worker').sessionId, SID_A, 'ENTER: the same conversation');
+  app.turn('worker', FAILED);
+  assert.strictEqual(app.m._streamFails.get('worker').count, 1);
 });

@@ -2413,7 +2413,7 @@ A ticket seat (hand, scout, reviewer) gets the two-line brief form instead: its 
 When a seat spawns or retires, the lead gets a one-line composition delta
 (`[team <name>] seat <seat> spawned (role: <role>)`). Only seats the manifest can place (the lead, `<team>-<role>…`, or a roster row) raise it; a roleless seat in the root shows in the roster as `also live, no role` and is otherwise silent.
 
-When a stream seat on the team fails three turns in a row, the lead gets one line, delivered like the composition delta (a claude lead reads it with its next turn; it wakes nobody):
+When a stream seat on the team fails three turns in a row, the lead gets one line, delivered like the ticket loop's verdict notice: it starts a turn in an idle lead, and a lead in a turn gets it queued. A lead that has been idle for a long time with a cold cache is not woken at once: the line waits as held mail, as a verdict does (docs/messaging.md, "Hold-park backlog and the age wake"):
 `[team <name>] seat <seat>: 3 turns in a row failed, the first at <HH:MM>Z (<N> min ago). Error class: <class>, HTTP <status>. No action was taken.`
 The class is one of `auth` (401, 403), `limit` (429), `invalid request` (400, 413, 422), `overloaded` (500 to 599) and `other`; `, HTTP <status>` is absent when the CLI gave no status. The error text itself is not in the line. It is a report, not a diagnosis: nothing was restarted, cleared or retried, and the next failures of the same streak send nothing more. When the failing seat is the lead, or the lead is not running, the same line goes to the operator's inbox instead. A seat on no team raises neither. What counts as a failed turn and what ends the streak: docs/sessions.md, "Failed stream turns".
 

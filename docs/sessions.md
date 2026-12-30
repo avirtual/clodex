@@ -1199,7 +1199,7 @@ sends nothing. A notice that cannot be delivered is one log line and is not retr
 - **Ends:** a clean turn (the result that clears `turnFailed`), a new conversation id (a fresh restart, a clear), and
   a delete or an archive of the seat. After that a new streak has to reach three again.
 - **Neither counts nor ends:** a turn that a stop from the operator ended, a result that arrives while the host is
-  stopping the process (restart, kill, archive, move, quit), a `/clear` or compact result, and a retry inside the CLI.
+  stopping the process (restart, kill, archive, move, quit), the result of a `/clear` or a compact that succeeded, and a retry inside the CLI.
 - **Not persisted:** the count lives in memory (`_streamFails`), so an app restart starts it again at zero.
 
 ## 5. Persistence (stores.js)
