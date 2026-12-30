@@ -27854,13 +27854,16 @@ test('t2236: a clodent stream seat whose compact fails (compact_result failed) e
   h.line('cs3', { type: 'system', subtype: 'status', status: 'compacting', session_id: CLODENT_SID, uuid: 'u5' });
   h.line('cs3', { type: 'system', subtype: 'status', status: null, compact_result: 'failed', session_id: CLODENT_SID, uuid: 'u6' });
   assert.strictEqual(s.compacting, null);
-  assert.strictEqual(s._compactGuard, false);
+  assert.strictEqual(s._compactGuard, true);
   assert.strictEqual(s._compactContinuation, null);
   assert.strictEqual(s._compactValveTimer, null);
-  assert.strictEqual(flushed, 1);
   assert.deepStrictEqual(s._compactNotices.map((n) => [n.outcome, n.text]), [['failed', 'Compact failed']]);
-  mock.timers.tick(1);
-  assert.deepStrictEqual(injected, []);
+  mock.timers.tick(1500);
+  assert.strictEqual(injected.length, 1);
+  assert.match(injected[0], /pick up t2236/);
+  mock.timers.tick(60_000);
+  assert.strictEqual(s._compactGuard, false);
+  assert.strictEqual(flushed, 1);
 });
 
 test('t2236: a compact_result success status alone does not end a clodent stream seat compact', async (t) => {
