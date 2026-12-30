@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.320.0 — 2026-12-30
 - **Teams** — the board's ticket detail now shows the review rounds and the merge text of a report ticket that was filed without a task folder.
 - **Teams** — seats now keep their task files in a work folder beside Clodex's data folder (for the default data folder that is `~/.clodex-work`); the ticket loop's own files stay in the data folder. Clodex moves no file: what a seat wrote before stays where it was, and a ticket whose earlier files are in the old folder is told both places. Inside a container made from the published image nothing changes.
 
