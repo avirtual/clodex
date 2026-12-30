@@ -3,6 +3,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { mk } = require('./lib/session-fixtures');
+const { mkManager, spawn } = require('./lib/prompt-regen-fixture');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { canFireCompact, isInjectInFlight } = require('../inject-queue');
 const { TranscriptSentinel } = require('../wire-intents');
 
@@ -252,17 +254,22 @@ test('a slow compact takes the restage path even with a prompt change pending: n
   assert.deepStrictEqual(h.typed, [COMPACT, TURN(TEXT)]);
 });
 
-for (const [when, at] of [['four minutes', 240_000], ['six minutes', 360_000]]) {
-  test(`a stream compact that fails at ${when} delivers its continuation once`, (t) => {
+for (const [when, at, held] of [['four minutes', 240_000, true], ['six minutes', 360_000, false]]) {
+  test(`a stream compact that fails at ${when} delivers its continuation once (_takeCompactText)`, (t) => {
     const h = setup(t);
     h.m._handleContextIntent(h.s, 'compact', TEXT);
     h.m._onCompactStart(h.s, 'manual');
     h.tick(at);
     h.m._onStreamCompactFailed(h.s);
+    h.tick(DELAY - 1);
+    h.m._onStreamCompactFailed(h.s);
+    assert.strictEqual(h.s._compactGuard, held);
+    assert.deepStrictEqual(h.typed, [COMPACT]);
     h.tick(FIVE_MIN * 2);
     assert.deepStrictEqual(h.typed, [COMPACT, TURN(TEXT)]);
     assert.strictEqual(h.s._compactGuard, false);
-    assert.strictEqual(h.lines.at(-1), 'context compact → failed (nothing compacted), delivering the kept continuation (17 chars)');
+    assert.deepStrictEqual(h.lines.filter((l) => /failed \(nothing compacted\)/.test(l)),
+      ['context compact → failed (nothing compacted), delivering the kept continuation (17 chars)']);
     for (const l of [...h.logs, ...h.lines]) assert.ok(!l.includes(TEXT), l);
   });
 }
@@ -284,7 +291,13 @@ test('the idle pause and idle clear count a kept text as in flight', (t) => {
   assert.deepStrictEqual(cleared, ['clear']);
 });
 
-test('each place that drops a kept text logs its length and not the text', (t) => {
+test('each place that drops a kept text logs its length and not the text (_dropCompactKept)', async (t) => {
+  const root = mkTmpRoot('clx-compactdrop-');
+  const spawnedLogs = [];
+  const put = (...a) => spawnedLogs.push(a.join(' '));
+  const spawned = mkManager(root, { deps: { log: { info: put, warn: put, error: put, debug: put } } });
+  t.after(() => spawned.stop('a'));
+  const seat = await spawn(spawned, 'a');
   const h = setup(t);
   h.m._ctxHoldApplies = () => false;
   t.mock.method(global, 'setImmediate', () => {});
@@ -293,15 +306,26 @@ test('each place that drops a kept text logs its length and not the text', (t) =
     () => h.m._handleContextIntent(h.s, 'clear', ''),
     () => h.m._executeCompact(h.s, '/compact', NEWER),
     () => h.m._coldRespawn('a', {}, h.s, 'briefing', 'reload'),
+    () => { h.s.intentSource = 'wire'; h.m._handleContextIntent(h.s, 'compact', NEWER); },
+    () => { h.m._wireSessionCorroborated = () => true; h.m._onWireSessionRotated(h.s, 'a', 'sid-2'); },
     () => h.m._cleanup('a'),
   ];
   drops.forEach((drop, i) => {
+    h.s._reloadInFlight = false;
+    h.s._compactGuard = false;
+    h.s._compactPending = null;
+    h.s._compactContinuation = null;
     h.s._compactKept = TEXT;
     drop();
     assert.strictEqual(h.s._compactKept, null);
     assert.strictEqual(dropped(), i + 1, h.logs.join('\n'));
   });
-  for (const l of [...h.logs, ...h.lines]) assert.ok(!l.includes(TEXT), l);
+  seat._compactKept = TEXT;
+  spawned.watchers.find((w) => w.name === 'a').onSessionId('another-conversation');
+  assert.strictEqual(seat._compactKept, null);
+  assert.deepStrictEqual(spawnedLogs.filter((l) => /kept continuation/.test(l)),
+    ['intent compact a: kept continuation (17 chars) dropped at session id change']);
+  for (const l of [...h.logs, ...h.lines, ...spawnedLogs]) assert.ok(!l.includes(TEXT), l);
 });
 
 for (const [age, minutes, line] of [
