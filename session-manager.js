@@ -10771,7 +10771,7 @@ function createSessionManager(deps) {
       }
       let trunk = null;
       try {
-        if (log && typeof gitWorktree.mergeTargetForSync === 'function') trunk = gitWorktree.mergeTargetForSync({ root, trunk: team && team.trunk }, seatTicket);
+        if (log && typeof gitWorktree.mergeTargetForSync === 'function') trunk = gitWorktree.mergeTargetForSync({ root, trunk: team && team.trunk, staging: team && team.staging }, seatTicket);
       } catch { trunk = null; }
       head.push(log
         ? `host ${appVersion || 'unknown'}; ${trunk || 'HEAD'} ${log.sha} "${log.subject}" (${root})`

@@ -197,7 +197,28 @@ const candidateUnderTest = (t) => !!t && t.state === 'done' && !t.closedOut && t
 const candidatePublishing = (t) => !!t && t.state === 'done' && !t.closedOut && t.mergeWaiting === 'testing-candidate' && !!testedMergeOf(t);
 const candidateStoppedText = 'the test of its merge was stopped and nothing was merged';
 const publishingRefusal = (verb, id) => `error: ${verb} ${id} refused — its merge passed its suite and is being published, or will be settled after the restart; act on the MERGED notice or the escalation that follows`;
-const CANDIDATE_RETRY_STEPS = Object.freeze(['trunk-moved', 'root-suite', 'trunk-red', 'candidate-undecided', 'suite-in-flight']);
+const TREE_REFUSALS = Object.freeze({
+  'folder-not-recorded': 'the row names no absolute folder, no branch or no fork point',
+  'folder-unread': 'git could not list the worktrees of the team root',
+  'folder-not-listed': 'the folder on the row is not a registered worktree of the team repository',
+  'folder-is-primary': 'the folder on the row is the primary checkout',
+  'folder-bare': 'the folder on the row is a bare repository',
+  'folder-prunable': 'git lists the folder on the row as gone',
+  'branch-mismatch': 'the folder on the row does not have the branch of the row checked out',
+  'folder-shared': 'another unfinished ticket names the same folder',
+  'branch-shared': 'another unfinished ticket names the same branch',
+});
+const ROW_REFUSALS = Object.freeze({
+  ...TREE_REFUSALS,
+  'staging-mismatch': 'the staging branch of the ticket is not the staging branch the team has now, or is the trunk of the team',
+  'head-moved': 'the review diff ends at another commit than the one the row records for this round',
+  'tip-not-reviewed': 'the branch is not at the commit the ACCEPT was given for',
+});
+const STAGING_MISMATCH = 'staging-mismatch';
+const HEAD_MOVED_STEP = 'review: head-moved';
+const rowRefusedText = (id, key) => `ticket ${id} does not match git or the team settings (${key}): ${ROW_REFUSALS[key]}`;
+const holdsItsTree = (t) => t.state === 'open' || (t.state === 'done' && !t.closedOut && !t.acceptedAt);
+const CANDIDATE_RETRY_STEPS = Object.freeze(['trunk-moved', 'root-suite', 'trunk-red', 'candidate-undecided', 'suite-in-flight', STAGING_MISMATCH, ...Object.keys(TREE_REFUSALS)]);
 const MERGE_OWED_STEPS = Object.freeze(['auto-merge', 'what follows its ACCEPT', 'recovery of its tested merge', 'close-out of its landed merge', 'clearing of its merge stamps']);
 const candidateRebuildsOf = (t) => Number(t && t.mergeCandidate && t.mergeCandidate.rebuilds) || 0;
 const candidateRecordLacks = (c) => [
@@ -1852,8 +1873,25 @@ function createTicketMethods(deps, shared) {
       const rounds = Array.isArray(ticket.rounds) ? ticket.rounds : [];
       const entry = rounds.find((r) => r && Number(r.round) === round) || null;
       const stamped = entry && typeof entry.headSha === 'string' && entry.headSha ? entry.headSha : null;
-      const head = stamped || (ticket.done === 'report' ? null : this._branchTipOf(team, ticket));
+      const head = this._notedHead('diff', team, ticket.id, round) || stamped || (ticket.done === 'report' ? null : this._branchTipOf(team, ticket));
       return { reviewRound: round, reviewReworkRound: Number(ticket.reworkRound) || 0, reviewHead: head || null };
+    },
+
+    _noteHead(kind, team, ticketId, round, head) {
+      if (!(this._gitHeads instanceof Map)) this._gitHeads = new Map();
+      this._gitHeads.set(`${kind}\0${team.root}\0${ticketId}`, { round: Number(round), head: head ? String(head) : null });
+    },
+
+    _notedHead(kind, team, ticketId, round) {
+      const noted = this._gitHeads instanceof Map ? this._gitHeads.get(`${kind}\0${team.root}\0${ticketId}`) : null;
+      return noted && noted.round === Number(round) ? noted.head : null;
+    },
+
+    async _ticketTreeRefusal(team, ticket) {
+      const others = ticketsStore.loadForSave(team.root).filter((t) => t.id !== ticket.id && holdsItsTree(t));
+      const r = await gitWorktree.ticketTreeCheck({ root: team.root, row: ticket, others, run: gitWorktree.git })
+        .catch(() => ({ ok: false, reason: 'folder-unread' }));
+      return r.ok ? null : r.reason;
     },
 
     _staleVerdictOf(team, ticket, rec) {
@@ -1930,8 +1968,14 @@ function createTicketMethods(deps, shared) {
     },
 
     _landUnreviewedAccept(team, ticketId, headSha) {
-      return this._saveRoundVerdict(team, ticketId, 'ticket-loop',
+      const row = this._loadTicket(team, ticketId);
+      if (ticketInFlight(row) && !(row.staging && gitWorktree.mergeTargetForSync(this._teamNow(team).team, row) === row.staging)) {
+        return { refused: STAGING_MISMATCH };
+      }
+      const landedOn = this._saveRoundVerdict(team, ticketId, 'ticket-loop',
         { verdict: 'ACCEPT', mustFix: 0, mustFixHeader: false }, { unreviewed: true, headSha });
+      if (landedOn) this._noteHead('accept', team, ticketId, landedOn.reviewRound, headSha);
+      return landedOn;
     },
 
     _saveRoundVerdict(team, ticketId, by, landed, unreviewed = null) {
@@ -3427,6 +3471,9 @@ function createTicketMethods(deps, shared) {
           'nothing was merged — an ACCEPT that still lists must-fixes is a contradiction the lead resolves, not the loop');
       }
 
+      const refused = await this._ticketTreeRefusal(team, ticket);
+      if (refused) return { ...no(refused, rowRefusedText(ticket.id, refused), 'read `git worktree list` in the team root and the other rows of the board; nothing was merged'), opts: { retry: true } };
+
       // isMerged(root, X, Y) asks whether X is an ancestor of Y, so the base goes first.
       const anc = await gitWorktree.isMerged(team.root, baseSha, branch)
         .catch((e) => ({ ok: false, error: e.message }));
@@ -3446,10 +3493,11 @@ function createTicketMethods(deps, shared) {
         return no('moved', 'the review round carries no headSha, so the reviewed tree cannot be identified',
           'read rounds[reviewRound].headSha; nothing was merged');
       }
-      const tip = await gitWorktree.revParse(team.root, branch);
-      if (tip !== reviewedSha) {
-        return no('moved', `${branch} is at ${String(tip || 'an unresolvable ref').slice(0, 12)} but review round ${landedOn.reviewRound} read ${reviewedSha.slice(0, 12)} — a commit landed after the review`,
-          'compared rounds[].headSha with rev-parse of the branch; nothing was merged');
+      const accepted = this._notedHead('accept', team, ticket.id, landedOn.reviewRound) || reviewedSha;
+      const tip = await gitWorktree.revParse(team.root, `refs/heads/${branch}`);
+      if (tip !== accepted || reviewedSha !== accepted) {
+        return no('tip-not-reviewed', `${rowRefusedText(ticket.id, 'tip-not-reviewed')}. ${branch} is at ${String(tip || 'an unresolvable ref').slice(0, 12)}, the ACCEPT of review round ${landedOn.reviewRound} is for ${accepted.slice(0, 12)}, and the row records ${reviewedSha.slice(0, 12)}`,
+          'resolved the branch by git at this merge turn; nothing was merged');
       }
       return { ok: true, tip };
     },
@@ -3516,8 +3564,13 @@ function createTicketMethods(deps, shared) {
         const wt = ticket.worktree || {};
         const branch = wt.branch;
         const baseSha = wt.baseSha;
-        if (!branch || !baseSha) return;
+        if (!branch || !baseSha) {
+          if (branch || baseSha || wt.path) fail('folder-not-recorded', rowRefusedText(ticketId, 'folder-not-recorded'), 'nothing was merged', { retry: true });
+          return;
+        }
+        const stagingMoved = () => fail(STAGING_MISMATCH, rowRefusedText(ticketId, STAGING_MISMATCH), 'compared the row with team.json and the trunk; nothing was merged', { retry: true });
         target = await gitWorktree.mergeTargetFor(team, ticket).catch(() => null);
+        if (ticket.staging ? !target : ticket.unreviewed || verdictText === UNREVIEWED_VERDICT) { stagingMoved(); return; }
         if (!target) {
           const cause = team.trunk === TRUNK_HEAD
             ? 'trunk is @head and this ticket recorded no base branch'
@@ -3528,7 +3581,7 @@ function createTicketMethods(deps, shared) {
         }
 
         const ready = await this._mergeReady(team, ticket, landedOn, verdictText);
-        if (!ready.ok) { fail(ready.step, ready.evidence, ready.tried); return; }
+        if (!ready.ok) { fail(ready.step, ready.evidence, ready.tried, ready.opts); return; }
         const reviewedSha = ready.tip;
 
         key = await mergeHold.keyFor(team.root, target);
@@ -3640,6 +3693,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
+        if (ticket.staging && await gitWorktree.mergeTargetFor(this._teamNow(team).team, this._ticketRow(team, ticketId)).catch(() => null) !== target) { stagingMoved(); return; }
         const why = abandonedWhy();
         if (why) {
           log.info('ticket', `auto-merge for ${ticketId} ABANDONED at the merge step: the ticket is ${why} — nothing was merged`);
@@ -3817,7 +3871,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
         this._stampFlakyFirstRun(team, ticketId, run.first);
-        const landed = await this._landMergeCandidate(team, ticketId);
+        const landed = await this._landMergeCandidate(team, ticketId, { tested: record });
         if (landed.ok) return;
         rebuilds = this._candidateNotPublished(ctx, record, landed, rebuilds);
         if (rebuilds === null) return;
@@ -4525,7 +4579,7 @@ function createTicketMethods(deps, shared) {
       return null;
     },
 
-    async _landMergeCandidate(team, ticketId, { landed = false, restarted = false } = {}) {
+    async _landMergeCandidate(team, ticketId, { landed = false, restarted = false, tested = null } = {}) {
       let ticket;
       try { ticket = this._ticketRow(team, ticketId); } catch (e) {
         if (!landed) throw e;
@@ -4533,7 +4587,7 @@ function createTicketMethods(deps, shared) {
         this._oweToBoard(team, ticketId, what, e, () => this._onMergeChain({ team: team.name, ticketId }, `${what} for ${ticketId}`, () => this._landMergeCandidate(team, ticketId, { landed, restarted })));
         return { ok: true };
       }
-      const c = ticket && ticket.mergeCandidate;
+      const c = ticket && ticket.mergeCandidate && (tested || ticket.mergeCandidate);
       if (!c) return { ok: false, code: 'no-record', error: 'the ticket carries no tested merge' };
       const { base, sha, target, branch } = c;
       if (!landed) {
@@ -5075,6 +5129,7 @@ function createTicketMethods(deps, shared) {
         if (team && this._boardOwed) this._boardOwed.delete(this._boardOwedKey(team, rec.reviewTicket, step));
         stale = team ? this._staleVerdictOf(team, row, rec) : null;
         if (!stale) landedOn = this._landVerdictOnTicket(session, rec.reviewTicket, verdict);
+        if (landedOn) this._noteHead('accept', team, rec.reviewTicket, landedOn.reviewRound, rec.reviewHead);
       }
 
       // Booked on the unparsed-verdict arm too (that seat spent money and is reaped), one round past
@@ -10634,7 +10689,9 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
-        const target = await gitWorktree.mergeTargetFor(team, ticket).catch(() => null);
+        const target = await gitWorktree.mergeTargetFor(this._teamNow(team).team, ticket).catch(() => null);
+        const stagingMoved = () => fail(`verify: ${STAGING_MISMATCH}`, rowRefusedText(ticketId, STAGING_MISMATCH), 'compared the row with team.json and the trunk; no reviewer, nothing merged', 'infra');
+        if (!target && ticket.staging) { stagingMoved(); return; }
         if (!target) {
           fail('verify: merge-check', `could not resolve the merge target branch for ${team.name}`,
             'ran mergeTargetFor; no suite, no reviewer', 'infra');
@@ -10737,7 +10794,7 @@ function createTicketMethods(deps, shared) {
             `ran diffText (${diff.text.length} bytes) then tried to write ${written.path || 'the task dir'}`, 'infra');
           return;
         }
-        const delta = await this._writeTicketDelta(team, ticket, written.round, written.prevHeadSha, branch);
+        const delta = await this._writeTicketDelta(team, ticket, written.round, written.prevHeadSha, diff.headSha || branch);
 
         atStep = 'verify: suite';
         this._stampSuiteRemeasured(team, ticketId, null);
@@ -10750,7 +10807,7 @@ function createTicketMethods(deps, shared) {
           this._stampVerifyPhase(team, ticketId, { phase: 'reviewer', since: Date.now() });
           this._setLoopStep(team, ticketId, 'review');
           atStep = 'review';
-          this._spawnTicketReview(team, ticketId, written.path, delta.path, { omitted, reviewBase, target, round });
+          if (this._spawnTicketReview(team, ticketId, written.path, delta.path, { omitted, reviewBase, target, round }) === HEAD_MOVED_STEP) held = true;
         };
         if (reviewFirst) {
           if (!current(row())) return;
@@ -10759,8 +10816,9 @@ function createTicketMethods(deps, shared) {
         }
         const toMerge = (body, headSha) => {
           const landedOn = this._landUnreviewedAccept(team, ticketId, headSha);
-          if (!landedOn) {
+          if (!landedOn || landedOn.refused) {
             if (!current(row())) return;
+            if (landedOn) { stagingMoved(); return; }
             fail('verify: accept', `the unreviewed ACCEPT of staging ticket ${ticketId} could not be recorded: its board could not be read or written`,
               'verify passed; no reviewer was spawned and nothing was merged', 'infra');
             return;
@@ -10801,10 +10859,12 @@ function createTicketMethods(deps, shared) {
         this._stampVerifyPhase(team, ticketId, { phase: 'suite', since: Date.now(), run: 1 });
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: suite running on ${branch}` });
         let suite = await this._runTicketSuite(team, ticket, null, runOpts);
-        if (own) this._stampOwnVerify(team, ticketId, { ...own, ran: !suite.deferred && !suite.held && !suite.cancelled, at: Date.now() });
+        if (own) this._stampOwnVerify(team, ticketId, { ...own, ran: !suite.deferred && !suite.held && !suite.cancelled && !suite.refused, at: Date.now() });
         if (suite.cancelled) { superseded = true; return; }
         let still = row();
         if (!current(still)) { reap(suite, 'the ticket moved on during the verify run'); return; }
+        const treeRefused = (s) => fail(`verify: ${s.refused}`, s.error, 'read `git worktree list` in the team root and the other rows of the board; nothing was linked, submitted or run in the folder, no reviewer spawned', 'infra');
+        if (suite.refused) { treeRefused(suite); return; }
         if (suite.deferred) { this._deferVerifyForHold(team, ticketId); return; }
         if (suite.held) {
           held = true;
@@ -10832,6 +10892,7 @@ function createTicketMethods(deps, shared) {
           if (again.cancelled) { superseded = true; return; }
           still = row();
           if (!current(still)) { reap(again, 'the ticket moved on during the re-measure'); return; }
+          if (again.refused) { treeRefused(again); return; }
           if (again.deferred) { this._deferVerifyForHold(team, ticketId); return; }
           if (suite.decidedBy === 'box' && again.decidedBy !== 'box' && !again.bypass) {
             reap(again, 'the first box result stands over the re-measure');
@@ -11548,6 +11609,11 @@ function createTicketMethods(deps, shared) {
       // `runnerPid` is carried out because a SIGKILLed runner is a zombie that still answers kill(pid, 0) while its pid sits in the
       // lock dir; callers need it to tell our runner from a foreign holder.
       const out = { ran: false, green: false, slowOnly: false, slow: [], code: null, summary: '', failing: '', output: '', cwd, error: null, runnerPid: null, head: null, startedAt: null, headEnd: null };
+      const refusedNow = async () => {
+        const key = runIn || !cwd ? null : await this._ticketTreeRefusal(team, ticket);
+        return key ? Object.assign(out, { refused: key, decidedBy: null, error: rowRefusedText(ticket.id, key) }) : null;
+      };
+      if (await refusedNow()) return out;
       const bypass = opts && opts.merge ? null : this._takeHomeBypass(team, ticket);
       if (!cwd) { out.error = 'the ticket has no worktree path to run in'; return out; }
 
@@ -11618,6 +11684,7 @@ function createTicketMethods(deps, shared) {
         });
       }
       const here = !!(opts && opts.forceHome);
+      if (!home && !files && !here && team.testRunner && team.testRunner.peer && await refusedNow()) return out;
       const shadow = home || files || here ? null : await this._shadowSubmit(team, ticket, cwd, opts, tested);
       if (halt) halt.shadow = shadow;
       const stoppedEarly = () => {
@@ -11655,6 +11722,7 @@ function createTicketMethods(deps, shared) {
         });
       }
       const boxed = box && box.decided ? box.out.res : null;
+      if (box && !boxed && await refusedNow()) return out;
       const ledgerFile = this._suiteLedgerFile();
       const ledgerId = require('crypto').randomUUID();
       const ledgerStart = Date.now();
@@ -13378,6 +13446,7 @@ function createTicketMethods(deps, shared) {
       }
       this._stampRoundFile(team, ticket.id, round, 'diffFile', path.basename(file));
       if (headSha) this._stampRoundFile(team, ticket.id, round, 'headSha', String(headSha));
+      this._noteHead('diff', team, ticket.id, round, headSha);
       return { ok: true, path: file, round, prevHeadSha, error: null };
     },
 
@@ -13651,6 +13720,18 @@ function createTicketMethods(deps, shared) {
       } catch (e) {
         this._oweToBoard(team, ticketId, 'reviewer spawn', e, () => this._spawnTicketReview(team, ticketId, diffPath, deltaPath, { omitted, reviewBase, target, round, owed: true }));
         return;
+      }
+      const reviewing = (Number(ticket.reviewRound) || 0) + 1;
+      const entry = (Array.isArray(ticket.rounds) ? ticket.rounds : []).find((r) => r && Number(r.round) === reviewing);
+      const diffed = ticket.done === 'report' ? null : this._notedHead('diff', team, ticketId, reviewing);
+      if (diffed && entry && entry.headSha !== diffed) {
+        const evidence = `${rowRefusedText(ticketId, 'head-moved')}. The diff ends at ${sha12(diffed)}`;
+        this._stampVerifyPhase(team, ticketId, null);
+        this._setLoopStep(team, ticketId, 'verify');
+        this._stampVerifyHold(team, ticketId, { step: HEAD_MOVED_STEP, at: Date.now(), evidence, recovery: 'infra' });
+        this._escalateTicket(team, ticketId, HEAD_MOVED_STEP, evidence, 'compared the commit git gave for the diff with the row; no reviewer spawned',
+          { keepHold: true, recovery: holdRecoveryText('infra', ticketId), retry: true });
+        return HEAD_MOVED_STEP;
       }
       const suiteLater = !!ticket.suiteAfterAccept && ticket.done !== 'report';
       const ready = suiteLater ? 'the review diff was written, and no suite has run on the branch' : 'verify passed and the diff was written';

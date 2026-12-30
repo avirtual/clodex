@@ -192,8 +192,11 @@ const WORK = [1, 'work.txt', 'the work\n'];
 const roundsAt = (headSha) => [1, 2, 3].map((round) => ({ round, headSha }));
 const trunkWork = (n) => [n, `file-${n}.txt`, `${n}\n`];
 
+const realGit = require('../../git-worktree');
+const { gitListingRowTrees } = require('./listed-trees');
+
 function plantedCheckout(stub) {
-  const real = require('../../git-worktree').checkoutDetached;
+  const real = realGit.checkoutDetached;
   return { checkoutDetached: async (o) => {
     const r = await real(o);
     if (r.ok && stub()) {
@@ -231,6 +234,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOve
   const tstore = ticketsMod.createTicketsStore({ clodexHome: home });
   const team = {
     name: 'team', root: repo.dir, lead: 'lead', watchdogMs: null,
+    ...(ticketOver.staging ? { staging: ticketOver.staging } : {}),
     file: pathReal.join(home, 'teams', 'team', 'team.json'),
     roles: {
       lead: { instantiate: 'session', brief: 'the lead' },
@@ -309,7 +313,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOve
     setTeamWatchdog: manifest.setTeamWatchdog,
     setTeamTrunk: manifest.setTeamTrunk,
     // REAL, deliberately — see the header. The merge WRITES to this repo.
-    gitWorktree: { ...require('../../git-worktree'), ...plantedCheckout(() => f.pre), ...gitOver },
+    gitWorktree: { ...realGit, git: gitListingRowTrees(realGit.git, () => tstore.load(repo.dir)), ...plantedCheckout(() => f.pre), ...gitOver },
     mergeHold: require('./merge-hold-fixture').testMergeHold(),
     childProcess: require('node:child_process'),
     countPending: require('../../pending-store').countPending,
@@ -498,7 +502,7 @@ function addMergeTicket(f, repo, id, branch, over = {}) {
   const all = f.tstore.load(f.team.root);
   const { staging, ...first } = all[0];
   const rounds = over.rounds || roundsAt(shaAt(repo.dir, `refs/heads/${branch}`));
-  all.push({ ...first, id, worktree: { path: pathReal.join(repo.dir, 'wt2'), branch, baseSha: repo.baseSha }, ...over, rounds });
+  all.push({ ...first, id, worktree: { path: pathReal.join(repo.dir, id === 't2' ? 'wt2' : `wt-${id}`), branch, baseSha: repo.baseSha }, ...over, rounds });
   f.tstore.save(f.team.root, all);
 }
 const worktreeCount = (repo) => git(repo.dir, ['worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).length;
