@@ -175,10 +175,22 @@ function wireSafeHostname(hostname, log) {
   return 'clodex';
 }
 
+function classifyScutil({ status, stdout, stderr, error } = {}) {
+  if (!error) {
+    const value = String(stdout || '').trim();
+    if (status === 0 && value) return { value };
+    if (typeof status === 'number' && status !== 0 && String(stderr || '').includes('not set')) return { unset: true };
+  }
+  return { failed: true };
+}
+
 function readScutilName(key) {
   try {
-    return execFileSync('/usr/sbin/scutil', ['--get', key], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  } catch { return ''; }
+    const stdout = execFileSync('/usr/sbin/scutil', ['--get', key], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'pipe'] });
+    return classifyScutil({ status: 0, stdout });
+  } catch (err) {
+    return classifyScutil({ status: err.status, stdout: err.stdout, stderr: err.stderr, error: err.code ? err : null });
+  }
 }
 
 const HOST_MAC = { platform: process.platform, read: readScutilName };
@@ -189,12 +201,19 @@ function isAddressShaped(label) {
 }
 
 function hostSelfLabel(hostname, log, mac) {
-  if (mac && mac.platform === 'darwin') {
-    if (mac.read('HostName')) return { label: wireSafeHostname(hostname, log), source: 'host-name' };
-    const local = mac.read('LocalHostName');
-    if (validOrigin(local)) return { label: local, source: 'local-host-name' };
+  const byHostname = (source, warning) => {
+    if (warning && log && typeof log.warn === 'function') log.warn('peer', warning);
+    return { label: wireSafeHostname(hostname, log), source };
+  };
+  if (!mac || mac.platform !== 'darwin') return byHostname('hostname');
+  const fixed = mac.read('HostName');
+  if (fixed.value) return byHostname('host-name');
+  if (!fixed.unset) {
+    return byHostname('hostname (lookup failed)', 'could not read the fixed host name; the wire label follows the host name');
   }
-  return { label: wireSafeHostname(hostname, log), source: 'hostname' };
+  const local = mac.read('LocalHostName');
+  if (local.value && validOrigin(local.value)) return { label: local.value, source: 'local-host-name' };
+  return byHostname('hostname (lookup failed)', 'the local host name is not a usable wire label; the wire label follows the host name');
 }
 
 function resolveSelfLabel(env, hostname, log, mac) {
@@ -2936,4 +2955,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, noDesktopOpenPath, createHostMemory, sessionListNote, resolveRegistryDir, resolveSelfLabel, thisHostLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, noDesktopOpenPath, createHostMemory, sessionListNote, resolveRegistryDir, resolveSelfLabel, thisHostLabel, classifyScutil, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };
