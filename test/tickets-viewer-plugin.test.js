@@ -1933,8 +1933,6 @@ test('tickets-viewer: a team board WITH a task dir still adds-and-dispatches (t4
   } finally { cleanup(); }
 });
 
-// ── a work folder that cannot be used ────────────────────────────────
-
 const NO_FOLDER = 'The folder cannot be used. Ticket t9 was not assigned. Nothing was changed.';
 
 for (const [verb, payload, args, error] of [
