@@ -395,7 +395,7 @@ const SAVERS = [
   '_retryFromVerify', '_retryMerge', '_reverifyBoxHeld', '_saveRoundVerdict', '_setLoopStep', '_settleLandedMerge', '_snapshotArtifacts', '_spawnTicketSeat',
   '_stampBoxRetry', '_stampBoxRetryRun', '_stampCloseOutError', '_stampConflictHeld', '_stampEscalationUndelivered', '_stampFlakyFirstRun', '_stampHomeSuite',
   '_stampMergeAhead', '_stampMergeBatch', '_stampMergeCandidate', '_stampMergeError', '_stampMergeHold', '_stampMergeMsgFile', '_stampMergeRetry', '_stampMergeWaiting',
-  '_stampMerged', '_stampOwnVerify', '_stampRoundFile', '_stampRunnerPid', '_stampSpecDelivered', '_stampSuiteAfterAccept', '_stampSuiteProvenance',
+  '_stampMerged', '_stampOwnVerify', '_stampRoundEvidence', '_stampRoundFile', '_stampRunnerPid', '_stampSpecDelivered', '_stampSuiteAfterAccept', '_stampSuiteProvenance',
   '_stampSuiteRemeasured', '_stampSuiteSlow', '_stampTicketRevival', '_stampVerifyHold', '_stampVerifyPhase', '_stopPromotion', '_sweepMergedUnaccepted',
   '_sweepTeamTickets', '_sweepUndeliveredMergeErrors', '_takeHomeBypass', '_taskAccept', '_taskAdd', '_taskAssign', '_taskCancel', '_taskDone', '_taskPark',
   '_taskReject', '_taskRejectFollowUp', '_taskRespec', '_taskRetry', '_taskStart', '_taskVerify', '_taskVerifyHome', '_touchTicketActivity', '_wakeStalledSeat',

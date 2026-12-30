@@ -126,6 +126,8 @@ teammate.
 - `[agent:task cancel <id>]` + the reason — terminal.
 - `[agent:task verify <id>]` — retries the box for a ticket held at `verify: box`, or
   re-tests the trunk under an `unverified` merge.
+- `[agent:task retry <id>]` — re-runs the step its escalation names, or forces one
+  review of a ticket held at `review: rework-unchanged`.
 - `[agent:task verify <id> home]` + the reason — the same on the home suite.
 - `[agent:task unhold <id>]` + the reason — ends that hold untested.
 - `[agent:task accept <id>]` — teardown after the merge: retire the seat,

@@ -24,6 +24,7 @@ blocks a release.
 - **Teams** — before the ticket loop runs a ticket's tests or merges its branch, it now checks the ticket's folder, branch and reviewed commit against git, and its staging branch against the team's settings. When they disagree nothing runs and the lead is told.
 - **Sandbox** — the seat sandbox now also denies writes to Clodex's own records inside the project's git folder (merge holds and merge candidates).
 - **Teams** — the ticket loop no longer writes its own ticket files (diffs, verdicts, cost records) through a symbolic link or into a file that has a second hard link, and it reads a report ticket's files the same careful way. A file it refuses is named to the reviewer.
+- **Teams** — when a hand closes a ticket again after a REWORK verdict without changing anything, the loop no longer starts another reviewer. The lead is told, with the verdict that still stands, and can send it back, cancel it or force one review with `task retry`.
 
 ## 5.318.0 — 2026-12-29
 
