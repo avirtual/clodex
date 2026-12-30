@@ -401,7 +401,7 @@ test('no word of the failure text reaches the message, the note or a notice log 
   const app = await crew(t);
   for (let i = 0; i < 3; i++) { app.turn('worker', FAILED); app.turn('boss', FAILED); }
   assert.ok(app.m.sessions.get('worker').turnFailed.text.includes(MADE_UP), 'ENTER: the failure text carried the words');
-  const out = [...app.toLead(), ...app.inbox.map((n) => n.body), ...app.noticeLogs().map((l) => l[2])];
+  const out = [...leadSends(app), ...app.inbox.map((n) => n.body), ...app.noticeLogs().map((l) => l[2])];
   assert.strictEqual(out.length, 4, 'ENTER: a message, a note and two log lines');
   for (const word of MADE_UP.split(' ')) for (const text of out) assert.strictEqual(text.includes(word), false);
 });
