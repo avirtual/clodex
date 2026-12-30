@@ -414,3 +414,26 @@ for (const [label, seat, arrange] of [
     assert.strictEqual(app.m._streamFails.has(seat), false);
   });
 }
+
+test('_streamFailLead: only a live, settled lead other than the seat itself takes the notice', async (t) => {
+  const app = await crew(t);
+  const [worker, boss] = ['worker', 'boss'].map((n) => app.m.sessions.get(n));
+  assert.strictEqual(app.m._streamFailLead(CREW, worker), boss, 'ENTER: the live lead is found');
+  assert.strictEqual(app.m._streamFailLead(CREW, boss), null);
+  assert.strictEqual(app.m._streamFailLead({ ...CREW, lead: null }, worker), null);
+  for (const flag of ['clone', '_bootSettling', '_userKilled', '_archived', '_shuttingDown']) {
+    boss[flag] = true;
+    assert.strictEqual(app.m._streamFailLead(CREW, worker), null, flag);
+    boss[flag] = false;
+  }
+  assert.strictEqual(app.m._streamFailLead(CREW, worker), boss);
+});
+
+test('_noteStreamFail: a scratch clone is not counted', async (t) => {
+  const app = await crew(t);
+  app.m.sessions.get('worker').clone = 'boss';
+  for (let i = 0; i < 3; i++) app.turn('worker', FAILED);
+  assert.ok(app.m.sessions.get('worker').turnFailed, 'ENTER: the turns failed');
+  assert.strictEqual(app.m._streamFails.has('worker'), false);
+  assert.deepStrictEqual([app.toLead(), app.inbox], [[], []]);
+});
