@@ -222,6 +222,8 @@ function outboxSender(sessions) {
     enqueueOutbox,
     getPeerManager: () => ({ statuses: () => [] }),
     getRemoteServer: () => null,
+    log: { info() {}, warn() {} },
+    getDialers: () => ({ list: () => [{ name: 'laptop', at: Date.now() }] }),
   });
   m._broadcast = () => {};
   for (const s of sessions) m.sessions.set(s.name, s);
