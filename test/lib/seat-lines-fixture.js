@@ -17,8 +17,7 @@ const until = async (what, ready) => {
   assert.ok(ready(), `ENTER: ${what}`);
 };
 
-function seatWorld({ on = false, split = true, reason = null, ticketOver = {}, extraDeps = {} } = {}) {
-  const repo = mkRepo();
+function seatWorld({ on = false, split = true, reason = null, ticketOver = {}, extraDeps = {}, repo = mkRepo() } = {}) {
   const wt = path.join(repo.dir, 'wt');
   git(repo.dir, ['worktree', 'add', '-q', wt, 'tl-1']);
   const workRoot = path.join(mkTmpRoot('clodex-work-'), 'data-work');

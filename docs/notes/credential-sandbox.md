@@ -17,6 +17,10 @@ With a work root apart nothing below the data dir has to stay writable, so `buil
 The rows of its entries stay beside it: a row also reaches the target of an entry that is a link out of the dir, which
 the dir's own rule does not, and `projects` gets such a row unless its target holds the work root.
 
+## closesDataFolder
+
+macOS only: the CLI's Linux sandbox was never measured with the data folder listed ahead of absent rows below it.
+
 ## realSocketPath
 
 Measured on CLI 2.1.301, macOS: `allowUnixSockets` matches the socket's real path only; `/tmp/...` was refused with

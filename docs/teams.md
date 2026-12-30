@@ -266,6 +266,9 @@ sandbox denies, see "protectCredentials (Claude-seat credential hardening)" in
   the remedy. Running seats, the board and cancel keep working. After the repair the
   next attempt goes through, with no restart. The exception: the host does not start
   on a `CLODEX_WORK_ROOT` that is relative, a dead link or a refused place.
+- **A working folder inside the data folder** (macOS): a ticket's start or assignment,
+  or a rework, that would make a seat of a role with a protect list there is refused with
+  the reason, because such a seat cannot write in the data folder.
 - A host whose data folder lies inside its settings folder has no usable default and
   needs `CLODEX_WORK_ROOT`.
 

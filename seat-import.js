@@ -53,6 +53,32 @@ function realish(p, fs) {
   }
 }
 
+function canonicalPath(p, fs) {
+  const rest = [];
+  let cur = path.resolve(p);
+  for (let links = 0; ;) {
+    try { return path.join(fs.realpathSync(cur), ...rest); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    let to = null;
+    try { to = fs.readlinkSync(cur); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'EINVAL') throw e; }
+    if (to !== null) {
+      links += 1;
+      if (links > 40) throw Object.assign(new Error('too many links'), { code: 'ELOOP' });
+      cur = path.resolve(fs.realpathSync(path.dirname(cur)), to);
+    } else {
+      const up = path.dirname(cur);
+      if (up === cur) return path.join(cur, ...rest);
+      rest.unshift(path.basename(cur));
+      cur = up;
+    }
+  }
+}
+
+function cwdInData(cwd, dataDir, { fs, platform = process.platform }) {
+  try {
+    return isUnder(canonicalPath(cwd, fs), canonicalPath(dataDir, fs), platform === 'darwin') ? 'cwd-in-data' : null;
+  } catch { return 'cwd-unreadable'; }
+}
+
 function createSeatImport({
   root, claudeProjects, reminders,
   fs = require('fs'), now = Date.now, log = null, maxBytes = IMPORT_MAX_BYTES,
@@ -478,5 +504,5 @@ function createSeatImport({
 
 module.exports = {
   createSeatImport, IMPORT_MAX_BYTES, IMPORT_CHUNK_MAX,
-  SEGMENT_RE, SESSION_ID_RE, isUnder, realish,
+  SEGMENT_RE, SESSION_ID_RE, isUnder, realish, canonicalPath, cwdInData,
 };

@@ -90,7 +90,7 @@ function rig({ wire = 'push', runnerOpts = {}, work = null, pool = null, arch = 
     send: (m) => { sent.push(m); if (m.run) settle(m); },
     snapshot: stubSnap(),
     home,
-    ...(work ? { seatWorkRoot: () => work } : {}),
+    ...(work ? { seatWorkRoot: typeof work === 'function' ? work : () => work } : {}),
     ...(pool ? { pool } : {}),
   });
   return { dir, home, host, done, st: r.st, sleeps, out: path.join(dir, 'shots') };
@@ -197,9 +197,21 @@ test('host refuses shots below a seat work root that is apart, in words, and not
   f.host.onMessage(ask(f.dir, { shots: out }));
   assert.deepStrictEqual(await f.done, {
     run: 'refused',
-    why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${out}`.slice(0, 300),
+    why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree: ${out}`.slice(0, 300),
   });
   assert.deepStrictEqual([f.st.bodies, listOut(path.join(work, 'x-12345678'))], [[], []]);
+});
+
+test('a refusal said after the seat work root is gone names the projects folder of the data folder too', async () => {
+  const work = workDir();
+  let root = work;
+  const f = rig({ work: () => root, arch: 'arm64', pool: async () => { root = null; return { chosen: 'runner-1' }; } });
+  const out = path.join(work, 'shots');
+  f.host.onMessage(ask(f.dir, { shots: out }));
+  assert.deepStrictEqual(await f.done, {
+    run: 'refused',
+    why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${out}`.slice(0, 300),
+  });
 });
 
 for (const [name, at] of [

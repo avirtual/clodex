@@ -501,12 +501,22 @@ with `/` or `~/`; anything else is dropped.
   definition has `runsSeatCode`. The seat can still read a task folder from before
   the move and can no longer write it; its task files go in the work folder, which
   stays writable except the name `.lock` in it, listed so that the folder cannot be
-  renamed or removed. A seat that is running keeps the rules it was started with
-  until it is respawned. A protected seat whose own working folder lies inside the
-  data dir cannot write there; the log gets one line with its name and
-  `cwd-in-data` when its settings are written. Where the work folder is not apart,
-  `<data>/projects` stays writable, because the task files are there (in a box that
-  holds for the `Edit(…)` rules, the only ones written). There the data dir is listed when
+  renamed or removed. The hold on the work folder protects where the work folder is,
+  not what is in it and not one seat from another. The rules begin at a seat's next
+  launch, and an app restart relaunches every seat; while a seat runs, its
+  shell and its Edit and Write tools keep the rules they were launched with; an exec
+  command that runs seat code gets the host's current rules at its next run.
+  A protected seat whose own working folder lies inside the data dir cannot write
+  there. The loop therefore refuses a ticket of a role with a non-empty protect list
+  when the seat it is about to make would work there, at start, at assign and when it
+  replaces a seat for rework, before anything is made: the reason is `cwd-in-data`, or
+  `cwd-unreadable` when a folder on the way cannot be resolved for another cause than
+  that it does not exist. A seat that is given no ticket starts, and the log gets one
+  line with its name and the same reason when its settings are written. On a Linux host
+  the list is as it was before, so the data folder's `projects` stays writable there.
+  Where the work folder is not apart,
+  `<data>/projects` stays writable too, because the task files are there (in a box that
+  holds for the `Edit(…)` rules, the only ones written). There the entries are read when
   the settings file is written, so an entry created later is not covered until
   the seat respawns; `<data>/plugins` and `<data>/operator-clients.json` are
   listed even when absent. Each symlink in `<data>/plugins` also write-denies the

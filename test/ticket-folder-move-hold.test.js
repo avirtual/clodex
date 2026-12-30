@@ -19,7 +19,7 @@ const heldFor = (w, n) => `Only files under ${w.now} are reviewed: copy what bel
 const MOVED = 'the set under review was recorded for another folder than the one this ticket has now, so no review of it counts.';
 const movedFor = (w, n) => `${MOVED} ${heldFor(w, n)}`;
 const notPart = (w, n) => `OLD FOLDER: ${w.old}, where seats kept task files before, holds ${n} file(s) of this ticket that are not part of this submission.`;
-const oldFiles = (w) => `\nFiles written for this ticket before seats got their own work folder are in ${w.old}: read them there and write new files only under the folder above.\n`;
+const oldFiles = (w) => `\nFiles written for this ticket before seats got their own work folder are in ${w.old}: read them there, write only in the new folder.\n`;
 const unusable = (w) => `The seat work folder ${w.workRoot} can be written by its group or by others; remove write access for group and others.`;
 
 function world({ on = true, reason = null } = {}, over = REPORT) {
@@ -254,7 +254,7 @@ test('_reworkSeatFor, _oldJournalClause: the first message of a replacement seat
     await w.verb('_taskReject', 'lead', { body: 'fix it' });
     assert.strictEqual(preludes.length, 1, 'ENTER: one replacement');
     const where = on ? w.now : 'your tree';
-    assert.ok(preludes[0].includes(`and JOURNAL.md in ${where}${clause ? ` (an older one is in ${w.old})` : ''} before touching anything.`), preludes[0]);
+    assert.ok(preludes[0].includes(`and JOURNAL.md in ${where}${clause ? ` (an older one is in ${w.old}: read it there, write only in the new folder)` : ''} before touching anything.`), preludes[0]);
   }
 });
 

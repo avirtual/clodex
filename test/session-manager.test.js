@@ -23095,6 +23095,55 @@ test('MCP library at create(): a library entry with denyTools lands them in the 
   assert.deepStrictEqual({ denied: rec.denied, denyUnenforced: rec.denyUnenforced }, { denied: { atlassian: ['createJiraIssue'] }, denyUnenforced: true });
 });
 
+test('a protected seat restored from its record gets the write-deny list and the Edit rules it got as a new seat', async (t) => {
+  const fsReal = require('node:fs');
+  const { createCliHooks } = require('../cli-hooks');
+  const { restoreSessionsForWorkspace } = require('../session-restore');
+  const saved = process.env.CLODEX_IN_SANDBOX;
+  delete process.env.CLODEX_IN_SANDBOX;
+  t.after(() => { if (saved !== undefined) process.env.CLODEX_IN_SANDBOX = saved; });
+  const cwd = fsReal.realpathSync(mkTmpRoot('clx-restore-cwd-'));
+  let data = null;
+  const h = mkStreamSeatManager({
+    extraDeps: (root) => {
+      data = root;
+      return { setupClaudeHook: createCliHooks({
+        REGISTRY_DIR: root, memoryStore: { list: () => [] }, nodeInterp: process.execPath, platform: 'darwin',
+        getUiSettings: () => ({ get: () => ({ statusline: { claude: [], claudeCommand: '' } }) }),
+        seatFolderSplit: () => true, getWorkRoot: () => ({ root: `${root}-work`, split: true, usable: true }),
+      }).setupClaudeHook };
+    },
+  });
+  t.after(() => h.stopAll());
+  const block = (spawn) => {
+    const { sandbox, permissions } = JSON.parse(fsReal.readFileSync(spawn.args[spawn.args.indexOf('--settings') + 1], 'utf8'));
+    return { denyWrite: sandbox.filesystem.denyWrite, edit: permissions.deny.filter((r) => r.startsWith('Edit(')) };
+  };
+  const create = (name) => h.m.create(name, 'claude', cwd, [], null, 'ws', null, false, null,
+    [], [], [], [], [], null, [], [], null, null, false, false, null, null, null, 'stream', null, ['~/.aws']);
+  await create('st0');
+  await create('st1');
+  const fresh = block(h.spawns[1]);
+  assert.ok(fresh.denyWrite.includes(data) && fresh.denyWrite.includes('~/.aws') && fresh.edit.includes(`Edit(/${data}/**)`), 'ENTER: the closed list of this seat');
+
+  h.stopAll();
+  h.m.sessions.delete('st1');
+  fsReal.rmSync(h.spawns[1].args[h.spawns[1].args.indexOf('--settings') + 1]);
+  const record = JSON.parse(JSON.stringify(h.store.get('st1')));
+  assert.deepStrictEqual([record.type, record.cwd], ['claude', cwd], 'ENTER: the record the first start wrote');
+  await restoreSessionsForWorkspace({
+    workspaceId: 'ws',
+    persistence: { listForWorkspace: () => [{ ...record, sessionId: 'sid-1' }] },
+    manager: Object.assign(Object.create(h.m), { resumeCwdOf: (e) => e.cwd, teamNameFor: () => null }),
+    proxyPoller: { snapshot: () => null },
+    maybeCompactBeforeResume: async () => {},
+    readCtxFor: () => ({}),
+    log: { info: () => {}, error: () => {}, debug: () => {} },
+  });
+  assert.strictEqual(h.spawns.length, 3, 'ENTER: the restore started the seat');
+  assert.deepStrictEqual(block(h.spawns[2]), fresh);
+});
+
 test('stream seat (g): a restore with io:stream reaps the persisted streamPid BEFORE spawning --resume <id>', async (t) => {
   const h = mkStreamSeatManager({ persisted: { st2: { io: 'stream', sessionId: 'sid-old', streamPid: { pid: 6001, startTime: 1780000000000 } } } });
   t.after(() => h.stopAll());

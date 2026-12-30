@@ -124,7 +124,7 @@ test('resolveWorkRoot: the default root and an override are usable beside the ru
   assert.deepStrictEqual([path.dirname(over.root), over.usable, over.reason], [at('over'), true, null]);
   assert.deepStrictEqual([fs.readdirSync(byDefault.root), fs.readdirSync(over.root)], [[], []], 'the hold name is not made');
   for (const { root } of [byDefault, over]) {
-    assert.ok(buildCredentialSandbox({ registryDir: dataDir, list: [], home: at('home'), workRoot: root }).sandbox.filesystem.denyWrite.includes(path.join(root, '.lock')), 'ENTER: a seat\'s rules hold a name in this root');
+    assert.ok(buildCredentialSandbox({ registryDir: dataDir, list: [], home: at('home'), workRoot: root, platform: 'darwin' }).sandbox.filesystem.denyWrite.includes(path.join(root, '.lock')), 'ENTER: a seat\'s rules hold a name in this root');
   }
   fs.symlinkSync(at('hold'), at('above', path.basename(over.root)));
   assert.throws(() => asked(at('hold/dot/in')), { code: 'WORK_ROOT_REFUSED', reason: 'inside-data' });
@@ -320,10 +320,11 @@ test('createEngine: the settings of a protected seat and the wrapper of its exec
       assert.strictEqual(engine.getWorkRoot().usable, mode === 0o700, `ENTER: ${what}`);
       const { settings, profile } = await seatRules(engine, path.join(F.top, 'cwd'));
       const rules = [`Edit(/${F.data}/**)`, `Edit(/${work}/.lock)`];
-      assert.deepStrictEqual(rules.map((r) => settings.permissions.deny.includes(r)), [closed, closed], what);
+      const shut = closed && process.platform === 'darwin';
+      assert.deepStrictEqual(rules.map((r) => settings.permissions.deny.includes(r)), [shut, shut], what);
       if (box) { assert.deepStrictEqual([settings.sandbox, profile], [undefined, null], what); return; }
       const listed = [F.data, `${work}/.lock`];
-      assert.deepStrictEqual(listed.map((p) => settings.sandbox.filesystem.denyWrite.includes(p)), [true, true], what);
+      assert.deepStrictEqual(listed.map((p) => settings.sandbox.filesystem.denyWrite.includes(p)), [shut, shut], what);
       if (process.platform !== 'darwin') return;
       const last = profile.split('\n').filter((l) => l.startsWith('(deny file-write* ')).pop();
       assert.deepStrictEqual(listed.map((p) => last.includes(`(literal "${p}") (subpath "${p}")`)), [true, true], `${what}: the wrapper`);

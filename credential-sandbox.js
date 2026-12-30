@@ -99,6 +99,10 @@ function deniedRead(p, globs) {
   return typeof p === 'string' && globs.some((g) => globRegExp(g).test(p));
 }
 
+function closesDataFolder({ workRoot, inBox, platform = process.platform }) {
+  return platform === 'darwin' && !inBox && !!workRoot;
+}
+
 function dataWriteDeny(registryDir, fsImpl, workRoot) {
   let entries;
   try { entries = fsImpl.readdirSync(registryDir, { withFileTypes: true }); } catch { return []; }
@@ -219,7 +223,7 @@ function literalHeads({ real, made, written, home, roots, cwds, fsImpl }) {
   return out;
 }
 
-function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = os.homedir(), inBox = false, fsImpl = fs, mcpSecretNames = [], userDataPath = null, cwd = null, codexHome = null, clodentHomes = [], workRoot = null }) {
+function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = os.homedir(), inBox = false, fsImpl = fs, mcpSecretNames = [], userDataPath = null, cwd = null, codexHome = null, clodentHomes = [], workRoot = null, platform = process.platform }) {
   const listed = normalizeList(list);
   const t0 = t0ReadPaths(registryDir, home);
   const userDataFiles = userDataReadDeny(userDataPath);
@@ -230,7 +234,7 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   const clodentDirs = normalizeList(clodentHomes);
   const clodentKeyFiles = clodentDirs.map((d) => path.join(d, 'settings.json'));
   const denyRead = [...new Set([...t0, ...listed.filter((p) => !t0.includes(p)), ...userDataFiles, ...(userDataTokens ? [userDataTokens] : []), ...clodentKeyFiles])];
-  const apartRoot = inBox ? null : workRoot;
+  const apartRoot = closesDataFolder({ workRoot, inBox, platform }) ? workRoot : null;
   const dataEntries = dataWriteDeny(registryDir, fsImpl, apartRoot);
   const wholeData = apartRoot ? [registryDir] : [];
   const workHold = apartRoot ? [path.join(apartRoot, WORK_ROOT_HOLD)] : [];
@@ -293,4 +297,4 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   return out;
 }
 
-module.exports = { buildCredentialSandbox, nodeSecretReadDeny, deniedRead, seatTmpDir, removeSeatTmp, HOME_WRITE_DENY, APP_BUNDLE, DATA_WRITE_OPEN, WORK_ROOT_HOLD };
+module.exports = { buildCredentialSandbox, closesDataFolder, nodeSecretReadDeny, deniedRead, seatTmpDir, removeSeatTmp, HOME_WRITE_DENY, APP_BUNDLE, DATA_WRITE_OPEN, WORK_ROOT_HOLD };
