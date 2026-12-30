@@ -423,7 +423,9 @@ deploy: `--branch --tag --image --set --param --subnets --security-group
 --assign-public-ip --persistent --use-bedrock --no-wirescope --force-conflicts
 --dry-run`; upgrade: `--tag --image --branch --set --subnets --security-group
 --assign-public-ip --persistent --force --dry-run --force-conflicts --cut-jobs`; restart:
-`--wait --cut-jobs`; undeploy: `--keep-data --dry-run --wait`. Locator and credential flags
+`--wait --cut-jobs`; undeploy: `--keep-data --dry-run --wait` (not `--drop-unmounted`:
+when undeploy stops because state folders exist only inside a Docker container, the
+operator decides). Locator and credential flags
 (`--ssh --ssm --host --url --token --ctx --tunnel --region --profile --target
 --src --repo --env-file --import` …) are refused by name. `--image`, `--set` and
 `--param` are the widest knob: a granted seat chooses the image. `--dry-run` is

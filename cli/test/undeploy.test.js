@@ -744,12 +744,131 @@ test('undeploy docker --force: rm -f + delete named volume, --host sets DOCKER_H
   assert.deepStrictEqual(after.contexts, {});
 });
 
-test('undeploy docker --keep-data: keeps the named volume', async () => {
+const NODE_VOLUMES = [
+  ['clodexctl-mybox-data', '/data'],
+  ['clodexctl-mybox-dot-clodex', '/home/clodex/.clodex'],
+  ['clodexctl-mybox-dot-claude', '/home/clodex/.claude'],
+  ['clodexctl-mybox-work', '/home/clodex/work'],
+  ['clodexctl-mybox-dot-codex', '/home/clodex/.codex'],
+  ['clodexctl-mybox-dot-config', '/home/clodex/.config'],
+  ['clodexctl-mybox-local-share', '/home/clodex/.local/share'],
+];
+const NEW_SHAPE = NODE_VOLUMES.map(([Name, Destination]) => ({ Type: 'volume', Name, Destination }));
+const OLD_SHAPE = [
+  { Type: 'volume', Name: 'clodexctl-mybox-data', Destination: '/data' },
+  { Type: 'volume', Name: 'clodexctl-mybox-tokens', Destination: '/run/clodex-tokens' },
+  { Type: 'volume', Name: 'projects', Destination: '/srv/projects' },
+];
+const COPY_OUT = [
+  'These folders exist only inside container "clodexctl-mybox" and are deleted with it:',
+  '  /home/clodex/.clodex',
+  '  /home/clodex/.claude',
+  '  /home/clodex/work',
+  '  /home/clodex/.codex',
+  '  /home/clodex/.config',
+  '  /home/clodex/.local/share',
+  'To keep them, copy them out first, into a new folder:',
+  '  docker stop clodexctl-mybox',
+  '  mkdir -m 700 ./clodexctl-mybox-state',
+  '  docker cp -a clodexctl-mybox:/home/clodex/.clodex ./clodexctl-mybox-state/dot-clodex',
+  '  docker cp -a clodexctl-mybox:/home/clodex/.claude ./clodexctl-mybox-state/dot-claude',
+  '  docker cp -a clodexctl-mybox:/home/clodex/work ./clodexctl-mybox-state/work',
+  '  docker cp -a clodexctl-mybox:/home/clodex/.codex ./clodexctl-mybox-state/dot-codex',
+  '  docker cp -a clodexctl-mybox:/home/clodex/.config ./clodexctl-mybox-state/dot-config',
+  '  docker cp -a clodexctl-mybox:/home/clodex/.local/share ./clodexctl-mybox-state/local-share',
+];
+const PUT_BACK = [
+  'Put them back after the next deploy, and give them to the node\'s user before it starts:',
+  '  docker stop clodexctl-mybox',
+  '  docker cp ./clodexctl-mybox-state/dot-clodex/. clodexctl-mybox:/home/clodex/.clodex',
+  '  docker cp ./clodexctl-mybox-state/dot-claude/. clodexctl-mybox:/home/clodex/.claude',
+  '  docker cp ./clodexctl-mybox-state/work/. clodexctl-mybox:/home/clodex/work',
+  '  docker cp ./clodexctl-mybox-state/dot-codex/. clodexctl-mybox:/home/clodex/.codex',
+  '  docker cp ./clodexctl-mybox-state/dot-config/. clodexctl-mybox:/home/clodex/.config',
+  '  docker cp ./clodexctl-mybox-state/local-share/. clodexctl-mybox:/home/clodex/.local/share',
+  '  docker run --rm --user 0 --entrypoint chown --volumes-from clodexctl-mybox "$(docker inspect -f \'{{.Config.Image}}\' clodexctl-mybox)" -R clodex:clodex /home/clodex/.clodex /home/clodex/.claude /home/clodex/work /home/clodex/.codex /home/clodex/.config /home/clodex/.local/share',
+  '  docker start clodexctl-mybox',
+  'The copy holds the node\'s logins and tokens: delete it afterwards.',
+];
+const COPY_TEXT = [...COPY_OUT, ...PUT_BACK];
+const REFUSED_TEXT = [...COPY_OUT, 'Then run undeploy again with --keep-data --drop-unmounted.', ...PUT_BACK];
+const SIX_PATHS = ['/home/clodex/.clodex', '/home/clodex/.claude', '/home/clodex/work', '/home/clodex/.codex', '/home/clodex/.config', '/home/clodex/.local/share'];
+const undeployBox = async (mounts, flags) => {
   const rec = {};
-  const r = await cli(['undeploy', 'node', 'mybox', '--docker', '--force', '--keep-data', '--keep-ctx'], { runDocker: fakeRunDocker(rec) });
-  assert.strictEqual(r.code, 0);
-  assert.ok(!rec.calls.some((c) => c.args.join(' ').startsWith('volume rm')), 'volume kept');
-  assert.match(r.stdout, /kept named volume\(s\): clodexctl-mybox-data/);
+  const r = await cli(['undeploy', 'node', 'mybox', '--docker', '--keep-ctx', ...flags], { runDocker: fakeRunDocker(rec, { mounts }) });
+  return { ...r, calls: rec.calls.map((c) => c.args.join(' ')), events: flags.includes('json') ? r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [] };
+};
+
+test('undeploy docker: every state volume goes with the node, and stays with --keep-data', async () => {
+  const names = NODE_VOLUMES.map(([n]) => n);
+  assert.strictEqual(names.length, 7);
+  const all = await undeployBox(NEW_SHAPE, ['--force', '-o', 'json']);
+  assert.strictEqual(all.code, 0, all.stderr);
+  assert.deepStrictEqual(all.calls, ['inspect clodexctl-mybox', 'rm -f clodexctl-mybox', ...names.map((n) => `volume rm ${n}`)]);
+  assert.deepStrictEqual(all.events[0], { type: 'preview', container: 'clodexctl-mybox', image: 'ghcr.io/avirtual/clodex:latest', state: 'running', volumes: names, otherVolumes: [], unmounted: [], keepData: false });
+  assert.deepStrictEqual(all.events.filter((e) => e.type === 'data').map((e) => `${e.action} ${e.volume}`), names.map((n) => `deleted ${n}`));
+
+  const dry = await undeployBox(NEW_SHAPE, ['--dry-run']);
+  assert.ok(dry.stdout.includes(`  named volumes: ${names.join(', ')} — will be DELETED`), dry.stdout);
+  assert.deepStrictEqual(dry.stdout.split('\n').filter((l) => l.startsWith('  docker ')), ['  docker rm -f clodexctl-mybox', ...names.map((n) => `  docker volume rm ${n}`)]);
+
+  const kept = await undeployBox(NEW_SHAPE, ['--force', '--keep-data']);
+  assert.strictEqual(kept.code, 0, kept.stderr);
+  assert.deepStrictEqual(kept.calls, ['inspect clodexctl-mybox', 'rm -f clodexctl-mybox']);
+  assert.ok(kept.stdout.includes(`kept named volume(s): ${names.join(', ')} (--keep-data)`), kept.stdout);
+  assert.doesNotMatch(kept.stdout, /exist only inside/);
+});
+
+test('undeploy docker: a container with only /data on a volume is torn down with the lost folders named', async () => {
+  const r = await undeployBox(OLD_SHAPE, ['--force']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(COPY_TEXT.map((l) => `  ${l}\n`).join('')), r.stdout);
+  assert.deepStrictEqual(r.calls, ['inspect clodexctl-mybox', 'rm -f clodexctl-mybox', 'volume rm clodexctl-mybox-tokens', 'volume rm clodexctl-mybox-data']);
+  const remote = await undeployBox(OLD_SHAPE, ['--dry-run', '--host', 'user@box']);
+  assert.match(remote.stdout, /into a new folder:\n\s+export DOCKER_HOST=ssh:\/\/user@box\n\s+docker stop clodexctl-mybox\n\s+mkdir /);
+});
+
+test('undeploy docker --keep-data: refused before any removal while state folders exist only in the container', async () => {
+  for (const flags of [['--force', '--keep-data'], ['--dry-run', '--keep-data'], ['--force', '--keep-data', '-o', 'json']]) {
+    const label = flags.join(' ');
+    const r = await undeployBox(OLD_SHAPE, flags);
+    assert.strictEqual(r.code, EXIT.USAGE, label);
+    assert.deepStrictEqual(r.calls, ['inspect clodexctl-mybox'], label);
+    assert.ok(r.stderr.includes(`undeploy refused: --keep-data cannot keep all of this node's state, and nothing was removed.\n${REFUSED_TEXT.join('\n')}\n`), r.stderr);
+    if (!flags.includes('json')) continue;
+    assert.deepStrictEqual(r.events.map((e) => e.type), ['preview', 'error']);
+    assert.deepStrictEqual(r.events[0].unmounted, SIX_PATHS);
+    const { message, ...refusal } = r.events[1];
+    assert.deepStrictEqual(refusal, { type: 'error', reason: 'unmounted-state', container: 'clodexctl-mybox', unmounted: SIX_PATHS });
+    assert.ok(message.endsWith(REFUSED_TEXT.join('\n')), message);
+  }
+  let asked = false;
+  const rec = {};
+  const typed = await cli(['undeploy', 'node', 'mybox', '--docker', '--keep-data'], { runDocker: fakeRunDocker(rec, { mounts: OLD_SHAPE }), isTTY: true, prompt: async () => { asked = true; return 'mybox'; } });
+  assert.strictEqual(typed.code, EXIT.USAGE);
+  assert.strictEqual(asked, false, 'refused before the confirmation');
+});
+
+test('undeploy docker --keep-data --drop-unmounted: goes on, and keeps the data volume', async () => {
+  const r = await undeployBox(OLD_SHAPE, ['--force', '--keep-data', '--drop-unmounted']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(r.calls, ['inspect clodexctl-mybox', 'rm -f clodexctl-mybox', 'volume rm clodexctl-mybox-tokens']);
+  assert.match(r.stdout, /kept named volume\(s\): clodexctl-mybox-data \(--keep-data\)/);
+  assert.ok(r.stdout.includes(COPY_TEXT.map((l) => `  ${l}\n`).join('')), r.stdout);
+});
+
+test('undeploy docker: a state path under any mount is not named as lost', async () => {
+  const rows = [
+    ['/home/clodex/.clodex', ['/home/clodex/.claude', '/home/clodex/work', '/home/clodex/.codex', '/home/clodex/.config', '/home/clodex/.local/share']],
+    ['/home/clodex', []],
+    ['/home/clodex/.clodex/library', SIX_PATHS],
+  ];
+  for (const [Destination, lost] of rows) {
+    const r = await undeployBox([...OLD_SHAPE, { Type: 'bind', Source: '/srv/mybox', Destination }], ['--dry-run', '-o', 'json']);
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(r.events[0].unmounted, lost, Destination);
+    assert.deepStrictEqual(r.events[0].volumes, ['clodexctl-mybox-data'], Destination);
+  }
 });
 
 // ── TOKEN DISCIPLINE ─────────────────────────────────────────────────────────

@@ -31,7 +31,7 @@ test('dockerHostToSshDest: only ssh:// hosts, :port stripped, non-ssh → empty'
   assert.strictEqual(D.dockerHostToSshDest(''), '');
 });
 
-test('dockerRunArgs: exact argv — name/hostname/loopback publish/data volume', () => {
+test('dockerRunArgs: exact argv — name/hostname/loopback publish/state volumes', () => {
   const a = D.dockerRunArgs({ name: 'mybox', port: 7900, image: 'ghcr.io/avirtual/clodex:latest' });
   assert.deepStrictEqual(a, [
     'run', '-d', '--init',
@@ -40,6 +40,12 @@ test('dockerRunArgs: exact argv — name/hostname/loopback publish/data volume',
     '--restart', 'unless-stopped',
     '-p', '127.0.0.1:7900:7900',
     '-v', 'clodexctl-mybox-data:/data',
+    '-v', 'clodexctl-mybox-dot-clodex:/home/clodex/.clodex',
+    '-v', 'clodexctl-mybox-dot-claude:/home/clodex/.claude',
+    '-v', 'clodexctl-mybox-work:/home/clodex/work',
+    '-v', 'clodexctl-mybox-dot-codex:/home/clodex/.codex',
+    '-v', 'clodexctl-mybox-dot-config:/home/clodex/.config',
+    '-v', 'clodexctl-mybox-local-share:/home/clodex/.local/share',
     'ghcr.io/avirtual/clodex:latest',
   ]);
 });
@@ -541,4 +547,61 @@ test('deploy docker --host rejects a destination that starts with a dash even wi
     assert.strictEqual(code, EXIT.USAGE, bad);
     assert.strictEqual(rec.cmd, undefined, bad);
   }
+});
+
+const mountsOf = (argv) => argv.flatMap((a, i) => (a === '-v' ? [argv[i + 1]] : []));
+
+test('dockerRunArgs: a --volume on or above a state path replaces that default and no other', () => {
+  const ALL = [
+    'clodexctl-n-data:/data',
+    'clodexctl-n-dot-clodex:/home/clodex/.clodex',
+    'clodexctl-n-dot-claude:/home/clodex/.claude',
+    'clodexctl-n-work:/home/clodex/work',
+    'clodexctl-n-dot-codex:/home/clodex/.codex',
+    'clodexctl-n-dot-config:/home/clodex/.config',
+    'clodexctl-n-local-share:/home/clodex/.local/share',
+  ];
+  const rows = [
+    ['mine:/home/clodex/work', ['clodexctl-n-work:/home/clodex/work']],
+    ['/srv/state:/home/clodex/.clodex/:ro', ['clodexctl-n-dot-clodex:/home/clodex/.clodex']],
+    ['/data', ['clodexctl-n-data:/data']],
+    ['C:/state:/home/clodex/.codex', ['clodexctl-n-dot-codex:/home/clodex/.codex']],
+    ['mine:/home/clodex/.local', ['clodexctl-n-local-share:/home/clodex/.local/share']],
+    ['mine:/home/clodex/work/repo', []],
+    ['mine:/home/clodex/workshop', []],
+    ['/data:/elsewhere', []],
+  ];
+  for (const [volume, dropped] of rows) {
+    const got = mountsOf(D.dockerRunArgs({ name: 'n', image: 'img:1', volumes: [volume] }));
+    assert.deepStrictEqual(got, [...ALL.filter((m) => !dropped.includes(m)), volume], volume);
+  }
+});
+
+const STATE_PATHS = [
+  ['data', '/data'],
+  ['dot-clodex', '/home/clodex/.clodex'],
+  ['dot-claude', '/home/clodex/.claude'],
+  ['work', '/home/clodex/work'],
+  ['dot-codex', '/home/clodex/.codex'],
+  ['dot-config', '/home/clodex/.config'],
+  ['local-share', '/home/clodex/.local/share'],
+];
+
+test('STATE_VOLUMES are the state mounts of the Helm chart', () => {
+  const yaml = fs.readFileSync(path.join(__dirname, '..', 'deploy', 'helm', 'clodex', 'templates', 'statefulset.yaml'), 'utf8');
+  const chart = [...yaml.matchAll(/^\s*- \{ name: state, mountPath: ([^,\s]+),\s*subPath: (\S+) \}$/gm)].map((m) => [m[2], m[1]]);
+  assert.strictEqual(yaml.match(/name: state, /g).length, chart.length, 'ENTER: every state mount of the chart is read');
+  assert.deepStrictEqual(chart, STATE_PATHS);
+  assert.deepStrictEqual(D.STATE_VOLUMES.map((pair) => [...pair]), STATE_PATHS);
+});
+
+test('the image makes every state path and gives it to the node\'s user', () => {
+  const dockerfile = fs.readFileSync(path.join(__dirname, '..', '..', 'docker', 'web', 'Dockerfile'), 'utf8');
+  const run = dockerfile.replace(/\\\n/g, ' ').split('\n').find((l) => /^RUN mkdir -p \/data /.test(l));
+  assert.ok(run, 'ENTER: the RUN line that makes /data');
+  const [mkdir, ...rest] = run.split('&&').map((s) => s.trim());
+  assert.ok(rest.includes('chown -R clodex:clodex /data /home/clodex'), run);
+  const made = mkdir.split(/\s+/);
+  for (const [, statePath] of STATE_PATHS) assert.ok(made.includes(statePath), statePath);
+  for (const [, statePath] of D.STATE_VOLUMES) assert.ok(made.includes(statePath), statePath);
 });

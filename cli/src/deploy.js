@@ -338,17 +338,42 @@ function dockerHostToSshDest(dockerHost) {
   return m[1].replace(/:\d+$/, '');   // strip a trailing :port — belongs in ~/.ssh/config
 }
 
+const STATE_VOLUMES = Object.freeze([
+  ['data', '/data'],
+  ['dot-clodex', '/home/clodex/.clodex'],
+  ['dot-claude', '/home/clodex/.claude'],
+  ['work', '/home/clodex/work'],
+  ['dot-codex', '/home/clodex/.codex'],
+  ['dot-config', '/home/clodex/.config'],
+  ['local-share', '/home/clodex/.local/share'],
+].map((pair) => Object.freeze(pair)));
+
+function volumeTarget(volume) {
+  const parts = String(volume).replace(/^[A-Za-z]:(?=[\\/].*:\/)/, '').split(':');
+  return parts.length > 1 ? parts[1] : parts[0];
+}
+
+function mountHolds(target, statePath) {
+  if (!target) return false;
+  const at = path.posix.normalize(String(target)).replace(/\/+$/, '');
+  return statePath === at || statePath.startsWith(`${at}/`);
+}
+
 // --hostname becomes the engine's SELF_LABEL on the peer wire: it must be
 // unique per node or DM routing collides.
 function dockerRunArgs({ name, port = DEFAULT_PORT, image, envFile = null, volumes = [], noWirescope = false, tokenNames = [] } = {}) {
   const cname = CONTAINER_PREFIX + name;
+  const userTargets = volumes.map(volumeTarget);
+  const stateMounts = STATE_VOLUMES
+    .filter(([, statePath]) => !userTargets.some((t) => mountHolds(t, statePath)))
+    .flatMap(([suffix, statePath]) => ['-v', `${cname}-${suffix}:${statePath}`]);
   const argv = [
     'run', '-d', '--init',
     '--name', cname,
     '--hostname', name,
     '--restart', 'unless-stopped',
     '-p', `127.0.0.1:${port}:${CONTAINER_WIRE_PORT}`,
-    '-v', `${cname}-data:/data`,
+    ...stateMounts,
   ];
   if (noWirescope) argv.push('-e', 'CLODEX_WIRESCOPE=off');
   if (envFile) argv.push('--env-file', envFile);
@@ -2041,6 +2066,7 @@ module.exports = {
   refuseEmptyRef, refuseEmptyParamImage, refuseEmptySource, refuseEmptySetRepository,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
+  STATE_VOLUMES, mountHolds,
   normalizeDockerHost, dockerHostToSshDest, dockerRunArgs, runDocker, pollHello, deployDockerVerb,
   DOCKER_TOKEN_FILES, splitDockerEnvFile, dockerTokenSeedArgs,
   SSM_DEPLOY_TIMEOUT_MS, SSM_POLL_MS, SSM_PREPOLL_MS, SSM_SEND_RETRIES, SSM_SEND_RETRY_MS,

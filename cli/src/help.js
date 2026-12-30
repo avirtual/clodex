@@ -388,7 +388,7 @@ const VERB_REGISTRY = [
       ['--image I / --tag T', 'container image / tag [docker]'],
       ['--env-file F', 'secrets file; node tokens in it are mounted as files [docker]'],
       ['--host ssh://u@box', 'run docker on a remote box (sets DOCKER_HOST) [docker]'],
-      ['--volume V', 'extra docker volume — repeatable [docker]'],
+      ['--volume V', 'extra docker volume — repeatable; one mounted on or above a state folder replaces its default volume [docker]'],
       ['--ssh-opt X', 'extra ssh option — repeatable [ssh]'],
       ['--namespace NS --kube-context C', 'target namespace (default clodex) / kube context (default: current) [helm]'],
       ['--chart PATH', 'chart to install (default: the packaged cli/deploy/helm/clodex) [helm]'],
@@ -432,7 +432,7 @@ const VERB_REGISTRY = [
   {
     name: 'undeploy', group: 'deploy',
     summary: 'tear down a node deployed with `deploy` (fargate, helm, or docker)',
-    usage: 'undeploy node <name> [--keep-data] [flags]',
+    usage: 'undeploy node <name> [--keep-data [--drop-unmounted]] [flags]',
     args: [['name', 'the saved context name (its record says which teardown to run)']],
     flags: [
       ['--fargate | --helm | --docker', 'force the flavor when the context does not record one'],
@@ -443,7 +443,8 @@ const VERB_REGISTRY = [
       ['--wait', 'poll until the stack reaches DELETE_COMPLETE (default: return once deletion starts) [fargate]'],
       ['--namespace NS --kube-context C', 'target namespace (default clodex) / kube context [helm]'],
       ['--host ssh://u@box', 'run docker on a remote box (sets DOCKER_HOST) [docker]'],
-      ['--keep-data', 'keep the persistent volume/PVC (default: delete it for a full teardown) [helm/docker]'],
+      ['--keep-data', 'keep the PVC, or the docker node\'s state volumes (default: delete them for a full teardown) [helm/docker]'],
+      ['--drop-unmounted', 'with --keep-data: go on although some state folders exist only inside the container and are deleted with it [docker]'],
     ],
     examples: [
       'clodexctl undeploy node clodex-node --wait',
@@ -451,10 +452,10 @@ const VERB_REGISTRY = [
       'clodexctl undeploy node mybox --host ssh://user@box',
     ],
     notes: [
-      'The whole teardown is READ FROM THE CONTEXT record (`deploy.flavor` and friends, stamped by deploy), exactly as `upgrade` reads it: fargate deletes the CloudFormation stack (stray tasks stopped first), helm is `helm uninstall` + the StatefulSet PVC, docker is `docker rm -f` + the named data volume. The record also names the TARGET and where it lives — the fargate `stack` (which differs from the context name whenever deploy was given --ctx), the helm `release`/`namespace`/`kubeContext`, the docker `dockerHost` — so a flag is needed only to override one. A context that records no flavor is refused by name and takes --fargate|--helm|--docker to force it; a FORCED flavor tears down the NAME YOU TYPED rather than the record\'s target, and says so when the record names a different one (the record is still read for region/profile when its flavor matches). An ssh/ssm record is not supported (teardown needs an uninstall mode in the byte-pinned installer catalog — a separate task); remove those by hand: `systemctl --user disable --now clodex.service` on the node.',
+      'The whole teardown is READ FROM THE CONTEXT record (`deploy.flavor` and friends, stamped by deploy), exactly as `upgrade` reads it: fargate deletes the CloudFormation stack (stray tasks stopped first), helm is `helm uninstall` + the StatefulSet PVC, docker is `docker rm -f` + the node\'s named state volumes. The record also names the TARGET and where it lives — the fargate `stack` (which differs from the context name whenever deploy was given --ctx), the helm `release`/`namespace`/`kubeContext`, the docker `dockerHost` — so a flag is needed only to override one. A context that records no flavor is refused by name and takes --fargate|--helm|--docker to force it; a FORCED flavor tears down the NAME YOU TYPED rather than the record\'s target, and says so when the record names a different one (the record is still read for region/profile when its flavor matches). An ssh/ssm record is not supported (teardown needs an uninstall mode in the byte-pinned installer catalog — a separate task); remove those by hand: `systemctl --user disable --now clodex.service` on the node.',
       'Context cleanup removes only the contexts that point at what was torn down: helm the same release, namespace and kube context; docker the same container and docker host. A context that merely shares the name keeps its token.',
       'Teardown is DESTRUCTIVE and confirm-by-default: it previews what dies, then prompts for the exact name; --force skips the prompt (scripts). --dry-run and -o json without --force in a non-TTY refuse rather than silently destroy.',
-      'DATA doctrine: a full teardown removes the persistent store too — helm\'s StatefulSet PVC (survives `helm uninstall` by k8s design) and docker\'s named data volume (survives `docker rm -f`). --keep-data opts out and names what was kept. fargate is stateless (nothing to keep).',
+      'DATA doctrine: a full teardown removes the persistent store too — helm\'s StatefulSet PVC (survives `helm uninstall` by k8s design) and docker\'s named state volumes (they survive `docker rm -f`): the settings folder, .clodex, .claude, .codex, .config, .local/share and work. --keep-data opts out and names what was kept. A docker container deployed by an older clodexctl has only the settings folder on a volume: undeploy names the folders that exist only inside it, with the commands to copy them out and back, and --keep-data refuses there unless --drop-unmounted is given. fargate is stateless (nothing to keep).',
       'fargate resolves the region flag > the record\'s pinned region (deploy pins it) > the ctx\'s ssm half > aws default, stops any stray (non-service) tasks that would block cluster teardown, then `delete-stack`. Secrets enter Secrets Manager\'s recovery window (gone in 7–30 days). A pre-existing --cluster the stack did not create is never deleted.',
     ],
   },

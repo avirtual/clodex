@@ -239,6 +239,12 @@ docker run -d --init --name clodexctl-edge --hostname edge \
   --restart unless-stopped \
   -p 127.0.0.1:7900:7900 \
   -v clodexctl-edge-data:/data \
+  -v clodexctl-edge-dot-clodex:/home/clodex/.clodex \
+  -v clodexctl-edge-dot-claude:/home/clodex/.claude \
+  -v clodexctl-edge-work:/home/clodex/work \
+  -v clodexctl-edge-dot-codex:/home/clodex/.codex \
+  -v clodexctl-edge-dot-config:/home/clodex/.config \
+  -v clodexctl-edge-local-share:/home/clodex/.local/share \
   --env-file ./auth.env \
   ghcr.io/avirtual/clodex:latest
 ```
@@ -259,19 +265,28 @@ clodexctl deploy node edge --docker [--tag TAG] [--env-file ./auth.env] [--volum
 clodexctl deploy node edge --docker --host ssh://user@box   # run it on a remote daemon
 ```
 
+**What outlives the container.** A container made by `clodexctl deploy node --docker`
+keeps the seven folders above on named volumes: the settings folder, teams, boards,
+messages, memory, logins and checkouts. A hand-written `docker run` keeps what it
+mounts, and the rest goes with the container. `undeploy node <name>` deletes the
+volumes with the node; `--keep-data` keeps them, and the next deploy under the same
+name mounts them again. A container deployed by an older clodexctl has only `/data`
+on a volume: `undeploy` names the folders that exist only inside it and prints the
+commands to copy them out and to put them back after the next deploy. With
+`--keep-data` it stops there unless you also give `--drop-unmounted`, which goes on
+and loses those folders.
+
 **Where seats' task files go.** The published image sets `CLODEX_IN_SANDBOX=1`, so
 they stay in the data folder's `projects` folder. In the image the data folder is
 `/home/clodex/.clodex`, not `/data`: `docker/web/compose.yaml` keeps it on the
-`clodex-dot` volume, while the `docker run` above mounts only `/data`, so there they
-go with the container unless you also mount a volume at `/home/clodex/.clodex`. A
-container from another image that does not set the variable is a plain host: the work
-folder is made beside the data folder, and when that place is not on a volume the
-seats' task files go with the container. Either point `CLODEX_WORK_ROOT` at a path on
-a volume that is outside the data folder and outside the settings folder (it must
-exist, and protected paths and another
-Clodex's folders are refused too), or set `CLODEX_IN_SANDBOX=1` as the published image
-does, with the data folder on a volume. The start log line `seat work folder layout:`
-names the layout in use.
+`clodex-dot` volume, `clodexctl` on `clodexctl-<name>-dot-clodex`. A container from
+another image that does not set the variable is a plain host: the work folder is made
+beside the data folder, and when that place is not on a volume the seats' task files go
+with the container. Either set `CLODEX_IN_SANDBOX=1` as the published image does, with
+the data folder on a volume, or point `CLODEX_WORK_ROOT` at a path on a volume that is
+outside the data folder and outside the settings folder (`CLODEX_DATA_DIR`, `/data` in
+the published image). It must exist, and protected paths and another Clodex's folders
+are refused too. The start log line `seat work folder layout:` names the layout in use.
 
 ## Deploy to a server, Kubernetes or Fargate
 
@@ -337,7 +352,7 @@ the contexts that point at the torn-down release, container or stack; a
 same-named context for another node keeps its token.
 
 ```sh
-clodexctl undeploy node mynode [--keep-data] [--keep-ctx] [--force]
+clodexctl undeploy node mynode [--keep-data [--drop-unmounted]] [--keep-ctx] [--force]
 clodexctl upgrade node mynode [--tag TAG] [--dry-run]
 ```
 
