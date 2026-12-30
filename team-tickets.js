@@ -678,7 +678,7 @@ const SEAT_DIR_RULE = ' — use this path as it stands: it is not under your cwd
 const seatDirLine = (dir) => `TASK DIR: ${dir}${SEAT_DIR_RULE}${taskDirCreateClause}\n`;
 const CWD_REFUSALS = Object.freeze({
   'cwd-in-data': "this role has a protect list and its working folder is inside Clodex's data folder, where such a seat cannot write. Give the team or the role a working folder outside the data folder.",
-  'cwd-unreadable': "this role has a protect list and Clodex could not read where its working folder is, so it cannot tell whether such a seat can write there. Give the user who runs Clodex access to that folder and to the folders above it.",
+  'cwd-unreadable': "this role has a protect list and Clodex could not read where its working folder is, so it cannot tell whether such a seat can write there. Repair the link or the access rights on the way to that folder.",
 });
 const DEFAULT_REVIEWER_TEMPLATE = 'clodex-team-reviewer';
 const DEFAULT_LEAD_TEMPLATE = 'clodex-team-lead';

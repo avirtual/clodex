@@ -20,7 +20,8 @@ a tree and has no live seat gets a new seat from `_taskAssign`, so it is checked
 
 It is asked only where the loop is about to make a seat, so a ticket that goes to a seat
 already running is not refused by it. It must stay a refusal: a rule of the sandbox opened
-for one working folder would open the data folder to that seat.
+for one working folder would open the data folder to that seat. The seat of a review
+is not asked about: `_handleTeamReview` picks its folder, and only the launch warning tells.
 
 ## _ticketSeatCwd
 

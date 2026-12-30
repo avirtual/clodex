@@ -12,7 +12,7 @@ const { mkRepo } = require('./lib/ticket-auto-merge-fixture');
 const { seatWorld, HAND } = require('./lib/seat-lines-fixture');
 
 const IN_DATA = "this role has a protect list and its working folder is inside Clodex's data folder, where such a seat cannot write. Give the team or the role a working folder outside the data folder.";
-const UNREADABLE = 'this role has a protect list and Clodex could not read where its working folder is, so it cannot tell whether such a seat can write there. Give the user who runs Clodex access to that folder and to the folders above it.';
+const UNREADABLE = 'this role has a protect list and Clodex could not read where its working folder is, so it cannot tell whether such a seat can write there. Repair the link or the access rights on the way to that folder.';
 const TEXTS = { 'cwd-in-data': IN_DATA, 'cwd-unreadable': UNREADABLE };
 
 function world({ platform = 'darwin', env = {}, list = ['~/.aws'], dispatch = 'worktree', tree = null, trees = null, root = null, on = true } = {}) {
@@ -60,7 +60,8 @@ const VERBS = {
   assign: (w, reply) => w.m._taskAssign(w.sess('lead'), w.team, { id: 't2', who: 'hand' }, reply),
   rework: (w, reply) => {
     w.retire();
-    const out = w.m._reworkSeatFor(w.team, w.one('t1'), null, 'fix it');
+    w.given = w.one('t1');
+    const out = w.m._reworkSeatFor(w.team, w.given, null, 'fix it');
     if (out.unsent) reply(out.unsent);
   },
 };
@@ -103,6 +104,7 @@ for (const [what, verbs, opts, reason] of ROWS) {
       }
       assert.deepStrictEqual(replies, [`${verb} refused: ${TEXTS[reason]}`]);
       assert.deepStrictEqual(w.rows(), before);
+      if (verb === 'rework') assert.deepStrictEqual(w.given, before[0]);
       assert.deepStrictEqual([w.spawned, w.said, w.f.created, w.f.injected], [[], [], [], []]);
       assert.deepStrictEqual(w.f.logs.map((l) => l.msg).filter((m) => m.includes('work folder')), [
         verb === 'rework' ? `ticket t1: no replacement for seat ${HAND} — work folder: ${reason}` : `task ${verb} by lead: t2 refused — work folder: ${reason}`,
