@@ -5,6 +5,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { createPluginHostEngine } = require('../plugin-host-engine');
+const { HOST_API_VERSION } = require('../plugin-api');
+const viewer = require('../plugins/tickets-viewer/engine');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { seatWorld, dispatchToAccept, HAND } = require('./lib/seat-lines-fixture');
 
 const PEER = 'x@peer';
@@ -193,4 +197,41 @@ test('the folder is re-checked by the start, the assign and the rework replaceme
   const src = fs.readFileSync(path.join(__dirname, '..', 'team-tickets.js'), 'utf8');
   assert.deepStrictEqual([...src.matchAll(/this\._ticketWorkRootRefusal\([^']*'([a-z]+)'/g)].map((m) => m[1]), ['start', 'assign', 'rework']);
   assert.strictEqual(src.split('recheckWorkRoot(').length - 1, 1);
+});
+
+test('the board viewer asks the same helper: its assign and add to a local seat are refused while the root is unusable, a peer seat is asked about and not refused', async () => {
+  const w = world({ reason: 'mode' });
+  w.add(NEW_HAND);
+  const asked = [];
+  const helper = w.m._ticketWorkRootRefusal;
+  w.m._ticketWorkRootRefusal = function spied(ticket, assignee, verb) {
+    const out = helper.call(this, ticket, assignee, verb);
+    asked.push([ticket.id, assignee, verb, out && out.reason]);
+    return out;
+  };
+  const host = createPluginHostEngine({
+    manager: w.m, getUiSettings: () => ({ get: () => ({}), set() {} }), log: { info() {}, error() {} },
+    userDataPath: mkTmpRoot('clodex-hold-viewer-'), fs, path, gitWorktree: {}, libraryKinds: {},
+  });
+  viewer._internals.setClodexHomeForTest(w.f.home);
+  try {
+    host.register('tickets-viewer', viewer, { hostApi: HOST_API_VERSION });
+    const key = path.basename(w.host);
+    const file = viewer._internals.boardPathForTest(key);
+    assert.ok(file.startsWith(w.f.home + path.sep), 'ENTER: the board is in the temp home');
+    const before = fs.readFileSync(file, 'utf8');
+    const act = (verb, payload) => host.dispatch('tickets-viewer', verb, [{ project: key, ...payload }], 'desktop');
+
+    assert.deepStrictEqual(await act('assign', { id: 't2', assignee: HAND }),
+      { ok: false, error: `${sentence(w)} Ticket t2 was not assigned. Nothing was changed.` });
+    assert.deepStrictEqual(await act('add', { spec: 'one more — tasks/more', assignee: HAND }),
+      { ok: false, error: `nothing was filed — ${sentence(w)} Ticket t3 was not assigned. Nothing was changed.` });
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+    assert.strictEqual(w.work.checks, 2);
+
+    assert.deepStrictEqual(await act('assign', { id: 't2', assignee: PEER }), { ok: true, delivered: false });
+    assert.strictEqual(w.f.one('t2').assignee, PEER);
+    assert.strictEqual(w.work.checks, 2);
+    assert.deepStrictEqual(asked, [['t2', HAND, 'assign', 'mode'], ['t3', HAND, 'assign', 'mode'], ['t2', PEER, 'assign', null]]);
+  } finally { viewer._internals.setClodexHomeForTest(null); }
 });

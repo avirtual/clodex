@@ -406,6 +406,11 @@ function createPluginHostEngine(deps) {
       paths: Object.freeze({
         dataDir,
         get seatWorkRoot() { return typeof manager.seatWorkRoot === 'function' ? manager.seatWorkRoot() : null; },
+        seatWorkRefusal: (ticket, assignee, verb) => {
+          const refused = typeof manager._ticketWorkRootRefusal === 'function'
+            ? manager._ticketWorkRootRefusal(ticket, assignee, verb) : null;
+          return refused ? refused.text : null;
+        },
       }),
       storage,
       settings,

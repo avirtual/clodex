@@ -39,7 +39,7 @@ const HOST_CONTRACT = [
   { name: 'id', kind: 'value' },
   { name: 'hostApiVersion', kind: 'value' },
   { name: 'log', kind: 'ns', members: ['info', 'error'] },
-  { name: 'paths', kind: 'ns', members: ['dataDir', 'seatWorkRoot'] },
+  { name: 'paths', kind: 'ns', members: ['dataDir', 'seatWorkRoot', 'seatWorkRefusal'] },
   { name: 'storage', kind: 'ns', members: ['get', 'damaged', 'set'] },
   { name: 'settings', kind: 'ns', members: ['get', 'set'] },
   // NOTE the absence of an unqualified `list` — the two named accessors are the
