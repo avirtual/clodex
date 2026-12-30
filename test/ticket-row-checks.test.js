@@ -268,7 +268,7 @@ test('_resumeSnapshot: the seat of an open staging ticket reads its staging bran
 
 const reviewers = (f) => f.persistence.list().filter((e) => e.reviewTicket === 't1');
 
-test('_spawnTicketReview: the binding carries the commit git gave for the diff, and a row that records another one spawns no reviewer', async () => {
+test('_spawnTicketReview, _reviewBindingOf: the binding carries the commit git gave for the diff, and a row that records another one spawns no reviewer', async () => {
   const good = world();
   await good.loop();
   assert.deepStrictEqual([good.escalated(), reviewers(good.f).map((r) => r.reviewHead)], [[], [good.repo.tips[1]]]);
@@ -283,6 +283,7 @@ test('_spawnTicketReview: the binding carries the commit git gave for the diff, 
   assert.deepStrictEqual(w.escalated(), ['[ticket t1 ESCALATED] the loop stopped at: review: head-moved']);
   assert.ok(w.f.esc()[0].body.includes('ticket t1 does not match git or the team settings (head-moved): '));
   assert.deepStrictEqual([reviewers(w.f), w.f.one().verifyHold.step, w.f.one().loopStep], [[], 'review: head-moved', 'verify']);
+  assert.strictEqual(w.f.m._reviewBindingOf(w.f.team, w.f.one(), 1).reviewHead, w.repo.tips[1]);
 
   w.f.m._spawnTicketReview = spawn;
   w.f.m._taskRetry(w.f.m.sessions.get('lead'), w.f.team, { type: 'task', sub: 'retry', id: 't1' }, () => {});
@@ -317,7 +318,7 @@ for (const [what, change] of [
   });
 }
 
-test('_mergeReady: an ACCEPT whose commit is still the tip merges that commit', async () => {
+test('_noteHead, _notedHead, _mergeReady: an ACCEPT whose commit is still the tip merges that commit', async () => {
   const w = world();
   await (await accepted(w))();
   assert.deepStrictEqual([w.escalated(), w.at('master^2')], [[], w.repo.tips[1]]);
