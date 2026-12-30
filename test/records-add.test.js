@@ -97,13 +97,14 @@ test('a seat on no team writes under its own name', () => {
   assert.deepStrictEqual(file.split('\n').slice(0, 4), ['id: solo-20261212-ab12', 'scope: solo', 'node: murmur', 'writer: solo']);
 });
 
-test('run outside the app with no CLODEX_LABEL, the node is the host name without .local', () => {
+test('run outside the app with no CLODEX_LABEL, the node is the host name without .local', (t) => {
+  t.mock.method(os, 'hostname', () => 'made-up-box.local');
   const home = seeded();
   const env = envOf(home);
   delete env.CLODEX_LABEL;
   assert.strictEqual(runExec(JSON.stringify(P7MA_ONLY), { env, now: NOW, rand: randOf('nd01') }).stderr, 'recorded avh-20261212-nd01\n');
   const file = fs.readFileSync(path.join(home, 'memory', 'avh', 'records', 'avh-20261212-nd01.md'), 'utf8');
-  assert.strictEqual(file.split('\n')[2], `node: ${os.hostname().replace(/\.local$/, '')}`);
+  assert.strictEqual(file.split('\n')[2], 'node: made-up-box');
 });
 
 function nodeLine(over, id) {
