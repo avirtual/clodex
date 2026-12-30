@@ -13700,8 +13700,7 @@ function createTicketMethods(deps, shared) {
       return ticketFiles.list(where, { skip: split ? null : ARTIFACT_LOOP_FILE_RE, max: ARTIFACT_MAX_FILES });
     },
 
-    _snapshotArtifacts(team, ticket, { write = false } = {}) {
-      const round = (Number(ticket.reviewRound) || 0) + 1;
+    _snapshotArtifacts(team, ticket, { write = false, round = (Number(ticket.reviewRound) || 0) + 1 } = {}) {
       const where = this._seatTicketDir(team, ticket, { byId: true });
       if (!where.ok) {
         return { ok: false, recovery: 'spec', error: `ticket ${ticket.id} has no usable artifact dir (taskDir: ${ticket.taskDir || 'none'}): ${where.error}`,
@@ -13931,7 +13930,7 @@ function createTicketMethods(deps, shared) {
         return null;
       }
       const was = ticket.artifact && ticket.artifact.digest ? ticket.artifact : null;
-      const snap = this._snapshotArtifacts(team, ticket);
+      const snap = this._snapshotArtifacts(team, ticket, was ? { round: Number(was.round) || 1 } : {});
       const now = snap.ok ? snap.digest : null;
       if (!was || now !== was.digest) {
         this._holdArtifact(team, ticketId, was
