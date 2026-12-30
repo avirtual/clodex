@@ -1543,6 +1543,7 @@ function createSessionManager(deps) {
       }
       const oldSid = s.sessionId;
       this._noteSessionLeft(s, oldSid);
+      s._compactKept = null;
       // Before the reassignment, or the old id's perpetual hold is unreachable and re-hashes forever;
       // endSession's 'session-ended' cause leaves the re-arm gate to the reset below.
       if (this._holdKeeper && oldSid && !s.forked) this._holdKeeper.endSession(oldSid);
@@ -2858,6 +2859,7 @@ function createSessionManager(deps) {
           session._costSeen = null;
           session._costFolded = null;
           this._noteSessionLeft(session, priorSid);
+          session._compactKept = null;
           try { clearSubq(subqDirFor(name)); } catch {}
           try { if (this._holdKeeper && !session.forked) this._holdKeeper.endSession(priorSid); } catch { /* observer-grade */ }
           if (this._wireTelemetry) this._wireTelemetry.forgetSession(name);
@@ -4249,7 +4251,7 @@ function createSessionManager(deps) {
         case 'compact':
           s._compactInTurn = true;
           if (typeof s.streamCodec.encodeContext === 'function') this._fireCompactContinuation(s);
-          else this._onCompactEnd(s, 'done');
+          else this._onCompactDone(s);
           if (rec.turnEnd) this._streamTurnEnd(s);
           break;
         case 'reset':
@@ -6566,6 +6568,7 @@ function createSessionManager(deps) {
       try { arm.forget(name, name); } catch {}
       try { selectionArm.forget(name, this._armCtx(s)); } catch {}
       s._compactPending = null;
+      s._compactKept = null;
       s._postClearContinuation = null;
       if (this._wire) { try { this._wire.unregisterAgent(name, { keepSpillShown: s._shuttingDown === true }); } catch {} }
       // Watcher before speaker: stop() flushes pending text, which can start a narration
@@ -6740,7 +6743,7 @@ function createSessionManager(deps) {
     _routeAttnEntry(session, entry) {
       if (entry && typeof entry.turn_hook === 'string') this._onTurnHook(session, entry.turn_hook);
       else if (entry && entry.hook_event_name === 'PreCompact') this._onCompactStart(session, entry.trigger);
-      else if (entry && entry.hook_event_name === 'SessionStart') { if (entry.source === 'compact') this._onCompactEnd(session, 'done'); else this._onBootSessionStart(session); }
+      else if (entry && entry.hook_event_name === 'SessionStart') { if (entry.source === 'compact') this._onCompactDone(session); else this._onBootSessionStart(session); }
       else if (entry && entry.hook_event_name === 'PreToolUse') this._onStreamToolBoundary(session);
       else this._onAttention(session, entry || {});
     }
@@ -6814,15 +6817,28 @@ function createSessionManager(deps) {
       }
     }
 
+    _onCompactDone(session) {
+      if (session._compactKept && session.sentinel && !session.sentinel.compactArmed) this._fireCompactContinuation(session);
+      else this._onCompactEnd(session, 'done');
+    }
+
     _onStreamCompactFailed(session) {
-      if (!session.compacting && !session._compactGuard && !session._compactContinuation) return;
+      const kept = session._compactKept;
+      if (!session.compacting && !session._compactGuard && !session._compactContinuation && !kept) return;
       session._compactContinuation = null;
+      session._compactKept = null;
       this._onCompactEnd(session, 'failed');
-      this._releaseCompactGuard(session);
-      log.warn('intent', `compact ${session.name} failed — cleared in-flight state (no retry)`);
+      if (kept) {
+        this._clearCompactValve(session);
+        this._injectCompactContinuation(session, kept);
+      } else {
+        this._releaseCompactGuard(session);
+      }
+      const after = kept ? `, delivering the kept continuation (${kept.length} chars)` : '';
+      log.warn('intent', `compact ${session.name} failed — cleared in-flight state (no retry)${after}`);
       this._broadcast('ipc-message', {
         type: 'context', from: session.name, to: session.name,
-        body: 'context compact → failed (nothing compacted)',
+        body: `context compact → failed (nothing compacted)${after}`,
       });
     }
 
@@ -6964,18 +6980,23 @@ function createSessionManager(deps) {
       try { this.refreshPrompt(session.name, 'compact'); } catch { /* never block the continuation on a refresh */ }
       this._clearCompactValve(session);
       if (sched) { try { sched.fireCompactFor(session.name); } catch {} }
-      const cont = session._compactContinuation;
+      const cont = session._compactContinuation || session._compactKept;
       if (cont) {
         session._compactContinuation = null;
-        setTimeout(() => {
-          if (session._dead) return;
-          const text = this._handoffText(session, cont, { kind: 'compact' });
-          this._injectText(session, text, { bypassHold: true });
-          setTimeout(() => this._releaseCompactGuard(session), this._settleDelayFor(session, text) + 200);
-        }, COMPACT_CONTINUATION_DELAY);
+        session._compactKept = null;
+        this._injectCompactContinuation(session, cont);
       } else {
         this._releaseCompactGuard(session);
       }
+    }
+
+    _injectCompactContinuation(session, cont) {
+      setTimeout(() => {
+        if (session._dead) return;
+        const text = this._handoffText(session, cont, { kind: 'compact' });
+        this._injectText(session, text, { bypassHold: true });
+        setTimeout(() => this._releaseCompactGuard(session), this._settleDelayFor(session, text) + 200);
+      }, COMPACT_CONTINUATION_DELAY);
     }
 
     _compactRegen(session, sched) {
@@ -7586,15 +7607,20 @@ function createSessionManager(deps) {
       this._clearCompactValve(session);
       session._compactValveTimer = setTimeout(() => {
         session._compactValveTimer = null;
-        const wasStuck = session._compactPending || session._compactGuard || session._compactContinuation;
+        const latched = session._compactPending;
+        const wasStuck = latched || session._compactGuard || session._compactContinuation;
+        const kept = session._compactContinuation || (latched && latched.continuation) || session._compactKept || null;
+        session._compactKept = kept;
         session._compactPending = null;
         session._compactGuard = false;
         session._compactContinuation = null;
         if (wasStuck) {
-          log.warn('intent', `compact ${session.name} release valve fired — summary never landed, cleared stuck in-flight state (no retry)`);
+          const why = !kept ? 'summary never landed' : latched ? '/compact never sent' : 'no summary yet';
+          const note = kept ? `; the continuation (${kept.length} chars) is kept and will be delivered when the ${latched ? 'next ' : ''}compact ends` : '';
+          log.warn('intent', `compact ${session.name} release valve fired — ${why}, cleared stuck in-flight state (no retry)${note}`);
           this._broadcast('ipc-message', {
             type: 'context', from: session.name, to: session.name,
-            body: 'context compact → in-flight valve released (summary never landed)',
+            body: `context compact → in-flight valve released (${why})${note}`,
           });
         }
         this._maybeFlushInjectQueue(session);
@@ -10464,6 +10490,7 @@ function createSessionManager(deps) {
         return false;
       }
       session._reloadInFlight = true;
+      session._compactKept = null;
       const hold = (why === 'reload' || why === 'clear') && this._ctxHoldApplies(session)
         ? this._armCtxHold(session, why, { cont: !!handoff, respawn: true }) : null;
       const waitExit = async (nm, timeoutMs = 8000) => {
@@ -10595,6 +10622,7 @@ function createSessionManager(deps) {
         }
         const cont = (body && body.trim()) ? body.trim() : DEFAULT_COMPACT_CONTINUATION;
         if (session.intentSource === 'wire') {
+          session._compactKept = null;
           session._compactPending = { cmd, continuation: cont };
           this._armCompactValve(session);
           log.info('intent', `compact ${session.name} → latched (fires at next terminal stop, queue empty)`);
@@ -10673,6 +10701,7 @@ function createSessionManager(deps) {
     }
 
     _sendContextCommand(session, cmd, sub = null) {
+      if (sub === 'clear') session._compactKept = null;
       const mark = (item) => {
         if (sub === 'clear') Object.defineProperty(item, 'ctxClear', { value: true, enumerable: false });
         return item;
@@ -10688,6 +10717,7 @@ function createSessionManager(deps) {
 
     _executeCompact(session, cmd, continuation) {
       session._compactContinuation = continuation;
+      if (continuation) session._compactKept = null;
       if (session.sentinel) session.sentinel.armCompact(() => this._fireCompactContinuation(session));
       const wire = cmd && typeof cmd === 'object';
       this._sendContextCommand(session, cmd);

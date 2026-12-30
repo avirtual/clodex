@@ -280,6 +280,8 @@ class TranscriptSentinel {
     watcher.start();
   }
 
+  get compactArmed() { return !!this._compact; }
+
   _disarmCompact() {
     if (this._compact) { try { this._compact.watcher.stop(); } catch {} this._compact = null; }
   }

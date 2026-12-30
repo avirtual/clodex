@@ -64,7 +64,7 @@ dispatch loop, so a latch set synchronously by the same turn's intent is already
 visible (FIFO ordering) and the normal case fires on the very next receipt. The
 in-flight guard treats a set latch as in-flight (a second compact drops+logs);
 the 5-min valve clears `_compactPending` too, so a latch that never fires can't
-wedge. **Non-wire sessions (codex, jsonl-fallback Claude) keep the immediate
+wedge; its continuation is kept (docs/sessions.md, `_compactKept`). **Non-wire sessions (codex, jsonl-fallback Claude) keep the immediate
 inject** — no wire terminal-stop receipt exists to fire a latch off, so a mid-turn
 compact there can still be dropped by the CLI (documented degradation).
 
