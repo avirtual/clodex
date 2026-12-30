@@ -256,13 +256,14 @@ without one `headless-main.js` runs as PID 1, which does not reap, so every
 finished background process stays a zombie for the life of the container. A
 container started before you added it keeps running without one until it is
 removed and run again (`clodexctl upgrade` refuses docker nodes; use
-`undeploy node <name> --keep-data`, then `deploy node <name> --docker`). The
+`undeploy node <name> --keep-data`, then `deploy node <name> --docker`, giving
+the env-file again, because the tokens volume does not survive undeploy). The
 one-command form does all of the above and saves a
 context; it mints no token — the wire token is whatever your env-file sets:
 
 ```sh
-clodexctl deploy node edge --docker [--tag TAG] [--env-file ./auth.env] [--volume V]
-clodexctl deploy node edge --docker --host ssh://user@box   # run it on a remote daemon
+clodexctl deploy node edge --docker --env-file ./auth.env [--tag TAG] [--volume V]
+clodexctl deploy node edge --docker --env-file ./auth.env --host ssh://user@box   # run it on a remote daemon
 ```
 
 **What outlives the container.** A container made by `clodexctl deploy node --docker`
@@ -347,7 +348,8 @@ Depth: [`docs/recipes/aws-fargate.md`](recipes/aws-fargate.md).
 both verbs route on how the context was deployed (the `deploy.flavor` the deploy
 stamped). A docker node is deliberately NOT upgradable — the recreate needs run
 arguments a context does not store — so it refuses and points at the two-step
-`undeploy node <name> --keep-data` then redeploy path. Undeploy removes only
+`undeploy node <name> --keep-data` then redeploy path; give the env-file again
+there, because the tokens volume does not survive undeploy. Undeploy removes only
 the contexts that point at the torn-down release, container or stack; a
 same-named context for another node keeps its token.
 

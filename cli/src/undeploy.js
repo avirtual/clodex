@@ -596,9 +596,10 @@ function unmountedStateLines({ container, dockerHost, unmounted, refused }) {
     ...unmounted.map(([suffix, statePath]) => `  docker cp -a ${container}:${statePath} ${copy}/${suffix}`),
     ...(refused ? ['Then run undeploy again with --keep-data --drop-unmounted.'] : []),
     `Put them back after the next deploy, and give them to the node's user before it starts:`,
+    ...(dockerHost ? [`  export DOCKER_HOST=${dockerHost}`] : []),
     `  docker stop ${container}`,
     ...unmounted.map(([suffix, statePath]) => `  docker cp ${copy}/${suffix}/. ${container}:${statePath}`),
-    `  docker run --rm --user 0 --entrypoint chown --volumes-from ${container} "$(docker inspect -f '{{.Config.Image}}' ${container})" -R clodex:clodex ${unmounted.map(([, statePath]) => statePath).join(' ')}`,
+    `  docker run --rm --user 0 --entrypoint chown --volumes-from ${container} "$(docker inspect -f '{{.Config.Image}}' ${container})" -R clodex:clodex ${unmounted.map(([, statePath]) => statePath).join(' ')} && \\`,
     `  docker start ${container}`,
     `The copy holds the node's logins and tokens: delete it afterwards.`,
   ];

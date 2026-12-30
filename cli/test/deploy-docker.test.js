@@ -447,6 +447,68 @@ test('pollHello: 401 short-circuits to tokenGated (no retry)', async () => {
   } finally { await wire.close(); }
 });
 
+test('pollHello: 503 with the no-token marker stops after one request with the reason', async () => {
+  const { EXIT } = require('../src/errors');
+  let hits = 0;
+  const wire = await tinyWire((req, res) => { hits++; res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('Refusing to serve: bound to a non-loopback address with no CLODEX_REMOTE_TOKEN set.'); });
+  try {
+    await assert.rejects(
+      () => D.pollHello({ url: `http://127.0.0.1:${wire.port}` }, { timeoutMs: 3000, pollMs: 50 }),
+      (e) => e.exitCode === EXIT.SERVER && e.reason === 'no-wire-token',
+    );
+    assert.strictEqual(hits, 1);
+  } finally { await wire.close(); }
+});
+
+test('pollHello: 503 with another text is retried until the deadline', async () => {
+  let hits = 0;
+  const wire = await tinyWire((req, res) => { hits++; res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('starting up'); });
+  try {
+    await assert.rejects(
+      () => D.pollHello({ url: `http://127.0.0.1:${wire.port}` }, { timeoutMs: 300, pollMs: 20 }),
+      (e) => e.reason === undefined && /did not answer within/.test(e.message),
+    );
+    assert.ok(hits > 1, `hits ${hits}`);
+  } finally { await wire.close(); }
+});
+
+const noTokenPoll = async () => {
+  const { CliError } = require('../src/errors');
+  throw Object.assign(new CliError(1, 'deploy docker (verify) failed: no CLODEX_REMOTE_TOKEN set'), { reason: 'no-wire-token' });
+};
+
+test('deploy docker: no wire token prints the two commands that fix it, saves no ctx', async () => {
+  const contextsFile = tmpCtxFile();
+  const local = await cli(['deploy', 'node', 'mybox', '--docker'], { spawnFn: fakeDocker({}), pollHello: noTokenPoll, contextsFile });
+  assert.strictEqual(local.code, 1);
+  assert.ok(local.stdout.endsWith([
+    'container started, but the node refuses to serve its wire: it has no wire token.',
+    'A node in a container needs CLODEX_REMOTE_TOKEN. Remove the container and deploy again with an env-file that sets it:',
+    '  clodexctl undeploy node mybox --docker --keep-data',
+    '  clodexctl deploy node mybox --docker --env-file <file>',
+    '',
+  ].join('\n')), local.stdout);
+  assert.doesNotMatch(local.stdout, /did not answer/);
+  const remote = await cli(['deploy', 'node', 'mybox', '--docker', '--host', 'user@box'], { spawnFn: fakeDocker({}), pollHello: noTokenPoll, contextsFile });
+  assert.ok(remote.stdout.endsWith([
+    'container started, but the node refuses to serve its wire: it has no wire token.',
+    'A node in a container needs CLODEX_REMOTE_TOKEN. Remove the container and deploy again with an env-file that sets it:',
+    '  clodexctl undeploy node mybox --docker --host user@box --keep-data',
+    '  clodexctl deploy node mybox --docker --host user@box --env-file <file>',
+    '',
+  ].join('\n')), remote.stdout);
+  assert.strictEqual(fs.existsSync(contextsFile), false);
+});
+
+test('deploy docker --json: no wire token emits its own error object, saves no ctx', async () => {
+  const contextsFile = tmpCtxFile();
+  const { code, stdout } = await cli(['deploy', 'node', 'n', '--docker', '-o', 'json'], { spawnFn: fakeDocker({}), pollHello: noTokenPoll, contextsFile });
+  assert.strictEqual(code, 1);
+  const objs = stdout.trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(objs, [{ type: 'error', reason: 'no-wire-token', message: 'deploy docker (verify) failed: no CLODEX_REMOTE_TOKEN set' }]);
+  assert.strictEqual(fs.existsSync(contextsFile), false);
+});
+
 test('pollHello: unreachable url retries then times out → EXIT.SERVER', async () => {
   const { EXIT } = require('../src/errors');
   // A port nobody listens on: every attempt is a connect failure until deadline.
