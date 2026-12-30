@@ -255,7 +255,7 @@ test('a slow compact takes the restage path even with a prompt change pending: n
 });
 
 for (const [when, at, held] of [['four minutes', 240_000, true], ['six minutes', 360_000, false]]) {
-  test(`a stream compact that fails at ${when} delivers its continuation once`, (t) => {
+  test(`a stream compact that fails at ${when} delivers its continuation once (_takeCompactText)`, (t) => {
     const h = setup(t);
     h.m._handleContextIntent(h.s, 'compact', TEXT);
     h.m._onCompactStart(h.s, 'manual');
@@ -291,7 +291,7 @@ test('the idle pause and idle clear count a kept text as in flight', (t) => {
   assert.deepStrictEqual(cleared, ['clear']);
 });
 
-test('each place that drops a kept text logs its length and not the text', async (t) => {
+test('each place that drops a kept text logs its length and not the text (_dropCompactKept)', async (t) => {
   const root = mkTmpRoot('clx-compactdrop-');
   const spawnedLogs = [];
   const put = (...a) => spawnedLogs.push(a.join(' '));
