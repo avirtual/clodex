@@ -2528,16 +2528,16 @@ test('tickets-viewer: a record with NO rounds[] derives them from the task dir, 
   } finally { cleanup(); }
 });
 
-test('tickets-viewer: the detail reads a report ticket\'s folder by id when it names none', async () => {
+test('tickets-viewer: the detail reads a report ticket\'s folder by id when it names none', async (t) => {
   const work = mkTmpRoot('clodex-tv-work-');
   try {
-    for (const [name, over, seatWorkRoot, rel, rounds, merge, dirOf, linkedOut = false] of [
+    for (const [name, over, seatWorkRoot, rel, rounds, merge, dirOf, unresolved = false] of [
       ['report, no pointer, switch off', { done: 'report', taskDir: '' }, null, 'tasks/t1', 1, 'Merge t1\n', () => null],
       ['code, no pointer, switch off', { taskDir: '' }, null, 'tasks/t1', 0, null, () => null],
       ['named folder, switch off', { done: 'report', taskDir: 'tasks/t1-work' }, null, 'tasks/t1-work', 1, 'Merge t1\n', (dir) => dir],
       ['report, no pointer, switch on', { done: 'report', taskDir: '' }, work, 'tasks/t1', 1, 'Merge t1\n',
         (dir, key) => path.join(work, key, 'tasks', 't1')],
-      ['report, no pointer, switch off, a folder linked out of the projects root', { done: 'report', taskDir: '' }, null, 'tasks/t1', 0, null, () => null, true],
+      ['report, no pointer, switch off, a folder that does not resolve', { done: 'report', taskDir: '' }, null, 'tasks/t1', 0, null, () => null, true],
     ]) {
       const { host, home, cleanup } = boot({ seatWorkRoot });
       try {
@@ -2545,14 +2545,14 @@ test('tickets-viewer: the detail reads a report ticket\'s folder by id when it n
         const dir = mkTaskDir(home, key, rel);
         fs.writeFileSync(path.join(dir, 'review-t1-r1.verdict.md'), 'VERDICT: ACCEPT\n');
         fs.writeFileSync(path.join(dir, 'merge-t1.msg'), 'Merge t1\n');
-        if (linkedOut) {
-          fs.renameSync(dir, path.join(work, 'outside'));
-          fs.symlinkSync(path.join(work, 'outside'), dir);
-          assert.ok(fs.existsSync(path.join(dir, 'merge-t1.msg')), 'ENTER: the link leads to a folder with files');
-        }
         writeTicketsAt(home, key, [histTicket('t1', over)]);
 
+        const homeless = unresolved ? t.mock.method(os, 'homedir', () => { throw new Error('no home'); }) : null;
         const res = await host.dispatch('tickets-viewer', 'ticket', [{ project: key, id: 't1' }], 'desktop');
+        if (homeless) {
+          assert.ok(homeless.mock.callCount() > 0, 'ENTER: the folder was looked for');
+          homeless.mock.restore();
+        }
         assert.equal(res.ok, true, `${name}: ${res.error}`);
         assert.deepStrictEqual(
           [res.ticket.rounds.length, res.ticket.mergeMsg, res.ticket.taskDirPath],
