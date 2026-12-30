@@ -630,7 +630,7 @@ test('the viewer\'s ticket detail and its dispatch name the seat-side folder wit
       [null, 'tasks/a', path.join(board, 'tasks', 'a'), 1],
       [undefined, path.join(board, 'tasks', 'a'), path.join(board, 'tasks', 'a'), 0],
       [work, null, path.join(work, key, 'tasks', 't1'), 1, 'MARK-BY-ID\n'],
-      [null, null, null, 0, null],
+      [null, null, null, 0, 'MARK-BY-ID\n'],
     ]) {
       const sent = [];
       viewer.setHostForTest({ paths: { seatWorkRoot }, log: { error() {}, info() {} },
