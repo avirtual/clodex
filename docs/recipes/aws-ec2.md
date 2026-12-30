@@ -85,9 +85,18 @@ yourself over a Session Manager shell and point a typed context at its loopback:
 ```sh
 aws ssm start-session --target i-INSTANCE
 $ docker run -d --init --name clodex-ec2ssm --restart unless-stopped \
-    -p 127.0.0.1:7900:7900 -v clodex-ec2ssm-data:/data \
+    -p 127.0.0.1:7900:7900 \
+    -v clodexctl-ec2ssm-data:/data \
+    -v clodexctl-ec2ssm-dot-clodex:/home/clodex/.clodex \
+    -v clodexctl-ec2ssm-dot-claude:/home/clodex/.claude \
+    -v clodexctl-ec2ssm-work:/home/clodex/work \
+    -v clodexctl-ec2ssm-dot-codex:/home/clodex/.codex \
+    -v clodexctl-ec2ssm-dot-config:/home/clodex/.config \
+    -v clodexctl-ec2ssm-local-share:/home/clodex/.local/share \
     -e CLODEX_REMOTE_TOKEN=<minted> ghcr.io/avirtual/clodex:VERSION
 ```
+
+A run that mounts only `/data` keeps only that folder when the container is removed.
 
 Then reach it with the typed `--ssm` transport (the same context the `--ssm` deploy
 saves):

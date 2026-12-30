@@ -555,7 +555,7 @@ with `/` or `~/`; anything else is dropped.
   seat supplies — the monitor `command`, the measured tree's test runner and
   `scripts/clodex-run-tests.js` — as a `sandbox-exec` profile built from the
   same `buildCredentialSandbox` result (`exec-seat-wrap.js`, env
-  `CLODEX_SEAT_WRAP`), which also closes the data dir (except `projects` where the work folder is not apart) and holds
+  `CLODEX_SEAT_WRAP`), which also closes the data dir and holds
   the folders above protected paths and the read-protected paths themselves in place,
   and refuses mounts (docs/exec-tools.md); the same denied variables, `CLODEX_CLIENT_TOKEN` and
   `CLODEX_AGENT_CRED` are unset for that code. Only the file and env rules are

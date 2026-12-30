@@ -130,7 +130,7 @@ function seatProfile({ denyRead = [], denyWrite = [], dataDir, home = os.homedir
   const above = [...new Set([...[...denyRead, ...denyWrite].flatMap((p) => perHead(ancestorFilters, p)), ...ancestorFilters(dataDir, home, fsImpl, dataDir)])];
   return ['(version 1)', '(allow default)', rule('file-read*', denyRead), dataRule(dataDir, fsImpl), rule('file-write*', denyWrite),
     rule('file-write-unlink', denyRead),
-    `(deny file-write-unlink file-write-create ${above.join(' ')})`, '(deny file-mount)'].filter(Boolean).join('\n');
+    above.length ? `(deny file-write-unlink file-write-create ${above.join(' ')})` : '', '(deny file-mount)'].filter(Boolean).join('\n');
 }
 
 function seatWrapFor({ guard, dataDir, home = os.homedir(), platform = process.platform, fsImpl = fs, sandboxExec = SANDBOX_EXEC }) {

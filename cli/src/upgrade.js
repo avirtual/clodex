@@ -253,7 +253,7 @@ function refusalFor(flavor, ctxName, dep) {
     `They are not recoverable either: the env-file exists precisely so secrets never cross argv (docker reads it, clodexctl never opens it), and reconstructing the run from \`docker inspect\` would mean spelling every resolved secret into a -e KEY=VALUE. That is the one line this subsystem does not cross.`,
     `So do it in two steps, with the flags only you have:`,
     `  clodexctl undeploy node ${ctxName}${host} --keep-data`,
-    `  clodexctl deploy node ${ctxName} --docker${host} --tag <version> [--env-file … --volume … ]`,
+    `  clodexctl deploy node ${ctxName} --docker${host} --tag <version> --env-file <file> [--volume …]`,
     `A container deployed by this clodexctl or a later one keeps all its state folders on named volumes, so they survive --keep-data and the new deploy. For a container deployed by an older clodexctl, undeploy names the folders that exist only inside it and how to copy them out, and --keep-data stops there until you add --drop-unmounted.`,
   ].join('\n');
 }

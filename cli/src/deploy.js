@@ -523,7 +523,7 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
       `dry-run — would run docker to birth "${name}":`,
       dockerHost ? `  DOCKER_HOST=${dockerHost}` : null,
       `  docker ${runArgs.join(' ')}`,
-      !envFile ? '  (no --env-file — loopback, no token)'
+      !envFile ? '  (no --env-file: the node gets a wire token only from a volume you mount or a remote.env already in its data volume; without one it refuses to serve its wire)'
         : split ? `  (${tokenNames.join(', ')} from ${envFile} go into the volume ${CONTAINER_PREFIX + name}-tokens as files first; only its other lines reach the environment)`
           : `  (env-file ${envFile} holds no node token and is passed to docker as it is)`,
       flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${name}`,
