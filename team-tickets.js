@@ -65,6 +65,7 @@ const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
 
 const ARTIFACT_LOOP_FILE_RE = /^(?:\.artifact-r\d+\.json|review-.+\.(?:diff|verdict\.md)|suite-failure-.+|merge-.+\.msg|COST\.json|REVIEW-COST\.jsonl)$/;
+const OLD_FOLDER_LOOP_FILE_RE = new RegExp(`${ARTIFACT_LOOP_FILE_RE.source}|^REPORT-t\\d+-r\\d+\\.md$`);
 const ARTIFACT_MAX_FILES = 500;
 const ARTIFACT_SCOPE_LIST_MAX = 200;
 
@@ -591,8 +592,10 @@ function unchangedSinceRework(ticket, now) {
 }
 const ARTIFACT_STEP = 'verify: artifact';
 const FOLDER_MOVED = 'folder-moved';
-const oldFolderText = ({ from, to, count }) => `${count == null ? 'an unknown number of' : count} file(s) of this ticket are in ${from}, where seats kept task files before. `
-  + `Only files under ${to} are reviewed. Copy what belongs to your submission there, then close this ticket again; files left in the old folder are not part of it.`;
+const oldFolderText = ({ from, to, count }) => (count === 0
+  ? `Only files under ${to} are reviewed; close this ticket again.`
+  : `Only files under ${to} are reviewed: copy what belongs to your submission there, then close this ticket again. `
+    + `${count == null ? 'An unknown number of' : count} file(s) of this ticket are in ${from}, where seats kept task files before; files left there are not part of it.`);
 const REPORT_TREE_STEP = 'verify: report tree';
 const REPORT_TREE_TRIED = 'read the commits, the index and the files of the ticket tree; removed nothing, reset nothing, stashed nothing';
 const REPORT_TREE_LIST_MAX = 20;
@@ -7480,23 +7483,24 @@ function createTicketMethods(deps, shared) {
         .sort((a, b) => num(a) - num(b));
       const told = this._capWorkRootTold || (this._capWorkRootTold = new Map());
       for (const t of queue) {
-        const head =t.parkedBy === 'restart' ? 'restart hold ended' : 'cap freed';
+        const head = t.parkedBy === 'restart' ? 'restart hold ended' : 'cap freed';
         let refused = false;
         const rowKey = `${team.root}\n${t.id}`;
+        const known = (t.parkedBy === 'cap' && told.get(rowKey)) || null;
         let workRoot = null;
         const reply = (msg, reason = null) => {
           refused = true;
           workRoot = reason;
-          if (reason && t.parkedBy === 'cap' && told.get(rowKey) === reason) return;
+          if (reason && known === reason) return;
           this._injectText(lead, `[agent:task] ${head}: ${msg}`, { parkable: true });
         };
         const ack = (msg) => this._taskAck(lead, `[agent:task] ${head}: ${msg}`);
         const { cap } = this._handCap(team);
         if (t.parkedBy === 'cap' && cap != null && this._liveHandCount(team) >= cap) continue;
         try {
-          this._taskStart(lead, team, { id: t.id, reviewer: null }, reply, ack);
-          if (workRoot) told.set(rowKey, workRoot); else told.delete(rowKey);
-          if (refused &&t.parkedBy === 'restart') this._dropRestartPark(team, t.id);
+          this._taskStart(lead, team, { id: t.id, reviewer: null }, reply, ack, known);
+          if (workRoot && t.parkedBy === 'cap') told.set(rowKey, workRoot); else told.delete(rowKey);
+          if (refused && t.parkedBy === 'restart') this._dropRestartPark(team, t.id);
         } catch (e) {
           if (!e.boardUnread) throw e;
           log.error('ticket', `${head}: ${t.id} left parked for the next sweep: ${e.message}`);
@@ -9215,6 +9219,7 @@ function createTicketMethods(deps, shared) {
       if (typeof seatFolderSplit !== 'function' || seatFolderSplit() !== true) return null;
       const state = recheckWorkRoot();
       const line = state.split === true ? workRootRefusal(state) : null;
+      if (!line && this._capWorkRootTold) this._capWorkRootTold.clear();
       return line ? { reason: state.reason, line } : null;
     },
 
@@ -10077,7 +10082,7 @@ function createTicketMethods(deps, shared) {
     },
 
     // Not a second `assign`: start mints once, and re-sends are assign's job, which the refusals below name.
-    _taskStart(session, team, intent, reply, ack = reply) {
+    _taskStart(session, team, intent, reply, ack = reply, toldReason = null) {
       if (team.lead !== session.name) { reply(`error: only the team lead (${team.lead}) can start a ticket`); return; }
       if (!intent.id) { reply('error: start needs a ticket id — [agent:task start <id>]'); return; }
       const tickets = ticketsStore.loadForSave(team.root);
@@ -10092,7 +10097,11 @@ function createTicketMethods(deps, shared) {
       const startReviewer = intent.reviewer || null;
       const assignee = ticket.assignee;
       const noWorkRoot = this._ticketWorkRootRefusal(ticket, assignee, 'start', ticketStarted(ticket));
-      if (noWorkRoot) { log.info('intent', `task start by ${session.name}: ${ticket.id} refused — work folder: ${noWorkRoot.reason}`); reply(noWorkRoot.text, noWorkRoot.reason); return; }
+      if (noWorkRoot) {
+        if (noWorkRoot.reason !== toldReason) log.info('intent', `task start by ${session.name}: ${ticket.id} refused — work folder: ${noWorkRoot.reason}`);
+        reply(noWorkRoot.text, noWorkRoot.reason);
+        return;
+      }
       // The role the ticket was filed under mints the seat name; `role` is only written once a dispatch re-pins, so `assignee` still holds it here.
       const roleKey = ticket.role || assignee;
       const { mode: dispatchMode } = this._ticketDispatchMode(team, roleKey);
@@ -12311,7 +12320,7 @@ function createTicketMethods(deps, shared) {
         const replaced = this._seatReplacedClause(rework);
         this._reconcileTickets(team);
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: ticket.assignee || rework.seat, body: `ticket ${ticket.id} rejected: ${cause}${replaced}` });
-        log.info('intent', `ticket ${ticket.id} rejected by the loop (${cause}) → ${rework.seat}${replaced}`);
+        log.info('intent', `ticket ${ticket.id} rejected by the loop (${cause}) → ${rework.seat || ticket.assignee}${replaced}`);
         if (!(r && (r.queued || r.parked))) {
           return { ok: false, reopened, error: `the ticket was reopened but the rework message did not reach ${rework.seat || ticket.assignee} (${(r && (r.error || r.held)) || 'unknown delivery failure'})` };
         }
@@ -12812,6 +12821,8 @@ function createTicketMethods(deps, shared) {
         log.info('intent', `task retry ${id} by ${session.name}: reviewer spawn re-run${report ? '' : ` on ${wt.branch} at ${head}`}`);
         ack(`ticket ${id} spawning its reviewer again on ${report ? 'its artifact set' : `${wt.branch} at ${sha8(head)}`} (was escalated at "${step}")`);
       };
+      const unusable = report ? this._workRootUnusable() : null;
+      if (unusable) { reply(`error: ${unusable.line} Ticket ${id}: no reviewer was spawned and nothing was re-run`); return; }
       if (report) { claim(tickets, ticket); this._spawnTicketReview(team, id, null, null, { round: Number(ticket.reworkRound) || 0 }); return; }
       let claimed = false;
       (async () => {
@@ -13534,15 +13545,27 @@ function createTicketMethods(deps, shared) {
         && this._seatTicketDir(team, ticket, { byId: true }).ok && !this._recordedFolderIsNow(team, ticket);
     },
 
-    _oldSeatFiles(team, ticket) {
+    _askOldFolder(team, ticket, ask) {
       const host = this._hostTicketDir(team, ticket, { byId: true });
       const seat = this._seatTicketDir(team, ticket, { byId: true });
       if (!host.ok || seat.dir === host.dir) return null;
       const folders = { from: host.dir, to: seat.dir };
-      try {
-        const { files, refused } = this._artifactFiles(host, false);
-        return { ...folders, count: [...files, ...refused].filter((f) => !isReportCopy(ticket.id, f.path)).length };
-      } catch (e) { return { ...folders, count: null, unread: !e.hand }; }
+      try { return { ...folders, answer: ask(host) }; } catch (e) {
+        log.warn('ticket', `ticket ${ticket.id}: the folder seats used before could not be listed (${e.reason || e.refused || e.code || 'unread'})`);
+        return { ...folders, answer: null };
+      }
+    },
+
+    _oldSeatFiles(team, ticket) {
+      const old = this._askOldFolder(team, ticket, (host) => {
+        const { files, refused } = ticketFiles.list(host, { skip: OLD_FOLDER_LOOP_FILE_RE, max: ARTIFACT_MAX_FILES, quiet: true });
+        return files.length + refused.length;
+      });
+      return old && { from: old.from, to: old.to, count: old.answer };
+    },
+
+    _oldFolderHasSeatFile(team, ticket) {
+      return this._askOldFolder(team, ticket, (host) => ticketFiles.holdsAny(host, { skip: OLD_FOLDER_LOOP_FILE_RE }));
     },
 
     _folderMark(ticket, old) {
@@ -13551,8 +13574,8 @@ function createTicketMethods(deps, shared) {
     },
 
     _oldFolderLine(team, ticket) {
-      const old = this._oldSeatFiles(team, ticket);
-      return old && old.count !== 0 && !old.unread
+      const old = this._oldFolderHasSeatFile(team, ticket);
+      return old && old.answer !== false
         ? `Files written for this ticket before seats got their own work folder are in ${old.from}: read them there and write new files only under the folder above.\n` : '';
     },
 

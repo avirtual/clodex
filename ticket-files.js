@@ -176,35 +176,49 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
     }
   }
 
-  function list(dest, { skip = null, max }) {
+  function* walk(dest, skip, abs = dest.dir, rel = '', depth = 0) {
+    let names;
+    try { names = fs.readdirSync(abs); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    for (const name of names) {
+      const full = path.join(abs, name);
+      const relPath = rel ? `${rel}/${name}` : name;
+      const st = fs.lstatSync(full);
+      if (st.isDirectory()) {
+        if (depth >= MAX_DEPTH) throw Object.assign(new Error(`${relPath} is nested deeper than ${MAX_DEPTH} levels under ${dest.dir}`), { hand: true, reason: 'too-deep' });
+        const reason = chainReason({ base: dest.base, dir: full });
+        if (reason) yield { relPath, reason };
+        else yield* walk(dest, skip, full, relPath, depth + 1);
+        continue;
+      }
+      if (!rel && skip && skip.test(name)) continue;
+      yield { relPath, full, reason: st.isFile() ? null : st.isSymbolicLink() ? 'link' : 'not-regular' };
+    }
+  }
+
+  function checkQuiet(dest) {
+    const reason = chainReason(dest);
+    if (reason) throw refusedWrite(() => {}, reason, path.basename(dest.dir));
+  }
+
+  function holdsAny(dest, { skip = null } = {}) {
+    checkQuiet(dest);
+    return !walk(dest, skip).next().done;
+  }
+
+  function list(dest, { skip = null, max, quiet = false }) {
     const files = [];
     const refused = [];
     const add = (to, row) => {
-      if (to.length >= max) throw Object.assign(new Error(`more than ${max} files under ${dest.dir}`), { hand: true });
+      if (to.length >= max) throw Object.assign(new Error(`more than ${max} files under ${dest.dir}`), { hand: true, reason: 'too-many' });
       to.push(row);
     };
-    checkChain(dest, path.basename(dest.dir));
-    const walk = (abs, rel, depth) => {
-      let names;
-      try { names = fs.readdirSync(abs); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
-      for (const name of names) {
-        const full = path.join(abs, name);
-        const relPath = rel ? `${rel}/${name}` : name;
-        const st = fs.lstatSync(full);
-        if (st.isDirectory()) {
-          if (depth >= MAX_DEPTH) throw Object.assign(new Error(`${relPath} is nested deeper than ${MAX_DEPTH} levels under ${dest.dir}`), { hand: true });
-          const reason = chainReason({ base: dest.base, dir: full });
-          if (reason) add(refused, { path: relPath, reason });
-          else walk(full, relPath, depth + 1);
-          continue;
-        }
-        if (!rel && skip && skip.test(name)) continue;
-        const got = st.isFile() ? readRegular(full) : { refused: st.isSymbolicLink() ? 'link' : 'not-regular' };
-        if (got.refused) add(refused, { path: relPath, reason: got.refused });
-        else add(files, { path: relPath, ...got });
-      }
-    };
-    walk(dest.dir, '', 0);
+    if (quiet) checkQuiet(dest);
+    else checkChain(dest, path.basename(dest.dir));
+    for (const { relPath, full, reason } of walk(dest, skip)) {
+      const got = reason ? { refused: reason } : readRegular(full);
+      if (got.refused) add(refused, { path: relPath, reason: got.refused });
+      else add(files, { path: relPath, ...got });
+    }
     const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
     if (refused.length) log.warn('ticket', `ticket files refused: ${refused.map((r) => `${printable(path.basename(r.path))} (${r.reason})`).slice(0, 20).join(', ')}`);
     return { files: files.sort(byPath), refused: refused.sort(byPath) };
@@ -229,7 +243,7 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
 
   const sameFolder = (a, b) => canonicalDir(a) === canonicalDir(b);
 
-  return { put, append, drop, hashFile, readText, list, openable, sameFolder };
+  return { put, append, drop, hashFile, readText, list, holdsAny, openable, sameFolder };
 }
 
 module.exports = { createTicketFiles, seatWorkRoot, writeAside, openAppend, refusedWrite, SEAT_FILE_MAX_BYTES };

@@ -129,6 +129,58 @@ test('_startCapParked: a refused ticket stays as it was, the lead is told once p
   assert.strictEqual(w.m._capWorkRootTold.size, 0);
 });
 
+const CAP_PARKED = { ...NEW_HAND, parked: true, parkedBy: 'cap', parkedCap: '1/1' };
+const sweeps = (w) => () => { w.f.injected.length = 0; w.m._startCapParked(w.team, w.sess('lead')); return w.f.injected.length; };
+const refusals = (w) => w.f.logs.filter((l) => /^task start by lead: t2 refused/.test(l.msg)).map((l) => l.msg);
+const breaks = (w, reason) => { w.work.state = { ...w.work.state, usable: false, reason }; };
+
+test('_capWorkRootTold: a folder that is repaired and breaks again with the same reason is told again, even when no pass ran in between', async () => {
+  const w = world({ reason: 'mode' }, 'worktree');
+  w.add(CAP_PARKED);
+  w.add({ ...NEW_HAND, id: 't3' });
+  const pass = sweeps(w);
+  assert.deepStrictEqual([pass(), pass()], [1, 0]);
+  w.repair();
+  await w.verb('_taskStart', 'lead', { id: 't3' });
+  assert.deepStrictEqual(w.spawned, ['team-hand-3'], 'ENTER: a check answered usable');
+  breaks(w, 'mode');
+  assert.deepStrictEqual([pass(), pass(), w.f.one('t2').parkedBy], [1, 0, 'cap']);
+});
+
+test('_capWorkRootTold: a restart-held row that is refused leaves no entry, and a start that gets past the check into a cap park drops the one there is', async () => {
+  const held = world({ reason: 'mode' }, 'worktree');
+  held.add({ ...NEW_HAND, parked: true, parkedBy: 'restart' });
+  assert.deepStrictEqual([sweeps(held)(), held.m._capWorkRootTold.size, held.f.one('t2').parkedBy], [1, 0, undefined]);
+
+  const w = world({ reason: 'mode', ticketOver: STARTED }, 'worktree');
+  w.add(CAP_PARKED);
+  assert.deepStrictEqual([sweeps(w)(), w.m._capWorkRootTold.size], [1, 1]);
+  w.team.maxHands = 1;
+  w.repair();
+  const said = await w.verb('_taskStart', 'lead', { id: 't2' });
+  assert.match(said, /^ticket t2 parked: hand cap reached \(1\/1 live hands\)/);
+  assert.deepStrictEqual([w.m._capWorkRootTold.size, w.work.checks], [0, 2]);
+});
+
+test('_startCapParked: the refused line is logged once per row and reason, and the lead\'s own start always logs it; with the switch off the pass starts the row and says none of it', async () => {
+  const w = world({ reason: 'mode' }, 'worktree');
+  w.add(CAP_PARKED);
+  const pass = sweeps(w);
+  const line = (reason) => `task start by lead: t2 refused — work folder: ${reason}`;
+  pass(); pass(); pass();
+  assert.deepStrictEqual([refusals(w), w.work.checks], [[line('mode')], 3]);
+  breaks(w, 'owner');
+  pass(); pass();
+  assert.deepStrictEqual(refusals(w), [line('mode'), line('owner')]);
+  await w.verb('_taskStart', 'lead', { id: 't2' });
+  assert.deepStrictEqual(refusals(w), [line('mode'), line('owner'), line('owner')]);
+
+  const off = world({ on: false, reason: 'mode' }, 'worktree');
+  off.add(CAP_PARKED);
+  sweeps(off)();
+  assert.deepStrictEqual([off.spawned, refusals(off), off.m._capWorkRootTold.size, off.work.checks], [['team-hand-2'], [], 0, 0]);
+});
+
 function heavy(opts) {
   const w = world({ ticketOver: { ...STARTED, state: 'done', closedAt: 6, report: 'did it' }, ...opts });
   w.sess(HAND).ctxInfo = { tok: 900000 };
@@ -160,6 +212,7 @@ test('a rework whose seat has retired: nobody gets it while the root is unusable
   w.f.tstore.save(w.team.root, rows);
   const looped = w.m._rejectTicketFromLoop(w.team, 't1', 'red');
   assert.deepStrictEqual([looped.ok, looped.reopened, looped.error], [false, true, `the ticket was reopened but the rework message did not reach ${HAND} (${why})`]);
+  assert.deepStrictEqual(w.f.logs.filter((l) => /rejected by the loop/.test(l.msg)).map((l) => l.msg), [`ticket t1 rejected by the loop (suite red) → ${HAND}`]);
   assert.deepStrictEqual([w.spawned, w.said], [[], []]);
   w.repair();
   await w.verb('_taskReject', 'lead', { body: 'fix it' });
@@ -193,10 +246,10 @@ test('a root that turns unusable after the dispatch: replay, hold, review, rewor
   assert.deepStrictEqual([checks, w.toHand().length, w.toReviewer().length], [0, 8, 4]);
 });
 
-test('the folder is re-checked by the start, the assign, the rework replacement, and the close and the ACCEPT of a report ticket only', () => {
+test('the folder is re-checked by the start, the assign, the rework replacement, and the close, the ACCEPT and the reviewer retry of a report ticket only', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'team-tickets.js'), 'utf8');
   assert.deepStrictEqual([...src.matchAll(/this\._ticketWorkRootRefusal\([^']*'([a-z]+)'/g)].map((m) => m[1]), ['start', 'assign', 'rework']);
-  assert.deepStrictEqual(['recheckWorkRoot(', 'this._workRootUnusable('].map((call) => src.split(call).length - 1), [1, 3]);
+  assert.deepStrictEqual(['recheckWorkRoot(', 'this._workRootUnusable('].map((call) => src.split(call).length - 1), [1, 4]);
 });
 
 test('the board viewer asks the same helper: its assign and add to a local seat are refused while the root is unusable, a peer seat is asked about and not refused', async () => {

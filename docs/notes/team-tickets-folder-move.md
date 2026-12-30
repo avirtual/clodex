@@ -25,7 +25,15 @@ accepted. The listing only counts; the reviewer's scope repeats the count.
 
 A folder that cannot be listed counts as an unknown number, never as none.
 
+The question of the `TASK DIR:` line (`_oldFolderHasSeatFile`) opens no file: it
+is asked at every dispatch, replay, redirect and hold, for code tickets too.
+
+## oldFolderText
+
+The instruction and the new folder come first because `_stampVerifyHold` cuts the
+stored evidence at 400 characters, and the stall alarm repeats the stored text.
+
 ## _ticketTaskDirRender
 
-`line` is a getter because listing the old folder hashes every file in it, and
-half of the callers read only `dir`.
+`line` is a getter because it walks the names in the old folder, and half of the
+callers read only `dir`.
