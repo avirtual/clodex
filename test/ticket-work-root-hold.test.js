@@ -156,10 +156,10 @@ test('_capWorkRootTold: a restart-held row that is refused leaves no entry, and 
   w.add(CAP_PARKED);
   assert.deepStrictEqual([sweeps(w)(), w.m._capWorkRootTold.size], [1, 1]);
   w.team.maxHands = 1;
-  w.f.tstore.save(w.team.root, w.rows().map((t) => (t.id === 't2' ? { ...t, startedAt: 5, assignee: 'team-hand-2', role: 'hand' } : t)));
+  w.repair();
   const said = await w.verb('_taskStart', 'lead', { id: 't2' });
   assert.match(said, /^ticket t2 parked: hand cap reached \(1\/1 live hands\)/);
-  assert.deepStrictEqual([w.m._capWorkRootTold.size, w.work.checks], [0, 1]);
+  assert.deepStrictEqual([w.m._capWorkRootTold.size, w.work.checks], [0, 2]);
 });
 
 test('_startCapParked: the refused line is logged once per row and reason, and the lead\'s own start always logs it; with the switch off the pass starts the row and says none of it', async () => {

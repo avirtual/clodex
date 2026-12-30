@@ -591,7 +591,6 @@ function unchangedSinceRework(ticket, now) {
   return same ? was : null;
 }
 const ARTIFACT_STEP = 'verify: artifact';
-const capToldKey = (team, id) => `${team.root}\n${id}`;
 const FOLDER_MOVED = 'folder-moved';
 const oldFolderText = ({ from, to, count }) => (count === 0
   ? `Only files under ${to} are reviewed; close this ticket again.`
@@ -7486,7 +7485,7 @@ function createTicketMethods(deps, shared) {
       for (const t of queue) {
         const head = t.parkedBy === 'restart' ? 'restart hold ended' : 'cap freed';
         let refused = false;
-        const rowKey = capToldKey(team, t.id);
+        const rowKey = `${team.root}\n${t.id}`;
         const known = (t.parkedBy === 'cap' && told.get(rowKey)) || null;
         let workRoot = null;
         const reply = (msg, reason = null) => {
@@ -10159,7 +10158,6 @@ function createTicketMethods(deps, shared) {
           ticket.lastActivityAt = Date.now();
           ticket.nudgedAt = null;
           ticketsStore.save(team.root, tickets);
-          if (this._capWorkRootTold) this._capWorkRootTold.delete(capToldKey(team, ticket.id));
           this._reconcileTickets(team);
           log.info('intent', `task start by ${session.name}: ${ticket.id} parked — hand cap ${live}/${cap}`);
           ack(`ticket ${ticket.id} parked: hand cap reached (${live}/${cap} live hands) — it starts when one retires`);
