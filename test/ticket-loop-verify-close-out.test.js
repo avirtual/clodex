@@ -95,7 +95,7 @@ test('t975: the verdict file and the diff are recorded as BASENAMES, never as pa
 
 test('t975: a verdict on a ticket with no rounds appends one rather than throwing', () => {
   const { repo, f } = mkRounds();
-  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'review', report: 'r', reportedBy: 'team-hand' }]);
+  f.tstore.save(f.team.root, [{ ...f.one(), rounds: undefined, state: 'done', loopStep: 'review', report: 'r', reportedBy: 'team-hand' }]);
   assert.ok(!('rounds' in f.one()),
     'ENTER: the shape of every ticket closed before this field existed');
 

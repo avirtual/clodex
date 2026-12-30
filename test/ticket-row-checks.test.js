@@ -310,6 +310,38 @@ test('_spawnTicketReview, _reviewBindingOf: the binding carries the commit git g
   assert.deepStrictEqual(reviewers(w.f).map((r) => r.reviewHead), [w.repo.tips[1]], 'task retry writes the diff again and binds to it');
 });
 
+test('_spawnTicketReview: a row with no entry for the round gets no reviewer', async () => {
+  const w = world();
+  const spawn = w.f.m._spawnTicketReview;
+  w.f.m._spawnTicketReview = (...a) => { w.patch('t1', (t) => ({ rounds: t.rounds.filter((r) => r.round !== 1) })); return spawn.apply(w.f.m, a); };
+  await w.loop();
+  assert.deepStrictEqual(w.escalated(), ['[ticket t1 ESCALATED] the loop stopped at: review: head-moved']);
+  assert.deepStrictEqual([reviewers(w.f), w.f.one().verifyHold.step], [[], 'review: head-moved']);
+});
+
+for (const [key, breakIt] of TREE_CASES) {
+  test(`_runTicketLoop, review-first: ${key} writes no diff and starts no reviewer`, async () => {
+    const w = world();
+    w.f.team.mergeLane = 'review-first';
+    breakIt(w);
+    await w.loop();
+    assert.deepStrictEqual(w.escalated(), [`[ticket t1 ESCALATED] the loop stopped at: verify: ${key}`]);
+    assert.deepStrictEqual([reviewers(w.f), w.f.one().rounds[0].diffFile, w.f.one().verifyHold.recovery], [[], undefined, 'infra']);
+  });
+}
+
+test('_runTicketLoop, review-first: the folder is read against git once, and a row with no folder is not checked', async () => {
+  const w = world();
+  w.f.team.mergeLane = 'review-first';
+  await w.loop();
+  assert.deepStrictEqual([w.lists, reviewers(w.f).length], [1, 1]);
+  const none = world();
+  none.f.team.mergeLane = 'review-first';
+  none.tree('t1', { path: undefined });
+  await none.loop();
+  assert.deepStrictEqual([none.lists, reviewers(none.f).length], [0, 1]);
+});
+
 async function accepted(w) {
   await w.loop();
   const [rec] = reviewers(w.f);

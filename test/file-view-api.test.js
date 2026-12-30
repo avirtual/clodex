@@ -11,7 +11,7 @@ const { mk } = require('./lib/session-fixtures');
 const { createFiledRing, seedFiledRing, clipHead, filedEntry, spillHead, HEAD_MAX_BYTES, FILED_CAP } = require('../filed-ring');
 const { peekFile, utf8CutAt, imageMediaType, PEEK_MAX_BYTES, IMAGE_MAX_BYTES } = require('../file-peek');
 const { spillPathFor, spillDirFor, writeSpill } = require('../intent-spill');
-const { projectDirFor } = require('../clodex-paths');
+const { projectDirFor, workDirFor } = require('../clodex-paths');
 const { createRemoteWiring } = require('../remote-wiring');
 const { RemoteServer } = require('../remote');
 const { parseIntent, looksLikeIntent } = require('../intent-scanner');
@@ -953,3 +953,37 @@ test('t3145: a box whose proxy wants a token the viewer cannot hold passes no da
     assert.ok(view.queries.includes('cost'), `${row.what}: the owner-side queries still ride`);
   }
 });
+
+for (const on of [false, true]) {
+  test(`remoteReadRoots, switch ${on ? 'on' : 'off'}: the tasks folder is a root only in its own place`, () => {
+    const registry = mkTmpRoot('clx-fileview-');
+    const cwd = mkTmpRoot('clx-fileview-');
+    const work = path.join(mkTmpRoot('clx-fileview-'), 'work');
+    const warned = [];
+    const f = wiringFixture({ registry, cwd, session: { name: 'seat', agentType: 'claude', cwd, filedRing: createFiledRing() },
+      deps: { log: { info() {}, error() {}, warn: (...a) => warned.push(a) }, getWorkRoot: () => ({ root: work, split: true }), seatFolderSplit: () => on } });
+    const host = projectDirFor(registry, cwd);
+    const seat = workDirFor(work, cwd);
+    const peek = (p) => { const r = f.query('seat', 'filePeek', { path: p }); return r.ok ? 'read' : r.code; };
+    const inHost = writeAt(path.join(host, 'tasks', 't1'), 'a.md', 'a');
+    const inSeat = writeAt(path.join(seat, 'tasks', 't1'), 'b.md', 'b');
+    assert.deepStrictEqual([peek(inHost), peek(inSeat), warned], ['read', on ? 'read' : 'outside', []]);
+
+    const LEFT_OUT = ['remote', 'read root left out (folder-link): tasks'];
+    for (const [dir, file, checked] of [[host, inHost, true], [seat, inSeat, on]]) {
+      const away = path.join(mkTmpRoot('clx-fileview-'), 'away');
+      fs.renameSync(path.join(dir, 'tasks'), away);
+      fs.symlinkSync(away, path.join(dir, 'tasks'));
+      warned.length = 0;
+      assert.strictEqual(peek(file), 'outside');
+      assert.deepStrictEqual(warned, checked ? [LEFT_OUT] : []);
+      fs.unlinkSync(path.join(dir, 'tasks'));
+      fs.renameSync(away, path.join(dir, 'tasks'));
+      assert.strictEqual(peek(file), checked ? 'read' : 'outside');
+    }
+    const moved = path.join(mkTmpRoot('clx-fileview-'), 'moved');
+    fs.renameSync(seat, moved);
+    fs.symlinkSync(moved, seat);
+    assert.strictEqual(peek(inSeat), 'outside', 'the project folder in the work root is a link');
+  });
+}

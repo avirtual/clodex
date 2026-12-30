@@ -405,11 +405,28 @@ function keptDebris(home) {
     for (const e of ents) {
       const full = pathReal.join(d, e.name);
       if (e.isDirectory()) walk(full);
-      else if (/^suite-failure-/.test(e.name)) hits.push(full);
+      else if (/^\.?suite-failure-/.test(e.name)) hits.push(full);
     }
   };
   walk(pathReal.join(home, 'projects'));
   return hits;
+}
+
+function failingWrites(fs, onWrite) {
+  const names = new Map();
+  return {
+    ...fs,
+    openSync: (p, ...rest) => {
+      const fd = fs.openSync(p, ...rest);
+      names.set(fd, String(p));
+      return fd;
+    },
+    writeFileSync: (p, data, ...rest) => {
+      const at = names.get(p) || String(p);
+      if (!/suite-failure-/.test(at)) return fs.writeFileSync(p, data, ...rest);
+      return onWrite(at, (text) => fs.writeFileSync(p, text, ...rest), String(data));
+    },
+  };
 }
 
 // The name with its timestamp discriminator cut off, so a subject about ROUNDS
@@ -1072,16 +1089,12 @@ test('t375: a write that dies mid-file leaves NOTHING at the published path', as
   const f = mkLoop({
     repo,
     suite: 'redWithDiff',
-    wrapFs: (fs) => ({
-      ...fs,
-      writeFileSync: (p, data, ...rest) => {
-        if (!/suite-failure-/.test(String(p))) return fs.writeFileSync(p, data, ...rest);
-        wroteTo = String(p);
-        fs.writeFileSync(p, String(data).slice(0, 40), ...rest);   // the partial file
-        const e = new Error('ENOSPC: no space left on device, write');
-        e.code = 'ENOSPC';
-        throw e;
-      },
+    wrapFs: (fs) => failingWrites(fs, (at, write, data) => {
+      wroteTo = at;
+      write(data.slice(0, 40));   // the partial file
+      const e = new Error('ENOSPC: no space left on device, write');
+      e.code = 'ENOSPC';
+      throw e;
     }),
   });
   f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
@@ -1113,13 +1126,9 @@ test('t375: a failed write claims NO path, so no caller can name a file that is 
   const repo = mkRepo();
   const f = mkLoop({
     repo,
-    wrapFs: (fs) => ({
-      ...fs,
-      writeFileSync: (p, data, ...rest) => {
-        if (!/suite-failure-/.test(String(p))) return fs.writeFileSync(p, data, ...rest);
-        fs.writeFileSync(p, String(data).slice(0, 40), ...rest);
-        throw new Error('ENOSPC: no space left on device, write');
-      },
+    wrapFs: (fs) => failingWrites(fs, (at, write, data) => {
+      write(data.slice(0, 40));
+      throw new Error('ENOSPC: no space left on device, write');
     }),
   });
   const r = await f.m._writeTicketSuiteFailure(f.team, f.one(), {
@@ -1141,13 +1150,11 @@ test('t375: a scratch file that CANNOT be removed is still never named to a read
   const f = mkLoop({
     repo,
     wrapFs: (fs) => ({
-      ...fs,
-      writeFileSync: (p, data, ...rest) => {
-        if (!/suite-failure-/.test(String(p))) return fs.writeFileSync(p, data, ...rest);
-        leftAt = String(p);
-        fs.writeFileSync(p, String(data).slice(0, 40), ...rest);
+      ...failingWrites(fs, (at, write, data) => {
+        leftAt = at;
+        write(data.slice(0, 40));
         throw new Error('ENOSPC: no space left on device, write');
-      },
+      }),
       unlinkSync: (p) => {
         if (!/suite-failure-/.test(String(p))) return fs.unlinkSync(p);
         const e = new Error('EPERM: operation not permitted, unlink');
@@ -1201,14 +1208,10 @@ test('t373: a write that produced NOTHING reports its own reason, not the cleanu
   const repo = mkRepo();
   const f = mkLoop({
     repo,
-    wrapFs: (fs) => ({
-      ...fs,
-      writeFileSync: (p, data, ...rest) => {
-        if (!/suite-failure-/.test(String(p))) return fs.writeFileSync(p, data, ...rest);
-        const e = new Error('EACCES: permission denied, open');   // nothing written
-        e.code = 'EACCES';
-        throw e;
-      },
+    wrapFs: (fs) => failingWrites(fs, () => {
+      const e = new Error('EACCES: permission denied, open');   // nothing written
+      e.code = 'EACCES';
+      throw e;
     }),
   });
   const r = await f.m._writeTicketSuiteFailure(f.team, f.one(), {

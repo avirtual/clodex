@@ -495,6 +495,7 @@ function mkLoop({
     assignee: 'team-hand', role: 'hand', openedAt: Date.now(), lastActivityAt: Date.now(),
     startedAt: Date.now(),
     worktree: { path: pathReal.join(repo.dir, 'wt'), branch: 'tl-1', baseSha: repo.baseSha },
+    rounds: [{ round: 1, report: null, reportedBy: null, reportedAt: null, verdict: null, mustFix: null, reviewedAt: null, verdictFile: null, diffFile: null, deltaFile: null, headSha: null }],
     ...ticketOver,
   };
   tstore.save(team.root, [ticket]);
