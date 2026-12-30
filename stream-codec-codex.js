@@ -32,9 +32,18 @@ function reasonOf(message) {
   return message;
 }
 
+function statusOf(message) {
+  try {
+    const { status } = JSON.parse(message);
+    if (Number.isInteger(status)) return status;
+  } catch {}
+  return null;
+}
+
 function failureOf(error) {
+  const errorStatus = error && typeof error.message === 'string' ? statusOf(error.message) : null;
   const message = error && typeof error.message === 'string' ? reasonOf(error.message) : '';
-  return { errorText: oneLine(message, ERROR_TEXT_MAX) || 'turn failed', apiError: true };
+  return { errorText: oneLine(message, ERROR_TEXT_MAX) || 'turn failed', apiError: true, ...(errorStatus === null ? null : { errorStatus }) };
 }
 
 function transcriptPathOf(thread, home) {

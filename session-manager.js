@@ -178,6 +178,7 @@ const ARCHIVE_CAUSES = {
 };
 const { HOST_NOTE_FROM, SYSTEM_SENDERS, isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { claimedRecordFault } = require('./peer-outbox');
+const { STREAM_FAIL_NOTICE_AFTER, failClassOf, nextFailStreak, failNoticeText } = require('./stream-fail-notice');
 const { PRESENCE_MS } = require('./suite-desk');
 const { peerDedupsDmRef, REQUEST_TIMEOUT_MS } = require('./peer-client');
 const { defuseSenderLines, defangTeammateTag, quoteBodyLines } = require('./review-gate');
@@ -1150,6 +1151,7 @@ function createSessionManager(deps) {
       this._execOwners = new Map();
       this._freshBakeOnce = new Set();
       this._bootTrustRespawned = new Set();
+      this._streamFails = new Map();
       this._spawnIdleClear = new Map();
       this._creating = new Set();
       this._clodentVersion = undefined;
@@ -3816,6 +3818,7 @@ function createSessionManager(deps) {
         s.streamBusy = wasBusy;
         return false;
       }
+      if (!wasBusy) s._turnInterrupted = false;
       this._emitActivity(s.name, 'thinking', false);
       return true;
     }
@@ -3845,6 +3848,7 @@ function createSessionManager(deps) {
       if (!s || s._dead || s.io !== 'stream' || !s.stream) return { ok: false, error: 'not a live stream seat' };
       const obj = typeof s.streamCodec.encodeInterrupt === 'function' ? s.streamCodec.encodeInterrupt() : null;
       if (!obj) return { ok: false, error: 'no interruptible turn' };
+      s._turnInterrupted = true;
       this._streamSend(s, obj);
       return { ok: true };
     }
@@ -4248,8 +4252,10 @@ function createSessionManager(deps) {
         case 'init-failed':
           log.warn('session', `stream ${s.name}: opening handshake failed, the init watchdog stays armed: ${rec.error || '(no detail)'}`);
           break;
-        case 'result':
+        case 'result': {
           this._clearStreamResultHold(s);
+          const cut = !!(s._turnInterrupted || s._streamStopping || s._shuttingDown);
+          s._turnInterrupted = false;
           this._dropStreamPermissions(s);
           if (typeof rec.costUsd === 'number') this._noteSeatCost(s, rec.costUsd);
           if (rec.isError && (rec.subtype === 'success' || rec.apiError === true)) {
@@ -4258,8 +4264,10 @@ function createSessionManager(deps) {
             const first = !s.turnFailed;
             s.turnFailed = { text: why, at: Date.now() };
             if (first) { try { notifyOS({ title: `${s.name} turn failed`, body: why, silent: false, page: 'turn-failed' }); } catch {} }
+            if (!cut) this._noteStreamFail(s, rec.errorStatus);
           } else if (!rec.isError && rec.numTurns > 0 && !s._compactInTurn) {
             s.turnFailed = null;
+            if (!cut) this._streamFails.delete(s.name);
           }
           s._compactInTurn = false;
           this._resolveTurnWaiters(s, rec);
@@ -4273,6 +4281,7 @@ function createSessionManager(deps) {
           }
           this._streamTurnEnd(s);
           break;
+        }
         case 'compact':
           s._compactInTurn = true;
           if (typeof s.streamCodec.encodeContext === 'function') this._fireCompactContinuation(s);
@@ -4306,6 +4315,35 @@ function createSessionManager(deps) {
         }
         default:
           break;
+      }
+    }
+
+    _streamFailLead(team, s) {
+      if (!team.lead || team.lead === s.name) return null;
+      const lead = this.sessions.get(team.lead);
+      if (!lead || !lead.agentType || lead.clone || lead._dead || lead._bootSettling) return null;
+      if (lead._userKilled || lead._archived || lead._shuttingDown) return null;
+      if (lead.io === 'stream' && (!lead.stream || this._streamStopped(lead))) return null;
+      const leads = this._teamOfOrNull(lead);
+      return leads && leads.name === team.name ? lead : null;
+    }
+
+    _noteStreamFail(s, status = null) {
+      if (s.clone) return;
+      const now = Date.now();
+      const streak = nextFailStreak(this._streamFails.get(s.name), s.sessionId || null, now);
+      this._streamFails.set(s.name, streak);
+      if (streak.count !== STREAM_FAIL_NOTICE_AFTER) return;
+      const team = this._teamOfOrNull(s);
+      if (!team) return;
+      try {
+        const body = failNoticeText({ team: team.name, seat: s.name, count: streak.count, firstAt: streak.firstAt, now, status });
+        const lead = this._streamFailLead(team, s);
+        if (lead) this._deliverPassive(lead.name, 'team', body, 'dm');
+        else getNotifications().add({ from: HOST_NOTE_FROM, author: 'host', kind: 'stream-fail', ask: false, workspaceId: s.workspaceId || null, body });
+        log.info('session', `stream ${s.name}: failed turns notice sent to ${lead ? 'lead' : 'inbox'} (team ${team.name}, class ${failClassOf(status)}, count ${streak.count})`);
+      } catch (e) {
+        log.warn('session', `stream ${s.name}: failed turns notice not delivered (${(e && (e.code || e.name)) || 'error'})`);
       }
     }
 
@@ -4648,7 +4686,7 @@ function createSessionManager(deps) {
       try { this._stampSeatCost(s, 'kill'); } catch {}
       if (!respawn) getPersistence().remove(name);
       else s._respawning = true;
-      if (!respawn) this._dropExecRuns(name);
+      if (!respawn) { this._dropExecRuns(name); this._streamFails.delete(name); }
       this._bindHold(name);
       if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty.pid;
@@ -4764,6 +4802,7 @@ function createSessionManager(deps) {
       if (cause && via === 'idle') getPersistence().setArchived(name, true, 'idle');
       else getPersistence().setArchived(name, true);
       s._archived = true;
+      this._streamFails.delete(name);
       if (s.stream) { await this._stopStream(s, name); return; }
       const ptyPid = s.pty.pid;
       s._sigkillTimer = setTimeout(() => { if (s._dead) return; sigkillPid(ptyPid, name, log, killPid); }, 5000);
@@ -6173,6 +6212,7 @@ function createSessionManager(deps) {
     _dropPendingDir(name) {
       if (!PENDING_DIR || typeof name !== 'string' || !/^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/.test(name)) return;
       this._dropExecRuns(name);
+      this._streamFails.delete(name);
       try { this._dmOutcomes(typeof parkedDms === 'function' ? parkedDms(PENDING_DIR, name) : [], 'refused:no-such-agent'); } catch {}
       try {
         fs.rmSync(pendingAgentDir(PENDING_DIR, name), { recursive: true, force: true });

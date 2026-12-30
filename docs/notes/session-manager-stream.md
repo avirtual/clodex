@@ -42,3 +42,7 @@ Park before wake: the parked file is what the fresh seat drains at init. A closi
 ## wake
 
 Single-flight because a reminder and a dm can race, and the loser's failure arm would re-stamp `asleepAt` on a running seat.
+
+## _turnInterrupted
+
+Set when a stop is sent, read and cleared by the next `result`, and cleared by a delivery to an idle seat. The mark is needed because clodent ends a stopped turn with a result that has no error and `num_turns` 1, the same shape as a clean turn (see `resultErrorText` in docs/notes/stream-codec-claude.md); claude, codex and muse name the interrupt in the result itself.

@@ -19,3 +19,7 @@ An `assistant` record's `usage` is summed as `input_tokens + cache_read_input_to
 ## resultErrorText
 
 Measured at base (claude 2.1.336 bundle, clodent 0.10.2 `src/stream/output.js`): claude reports an API error as subtype `success` with `is_error: true` and an `api_error_status`, and an interrupt as `error_during_execution` with `is_error: true` and an `errors` array; clodent reports a refused request as `error_during_execution` with `api_error`, an empty prompt as `error_during_execution` with no `api_error`, and an interrupt with `is_error: false`. So the failed-turn rule in `_onStreamEvent` reads `subtype` and `apiError` together, never `is_error` alone.
+
+## errorStatusOf
+
+Status forms in the captures: `api_error_status` on the result (claude; null when no HTTP answer came), `api_error.status` (clodent), and the text `API Error: <status>`, which the CLI may prefix with its own sentence.

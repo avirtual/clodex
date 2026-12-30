@@ -52,9 +52,20 @@ function resultErrorText(obj) {
   return flat ? flat.slice(0, ERROR_TEXT_MAX) : null;
 }
 
+const API_STATUS_RE = /\bAPI Error: ([45]\d\d)(?!\d)/;
+
+function errorStatusOf(obj) {
+  if (obj.is_error !== true) return null;
+  if (Number.isInteger(obj.api_error_status)) return obj.api_error_status;
+  if (obj.api_error && Number.isInteger(obj.api_error.status)) return obj.api_error.status;
+  const m = typeof obj.result === 'string' ? API_STATUS_RE.exec(obj.result) : null;
+  return m ? Number(m[1]) : null;
+}
+
 function decode(obj) {
   if (!obj || typeof obj !== 'object') return { kind: 'other' };
   if (obj.type === 'result') {
+    const errorStatus = errorStatusOf(obj);
     return {
       kind: 'result',
       durationMs: typeof obj.duration_ms === 'number' ? obj.duration_ms : null,
@@ -65,6 +76,7 @@ function decode(obj) {
       subtype: typeof obj.subtype === 'string' ? obj.subtype : null,
       errorText: resultErrorText(obj),
       apiError: !!(obj.api_error && typeof obj.api_error === 'object'),
+      ...(errorStatus === null ? null : { errorStatus }),
     };
   }
   if (obj.type === 'assistant') {

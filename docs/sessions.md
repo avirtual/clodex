@@ -1186,6 +1186,22 @@ with `quiet: true` and leaves every `pendingOutput` buffered; a web page that
 joins such a run gets its live rows re-read when the run ends (`rowsToShow`),
 with the buffered output as `replay`, unless no page is on the workspace any more.
 
+### Failed stream turns
+
+A stream turn that ends in an error writes one WARN, sets `turnFailed` (the roster's `last turn failed`) and raises one
+OS notification per streak; which results count as an error is in docs/messaging.md ("Failed turn").
+`_noteStreamFail` also counts the failed turns in a row, per seat name and conversation id. At the third
+(`STREAM_FAIL_NOTICE_AFTER`) a seat on a team sends one notice: to the team's lead when it is another live seat, else
+to the operator's inbox (`stream-fail` host note). The wording is in docs/teams.md. A seat on no team is counted and
+sends nothing. A notice that cannot be delivered is one log line and is not retried. No action is taken on the seat.
+
+- **Continues:** a respawn that resumes the same conversation.
+- **Ends:** a clean turn (the result that clears `turnFailed`), a new conversation id (a fresh restart, a clear), and
+  a delete or an archive of the seat. After that a new streak has to reach three again.
+- **Neither counts nor ends:** a turn that a stop from the operator ended, a result that arrives while the host is
+  stopping the process (restart, kill, archive, move, quit), a `/clear` or compact result, and a retry inside the CLI.
+- **Not persisted:** the count lives in memory (`_streamFails`), so an app restart starts it again at zero.
+
 ## 5. Persistence (stores.js)
 
 `initStores(userDataPath, {log, registryDir})` builds every store in

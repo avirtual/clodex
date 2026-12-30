@@ -923,6 +923,7 @@ stdin message.
   notice in place of "finished", and `who` reads `, last turn failed` until a result with no error and
   `num_turns` > 0 that followed no `compact_boundary` (codex and muse count 1 for a `turn/completed`
   that completed with no error, and none for an interrupted, cancelled or failed one); a /clear, compact or empty-prompt result keeps it.
+  The third failed turn in a row sends a team's lead one notice: docs/sessions.md, "Failed stream turns".
 - **Drain 2, tool boundary:** `tool-boundary.sh` (PreToolUse) writes an attn
   line; `_onStreamToolBoundary` sends only the SYSTEM items as one message,
   leaving operator items for `result` and the seat busy. At most one such drain
