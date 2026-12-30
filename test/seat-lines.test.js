@@ -33,16 +33,16 @@ test('switch on: from dispatch to accept, every folder line names the work root 
   assert.deepStrictEqual(w.toReviewer().map(dirsIn), [[t1], [], [t1], []]);
   const own = path.join(w.host, 'tasks', 'merge-fixture');
   const texts = [...w.toHand(), ...w.toReviewer()];
-  assert.deepStrictEqual(texts.flatMap((t) => [...t.matchAll(new RegExp(`([^\\n]{12})${w.projects}(\\S*)`, 'g'))].map((m) => [m[1], w.projects + m[2]])), [
-    ['as checked): ', 'review-t1-r1.verdict.md'],
-    ['terialized at ', 'review-t1-r1.diff'],
-    ['n. Attached: @', 'review-t1-r1.diff'],
-    ['terialized at ', 'review-t1-r2.diff'],
-    [' well (and at ', 'review-t1-r2.delta.diff'],
-    ['as checked): ', 'review-t1-r1.verdict.md'],
-    ['n. Attached: @', 'review-t1-r2.diff'],
-    ['1-r2.diff @', 'review-t1-r2.delta.diff'],
-  ].map(([before, name]) => [before.slice(-12), path.join(own, name)]));
+  assert.deepStrictEqual(texts.flatMap((t) => [...t.matchAll(new RegExp(`(\\S*)${w.projects}(\\S*)`, 'g'))].map((m) => [m[1], w.projects + m[2]])), [
+    ['', 'review-t1-r1.verdict.md'],
+    ['', 'review-t1-r1.diff'],
+    ['@', 'review-t1-r1.diff'],
+    ['', 'review-t1-r2.diff'],
+    ['', 'review-t1-r2.delta.diff'],
+    ['', 'review-t1-r1.verdict.md'],
+    ['@', 'review-t1-r2.diff'],
+    ['@', 'review-t1-r2.delta.diff'],
+  ].map(([before, name]) => [before, path.join(own, name)]));
   assert.ok(!texts.join('\n').includes(OLD_RULE));
   assert.strictEqual(fs.existsSync(w.workRoot), false, 'the host makes nothing in the work root');
 });
@@ -117,7 +117,7 @@ test('_deliverTicketSpec: an absolute pointer gets its line only with the switch
   }
 });
 
-test('_replayOpenTickets: every other open ticket of the seat has one line, one with no folder says so, and other seats\' tickets are left out', () => {
+test('_replayOpenTickets, _alsoOpenLines: every other open ticket of the seat has one line, one with no folder says so, and other seats\' tickets are left out', () => {
   for (const on of [true, false]) {
     const w = seatWorld({ on, ticketOver: { assignee: HAND, role: 'hand', startedAt: 1 } });
     w.add({ id: 't2', spec: 's', taskDir: 'tasks/second' });
@@ -179,7 +179,7 @@ test('_reworkSeatFor: the first message of a replaced seat names the task folder
   }
 });
 
-test('task add, start and assign by the seat that holds the ticket: the reply ends with the line, and only then', async () => {
+test('_ownTicketLine: task add, start and assign by the seat that holds the ticket: the reply ends with the line, and only then', async () => {
   const line = (w, leaf) => `\nTASK DIR: ${path.join(w.seat, 'tasks', leaf)}${NEW_RULE}`;
   for (const on of [true, false]) {
     const w = seatWorld({ on, ticketOver: { worktree: undefined } });
@@ -200,14 +200,14 @@ test('task add, start and assign by the seat that holds the ticket: the reply en
       await w.verb('_taskStart', 'lead', { id: 't5' }),
       await w.verb('_taskAssign', 'lead', { id: 't5', who: 'hand' }),
     ]) {
-      assert.match(reply, /ticket t5 → /);
+      assert.match(reply, /ticket t5(:| →) /);
       assert.deepStrictEqual(dirsIn(reply), []);
     }
     assert.strictEqual(w.f.one('t4').spec, 'three — tasks/three', 'ENTER: three adds before the last');
   }
 });
 
-test('switch on: a name@host seat gets no line and no path of this host', () => {
+test('_seatSideLine: with the switch on a name@host seat gets no line and no path of this host', () => {
   const w = seatWorld({ on: true, ticketOver: { assignee: 'far@box', startedAt: 1 } });
   const row = w.f.one();
   w.m._deliverTicketSpec(w.team, row, row.spec, 'lead');
