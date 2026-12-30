@@ -3210,7 +3210,6 @@ function createSessionManager(deps) {
           this._dropCtxHold(name);
         }
         if (dropRecord || session.clone) this._dropExecRuns(name);
-        if (dropRecord) this._streamFails.delete(name);
         if (stampExited) {
           try { getPersistence().setExited(name, { exitCode, signal: signal || null }); } catch {}
         }
@@ -4340,13 +4339,10 @@ function createSessionManager(deps) {
       try {
         const body = failNoticeText({ team: team.name, seat: s.name, count: streak.count, firstAt: streak.firstAt, now, status });
         const lead = this._streamFailLead(team, s);
-        const r = lead ? this._gatedDeliver(lead.name, 'team', body, false) : null;
-        if (!lead) getNotifications().add({ from: HOST_NOTE_FROM, author: 'host', kind: 'stream-fail', ask: false, workspaceId: s.workspaceId || null, body });
-        if (r && (r.error || r.held)) {
-          log.warn('session', `stream ${s.name}: failed turns notice not delivered (${r.error ? 'refused' : 'lead held'})`);
-          return;
-        }
-        log.info('session', `stream ${s.name}: failed turns notice sent to ${lead ? 'lead' : 'inbox'} (team ${team.name}, class ${failClassOf(status)}, count ${streak.count})`);
+        const r = lead ? this._gatedDeliver(lead.name, 'team', body, true) : null;
+        const told = !!r && !r.error && !r.held;
+        if (!told) getNotifications().add({ from: HOST_NOTE_FROM, author: 'host', kind: 'stream-fail', ask: false, workspaceId: s.workspaceId || null, body });
+        log.info('session', `stream ${s.name}: failed turns notice sent to ${told ? 'lead' : 'inbox'} (team ${team.name}, class ${failClassOf(status)}, count ${streak.count})`);
       } catch (e) {
         log.warn('session', `stream ${s.name}: failed turns notice not delivered (${(e && (e.code || e.name)) || 'error'})`);
       }
@@ -5020,6 +5016,7 @@ function createSessionManager(deps) {
         || (s.needsAttention && s.needsAttention.kind === 'permission')) return no('held', `${name} waits on a permission request; answer it first`);
       if (s.streamBusy || s.thinking || s.activityState === 'thinking' || s._resultHold) return no('in-turn', `${name} is in a turn; try again when the turn has ended`);
       if (this._runningExecRuns().some((r) => r.name === name)) return no('exec-running', `${name} runs an exec command; try again when it has ended`);
+      if ((s.outbox || []).some((q) => q.origin === 'operator')) return no('operator-input', `${name} has input from the operator queued: it would be lost`);
       return { s, rec };
     }
 
@@ -5027,16 +5024,14 @@ function createSessionManager(deps) {
       const name = typeof intent.name === 'string' ? intent.name : '';
       const reply = (msg) => this._injectText(this.sessions.get(session.name) || session, `[agent:team] team fresh: ${msg}`, { parkable: true });
       const note = (sid, outcome) => log.info('team', `fresh by ${session.name} for ${/^[\w.@-]{1,129}$/.test(name) ? name : '(invalid name)'}: conversation ${sid || 'none'}, ${outcome}`);
+      const sid = (this.sessions.get(name) || {}).sessionId || null;
       const { refusal, s, rec } = this._teamFreshRefusal(session, name);
       if (refusal) {
-        note(null, `refused:${refusal.key}`);
+        note(sid, `refused:${refusal.key}`);
         reply(`refused (${refusal.key}): ${refusal.why}`);
         return;
       }
-      const sid = s.sessionId || rec.sessionId || null;
-      const queued = (s.outbox || []).filter((q) => !q.wire);
-      const dropped = queued.filter((q) => q.origin === 'operator').length;
-      const moved = queued.length - dropped + countPending(PENDING_DIR, name);
+      const moved = (s.outbox || []).filter((q) => !q.wire).length + countPending(PENDING_DIR, name);
       let r;
       try { r = await restartSession(name, { fresh: true }, rec.workspaceId || DEFAULT_WORKSPACE_ID); } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
       if (!r || !r.ok) {
@@ -5049,8 +5044,7 @@ function createSessionManager(deps) {
       note(sid, 'ok');
       this._sendToSession(name, 'session:context-action', { ...this._reattachAction(name, rec.type, this.resumeCwdOf(rec)), background: true });
       reply(`${name} restarted with a new conversation. Its old conversation is kept on disk and no longer used.`
-        + (dropped ? ` ${dropped} queued messages were dropped.` : '')
-        + (moved ? ` ${moved} queued messages go to the new conversation.` : ''));
+        + (moved ? ` Queued messages that go to the new conversation: ${moved}.` : ''));
     }
 
     _idlePauseRow(s) {
