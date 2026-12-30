@@ -109,7 +109,7 @@ start_failed() {
   exit "$2"
 }
 CLAUDE_PID="$(own_session env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN "${LAUNCH[@]}")" || start_failed 'cloud session' $?
-POST_PID="$(own_session "$POLLER" "$NEW")" || start_failed 'issue poller' $?
 printf 'cloud-review: launched for %s..%s (pid %s)\n' "$PREV" "$NEW" "$CLAUDE_PID"
+POST_PID="$(own_session "$POLLER" "$NEW")" || start_failed 'issue poller' $?
 printf 'cloud-review: issue poller launched (pid %s)\n' "$POST_PID"
 printf 'cloud-review: the cloud session URL lands in %s\n' "$LOG"

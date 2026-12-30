@@ -601,8 +601,7 @@ test('t700: a template in NEITHER place says so in both places\' terms', () => {
 test('t700 GUARD: with the probe absent, preflight is byte-identical to t699', () => {
   // GUARD PIN: passes against the unfixed leaf by construction — there was no
   // readTeamTemplate before. It is here so a change that makes the probe
-  // required, or that stops defaulting it, is caught rather than shipped: every
-  // pure fixture in test/team-preflight.test.js binds four probes and no more.
+  // required, or that stops defaulting it, is caught rather than shipped.
   const findings = teamPreflight(PF_TEAM, {
     exists: () => false,
     listTemplates: () => [{ name: 'hand-seat', execCommands: ['digest'] }],
