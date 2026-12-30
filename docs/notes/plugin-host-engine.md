@@ -48,3 +48,10 @@ one of them alone leaves the others as the way in. `plugins:writeBundleFile` is 
 one of them: it cannot reach a plugin's code or manifest, so a page that may write
 to terminals has it.
 A new `_host` method answers the web surface until it is named in this set.
+
+## seatWorkRefusal
+
+The tickets-viewer plugin is a second dispatcher: its `add` with an assignee and
+its `assign` stamp `startedAt` and inject the spec without `_taskStart` or
+`_taskAssign`. It must ask `_ticketWorkRootRefusal`, the helper those two ask. A
+copy of the four conditions here or in the plugin would drift from it.

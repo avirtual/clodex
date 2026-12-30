@@ -305,6 +305,23 @@ test('host.paths.seatWorkRoot is what the session manager answers at each read, 
   assert.strictEqual(host.paths.seatWorkRoot, null);
 });
 
+test('host.paths.seatWorkRefusal hands the ticket, the assignee and the verb to the session manager and answers its text, and null where it has none', () => {
+  const manager = makeManager();
+  const { engine, dir } = makeHost({ manager });
+  const { paths } = engine.register('demo', { activate() {} });
+  assert.deepStrictEqual({ ...paths }, { dataDir: path.join(dir, 'plugins', 'demo'), seatWorkRoot: null, seatWorkRefusal: paths.seatWorkRefusal });
+  assert.strictEqual(typeof paths.seatWorkRefusal, 'function');
+  const row = { id: 't1' };
+  assert.strictEqual(paths.seatWorkRefusal(row, 'hand-1', 'assign'), null);
+  const asked = [];
+  let answer = { reason: 'mode', text: 'the folder cannot be used' };
+  manager._ticketWorkRootRefusal = function refusal(...args) { asked.push([this === manager, ...args]); return answer; };
+  assert.strictEqual(paths.seatWorkRefusal(row, 'hand-1', 'assign'), 'the folder cannot be used');
+  answer = null;
+  assert.strictEqual(paths.seatWorkRefusal(row, 'x@peer', 'start'), null);
+  assert.deepStrictEqual(asked, [[true, { id: 't1' }, 'hand-1', 'assign'], [true, { id: 't1' }, 'x@peer', 'start']]);
+});
+
 test('storage is atomic whole-file JSON under the plugin data dir', () => {
   const { engine, dir } = makeHost();
   const host = engine.register('demo', { activate() {} });

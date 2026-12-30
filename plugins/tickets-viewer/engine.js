@@ -399,15 +399,21 @@ function seatWorkBase() {
   return (host && host.paths && host.paths.seatWorkRoot) || null;
 }
 
+function seatWorkRefusal(ticket, assignee, reSend) {
+  const ask = host && host.paths && host.paths.seatWorkRefusal;
+  return !reSend && typeof ask === 'function' ? ask(ticket, assignee, 'assign') : null;
+}
+
+function byIdPointerOf(ticket) {
+  return ticket && ticket.done === 'report' && TICKET_ID_RE.test(str(ticket.id)) ? `tasks/${ticket.id}` : '';
+}
+
 function taskPointerOf(ticket) {
-  const named = str(ticket && ticket.taskDir).trim();
-  const byId = !named && seatWorkBase() && ticket && ticket.done === 'report' && TICKET_ID_RE.test(str(ticket.id));
-  return byId ? `tasks/${ticket.id}` : named;
+  return str(ticket && ticket.taskDir).trim() || (seatWorkBase() ? byIdPointerOf(ticket) : '');
 }
 
 function loopPointerOf(ticket) {
-  return taskPointerOf(ticket)
-    || (ticket && ticket.done === 'report' && TICKET_ID_RE.test(str(ticket.id)) ? `tasks/${ticket.id}` : '');
+  return taskPointerOf(ticket) || byIdPointerOf(ticket);
 }
 
 function seatSideDir(dir) {
@@ -1678,6 +1684,8 @@ function add(payload) {
           + "Fix: add the artifact dir to the spec's first line and file it again." };
       }
     }
+    const noWorkRoot = who ? seatWorkRefusal(ticket, who, false) : null;
+    if (noWorkRoot) return { error: `nothing was filed — ${noWorkRoot}` };
     tickets.push(ticket);
     return { result: { id: ticket.id, ticket } };
   });
@@ -1736,9 +1744,10 @@ function assign(payload) {
     // `reSend` must NOT be widened to `ticketStarted`: a legacy record with no
     // `startedAt` key and no `parked` flag reads as started while owning no seat and
     // no tree.
+    const reSend = !!(t.worktree && t.worktree.path);
     const refusal = ticketTaskDirRefusal(
-      teamIndex().get(str(project)) ? {} : { solo: true },
-      t, 'assign', !!(t.worktree && t.worktree.path));
+      teamIndex().get(str(project)) ? {} : { solo: true }, t, 'assign', reSend)
+      || seatWorkRefusal(t, who, reSend);
     if (refusal) return { error: refusal };
     t.assignee = who;
     t.lastActivityAt = Date.now();

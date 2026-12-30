@@ -564,6 +564,7 @@ host = {
   paths: {
     dataDir,                             // absolute path, <userData>/plugins/<id>/
     seatWorkRoot,                        // absolute path or null
+    seatWorkRefusal(ticket, assignee, verb), // -> text | null
   },
 
   storage: { get(), set(obj), damaged }, // whole-file JSON, atomic
@@ -616,6 +617,17 @@ The root of the folders seats keep their ticket files in, when that root is kept
 apart from Clodex's data folder; `null` otherwise, which is the case on every host
 today. Read it at each use: it is a getter. An older host has no such member, so
 treat `undefined` as `null`.
+
+### `host.paths.seatWorkRefusal`
+
+`seatWorkRefusal(ticket, assignee, verb)` answers why a ticket must not be sent to
+a seat now, as one text for the user, or `null` when nothing is against it. It is
+the check `[agent:task start]` and `[agent:task assign]` make: the folder seats
+keep their ticket files in cannot be used. `ticket` is the board row, `assignee`
+the seat name, `verb` is `'start'` or `'assign'` and picks the words. It changes
+no ticket and no board. A plugin that sends a ticket to a seat itself calls it
+once per dispatch, before its first write, and gives up with the text. An older
+host has no such member; treat that as `null`.
 
 ### `host.storage`
 

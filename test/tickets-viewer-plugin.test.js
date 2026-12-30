@@ -71,6 +71,7 @@ function boot(opts = {}) {
   const host = createPluginHostEngine({
     manager: {
       ...(opts.seatWorkRoot ? { seatWorkRoot: () => opts.seatWorkRoot } : {}),
+      ...(opts.workRootRefusal ? { _ticketWorkRootRefusal: opts.workRootRefusal } : {}),
       sessions,
       list: () => [...sessions.values()].map((s) => ({ name: s.name, type: s.type, cwd: s.cwd })),
       listForWorkspace: () => [],
@@ -1932,6 +1933,67 @@ test('tickets-viewer: a team board WITH a task dir still adds-and-dispatches (t4
   } finally { cleanup(); }
 });
 
+// ── a work folder that cannot be used ────────────────────────────────
+
+const NO_FOLDER = 'The folder cannot be used. Ticket t9 was not assigned. Nothing was changed.';
+
+for (const [verb, payload, args, error] of [
+  ['assign', { id: 't1', assignee: 'hand-2' }, ['t1', 'hand-2', 'assign'], NO_FOLDER],
+  ['add', { spec: 'tasks/second — do it', assignee: 'hand-2' }, ['t2', 'hand-2', 'assign'], `nothing was filed — ${NO_FOLDER}`],
+]) {
+  test(`tickets-viewer: ${verb} to a seat is refused with the host's text, writing and sending nothing, and works once the host answers null or cannot answer`, async () => {
+    for (const [name, answer, want] of [
+      ['a text', { reason: 'mode', text: NO_FOLDER }, { ok: false, asked: [args], sent: [] }],
+      ['null', null, { ok: true, asked: [args], sent: ['hand-2'] }],
+      ['no method', undefined, { ok: true, asked: [], sent: ['hand-2'] }],
+    ]) {
+      const asked = [];
+      const { host, home, teams, sessions, injected, cleanup } = boot(answer === undefined ? {} : {
+        workRootRefusal: (t, who, v) => { asked.push([t.id, who, v]); return answer; },
+      });
+      try {
+        const teamDir = mkTeam(teams, 'folder');
+        const key = keyOfTeam(teamDir);
+        writeTickets(teamDir, [ticket('t1', { assignee: 'hand-1', taskDir: 'tasks/first', startedAt: null, parked: true })]);
+        addSession(sessions, 'hand-2');
+        assertWritesLandInFixture(home, key);
+        const before = fs.readFileSync(boardFileFor(home, key), 'utf8');
+
+        const res = await host.dispatch('tickets-viewer', verb, [{ project: key, ...payload }], 'desktop');
+        assert.deepStrictEqual({ ok: res.ok, asked, sent: injected.map((i) => i.name) }, want, `${name}: ${res.error}`);
+        if (want.ok) {
+          const row = onDisk(home, key).find((t) => t.id === args[0]);
+          assert.deepStrictEqual([row.assignee, typeof row.startedAt, res.delivered], ['hand-2', 'number', true], name);
+        } else {
+          assert.deepStrictEqual(res, { ok: false, error });
+          assert.strictEqual(fs.readFileSync(boardFileFor(home, key), 'utf8'), before);
+        }
+      } finally { cleanup(); }
+    }
+  });
+}
+
+test('tickets-viewer: the host is not asked about its work folder for an add with no assignee, nor for a ticket that owns a tree', async () => {
+  const asked = [];
+  const { host, home, sessions, injected, cleanup } = boot({
+    workRootRefusal: (t) => { asked.push(t.id); return { reason: 'mode', text: NO_FOLDER }; },
+  });
+  try {
+    const key = mkProject(home, '/solo/folder');
+    writeTicketsAt(home, key, [ticket('t1', { worktree: { path: '/tmp/tree-t1', branch: 't1' } }), ticket('t2')]);
+    addSession(sessions, 'hand-1');
+    assertWritesLandInFixture(home, key);
+    const act = async (verb, payload) => (await host.dispatch('tickets-viewer', verb, [{ project: key, ...payload }], 'desktop')).ok;
+    assert.deepStrictEqual([
+      await act('add', { spec: 'later' }),
+      await act('assign', { id: 't1', assignee: 'hand-1' }),
+    ], [true, true]);
+    assert.deepStrictEqual([asked, injected.length], [[], 1]);
+    assert.strictEqual(await act('assign', { id: 't2', assignee: 'hand-1' }), false, 'ENTER: this host refuses when asked');
+    assert.deepStrictEqual(asked, ['t2']);
+  } finally { cleanup(); }
+});
+
 // ── the dispatch carries the TASK DIR line (t458) ────────────────────
 //
 // `deliverSpec` is a THIRD renderer of a dispatch body, and it used to carry no
@@ -2471,12 +2533,13 @@ test('tickets-viewer: a record with NO rounds[] derives them from the task dir, 
 test('tickets-viewer: the detail reads a report ticket\'s folder by id when it names none', async () => {
   const work = mkTmpRoot('clodex-tv-work-');
   try {
-    for (const [name, over, seatWorkRoot, rel, rounds, merge, dirOf] of [
+    for (const [name, over, seatWorkRoot, rel, rounds, merge, dirOf, linkedOut = false] of [
       ['report, no pointer, switch off', { done: 'report', taskDir: '' }, null, 'tasks/t1', 1, 'Merge t1\n', () => null],
       ['code, no pointer, switch off', { taskDir: '' }, null, 'tasks/t1', 0, null, () => null],
       ['named folder, switch off', { done: 'report', taskDir: 'tasks/t1-work' }, null, 'tasks/t1-work', 1, 'Merge t1\n', (dir) => dir],
       ['report, no pointer, switch on', { done: 'report', taskDir: '' }, work, 'tasks/t1', 1, 'Merge t1\n',
         (dir, key) => path.join(work, key, 'tasks', 't1')],
+      ['report, no pointer, switch off, a folder linked out of the projects root', { done: 'report', taskDir: '' }, null, 'tasks/t1', 0, null, () => null, true],
     ]) {
       const { host, home, cleanup } = boot({ seatWorkRoot });
       try {
@@ -2484,10 +2547,15 @@ test('tickets-viewer: the detail reads a report ticket\'s folder by id when it n
         const dir = mkTaskDir(home, key, rel);
         fs.writeFileSync(path.join(dir, 'review-t1-r1.verdict.md'), 'VERDICT: ACCEPT\n');
         fs.writeFileSync(path.join(dir, 'merge-t1.msg'), 'Merge t1\n');
+        if (linkedOut) {
+          fs.renameSync(dir, path.join(work, 'outside'));
+          fs.symlinkSync(path.join(work, 'outside'), dir);
+          assert.ok(fs.existsSync(path.join(dir, 'merge-t1.msg')), 'ENTER: the link leads to a folder with files');
+        }
         writeTicketsAt(home, key, [histTicket('t1', over)]);
 
         const res = await host.dispatch('tickets-viewer', 'ticket', [{ project: key, id: 't1' }], 'desktop');
-        assert.equal(res.ok, true, name);
+        assert.equal(res.ok, true, `${name}: ${res.error}`);
         assert.deepStrictEqual(
           [res.ticket.rounds.length, res.ticket.mergeMsg, res.ticket.taskDirPath],
           [rounds, merge, dirOf(dir, key)], name);
