@@ -33,7 +33,7 @@ function mkEngine(seams) {
 // CLODEX_REMOTE_ENABLE=1 is the documented headless-container switch that brings
 // the wire up with no settings write (remote-wiring.js:75) — the same door the
 // web-frontend image uses, so this exercises the deployment that HAS a web host.
-function engineRemoteOptions(seams) {
+function engineRemoteOptions(seams, onEngine = () => {}) {
   const remoteMod = require('../remote');
   const orig = remoteMod.RemoteServer;
   const hadEnv = process.env.CLODEX_REMOTE_ENABLE;
@@ -48,7 +48,9 @@ function engineRemoteOptions(seams) {
   };
   process.env.CLODEX_REMOTE_ENABLE = '1';
   try {
-    mkEngine(seams).syncRemoteServer();
+    const engine = mkEngine(seams);
+    engine.syncRemoteServer();
+    onEngine(engine);
   } finally {
     remoteMod.RemoteServer = orig;
     if (hadEnv === undefined) delete process.env.CLODEX_REMOTE_ENABLE;
@@ -258,4 +260,12 @@ test('remote-wiring passes the suite desk through unchanged, and null without on
 test('the engine hands the web host its log file, and nothing when the host keeps none', () => {
   assert.strictEqual(mkEngine({ logFile: '/n/node.log' }).getNodeLogFile(), '/n/node.log');
   assert.strictEqual(mkEngine({}).getNodeLogFile, undefined);
+});
+
+test('a hello noted by the wire is the last-seen time the session manager reads for a dial-in label', () => {
+  let manager = null;
+  const opts = engineRemoteOptions({}, (engine) => { manager = engine.manager; });
+  assert.deepStrictEqual(manager._dialInSeen('oldlabel'), { attached: false, agoMs: null });
+  opts.noteDialer('oldlabel');
+  assert.strictEqual(manager._dialInSeen('oldlabel').attached, true);
 });

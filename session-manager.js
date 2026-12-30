@@ -44,6 +44,15 @@ function execElapsedLabel(ms) {
   return `${mins}m ${secs}s`;
 }
 
+function agoLabel(ms) {
+  const secs = Math.floor(ms / 1000);
+  if (secs < 60) return `${secs}s`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
 function execStatusKey(cmd, seq, startedAt) {
   return `exec-status.${cmd}.${seq}.${startedAt}`;
 }
@@ -178,6 +187,7 @@ const ARCHIVE_CAUSES = {
 };
 const { HOST_NOTE_FROM, SYSTEM_SENDERS, isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { claimedRecordFault } = require('./peer-outbox');
+const { PRESENCE_MS } = require('./suite-desk');
 const { peerDedupsDmRef, REQUEST_TIMEOUT_MS } = require('./peer-client');
 const { defuseSenderLines, defangTeammateTag, quoteBodyLines } = require('./review-gate');
 const { StringDecoder } = require('node:string_decoder');
@@ -765,6 +775,14 @@ function findPeerByOrigin(peers, origin) {
   return undefined;
 }
 
+function twinPeerLabel(peers, origin) {
+  if (!origin) return null;
+  const want = String(origin).toLowerCase();
+  const carried = (Array.isArray(peers) ? peers : []).map((p) => peerOriginSuffix(p))
+    .filter((suffix) => suffix != null && suffix.toLowerCase() === want);
+  return carried.length > 1 ? carried[0] : null;
+}
+
 const { speakable } = require('./speakable');
 const { proseVerdictNeedsNudge, PROSE_VERDICT_NUDGE } = require('./verdict-nudge');
 const { isFilingVerb, stepTicketClaims } = require('./ticket-claim-nudge');
@@ -1035,7 +1053,7 @@ function createSessionManager(deps) {
     getPluginBundles,
     getSeatBins,
     readSystemPromptBody,
-    getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getDmStore, getNotifications,
+    getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getDialers, getRemindScheduler, getReminders, getMisfires, getDmStore, getNotifications,
     getWorkspaces, readCtxFor,
     getPluginHooks, onAttention, onActivity, onPermissionHold,
     getUserDataPath, getWorkRoot, seatFolderSplit, openPath, hasDesktopApp, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
@@ -1076,6 +1094,15 @@ function createSessionManager(deps) {
   const arm = hintArm || NO_ARM;
   const subqDirFor = (n) => path.join(path.dirname(pathFor(REGISTRY_DIR, n, 'intentSocket')), 'subq');
   let subqSeq = 0;
+  const twinLabelsWarned = new Set();
+  const peerByOrigin = (peers, origin, configured = peers) => {
+    const twin = twinPeerLabel(configured, origin);
+    if (twin != null && !twinLabelsWarned.has(twin.toLowerCase())) {
+      twinLabelsWarned.add(twin.toLowerCase());
+      log.warn('peer', `two configured peers carry the label '${twin}'; the first is used`);
+    }
+    return findPeerByOrigin(peers, origin);
+  };
 
   const NO_SELECTION_ARM = {
     arm: () => Promise.resolve({ armed: false, reason: 'selection hints are unavailable on this host' }),
@@ -1150,6 +1177,7 @@ function createSessionManager(deps) {
       this._relayRosters = new Map();
       this._peerHeld = new Map();
       this._dmRefSeen = new Map();
+      this._outboxNoticed = new Set();
       this._assistantQueued = new Map();
       this._peerHeldSweep = null;
       this._lastPendingCounts = new Map();
@@ -11235,7 +11263,12 @@ function createSessionManager(deps) {
         const at = intent.target.indexOf('@');
         const withName = at > 0 ? intent.target.slice(0, at) : intent.target;
         const withPeer = at > 0 ? intent.target.slice(at + 1) : null;
-        return formatDmsList(store.search({ who, withName, withPeer, query: intent.words, sinceTs, limit: intent.limit, beforeId: intent.beforeId }), stats);
+        const found = store.search({ who, withName, withPeer, query: intent.words, sinceTs, limit: intent.limit, beforeId: intent.beforeId });
+        const text = formatDmsList(found, stats);
+        if (!withPeer || found.total !== 0) return text;
+        const labels = store.labelsFor({ who, withName }).filter((l) => AGENT_NAME_RE.test(l));
+        if (!labels.length || labels.includes(withPeer)) return text;
+        return `${text}\n0 under that label; this seat has rows for ${withName} under: ${labels.join(', ')}`;
       }
       return usage;
     }
@@ -11294,6 +11327,24 @@ function createSessionManager(deps) {
         { ref: intent.ref, onBounce: bounce, session, dmId });
     }
 
+    _dialInSeen(label, now = Date.now()) {
+      const dialers = typeof getDialers === 'function' ? getDialers() : null;
+      const row = dialers ? dialers.list().find((d) => d.name === label) : null;
+      const agoMs = row ? Math.max(0, now - row.at) : null;
+      return { attached: agoMs != null && agoMs < PRESENCE_MS, agoMs };
+    }
+
+    _logOutboxEnqueue(from, to, label, seen) {
+      log.info('peer', `outbox dm from ${from} to ${to} queued for label '${label}' (${seen.attached ? 'attached' : 'not attached'})`);
+    }
+
+    _firstOutboxNotice(key) {
+      if (this._outboxNoticed.has(key)) return false;
+      this._outboxNoticed.add(key);
+      while (this._outboxNoticed.size > DM_REF_CAP) this._outboxNoticed.delete(this._outboxNoticed.values().next().value);
+      return true;
+    }
+
     _sendToFederatedTarget(senderName, target, body, urgent, { ref: givenRef, onBounce, session = null, task = null, dmId = null, ticketMessage = false } = {}) {
       const at = target.indexOf('@');
       const name = target.slice(0, at);
@@ -11305,7 +11356,7 @@ function createSessionManager(deps) {
         return fail(`can't route "${target}" — a federated target is name@peer, both plain names.`);
       }
       const peers = getPeerManager() ? getPeerManager().statuses() : [];
-      const match = findPeerByOrigin(peers, origin);
+      const match = peerByOrigin(peers, origin);
       if (match) {
         const caps = Array.isArray(match.caps) ? match.caps : [];
         if (!match.online) {
@@ -11337,11 +11388,17 @@ function createSessionManager(deps) {
       }
       if (this._knownDmOrigins.has(origin) || outboxKnowsOrigin(OUTBOX_DIR, origin)) {
         const seatSess = SYSTEM_SENDERS.has(senderName) ? this.sessions.get(senderName) : null;
+        const seen = this._dialInSeen(origin);
         const r = enqueueOutbox(OUTBOX_DIR, origin,
           { from: senderName, to: name, body, urgent, ts: Date.now(), ref, task, seat: !!(seatSess && seatSess.agentType && !seatSess._dead), ...(dmId ? { dmId } : {}) },
           this._nextParkSeq());
         if (!r.ok) return fail(`could not queue for ${target}: ${r.error} (ref ${ref})`);
         this._dmOutcome(dmId, 'held');
+        this._logOutboxEnqueue(senderName, name, origin, seen);
+        if (!seen.attached && this._firstOutboxNotice(`${senderName}\n${target}\n${ref}`)) {
+          const last = seen.agoMs == null ? '' : ` (last seen ${agoLabel(seen.agoMs)} ago)`;
+          notice(`queued for ${target}: no node carrying the label '${origin}' is attached now${last}. It may be delivered when that label reconnects. Queued, not failed: do not send it again.`);
+        }
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(origin); } catch {} }
         this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (outbox) [${ref}]: ${body}` });
         return { queued: true, ref };
@@ -11357,6 +11414,7 @@ function createSessionManager(deps) {
         const r = enqueueOutbox(OUTBOX_DIR, via, { ...env, ts: Date.now() }, this._nextParkSeq());
         if (!r.ok) return fail(`could not relay to ${target} via ${via}: ${r.error}`);
         this._dmOutcome(dmId, 'unknown');
+        this._logOutboxEnqueue(senderName, name, via, this._dialInSeen(via));
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(via); } catch {} }
         notice(`relayed via ${via} → ${target} (best-effort; no delivery receipt${urgent ? '' : ', held for a warm/active recipient'}).`);
         this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: qualifiedFrom, to: target, body: `WIRE→${via} (relay→${target}): ${body}` });
@@ -11579,14 +11637,14 @@ function createSessionManager(deps) {
       const destName = m.finalTarget.slice(0, at);
       const destOrigin = m.finalTarget.slice(at + 1);
       const peers = getUiSettings().get().peers || [];
-      const destCfg = findPeerByOrigin(peers, destOrigin);
+      const destCfg = peerByOrigin(peers, destOrigin);
       const srcAllowed = !!(srcCfg && srcCfg.relayAllowed);
       const destAllowed = !!(destCfg && destCfg.relayAllowed);
       if (!srcAllowed || !destAllowed) {
         this._bounceRelaySender(srcId, m, `relay to ${m.finalTarget} not permitted (peer not relay-enabled)`);
         return drop('relay not permitted (relayAllowed gate)');
       }
-      const dest = findPeerByOrigin(getPeerManager() ? getPeerManager().statuses() : [], destOrigin);
+      const dest = peerByOrigin(getPeerManager() ? getPeerManager().statuses() : [], destOrigin);
       if (!dest || !dest.online) return drop(`destination peer '${destOrigin}' offline`);
       if (!(dest.caps || []).includes('dm')) return drop(`destination peer '${destOrigin}' predates dm federation`);
       const conn = getPeerManager().get(dest.id);
@@ -11622,7 +11680,7 @@ function createSessionManager(deps) {
       if (at > 0) {
         const origin = senderName.slice(at + 1);
         const peers = getPeerManager() ? getPeerManager().statuses() : [];
-        const hit = findPeerByOrigin(peers.filter((p) => p && p.online), origin);
+        const hit = peerByOrigin(peers.filter((p) => p && p.online), origin, peers);
         if (hit) return true;
         if (this._knownDmOrigins.has(origin) || outboxKnowsOrigin(OUTBOX_DIR, origin)) return true;
         return this._relayViaForOrigin(origin) != null;
@@ -12473,7 +12531,7 @@ function createSessionManager(deps) {
   // defineProperty, not Object.assign: class methods are non-enumerable and an enumerable graft changes what for-in sees.
   // Ticket state (_ticketWatch, _stallProbing) stays initialised in the constructor; moving it needs a new init call.
   const graftedMethods = {
-    ...createTicketMethods(deps, { ticketsStore, nameConflict, caseConflictError, SPEC_CONFIRM_MS, findPeerByOrigin, peerOriginSuffix, SELF_LABEL }),
+    ...createTicketMethods(deps, { ticketsStore, nameConflict, caseConflictError, SPEC_CONFIRM_MS, findPeerByOrigin: peerByOrigin, peerOriginSuffix, SELF_LABEL }),
     ...createScratchCloneMethods(deps, { SCRATCH_CLONE_CEILING_MS }),
   };
   for (const [k, v] of Object.entries(graftedMethods)) {
