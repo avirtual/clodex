@@ -525,9 +525,7 @@ const HOLD_RECOVERY = {
     + `Once the runner can decide, [agent:task verify ${id}] tries the box again.`,
   lead: (id) => `The hand has NOT been told: this conflict is yours to read. `
     + `Decide from the files the hold's evidence names; the one verb that returns it to its hand is [agent:task reject ${id}] <must-fixes>.`,
-  unchanged: (id) => `The hand has NOT been told: this one is yours. [agent:task reject ${id}] <what to do> sends it back, and its next close is reviewed; `
-    + `[agent:task cancel ${id}] ends it; [agent:task retry ${id}] forces one review of the work as it stands. `
-    + `A close that brings a change (${ticketCloseVerb(id)} <your report>) is reviewed as usual.`,
+  unchanged: (id) => `Your call: [agent:task reject ${id}] <what to do> sends it back, [agent:task cancel ${id}] ends it, [agent:task retry ${id}] forces one review.`,
 };
 const BOX_HOLD_NEXT = {
   transient: (id) => `Try again with [agent:task verify ${id}] once the runner is back.`,

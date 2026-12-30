@@ -99,7 +99,7 @@ function assertReviewed(w, reviewers = 2) {
   assert.deepStrictEqual([w.held(), w.reviewers().length, w.one().loopStep, w.one().verifyHold], [[], reviewers, 'review', undefined]);
 }
 
-test('_runTicketLoop: an unchanged tip with a rewritten close report is held for the lead, and one commit more gets a reviewer', async () => {
+test('_runTicketLoop, _holdUnchangedRework: an unchanged tip with a rewritten close report is held for the lead, and one commit more gets a reviewer', async () => {
   const w = await reworked();
   const [was] = w.one().rounds;
   assert.deepStrictEqual([was.headSha, was.reviewBase, was.specSha], [w.repo.tips[1], w.repo.baseSha, sha256('fix the word')]);
@@ -146,7 +146,7 @@ test('_runTicketLoop: a review base that moved under the same tip is reviewed', 
   assertReviewed(w);
 });
 
-test('_runTicketLoop: a round with no evidence, as on a ticket older than it, is reviewed', async () => {
+test('_runTicketLoop, _stampRoundEvidence: a round with no evidence, as on a ticket older than it, is reviewed', async () => {
   const w = await reworked();
   w.patch((t) => ({ rounds: t.rounds.map(({ specSha, reviewBase, ...r }) => r) }));
   await w.close('closed');
@@ -271,7 +271,7 @@ test('_taskRetry: a report ticket held as unchanged gets its one review too', as
   assert.deepStrictEqual([w.reviewers().length, w.one().loopStep, w.events('review-forced').length], [2, 'review', 1]);
 });
 
-test('_taskCancel: takes a ticket held as unchanged, and refuses one closed at any other step', async () => {
+test('_taskCancel, heldUnchanged: takes a ticket held as unchanged, and refuses one closed at any other step', async () => {
   const w = await reworked();
   await w.close('closed');
   assertHeld(w);
