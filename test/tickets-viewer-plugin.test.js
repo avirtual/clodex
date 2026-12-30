@@ -1971,14 +1971,14 @@ for (const [verb, payload, args, error] of [
   });
 }
 
-test('tickets-viewer: the host is not asked about its work folder for an add with no assignee, nor for a ticket that owns a tree', async () => {
+test('tickets-viewer: the host is not asked about its work folder for an add with no assignee, nor for a re-send to the live holder', async () => {
   const asked = [];
   const { host, home, sessions, injected, cleanup } = boot({
     workRootRefusal: (t) => { asked.push(t.id); return { reason: 'mode', text: NO_FOLDER }; },
   });
   try {
     const key = mkProject(home, '/solo/folder');
-    writeTicketsAt(home, key, [ticket('t1', { worktree: { path: '/tmp/tree-t1', branch: 't1' } }), ticket('t2')]);
+    writeTicketsAt(home, key, [ticket('t1', { assignee: 'hand-1', worktree: { path: '/tmp/tree-t1', branch: 't1' } }), ticket('t2')]);
     addSession(sessions, 'hand-1');
     assertWritesLandInFixture(home, key);
     const act = async (verb, payload) => (await host.dispatch('tickets-viewer', verb, [{ project: key, ...payload }], 'desktop')).ok;
@@ -1991,6 +1991,29 @@ test('tickets-viewer: the host is not asked about its work folder for an add wit
     assert.deepStrictEqual(asked, ['t2']);
   } finally { cleanup(); }
 });
+
+for (const [name, over, to, want] of [
+  ['a ticket that owns a tree, moved to another seat, is asked about and refused',
+    { worktree: { path: '/tmp/tree-t1', branch: 't1' } }, 'hand-2', { ok: false, asked: ['hand-2'], sent: [] }],
+  ['a started ticket with no tree, re-sent to its live holder, is not asked about and goes through',
+    { startedAt: 1000 }, 'hand-1', { ok: true, asked: [], sent: ['hand-1'] }],
+]) {
+  test(`tickets-viewer: ${name}`, async () => {
+    const asked = [];
+    const { host, home, sessions, injected, cleanup } = boot({
+      workRootRefusal: (t, who) => { asked.push(who); return { reason: 'mode', text: NO_FOLDER }; },
+    });
+    try {
+      const key = mkProject(home, '/solo/folder');
+      writeTicketsAt(home, key, [ticket('t1', { assignee: 'hand-1', ...over })]);
+      addSession(sessions, 'hand-1');
+      addSession(sessions, 'hand-2');
+      assertWritesLandInFixture(home, key);
+      const res = await host.dispatch('tickets-viewer', 'assign', [{ project: key, id: 't1', assignee: to }], 'desktop');
+      assert.deepStrictEqual({ ok: res.ok, asked, sent: injected.map((i) => i.name) }, want, res.error);
+    } finally { cleanup(); }
+  });
+}
 
 // ── the dispatch carries the TASK DIR line (t458) ────────────────────
 //

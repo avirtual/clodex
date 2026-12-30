@@ -620,14 +620,15 @@ treat `undefined` as `null`.
 
 ### `host.paths.seatWorkRefusal`
 
-`seatWorkRefusal(ticket, assignee, verb)` answers why a ticket must not be sent to
-a seat now, as one text for the user, or `null` when nothing is against it. It is
-the check `[agent:task start]` and `[agent:task assign]` make: the folder seats
-keep their ticket files in cannot be used. `ticket` is the board row, `assignee`
-the seat name, `verb` is `'start'` or `'assign'` and picks the words. It changes
-no ticket and no board. A plugin that sends a ticket to a seat itself calls it
-once per dispatch, before its first write, and gives up with the text. An older
-host has no such member; treat that as `null`.
+`seatWorkRefusal(ticket, assignee, verb)` answers why a ticket must not be sent
+to a seat now, as one text for the user, or `null` when the work folder is no
+obstacle. It is the check `[agent:task start]` and `[agent:task assign]` make:
+the folder seats keep their ticket files in cannot be used. `ticket` is the
+board row, `assignee` the seat name, `verb` is `'start'` or `'assign'` and picks
+the words. Each call re-checks the folder, which may create it and add an inbox
+note. A plugin that sends a ticket to a seat itself calls it once per dispatch,
+before its first write, and gives up with the text. An older host has no such
+member; treat that as `null`.
 
 ### `host.storage`
 
