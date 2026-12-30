@@ -167,7 +167,7 @@ existence is consulted, so a missing path outside the roots is `outside`, never
 `not-found`; `filePeek` and `fileDiff` over
 this server read only the seat's resolved cwd, `<REGISTRY_DIR>/spill/<seat>/`,
 `<REGISTRY_DIR>/messages/<seat>/` and the project's
-`<REGISTRY_DIR>/projects/<leaf>-<hash>/tasks/`, checked on the real path so a
+`<REGISTRY_DIR>/projects/<leaf>-<hash>/tasks/` (and, where the seats' work folder is apart, `<leaf>-<hash>/tasks/` in it), checked on the real path so a
 symlink inside cwd cannot escape, and never a node credential file — the
 read-deny list credential-sandbox.js `nodeSecretReadDeny` builds for seats
 (`remote.env`, the sandbox token files, client tokens, the assistant's `op-tokens.json`, account credentials), matched without regard to case

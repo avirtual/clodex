@@ -254,7 +254,7 @@ bundle), whose packaged form is the Docker image under
   and exits 1. The loser of the single-instance lock takes nothing.
   `consumeOverride` removes `CLODEX_HOST_LOCK` from `process.env` at module
   load, before the login-shell probe starts.
-- **work-root.js** — the root of the folders seats will write to. `resolveWorkRoot`
+- **work-root.js** — the root of the folders seats write to. `resolveWorkRoot`
   runs once in `createEngine`: it builds the root with `workRootFor`
   (`clodex-paths.js`), checks it with `checkWorkRoot` (fs reads only) and hands
   it to modules as `getWorkRoot()`. `CLODEX_WORK_ROOT` is the operator's override

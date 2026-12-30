@@ -164,12 +164,14 @@ booked once by the close. Read the file back with
 review split; the rollup counts the newest close per ticket. The tickets board
 shows the same figures per row.
 
-The loop's own data is *not* here: `tickets.json` and the per-ticket `tasks/`
-directories are keyed to the PROJECT, not the team, and live under
+The loop's own data is *not* here: `tickets.json` and the loop's own files for each
+ticket are keyed to the PROJECT, not the team, and live under
 `~/.clodex/projects/<leaf>-<hash>/` (`clodex-paths.js` `projectDirFor`, joined
 with the spec's `tasks/…` pointer by `team-cost.js` `resolveTaskDir`). A pointer
 that names a file means that file's folder. One project can be worked by several
-teams, and a board that moved with the team would split its own history.
+teams, and a board that moved with the team would split its own history. Where the
+work folder is apart, the seat's files for a ticket are not there but in
+`<work folder>/<leaf>-<hash>/tasks/<task>/` (see "Where a seat's task files are").
 
 The files the loop itself writes there (diffs, verdicts, cost records, snapshots,
 the merge message, a failed suite's output) go through `ticket-files.js`. A write is
@@ -181,14 +183,14 @@ effect of a failed one (a diff that was refused gets no reviewer) and one log li
 with its reason. The board (`tickets.json`, its archive and the archive's meta file) is
 written by the same two rules, from the store and from the tickets-viewer plugin, but
 without the folder check. `_hostTicketDir` in team-tickets.js answers where the loop writes,
-`_seatTicketDir` where the seat's files are; both give the same folder today, because
-the `seatFolderSplit` switch in engine.js is off. With it on, a `TASK DIR:` line, a
+`_seatTicketDir` where the seat's files are; the two differ on a host where the work
+folder is apart and are the same folder inside a box. Where they differ, a `TASK DIR:` line, a
 hold notice, a replay and a rework prefix name the seat's folder, and an absolute
 pointer below any project's folder, in the data folder or in the work root, keeps that
 project and means the same relative path on both sides. Whether a pointer names a file
 is then read from the seat's side.
 The loop's own files stay in the data folder, so a text that points at one of them
-(a diff, a verdict, a suite's output) names that folder on both settings.
+(a diff, a verdict, a suite's output) names that folder on both layouts.
 
 Every write of the board through the app's ticket store is also a change
 event: `ticket-events.js` compares each saved board with the last one it saw
@@ -237,6 +239,35 @@ carry — is served by the shared library until you ask otherwise, and so is a
 template or prompt whose stem the library does not carry: the copy is skipped
 and the role keeps naming the stem. What fills the rest of the directory is
 **Gather**, and only when you ask for it.
+
+### Where a seat's task files are
+
+The work folder is beside the data folder, at the data folder's path plus `-work`
+(`~/.clodex-work` for `~/.clodex`). `CLODEX_WORK_ROOT`, set in the environment the
+host is started with, names another place: the work folder is then a subfolder of it
+named after the data folder, and the named folder must already exist. Inside a
+container made from the published image (`CLODEX_IN_SANDBOX=1`, a "box") there is
+one folder and nothing is apart, unless `CLODEX_WORK_ROOT` is set there. This applies
+to every team, whether its roles list paths to protect or not (for what a seat's
+sandbox denies, see "protectCredentials (Claude-seat credential hardening)" in
+[sessions.md](sessions.md)). The start log names what is in use:
+`seat work folder layout: <one folder|apart> (source: <box|default|override>)`.
+
+- **Nothing is carried over.** Clodex moves, copies and links no file. What a seat
+  wrote earlier stays in the data folder. A ticket whose earlier files are there is
+  told both places. A report ticket whose old folder holds seat files is held once at
+  its close with both paths, and the next close reviews the seat's folder alone.
+- **Changing `CLODEX_WORK_ROOT` later** is another move of the same kind: nothing is
+  carried over, and the two notices above look only in the data folder.
+- **An unusable folder** (not a folder, a dead link, another owner, writable by group
+  or others, a missing parent, not creatable or readable, or a place Clodex refuses):
+  the host starts, the operator gets one inbox note per reason, and a ticket's start
+  or assignment to a local seat is refused with a sentence that names the folder and
+  the remedy. Running seats, the board and cancel keep working. After the repair the
+  next attempt goes through, with no restart. The exception: the host does not start
+  on a `CLODEX_WORK_ROOT` that is relative, a dead link or a refused place.
+- A host whose data folder lies inside its settings folder has no usable default and
+  needs `CLODEX_WORK_ROOT`.
 
 ### Kits — which profile a new team is seeded from
 

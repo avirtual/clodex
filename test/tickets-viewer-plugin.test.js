@@ -1992,11 +1992,15 @@ test('tickets-viewer: the host is not asked about its work folder for an add wit
   } finally { cleanup(); }
 });
 
-for (const [name, over, to, want] of [
+for (const [name, over, to, want, absent] of [
   ['a ticket that owns a tree, moved to another seat, is asked about and refused',
     { worktree: { path: '/tmp/tree-t1', branch: 't1' } }, 'hand-2', { ok: false, asked: ['hand-2'], sent: [] }],
   ['a started ticket with no tree, re-sent to its live holder, is not asked about and goes through',
     { startedAt: 1000 }, 'hand-1', { ok: true, asked: [], sent: ['hand-1'] }],
+  ['a ticket never started, re-sent to its live holder, is asked about and refused',
+    { startedAt: null, parked: true }, 'hand-1', { ok: false, asked: ['hand-1'], sent: [] }],
+  ['a started ticket with no tree, re-sent to a holder that is not live, is asked about and refused',
+    { startedAt: 1000 }, 'hand-1', { ok: false, asked: ['hand-1'], sent: [] }, 'hand-1'],
 ]) {
   test(`tickets-viewer: ${name}`, async () => {
     const asked = [];
@@ -2006,8 +2010,7 @@ for (const [name, over, to, want] of [
     try {
       const key = mkProject(home, '/solo/folder');
       writeTicketsAt(home, key, [ticket('t1', { assignee: 'hand-1', ...over })]);
-      addSession(sessions, 'hand-1');
-      addSession(sessions, 'hand-2');
+      for (const seat of ['hand-1', 'hand-2']) if (seat !== absent) addSession(sessions, seat);
       assertWritesLandInFixture(home, key);
       const res = await host.dispatch('tickets-viewer', 'assign', [{ project: key, id: 't1', assignee: to }], 'desktop');
       assert.deepStrictEqual({ ok: res.ok, asked, sent: injected.map((i) => i.name) }, want, res.error);
