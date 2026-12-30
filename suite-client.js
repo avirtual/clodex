@@ -1779,7 +1779,6 @@ function createChannelHost({
       const env = localPhaseEnv(team.testRunner, 'hand');
       return say({ run: 'local', why: d.why, override: d.override || null, ...(Object.keys(env).length ? { env } : {}), ...envDroppedRow(localPhaseDropped(team.testRunner, 'hand')) });
     }
-    if (shotsInWork) return say({ run: 'refused', why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${msg.shots}`.slice(0, 300) });
     if (!client) return say({ run: 'remote', runner: d.peer, unknown: 'no suite client on this node' });
     if (typeof client.held === 'function' && client.held()) {
       try { onHostHeld(); } catch (e) { log(`suite channel: the restart notice for ${seat} was not recorded: ${e.message}`); }
@@ -1795,6 +1794,7 @@ function createChannelHost({
       const note = [`(ran here: ${why} ${picked.arch})`, poolNote(picked.pick)].filter(Boolean).join(' ');
       return say({ run: 'local', why, note, ...(Object.keys(env).length ? { env } : {}), ...envDroppedRow(localPhaseDropped(team.testRunner, 'hand')) });
     }
+    if (shotsInWork) return say({ run: 'refused', why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${msg.shots}`.slice(0, 300) });
     if (picked && Array.isArray(picked.probing)) return say({ run: 'remote', runner: d.peer, unknown: `box architecture of ${picked.probing.join(', ')} not known yet: its box probe is still running`, ...(poolNote(picked.pick) ? { note: poolNote(picked.pick) } : {}) });
     const name = (picked && picked.chosen) || d.peer;
     const via = resolvePeer(name);

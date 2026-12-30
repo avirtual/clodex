@@ -228,8 +228,9 @@ lives in a worktree: `[agent:spawn name:<seat> cwd:<repo> worktree:<branch>]`.
   root's basename and `<hash>` the first 8 hex characters of sha256 over its
   `path.resolve`d (not realpath'd) absolute path —
   `echo -n /abs/root | shasum -a 256 | cut -c1-8`. The user's working tree is
-  theirs; your process notes are not their commits. Name the dir on a ticket's
-  first line to link the two.
+  theirs; your process notes are not their commits. Link the two with
+  `tasks/<task>/` on a ticket's first line, never the variable: the loop does
+  not expand it.
 
 ## Team lifecycle
 

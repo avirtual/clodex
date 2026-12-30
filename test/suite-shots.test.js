@@ -68,7 +68,7 @@ function runner({ files = [], view, exit = 0, failShots = false, chunkMax = 512 
   return { st, conn: { suiteAsk: handler } };
 }
 
-function rig({ wire = 'push', runnerOpts = {}, work = null } = {}) {
+function rig({ wire = 'push', runnerOpts = {}, work = null, pool = null } = {}) {
   const dir = fs.realpathSync(mkTmpRoot('suite-shots-tree-'));
   const home = fs.realpathSync(mkTmpRoot('suite-shots-home-'));
   const r = runner(runnerOpts);
@@ -91,6 +91,7 @@ function rig({ wire = 'push', runnerOpts = {}, work = null } = {}) {
     snapshot: stubSnap(),
     home,
     ...(work ? { seatWorkRoot: () => work } : {}),
+    ...(pool ? { pool } : {}),
   });
   return { dir, home, host, done, st: r.st, sleeps, out: path.join(dir, 'shots') };
 }
@@ -228,6 +229,15 @@ test('a run that stays local with shots below the seat work root is left to the 
   f.host.onMessage(ask(f.dir, { shots: path.join(work, 'shots'), local: true }));
   assert.strictEqual((await f.done).run, 'local');
   assert.deepStrictEqual(fs.readdirSync(work), []);
+});
+
+test('a routed run that falls back to local for the architecture is not refused for shots below the seat work root', async () => {
+  const work = workDir();
+  const f = rig({ work, pool: async () => ({ chosen: null, fallback: 'arch-mismatch', arch: 'arm64' }) });
+  f.host.onMessage(ask(f.dir, { shots: path.join(work, 'shots') }));
+  const m = await f.done;
+  assert.deepStrictEqual([m.run, m.why], ['local', 'no runner of the required architecture']);
+  assert.deepStrictEqual([f.st.bodies, fs.readdirSync(work)], [[], []]);
 });
 
 const BAD_ROWS = [
