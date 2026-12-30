@@ -32,6 +32,8 @@ function probes({ prompts = [], appends = [], templates = [], execs = {}, libExe
     readLibraryExecDef: (id) => (id in libExecs ? libExecs[id] : null),
     readTeamTemplate: () => null,
     readMcpEntry: (n) => (mcps.includes(n) ? { name: n } : null),
+    seatFolderApart: () => false,
+    readTeamPrompt: () => null,
     exists: (abs) => files.includes(abs),
     listTemplates: () => templates,
     readExecDef: (id) => (id in execs ? execs[id] : null),
@@ -972,9 +974,54 @@ function shadowRun({ team, lib, template }) {
   }));
 }
 
+const OLD_FOLDER_TEAM = { name: 'shop', root: '/repo/shop', roles: { hand: { prompt: 'hand', template: 'hand-seat' }, lead: { prompt: 'fresh' } } };
+const teamCopy = (role, kind, stem, dir) => ({
+  level: 'note', kind, role, ref: stem, resolvedFrom: 'team',
+  message: `role "${role}": prompt "${stem}" is the team's own copy (teams/shop/prompts/${dir}), shadowing the library`,
+});
+const OLD_FOLDER_NOTES = [
+  teamCopy('hand', 'prompt', 'hand', 'system'),
+  {
+    level: 'note', kind: 'prompt', role: 'hand', ref: 'hand', resolvedFrom: null,
+    message: 'role "hand" names prompt "hand", and its template "hand-seat" names system prompt "sys" — the template\'s is the system prompt, the role\'s is appended after the team block',
+  },
+  {
+    level: 'note', kind: 'prompt', role: 'hand', ref: 'sys', resolvedFrom: 'team',
+    message: 'role "hand": template "hand-seat" system prompt "sys" is the team\'s own copy (teams/shop/prompts/system), shadowing the library',
+  },
+  teamCopy('hand', 'append', 'hygiene', 'append'),
+  teamCopy('lead', 'prompt', 'fresh', 'system'),
+];
+const oldFolder = (kind, stem) => ({
+  level: 'warn', kind, role: 'hand', ref: stem, resolvedFrom: 'team',
+  message: `role "hand": the team's own ${stem}.md names .clodex/projects — seats write their task files below $CLODEX_SEAT_WORK, not there`,
+});
+
+for (const [name, apart, want] of [
+  ['one folder', () => false, OLD_FOLDER_NOTES],
+  ['no probe', undefined, OLD_FOLDER_NOTES],
+  ['two folders', () => true, [
+    OLD_FOLDER_NOTES[0], oldFolder('prompt', 'hand'), OLD_FOLDER_NOTES[1], OLD_FOLDER_NOTES[2], oldFolder('prompt', 'sys'),
+    OLD_FOLDER_NOTES[3], oldFolder('append', 'hygiene'), OLD_FOLDER_NOTES[4],
+  ]],
+]) {
+  test(`with ${name}, a team prompt copy that names .clodex/projects ${want.length > 5 ? 'warns' : 'keeps today\'s findings'}`, () => {
+    const texts = {
+      'system/hand': 'under ~/.clodex/projects/<leaf>', 'system/sys': 'see ~/.clodex/projects', 'append/hygiene': '~/.clodex/projects/x',
+      'system/fresh': 'under $CLODEX_SEAT_WORK/<leaf>',
+    };
+    assert.deepStrictEqual(teamPreflight(OLD_FOLDER_TEAM, {
+      ...probes({ templates: [{ name: 'hand-seat', systemPromptFile: 'sys', appendPromptFiles: ['hygiene'] }] }),
+      resolvePrompt: () => 'team',
+      seatFolderApart: apart,
+      readTeamPrompt: (kind, stem) => texts[`${kind}/${stem}`],
+    }), want);
+  });
+}
+
 test('the fixture probe set carries every probe teamPreflight reads', () => {
   assert.deepStrictEqual(Object.keys(probes()).sort(), [
-    'exists', 'listTemplates', 'readExecDef', 'readLibraryExecDef', 'readMcpEntry', 'readTeamTemplate', 'resolvePrompt',
+    'exists', 'listTemplates', 'readExecDef', 'readLibraryExecDef', 'readMcpEntry', 'readTeamPrompt', 'readTeamTemplate', 'resolvePrompt', 'seatFolderApart',
   ]);
 });
 

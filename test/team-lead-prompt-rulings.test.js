@@ -62,6 +62,8 @@ for (const file of LEAD_PROMPTS) {
   test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} lists verify on a landed merge and unhold`, () => {
     const text = fs.readFileSync(file, 'utf-8').replace(/\s+/g, ' ');
     assert.ok(text.includes('`[agent:task verify <id>]` — retries the box for a ticket held at `verify: box`, or re-tests the trunk under an `unverified` merge.'));
-    assert.ok(text.includes('`[agent:task unhold <id>]` + the reason — ends that hold untested.'));
+    assert.ok(text.includes('`[agent:task unhold <id>]` + the reason — ends that hold untested. - `[agent:task retry <id>]` — re-runs the step when its escalation notice offers it, '
+      + 'or forces one review of a ticket held at `review: rework-unchanged`. - `[agent:task accept <id>]`'));
+    assert.ok(text.includes('re-tests the trunk under an `unverified` merge. - `[agent:task verify <id> home]` + the reason — the same on the home suite.'));
   });
 }

@@ -1057,6 +1057,19 @@ test('web delete: Cancel is the default and never calls teamDelete', async () =>
   assert.deepStrictEqual(d.calls, []);
 });
 
+for (const [name, extra, history] of [
+  ['one folder', {}, 'its ticket history and task artifacts under ~/.clodex/projects'],
+  ['the seat work folder apart', { seatFolderApart: true },
+    "its ticket history and the ticket loop's files under ~/.clodex/projects, the files its seats wrote in the seat work folder"],
+]) {
+  test(`web delete, ${name}: the confirm names what is kept`, async () => {
+    const d = webDelete({ ...CLEAN_CHECK, ...extra }, { answer: 1 });
+    await d.click(0);
+    assert.strictEqual(d.shown[0].detail,
+      `Removes /t/alpha (its manifest, prompts and templates). Keeps: the project at /proj/a, ${history}, and every seat's session record.`);
+  });
+}
+
 test('web delete: Delete calls teamDelete once with the team name', async () => {
   const d = webDelete(CLEAN_CHECK);
   await d.click(0);

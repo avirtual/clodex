@@ -580,7 +580,9 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   A payload `shots` (a directory, refused without `files`) is resolved against
   the measured tree and sent as an absolute `shots` in the request. The host
   refuses it unless it lies inside the measured tree or under the Clodex
-  projects directory with no symlink among its existing ancestors, then submits
+  projects directory with no symlink among its existing ancestors (a folder
+  below a seat work root that is apart gets a refusal that names the two
+  accepted places, and only when the run goes to the runner), then submits
   the job with `shots: true`. After the job is done, pass or fail, it reads each
   manifest row of the job's poll view through verb `shot` (512 KB a call, push
   or desk connection; a failed or short answer drops the row and the rest as `fetch`, a
@@ -591,7 +593,8 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   clause the digest appends: `shots 3 files 1.2 MB`, plus `, N dropped
   (reasons)` and `, N exists`, or `shots not returned: <why>` (expired, an
   older runner with no manifest). A local run (no host channel, or the host
-  answered `{run:'local'}`) applies the same directory rule itself, creates
+  answered `{run:'local'}`) applies the same directory rule itself, with the
+  seat's work folder (`CLODEX_SEAT_WORK`) in place of the projects directory, creates
   the directory, gives the tests `CLODEX_SUITE_SHOTS` naming it so they write
   into it directly, and appends `shots N files X MB` counting the files
   matching `SHOT_NAME_RE` that the run created or changed; files already there

@@ -186,7 +186,7 @@ test('t2480: a remote run whose output could not be read carries the runner\'s r
   });
 });
 
-function execFixture(t, bin, { client = null, team = null, peers = null, desk = null, payload = '{}', tickets = null, defTimeoutMs = 5000 } = {}) {
+function execFixture(t, bin, { client = null, team = null, peers = null, desk = null, payload = '{}', tickets = null, defTimeoutMs = 5000, deps = {} } = {}) {
   const snapCalls = [];
   const snap = stubSnap();
   const suiteSnapshot = { ...snap, snapshotTree: async (tree) => { snapCalls.push(tree); return snap.snapshotTree(tree); } };
@@ -208,7 +208,7 @@ function execFixture(t, bin, { client = null, team = null, peers = null, desk = 
     knownSkillNames: () => [], REGISTRY_DIR, isFilenameToken, parseAndValidate, os: tmpHomeOs(), fs, path,
     log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['cmd'] }) }),
-    getSuiteClient: () => client, suiteSnapshot,
+    getSuiteClient: () => client, suiteSnapshot, ...deps,
     gitWorktree: { listWorktrees: async () => ({ ok: true, worktrees: [{ path: team ? team.root : '/nowhere' }] }) },
     childProcess: {
       spawn: (cmd, args, opts) => {
@@ -896,7 +896,8 @@ test('t2416: the channel host\'s resolvePeer answers the member\'s address with 
     if (cached) require.cache[smPath] = cached; else delete require.cache[smPath];
   });
   const push = { ...teamWith('all'), root: fs.realpathSync(mkTmpRoot('suite-route-tree-')) };
-  execFixture(t, 'clodex-run-tests.js', { team: push });
+  let apart = false;
+  execFixture(t, 'clodex-run-tests.js', { team: push, deps: { seatFolderSplit: () => apart, getWorkRoot: () => ({ root: '/work-root', split: true }) } });
   mock.timers.reset();
   execFixture(t, 'clodex-run-tests.js', { team: { ...push, testRunner: { peer: 'runner-1', hands: 'all', wire: 'pull' } } });
   await turns(2);
@@ -904,6 +905,9 @@ test('t2416: the channel host\'s resolvePeer answers the member\'s address with 
   assert.deepStrictEqual(seen[0].resolvePeer('runner-1'), { peer: 'p1', wire: 'push', name: 'runner-1' }, 'ENTER: runner-1 resolves to a peer row under push');
   assert.deepStrictEqual(seen[1].resolvePeer('runner-1'), { peer: 'runner-1', wire: 'pull', name: 'runner-1' });
   assert.strictEqual(seen[1].resolvePeer('runner-9'), null);
+  assert.strictEqual(seen[0].seatWorkRoot(), null);
+  apart = true;
+  assert.strictEqual(seen[0].seatWorkRoot(), '/work-root');
 });
 
 test('exec: a local:true call under hands:all leaves the lead one ticket-loop traffic row', async (t) => {

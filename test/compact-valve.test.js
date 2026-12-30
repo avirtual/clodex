@@ -226,6 +226,19 @@ test('a slow compact that fails types the kept text to the seat that did not com
   assert.strictEqual(h.lines.at(-1), 'context compact → failed (nothing compacted), delivering the kept continuation (17 chars)');
 });
 
+test('a compact armed while an earlier kept text is still being typed has its own failure acted on (_armCompactGuard)', (t) => {
+  const h = setup(t);
+  h.m._executeCompact(h.s, '/compact', TEXT);
+  h.tick(FIVE_MIN);
+  h.m._fireCompactContinuation(h.s);
+  assert.strictEqual(h.s._compactTyping, true, 'ENTER: the kept text is being typed');
+  h.m._executeCompact(h.s, '/compact', NEWER);
+  h.m._onStreamCompactFailed(h.s);
+  assert.strictEqual(h.lines.at(-1), 'context compact → failed (nothing compacted), delivering the kept continuation (25 chars)');
+  h.tick(DELAY);
+  assert.deepStrictEqual(h.typed, [COMPACT, COMPACT, TURN(TEXT), TURN(NEWER)]);
+});
+
 test('a kept text is dropped by a clear and by a reload', (t) => {
   const h = setup(t);
   const keep = () => { h.s._compactKept = TEXT; };
@@ -296,7 +309,7 @@ test('each place that drops a kept text logs its length and not the text (_dropC
   const spawnedLogs = [];
   const put = (...a) => spawnedLogs.push(a.join(' '));
   const spawned = mkManager(root, { deps: { log: { info: put, warn: put, error: put, debug: put } } });
-  t.after(() => spawned.stop('a'));
+  t.after(() => { t.mock.timers.reset(); return spawned.stop('a'); });
   const seat = await spawn(spawned, 'a');
   const h = setup(t);
   h.m._ctxHoldApplies = () => false;

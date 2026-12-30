@@ -174,6 +174,9 @@ test('createEngine: the override is consumed, a seat and an exec child get the f
     const { engine } = start(F);
     const { root, usable, source } = engine.getWorkRoot();
     assert.strictEqual(engine.manager.seatWorkRoot(), null, 'the switch is off');
+    const { seatWorkRoot } = engine.manager;
+    assert.deepStrictEqual([null, root].map((r) => { engine.manager.seatWorkRoot = () => r; return engine.seatFolderApart(); }), [false, true]);
+    engine.manager.seatWorkRoot = seatWorkRoot;
     assert.deepStrictEqual([path.dirname(root), usable, source], [override, true, 'override']);
     assert.match(path.basename(root), /^dot-[0-9a-f]{8}$/);
     assert.strictEqual('CLODEX_WORK_ROOT' in process.env, false, 'every later child starts from an environment without it');

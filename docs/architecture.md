@@ -647,7 +647,8 @@ bundle), whose packaged form is the Docker image under
   the Clodex projects directory with no symlink ancestor; `fetchShots({shots,
   dir, read, roots})` reads each manifest row in chunks, checks name, caps,
   bytes and sha256, and publishes without overwrite; `shotsLine` is the digest
-  clause. Called by suite-client.js `createChannelHost`. In SCANNED_MODULES.
+  clause. Called by suite-client.js `createChannelHost`, which takes `seatWorkRoot`
+  only to word a refusal: the host writes no picture below that root. In SCANNED_MODULES.
 - **ticket-files.js** — how the ticket loop writes its own ticket files and reads
   a seat's. `createTicketFiles({fs, path, ensureDir, log})` gives `put` (temp file,
   then rename), `append`, `drop`, `list` and `hashFile` (by descriptor); each one
@@ -921,6 +922,7 @@ not by size:
   ticket resolution, and a subprocess there would make membership a latency
   problem.
 - **team-delete-text.js** — the Delete Team… dialog copy, shared by the desktop menu and the web page.
+  `seatFolderApart` on the check adds what stays in the seat work folder.
 - **team-delete.js** — the in-use check and the gated delete behind `Delete Team…`.
   One body, two callers: the Teams menu reaches it through `getTeams()` (the main
   process has no IPC to itself) and the renderer through `team:delete`, which
@@ -947,7 +949,8 @@ not by size:
   plugin's to resolve and is checked at neither site. Absence of a finding for a role is
   resolution FROM THE LIBRARY; the one resolution that carries a finding is a
   prompt, template or exec def served by the team's own directory, noted because
-  the shadowing is the fact. Not a hot path (it stats files and parses template/exec JSON), so it
+  the shadowing is the fact. A team's prompt copy that names `.clodex/projects`
+  also warns, only while `seatFolderApart` (engine.js) is true. Not a hot path (it stats files and parses template/exec JSON), so it
   belongs to a popover open or a team create, never to `resolveTeam`.
 - **team-prompt-dir.js** — the one place that knows a team directory carries
   `prompts/system`, `prompts/append`, `templates/` and `exec/` beside its

@@ -40,6 +40,23 @@ test('G1: the hand prompt says where the task artifact is', () => {
   assert.ok(hand.includes("task-dir path on your spec's title line"));
 });
 
+const LIBRARY = path.join(DIR, '..', '..');
+for (const [file, folder] of [
+  ['prompts/system/clodex-team-hand.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/'],
+  ['kits/clodex/prompts/system/clodex-team-hand.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/'],
+  ['kits/default/prompts/system/hand.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/'],
+  ['prompts/system/clodex-team-lead.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/<task>/'],
+  ['kits/clodex/prompts/system/clodex-team-lead.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/<task>/'],
+  ['kits/default/prompts/system/lead.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/<task>/'],
+]) {
+  test(`${file} names the task folder by CLODEX_SEAT_WORK and the TASK DIR line`, () => {
+    const text = fs.readFileSync(path.join(LIBRARY, file), 'utf-8');
+    assert.ok(text.includes(folder));
+    assert.ok(text.includes('`TASK DIR:`'));
+    assert.ok(!text.includes('.clodex/projects'));
+  });
+}
+
 test('C6: the rework bullet carries no self-compact exception', () => {
   const b = bullet(hand, '- Compaction:');
   assert.ok(!b.includes('context compact'), b);

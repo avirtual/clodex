@@ -196,10 +196,10 @@ test('seat keep: a FIFO planted at the staging name does not block the bin', (t)
   stagingRun(plantedStaging("execFileSync('mkfifo', [tmp], { timeout: 4000, killSignal: 'SIGKILL' });"), 30000);
 });
 
-function runRunner(file, env, timeout = 120000) {
+function runRunner(file, env, timeout = 120000, body = EMPTY_TEST) {
   const root = fs.realpathSync(mkTmpRoot('seat-ledger-run-'));
   for (const f of ['run-tests.js', 'test-escapes.js']) put(root, `scripts/${f}`, fs.readFileSync(path.join(ROOT, 'scripts', f)));
-  put(root, 'one.test.js', EMPTY_TEST);
+  put(root, 'one.test.js', body);
   const r = spawnSync(process.execPath, ['scripts/run-tests.js', '--reporter=dot', 'one.test.js'], {
     cwd: root, encoding: 'utf8', timeout, killSignal: 'SIGKILL', env: cleanEnv({ CLODEX_SUITE_LEDGER: file, ...env }),
   });
@@ -217,6 +217,46 @@ test('seat ledger: the runner marks its start and end rows sandboxed: true under
   const home = path.join(dir, 'logs', 'suite-runs.jsonl');
   runRunner(home, {});
   assert.deepStrictEqual(rows(home).map((r) => [r.phase, 'sandboxed' in r]), [['start', false], ['end', false]]);
+});
+
+for (const [label, work, seatDir] of [
+  ['unset', () => ({}), 'home/projects'],
+  ['set to the projects folder of the data folder', (fx) => ({ CLODEX_SEAT_WORK: path.join(fx.root, 'home', 'projects') }), 'home/projects'],
+  ['set to another folder', (fx) => ({ CLODEX_SEAT_WORK: path.join(fx.root, 'work') }), 'work'],
+  ['set to a relative path', () => ({ CLODEX_SEAT_WORK: 'work' }), 'home/projects'],
+]) {
+  test(`CLODEX_SEAT_WORK ${label}: a sandboxed run records and keeps under ${seatDir}, an unwrapped one under the data folder`, () => {
+    const fx = mkTree();
+    const at = (...p) => path.join(fx.root, ...p);
+    const handed = () => JSON.parse(fs.readFileSync(at('seen.json'), 'utf8')).ledger;
+    const env = work(fx);
+    runTests(fx, '{}', { ...env, CLODEX_SEAT_WRAP: PASS_THROUGH });
+    assert.strictEqual(handed(), at(seatDir, 'suite-runs-seat.jsonl'));
+    runTests(fx, '{"scope":"own"}', { ...env, CLODEX_SEAT_WRAP: PASS_THROUGH });
+    assert.strictEqual(rows(at(seatDir, 'suite-runs-seat.jsonl')).length, 2);
+    assert.strictEqual(fs.existsSync(at('home', 'logs')), false);
+    runTests(fx, '{}', env);
+    assert.strictEqual(handed(), at('home', 'logs', 'suite-runs.jsonl'));
+    runTests(fx, '{"scope":"own"}', env);
+    assert.strictEqual(rows(at('home', 'logs', 'suite-runs.jsonl')).length, 2);
+    assert.strictEqual(rows(at(seatDir, 'suite-runs-seat.jsonl')).length, 2);
+
+    const red = mkRedTree();
+    const kept = (...p) => { try { return fs.readdirSync(path.join(red.root, ...p, 'seat-a')).length; } catch { return 0; } };
+    const redEnv = { ...work(red), CLODEX_HOME: red.home, CLODEX_SEAT: 'seat-a' };
+    const inside = redRun(red, { ...redEnv, CLODEX_SEAT_SANDBOXED: '1' });
+    assert.ok(inside.includes(`(~/${seatDir}/test-failures-seat/seat-a/`), inside);
+    assert.deepStrictEqual([kept(seatDir, 'test-failures-seat'), kept('home', 'test-failures')], [1, 0]);
+    const outer = redRun(red, { ...redEnv, CLODEX_SEAT_WRAP: PASS_THROUGH });
+    assert.ok(outer.includes('(~/home/test-failures/seat-a/'), outer);
+    assert.deepStrictEqual([kept(seatDir, 'test-failures-seat'), kept('home', 'test-failures')], [1, 1]);
+  });
+}
+
+test('the runner hands no CLODEX_SEAT_WORK to the tests, so a fixture never reaches the caller\'s folder', () => {
+  const dir = mkTmpRoot('seat-work-scrub-');
+  runRunner(path.join(dir, 'ledger.jsonl'), { CLODEX_SEAT_WORK: path.join(dir, 'work') }, 120000,
+    "require('node:test').test('a', () => { if ('CLODEX_SEAT_WORK' in process.env) throw new Error('named'); });\n");
 });
 
 test('seat ledger: no tracked *.js at the repo root names the seat ledger', () => {
