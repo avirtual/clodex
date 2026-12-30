@@ -114,4 +114,4 @@ the renderer the secret names only, never the values, matching `envScopes:get`'s
 The library and a seat's `mcpServers` are managed configuration policy, not a tamper-proof boundary: a same-user
 agent that can write `~/.clodex/library/mcp` or a template file can change them. No intent, exec, socket verb or
 peer request writes them (`test/mcp-operator-only.test.js`); a `protectCredentials` seat is additionally
-write-denied on every `~/.clodex` entry but `projects` by `dataWriteDeny` in credential-sandbox.js.
+write-denied on `~/.clodex/library` by credential-sandbox.js.

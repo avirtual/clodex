@@ -463,7 +463,7 @@
   },
   {
     "file": "test/exec-seat-wrap.test.js",
-    "name": "the seat profile lets a run append to and rotate projects/suite-runs-seat.jsonl and refuses an append to logs/suite-runs.jsonl",
+    "name": "the seat profile lets a run append to and rotate suite-runs-seat.jsonl in the work folder and refuses an append to one below projects and to logs/suite-runs.jsonl",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   },
@@ -475,13 +475,13 @@
   },
   {
     "file": "test/exec-seat-wrap.test.js",
-    "name": "the wrapper closes the data folder except projects: new names, a name made after the build, and projects moved, linked or replaced are refused; work below projects is not",
+    "name": "the wrapper closes the data folder, projects included: new names, a name made after the build, every write below projects, and projects moved, linked or replaced are refused",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   },
   {
     "file": "test/exec-seat-wrap.test.js",
-    "name": "with the cwd inside projects its .git/config and .claude stay refused, so the listed denies come after the projects allow",
+    "name": "with the cwd inside projects every write in its repository is refused: .git/config, .claude and a plain file",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   },
@@ -511,7 +511,7 @@
   },
   {
     "file": "test/exec-seat-wrap.test.js",
-    "name": "projects absent: it exists before the wrapped child starts, which can write below it and still make nothing beside it",
+    "name": "projects absent: building the wrapper does not make it, and the wrapped child can make neither it nor a folder beside it",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   },
@@ -529,7 +529,19 @@
   },
   {
     "file": "test/exec-seat-wrap.test.js",
-    "name": "exec dispatch: projects is made before the declaring def is spawned; without an absolute data folder the command is refused and nothing is spawned",
+    "name": "exec dispatch: projects is not made for the declaring def; without an absolute data folder the command is refused and nothing is spawned",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "the wrapper with the work root apart: writes below projects and new names in the data folder are refused, writes in the work folder and reads of an old task folder are not, and the work folder and its parent stay in place",
+    "reason": "sandbox-exec is macOS only",
+    "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
+  },
+  {
+    "file": "test/exec-seat-wrap.test.js",
+    "name": "the wrapper with the work root apart: a projects folder that is a link is closed at its target too",
     "reason": "sandbox-exec is macOS only",
     "when": "macOS only, needs `/usr/bin/sandbox-exec`; skips on linux"
   },
