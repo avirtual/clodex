@@ -178,7 +178,9 @@ link. Content is written beside the final name and renamed over it, so a link or
 second hard link at that name is replaced and never written through; the one
 appended file, `REVIEW-COST.jsonl`, is refused in that case. A refused write has the
 effect of a failed one (a diff that was refused gets no reviewer) and one log line
-with its reason. `_hostTicketDir` in team-tickets.js answers where the loop writes,
+with its reason. The board (`tickets.json`, its archive and the archive's meta file) is
+written by the same two rules, from the store and from the tickets-viewer plugin, but
+without the folder check. `_hostTicketDir` in team-tickets.js answers where the loop writes,
 `_seatTicketDir` where the seat's files are; both give the same folder today, because
 the `seatFolderSplit` switch in engine.js is off. With it on, a `TASK DIR:` line, a
 hold notice, a replay and a rework prefix name the seat's folder, and an absolute

@@ -4,13 +4,24 @@
 // .projectDirFor owns that grammar, do not re-join it here. Under ~/.clodex and
 // not userData, because the standalone clodex-team exec reads it.
 
-const { ensureDir, atomicWriteFileSync, writeAllSync } = require('./fs-util');
+const { ensureDir, fsyncDir, writeAllSync } = require('./fs-util');
 const { projectDirFor, defaultClodexHome } = require('./clodex-paths');
+const { writeAside, openAppend, refusedWrite } = require('./ticket-files');
 const { isDeepStrictEqual } = require('util');
 
 const TICKETS_FILE = 'tickets.json';
 const ARCHIVE_FILE = 'tickets-archive.jsonl';
 const ARCHIVE_META_FILE = 'tickets-archive.meta.json';
+
+function writeBoardFile({ fs, path }, file, data) {
+  const dir = path.dirname(file);
+  ensureDir(dir);
+  writeAside({ fs, path }, file, (fd) => {
+    writeAllSync(fd, data, file);
+    fs.fsyncSync(fd);
+  });
+  fsyncDir(dir);
+}
 
 function createTicketsStore({ fs = require('fs'), path = require('path'), clodexHome, warn = (msg) => console.warn(msg) } = {}) {
   const home = clodexHome || defaultClodexHome();
@@ -122,9 +133,8 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     const file = ticketsPath(projectRoot);
     const reason = refuseReason(file);
     if (reason) throw new Error(`tickets board at ${file} is ${reason}; refusing to overwrite`);
-    ensureDir(boardDir(projectRoot));
     boardCache.delete(file);
-    atomicWriteFileSync(file, JSON.stringify(tickets, null, 2));
+    writeBoardFile({ fs, path }, file, JSON.stringify(tickets, null, 2));
     const key = statKey(file);
     if (key) boardCache.set(file, { key, tickets: null });
     for (const fn of [...saveListeners]) {
@@ -241,7 +251,8 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     const file = archivePath(projectRoot);
     ensureDir(boardDir(projectRoot));
     let text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
-    const fd = fs.openSync(file, 'a+');
+    const { fd, refused } = openAppend({ fs }, file, { read: true, mode: 0o666 });
+    if (refused) throw refusedWrite(warn, refused, ARCHIVE_FILE);
     try {
       const size = fs.fstatSync(fd).size;
       if (size > 0) {
@@ -284,8 +295,7 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
 
   function writeMeta(projectRoot, { maxId } = {}) {
     if (!Number.isSafeInteger(maxId) || maxId < 0) throw new Error(`tickets archive meta: invalid maxId ${maxId}`);
-    ensureDir(boardDir(projectRoot));
-    atomicWriteFileSync(metaPath(projectRoot), JSON.stringify({ maxId }));
+    writeBoardFile({ fs, path }, metaPath(projectRoot), JSON.stringify({ maxId }));
   }
 
   function withArchive(projectRoot, board) {
@@ -844,4 +854,4 @@ function ticketTerminalReason(ticket) {
   return null;
 }
 
-module.exports = { createTicketsStore, suiteProvenanceOf, archivable, ARCHIVE_MIN_AGE_MS, ARCHIVE_MAX_ROWS, appendReworkReason, nextTicketId, recordEvent, titleLine, ticketTitle, extractTaskDir, TASK_DIR_ABS_RE, TASK_DIR_REL_RE, extractMustFix, scanVerdict, countMustFix, mustFixTitles, ticketStarted, ticketInFlight, ticketTerminalReason, branchSlug, TICKETS_FILE };
+module.exports = { createTicketsStore, suiteProvenanceOf, archivable, ARCHIVE_MIN_AGE_MS, ARCHIVE_MAX_ROWS, appendReworkReason, nextTicketId, recordEvent, titleLine, ticketTitle, extractTaskDir, TASK_DIR_ABS_RE, TASK_DIR_REL_RE, extractMustFix, scanVerdict, countMustFix, mustFixTitles, ticketStarted, ticketInFlight, ticketTerminalReason, branchSlug, TICKETS_FILE, writeBoardFile };

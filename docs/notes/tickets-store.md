@@ -51,3 +51,15 @@ A method that has already changed something catches it and says what stands, exc
 `save` drops the parse and keeps only the written file's stat as a known-valid
 marker, so the next `save`'s `refuseReason` skips its own full parse while the
 file is unchanged; the next `read` parses once.
+
+## writeBoardFile
+
+The temporary name is drawn at random and the open is exclusive: with a name another
+process can work out, a link planted there first is written through. Only the file itself
+is guarded. A project folder reached through a link is followed on purpose.
+
+## appendLines
+
+The archive cannot be replaced by a rename without rewriting it, so a link, a second
+hard link or a FIFO at its name is refused: the append throws as it does on `EACCES`,
+before `restore` or `archiveOldTickets` saves the board.

@@ -14,12 +14,49 @@ function seatWorkRoot({ seatFolderSplit, getWorkRoot }) {
   return work && work.split === true && work.usable !== false && work.root ? work.root : null;
 }
 
-function createTicketFiles({ fs, path, ensureDir, log }) {
-  function refusal(reason, rawName) {
-    const name = printable(rawName);
-    log.warn('ticket', `ticket file refused (${reason}): ${name}`);
-    return Object.assign(new Error(`refused (${reason}): ${name}`), { refused: reason });
+function renameOver(fs, tmp, file, write) {
+  try {
+    write();
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw e;
   }
+}
+
+function writeAside({ fs, path }, file, write) {
+  const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW = 0 } = fs.constants;
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
+  renameOver(fs, tmp, file, () => {
+    try { write(fd); } finally { fs.closeSync(fd); }
+  });
+}
+
+function openAppend({ fs }, file, { read = false, mode = 0o600 } = {}) {
+  const { O_RDWR, O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+  let fd;
+  try { fd = fs.openSync(file, (read ? O_RDWR : O_WRONLY) | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, mode); } catch (e) {
+    if (e.code === 'ELOOP') return { refused: 'link' };
+    if (e.code === 'ENXIO') return { refused: 'not-regular' };
+    throw e;
+  }
+  let refused = 'unread';
+  try {
+    const st = fs.fstatSync(fd);
+    refused = !st.isFile() ? 'not-regular' : st.nlink !== 1 ? 'hard-link' : null;
+  } finally { if (refused) fs.closeSync(fd); }
+  return refused ? { refused } : { fd };
+}
+
+function refusedWrite(warn, reason, rawName) {
+  const name = printable(rawName);
+  warn(`ticket file refused (${reason}): ${name}`);
+  return Object.assign(new Error(`refused (${reason}): ${name}`), { refused: reason });
+}
+
+function createTicketFiles({ fs, path, ensureDir, log }) {
+  const refusal = (reason, rawName) => refusedWrite((msg) => log.warn('ticket', msg), reason, rawName);
 
   function chainReason({ base, dir }) {
     let realBase;
@@ -50,31 +87,16 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
 
   const guarded = () => !!fs.constants && fs.constants.O_NOFOLLOW !== undefined;
 
-  function renameOver(tmp, file, write) {
-    try {
-      write();
-      fs.renameSync(tmp, file);
-    } catch (e) {
-      try { fs.unlinkSync(tmp); } catch {}
-      throw e;
-    }
-  }
-
   function put(dest, name, data, { aside = false } = {}) {
     const file = path.join(dest.dir, name);
     if (!guarded()) {
       ensureDir(dest.dir);
-      if (aside) renameOver(`${file}.tmp`, file, () => fs.writeFileSync(`${file}.tmp`, data));
+      if (aside) renameOver(fs, `${file}.tmp`, file, () => fs.writeFileSync(`${file}.tmp`, data));
       else fs.writeFileSync(file, data);
       return file;
     }
     openFolder(dest, name);
-    const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
-    const tmp = path.join(dest.dir, `.${name}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
-    const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
-    renameOver(tmp, file, () => {
-      try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
-    });
+    writeAside({ fs, path }, file, (fd) => fs.writeFileSync(fd, data));
     return file;
   }
 
@@ -86,19 +108,9 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
       return file;
     }
     openFolder(dest, name);
-    const { O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_NONBLOCK = 0 } = fs.constants;
-    let fd;
-    try { fd = fs.openSync(file, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, 0o600); } catch (e) {
-      if (e.code === 'ELOOP') throw refusal('link', name);
-      if (e.code === 'ENXIO') throw refusal('not-regular', name);
-      throw e;
-    }
-    try {
-      const st = fs.fstatSync(fd);
-      if (!st.isFile()) throw refusal('not-regular', name);
-      if (st.nlink !== 1) throw refusal('hard-link', name);
-      fs.writeFileSync(fd, data);
-    } finally { fs.closeSync(fd); }
+    const { fd, refused } = openAppend({ fs }, file);
+    if (refused) throw refusal(refused, name);
+    try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
     return file;
   }
 
@@ -209,4 +221,4 @@ function createTicketFiles({ fs, path, ensureDir, log }) {
   return { put, append, drop, hashFile, readText, list, openable };
 }
 
-module.exports = { createTicketFiles, seatWorkRoot, SEAT_FILE_MAX_BYTES };
+module.exports = { createTicketFiles, seatWorkRoot, writeAside, openAppend, refusedWrite, SEAT_FILE_MAX_BYTES };

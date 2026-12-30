@@ -649,6 +649,24 @@ test('the viewer\'s ticket detail and its dispatch name the seat-side folder wit
   }
 });
 
+test('viewer ticketCost reads a report ticket with no pointer at tasks/<id> with the folder switch on and off, and another ticket with none at nothing', () => {
+  const home = mkTmpRoot('parity-cost-id-');
+  const board = path.join(home, 'projects', 'p-1234abcd');
+  fs.mkdirSync(path.join(board, 'tasks', 't1'), { recursive: true });
+  fs.writeFileSync(path.join(board, 'tasks', 't1', 'COST.json'), JSON.stringify({ usd: 2.5, sessions: { attribution: 'ticket' } }));
+  viewer.setClodexHomeForTest(home);
+  try {
+    for (const [seatWorkRoot, over, usd] of [[path.join(home, 'work'), { done: 'report' }, 2.5], [path.join(home, 'work'), {}, null], [null, { done: 'report' }, 2.5], [null, {}, null]]) {
+      viewer.setHostForTest({ paths: { seatWorkRoot } });
+      const cost = viewer.ticketCost({ id: 't1', state: 'done', ...over }, board);
+      assert.strictEqual(cost && cost.usd, usd);
+    }
+  } finally {
+    viewer.setHostForTest(null);
+    viewer.setClodexHomeForTest(null);
+  }
+});
+
 // ── the durable write (t557) ────────────────────────────────────────────────
 //
 // The copy whose drift CORRUPTS rather than misreports: the board is one JSON
@@ -658,12 +676,7 @@ test('the viewer\'s ticket detail and its dispatch name the seat-side folder wit
 //
 // So the comparison is over the fs CALL SEQUENCE, not the returned bytes: two
 // copies that both writeFileSync in place agree perfectly on every readback.
-//
-// The one sanctioned difference is the parent-directory mode (`0o700` here,
-// default in core) — the viewer creates directories under the operator's
-// `~/.clodex`, which is 0700 by construction. It is asserted outright below so
-// it cannot widen unnoticed, and dropped from the sequence comparison.
-const coreFsUtil = require('../fs-util');
+const coreBoardWrite = (file, data) => coreStore.writeBoardFile({ fs, path }, file, data);
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 // Records the fs calls a write makes, with paths and fds resolved to labels: an
@@ -671,7 +684,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 // bare fd number is exactly what hides a missing directory fsync.
 function traceWrite(write, { dir, file, data, failRename = false }) {
   const OPS = ['mkdirSync', 'openSync', 'writeSync', 'fsyncSync', 'closeSync', 'renameSync', 'unlinkSync'];
-  const tmpPrefix = path.join(dir, `.${path.basename(file)}.tmp.`);
+  const tmpPrefix = path.join(dir, `.${path.basename(file)}.${process.pid}.`);
   const label = (v) => {
     if (v === file) return '<file>';
     if (v === dir) return '<dir>';
@@ -721,15 +734,10 @@ function traceWrite(write, { dir, file, data, failRename = false }) {
   return { trace, threw };
 }
 
-// The directory mode is the sanctioned difference, so it is dropped here and
-// asserted on its own below; everything left is the durability sequence.
-const withoutDirMode = (trace) => trace.map((c) => (
-  c.op === 'mkdirSync' ? { op: c.op, path: c.path, recursive: c.recursive } : c));
-
 function runBothWrites(prefix, opts = {}) {
   const root = mkTmpRoot(prefix);
   const out = {};
-  for (const [side, fn] of [['viewer', viewer.atomicWriteFileSync], ['core', coreFsUtil.atomicWriteFileSync]]) {
+  for (const [side, fn] of [['viewer', viewer.atomicWriteFileSync], ['core', coreBoardWrite]]) {
     const dir = path.join(root, side, 'nested');
     const file = path.join(dir, 'tickets.json');
     const data = JSON.stringify([{ id: 't1' }], null, 2);
@@ -740,7 +748,7 @@ function runBothWrites(prefix, opts = {}) {
   return out;
 }
 
-test('viewer atomicWriteFileSync makes the same durable sequence core fs-util does', () => {
+test('viewer atomicWriteFileSync makes the same durable sequence core writeBoardFile does', () => {
   const { viewer: v, core: c } = runBothWrites('parity-atomic-');
 
   // ENTER: the trace is the reduction. A recorder that captured nothing — or a
@@ -750,7 +758,7 @@ test('viewer atomicWriteFileSync makes the same durable sequence core fs-util do
   assert.strictEqual(v.threw, null, 'the ordinary write must not throw');
   assert.strictEqual(c.threw, null);
 
-  assert.deepStrictEqual(withoutDirMode(v.trace), withoutDirMode(c.trace),
+  assert.deepStrictEqual(v.trace, c.trace,
     'the copy makes a different sequence of fs calls than core');
 
   // The anchors, so two copies that drifted TOGETHER still fail: equality above
@@ -761,7 +769,7 @@ test('viewer atomicWriteFileSync makes the same durable sequence core fs-util do
   assert.ok(!v.trace.some((call) => call.op === 'openSync' && call.path === '<file>'),
     'the destination is never opened for writing — an in-place write is the torn write this exists to prevent');
   const tmpOpen = idx((call) => call.op === 'openSync' && call.path === '<tmp>');
-  assert.strictEqual(v.trace[tmpOpen].flags, 'w');
+  assert.strictEqual(v.trace[tmpOpen].flags, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW);
   assert.strictEqual(v.trace[tmpOpen].mode, 0o600, 'the temp file carries the board through, so it is never group- or world-readable');
   const wrote = idx((call) => call.op === 'writeSync' && call.target === '<tmp>' && call.data === '<data>');
   const tmpSync = idx((call) => call.op === 'fsyncSync' && call.target === '<tmp>');
@@ -783,7 +791,7 @@ test('viewer atomicWriteFileSync makes the same durable sequence core fs-util do
   assert.deepStrictEqual(fs.readdirSync(c.dir), ['tickets.json']);
 });
 
-test('viewer atomicWriteFileSync creates the board directory 0o700, where core leaves it default', () => {
+test('viewer atomicWriteFileSync creates the board directory 0o700, as core does', () => {
   const { viewer: v, core: c } = runBothWrites('parity-atomic-mode-');
   const mk = (rec) => rec.trace.find((call) => call.op === 'mkdirSync' && call.path === '<dir>');
   // ENTER: both sides must reach the mkdir this case is about — over a trace
@@ -791,11 +799,8 @@ test('viewer atomicWriteFileSync creates the board directory 0o700, where core l
   // below would be about nothing.
   assert.ok(mk(v) && mk(c), 'both sides make the board directory');
 
-  // Whole-object compares: the modes are the ONE place these copies are meant to
-  // disagree, so the sanctioned difference is written out on both sides rather
-  // than compared, and a third field arriving on either is not read around.
   assert.deepStrictEqual(mk(v), { op: 'mkdirSync', path: '<dir>', recursive: true, mode: 0o700 });
-  assert.deepStrictEqual(mk(c), { op: 'mkdirSync', path: '<dir>', recursive: true, mode: undefined });
+  assert.deepStrictEqual(mk(c), mk(v));
   assert.strictEqual(fs.statSync(v.dir).mode & 0o777, 0o700,
     'the viewer writes under the operator\'s ~/.clodex, which is 0700 by construction — a wider board directory is readable by anything on the box');
 });
@@ -809,11 +814,11 @@ test('viewer atomicWriteFileSync cleans up and rethrows exactly as core does whe
   assert.strictEqual(v.threw, 'simulated rename failure', 'the failure is RETHROWN — a swallowed one reports a save that did not happen');
   assert.strictEqual(v.threw, c.threw, 'the copy swallows or rewrites an error core rethrows');
 
-  assert.deepStrictEqual(withoutDirMode(v.trace), withoutDirMode(c.trace),
+  assert.deepStrictEqual(v.trace, c.trace,
     'the copy cleans up differently than core when the publish fails');
 
   // Said outright, so a pair that drifted together into leaving the temp behind
-  // still fails: the temps are named per pid and per ms, so a leak accumulates
+  // still fails: the temps are named at random, so a leak accumulates
   // one file per failed save in the board directory forever.
   assert.ok(v.trace.some((call) => call.op === 'unlinkSync' && call.path === '<tmp>'), 'the temp is removed');
   assert.deepStrictEqual(fs.readdirSync(v.dir), ['tickets.json'], 'nothing but the untouched board remains');

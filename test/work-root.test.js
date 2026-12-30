@@ -232,15 +232,17 @@ test('headless: an overlapping override exits 1 with the line, builds no engine 
 test('desktop: refuseStart logs the line, shows it once with Quit only, and exits 1', () => {
   const events = [];
   const lock = createDesktopHostLock({
-    app: { exit: (code) => events.push(['exit', code]) },
-    dialog: { showMessageBoxSync: (o) => events.push(['dialog', o]) },
+    app: { getPath: () => '/d', getVersion: () => '9.9.9', exit: (code) => events.push(['exit', code]) }, home: '/h', env: {},
+    takeHostFolders: () => ({ ok: true, degraded: true }),
+    dialog: { showMessageBoxSync: (o) => events.push(['dialog', o, lock.held()]) },
     log: { error: (tag, m) => events.push(['error', tag, m]) },
     beforeExit: () => events.push(['beforeExit']), singleInstance: true,
   });
+  assert.deepStrictEqual([lock.take(), lock.held()], [true, true], 'ENTER: the folders are held');
   lock.refuseStart(INSIDE_LINE);
   assert.deepStrictEqual(events, [
     ['error', 'startup', INSIDE_LINE],
-    ['dialog', { type: 'error', buttons: ['Quit'], defaultId: 0, cancelId: 0, message: 'Clodex could not start', detail: INSIDE_LINE }],
+    ['dialog', { type: 'error', buttons: ['Quit'], defaultId: 0, cancelId: 0, message: 'Clodex could not start', detail: INSIDE_LINE }, false],
     ['beforeExit'], ['exit', 1],
   ]);
 });

@@ -32,8 +32,7 @@ function writeAllSync(fd, data, label) {
 // Crash-safe file write: same-dir temp → fsync contents → atomic rename →
 // fsync the parent dir. A power loss or interrupted write leaves the previous
 // file fully intact (rename is atomic on one volume); the fsyncs make the
-// bytes — and the rename itself — durable, not just the name swap. All JSON
-// stores route through this so a torn write can never truncate a whole store.
+// bytes — and the rename itself — durable, not just the name swap.
 function atomicWriteFileSync(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
@@ -55,7 +54,11 @@ function atomicWriteFileSync(filePath, data) {
     try { fs.unlinkSync(tmp); } catch {}
     throw e;
   }
-  // fsync the directory so the rename survives a crash, not just the contents.
+  fsyncDir(dir);
+}
+
+// fsync the directory so the rename survives a crash, not just the contents.
+function fsyncDir(dir) {
   let dfd;
   try {
     dfd = fs.openSync(dir, 'r');
@@ -104,4 +107,4 @@ function createLogRotation({ file, limit }) {
   return { start, wrote };
 }
 
-module.exports = { ensureDir, atomicWriteFileSync, writeAllSync, readJsonSafe, lineBreakOwed, createLogRotation };
+module.exports = { ensureDir, atomicWriteFileSync, fsyncDir, writeAllSync, readJsonSafe, lineBreakOwed, createLogRotation };

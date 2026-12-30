@@ -138,19 +138,14 @@ function writeAllSync(fd, data, label) {
 function atomicWriteFileSync(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = path.join(dir, `.${path.basename(filePath)}.tmp.${process.pid}.${Date.now()}`);
-  let fd;
+  const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW = 0 } = fs.constants;
+  const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
   try {
-    fd = fs.openSync(tmp, 'w', 0o600);
-    writeAllSync(fd, data, tmp);
-    fs.fsyncSync(fd);
-  } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (_) {}
-    throw e;
-  } finally {
-    if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} }
-  }
-  try {
+    try {
+      writeAllSync(fd, data, filePath);
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, filePath);
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch (_) {}
@@ -163,6 +158,22 @@ function atomicWriteFileSync(filePath, data) {
   } catch (_) {} finally {
     if (dfd !== undefined) { try { fs.closeSync(dfd); } catch (_) {} }
   }
+}
+
+function openAppend(file, { read = false, mode = 0o600 } = {}) {
+  const { O_RDWR, O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+  let fd;
+  try { fd = fs.openSync(file, (read ? O_RDWR : O_WRONLY) | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, mode); } catch (e) {
+    if (e.code === 'ELOOP') return { refused: 'link' };
+    if (e.code === 'ENXIO') return { refused: 'not-regular' };
+    throw e;
+  }
+  let refused = 'unread';
+  try {
+    const st = fs.fstatSync(fd);
+    refused = !st.isFile() ? 'not-regular' : st.nlink !== 1 ? 'hard-link' : null;
+  } finally { if (refused) fs.closeSync(fd); }
+  return refused ? { refused } : { fd };
 }
 
 const TICKETS_FILE = 'tickets.json';
@@ -242,7 +253,11 @@ function restoreInto(tickets, boardDir, id) {
   if (scan.rows.has(id)) {
     const file = path.join(boardDir, ARCHIVE_FILE);
     let text = `${JSON.stringify({ op: 'restore', at: new Date().toISOString(), id })}\n`;
-    const fd = fs.openSync(file, 'a+');
+    const { fd, refused } = openAppend(file, { read: true, mode: 0o666 });
+    if (refused) {
+      if (host && host.log) host.log.error(`ticket file refused (${refused}): ${ARCHIVE_FILE}`);
+      throw new Error(`refused (${refused})`);
+    }
     try {
       const size = fs.fstatSync(fd).size;
       if (size > 0) {
@@ -659,10 +674,11 @@ function rollupTeam(rows) {
 }
 
 function ticketTaskDir(t, projectDir) {
-  if (!t || !t.taskDir || typeof projectDir !== 'string' || !projectDir) return null;
+  const pointer = taskPointerOf(t) || (t && t.done === 'report' && TICKET_ID_RE.test(str(t.id)) ? `tasks/${t.id}` : '');
+  if (!pointer || typeof projectDir !== 'string' || !projectDir) return null;
   try {
     return resolveTaskDir({
-      taskDir: t.taskDir,
+      taskDir: pointer,
       projectDir,
       projectsRoot: projectsRoot(),
       workRoot: seatWorkBase(),
@@ -1799,7 +1815,7 @@ module.exports._internals = {
   board, teams, projects, teamsRoot, projectsRoot, teamIndex, projectRootFor,
   teamCost, readTeamLedger, rollupTeam, parseTeamLedger, ticketCost, ticketTaskDir,
   clodexHome, projectDirFor, nextTicketId, ticketTitle, extractTaskDir, ticketStarted,
-  atomicWriteFileSync, resolveProject, ticketTaskDirRefusal,
+  atomicWriteFileSync, openAppend, resolveProject, ticketTaskDirRefusal,
   confineOrThrow, confineUnder, stripFileTail, resolveTaskDir,
   taskDirRuleClause, ticketTaskDirLine, ticketTaskDirLineFor,
   add, editSpec, assign, closeTicket, sessions,

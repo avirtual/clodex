@@ -656,8 +656,9 @@ bundle), whose packaged form is the Docker image under
   refuses a folder chain with a symbolic link in it, with a reason key.
   `readText` reads one of the loop's own files the same way, a refused one as absent.
   `seatWorkRoot` is the one reader of the `seatFolderSplit` switch: the loop, the
-  seat environment and the tickets-viewer plugin all ask it. Called by session-manager.js,
-  team-tickets.js and remote-wiring.js. In SCANNED_MODULES.
+  seat environment and the tickets-viewer plugin all ask it. `writeAside` and
+  `openAppend` are the bare primitives, which tickets-store.js uses for the board.
+  Called by session-manager.js, team-tickets.js, remote-wiring.js and tickets-store.js. In SCANNED_MODULES.
 - **suite-desk.js** — the lead's in-memory queue of suite calls for runners
   that dial in (docs/peering.md §2e). `createSuiteDesk({now, timers, notify,
   limits, presenceMs})` returns `conn(origin)` (`suiteAsk` / `suitePut`, the

@@ -1786,6 +1786,8 @@ function createChannelHost({
     }
     let box;
     try { box = boxOf() || false; } catch (e) { return say({ run: 'remote', runner: d.peer, unknown: `the team's box could not be read: ${e.message}` }); }
+    const refuseShots = () => say({ run: 'refused', why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${msg.shots}`.slice(0, 300) });
+    if (shotsInWork && !team.testRunner.arch) return refuseShots();
     const picked = pool ? await Promise.resolve().then(() => pool(box)).catch(() => null) : null;
     if (lane && picked && picked.fallback === 'arch-mismatch') return say({ run: 'refused', why: `${FALLBACK_CODES['arch-mismatch'].reason} ${picked.arch}; a lane never runs here` });
     if (picked && picked.fallback === 'arch-mismatch') {
@@ -1794,7 +1796,7 @@ function createChannelHost({
       const note = [`(ran here: ${why} ${picked.arch})`, poolNote(picked.pick)].filter(Boolean).join(' ');
       return say({ run: 'local', why, note, ...(Object.keys(env).length ? { env } : {}), ...envDroppedRow(localPhaseDropped(team.testRunner, 'hand')) });
     }
-    if (shotsInWork) return say({ run: 'refused', why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${msg.shots}`.slice(0, 300) });
+    if (shotsInWork) return refuseShots();
     if (picked && Array.isArray(picked.probing)) return say({ run: 'remote', runner: d.peer, unknown: `box architecture of ${picked.probing.join(', ')} not known yet: its box probe is still running`, ...(poolNote(picked.pick) ? { note: poolNote(picked.pick) } : {}) });
     const name = (picked && picked.chosen) || d.peer;
     const via = resolvePeer(name);

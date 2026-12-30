@@ -64,6 +64,7 @@ function createDesktopHostLock({ app, dialog, takeHostFolders, log, home, env, s
   }
 
   function refuseStart(line) {
+    held = false;
     log.error('startup', line);
     dialog.showMessageBoxSync({ type: 'error', buttons: ['Quit'], defaultId: 0, cancelId: 0, message: 'Clodex could not start', detail: line });
     exit();
