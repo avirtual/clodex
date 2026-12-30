@@ -204,5 +204,5 @@ test('the engine const reads the env: CLODEX_LABEL reaches the wire as hostLabel
   assert.strictEqual(engineHostLabel('  ').hostLabel, hostname);
   const bad = engineHostLabel('a/b');
   assert.strictEqual(bad.hostLabel, hostname);
-  assert.strictEqual(bad.warns.filter((w) => w.includes('CLODEX_LABEL')).length, 1);
+  assert.strictEqual(bad.warns.filter((w) => w.includes('CLODEX_LABEL "a/b"')).length, 1);
 });
