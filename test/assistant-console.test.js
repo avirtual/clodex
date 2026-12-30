@@ -994,6 +994,7 @@ test('the asking view: one row for each state it can be in', () => {
     ['a reason this console does not know', askingState(NOT_ON('moon')), 'on', { ...harbor, status: 'On, but not sending: moon' }],
     ['a stale team', askingState({ ...ON, teams: ['mill', 'harbor'] }), 'on', { status: 'Sending', teams: [...harbor.teams, gone('mill')] }],
     ['the teams could not be read, one listed', askingState(NOT_ON('no-team', { teams: ['mill'], local: [], localKnown: false })), 'on', { status: 'On, but not sending: the teams could not be read', teams: [tick('mill', true, true)], teamsLine: 'The teams of this Clodex could not be read' }],
+    ['no ticked team could be read', askingState(NOT_ON('no-team', { teams: ['mill'], local: [], unloaded: ['mill'] })), 'on', { status: 'On, but not sending: no ticked team could be read', teams: [{ ...gone('mill'), unread: true }], teamsLine: 'The team mill could not be read. Repair or remove its folder, or remove it from this list.' }],
     ['the teams could not be read, none listed', askingState(NOT_ON('no-team', { teams: [], local: [], localKnown: false })), 'on', { status: 'On, but no team is ticked', teams: [], teamsLine: 'The teams of this Clodex could not be read' }],
     ['a step down', askingState({ mode: 'dry', why: 'dry', floor: { ...FLOOR, steppedDown: { at: '2026-12-18T12:05:00.000Z', timely: 5 } } }), 'dry', { floor: [...floor, 'Set back to Dry on 2026-12-18: 5 of 20 answered within 10 minutes.'] }],
   ]) {
