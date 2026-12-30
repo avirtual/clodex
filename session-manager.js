@@ -12542,4 +12542,4 @@ function createSessionManager(deps) {
   return SessionManager;
 }
 
-module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, caseConflictError, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, exitLastOutput, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };
+module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, caseConflictError, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, exitLastOutput, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine, twinPeerLabel };

@@ -277,6 +277,7 @@ test('_routeFederatedDm sends an origin that is both a known dm origin and relay
     enqueueOutbox,
     getPeerManager: () => ({ statuses: () => [] }),
     getRemoteServer: () => null,
+    log: { info() {}, warn() {} },
     getDialers: () => ({ list: () => [{ name: HUB, at: Date.now() }] }),
   });
   m._injectText = (_s, text) => injected.push(text);

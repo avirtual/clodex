@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { mk } = require('./lib/session-fixtures');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { twinPeerLabel } = require('../session-manager');
 const { createDialerLog } = require('../offer-directory');
 const { enqueueOutbox, claimOutbox, markOutboxOrigin } = require('../peer-outbox');
 
@@ -110,7 +111,7 @@ test('an offline configured peer row: the held notice, no info line', async (t) 
   assert.deepStrictEqual(r.lines, []);
 });
 
-test('a ticket hand gets the notice as it gets the held notice; a sender on a peer gets neither', async (t) => {
+test('a ticket hand gets the notice as it gets the held notice; a sender on a peer gets neither, and its outbox enqueue is refused as before', async (t) => {
   const r = rig(t, { peers: [{ id: 'p1', label: 'boxlabel', online: false, caps: ['dm'] }] });
   r.m.sessions.set('hand-1', { name: 'hand-1', agentType: 'claude', workspaceId: 'w', ephemeral: true });
   await r.m._handleIntent('hand-1', { type: 'dm', target: 'bravo@boxlabel', body: 'x' });
@@ -121,11 +122,10 @@ test('a ticket hand gets the notice as it gets the held notice; a sender on a pe
   ]);
   r.told.length = 0;
   assert.strictEqual(r.m._gatedDeliver('bravo@boxlabel', 'carol@lap', 'x', false).queued, true);
-  assert.strictEqual(r.m._gatedDeliver('bravo@oldlabel', 'carol@lap', 'x', false).queued, true);
+  assert.match(r.m._gatedDeliver('bravo@oldlabel', 'carol@lap', 'x', false).error, /^could not queue for bravo@oldlabel: bad ref /, 'the outbox has never taken a sender on a peer');
   assert.deepStrictEqual(r.told, []);
   assert.deepStrictEqual(r.lines, [
     ['info', 'peer', "outbox dm from hand-1 to bravo queued for label 'oldlabel' (not attached)"],
-    ['info', 'peer', "outbox dm from carol@lap to bravo queued for label 'oldlabel' (not attached)"],
   ]);
 });
 
@@ -164,4 +164,13 @@ test('a ticket assignee and a runner name on a doubled label warn through the sa
   assert.strictEqual(r.m._runnerPeerStatus('twin').id, 'p1');
   assert.strictEqual(r.m._resolveRemoteAssignee('bravo@twin'), 'bravo@twin');
   assert.deepStrictEqual(r.lines, [['warn', 'peer', "two configured peers carry the label 'twin'; the first is used"]]);
+});
+
+test('twinPeerLabel names a label two rows are advertised under, by label, host or id, and nothing else', () => {
+  const rows = [{ id: 'p1', label: 'one' }, { id: 'p2', host: 'ONE' }, { id: 'p3', label: 'two' }, { id: 'one', label: 'three' }];
+  assert.strictEqual(twinPeerLabel(rows, 'One'), 'one');
+  assert.strictEqual(twinPeerLabel(rows, 'two'), null);
+  assert.strictEqual(twinPeerLabel(rows, 'three'), null);
+  assert.strictEqual(twinPeerLabel([], 'one'), null);
+  assert.strictEqual(twinPeerLabel(rows, undefined), null);
 });
