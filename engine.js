@@ -1562,8 +1562,9 @@ const SessionManager = createSessionManager({
   onPermissionHold: (name, ev) => { for (const t of manager.permissionHoldTeams(name, seatTeamName)) operatorEvents.pushHold(t.team, ev); },
 });
 const manager = new SessionManager();
+const seatFolderApart = () => manager.seatWorkRoot() !== null;
 const { deleteCheck: teamDeleteCheck, deleteGated: teamDeleteGated } = createTeamDelete({
-  loadManifest, deleteTeam, getManager: () => manager, getSandboxManager: () => sandboxManager, teamsDir,
+  loadManifest, deleteTeam, getManager: () => manager, getSandboxManager: () => sandboxManager, teamsDir, seatFolderApart,
 });
 const proxyPoller = new ProxyPoller(manager);
 manager._proxyPoller = proxyPoller;
@@ -2877,7 +2878,7 @@ const toolCache = createToolCache({ whichBin });
     resolveSystemPromptFile, readAppendBodies, readSystemPromptBody,
     createTeam, addRole, resolveTeam, teamsOfCwd, listTeams, loadManifest,
     setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamLeadExecGrants, gatherTeam, teamsDir,
-    teamDeleteCheck, teamDeleteGated,
+    teamDeleteCheck, teamDeleteGated, seatFolderApart,
     CLAUDE_SKILLS, CLAUDE_SL_COMPONENTS, CLAUDE_TOOLS, CODEX_SL_COMPONENTS,
     DEPLOY_FIX_INJECT_DELAY_MS, SKILL_REENABLE_CONFIRMED,
     collectSystemDiagnostics, diagSummary, diagWarning,

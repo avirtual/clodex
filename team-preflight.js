@@ -93,6 +93,20 @@ function teamPreflight(team, probes) {
   const readTeamTemplate = typeof p.readTeamTemplate === 'function' ? p.readTeamTemplate : () => null;
   const exists = typeof p.exists === 'function' ? p.exists : () => false;
   const readMcpEntry = typeof p.readMcpEntry === 'function' ? p.readMcpEntry : () => null;
+  const seatFolderApart = typeof p.seatFolderApart === 'function' ? p.seatFolderApart : () => false;
+  const readTeamPrompt = typeof p.readTeamPrompt === 'function' ? p.readTeamPrompt : () => null;
+
+  const apart = seatFolderApart() === true;
+  const oldTaskFolder = (role, kind, stem) => {
+    if (!apart) return;
+    let text = null;
+    try { text = readTeamPrompt(kind === 'append' ? 'append' : 'system', stem); } catch { text = null; }
+    if (typeof text !== 'string' || !text.includes('.clodex/projects')) return;
+    findings.push({
+      level: 'warn', kind, role, ref: stem, resolvedFrom: 'team',
+      message: `role "${role}": the team's own ${stem}.md names .clodex/projects — seats write their task files below $CLODEX_SEAT_WORK, not there`,
+    });
+  };
 
   // Listed ONCE for the whole run, not per role: a team whose roles all name the
   // same template would otherwise re-read the template directory per role, and
@@ -133,6 +147,7 @@ function teamPreflight(team, probes) {
           level: 'note', kind: 'prompt', role, ref: def.prompt, resolvedFrom: 'team',
           message: `role "${role}": prompt "${def.prompt}" is the team's own copy (teams/${teamName}/prompts/system), shadowing the library`,
         });
+        oldTaskFolder(role, 'prompt', def.prompt);
       }
       if (tplSystem && tplSystem !== def.prompt) {
         findings.push({
@@ -155,6 +170,7 @@ function teamPreflight(team, probes) {
           level: 'note', kind: 'prompt', role, ref: tplSystem, resolvedFrom: 'team',
           message: `role "${role}": template "${def.template}" system prompt "${tplSystem}" is the team's own copy (teams/${teamName}/prompts/system), shadowing the library`,
         });
+        oldTaskFolder(role, 'prompt', tplSystem);
       }
     }
 
@@ -294,6 +310,7 @@ function teamPreflight(team, probes) {
           level: 'note', kind: 'append', role, ref: stem, resolvedFrom: 'team',
           message: `role "${role}": prompt "${stem}" is the team's own copy (teams/${teamName}/prompts/append), shadowing the library`,
         });
+        oldTaskFolder(role, 'append', stem);
         continue;
       }
       if (hit) continue;

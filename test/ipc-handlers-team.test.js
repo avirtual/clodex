@@ -249,7 +249,7 @@ test('t1104: team:addRole with no account logs the role line with the literal "a
 function mkDeleteDoor({
   manifest = 'ok', sessions = [], tickets = [], persisted = [],
   sandboxed = false, removeResult = { ok: true }, sandboxManager, refreshThrows = false, files = {},
-  withListTeams = false,
+  withListTeams = false, seatFolderApart,
 } = {}) {
   const home = mkTmpRoot('ipc-del-home-');
   const root = mkTmpRoot('ipc-del-root-');
@@ -290,7 +290,7 @@ function mkDeleteDoor({
     : sandboxManager;
   const { deleteCheck, deleteGated } = createTeamDelete({
     loadManifest: tm.loadManifest, deleteTeam: tm.deleteTeam, getManager: () => manager,
-    getSandboxManager: () => mgr, teamsDir: tm.teamsDir,
+    getSandboxManager: () => mgr, teamsDir: tm.teamsDir, ...(seatFolderApart ? { seatFolderApart } : {}),
   });
   const refreshed = [];
   const handlers = new Map();
@@ -304,6 +304,8 @@ function mkDeleteDoor({
     teamsDir: tm.teamsDir,
     teamDeleteCheck: deleteCheck,
     teamDeleteGated: deleteGated,
+    ...(seatFolderApart ? { seatFolderApart } : {}),
+    fs, promptLibrary: { raw: () => null }, templates: { list: () => [] },
     refreshAppMenu: () => { refreshed.push('app'); if (refreshThrows) throw new Error('menu boom'); },
     refreshTrayMenu: () => refreshed.push('tray'),
     agentLibrary: { save: (name) => [name] },
@@ -387,6 +389,32 @@ test('team:deleteCheck reports the root, the saved count and what blocks — wit
     assert.strictEqual(chk.saved, 1, 'the persisted-only seat; the live one is already in seats');
     assert.ok(d.exists(), 'the check is a read — it removed nothing');
   } finally { d.cleanup(); }
+});
+
+test('the seat work folder apart: the check says so, the preflight reads the team\'s copy, and the delete leaves both seat and loop folders', async () => {
+  for (const apart of [false, true]) {
+    const d = mkDeleteDoor({
+      seatFolderApart: () => apart,
+      tickets: [{ id: 't1', assignee: 'hand', state: 'done' }],
+    });
+    const seatFile = path.join(d.home, 'work', 'x-12345678', 'tasks', 't1', 'JOURNAL.md');
+    try {
+      fs.writeFileSync(path.join(d.dir, 'team.json'), JSON.stringify({ root: d.root, lead: 'l', roles: { lead: { prompt: 'lead' } } }));
+      fs.mkdirSync(path.join(d.dir, 'prompts', 'system'));
+      fs.writeFileSync(path.join(d.dir, 'prompts', 'system', 'lead.md'), 'under ~/.clodex/projects/x');
+      fs.mkdirSync(path.dirname(seatFile), { recursive: true });
+      fs.writeFileSync(seatFile, 'x');
+      const projects = fs.readdirSync(path.join(d.home, 'projects'), { recursive: true });
+      assert.ok(projects.some((p) => p.endsWith('tickets.json')), 'ENTER: the board is on disk');
+      assert.strictEqual(d.check().seatFolderApart, apart ? true : undefined);
+      const { findings } = d.handlers.get('team:preflight')(null, 't');
+      assert.deepStrictEqual(findings.map((f) => [f.level, f.ref]), apart ? [['note', 'lead'], ['warn', 'lead']] : [['note', 'lead']]);
+      assert.deepStrictEqual(await d.del(), { ok: true });
+      assert.ok(!d.exists());
+      assert.deepStrictEqual(fs.readdirSync(path.join(d.home, 'projects'), { recursive: true }), projects);
+      assert.strictEqual(fs.readFileSync(seatFile, 'utf8'), 'x');
+    } finally { d.cleanup(); }
+  }
 });
 
 test('team:delete forgets the deleted team\'s ticket watches', async () => {

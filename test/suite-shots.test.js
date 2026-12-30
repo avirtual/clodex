@@ -68,7 +68,7 @@ function runner({ files = [], view, exit = 0, failShots = false, chunkMax = 512 
   return { st, conn: { suiteAsk: handler } };
 }
 
-function rig({ wire = 'push', runnerOpts = {} } = {}) {
+function rig({ wire = 'push', runnerOpts = {}, work = null, pool = null } = {}) {
   const dir = fs.realpathSync(mkTmpRoot('suite-shots-tree-'));
   const home = fs.realpathSync(mkTmpRoot('suite-shots-home-'));
   const r = runner(runnerOpts);
@@ -90,6 +90,8 @@ function rig({ wire = 'push', runnerOpts = {} } = {}) {
     send: (m) => { sent.push(m); if (m.run) settle(m); },
     snapshot: stubSnap(),
     home,
+    ...(work ? { seatWorkRoot: () => work } : {}),
+    ...(pool ? { pool } : {}),
   });
   return { dir, home, host, done, st: r.st, sleeps, out: path.join(dir, 'shots') };
 }
@@ -184,6 +186,58 @@ test('fetch: a directory under the Clodex projects directory is accepted and wri
   const m = await f.done;
   assert.deepStrictEqual([m.run, m.shots], ['remote', 'shots 1 file 5 B']);
   assert.deepStrictEqual(listOut(out), ['a.png']);
+});
+
+const workDir = () => fs.realpathSync(mkTmpRoot('suite-shots-work-'));
+
+test('host refuses shots below a seat work root that is apart, in words, and nothing is submitted', async () => {
+  const work = workDir();
+  const f = rig({ work });
+  const out = path.join(work, 'x-12345678', 'tasks', 't1', 'shots');
+  f.host.onMessage(ask(f.dir, { shots: out }));
+  assert.deepStrictEqual(await f.done, {
+    run: 'refused',
+    why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${out}`.slice(0, 300),
+  });
+  assert.deepStrictEqual([f.st.bodies, listOut(path.join(work, 'x-12345678'))], [[], []]);
+});
+
+for (const [name, at] of [
+  ['the measured tree', (f) => f.out],
+  ['the projects folder of the data folder', (f) => path.join(f.home, 'projects', 'x-12345678', 'tasks', 't1', 'shots')],
+]) {
+  test(`with a seat work root that is apart, shots below ${name} are accepted and written`, async () => {
+    const f = rig({ work: workDir(), runnerOpts: { files: [{ name: 'a.png', buf: bytesOf(5, 9) }] } });
+    fs.mkdirSync(path.join(f.home, 'projects'));
+    f.host.onMessage(ask(f.dir, { shots: at(f) }));
+    const m = await f.done;
+    assert.deepStrictEqual([m.run, m.shots], ['remote', 'shots 1 file 5 B']);
+    assert.deepStrictEqual(listOut(at(f)), ['a.png']);
+  });
+}
+
+test('with a seat work root that is apart, shots outside every folder keep the general refusal', async () => {
+  const f = rig({ work: workDir() });
+  const out = path.join(path.dirname(f.dir), 'elsewhere', 'shots');
+  f.host.onMessage(ask(f.dir, { shots: out }));
+  assert.deepStrictEqual(await f.done, { run: 'refused', why: `shots directory ${out} is outside the measured tree and the Clodex projects directory` });
+});
+
+test('a run that stays local with shots below the seat work root is left to the seat\'s own process', async () => {
+  const work = workDir();
+  const f = rig({ work });
+  f.host.onMessage(ask(f.dir, { shots: path.join(work, 'shots'), local: true }));
+  assert.strictEqual((await f.done).run, 'local');
+  assert.deepStrictEqual(fs.readdirSync(work), []);
+});
+
+test('a routed run that falls back to local for the architecture is not refused for shots below the seat work root', async () => {
+  const work = workDir();
+  const f = rig({ work, pool: async () => ({ chosen: null, fallback: 'arch-mismatch', arch: 'arm64' }) });
+  f.host.onMessage(ask(f.dir, { shots: path.join(work, 'shots') }));
+  const m = await f.done;
+  assert.deepStrictEqual([m.run, m.why], ['local', 'no runner of the required architecture']);
+  assert.deepStrictEqual([f.st.bodies, fs.readdirSync(work)], [[], []]);
 });
 
 const BAD_ROWS = [
@@ -335,12 +389,12 @@ function binRoot() {
   return root;
 }
 
-function binEnv(root) {
+function binEnv(root, extra = {}) {
   const home = path.join(root, 'h');
   const env = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
-  for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC') delete env[k];
+  for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC' || k === 'CLODEX_SEAT_WORK') delete env[k];
   delete env.NODE_TEST_CONTEXT;
-  return env;
+  return Object.assign(env, extra);
 }
 
 const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '';
@@ -460,7 +514,7 @@ function shotWriterRoot() {
   return root;
 }
 
-const runBin = (root, payload) => spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(root), input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+const runBin = (root, payload, home = root, extra = {}) => spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(home, extra), input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
 
 test('bin: a run the host sends local gives the tests the shots directory and counts what they wrote', async () => {
   const root = shotWriterRoot();
@@ -497,6 +551,28 @@ test('bin: a local run refuses a shots directory outside the measured tree and t
   assert.match(lastLine(r.stderr), /refused, nothing measured: shots directory \S+elsewhere is outside the measured tree and the Clodex projects directory$/);
   assert.strictEqual(fs.existsSync(path.join(root, 'env.txt')), false);
 });
+
+for (const [label, env, folder, refused] of [
+  ['unset', () => ({}), 'h/.clodex/projects', ['work', 'the Clodex projects directory']],
+  ['set to the projects folder of the data folder', (root) => ({ CLODEX_SEAT_WORK: path.join(root, 'h', '.clodex', 'projects') }), 'h/.clodex/projects', ['work', 'the Clodex projects directory']],
+  ['set to another folder', (root) => ({ CLODEX_SEAT_WORK: path.join(root, 'work') }), 'work', ['h/.clodex/projects', 'the seat work folder']],
+]) {
+  test(`bin: with CLODEX_SEAT_WORK ${label}, a local run takes shots below ${folder} and refuses ${refused[0]}`, () => {
+    const base = shotWriterRoot();
+    const tree = path.join(base, 'tree');
+    fs.mkdirSync(tree);
+    for (const d of ['scripts', 'test']) fs.renameSync(path.join(base, d), path.join(tree, d));
+    for (const d of ['h/.clodex/projects', 'work']) fs.mkdirSync(path.join(base, d), { recursive: true });
+    const run = (dir) => runBin(tree, JSON.stringify({ shots: path.join(base, dir, 't1', 'shots'), files: ['test/x.test.js'] }), base, env(base));
+    const ok = run(folder);
+    assert.strictEqual(ok.status, 0, ok.stderr);
+    assert.deepStrictEqual(listOut(path.join(base, folder, 't1', 'shots')), ['a.png', 'b.jpg', 'changed.png', 'notes.txt']);
+    const no = run(refused[0]);
+    assert.strictEqual(no.status, 1);
+    assert.ok(lastLine(no.stderr).endsWith(`/${refused[0]}/t1/shots is outside the measured tree and ${refused[1]}`), no.stderr);
+    assert.strictEqual(fs.existsSync(path.join(base, refused[0], 't1')), false);
+  });
+}
 
 test('the local shots clause and name rule match the fetched ones', () => {
   const { SHOT_NAME_RE: scriptRe, localShotsLine } = require('../scripts/clodex-run-tests');

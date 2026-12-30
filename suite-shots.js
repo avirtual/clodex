@@ -52,7 +52,7 @@ function confineShots(dir, roots, { realpath = fs.realpathSync, lstat = fs.lstat
     if (!st.isDirectory()) return { why: `path ${probe} is not a directory` };
     return { dir: path.join(rootReal, path.relative(base, out)) };
   }
-  return { why: `directory ${out} is outside the measured tree and the Clodex projects directory` };
+  return { why: `directory ${out} is outside the measured tree and the Clodex projects directory`, outside: true };
 }
 
 function publish(dir, name, buf) {

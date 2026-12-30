@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { extractTaskDir } = require('../tickets-store');
+const { resolveTaskDir } = require('../team-cost');
+const { projectDirFor } = require('../clodex-paths');
 
 const DIR = path.join(__dirname, '..', 'resources', 'library', 'prompts', 'system');
 const hand = fs.readFileSync(path.join(DIR, 'clodex-team-hand.md'), 'utf-8');
@@ -39,6 +42,42 @@ test('G7: a hand touching the runner carries the empty-suite rule', () => {
 test('G1: the hand prompt says where the task artifact is', () => {
   assert.ok(hand.includes("task-dir path on your spec's title line"));
 });
+
+const LIBRARY = path.join(DIR, '..', '..');
+for (const [file, folder] of [
+  ['prompts/system/clodex-team-hand.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/'],
+  ['kits/clodex/prompts/system/clodex-team-hand.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/'],
+  ['kits/default/prompts/system/hand.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/'],
+  ['prompts/system/clodex-team-lead.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/<task>/'],
+  ['kits/clodex/prompts/system/clodex-team-lead.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/<task>/'],
+  ['kits/default/prompts/system/lead.md', '$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/<task>/'],
+]) {
+  test(`${file} names the task folder by CLODEX_SEAT_WORK and the TASK DIR line`, () => {
+    const text = fs.readFileSync(path.join(LIBRARY, file), 'utf-8');
+    assert.ok(text.includes(folder));
+    assert.ok(text.includes('`TASK DIR:`'));
+    assert.ok(!text.includes('.clodex/projects'));
+  });
+}
+
+for (const file of ['prompts/system/clodex-team-lead.md', 'kits/clodex/prompts/system/clodex-team-lead.md', 'kits/default/prompts/system/lead.md']) {
+  test(`${file}: the task dir form it prescribes for a ticket's first line resolves to the project's artifact dir`, () => {
+    const b = bullet(fs.readFileSync(path.join(LIBRARY, file), 'utf-8'), '- Artifacts live outside');
+    assert.match(b, /on a\s+ticket's\s+first\s+line/, 'ENTER: the bullet says what goes on the first line');
+    const forms = b.match(/`[^`]*tasks\/<task>\/`/g);
+    const form = forms[forms.length - 1].slice(1, -1);
+    const home = path.join(path.sep, 'h');
+    const root = path.join(home, '.clodex');
+    const projectDir = projectDirFor(root, '/work/app');
+    const line = `Title words — ${form.replace('<leaf>-<hash>', path.basename(projectDir)).replace('<task>', 'foo')}`;
+    for (const workDir of [null, path.join(home, '.clodex-work', path.basename(projectDir))]) {
+      assert.strictEqual(
+        resolveTaskDir({ taskDir: extractTaskDir(line), projectDir, projectsRoot: path.join(root, 'projects'), homedir: home, workDir }),
+        path.join(projectDir, 'tasks', 'foo'),
+      );
+    }
+  });
+}
 
 test('C6: the rework bullet carries no self-compact exception', () => {
   const b = bullet(hand, '- Compaction:');

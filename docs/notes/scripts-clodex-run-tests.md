@@ -20,7 +20,7 @@ names that exact path. `<runId>` is the ledger id of the run
 (`suiteLedger`): this bin mints it and hands it to the runner as
 `CLODEX_SUITE_RUN_ID` on a local run, and takes the host's `runId` on a remote
 one (`suite-client.js` sends the ledger record's id). A seat name failing the
-session name check goes to the `@none` folder, as does a run with no seat. The unsandboxed outer process keeps under `test-failures/<seat folder>/`. Only a run whose writer is itself sandboxed (the re-executed run of a tree whose own copy of the script differs) keeps under `projects/test-failures-seat/<seat folder>/`: no unsandboxed process may create, write or prune in that seat-writable folder.
+session name check goes to the `@none` folder, as does a run with no seat. The unsandboxed outer process keeps under `test-failures/<seat folder>/`. Only a run whose writer is itself sandboxed (the re-executed run of a tree whose own copy of the script differs) keeps under `test-failures-seat/<seat folder>/` in the seat's work folder (`seatWorkDir`): no unsandboxed process may create, write or prune in that seat-writable folder. `seatWorkDir` alone decides the seat's work folder: `CLODEX_SEAT_WORK` from the process environment (never the team's test env) when it is an absolute path, else `<clodex home>/projects`. It is a function because the host loads this module too and must not read the variable. The home variants are never derived from it.
 
 A fixed shared path was what let another seat's failing run replace a log
 before its seat read it, and any seat's green run remove it.

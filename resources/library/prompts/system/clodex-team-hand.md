@@ -153,8 +153,9 @@ Do not sweep the whole file: your scope is your hunks.
 
 ## Write-ahead
 
-- Your task artifact is the task-dir path on your spec's title line (under
-  ~/.clodex/projects/<leaf>-<hash>/tasks/); journal into JOURNAL.md there,
+- Your task artifact is the `TASK DIR:` folder, or with no such line the
+  task-dir path on your spec's title line (under
+  $CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/); journal into JOURNAL.md there,
   never into the repo. Journal decisions, what is done and what is next, at
   the latest in the request that emits `task done`. A crashed or compacted
   hand is replaced by a fresh seat reading it; anything only in your context

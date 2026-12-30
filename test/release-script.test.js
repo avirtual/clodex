@@ -527,7 +527,7 @@ function releasedBase() {
   }
   files['scripts/publish-image.sh'] += 'if [ -n "${FAKE_PUBLISH_FAIL:-}" ]; then exit 1; fi\n';
   files['scripts/cloud-review.sh'] += [
-    'if [ "${FAKE_REVIEW_FAIL:-}" = launched ]; then echo "cloud-review: launched for first"; echo "cloud-review: launched for last"; echo noise; fi',
+    'if [ "${FAKE_REVIEW_FAIL:-}" = launched ]; then printf "\\000\\n"; echo "cloud-review: launched for first"; echo "cloud-review: launched for last"; echo noise; fi',
     'if [ -n "${FAKE_REVIEW_FAIL:-}" ]; then exit 1; fi',
     '',
   ].join('\n');

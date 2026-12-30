@@ -126,10 +126,10 @@ teammate.
 - `[agent:task cancel <id>]` + the reason — terminal.
 - `[agent:task verify <id>]` — retries the box for a ticket held at `verify: box`, or
   re-tests the trunk under an `unverified` merge.
-- `[agent:task retry <id>]` — re-runs the step its escalation names, or forces one
-  review of a ticket held at `review: rework-unchanged`.
 - `[agent:task verify <id> home]` + the reason — the same on the home suite.
 - `[agent:task unhold <id>]` + the reason — ends that hold untested.
+- `[agent:task retry <id>]` — re-runs the step when its escalation notice offers
+  it, or forces one review of a ticket held at `review: rework-unchanged`.
 - `[agent:task accept <id>]` — teardown after the merge: retire the seat,
   remove the worktree, delete the branch. On a green merge the loop runs it for
   you: `Closed out:` in the `[ticket MERGED]` notice means nothing is owed;
@@ -223,12 +223,14 @@ lives in a worktree: `[agent:spawn name:<seat> cwd:<repo> worktree:<branch>]`.
 - Workers journal into their task artifact; a dead or compacted worker is
   replaced by a fresh spawn reading it, never resumed from mush.
 - Artifacts live outside the project, under
-  `~/.clodex/projects/<leaf>-<hash>/tasks/<task>/`: `<leaf>` is the project
+  `$CLODEX_SEAT_WORK/<leaf>-<hash>/tasks/<task>/` (a `TASK DIR:` line, when you
+  were given one, is the folder): `<leaf>` is the project
   root's basename and `<hash>` the first 8 hex characters of sha256 over its
   `path.resolve`d (not realpath'd) absolute path —
   `echo -n /abs/root | shasum -a 256 | cut -c1-8`. The user's working tree is
-  theirs; your process notes are not their commits. Name the dir on a ticket's
-  first line to link the two.
+  theirs; your process notes are not their commits. Link the two with
+  `tasks/<task>/` on a ticket's first line, never the variable: the loop does
+  not expand it.
 
 ## Team lifecycle
 

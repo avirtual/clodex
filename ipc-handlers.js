@@ -119,7 +119,7 @@ function registerIpcHandlers(deps) {
     rebuildAllStatusScripts, refreshAppMenu, refreshTrayMenu, rememberPeerControlled,
     createTeam, addRole, resolveTeam, teamsOfCwd, listTeams, loadManifest,
     setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamLeadExecGrants, gatherTeam, teamsDir,
-    teamDeleteCheck, teamDeleteGated,
+    teamDeleteCheck, teamDeleteGated, seatFolderApart,
     resolveDeployFolder, restartSession, restoreSessionsForWorkspace,
     readSessionArgs, applySessionArgs, sessionMeta, sessionInfo,
     readSkillCatalog, applySessionSkills, setUiTheme, sshRun,
@@ -557,6 +557,8 @@ function registerIpcHandlers(deps) {
           ? 'team'
           : (promptLibrary.raw(kind, stem) == null ? null : 'library')),
         readTeamTemplate: (stem) => readTeamJson({ fs, path }, team, 'templates', stem),
+        seatFolderApart,
+        readTeamPrompt: (kind, stem) => fs.readFileSync(teamPromptFile({ fs, path }, team, kind, stem), 'utf8'),
         readMcpEntry: (n) => (mcpNames ||= new Set(mcpLibrary.list().map((r) => r.name))).has(n),
       });
       return { ok: true, findings };
