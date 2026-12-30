@@ -481,16 +481,18 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
   }
   if (res.code !== 0) throw new CliError(EXIT.USAGE, `container "${container}" not found${dockerHost ? ` on ${dockerHost}` : ''} — nothing to undeploy`);
   const inspected = parseInspect(res.stdout);
-  const dataVolume = `${D.CONTAINER_PREFIX}${name}-data`;
   const attached = dockerVolumes(inspected);
-  const volumes = attached.includes(dataVolume) ? [dataVolume] : [];
-  const tokensVolume = `${D.CONTAINER_PREFIX}${name}-tokens`;
+  const volumes = D.STATE_VOLUMES.map(([suffix]) => `${container}-${suffix}`).filter((v) => attached.includes(v));
+  const tokensVolume = `${container}-tokens`;
   const tokenVolumes = attached.includes(tokensVolume) ? [tokensVolume] : [];
-  const otherVolumes = attached.filter((v) => v !== dataVolume && v !== tokensVolume);
+  const otherVolumes = attached.filter((v) => !volumes.includes(v) && v !== tokensVolume);
+  const unmounted = unmountedState(inspected);
+  const unmountedText = unmounted.length ? unmountedStateLines({ container, dockerHost, unmounted }) : [];
+  const refused = unmounted.length > 0 && !!flags['keep-data'] && !flags['drop-unmounted'];
 
   // 2. Preview.
   if (json) {
-    emit({ type: 'preview', container, image: inspected.image, state: inspected.state, volumes, otherVolumes, ...(tokenVolumes.length ? { tokenVolumes } : {}), keepData: !!flags['keep-data'] });
+    emit({ type: 'preview', container, image: inspected.image, state: inspected.state, volumes, otherVolumes, ...(tokenVolumes.length ? { tokenVolumes } : {}), unmounted: unmounted.map(([, statePath]) => statePath), keepData: !!flags['keep-data'] });
   } else {
     log(`teardown preview for container "${container}":`);
     log(`  image ${inspected.image || '?'}, state ${inspected.state || '?'}`);
@@ -498,6 +500,17 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
     else log('  named volumes: none');
     if (tokenVolumes.length) log(`  token files volume: ${tokensVolume} — will be DELETED`);
     if (otherVolumes.length) log(`  left alone: ${otherVolumes.join(', ')}`);
+    if (!refused) for (const l of unmountedText) log(`  ${l}`);
+  }
+
+  if (refused) {
+    const message = [
+      `undeploy refused: --keep-data cannot keep all of this node's state, and nothing was removed.`,
+      ...unmountedText,
+      'Then run undeploy again with --keep-data --drop-unmounted.',
+    ].join('\n');
+    if (json) emit({ type: 'error', reason: 'unmounted-state', container, unmounted: unmounted.map(([, statePath]) => statePath), message });
+    throw new CliError(EXIT.USAGE, message);
   }
 
   // --dry-run: print every destructive argv, execute nothing destructive.
@@ -566,6 +579,27 @@ function parseInspect(stdout) {
 // Named volumes only (Type === 'volume' with a Name); anonymous/bind mounts skipped.
 function dockerVolumes(inspected) {
   return (inspected.mounts || []).filter((m) => m && m.Type === 'volume' && m.Name).map((m) => m.Name);
+}
+
+function unmountedState(inspected) {
+  return D.STATE_VOLUMES.filter(([, statePath]) => !inspected.mounts.some((m) => m && D.mountHolds(m.Destination, statePath)));
+}
+
+function unmountedStateLines({ container, dockerHost, unmounted }) {
+  const copy = `./${container}-state`;
+  return [
+    `These folders exist only inside container "${container}" and are deleted with it:`,
+    ...unmounted.map(([, statePath]) => `  ${statePath}`),
+    `To keep them, copy them out first, into a new folder:`,
+    ...(dockerHost ? [`  export DOCKER_HOST=${dockerHost}`] : []),
+    `  mkdir -m 700 ${copy}`,
+    ...unmounted.map(([suffix, statePath]) => `  docker cp -a ${container}:${statePath} ${copy}/${suffix}`),
+    `Put them back after the next deploy:`,
+    `  docker stop ${container}`,
+    ...unmounted.map(([suffix, statePath]) => `  docker cp -a ${copy}/${suffix}/. ${container}:${statePath}`),
+    `  docker start ${container}`,
+    `The copy holds the node's logins and tokens: delete it afterwards.`,
+  ];
 }
 
 module.exports = {

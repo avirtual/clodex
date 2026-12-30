@@ -246,7 +246,6 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
 }
 
 function refusalFor(flavor, ctxName, dep) {
-  const container = dep.container || `clodexctl-${ctxName}`;
   const host = dep.dockerHost ? ` --host ${dep.dockerHost}` : '';
   return [
     `context "${ctxName}" is a docker node, and upgrade deliberately does NOT handle that flavor — not because it is hard, but because it cannot be done honestly from what is stored.`,
@@ -255,7 +254,7 @@ function refusalFor(flavor, ctxName, dep) {
     `So do it in two steps, with the flags only you have:`,
     `  clodexctl undeploy node ${ctxName}${host} --keep-data`,
     `  clodexctl deploy node ${ctxName} --docker${host} --tag <version> [--env-file … --volume … ]`,
-    `(--keep-data keeps the ${container}-data volume, so the node's state survives the recreate.)`,
+    `A container deployed by this clodexctl or a later one keeps all its state folders on named volumes, so they survive --keep-data and the new deploy. For a container deployed by an older clodexctl, undeploy names the folders that exist only inside it and how to copy them out, and --keep-data stops there until you add --drop-unmounted.`,
   ].join('\n');
 }
 

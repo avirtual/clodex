@@ -124,6 +124,8 @@ test('docker is refused with its REASON, and the two-step path that keeps the da
     'the two-step path must carry --keep-data, or following our own instructions destroys the node\'s state');
   assert.match(stderr, /deploy node edge --docker --host ssh:\/\/user@box --tag/,
     'and must name the recreate command with the stored host, so the operator is not re-deriving it');
+  assert.match(stderr, /deployed by this clodexctl or a later one keeps all its state folders on named volumes, so they survive --keep-data and the new deploy/);
+  assert.match(stderr, /deployed by an older clodexctl, undeploy names the folders that exist only inside it and how to copy them out, and --keep-data stops there until you add --drop-unmounted/);
 });
 
 // ── helm ─────────────────────────────────────────────────────────────────────

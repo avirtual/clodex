@@ -225,7 +225,11 @@ test('t3055: clodexctl and the node agree on the token file names', () => {
 
 test('t3055: undeploy node deletes the token volume even when the data volume is kept', async () => {
   const { undeployVerb } = require('../cli/src/undeploy');
-  const mounts = ['data', 'tokens'].map((k) => ({ Type: 'volume', Name: `clodexctl-edge-${k}` }));
+  const mounts = [
+    { Type: 'volume', Name: 'clodexctl-edge-data', Destination: '/data' },
+    { Type: 'volume', Name: 'clodexctl-edge-tokens', Destination: '/run/clodex-tokens' },
+    { Type: 'bind', Source: '/srv/edge-home', Destination: '/home/clodex' },
+  ];
   const calls = [];
   const runDocker = async ({ args }) => {
     calls.push(args.join(' '));

@@ -625,9 +625,20 @@ clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
   Local → `{url}`; remote → `{ssh, remotePort}`. Collision kept unless `--force`;
   `--no-ctx` opts out. A **version-pinned `--tag`** is the reproducible choice.
 - **Lifecycle is the operator's docker.** Stop/remove with
-  `docker stop clodexctl-<name>` / `docker rm clodexctl-<name>`; the
-  `clodexctl-<name>-data` volume survives `rm` and carries the node's sessions.
+  `docker stop clodexctl-<name>` / `docker rm clodexctl-<name>`; the node's state
+  volumes (next item) survive `rm`.
   (`clodexctl` adds no container lifecycle verbs.)
+- **State volumes.** The seven folders the Helm chart keeps on its claim are each on
+  a named volume: `clodexctl-<name>-data` (the settings folder, `/data`),
+  `-dot-clodex`, `-dot-claude`, `-work`, `-dot-codex`, `-dot-config` and
+  `-local-share`. A `--volume` mounted on one of those folders, or on a folder above
+  it, replaces that default. `undeploy node` deletes the state volumes;
+  `--keep-data` keeps them for the next deploy of the same name.
+- **A container deployed by an older clodexctl** has only `/data` on a volume.
+  `undeploy node` names the folders that exist only inside it and prints the
+  commands to copy them out and to put them back after the next deploy. With
+  `--keep-data` it refuses there, `--dry-run` included, unless `--drop-unmounted` is
+  given too: that goes on and loses those folders.
 
 ### `deploy node <name> --ssm i-INSTANCE` — a node with no ssh, no open ports
 

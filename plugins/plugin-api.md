@@ -616,7 +616,7 @@ own files there, `mkdir -p` it yourself.
 The root of the folders seats keep their ticket files in, when that root is kept
 apart from Clodex's data folder; `null` otherwise, that is, inside a container made
 from the published image with no `CLODEX_WORK_ROOT`. An unusable folder is
-still returned; `seatWorkRefusal` below answers that. Read it at each use: it is a getter. An older host has no such member, so
+still returned; ask `seatWorkRefusal` (below) whether it can be used. Read it at each use: it is a getter. An older host has no such member, so
 treat `undefined` as `null`.
 
 ### `host.paths.seatWorkRefusal`
