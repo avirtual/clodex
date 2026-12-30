@@ -703,7 +703,7 @@ async function ticketTreeCheck({ root, row, others = [], run = git }) {
     const { path: dir, branch } = (t && t.worktree) || {};
     return { dir: typeof dir === 'string' && path.isAbsolute(dir) ? dir : null, branch: typeof branch === 'string' && branch ? branch : null };
   };
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return settledPath(p); } };
   const { dir, branch } = treeOf(row);
   if (!dir || !branch) return no('folder-not-recorded');
   const list = await run(root, ['worktree', 'list', '--porcelain']);

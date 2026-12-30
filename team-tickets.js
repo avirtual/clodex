@@ -12650,7 +12650,7 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (step !== RETRY_REVIEW_STEP && !verifyStep) {
-        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}", a verify that could not start, a merge whose test did not decide or could not be published, and a merge that gave up waiting for the test lock. ${this._retryElsewhere(ticket, step, hold)}`);
+        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}", a verify that could not start, a merge whose test did not decide or could not be published, a merge that gave up waiting for the test lock, and a merge refused because the row did not match git or the team settings. ${this._retryElsewhere(ticket, step, hold)}`);
         return;
       }
       const report = ticket.done === 'report';

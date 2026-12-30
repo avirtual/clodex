@@ -112,3 +112,8 @@ deferral becomes its mate, not the other way round.
 from the first deferral, and with the lock taken after every merge a queue of
 six reached it while mostly waiting its turn, escalated as `suite-in-flight`
 and could not be retried.
+
+## _noteHead
+
+In memory on purpose: a second field on the row could be changed with the first one,
+so it would prove nothing. A restart leaves only the row's `headSha`.

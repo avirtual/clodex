@@ -20,6 +20,8 @@ blocks a release.
 
 - **Sandbox**: on macOS the sandbox around a seat's exec commands now also refuses mounting a disk image, keeps a read-protected folder from being moved, and protects correctly when a folder on the way has `[`, `*` or `?` in its name.
 
+- **Teams** — before the ticket loop runs a ticket's tests or merges its branch, it now checks the ticket's folder, branch and reviewed commit against git, and its staging branch against the team's settings. When they disagree nothing runs and the lead is told.
+
 ## 5.318.0 — 2026-12-29
 
 - **Assistant**: it can put a short question of its own to a team's lead when your question needs something only the lead knows. Off by default: Assistant settings ▸ Ask leads by itself has Off, Dry and On and a tick per team, on the desktop app only. The lead sees it marked as the Assistant's question, never as yours, and there is a daily limit per team. The same place shows how many were asked and answered; if too few of the first 20 are answered in time, Clodex sets it back to Dry by itself and tells you.
