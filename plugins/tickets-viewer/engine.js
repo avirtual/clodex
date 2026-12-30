@@ -16,7 +16,7 @@ const crypto = require('node:crypto');
 // COMPARED TO CORE, in test/tickets-viewer-path-parity.test.js: projectDirFor,
 // nextTicketId, ticketTitle, extractTaskDir, ticketStarted, ticketTaskDirRefusal,
 // resolveTaskDir, ticketTaskDirLine, ticketTaskDirLineFor, closeLine,
-// atomicWriteFileSync, openAppend, stallMsFor, WATCHDOG_MIN_MS, WATCHDOG_MAX_MS,
+// atomicWriteFileSync, stallMsFor, WATCHDOG_MIN_MS, WATCHDOG_MAX_MS,
 // parseTeamLedger, rollupTeam, readTeamLedger, heldRefs, mergeMark, flakeMark, ticketStep. Editing one of
 // these to disagree with core fails the suite. A symbol NOT on this list may still be tested
 // here, but never against core — so a green suite is not evidence that it agrees.
@@ -674,7 +674,7 @@ function rollupTeam(rows) {
 }
 
 function ticketTaskDir(t, projectDir) {
-  const pointer = taskPointerOf(t);
+  const pointer = taskPointerOf(t) || (t && t.done === 'report' && TICKET_ID_RE.test(str(t.id)) ? `tasks/${t.id}` : '');
   if (!pointer || typeof projectDir !== 'string' || !projectDir) return null;
   try {
     return resolveTaskDir({

@@ -649,14 +649,14 @@ test('the viewer\'s ticket detail and its dispatch name the seat-side folder wit
   }
 });
 
-test('viewer ticketCost reads a report ticket with no pointer at tasks/<id> with the switch on, and at nothing with it off', () => {
+test('viewer ticketCost reads a report ticket with no pointer at tasks/<id> with the folder switch on and off, and another ticket with none at nothing', () => {
   const home = mkTmpRoot('parity-cost-id-');
   const board = path.join(home, 'projects', 'p-1234abcd');
   fs.mkdirSync(path.join(board, 'tasks', 't1'), { recursive: true });
   fs.writeFileSync(path.join(board, 'tasks', 't1', 'COST.json'), JSON.stringify({ usd: 2.5, sessions: { attribution: 'ticket' } }));
   viewer.setClodexHomeForTest(home);
   try {
-    for (const [seatWorkRoot, over, usd] of [[path.join(home, 'work'), { done: 'report' }, 2.5], [path.join(home, 'work'), {}, null], [null, { done: 'report' }, null]]) {
+    for (const [seatWorkRoot, over, usd] of [[path.join(home, 'work'), { done: 'report' }, 2.5], [path.join(home, 'work'), {}, null], [null, { done: 'report' }, 2.5], [null, {}, null]]) {
       viewer.setHostForTest({ paths: { seatWorkRoot } });
       const cost = viewer.ticketCost({ id: 't1', state: 'done', ...over }, board);
       assert.strictEqual(cost && cost.usd, usd);

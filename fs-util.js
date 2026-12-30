@@ -32,8 +32,7 @@ function writeAllSync(fd, data, label) {
 // Crash-safe file write: same-dir temp → fsync contents → atomic rename →
 // fsync the parent dir. A power loss or interrupted write leaves the previous
 // file fully intact (rename is atomic on one volume); the fsyncs make the
-// bytes — and the rename itself — durable, not just the name swap. All JSON
-// stores route through this so a torn write can never truncate a whole store.
+// bytes — and the rename itself — durable, not just the name swap.
 function atomicWriteFileSync(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });

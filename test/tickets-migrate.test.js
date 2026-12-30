@@ -34,15 +34,9 @@ function mkTeam(home, name, { root, tickets, manifest } = {}) {
   return dir;
 }
 
-// Destination writes, counted where they actually happen. `save` routes through
-// fs-util's atomicWriteFileSync, which closes over its OWN `require('fs')`: the
-// fs injected into runTicketsMigration reaches the reads and nothing else, so a
-// spy wrapped around the injected object counts zero destination writes whether
-// the save ran or not — green against the unconditional save these subjects
-// exist to forbid. The atomic rename ONTO the destination path is the write, and
-// fs-util reaches renameSync by property lookup at call time, so patching the
-// module object is seen. Restored in a finally: leaving it patched would follow
-// the spy into every later subject in the file.
+// Destination writes, counted where they actually happen: the atomic rename ONTO
+// the destination path is the write. Restored in a finally: leaving it patched
+// would follow the spy into every later subject in the file.
 function countDestWrites(destPath, fn) {
   const real = fs.renameSync;
   let writes = 0;
