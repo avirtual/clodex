@@ -26,6 +26,15 @@ require('../stream-seat').spawnStreamSeat = (opts) => {
   };
 };
 
+const agentTransport = require('../agent-transport');
+const { createAgentTransport } = agentTransport;
+agentTransport.createAgentTransport = (opts) => {
+  const built = createAgentTransport(opts);
+  Object.assign(built.Transport.prototype, { start: async () => {}, stop: async () => {} });
+  built.Transport.isSocketLive = async () => false;
+  return built;
+};
+
 const { createEngine } = require('./lib/engine-isolation');
 const { projectDirFor } = require('../clodex-paths');
 const { parseIntent } = require('../intent-scanner');
@@ -65,6 +74,7 @@ async function boot(t) {
   const spawn = async (name, cwd = root) => {
     const args = [name, 'clodent', cwd, [], null, 'default'];
     args[18] = { DEMO_ONE: 'a', DEMO_TWO: 'b' };
+    args[20] = true;
     args[24] = 'stream';
     args[26] = ['~/.demo-keys'];
     await m.create(...args);
@@ -95,7 +105,7 @@ async function boot(t) {
   const freshLogs = () => logs.filter(([, scope, msg]) => scope === 'team' && msg.startsWith('fresh by'));
   await spawn('boss');
   await spawn('t-hand');
-  assert.deepStrictEqual([m.sessions.get('boss').streamBusy, m.sessions.get('t-hand').streamBusy], [false, false], 'ENTER: both seats are idle');
+  assert.deepStrictEqual(['boss', 't-hand'].map((n) => !!m.sessions.get(n).streamBusy), [false, false], 'ENTER: both seats are idle');
   return { m, store, home, root, far, logs, replies, wires, spawn, ready, board, run, fresh, turn, freshLogs };
 }
 
@@ -119,13 +129,13 @@ for (const [label, seat, key, why, arrange = () => {}, from = 'boss'] of [
   ['a board that cannot be read', HAND, 'holds-ticket', 'the ticket board could not be read, so t-hand may hold a ticket', (app) => { app.board([]); fs.writeFileSync(path.join(projectDirFor(app.home, app.root), 'tickets.json'), '{'); }],
   ['a compact that is running', HAND, 'in-transition', MOVING, (app, s) => { s._compactPending = true; }],
   ['a process that has not answered yet', HAND, 'in-transition', MOVING, (app, s) => { s._streamInitSeen = false; }],
-  ['a permission request inside a turn', HAND, 'held', 't-hand waits on a permission request; answer it first', (app, s) => { s.streamBusy = true; s.streamPermissions.set('r1', {}); }],
+  ['a permission request inside a turn', HAND, 'held', 't-hand waits on a permission request; answer it first', (app, s) => { s.streamBusy = true; s.streamPermissions = new Map([['r1', {}]]); }],
   ['a turn', HAND, 'in-turn', 't-hand is in a turn; try again when the turn has ended', (app, s) => { app.m._streamEnqueue(s, { text: 'go', images: [], origin: 'system' }); }],
   ['an exec command that runs', HAND, 'exec-running', 't-hand runs an exec command; try again when it has ended', (app) => { app.m._runningExecRuns = () => [{ name: 't-other' }, { name: HAND }]; }],
   ['operator input that waits', HAND, 'operator-input', 't-hand has input from the operator queued: it would be lost', (app, s) => {
     s._armWait = { until: Date.now() + 3600000, timer: null };
     app.m._streamEnqueue(s, { text: 'typed', images: [], origin: 'operator' });
-    assert.deepStrictEqual([s.streamBusy, s.outbox.length], [false, 1], 'ENTER: the input waits and no turn runs');
+    assert.deepStrictEqual([!!s.streamBusy, s.outbox.length], [false, 1], 'ENTER: the input waits and no turn runs');
   }],
 ]) {
   test(`refused: ${label}`, async (t) => {
