@@ -224,6 +224,7 @@ function stagingLoop({ testRunner = null, sel = ONE_FILE, suite = 'green', extra
     ...extraDeps,
   } });
   git(p.b.repo.dir, ['branch', 'stage-1']);
+  p.b.f.team.staging = 'stage-1';
   const f = p.b.f;
   const queued = [];
   f.m._queueAutoMerge = (team, id, landedOn, text) => { queued.push({ id, landedOn, text }); };
@@ -578,7 +579,7 @@ const RETRY_REFUSALS = [
   ['a ticket that is not escalated', (r) => { r.save({ events: [] }); },
     /^\[agent:task\] error: ticket t1 is not escalated \(done\) — task retry re-runs only a step the loop escalated; nothing was re-run$/],
   ['a step the verb does not cover', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: conflict' }] }); },
-    /^\[agent:task\] error: ticket t1 escalated at "merge: conflict", a step task retry does not re-run — it covers "review: spawn", a verify that could not start, a merge whose test did not decide or could not be published, and a merge that gave up waiting for the test lock\. A merge failure is not re-run by this verb: merge the branch yourself and then \[agent:task accept t1\]/],
+    /^\[agent:task\] error: ticket t1 escalated at "merge: conflict", a step task retry does not re-run — it covers "review: spawn", a verify that could not start, a merge whose test did not decide or could not be published, a merge that gave up waiting for the test lock, and a merge refused because the row did not match git or the team settings\. A merge failure is not re-run by this verb: merge the branch yourself and then \[agent:task accept t1\]/],
   ['a merge the loop kept unverified', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: unverified' }] }); },
     /This step is re-run by \[agent:task verify t1\], not by retry; \[agent:task unhold t1\] <reason> ends the hold without a run\.$/],
   ['a branch that is gone', (r) => { r.save({ worktree: { ...r.f.one().worktree, branch: 'tl-gone' } }); },

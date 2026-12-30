@@ -269,6 +269,9 @@ function mkRepo() {
   return { dir, baseSha: repoSeed.baseSha };
 }
 
+const realGit = require('../../git-worktree');
+const { gitListingRowTrees } = require('../lib/listed-trees');
+
 const SPAWN_DEADLINE_MS = 30000;
 async function untilSpawned(f) {
   const end = Date.now() + SPAWN_DEADLINE_MS;
@@ -330,6 +333,7 @@ function mkLoop({
   const tstore = ticketsMod.createTicketsStore({ clodexHome: home });
   const team = {
     name: 'team', root: repo.dir, lead: 'lead', watchdogMs: null,
+    ...(ticketOver.staging ? { staging: ticketOver.staging } : {}),
     file: pathReal.join(home, 'teams', 'team', 'team.json'),
     roles: {
       lead: { instantiate: 'session', brief: 'the lead' },
@@ -391,7 +395,7 @@ function mkLoop({
     ensureDir: require('../../fs-util').ensureDir,
     // The REAL module, deliberately: see the header. A stub here would assert
     // only that the loop calls the functions it calls.
-    gitWorktree: wrapGit(require('../../git-worktree')),
+    gitWorktree: wrapGit({ ...realGit, git: gitListingRowTrees(realGit.git, (root) => tstore.load(root)) }),
     mergeHold: require('../lib/merge-hold-fixture').testMergeHold(),
     // REAL child_process, like gitWorktree above and for the same reason: the
     // suite check's claim is that a runner actually executed and its exit code

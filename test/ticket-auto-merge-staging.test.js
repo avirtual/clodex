@@ -89,16 +89,16 @@ test('t2631: _landUnreviewedAccept, through _saveRoundVerdict, stamps the stagin
   assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1^2']), tip, 'ENTER: the verified tip is what merged');
 });
 
-test('t2631: a commit landing on the staging ticket branch after verify read its tip is refused at moved, nothing merged', async () => {
+test('t2631: a commit landing on the staging ticket branch after verify read its tip is refused at tip-not-reviewed, nothing merged', async () => {
   let wt = null;
   const s = stagingVerifyFixture({ onSuite: () => { git(wt, ['commit', '-q', '--allow-empty', '-m', 'late']); } });
   wt = s.wt;
   await s.runLoop('t1');
-  assert.deepStrictEqual(s.f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: moved']);
+  assert.deepStrictEqual(s.f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: tip-not-reviewed']);
   assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1']), s.repo.baseSha, 'stage-1 did not move');
 });
 
-test('t2631: a commit landing during a red first run is refused at moved after a green re-measure, nothing merged', async () => {
+test('t2631: a commit landing during a red first run is refused at tip-not-reviewed after a green re-measure, nothing merged', async () => {
   let wt = null;
   let runs = 0;
   const s = stagingVerifyFixture({ stub: SUITE_STUBS.red, onSuite: () => {
@@ -109,7 +109,7 @@ test('t2631: a commit landing during a red first run is refused at moved after a
   wt = s.wt;
   await s.runLoop('t1');
   assert.strictEqual(s.suites().length, 2, 'ENTER: the red first run was re-measured');
-  assert.deepStrictEqual(s.f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: moved']);
+  assert.deepStrictEqual(s.f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: tip-not-reviewed']);
   assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1']), s.repo.baseSha, 'stage-1 did not move');
 });
 

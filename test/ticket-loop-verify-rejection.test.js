@@ -492,11 +492,14 @@ test('t370: two tickets failing together do not overwrite each other', async () 
   // which is worse than an absent file because it gets acted on.
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  git(repo.dir, ['branch', 'tl-2', 'tl-1']);
   const f = mkLoop({ repo, suite: 'redWithDiff' });
   const t1 = f.one();
+  const wt2 = pathReal.join(repo.dir, 'wt2');
+  fsReal.cpSync(t1.worktree.path, wt2, { recursive: true });
   f.tstore.save(f.team.root, [
     { ...t1, state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' },
-    { ...t1, id: 't2', taskDir: 'tasks/loop-fixture-two', state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' },
+    { ...t1, id: 't2', worktree: { ...t1.worktree, path: wt2, branch: 'tl-2' }, taskDir: 'tasks/loop-fixture-two', state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' },
   ]);
 
   await f.m._runTicketLoop(f.team, 't1');

@@ -243,7 +243,7 @@ test('t2264: a shadow snapshot that never settles holds the local spawn only unt
   const spawned = f.spawnCount;
   const hung = mkClient(true);
   const pending = f.run(SHADOW_ON, hung.client);
-  for (let i = 0; i < 50; i += 1) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 5000 && !hung.waits.length; i += 1) await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual(hung.waits, [2000], 'ENTER: the snapshot wait is armed at 2000ms');
   assert.strictEqual(spawned(), 0, 'the local spawn waits for the snapshot bound');
   hung.fire();

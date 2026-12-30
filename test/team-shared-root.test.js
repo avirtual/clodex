@@ -272,9 +272,10 @@ test('after a restart a dead hold is told once, to the team whose ticket it name
   }
   git('checkout', '-q', 'main');
   git('merge', '-q', '--no-ff', '-m', 'Merge t2: cut short', 'tl-2');
+  for (const b of ['tl-1', 'tl-2']) git('worktree', 'add', '-q', path.join(h.home, 'wt', b), b);
   const sha = git('rev-parse', 'HEAD');
   const done = (branch, mergeWaiting) => ({
-    state: 'done', verdict: 'ACCEPT', mergeWaiting, reviewRound: 1, worktree: { branch, baseSha: base }, rounds: [{ round: 1, headSha: git('rev-parse', branch) }],
+    state: 'done', verdict: 'ACCEPT', mergeWaiting, reviewRound: 1, worktree: { path: path.join(h.home, 'wt', branch), branch, baseSha: base }, rounds: [{ round: 1, headSha: git('rev-parse', branch) }],
   });
   h.store.save(h.root, [row('t1', 'a', done('tl-1', 'trunk-held')), row('t2', 'b', done('tl-2', 'merging'))]);
   const past = testMergeHold();

@@ -295,7 +295,7 @@ test('t3038: _mergeBatch — a trunk that moved during the run throws the green 
 test('t3038: _publishMergeCandidate — a branch of the second ticket that moved during the run publishes neither; the first merges alone and the second goes to its lead', ahead(async () => {
   const c = pair(['green'], { during: (x, n) => { if (n === 1) commitOnBranch(x.repo.dir, 'tl-2', 'late.txt', 'late\n'); } });
   await c.go();
-  assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').closedOut, c.row('t2').mergeError, c.published.length], [['t1+t2', 't1'], ['Merge t1'], true, 'moved', 1]);
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').closedOut, c.row('t2').mergeError, c.published.length], [['t1+t2', 't1'], ['Merge t1'], true, 'tip-not-reviewed', 1]);
 }));
 
 test('t3038: _mergeBatch — a conflict on the second merge starts no pair run: the first merges alone at once, and the second keeps its turn and may still ride later', ahead(async () => {

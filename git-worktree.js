@@ -318,15 +318,19 @@ function headTrunkTarget(ticket) {
   return typeof b === 'string' && b ? b : null;
 }
 
+function stagingHolds(team, ticket, trunk) {
+  return typeof ticket.staging === 'string' && !!team && ticket.staging === team.staging && !!trunk && trunk !== ticket.staging;
+}
+
 async function mergeTargetFor(team, ticket) {
-  if (ticket && typeof ticket.staging === 'string' && ticket.staging) return ticket.staging;
+  if (ticket && ticket.staging) return stagingHolds(team, ticket, await mergeTargetFor(team, null)) ? ticket.staging : null;
   if (team && team.trunk === '@head') return headTrunkTarget(ticket);
   if (team && team.trunk) return team.trunk;
   return localTrunkName(team && team.root ? await defaultBranch(team.root) : null);
 }
 
 function mergeTargetForSync(team, ticket) {
-  if (ticket && typeof ticket.staging === 'string' && ticket.staging) return ticket.staging;
+  if (ticket && ticket.staging) return stagingHolds(team, ticket, mergeTargetForSync(team, null)) ? ticket.staging : null;
   if (team && team.trunk === '@head') return headTrunkTarget(ticket);
   if (team && team.trunk) return team.trunk;
   return localTrunkName(team && team.root ? defaultBranchSync(team.root) : null);
@@ -693,6 +697,31 @@ async function listWorktrees(cwd) {
   return { ok: true, repo, worktrees };
 }
 
+async function ticketTreeCheck({ root, row, others = [], run = git }) {
+  const no = (reason) => ({ ok: false, reason });
+  const treeOf = (t) => {
+    const { path: dir, branch } = (t && t.worktree) || {};
+    return { dir: typeof dir === 'string' && path.isAbsolute(dir) ? dir : null, branch: typeof branch === 'string' && branch ? branch : null };
+  };
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return settledPath(p); } };
+  const { dir, branch } = treeOf(row);
+  if (!dir || !branch) return no('folder-not-recorded');
+  const list = await run(root, ['worktree', 'list', '--porcelain']);
+  if (!list || !list.ok) return no('folder-unread');
+  const want = real(dir);
+  const entries = parseWorktreeList(list.stdout);
+  const at = entries.findIndex((e) => e.path && real(e.path) === want);
+  if (at === -1) return no('folder-not-listed');
+  if (entries[at].bare) return no('folder-bare');
+  if (at === 0) return no('folder-is-primary');
+  if (entries[at].prunable) return no('folder-prunable');
+  if (entries[at].branch !== `refs/heads/${branch}`) return no('branch-mismatch');
+  const taken = others.map(treeOf);
+  if (taken.some((t) => t.dir && real(t.dir) === want)) return no('folder-shared');
+  if (taken.some((t) => t.branch === branch)) return no('branch-shared');
+  return { ok: true };
+}
+
 // Commits a ticket branch added on top of its base — the zero-commit waste
 // counter reads this to find worktrees minted for tickets that closed having
 // produced nothing.
@@ -868,7 +897,8 @@ async function diffText(cwd, base, head, { maxBuffer = DIFF_TEXT_CAP } = {}) {
     if (!v.ok) return { ok: false, text: null, headSha: null, error: `ref does not resolve: ${ref}` };
     resolved[ref] = v.stdout.trim() || null;
   }
-  const changed = await changedBlobs(repo, base, head);
+  const [from, to] = [resolved[base], resolved[head]];
+  const changed = await changedBlobs(repo, from, to);
   if (!changed.ok) return { ok: false, text: null, headSha: null, error: changed.error };
   const pathspec = changed.excluded.length ? ['--', ...changed.excluded.map((p) => `:(exclude,literal)${p}`)] : [];
   const chunks = [];
@@ -880,7 +910,7 @@ async function diffText(cwd, base, head, { maxBuffer = DIFF_TEXT_CAP } = {}) {
   // These flags are QUOTED back to the lead by team-tickets.js's CHECK 4 failure
   // messages so they can re-run the command by hand. That copy went stale once;
   // sweep it when this argv changes.
-  const r = await git(repo, ['diff', '--text', '--no-ext-diff', '--ignore-submodules=none', '--submodule=short', '-U20', `${base}..${head}`, ...pathspec], { sink });
+  const r = await git(repo, ['diff', '--text', '--no-ext-diff', '--ignore-submodules=none', '--submodule=short', '-U20', `${from}..${to}`, ...pathspec], { sink });
   if (!r.ok) return { ok: false, text: null, headSha: null, error: (r.stderr || 'git diff failed').trim() };
   if (bytes > maxBuffer) {
     const largest = changed.largest.map((f) => `${f.path} (${f.bytes} bytes)`).join(', ') || 'none';
@@ -2125,7 +2155,7 @@ async function revertCommit(cwd, sha) {
 
 module.exports = {
   repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, uncommittedIn, defaultWorktreePath,
-  defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
+  defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, ticketTreeCheck, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
   buildMergeCandidate, publishMergeCandidate, removeMergeCandidate, listMergeCandidates, candidateOwnerFile,
   diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, classifyMergeConflict, classifyMergeTreeOutput, revertCommit, initRepo, hasCommit,
   checkoutDetached, headSha, headShaSync, headLogSync, linkedTreeSync, mergeBaseSync, currentBranchSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
