@@ -1974,8 +1974,9 @@ function createTicketMethods(deps, shared) {
       }
       const landedOn = this._saveRoundVerdict(team, ticketId, 'ticket-loop',
         { verdict: 'ACCEPT', mustFix: 0, mustFixHeader: false }, { unreviewed: true, headSha });
-      if (landedOn) this._noteHead('accept', team, ticketId, landedOn.reviewRound, headSha);
-      return landedOn;
+      if (!landedOn) return null;
+      this._noteHead('accept', team, ticketId, landedOn.reviewRound, headSha);
+      return { ...landedOn, unreviewed: true };
     },
 
     _saveRoundVerdict(team, ticketId, by, landed, unreviewed = null) {
@@ -3570,7 +3571,7 @@ function createTicketMethods(deps, shared) {
         }
         const stagingMoved = () => fail(STAGING_MISMATCH, rowRefusedText(ticketId, STAGING_MISMATCH), 'compared the row with team.json and the trunk; nothing was merged', { retry: true });
         target = await gitWorktree.mergeTargetFor(team, ticket).catch(() => null);
-        if (ticket.staging ? !target : ticket.unreviewed || verdictText === UNREVIEWED_VERDICT) { stagingMoved(); return; }
+        if (ticket.staging ? !target : ticket.unreviewed || landedOn.unreviewed) { stagingMoved(); return; }
         if (!target) {
           const cause = team.trunk === TRUNK_HEAD
             ? 'trunk is @head and this ticket recorded no base branch'

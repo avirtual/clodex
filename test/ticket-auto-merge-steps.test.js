@@ -213,7 +213,7 @@ function spyMerge() {
   return { calls, mergeNoFf: (cwd, ref, msg) => { calls.push(ref); return real(cwd, ref, msg); } };
 }
 
-test('t2024: a branch that gained a commit after the review round stops at moved, and nothing is merged', async () => {
+test('t2024: a branch that gained a commit after the review round stops at tip-not-reviewed, and nothing is merged', async () => {
   const repo = mkRepo();
   const reviewed = commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const spy = spyMerge();
@@ -226,12 +226,12 @@ test('t2024: a branch that gained a commit after the review round stops at moved
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1);
-  assert.match(esc[0].body, /merge: moved/);
+  assert.match(esc[0].body, /merge: tip-not-reviewed/);
   assert.ok(esc[0].body.includes(late.slice(0, 12)) && esc[0].body.includes(reviewed.slice(0, 12)),
     `the tip and the reviewed sha are both named. Got:\n${esc[0].body}`);
   assert.deepStrictEqual(spy.calls, [], 'mergeNoFf never ran');
   assert.strictEqual(f.masterHead(), before, 'master did not move');
-  assert.strictEqual(f.one().mergeError, 'moved');
+  assert.strictEqual(f.one().mergeError, 'tip-not-reviewed');
 });
 
 test('t2024: a branch still at the reviewed sha merges that SHA, not the branch name', async () => {

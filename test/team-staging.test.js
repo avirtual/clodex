@@ -346,7 +346,7 @@ test('a staging ticket is cut from the staging tip and targets staging; an unsta
   assert.strictEqual(await realWorktree.mergeTargetFor(f.team, t2), 'master');
 });
 
-test('a ticket stamped for stage-a keeps targeting stage-a after the team moves to stage-b, and its MERGED notice names stage-a', async () => {
+test('a ticket stamped for stage-a has no merge target while the team is on stage-b and has it again when the team is back, and its MERGED notice names stage-a', async () => {
   const f = mkFixture({ staging: 'stage-a' });
   f.add('park staging', 'staged work');
   f.team.staging = 'stage-b';
@@ -354,8 +354,10 @@ test('a ticket stamped for stage-a keeps targeting stage-a after the team moves 
   const t1 = f.one('t1');
   assert.strictEqual(t1.staging, 'stage-a');
   assert.strictEqual(f.one('t2').staging, 'stage-b');
+  assert.strictEqual(await realWorktree.mergeTargetFor(f.team, t1), null);
+  assert.strictEqual(realWorktree.mergeTargetForSync(f.team, t1), null);
+  f.team.staging = 'stage-a';
   assert.strictEqual(await realWorktree.mergeTargetFor(f.team, t1), 'stage-a');
-  assert.strictEqual(realWorktree.mergeTargetForSync(f.team, t1), 'stage-a');
   f.m._notifyMergeLanded(f.team, 't1', { branch: 't1-staged-work', sha: 'abc1234', rounds: 1, summary: '' });
   assert.strictEqual(f.delivered.length, 1);
   assert.match(f.delivered[0].body, /^\[ticket t1 MERGED\] t1-staged-work → stage-a as abc1234/);

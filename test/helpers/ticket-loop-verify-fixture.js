@@ -395,7 +395,7 @@ function mkLoop({
     ensureDir: require('../../fs-util').ensureDir,
     // The REAL module, deliberately: see the header. A stub here would assert
     // only that the loop calls the functions it calls.
-    gitWorktree: wrapGit({ ...realGit, git: gitListingRowTrees(realGit.git, () => tstore.load(repo.dir)) }),
+    gitWorktree: wrapGit({ ...realGit, git: gitListingRowTrees(realGit.git, (root) => tstore.load(root)) }),
     mergeHold: require('../lib/merge-hold-fixture').testMergeHold(),
     // REAL child_process, like gitWorktree above and for the same reason: the
     // suite check's claim is that a runner actually executed and its exit code

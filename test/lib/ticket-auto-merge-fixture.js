@@ -313,7 +313,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOve
     setTeamWatchdog: manifest.setTeamWatchdog,
     setTeamTrunk: manifest.setTeamTrunk,
     // REAL, deliberately — see the header. The merge WRITES to this repo.
-    gitWorktree: { ...realGit, git: gitListingRowTrees(realGit.git, () => tstore.load(repo.dir)), ...plantedCheckout(() => f.pre), ...gitOver },
+    gitWorktree: { ...realGit, git: gitListingRowTrees(realGit.git, (root) => tstore.load(root)), ...plantedCheckout(() => f.pre), ...gitOver },
     mergeHold: require('./merge-hold-fixture').testMergeHold(),
     childProcess: require('node:child_process'),
     countPending: require('../../pending-store').countPending,
@@ -502,6 +502,7 @@ function addMergeTicket(f, repo, id, branch, over = {}) {
   const all = f.tstore.load(f.team.root);
   const { staging, ...first } = all[0];
   const rounds = over.rounds || roundsAt(shaAt(repo.dir, `refs/heads/${branch}`));
+  if (over.staging) f.team.staging = over.staging;
   all.push({ ...first, id, worktree: { path: pathReal.join(repo.dir, id === 't2' ? 'wt2' : `wt-${id}`), branch, baseSha: repo.baseSha }, ...over, rounds });
   f.tstore.save(f.team.root, all);
 }

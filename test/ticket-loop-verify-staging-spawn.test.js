@@ -224,6 +224,7 @@ function stagingLoop({ testRunner = null, sel = ONE_FILE, suite = 'green', extra
     ...extraDeps,
   } });
   git(p.b.repo.dir, ['branch', 'stage-1']);
+  p.b.f.team.staging = 'stage-1';
   const f = p.b.f;
   const queued = [];
   f.m._queueAutoMerge = (team, id, landedOn, text) => { queued.push({ id, landedOn, text }); };
