@@ -5458,6 +5458,10 @@ function createTicketMethods(deps, shared) {
     },
 
     _handleTeam(session, intent) {
+      if (intent.sub === 'fresh') {
+        this._teamFresh(session, intent).catch((e) => log.error('intent', `team fresh: ${(e && (e.code || e.name)) || 'error'}`));
+        return;
+      }
       const reply = (msg) => {
         if (/^error:/.test(msg)) this.recordMisfire(session, 'bounce', intent, msg);
         this._injectText(session, `[agent:team] ${msg}`, { parkable: true });
@@ -5781,7 +5785,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           default:
-            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | roster | bind | unbind | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | regen-paths | done | merge-lane | merge-batch | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
+            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | roster | bind | unbind | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | regen-paths | done | merge-lane | merge-batch | worktrees | hands | runner | exec-grant | exec-revoke | exec-list | fresh`);
         }
       } catch (err) {
         reply(`error: ${err.message}`);

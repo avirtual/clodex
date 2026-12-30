@@ -35,6 +35,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
   const logs = [];
   const inbox = [];
   const spawned = [];
+  const sends = [];
   let spawning = null;
   const rec = (level) => (scope, msg) => logs.push({ level, scope, msg: String(msg) });
   const SessionManager = createSessionManager({
@@ -49,6 +50,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
       get: (n) => store.get(n) || null,
       upsert: (e) => store.set(e.name, { ...(store.get(e.name) || {}), ...e }),
       remove: (n) => store.delete(n),
+      rename: (from, to) => { const e = store.get(from); store.delete(from); store.set(to, { ...e, name: to }); return true; }, snapshotSeat: () => {},
       setSessionId: () => {}, setStripLevel: () => {}, setLabel: () => {}, setExited: () => {}, clearSessionId: () => {},
       setArchived: () => {}, setRosterSent: () => {}, setAutoCompact: () => {},
     }),
@@ -73,8 +75,9 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     killPid: () => {}, setAppQuitting: () => {},
     reapBeforeResume: async () => 'dead',
     spawnStreamSeat: (opts) => {
-      wires.set(spawning, opts);
-      return { pid: 7001, startedAt: 1, startTime: 1, stderrTail: '', send: () => Promise.resolve(), close() {}, kill() {} };
+      const seat = spawning;
+      wires.set(seat, opts);
+      return { pid: 7001, startedAt: 1, startTime: 1, stderrTail: '', send: (o) => { sends.push([seat, JSON.stringify(o)]); return Promise.resolve(); }, close() {}, kill() {} };
     },
     notifyOS: () => {},
     log: { info: rec('info'), warn: rec('warn'), error: rec('error'), debug: rec('debug') },
@@ -106,6 +109,8 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     peekPending: pendingStore.peekPending,
     hasActivePending: pendingStore.hasActivePending,
     claimParkedByKey: pendingStore.claimParkedByKey,
+    parkIdInUse: pendingStore.parkIdInUse,
+    shouldHoldDm: require('../proxy-util').shouldHoldDm,
     InjectQueue: require('../inject-queue').InjectQueue,
     whichBin: () => null,
     MSG_SPILL_THRESHOLD: 3000,
@@ -137,6 +142,13 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     wires.get(name).onLine(INIT(sid));
     return s;
   };
+  const rename = async (from, to) => {
+    spawning = to;
+    const r = await m.rename(from, to);
+    assert.strictEqual(r.ok, true, 'ENTER: the seat was renamed');
+    spawned.push(m.sessions.get(to));
+    wires.get(to).onLine(INIT(SID_A));
+  };
   const exit = async (name) => {
     await m.kill(name, { respawn: true });
     wires.get(name).onClose(0, 'SIGTERM');
@@ -148,13 +160,19 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     wires.get(name).onLine(line);
   };
   const toLead = () => {
+    const boss = m.sessions.get('boss');
     let files = [];
     try { files = fs.readdirSync(path.join(PENDING_DIR, 'boss')); } catch {}
-    return files.sort().map((f) => JSON.parse(fs.readFileSync(path.join(PENDING_DIR, 'boss', f), 'utf8')).text);
+    return [
+      ...sends.filter(([seat]) => seat === 'boss').map(([, line]) => JSON.parse(line)).filter((o) => o.type === 'user')
+        .map(({ message: { content } }) => (typeof content === 'string' ? content : content.map((c) => c.text).join(''))),
+      ...((boss && boss.outbox) || []).map((q) => q.text),
+      ...files.sort().map((f) => JSON.parse(fs.readFileSync(path.join(PENDING_DIR, 'boss', f), 'utf8')).text),
+    ];
   };
   const clock = () => mock.timers.enable({ apis: ['Date'], now: T0 });
   const noticeLogs = () => logs.filter((l) => /failed turns notice/.test(l.msg)).map((l) => [l.level, l.scope, l.msg]);
-  return { m, root, logs, inbox, wires, spawn, exit, turn, toLead, clock, noticeLogs };
+  return { m, root, logs, inbox, wires, sends, spawn, rename, exit, turn, toLead, clock, noticeLogs };
 }
 
 async function crew(t, opts) {
@@ -212,10 +230,10 @@ test('a new conversation id starts the count at zero, in a fresh process and in 
 
 test('a clean turn ends the streak, and the next three failures send a second notice', async (t) => {
   const app = await crew(t);
-  for (const line of [FAILED, FAILED, FAILED, CLEAN, FAILED, FAILED]) app.turn('worker', line);
+  for (const [line, minute] of [[FAILED, 0], [FAILED, 0], [FAILED, 0], [CLEAN, 1], [FAILED, 5], [FAILED, 5]]) app.turn('worker', line, minute);
   assert.strictEqual(app.toLead().length, 1);
   app.turn('worker', FAILED);
-  assert.deepStrictEqual(app.toLead(), [teamLine(LINE(0)), teamLine(LINE(0))]);
+  assert.deepStrictEqual(app.toLead(), [teamLine(LINE(0)), teamLine(LINE(0).replace('07:08Z', '07:13Z'))]);
 });
 
 test('a retry inside the CLI is not a turn', async (t) => {
@@ -389,13 +407,13 @@ test('no word of the failure text reaches the message, the note or a notice log 
   const app = await crew(t);
   for (let i = 0; i < 3; i++) { app.turn('worker', FAILED); app.turn('boss', FAILED); }
   assert.ok(app.m.sessions.get('worker').turnFailed.text.includes(MADE_UP), 'ENTER: the failure text carried the words');
-  const out = [...app.toLead(), ...app.inbox.map((n) => n.body), ...app.noticeLogs().map((l) => l[2])];
+  const out = [...leadSends(app), ...app.inbox.map((n) => n.body), ...app.noticeLogs().map((l) => l[2])];
   assert.strictEqual(out.length, 4, 'ENTER: a message, a note and two log lines');
   for (const word of MADE_UP.split(' ')) for (const text of out) assert.strictEqual(text.includes(word), false);
 });
 
 for (const [label, seat, arrange] of [
-  ['to the lead', 'worker', (app) => { app.m._deliverPassive = () => { app.tries += 1; throw new Error(MADE_UP); }; }],
+  ['to the lead', 'worker', (app) => { app.m._gatedDeliver = () => { app.tries += 1; throw new Error(MADE_UP); }; }],
   ['to the inbox', 'boss', () => {}],
 ]) {
   test(`a delivery ${label} that throws is one log line, is not retried, and the turn still ends`, async (t) => {
@@ -437,4 +455,95 @@ test('_noteStreamFail: a scratch clone is not counted', async (t) => {
   assert.ok(app.m.sessions.get('worker').turnFailed, 'ENTER: the turns failed');
   assert.strictEqual(app.m._streamFails.has('worker'), false);
   assert.deepStrictEqual([app.toLead(), app.inbox], [[], []]);
+});
+
+const leadSends = (app) => app.sends.filter(([seat, line]) => seat === 'boss' && line.includes('turns in a row failed')).map(([, line]) => line);
+
+test('an idle lead gets a turn started by the notice, once per streak', async (t) => {
+  const app = await crew(t);
+  const boss = app.m.sessions.get('boss');
+  Object.assign(boss, { activityTs: T0, streamBusy: false });
+  for (let i = 0; i < 2; i++) app.turn('worker', FAILED);
+  assert.deepStrictEqual([boss.streamBusy, leadSends(app)], [false, []]);
+  for (let i = 0; i < 3; i++) app.turn('worker', FAILED);
+  assert.strictEqual(boss.streamBusy, true);
+  assert.strictEqual(leadSends(app).length, 1);
+  assert.ok(leadSends(app)[0].includes(teamLine(LINE(0))));
+  assert.deepStrictEqual([boss.outbox.length, app.toLead()], [0, [teamLine(LINE(0))]]);
+});
+
+test('a lead in a turn gets the notice queued once', async (t) => {
+  const app = await crew(t);
+  const boss = app.m.sessions.get('boss');
+  Object.assign(boss, { activityTs: T0, streamBusy: true, activityState: 'thinking' });
+  for (let i = 0; i < 5; i++) app.turn('worker', FAILED);
+  assert.deepStrictEqual(boss.outbox.map((q) => q.text), [teamLine(LINE(0))]);
+  assert.deepStrictEqual([leadSends(app), app.toLead()], [[], [teamLine(LINE(0))]]);
+});
+
+test('a lead idle past the hold threshold gets a turn started by the notice too, and no held mail', async (t) => {
+  const app = await crew(t);
+  const boss = app.m.sessions.get('boss');
+  Object.assign(boss, { activityTs: T0 - 24 * 3600 * 1000, streamBusy: false });
+  assert.ok(app.m._gatedDeliver('boss', 'team', 'a plain message', false).parked, 'ENTER: a message that is not urgent is held');
+  for (let i = 0; i < 5; i++) app.turn('worker', FAILED);
+  assert.strictEqual(boss.streamBusy, true);
+  assert.strictEqual(leadSends(app).length, 1);
+  assert.ok(leadSends(app)[0].includes(teamLine(LINE(0))));
+  assert.strictEqual(app.toLead().filter((l) => l.includes('turns in a row failed')).length, 1);
+});
+
+for (const [label, answer] of [
+  ['is held on a permission dialog and cannot park mail', { held: 'blocked', noUrgent: true }],
+  ['refuses the delivery', { error: 'refused' }],
+]) {
+  test(`a lead that ${label}: one inbox note, one log line and no message`, async (t) => {
+    const app = await crew(t);
+    const boss = app.m.sessions.get('boss');
+    if (answer.held) Object.assign(boss, { agentType: 'codex', needsAttention: { kind: 'permission' } });
+    else app.m._gatedDeliver = () => answer;
+    const calls = [];
+    const deliver = app.m._gatedDeliver;
+    app.m._gatedDeliver = function (...args) { const r = deliver.apply(this, args); calls.push(Object.keys(r)[0]); return r; };
+    for (let i = 0; i < 5; i++) app.turn('worker', FAILED);
+    assert.deepStrictEqual(calls, [Object.keys(answer)[0]], 'ENTER: the delivery said that it did not happen');
+    assert.deepStrictEqual(app.inbox, [noteFor(LINE(0))]);
+    assert.deepStrictEqual(app.toLead(), []);
+    assert.deepStrictEqual(app.noticeLogs(), [['info', 'session', 'stream worker: failed turns notice sent to inbox (team crew, class invalid request, count 3)']]);
+  });
+}
+
+test('a claude lead on a permission dialog keeps the notice as mail for its next turn, and the inbox gets none', async (t) => {
+  const app = await crew(t);
+  app.m.sessions.get('boss').needsAttention = { kind: 'permission' };
+  for (let i = 0; i < 5; i++) app.turn('worker', FAILED);
+  assert.deepStrictEqual([leadSends(app), app.toLead(), app.inbox], [[], [teamLine(LINE(0))], []]);
+});
+
+test('a seat created again under the name of a deleted one starts at zero and is reported again', async (t) => {
+  const app = await crew(t);
+  for (let i = 0; i < 3; i++) app.turn('worker', FAILED, 0);
+  assert.strictEqual(app.toLead().length, 1, 'ENTER: the lead was told once');
+  await app.m.kill('worker');
+  app.wires.get('worker').onClose(0, 'SIGTERM');
+  assert.strictEqual(app.m.sessions.has('worker'), false, 'ENTER: the seat is gone');
+  await app.spawn('worker');
+  app.turn('worker', FAILED, 5);
+  assert.deepStrictEqual(app.m._streamFails.get('worker'), { conversation: SID_A, count: 1, firstAt: T0 + 300000 });
+  app.turn('worker', FAILED, 5);
+  app.turn('worker', FAILED, 5);
+  assert.deepStrictEqual(app.toLead(), [teamLine(LINE(0)), teamLine(LINE(0).replace('07:08Z', '07:13Z'))]);
+});
+
+test('a rename drops the count of the old name, so a rename back does not continue it', async (t) => {
+  const app = await crew(t);
+  for (let i = 0; i < 2; i++) app.turn('worker', FAILED);
+  await app.exit('worker');
+  await app.rename('worker', 'helper');
+  app.turn('helper', CLEAN);
+  await app.exit('helper');
+  await app.rename('helper', 'worker');
+  assert.strictEqual(app.m.sessions.get('worker').sessionId, SID_A, 'ENTER: the same conversation');
+  app.turn('worker', FAILED);
+  assert.strictEqual(app.m._streamFails.get('worker').count, 1);
 });

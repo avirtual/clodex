@@ -19,6 +19,7 @@ blocks a release.
 - **Messaging** — a dm to a peer label that no attached node carries now is still queued, and its sender is now told so at once: queued for that label, when the label was last seen, that it may be delivered when the label reconnects, and not to send it again. Before, such a dm waited with no word to the sender and no line in the host log. A dm readback that finds nothing under a label now names the other labels the seat has rows under for that seat name.
 - **Records**: a record's `node:` line now carries the name the node has on the wire. On a Mac with no fixed host name it was the host name, which on some networks is an address.
 - **Teams**: when a stream seat on a team fails three turns in a row, its lead gets one notice naming the seat, when the failures began and the class of the error. If the lead is the failing seat or is not running, the note goes to the operator's inbox. Before, only the node's log and the roster showed it. Nothing is restarted or cleared.
+- **Teams**: `[agent:team fresh <seat>]` lets a lead restart a standing stream seat of its own team with a new conversation at once. It is refused for a seat that holds a ticket, is in a turn, waits on a permission dialog or runs an exec command. The notice about a seat's failed turns now wakes an idle lead.
 
 ## 5.320.0 — 2026-12-30
 - **Teams** — the board's ticket detail now shows the review rounds and the merge text of a report ticket that was filed without a task folder.

@@ -4339,9 +4339,10 @@ function createSessionManager(deps) {
       try {
         const body = failNoticeText({ team: team.name, seat: s.name, count: streak.count, firstAt: streak.firstAt, now, status });
         const lead = this._streamFailLead(team, s);
-        if (lead) this._deliverPassive(lead.name, 'team', body, 'dm');
-        else getNotifications().add({ from: HOST_NOTE_FROM, author: 'host', kind: 'stream-fail', ask: false, workspaceId: s.workspaceId || null, body });
-        log.info('session', `stream ${s.name}: failed turns notice sent to ${lead ? 'lead' : 'inbox'} (team ${team.name}, class ${failClassOf(status)}, count ${streak.count})`);
+        const r = lead ? this._gatedDeliver(lead.name, 'team', body, true) : null;
+        const told = !!r && !r.error && !r.held;
+        if (!told) getNotifications().add({ from: HOST_NOTE_FROM, author: 'host', kind: 'stream-fail', ask: false, workspaceId: s.workspaceId || null, body });
+        log.info('session', `stream ${s.name}: failed turns notice sent to ${told ? 'lead' : 'inbox'} (team ${team.name}, class ${failClassOf(status)}, count ${streak.count})`);
       } catch (e) {
         log.warn('session', `stream ${s.name}: failed turns notice not delivered (${(e && (e.code || e.name)) || 'error'})`);
       }
@@ -4978,6 +4979,74 @@ function createSessionManager(deps) {
       } catch { return true; }
     }
 
+    _teamFreshTicket(team, name, rec) {
+      const own = this._ownRowFilter(team);
+      const live = this._teamLiveSeatNames(team);
+      const pins = [rec.ticketId, rec.reviewTicket].filter(Boolean);
+      const held = ticketsStore.loadForSave(team.root).find((t) => t && own(t) && (
+        (t.state === 'open' && (t.assignee === name || this._ticketAssigneeSeat(team, t, live) === name))
+        || (pins.includes(t.id) && t.state !== 'cancelled' && !t.closedOut)));
+      return held ? held.id : ((this._openTicketsFor(team, name)[0] || {}).id || null);
+    }
+
+    _teamFreshRefusal(session, name) {
+      const no = (key, why) => ({ refusal: { key, why } });
+      const team = this._teamOfOrNull(session);
+      if (!team || !team.lead || team.lead !== session.name) return no('not-lead', 'only the lead of a team can restart one of its seats');
+      if (name === team.lead) return no('is-lead', 'the lead cannot restart itself with this verb');
+      const rec = getPersistence().get(name);
+      const moving = !!(this._creating.has(name) || this._movingNames.has(name));
+      let s = this.sessions.get(name) || null;
+      const offTeam = () => no('not-on-team', 'that is not a live local seat on your team');
+      if (!rec) return offTeam();
+      if (!s && moving) {
+        const t = this._teamOfOrNull({ name, cwd: rec.cwd });
+        return t && t.name === team.name ? no('in-transition', `${name} is being started or stopped; try again when that has ended`) : offTeam();
+      }
+      if (!s || !this._teamLiveSeatNames(team).includes(name)) return offTeam();
+      if (s.io !== 'stream' || !s.stream) return no('not-stream', `${name} is not a stream seat`);
+      let ticket;
+      try { ticket = this._teamFreshTicket(team, name, rec); } catch { return no('holds-ticket', `the ticket board could not be read, so ${name} may hold a ticket`); }
+      if (ticket) return no('holds-ticket', `${name} holds ticket ${ticket}: reassign the ticket instead ([agent:task assign ${ticket} <role>])`);
+      if (moving || s._bootSettling || s._streamInitTimer || this._streamStopped(s)
+        || s._userKilled || s._archived || s._shuttingDown || s._respawning || s._moving || s._reloadInFlight
+        || s.compacting || s._compactPending || s._compactGuard || s._compactContinuation || s._compactKept || s._postClearContinuation
+        || this._ctxHoldReason(s)) return no('in-transition', `${name} is being started, stopped, cleared or compacted; try again when that has ended`);
+      if ((s.streamPermissions && s.streamPermissions.size) || s._permHold || s._bootDialog
+        || (s.needsAttention && s.needsAttention.kind === 'permission')) return no('held', `${name} waits on a permission request; answer it first`);
+      if (s.streamBusy || s.thinking || s.activityState === 'thinking' || s._resultHold) return no('in-turn', `${name} is in a turn; try again when the turn has ended`);
+      if (this._runningExecRuns().some((r) => r.name === name)) return no('exec-running', `${name} runs an exec command; try again when it has ended`);
+      if ((s.outbox || []).some((q) => q.origin === 'operator')) return no('operator-input', `${name} has input from the operator queued: it would be lost`);
+      return { s, rec };
+    }
+
+    async _teamFresh(session, intent) {
+      const name = typeof intent.name === 'string' ? intent.name : '';
+      const reply = (msg) => this._injectText(this.sessions.get(session.name) || session, `[agent:team] team fresh: ${msg}`, { parkable: true });
+      const note = (sid, outcome) => log.info('team', `fresh by ${session.name} for ${/^[\w.@-]{1,129}$/.test(name) ? name : '(invalid name)'}: conversation ${sid || 'none'}, ${outcome}`);
+      const sid = (this.sessions.get(name) || {}).sessionId || null;
+      const { refusal, s, rec } = this._teamFreshRefusal(session, name);
+      if (refusal) {
+        note(sid, `refused:${refusal.key}`);
+        reply(`refused (${refusal.key}): ${refusal.why}`);
+        return;
+      }
+      const moved = (s.outbox || []).filter((q) => !q.wire && (typeof q.produce !== 'function' || typeof q.fallback === 'function' || STREAM_PRODUCED.has(q))).length + countPending(PENDING_DIR, name);
+      let r;
+      try { r = await restartSession(name, { fresh: true }, rec.workspaceId || DEFAULT_WORKSPACE_ID); } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
+      if (!r || !r.ok) {
+        const error = String((r && r.error) || '');
+        note(sid, 'spawn-failed');
+        this._sendRespawnFailed(name, getPersistence().get(name) || rec, error);
+        reply(`${name} was stopped and could NOT be started again: ${/did not exit in time/.test(error) ? 'its old process did not exit in time' : 'the new process did not start'}`);
+        return;
+      }
+      note(sid, 'ok');
+      this._sendToSession(name, 'session:context-action', { ...this._reattachAction(name, rec.type, this.resumeCwdOf(rec)), background: true });
+      reply(`${name} restarted with a new conversation. Its old conversation is kept on disk and no longer used.`
+        + (moved ? ` Queued messages that go to the new conversation: ${moved}.` : ''));
+    }
+
     _idlePauseRow(s) {
       const p = getPersistence();
       const rec = p ? p.get(s.name) : null;
@@ -5184,6 +5253,7 @@ function createSessionManager(deps) {
           }
         }
         this._moveExecRuns(name, newName);
+        this._streamFails.delete(name);
         try { getPersistence().snapshotSeat(newName); } catch {}
         if (team && team.lead === name) {
           try { setLead(team.name, newName); } catch (e) {
