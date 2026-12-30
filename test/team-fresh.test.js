@@ -39,6 +39,7 @@ const { createEngine } = require('./lib/engine-isolation');
 const { projectDirFor } = require('../clodex-paths');
 const { parseIntent } = require('../intent-scanner');
 const { matchSeatRole } = require('../team-manifest');
+const { parkDelivery } = require('../pending-store');
 
 const FAILED = { type: 'result', subtype: 'success', is_error: true, duration_ms: 5, num_turns: 1, api_error_status: 400, result: 'API Error: 400 made up', total_cost_usd: 0 };
 const CLEAN = { type: 'result', subtype: 'success', is_error: false, duration_ms: 5, num_turns: 1, result: 'done', total_cost_usd: 0 };
@@ -83,9 +84,8 @@ async function boot(t) {
   const ready = (name) => {
     const wire = seats[seats.length - 1];
     wires.set(name, wire);
-    wire.line(INIT(argOf(wire.args, '--session-id')));
     const s = m.sessions.get(name);
-    if (s.streamBusy) wire.line(CLEAN);
+    if (s.streamBusy) for (const line of [INIT(s.sessionId), CLEAN]) wire.line(line);
     return s;
   };
   const board = (rows) => {
@@ -101,7 +101,11 @@ async function boot(t) {
     return replies.slice(before);
   };
   const fresh = (seat, from = 'boss') => run(from, parseIntent(`[agent:team fresh ${seat}]`));
-  const turn = (name, line) => { m.sessions.get(name).streamBusy = true; wires.get(name).line(line); };
+  const turn = (name, line) => {
+    const s = m.sessions.get(name);
+    s.streamBusy = true;
+    for (const l of [INIT(s.sessionId), line]) wires.get(name).line(l);
+  };
   const freshLogs = () => logs.filter(([, scope, msg]) => scope === 'team' && msg.startsWith('fresh by'));
   await spawn('boss');
   await spawn('t-hand');
@@ -128,7 +132,7 @@ for (const [label, seat, key, why, arrange = () => {}, from = 'boss'] of [
   ['a ticket pinned to the seat that is still under review', HAND, 'holds-ticket', HOLDS('t2'), (app) => { app.store.upsert({ name: HAND, ticketId: 't2' }); app.board([TICKET({ id: 't2', state: 'done' })]); }],
   ['a board that cannot be read', HAND, 'holds-ticket', 'the ticket board could not be read, so t-hand may hold a ticket', (app) => { app.board([]); fs.writeFileSync(path.join(projectDirFor(app.home, app.root), 'tickets.json'), '{'); }],
   ['a compact that is running', HAND, 'in-transition', MOVING, (app, s) => { s._compactPending = true; }],
-  ['a process that has not answered yet', HAND, 'in-transition', MOVING, (app, s) => { s._streamInitSeen = false; }],
+  ['an opening handshake that has no answer yet', HAND, 'in-transition', MOVING, (app, s) => { s.streamBusy = true; app.m._armStreamInitWatchdog(s); }],
   ['a permission request inside a turn', HAND, 'held', 't-hand waits on a permission request; answer it first', (app, s) => { s.streamBusy = true; s.streamPermissions = new Map([['r1', {}]]); }],
   ['a turn', HAND, 'in-turn', 't-hand is in a turn; try again when the turn has ended', (app, s) => { app.m._streamEnqueue(s, { text: 'go', images: [], origin: 'system' }); }],
   ['an exec command that runs', HAND, 'exec-running', 't-hand runs an exec command; try again when it has ended', (app) => { app.m._runningExecRuns = () => [{ name: 't-other' }, { name: HAND }]; }],
@@ -178,6 +182,31 @@ test('a restart gives the seat a new conversation and keeps everything that defi
   const team = app.m._teamOfOrNull(s);
   assert.deepStrictEqual([team.name, matchSeatRole(team, HAND)], ['t', 'hand']);
   assert.deepStrictEqual(app.freshLogs(), [['info', 'team', `fresh by boss for t-hand: conversation ${old.sid}, ok`]]);
+});
+
+test('a seat that has taken no turn since its process started restarts, and so does the seat that replaces it', async (t) => {
+  const app = await boot(t);
+  const sids = [];
+  for (const round of [1, 2]) {
+    const s = app.m.sessions.get(HAND);
+    sids.push(s.sessionId);
+    assert.deepStrictEqual([!!s._streamInitSeen, !!s._streamInitTimer, !!s.streamBusy], [false, false, false], `ENTER: round ${round} starts on an idle process that sent no init`);
+    assert.deepStrictEqual(await app.fresh(HAND), [['boss', '[agent:team] team fresh: t-hand restarted with a new conversation. Its old conversation is kept on disk and no longer used.']]);
+    app.ready(HAND);
+  }
+  assert.strictEqual(new Set([...sids, app.m.sessions.get(HAND).sessionId]).size, 3);
+});
+
+test('a parked message whose delivery already waits in the queue is counted once', async (t) => {
+  const app = await boot(t);
+  const s = app.m.sessions.get(HAND);
+  s._armWait = { until: Date.now() + 3600000, timer: null };
+  parkDelivery(path.join(app.home, 'pending'), HAND, 'parked by a teammate', 1);
+  app.m._drainPendingAtStreamInit(s);
+  assert.deepStrictEqual([s.outbox.length, typeof s.outbox[0].produce], [1, 'function'], 'ENTER: the delivery waits and has not read the parked message');
+  assert.match((await app.fresh(HAND))[0][1], / Queued messages that go to the new conversation: 1\.$/);
+  app.ready(HAND);
+  assert.ok(await until(() => app.wires.get(HAND).sends.some((l) => l.includes('parked by a teammate'))), 'the new process got the message');
 });
 
 test('after a restart the new conversation completes a turn and the count of failed turns starts at zero', async (t) => {

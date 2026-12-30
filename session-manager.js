@@ -5008,7 +5008,7 @@ function createSessionManager(deps) {
       let ticket;
       try { ticket = this._teamFreshTicket(team, name, rec); } catch { return no('holds-ticket', `the ticket board could not be read, so ${name} may hold a ticket`); }
       if (ticket) return no('holds-ticket', `${name} holds ticket ${ticket}: reassign the ticket instead ([agent:task assign ${ticket} <role>])`);
-      if (moving || s._bootSettling || (!s._streamInitSeen && !s._streamInitStalled) || this._streamStopped(s)
+      if (moving || s._bootSettling || s._streamInitTimer || this._streamStopped(s)
         || s._userKilled || s._archived || s._shuttingDown || s._respawning || s._moving || s._reloadInFlight
         || s.compacting || s._compactPending || s._compactGuard || s._compactContinuation || s._compactKept || s._postClearContinuation
         || this._ctxHoldReason(s)) return no('in-transition', `${name} is being started, stopped, cleared or compacted; try again when that has ended`);
@@ -5031,7 +5031,7 @@ function createSessionManager(deps) {
         reply(`refused (${refusal.key}): ${refusal.why}`);
         return;
       }
-      const moved = (s.outbox || []).filter((q) => !q.wire).length + countPending(PENDING_DIR, name);
+      const moved = (s.outbox || []).filter((q) => !q.wire && (typeof q.produce !== 'function' || typeof q.fallback === 'function' || STREAM_PRODUCED.has(q))).length + countPending(PENDING_DIR, name);
       let r;
       try { r = await restartSession(name, { fresh: true }, rec.workspaceId || DEFAULT_WORKSPACE_ID); } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
       if (!r || !r.ok) {
