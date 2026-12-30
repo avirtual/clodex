@@ -238,7 +238,7 @@ On a headless node those tokens and `CLAUDE_CODE_OAUTH_TOKEN` are not in `proces
 and the voice engine. An exec command, a suite run, a plugin or git no longer sees it.
 With no scope vars set anywhere the merge reduces to `{ ...base, TERM }`
 plus what Clodex always sets (`CLODEX_HOME`, `CLODEX_SEAT_WORK`, `FORCE_HYPERLINK`, a UTF-8 charset
-fill). `CLODEX_SEAT_WORK` is the folder whose `<project>/tasks/` the ticket loop reads a seat's files from: the data
+fill). `CLODEX_SEAT_WORK` is the folder whose `<project>/tasks/` the ticket loop reads a seat's files from: the
 work root where it is apart from the data folder, and the data folder's `projects` folder inside a box (a container made
 from the published image, with no `CLODEX_WORK_ROOT`). `CLODEX_WORK_ROOT`, the operator's override of the work root, never
 reaches a seat. Where the work root is apart the host makes it (the last path part only) at start, and again at a later

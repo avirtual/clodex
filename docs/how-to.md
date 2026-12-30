@@ -268,7 +268,7 @@ container from another image that does not set the variable is a plain host: the
 folder is made beside the data folder, and when that place is not on a volume the
 seats' task files go with the container. Either point `CLODEX_WORK_ROOT` at a path on
 a volume that is outside the data folder and outside the settings folder (it must
-exist, and the home folder, temporary folders, protected paths and another
+exist, and protected paths and another
 Clodex's folders are refused too), or set `CLODEX_IN_SANDBOX=1` as the published image
 does, with the data folder on a volume. The start log line `seat work folder layout:`
 names the layout in use.
