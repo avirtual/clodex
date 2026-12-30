@@ -156,7 +156,7 @@ test('_capWorkRootTold: a restart-held row that is refused leaves no entry, and 
   w.add(CAP_PARKED);
   assert.deepStrictEqual([sweeps(w)(), w.m._capWorkRootTold.size], [1, 1]);
   w.team.maxHands = 1;
-  w.f.tstore.save(w.team.root, w.rows().map((t) => (t.id === 't2' ? { ...t, startedAt: 5 } : t)));
+  w.f.tstore.save(w.team.root, w.rows().map((t) => (t.id === 't2' ? { ...t, startedAt: 5, assignee: 'team-hand-2', role: 'hand' } : t)));
   const said = await w.verb('_taskStart', 'lead', { id: 't2' });
   assert.match(said, /^ticket t2 parked: hand cap reached \(1\/1 live hands\)/);
   assert.deepStrictEqual([w.m._capWorkRootTold.size, w.work.checks], [0, 1]);
@@ -212,7 +212,7 @@ test('a rework whose seat has retired: nobody gets it while the root is unusable
   w.f.tstore.save(w.team.root, rows);
   const looped = w.m._rejectTicketFromLoop(w.team, 't1', 'red');
   assert.deepStrictEqual([looped.ok, looped.reopened, looped.error], [false, true, `the ticket was reopened but the rework message did not reach ${HAND} (${why})`]);
-  assert.deepStrictEqual(w.f.logs.filter((l) => /rejected by the loop/.test(l.msg)).map((l) => l.msg), [`ticket t1 rejected by the loop (red) → ${HAND}`]);
+  assert.deepStrictEqual(w.f.logs.filter((l) => /rejected by the loop/.test(l.msg)).map((l) => l.msg), [`ticket t1 rejected by the loop (suite red) → ${HAND}`]);
   assert.deepStrictEqual([w.spawned, w.said], [[], []]);
   w.repair();
   await w.verb('_taskReject', 'lead', { body: 'fix it' });
