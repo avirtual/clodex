@@ -64,3 +64,6 @@ without a word. A headless restart exits for a supervisor, whose env still has i
 
 `seatProtectedPaths` never passes `inBox`: in a box `buildCredentialSandbox`
 returns no path lists, and an override there is checked like any other.
+
+It never passes `workRoot` either: with it the list holds a name inside the
+root, and `checkWorkRoot` would refuse every root as `protected-path`.

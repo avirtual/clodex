@@ -86,8 +86,10 @@ inside another whose profile has any deny rule (`sandbox_apply: Operation not
 permitted`): a wrapped runner cannot start a second wrapper, so a test that
 starts one itself fails under a sandboxed seat's `clodex-run-tests` and under its
 own sandboxed shell alike. The profile closes four things that the `sandbox` block
-does not. The whole data folder is write-denied except the contents of `projects`,
-so the wrapped code cannot make a new name there, write into one the app made after
+does not. The whole data folder is write-denied, except the contents of `projects`
+where the seat work folder is not apart from it (where it is apart, the `sandbox`
+block lists the whole data folder as well, and a task folder from before the move can
+be read but not written). So the wrapped code cannot make a new name there, write into one the app made after
 the profile was built, or move, remove or replace `projects`; the app makes
 `projects` when it is absent, because the wrapped code cannot. And every folder and
 link on the way to a denied path, read or write, up to `/`, cannot be moved,
