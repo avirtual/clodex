@@ -49,7 +49,7 @@ const specBody = (id, spec, taskDirLine = '') => `[ticket ${id}] ${taskDirLine}$
 const ticketsMod = require('../tickets-store');
 const clodexPaths = require('../clodex-paths');
 // The resolver itself, for the one ENTER that must show a REFUSAL rather than an
-// unplaceable pointer: _ticketDiffDest reports both arms as `{ok:false}`.
+// unplaceable pointer: _hostTicketDir reports both arms as `{ok:false}`.
 const teamCost = require('../team-cost');
 const { extractMustFix, countMustFix, scanVerdict } = require('../tickets-store');
 const { intentEnabled } = require('../intent-catalog');
@@ -216,7 +216,7 @@ function openTicket(f, body = 'the spec') {
   // than off `body`, so the two cases cannot be told apart wrongly here.
   const rawTd = String(t.taskDir || '');
   const tdLine = (rawTd && !rawTd.startsWith('~') && !pathReal.isAbsolute(rawTd))
-    ? ticketTaskDirLine(f.m._ticketDiffDest(f.team, t).dir, rawTd)
+    ? ticketTaskDirLine(f.m._hostTicketDir(f.team, t).dir, rawTd)
     : '';
   assert.deepStrictEqual(f.gated, [{ target: 'team-hand', sender: 'lead', body: specBody('t1', body, tdLine) }],
     'ENTER: start dispatched the spec exactly once');
@@ -1646,7 +1646,7 @@ test('the reviewer scope names the RESOLVED task dir, never the raw relative poi
   f.m._spawnTicketReview(f.team, 't1', '/tmp/d.diff');
 
   assert.ok(scope, 'ENTER: the scope must have been built and handed to the review spawn');
-  const want = f.m._ticketDiffDest(f.team, t).dir;
+  const want = f.m._hostTicketDir(f.team, t).dir;
   assert.ok(scope.includes(`TASK DIR: ${want}`),
     `the scope must name the resolved artifact dir; got: ${scope.slice(0, 400)}`);
   // The decoy is the hazard: the reviewer's cwd is a checkout of this same repo
@@ -1780,7 +1780,7 @@ test('an already-absolute pointer gets the resolved dir in the scope but NO rule
   // confinement ACCEPTS — a refused one drops the rendering for an unrelated
   // reason and the absence below would prove nothing.
   assert.ok(pathReal.isAbsolute(String(t.taskDir)), 'ENTER: the pointer must be absolute');
-  assert.strictEqual(f.m._ticketDiffDest(f.team, t).ok, true,
+  assert.strictEqual(f.m._hostTicketDir(f.team, t).ok, true,
     'ENTER: the pointer must resolve, or the absence below is about the refusal arm');
 
   let scope = null;
@@ -1788,7 +1788,7 @@ test('an already-absolute pointer gets the resolved dir in the scope but NO rule
   f.m._spawnTicketReview(f.team, 't1', '/tmp/d.diff');
   assert.ok(scope, 'ENTER: the scope must have been built');
 
-  assert.ok(scope.includes(`TASK DIR: ${f.m._ticketDiffDest(f.team, t).dir}`),
+  assert.ok(scope.includes(`TASK DIR: ${f.m._hostTicketDir(f.team, t).dir}`),
     'the scope still names the dir — it always does, unlike the dispatch line');
   assert.ok(!scope.includes('relative to the PROJECT'),
     'but carries no rule clause, exactly as the dispatch carries no line for this shape');
@@ -1807,7 +1807,7 @@ test('a task dir the confinement REFUSES drops the scope line and still spawns t
   const t = f.one('t1');
   // ENTER: this must be the arm that THROWS, not one that merely returns null —
   // a pointer that resolved to nothing would drop the line for an unrelated
-  // reason and make the absences below vacuous. _ticketDiffDest reports both
+  // reason and make the absences below vacuous. _hostTicketDir reports both
   // arms the same way (it catches and returns `{ok:false}`), so the throw is
   // asserted where it actually happens, against the resolver itself.
   // Read OFF THE RECORD, never restated as a literal: a hardcoded string asserts
@@ -1821,7 +1821,7 @@ test('a task dir the confinement REFUSES drops the scope line and still spawns t
     projectsRoot: pathReal.join(f.home, 'projects'),
     homedir: osReal.homedir(),
   }), 'ENTER: the confinement must REFUSE this pointer, not merely fail to place it');
-  assert.strictEqual(f.m._ticketDiffDest(f.team, t).ok, false,
+  assert.strictEqual(f.m._hostTicketDir(f.team, t).ok, false,
     'ENTER: and the caller must see that refusal as an unusable destination');
 
   let scope = null;

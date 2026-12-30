@@ -232,7 +232,22 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
       + 'so a file changed after this snapshot sends the ticket back to the implementer instead.');
     out.push('');
     for (const f of files) out.push(`  ${defuseSenderLines(text(f && f.path))}  ${Number(f && f.bytes) || 0} bytes  sha256 ${text(f && f.sha256)}`);
-    if (count > files.length) out.push(`  … ${count - files.length} more, listed in ${text(artifact.dir)}/.artifact-r${Number(artifact.round) || 1}.json`);
+    const hostDir = text(artifact.hostDir);
+    const manifest = `${hostDir || text(artifact.dir)}/.artifact-r${Number(artifact.round) || 1}.json`;
+    if (count > files.length) out.push(`  … ${count - files.length} more, listed in ${manifest}`);
+    if (artifact.report) out.push(`  ${hostDir}/${text(artifact.report.path)}  ${Number(artifact.report.bytes) || 0} bytes  sha256 ${text(artifact.report.sha256)}  (the report of the task done, written by the loop)`);
+    const refused = Array.isArray(artifact.refused) ? artifact.refused : [];
+    if (refused.length) {
+      out.push('');
+      out.push('REFUSED: the loop did not read these, so the snapshot holds their names and not their content:');
+      for (const f of refused) out.push(`  ${defuseSenderLines(text(f && f.path))}  refused (${text(f && f.reason)})`);
+      const more = (Number(artifact.refusedCount) || 0) - refused.length;
+      if (more > 0) out.push(`  … ${more} more, listed in ${manifest}`);
+    }
+    if (hostDir) {
+      out.push('');
+      out.push(`LOOP FILES: what the ticket loop wrote for this ticket (snapshot lists, earlier verdicts) is in ${hostDir}.`);
+    }
     out.push('');
     const prevRound = (Number(artifact.round) || 1) - 1;
     if (prevRound >= 1) {

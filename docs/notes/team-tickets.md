@@ -31,7 +31,7 @@ Session…, which drops the record and restores the degrade.
 ## _stampRoundFile
 
 Stores the BASENAME only. The directory is the record's own `taskDir`, resolved
-through `_ticketDiffDest` at read time, so an absolute path here goes stale when
+through `_hostTicketDir` at read time, so an absolute path here goes stale when
 the artifact root moves and names a file the confinement no longer reaches.
 
 Runs after the write succeeded, so a failed write leaves the field null rather

@@ -1,0 +1,193 @@
+'use strict';
+
+const crypto = require('crypto');
+
+const SEAT_FILE_MAX_BYTES = 5 * 1024 * 1024;
+const READ_CHUNK_BYTES = 256 * 1024;
+const MAX_DEPTH = 8;
+
+const printable = (name) => String(name).replace(/[\x00-\x1f\x7f]/g, '?');
+
+function seatWorkRoot({ seatFolderSplit, getWorkRoot }) {
+  if (typeof seatFolderSplit !== 'function' || seatFolderSplit() !== true) return null;
+  const work = typeof getWorkRoot === 'function' ? getWorkRoot() : null;
+  return work && work.split === true && work.root ? work.root : null;
+}
+
+function createTicketFiles({ fs, path, ensureDir, log }) {
+  function refusal(reason, rawName) {
+    const name = printable(rawName);
+    log.warn('ticket', `ticket file refused (${reason}): ${name}`);
+    return Object.assign(new Error(`refused (${reason}): ${name}`), { refused: reason });
+  }
+
+  function chainReason({ base, dir }) {
+    let realBase;
+    try { realBase = fs.realpathSync(base); } catch (e) { return e.code === 'ENOENT' ? null : 'folder-unread'; }
+    let probe = dir;
+    for (;;) {
+      try { fs.lstatSync(probe); break; } catch (e) {
+        if (probe === base || !['ENOENT', 'ENOTDIR'].includes(e.code)) return 'folder-unread';
+        probe = path.dirname(probe);
+      }
+    }
+    let real;
+    try { real = fs.realpathSync(probe); } catch (e) { return ['ENOENT', 'ELOOP'].includes(e.code) ? 'folder-link' : 'folder-unread'; }
+    return real === path.join(realBase, path.relative(base, probe)) ? null : 'folder-link';
+  }
+
+  function checkChain(dest, name) {
+    const reason = chainReason(dest);
+    if (reason) throw refusal(reason, name);
+  }
+
+  function openFolder(dest, name) {
+    ensureDir(dest.base);
+    checkChain(dest, name);
+    ensureDir(dest.dir);
+    checkChain(dest, name);
+  }
+
+  const guarded = () => !!fs.constants && fs.constants.O_NOFOLLOW !== undefined;
+
+  function renameOver(tmp, file, write) {
+    try {
+      write();
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch {}
+      throw e;
+    }
+  }
+
+  function put(dest, name, data, { aside = false } = {}) {
+    const file = path.join(dest.dir, name);
+    if (!guarded()) {
+      ensureDir(dest.dir);
+      if (aside) renameOver(`${file}.tmp`, file, () => fs.writeFileSync(`${file}.tmp`, data));
+      else fs.writeFileSync(file, data);
+      return file;
+    }
+    openFolder(dest, name);
+    const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
+    const tmp = path.join(dest.dir, `.${name}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+    const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
+    renameOver(tmp, file, () => {
+      try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
+    });
+    return file;
+  }
+
+  function append(dest, name, data) {
+    const file = path.join(dest.dir, name);
+    if (!guarded()) {
+      ensureDir(dest.dir);
+      fs.appendFileSync(file, data);
+      return file;
+    }
+    openFolder(dest, name);
+    const { O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_NONBLOCK = 0 } = fs.constants;
+    let fd;
+    try { fd = fs.openSync(file, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, 0o600); } catch (e) {
+      if (e.code === 'ELOOP') throw refusal('link', name);
+      if (e.code === 'ENXIO') throw refusal('not-regular', name);
+      throw e;
+    }
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) throw refusal('not-regular', name);
+      if (st.nlink !== 1) throw refusal('hard-link', name);
+      fs.writeFileSync(fd, data);
+    } finally { fs.closeSync(fd); }
+    return file;
+  }
+
+  function drop(dest, name) {
+    if (guarded()) checkChain(dest, name);
+    fs.unlinkSync(path.join(dest.dir, name));
+  }
+
+  function readRegular(file) {
+    const { O_RDONLY = 0, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants || {};
+    let fd;
+    try { fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK); } catch (e) {
+      if (e.code === 'ELOOP') return { refused: 'link' };
+      throw e;
+    }
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) return { refused: 'not-regular' };
+      if (st.nlink !== 1) return { refused: 'hard-link' };
+      if (st.size > SEAT_FILE_MAX_BYTES) return { refused: 'too-big' };
+      const hash = crypto.createHash('sha256');
+      const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES);
+      let bytes = 0;
+      for (;;) {
+        const n = fs.readSync(fd, buf, 0, buf.length, null);
+        if (!n) break;
+        bytes += n;
+        if (bytes > SEAT_FILE_MAX_BYTES) return { refused: 'too-big' };
+        hash.update(buf.subarray(0, n));
+      }
+      return { bytes, sha256: hash.digest('hex') };
+    } finally { fs.closeSync(fd); }
+  }
+
+  function hashFile(dest, name) {
+    checkChain(dest, name);
+    try {
+      const got = readRegular(path.join(dest.dir, name));
+      if (got.refused) throw refusal(got.refused, name);
+      return { path: name, ...got };
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }
+  }
+
+  function list(dest, { skip = null, max }) {
+    const files = [];
+    const refused = [];
+    const add = (to, row) => {
+      if (to.length >= max) throw Object.assign(new Error(`more than ${max} files under ${dest.dir}`), { hand: true });
+      to.push(row);
+    };
+    checkChain(dest, path.basename(dest.dir));
+    const walk = (abs, rel, depth) => {
+      let names;
+      try { names = fs.readdirSync(abs); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+      for (const name of names) {
+        const full = path.join(abs, name);
+        const relPath = rel ? `${rel}/${name}` : name;
+        const st = fs.lstatSync(full);
+        if (st.isDirectory()) {
+          if (depth >= MAX_DEPTH) throw Object.assign(new Error(`${relPath} is nested deeper than ${MAX_DEPTH} levels under ${dest.dir}`), { hand: true });
+          const reason = chainReason({ base: dest.base, dir: full });
+          if (reason) add(refused, { path: relPath, reason });
+          else walk(full, relPath, depth + 1);
+          continue;
+        }
+        if (!rel && skip && skip.test(name)) continue;
+        const got = st.isFile() ? readRegular(full) : { refused: st.isSymbolicLink() ? 'link' : 'not-regular' };
+        if (got.refused) add(refused, { path: relPath, reason: got.refused });
+        else add(files, { path: relPath, ...got });
+      }
+    };
+    walk(dest.dir, '', 0);
+    const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    if (refused.length) log.warn('ticket', `ticket files refused: ${refused.map((r) => `${printable(path.basename(r.path))} (${r.reason})`).slice(0, 20).join(', ')}`);
+    return { files: files.sort(byPath), refused: refused.sort(byPath) };
+  }
+
+  function openable(dest) {
+    let st;
+    try { st = fs.lstatSync(dest.dir); } catch { return false; }
+    const reason = chainReason(dest);
+    if (reason) refusal(reason, path.basename(dest.dir));
+    return !reason && st.isDirectory();
+  }
+
+  return { put, append, drop, hashFile, list, openable };
+}
+
+module.exports = { createTicketFiles, seatWorkRoot, SEAT_FILE_MAX_BYTES };

@@ -19728,7 +19728,7 @@ test('task dispatch: a RELATIVE task dir is rendered resolved, against the artif
   // The resolution the main process already performs — recomputed here from the
   // same primitive, so a change to the placement rule fails this test rather
   // than silently teaching the seat a path Clodex would not write to. The
-  // file-shaped tail is dropped, as _ticketDiffDest drops it.
+  // file-shaped tail is dropped, as _hostTicketDir drops it.
   const want = pathReal.join(clodexPaths.projectDirFor(f.home, repo), 'tasks', 'stale-trap');
   assert.match(body, new RegExp(`TASK DIR: ${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} `),
     'the seat is handed the RESOLVED artifact dir, not left to resolve the relative form itself');
@@ -19798,7 +19798,7 @@ test('task dispatch: an ALREADY-ABSOLUTE task dir gets no TASK DIR line — it m
   // ENTER: and that pointer must RESOLVE — this is the whole difference between a
   // control and a vacuous absence. If the confinement refuses it, the line is
   // dropped by the refusal arm and the gate under test is never consulted.
-  assert.strictEqual(f.m._ticketDiffDest(f.team, f.one('t1')).ok, true,
+  assert.strictEqual(f.m._hostTicketDir(f.team, f.one('t1')).ok, true,
     'ENTER: the pointer must be one the confinement ACCEPTS, or the absence below proves nothing');
 
   assert.doesNotMatch(f.gated[0].body, /TASK DIR: /,
@@ -19847,7 +19847,7 @@ test('task dispatch: a TILDE task dir gets no TASK DIR line either — `~` is no
     'ENTER: `~/…` is NOT absolute to path.isAbsolute — which is exactly why it needs its own gate arm');
   // ENTER: and it must RESOLVE. A refused pointer drops the line for an
   // unrelated reason and the absence below would prove nothing about the gate.
-  assert.strictEqual(f.m._ticketDiffDest(f.team, f.one('t1')).ok, true,
+  assert.strictEqual(f.m._hostTicketDir(f.team, f.one('t1')).ok, true,
     'ENTER: the tilde pointer must be one the confinement ACCEPTS');
 
   assert.doesNotMatch(f.gated[0].body, /TASK DIR: /,

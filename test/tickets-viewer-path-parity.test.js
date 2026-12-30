@@ -382,7 +382,7 @@ const PARITY_TEAM_ROOT = '/Users/someone/projects/wb-wrap-ui';
 const PARITY_PROJECT_DIR = core.projectDirFor(PARITY_CLODEX, PARITY_TEAM_ROOT);
 
 const coreTicketMethods = require('../team-tickets').createTicketMethods(
-  // The three deps `_ticketDiffDest` reads. The mixin uses no `this` on this
+  // The three deps `_hostTicketDir` reads. The mixin uses no `this` on this
   // path, so stub deps are enough to reach the method.
   { REGISTRY_DIR: PARITY_CLODEX, path, os }, {});
 

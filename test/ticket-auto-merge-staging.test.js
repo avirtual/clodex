@@ -522,7 +522,7 @@ test('t2633: a red verify suite stops the promotion: cancelled, one lead message
   await p.settle();
   const t = f.one('t3');
   assert.strictEqual(t.state, 'cancelled');
-  const dir = f.m._ticketDiffDest(f.team, t).dir;
+  const dir = f.m._hostTicketDir(f.team, t).dir;
   const saved = fsReal.readdirSync(dir).filter((n) => /^suite-failure-t3-r1-.*\.txt$/.test(n));
   assert.strictEqual(saved.length, 1, `ENTER: the failing output was preserved: ${fsReal.readdirSync(dir)}`);
   const kept = pathReal.join(dir, saved[0]);
@@ -553,7 +553,7 @@ test('t2633: a REWORK verdict stops the promotion with its must-fix list in the 
   const before = p.toLead().length;
   p.review('t3', 'VERDICT: REWORK\n\nMUST-FIX\n- the guard is inverted\n');
   await p.settle();
-  const verdictPath = pathReal.join(f.m._ticketDiffDest(f.team, f.one('t3')).dir, f.one('t3').rounds[0].verdictFile);
+  const verdictPath = pathReal.join(f.m._hostTicketDir(f.team, f.one('t3')).dir, f.one('t3').rounds[0].verdictFile);
   assert.ok(verdictPath, 'ENTER: the verdict was written');
   assert.deepStrictEqual(p.toLead().slice(before), [
     '[promotion t3 STOPPED] the review came back REWORK (review round 1)\n\n'
