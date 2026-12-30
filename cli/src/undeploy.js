@@ -487,8 +487,8 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
   const tokenVolumes = attached.includes(tokensVolume) ? [tokensVolume] : [];
   const otherVolumes = attached.filter((v) => !volumes.includes(v) && v !== tokensVolume);
   const unmounted = unmountedState(inspected);
-  const unmountedText = unmounted.length ? unmountedStateLines({ container, dockerHost, unmounted }) : [];
   const refused = unmounted.length > 0 && !!flags['keep-data'] && !flags['drop-unmounted'];
+  const unmountedText = unmounted.length ? unmountedStateLines({ container, dockerHost, unmounted, refused }) : [];
 
   // 2. Preview.
   if (json) {
@@ -507,7 +507,6 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
     const message = [
       `undeploy refused: --keep-data cannot keep all of this node's state, and nothing was removed.`,
       ...unmountedText,
-      'Then run undeploy again with --keep-data --drop-unmounted.',
     ].join('\n');
     if (json) emit({ type: 'error', reason: 'unmounted-state', container, unmounted: unmounted.map(([, statePath]) => statePath), message });
     throw new CliError(EXIT.USAGE, message);
@@ -585,18 +584,21 @@ function unmountedState(inspected) {
   return D.STATE_VOLUMES.filter(([, statePath]) => !inspected.mounts.some((m) => m && D.mountHolds(m.Destination, statePath)));
 }
 
-function unmountedStateLines({ container, dockerHost, unmounted }) {
+function unmountedStateLines({ container, dockerHost, unmounted, refused }) {
   const copy = `./${container}-state`;
   return [
     `These folders exist only inside container "${container}" and are deleted with it:`,
     ...unmounted.map(([, statePath]) => `  ${statePath}`),
     `To keep them, copy them out first, into a new folder:`,
     ...(dockerHost ? [`  export DOCKER_HOST=${dockerHost}`] : []),
+    `  docker stop ${container}`,
     `  mkdir -m 700 ${copy}`,
     ...unmounted.map(([suffix, statePath]) => `  docker cp -a ${container}:${statePath} ${copy}/${suffix}`),
-    `Put them back after the next deploy:`,
+    ...(refused ? ['Then run undeploy again with --keep-data --drop-unmounted.'] : []),
+    `Put them back after the next deploy, and give them to the node's user before it starts:`,
     `  docker stop ${container}`,
-    ...unmounted.map(([suffix, statePath]) => `  docker cp -a ${copy}/${suffix}/. ${container}:${statePath}`),
+    ...unmounted.map(([suffix, statePath]) => `  docker cp ${copy}/${suffix}/. ${container}:${statePath}`),
+    `  docker run --rm --user 0 --entrypoint chown --volumes-from ${container} "$(docker inspect -f '{{.Config.Image}}' ${container})" -R clodex:clodex ${unmounted.map(([, statePath]) => statePath).join(' ')}`,
     `  docker start ${container}`,
     `The copy holds the node's logins and tokens: delete it afterwards.`,
   ];

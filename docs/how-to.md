@@ -279,14 +279,14 @@ and loses those folders.
 **Where seats' task files go.** The published image sets `CLODEX_IN_SANDBOX=1`, so
 they stay in the data folder's `projects` folder. In the image the data folder is
 `/home/clodex/.clodex`, not `/data`: `docker/web/compose.yaml` keeps it on the
-`clodex-dot` volume, `clodexctl` on `clodexctl-<name>-dot-clodex`. A container from another image that does not set the variable is a plain host: the work
-folder is made beside the data folder, and when that place is not on a volume the
-seats' task files go with the container. Either point `CLODEX_WORK_ROOT` at a path on
-a volume that is outside the data folder and outside the settings folder
-(`CLODEX_DATA_DIR`, `/data` in the published image) (it must exist, and protected paths
-and another Clodex's folders are refused too), or set `CLODEX_IN_SANDBOX=1` as the
-published image does, with the data folder on a volume. The start log line
-`seat work folder layout:` names the layout in use.
+`clodex-dot` volume, `clodexctl` on `clodexctl-<name>-dot-clodex`. A container from
+another image that does not set the variable is a plain host: the work folder is made
+beside the data folder, and when that place is not on a volume the seats' task files go
+with the container. Either set `CLODEX_IN_SANDBOX=1` as the published image does, with
+the data folder on a volume, or point `CLODEX_WORK_ROOT` at a path on a volume that is
+outside the data folder and outside the settings folder (`CLODEX_DATA_DIR`, `/data` in
+the published image). It must exist, and protected paths and another Clodex's folders
+are refused too. The start log line `seat work folder layout:` names the layout in use.
 
 ## Deploy to a server, Kubernetes or Fargate
 
