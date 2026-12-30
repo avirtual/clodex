@@ -49,8 +49,8 @@ operator can repair that while the host runs.
 
 `noteWorkRoot` marks a reason as noted only after the note was written.
 
-The layout line at start names what is in use, so it says `one folder` for a
-split root while `seatFolderSplit` is off.
+The layout line at start names what is in use: `apart` for a split root, since
+engine.js has `seatFolderSplit` on, and `one folder` in a box without an override.
 
 `CLODEX_WORK_ROOT` is deleted from the env it was read from, whatever its value:
 a seat's tests start hosts on temp folders, and an inherited override would put

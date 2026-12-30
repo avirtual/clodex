@@ -78,6 +78,7 @@ function mkWorld() {
   const tmp = real(mkTmpRoot('clx-t491-'));
   const registryDir = path.join(tmp, 'clodex-home');
   const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(path.join(tmp, 'ud'));
   fs.mkdirSync(repo);
   const git = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
@@ -97,7 +98,7 @@ function mkWorld() {
   }));
 
   const eng = createEngine({
-    userDataPath: tmp,
+    userDataPath: path.join(tmp, 'ud'),
     seams: { noSeed: true, registryDir },
     log: { info() {}, warn() {}, error() {}, debug() {} },
   });

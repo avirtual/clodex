@@ -6,12 +6,12 @@ const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const Module = require('node:module');
-const { createEngine, built } = require('./lib/engine-isolation');
+const { createEngine } = require('./lib/engine-isolation');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { hostRoots, launchHeadless } = require('./helpers/host-launch');
 const { createDesktopHostLock } = require('../desktop-host-lock');
 const { projectDirFor, workDirFor, workRootFor } = require('../clodex-paths');
+const { registerIpcHandlers } = require('../ipc-handlers');
 const { checkWorkRoot, prepareWorkRoot, workRootRefusal, resolveWorkRoot, isWorkRootRefusal } = require('../work-root');
 
 const BUILT = [
@@ -203,94 +203,145 @@ function folders({ nested = false } = {}) {
   const ud = path.join(top, 'ud');
   fs.mkdirSync(data, { recursive: true });
   fs.mkdirSync(ud, { recursive: true });
+  Object.assign(process.env, { CLODEX_HOME: data, CLODEX_DATA_DIR: ud });
   return { top, data, ud };
 }
 
-function start({ data, ud }, make = createEngine) {
+function start({ data, ud }) {
   const lines = [];
   const say = (level) => (tag, m) => lines.push([level, tag, m]);
-  const engine = make({ userDataPath: ud, seams: { registryDir: data, noSeed: true }, log: { info: say('info'), warn: say('warn'), error: say('error') } });
+  const engine = createEngine({ userDataPath: ud, seams: { registryDir: data, noSeed: true }, log: { info: say('info'), warn: say('warn'), error: say('error') } });
   return { engine, own: lines.filter((l) => l[1] === 'work-root') };
 }
+const workNotes = (engine) => engine.stores.notifications.list().filter((n) => n.kind === 'work-folder');
 
-test('createEngine: the default root is kept as usable, CLODEX_SEAT_WORK is not read, and the root is not created', async () => {
-  const F = folders();
-  await withEnv({ CLODEX_SEAT_WORK: path.join(F.top, 'elsewhere') }, () => {
-    const { engine, own } = start(F);
-    assert.deepStrictEqual(engine.getWorkRoot(), { root: `${F.top}/dot-work`, split: true, source: 'default', usable: true, reason: null });
-    assert.deepStrictEqual(own, [['info', 'work-root', 'seat work folder layout: one folder (source: default)']]);
-    const state = engine.getWorkRoot();
-    assert.strictEqual(engine.recheckWorkRoot(), state, 'the switch is off');
-    assert.deepStrictEqual(fs.readdirSync(F.top).sort(), ['dot', 'ud']);
-  });
-});
+async function seatEnv(engine, type) {
+  const envs = [];
+  const realPty = engine.pty.spawn;
+  engine.pty.spawn = (_cmd, _args, opts) => { envs.push(opts.env); throw new Error('stop at the pty'); };
+  try {
+    await assert.rejects(engine.manager.create(`s-${type}`, type, os.tmpdir(), [], null, 'ws', null, false, null,
+      [], [], [], [], [], null, [], [], null, null, false, true), /stop at the pty/);
+  } finally { engine.pty.spawn = realPty; }
+  assert.strictEqual(envs.length, 1, `ENTER: the ${type} seat reached the pty`);
+  return envs[0];
+}
 
-test('createEngine: an overlapping default starts, keeps the reason and logs it once without a path', () => {
+test('createEngine: an overlapping default starts, keeps the reason, logs it once without a path and writes one note', () => {
   const F = folders({ nested: true });
   const { engine, own } = start(F);
   assert.deepStrictEqual(engine.getWorkRoot(), { root: `${F.top}/ud/dot-work`, split: true, source: 'default', usable: false, reason: 'user-data' });
   assert.deepStrictEqual(own, [
     ['warn', 'work-root', 'the default work folder is not usable: user-data'],
-    ['info', 'work-root', 'seat work folder layout: one folder (source: default)'],
+    ['info', 'work-root', 'seat work folder layout: apart (source: default)'],
   ]);
-  assert.deepStrictEqual(engine.stores.notifications.list().filter((n) => n.kind === 'work-folder'), []);
+  assert.strictEqual(workNotes(engine).length, 1);
   assert.strictEqual(fs.existsSync(`${F.top}/ud/dot-work`), false);
 });
 
-test('createEngine: in a box the root stays below the data folder and no check runs', async () => {
-  const F = folders({ nested: true });
-  await withEnv({ CLODEX_IN_SANDBOX: '1' }, () => {
+test('createEngine: by default the start makes <CLODEX_HOME>-work with mode 0700 and nothing in it, says apart, and a Claude and a Muse seat get it', async () => {
+  const F = folders();
+  await withEnv({ CLODEX_SEAT_WORK: path.join(F.top, 'elsewhere') }, async () => {
     const { engine, own } = start(F);
-    assert.deepStrictEqual(engine.getWorkRoot(), { root: `${F.top}/ud/dot/projects`, split: false, source: 'box', usable: true, reason: null });
-    assert.deepStrictEqual(own, [['info', 'work-root', 'seat work folder layout: one folder (source: box)']]);
+    const work = `${process.env.CLODEX_HOME}-work`;
+    const museConfig = path.join(os.homedir(), '.config', 'muse');
+    fs.mkdirSync(museConfig, { recursive: true });
+    for (const name of ['auth.json', 'trust.json']) fs.writeFileSync(path.join(museConfig, name), '{}');
+    assert.strictEqual(work, `${F.top}/dot-work`);
+    assert.deepStrictEqual(engine.getWorkRoot(), { root: work, split: true, source: 'default', usable: true, reason: null });
+    assert.strictEqual(engine.manager.seatWorkRoot(), work);
+    assert.deepStrictEqual([fs.readdirSync(F.top).sort(), fs.readdirSync(work), modeOf(work)], [['dot', 'dot-work', 'ud'], [], '700']);
+    assert.deepStrictEqual(own, [['info', 'work-root', 'seat work folder layout: apart (source: default)']]);
+    assert.deepStrictEqual(workNotes(engine), []);
+    for (const type of ['claude', 'muse']) assert.strictEqual((await seatEnv(engine, type)).CLODEX_SEAT_WORK, work, type);
   });
 });
 
-let switchedOn = null;
-function createSwitchedEngine(opts) {
-  if (!switchedOn) {
-    const file = require.resolve('../engine');
-    const parts = fs.readFileSync(file, 'utf8').split('const seatFolderSplit = () => false;');
-    assert.strictEqual(parts.length, 2, 'ENTER: engine.js has the one switch');
-    const m = new Module(file, module);
-    m.filename = file;
-    m.paths = Module._nodeModulePaths(path.dirname(file));
-    m._compile(parts.join('const seatFolderSplit = () => true;'), file);
-    switchedOn = m.exports;
+test('createEngine: in a box nothing is made, no check runs, the layout is one folder and a seat gets the data folder\'s projects', async () => {
+  for (const nested of [false, true]) {
+    const F = folders({ nested });
+    await withEnv({ CLODEX_IN_SANDBOX: '1' }, async () => {
+      const { engine, own } = start(F);
+      const state = engine.getWorkRoot();
+      assert.deepStrictEqual(state, { root: `${F.data}/projects`, split: false, source: 'box', usable: true, reason: null });
+      assert.strictEqual(engine.recheckWorkRoot(), state);
+      assert.strictEqual(engine.manager.seatWorkRoot(), null);
+      assert.deepStrictEqual([fs.readdirSync(F.top).sort(), fs.existsSync(`${F.data}-work`), fs.existsSync(state.root)], [nested ? ['ud'] : ['dot', 'ud'], false, false]);
+      assert.deepStrictEqual(own, [['info', 'work-root', 'seat work folder layout: one folder (source: box)']]);
+      assert.strictEqual((await seatEnv(engine, 'claude')).CLODEX_SEAT_WORK, `${F.data}/projects`);
+    });
   }
-  const engine = switchedOn.createEngine({ ...opts, log: { debug() {}, ...opts.log } });
-  built.push(engine);
-  return engine;
-}
-const workNotes = (engine) => engine.stores.notifications.list().filter((n) => n.kind === 'work-folder');
-
-test('createEngine with the switch on: the start makes the root 0700 and nothing in it, and says apart', () => {
-  const F = folders();
-  const { engine, own } = start(F, createSwitchedEngine);
-  assert.deepStrictEqual(engine.getWorkRoot(), { root: `${F.top}/dot-work`, split: true, source: 'default', usable: true, reason: null });
-  assert.strictEqual(engine.manager.seatWorkRoot(), `${F.top}/dot-work`, 'ENTER: the switch is on');
-  assert.deepStrictEqual([fs.readdirSync(F.top).sort(), fs.readdirSync(`${F.top}/dot-work`), modeOf(`${F.top}/dot-work`)], [['dot', 'dot-work', 'ud'], [], '700']);
-  assert.deepStrictEqual(own, [['info', 'work-root', 'seat work folder layout: apart (source: default)']]);
-  assert.deepStrictEqual(workNotes(engine), []);
 });
 
-test('createEngine with the switch on, in a box: nothing is made and the layout is one folder', async () => {
+test('createEngine: a default root with mode 0777 starts with one note, refuses a local assignee, and is usable after the repair', () => {
   const F = folders();
-  await withEnv({ CLODEX_IN_SANDBOX: '1' }, () => {
-    const { engine, own } = start(F, createSwitchedEngine);
-    const state = engine.getWorkRoot();
-    assert.deepStrictEqual(state, { root: `${F.top}/dot/projects`, split: false, source: 'box', usable: true, reason: null });
-    assert.strictEqual(engine.recheckWorkRoot(), state);
-    assert.deepStrictEqual([fs.readdirSync(F.top).sort(), fs.existsSync(state.root)], [['dot', 'ud'], false]);
-    assert.deepStrictEqual(own, [['info', 'work-root', 'seat work folder layout: one folder (source: box)']]);
-  });
+  const work = `${F.top}/dot-work`;
+  fs.mkdirSync(work);
+  fs.chmodSync(work, 0o777);
+  const { engine } = start(F);
+  const line = `The seat work folder ${work} can be written by its group or by others; remove write access for group and others.`;
+  assert.deepStrictEqual(workNotes(engine).map((n) => n.body), [`Seats cannot be given tickets until the work folder is usable. ${line}`]);
+  const { paths } = engine.getPluginHost().register('demo', { activate() {} });
+  const ask = () => paths.seatWorkRefusal({ id: 't1' }, 'hand-1', 'assign');
+  assert.strictEqual(ask(), `${line} Ticket t1 was not assigned. Nothing was changed.`);
+  assert.deepStrictEqual([modeOf(work), workNotes(engine).length], ['777', 1]);
+  fs.chmodSync(work, 0o700);
+  assert.strictEqual(ask(), null);
+  assert.strictEqual(engine.getWorkRoot().usable, true);
 });
 
-test('createEngine with the switch on: one note per reason, and a repaired folder is usable without a new engine', async () => {
+test('createEngine: an upgrade leaves the task files of the data folder as they are, copies none and links nothing', () => {
+  const F = folders();
+  const note = path.join(F.data, 'projects', 'proj-6b9af143', 'tasks', 't1', 'NOTES.md');
+  fs.mkdirSync(path.dirname(note), { recursive: true });
+  const bytes = Buffer.from('written before the upgrade\n\x00\xff', 'latin1');
+  fs.writeFileSync(note, bytes);
+  const before = fs.lstatSync(note);
+  const { engine } = start(F);
+  assert.strictEqual(engine.getWorkRoot().usable, true, 'ENTER: the work folder is in use');
+  assert.deepStrictEqual(fs.readFileSync(note), bytes);
+  const after = fs.lstatSync(note);
+  assert.deepStrictEqual([after.ino, after.mtimeMs, after.mode, after.nlink], [before.ino, before.mtimeMs, before.mode, 1]);
+  const work = `${F.top}/dot-work`;
+  assert.deepStrictEqual(fs.readdirSync(work, { recursive: true }), []);
+  const found = fs.readdirSync(F.data, { recursive: true, withFileTypes: true });
+  assert.ok(found.some((e) => e.name === 'NOTES.md'), 'ENTER: the walk reaches the file');
+  const targets = found.filter((e) => e.isSymbolicLink()).map((e) => fs.readlinkSync(path.join(e.parentPath, e.name)));
+  assert.deepStrictEqual(targets.filter((to) => to.includes('dot-work')), []);
+  assert.strictEqual(fs.lstatSync(work).isSymbolicLink(), false);
+});
+
+test('team:preflight of a real engine: a team prompt copy that names the old folder warns on a plain host and not in a box', async () => {
+  const warned = [];
+  for (const box of [false, true]) {
+    const F = folders();
+    const dir = path.join(F.data, 'teams', 'shop');
+    fs.mkdirSync(path.join(dir, 'prompts', 'system'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'prompts', 'system', 'hand.md'), 'Write below ~/.clodex/projects/<leaf>/tasks.\n');
+    fs.writeFileSync(path.join(dir, 'team.json'), JSON.stringify({ version: 3, name: 'shop', root: F.top, lead: 'shop-lead', roles: { lead: { brief: 'l' }, hand: { prompt: 'hand', brief: 'h' } } }));
+    await withEnv(box ? { CLODEX_IN_SANDBOX: '1' } : {}, () => {
+      const { engine } = start(F);
+      const handlers = new Map();
+      registerIpcHandlers({
+        ...engine, ...engine.stores, handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
+        fs, path, log: { info() {}, warn() {}, error() {} }, workspaceOfSender: () => 'default',
+      });
+      const { ok, findings } = handlers.get('team:preflight')({}, 'shop');
+      assert.deepStrictEqual([ok, findings.some((f) => f.level === 'note' && f.ref === 'hand')], [true, true], 'ENTER: the team copy was read');
+      warned.push(findings.filter((f) => f.level === 'warn' && f.message.includes('.clodex/projects')).map((f) => f.message));
+    });
+  }
+  assert.deepStrictEqual(warned, [
+    ['role "hand": the team\'s own hand.md names .clodex/projects — seats write their task files below $CLODEX_SEAT_WORK, not there'],
+    [],
+  ]);
+});
+
+test('createEngine: one note per reason, and a repaired folder is usable without a new engine', async () => {
   const F = folders();
   const over = path.join(F.top, 'over');
   await withEnv({ CLODEX_WORK_ROOT: over }, () => {
-    const { engine } = start(F, createSwitchedEngine);
+    const { engine } = start(F);
     const { root, usable, reason, source } = engine.getWorkRoot();
     assert.deepStrictEqual([path.dirname(root), usable, reason, source, fs.existsSync(over)], [over, false, 'parent-missing', 'override', false]);
     const first = `Seats cannot be given tickets until the work folder is usable. The seat work folder ${root} is to be made in a folder that does not exist; create the folder above it, or move away the file that is in its place.`;
@@ -315,10 +366,10 @@ test('createEngine with the switch on: one note per reason, and a repaired folde
   });
 });
 
-test('createEngine with the switch on: a root whose parent is made after the first check is made at the start, and no note is written', () => {
+test('createEngine: a root whose parent is made after the first check is made at the start, and no note is written', () => {
   const F = folders();
   const data = path.join(F.top, 'late', 'dot');
-  const { engine, own } = start({ data, ud: F.ud }, createSwitchedEngine);
+  const { engine, own } = start({ data, ud: F.ud });
   assert.deepStrictEqual(own.map(([level, , line]) => [level, line]), [
     ['warn', 'the default work folder is not usable: parent-missing'],
     ['info', 'seat work folder layout: apart (source: default)'],
@@ -373,19 +424,20 @@ function envMinus(env, name) {
 test('createEngine: the override is consumed, a seat and an exec child get the folder the loop reads and not the override, and a relaunch gets the override back', async () => {
   const F = folders();
   const override = path.join(F.top, 'over');
+  fs.mkdirSync(override);
   fs.mkdirSync(path.join(F.data, 'library', 'exec'), { recursive: true });
   fs.writeFileSync(path.join(F.data, 'library', 'exec', 'digest.json'), JSON.stringify({ argv: ['/usr/bin/true'], description: 'd', schema: { type: 'object', properties: {} } }));
   await withEnv({ CLODEX_WORK_ROOT: override, LC_CTYPE: 'UTF-8' }, async () => {
     const { engine } = start(F);
     const { root, usable, source } = engine.getWorkRoot();
-    assert.strictEqual(engine.manager.seatWorkRoot(), null, 'the switch is off');
+    assert.strictEqual(engine.manager.seatWorkRoot(), root);
     const { seatWorkRoot } = engine.manager;
     assert.deepStrictEqual([null, root].map((r) => { engine.manager.seatWorkRoot = () => r; return engine.seatFolderApart(); }), [false, true]);
     engine.manager.seatWorkRoot = seatWorkRoot;
     assert.deepStrictEqual([path.dirname(root), usable, source], [override, true, 'override']);
     assert.match(path.basename(root), /^dot-[0-9a-f]{8}$/);
     assert.strictEqual('CLODEX_WORK_ROOT' in process.env, false, 'every later child starts from an environment without it');
-    assert.strictEqual(fs.existsSync(override), false, 'the root is not created');
+    assert.deepStrictEqual([fs.readdirSync(override), modeOf(root), fs.existsSync(`${F.top}/dot-work`)], [[path.basename(root)], '700', false]);
 
     const envs = [];
     const realPty = engine.pty.spawn;
@@ -398,7 +450,7 @@ test('createEngine: the override is consumed, a seat and an exec child get the f
     if (seat) clearTimeout(seat._bootDrainTimer);
     engine.manager.sessions.delete('s');
     assert.strictEqual(envs.length, 1, 'ENTER: the seat reached the pty');
-    assert.deepStrictEqual(envs[0], { ...process.env, TERM: 'xterm-256color', CLODEX_HOME: F.data, CLODEX_SEAT_WORK: path.join(F.data, 'projects'), FORCE_HYPERLINK: '1' });
+    assert.deepStrictEqual(envs[0], { ...process.env, TERM: 'xterm-256color', CLODEX_HOME: F.data, CLODEX_SEAT_WORK: root, FORCE_HYPERLINK: '1' });
 
     engine.stores.persistence.upsert({ name: 'e', type: 'claude', cwd: F.top, execCommands: ['digest'] });
     const execs = [];
@@ -410,7 +462,7 @@ test('createEngine: the override is consumed, a seat and an exec child get the f
     } finally { childProcess.spawn = realSpawn; }
     assert.deepStrictEqual(execs.map((x) => x[0]), ['/usr/bin/true'], 'ENTER: the exec command reached spawn');
     assert.deepStrictEqual(execs[0][1], {
-      ...process.env, CLODEX_HOME: F.data, CLODEX_SEAT_WORK: path.join(F.data, 'projects'), CLODEX_SEAT: 'e', CLODEX_NODE: process.execPath,
+      ...process.env, CLODEX_HOME: F.data, CLODEX_SEAT_WORK: root, CLODEX_SEAT: 'e', CLODEX_NODE: process.execPath,
       CLODEX_CTL: path.join(__dirname, '..', 'cli', 'bin', 'clodexctl.js'), CLODEX_TEAM: '', CLODEX_TEAM_ROOT: '', CLODEX_SUITE_TEST_ROOTS: '', CLODEX_CLIENT_TOKEN: '', CLODEX_AGENT_CRED: '',
     });
 
@@ -459,4 +511,34 @@ test('main.js: a refused work root stops before the sessions, and both relaunche
   assert.ok(at('  engine = createEngineOrRefuse({\n') < at('  if (!engine) return;\n  manager = engine.manager;\n'));
   at('if (engine) engine.restoreWorkRootEnv(); app.relaunch(relaunchOptions());');
   at('if (engine) { engine.restoreWorkRootEnv(); engine.shutdown(); }');
+});
+
+test('no folder left behind: a run whose data folder is a mkTmpRoot, and one whose data folder lies in it, leaves its temp folder without a -work entry', () => {
+  const tmp = fs.realpathSync(mkTmpRoot('work-root-litter-'));
+  const file = path.join(tmp, 'litter.test.js');
+  fs.writeFileSync(file, `'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createEngine } = require(${JSON.stringify(path.join(__dirname, 'lib', 'engine-isolation'))});
+const { mkTmpRoot } = require(${JSON.stringify(path.join(__dirname, 'lib', 'tmp-roots'))});
+test('two hosts', () => {
+  for (const data of [mkTmpRoot('data-'), path.join(mkTmpRoot('parent-'), 'home')]) {
+    fs.mkdirSync(data, { recursive: true });
+    createEngine({ userDataPath: mkTmpRoot('ud-'), seams: { registryDir: data, noSeed: true }, log: { info() {}, warn() {}, error() {} } });
+    assert.ok(fs.existsSync(data + '-work'));
+    console.log('MADE ' + path.basename(data + '-work'));
+  }
+});
+`);
+  const env = { ...process.env, TMPDIR: tmp };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.CLODEX_IN_SANDBOX;
+  delete env.CLODEX_WORK_ROOT;
+  const r = childProcess.spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { env, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  assert.deepStrictEqual(r.stdout.match(/MADE \S+/g).map((l) => l.replace(/data-.{6}/, 'data-X')), ['MADE data-X-work', 'MADE home-work'], 'ENTER: both hosts made their folder');
+  assert.ok(fs.existsSync(path.join(tmp, 'clodex-suite')), 'ENTER: the temp folders were made here');
+  assert.deepStrictEqual(fs.readdirSync(tmp, { recursive: true }).sort(), ['clodex-suite', 'litter.test.js']);
 });

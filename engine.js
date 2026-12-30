@@ -405,7 +405,7 @@ function createEngine({ userDataPath, seams = {}, log }) {
 
   const REGISTRY_DIR = resolveRegistryDir(seams);
 
-  const seatFolderSplit = () => false;
+  const seatFolderSplit = () => true;
   const { getWorkRoot, recheckWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({
     env: process.env, dataDir: REGISTRY_DIR, userDataPath, home: os.homedir(), inBox: runningInSandboxBox(process.env), log,
     seatFolderSplit, addNote: (note) => notifications.add(note),
