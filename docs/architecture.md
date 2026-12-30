@@ -258,7 +258,11 @@ bundle), whose packaged form is the Docker image under
   runs once in `createEngine`: it builds the root with `workRootFor`
   (`clodex-paths.js`), checks it with `checkWorkRoot` (fs reads only) and hands
   it to modules as `getWorkRoot()`. `CLODEX_WORK_ROOT` is the operator's override
-  and never reaches a seat. Nothing writes in the root yet: seats and exec children
+  and never reaches a seat. With the `seatFolderSplit` switch on (off today) and
+  the root apart from the data folder, `prepareWorkRoot` makes the root itself and
+  validates it, at start and in `recheckWorkRoot()`; an unusable one gets one
+  inbox note per reason. `workRootRefusal` words the state for a refusal and has
+  no caller outside the module yet. Nothing writes in the root yet: seats and exec children
   get `CLODEX_SEAT_WORK`, which names it only when `seatWorkRoot` (ticket-files.js)
   gives it, and the data folder's `projects` folder otherwise. A bad override
   refuses the start: `headless-main.js` exits 1 with the

@@ -405,10 +405,11 @@ function createEngine({ userDataPath, seams = {}, log }) {
 
   const REGISTRY_DIR = resolveRegistryDir(seams);
 
-  const { workRoot, restoreWorkRootEnv } = resolveWorkRoot({
-    env: process.env, dataDir: REGISTRY_DIR, userDataPath, home: os.homedir(), inBox: runningInSandboxBox(process.env), log,
-  });
   const seatFolderSplit = () => false;
+  const { getWorkRoot, recheckWorkRoot, noteWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({
+    env: process.env, dataDir: REGISTRY_DIR, userDataPath, home: os.homedir(), inBox: runningInSandboxBox(process.env), log,
+    seatFolderSplit, addNote: (note) => notifications.add(note),
+  });
 
 
 
@@ -1541,7 +1542,8 @@ const SessionManager = createSessionManager({
   getNotifications: () => notifications,
   getSandboxManager: () => sandboxManager,
   getUserDataPath: () => userDataPath,
-  getWorkRoot: () => workRoot,
+  getWorkRoot,
+  recheckWorkRoot,
   seatFolderSplit,
   openPath,
   hasDesktopApp,
@@ -2182,7 +2184,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-  getWorkRoot: () => workRoot, seatFolderSplit,
+  getWorkRoot, recheckWorkRoot, seatFolderSplit,
   operatorClients, operatorEvents, operatorRecords, operatorTeamReads, teamIdentity,
   teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
   seatTeams: () => { const of = seatTeamLookup(); return (seat) => { const t = of(seat); return (t && typeof t.name === 'string' && t.name) || null; }; },
@@ -2668,6 +2670,7 @@ const toolCache = createToolCache({ whichBin });
   const hostMemory = createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName: () => SELF_LABEL });
   hostMemory.start();
   persistence.setRecoveryListener((event) => notifications.add(sessionListNote(event)));
+  noteWorkRoot();
 
   let wsFails = 0;
   let wsNextAttempt = 0;
@@ -2841,7 +2844,8 @@ const toolCache = createToolCache({ whichBin });
     hasRemoteToken: () => hasRemoteEnvToken(userDataPath),
     listSpeakVoices: () => voiceCatalog.list(),
     REGISTRY_DIR, SELF_LABEL, proxyPoller, wirescope, ProxyClient, pty,
-    getWorkRoot: () => workRoot,
+    getWorkRoot,
+    recheckWorkRoot,
     restoreWorkRootEnv,
     getRemoteServer: () => remoteServer,
     getRemoteError: () => remoteError,

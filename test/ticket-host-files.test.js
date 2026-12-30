@@ -424,6 +424,10 @@ test('switch on: a seat folder that is a link or is not there is not opened to t
 test('engine.js: the switch is one dependency that answers false, given to both readers', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
   assert.deepStrictEqual(src.match(/.*seatFolderSplit.*/g).map((l) => l.trim()), [
-    'const seatFolderSplit = () => false;', 'seatFolderSplit,', 'getWorkRoot: () => workRoot, seatFolderSplit,',
+    'const seatFolderSplit = () => false;', 'seatFolderSplit, addNote: (note) => notifications.add(note),', 'seatFolderSplit,', 'getWorkRoot, recheckWorkRoot, seatFolderSplit,',
+  ]);
+  assert.deepStrictEqual(src.match(/.*recheckWorkRoot.*/g).map((l) => l.trim()), [
+    'const { getWorkRoot, recheckWorkRoot, noteWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({',
+    'recheckWorkRoot,', 'getWorkRoot, recheckWorkRoot, seatFolderSplit,', 'recheckWorkRoot,',
   ]);
 });
