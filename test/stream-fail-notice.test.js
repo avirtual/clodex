@@ -70,7 +70,7 @@ function boot(t, { teams = { worker: CREW, boss: CREW }, noInbox = false } = {})
     JsonlWatcher: class { start() {} stop() {} },
     pty: { spawn: () => { throw new Error('a stream seat spawns no pty'); } },
     childProcess: { execFile: (cmd, args, opts, cb) => cb(null, ''), execFileSync: () => '' },
-    killPid: () => {},
+    killPid: () => {}, setAppQuitting: () => {},
     reapBeforeResume: async () => 'dead',
     spawnStreamSeat: (opts) => {
       wires.set(spawning, opts);
