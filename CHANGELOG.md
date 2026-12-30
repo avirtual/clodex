@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 - clodexctl: a Docker node made with `clodexctl deploy node --docker` now keeps its teams, boards, messages, memory, logins and checkouts on named volumes, as the Helm chart does; before, only the settings folder was on a volume and the rest went with the container when it was replaced for an upgrade. `undeploy` deletes those volumes with the node unless `--keep-data` is given, and for a container deployed by an older version it names the folders that exist only inside the container and how to copy them out; with `--keep-data` it stops there unless `--drop-unmounted` is given.
+- **Sandbox** — where seats keep their task files in the work folder, the measured macOS sandbox now denies a role with a protect list direct write access to Clodex's whole data folder, the board and the ticket loop's files included: by the seat's shell, by its Edit and Write tools, and by an exec command that runs seat code. The work folder stays writable; a task folder from before the move can still be read. Seats that are running need a respawn. Roles without a protect list, exec commands whose definition lacks `runsSeatCode`, exec commands on Linux, and seats inside a sandbox box get none of it.
 
 ## 5.320.0 — 2026-12-30
 - **Teams** — the board's ticket detail now shows the review rounds and the merge text of a report ticket that was filed without a task folder.

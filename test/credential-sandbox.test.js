@@ -723,3 +723,111 @@ test('nodeSecretReadDeny + deniedRead: a file under a denied dir, a sandbox toke
   ];
   for (const [p, want] of rows) assert.strictEqual(deniedRead(p, globs), want, String(p));
 });
+
+const everyList = (g) => [...g.sandbox.filesystem.denyRead, ...g.sandbox.filesystem.denyWrite];
+const holds = (list, p) => list.some((d) => p === d || p.startsWith(`${d}/`));
+
+function apartFixture() {
+  const top = fs.realpathSync(mkTmpRoot('clx-apart-'));
+  const D = path.join(top, 'data');
+  for (const d of ['projects', 'teams', 'memory', 'logs', 'run', 'plugins']) fs.mkdirSync(path.join(D, d), { recursive: true });
+  fs.mkdirSync(path.join(top, 'src', 'one'), { recursive: true });
+  fs.writeFileSync(path.join(D, 'accounts.json'), '{}');
+  fs.symlinkSync(path.join(top, 'src'), path.join(D, 'fix'));
+  fs.symlinkSync(path.join(top, 'src', 'one'), path.join(D, 'plugins', 'one'));
+  const args = { registryDir: D, list: ['~/.aws'], home: '/h', userDataPath: '/ud', cwd: '/w', codexHome: '/cx', clodentHomes: ['/cl'], seatSocket: '/nowhere/intent.sock', mcpSecretNames: ['JIRA_TOKEN'] };
+  return { top, D, W: path.join(top, 'data-work'), args };
+}
+
+test('buildCredentialSandbox: a work root that is null, or given inside a box, changes nothing in the built object', () => {
+  const { D, W, args } = apartFixture();
+  const today = buildCredentialSandbox(args);
+  assert.ok(today.sandbox.filesystem.denyWrite.includes(`${D}/teams`) && today.literalHeads.size > 50, 'ENTER: the object is filled');
+  assert.ok(!holds(today.sandbox.filesystem.denyWrite, `${D}/projects`), 'ENTER: today projects is open');
+  assert.deepStrictEqual(buildCredentialSandbox({ ...args, workRoot: null }), today);
+  assert.deepStrictEqual(buildCredentialSandbox({ ...args, workRoot: undefined }), today);
+  const boxed = buildCredentialSandbox({ ...args, inBox: true });
+  assert.ok(boxed.deny.length > 50, 'ENTER: a box keeps its rules');
+  assert.deepStrictEqual(buildCredentialSandbox({ ...args, inBox: true, workRoot: W }), boxed);
+});
+
+test('buildCredentialSandbox: with the work root apart the data folder, projects and the hold name are the whole difference', () => {
+  const { D, W, args } = apartFixture();
+  const today = buildCredentialSandbox(args);
+  const now = buildCredentialSandbox({ ...args, workRoot: W });
+  const { filesystem } = now.sandbox;
+  const at = filesystem.denyWrite.indexOf('~/.aws') + 1;
+  assert.deepStrictEqual(filesystem.denyWrite.slice(at, at + 11), [D, `${W}/.lock`,
+    `${D}/accounts.json`, `${D}/fix`, `${D}/logs`, `${D}/memory`, `${D}/plugins`, `${D}/projects`, `${D}/run`, `${D}/teams`, path.join(path.dirname(D), 'src', 'one')]);
+  const added = [D, `${W}/.lock`, `${D}/projects`];
+  assert.deepStrictEqual(filesystem.denyWrite.filter((p) => !added.includes(p)), today.sandbox.filesystem.denyWrite);
+  assert.deepStrictEqual({ ...now.sandbox, filesystem: { ...filesystem, denyWrite: null } }, { ...today.sandbox, filesystem: { ...today.sandbox.filesystem, denyWrite: null } });
+  const rules = [`Edit(/${D}/**)`, `Edit(/${W}/.lock)`, `Edit(/${D}/projects/**)`];
+  assert.deepStrictEqual(now.deny.filter((r) => !today.deny.includes(r)), rules);
+  assert.deepStrictEqual(now.deny.filter((r) => !rules.includes(r)), today.deny);
+  assert.deepStrictEqual(added.map((p) => now.literalHeads.get(p)), added.map((p) => [p]));
+  assert.deepStrictEqual(new Map([...now.literalHeads].filter(([p]) => !added.includes(p))), today.literalHeads);
+});
+
+test('buildCredentialSandbox: with the work root apart no path loses its deny, and every name of the data folder has one, made or not', () => {
+  const { top, D, W, args } = apartFixture();
+  const today = buildCredentialSandbox(args);
+  const now = buildCredentialSandbox({ ...args, workRoot: W });
+  const rows = [
+    ['~/.claude', true], ['~/.claude.json', true], ['~/.zshrc', true], ['~/.zprofile', true], ['~/.zshenv', true], ['~/.zlogin', true], ['~/.zlogout', true],
+    ['~/.bashrc', true], ['~/.bash_profile', true], ['~/.bash_login', true], ['~/.profile', true], ['~/.gitconfig', true], ['~/.config/git', true], ['~/.config/fish', true],
+    ['~/.codex', true], ['~/.clodent', true], ['~/Library/LaunchAgents', true], ['~/.ssh', true], ['~/.aws', true], ['/cx', true], ['/cl', true], ['/ud', true],
+    ['/Applications/Clodex.app', true], [`${top}/src/one`, true],
+    ['/w/.git', true], ['/w/.git/config', true], ['/w/.git/config.worktree', true], ['/w/.git/commondir', true], ['/w/.git/hooks', true], ['/w/.git/info/attributes', true], ['/w/.git/clodex', true], ['/w/.codex', true], ['/w/.claude', true],
+    [`${D}/accounts.json`, true], [`${D}/fix`, true], [`${D}/logs`, true], [`${D}/memory`, true], [`${D}/plugins`, true], [`${D}/run`, true], [`${D}/teams`, true], [`${D}/operator-clients.json`, true],
+    [`${D}/teams/a/team.json`, true], [`${D}/logs/suite-runs.jsonl`, true],
+    [`${D}/projects`, false], [`${D}/projects/p-1/tickets.json`, false], [`${D}/projects/p-1/tasks/t1/NOTES.md`, false], [`${D}/made-later`, false], [`${D}/made-later/x`, false], [D, false],
+    [`${W}/.lock`, false],
+  ];
+  const listed = today.sandbox.filesystem.denyWrite;
+  assert.deepStrictEqual(listed.filter((p) => !rows.some(([r]) => r === p)), [], 'ENTER: every path of today\'s list is a row');
+  for (const [p, before] of rows) {
+    assert.deepStrictEqual([holds(listed, p), holds(now.sandbox.filesystem.denyWrite, p)], [before, true], p.replace(top, ''));
+  }
+  for (const p of [W, `${W}/p-1/tasks/t1/NOTES.md`, `${W}/.lock2`, `${D}-other`]) assert.strictEqual(holds(everyList(now), p), false, `open: ${p.replace(top, '')}`);
+});
+
+test('buildCredentialSandbox: projects that is a link is listed with the work root apart, except where its target holds the work root', () => {
+  for (const [target, expected] of [['elsewhere', true], ['data-work/old', true], ['data-work', false], ['.', false]]) {
+    const { top, D, W, args } = apartFixture();
+    fs.mkdirSync(path.join(top, 'elsewhere'));
+    fs.mkdirSync(path.join(W, 'old'), { recursive: true });
+    fs.rmdirSync(path.join(D, 'projects'));
+    fs.symlinkSync(path.join(top, target), path.join(D, 'projects'));
+    const { denyWrite } = buildCredentialSandbox({ ...args, workRoot: W }).sandbox.filesystem;
+    assert.deepStrictEqual([denyWrite.includes(D), denyWrite.includes(`${D}/projects`)], [true, expected], target);
+  }
+});
+
+test('setupClaudeHook warns once, with the seat\'s name and no path, when a protected seat works inside the closed data folder', () => {
+  const { top, D, W } = apartFixture();
+  fs.mkdirSync(path.join(D, 'projects', 'p-1', 'wt'), { recursive: true });
+  fs.symlinkSync(path.join(D, 'projects'), path.join(top, 'in'));
+  fs.mkdirSync(`${D}-other`);
+  const prior = process.env.CLODEX_IN_SANDBOX;
+  const inside = path.join(D, 'projects', 'p-1', 'wt');
+  const rows = [
+    ['below projects', inside, true], ['the data folder itself', D, true], ['through a link', path.join(top, 'in', 'p-1', 'wt'), true],
+    ['a name that begins alike', `${D}-other`, false], ['the work folder', W, false], ['no working folder', null, false],
+    ['no protect list', inside, false, { protect: null }], ['one folder', inside, false, { root: { root: W, split: false } }], ['in a box', inside, false, { box: true }],
+  ];
+  try {
+    for (const [what, cwd, warns, { protect = [], root = { root: W, split: true, usable: false }, box = false } = {}] of rows) {
+      if (box) process.env.CLODEX_IN_SANDBOX = '1'; else delete process.env.CLODEX_IN_SANDBOX;
+      const lines = [];
+      const h = createCliHooks({
+        REGISTRY_DIR: D, memoryStore: { list: () => [] }, getUiSettings: () => ({ get: () => ({ statusline: { claude: [], claudeCommand: '' } }) }), nodeInterp: process.execPath,
+        getWorkRoot: () => root, seatFolderSplit: () => true, log: { info() {}, error() {}, warn: (...a) => lines.push(a) },
+      });
+      h.setupClaudeHook('s1', null, null, [], [], [], null, null, [], false, null, protect, [], [], cwd);
+      assert.deepStrictEqual(lines, warns ? [['sandbox', 's1: cwd-in-data']] : [], what);
+    }
+  } finally {
+    if (prior === undefined) delete process.env.CLODEX_IN_SANDBOX; else process.env.CLODEX_IN_SANDBOX = prior;
+  }
+});

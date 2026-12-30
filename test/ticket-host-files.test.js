@@ -421,10 +421,10 @@ test('switch on: a seat folder that is a link or is not there is not opened to t
   assert.deepStrictEqual(dirs(), [w.dir, at]);
 });
 
-test('engine.js: the switch is one dependency that answers true, given to both readers', () => {
+test('engine.js: the switch is one dependency that answers true, given to its three readers', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
   assert.deepStrictEqual(src.match(/.*seatFolderSplit.*/g).map((l) => l.trim()), [
-    'const seatFolderSplit = () => true;', 'seatFolderSplit, addNote: (note) => notifications.add(note),', 'seatFolderSplit,', 'getWorkRoot, recheckWorkRoot, seatFolderSplit,',
+    'const seatFolderSplit = () => true;', 'seatFolderSplit, addNote: (note) => notifications.add(note),', 'getWorkRoot, seatFolderSplit,', 'seatFolderSplit,', 'getWorkRoot, recheckWorkRoot, seatFolderSplit,',
   ]);
   assert.deepStrictEqual(src.match(/.*recheckWorkRoot.*/g).map((l) => l.trim()), [
     'const { getWorkRoot, recheckWorkRoot, restoreWorkRootEnv } = resolveWorkRoot({',

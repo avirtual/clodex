@@ -493,8 +493,20 @@ with `/` or `~/`; anything else is dropped.
   `.zlogout`, `.profile`, `.bash_login` among them), `~/.config/fish`,
   `~/.codex` and `$CODEX_HOME` when set, the cwd's `.codex` and `.claude`,
   `~/.gitconfig`, `~/.config/git`, `~/Library/LaunchAgents`, `~/.ssh`,
-  `/Applications/Clodex.app`, and every entry of the Clodex data dir except
-  `<data>/projects` (task artifacts stay writable). The data dir is listed when
+  `/Applications/Clodex.app`, and the entries of the Clodex data dir. Where the
+  seat work folder is apart from the data dir (docs/teams.md, "Where a seat's task
+  files are"), the data dir itself is listed too, so the measured macOS sandbox
+  denies direct write access to all of it, names made later included: by the
+  seat's shell, by its Edit and Write tools, and by an exec command whose
+  definition has `runsSeatCode`. The seat can still read a task folder from before
+  the move and can no longer write it; its task files go in the work folder, which
+  stays writable except the name `.lock` in it, listed so that the folder cannot be
+  renamed or removed. A seat that is running keeps the rules it was started with
+  until it is respawned. A protected seat whose own working folder lies inside the
+  data dir cannot write there; the log gets one line with its name and
+  `cwd-in-data` when its settings are written. Where the work folder is not apart,
+  `<data>/projects` stays writable, because the task files are there (in a box that
+  holds for the `Edit(…)` rules, the only ones written). There the data dir is listed when
   the settings file is written, so an entry created later is not covered until
   the seat respawns; `<data>/plugins` and `<data>/operator-clients.json` are
   listed even when absent. Each symlink in `<data>/plugins` also write-denies the
@@ -533,7 +545,7 @@ with `/` or `~/`; anything else is dropped.
   seat supplies — the monitor `command`, the measured tree's test runner and
   `scripts/clodex-run-tests.js` — as a `sandbox-exec` profile built from the
   same `buildCredentialSandbox` result (`exec-seat-wrap.js`, env
-  `CLODEX_SEAT_WRAP`), which also closes the data dir except `projects` and holds
+  `CLODEX_SEAT_WRAP`), which also closes the data dir (except `projects` where the work folder is not apart) and holds
   the folders above protected paths and the read-protected paths themselves in place,
   and refuses mounts (docs/exec-tools.md); the same denied variables, `CLODEX_CLIENT_TOKEN` and
   `CLODEX_AGENT_CRED` are unset for that code. Only the file and env rules are

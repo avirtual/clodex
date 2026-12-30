@@ -11,7 +11,11 @@ shell; an `export TMPDIR=` line in `$CLAUDE_ENV_FILE` written by a SessionStart 
 ## dataWriteDeny
 
 Measured on CLI 2.1.301, macOS: a `denyWrite` entry wins over a narrower `allowWrite` inside it, so the data dir is
-listed child by child minus `projects` rather than denied whole with `projects` re-allowed.
+listed child by child minus `projects`, where the seats' task files are there, rather than denied whole with `projects` re-allowed.
+
+With a work root apart nothing below the data dir has to stay writable, so `buildCredentialSandbox` lists the dir itself.
+The rows of its entries stay beside it: a row also reaches the target of an entry that is a link out of the dir, which
+the dir's own rule does not, and `projects` gets such a row unless its target holds the work root.
 
 ## realSocketPath
 
@@ -22,6 +26,11 @@ EPERM where `/private/tmp/...` connected.
 
 `allowWrite: ['/']` is there because the sandbox's default confines writes to the cwd and temp dir, which would
 break worktree commits (they write the main checkout's `.git`).
+
+## WORK_ROOT_HOLD
+
+Measured on CLI 2.1.358, macOS: a `denyWrite` name that does not exist is still refused and holds its ancestors against
+rename and removal. Nothing creates this file; its row is what keeps a seat from moving the work root away.
 
 ## nodeSecretDirs
 

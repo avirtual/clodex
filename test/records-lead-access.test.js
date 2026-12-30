@@ -36,3 +36,17 @@ test('FACT: a protected seat may read the store and the ledger, may not write th
   assert.strictEqual(src.split('buildCredentialSandbox(').length - 1, 1, WHY);
   assert.match(src, /const guard = Array\.isArray\(protectCredentials\)\s*\?\s*buildCredentialSandbox\(\{[\s\S]*?\}\)\s*:\s*null;/, WHY);
 });
+
+test('FACT: where the work folder is apart a protected seat may write no name of the data folder, one made later included, and may still read an old task folder', () => {
+  const reg = registry(['memory', 'origin', 'projects']);
+  const { sandbox, deny } = buildCredentialSandbox({ registryDir: reg, list: [], workRoot: `${reg}-work` });
+  const { denyRead, denyWrite } = sandbox.filesystem;
+  const closed = (p) => denyWrite.some((d) => under(p, d));
+  assert.deepStrictEqual(['memory', 'origin', 'projects/p/tasks/t1', 'made-later'].map((p) => closed(path.join(reg, p))), [true, true, true, true], WHY);
+  assert.ok(deny.includes(`Edit(/${reg}/**)`), WHY);
+  assert.strictEqual(closed(path.join(`${reg}-work`, 'p', 'tasks', 't1')), false, WHY);
+  const old = path.join(reg, 'projects', 'p', 'tasks', 't1');
+  assert.ok(denyRead.length > 10, 'ENTER: the read list is filled');
+  assert.ok(!denyRead.some((d) => under(old, d) || under(d, old)), WHY);
+  assert.ok(!deny.some((r) => r.startsWith('Read(') && r.includes(`${reg}/projects`)), WHY);
+});
