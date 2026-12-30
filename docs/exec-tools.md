@@ -85,13 +85,16 @@ variable is consumed, never passed on, because macOS refuses a `sandbox-exec`
 inside another whose profile has any deny rule (`sandbox_apply: Operation not
 permitted`): a wrapped runner cannot start a second wrapper, so a test that
 starts one itself fails under a sandboxed seat's `clodex-run-tests` and under its
-own sandboxed shell alike. The profile closes four things that the `sandbox` block
-does not. The whole data folder is write-denied, except the contents of `projects`
-where the seat work folder is not apart from it (where it is apart, the `sandbox`
-block lists the whole data folder as well, and a task folder from before the move can
-be read but not written). So the wrapped code cannot make a new name there, write into one the app made after
-the profile was built, or move, remove or replace `projects`; the app makes
-`projects` when it is absent, because the wrapped code cannot. And every folder and
+own sandboxed shell alike. The profile adds four rules to
+those paths. The whole data folder is write-denied, so the wrapped code cannot make a
+new name there or write into one the app made after the profile was built; a task
+folder from before the seat work folder was apart can be read but not written. On
+macOS the `sandbox` block of a role with a protect list lists the whole data folder
+too, so the CLI's own sandbox denies those writes as well; on a Linux host no wrapper
+is built and the CLI's list is as it was, with the data folder's `projects` writable
+(docs/sessions.md). The rules are built for each run: an exec command that runs seat
+code gets the host's current rules at its next run, while the seat's shell keeps the
+ones it was launched with. Every folder and
 link on the way to a denied path, read or write, up to `/`, cannot be moved,
 removed, replaced or created, while other names inside it stay open, except where a
 listed glob has a wildcard folder before further segments: there no new name matching
@@ -102,7 +105,7 @@ built (a write through it reaches the file); a case-only rename of a folder on a
 case-insensitive volume, which is allowed (the rules tested after it still held
 under the new spelling); a mount made on the seat's behalf by a system service,
 which was not measured; a Linux seat, for which no wrapper is built; or the CLI's
-own shell sandbox, which is separate and does not have these four rules. If the
+own shell sandbox, which is separate. If the
 profile cannot be built, the exec is refused with `seat sandbox could
 not be built (<reason>)` and nothing is spawned. No wrapper is built off macOS (a Linux seat's CLI
 sandbox uses bubblewrap; nothing equivalent is handed down) or inside a box,

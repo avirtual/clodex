@@ -2,7 +2,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { DATA_WRITE_OPEN } = require('./credential-sandbox');
 
 const SEAT_WRAP_ENV = 'CLODEX_SEAT_WRAP';
 const SEAT_SANDBOX_ENV = 'CLODEX_SEAT_SANDBOXED';
@@ -28,7 +27,14 @@ function splitGlob(p, home, head) {
   if (glob === -1) return { fixed: raw, rest: '' };
   const cut = raw.lastIndexOf(path.sep, from + glob);
   const rest = path.normalize(raw.slice(cut + 1));
-  return { fixed: raw.slice(0, cut) || path.sep, rest: rest === '.' ? '' : rest };
+  const fixed = raw.slice(0, cut) || path.sep;
+  const segs = rest.split(path.sep);
+  if (segs[0] === '..') {
+    const down = segs.findIndex((s) => s !== '..');
+    const base = path.join(fixed, ...(down === -1 ? segs : segs.slice(0, down)));
+    return splitGlob(path.join(fixed, rest), home, base);
+  }
+  return { fixed, rest: rest === '.' ? '' : rest };
 }
 
 function realAnchor(p, fsImpl) {
@@ -109,21 +115,9 @@ function checkDataDir(dataDir) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new Error('no absolute data folder given');
 }
 
-function dataRules(dataDir, fsImpl) {
-  const real = lookup(dataDir, fsImpl).end;
-  const forms = [...new Set([dataDir, real])];
-  const entries = [...DATA_WRITE_OPEN].flatMap((n) => forms.map((d) => path.join(d, n)));
-  const targets = [...new Set([...DATA_WRITE_OPEN].map((n) => lookup(path.join(dataDir, n), fsImpl).end))].filter((t) => !entries.includes(t));
-  const openable = targets.filter((t) => t !== path.sep && !`${real}${path.sep}`.startsWith(`${t}${path.sep}`));
-  const list = (kind, ps) => ps.map((p) => `(${kind} ${quote(p)})`);
-  return {
-    lines: [
-      `(deny file-write* ${forms.flatMap((p) => [...list('literal', [p]), ...list('subpath', [p])]).join(' ')})`,
-      `(allow file-write* ${list('subpath', [...entries, ...openable]).join(' ')})`,
-      `(deny file-write* ${list('literal', entries).join(' ')})`,
-    ],
-    held: list('literal', targets),
-  };
+function dataRule(dataDir, fsImpl) {
+  const forms = [...new Set([dataDir, lookup(dataDir, fsImpl).end])];
+  return `(deny file-write* ${forms.map((p) => `(literal ${quote(p)}) (subpath ${quote(p)})`).join(' ')})`;
 }
 
 function seatProfile({ denyRead = [], denyWrite = [], dataDir, home = os.homedir(), fsImpl = fs, literalHeads = new Map() }) {
@@ -133,26 +127,16 @@ function seatProfile({ denyRead = [], denyWrite = [], dataDir, home = os.homedir
     const filters = [...new Set(list.flatMap((p) => perHead(filtersFor, p)))];
     return filters.length ? `(deny ${op} ${filters.join(' ')})` : '';
   };
-  const data = dataRules(dataDir, fsImpl);
-  const open = [...DATA_WRITE_OPEN].map((n) => path.join(dataDir, n));
-  const above = [...new Set([...[...denyRead, ...denyWrite].flatMap((p) => perHead(ancestorFilters, p)),
-    ...open.flatMap((p) => ancestorFilters(p, home, fsImpl, p)), ...data.held])];
-  return ['(version 1)', '(allow default)', rule('file-read*', denyRead), ...data.lines, rule('file-write*', denyWrite),
+  const above = [...new Set([...[...denyRead, ...denyWrite].flatMap((p) => perHead(ancestorFilters, p)), ...ancestorFilters(dataDir, home, fsImpl, dataDir)])];
+  return ['(version 1)', '(allow default)', rule('file-read*', denyRead), dataRule(dataDir, fsImpl), rule('file-write*', denyWrite),
     rule('file-write-unlink', denyRead),
     `(deny file-write-unlink file-write-create ${above.join(' ')})`, '(deny file-mount)'].filter(Boolean).join('\n');
-}
-
-function makeOpenEntries(dataDir, fsImpl) {
-  for (const n of DATA_WRITE_OPEN) {
-    try { fsImpl.mkdirSync(path.join(dataDir, n), { recursive: true, mode: 0o700 }); } catch {}
-  }
 }
 
 function seatWrapFor({ guard, dataDir, home = os.homedir(), platform = process.platform, fsImpl = fs, sandboxExec = SANDBOX_EXEC }) {
   const sandbox = guard && guard.sandbox;
   if (!sandbox || platform !== 'darwin') return null;
   checkDataDir(dataDir);
-  makeOpenEntries(dataDir, fsImpl);
   const files = sandbox.filesystem || {};
   const profile = seatProfile({ denyRead: files.denyRead || [], denyWrite: files.denyWrite || [], dataDir, home, fsImpl, literalHeads: guard.literalHeads });
   const envVars = sandbox.credentials && Array.isArray(sandbox.credentials.envVars) ? sandbox.credentials.envVars : [];
@@ -160,4 +144,4 @@ function seatWrapFor({ guard, dataDir, home = os.homedir(), platform = process.p
   return { argv: [sandboxExec, '-p', profile], env: [...new Set([...denied, ...EXEC_SECRET_ENV])] };
 }
 
-module.exports = { seatWrapFor, seatProfile, ancestorFilters, SEAT_WRAP_ENV, SEAT_SANDBOX_ENV, SANDBOX_SKIP_REASON, SANDBOX_EXEC, EXEC_SECRET_ENV };
+module.exports = { seatWrapFor, seatProfile, splitGlob, ancestorFilters, SEAT_WRAP_ENV, SEAT_SANDBOX_ENV, SANDBOX_SKIP_REASON, SANDBOX_EXEC, EXEC_SECRET_ENV };

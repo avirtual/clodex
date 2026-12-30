@@ -9,15 +9,10 @@ reached as `/private/tmp/x`), so every rule is emitted at the given spelling and
 ancestor. A `(regex #"...")` literal gets no escape processing — `\\.` is a backslash then any char — while
 `(literal "...")` reads `\\` and `\"` as Scheme does; the two quoting paths differ for that reason.
 
-The last matching rule wins, so the line order is the behaviour (measured on macOS 27.3). The `projects` allow follows
-the data folder's deny or nothing below `projects` is writable. The deny on the `projects` entry follows that allow, or
-`projects` can be renamed. The listed write denies follow it too, or a cwd inside `projects` loses the protection of its
-`.git/config` and `.claude`. The per-child data entries stay in the listed denies because they also name the target of a
-child that is a link out of the data folder.
-
-Where the seat work folder is apart from the data folder, the listed denies name the data folder itself and come after
-the `projects` allow, so nothing below `projects` is writable and that allow opens nothing. A `projects` that is a link
-is listed by name there as well, because the data folder's rule does not reach a target outside it.
+The last matching rule wins (measured on macOS 27.3), so after `(allow default)` the profile holds deny lines only: a
+further allow line would reopen whatever an earlier line closed. The per-child data entries stay in the listed denies
+because they also name the target of a child that is a link out of the data folder, `projects` included, which the data
+folder's own rule does not reach.
 
 Ancestors take `file-write-unlink` plus `file-write-create`: unlink alone lets a folder or a link be put where an absent
 ancestor belongs, create alone lets the ancestor be renamed away, and `file-write*` would refuse chmod and utimes too. A
@@ -25,17 +20,16 @@ ancestor belongs, create alone lets the ancestor be renamed away, and `file-writ
 `/var/...` or on a path through a link matches nothing, so each ancestor is named at its resolved parent, and each link on
 the way gets its own entry, because the resolved path alone leaves the link free to be pointed elsewhere.
 
-Two costs. The wrapped code cannot create a missing folder above a protected path (`~/.config`, `~/.config/clodex`,
-`~/Library/Application Support`, a worktree's `.git/worktrees/<name>/info`). `projects` must exist before a wrapped child
-starts where the work folder is not apart, or the runner's ledger and failure logs have nowhere to go.
+The cost: the wrapped code cannot create a missing folder above a protected path (`~/.config`, `~/.config/clodex`,
+`~/Library/Application Support`, a worktree's `.git/worktrees/<name>/info`).
 
 Measured on macOS 27.3.1: without `(deny file-mount)` a disk image attaches over any existing folder that is not itself
 read-denied, the data folder included; with it every attach is refused. The operation has no wildcard form: with
 `file-mount*` `sandbox-exec` exits 65 and runs nothing.
 
 Measured on macOS 27.3.1: a path with a read rule and no write rule can be renamed, or its file moved out, and is then
-readable, so the read-denied filters are repeated under `file-write-unlink`. With that line for two folders, a write
-below `projects` (without the data folder on the list) and `git add` plus `git commit` in a linked worktree stay allowed.
+readable, so the read-denied filters are repeated under `file-write-unlink`. With that line for two folders, `git add`
+plus `git commit` in a linked worktree stay allowed.
 
 Not held: a hard link to a protected file made before the build (measured: the write through it succeeds); a link or
 ancestor the host makes or changes after the build, since the profile is a snapshot of one exec; a case-only rename of a
@@ -54,11 +48,6 @@ entry that begins with a host folder gets both readings, since either may be wha
 From the first wildcard on, every prefix short of the whole glob is a regex anchored at both ends, the literal folders
 after the wildcard included: `sandbox*/tokens/*` needs `sandbox*/tokens` held as well as `sandbox*`. No new name that
 matches such a prefix can be made; with `**` before further segments that is every name below the glob's fixed part.
-
-## dataRules
-
-A `projects` link whose target is the data folder or a folder above it does not get that target in the allow line: the
-allow follows the data folder's deny and would reopen all of it.
 
 ## seatWrapFor
 
