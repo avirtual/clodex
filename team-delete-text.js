@@ -22,8 +22,11 @@ function deleteTeamDetail(dir, check) {
       + "records, messages and the team's ticket history) and its peer entry. "
       + `Keeps: the project at ${check.root}.`;
   }
+  const history = check.seatFolderApart
+    ? "its ticket history and the ticket loop's files under ~/.clodex/projects, the files its seats wrote in the seat work folder"
+    : 'its ticket history and task artifacts under ~/.clodex/projects';
   const base = `Removes ${tildePath(dir)} (its manifest, prompts and templates). Keeps: the project at ${check.root}, `
-    + "its ticket history and task artifacts under ~/.clodex/projects, and every seat's session record";
+    + `${history}, and every seat's session record`;
   const box = check.sandboxed
     ? ` Also stops and removes box ${check.boxId}, its state under ~/.clodex/boxes/${check.boxId}/ and its peer entry.`
     : '';

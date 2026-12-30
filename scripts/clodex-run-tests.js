@@ -78,13 +78,16 @@ function spawnGrouped(bin, args, { input = null, ...opts }, onClose) {
 
 const HOME_DIR = process.env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
 const seatRun = (env) => Boolean(env.CLODEX_SEAT_WRAP) || env.CLODEX_SEAT_SANDBOXED === '1';
-const keepsInSeatFolder = (env) => env.CLODEX_SEAT_SANDBOXED === '1';
-const KEEP_IN_SEAT_FOLDER = keepsInSeatFolder(process.env);
-const KEEP_DIR = KEEP_IN_SEAT_FOLDER ? path.join(HOME_DIR, 'projects', 'test-failures-seat') : path.join(HOME_DIR, 'test-failures');
+const KEEP_IN_SEAT_FOLDER = process.env.CLODEX_SEAT_SANDBOXED === '1';
+function seatWorkDir() {
+  const named = process.env.CLODEX_SEAT_WORK;
+  return named && path.isAbsolute(named) ? named : path.join(HOME_DIR, 'projects');
+}
+const KEEP_DIR = KEEP_IN_SEAT_FOLDER ? path.join(seatWorkDir(), 'test-failures-seat') : path.join(HOME_DIR, 'test-failures');
 
 function suiteLedger(env) {
   return seatRun(env)
-    ? { file: path.join(HOME_DIR, 'projects', 'suite-runs-seat.jsonl'), mark: { sandboxed: true }, flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK }
+    ? { file: path.join(seatWorkDir(), 'suite-runs-seat.jsonl'), mark: { sandboxed: true }, flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK }
     : { file: path.join(HOME_DIR, 'logs', 'suite-runs.jsonl'), mark: {}, flag: 'a' };
 }
 
@@ -295,7 +298,7 @@ function confineOutput(want, root) {
 
 const SHOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|jpe?g)$/;
 
-function confineShotsDir(dir, roots) {
+function confineShotsDir(dir, roots, seatName) {
   if (dir.length > OUTPUT_PATH_MAX || dir.includes('\0') || !path.isAbsolute(dir)) return { why: 'shots must be an absolute directory path' };
   for (const root of roots) {
     const rootReal = real(root);
@@ -316,7 +319,7 @@ function confineShotsDir(dir, roots) {
     if (!st.isDirectory()) return { why: `path ${probe} is not a directory` };
     return { dir: path.join(rootReal, path.relative(base, dir)) };
   }
-  return { why: `directory ${dir} is outside the measured tree and the Clodex projects directory` };
+  return { why: `directory ${dir} is outside the measured tree and ${seatName}` };
 }
 
 function shotListing(dir) {
@@ -1110,15 +1113,17 @@ function runLocal(routeEnv, teamEnv = {}) {
 }
 
 function localShotsDir() {
-  const roots = [measure, path.join(HOME_DIR, 'projects')];
-  const first = confineShotsDir(shotsDir, roots);
+  const seatDir = seatWorkDir();
+  const roots = [measure, seatDir];
+  const seatName = seatDir === path.join(HOME_DIR, 'projects') ? 'the Clodex projects directory' : 'the seat work folder';
+  const first = confineShotsDir(shotsDir, roots, seatName);
   if (first.why) emit(`[${LEAF}] refused, nothing measured: shots ${first.why}`, 1, 300);
   try {
     fs.mkdirSync(first.dir, { recursive: true });
   } catch (e) {
     emit(`[${LEAF}] refused, nothing measured: shots directory could not be made: ${e.code || e.message}`, 1, 300);
   }
-  const checked = confineShotsDir(first.dir, roots);
+  const checked = confineShotsDir(first.dir, roots, seatName);
   if (checked.why) emit(`[${LEAF}] refused, nothing measured: shots ${checked.why}`, 1, 300);
   return checked.dir;
 }

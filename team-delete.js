@@ -4,7 +4,7 @@ const path = require('path');
 
 const { NAME_RE: TEAM_NAME_RE } = require('./team-manifest');
 
-function createTeamDelete({ loadManifest, deleteTeam, getManager, getSandboxManager, teamsDir, fs = require('fs') }) {
+function createTeamDelete({ loadManifest, deleteTeam, getManager, getSandboxManager, teamsDir, seatFolderApart = () => false, fs = require('fs') }) {
   if (typeof teamsDir !== 'string' || !teamsDir) throw new Error('createTeamDelete: teamsDir is required');
   function pointerBoxId(name) {
     if (typeof name !== 'string' || !TEAM_NAME_RE.test(name)) return null;
@@ -50,6 +50,7 @@ function createTeamDelete({ loadManifest, deleteTeam, getManager, getSandboxMana
       sandboxed,
       ...(sandboxed ? { boxId: raisedBoxId || `team-${name}` } : {}),
       ...(raisedBoxId ? { raised: true } : {}),
+      ...(seatFolderApart() ? { seatFolderApart: true } : {}),
     };
   }
 

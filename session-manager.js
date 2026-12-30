@@ -7611,6 +7611,7 @@ function createSessionManager(deps) {
 
     _armCompactGuard(session) {
       session._compactGuard = true;
+      session._compactTyping = false;
       clearTimeout(session._injectHoldTimer);
       session._injectHoldTimer = null;
       this._armInjectValve(session);
@@ -9833,6 +9834,7 @@ function createSessionManager(deps) {
             },
             pool: (box) => this._handRunners(execTeam.testRunner, box),
             box: () => this._handBox(execTeam),
+            seatWorkRoot: () => this.seatWorkRoot(),
             send: (m) => { if (child.connected) child.send(m); },
             notifyLead: (body) => this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: execTeam ? execTeam.lead : null, body }),
             onHostHeld: () => { if (deps.suiteHoldNotice) deps.suiteHoldNotice.refused(who, execTeam ? execTeam.name : null); },

@@ -1708,7 +1708,7 @@ function requestError(msg) {
 function createChannelHost({
   client, team, seat = null, ticket = null, listWorktrees, resolvePeer, send, pool = null, box: boxOf = () => false,
   notifyLead = () => {}, onHostHeld = () => {}, log = () => {}, snapshot = snapshotLib, realpath = fs.realpathSync,
-  queueBudgetMs = HAND_QUEUE_MS, runMs = HAND_RUN_MS, home = defaultClodexHome(),
+  queueBudgetMs = HAND_QUEUE_MS, runMs = HAND_RUN_MS, home = defaultClodexHome(), seatWorkRoot = () => null,
 }) {
   let asked = false;
   let finished = false;
@@ -1739,6 +1739,11 @@ function createChannelHost({
     return trees.some((w) => w && real(w.path) === want) ? want : null;
   }
 
+  function inSeatWork(dir) {
+    const work = seatWorkRoot();
+    return Boolean(work) && !confineShots(dir, [work], { realpath }).outside;
+  }
+
   async function treeNote(tree, treeHash) {
     let again = null;
     try {
@@ -1760,7 +1765,8 @@ function createChannelHost({
     if (!tree) return say({ run: 'refused', why: `not a worktree of team ${team.name}: ${String(msg.measure).slice(0, 300)}` });
     const shotRoots = [tree, path.dirname(projectDirFor(home, tree))];
     const shotsAt = msg.shots != null ? confineShots(msg.shots, shotRoots, { realpath }) : null;
-    if (shotsAt && shotsAt.why) return say({ run: 'refused', why: `shots ${shotsAt.why}`.slice(0, 300) });
+    const shotsInWork = Boolean(shotsAt && shotsAt.outside) && inSeatWork(msg.shots);
+    if (shotsAt && shotsAt.why && !shotsInWork) return say({ run: 'refused', why: `shots ${shotsAt.why}`.slice(0, 300) });
     const lane = msg.lane != null ? laneOf(team.testRunner, msg.lane) : null;
     if (msg.lane != null && !(team.testRunner && team.testRunner.peer)) return say({ run: 'refused', why: `a lane runs on the team's test runner and team ${team.name} has none` });
     if (msg.lane != null && !lane) {
@@ -1773,6 +1779,7 @@ function createChannelHost({
       const env = localPhaseEnv(team.testRunner, 'hand');
       return say({ run: 'local', why: d.why, override: d.override || null, ...(Object.keys(env).length ? { env } : {}), ...envDroppedRow(localPhaseDropped(team.testRunner, 'hand')) });
     }
+    if (shotsInWork) return say({ run: 'refused', why: `shots directory is below the seat work root; pictures of a run on the team's runner go below the ticket's tree or below the data folder's \`projects\`: ${msg.shots}`.slice(0, 300) });
     if (!client) return say({ run: 'remote', runner: d.peer, unknown: 'no suite client on this node' });
     if (typeof client.held === 'function' && client.held()) {
       try { onHostHeld(); } catch (e) { log(`suite channel: the restart notice for ${seat} was not recorded: ${e.message}`); }
