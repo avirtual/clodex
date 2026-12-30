@@ -304,8 +304,9 @@ Project records. `scripts/clodex-records.js`, registry
 `~/.clodex/library/exec/clodex-records.json`; shipped, granted to no seat.
 `add` writes a record whose `writer` is `CLODEX_SEAT` and whose scope is
 `CLODEX_TEAM`, or `CLODEX_SEAT` when that is empty; the schema refuses
-`writer`, `scope` and `node` in the payload. `check` and `show` read the seat's
-scope. Replies and refusals come on stderr; a refusal exits 1 with one line.
+`writer`, `scope` and `node` in the payload. `node` is `CLODEX_NODE_LABEL`;
+an address-shaped name becomes `unnamed` (docs/records.md). `check` and `show`
+read the seat's scope. Replies and refusals come on stderr; a refusal exits 1 with one line.
 The payload may span lines. Format and refusal codes: docs/records.md.
 
 ## Granting a seat this tool

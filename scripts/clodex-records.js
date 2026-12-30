@@ -640,9 +640,10 @@ function isAddressShaped(label) {
 
 function nodeName(env) {
   const handed = env.CLODEX_NODE_LABEL;
-  if (typeof handed === 'string' && SCOPE_RE.test(handed)) return handed;
-  const own = (typeof env.CLODEX_LABEL === 'string' ? env.CLODEX_LABEL.trim() : '') || os.hostname().replace(/\.local$/, '');
-  return isAddressShaped(own) ? 'unnamed' : own;
+  const label = typeof handed === 'string' && SCOPE_RE.test(handed)
+    ? handed
+    : (typeof env.CLODEX_LABEL === 'string' ? env.CLODEX_LABEL.trim() : '') || os.hostname().replace(/\.local$/, '');
+  return isAddressShaped(label) ? 'unnamed' : label;
 }
 
 const EXEC_HELP = [
