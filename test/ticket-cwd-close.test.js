@@ -15,14 +15,14 @@ const IN_DATA = "this role has a protect list and its working folder is inside C
 const UNREADABLE = 'this role has a protect list and Clodex could not read where its working folder is, so it cannot tell whether such a seat can write there. Give the user who runs Clodex access to that folder and to the folders above it.';
 const TEXTS = { 'cwd-in-data': IN_DATA, 'cwd-unreadable': UNREADABLE };
 
-function world({ platform = 'darwin', env = {}, list = ['~/.aws'], dispatch = 'worktree', tree = null, trees = null, rooted = false, on = true } = {}) {
+function world({ platform = 'darwin', env = {}, list = ['~/.aws'], dispatch = 'worktree', tree = null, trees = null, root = null, on = true } = {}) {
   const top = fs.realpathSync(mkTmpRoot('ticket-cwd-'));
   const D = path.join(top, 'data');
   for (const d of ['data/projects/p', 'data/trees', 'data-other']) fs.mkdirSync(path.join(top, d), { recursive: true });
   fs.symlinkSync(path.join(D, 'projects'), path.join(top, 'in'));
   const made = mkRepo();
-  if (rooted) fs.renameSync(made.dir, path.join(D, 'projects', 'p', 'repo'));
-  const repo = rooted ? { ...made, dir: path.join(D, 'projects', 'p', 'repo') } : made;
+  if (root) fs.renameSync(made.dir, path.join(top, root));
+  const repo = root ? { ...made, dir: path.join(top, root) } : made;
   const at = tree && path.join(top, tree);
   if (at) {
     fs.mkdirSync(at, { recursive: true });
@@ -45,6 +45,7 @@ function world({ platform = 'darwin', env = {}, list = ['~/.aws'], dispatch = 'w
   w.save([w.f.one('t1'), { id: 't2', state: 'open', spec: 'the second — tasks/second', taskDir: 'tasks/second', assignee: 'hand', openedAt: 2, startedAt: null, lastActivityAt: 2, ...over }]);
   w.top = top;
   w.spawned = [];
+  w.spawn = w.m._spawnTicketSeat;
   w.m._spawnTicketSeat = (opener, team, ticket, roleKey, minted) => { w.spawned.push(minted.name); };
   w.m.archive = async () => {};
   w.retire = () => {
@@ -66,31 +67,33 @@ const VERBS = {
 const SEAT = { start: 'team-hand-2', assign: 'team-hand-2', rework: 'team-hand-1-r2' };
 const ALL = ['start', 'assign', 'rework'];
 const FRESH = ['start', 'assign'];
+const KEPT = ['assign', 'rework'];
 
 const ROWS = [
-  ['a working folder inside', ALL, { tree: 'data/projects/p/wt' }, 'cwd-in-data'],
-  ['the data folder itself', ALL, { tree: 'data' }, 'cwd-in-data'],
-  ['a working folder in another case', ALL, { tree: 'DATA/projects/p/wt' }, 'cwd-in-data'],
-  ['a link whose target is inside', ALL, { tree: 'in/p/wt' }, 'cwd-in-data'],
+  ['a working folder inside', ALL, { tree: 'data/projects/p/wt', root: 'data/projects/p/repo' }, 'cwd-in-data'],
+  ['the data folder itself', KEPT, { tree: 'data' }, 'cwd-in-data'],
+  ['a working folder in another case', KEPT, { tree: 'DATA/projects/p/wt' }, 'cwd-in-data'],
+  ['a link whose target is inside', ALL, { tree: 'in/p/wt', root: 'in/p/repo' }, 'cwd-in-data'],
   ['a tree not made yet, below a link into the folder', FRESH, { trees: 'data/trees' }, 'cwd-in-data'],
   ['a tree not made yet, below a link to a name inside that is not made yet', FRESH, { trees: 'data/later/trees' }, 'cwd-in-data'],
   ['a tree not made yet, below a link outside', FRESH, { trees: 'data-other' }, null],
-  ['a tree not made yet, beside a team root inside', FRESH, { rooted: true }, 'cwd-in-data'],
-  ['a shared checkout inside', FRESH, { rooted: true, dispatch: 'spawn' }, 'cwd-in-data'],
+  ['a tree not made yet, beside a team root inside', FRESH, { root: 'data/projects/p/repo' }, 'cwd-in-data'],
+  ['a shared checkout inside', FRESH, { root: 'data/projects/p/repo', dispatch: 'spawn' }, 'cwd-in-data'],
   ['a tree not made yet, beside a team root outside', FRESH, {}, null],
   ['a shared checkout outside', FRESH, { dispatch: 'spawn' }, null],
   ['a path that cannot be resolved', FRESH, { trees: 'itself' }, 'cwd-unreadable'],
-  ['a name that begins alike', ALL, { tree: 'data-other/wt' }, null],
-  ['no protect list, inside', ALL, { tree: 'data/projects/p/wt', list: null }, null],
-  ['in a box, inside', ALL, { tree: 'data/projects/p/wt', env: { CLODEX_IN_SANDBOX: '1' } }, null],
-  ['on linux, inside', ALL, { tree: 'data/projects/p/wt', platform: 'linux' }, null],
-  ['the switch off, inside', ALL, { tree: 'data/projects/p/wt', on: false }, null],
+  ['a name that begins alike', ALL, { tree: 'data-other/wt', root: 'data-other/repo' }, null],
+  ['no protect list, inside', ALL, { tree: 'data/projects/p/wt', root: 'data/projects/p/repo', list: null }, null],
+  ['in a box, inside', ALL, { tree: 'data/projects/p/wt', root: 'data/projects/p/repo', env: { CLODEX_IN_SANDBOX: '1' } }, null],
+  ['on linux, inside', ALL, { tree: 'data/projects/p/wt', root: 'data/projects/p/repo', platform: 'linux' }, null],
+  ['the switch off, inside', ALL, { tree: 'data/projects/p/wt', root: 'data/projects/p/repo', on: false }, null],
 ];
 
 for (const [what, verbs, opts, reason] of ROWS) {
   for (const verb of verbs) {
+    const { tree, root, ...rest } = opts;
     test(`task ${verb}, ${what}: ${reason ? `refused with ${reason}, and the row stays as it was` : 'dispatched'}`, () => {
-      const w = world(opts);
+      const w = world({ ...rest, ...(verb === 'start' || !tree ? { root } : { tree }) });
       const before = w.rows();
       const replies = [];
       VERBS[verb](w, (text) => replies.push(text));
@@ -129,7 +132,7 @@ test('a reject whose seat has retired tells the lead that nobody got the rework,
 });
 
 test('_startCapParked: two held rows refused for their working folder are told and logged once each, and a start that gets past the check is told again after it', () => {
-  const w = world({ rooted: true });
+  const w = world({ root: 'data/projects/p/repo' });
   const rows = w.rows();
   const parked = { ...rows[1], parked: true, parkedBy: 'cap', parkedCap: '1/1' };
   w.save([rows[0], parked, { ...parked, id: 't3' }]);
@@ -140,6 +143,31 @@ test('_startCapParked: two held rows refused for their working folder are told a
   assert.strictEqual(w.m._ticketCwdRefusal(w.team, w.one('t2'), 'lead', 'start', 'worktree', 'b'), null, 'ENTER: a role with no list gets past');
   assert.deepStrictEqual([pass(), pass()], [1, 0]);
 });
+
+for (const [what, opts, cwd, ends] of [
+  ['a tree beside the root', {}, null, '-t2-the-second'],
+  ['a tree beside a root reached through a link', { root: 'in/p/repo' }, null, 'data/projects/p/repo-t2-the-second'],
+  ['a tree below the root', { trees: 'data-other' }, null, '.clodex-wt/t2-the-second'],
+  ['a role area in a tree', {}, 'scripts', '-t2-the-second/scripts'],
+  ['the shared checkout', { dispatch: 'spawn' }, 'scripts', '/scripts'],
+]) {
+  test(`_ticketSeatCwd names the folder the seat is then made in: ${what}`, async () => {
+    const w = world({ ...opts, platform: 'linux' });
+    w.team.roles.hand.cwd = cwd;
+    const row = { ...w.one('t2') };
+    const mode = w.team.roles.hand.dispatch;
+    const said = w.m._ticketSeatCwd(w.team, row, w.team.roles.hand, mode, 't2-the-second');
+    assert.ok(said.endsWith(ends), said);
+    const made = [];
+    const cwdMade = await new Promise((resolve, reject) => {
+      w.m._injectText = (s, text) => reject(new Error(text));
+      w.m.create = async (name, type, at) => { made.push(name); resolve(at); };
+      w.m._deliverTicketSpec = () => ({ queued: true });
+      w.spawn.call(w.m, w.sess('lead'), w.team, row, 'hand', { name: 'team-hand-2', branch: 't2-the-second' }, mode);
+    });
+    assert.deepStrictEqual([made, fs.realpathSync(path.dirname(cwdMade)), path.basename(cwdMade)], [['team-hand-2'], fs.realpathSync(path.dirname(said)), path.basename(said)]);
+  });
+}
 
 test('cwdInData: only a path that does not exist is resolved from above; every other failure is cwd-unreadable', () => {
   const fake = (code) => ({
