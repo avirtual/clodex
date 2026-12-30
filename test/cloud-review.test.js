@@ -745,7 +745,7 @@ test('cloud-review: both jobs outlive a SIGKILL of the whole group that launched
   assert.ok(await until(() => !pidAlive(witness), 1000), 'ENTER: the group was signalled');
 });
 
-for (const [failing, step] of [[1, 'cloud session'], [2, 'issue poller']]) {
+for (const [failing, step, printed] of [[1, 'cloud session', ''], [2, 'issue poller', 'cloud-review: launched for v1.0.0..v1.1.0 (pid 0)\n']]) {
   test(`cloud-review: a failed own_session for the ${step} exits nonzero with one stderr line naming it and the log`, () => {
     withStub('exit 0', ({ dir, stub }) => {
       const perl = `#!/bin/sh\necho x >> "${dir}/n"\n[ "$(grep -c x "${dir}/n")" -eq ${failing} ] && exit 7\nprintf 0\n`;
@@ -755,6 +755,7 @@ for (const [failing, step] of [[1, 'cloud session'], [2, 'issue poller']]) {
         env: { ...process.env, CLODEX_RELEASE_NO_REVIEW: '', CLODEX_GH_BIN: 'true', CLODEX_GIT_BIN: 'true', CLODEX_CLAUDE_BIN: stub, HOME: dir, PATH: `${dir}:${process.env.PATH}` },
       });
       assert.strictEqual(res.status, 7, res.stderr);
+      assert.strictEqual(res.stdout, printed);
       assert.strictEqual(res.stderr, `error: cloud-review: could not start the ${step}, see ${path.join(dir, '.clodex', 'logs', 'cloud-review-v1.1.0.log')}\n`);
     });
   });

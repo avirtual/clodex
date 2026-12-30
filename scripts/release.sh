@@ -417,10 +417,12 @@ fi
 # versions behind, which is undiagnosable from a deployed box (an old image's
 # hello carries no webHost, so features simply appear missing).
 step "Publishing container image $NEW_VERSION"
+IMAGE_FAILED=0
 if run "$(dirname "$0")/publish-image.sh" "$NEW_VERSION"; then
   say "image published: $NEW_VERSION (+latest)"
 else
   say "warn: image publish failed; run scripts/publish-image.sh $NEW_VERSION manually"
+  IMAGE_FAILED=1
 fi
 [ "$published" = 1 ] || die "gh release create failed (tag/commit are already pushed, notes kept at $KEPT_NOTES) — finish with:
 $(followups)"
@@ -435,3 +437,6 @@ fi
 step "Done"
 say "released $TAG"
 say "$(gh release view "$TAG" --json url -q .url)"
+if [ "$IMAGE_FAILED" = 1 ]; then
+  say "warn: container image $NEW_VERSION was NOT published; run: scripts/publish-image.sh $NEW_VERSION"
+fi

@@ -359,6 +359,14 @@ test('release: the cloud review launches after the image publish and before Done
   assert.ok(done > 0 && review < done, 'the review launches before Done');
 });
 
+test('release: the not-published line comes after the released line, guarded by the failed publish branch', () => {
+  const src = fs.readFileSync(SCRIPT, 'utf-8');
+  assert.match(src, /^IMAGE_FAILED=0\nif run "\$\(dirname "\$0"\)\/publish-image\.sh"[^\n]*\n[^\n]*\nelse\n[^\n]*\n  IMAGE_FAILED=1\nfi$/m);
+  const released = src.indexOf('say "released $TAG"');
+  const guarded = src.indexOf('if [ "$IMAGE_FAILED" = 1 ]; then\n  say "warn: container image $NEW_VERSION was NOT published');
+  assert.ok(released > 0 && guarded > released, 'the not-published line left the end of the script, or lost its guard');
+});
+
 test('publish-image: refuses an untagged HEAD and moves :latest only for the newest v* tag', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'publish-image.sh'), 'utf-8');
   assert.match(src, /git describe --exact-match --tags HEAD 2>\/dev\/null[^\n]*\)" = "v\$VERSION" \]/);
@@ -517,6 +525,7 @@ function releasedBase() {
   for (const s of ['dmg-pty-probe.sh', 'dmg-child-probe.sh', 'prune-releases.sh', 'publish-image.sh', 'cloud-review.sh']) {
     files[`scripts/${s}`] = STUB_SCRIPT;
   }
+  files['scripts/publish-image.sh'] += 'if [ -n "${FAKE_PUBLISH_FAIL:-}" ]; then exit 1; fi\n';
   for (const [f, body] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
     fs.writeFileSync(path.join(repo, f), body, { mode: 0o755 });
@@ -711,6 +720,33 @@ test('release e2e: tag on origin with no gh release resumes the gh step with the
     assert.doesNotMatch(res.calls, /^npm version/m);
     assert.match(res.calls, /^gh release create v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg --title v1\.0\.1 — Theme /m);
     assert.match(fs.readFileSync(path.join(fx.state, 'notes-seen'), 'utf-8'), /KEPT-MARKER/);
+  } finally { fx.cleanup(); }
+}));
+
+const lastLines = (res, n) => res.stdout.trimEnd().split('\n').slice(-n);
+const NOT_PUBLISHED = 'warn: container image 1.0.1 was NOT published; run: scripts/publish-image.sh 1.0.1';
+
+test('release e2e: a failed image publish exits 0, still launches the review, and is the last line', ahead(async () => {
+  const fx = releaseFixture();
+  try {
+    const res = await fx.run({ FAKE_PUBLISH_FAIL: '1' });
+    assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+    assert.match(res.calls, /^cloud-review\.sh v1\.0\.0 v1\.0\.1$/m);
+    assert.deepStrictEqual(lastLines(res, 3), ['released v1.0.1', 'https://example.invalid/v1.0.1', NOT_PUBLISHED]);
+  } finally { fx.cleanup(); }
+}));
+
+test('release e2e: a published image adds no last line, and a resumed run whose publish fails does', ahead(async () => {
+  const fx = releaseFixture();
+  try {
+    const first = await fx.run();
+    assert.strictEqual(first.status, 0, first.stdout + first.stderr);
+    assert.deepStrictEqual(lastLines(first, 3).slice(1), ['released v1.0.1', 'https://example.invalid/v1.0.1']);
+    assert.doesNotMatch(first.stdout, /NOT published/);
+    const res = await fx.run({ FAKE_PUBLISH_FAIL: '1' });
+    assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+    assert.match(res.stdout, /resuming release v1\.0\.1 from the post-release steps/);
+    assert.deepStrictEqual(lastLines(res, 3), ['released v1.0.1', 'https://example.invalid/v1.0.1', NOT_PUBLISHED]);
   } finally { fx.cleanup(); }
 }));
 
