@@ -32,3 +32,8 @@ the key `unread`.
 
 The tickets-viewer plugin holds a copy, because it cannot require core;
 `test/board-store-links.test.js` compares the two.
+
+## sameFolder
+
+The part of a path that does not exist yet has no real path, so both sides are
+resolved at the deepest part that does and compared as whole strings.

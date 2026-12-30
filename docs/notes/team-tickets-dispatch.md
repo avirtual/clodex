@@ -5,7 +5,7 @@
 It refuses only when all four hold: `seatFolderSplit()` is exactly true, the
 assignee is local, the state is split, and `workRootRefusal` gives a sentence.
 
-The switch is asked first, and must stay: with it off `recheckWorkRoot` gives the
+The switch is asked before the re-check, and must stay: with it off `recheckWorkRoot` gives the
 state as it is, and that can be `usable: false` (a default root that is a dangling
 link), so without it such a host would refuse every dispatch.
 
@@ -21,3 +21,9 @@ a tree and has no live seat gets a new seat from `_taskAssign`, so it is checked
 `_capWorkRootTold` holds the reason last told per row, so a work folder that stays
 unusable is told once and not at every retired hand. The row keeps its cap park,
 and the first pass after the repair starts it.
+
+## _workRootUnusable
+
+The one `recheckWorkRoot` call of the module, shared by the dispatch check, the
+close of a report ticket and the landing of its ACCEPT. It runs right before the
+snapshot, with no await between, because the answer is good for one moment.

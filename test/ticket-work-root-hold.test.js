@@ -189,8 +189,8 @@ test('a root that turns unusable after the dispatch: replay, hold, review, rewor
   assert.deepStrictEqual([checks, w.toHand().length, w.toReviewer().length], [0, 8, 4]);
 });
 
-test('the folder is re-checked by the start, the assign and the rework replacement only', () => {
+test('the folder is re-checked by the start, the assign, the rework replacement, and the close and the ACCEPT of a report ticket only', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'team-tickets.js'), 'utf8');
   assert.deepStrictEqual([...src.matchAll(/this\._ticketWorkRootRefusal\([^']*'([a-z]+)'/g)].map((m) => m[1]), ['start', 'assign', 'rework']);
-  assert.strictEqual(src.split('recheckWorkRoot(').length - 1, 1);
+  assert.deepStrictEqual(['recheckWorkRoot(', 'this._workRootUnusable('].map((call) => src.split(call).length - 1), [1, 3]);
 });
