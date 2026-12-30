@@ -28,6 +28,6 @@ told: `_workRootUnusable` empties the map whenever it finds the root usable.
 ## _workRootUnusable
 
 The one `recheckWorkRoot` call of the module, shared by the dispatch check, the
-close of a report ticket, the retry of its reviewer and the landing of its ACCEPT. At
-the close and the landing it runs right before the
-snapshot, with no await between, because the answer is good for one moment.
+close of a report ticket, the retry of its reviewer and the landing of its ACCEPT.
+It runs right before the snapshot, or the claim of the row on a retry, with no
+await between, because the answer is good for one moment.
