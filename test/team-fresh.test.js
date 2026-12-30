@@ -72,20 +72,22 @@ async function boot(t) {
   const inject = m._injectText.bind(m);
   m._injectText = (s, text, opts) => (typeof text === 'string' && text.startsWith('[agent:team]') ? replies.push([s.name, text]) : inject(s, text, opts));
   const wires = new Map();
-  const spawn = async (name, cwd = root) => {
+  const spawn = async (name, cwd = root, turned = true) => {
     const args = [name, 'clodent', cwd, [], null, 'default'];
     args[18] = { DEMO_ONE: 'a', DEMO_TWO: 'b' };
     args[20] = true;
     args[24] = 'stream';
     args[26] = ['~/.demo-keys'];
     await m.create(...args);
-    return ready(name);
+    const s = ready(name);
+    if (turned) turn(name, CLEAN);
+    return s;
   };
   const ready = (name) => {
     const wire = seats[seats.length - 1];
     wires.set(name, wire);
     const s = m.sessions.get(name);
-    if (s.streamBusy) for (const line of [INIT(s.sessionId), CLEAN]) wire.line(line);
+    if (s.streamBusy) turn(name, CLEAN);
     return s;
   };
   const board = (rows) => {
@@ -104,7 +106,8 @@ async function boot(t) {
   const turn = (name, line) => {
     const s = m.sessions.get(name);
     s.streamBusy = true;
-    for (const l of [INIT(s.sessionId), line]) wires.get(name).line(l);
+    const { args } = wires.get(name);
+    for (const l of [INIT(argOf(args, '--session-id') || argOf(args, '--resume')), line]) wires.get(name).line(l);
   };
   const freshLogs = () => logs.filter(([, scope, msg]) => scope === 'team' && msg.startsWith('fresh by'));
   await spawn('boss');
@@ -170,6 +173,7 @@ test('a restart gives the seat a new conversation and keeps everything that defi
     ['bench', app.root, { DEMO_ONE: 'a', DEMO_TWO: 'b' }, ['~/.demo-keys'], 'stream'], 'ENTER: the record defines the seat');
   assert.deepStrictEqual(await app.fresh(HAND), [['boss', '[agent:team] team fresh: t-hand restarted with a new conversation. Its old conversation is kept on disk and no longer used.']]);
   const s = app.ready(HAND);
+  app.turn(HAND, CLEAN);
   const wire = app.wires.get(HAND);
   const sid = argOf(wire.args, '--session-id');
   assert.strictEqual(old.wire.kills, 1);
@@ -186,15 +190,17 @@ test('a restart gives the seat a new conversation and keeps everything that defi
 
 test('a seat that has taken no turn since its process started restarts, and so does the seat that replaces it', async (t) => {
   const app = await boot(t);
-  const sids = [];
+  await app.spawn('t-scout', app.root, false);
+  const sids = [argOf(app.wires.get('t-scout').args, '--session-id')];
   for (const round of [1, 2]) {
-    const s = app.m.sessions.get(HAND);
-    sids.push(s.sessionId);
+    const s = app.m.sessions.get('t-scout');
     assert.deepStrictEqual([!!s._streamInitSeen, !!s._streamInitTimer, !!s.streamBusy], [false, false, false], `ENTER: round ${round} starts on an idle process that sent no init`);
-    assert.deepStrictEqual(await app.fresh(HAND), [['boss', '[agent:team] team fresh: t-hand restarted with a new conversation. Its old conversation is kept on disk and no longer used.']]);
-    app.ready(HAND);
+    assert.deepStrictEqual(await app.fresh('t-scout'), [['boss', '[agent:team] team fresh: t-scout restarted with a new conversation. Its old conversation is kept on disk and no longer used.']]);
+    app.ready('t-scout');
+    assert.notStrictEqual(app.m.sessions.get('t-scout'), s);
+    sids.push(argOf(app.wires.get('t-scout').args, '--session-id'));
   }
-  assert.strictEqual(new Set([...sids, app.m.sessions.get(HAND).sessionId]).size, 3);
+  assert.deepStrictEqual([sids.length, new Set(sids).size, sids.includes(null)], [3, 3, false]);
 });
 
 test('a parked message whose delivery already waits in the queue is counted once', async (t) => {
