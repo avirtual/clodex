@@ -271,7 +271,7 @@ keeps the seven folders above on named volumes: the settings folder, teams, boar
 messages, memory, logins and checkouts. A hand-written `docker run` keeps what it
 mounts, and the rest goes with the container. `undeploy node <name>` deletes the
 volumes with the node; `--keep-data` keeps them, and the next deploy under the same
-name mounts them again. A container deployed by an older clodexctl has only `/data`
+name mounts them again. Give the env-file again on that deploy: the tokens volume goes with the node. A container deployed by an older clodexctl has only `/data`
 on a volume: `undeploy` names the folders that exist only inside it and prints the
 commands to copy them out and to put them back after the next deploy. With
 `--keep-data` it stops there unless you also give `--drop-unmounted`, which goes on

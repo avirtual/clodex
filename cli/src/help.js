@@ -386,7 +386,7 @@ const VERB_REGISTRY = [
       ['--src DIR', 'clone folder on the target (default ~/wb-wrap-ui); nothing is pushed [ssh]'],
       ['--region R --profile P', 'AWS selectors [ssm]'],
       ['--image I / --tag T', 'container image / tag [docker]'],
-      ['--env-file F', 'secrets file; node tokens in it are mounted as files [docker]'],
+      ['--env-file F', 'secrets file; a Docker node gets its wire token from it (token lines are mounted as files) [docker]'],
       ['--host ssh://u@box', 'run docker on a remote box (sets DOCKER_HOST) [docker]'],
       ['--volume V', 'extra docker volume — repeatable; one mounted on or above a state folder replaces its default volume [docker]'],
       ['--ssh-opt X', 'extra ssh option — repeatable [ssh]'],

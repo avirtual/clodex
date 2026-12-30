@@ -33105,8 +33105,8 @@ ${text}` : text;
       "use strict";
       var { NODE_NAME_RE, MAX_PEERS, MAX_BOXES } = require_box_offer();
       var DAY_LETTERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-      var PEER_NOTE = "This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its own label, which is its hostname unless it set one.";
-      var RUN_PEER_NOTE = "The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its own label, which is its hostname unless it set one.";
+      var PEER_NOTE = "This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its own label, which is its wire label (CLODEX_LABEL, or a name taken from the host).";
+      var RUN_PEER_NOTE = "The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its own label, which is its wire label (CLODEX_LABEL, or a name taken from the host).";
       function osArch(facts) {
         if (!facts || !facts.os && !facts.arch) return "unknown os";
         return `${facts.os || "?"}/${facts.arch || "?"}`;

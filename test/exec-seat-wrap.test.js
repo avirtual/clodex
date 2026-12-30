@@ -313,6 +313,16 @@ test('seatProfile: with nothing listed the data folder is still denied whole and
   }
 });
 
+test('seatProfile: with no folder above any protected path, the profile has no create and unlink deny', () => {
+  const profile = seatProfile({ dataDir: '/h', home: '/h', fsImpl: linkFs({}) });
+  assert.strictEqual(profile, [
+    '(version 1)',
+    '(allow default)',
+    '(deny file-write* (literal "/h") (subpath "/h"))',
+    '(deny file-mount)',
+  ].join('\n'));
+});
+
 test('the built profile holds no allow line that names the data folder or anything below it', () => {
   const rows = [
     ['a plain data folder', linkFs({}), '(literal "/h/.clodex") (subpath "/h/.clodex")'],
