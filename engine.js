@@ -1166,6 +1166,7 @@ const {
   composeRoster: (name) => { try { return manager.composeRosterFor(name); } catch { return null; } },
   getIntents: (name) => { const entry = persistence.get(name); return entry ? entry.intents : null; },
   getUserDataPath: () => userDataPath,
+  getWorkRoot, seatFolderSplit,
 });
 
 function reconcileCodexSwaps(records) {

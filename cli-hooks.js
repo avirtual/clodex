@@ -12,6 +12,8 @@ const { CLAUDE_TOOLS } = require('./catalogs');
 const { denyAgentRules } = require('./agents-util');
 const { buildCredentialSandbox, seatTmpDir } = require('./credential-sandbox');
 const { runningInSandboxBox } = require('./sandbox');
+const { isUnder, realish } = require('./seat-import');
+const { seatWorkRoot } = require('./ticket-files');
 const { intentEnabled } = require('./intent-catalog');
 // The horizon is interpolated into the generated drain, so the constant beside
 // its reasoning stays the single source — a second literal in a template string
@@ -51,7 +53,7 @@ function tomlInline(v) {
 // electron-free and free of session state, and resolving a team needs both a cwd
 // and the live seat list. Absent (or returning null) it simply contributes
 // nothing, which is what a non-team seat gets.
-function createCliHooks({ REGISTRY_DIR, memoryStore, getUiSettings, nodeInterp, composeRoster = null, getIntents = null, log = null, getUserDataPath = null, getuid = process.getuid ? () => process.getuid() : () => null, seatTmpBase = '/tmp' }) {
+function createCliHooks({ REGISTRY_DIR, memoryStore, getUiSettings, nodeInterp, composeRoster = null, getIntents = null, log = null, getUserDataPath = null, getWorkRoot = null, seatFolderSplit = null, getuid = process.getuid ? () => process.getuid() : () => null, seatTmpBase = '/tmp' }) {
   // The interpreter every generated hook shells out to: the app's own Electron
   // binary run as Node (`ELECTRON_RUN_AS_NODE=1 "<nodeInterp>"`), baked absolute
   // so a Finder/Dock-launched packaged .app never depends on an ambient python3
@@ -1002,11 +1004,15 @@ exit 0
     // filtered against the catalog because a stale name makes the CLI warn
     // "matches no known tool" on every startup.
     const toolSet = new Set([...CLAUDE_TOOLS, ...(Array.isArray(toolNames) ? toolNames : [])]);
+    const workRoot = seatWorkRoot({ seatFolderSplit, getWorkRoot });
     const guard = Array.isArray(protectCredentials)
       ? buildCredentialSandbox({
-        registryDir: REGISTRY_DIR, list: protectCredentials, seatSocket: pathFor(REGISTRY_DIR, name, 'intentSocket'), inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, clodentHome],
+        registryDir: REGISTRY_DIR, list: protectCredentials, seatSocket: pathFor(REGISTRY_DIR, name, 'intentSocket'), inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, clodentHome], workRoot,
       })
       : null;
+    if (log && workRoot && guard && guard.sandbox && cwd && isUnder(realish(cwd, fs), realish(REGISTRY_DIR, fs), process.platform === 'darwin')) {
+      log.warn('sandbox', `${name}: cwd-in-data`);
+    }
     const uid = getuid();
     const seatTmp = guard && guard.sandbox ? seatTmpDir({ root: REGISTRY_DIR, name, uid, base: seatTmpBase }) : null;
     if (seatTmp) fs.appendFileSync(scriptPath, seatTmpBlock(seatTmp, uid));
