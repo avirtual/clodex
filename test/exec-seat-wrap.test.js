@@ -223,11 +223,32 @@ test('seatProfile: names read from disk are quoted literally: a data entry, a pl
     fs.writeFileSync(path.join(cwd, '.git'), `gitdir: ${path.join(gitDir, 'worktrees', 'wt')}\n`);
     const guard = buildCredentialSandbox({ registryDir: data, list: [], home: '/h', cwd });
     const profile = seatWrapFor({ guard, home: '/h', platform: 'darwin', dataDir: data }).argv[2];
-    for (const tail of ['data/e[e]', 'p*p', 'm[m]/repo/.git/config', 'm[m]/repo/.git/worktrees/wt/config']) {
+    for (const tail of ['data/e[e]', 'p*p', 'm[m]/repo/.git/config', 'm[m]/repo/.git/clodex', 'm[m]/repo/.git/worktrees/wt/config']) {
       assert.ok(ruleLines(profile, 'file-write*').some((l) => l.includes(`(literal "${root}/${tail}") (subpath "${root}/${tail}")`)), `ENTER: ${tail}`);
     }
     assert.ok(ruleLines(profile, HELD)[0].includes(`(literal "${root}/m[m]")`));
     assert.deepStrictEqual((profile.match(/\(regex #"[^"]*"\)/g) || []).filter((r) => /e\[e\]|p\[\^\/\]\*p|m\[m\]/.test(r)), [], 'no pattern names these folders');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('seatProfile: the profile takes the clodex folder of the common git folder from the guard\'s write denies, and has no rule for one below a linked tree\'s own git folder', () => {
+  const root = fs.realpathSync(mkTmpRoot('t3552-'));
+  try {
+    const data = path.join(root, 'data');
+    const git = path.join(root, 'main', '.git');
+    const cwd = path.join(root, 'wt');
+    mkdirs(path.join(data, 'projects'), path.join(git, 'worktrees', 'wt'), cwd);
+    fs.writeFileSync(path.join(git, 'worktrees', 'wt', 'commondir'), '../..\n');
+    fs.writeFileSync(path.join(cwd, '.git'), `gitdir: ${path.join(git, 'worktrees', 'wt')}\n`);
+    const guard = buildCredentialSandbox({ registryDir: data, list: [], home: '/h', cwd });
+    const { denyRead, denyWrite } = guard.sandbox.filesystem;
+    const built = (list) => seatProfile({ denyRead, denyWrite: list, dataDir: data, home: '/h', literalHeads: guard.literalHeads });
+    const profile = seatWrapFor({ guard, home: '/h', platform: 'darwin', dataDir: data }).argv[2];
+    const row = ` (literal "${git}/clodex") (subpath "${git}/clodex")`;
+    assert.deepStrictEqual(ruleLines(profile, 'file-write*').map((l) => l.split(row).length - 1), [0, 0, 1]);
+    assert.strictEqual(profile, built(denyWrite));
+    assert.strictEqual(profile.replace(row, ''), built(denyWrite.filter((p) => p !== `${git}/clodex`)), 'the row is the whole difference');
+    assert.strictEqual(profile.includes(`${git}/worktrees/wt/clodex`), false);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -567,6 +588,34 @@ test('git add, commit, checkout -b, stash and stash pop exit 0 under the wrapper
     assert.deepStrictEqual([git('branch --show-current'), git('log --format=%s')], ['topic', 'b\na']);
     const head = path.join(fx.work, 'repo', '.git');
     refused(wrap, fx.root, move(head, path.join(fx.work, 'repo', 'm')));
+  } finally { cleanup(fx); }
+});
+
+test('the wrapper refuses every write and create below clodex in the common git folder, absent or present, while git add and commit work in the linked worktree and in the primary checkout', darwinOnly, (t) => {
+  const fx = realFixture();
+  try {
+    const repo = path.join(fx.work, 'repo');
+    const wt = path.join(fx.work, 'wt');
+    const own = path.join(repo, '.git', 'clodex');
+    const hold = path.join(own, 'merge-holds', 'a.json');
+    gitRepo(fx.root, repo, wt);
+    for (const [cwd, tag] of [[wt, 'one'], [repo, 'two']]) {
+      const wrap = fullWrap(fx, cwd);
+      if (skipNested(t, wrap)) return;
+      refused(wrap, fx.root, make(`/bin/mkdir ${sq(own)}`, own));
+      put(hold);
+      refused(wrap, fx.root, append(hold));
+      refused(wrap, fx.root, make(`echo x > ${sq(path.join(own, 'merge-holds', 'b.json'))}`, path.join(own, 'merge-holds', 'b.json')));
+      refused(wrap, fx.root, make(`/bin/mkdir ${sq(path.join(own, 'merge-candidates'))}`, path.join(own, 'merge-candidates')));
+      refused(wrap, fx.root, move(hold, path.join(repo, 'taken.json')));
+      refused(wrap, fx.root, move(own, path.join(repo, '.git', 'moved')));
+      for (const tree of [wt, repo]) {
+        put(path.join(tree, `${tag}.txt`));
+        const line = `cd ${sq(tree)} && git add ${tag}.txt && git commit -qm ${tag}`;
+        works(wrap, fx.root, line, () => shIn(null, fx.root, 'git log -1 --format=%s', tree).out, tag);
+      }
+      fs.rmSync(own, { recursive: true });
+    }
   } finally { cleanup(fx); }
 });
 

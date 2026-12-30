@@ -336,15 +336,15 @@ test('session-manager derives mcpSecretNames from the applied selection and pass
   assert.ok(src.indexOf('const mcpSecretNames') < src.indexOf('setupClaudeHook(name,'));
 });
 
-test('buildCredentialSandbox: a cwd without a .git adds exactly the .git pointer and its config, config.worktree, commondir, hooks and info/attributes, plus the cwd\'s .codex and .claude, to the write deny', () => {
+test('buildCredentialSandbox: a cwd without a .git adds exactly the .git pointer and its config, config.worktree, commondir, hooks, info/attributes and clodex, plus the cwd\'s .codex and .claude, to the write deny', () => {
   const root = seededRoot();
   const without = buildCredentialSandbox({ registryDir: root, list: [], home: '/h' });
   const withCwd = buildCredentialSandbox({ registryDir: root, list: [], home: '/h', cwd: '/w' });
   assert.deepStrictEqual(
     withCwd.sandbox.filesystem.denyWrite.filter((p) => !without.sandbox.filesystem.denyWrite.includes(p)),
-    ['/w/.git', '/w/.git/config', '/w/.git/config.worktree', '/w/.git/commondir', '/w/.git/hooks', '/w/.git/info/attributes', '/w/.codex', '/w/.claude']);
+    ['/w/.git', '/w/.git/config', '/w/.git/config.worktree', '/w/.git/commondir', '/w/.git/hooks', '/w/.git/info/attributes', '/w/.git/clodex', '/w/.codex', '/w/.claude']);
   assert.deepStrictEqual(withCwd.deny.filter((r) => !without.deny.includes(r)),
-    ['Edit(//w/.git)', 'Edit(//w/.git/config)', 'Edit(//w/.git/config.worktree)', 'Edit(//w/.git/commondir)', 'Edit(//w/.git/hooks/**)', 'Edit(//w/.git/info/attributes)',
+    ['Edit(//w/.git)', 'Edit(//w/.git/config)', 'Edit(//w/.git/config.worktree)', 'Edit(//w/.git/commondir)', 'Edit(//w/.git/hooks/**)', 'Edit(//w/.git/info/attributes)', 'Edit(//w/.git/clodex/**)',
       'Edit(//w/.codex)', 'Edit(//w/.codex/**)', 'Edit(//w/.claude)', 'Edit(//w/.claude/**)']);
   assert.deepStrictEqual(without.sandbox.filesystem.denyWrite.filter((p) => p.includes('.git/')), []);
   assert.ok(without.sandbox.filesystem.denyWrite.length > 0, 'ENTER: the base denyWrite is populated');
@@ -413,13 +413,13 @@ test('buildCredentialSandbox: a linked-worktree cwd denies its own git dir and t
       `${W}/.git`,
       `${R}/.git/worktrees/wt/config`, `${R}/.git/worktrees/wt/config.worktree`, `${R}/.git/worktrees/wt/commondir`,
       `${R}/.git/worktrees/wt/hooks`, `${R}/.git/worktrees/wt/info/attributes`,
-      `${R}/.git/config`, `${R}/.git/config.worktree`, `${R}/.git/commondir`, `${R}/.git/hooks`, `${R}/.git/info/attributes`,
+      `${R}/.git/config`, `${R}/.git/config.worktree`, `${R}/.git/commondir`, `${R}/.git/hooks`, `${R}/.git/info/attributes`, `${R}/.git/clodex`,
     ],
     deny: [
       `Edit(/${W}/.git)`,
       `Edit(/${R}/.git/worktrees/wt/config)`, `Edit(/${R}/.git/worktrees/wt/config.worktree)`, `Edit(/${R}/.git/worktrees/wt/commondir)`,
       `Edit(/${R}/.git/worktrees/wt/hooks/**)`, `Edit(/${R}/.git/worktrees/wt/info/attributes)`,
-      `Edit(/${R}/.git/config)`, `Edit(/${R}/.git/config.worktree)`, `Edit(/${R}/.git/commondir)`, `Edit(/${R}/.git/hooks/**)`, `Edit(/${R}/.git/info/attributes)`,
+      `Edit(/${R}/.git/config)`, `Edit(/${R}/.git/config.worktree)`, `Edit(/${R}/.git/commondir)`, `Edit(/${R}/.git/hooks/**)`, `Edit(/${R}/.git/info/attributes)`, `Edit(/${R}/.git/clodex/**)`,
     ],
   });
 });
@@ -435,14 +435,14 @@ test('buildCredentialSandbox: a .git dir whose commondir points elsewhere denies
   const O = fs.realpathSync(other);
   assert.deepStrictEqual(addedRepoDenies(root, cwd).denyWrite, [
     `${C}/.git/config`, `${C}/.git/config.worktree`, `${C}/.git/commondir`, `${C}/.git/hooks`, `${C}/.git/info/attributes`,
-    `${O}/config`, `${O}/config.worktree`, `${O}/commondir`, `${O}/hooks`, `${O}/info/attributes`,
+    `${O}/config`, `${O}/config.worktree`, `${O}/commondir`, `${O}/hooks`, `${O}/info/attributes`, `${O}/clodex`,
   ]);
   const rel = path.join(root, 'projects', 'relwt');
   fs.mkdirSync(rel);
   fs.writeFileSync(path.join(rel, '.git'), 'gitdir: ../elsewhere\n');
   assert.deepStrictEqual(addedRepoDenies(root, rel).denyWrite, [
     `${fs.realpathSync(rel)}/.git`,
-    `${O}/config`, `${O}/config.worktree`, `${O}/commondir`, `${O}/hooks`, `${O}/info/attributes`,
+    `${O}/config`, `${O}/config.worktree`, `${O}/commondir`, `${O}/hooks`, `${O}/info/attributes`, `${O}/clodex`,
   ]);
 });
 
@@ -455,7 +455,7 @@ test('buildCredentialSandbox: a cwd below the repo top denies the repo\'s .git a
   fs.mkdirSync(path.join(repo, 'sub', 'deeper'), { recursive: true });
   const R = fs.realpathSync(repo);
   const got = addedRepoDenies(root, path.join(repo, 'sub', 'deeper'));
-  assert.deepStrictEqual(got.denyWrite, GIT_DENY_RELS.map((r) => `${R}/.git/${r}`));
+  assert.deepStrictEqual(got.denyWrite, [...GIT_DENY_RELS.map((r) => `${R}/.git/${r}`), `${R}/.git/clodex`]);
   assert.deepStrictEqual(got.denyWrite.filter((p) => p.startsWith(`${R}/sub`)), []);
 });
 
@@ -474,6 +474,7 @@ test('buildCredentialSandbox: a cwd below a linked worktree denies the pointer, 
     `${W}/.git`,
     ...GIT_DENY_RELS.map((r) => `${R}/.git/worktrees/wt/${r}`),
     ...GIT_DENY_RELS.map((r) => `${R}/.git/${r}`),
+    `${R}/.git/clodex`,
   ]);
 });
 
@@ -487,8 +488,44 @@ test('buildCredentialSandbox: a .git symlink to a directory keeps its pointer de
   const C = fs.realpathSync(cwd);
   const T = fs.realpathSync(target);
   const got = addedRepoDenies(root, cwd);
-  assert.deepStrictEqual(got.denyWrite, [`${C}/.git`, ...GIT_DENY_RELS.map((r) => `${T}/${r}`)]);
+  assert.deepStrictEqual(got.denyWrite, [`${C}/.git`, ...GIT_DENY_RELS.map((r) => `${T}/${r}`), `${T}/clodex`]);
   assert.ok(got.deny.includes(`Edit(/${C}/.git)`));
+});
+
+test('buildCredentialSandbox: the repository rows, clodex below the common git folder among them, are the whole difference a cwd makes, the folder absent or present', () => {
+  const root = seededRoot();
+  const P = path.join(fs.realpathSync(root), 'projects');
+  const own = path.join(P, 'main', '.git', 'worktrees', 'wt');
+  for (const d of [own, path.join(P, 'wt'), path.join(P, 'bare')]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(P, 'wt', '.git'), `gitdir: ${own}\n`);
+  fs.writeFileSync(path.join(own, 'commondir'), '../..\n');
+  const rows = [
+    { what: 'a primary checkout', cwd: 'main', common: 'main/.git', files: ['main/.git/config', 'main/.git/config.worktree', 'main/.git/commondir', 'main/.git/hooks/', 'main/.git/info/attributes', 'main/.git/clodex/'] },
+    { what: 'a linked worktree', cwd: 'wt', common: 'main/.git', files: ['wt/.git',
+      'main/.git/worktrees/wt/config', 'main/.git/worktrees/wt/config.worktree', 'main/.git/worktrees/wt/commondir', 'main/.git/worktrees/wt/hooks/', 'main/.git/worktrees/wt/info/attributes',
+      'main/.git/config', 'main/.git/config.worktree', 'main/.git/commondir', 'main/.git/hooks/', 'main/.git/info/attributes', 'main/.git/clodex/'] },
+    { what: 'no git folder', cwd: 'bare', common: 'bare/.git', files: ['bare/.git', 'bare/.git/config', 'bare/.git/config.worktree', 'bare/.git/commondir', 'bare/.git/hooks/', 'bare/.git/info/attributes', 'bare/.git/clodex/'] },
+  ];
+  const args = { registryDir: root, list: ['~/.aws'], home: '/h', userDataPath: '/ud', seatSocket: '/nowhere/intent.sock' };
+  const base = buildCredentialSandbox(args);
+  assert.ok(base.deny.length > 50 && base.literalHeads.size > 50, 'ENTER: the block without a cwd is filled');
+  for (const { what, cwd, common, files } of rows) {
+    const agentDirs = [`${P}/${cwd}/.codex`, `${P}/${cwd}/.claude`];
+    const added = [...files.map((f) => `${P}/${f.replace(/\/$/, '')}`), ...agentDirs];
+    const expected = {
+      ...base,
+      deny: [...base.deny, ...files.map((f) => `Edit(/${P}/${f}${f.endsWith('/') ? '**' : ''})`), ...agentDirs.flatMap((d) => [`Edit(/${d})`, `Edit(/${d}/**)`])],
+      sandbox: { ...base.sandbox, filesystem: { ...base.sandbox.filesystem, denyWrite: [...base.sandbox.filesystem.denyWrite, ...added] } },
+      literalHeads: new Map([...base.literalHeads, ...added.map((p) => [p, [p]])]),
+    };
+    const dir = path.join(P, common, 'clodex');
+    assert.strictEqual(fs.existsSync(dir), false, `ENTER: ${what}: the folder is absent`);
+    assert.deepStrictEqual(buildCredentialSandbox({ ...args, cwd: path.join(P, cwd) }), expected, `${what}, folder absent`);
+    if (cwd === 'bare') continue;
+    fs.mkdirSync(path.join(dir, 'merge-holds'), { recursive: true });
+    assert.deepStrictEqual(buildCredentialSandbox({ ...args, cwd: path.join(P, cwd) }), expected, `${what}, folder present`);
+    fs.rmSync(dir, { recursive: true });
+  }
 });
 
 test('buildCredentialSandbox: the seat mirror, temp copy, client token and account dirs are read-denied in both layers', () => {

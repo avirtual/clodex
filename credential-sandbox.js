@@ -167,7 +167,8 @@ function repoGitDirs(realCwd, fsImpl) {
   const commonDir = common ? realPathOr(path.resolve(gitDir, common), fsImpl) : gitDir;
   const pointer = lst && lst.isDirectory() ? [] : [{ p: dotGit, dir: false }];
   return [...pointer, ...[...new Set([gitDir, commonDir])]
-    .flatMap((dir) => GIT_DIR_WRITE_DENY.map(([rel, isDir]) => ({ p: path.join(dir, rel), dir: isDir })))];
+    .flatMap((dir) => GIT_DIR_WRITE_DENY.map(([rel, isDir]) => ({ p: path.join(dir, rel), dir: isDir }))),
+  { p: path.join(commonDir, 'clodex'), dir: true }];
 }
 
 function ruleAnchor(p) {
