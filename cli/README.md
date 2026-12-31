@@ -259,9 +259,10 @@ The field is **optional**: contexts written before it simply lack it, so there
 is no migration, and anything that needs the flavor says what it cannot
 determine rather than guessing.
 
-`upgrade` takes no `--wire-gate`: it leaves an existing installation's wire as it
-is, and a host that has no installation makes its wire token, which this client
-does not read.
+`upgrade` takes no `--wire-gate`. Over ssh it leaves an existing installation's
+wire as it is, and a host that has no installation makes its wire token, which
+`upgrade` does not read. Over ssm an upgrade makes a new wire token on every run,
+as the ssm section says.
 
 **`--ssm-ecs` resolves at connect time.** Fargate task ids are ephemeral — a
 stored `ecs:…` target goes stale on every redeploy — so a `--ssm-ecs
@@ -822,7 +823,7 @@ clodexctl deploy node mybox --ssm i-… --branch dev --dry-run   # print the arg
   and runs it under `sudo -iu clodex bash -s`, its full log parked at
   `/home/clodex/clodex-deploy.log` and surfaced as a `::log` marker.
 - **Always token-gated.** A fresh `CLODEX_REMOTE_TOKEN` is minted every deploy.
-  The installer itself is **tokenless** (the ssh flavor's tunnel-is-auth posture),
+  In this flavor the installer gets no wire-gate input and makes no token itself,
   so the wrapper writes the token *after* it runs, to `~/.config/clodex/tokens/remote-token`
   (mode `0600`), and names that path as `CLODEX_REMOTE_TOKEN_FILE` in a systemd --user drop-in
   (`~/.config/systemd/user/clodex.service.d/remote-token.conf`). A checkout too old to read the
@@ -949,7 +950,7 @@ clodexctl deploy node mynode --helm --set persistence.enabled=false --dry-run
 | 1 | server error (5xx, or an `ok:false` the server chose) |
 | 2 | usage error — unknown verb, bad/missing args or flags |
 | 3 | connect failure — couldn't reach the wire (DNS / refused / dead tunnel) |
-| 4 | auth — 401/403 (missing/wrong token, or not the control holder) |
+| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `installed; owner enrollment required` from an ssh deploy or `upgrade` (see `--wire-gate`) |
 | 5 | not found — 404 (unknown session/route) |
 
 An empty or blank value for `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip` or `--target` is a usage error, raised before the command runs.

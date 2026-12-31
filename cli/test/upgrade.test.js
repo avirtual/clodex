@@ -659,7 +659,7 @@ const HOST_TAIL = ' --force` from a terminal with the host you mean. With the co
 const HOST_HEAD = 'context "box" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Run `clodexctl deploy node box --ssh <host>';
 const HOST_REFUSAL = `${HOST_HEAD}${HOST_TAIL}`;
 const HOST_REFUSAL_8100 = `${HOST_HEAD} --port 8100${HOST_TAIL}`;
-const WIRE_GATE_REFUSAL = 'upgrade takes no --wire-gate; it goes with deploy node --ssh. An upgrade leaves an existing installation\'s wire as it is';
+const WIRE_GATE_REFUSAL = 'upgrade takes no --wire-gate; it goes with deploy node --ssh. An upgrade over ssh leaves an existing installation\'s wire as it is';
 const PORT_REFUSAL = 'context "box" holds an ssh host key pin, and --port names another port than the context records; upgrade would install there without the pin. Leave --port out, or deploy that port under its own context name';
 const DESTINATION_ROWS = [
   ['pinned, same host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@box' } },
@@ -688,6 +688,10 @@ const DESTINATION_ROWS = [
     EXIT.OK, ['user@box'], true, ['--port', '8100']],
   ['unpinned, --port other than the recorded port', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
     EXIT.OK, ['user@box'], false, ['--port', '8200']],
+  ['pinned, another host, the default port recorded', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 7900, deploy: { flavor: 'ssh', host: 'user@other.example' } },
+    EXIT.USAGE, null, false, [], HOST_REFUSAL],
+  ['pinned, --port abc', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.USAGE, null, false, ['--port', 'abc'], PORT_REFUSAL],
 ];
 
 for (const [name, record, exit, destinations, pinned, extra = [], refusal] of DESTINATION_ROWS) {

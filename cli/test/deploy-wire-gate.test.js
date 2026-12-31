@@ -813,3 +813,13 @@ test('the help entry and the README row name the flag and its three values', () 
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   assert.ok(readme.includes('[--web-page socket\\|port] [--wire-gate enroll\\|node-only\\|open] [--force]'));
 });
+
+test('the deploy help and the README say which runs hold a wire token and when a run exits 4', () => {
+  const help = require('../src/help').help(['deploy']).text;
+  assert.ok(help.includes('ssh: a first deploy without --wire-gate, or one with --wire-gate enroll, saves the node\'s wire token and the ssh host key pin in the context; every other ssh run saves a context without a token (see --wire-gate). ssm/helm store the wire token they minted.'));
+  assert.ok(!help.includes('tokenless'));
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  assert.ok(readme.includes('In this flavor the installer gets no wire-gate input and makes no token itself,'));
+  assert.ok(readme.includes('| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `installed; owner enrollment required` from an ssh deploy or `upgrade` (see `--wire-gate`) |'));
+  assert.ok(!readme.includes('The installer itself is'));
+});
