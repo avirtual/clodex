@@ -647,13 +647,12 @@ branch `master`, default port `7900`.
   macOS host makes no token. Without the flag, a first deploy works as `enroll`
   (below): the context name is new in the contexts file, or `--force` replaces a context
   that is for another ssh destination or port. It stops before the install when the key
-  cannot be pinned (a jump host, a proxy command, a host certificate); `--wire-gate
-  node-only` and `--wire-gate open` are then the two ways to go on. Every other run without
-  the flag reads no token: with `--no-ctx`, or onto a context for the same destination and
-  port, a Linux host with no installation makes its wire token and an existing installation
-  is left as it is. The token is then read with `clodexctl patch node <name>
-  --read-wire-token`. A run without the
-  flag that finds a node with a token this client does not hold checks only that a call
+  cannot be pinned (a jump host, a proxy command, a host certificate);
+  `--wire-gate node-only` and `--wire-gate open` are then the two ways to go on. Every
+  other run without the flag reads no token: with `--no-ctx`, or onto a context for the
+  same destination and port, a Linux host with no installation makes its wire token and an
+  existing installation is left as it is. The token is then read with
+  `clodexctl patch node <name> --read-wire-token`. A run without the flag that finds a node with a token this client does not hold checks only that a call
   without a token is refused, saves the context without a token and names the read command,
   so a first run that stopped after the token was made is finished by running the same
   command again. Every other flavor refuses the flag. A run that stops to ask for the linger
