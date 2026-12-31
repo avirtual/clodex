@@ -432,7 +432,7 @@ Read (all but `describe` — except `describe session` — support `-o json` —
 | `describe <singular> <name>` / `describe catalogs` | the same routes, `/:name` for a single object, rendered as a labeled block (no `-o json`) |
 | `get nodes [--current]` | none — the local nodes file; `--current` prints the current node name alone (exit `5` when none) |
 | `get nodes --versions` | the local nodes file, then `GET /api/peer/hello` on every node (4 at a time, 10 s each) for the VERSION column |
-| `describe node [name]` | the local nodes file (token redacted), then `GET /api/peer/hello` (10 s) for the `version` / `host` lines — `(unreachable: …)` when it fails, exit stays 0 |
+| `describe node [name]` | the local nodes file (token redacted; a held ssh host key pin as its key type and fingerprint), then `GET /api/peer/hello` (10 s) for the `version` / `host` lines — `(unreachable: …)` when it fails, exit stays 0 |
 | `describe node [name] --test` | opens the transport → `GET /api/peer/hello`; fails the command when the node cannot be reached |
 | `create node <name> <transport flag>` / `create node --import` | none — writes the local nodes file |
 | `delete node <name>` / `use node <name>` | none — writes the local nodes file |

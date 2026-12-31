@@ -9,7 +9,7 @@ const out = require('./output');
 const imp = require('./import');
 const { validateEntry } = require('./contexts');
 const enroll = require('./wire-enroll');
-const { fingerprintOf } = require('./ssh-pin');
+const { checkPin, fingerprintOf } = require('./ssh-pin');
 const sseGuard = require('./sse-guard');
 const { parseDuration } = require('./args');
 const R = require('./resources');
@@ -1245,6 +1245,7 @@ async function nodeDescribe({ store, printer, flags, args, dialHello }) {
     `locator     ${r.locator}`,
     r.remotePort ? `remotePort  ${r.remotePort}` : null,
     `token       ${r.tokenSet ? '(set)' : '(none)'}`,
+    e.sshPin !== undefined ? `sshPin      ${checkPin(e.sshPin).ok ? `${e.sshPin.keyType} SHA256:${fingerprintOf(e.sshPin.blob)}` : '(not valid)'}` : null,
   ].filter(Boolean).join('\n'));
   printer.line(helloLines(await dialHello(name)).join('\n'));
 }

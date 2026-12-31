@@ -629,7 +629,32 @@ test('describe node on an unreachable node still prints the local fields and exi
   assert.match(r.stdout, /^locator     user@box$/m);
 });
 
-test('describe node answering 401 reads as unreachable, exit 0', async (t) => {
+const PIN_BLOB = 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U';
+const PIN = { keyType: 'ssh-ed25519', blob: PIN_BLOB, host: 'box.example', user: 'user', port: 22 };
+const PIN_ROWS = [
+  ['a held pin', { sshPin: PIN }, ['sshPin      ssh-ed25519 SHA256:DfUhQoTEIii6YJH/c2AUfLPRVZI6TFoKB7LBhfO59u0']],
+  ['no pin', {}, []],
+  ['a pin that is null', { sshPin: null }, ['sshPin      (not valid)']],
+  ['a pin that is a string', { sshPin: PIN_BLOB }, ['sshPin      (not valid)']],
+  ['a pin with no key', { sshPin: { ...PIN, blob: '' } }, ['sshPin      (not valid)']],
+  ['a pin of an unknown key type', { sshPin: { ...PIN, keyType: 'made-up' } }, ['sshPin      (not valid)']],
+];
+for (const [label, extra, lines] of PIN_ROWS) {
+  test(`describe node shows the ssh host key pin after the token line and never its blob: ${label}`, async () => {
+    const f = tmpCtx();
+    fs.writeFileSync(f, JSON.stringify({ current: 'box', contexts: { box: { ssh: 'user@box', token: 'tok-made-up-1', ...extra } } }), { mode: 0o600 });
+    const r = await cli(['describe', 'node', 'box'], f, offline);
+    assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+    const shown = r.stdout.split('\n');
+    const at = shown.indexOf('token       (set)');
+    assert.ok(at > 0, 'ENTER: the token line is printed');
+    assert.deepStrictEqual(shown.slice(at + 1, -2), lines);
+    assert.match(shown.at(-2), /^version     \(unreachable: /);
+    assert.strictEqual(r.stdout.includes(PIN_BLOB), false);
+  });
+}
+
+test('describe node answering 401 reads as unreachable, exit 0',async (t) => {
   const server = http.createServer((req, res) => { res.writeHead(401); res.end(JSON.stringify({ error: 'unauthorized' })); });
   const port = await new Promise((res) => server.listen(0, '127.0.0.1', () => res(server.address().port)));
   t.after(() => server.close());
