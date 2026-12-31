@@ -422,7 +422,7 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   const killGroup = () => dial.kill({ group: true, fallbackKill: false });
   const unregisterReap = register('dial', () => {
     killGroup();
-    return local && !exited && child.pid ? { pid: child.pid, remove: local.remove } : undefined;
+    return local && !exited ? { pid: child.pid, remove: local.remove } : undefined;
   });
   const close = () => {
     closed = true;
@@ -461,6 +461,7 @@ function register(kind, cleanupFn) {
 }
 
 function hasExited(pid, { platform = process.platform, readFile = fs.readFileSync } = {}) {
+  if (!(pid > 0)) return true;
   if (platform === 'linux') {
     try { return /^[ZX]/.test(readFile(`/proc/${pid}/stat`, 'latin1').split(') ').pop()); }
     catch (e) { return e.code === 'ENOENT' || e.code === 'ESRCH'; }

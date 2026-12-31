@@ -398,6 +398,14 @@ for (const [label, stat, want] of [
   });
 }
 
+test('hasExited probes nothing for a pid that is not positive', (t) => {
+  const kill = t.mock.method(process, 'kill', () => true);
+  assert.deepStrictEqual([undefined, 0, -1].map((pid) => T.hasExited(pid, { platform: 'darwin' })), [true, true, true]);
+  assert.strictEqual(kill.mock.callCount(), 0);
+  assert.strictEqual(T.hasExited(4242, { platform: 'darwin' }), false);
+  assert.deepStrictEqual(kill.mock.calls.map((c) => c.arguments), [[-4242, 0]]);
+});
+
 for (const name of ['a:b', 'a%hb', 'a${b}']) {
   test(`a temp folder ssh would not take as written is refused, nothing spawned or made (${name})`, async (t) => {
     const root = path.join(tmpRoot(t), name);
