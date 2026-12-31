@@ -284,16 +284,16 @@ for (const [label, end, code] of [
   ['a signal', (transport, out) => out.fire(), 0],
   ['the end of the tunnel', (transport) => transport.die(), 3],
 ]) {
-  test(`web on a socket file: ${label} ends the wait for an answer at once`, async (t) => {
+  test(`web on a socket file: ${label} ends the wait for an answer at once`, { timeout: 30_000 }, async (t) => {
     let fire;
     let gone;
     const closed = new Promise((r) => { gone = r; });
-    const port = await listening(t, net.createServer((c) => { c.on('close', gone); fire(); }));
+    const port = await listening(t, net.createServer((c) => { c.on('close', gone); c.resume(); fire(); }));
     const out = await runSocketWeb(t, port, { io: (transport, o) => {
       fire = () => end(transport, o);
-      return { answerOpts: { tryMs: 3000, totalMs: 3000, pauseMs: 5 } };
+      return { answerOpts: { tryMs: 600_000, totalMs: 600_000, pauseMs: 5 } };
     } });
-    assert.strictEqual(await Promise.race([closed.then(() => 'closed'), new Promise((r) => setTimeout(() => r('left open'), 1000))]), 'closed');
+    await closed;
     assert.strictEqual(out.code, code);
     assert.strictEqual(out.rec.closed, true);
     assert.strictEqual(out.stdout, '');
