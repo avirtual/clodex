@@ -83,13 +83,13 @@ const PROBE_POLL_MS = 250;
 const ANSWER_MS = 2000;
 const STATUS_LINE_MAX = 512;
 
-function httpAnswers(port, { timeoutMs = ANSWER_MS } = {}) {
+function httpAnswers(port) {
   return new Promise((resolve) => {
     let head = '';
     const sock = net.connect(port, '127.0.0.1');
     let timer = null;
     const finish = (ok) => { clearTimeout(timer); sock.destroy(); resolve(ok); };
-    timer = setTimeout(() => finish(false), timeoutMs);
+    timer = setTimeout(() => finish(false), ANSWER_MS);
     sock.on('connect', () => sock.write(`HEAD / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`));
     sock.on('data', (chunk) => {
       head += chunk.toString('latin1', 0, STATUS_LINE_MAX - head.length);

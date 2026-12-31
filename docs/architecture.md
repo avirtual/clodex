@@ -1183,7 +1183,7 @@ accept teardown removes.
 - **web-socket-path.js** — the checks for serving the web page on a Unix socket
   file: which paths are allowed, the private 0700 folder made or checked before
   the listen, a stale socket removed only after a refused connect, and the
-  socket's own mode after the listen. Pure of other modules; nothing calls it yet.
+  socket's own mode after the listen. Pure of other modules.
 - **peer-visibility.js** — a peer's "visible sessions" selection: either
   UNMATERIALIZED (no explicit array ⇒ every known session shows) or an explicit
   whitelist. Main applies the single-name add/remove math at call time

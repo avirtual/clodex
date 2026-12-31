@@ -221,9 +221,6 @@ class SupervisedTunnel {
     this._unlogged = 0;
   }
 
-  // State transitions only — it returns early when the state is unchanged, which
-  // is why the firstUp emit cannot ride it (by the time a probe succeeds the
-  // state is already 'up') and builds its own payload instead.
   _setState(state) {
     if (this.state === state) return;
     this.state = state;
@@ -293,6 +290,7 @@ class SupervisedTunnel {
       clearTimeout(this._stableTimer);
       this._stableTimer = null;
     };
+    const lastStderrLine = () => dial.stderr().trim().split('\n').pop() || '';
     child.on('error', (e) => {           // spawn failure (binary missing)
       if (!mine()) return;
       unstable();
@@ -309,7 +307,7 @@ class SupervisedTunnel {
       unstable();
       this._child = null;
       this._releasePort();
-      const line = dial.stderr().trim().split('\n').pop() || '';
+      const line = lastStderrLine();
       this.lastError = line || (code === 0 ? null : `${cmdName} exited (${code})`);
       // A spawn that lasted counts as a box that genuinely works: reset the
       // backoff, and retire the give-up clock so later blips are treated as
@@ -329,9 +327,10 @@ class SupervisedTunnel {
       this._probes.add(rec);
       const unanswered = () => {
         unstable();
+        const line = lastStderrLine();
         this._killChild();
         this._releasePort();
-        this.lastError = 'nothing answered through the tunnel';
+        this.lastError = `nothing answered through the tunnel${line ? `: ${line}` : ''}`;
         const delay = this._scheduleRestart();
         this._logFailure(`${cmdName} on local port ${port}: nothing answered through the tunnel`, delay);
       };

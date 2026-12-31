@@ -334,7 +334,7 @@ for (const [name, info, want] of HELLO_ROWS) {
 
 test('the three files gained no call that removes, renames or re-modes a file', () => {
   const count = (file) => (fs.readFileSync(path.join(__dirname, '..', file), 'utf8').match(/\b(?:unlink|chmod|rm|rmdir|rename)(?:Sync)?\(/g) || []).length;
-  assert.deepStrictEqual({ headless: count('headless-main.js'), web: count('web-host.js'), remote: count('remote.js') }, { headless: 0, web: 4, remote: 0 });
+  assert.deepStrictEqual({ headless: count('headless-main.js'), web: count('web-host.js'), remote: count('remote.js') }, { headless: 0, web: 4, remote: 0 }, 'only prepareSocket/finishSocket touch the socket path');
 });
 
 const logLines = (F) => fs.readFileSync(path.join(F.home, 'clodex.log'), 'utf8').split('\n').map((l) => l.replace(/^\S+ {2}/, ''));

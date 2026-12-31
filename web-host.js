@@ -774,8 +774,7 @@ function createWebHost({ engine, log, port, host, socket, token, insecure = fals
       try { server.close(); } catch {}
     },
 // Port is read from the socket, not echoed from the request: a caller may pass 0.
-// null until the listen callback fires. tokenGated says a token is required,
-// never what it is.
+// tokenGated says a token is required, never what it is.
     get info() {
       if (socketMode) return socketReady && server.listening ? { socket, tokenGated: gate.configured } : null;
       const addr = server.address();

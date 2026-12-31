@@ -42,12 +42,6 @@ function makeSpawnRecorder() {
   return { calls, children, spawnFn };
 }
 
-// A local port that accepts immediately — the ssh case, where the forward is
-// live the moment the child is (t37). Injected rather than opening a real
-// socket: the suite must not depend on a listener existing on a timer.
-//
-// Tests that care about the GAP (a cloud CLI whose process starts before its
-// forward accepts) build their own probe instead; see the t37 block.
 function okProbe() { return Promise.resolve(true); }
 
 function waitFor(pred, what, timeoutMs = 3000) {
@@ -440,10 +434,6 @@ test('t37: up and the pop wait until the page ANSWERS — a live child is not a 
 });
 
 test('t37: ssh pops on the FIRST probe — no polling delay for a forward that is already live', async (t) => {
-  // ssh -N accepts the moment the child is up, so it must not pay a poll
-  // interval it does not need. Asserted as "exactly one probe call", which is
-  // the honest statement: the pop IS one async turn later than before (the probe
-  // is awaited), but never a timer tick.
   const { calls, spawnFn } = makeSpawnRecorder();
   const emits = [];
   const probeFn = probeAfter(0);
@@ -513,10 +503,6 @@ test('t37: the probe is BOUNDED — a page that never answers fails the attempt 
 });
 
 test('t37: a tunnel that never comes up still reaches gave-up — the probe does not block the cap', async (t) => {
-  // The probe runs alongside supervision, never in front of it. If it ever
-  // gated the restart path, a box that is down would sit in a probe loop
-  // instead of reaching the cap — recreating exactly the forgotten-forward hole
-  // the cap exists to close.
   const { calls, children, spawnFn } = makeSpawnRecorder();
   const emits = [];
   const mgr = new WebTunnelManager({
