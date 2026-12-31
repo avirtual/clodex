@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.324.0 — 2026-12-31
+
 - clodexctl: the ssh forward to a node's wire now ends in a private socket file on this machine instead of a local port. Before, another process on this machine that took the port first received the request, and with it the node's wire token. A request is no longer sent once the forward's ssh has ended. Cloud contexts (ssm, kubectl, gcloud, az) still use a local port.
 - Assistant: a stored client token for a peer is now sent only to that peer's current tunnel address. Before, after the peer's tunnel restarted, the Assistant's event stream kept retrying the old local port with the token, so a local process that took that port would have received it.
 - Peers: while a peer's tunnel is down, Clodex sends nothing for that peer. Before, its requests kept going to a placeholder address on this machine (`127.0.0.1`, port 1) and carried the peer's wire token, so a local process listening there would have received it.
