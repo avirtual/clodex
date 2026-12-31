@@ -548,8 +548,8 @@ the node restarts, requests fail until its listener is back and then the same
 forward works. While the tunnel exists, every process on the desktop machine
 that can reach the forwarded port has the page, under any account, even when the
 node keeps its socket file for one user.
- The web view opens
-in its own sandboxed Clodex window (`openRemoteWindow`, key `peer:<id>`), and
+
+The web view opens in its own sandboxed Clodex window (`openRemoteWindow`, key `peer:<id>`), and
 closing that window closes the tunnel. An open window is recorded in
 ui-settings `peerWebOpen` with its last bounds, and reopens once per boot on
 the peer's first online `peer-state`; a quit does not count as closing it.
