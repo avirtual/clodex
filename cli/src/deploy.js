@@ -218,6 +218,15 @@ function savedEntry(store, ctxName, dest, port) {
   return saved;
 }
 
+function dropSavedToken(file, ctxName, dest, port) {
+  const store = contexts.loadOrEmpty(file, { readOnly: true });
+  const entry = savedEntry(store, ctxName, dest, port);
+  if (!entry || !Object.hasOwn(entry, 'token')) return false;
+  delete entry.token;
+  contexts.save(store, file);
+  return true;
+}
+
 function savedWireToken(store, ctxName, dest, port) {
   return savedEntry(store, ctxName, dest, port)?.token || null;
 }
@@ -451,6 +460,26 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     throw new CliError(EXIT.CONNECT, `deploy could not start ssh: ${e.message}`);
   }
 
+  const gateFailure = (message) => {
+    if (json) emit({ type: 'error', reason: 'verify-failed', message });
+    return new CliError(EXIT.SERVER, message);
+  };
+  const asksToken = enroll || wireGate === 'node-only';
+  const tokenMade = asksToken && wireTokenState === 'created';
+  const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
+  let dropped = false;
+  if (tokenMade) {
+    try {
+      dropped = dropSavedToken(io.contextsFile, ctxName, dest, port);
+    } catch {
+      throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
+    }
+  }
+  if (dropped) {
+    if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
+    else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
+  }
+
   if (res.timedOut) throw new CliError(EXIT.SERVER, `deploy timed out on ${dest} — re-run to resume (the script is idempotent)`);
   if (res.code === SSH_EXIT && argv) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which`);
   if (res.code === SSH_EXIT) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} (auth/host/network) — check \`ssh ${dest}\` works`);
@@ -474,12 +503,6 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const emitGateResult = (anonymous, authenticated) => {
     if (json && wireGate) emit({ type: 'wire-gate-result', mode: wireGate, token: wireTokenState, gate: wireGateState, anonymous, authenticated });
   };
-  const gateFailure = (message) => {
-    if (json) emit({ type: 'error', reason: 'verify-failed', message });
-    return new CliError(EXIT.SERVER, message);
-  };
-  const asksToken = enroll || wireGate === 'node-only';
-  const tokenMade = asksToken && wireTokenState === 'created';
   const openConfirmed = wireGate === 'open' && wireGateState === 'open' && ['declined', 'none'].includes(wireTokenState);
   const gateWord = wireGateState || 'not reported';
   const words = `(wire-token: ${wireTokenState || 'not reported'}, wire-gate: ${gateWord})`;
@@ -492,16 +515,22 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const closingLine = () => {
     if (openConfirmed && !json) printer.line("this node's wire has no token (--wire-gate open): every local account on that host can use it");
   };
+  const lacksToken = (entry) => wireGateState === 'gated' && !!entry && !entry.token;
+  const noToken = `holds no wire token for this node; read it with: ${readToken}`;
+  const finish = (needsToken) => {
+    closingLine();
+    if (needsToken && tokenMade && savedEntry(atStart, ctxName, dest, port)) throw new CliError(EXIT.AUTH, `installed; owner enrollment required: ${readToken}`);
+  };
 
-  const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
   let enrolled = null;
   if (enroll && tokenMade) {
     enrolled = await enrollToken({ dest, port, sshPin, io });
     if (!enrolled.ok) {
       emitGateResult(...enrolled.words);
-      const rest = savedEntry(atStart, ctxName, dest, port)
+      const unread = savedEntry(atStart, ctxName, dest, port)
         ? `context "${ctxName}" was not changed. Read the token into it with: ${readToken}`
         : `the context was not saved. Run this deploy again with the same flags to save the context without the token, then read the token with: ${readToken}`;
+      const rest = dropped ? `context "${ctxName}" no longer holds the old wire token. Read the new one into it with: ${readToken}` : unread;
       throw gateFailure(`the node made its wire token and keeps it in ${TOKEN_FILE_TEXT} on that host, but this client ${enrolled.what}; ${rest}`);
     }
     emitGateResult('refused', 'checked');
@@ -548,15 +577,22 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   else printer.line(`verified — ${hello.app || 'clodex'} host=${hello.host || '?'} version=${hello.version || '?'} on ${dest}:${port}`);
 
   if (flags['no-ctx']) {
+    const needsToken = lacksToken(savedEntry(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), ctxName, dest, port));
     if (json) emit({ type: 'context', action: 'skipped', reason: '--no-ctx' });
-    closingLine();
+    if (needsToken) {
+      if (json) emit({ type: 'enrollment-required', name: ctxName });
+      else printer.line(`context "${ctxName}" ${noToken}`);
+    }
+    finish(needsToken);
     return;
   }
   const store = loadContextsFor(flags, io);
   const exists = Object.prototype.hasOwnProperty.call(store.contexts, ctxName);
   if (exists && !flags.force) {
+    const needsToken = lacksToken(savedEntry(store, ctxName, dest, port));
     if (json) emit({ type: 'context', action: 'skipped', name: ctxName, reason: 'exists — --force to overwrite' });
-    else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). Use: clodexctl --ctx ${ctxName} get sessions`);
+    else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). ${needsToken && !enrolled ? `It ${noToken}` : `Use: clodexctl --ctx ${ctxName} get sessions`}`);
+    if (needsToken && json) emit({ type: 'enrollment-required', name: ctxName });
     if (enrolled) {
       const text = `this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
       if (json) emit({ type: 'warning', text });
@@ -566,7 +602,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
       if (json) emit({ type: 'warning', text: WEB_KEPT_STALE });
       else printer.line(`  WARNING: ${WEB_KEPT_STALE}`);
     }
-    closingLine();
+    finish(needsToken);
     return;
   }
   let web = { webPort: port + 1 };
@@ -581,12 +617,15 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, ...(keptToken ? { token: keptToken } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: { flavor: 'ssh', host: dest } };
   if (!store.current) store.current = ctxName;
   contexts.save(store, io.contextsFile);
-  if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName, ...web });
-  else {
-    printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${ctxName} get sessions`);
+  const needsToken = lacksToken(store.contexts[ctxName]);
+  if (json) {
+    emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName, ...web });
+    if (needsToken) emit({ type: 'enrollment-required', name: ctxName });
+  } else {
+    printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'} — ${needsToken ? `it ${noToken}` : `you can now: clodexctl --ctx ${ctxName} get sessions`}`);
     if (!badWebSocket) printer.line(`  see it in your browser: clodexctl web ${ctxName}`);
   }
-  closingLine();
+  finish(needsToken);
 }
 
 function loadContextsFor(flags, io) {

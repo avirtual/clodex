@@ -642,6 +642,10 @@ branch `master`, default port `7900`.
   macOS host makes no token. Without the flag a deploy behaves as before. Every other
   flavor refuses the flag. A run that stops to ask for the linger sudo command has not made
   a wire token yet, so the run after it is the one that makes it.
+  When the node reports a new token, the older one held by the context `<name>`, when it is
+  for the same destination and port, is removed from it before any other call, also when the
+  install then fails. A context left without a token for a gated node is told how to read it,
+  and such a run exits 4 when it made the token and the context was there before it.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
   host's ssh key, logs in once over that key without the `--ssh-opt` values before
@@ -667,7 +671,7 @@ branch `master`, default port `7900`.
     no token read: the run goes on as with `node-only`, and a key pinned in this run is not
     saved and not used for the check after the install.
   - When the read or the check fails after the node made its token, the token stays on the
-    node (`~/.config/clodex/tokens/remote-token`) and the contexts file is not changed.
+    node (`~/.config/clodex/tokens/remote-token`) and nothing is saved in the context.
     With no saved context of that name for the same destination and port, run the deploy
     again with the same flags, which saves the context without the token, then read the
     token with `clodexctl patch node <name> --read-wire-token`. If such a context exists
