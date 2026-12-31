@@ -558,6 +558,9 @@ const OWN_TREE_READERS = [
   ['test/fixtures/status-states', (rel) => rel.startsWith('test/fixtures/status-states/'), [
     'test/status-rows.test.js',
   ]],
+  ['scripts/sandbox-verify', (rel) => /^(scripts|test\/fixtures)\/sandbox-verify[/.]/.test(rel), [
+    'test/sandbox-verify.test.js',
+  ]],
   ['root *.js', (rel) => /^[^/]+\.js$/.test(rel), [
     'test/box-offer-ipc.test.js',
     'test/create-replay-parity.test.js',
