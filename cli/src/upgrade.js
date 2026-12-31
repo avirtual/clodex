@@ -135,6 +135,9 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
   const emit = (o) => printer.json(o);
   const log = (s) => { if (!json) printer.line(s); };
   const dryRun = !!flags['dry-run'];
+  if (flags['wire-gate'] != null) {
+    throw new CliError(EXIT.USAGE, "upgrade takes no --wire-gate; it goes with deploy node --ssh. An upgrade leaves an existing installation's wire as it is");
+  }
   D.refuseEmptyRef(flags.tag, '--tag needs a tag');
   D.refuseEmptyRef(flags.image, '--image needs an image reference');
   D.refuseEmptyParamImage(flags.param);
@@ -439,9 +442,9 @@ async function planInstaller({ flavor, ctxName, entry, dep, flags, io, printer, 
   }
   if (flavor === 'ssh' && entry.sshPin && typeof dep.host === 'string' && dep.host
       && typeof entry.ssh === 'string' && entry.ssh && dep.host !== entry.ssh) {
-    throw new CliError(EXIT.USAGE, `context "${ctxName}" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Run \`clodexctl deploy node ${ctxName} --ssh <host> --force\` from a terminal with the host you mean: that deploy upgrades in place and stamps the record`);
+    throw new CliError(EXIT.USAGE, `context "${ctxName}" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Run \`clodexctl deploy node ${ctxName} --ssh <host>${port && port !== D.DEFAULT_PORT ? ` --port ${port}` : ''} --force\` from a terminal with the host you mean. With the context's own ssh destination that deploy runs over the pin, upgrades in place and stamps the record; with another host it installs there without the pin, and the context is then for that host and holds neither the token nor the pin`);
   }
-  if (flavor === 'ssh' && Object.hasOwn(entry, 'sshPin') && flags.port != null && Number(flags.port) !== (port || D.DEFAULT_PORT)) {
+  if (flavor === 'ssh' && Object.hasOwn(entry, 'sshPin') && flags.port != null && parseInt(String(flags.port), 10) !== (port || D.DEFAULT_PORT)) {
     throw new CliError(EXIT.USAGE, `context "${ctxName}" holds an ssh host key pin, and --port names another port than the context records; upgrade would install there without the pin. Leave --port out, or deploy that port under its own context name`);
   }
 
