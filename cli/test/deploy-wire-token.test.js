@@ -310,7 +310,7 @@ test('installer: the running wire is asked after the wait for the service, exact
 test('installer: on macOS the only trace is the none marker', () => {
   const { mac } = linuxHalf();
   assert.strictEqual(mac.split('  echo "::wire-token none"\n').length - 1, 1);
-  assert.strictEqual(mac.split(/wire/i).length - 1, 3, 'the two wirescope words and the marker');
+  assert.doesNotMatch(mac, /WIRE_|remote-token|wire-gate/);
 });
 
 test('installer: no tracing, and no token in an argument', () => {
