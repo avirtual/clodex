@@ -1097,7 +1097,7 @@ for (const [line, text] of [
   });
 }
 
-test('every node word runs in this tab, and only describe node opens a transport',async (t) => {
+test('every node word runs in this tab, and only describe node opens a transport', async (t) => {
   const opened = [];
   const svc = createCtlService({
     contextsFile: tmpCtxFile(), env: {},

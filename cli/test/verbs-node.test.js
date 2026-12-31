@@ -654,7 +654,7 @@ for (const [label, extra, lines] of PIN_ROWS) {
   });
 }
 
-test('describe node answering 401 reads as unreachable, exit 0',async (t) => {
+test('describe node answering 401 reads as unreachable, exit 0', async (t) => {
   const server = http.createServer((req, res) => { res.writeHead(401); res.end(JSON.stringify({ error: 'unauthorized' })); });
   const port = await new Promise((res) => server.listen(0, '127.0.0.1', () => res(server.address().port)));
   t.after(() => server.close());
