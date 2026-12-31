@@ -110,11 +110,16 @@ const PLAN_ROWS = [
   ['token in the settings file beside an empty stray file, input token', TOKEN, { file: { text: '' }, settings: IN_SETTINGS }, 'other', 'other'],
   ['token in the settings file beside an empty stray file, input rotate', ROTATE, { file: { text: '' }, settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
   ['token in the settings file beside a drop-in, file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', 'stop-token-file-missing'],
-  ['token in the settings file beside a drop-in, file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS }, 'other', 'other'],
-  ['token in the settings file beside a drop-in, file missing, input rotate', ROTATE, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
+  ['token in the settings file beside a drop-in, file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', 'stop-token-file-missing'],
+  ['token in the settings file beside a drop-in, file missing, input rotate', ROTATE, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', 'stop-token-file-missing'],
   ['token in the settings file beside a drop-in, file missing, input decline', DECLINE, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
-  ['token in the settings file beside a drop-in, empty file, input token', TOKEN, { file: { text: '' }, dropin: BY_FILE, settings: IN_SETTINGS }, 'other', 'other'],
-  ['token in the settings file beside a drop-in, empty file, input rotate', ROTATE, { file: { text: '' }, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
+  ['token in the settings file beside a drop-in, empty file, no input', {}, { file: { text: '' }, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-invalid', 'stop-token-file-invalid'],
+  ['token in the settings file beside a drop-in, empty file, input decline', DECLINE, { file: { text: '' }, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
+  ['settings file this user cannot read beside a drop-in, file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS, settingsMode: 0o000, notRoot: true }, 'stop-token-file-missing', 'stop-token-file-missing'],
+  ['blank token in the settings file beside a drop-in, file missing, input token', TOKEN, { dropin: BY_FILE, settings: 'CLODEX_REMOTE_TOKEN= \n' }, 'rotate', 'rotate'],
+  ['token in the settings file beside a drop-in with both lines, file missing, input token', TOKEN, { dropin: BOTH, settings: IN_SETTINGS }, 'stop-token-file-missing', 'other'],
+  ['token in the settings file beside a drop-in, empty file, input token', TOKEN, { file: { text: '' }, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-invalid', 'stop-token-file-invalid'],
+  ['token in the settings file beside a drop-in, empty file, input rotate', ROTATE, { file: { text: '' }, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-invalid', 'stop-token-file-invalid'],
   ['token in the settings file beside a plain drop-in, no input', {}, { dropin: PLAIN, settings: IN_SETTINGS }, 'keep', 'keep'],
   ['token in the settings file beside a plain drop-in, input token', TOKEN, { dropin: PLAIN, settings: IN_SETTINGS }, 'other', 'other'],
   ['token in the settings file beside a plain drop-in, input rotate', ROTATE, { dropin: PLAIN, settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
@@ -138,6 +143,18 @@ function functionText(name, open, close) {
   const end = s.indexOf(`\n${close}\n`, start);
   assert.ok(start > 0 && end > start, `ENTER: ${name} was found in the installer`);
   return s.slice(start + 1, end + 3);
+}
+
+function between(open, close) {
+  const s = D.readScript();
+  const start = s.indexOf(open);
+  const end = s.indexOf(close, start + open.length);
+  assert.ok(start > 0 && end > start, `ENTER: the installer text from ${JSON.stringify(open)} was found`);
+  return s.slice(start + open.length, end);
+}
+
+function planText() {
+  return between('\nelse\nmkdir -p "$UNIT_DIR"\n', 'wire_token_make() (\n');
 }
 
 function put(file, text, mode) {
@@ -181,7 +198,7 @@ function plan(vars, state, source) {
     const { mode, size, hash } = before.find((f) => f.name === 'remote-token');
     assert.deepStrictEqual([mode & 0o777, size, hash.length], [0o600, state.file.text.length, 64], 'ENTER: the token file is among the facts');
   }
-  const text = `set -uo pipefail\n${state.otherUser ? 'id() { echo 4242; }\n' : ''}${functionText('wire_token_plan', '{', '}')}wire_token_plan "$@"`;
+  const text = `set -uo pipefail\n${state.otherUser ? 'id() { echo 4242; }\n' : ''}${planText()}wire_token_plan "$@"`;
   const out = execFileSync('bash', ['-c', text, 'bash', file, dropin, settings, unit, source], {
     ...LIMIT, env: { PATH: '/usr/bin:/bin', ...vars },
   });
@@ -196,6 +213,123 @@ for (const [name, vars, state, withSource, withOldSource] of PLAN_ROWS) {
     });
   }
 }
+
+test('installer wire_token_plan: a named token file that is missing or not usable stops every input while the settings hold a token', () => {
+  const rows = PLAN_ROWS.filter(([, vars, s]) => s.settings === IN_SETTINGS && s.settingsMode === undefined && s.dropin === BY_FILE
+    && !vars.CLODEX_WIRE_GATE_FRESH && (!s.file || s.file.text === ''));
+  assert.deepStrictEqual(rows.map(([, vars, s, a, b]) => [s.file ? 'invalid' : 'missing', vars.CLODEX_WIRE_GATE || 'none', a, b]).sort(), [
+    ['invalid', 'decline', 'stop-decline-on-gated', 'stop-decline-on-gated'],
+    ['invalid', 'none', 'stop-token-file-invalid', 'stop-token-file-invalid'],
+    ['invalid', 'rotate', 'stop-token-file-invalid', 'stop-token-file-invalid'],
+    ['invalid', 'token', 'stop-token-file-invalid', 'stop-token-file-invalid'],
+    ['missing', 'decline', 'stop-decline-on-gated', 'stop-decline-on-gated'],
+    ['missing', 'none', 'stop-token-file-missing', 'stop-token-file-missing'],
+    ['missing', 'rotate', 'stop-token-file-missing', 'stop-token-file-missing'],
+    ['missing', 'token', 'stop-token-file-missing', 'stop-token-file-missing'],
+  ]);
+});
+
+const MARKERS = ['wire-declined', 'wire-gate-unseen'];
+
+function selection(vars, state) {
+  const base = mkTmpRoot('clodexctl-wire-');
+  const at = (...n) => path.join(base, ...n);
+  const tokens = at('home', '.config', 'clodex', 'tokens');
+  for (const d of [tokens, at('units', 'clodex.service.d'), at('conf'), at('src')]) fs.mkdirSync(d, { recursive: true });
+  if (state.file) put(path.join(tokens, 'remote-token'), state.file.text, 0o600);
+  if (state.dropin) put(at('units', 'clodex.service.d', 'remote-token.conf'), state.dropin, 0o600);
+  if (state.settings) put(at('conf', 'remote.env'), state.settings, 0o600);
+  if (state.unit) put(at('units', 'clodex.service'), '[Unit]\n', 0o644);
+  if (!state.oldSource) put(at('src', 'node-secrets.js'), '', 0o644);
+  const before = facts(tokens);
+  const text = between('\nelse\nmkdir -p "$UNIT_DIR"\n', 'case "$WIRE_PLAN" in\n  stop-*)');
+  assert.ok(text.includes('WIRE_PLAN="$(wire_token_plan ') && text.includes('wire_marker_write "$WIRE_UNSEEN"'), 'ENTER: the selection holds the plan, the advice and the marker write');
+  assert.doesNotMatch(text, /^(?:wire_token_make|wire_dropin_write)\b(?!\(\))|systemctl|loginctl|curl|sudo/m, 'the selection makes no token and starts nothing');
+  const out = execFileSync('bash', ['-c', `set -uo pipefail\nfail() { echo "::fail $*"; exit 1; }\n${text}printf 'plan %s\\n' "$WIRE_PLAN"`], {
+    ...LIMIT, env: { PATH: '/usr/bin:/bin', HOME: at('home'), UNIT_DIR: at('units'), CONFIG_DIR: at('conf'), SRC_DIR: at('src'), ...vars },
+  });
+  const after = facts(tokens);
+  return { out, added: after.filter((f) => !before.some((b) => b.name === f.name)).map((f) => f.name), kept: before.every((b) => after.some((f) => f.name === b.name && f.hash === b.hash && f.mode === b.mode)) };
+}
+
+const EMPTY = { text: '' };
+const NAMED_MISSING = 'the service is set to use a wire token file that is missing while the node\'s token is in remote.env; put the file back or remove remote-token.conf, then run again';
+const NAMED_INVALID = 'the service is set to use a wire token file that is not usable (it must be a regular file of this user with mode 600 and one line) while the node\'s token is in remote.env; put a usable file back, or remove remote-token.conf and move the file away, then run again';
+const STRAY = 'the node\'s wire token is in remote.env and the token file is not used; move the file away, then run again';
+const OPEN_MISSING = 'the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token';
+const OPEN_INVALID = 'the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token';
+const OPEN_STRAY = 'a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token';
+const SETTINGS_KEPT = 'this node has its wire token in its settings (remote.env, or a value in remote-token.conf) and the installer never replaces a token there; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first';
+const ADVICE_ROWS = [
+  ['settings token, named file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
+  ['settings token, named file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
+  ['settings token, named file missing, input rotate', ROTATE, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
+  ['settings token, named file invalid, no input', {}, { file: EMPTY, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-invalid', NAMED_INVALID],
+  ['settings token, named file invalid, input token', TOKEN, { file: EMPTY, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-invalid', NAMED_INVALID],
+  ['settings token, named file invalid, input rotate', ROTATE, { file: EMPTY, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-invalid', NAMED_INVALID],
+  ['settings token, stray valid file', {}, { file: VALID, settings: IN_SETTINGS, unit: true }, 'stop-token-file-unused', STRAY],
+  ['settings token, stray valid file, an older source', {}, { file: VALID, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-unused', STRAY],
+  ['settings token, input rotate', ROTATE, { settings: IN_SETTINGS }, 'stop-token-in-settings', SETTINGS_KEPT],
+  ['settings token beside a plain drop-in, input rotate', ROTATE, { dropin: PLAIN, settings: IN_SETTINGS }, 'stop-token-in-settings', SETTINGS_KEPT],
+  ['no settings token, named file missing', {}, { dropin: BY_FILE }, 'stop-token-file-missing', OPEN_MISSING],
+  ['no settings token, named file invalid', {}, { file: EMPTY, dropin: BY_FILE }, 'stop-token-file-invalid', OPEN_INVALID],
+  ['no settings token, stray valid file', {}, { file: VALID }, 'stop-token-file-unused', OPEN_STRAY],
+  ['settings token, stray invalid file', {}, { file: EMPTY, settings: IN_SETTINGS }, 'stop-token-file-invalid', OPEN_INVALID],
+  ['settings token, named valid file, an older source', {}, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-unused', OPEN_STRAY],
+];
+for (const [name, vars, state, word, text] of ADVICE_ROWS) {
+  test(`installer advice: ${name}`, () => {
+    const got = selection(vars, state);
+    if ([NAMED_MISSING, NAMED_INVALID, STRAY].includes(text)) assert.doesNotMatch(got.out, /rotate|CLODEX_WIRE_GATE|start open/);
+    assert.deepStrictEqual(got, { out: `::log ${text}\nplan ${word}\n`, added: [], kept: true });
+  });
+}
+
+const BOTH_INPUTS = { ...TOKEN, ...FRESH };
+const UNSEEN_ROWS = [
+  ['input token on a new unit', TOKEN, {}, 'create', ['wire-gate-unseen']],
+  ['fresh input on a new unit', FRESH, {}, 'create', ['wire-gate-unseen']],
+  ['both inputs on a new unit', BOTH_INPUTS, {}, 'create', ['wire-gate-unseen']],
+  ['input token on an existing unit', TOKEN, { unit: true }, 'create', []],
+  ['both inputs on an existing unit', BOTH_INPUTS, { unit: true }, 'create', []],
+  ['keep', TOKEN, { file: VALID, dropin: BY_FILE }, 'keep', []],
+  ['adopt', TOKEN, { file: VALID }, 'adopt', []],
+  ['rotate', ROTATE, { file: VALID, dropin: BY_FILE }, 'rotate', []],
+  ['other', FRESH, { settings: IN_SETTINGS }, 'other', []],
+  ['none', {}, {}, 'none', []],
+  ['decline', DECLINE, {}, 'decline', []],
+];
+for (const [name, vars, state, word, added] of UNSEEN_ROWS) {
+  test(`installer unseen marker: ${name} writes ${added.length ? 'it' : 'none'}`, () => {
+    assert.deepStrictEqual(selection(vars, state), { out: `plan ${word}\n`, added, kept: true });
+  });
+}
+
+function gatePassed(gate, fill) {
+  const home = mkTmpRoot('clodexctl-wire-');
+  const tokens = path.join(home, '.config', 'clodex', 'tokens');
+  fs.mkdirSync(tokens, { recursive: true });
+  put(path.join(tokens, 'remote-token'), VALID.text, 0o600);
+  put(path.join(tokens, 'claude-token'), 'left alone', 0o600);
+  fill((n) => path.join(tokens, n));
+  const drops = between('\nif [ "$WIRE_FILE_USED" = "1" ]; then\n', '\nfi\n\necho "::done"\n').split('\nfi\n').at(-1);
+  assert.match(drops, /^\[ "\$WIRE_GATE" = "gated" \] && wire_marker_drop "\$WIRE_UNSEEN"$/m, 'ENTER: the text after the token check was found');
+  const files = between('\nWIRE_FILE="$HOME/.config/clodex/tokens/remote-token"', '\nWIRE_DROPIN=');
+  const out = runFunction(['wire_marker_is', 'wire_marker_drop'], `HOME="$1"; WIRE_GATE="$2"${files}\n${drops}\n:`, [home, gate]);
+  return { out, left: fs.readdirSync(tokens).sort() };
+}
+
+test('installer: a gated node loses both markers and nothing else', () => {
+  const fill = (at) => { for (const m of MARKERS) put(at(m), '', 0o600); };
+  assert.deepStrictEqual(gatePassed('gated', fill), { out: '', left: ['claude-token', 'remote-token'] });
+  assert.deepStrictEqual(gatePassed('open', fill), { out: '', left: ['claude-token', 'remote-token', ...MARKERS] });
+});
+
+test('installer: a gated node without markers, or with links in their place, is left alone', () => {
+  assert.deepStrictEqual(gatePassed('gated', () => {}), { out: '', left: ['claude-token', 'remote-token'] });
+  const links = (at) => { for (const m of MARKERS) fs.symlinkSync(at('claude-token'), at(m)); };
+  assert.deepStrictEqual(gatePassed('gated', links), { out: '', left: ['claude-token', 'remote-token', ...MARKERS] });
+});
 
 function make(file) {
   return execFileSync('bash', ['-c', `set -uo pipefail\n${functionText('wire_token_make', '(', ')')}wire_token_make "$1"`, 'bash', file], {
@@ -322,16 +456,27 @@ const CALLER = [
   'WIRE_UNIT_NEW=1',
   'if [ -e "$UNIT_DIR/clodex.service" ] || [ -L "$UNIT_DIR/clodex.service" ]; then WIRE_UNIT_NEW=0; fi',
   'WIRE_PLAN="$(wire_token_plan "$WIRE_FILE" "$WIRE_DROPIN" "$CONFIG_DIR/remote.env" "$UNIT_DIR/clodex.service" "$WIRE_SOURCE_READS_FILE")"',
-  'case "$WIRE_PLAN" in',
+  'WIRE_ADVICE="$WIRE_PLAN"',
+  'if wire_settings_token "$CONFIG_DIR/remote.env"; then',
+  '  WIRE_DROPIN_THERE=0',
+  '  [ -e "$WIRE_DROPIN" ] && WIRE_DROPIN_THERE=1',
+  '  case "$WIRE_PLAN:$WIRE_DROPIN_THERE" in',
+  '    stop-token-file-missing:1|stop-token-file-invalid:1|stop-token-file-unused:0) WIRE_ADVICE="$WIRE_PLAN-settings" ;;',
+  '  esac',
+  'fi',
+  'case "$WIRE_ADVICE" in',
+  `  stop-token-file-missing-settings) echo "::log ${NAMED_MISSING}" ;;`,
+  `  stop-token-file-invalid-settings) echo "::log ${NAMED_INVALID}" ;;`,
+  `  stop-token-file-unused-settings) echo "::log ${STRAY}" ;;`,
   '  stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;',
   '  stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-dropin-invalid) echo "::log remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token" ;;',
-  '  stop-token-in-settings) echo "::log this node has its wire token in remote.env; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first" ;;',
+  `  stop-token-in-settings) echo "::log ${SETTINGS_KEPT}" ;;`,
   '  stop-decline-on-gated) echo "::log this node has a wire token and the installer never opens such a node; run again without CLODEX_WIRE_GATE to keep the token" ;;',
   'esac',
-  'if [ "$WIRE_PLAN" = "create" ] && [ -z "${CLODEX_WIRE_GATE:-}" ]; then',
+  'if [ "$WIRE_PLAN" = "create" ] && [ "$WIRE_UNIT_NEW" = "1" ]; then',
   '  wire_marker_write "$WIRE_UNSEEN" || fail service "wire-gate-unseen-write-failed"',
   'fi',
   'case "$WIRE_PLAN" in',
@@ -409,6 +554,7 @@ const GATE = [
   '  esac',
   'fi',
   '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_UNSEEN"',
+  '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_DECLINED"',
   '',
 ].join('\n');
 const UNIT_INSTALL = 'sed "s#^WorkingDirectory=.*#WorkingDirectory=$SRC_DIR#" "$SRC_DIR/peering/clodex.service" > "$UNIT_DIR/clodex.service"';
@@ -458,6 +604,7 @@ test('installer: the unseen marker is written before the token and the unit, and
     'fail service "wire-gate-not-in-effect"',
     'fail service "wire-token-not-accepted"',
     '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_UNSEEN"',
+    '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_DECLINED"',
   ]);
 });
 
@@ -491,7 +638,12 @@ test('installer: the Linux half removes these paths and nothing else', () => {
     'rm -f "$TOKEN_DIR/claude-token"',
     'rm -f "$head"',
   ]);
-  assert.deepStrictEqual(linux.match(/wire_marker_drop "[^"]*"/g), ['wire_marker_drop "$WIRE_DECLINED"', 'wire_marker_drop "$WIRE_UNSEEN"']);
+  assert.deepStrictEqual(linux.match(/wire_marker_drop "[^"]*"/g), [
+    'wire_marker_drop "$WIRE_DECLINED"',
+    'wire_marker_drop "$WIRE_UNSEEN"',
+    'wire_marker_drop "$WIRE_DECLINED"',
+  ]);
+  assert.strictEqual(linux.split('CLODEX_REMOTE_TOKEN=.*[^[:space:]]').length - 1, 1, 'one place tests the settings for a token');
 });
 
 test('installer: on macOS the only trace is the none marker', () => {

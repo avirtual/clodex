@@ -461,6 +461,10 @@ if [ "$IS_MAC" = "1" ]; then
   ok service
 else
 mkdir -p "$UNIT_DIR"
+wire_settings_token() {
+  if [ -e "$1" ] && [ ! -r "$1" ]; then return 0; fi
+  grep -q '^[[:space:]]*CLODEX_REMOTE_TOKEN=.*[^[:space:]]' "$1" 2>/dev/null
+}
 wire_token_plan() {
   local choice="${CLODEX_WIRE_GATE:-}" file=missing conf=none settings=0 chosen=0 named="" plain="" line=""
   case "$choice" in
@@ -490,16 +494,15 @@ wire_token_plan() {
       fi
     fi
   fi
-  if [ -e "$3" ] && [ ! -r "$3" ]; then settings=1
-  elif grep -q '^[[:space:]]*CLODEX_REMOTE_TOKEN=.*[^[:space:]]' "$3" 2>/dev/null; then settings=1
-  fi
+  if wire_settings_token "$3"; then settings=1; fi
   if [ "$choice" = "decline" ] && { [ "$file" = "valid" ] || [ "$conf" = "plain" ] || [ "$settings" = "1" ]; }; then
     echo stop-decline-on-gated; return
   fi
   if [ "$settings" = "1" ] && [ "$chosen" = "0" ]; then
-    case "$choice" in
-      token) echo other; return ;;
-      rotate) echo stop-token-in-settings; return ;;
+    case "$conf:$choice" in
+      file:token|file:rotate) echo "stop-token-file-$file"; return ;;
+      *:token) echo other; return ;;
+      *:rotate) echo stop-token-in-settings; return ;;
     esac
   fi
   case "$conf:$file" in
@@ -571,16 +574,27 @@ WIRE_SOURCE_READS_FILE=0
 WIRE_UNIT_NEW=1
 if [ -e "$UNIT_DIR/clodex.service" ] || [ -L "$UNIT_DIR/clodex.service" ]; then WIRE_UNIT_NEW=0; fi
 WIRE_PLAN="$(wire_token_plan "$WIRE_FILE" "$WIRE_DROPIN" "$CONFIG_DIR/remote.env" "$UNIT_DIR/clodex.service" "$WIRE_SOURCE_READS_FILE")"
-case "$WIRE_PLAN" in
+WIRE_ADVICE="$WIRE_PLAN"
+if wire_settings_token "$CONFIG_DIR/remote.env"; then
+  WIRE_DROPIN_THERE=0
+  [ -e "$WIRE_DROPIN" ] && WIRE_DROPIN_THERE=1
+  case "$WIRE_PLAN:$WIRE_DROPIN_THERE" in
+    stop-token-file-missing:1|stop-token-file-invalid:1|stop-token-file-unused:0) WIRE_ADVICE="$WIRE_PLAN-settings" ;;
+  esac
+fi
+case "$WIRE_ADVICE" in
+  stop-token-file-missing-settings) echo "::log the service is set to use a wire token file that is missing while the node's token is in remote.env; put the file back or remove remote-token.conf, then run again" ;;
+  stop-token-file-invalid-settings) echo "::log the service is set to use a wire token file that is not usable (it must be a regular file of this user with mode 600 and one line) while the node's token is in remote.env; put a usable file back, or remove remote-token.conf and move the file away, then run again" ;;
+  stop-token-file-unused-settings) echo "::log the node's wire token is in remote.env and the token file is not used; move the file away, then run again" ;;
   stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;
   stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-dropin-invalid) echo "::log remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token" ;;
-  stop-token-in-settings) echo "::log this node has its wire token in remote.env; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first" ;;
+  stop-token-in-settings) echo "::log this node has its wire token in its settings (remote.env, or a value in remote-token.conf) and the installer never replaces a token there; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first" ;;
   stop-decline-on-gated) echo "::log this node has a wire token and the installer never opens such a node; run again without CLODEX_WIRE_GATE to keep the token" ;;
 esac
-if [ "$WIRE_PLAN" = "create" ] && [ -z "${CLODEX_WIRE_GATE:-}" ]; then
+if [ "$WIRE_PLAN" = "create" ] && [ "$WIRE_UNIT_NEW" = "1" ]; then
   wire_marker_write "$WIRE_UNSEEN" || fail service "wire-gate-unseen-write-failed"
 fi
 case "$WIRE_PLAN" in
@@ -821,6 +835,7 @@ if [ "$WIRE_FILE_USED" = "1" ]; then
   esac
 fi
 [ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_UNSEEN"
+[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_DECLINED"
 fi
 
 echo "::done"
