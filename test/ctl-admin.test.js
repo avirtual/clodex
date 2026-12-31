@@ -75,6 +75,12 @@ test('A2: the per-verb allowlist builds the exact argv and refuses the rest', ()
   assert.deepStrictEqual(build('upgrade', '--cut-jobs'), ['upgrade', 'node', 'ios', '--cut-jobs', '-o', 'json']);
 });
 
+test('A2: deploy takes no --wire-gate here, and an ordinary deploy line holds none', () => {
+  const want = 'refused: --wire-gate is not accepted by deploy here (allowed: branch tag image set param subnets security-group assign-public-ip persistent use-bedrock no-wirescope force-conflicts dry-run)';
+  for (const args of ['--wire-gate enroll', '--wire-gate=open']) assert.strictEqual(refusalFor('deploy', args), want, args);
+  assert.deepStrictEqual(build('deploy', '--branch dev'), ['deploy', 'node', 'ios', '--ssh', 'u@h', '--branch', 'dev', '--force', '-o', 'json']);
+});
+
 test('A3: the deploy locator comes from the record, one row per shape', () => {
   const rows = [
     [{ ssh: 'u@h' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--force', '-o', 'json']],

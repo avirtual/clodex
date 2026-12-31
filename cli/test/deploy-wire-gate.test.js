@@ -82,16 +82,17 @@ async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hel
 
 const DEPLOY = ['deploy', 'node', 'box', '--ssh', 'user@box', '--repo', 'r', '--branch', 'm'];
 const WITH_SSH = 'clodexctl: --wire-gate goes with --ssh\n';
-const VALUES = 'clodexctl: --wire-gate takes node-only or open\n';
+const VALUES = 'clodexctl: --wire-gate takes enroll, node-only or open\n';
 
 const REFUSED_ROWS = [
-  ['the value enroll', [...DEPLOY, '--wire-gate', 'enroll'], VALUES],
+  ['a near spelling of enroll', [...DEPLOY, '--wire-gate', 'Enroll'], VALUES],
   ['another value', [...DEPLOY, '--wire-gate', 'Open'], VALUES],
   ['a name every object has', [...DEPLOY, '--wire-gate', 'constructor'], VALUES],
   ['an empty value', [...DEPLOY, '--wire-gate='], VALUES],
   ['the flag twice, two values', [...DEPLOY, '--wire-gate', 'node-only', '--wire-gate', 'open'], VALUES],
   ['the flag twice, one value', [...DEPLOY, '--wire-gate=open', '--wire-gate=open'], VALUES],
   ['no value', [...DEPLOY, '--wire-gate', '--dry-run'], 'clodexctl: flag --wire-gate needs a value\n'],
+  ['enroll with --docker', ['deploy', 'node', 'box', '--docker', '--wire-gate', 'enroll'], WITH_SSH],
   ['--ssm', ['deploy', 'node', 'box', '--ssm', 'i-1', '--wire-gate', 'node-only'], WITH_SSH],
   ['--docker', ['deploy', 'node', 'box', '--docker', '--wire-gate', 'open'], WITH_SSH],
   ['--helm', ['deploy', 'node', 'box', '--helm', '--wire-gate', 'open'], WITH_SSH],
@@ -115,6 +116,7 @@ const PREAMBLE_ROWS = [
   ['upgrade without the flag', UPGRADE, `${BASE}\n`],
   ['upgrade --wire-gate open', [...UPGRADE, '--wire-gate', 'open'], `${BASE}\n`],
   ['upgrade --wire-gate node-only', [...UPGRADE, '--wire-gate', 'node-only'], `${BASE}\n`],
+  ['upgrade --wire-gate enroll', [...UPGRADE, '--wire-gate', 'enroll'], `${BASE}\n`],
 ];
 
 for (const [name, argv, want] of PREAMBLE_ROWS) {
@@ -383,10 +385,10 @@ for (const [name, extra, first, rerun] of SUDO_ROWS) {
   });
 }
 
-test('the help entry and the README row name the flag and its two values', () => {
+test('the help entry and the README row name the flag and its three values', () => {
   const row = require('../src/help').help(['deploy']).text.split('\n').filter((l) => l.includes('--wire-gate'));
   assert.strictEqual(row.length, 1);
-  assert.match(row[0], /--wire-gate node-only\|open .*\[ssh\]$/);
+  assert.match(row[0], /--wire-gate enroll\|node-only\|open .*\[ssh\]$/);
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(readme.includes('[--web-page socket\\|port] [--wire-gate node-only\\|open] [--force]'));
+  assert.ok(readme.includes('[--web-page socket\\|port] [--wire-gate enroll\\|node-only\\|open] [--force]'));
 });

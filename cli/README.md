@@ -547,7 +547,7 @@ contract (task ids, completion events) is T38.
 
 | Verb | Transport | Notes |
 |---|---|---|
-| `deploy node <name> --ssh user@host [--port N] [--repo URL] [--branch B] [--src DIR] [--no-ctx] [--no-wirescope] [--web-page socket\|port] [--wire-gate node-only\|open] [--force] [--ssh-opt X …] [--claude-token-file FILE] [--dry-run]` | system `ssh` → `bash -s` | drives `peering/clodex-deploy.sh` on the box (installs the claude/codex CLIs too), streams `::step`/`::ok` progress (`-o json` = NDJSON), verifies the wire through an ssh tunnel, then saves a `{ssh, remotePort}` context with the web page's address (`webSocket` or `webPort`). `--claude-token-file` rides the ssh stdin into a `0600` unit drop-in |
+| `deploy node <name> --ssh user@host [--port N] [--repo URL] [--branch B] [--src DIR] [--no-ctx] [--no-wirescope] [--web-page socket\|port] [--wire-gate enroll\|node-only\|open] [--force] [--ssh-opt X …] [--claude-token-file FILE] [--dry-run]` | system `ssh` → `bash -s` | drives `peering/clodex-deploy.sh` on the box (installs the claude/codex CLIs too), streams `::step`/`::ok` progress (`-o json` = NDJSON), verifies the wire through an ssh tunnel, then saves a `{ssh, remotePort}` context with the web page's address (`webSocket` or `webPort`). `--claude-token-file` rides the ssh stdin into a `0600` unit drop-in |
 | `deploy node <name> --docker [--port N] [--image I] [--tag T] --env-file F [--host ssh://u@box] [--volume V …] [--no-ctx] [--no-wirescope] [--force] [--dry-run]` | system `docker run` | births a container node from the published image, verifies hello, saves a context (`{url}` local / `{ssh, remotePort}` remote) |
 | `deploy node <name> --ssm i-INSTANCE [--region R] [--profile P] [--branch B] [--repo URL] [--port N] [--no-ctx] [--no-wirescope] [--force] [--claude-token-file FILE] [--dry-run]` | system `aws` → SSM RunCommand | installs an **OS-flavor** node (dedicated `clodex` host user + systemd --user service) on an SSM-managed instance with **no ssh and no open ports**: one root `AWS-RunShellScript` running the pinned installer, polled to completion, then verified through the real SSM port-forward. Saves a typed `{ssm, token}` context; `--force` is required to re-run onto an existing context. `--claude-token-file` is delivered over the encrypted wire post-verify (**never** via SSM params) |
 | `deploy node <name> --helm [--namespace NS] [--kube-context C] [--chart PATH] [--port N] [--set k=v …] [--values F] [--ctx NAME] [--no-ctx] [--force] [--force-conflicts] [--claude-token-file FILE] [--dry-run]` | system `helm` + `kubectl` | a **KUBERNETES** node from the packaged chart (`cli/deploy/helm/clodex`): mints a wire token, `helm upgrade --install … --set-file secrets.wireToken=<0600 tempfile> --wait`, saves a typed `{kubectl: svc/<name>, token}` context, then verifies hello **through the real `kubectl port-forward`** with the token. Re-run = `helm upgrade` in place, **reusing** the release's existing token |
@@ -596,7 +596,7 @@ branch `master`, default port `7900`.
   cannot read stops the run until you pass the flag or fix the file. When you move a
   node with `deploy`, add `--force` so the saved context follows (`upgrade` always rewrites
   it). It has no effect on a Mac. Every other flavor refuses the flag.
-- **`--wire-gate node-only|open`** (`deploy --ssh` only) says who can connect to the
+- **`--wire-gate enroll|node-only|open`** (`deploy --ssh` only) says who can connect to the
   node's wire on that host. `node-only`: a fresh Linux node makes a wire token before its
   first start. A process of another OS account on that host is then refused by the node's
   wire; processes of the node's own account can read the token file. This client reads and
@@ -606,6 +606,29 @@ branch `master`, default port `7900`.
   every local account on that host can use it; a node that has a token is not opened. A
   macOS host makes no token. Without the flag a deploy behaves as before. Every other
   flavor refuses the flag.
+
+  `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
+  host's ssh key before anything is installed, runs the install, reads the node's wire
+  token back, checks that a call without the token is refused and a call with it is
+  answered, and saves the token and the pin in the context. The install, the read of the
+  token and the check all go over that key. So they reached the same ssh host key and
+  configured destination; the pin relies on your `ssh` program and its configuration.
+  - A line names the key and says if it was already in your known hosts or is trusted on
+    first use (`-o json`: an `ssh-host-key` event). A context saved for the same
+    destination and port that holds a pin keeps it, and that pin is used.
+  - It refuses a setup it cannot pin: host key checking turned off, a known-hosts command,
+    DNS host key trust, a host certificate, a jump host or a proxy command. It also refuses
+    `--ssh-opt` values that lead to another host, user or port than the context would. It
+    then stops before anything is installed and names the other two values, or `node-only`
+    alone for the `--ssh-opt` case.
+  - It needs a context it may write: `--no-ctx`, and an existing name without `--force`,
+    are refused.
+  - A node that made no new token in this run (an existing installation, a macOS host) gets
+    no token read: the run goes on as with `node-only`, and a key pinned in this run is not
+    saved.
+  - When the read or the check fails after the node made its token, the token stays on the
+    node (`~/.config/clodex/tokens/remote-token`) and the contexts file is not changed.
+    Another deploy saves the context without the token.
 - On success a context is saved under the positional `<name>` (on `--fargate`,
   `--ctx NAME` overrides it); a name collision is **kept** unless `--force`.
   `--no-ctx` opts out. Deploy ends with `clodexctl --ctx <name> get sessions`,
