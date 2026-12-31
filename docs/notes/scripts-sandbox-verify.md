@@ -2,6 +2,21 @@
 
 A maintainer command, run by hand on macOS. It covers `scripts/sandbox-verify.js` and the modules in `scripts/sandbox-verify/`; each fact names the symbol it belongs to. A ported harness: what a run measures is described under "What was measured" in docs/sessions.md.
 
+## recordOf
+
+`recordOf` in `record.js`: the record of one whole, passed run. A run writes it as `record-candidate.json` beside its result; nothing writes the tracked file, `RECORD`.
+
+- A row id is `<start>/<row>`: the same row runs in several starts.
+- The result does not name platform and architecture; they are taken from the process that makes the record. Make a record on the machine that measured.
+- `notLoopback` counts the different remote addresses and ports seen in a start, not the connections: the harness looks every 700 ms.
+
+## checkRecord
+
+`checkRecord` in `record.js` compares a record with what is installed now. The `check` command needs no macOS and starts no CLI: elsewhere the launches cannot be built, and it says `launch-failed`.
+
+- A record file that is there but cannot be read is `bad-record`; only an absent file is `no-record`.
+- Any change below `scripts/sandbox-verify/` changes the harness hash, `record.js` included, so the record then says `harness`.
+
 ## run
 
 `run` in `run.js`: one real CLI start per entry of `makePlan`, in that order, and one `--version` start in a scratch home.
