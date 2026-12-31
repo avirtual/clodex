@@ -4,11 +4,11 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const net = require('node:net');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 
+const { mkTmpRoot } = require('./lib/tmp-roots.js');
 const mod = require('../web-socket-path.js');
 
 const { validSocketPath, prepareSocket, finishSocket, MAX_SOCKET_PATH } = mod;
@@ -33,10 +33,10 @@ const PATH_ROWS = [
 ];
 
 function box(t) {
-  let dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsp-'));
+  let dir = mkTmpRoot('wsp-');
   if (Buffer.byteLength(path.join(dir, 'priv', 'web.sock')) > MAX_SOCKET_PATH) {
     fs.rmdirSync(dir);
-    dir = fs.mkdtempSync('/tmp/wsp-');
+    dir = mkTmpRoot('wsp-', '/tmp');
   }
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const parent = path.join(dir, 'priv');
