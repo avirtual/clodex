@@ -20,7 +20,7 @@
 # password, it emits ::need-sudo + the exact commands and exits 42 (distinct
 # from a real failure's 1) — that exit is where the wizard offers the agent
 # fallback. Params via env: REPO_URL, BRANCH, PORT, CLODEX_SRC, CLODEX_NODE_DIST_URL,
-# CLODEX_NODE_VERSION, CLODEX_SERVICE_PATH, CLODEX_WEB_PAGE, CLODEX_WEB_PAGE_FRESH,
+# CLODEX_NODE_VERSION, CLODEX_SERVICE_PATH, CLODEX_WEB_PAGE, CLODEX_WEB_PAGE_FRESH, CLODEX_WIRE_GATE, CLODEX_WIRE_GATE_FRESH,
 # CLODEX_NO_WIRESCOPE (=1 → skip wirescope python deps + pin CLODEX_WIRESCOPE=off).
 
 set -uo pipefail
@@ -456,10 +456,125 @@ if [ "$IS_MAC" = "1" ]; then
   # the desktop app manages its own auth. Say so rather than silently dropping it.
   [ -n "${CLODEX_CLAUDE_TOKEN:-}" ] && log "macOS: --claude-token-file ignored (no systemd unit; the app manages Claude auth)"
   [ "$WIRESCOPE_OFF" = "1" ] && log "macOS: --no-wirescope noted, but no systemd unit to carry it — export CLODEX_WIRESCOPE=off yourself"
+  echo "::wire-token none"
   [ -n "${CLODEX_WEB_PAGE:-}" ] && echo "::log web page choice has no effect on macOS (no service is installed)"
   ok service
 else
 mkdir -p "$UNIT_DIR"
+wire_token_plan() {
+  local choice="${CLODEX_WIRE_GATE:-}" file=missing conf=none settings=0 named="" plain="" line=""
+  case "$choice" in
+    ''|token|rotate|decline) ;;
+    *) echo stop-wire-choice-invalid; return ;;
+  esac
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    file=invalid
+    if [ -n "$(find "$1" -prune -type f -user "$(id -u)" -perm 600 2>/dev/null)" ] \
+      && [ "$(grep -c '[^[:space:]]' "$1" 2>/dev/null)" = "1" ]; then file=valid; fi
+  fi
+  if [ -e "$2" ] || [ -L "$2" ]; then
+    conf=invalid
+    if [ -f "$2" ] && [ -r "$2" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+          Environment=CLODEX_REMOTE_TOKEN_FILE=*) named="${line#*_FILE=}" ;;
+          Environment=CLODEX_REMOTE_TOKEN=*) plain="${line#*_TOKEN=}"; plain="${plain//[[:space:]]/}" ;;
+        esac
+      done < "$2"
+      if [ -n "$plain" ] && { [ -z "$named" ] || [ "$5" != "1" ]; }; then conf=plain
+      elif [ "$named" = "$1" ] || [ "$named" = "%h/.config/clodex/tokens/remote-token" ]; then
+        conf=file
+        if [ "$5" != "1" ] && [ "$file" = "valid" ]; then conf=none; fi
+      fi
+    fi
+  fi
+  if [ -e "$3" ] && [ ! -r "$3" ]; then settings=1
+  elif grep -q '^[[:space:]]*CLODEX_REMOTE_TOKEN=.*[^[:space:]]' "$3" 2>/dev/null; then settings=1
+  fi
+  if [ "$choice" = "decline" ] && { [ "$file" = "valid" ] || [ "$conf" = "plain" ] || [ "$settings" = "1" ]; }; then
+    echo stop-decline-on-gated; return
+  fi
+  case "$conf:$file" in
+    invalid:*) echo stop-token-dropin-invalid ;;
+    file:valid|plain:*)
+      if [ "$choice" = "rotate" ]; then echo rotate; else echo keep; fi ;;
+    file:missing|*:invalid)
+      case "$choice" in
+        token|rotate) echo rotate ;;
+        *) echo "stop-token-file-$file" ;;
+      esac ;;
+    none:valid)
+      case "$choice" in
+        token) echo adopt ;;
+        rotate) echo rotate ;;
+        *) echo stop-token-file-unused ;;
+      esac ;;
+    *)
+      if [ "$settings" = "1" ]; then
+        if [ -n "$choice" ]; then echo stop-token-in-settings; else echo other; fi
+      elif [ "$choice" = "decline" ]; then echo decline
+      elif [ "$choice" = "token" ]; then echo create
+      elif [ "${CLODEX_WIRE_GATE_FRESH:-}" = "token" ] && [ ! -e "$4" ] && [ ! -L "$4" ]; then echo create
+      else echo none
+      fi ;;
+  esac
+}
+wire_token_make() (
+  umask 077
+  dir="${1%/*}"
+  [ ! -d "$1" ] && mkdir -p "$dir" && chmod 700 "$dir" || exit 1
+  tmp="$(mktemp "$dir/.remote-token.XXXXXX")" || exit 1
+  trap 'rm -f "$tmp"' EXIT
+  od -An -v -N24 -tx1 /dev/urandom | tr -d ' \n' > "$tmp" || exit 1
+  echo >> "$tmp" || exit 1
+  [ "$(LC_ALL=C grep -Ecx '[0-9a-f]{48}' "$tmp")" = "1" ] || exit 1
+  chmod 600 "$tmp" && mv -f "$tmp" "$1"
+)
+wire_dropin_write() (
+  umask 077
+  mkdir -p "${WIRE_DROPIN%/*}" && rm -f "$WIRE_DROPIN.tmp" || exit 1
+  if [ "$WIRE_SOURCE_READS_FILE" = "1" ]; then
+    printf '[Service]\nEnvironment=CLODEX_REMOTE_TOKEN_FILE=%%h/.config/clodex/tokens/remote-token\n' > "$WIRE_DROPIN.tmp" || exit 1
+  else
+    { printf '[Service]\n' && sed -n '/[^[:space:]]/{s/%/%%/g;s/^[[:space:]]*/Environment=CLODEX_REMOTE_TOKEN=/;s/[[:space:]]*$//;p;}' "$WIRE_FILE"; } > "$WIRE_DROPIN.tmp" || exit 1
+  fi
+  mv -f "$WIRE_DROPIN.tmp" "$WIRE_DROPIN"
+)
+WIRE_FILE="$HOME/.config/clodex/tokens/remote-token"
+WIRE_DECLINED="$HOME/.config/clodex/tokens/wire-declined"
+WIRE_DROPIN="$UNIT_DIR/clodex.service.d/remote-token.conf"
+WIRE_SOURCE_READS_FILE=0
+[ -f "$SRC_DIR/node-secrets.js" ] && WIRE_SOURCE_READS_FILE=1
+WIRE_UNIT_NEW=1
+if [ -e "$UNIT_DIR/clodex.service" ] || [ -L "$UNIT_DIR/clodex.service" ]; then WIRE_UNIT_NEW=0; fi
+WIRE_PLAN="$(wire_token_plan "$WIRE_FILE" "$WIRE_DROPIN" "$CONFIG_DIR/remote.env" "$UNIT_DIR/clodex.service" "$WIRE_SOURCE_READS_FILE")"
+case "$WIRE_PLAN" in
+  stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;
+  stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
+  stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
+  stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;
+  stop-token-dropin-invalid) echo "::log remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token" ;;
+  stop-token-in-settings) echo "::log this node has its wire token in remote.env; run again without CLODEX_WIRE_GATE to keep it, or remove it there first" ;;
+  stop-decline-on-gated) echo "::log this node has a wire token and the installer never opens such a node; run again without CLODEX_WIRE_GATE to keep the token" ;;
+esac
+case "$WIRE_PLAN" in
+  stop-*) fail service "${WIRE_PLAN#stop-}" ;;
+  create|rotate)
+    wire_token_make "$WIRE_FILE" || fail service "wire-token-write-failed"
+    wire_dropin_write || fail service "wire-dropin-write-failed" ;;
+  adopt) wire_dropin_write || fail service "wire-dropin-write-failed" ;;
+  decline)
+    ( umask 077; mkdir -p "${WIRE_DECLINED%/*}" && : > "$WIRE_DECLINED" ) || fail service "wire-declined-write-failed" ;;
+  keep|other|none) ;;
+  *) fail service "wire-token-plan-failed" ;;
+esac
+case "$WIRE_PLAN" in
+  create) echo "::wire-token created" ;;
+  rotate) echo "::wire-token rotated" ;;
+  keep|adopt) echo "::wire-token kept" ;;
+  decline) echo "::wire-token declined" ;;
+  *) echo "::wire-token $WIRE_PLAN" ;;
+esac
 # Install/refresh the unit from the repo copy, pinning WorkingDirectory to the
 # actual source dir (the repo unit uses %h/wb-wrap-ui; honor a CLODEX_SRC override).
 sed "s#^WorkingDirectory=.*#WorkingDirectory=$SRC_DIR#" "$SRC_DIR/peering/clodex.service" > "$UNIT_DIR/clodex.service" \
@@ -596,10 +711,6 @@ fi
 # comes later from the wizard, and the next hello is the real version check) → ok;
 # if silent → still ok, with a note to start it manually. Linux is unchanged
 # (30s, fail on silence — the systemd service must have come up).
-# This installer is deliberately tokenless (CLODEX_REMOTE_TOKEN rides a systemd
-# drop-in it never reads), so on a token-gated node the hello answers 401 — that
-# IS the app, alive and auth-gated. Accept the 200-with-identity body OR a 401
-# status; the caller's laptop-side verify does the real authenticated check.
 probe_hello() {
   # body plus a trailing status marker in one round-trip (no -f: we parse the
   # code ourselves; -f would suppress the 401 path we specifically want to see).
@@ -630,6 +741,55 @@ case "$hello" in
   *'"app":"clodex"'*|*'HTTPCODE:401') ok verify ;;
   *) fail verify "no-hello-on-127.0.0.1:$PORT-after-30s" ;;
 esac
+wire_hello_with_token() (
+  umask 077
+  head="$(mktemp "${WIRE_FILE%/*}/.hello-header.XXXXXX")" || exit 1
+  trap 'rm -f "$head"' EXIT
+  sed -n '/[^[:space:]]/{s/^[[:space:]]*/Authorization: Bearer /;s/[[:space:]]*$//;p;}' "$WIRE_FILE" > "$head" || exit 1
+  curl -sS -m 3 -H @"$head" "http://127.0.0.1:$PORT/api/peer/hello" 2>/dev/null
+)
+case "$hello" in
+  *'HTTPCODE:401') WIRE_GATE=gated ;;
+  *) WIRE_GATE=open ;;
+esac
+case "$WIRE_GATE:$WIRE_PLAN" in
+  open:create|open:rotate|open:keep|open:adopt|open:other)
+    if [ "$WIRE_UNIT_NEW" = "1" ]; then
+      systemctl --user stop clodex.service >&2
+      case "$(systemctl --user is-active clodex.service 2>/dev/null)" in
+        inactive|failed)
+          echo "::log the new node answered without a token although one is set; its service was stopped"
+          echo "::wire-gate stopped" ;;
+        *)
+          echo "::log the new node answered without a token although one is set, and its service could not be stopped"
+          echo "::wire-gate open-not-stopped" ;;
+      esac
+    else
+      echo "::log the node answers without a token although one is set; its service is still running"
+      echo "::wire-gate open"
+    fi
+    fail service "wire-gate-not-in-effect" ;;
+esac
+echo "::wire-gate $WIRE_GATE"
+WIRE_FILE_USED=0
+case "$WIRE_PLAN" in
+  create|rotate|adopt) WIRE_FILE_USED=1 ;;
+  keep) grep -q '^Environment=CLODEX_REMOTE_TOKEN_FILE=' "$WIRE_DROPIN" && WIRE_FILE_USED="$WIRE_SOURCE_READS_FILE" ;;
+esac
+if [ "$WIRE_FILE_USED" = "1" ]; then
+  hello=""
+  for _ in 1 2 3; do
+    hello="$(wire_hello_with_token)"
+    case "$hello" in *'"app":"clodex"'*) break;; esac
+    sleep 1
+  done
+  case "$hello" in
+    *'"app":"clodex"'*) log "the node accepts its wire token" ;;
+    *)
+      echo "::log the node asks for a token but did not accept the one in its token file"
+      fail service "wire-token-not-accepted" ;;
+  esac
+fi
 fi
 
 echo "::done"
