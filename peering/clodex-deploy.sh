@@ -462,7 +462,7 @@ if [ "$IS_MAC" = "1" ]; then
 else
 mkdir -p "$UNIT_DIR"
 wire_token_plan() {
-  local choice="${CLODEX_WIRE_GATE:-}" file=missing conf=none settings=0 named="" plain="" line=""
+  local choice="${CLODEX_WIRE_GATE:-}" file=missing conf=none settings=0 chosen=0 named="" plain="" line=""
   case "$choice" in
     ''|token|rotate|decline) ;;
     *) echo stop-wire-choice-invalid; return ;;
@@ -481,8 +481,10 @@ wire_token_plan() {
           Environment=CLODEX_REMOTE_TOKEN=*) plain="${line#*_TOKEN=}"; plain="${plain//[[:space:]]/}" ;;
         esac
       done < "$2"
+      [ "$named" = "%h/.config/clodex/tokens/remote-token" ] && named="$1"
+      if [ "$named" = "$1" ] && [ "$file" = "valid" ]; then chosen=1; fi
       if [ -n "$plain" ] && { [ -z "$named" ] || [ "$5" != "1" ]; }; then conf=plain
-      elif [ "$named" = "$1" ] || [ "$named" = "%h/.config/clodex/tokens/remote-token" ]; then
+      elif [ "$named" = "$1" ]; then
         conf=file
         if [ "$5" != "1" ] && [ "$file" = "valid" ]; then conf=none; fi
       fi
@@ -493,6 +495,12 @@ wire_token_plan() {
   fi
   if [ "$choice" = "decline" ] && { [ "$file" = "valid" ] || [ "$conf" = "plain" ] || [ "$settings" = "1" ]; }; then
     echo stop-decline-on-gated; return
+  fi
+  if [ "$settings" = "1" ] && [ "$chosen" = "0" ]; then
+    case "$choice" in
+      token) echo other; return ;;
+      rotate) echo stop-token-in-settings; return ;;
+    esac
   fi
   case "$conf:$file" in
     invalid:*) echo stop-token-dropin-invalid ;;
@@ -510,8 +518,7 @@ wire_token_plan() {
         *) echo stop-token-file-unused ;;
       esac ;;
     *)
-      if [ "$settings" = "1" ]; then
-        if [ -n "$choice" ]; then echo stop-token-in-settings; else echo other; fi
+      if [ "$settings" = "1" ]; then echo other
       elif [ "$choice" = "decline" ]; then echo decline
       elif [ "$choice" = "token" ]; then echo create
       elif [ "${CLODEX_WIRE_GATE_FRESH:-}" = "token" ] && [ ! -e "$4" ] && [ ! -L "$4" ]; then echo create
@@ -540,8 +547,24 @@ wire_dropin_write() (
   fi
   mv -f "$WIRE_DROPIN.tmp" "$WIRE_DROPIN"
 )
+wire_marker_is() {
+  [ -f "$1" ] && [ ! -L "$1" ]
+}
+wire_marker_write() (
+  umask 077
+  mkdir -p "${1%/*}" && [ ! -L "$1" ] && : > "$1"
+)
+wire_marker_drop() {
+  wire_marker_is "$1" || return 0
+  rm -f "$1" || echo "::log could not remove ${1##*/}"
+}
+wire_stopped_word() {
+  case "$1" in inactive|failed) ;; *) echo open-not-stopped; return ;; esac
+  case "$2" in disabled|not-found) echo stopped ;; *) echo open-not-stopped ;; esac
+}
 WIRE_FILE="$HOME/.config/clodex/tokens/remote-token"
 WIRE_DECLINED="$HOME/.config/clodex/tokens/wire-declined"
+WIRE_UNSEEN="$HOME/.config/clodex/tokens/wire-gate-unseen"
 WIRE_DROPIN="$UNIT_DIR/clodex.service.d/remote-token.conf"
 WIRE_SOURCE_READS_FILE=0
 [ -f "$SRC_DIR/node-secrets.js" ] && WIRE_SOURCE_READS_FILE=1
@@ -554,9 +577,12 @@ case "$WIRE_PLAN" in
   stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-dropin-invalid) echo "::log remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token" ;;
-  stop-token-in-settings) echo "::log this node has its wire token in remote.env; run again without CLODEX_WIRE_GATE to keep it, or remove it there first" ;;
+  stop-token-in-settings) echo "::log this node has its wire token in remote.env; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first" ;;
   stop-decline-on-gated) echo "::log this node has a wire token and the installer never opens such a node; run again without CLODEX_WIRE_GATE to keep the token" ;;
 esac
+if [ "$WIRE_PLAN" = "create" ] && [ -z "${CLODEX_WIRE_GATE:-}" ]; then
+  wire_marker_write "$WIRE_UNSEEN" || fail service "wire-gate-unseen-write-failed"
+fi
 case "$WIRE_PLAN" in
   stop-*) fail service "${WIRE_PLAN#stop-}" ;;
   create|rotate)
@@ -567,6 +593,9 @@ case "$WIRE_PLAN" in
     ( umask 077; mkdir -p "${WIRE_DECLINED%/*}" && : > "$WIRE_DECLINED" ) || fail service "wire-declined-write-failed" ;;
   keep|other|none) ;;
   *) fail service "wire-token-plan-failed" ;;
+esac
+case "$WIRE_PLAN" in
+  create|adopt|rotate) wire_marker_drop "$WIRE_DECLINED" ;;
 esac
 case "$WIRE_PLAN" in
   create) echo "::wire-token created" ;;
@@ -754,14 +783,15 @@ case "$hello" in
 esac
 case "$WIRE_GATE:$WIRE_PLAN" in
   open:create|open:rotate|open:keep|open:adopt|open:other)
-    if [ "$WIRE_UNIT_NEW" = "1" ]; then
+    if [ "$WIRE_UNIT_NEW" = "1" ] || wire_marker_is "$WIRE_UNSEEN"; then
       systemctl --user stop clodex.service >&2
-      case "$(systemctl --user is-active clodex.service 2>/dev/null)" in
-        inactive|failed)
-          echo "::log the new node answered without a token although one is set; its service was stopped"
+      systemctl --user disable clodex.service >&2
+      case "$(wire_stopped_word "$(systemctl --user is-active clodex.service 2>/dev/null)" "$(systemctl --user is-enabled clodex.service 2>/dev/null)")" in
+        stopped)
+          echo "::log the new node answered without a token although one is set; its service was stopped and disabled"
           echo "::wire-gate stopped" ;;
         *)
-          echo "::log the new node answered without a token although one is set, and its service could not be stopped"
+          echo "::log the new node answered without a token although one is set, and its service could not be stopped and disabled"
           echo "::wire-gate open-not-stopped" ;;
       esac
     else
@@ -774,7 +804,7 @@ echo "::wire-gate $WIRE_GATE"
 WIRE_FILE_USED=0
 case "$WIRE_PLAN" in
   create|rotate|adopt) WIRE_FILE_USED=1 ;;
-  keep) grep -q '^Environment=CLODEX_REMOTE_TOKEN_FILE=' "$WIRE_DROPIN" && WIRE_FILE_USED="$WIRE_SOURCE_READS_FILE" ;;
+  keep) grep -q '^Environment=CLODEX_REMOTE_TOKEN_FILE=.' "$WIRE_DROPIN" && WIRE_FILE_USED="$WIRE_SOURCE_READS_FILE" ;;
 esac
 if [ "$WIRE_FILE_USED" = "1" ]; then
   hello=""
@@ -790,6 +820,7 @@ if [ "$WIRE_FILE_USED" = "1" ]; then
       fail service "wire-token-not-accepted" ;;
   esac
 fi
+[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_UNSEEN"
 fi
 
 echo "::done"
