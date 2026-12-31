@@ -828,10 +828,10 @@ test('a hello refresh notes a peer with a stored token and no address as unreach
     const w = world({ replies: ['NOTHING'], grants: [{ team: 'alpha', verbs: ['board'] }], link: 'fake' });
     try {
       if (token) assert.strictEqual((await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true })).ok, true);
-      let rows = [{ id: 't1', state: 'open' }];
+      let rows = [{ id: 't1', team: 'alpha', state: 'open' }];
       w.conn.tickets = (q, cb) => cb({ ok: true, value: rows });
       await w.svc.pollPeers();
-      rows = [{ id: 't1', state: 'done' }];
+      rows = [{ id: 't1', team: 'alpha', state: 'done' }];
       w.state.board = [{ id: 't1', state: 'done', assignee: 'h1' }];
       assert.deepStrictEqual(await w.svc.pollPeers(), { ok: true, polled: 1 }, `ENTER: ${name} was read`);
       assert.deepStrictEqual(w.queued().map((l) => l.kind), ['ticket-done'], name);
