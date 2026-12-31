@@ -62,7 +62,8 @@ first match decides:
 2. An existing `clodex.service.d/web.conf`: the page keeps the kind (socket or port)
    that file names. The script rewrites the file with the standard path or port, so
    a path or port edited by hand does not survive a run. A file that names neither
-   kind counts as no file.
+   kind counts as no file. A `web.conf` the node's user cannot read stops the run at
+   the `service` step (`web-dropin-unreadable`) until you pass the flag or fix the file.
 3. `CLODEX_WEB_PAGE_FRESH=socket`, which `clodexctl deploy --ssh` and `clodexctl
    upgrade` of an ssh node send when no `--web-page` is given: a fresh install gets
    the socket file, and an upgraded node with no `web.conf` at all moves to it.

@@ -471,6 +471,7 @@ web_page_mode() {
     port) echo port; return ;;
     socket) echo "$chosen"; return ;;
   esac
+  if [ -e "$1" ] && [ ! -r "$1" ]; then echo unreadable; return; fi
   if grep -q '^Environment=CLODEX_WEB_SOCKET=' "$1" 2>/dev/null; then echo "$chosen"
   elif grep -q '^Environment=CLODEX_WEB_PORT=' "$1" 2>/dev/null; then echo port
   elif [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then echo "$fresh"
@@ -497,6 +498,10 @@ mkdir -p "$WEB_DROPIN_DIR" || fail service "web-dropin-mkdir-failed"
 WEB_SOCKET_SOURCE=0
 [ -e "$SRC_DIR/web-socket-path.js" ] && WEB_SOCKET_SOURCE=1
 WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf" "$WEB_SOCKET_SOURCE")"
+if [ "$WEB_PAGE" = "unreadable" ]; then
+  echo "::log web.conf exists but this user cannot read it; fix its owner or mode, or deploy over ssh with --web-page socket|port"
+  fail service "web-dropin-unreadable"
+fi
 if [ "$WEB_PAGE" = "unsupported" ]; then
   echo "::log this source cannot serve the web page on a socket file; deploy with --web-page port, or a newer source"
   fail service "web-socket-unsupported-by-source"

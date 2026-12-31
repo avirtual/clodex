@@ -76,6 +76,27 @@ for (const [name, vars, conf, withSource, withOldSource] of MODE_ROWS) {
   }
 }
 
+const UNREADABLE_ROWS = [
+  ['no choice, no fresh default', {}, SOCKET_CONF, 'unreadable', 'unreadable'],
+  ['no choice, the fresh default', FRESH, PORT_CONF, 'unreadable', 'unreadable'],
+  ['explicit socket', { CLODEX_WEB_PAGE: 'socket' }, PORT_CONF, 'socket', 'unsupported'],
+  ['explicit port', { CLODEX_WEB_PAGE: 'port' }, SOCKET_CONF, 'port', 'port'],
+];
+const asRoot = process.getuid() === 0 && 'uid 0 can read a mode 000 file';
+
+for (const [name, vars, conf, withSource, withOldSource] of UNREADABLE_ROWS) {
+  for (const [source, label, want] of [['1', 'this source', withSource], ['0', 'an older source', withOldSource]]) {
+    test(`installer web_page_mode: an unreadable file, ${name}, ${label}, gives ${want}`, { skip: asRoot }, () => {
+      const dir = mkTmpRoot('clodexctl-webpage-');
+      const file = path.join(dir, 'web.conf');
+      fs.writeFileSync(file, conf, { mode: 0o000 });
+      assert.strictEqual(webPageMode(file, source, vars), `${want}\n`);
+      assert.deepStrictEqual(fs.readdirSync(dir), ['web.conf']);
+      assert.strictEqual(fs.statSync(file).mode & 0o777, 0);
+    });
+  }
+}
+
 test('installer web_page_mode: a leftover web.conf.tmp is not a choice', () => {
   const dir = mkTmpRoot('clodexctl-webpage-');
   const file = path.join(dir, 'web.conf');
@@ -100,6 +121,10 @@ test('installer: the mode choice, the refusal of an older source, and exactly th
     'WEB_SOCKET_SOURCE=0',
     '[ -e "$SRC_DIR/web-socket-path.js" ] && WEB_SOCKET_SOURCE=1',
     'WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf" "$WEB_SOCKET_SOURCE")"',
+    'if [ "$WEB_PAGE" = "unreadable" ]; then',
+    '  echo "::log web.conf exists but this user cannot read it; fix its owner or mode, or deploy over ssh with --web-page socket|port"',
+    '  fail service "web-dropin-unreadable"',
+    'fi',
     'if [ "$WEB_PAGE" = "unsupported" ]; then',
     '  echo "::log this source cannot serve the web page on a socket file; deploy with --web-page port, or a newer source"',
     '  fail service "web-socket-unsupported-by-source"',
@@ -391,8 +416,29 @@ for (const [name, lines, want, times] of SSM_ROWS) {
   });
 }
 
+const SSM_BAD = [
+  ['alone, twice', ['::web-socket marker-junk/web.sock', '::web-socket /marker-junk/../web.sock']],
+  ['beside a valid one', ['::web-socket marker-junk/web.sock', `::web-socket ${SOCKET}`]],
+];
+
+for (const [name, lines] of SSM_BAD) {
+  test(`an SSM deploy, an invalid marker ${name}: neither key, one fixed warning`, async () => {
+    const r = await ssmCli(SSM_DEPLOY, lines);
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(r.box, { ssm: { target: 'i-1' }, deploy: SSM_DEP });
+    assert.strictEqual(r.stdout.split(`  WARNING: ${WARNING}\n`).length - 1, 1);
+    assert.ok(!r.stdout.includes('marker-junk'));
+    assert.ok(!r.stdout.includes('see it in your browser'));
+    const j = await ssmCli([...SSM_DEPLOY, '-o', 'json'], lines);
+    assert.deepStrictEqual(j.box, { ssm: { target: 'i-1' }, deploy: SSM_DEP });
+    const evs = ndjson(j.stdout);
+    assert.deepStrictEqual(evs.filter((e) => e.type === 'warning' && e.text === WARNING), [{ type: 'warning', text: WARNING }]);
+    assert.ok(!j.stdout.includes('marker-junk'));
+  });
+}
+
 const DRY_ROWS = [
-  [[], '  web     socket on a fresh install; an existing node keeps what it has', null],
+  [[], '  web     socket on a fresh install; an existing node keeps the kind its web.conf names', null],
   [['--web-page', 'socket'], '  web     socket (--web-page)', 'socket'],
   [['--web-page', 'port'], '  web     port (--web-page)', 'port'],
 ];

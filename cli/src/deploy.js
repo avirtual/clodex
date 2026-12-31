@@ -246,7 +246,7 @@ async function deployVerb({ printer, flags, args, io = {} }) {
     printer.line([
       `dry-run — would deploy to ${dest}:`,
       `  port    ${port}`,
-      webPage ? `  web     ${webPage} (--web-page)` : '  web     socket on a fresh install; an existing node keeps what it has',
+      webPage ? `  web     ${webPage} (--web-page)` : '  web     socket on a fresh install; an existing node keeps the kind its web.conf names',
       `  repo    ${repo}`,
       `  branch  ${branch}`,
       src ? `  src     ${src}` : null,
@@ -1121,8 +1121,17 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
     ...(port !== DEFAULT_PORT ? { remotePort: port } : {}),
   };
 
+  let badWebSocket = false;
   const renderMarker = (raw) => {
     const ev = parseMarker(raw);
+    if (ev.type === 'web-socket' && !validSocketPath(ev.path)) {
+      if (!badWebSocket) {
+        if (json) emit({ type: 'warning', text: WEB_SOCKET_WARNING });
+        else printer.line(`  WARNING: ${WEB_SOCKET_WARNING}`);
+      }
+      badWebSocket = true;
+      return;
+    }
     if (json) { emit(ev); return; }
     switch (ev.type) {
       case 'step': printer.line(`→ ${ev.name} …`); break;
@@ -1174,7 +1183,9 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
   let tokenSaved = false;
   const saveSsmContext = () => {
     if (tokenSaved || flags['no-ctx']) return;
-    const web = webSocket ? { webSocket } : { webPort: port + 1 };
+    let web = { webPort: port + 1 };
+    if (badWebSocket) web = {};
+    else if (webSocket) web = { webSocket };
     let exists;
     try {
       const store = loadContextsFor(flags, io);
@@ -1189,7 +1200,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
     if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name, ...web });
     else {
       printer.line(`context "${name}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${name} get sessions`);
-      if (!webSocket) printer.line(`  see it in your browser: clodexctl web ${name}`);
+      if (!webSocket && !badWebSocket) printer.line(`  see it in your browser: clodexctl web ${name}`);
     }
     if (webSocket) {
       if (json) emit({ type: 'warning', text: WEB_SOCKET_OVER_SSM });

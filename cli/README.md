@@ -571,9 +571,11 @@ branch `master`, default port `7900`.
   the node's web page listens on a Linux host. `socket`: a socket file in the node
   user's runtime folder, which only processes of that user (and root) can open.
   `port`: loopback on wire-port+1, which every account on the host can open. Without
-  the flag a fresh install gets the socket file and an existing node keeps what its
-  `clodex.service.d/web.conf` says, on `upgrade` too. When you move a node with
-  `deploy`, add `--force` so the saved context follows (`upgrade` always rewrites
+  the flag a fresh install gets the socket file and an existing node keeps the kind its
+  `clodex.service.d/web.conf` names, on `upgrade` too. A node with no `web.conf`, or
+  one that names neither kind, gets the socket file. A `web.conf` the node's user
+  cannot read stops the run until you pass the flag or fix the file. When you move a
+  node with `deploy`, add `--force` so the saved context follows (`upgrade` always rewrites
   it). It has no effect on a Mac. Every other flavor refuses the flag.
 - On success a context is saved under the positional `<name>` (on `--fargate`,
   `--ctx NAME` overrides it); a name collision is **kept** unless `--force`.
