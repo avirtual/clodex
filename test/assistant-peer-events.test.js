@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
@@ -97,7 +98,7 @@ function nodeAnswer(state) {
   };
 }
 
-function world({ grants = GRANTS, replies, memberCalls, rows: given = null, timers = null } = {}) {
+function world({ grants = GRANTS, replies, memberCalls, rows: given = null, timers = null, link = null } = {}) {
   const root = mkTmpRoot('apev-');
   const home = path.join(root, 'h');
   const accountDir = path.join(root, 'acct');
@@ -122,16 +123,19 @@ function world({ grants = GRANTS, replies, memberCalls, rows: given = null, time
   state.answer = nodeAnswer(state);
   const conn = fakeConn();
   const rows = given || [{ id: PEER, label: 'murmur', url: 'http://m:7900', token: WIRE }];
-  const opClient = createOperatorClient({
-    home, fs, now: () => clock.t, request: nodeRequest(state), sleepFn: () => state.sleep(),
+  const deps = {
+    home, fs, now: () => clock.t, sleepFn: () => state.sleep(),
     timers: { setTimeout: () => 1, clearTimeout: () => {} }, destOf: (id) => { const r = rows.find((x) => x.id === id); return r ? peerDest(r) : null; },
-  });
+    ...(link === 'net' ? {} : { request: nodeRequest(state) }),
+    ...(link ? { connection: (id) => (id === PEER ? conn : null) } : {}),
+  };
+  const opClient = createOperatorClient(deps);
   const signals = [];
   const logs = [];
   const log = { info: (...a) => logs.push(a), warn: (...a) => logs.push(a), error: (...a) => logs.push(a), debug: () => {} };
   const svc = createService({
     home, accountDir, bin: FAKE, recordsRoot, records, log, opClient, now: () => new Date(clock.t),
-    ports: { local: { board: async () => [], seatTeam: () => null }, peer: choosePeerPorts({ peer: createPeerPorts({ connection: (id) => (id === PEER ? conn : null) }), remote: createRemotePorts({ client: opClient, baseUrlOf: () => 'http://m:7900' }), connected: (id) => opClient.has(id) }) },
+    ports: { local: { board: async () => [], seatTeam: () => null }, peer: choosePeerPorts({ peer: createPeerPorts({ connection: (id) => (id === PEER ? conn : null) }), remote: createRemotePorts({ client: opClient, baseUrlOf: () => (link ? conn.url : 'http://m:7900') }), connected: (id) => opClient.has(id) }) },
     deliverAsOperator: () => ({ ok: true, status: 'delivered' }),
     resolveLead: async () => 'lead-a',
     ticketOf: async () => null,
@@ -158,7 +162,7 @@ function world({ grants = GRANTS, replies, memberCalls, rows: given = null, time
   const open = () => state.streams.filter((s) => !s.res.destroyed);
   const send = (name, data) => open()[0].res.write(`event: ${name}\nid: ${data.cursor}\ndata: ${JSON.stringify(data)}\n\n`);
   const fakeLog = () => { try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
-  return { home, svc, conn, state, clock, rows, signals, logs, queued, cursors, open, send, fakeLog, opClient };
+  return { home, svc, conn, state, clock, rows, signals, logs, queued, cursors, open, send, fakeLog, opClient, deps };
 }
 
 async function connected(w) {
@@ -725,5 +729,122 @@ test('a refresh while the connection has no address leaves the open event stream
     assert.deepStrictEqual([w.open().length, asked(), bases.filter((b) => !b)], [0, 2, []]);
   } finally {
     w.svc.dispose();
+  }
+});
+
+async function standIn(state) {
+  const seen = [];
+  const streams = [];
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    seen.push([req.method, req.url, typeof req.headers.authorization === 'string']);
+    if (req.url.startsWith('/api/op/v1/events')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.flushHeaders();
+      streams.push(res);
+      return;
+    }
+    Promise.resolve(state().answer({ method: req.method, path: req.url, headers: { Authorization: req.headers.authorization } })).then(({ status, body }) => {
+      res.statusCode = status;
+      res.end(typeof body === 'string' ? body : JSON.stringify(body));
+    });
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  return {
+    seen, streams, base: `http://127.0.0.1:${srv.address().port}`,
+    asked: () => seen.filter((r) => r[1].startsWith('/api/op/v1/events')),
+    stop: () => new Promise((resolve) => { srv.close(resolve); srv.closeAllConnections(); }),
+  };
+}
+
+const heard = (fn) => new Promise((resolve) => { const again = () => (fn() ? resolve() : setImmediate(again)); again(); });
+
+async function moving(run) {
+  let w = null;
+  const nodes = [];
+  for (let i = 0; i < 2; i++) nodes.push(await standIn(() => w.state));
+  try {
+    w = world({ link: 'net' });
+    const [a, b] = nodes;
+    w.conn.url = a.base;
+    const closes = [];
+    const forNode = w.opClient.forNode;
+    w.opClient.forNode = (...args) => {
+      const h = forNode(...args);
+      return { ...h, events: (o) => h.events({ ...o, onClose: (r) => { closes.push(r); o.onClose(r); } }) };
+    };
+    assert.strictEqual((await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true })).ok, true);
+    await heard(() => a.streams.length === 1);
+    a.streams[0].write(`event: ticket-escalated\nid: ${BOOT}.5\ndata: ${JSON.stringify(ev(5, 'ticket-escalated', { ticket: 't1' }))}\n\n`);
+    await heard(() => (w.cursors() || {})[PEER] === `${BOOT}.5`);
+    await w.svc.pollPeers();
+    await run({ w, a, b, closes });
+  } finally {
+    if (w) w.svc.dispose();
+    for (const n of nodes) await n.stop();
+  }
+}
+
+test('a peer whose tunnel address moved: the stream closes as gone, exactly one new stream opens on the new address from the cursor reached, and the old address gets nothing more', async () => {
+  await moving(async ({ w, a, b, closes }) => {
+    const { home, fs: fsDep, now, sleepFn, timers, destOf, connection, ...rest } = w.deps;
+    assert.deepStrictEqual([home, fsDep, now(), typeof sleepFn, Object.keys(timers), destOf(PEER), connection(PEER), connection('other'), rest], [w.home, fs, T0, 'function', ['setTimeout', 'clearTimeout'], peerDest(w.rows[0]), w.conn, null, {}]);
+    const before = a.seen.length;
+    w.conn.url = b.base;
+    a.streams[0].end();
+    await heard(() => b.streams.length || a.asked().length > 1);
+    assert.deepStrictEqual([closes, a.seen.length], [['gone'], before]);
+    assert.deepStrictEqual(b.asked(), [['GET', `/api/op/v1/events?after=${BOOT}.5`, true]]);
+    await w.svc.pollPeers();
+    await w.svc.membersRefresh();
+    await settle();
+    assert.deepStrictEqual([b.asked().length, a.seen.length, closes], [1, before, ['gone']], 'one stream per node');
+    b.streams[0].write(`event: ticket-done\nid: ${BOOT}.6\ndata: ${JSON.stringify(ev(6, 'ticket-done', { ticket: 't1' }))}\n\n`);
+    await heard(() => (w.cursors() || {})[PEER] === `${BOOT}.6`);
+    assert.deepStrictEqual(w.queued().map((l) => [l.kind, l.ticket]), [['ticket-escalated', 't1'], ['ticket-done', 't1']]);
+  });
+});
+
+test('a peer whose tunnel address went away: the stream closes as unreachable with nothing sent, and a later address gets one stream', async () => {
+  await moving(async ({ w, a, b, closes }) => {
+    const before = a.seen.length;
+    w.conn.url = null;
+    a.streams[0].end();
+    await heard(() => closes.length || a.asked().length > 1);
+    await w.svc.pollPeers();
+    await settle();
+    assert.deepStrictEqual([closes, a.seen.length, b.seen], [['unreachable'], before, []]);
+    w.conn.url = b.base;
+    await w.svc.pollPeers();
+    await heard(() => b.streams.length || a.asked().length > 1);
+    await w.svc.pollPeers();
+    await settle();
+    assert.deepStrictEqual([b.asked(), a.seen.length, closes], [[['GET', `/api/op/v1/events?after=${BOOT}.5`, true]], before, ['unreachable']]);
+  });
+});
+
+test('a hello refresh notes a peer with a stored token and no address as unreachable, and says nothing of a peer without one', async () => {
+  for (const [name, token, line] of [['stored token', true, 'murmur (unreachable, last read 2026-12-17 10:00Z)'], ['no stored token', false, null]]) {
+    const w = world({ replies: ['NOTHING'], grants: [{ team: 'alpha', verbs: ['board'] }], link: 'fake' });
+    try {
+      if (token) assert.strictEqual((await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true })).ok, true);
+      let rows = [{ id: 't1', state: 'open' }];
+      w.conn.tickets = (q, cb) => cb({ ok: true, value: rows });
+      await w.svc.pollPeers();
+      rows = [{ id: 't1', state: 'done' }];
+      w.state.board = [{ id: 't1', state: 'done', assignee: 'h1' }];
+      assert.deepStrictEqual(await w.svc.pollPeers(), { ok: true, polled: 1 }, `ENTER: ${name} was read`);
+      assert.deepStrictEqual(w.queued().map((l) => l.kind), ['ticket-done'], name);
+      w.conn.url = null;
+      await w.svc.membersRefresh();
+      await settle();
+      w.clock.t = T0 + 5 * 60 * 1000;
+      assert.strictEqual((await w.svc.review()).reviewed.length, 1, name);
+      const said = JSON.stringify(w.fakeLog().filter((l) => l.in && l.in.type === 'user'));
+      assert.ok(said.includes('t1'), `ENTER: ${name}, the check ran`);
+      assert.deepStrictEqual([said.includes('Machines the host could not read'), !line || said.includes(line)], [token, true], name);
+    } finally {
+      w.svc.dispose();
+    }
   }
 });

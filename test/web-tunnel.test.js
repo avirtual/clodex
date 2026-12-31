@@ -351,9 +351,7 @@ test('re-opening a cloud tunnel is idempotent, but a changed field replaces it',
 // ── No placeholder: a URL exists only while the forward is up ────────────────
 
 test('url() is null in every state except up — there is no dead placeholder', async () => {
-  // peer-tunnel's consumer gets http://127.0.0.1:1 while down, so its connection
-  // object stays alive. A web view has no such need and a dead URL in a browser
-  // is a broken page, so this side simply has no placeholder to leak.
+  // A dead URL in a browser is a broken page.
   const { calls, children, spawnFn } = makeSpawnRecorder();
   const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, probeFn: okProbe, onState: () => {}, giveUpMs: 400 });
   assert.strictEqual(tun.url(), null, 'before start');
@@ -372,11 +370,8 @@ test('url() is null in every state except up — there is no dead placeholder', 
   assert.strictEqual(tun.url(), null, 'stopped → no URL');
 });
 
-test('SECURITY-adjacent: 127.0.0.1:1 never appears — the dead-peer sentinel is not a web URL', async () => {
-  // http://127.0.0.1:1 is TunnelManager's placeholder for an offline peer
-  // (peer-wiring.js resolvePeerUrls). If it ever reached the web affordance the
-  // operator would get a browser tab at a closed port. Written so it fails if
-  // anyone introduces a placeholder here.
+test('SECURITY-adjacent: 127.0.0.1:1 never appears — a placeholder is not a web URL', async () => {
+  // Written so it fails if anyone introduces a placeholder here.
   const { calls, children, spawnFn } = makeSpawnRecorder();
   const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, probeFn: okProbe, onState: () => {}, giveUpMs: 400 });
   const seen = [];
@@ -394,7 +389,7 @@ test('SECURITY-adjacent: 127.0.0.1:1 never appears — the dead-peer sentinel is
   // property it is named for.
   assert.ok(seen.some((u) => u !== null), 'ENTER: at least one non-null URL reached the assertions');
   for (const u of seen) {
-    assert.notStrictEqual(u, 'http://127.0.0.1:1', 'the dead-peer sentinel is never produced');
+    assert.notStrictEqual(u, 'http://127.0.0.1:1', 'a placeholder address is never produced');
     if (u !== null) assert.match(u, /^http:\/\/127\.0\.0\.1:\d{2,5}$/, `a real ephemeral port, got ${u}`);
   }
 });

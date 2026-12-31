@@ -313,7 +313,10 @@ function createService({
   async function refreshHellos() {
     await Promise.all(configuredPeers().map(async (r) => {
       const base = baseOf(r.id);
-      if (!base) return;
+      if (!base) {
+        if (connOf(r.id) && storedOf(r.id)) noteRead(r.id, false, 'unreachable');
+        return;
+      }
       const gen = linkGen.get(r.id) || 0;
       if (!storedOf(r.id) && (await probeNow(r.id)).state !== 'unscoped') {
         if (hellos.has(r.id) && (linkGen.get(r.id) || 0) === gen) hellos.delete(r.id);
@@ -896,6 +899,7 @@ function createService({
     if (Number.isFinite(seen)) heardAt.set(st.node, Math.max(seen, heardAt.get(st.node) || -Infinity));
     if (reason === 'unauthorized') return markRevoked(st.node);
     noteRead(st.node, false, 'unreachable', seen);
+    if (reason === 'gone') return syncStreams();
     if (reason !== 'malformed') return;
     let sent = null;
     try { sent = st.handle.cursor(); } catch { sent = null; }

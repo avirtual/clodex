@@ -8,8 +8,7 @@
 //
 //   • NO TUNNEL URL BEFORE THERE IS A LIVE ONE (t30). The `url` field carries
 //     only what the supervisor reports while its forward is up; a
-//     pinned-but-unbound local port is not a service, and peer-tunnel's
-//     dead-peer sentinel http://127.0.0.1:1 must never surface as a web link.
+//     pinned-but-unbound local port is not a service.
 //     t923's direct address is not a forward and not bound by this — see the
 //     url-kind arm.
 //   • A TOKEN-GATED BOX IS NOT A LINK (t30). web-host.js answers an
