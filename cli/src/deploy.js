@@ -785,6 +785,7 @@ async function pollHello(ctx, { spawnFn, sshRunFn, pinDir, timeoutMs = DOCKER_VE
       const hello = await client.get('/api/peer/hello', 'deploy docker (verify)');
       return { ok: true, hello };
     } catch (e) {
+      if (e.pinReason !== undefined) throw e;
       if (e instanceof CliError && e.exitCode === EXIT.AUTH) return { ok: true, tokenGated: true };
       if (e instanceof CliError && e.status === 503 && e.message.includes(NO_WIRE_TOKEN_MARKER)) {
         throw Object.assign(new CliError(EXIT.SERVER, e.message), { reason: 'no-wire-token' });
@@ -866,7 +867,8 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
     return;
   }
 
-  loadContextsFor(flags, io);
+  const atStart = loadContextsFor(flags, io) || contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
+  const sshPin = savedSshPin(atStart, name, sshDest, port);
   const childEnv = dockerHost ? { ...(io.env || process.env), DOCKER_HOST: dockerHost } : null;
   const writeErr = io.stderr || ((s) => process.stderr.write(s));
   let res;
@@ -923,7 +925,6 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const containerId = res.stdout ? res.stdout.split('\n').pop().trim() : '';
   if (!json) printer.line(`started container ${CONTAINER_PREFIX + name}${containerId ? ` (${containerId.slice(0, 12)})` : ''}`);
 
-  const sshPin = savedSshPin(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), name, sshDest, port);
   let ctx;
   if (sshDest) ctx = { ssh: sshDest, remotePort: port, ...(sshPin !== undefined ? { sshPin } : {}) };
   else ctx = { url: `http://127.0.0.1:${port}` };

@@ -43,3 +43,7 @@ The wait for ssh blocks the thread on purpose: back in the event loop, a verb wh
 ## hasExited
 
 Before Node collects an ended child, a `kill(-pid, 0)` fails with EPERM on macOS (measured on Darwin 27.3) but succeeds on Linux, so Linux reads the state in `/proc`.
+
+## pinRefusal
+
+The error carries the reason word as `pinReason`; its one reader is `pollHello` in cli/src/deploy.js.

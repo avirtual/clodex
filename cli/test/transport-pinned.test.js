@@ -21,7 +21,7 @@ const asRoot = process.getuid && process.getuid() === 0;
 
 const refusal = (reason) => (e) => {
   assert.ok(e instanceof CliError, String(e && e.stack));
-  assert.deepStrictEqual([e.exitCode, e.message], [3, `the ssh host key pin of this context could not be used (${reason}), nothing was sent`]);
+  assert.deepStrictEqual([e.exitCode, e.message, e.pinReason], [3, `the ssh host key pin of this context could not be used (${reason}), nothing was sent`, reason]);
   return true;
 };
 const unfinished = (e) => {
@@ -31,7 +31,7 @@ const unfinished = (e) => {
 };
 const badCommand = (e) => {
   assert.ok(e instanceof CliError, String(e && e.stack));
-  assert.deepStrictEqual([e.exitCode, e.message], [3, 'the ssh host key pin of this context could not be used (command), nothing was sent']);
+  assert.deepStrictEqual([e.exitCode, e.message, e.pinReason], [3, 'the ssh host key pin of this context could not be used (command), nothing was sent', 'command']);
   return true;
 };
 const ended = (e) => { assert.match(e.message, /^tunnel command exited before the (?:port|socket) opened$/); return true; };
