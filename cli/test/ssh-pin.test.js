@@ -685,6 +685,15 @@ test('a key the library does not read may repeat', () => {
   for (const [from, to] of rows) assert.deepStrictEqual(P.parseEffective(changedPinned(from, to)), plain, String(from));
 });
 
+test('a repeated line of any key the parser reads is refused', () => {
+  const text = fixture('GP-pinned.txt');
+  const keys = Object.keys(P.parseEffective(text));
+  for (const key of keys) {
+    assert.deepStrictEqual(P.parseEffective(`${text}${key} x\n${key} x\n`), no('settings-unreadable'), key);
+  }
+  assert.ok(keys.length > 10, `ENTER: ${keys.length} keys`);
+});
+
 test('a pinned call with a control character or a non-string argument runs nothing', async () => {
   const rows = [
     ['line feed', 'a\nb'],
@@ -692,6 +701,7 @@ test('a pinned call with a control character or a non-string argument runs nothi
     ['tab', 'a\tb'],
     ['nul', 'a\u0000b'],
     ['delete', 'a\u007fb'],
+    ['unit separator', 'a\u001fb'],
     ['non-string', 7],
   ];
   for (const [name, item] of rows) {
