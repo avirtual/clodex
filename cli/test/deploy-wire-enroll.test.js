@@ -108,6 +108,8 @@ async function deploy(argv, {
       probes.push({ dest, port, ...opts });
       return (opts.token ? authenticated : anonymous)();
     },
+    probeVersion: async () => '1.0.0',
+    probeActivity: async () => ({ ok: true, enabled: false, snapshot: null }),
     sleepFn: async () => { throw new Error('no wait may run'); },
     execFn: async () => { throw new Error('no vendor command may run'); },
   });
@@ -433,7 +435,47 @@ for (const [name, given, sshPin, message, human, events] of [
   });
 }
 
-const REFUSED_LINE = 'installed; anonymous access is refused; an authenticated connection was not checked';
+const OTHER_PORT_OPTS = ['--ssh-opt=-p', '--ssh-opt=2222'];
+const ELSEWHERE = "the ssh host key pin of this context could not be used (destination), nothing was sent; nothing was installed. With the given --ssh-opt values this run reaches another host, user or port than the one this context's pin is held for. Give that destination its own name in your ssh configuration, and deploy to that name (deploy node --ssh) without those values";
+const NO_GATE_FLAG = DEPLOY.slice(0, DEPLOY.indexOf('--wire-gate'));
+for (const [name, argv, sshPin, settings, message, human, events, ran] of [
+  ['enroll, options that name another port', [...DEPLOY, '--force', ...OTHER_PORT_OPTS], PIN, 'GP-pinned.txt', ELSEWHERE, [HELD_LINE], [HELD_EVENT], 1],
+  ['no --wire-gate, options that name another port', [...NO_GATE_FLAG, ...OTHER_PORT_OPTS], PIN, 'GP-pinned.txt', ELSEWHERE, [], [], 0],
+  ['node-only, options that name another port', [...NO_GATE_FLAG, '--wire-gate', 'node-only', ...OTHER_PORT_OPTS], PIN, 'GP-pinned.txt', ELSEWHERE, [], [], 0],
+  ['no --wire-gate, no options, the settings name another host', NO_GATE_FLAG, PIN, 'GP-hostname-after.txt',
+    'the ssh host key pin of this context could not be used (destination), nothing was sent', [], [], 0],
+  ['no --wire-gate, options, the pin is not a key', [...NO_GATE_FLAG, ...OTHER_PORT_OPTS], null, 'GP-pinned.txt',
+    'the ssh host key pin of this context could not be used (key-type), nothing was sent', [], [], 0],
+]) {
+  test(`a held pin the install call cannot use installs nothing: ${name}`, async () => {
+    const opts = { contexts: { box: { ...STALE_BOX, sshPin } }, settings };
+    const text = await deploy(argv, opts);
+    assert.deepStrictEqual(linesOf(text), human);
+    const json = await deploy([...argv, '-o', 'json'], opts);
+    assert.deepStrictEqual(eventsOf(json), [...events, { type: 'error', reason: 'ssh-pin', message }]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [3, `clodexctl: ${message}\n`]);
+      assert.deepStrictEqual([logins(r).length, r.runs.length, r.installs, r.probes, discoveries(r)], [ran, ran, [], [], []]);
+      unchanged(r);
+    }
+  });
+}
+
+test('upgrade with a held pin and options that name another port installs nothing and names the cause', async () => {
+  const argv = ['upgrade', 'node', 'box', '--repo', 'r', '--branch', 'm', ...OTHER_PORT_OPTS];
+  const opts = { contexts: { box: PINNED } };
+  const text = await deploy(argv, opts);
+  const json = await deploy([...argv, '-o', 'json'], opts);
+  assert.deepStrictEqual(eventsOf(json).filter((e) => e.type === 'error'), [{ type: 'error', reason: 'ssh-pin', message: ELSEWHERE }]);
+  for (const r of [text, json]) {
+    assert.ok(r.stdout.length > 0, 'ENTER: the upgrade head was printed');
+    assert.deepStrictEqual([r.code, r.stderr], [3, `clodexctl: ${ELSEWHERE}\n`]);
+    assert.deepStrictEqual([r.installs, r.probes, r.runs], [[], [], []]);
+    unchanged(r);
+  }
+});
+
+const REFUSED_LINE = 'installed;anonymous access is refused; an authenticated connection was not checked';
 const KEPT_LINE = 'the node kept the wire token it had; this client did not read it';
 const EXISTING_ROWS = [
   {
