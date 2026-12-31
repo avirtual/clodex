@@ -559,14 +559,14 @@ const USABLE = ['node'];
 
 const NAMELESS_RESOURCES = new Set(['restart node', 'patch testjobs']);
 
-function takeResourceWord(args, verb, supported) {
+function takeResourceWord(args, verb, supported, named = supported) {
   const word = args[0];
-  if (!word) throw new CliError(EXIT.USAGE, `${verb} needs a resource (${supported.join('|')})`);
+  if (!word) throw new CliError(EXIT.USAGE, `${verb} needs a resource (${named.join('|')})`);
   const entry = R.resolveResource(word);
   if (!entry) throw new CliError(EXIT.USAGE, R.didYouMean(verb, word, supported === PATCHABLE ? [...supported, 'node'] : supported));
   const singular = entry.singular;
   if (!supported.includes(singular)) {
-    throw new CliError(EXIT.USAGE, `${verb} ${word} is not supported (${supported.join('|')})`);
+    throw new CliError(EXIT.USAGE, `${verb} ${word} is not supported (${named.join('|')})`);
   }
   const rest = args.slice(1);
   const takes = NAMELESS_RESOURCES.has(`${verb} ${singular}`) ? 0 : 1;
@@ -578,9 +578,9 @@ function takeResourceWord(args, verb, supported) {
 
 const RESOURCE_VERBS = { create: CREATABLE, delete: DELETABLE, patch: PATCHABLE, restart: RESTARTABLE, deploy: DEPLOYABLE, undeploy: DEPLOYABLE, upgrade: DEPLOYABLE, use: USABLE };
 
-function checkResourceWord(verb, args) {
+function checkResourceWord(verb, args, { terminal = false } = {}) {
   const supported = RESOURCE_VERBS[verb];
-  if (supported) takeResourceWord(args, verb, supported);
+  if (supported) takeResourceWord(args, verb, supported, terminal && supported === PATCHABLE ? [...supported, 'node'] : supported);
 }
 
 async function create(bundle) {

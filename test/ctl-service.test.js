@@ -1084,7 +1084,20 @@ test('helpIndex holds no patch node usage and keeps the patch session one', (t) 
   assert.match(svc.helpIndex().deferred, /, patch node,/);
 });
 
-test('every node word runs in this tab, and only describe node opens a transport', async (t) => {
+for (const [line, text] of [
+  ['patch', 'patch needs a resource (session|testjobs)'],
+  ['patch doc x', 'patch doc is not supported (session|testjobs)'],
+  ['patch node box --read-wire-token', 'patch node is not supported (session|testjobs)'],
+]) {
+  test(`in this tab the patch refusal names only the words that run here: ${line}`, async (t) => {
+    const svc = createCtlService({ contextsFile: tmpCtxFile(), env: {}, openTransport: async () => { throw new Error('DIALED'); } });
+    t.after(() => svc.dispose());
+    const b = await svc.run(line);
+    assert.deepStrictEqual([b.exitCode, b.output], [2, `clodexctl: ${text}\n`]);
+  });
+}
+
+test('every node word runs in this tab, and only describe node opens a transport',async (t) => {
   const opened = [];
   const svc = createCtlService({
     contextsFile: tmpCtxFile(), env: {},

@@ -251,7 +251,7 @@ async function run(argv, io = {}) {
     if (verb === 'web') { await web({ flags, args: rest, printer, io }); return EXIT.OK; }
     const handler = WIRE_VERBS[verb];
     if (!handler) throw new CliError(EXIT.USAGE, `unknown verb: ${verb} (try --help)`);
-    V.checkResourceWord(verb, rest);
+    V.checkResourceWord(verb, rest, { terminal: true });
     preflightResourceWord(verb, rest);
     if (verb === 'version') {
       const dial = async (fn) => {

@@ -901,3 +901,13 @@ test('create node refuses an argv --token with whitespace/control chars (t2045)'
   assert.match(r.stderr, /--token has whitespace\/control chars/);
   assert.strictEqual(fs.existsSync(f), false);
 });
+
+for (const [argv, text] of [
+  [['patch'], 'patch needs a resource (session|testjobs|node)'],
+  [['patch', 'doc', 'x'], 'patch doc is not supported (session|testjobs|node)'],
+]) {
+  test(`in a terminal the refusal names node too: ${argv.join(' ')}`, async () => {
+    const r = await cli(argv, tmpCtx(), offline);
+    assert.deepStrictEqual([r.code, r.stdout, r.stderr], [2, '', `clodexctl: ${text}\n`]);
+  });
+}
