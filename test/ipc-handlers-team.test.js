@@ -1076,7 +1076,7 @@ const MISSING_APPEND = {
   message: 'role "hand": template "made-seat" composes append prompt "made-append", which is not installed under library/prompts/append — write it, or drop it from the template',
 };
 const SANDBOX_NOTE = {
-  level: 'note', kind: 'sandbox', role: 'hand', ref: 'made-seat',
+  level: 'note', kind: 'sandbox', state: 'matches', role: 'hand', ref: 'made-seat',
   message: 'role "hand": sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03). The installed Claude CLI is the one this role\'s file sandbox was measured with.',
 };
 function preflightDoor(template, sandboxVerdict) {

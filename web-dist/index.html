@@ -54817,6 +54817,11 @@ This starts a NEW conversation \u2014 the current session's history will be clea
         confirmDiscardRoleEdits
       } = require_team_roles();
       var { anchorRect, makeDraggable, resetDrag } = require_popover_drag();
+      function owedMark(findings) {
+        const counted = findings.filter((f) => !(f.kind === "sandbox" && f.state === "matches"));
+        if (!counted.length) return null;
+        return { count: counted.length, level: counted.some((f) => f.level === "warn") ? "warn" : "note" };
+      }
       function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = {}) {
         const popover = document.getElementById("team-roles-popover");
         const nameEl = document.getElementById("team-roles-popover-name");
@@ -55267,12 +55272,12 @@ This starts a NEW conversation \u2014 the current session's history will be clea
             acct.title = "Account every seat the loop mints for this role boots on";
             head.appendChild(acct);
           }
-          if (owed && owed.length) {
-            const warns = owed.filter((f) => f.level === "warn").length;
+          const counted = owedMark(owed || []);
+          if (counted) {
             const mark = document.createElement("span");
-            mark.className = `team-role-owed ${warns ? "warn" : "note"}`;
-            mark.textContent = warns ? "!" : "\xB7";
-            mark.title = `${owed.length} unresolved reference(s) \u2014 expand for detail`;
+            mark.className = `team-role-owed ${counted.level}`;
+            mark.textContent = counted.level === "warn" ? "!" : "\xB7";
+            mark.title = `${counted.count} finding(s) \u2014 expand for detail`;
             head.appendChild(mark);
           }
           const disclose = document.createElement("button");
@@ -56076,7 +56081,7 @@ You can add it back from this popover.` : "";
         });
         return { openTeamRolesPopover };
       }
-      module.exports = { initTeamRolesPopover };
+      module.exports = { initTeamRolesPopover, owedMark };
     }
   });
 

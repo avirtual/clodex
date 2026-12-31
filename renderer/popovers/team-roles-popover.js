@@ -38,6 +38,12 @@ const {
 } = require('../lib/team-roles');
 const { anchorRect, makeDraggable, resetDrag } = require('../lib/popover-drag');
 
+function owedMark(findings) {
+  const counted = findings.filter((f) => !(f.kind === 'sandbox' && f.state === 'matches'));
+  if (!counted.length) return null;
+  return { count: counted.length, level: counted.some((f) => f.level === 'warn') ? 'warn' : 'note' };
+}
+
 // `promptText` is the in-app text-input modal from renderer.js — window.prompt()
 // is a no-op in Electron, so rename MUST route through it (threaded in as a dep,
 // not reached as a global). `openSessionDialog` is renderer.js's openDialog: the
@@ -626,12 +632,12 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
 
     // A collapsed row must not swallow an unresolved reference. The checklist
     // itself lives in the body; this is the marker that says there is one.
-    if (owed && owed.length) {
-      const warns = owed.filter((f) => f.level === 'warn').length;
+    const counted = owedMark(owed || []);
+    if (counted) {
       const mark = document.createElement('span');
-      mark.className = `team-role-owed ${warns ? 'warn' : 'note'}`;
-      mark.textContent = warns ? '!' : '·';
-      mark.title = `${owed.length} unresolved reference(s) — expand for detail`;
+      mark.className = `team-role-owed ${counted.level}`;
+      mark.textContent = counted.level === 'warn' ? '!' : '·';
+      mark.title = `${counted.count} finding(s) — expand for detail`;
       head.appendChild(mark);
     }
 
@@ -1645,4 +1651,4 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
   return { openTeamRolesPopover };
 }
 
-module.exports = { initTeamRolesPopover };
+module.exports = { initTeamRolesPopover, owedMark };
