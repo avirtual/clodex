@@ -604,6 +604,8 @@ project data can still exfiltrate what it reads.
 - A newer CLI version is not covered until it is measured again. No test in this
   repo repeats the measurement.
 
+The measurement is kept as a record in `resources/sandbox-measurement.json`: platform and architecture, the CLI's version and the sha256 of its executable, the launch mode, a hash of the measuring code, a fingerprint of what a measured seat was started with, each row's result, and the list of what was not measured. `node scripts/sandbox-verify.js check` compares the record with this checkout and the installed CLI and prints `sandbox measurement: matches (…)` or `sandbox measurement: not verified (<reasons>)`. The reasons are `no-record`, `bad-record`, `marked-unverified`, `platform`, `no-executable`, `executable`, `harness`, `launch-failed` and `launch`. `matches` says that this machine's CLI executable, the measuring code and the launch description are the ones the record was measured with. It does not say the measurement was repeated on this machine. The record changes only when a maintainer runs the measurement and the candidate it writes is committed through review; a run never writes the tracked file.
+
 ### Seat directory
 
 One seat's durable state has ONE home, `~/.clodex/sessions/<seat>/`

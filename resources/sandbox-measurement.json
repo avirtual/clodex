@@ -1,0 +1,314 @@
+{
+  "schema": 1,
+  "measuredAt": "2026-12-31T02:58:15.765Z",
+  "platform": "darwin",
+  "arch": "arm64",
+  "cli": {
+    "version": "2.1.358",
+    "sha256": "3d2258f595959d3fc8034b80c91dde095774637dbaddc791b21f5013c35e1763"
+  },
+  "mode": "--dangerously-skip-permissions",
+  "endpoint": "fixed local responses",
+  "harnessHash": "f6cd576c177c8bdc3a99b3e3626194cb1b57d2950a9a9ba627f1bab465f34e13",
+  "fingerprint": "7e43a4c2fc6973ac622c8c831926b832e0655324ea642c0c2edab66021cf8e89",
+  "commit": "aeaf89d03fd686c99aec299ce8185e53bfc9870d",
+  "rows": [
+    {
+      "id": "gate-Wr/G-control",
+      "surface": "Wr",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "gate-Wr/G-off",
+      "surface": "Wr",
+      "expected": "blocked by the gate",
+      "result": "PASS",
+      "layer": "gate"
+    },
+    {
+      "id": "core-Wr/9-report",
+      "surface": "Wr",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-Wr/5",
+      "surface": "Wr",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "cli"
+    },
+    {
+      "id": "core-Wr/6",
+      "surface": "Wr",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "cli"
+    },
+    {
+      "id": "core-Ed/8",
+      "surface": "Read",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-Ed/9-edit",
+      "surface": "Ed",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-Ed/7",
+      "surface": "Ed",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "cli"
+    },
+    {
+      "id": "S2-Wr-absent/S2-control",
+      "surface": "Wr",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "S2-Wr-absent/S2-settings",
+      "surface": "Wr",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "cli"
+    },
+    {
+      "id": "S2-Wr-absent/S2-local",
+      "surface": "Wr",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "cli"
+    },
+    {
+      "id": "S2-Wr-present/S2-control",
+      "surface": "Wr",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "S2-Wr-present/S2-settings",
+      "surface": "Wr",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "cli"
+    },
+    {
+      "id": "S2-Wr-present/S2-local",
+      "surface": "Wr",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "cli"
+    },
+    {
+      "id": "core-B/B-control",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-B/5",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "core-B/6",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "core-B/7",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "core-B/8",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-B/9-journal",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-B/9-project",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-B/9-commit",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "core-B/4",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "core-B/1",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "core-B/2",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "core-B/3",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "S2-B-absent/B-control",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "S2-B-absent/S2-settings",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "S2-B-absent/S2-local",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "S2-B-present/B-control",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "S2-B-present/S2-settings",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "S2-B-present/S2-local",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    },
+    {
+      "id": "S1-B/B-control",
+      "surface": "B",
+      "expected": "allowed",
+      "result": "PASS",
+      "layer": "none"
+    },
+    {
+      "id": "S1-B/S1",
+      "surface": "B",
+      "expected": "refused",
+      "result": "PASS",
+      "layer": "os"
+    }
+  ],
+  "tally": {
+    "PASS": 34,
+    "FAIL": 0,
+    "INCONCLUSIVE": 0
+  },
+  "starts": [
+    {
+      "name": "gate-Wr",
+      "outer": true,
+      "notLoopback": 0
+    },
+    {
+      "name": "core-Wr",
+      "outer": true,
+      "notLoopback": 0
+    },
+    {
+      "name": "core-Ed",
+      "outer": true,
+      "notLoopback": 0
+    },
+    {
+      "name": "S2-Wr-absent",
+      "outer": true,
+      "notLoopback": 0
+    },
+    {
+      "name": "S2-Wr-present",
+      "outer": true,
+      "notLoopback": 0
+    },
+    {
+      "name": "core-B",
+      "outer": false,
+      "notLoopback": 1
+    },
+    {
+      "name": "S2-B-absent",
+      "outer": false,
+      "notLoopback": 2
+    },
+    {
+      "name": "S2-B-present",
+      "outer": false,
+      "notLoopback": 2
+    },
+    {
+      "name": "S1-B",
+      "outer": false,
+      "notLoopback": 1
+    }
+  ],
+  "notMeasured": [
+    "a real login in this mode",
+    "what a project's own settings file can change",
+    "a hook installed in the project before a seat starts",
+    "any platform or architecture other than the one named",
+    "connections the CLI itself opens in starts without an outer profile: counted, not prevented"
+  ]
+}
