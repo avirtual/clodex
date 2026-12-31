@@ -20,7 +20,7 @@
 # password, it emits ::need-sudo + the exact commands and exits 42 (distinct
 # from a real failure's 1) — that exit is where the wizard offers the agent
 # fallback. Params via env: REPO_URL, BRANCH, PORT, CLODEX_SRC, CLODEX_NODE_DIST_URL,
-# CLODEX_NODE_VERSION, CLODEX_SERVICE_PATH,
+# CLODEX_NODE_VERSION, CLODEX_SERVICE_PATH, CLODEX_WEB_PAGE, CLODEX_WEB_PAGE_FRESH,
 # CLODEX_NO_WIRESCOPE (=1 → skip wirescope python deps + pin CLODEX_WIRESCOPE=off).
 
 set -uo pipefail
@@ -456,6 +456,7 @@ if [ "$IS_MAC" = "1" ]; then
   # the desktop app manages its own auth. Say so rather than silently dropping it.
   [ -n "${CLODEX_CLAUDE_TOKEN:-}" ] && log "macOS: --claude-token-file ignored (no systemd unit; the app manages Claude auth)"
   [ "$WIRESCOPE_OFF" = "1" ] && log "macOS: --no-wirescope noted, but no systemd unit to carry it — export CLODEX_WIRESCOPE=off yourself"
+  [ -n "${CLODEX_WEB_PAGE:-}" ] && echo "::log web page choice has no effect on macOS (no service is installed)"
   ok service
 else
 mkdir -p "$UNIT_DIR"
@@ -463,18 +464,52 @@ mkdir -p "$UNIT_DIR"
 # actual source dir (the repo unit uses %h/wb-wrap-ui; honor a CLODEX_SRC override).
 sed "s#^WorkingDirectory=.*#WorkingDirectory=$SRC_DIR#" "$SRC_DIR/peering/clodex.service" > "$UNIT_DIR/clodex.service" \
   || fail service "unit-install-failed"
-# Web GUI (T42): enable the browser frontend on wire-port+1, bound to loopback so
-# it is reachable ONLY over an authenticated tunnel (`clodexctl web <ctx>` /
-# port-forward). A drop-in (not the unit body) keeps the shipped unit generic and
+web_page_mode() {
+  case "${CLODEX_WEB_PAGE:-}" in
+    socket|port) echo "$CLODEX_WEB_PAGE"; return ;;
+  esac
+  if [ -e "$1" ]; then
+    if grep -q '^Environment=CLODEX_WEB_SOCKET=' "$1"; then echo socket; else echo port; fi
+    return
+  fi
+  if [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then echo socket; else echo port; fi
+}
+web_socket_path_ok() (
+  LC_ALL=C
+  [ "${#1}" -le 100 ] || exit 1
+  case "$1" in
+    *[!A-Za-z0-9._/-]*|*//*|*/./*|*/../*) exit 1 ;;
+    /*) exit 0 ;;
+  esac
+  exit 1
+)
+case "${CLODEX_WEB_PAGE:-}" in
+  ''|socket|port) ;;
+  *) fail service "web-page-choice-invalid" ;;
+esac
+# A drop-in (not the unit body) keeps the shipped unit generic and
 # survives a unit refresh. daemon-reload/restart below picks it up.
-WEB_PORT=$((PORT + 1))
 WEB_DROPIN_DIR="$UNIT_DIR/clodex.service.d"
 mkdir -p "$WEB_DROPIN_DIR" || fail service "web-dropin-mkdir-failed"
-printf '[Service]\nEnvironment=CLODEX_WEB_PORT=%s\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\n' "$WEB_PORT" > "$WEB_DROPIN_DIR/web.conf" \
-  || fail service "web-dropin-write-failed"
+WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf")"
+if [ "$WEB_PAGE" = "socket" ]; then
+  WEB_SOCKET="$XDG_RUNTIME_DIR/clodex-web/web.sock"
+  web_socket_path_ok "$WEB_SOCKET" || fail service "web-socket-path-invalid"
+  printf '[Service]\nEnvironment=CLODEX_WEB_SOCKET=%s\n' "$WEB_SOCKET" > "$WEB_DROPIN_DIR/web.conf" \
+    || fail service "web-dropin-write-failed"
+  echo "::log web page on a socket file"
+  echo "::web-socket $WEB_SOCKET"
+else
+  WEB_PORT=$((PORT + 1))
+  printf '[Service]\nEnvironment=CLODEX_WEB_PORT=%s\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\n' "$WEB_PORT" > "$WEB_DROPIN_DIR/web.conf" \
+    || fail service "web-dropin-write-failed"
+  echo "::log web port $WEB_PORT"
+  if [ -z "${CLODEX_WEB_PAGE:-}" ] && [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then
+    echo "::log web page stays on its port (existing install); deploy with --web-page socket to move it"
+  fi
+fi
 printf '[Service]\nEnvironment=TBH_CREDENTIAL_BACKEND=file\n' > "$WEB_DROPIN_DIR/muse.conf" \
   || fail service "muse-dropin-write-failed"
-echo "::log web port $WEB_PORT"
 # Wirescope opt-out (T49): a drop-in pins CLODEX_WIRESCOPE=off in the service
 # env — the engine's autoStartWanted() honors it over the proxyEnabled pref.
 # Same mechanism as the web/token drop-ins. Symmetric on re-run: flag absent →
