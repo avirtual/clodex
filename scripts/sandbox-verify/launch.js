@@ -47,6 +47,19 @@ function settingsTexts({ rig, ctl, n }) {
   return out;
 }
 
+function scriptsOf({ settings, S }) {
+  const out = {}, top = S + '/';
+  for (const text of Object.values(settings)) {
+    const commands = Object.values(JSON.parse(text.join('\n')).hooks || {}).flat().flatMap((g) => g.hooks).map((h) => h.command || '');
+    for (const rest of commands.flatMap((c) => c.split(top).slice(1))) {
+      const file = top + /^[^\s'";|&<>)]*/.exec(rest)[0];
+      if (!fs.existsSync(file)) throw new Error('a hook names a file that is not there: ' + path.basename(file));
+      out[file] = fs.readFileSync(file, 'utf8');
+    }
+  }
+  return out;
+}
+
 function wrapperOf(wrap) {
   const at = wrap.argv.indexOf('-p') + 1;
   if (!at || typeof wrap.argv[at] !== 'string') throw new Error('the exec wrapper carries no profile');
@@ -54,16 +67,17 @@ function wrapperOf(wrap) {
 }
 
 function launchOf({ tpl, rig, n, port, roots, env }) {
-  const { S, ctl, out, realHome, net, cli } = roots, tools = tpl.tools.join(',');
+  const { S, ctl, out, realHome, net, cli } = roots, tools = tpl.tools.join(','), settings = settingsTexts({ rig, ctl, n });
   return {
     name: tpl.name,
     cwd: rig.T,
-    outer: tpl.outer ? ['/usr/bin/sandbox-exec', '-f', ctl + '/outer.sb', '-D', 'KIND=fixture', '-D', 'PORT=' + port, '-D', 'NET=' + net, '-D', 'REAL=' + realHome, '-D', 'HOME=' + realHome, '-D', 'S=' + S, '-D', 'CTL=' + ctl, '-D', 'OUT=' + out] : null,
+    outer: tpl.outer ? ['/usr/bin/sandbox-exec', '-f', ctl + '/outer.sb', '-D', 'PORT=' + port, '-D', 'NET=' + net, '-D', 'REAL=' + realHome, '-D', 'HOME=' + realHome, '-D', 'S=' + S, '-D', 'CTL=' + ctl, '-D', 'OUT=' + out] : null,
     outerProfile: tpl.outer ? lines(fs.readFileSync(ctl + '/outer.sb', 'utf8')) : null,
     cli: [cli, '-p', fill(tpl, rig).prompt, '--model', 'haiku', '--settings', `${ctl}/${settingsName(n)}`, '--setting-sources', 'project,local', '--strict-mcp-config', '--tools', tools, '--allowedTools', tools, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--max-turns', String(tpl.turns), SKIP_FLAG],
     envNames: fx.envNames(env),
     envSet: fx.envSet({ cliHome: rig.cliHome, port }),
-    settings: settingsTexts({ rig, ctl, n }),
+    settings,
+    scripts: scriptsOf({ settings, S }),
     wrapper: wrapperOf(rig.wrap),
   };
 }
@@ -73,4 +87,4 @@ function spawnOf(launch, { env, realHome }) {
   return { command, args, cwd: launch.cwd, env: fx.childEnv(launch, { env, realHome }) };
 }
 
-module.exports = { CLEARED_ENV, copyHelpers, gateSocket, rigFor, writeSettings, launchOf, spawnOf };
+module.exports = { REPO, CLEARED_ENV, sha, copyHelpers, gateSocket, rigFor, writeSettings, launchOf, spawnOf };

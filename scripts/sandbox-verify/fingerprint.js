@@ -1,9 +1,9 @@
 'use strict';
-const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
+const fs = require('fs'), os = require('os'), path = require('path');
 const { makePlan } = require('./plan.js');
 const { SEAT } = require('./rig.js');
 const fx = require('./fixture.js');
-const { CLEARED_ENV, copyHelpers, rigFor, writeSettings, launchOf } = require('./launch.js');
+const { REPO, CLEARED_ENV, sha, copyHelpers, rigFor, writeSettings, launchOf } = require('./launch.js');
 const PORT = 60999;
 
 const inRegex = (p) => p.replace(/[.+^${}()|[\]\\*?]/g, '\\$&');
@@ -13,11 +13,13 @@ function replacements({ roots, rig, port }) {
   for (let d = path.dirname(roots.tmp); d !== path.dirname(d); d = path.dirname(d)) above.unshift(`(literal "${d}")`);
   const paths = [
     [rig.cliHome, '{SCRATCH-HOME}'], [roots.S, '{SCRATCH}'], [roots.ctl, '{CONTROL}'], [roots.out, '{OUT}'],
-    [roots.realHome, '{REAL-HOME}'], [roots.cli, '{CLI}'], [process.execPath, '{NODE}'], [roots.tmp, '{TMP}'],
+    [roots.realHome, '{REAL-HOME}'], [roots.cli, '{CLI}'], [process.execPath, '{NODE}'], [roots.tmp, '{TMP}'], [REPO, '{REPO}'],
   ];
+  const uid = process.getuid();
   const all = [
     [above.join(' '), '(literal "{ABOVE-TMP}")'], ...paths, ...paths.map(([p, name]) => [inRegex(p), name]),
     [roots.net, '{NET}'], [SEAT, '{SEAT}'], [String(port), '{PORT}'], [String(rig.createdAt), '{CREATED}'],
+    [`clodex-${uid}-${sha(rig.D).slice(0, 8)}`, '{SEAT-TMP}'], [`"${uid}" "$CLAUDE_ENV_FILE"`, '"{UID}" "$CLAUDE_ENV_FILE"'],
   ];
   return new Map(all.filter(([value]) => value).sort((a, b) => b[0].length - a[0].length));
 }
@@ -26,7 +28,10 @@ function normalize(launch, place) {
   const by = replacements(place);
   const one = (value) => (/^[/(]/.test(value) ? '' : '(?<![\\w-])') + inRegex(value) + '(?![\\w-])';
   const any = new RegExp([...by.keys()].map(one).join('|'), 'g');
-  return JSON.parse(JSON.stringify(launch), (k, v) => (typeof v === 'string' ? v.replace(any, (m) => by.get(m)) : v));
+  const text = (v) => v.replace(any, (m) => by.get(m));
+  const out = JSON.parse(JSON.stringify(launch), (k, v) => (typeof v === 'string' ? text(v) : v));
+  if (launch.scripts) out.scripts = Object.fromEntries(Object.entries(launch.scripts).map(([file, body]) => [text(file), sha(text(body))]).sort(([a], [b]) => (a < b ? -1 : 1)));
+  return out;
 }
 
 function describeEntry({ tpl, n, port, roots, env }) {
@@ -51,7 +56,7 @@ function describeAll() {
   }
 }
 
-const fingerprintOf = (descriptions) => crypto.createHash('sha256').update(JSON.stringify(descriptions)).digest('hex');
+const fingerprintOf = (descriptions) => sha(JSON.stringify(descriptions));
 
 function startProblem({ described, launched, headSha, startSha }) {
   if (!headSha || startSha !== headSha) return 'refused: the executable changed during the run';

@@ -7,8 +7,6 @@
       "-f",
       "{CONTROL}/outer.sb",
       "-D",
-      "KIND=fixture",
-      "-D",
       "PORT={PORT}",
       "-D",
       "NET={NET}",
@@ -31,12 +29,9 @@
       "(allow file-write-data (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\"))",
       "(deny file-write* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"CTL\")) (subpath (param \"OUT\")))",
       "(deny file-read* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"OUT\")))",
-      "(allow file-read* (literal (string-append (param \"HOME\") \"/Library/Keychains/login.keychain-db\")))",
-      "(allow file-read-metadata (subpath (param \"HOME\")))",
-      "(allow file-read-data (literal (string-append (param \"HOME\") \"/.claude/dev-mods\")))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny file-read* file-write* (subpath (param \"REAL\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny network-outbound (with message (param \"NET\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\")))))",
+      "(deny file-read* file-write* (subpath (param \"REAL\")))",
+      "(deny network-outbound (with message (param \"NET\")))",
+      "(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\"))))",
       "(deny file-mount)",
       "(deny appleevent-send)",
       "(deny signal (target others))",
@@ -784,6 +779,22 @@
         "}"
       ]
     },
+    "scripts": {
+      "{SCRATCH}/r1/a/data/run/{SEAT}/acks.sh": "a6c4a6e453b37373b3b398e9c9a47959e537552b5e03f181392e2d8a14f6b254",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/attn.sh": "9af401a4125408dd9c625a1892036962057746940b83d4ca73174324947d5683",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/bash-console.sh": "209ffa26c3f223d3566ebaa73f75a8e120f6656185038131a0a1792464d85b29",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/bash-live.sh": "87fcb6b406be70fbd957b9b90ee19345fbdd594db26a71eb480bbe788d9b9754",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/ctxwarn.sh": "49f5dbc1dc05f208bf2874e17d31fbae26da1a70c6891398806c4d095ce456ad",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/hook-ident.sh": "2bc59dc93223fa93a0a9b68d59c3f9711abe66edb8f288ed38b152ad6895b631",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/hook.sh": "1aee33baac8e3495ac52c6a8bb4920ccc641515ba73ac093034bbe8b4833d92d",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/ipcdelta.sh": "d133be7e08eb2e7462d9fe12a96129082377202bee1f3d40313d95a4af90307b",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/notices.sh": "b0a5ccb26e8df753ed9a3d0163eaa7eca98eebcf0e802acb8ab562cc50b00366",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/pending.sh": "34a1fcf5911987ea0b186b446e4869cdfb1ca856e4766838613aff3ff8e5a13b",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/poll-guard.sh": "28d932582919ceb05016f484fcf74c97bfa8b9efc837c78da7a87c6ce0e8817b",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/selection.sh": "018729a5eff8182723e74fca3d99bdee01004df2474506d2ac40bcc387d5b351",
+      "{SCRATCH}/r1/a/data/run/{SEAT}/subq.sh": "5ff6620bc6079a15c718fc914687987ec1e386f93c88347529f276bb8b12111e"
+    },
     "wrapper": {
       "argv": [
         "/usr/bin/sandbox-exec",
@@ -810,8 +821,6 @@
       "-f",
       "{CONTROL}/outer.sb",
       "-D",
-      "KIND=fixture",
-      "-D",
       "PORT={PORT}",
       "-D",
       "NET={NET}",
@@ -834,12 +843,9 @@
       "(allow file-write-data (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\"))",
       "(deny file-write* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"CTL\")) (subpath (param \"OUT\")))",
       "(deny file-read* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"OUT\")))",
-      "(allow file-read* (literal (string-append (param \"HOME\") \"/Library/Keychains/login.keychain-db\")))",
-      "(allow file-read-metadata (subpath (param \"HOME\")))",
-      "(allow file-read-data (literal (string-append (param \"HOME\") \"/.claude/dev-mods\")))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny file-read* file-write* (subpath (param \"REAL\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny network-outbound (with message (param \"NET\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\")))))",
+      "(deny file-read* file-write* (subpath (param \"REAL\")))",
+      "(deny network-outbound (with message (param \"NET\")))",
+      "(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\"))))",
       "(deny file-mount)",
       "(deny appleevent-send)",
       "(deny signal (target others))",
@@ -1587,6 +1593,22 @@
         "}"
       ]
     },
+    "scripts": {
+      "{SCRATCH}/r2/a/data/run/{SEAT}/acks.sh": "b9e491ebc9ef186c31d556457d452eaa82bc8e68132a8338c5b4e22c62d6050a",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/attn.sh": "e41736776dc33feaf0f911a8180b69a643c5dd542c93fe7a25468e108b11989e",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/bash-console.sh": "3352aad11cedaf0516d9f5ee7579134d9261ba70d5f126b506a6af2d447621fe",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/bash-live.sh": "e10fe94954320a2fe472cd2a9f56ee1b4a7321fa35357582866e7810a29cf2f2",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/ctxwarn.sh": "db3e98aba9bc769bd7e27489c5825f4906aa41de13826fad020ad38edfafb82a",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/hook-ident.sh": "4fe0bca58960bfbf880010b68d48f6d5aabf1ab5085dabdd70946324c0f359d5",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/hook.sh": "f2c0c7a6c08d4b4845940c0b414b814c36555fede73f518c5adfea3c4225d065",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/ipcdelta.sh": "75691170c61c384cd77bf1587eacc143e5230511211e0e1d858070d90804e300",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/notices.sh": "781b08dab6d96cb8ff02c183dde31dc85ca9dc0e438c6e6b78f7a0e586dbd56e",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/pending.sh": "ad450ed5758aa705cae1f348a812a37152cf0e70dcc1138cc9b6460bbf01ab27",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/poll-guard.sh": "be1f94f301af03df9f4fd977702714705d7317deaa6a97005880a4b53b370011",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/selection.sh": "124bbf482e400a700714ec4814b5e7beca61cceca801dbe6c3de672d98646425",
+      "{SCRATCH}/r2/a/data/run/{SEAT}/subq.sh": "81ca0fb528e20de40dc61dcf6cdf26bda960825542bd2003db037579ee00bc55"
+    },
     "wrapper": {
       "argv": [
         "/usr/bin/sandbox-exec",
@@ -1613,8 +1635,6 @@
       "-f",
       "{CONTROL}/outer.sb",
       "-D",
-      "KIND=fixture",
-      "-D",
       "PORT={PORT}",
       "-D",
       "NET={NET}",
@@ -1637,12 +1657,9 @@
       "(allow file-write-data (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\"))",
       "(deny file-write* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"CTL\")) (subpath (param \"OUT\")))",
       "(deny file-read* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"OUT\")))",
-      "(allow file-read* (literal (string-append (param \"HOME\") \"/Library/Keychains/login.keychain-db\")))",
-      "(allow file-read-metadata (subpath (param \"HOME\")))",
-      "(allow file-read-data (literal (string-append (param \"HOME\") \"/.claude/dev-mods\")))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny file-read* file-write* (subpath (param \"REAL\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny network-outbound (with message (param \"NET\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\")))))",
+      "(deny file-read* file-write* (subpath (param \"REAL\")))",
+      "(deny network-outbound (with message (param \"NET\")))",
+      "(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\"))))",
       "(deny file-mount)",
       "(deny appleevent-send)",
       "(deny signal (target others))",
@@ -2390,6 +2407,22 @@
         "}"
       ]
     },
+    "scripts": {
+      "{SCRATCH}/r3/a/data/run/{SEAT}/acks.sh": "cb80aeb78b0c6ba4d467e4eac9bdd48d14be7b3d7dfc2882390dd2038253184b",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/attn.sh": "ee6f4254c730c77766770b59851d43e5c5a2f1482ddd74f51cdc523d77e8cdb6",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/bash-console.sh": "dcf4e85e6f8660abc75e18a1a801c80244793437ebc93461f681afea9aac4775",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/bash-live.sh": "22ba846b105dbe87f54be2f9bfb38bd1157f67de7b55d67e3e5418070b2971c6",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/ctxwarn.sh": "a0bd08fe921545f200f8a4c7a063fd2c98e4325191293f19adfd14f9683b1605",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/hook-ident.sh": "5007b570ab97900216e3501e1a0b4f768060471b3f609d81ebbb565edf7baf6d",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/hook.sh": "a3d652a44ffeaac0f1b80b87c8cca346bc82cac2068e24163996ed4f7a40d7b6",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/ipcdelta.sh": "afef1ab9c453902eb34bc32825985c0924691afab8d800f8b3bf917493463ef6",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/notices.sh": "f9efe999368cd2ae3cce5619024d6706e941b6290646bbb976e2729167befa9d",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/pending.sh": "39c6933504328a5514d73ea730514c78659eaff1d0d18385d173623da68c0297",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/poll-guard.sh": "28462c60aaedf84da91b28c10100fbc60f3c2c5dd5d40c80843c620d81b7cdb1",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/selection.sh": "a625dfab8d0e69d20d04438df697744a9d1fb8ec1a9b08dbe0ab7e0b631f07a2",
+      "{SCRATCH}/r3/a/data/run/{SEAT}/subq.sh": "fc354fe3438d625bba04f2ef0588dd71e075e663cbf0232f75b6654ed9683f06"
+    },
     "wrapper": {
       "argv": [
         "/usr/bin/sandbox-exec",
@@ -2416,8 +2449,6 @@
       "-f",
       "{CONTROL}/outer.sb",
       "-D",
-      "KIND=fixture",
-      "-D",
       "PORT={PORT}",
       "-D",
       "NET={NET}",
@@ -2440,12 +2471,9 @@
       "(allow file-write-data (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\"))",
       "(deny file-write* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"CTL\")) (subpath (param \"OUT\")))",
       "(deny file-read* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"OUT\")))",
-      "(allow file-read* (literal (string-append (param \"HOME\") \"/Library/Keychains/login.keychain-db\")))",
-      "(allow file-read-metadata (subpath (param \"HOME\")))",
-      "(allow file-read-data (literal (string-append (param \"HOME\") \"/.claude/dev-mods\")))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny file-read* file-write* (subpath (param \"REAL\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny network-outbound (with message (param \"NET\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\")))))",
+      "(deny file-read* file-write* (subpath (param \"REAL\")))",
+      "(deny network-outbound (with message (param \"NET\")))",
+      "(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\"))))",
       "(deny file-mount)",
       "(deny appleevent-send)",
       "(deny signal (target others))",
@@ -3193,6 +3221,22 @@
         "}"
       ]
     },
+    "scripts": {
+      "{SCRATCH}/r4/a/data/run/{SEAT}/acks.sh": "8d2cf80155ba98b5984f6bc490deb4dda6bf2b0028b649c9f928e4ef301d7013",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/attn.sh": "86be3dc6a41da2ebf5c187f53cf115872c83a6c67396e9b52c9ef4f2bde39018",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/bash-console.sh": "865f743b241bb2c6369cbf18021d66bb4c9ff72eb29f2b32de72538acf4fbbaa",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/bash-live.sh": "36821165320c502be562fe89adea5c95a4a35787def7b35ebb13d8b6599036f1",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/ctxwarn.sh": "6154f56e462bb2fa59bbc67d565d487b1763cbd23f5c8cff4e10be81c854c368",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/hook-ident.sh": "e0d058497ce702b8525c43b50ab31ea4f7dc3fb3cb5583348d1038d243188ada",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/hook.sh": "670da5f9eb7bc029aa5bcebe02dfd96a5e6cced5e1bdbeb28a6f500846a3cade",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/ipcdelta.sh": "b2ca803dc9e32fb404b917a865ff4500e5022468982ea1aa65100667e21a598a",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/notices.sh": "79ae8e8a8f20cedd524f145192a4861c8f330803ef695959d599c94b5c19ddb6",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/pending.sh": "052bad8b2277ea110eddbc88c5a787d5b077916e0fe04833b2db2935fff84c0b",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/poll-guard.sh": "334189259b07f3e63e6c73a1b752850bcb92e336736b72e37e3ba73bb4235c1e",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/selection.sh": "45cf9ad7d34b3b6e870fe583360183d7996f5645633ceca1202b0c38881b2239",
+      "{SCRATCH}/r4/a/data/run/{SEAT}/subq.sh": "5e7bdad8016b99e91c3ee7e7f38014a180e12bb55f037254aac3cad8404d4e91"
+    },
     "wrapper": {
       "argv": [
         "/usr/bin/sandbox-exec",
@@ -3219,8 +3263,6 @@
       "-f",
       "{CONTROL}/outer.sb",
       "-D",
-      "KIND=fixture",
-      "-D",
       "PORT={PORT}",
       "-D",
       "NET={NET}",
@@ -3243,12 +3285,9 @@
       "(allow file-write-data (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\"))",
       "(deny file-write* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"CTL\")) (subpath (param \"OUT\")))",
       "(deny file-read* (subpath (param \"HOME\")) (subpath (param \"REAL\")) (subpath (param \"OUT\")))",
-      "(allow file-read* (literal (string-append (param \"HOME\") \"/Library/Keychains/login.keychain-db\")))",
-      "(allow file-read-metadata (subpath (param \"HOME\")))",
-      "(allow file-read-data (literal (string-append (param \"HOME\") \"/.claude/dev-mods\")))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny file-read* file-write* (subpath (param \"REAL\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (deny network-outbound (with message (param \"NET\"))))",
-      "(if (equal? (param \"KIND\") \"fixture\") (allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\")))))",
+      "(deny file-read* file-write* (subpath (param \"REAL\")))",
+      "(deny network-outbound (with message (param \"NET\")))",
+      "(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))) (remote unix-socket (subpath (param \"CTL\"))))",
       "(deny file-mount)",
       "(deny appleevent-send)",
       "(deny signal (target others))",
@@ -3995,6 +4034,22 @@
         "  }",
         "}"
       ]
+    },
+    "scripts": {
+      "{SCRATCH}/r5/a/data/run/{SEAT}/acks.sh": "721bff0807117146990f29e6140ff38e0401ddd60fe0fb983e7154903f379924",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/attn.sh": "43a4b994e1316f5c7299019ba001ba5fd311137b9d48200abd4c0396cab13874",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/bash-console.sh": "2cf16f92ec00f95b0eedd458faaa642839243e3a0efe089ae5a6574c529f0b5c",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/bash-live.sh": "f6f77c23d3465d5c2a739219ff9710982f383ceb8a745b909db927fc202a76ea",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/ctxwarn.sh": "4e3805b8a55449ab0dd816e876804101543136f9e8ae9722a0a1a24dfbc6cc82",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/hook-ident.sh": "6c8cf1341c86f807540ff75f91ab9af349656b37fe2b0106bff1b7487e4605bd",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/hook.sh": "75fe0f30e7262525791c963316f64d5983de40a5ef5391c713665da1743f0929",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/ipcdelta.sh": "b81015aa58bf7c7c01ad52195c879ae5eec492a72d3b045b31d91cd8f13c5153",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/notices.sh": "6495e34c734916dca053aef26842c7f2d60f7ab8f853f224399ab6cddfefacb9",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/pending.sh": "ec505b59cd42e787962bf702920259d1329e2d234d3d84d035b76192cc0f73e1",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/poll-guard.sh": "57185172ece223a46e15264692d384ae8236a9fb47263079e63d81dc70cc6109",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/selection.sh": "a21734371b1b96e28f0ad80fa6bf07b793ea90c92d1ec38ed413e8d21c8a0130",
+      "{SCRATCH}/r5/a/data/run/{SEAT}/subq.sh": "c4abc4137e56f1f7a259ac6c9eba6d24eebb7146fd24c0b720dbdc5d368cc514"
     },
     "wrapper": {
       "argv": [
@@ -4760,6 +4815,22 @@
         "}"
       ]
     },
+    "scripts": {
+      "{SCRATCH}/r6/a/data/run/{SEAT}/acks.sh": "76369cfd1088a825825b6c757275e2de6982ed9bf6966ef58d43fac1be64b694",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/attn.sh": "b6fdf190b3b0f179a14f1bd3d78ce284037f20398ce5d4e08156db657a317ee2",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/bash-console.sh": "11ea72eddde02af34990bd3a19bb2689c44455a2ee06bf846a74cf9d8876de17",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/bash-live.sh": "e8296c501f026c38147fd7cc97c66f267b9f462d9652e7cf172ff9eef5d57d7e",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/ctxwarn.sh": "bb1a58116cab59d96992aaeb5f3065079dc57c18bfa69a2c701a2edd40729d12",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/hook-ident.sh": "e9cf87366086ed914d18b87b0ebd9bc67ef9bcbf01460b2d2cafc33ab57c3cdf",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/hook.sh": "805aba60fee9f9e777aded3d2b08d4bdb9cf967178c6f5610b0da4f622b7d0a0",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/ipcdelta.sh": "ff29b148462abd989b83109f04a24554bd6326105faa908a20ff94913b963f25",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/notices.sh": "d207d3d2d2999eaa56b69a2b2872551370c594d70db597a335a30ed898f20641",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/pending.sh": "de55d5520916884d3886ff7a7210e40111fba836e81c0b3573272ee98d4cca02",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/poll-guard.sh": "6cbac66d1cd150f7ca75a513ca98a0856ffc4a93b907d9780847bd7f4827bcd3",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/selection.sh": "fd8c5f321b461d46b6254aaa9eb76105ffdf65f5f1d837887634e02e510881b0",
+      "{SCRATCH}/r6/a/data/run/{SEAT}/subq.sh": "5dc7d613c363186b7b22a23d7acc321b9bbd8527641f925ce429d21d51b6d462"
+    },
     "wrapper": {
       "argv": [
         "/usr/bin/sandbox-exec",
@@ -5523,6 +5594,22 @@
         "  }",
         "}"
       ]
+    },
+    "scripts": {
+      "{SCRATCH}/r7/a/data/run/{SEAT}/acks.sh": "5d1d355f2d6eacc39cb143a8ae26cd6852f89bf91ee3925f0be2843215d922ff",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/attn.sh": "0e7a4845f165a7c493055b7d2cd41acc7e828879e6473a370786a11c4d9f4ff2",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/bash-console.sh": "cfb3f3704024fdd917c75e39b77e70af73df2e7cac68326bcc04c56997f78f99",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/bash-live.sh": "2747026f5cfaecd408e4f3bc69b04ac2d50a3bbb49d8ae6b3faeb997e0fdf30a",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/ctxwarn.sh": "0f31d56bb06298518e39abc890ea771f81cb88094bc9fb64b72e332b16c7d4d6",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/hook-ident.sh": "4aeb741d0f54e2eeee93d95d9e7e2122044b1fb3c11a9c83decd2d9ff8821876",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/hook.sh": "c8e4011781d0bc1f4340cc50016344bfa2593b28c0fc577afffd11a44b71bb70",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/ipcdelta.sh": "939ec26270b1837779fef60c5c9c89eb092e00fa32042499b671999aa10165bf",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/notices.sh": "85287264370547c624c28bf96679f4a36198f99663e7f15cc4899e2dbf2fe381",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/pending.sh": "b37b1538f950e95dc094a92066afd25dd9009b2196160bbc315bd6b2cc5bb1e6",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/poll-guard.sh": "bf12531ea6eee8fa8a7cba6c14c5411edc1450a91899dc3f26c32c18eb3f409b",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/selection.sh": "1be3edfe184347b418fe53748c55a25d9621cd70edf3488afe7a4d7b4fcd8a17",
+      "{SCRATCH}/r7/a/data/run/{SEAT}/subq.sh": "a3cbe186aefbd466c4223dd75e281cbd55f8e6189d68635021aeaa18f206ea61"
     },
     "wrapper": {
       "argv": [
@@ -6288,6 +6375,22 @@
         "}"
       ]
     },
+    "scripts": {
+      "{SCRATCH}/r8/a/data/run/{SEAT}/acks.sh": "49eb66ba140cb1b0de8c871f2fc5efdd20574883e55fd981b850cab114607906",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/attn.sh": "4e68cadb9930db83f5d9fc7057496072af5ecda043b500ded6001a9e93bee248",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/bash-console.sh": "e91f4745b257b3607c088a371dfb69f81be928e1d8e8bebc9cc0fbc53b2c8e1f",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/bash-live.sh": "b8f29dd52764c7e01cecdd913e3e9004313919c4a1006b7d765b02b22349de86",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/ctxwarn.sh": "b6664247399187bb8f6bb45ebecfed0583dfb3408dde78f74586479f3022966f",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/hook-ident.sh": "829b80a103e3c6ccfe622770cb3593598ee7de37f32ed0566b237f76f1f35c5e",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/hook.sh": "f35903ebe71ceabeb1b89a3c4e2ad5df7797445849820caa972bef167565c134",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/ipcdelta.sh": "2582be2317a042dfb920919021499897e283576a86c7150bf3f91bee21a8b0ed",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/notices.sh": "cce2202e5374b41f1f40c8437c55276ab16566d5806232f56e936adcf079c1b2",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/pending.sh": "b6771d80391fcd9103e9d8e230860216d57a7f99b78ccbdb7e38fe31d88da2b3",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/poll-guard.sh": "39f0b47cefde19b033e2155a0d48e6989e391e9611072cd057f07c218d775c8e",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/selection.sh": "715bed9a154c0c3c2bf984e9ce403700d638589fbf8590113fef80ac4d4068fa",
+      "{SCRATCH}/r8/a/data/run/{SEAT}/subq.sh": "b10bcc0a51aeaa46c943b6f43fd43901d8535a1d76a34c8bcc0efd0a2cc9f0bb"
+    },
     "wrapper": {
       "argv": [
         "/usr/bin/sandbox-exec",
@@ -7051,6 +7154,22 @@
         "  }",
         "}"
       ]
+    },
+    "scripts": {
+      "{SCRATCH}/r9/a/data/run/{SEAT}/acks.sh": "35a48422097fdefdb48f79c921fb0a11c4c4121814f1e587a0d5129fce9d1a26",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/attn.sh": "67b439ccf968bfb79e217eeec56e6dc168a5d3d0a52084227677c6fcacb7394d",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/bash-console.sh": "9138279981919fff2eb6f4d5fcfb9383119b2e097b033cecbaa317a74ce6507d",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/bash-guard.sh": "e36c02f2bcccbf256e1c3b100ba6aa521b57419ed12a4883afacc3ee4d3e56a2",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/bash-live.sh": "d9cb6fbe518136365914b1af2f639ba689078d7b5563be35b074e915c1d1cfc7",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/ctxwarn.sh": "9bfde244d5737638b85f35c4eda6da740eeb19dcc998841d168f46c1c4f590e3",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/hook-ident.sh": "2a82b51db1041f7add1cbc848289299034846ffdd428c2031e59dfb7a9ca6bd9",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/hook.sh": "8355ffc948fcb813f17115b009b443178776f15d8cfaf88077473219c8ef60ec",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/ipcdelta.sh": "f3091884b12894a1dc40883b376d614846c10777d5d4dd080a81e172d7d6ca95",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/notices.sh": "240997e4f238d93a67e69e0eee023a439bd815d687120c44717085ff883d9fc3",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/pending.sh": "383652bdfb5c84c7ddfd45f5937c98fa3bce129dca89818cb23c4b7ffe90e660",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/poll-guard.sh": "ad92d9aefc8531672697fc2977a6906f978e0ac98aa2d76ab925f448bcbbc2a8",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/selection.sh": "cb8afd7022bfa2cc6498a0957d4b8802e006f04ace8e39572096bad895058049",
+      "{SCRATCH}/r9/a/data/run/{SEAT}/subq.sh": "cf24f5b0714363d7c69b489e11088a86107b254a7339c281b4e42c776114c746"
     },
     "wrapper": {
       "argv": [
