@@ -320,6 +320,7 @@ async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
     return new CliError(EXIT.CONNECT, message);
   };
   const sshPin = await knownPin({ dest, sshOpts, heldPin, io, tell, refusal });
+  try { fs.mkdirSync(path.dirname(io.contextsFile || contexts.contextsPath()), { recursive: true, mode: 0o700 }); } catch {}
   let code;
   try {
     ({ code } = await pinnedSshRun({ ssh: dest, sshPin }, 'true', { sshOpts: [], ...pinnedOptions(sshPin, io), runFn: io.sshBytesFn }));
@@ -357,7 +358,15 @@ async function enrollToken({ dest, port, sshPin, io }) {
   return { ok: true, token, hello: checked.hello };
 }
 
-async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
+function isFirstDeploy({ ctxName, flags, dest, port, io }) {
+  if (flags['no-ctx']) return false;
+  const store = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
+  if (store.unreadable) return false;
+  if (!Object.hasOwn(store.contexts, ctxName)) return true;
+  return !!flags.force && !savedEntry(store, ctxName, dest, port);
+}
+
+async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate = null, enrollFirst = false }) {
   const ctxName = args[0];
   if (!NAME_RE.test(String(ctxName || ''))) throw new CliError(EXIT.USAGE, `bad node name "${ctxName}" — use ${NAME_RE.source}`);
   refuseEmptySource(flags);
@@ -366,10 +375,12 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   if (!dest) throw new CliError(EXIT.USAGE, 'deploy node --ssh needs an ssh destination (e.g. --ssh user@host)');
   if (!DEST_RE.test(dest)) throw new CliError(EXIT.USAGE, `bad ssh destination "${dest}" — use user@host / host / IP (set a port in ~/.ssh/config, not host:port)`);
 
-  const enroll = wireGate === 'enroll';
-  if (enroll) refuseEnrollUse(ctxName, flags, io);
+  if (askedGate === 'enroll') refuseEnrollUse(ctxName, flags, io);
 
   const port = flags.port != null ? parsePortOr(flags.port) : DEFAULT_PORT;
+  const firstDeploy = enrollFirst && isFirstDeploy({ ctxName, flags, dest, port, io });
+  const wireGate = firstDeploy ? 'enroll' : askedGate;
+  const enroll = wireGate === 'enroll';
   const repo = flags.repo ? String(flags.repo) : DEFAULT_REPO;
   const branch = flags.branch ? String(flags.branch) : DEFAULT_BRANCH;
   const src = flags.src ? String(flags.src) : null;
@@ -388,8 +399,8 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
       `dry-run — would deploy to ${dest}:`,
       `  port    ${port}`,
       webPage ? `  web     ${webPage} (--web-page)` : '  web     socket on a fresh install; an existing node keeps the kind its web.conf names',
-      `  wire gate  ${wireGate ? WIRE_GATE_PLAN[wireGate].line : 'default — a host with no installation makes its wire token; this client reads and saves none'}`,
-      `  repo    ${repo}`,
+      `  wire gate  ${wireGate ? WIRE_GATE_PLAN[wireGate].line : 'default — a host with no installation makes its wire token; this client reads and saves none'}${firstDeploy ? ' (no --wire-gate: a first deploy works as enroll)' : ''}`,
+      `  repo   ${repo}`,
       `  branch  ${branch}`,
       src ? `  src     ${src}` : null,
       `  script  ${script.length} bytes (${scriptPath()})`,

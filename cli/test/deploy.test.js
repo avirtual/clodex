@@ -16,6 +16,7 @@ const { startsWithPin } = require('../src/ssh-pin');
 const { CliError, EXIT } = require('../src/errors');
 const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
+const { captureFakes, CAPTURE_CALLS, FIRST_LINE, FIRST_EVENT, NO_WORDS_LINE } = require('./fixtures/ssh-capture');
 
 // ── pure helpers ─────────────────────────────────────────────────────────────
 
@@ -209,7 +210,7 @@ const HAPPY = ['::step clone', '::ok clone', '::step build', '::ok build', '::st
 
 const noSsh = async () => { throw new Error('no ssh in this test'); };
 
-async function cli(argv, { spawnFn, probeHello, contextsFile } = {}) {
+async function cli(argv, { spawnFn, probeHello, contextsFile, capture = {} } = {}) {
   let stdout = '', stderr = '';
   const code = await run(argv, {
     stdout: (s) => (stdout += s),
@@ -217,7 +218,7 @@ async function cli(argv, { spawnFn, probeHello, contextsFile } = {}) {
     env: {},
     spawnFn,
     probeHello,
-    sshRunFn: noSsh, sshReadFile: noSsh,
+    sshRunFn: capture.sshRunFn || noSsh, sshReadFile: capture.sshReadFile || noSsh, sshBytesFn: capture.sshBytesFn || noSsh,
     contextsFile: contextsFile || path.join(os.tmpdir(), 'nonexistent-clodexctl', 'contexts.json'),
   });
   return { code, stdout, stderr };
@@ -256,12 +257,15 @@ test('deploy happy path: env delivered, script on stdin, hello verified, ctx sav
   const rec = {};
   const probeCalls = [];
   const contextsFile = tmpCtxFile();
+  const capture = captureFakes();
   const { code, stdout } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--port', '7900', '--repo', 'https://h/r', '--branch', 'dev'], {
     spawnFn: fakeSsh(rec, { lines: HAPPY }),
     probeHello: async (dest, port, opts) => { probeCalls.push({ dest, port }); return { app: 'clodex', host: 'box', version: '9.9.9', caps: ['transcript'] }; },
-    contextsFile,
+    contextsFile, capture,
   });
   assert.strictEqual(code, 0);
+  assert.deepStrictEqual(capture.calls, CAPTURE_CALLS);
+  assert.deepStrictEqual([stdout.split('\n')[0], stdout.split('\n').includes(NO_WORDS_LINE)], [FIRST_LINE, true]);
   // ssh argv shape + script over stdin
   assert.strictEqual(rec.cmd, 'ssh');
   assert.strictEqual(rec.args[rec.args.length - 1], 'bash -s');
@@ -353,11 +357,13 @@ test('deploy: ::fail transcript, exit 1 → EXIT.SERVER, no verify, no ctx', asy
   const rec = {};
   let probed = false;
   const contextsFile = tmpCtxFile();
+  const capture = captureFakes();
   const { code, stdout, stderr } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box'], {
     spawnFn: fakeSsh(rec, { lines: ['::step clone', '::ok clone', '::step build', '::fail build npm ci exploded'], exitCode: 1 }),
     probeHello: async () => { probed = true; return {}; },
-    contextsFile,
+    contextsFile, capture,
   });
+  assert.deepStrictEqual(capture.calls, CAPTURE_CALLS);
   assert.strictEqual(code, 1);
   assert.match(stdout, /build FAILED — npm ci exploded/);
   assert.match(stderr, /deploy failed on user@box \(exit 1\)/);
@@ -423,7 +429,9 @@ test('deploy: ctx collision kept unless --force', async () => {
   assert.strictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.box.ssh, 'old@box');
   // --force → overwritten
   const rec2 = {};
-  const force = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--force'], { spawnFn: fakeSsh(rec2, { lines: HAPPY }), probeHello: async () => ({ app: 'clodex' }), contextsFile });
+  const capture = captureFakes();
+  const force = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--force'], { spawnFn: fakeSsh(rec2, { lines: HAPPY }), probeHello: async () => ({ app: 'clodex' }), contextsFile, capture });
+  assert.deepStrictEqual(capture.calls, CAPTURE_CALLS);
   assert.strictEqual(force.code, 0);
   assert.match(force.stdout, /context "box" updated/);
   assert.strictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.box.ssh, 'user@box');
@@ -553,38 +561,45 @@ function unauthorized() {
   return Object.assign(new CliError(EXIT.AUTH, 'deploy (verify) failed: unauthorized'), { status: 401 });
 }
 
-async function tokenRun(argv, contexts, { answer = async () => ({ app: 'clodex', host: 'box' }) } = {}) {
+async function tokenRun(argv, contexts, { answer = async () => ({ app: 'clodex', host: 'box' }), first = false } = {}) {
   const contextsFile = tmpCtxFile();
   fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts }));
   const probes = [];
+  const capture = first ? captureFakes() : undefined;
   const r = await cli(argv, {
-    spawnFn: fakeSsh({}, { lines: HAPPY }), contextsFile,
+    spawnFn: fakeSsh({}, { lines: HAPPY }), contextsFile, capture,
     probeHello: async (dest, port, { token, sshOpts }) => { probes.push({ dest, port, token, sshOpts }); return answer({ token, contextsFile }); },
   });
   assert.ok(!(r.stdout + r.stderr).includes(TOK), 'the token is in no output');
+  if (first) {
+    assert.deepStrictEqual(capture.calls, CAPTURE_CALLS);
+    const told = r.stdout.split('\n');
+    if (argv.includes('json')) assert.deepStrictEqual(JSON.parse(told[0]), FIRST_EVENT);
+    else assert.deepStrictEqual([told[0], told.includes(NO_WORDS_LINE)], [FIRST_LINE, true]);
+  }
   return { ...r, probes, saved: JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts };
 }
 
 const CARRY_ROWS = [
   ['--force to the same destination and port', [...TO_BOX, '--force'], { box: HELD }, 7900, TOK, { box: HELD }],
   ['--force to the same destination and another port than the default', [...TO_BOX, '--force', '--port', '8100'], { box: HELD_PORT }, 8100, TOK, { box: HELD_PORT }],
-  ['--force to another destination', [...TO_BOX, '--force'], { box: HELD_OTHER }, 7900, null, { box: BARE }],
-  ['--force to another port', [...TO_BOX, '--force', '--port', '8100'], { box: HELD }, 8100, null, { box: BARE_PORT }],
-  ['--force from another port to the default', [...TO_BOX, '--force'], { box: HELD_PORT }, 7900, null, { box: BARE }],
+  ['--force to another destination', [...TO_BOX, '--force'], { box: HELD_OTHER }, 7900, null, { box: BARE }, true],
+  ['--force to another port', [...TO_BOX, '--force', '--port', '8100'], { box: HELD }, 8100, null, { box: BARE_PORT }, true],
+  ['--force from another port to the default', [...TO_BOX, '--force'], { box: HELD_PORT }, 7900, null, { box: BARE }, true],
   ['--force over a record without a token', [...TO_BOX, '--force'], { box: BARE }, 7900, null, { box: BARE }],
-  ['a new name beside a record with the same destination', TO_BOX, { box2: HELD }, 7900, null, { box2: HELD, box: BARE }],
+  ['a new name beside a record with the same destination', TO_BOX, { box2: HELD }, 7900, null, { box2: HELD, box: BARE }, true],
   ['a kept record of the same destination', TO_BOX, { box: HELD }, 7900, TOK, { box: HELD }],
   ['a kept record of another destination', TO_BOX, { box: HELD_OTHER }, 7900, null, { box: HELD_OTHER }],
   ['--no-ctx with a record of the same destination', [...TO_BOX, '--no-ctx'], { box: HELD }, 7900, TOK, { box: HELD }],
 ];
 
-for (const [name, argv, contexts, port, sent, want] of CARRY_ROWS) {
+for (const [name, argv, contexts, port, sent, want, first = false] of CARRY_ROWS) {
   test(`the wire token of a saved context: ${name}: ${sent ? 'sent' : 'not sent'}`, async () => {
-    const r = await tokenRun(argv, contexts);
+    const r = await tokenRun(argv, contexts, { first });
     assert.strictEqual(r.code, 0, r.stderr);
     assert.deepStrictEqual(r.probes, [{ dest: 'user@box', port, token: sent, sshOpts: [] }]);
     assert.deepStrictEqual(r.saved, want);
-    const j = await tokenRun([...argv, '-o', 'json'], contexts);
+    const j = await tokenRun([...argv, '-o', 'json'], contexts, { first });
     assert.strictEqual(j.code, 0, j.stderr);
     assert.deepStrictEqual(j.saved, want);
   });
@@ -633,20 +648,20 @@ test('deploy --no-ctx: a contexts file that cannot be used stops a deploy that s
 
 const REFUSED_CHECK_ROWS = [
   ['a token was sent', { box: HELD }, NODE_REFUSED],
-  ['the record is for another destination', { box: HELD_OTHER }, CONTEXT_HOLDS_NONE],
+  ['the record is for another destination', { box: HELD_OTHER }, CONTEXT_HOLDS_NONE, true],
   ['the record has no token', { box: BARE }, CONTEXT_HOLDS_NONE],
-  ['there is no record', {}, CONTEXT_HOLDS_NONE],
+  ['there is no record', {}, CONTEXT_HOLDS_NONE, true],
 ];
 
-for (const [name, contexts, text] of REFUSED_CHECK_ROWS) {
+for (const [name, contexts, text, first = false] of REFUSED_CHECK_ROWS) {
   test(`a check answered 401 when ${name}: one fixed text, exit 4, the record untouched`, async () => {
     const answer = async () => { throw unauthorized(); };
-    const r = await tokenRun([...TO_BOX, '--force'], contexts, { answer });
+    const r = await tokenRun([...TO_BOX, '--force'], contexts, { answer, first });
     assert.strictEqual(r.code, 4);
     assert.strictEqual(r.stderr, `clodexctl: ${text}\n`);
     assert.strictEqual(r.stdout.trimEnd().split('\n').pop(), `installed, but ${text}`);
     assert.deepStrictEqual(r.saved, contexts);
-    const j = await tokenRun([...TO_BOX, '--force', '-o', 'json'], contexts, { answer });
+    const j = await tokenRun([...TO_BOX, '--force', '-o', 'json'], contexts, { answer, first });
     assert.strictEqual(j.code, 4);
     assert.deepStrictEqual(j.stdout.trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'error'),
       [{ type: 'error', reason: 'verify-failed', message: text }]);
@@ -727,7 +742,7 @@ function settingsRun(settings, pinDir, runs = []) {
   };
 }
 
-async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = () => {}, exitCode = 0 } = {}) {
+async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = () => {}, exitCode = 0, capture = null } = {}) {
   const contextsFile = tmpCtxFile();
   const before = JSON.stringify({ current: 'box', contexts });
   fs.writeFileSync(contextsFile, before);
@@ -737,10 +752,10 @@ async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = 
   const checks = [];
   const installer = fakeSsh({}, { lines: HAPPY, exitCode });
   const spawnFn = (cmd, args) => { installs.push([cmd, ...args]); onInstall(contextsFile); return installer(cmd, args); };
-  const sshRunFn = settingsRun(settings, pinDir, runs);
+  const { sshRunFn, sshReadFile, sshBytesFn } = capture || { sshRunFn: settingsRun(settings, pinDir, runs), sshReadFile: noSsh, sshBytesFn: noSsh };
   let stdout = '', stderr = '';
   const code = await run(argv, {
-    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn, sshReadFile: noSsh,
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn, sshReadFile, sshBytesFn,
     probeHello: async (dest, port, opts) => { checks.push(opts); return { app: 'clodex' }; },
   });
   return { code, stdout, stderr, checks, installs, runs, spawnFn, sshRunFn, pinDir, before, text: fs.readFileSync(contextsFile, 'utf8') };
@@ -773,7 +788,10 @@ for (const [name, argv, want] of [
   ['another port', [...TO_BOX, '--force', '--port', '8100'], BARE_PORT],
 ]) {
   test(`--force to ${name}: neither token nor pin goes to the check or into the saved entry`, async () => {
-    const r = await pinRun(argv, { box: PINNED });
+    const capture = captureFakes();
+    const r = await pinRun(argv, { box: PINNED }, { capture });
+    assert.deepStrictEqual(capture.calls, CAPTURE_CALLS);
+    assert.deepStrictEqual([r.stdout.split('\n')[0], r.stdout.split('\n').includes(NO_WORDS_LINE)], [FIRST_LINE, true]);
     assert.deepStrictEqual(r.check, { token: null, sshOpts: [], spawnFn: r.spawnFn });
     assert.deepStrictEqual(savedContexts(r), { box: want });
   });
