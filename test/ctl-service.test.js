@@ -504,37 +504,33 @@ test('MF3: a different token re-dials instead of reusing the warm client', async
 });
 
 test('a warm connection whose forward has ended is replaced, a live one is reused', async (t) => {
-  const { server, base } = await sessionsServer();
-  let conns = 0;
-  server.on('connection', () => { conns++; });
-  t.after(() => new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
+  const nodes = [await sessionsServer(), await sessionsServer()];
+  const hits = [0, 0];
+  nodes.forEach(({ server }, i) => {
+    server.on('request', () => { hits[i]++; });
+    t.after(() => new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
+  });
   const opened = [];
   const closed = [];
-  const used = [];
   const svc = createCtlService({ contextsFile: tmpCtxFile(), env: {}, openTransport: async () => {
-    const tr = { live: true, get baseUrl() { return base; }, alive() { used.push(tr); return tr.live; }, close() { closed.push(tr); } };
+    const tr = { live: true, baseUrl: nodes[opened.length].base, alive: () => tr.live, close() { closed.push(tr); } };
     opened.push(tr);
     return tr;
   } });
   t.after(() => svc.dispose());
+  const line = async () => { const r = await svc.run('get sessions'); assert.strictEqual(r.exitCode, 0, r.output); };
   await svc.run('create node box --ssh user@box');
-  const first = await svc.run('get sessions');
-  assert.strictEqual(first.exitCode, 0, first.output);
-  used.length = 0;
-  assert.strictEqual((await svc.run('get sessions')).exitCode, 0);
+  await line();
+  await line();
+  assert.deepStrictEqual(hits, [2, 0], 'the live one served both lines');
   assert.strictEqual(opened.length, 1);
-  assert.ok(used.length >= 1 && used.every((tr) => tr === opened[0]), 'the live one served the second line');
-  assert.deepStrictEqual(closed, []);
+  assert.strictEqual(closed.length, 0);
 
   opened[0].live = false;
-  used.length = 0;
-  const third = await svc.run('get sessions');
-  assert.strictEqual(third.exitCode, 0, third.output);
+  await line();
+  assert.deepStrictEqual(hits, [2, 1], 'whoever answers at the ended address got nothing');
   assert.strictEqual(opened.length, 2);
   assert.ok(closed.length === 1 && closed[0] === opened[0], 'the ended one was closed');
-  assert.strictEqual(used[0], opened[0]);
-  assert.ok(used.length > 1 && used.slice(1).every((tr) => tr === opened[1]), 'the new one served the third line');
-  assert.ok(conns >= 1, 'ENTER: the lines reached a server');
 });
 
 test('an empty verb is refused, not passed to a handler lookup', async (t) => {
