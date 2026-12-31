@@ -714,13 +714,15 @@ test('a refresh while the connection has no address leaves the open event stream
     await settle();
     assert.deepStrictEqual([w.open().length, asked()], [1, 1]);
     w.state.streamStatus = 400;
-    const boards = w.state.boardReads;
+    const bases = [];
+    const forNode = w.opClient.forNode;
+    w.opClient.forNode = (node, base, ...a) => { bases.push(base); return forNode(node, base, ...a); };
     w.open()[0].res.end();
     await until(() => asked() === 2, 'the stream to ask once more and be refused');
     await settle();
     await w.svc.membersRefresh();
     await settle();
-    assert.deepStrictEqual([w.open().length, asked(), w.state.boardReads], [0, 2, boards]);
+    assert.deepStrictEqual([w.open().length, asked(), bases.filter((b) => !b)], [0, 2, []]);
   } finally {
     w.svc.dispose();
   }

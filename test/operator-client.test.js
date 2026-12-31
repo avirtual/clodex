@@ -585,10 +585,11 @@ test('a probe of a node with no address reads unreachable without asking, and as
 test('an event stream that loses its address closes as unreachable instead of dialling the old one', async () => {
   const log = [];
   const conn = { url: base, _token: OP };
-  const { c } = mkClient({ request: trackedRequest(log), sleepFn: async () => { conn.url = null; }, connection: () => conn });
+  let h = null;
+  const { c } = mkClient({ request: trackedRequest(log), sleepFn: async () => { conn.url = null; if (log.length > 3) h.close(); }, connection: () => conn });
   c.setToken(NODE, streamer.token);
   let closedWith = null;
-  const h = c.forNode(NODE, base).events({ onOpen: () => { for (const close of [...server._opStreams]) close(); }, onClose: (r) => { closedWith = r; } });
+  h = c.forNode(NODE, base).events({ onOpen: () => { for (const close of [...server._opStreams]) close(); }, onClose: (r) => { closedWith = r; } });
   await waitFor(() => closedWith != null);
   assert.deepStrictEqual([closedWith, log.length], ['unreachable', 1]);
   h.close();
