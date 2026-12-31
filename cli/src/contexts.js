@@ -190,7 +190,8 @@ function resolve(store, { ctxName = null, env = process.env, flags = {}, platfor
   const wanted = ctxName || store.current;
   if (wanted) {
     entry = Object.hasOwn(store.contexts, wanted) ? store.contexts[wanted] : undefined;
-    if (ctxName && !entry) throw new CliError(EXIT.USAGE, `no such node: ${ctxName}`);
+    if (ctxName && !entry) throw new CliError(EXIT.USAGE, `no such node: ${ctxName}`
+      + (store.unreadable ? ` (the contexts file could not be used: ${store.unreadable})` : ''));
     if (entry) { entry = { ...entry }; label = wanted; }
   }
 

@@ -282,28 +282,54 @@ test('resolve: with no data dir and no token anywhere the usage error names the 
   assert.throws(() => C.resolve(EMPTY(), { env: {}, home, platform: 'linux' }), /inside a Clodex box/);
 });
 
+const NO_CONTEXT = 'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default';
+
 test('resolve: with no data dir and no token the usage error keeps its full text', () => {
   const home = mkTmpRoot('ctx-');
   assert.throws(() => C.resolve(EMPTY(), { env: {}, home, platform: 'linux' }), (e) => {
     assert.strictEqual(e.exitCode, 2);
-    assert.strictEqual(e.message,
-      'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default');
+    assert.strictEqual(e.message, NO_CONTEXT);
     return true;
   });
 });
 
-const NO_CONTEXT = 'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default';
+function loadedStore(body) {
+  const file = tmpFile();
+  if (body === null) fs.mkdirSync(file);
+  else fs.writeFileSync(file, body, { mode: 0o600 });
+  return C.loadOrEmpty(file, { readOnly: true });
+}
+
 const STORE_ROWS = [
-  { name: 'an unreadable', unreadable: 'unreadable', suffix: ' (the contexts file could not be used: unreadable)' },
-  { name: 'a not-json', unreadable: 'not-json', suffix: ' (the contexts file could not be used: not-json)' },
-  { name: 'a not-an-object', unreadable: 'not-an-object', suffix: ' (the contexts file could not be used: not-an-object)' },
-  { name: 'a usable', suffix: '' },
+  { title: 'an unreadable contexts store is named in the refusal', body: null,
+    suffix: ' (the contexts file could not be used: unreadable)' },
+  { title: 'a contexts store that does not parse is named in the refusal', body: '{ not json',
+    suffix: ' (the contexts file could not be used: not-json)' },
+  { title: 'a contexts store that is not an object is named in the refusal', body: 'null',
+    suffix: ' (the contexts file could not be used: not-an-object)' },
+  { title: 'a usable contexts store adds nothing', body: '{"current":null,"contexts":{}}', suffix: '' },
 ];
 for (const row of STORE_ROWS) {
-  test(`resolve: with no local engine, ${row.name} contexts store is named as it is`, () => {
+  test(`resolve: with no local engine, ${row.title}`, () => {
     const home = mkTmpRoot('ctx-');
-    const store = row.unreadable ? { ...EMPTY(), unreadable: row.unreadable } : EMPTY();
-    assert.throws(() => C.resolve(store, { env: {}, home, platform: 'linux' }), { message: NO_CONTEXT + row.suffix });
+    assert.throws(() => C.resolve(loadedStore(row.body), { env: {}, home, platform: 'linux' }), { message: NO_CONTEXT + row.suffix });
+  });
+}
+
+const NAMED_ROWS = [
+  { title: 'an unreadable contexts store is named', body: null,
+    message: 'no such node: made-up (the contexts file could not be used: unreadable)' },
+  { title: 'a contexts store that does not parse is named', body: '{ not json',
+    message: 'no such node: made-up (the contexts file could not be used: not-json)' },
+  { title: 'a contexts store that is not an object is named', body: 'null',
+    message: 'no such node: made-up (the contexts file could not be used: not-an-object)' },
+  { title: 'a usable contexts store adds nothing', body: '{"current":null,"contexts":{}}',
+    message: 'no such node: made-up' },
+];
+for (const row of NAMED_ROWS) {
+  test(`resolve: for a named node that is not held, ${row.title}`, () => {
+    const home = mkTmpRoot('ctx-');
+    assert.throws(() => C.resolve(loadedStore(row.body), { ctxName: 'made-up', env: {}, home, platform: 'linux' }), { message: row.message, exitCode: 2 });
   });
 }
 
@@ -599,7 +625,7 @@ test('node token file: used with no userData found, and read only for a caller t
   assert.throws(() => C.resolve(EMPTY(), { env: { CLODEX_SEAT: 'a' }, home, platform: 'linux', nodeTokenFile: true }), /no context selected/);
 });
 
-async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions'], home = true, processHome = false, store = null } = {}) {
+async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions'], home = true, store = null } = {}) {
   const http = require('node:http');
   const { run } = require('../src/main');
   const seen = [];
@@ -613,21 +639,19 @@ async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions
   t.after(() => server.close());
   const node = nodeHome({ ...file, port: server.address().port });
   if (store) fs.writeFileSync(path.join(node.home, 'contexts.json'), store, { mode: 0o600 });
-  if (processHome) {
+  if (!home) {
     const saved = process.env.HOME;
     process.env.HOME = node.home;
     t.after(() => { if (saved === undefined) delete process.env.HOME; else process.env.HOME = saved; });
     assert.strictEqual(os.homedir(), node.home, 'ENTER: the run sees the temp home');
   }
   let out = '';
-  if (home || processHome) {
-    const fixed = require('../src/import').platformDataDirs({}, process.platform, node.home)[0];
-    fs.mkdirSync(fixed, { recursive: true });
-    fs.copyFileSync(path.join(node.data, 'ui-settings.json'), path.join(fixed, 'ui-settings.json'));
-  }
+  const fixed = require('../src/import').platformDataDirs({}, process.platform, node.home)[0];
+  fs.mkdirSync(fixed, { recursive: true });
+  fs.copyFileSync(path.join(node.data, 'ui-settings.json'), path.join(fixed, 'ui-settings.json'));
   const code = await run(argv, {
     stdout: (s) => (out += s), stderr: (s) => (out += s),
-    env: { ...(home || processHome ? {} : { CLODEX_DATA_DIR: node.data }), ...env }, ...(home ? { home: node.home } : {}),
+    env, ...(home ? { home: node.home } : {}),
     contextsFile: path.join(node.home, 'contexts.json'),
   });
   assert.ok(!out.includes(NODE_TOKEN) && !out.includes(node.home), 'no token and no path in the output');
@@ -651,7 +675,7 @@ const REFUSED_ROWS = [
     text: "clodexctl: get sessions failed: unauthorized — clodexctl inside a seat or a Clodex terminal tab does not read the node's wire token; use a context that holds one\n" },
   { name: 'with an empty file', file: { content: '' },
     text: "clodexctl: get sessions failed: unauthorized — the node's wire token file was not used (empty); pass a context that holds a token, or fix the file\n" },
-  { name: 'with an injected env and no home', home: false, processHome: true, wayOut: true },
+  { name: 'with an injected env and no home', home: false, wayOut: true },
   { name: 'with a contexts store that does not parse', store: '{"current":"prod",}',
     text: /^clodexctl: get sessions failed: unauthorized — the contexts file could not be used \(not-json\), so this call went to the local engine at http:\/\/127\.0\.0\.1:\d+ with no token; fix the file, or pass --token \(or CLODEX_TOKEN\)\n$/ },
   { name: 'on describe node --test in a seat', argv: ['describe', 'node', '--test'], env: { CLODEX_SEAT: 'a' },
