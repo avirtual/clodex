@@ -280,6 +280,31 @@ function discoveryArgv(sshArgs, dest) {
   return ['-v', '-o', 'ControlPath=none', '-o', 'BatchMode=yes', ...(Array.isArray(sshArgs) ? sshArgs : []), dest, 'true'];
 }
 
+async function readKnownHosts(readFile, paths) {
+  const texts = [];
+  for (const file of paths) {
+    let text;
+    try {
+      text = await readFile(file);
+    } catch {
+      return refuse('known-hosts-unreadable');
+    }
+    if (text === null) continue;
+    if (typeof text !== 'string') return refuse('known-hosts-unreadable');
+    texts.push(text);
+  }
+  return texts;
+}
+
+function contactOf({ texts, lookupName, keyType, fingerprint, blob }) {
+  const entry = findPinnedEntry({ texts, lookupName, keyType, fingerprint });
+  if (!refused(entry)) return { firstContact: false };
+  if (entry.reason !== 'no-known-hosts-entry') return entry;
+  if (revokedBlob({ texts, blob })) return refuse('revoked');
+  const known = parseKnownHosts(texts).some((line) => line.marker === null && plainLineNames(line.items, lookupName));
+  return known ? refuse('known-host-other-key') : { firstContact: true };
+}
+
 async function capture(input) {
   const { run, readFile, sshArgs, dest } = fieldsOf(input);
   if (typeof run !== 'function' || typeof readFile !== 'function') return refuse('settings-unreadable');
@@ -297,6 +322,10 @@ async function capture(input) {
   if (refused(effective)) return effective;
   const unsupported = unsupportedReason(effective);
   if (unsupported) return refuse(unsupported);
+  const paths = [...effective.userknownhostsfile, ...effective.globalknownhostsfile];
+  if (!paths.every((file) => file.startsWith('/'))) return refuse('known-hosts-path');
+  const before = await readKnownHosts(readFile, paths);
+  if (refused(before)) return before;
 
   let discovery;
   try {
@@ -306,29 +335,19 @@ async function capture(input) {
   }
   if (refused(discovery)) return discovery;
 
-  const paths = [...effective.userknownhostsfile, ...effective.globalknownhostsfile];
-  if (!paths.every((file) => file.startsWith('/'))) return refuse('known-hosts-path');
-  const texts = [];
-  for (const file of paths) {
-    let text;
-    try {
-      text = await readFile(file);
-    } catch {
-      return refuse('known-hosts-unreadable');
-    }
-    if (text === null) continue;
-    if (typeof text !== 'string') return refuse('known-hosts-unreadable');
-    texts.push(text);
-  }
-
+  const texts = await readKnownHosts(readFile, paths);
+  if (refused(texts)) return texts;
   const lookupName = lookupNameOf(effective);
   const entry = findPinnedEntry({ texts, lookupName, ...discovery });
   if (refused(entry)) return entry;
+  const contact = contactOf({ texts: before, lookupName, ...discovery, blob: entry.blob });
+  if (refused(contact)) return contact;
   return {
     ok: true,
     pin: { alias: PIN_ALIAS, keyType: entry.keyType, blob: entry.blob, fingerprint: discovery.fingerprint },
     effective: { host: effective.hostname, user: effective.user, sshPort: effective.port },
     lookupName,
+    firstContact: contact.firstContact,
   };
 }
 
