@@ -271,6 +271,7 @@ test('the markers file: a certificate authority for the name, and one revoked ke
   assert.strictEqual(P.revokedBlob({ texts, blob: B.blob }), true);
   assert.strictEqual(P.revokedBlob({ texts, blob: A.blob }), false);
   assert.strictEqual(P.revokedBlob({ texts: [fixture('known_hosts.plain')], blob: B.blob }), false);
+  assert.strictEqual(P.revokedBlob({ texts: [lineFor('@cert-authority *', B)], blob: B.blob }), false);
   for (const bad of [undefined, null, { texts }, { texts: ['@revoked\n'], blob: '' }, { blob: B.blob }]) {
     assert.strictEqual(P.revokedBlob(bad), false);
   }
