@@ -65,6 +65,7 @@ function fakeSsh(t, { handler = (req, res) => res.end('{}'), listen = true } = {
   t.mock.method(process, 'kill', (pid) => {
     assert.strictEqual(pid, -f.child.pid);
     f.kills++;
+    if (f.onKill) f.onKill();
     if (f.exitOnKill) setImmediate(f.exit);
     return true;
   });
@@ -312,8 +313,8 @@ test('a signal with a request in flight: the request has not settled when the pr
   let settled = 0;
   const p = client.get('/slow', 'get').then(() => { settled++; }, () => { settled++; });
   await until(() => ssh.requests.length === 1);
-  let looked = 0;
-  const s = signalled(t, () => { if (!looked++) { ssh.server.closeAllConnections(); setImmediate(() => setImmediate(ssh.exit)); } return looked > 1; });
+  ssh.onKill = () => { ssh.server.closeAllConnections(); setImmediate(() => setImmediate(ssh.exit)); };
+  const s = signalled(t, () => true);
   s.onExit = () => settled;
   s.send('SIGINT');
   await p;
