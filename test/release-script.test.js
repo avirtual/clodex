@@ -509,9 +509,11 @@ const gitIn = (repo) => (...a) => execFileSync(REAL_GIT, a, { timeout: 30000, ki
 const MATCHES = 'sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03)';
 const SANDBOX_STUB = [
   'require("fs").appendFileSync(process.env.FAKE_STATE + "/calls", "sandbox-verify.js " + process.argv.slice(2).join(" ") + "\\n");',
-  `const line = process.env.FAKE_SANDBOX_LINE ?? ${JSON.stringify(MATCHES)};`,
+  'const calls = require("fs").readFileSync(process.env.FAKE_STATE + "/calls", "utf8");',
+  'const env = calls.split("sandbox-verify.js ").length > 2 && process.env.FAKE_SANDBOX_THEN ? JSON.parse(process.env.FAKE_SANDBOX_THEN) : process.env;',
+  `const line = env.FAKE_SANDBOX_LINE ?? ${JSON.stringify(MATCHES)};`,
   'if (line) console.log(line);',
-  'process.exitCode = Number(process.env.FAKE_SANDBOX_EXIT || 0);',
+  'process.exitCode = Number(env.FAKE_SANDBOX_EXIT || 0);',
   '',
 ].join('\n');
 const RECORD_FILE = 'resources/sandbox-measurement.json';
@@ -1129,6 +1131,7 @@ for (const row of [
       const res = await fx.run({ ...notVerified(row.reasons), ...OVERRIDE }, args);
       assert.strictEqual(res.status, 0, res.stdout + res.stderr);
       assert.deepStrictEqual(checksOf(res), ['sandbox-verify.js check']);
+      assert.strictEqual(countOf(res.stdout, '  marked resources/sandbox-measurement.json\n'), 1, res.stdout);
       assert.strictEqual(notesSeen(fx), `${row.line}\n${row.rest}${FOOTER}`);
       const changelog = undated(fx.g('show', 'v1.0.1:CHANGELOG.md'));
       if (row.changelog) {
@@ -1157,6 +1160,7 @@ for (const [what, text, reasons] of [
       fx.g('commit', '-qam', 'another record');
       const res = await fx.run({ ...notVerified(reasons), ...OVERRIDE });
       assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+      assert.doesNotMatch(res.stdout + res.stderr, /^\s*marked /m);
       assert.ok(notesSeen(fx).startsWith(`Sandbox measurement: not verified for this release (${reasons}). The seat sandbox was not measured with what this release ships and runs.\n\n- the pending change\n`), notesSeen(fx));
       if (text === null) assert.strictEqual(fs.existsSync(file), false);
       else assert.strictEqual(fx.g('show', `v1.0.1:${RECORD_FILE}`), text);
@@ -1182,8 +1186,10 @@ const diedUnmeasuredWithNotes = () => diedAt('push, unmeasured, notes file', (fx
   fs.writeFileSync(path.join(fx.home, 'notes.md'), '- a hand-written note\n');
   return fx.run(UNMEASURED_PUSH, ['patch', path.join(fx.home, 'notes.md')]);
 });
-for (const [what, died, env, kept, body] of [
+const diedUnmeasuredAtGh = () => diedAt('gh, unmeasured', (fx) => fx.run({ ...notVerified('executable'), ...OVERRIDE, FAKE_GH_CREATE: 'fail' }));
+for (const [what, died, env, kept, body, step = 'push', diedOn = /^git push origin master$/m] of [
   ['with the variable set', diedUnmeasured, OVERRIDE, true, '- the pending change\n'],
+  ['after a death at gh release create, with the variable unset', diedUnmeasuredAtGh, {}, true, '- the pending change\n', 'gh release', /^gh release create /m],
   ['with the variable unset', diedUnmeasured, {}, true, '- the pending change\n'],
   ['with the variable unset and no kept notes', diedUnmeasured, {}, false, '- the pending change\n\n'],
   ['from a notes file, with the variable unset and no kept notes', diedUnmeasuredWithNotes, {}, false, '- a hand-written note\n'],
@@ -1191,14 +1197,14 @@ for (const [what, died, env, kept, body] of [
   test(`release e2e: a resumed unmeasured release publishes the mark once and marks nothing again, ${what}`, ahead(async () => {
     const fx = await died();
     try {
-      assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
-      assert.match(fx.first.calls, /^git push origin master$/m, 'ENTER: after its commit');
+      assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies');
+      assert.match(fx.first.calls, diedOn, 'ENTER: after its commit');
       const head = fx.g('rev-parse', 'HEAD');
       if (!kept) fs.rmSync(fx.kept);
       const args = died === diedUnmeasuredWithNotes ? ['patch', path.join(fx.home, 'notes.md')] : ['patch'];
       const res = await fx.run({ ...notVerified('marked-unverified, executable'), ...env }, args);
       assert.strictEqual(res.status, 0, res.stdout + res.stderr);
-      assert.match(res.stdout, /resuming release v1\.0\.1 from the push step/);
+      assert.ok(res.stdout.includes(`resuming release v1.0.1 from the ${step} step`), res.stdout);
       assert.deepStrictEqual(checksOf(res), []);
       assert.strictEqual(notesSeen(fx), `${EXECUTABLE_LINE}\n\n${body}${FOOTER}`);
       assert.strictEqual(fx.g('rev-parse', 'HEAD'), head);
@@ -1223,6 +1229,60 @@ test('release e2e: a commit that lands on a tagged HEAD during the smoke tests i
     assert.doesNotMatch(res.calls, /^npm version /m);
   } finally { fx.cleanup(); }
 }));
+
+function landDuringSmokes(fx) {
+  fs.writeFileSync(path.join(fx.repo, 'scripts', 'inspector-probe.js'),
+    `require('child_process').execFileSync(${JSON.stringify(REAL_GIT)}, ['commit', '-q', '--allow-empty', '-m', 'landed'], { timeout: 30000 });\n`);
+  fx.g('commit', '-qam', 'a probe during which a commit lands');
+}
+const landed = async (fx, first, then, env = {}) => {
+  landDuringSmokes(fx);
+  const res = await fx.run({ ...first, ...env, FAKE_SANDBOX_THEN: JSON.stringify(then) });
+  assert.deepStrictEqual(checksOf(res), ['sandbox-verify.js check', 'sandbox-verify.js check'], res.stdout + res.stderr);
+  return res;
+};
+
+test('release e2e: a measurement that stops matching with a commit landing during the smoke tests is refused', ahead(async () => {
+  const fx = releaseFixture();
+  try {
+    const res = await landed(fx, {}, notVerified('harness'));
+    assert.strictEqual(fx.g('log', '-1', '--format=%s').trim(), 'landed', res.stdout + res.stderr);
+    assert.strictEqual(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /release: sandbox measurement: not verified \(harness\)/);
+    assert.doesNotMatch(res.calls, /^npm version /m);
+    assert.strictEqual(fx.g('tag').trim(), 'v1.0.0');
+    assert.strictEqual(fx.g('status', '--porcelain'), '');
+  } finally { fx.cleanup(); }
+}));
+
+for (const [what, first, then, line, list] of [
+  ['matches, then exit 4 with harness', {}, notVerified('harness'),
+    'Sandbox measurement: not verified for this release (harness). The seat sandbox was not measured with what this release ships and runs.', ['harness']],
+  ['exit 4 with executable, then matches', notVerified('executable'), {}, null, null],
+  ['exit 4 with executable, then exit 4 with harness, launch', notVerified('executable'), notVerified('harness, launch'),
+    HARNESS_LAUNCH_LINE, ['harness', 'launch']],
+]) {
+  test(`release e2e: under the override the check of the landed commit decides the mark: ${what}`, ahead(async () => {
+    const fx = releaseFixture();
+    try {
+      const res = await landed(fx, first, then, OVERRIDE);
+      assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+      const message = fx.g('log', '-1', '--format=%B', 'v1.0.1');
+      const changelog = fx.g('show', 'v1.0.1:CHANGELOG.md');
+      const record = fx.g('show', `v1.0.1:${RECORD_FILE}`);
+      if (line === null) {
+        assert.doesNotMatch(notesSeen(fx) + changelog + message, /Sandbox measurement:/);
+        assert.strictEqual(record, recordText(MEASURED));
+      } else {
+        assert.ok(notesSeen(fx).startsWith(`${line}\n`), notesSeen(fx));
+        assert.strictEqual(countOf(notesSeen(fx), 'Sandbox measurement:'), 1, notesSeen(fx));
+        assert.ok(changelog.includes(line), changelog);
+        assert.strictEqual(message, `v1.0.1\n\n${line}\n\n`);
+        assert.strictEqual(record, recordText({ ...MEASURED, unverifiedSince: { version: '1.0.1', reasons: list } }));
+      }
+    } finally { fx.cleanup(); }
+  }));
+}
 
 const REAL_SED = execFileSync('bash', ['-c', 'command -v sed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).trim();
 const GNU_SED = [
