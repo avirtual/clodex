@@ -207,6 +207,8 @@ function fakeSsh(rec, { lines = [], exitCode = 0, stderr = '' } = {}) {
 
 const HAPPY = ['::step clone', '::ok clone', '::step build', '::ok build', '::step service', '::ok service', '::done'];
 
+const noSsh = async () => { throw new Error('no ssh in this test'); };
+
 async function cli(argv, { spawnFn, probeHello, contextsFile } = {}) {
   let stdout = '', stderr = '';
   const code = await run(argv, {
@@ -215,6 +217,7 @@ async function cli(argv, { spawnFn, probeHello, contextsFile } = {}) {
     env: {},
     spawnFn,
     probeHello,
+    sshRunFn: noSsh, sshReadFile: noSsh,
     contextsFile: contextsFile || path.join(os.tmpdir(), 'nonexistent-clodexctl', 'contexts.json'),
   });
   return { code, stdout, stderr };
@@ -225,9 +228,15 @@ function tmpCtxFile() {
   return path.join(dir, 'contexts.json');
 }
 
+function ctxFileWith(contexts) {
+  const file = tmpCtxFile();
+  fs.writeFileSync(file, JSON.stringify({ current: null, contexts }));
+  return file;
+}
+
 test('deploy ssh saves into the contexts file as it is at save time, not the copy read before the deploy', async () => {
   const contextsFile = tmpCtxFile();
-  fs.writeFileSync(contextsFile, JSON.stringify({ current: 'x', contexts: { x: { url: 'http://x' } } }));
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: 'x', contexts: { x: { url: 'http://x' }, box: { ssh: 'user@box' } } }));
   const { code, stderr } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box'], {
     spawnFn: fakeSsh({}, { lines: HAPPY }),
     probeHello: async () => {
@@ -281,7 +290,7 @@ test('deploy happy path: env delivered, script on stdin, hello verified, ctx sav
 
 test('deploy --claude-token-file: token rides ssh stdin (preamble), NEVER argv/stdout', async () => {
   const rec = {};
-  const contextsFile = tmpCtxFile();
+  const contextsFile = ctxFileWith({ box: { ssh: 'user@box' } });
   const dir = mkTmpRoot('clodexctl-tok-');
   const tf = path.join(dir, 'tok'); fs.writeFileSync(tf, 'sk-secret-42\n');
   const { code, stdout } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--claude-token-file', tf], {
@@ -317,7 +326,7 @@ test('deploy --no-wirescope: CLODEX_NO_WIRESCOPE=1 rides the stdin preamble; abs
 test('deploy --claude-token-file --dry-run: notes the token by presence only, redacted', async () => {
   const dir = mkTmpRoot('clodexctl-tok-');
   const tf = path.join(dir, 'tok'); fs.writeFileSync(tf, 'sk-secret-99\n');
-  const { code, stdout } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--claude-token-file', tf, '--dry-run'], {});
+  const { code, stdout } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--claude-token-file', tf, '--dry-run'], { contextsFile: ctxFileWith({ box: { ssh: 'user@box' } }) });
   assert.strictEqual(code, 0);
   assert.match(stdout, /claude  token from --claude-token-file/);
   assert.doesNotMatch(stdout, /sk-secret-99/);
@@ -325,8 +334,8 @@ test('deploy --claude-token-file --dry-run: notes the token by presence only, re
 
 test('deploy --port non-default: remotePort recorded in the saved context', async () => {
   const rec = {};
-  const contextsFile = tmpCtxFile();
-  const { code } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--port', '8100'], {
+  const contextsFile = ctxFileWith({ box: { ssh: 'user@box', remotePort: 8100 } });
+  const { code } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--port', '8100', '--force'], {
     spawnFn: fakeSsh(rec, { lines: HAPPY }),
     probeHello: async () => ({ app: 'clodex', host: 'box' }),
     contextsFile,
@@ -364,6 +373,7 @@ test('deploy: exit 42 surfaces the exact sudo commands + re-run guidance', async
       exitCode: 42,
     }),
     probeHello: async () => ({}),
+    contextsFile: ctxFileWith({ box: { ssh: 'user@box' } }),
   });
   assert.strictEqual(code, 1);   // EXIT.SERVER
   assert.match(stdout, /sudo apt-get update/);
@@ -377,6 +387,7 @@ test('deploy --dry-run: describes, spawns nothing', async () => {
   const { code, stdout } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '--dry-run', '--port', '7901'], {
     spawnFn: () => { spawned = true; throw new Error('should not spawn'); },
     probeHello: async () => { throw new Error('should not probe'); },
+    contextsFile: ctxFileWith({ box: { ssh: 'user@box', remotePort: 7901 } }),
   });
   assert.strictEqual(code, 0);
   assert.strictEqual(spawned, false);
@@ -420,8 +431,8 @@ test('deploy: ctx collision kept unless --force', async () => {
 
 test('deploy --json: NDJSON per marker then verify + context objects', async () => {
   const rec = {};
-  const contextsFile = tmpCtxFile();
-  const { code, stdout } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '-o', 'json'], {
+  const contextsFile = ctxFileWith({ box: { ssh: 'user@box' } });
+  const { code, stdout } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box', '-o', 'json', '--force'], {
     spawnFn: fakeSsh(rec, { lines: ['::step clone', '::ok clone', '::done'] }),
     probeHello: async () => ({ app: 'clodex', host: 'box', version: '1.0', caps: [] }),
     contextsFile,
@@ -432,12 +443,12 @@ test('deploy --json: NDJSON per marker then verify + context objects', async () 
   assert.deepStrictEqual(objs[1], { type: 'ok', name: 'clone' });
   assert.deepStrictEqual(objs[2], { type: 'done' });
   assert.deepStrictEqual(objs[3], { type: 'verify', ok: true, host: 'box', version: '1.0', caps: [] });
-  assert.deepStrictEqual(objs[4], { type: 'context', action: 'added', name: 'box', webPort: 7901 });
+  assert.deepStrictEqual(objs[4], { type: 'context', action: 'overwritten', name: 'box', webPort: 7901 });
 });
 
 test('deploy: bad --ssh destination is a usage error, no spawn', async () => {
   let spawned = false;
-  const { code, stderr } = await cli(['deploy', 'node', 'box', '--ssh', 'host:7900'], { spawnFn: () => { spawned = true; throw new Error('x'); }, probeHello: async () => ({}) });
+  const { code, stderr } = await cli(['deploy', 'node', 'box', '--ssh', 'host:7900', '--no-ctx'], { spawnFn: () => { spawned = true; throw new Error('x'); }, probeHello: async () => ({}) });
   assert.strictEqual(code, 2);
   assert.match(stderr, /bad ssh destination/);
   assert.strictEqual(spawned, false);
@@ -445,14 +456,14 @@ test('deploy: bad --ssh destination is a usage error, no spawn', async () => {
 
 test('deploy: the positional is the ctx name, independent of the --ssh host', async () => {
   const rec = {};
-  const contextsFile = tmpCtxFile();
-  const { code, stdout } = await cli(['deploy', 'node', 'edge1', '--ssh', 'deploy@box.example.com'], {
+  const contextsFile = ctxFileWith({ edge1: { ssh: 'deploy@box.example.com' } });
+  const { code, stdout } = await cli(['deploy', 'node', 'edge1', '--ssh', 'deploy@box.example.com', '--force'], {
     spawnFn: fakeSsh(rec, { lines: HAPPY }),
     probeHello: async () => ({ app: 'clodex', host: 'box' }),
     contextsFile,
   });
   assert.strictEqual(code, 0);
-  assert.match(stdout, /context "edge1" saved/);
+  assert.match(stdout, /context "edge1" updated/);
   const saved = JSON.parse(fs.readFileSync(contextsFile, 'utf8'));
   assert.deepStrictEqual(saved.contexts.edge1, {
     ssh: 'deploy@box.example.com', webPort: 7901,
@@ -463,7 +474,7 @@ test('deploy: the positional is the ctx name, independent of the --ssh host', as
 
 test('deploy: a bad node name is a usage error before any spawn', async () => {
   let spawned = false;
-  const { code, stderr } = await cli(['deploy', 'node', 'bad name!', '--ssh', 'user@box'], {
+  const { code, stderr } = await cli(['deploy', 'node', 'bad name!', '--ssh', 'user@box', '--no-ctx'], {
     spawnFn: () => { spawned = true; throw new Error('x'); }, probeHello: async () => ({}),
   });
   assert.strictEqual(code, 2);
@@ -506,6 +517,7 @@ test('deploy: ssh exiting before the installer is delivered (stdin EPIPE) report
   const { code, stderr } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box'], {
     spawnFn,
     probeHello: async () => { probed = true; return {}; },
+    contextsFile: ctxFileWith({ box: { ssh: 'user@box' } }),
   });
   assert.strictEqual(code, 3);
   assert.match(stderr, /ssh could not connect to user@box/);
@@ -519,6 +531,7 @@ test('deploy: ssh connect failure (exit 255) → EXIT.CONNECT, no verify', async
   const { code, stderr } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box'], {
     spawnFn: fakeSsh(rec, { lines: [], exitCode: 255, stderr: 'ssh: could not resolve hostname box' }),
     probeHello: async () => { probed = true; return {}; },
+    contextsFile: ctxFileWith({ box: { ssh: 'user@box' } }),
   });
   assert.strictEqual(code, 3);
   assert.match(stderr, /ssh could not connect to user@box/);
@@ -727,7 +740,7 @@ async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = 
   const sshRunFn = settingsRun(settings, pinDir, runs);
   let stdout = '', stderr = '';
   const code = await run(argv, {
-    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn,
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn, sshReadFile: noSsh,
     probeHello: async (dest, port, opts) => { checks.push(opts); return { app: 'clodex' }; },
   });
   return { code, stdout, stderr, checks, installs, runs, spawnFn, sshRunFn, pinDir, before, text: fs.readFileSync(contextsFile, 'utf8') };

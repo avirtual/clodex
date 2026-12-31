@@ -218,11 +218,14 @@ function mergedValues(rec) {
   return out;
 }
 
+const noSsh = async () => { throw new Error('no ssh in this test'); };
+
 async function cli(argv, io = {}) {
   let stdout = '', stderr = '';
   const code = await run(argv, {
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s),
     env: {},
+    sshRunFn: noSsh, sshReadFile: noSsh,
     contextsFile: io.contextsFile || path.join(os.tmpdir(), 'nonexistent-clodexctl', 'contexts.json'),
     ...io,
   });
@@ -1017,7 +1020,10 @@ test('deploy node --helm routes to the helm flavor', async () => {
 });
 
 test('a node literally NAMED helm still routes on the flag, not the name', async () => {
+  const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: { helm: { ssh: 'user@box' } } }));
   const { code } = await cli(['deploy', 'node', 'helm', '--ssh', 'user@box'], {
+    contextsFile,
     spawnFn: () => { const e = new Error('spawn ssh ENOENT'); e.code = 'ENOENT'; throw e; },
   });
   assert.strictEqual(code, EXIT.CONNECT);   // ssh flavor's "could not start ssh"
