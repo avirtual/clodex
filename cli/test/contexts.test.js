@@ -228,6 +228,21 @@ test('resolve: with no data dir and no token the usage error keeps its full text
   });
 });
 
+const NO_CONTEXT = 'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default';
+const STORE_ROWS = [
+  { name: 'an unreadable', unreadable: 'unreadable', suffix: ' (the contexts file could not be used: unreadable)' },
+  { name: 'a not-json', unreadable: 'not-json', suffix: ' (the contexts file could not be used: not-json)' },
+  { name: 'a not-an-object', unreadable: 'not-an-object', suffix: ' (the contexts file could not be used: not-an-object)' },
+  { name: 'a usable', suffix: '' },
+];
+for (const row of STORE_ROWS) {
+  test(`resolve: with no local engine, ${row.name} contexts store is named as it is`, () => {
+    const home = mkTmpRoot('ctx-');
+    const store = row.unreadable ? { ...EMPTY(), unreadable: row.unreadable } : EMPTY();
+    assert.throws(() => C.resolve(store, { env: {}, home, platform: 'linux' }), { message: NO_CONTEXT + row.suffix });
+  });
+}
+
 test('resolve: a platform data dir with ui-settings.json and no token anywhere is the tokenless local engine', () => {
   const home = mkTmpRoot('ctx-');
   fs.mkdirSync(path.join(home, '.config', 'clodex'), { recursive: true });
@@ -467,21 +482,22 @@ for (const row of NODE_TOKEN_ROWS) {
 }
 
 const STEERED_ROWS = [
-  { name: 'CLODEX_DATA_DIR', opts: ({ data }) => ({ env: { CLODEX_DATA_DIR: data } }) },
-  { name: '--data-dir', opts: ({ data }) => ({ flags: { 'data-dir': data } }) },
-  { name: 'XDG_CONFIG_HOME', opts: ({ other }) => ({ env: { XDG_CONFIG_HOME: other } }) },
-  { name: 'APPDATA', opts: ({ other }) => ({ platform: 'win32', env: { APPDATA: other } }) },
+  { name: 'CLODEX_DATA_DIR', port: 7901, url: 'http://127.0.0.1:7901', opts: ({ dir }) => ({ env: { CLODEX_DATA_DIR: dir } }) },
+  { name: '--data-dir', port: 7902, url: 'http://127.0.0.1:7900', opts: ({ dir }) => ({ flags: { 'data-dir': dir } }) },
+  { name: 'XDG_CONFIG_HOME', port: 7903, url: 'http://127.0.0.1:7903', opts: ({ other }) => ({ env: { XDG_CONFIG_HOME: other } }) },
+  { name: 'APPDATA', port: 7904, url: 'http://127.0.0.1:7904', opts: ({ other }) => ({ platform: 'win32', env: { APPDATA: other } }) },
 ];
 for (const row of STEERED_ROWS) {
   test(`node token file: off under ${row.name}`, () => {
-    const { home, data } = nodeHome();
+    const { home } = nodeHome();
     const other = path.join(home, 'other');
-    for (const dir of [path.join(other, 'clodex'), path.join(home, 'AppData', 'Roaming', 'clodex')]) {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'ui-settings.json'), '{}');
+    const dir = path.join(other, 'clodex');
+    for (const [folder, settings] of [[dir, { remotePort: row.port }], [path.join(home, 'AppData', 'Roaming', 'clodex'), {}]]) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'ui-settings.json'), JSON.stringify(settings));
     }
-    const opts = { env: {}, home, platform: 'linux', nodeTokenFile: true, ...row.opts({ data, other }) };
-    assert.deepStrictEqual(C.resolve(EMPTY(), opts), implicit);
+    const opts = { env: {}, home, platform: 'linux', nodeTokenFile: true, ...row.opts({ dir, other }) };
+    assert.deepStrictEqual(C.resolve(EMPTY(), opts), { url: row.url, name: '(local engine)' });
   });
 }
 
@@ -519,7 +535,7 @@ test('node token file: used with no userData found, and read only for a caller t
   assert.throws(() => C.resolve(EMPTY(), { env: { CLODEX_SEAT: 'a' }, home, platform: 'linux', nodeTokenFile: true }), /no context selected/);
 });
 
-async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions'], home = true, store = null } = {}) {
+async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions'], home = true, processHome = false, store = null } = {}) {
   const http = require('node:http');
   const { run } = require('../src/main');
   const seen = [];
@@ -533,15 +549,21 @@ async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions
   t.after(() => server.close());
   const node = nodeHome({ ...file, port: server.address().port });
   if (store) fs.writeFileSync(path.join(node.home, 'contexts.json'), store, { mode: 0o600 });
+  if (processHome) {
+    const saved = process.env.HOME;
+    process.env.HOME = node.home;
+    t.after(() => { if (saved === undefined) delete process.env.HOME; else process.env.HOME = saved; });
+    assert.strictEqual(os.homedir(), node.home, 'ENTER: the run sees the temp home');
+  }
   let out = '';
-  if (home) {
+  if (home || processHome) {
     const fixed = require('../src/import').platformDataDirs({}, process.platform, node.home)[0];
     fs.mkdirSync(fixed, { recursive: true });
     fs.copyFileSync(path.join(node.data, 'ui-settings.json'), path.join(fixed, 'ui-settings.json'));
   }
   const code = await run(argv, {
     stdout: (s) => (out += s), stderr: (s) => (out += s),
-    env: { ...(home ? {} : { CLODEX_DATA_DIR: node.data }), ...env }, ...(home ? { home: node.home } : {}),
+    env: { ...(home || processHome ? {} : { CLODEX_DATA_DIR: node.data }), ...env }, ...(home ? { home: node.home } : {}),
     contextsFile: path.join(node.home, 'contexts.json'),
   });
   assert.ok(!out.includes(NODE_TOKEN) && !out.includes(node.home), 'no token and no path in the output');
@@ -565,7 +587,7 @@ const REFUSED_ROWS = [
     text: "clodexctl: get sessions failed: unauthorized — clodexctl inside a seat or a Clodex terminal tab does not read the node's wire token; use a context that holds one\n" },
   { name: 'with an empty file', file: { content: '' },
     text: "clodexctl: get sessions failed: unauthorized — the node's wire token file was not used (empty); pass a context that holds a token, or fix the file\n" },
-  { name: 'with an injected env and no home', home: false, wayOut: true },
+  { name: 'with an injected env and no home', home: false, processHome: true, wayOut: true },
   { name: 'with a contexts store that does not parse', store: '{"current":"prod",}',
     text: /^clodexctl: get sessions failed: unauthorized — the contexts file could not be used \(not-json\), so this call went to the local engine at http:\/\/127\.0\.0\.1:\d+ with no token; fix the file, or pass --token \(or CLODEX_TOKEN\)\n$/ },
   { name: 'on describe node --test in a seat', argv: ['describe', 'node', '--test'], env: { CLODEX_SEAT: 'a' },

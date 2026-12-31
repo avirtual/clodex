@@ -216,7 +216,8 @@ function resolve(store, { ctxName = null, env = process.env, flags = {}, platfor
   if (!entry) {
     throw new CliError(EXIT.USAGE,
       'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default'
-      + (refused ? ` (the node's wire token file was not used: ${refused})` : ''));
+      + (refused ? ` (the node's wire token file was not used: ${refused})` : '')
+      + (store.unreadable ? ` (the contexts file could not be used: ${store.unreadable})` : ''));
   }
   validateEntry(entry);
   return { ...entry, name: label };
