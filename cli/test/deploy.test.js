@@ -368,7 +368,7 @@ test('deploy: exit 42 surfaces the exact sudo commands + re-run guidance', async
   assert.strictEqual(code, 1);   // EXIT.SERVER
   assert.match(stdout, /sudo apt-get update/);
   assert.match(stdout, /sudo apt-get install -y nodejs npm/);
-  assert.match(stdout, /Run these on the box, then re-run `clodexctl deploy node box --ssh user@box`/);
+  assert.match(stdout, /^deploy needs root on user@box\. Run these on the box, then run the same deploy command again, with the same flags:$/m);
   assert.match(stderr, /2 sudo command\(s\) must be run/);
 });
 

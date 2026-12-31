@@ -594,8 +594,8 @@ const OWN_TREE_READERS = [
     ]],
   ['cli/', (rel) => rel.startsWith('cli/'), [
     'test/execpath-env-as-node.test.js',
+    'cli/test/deploy-wire-enroll.test.js',
     'cli/test/load-smoke.test.js',
-    'cli/test/patch-node-read-token.test.js',
     'cli/test/transport-socket.test.js',
     'test/box-offer-ipc.test.js',
     'test/suite-runner-setting.test.js',
