@@ -193,6 +193,31 @@ test('enroll, a fresh node, -o json: the events and their order', async () => {
   ]);
 });
 
+test('enroll, a fresh name: a context under another name of that node loses its old token before the read-back, and is named', async (t) => {
+  const opts = { contexts: { alias: STALE_BOX } };
+  const text = await deploy(DEPLOY, opts, t);
+  assert.deepStrictEqual(linesOf(text), [
+    FIRST_LINE, ...INSTALLER_LINES,
+    'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node alias --read-wire-token',
+    READ_LINE, CHECKED_LINE, VERIFIED, ...SAVED,
+  ]);
+  assert.deepStrictEqual(text.calls.slice(text.calls.findIndex((c) => c.startsWith('spawn '))), [
+    `spawn ssh PIN ${HEAD} user@box bash -s`, 'save',
+    '-G user@box', `-G PIN ${READ}`, `run PIN ${READ}`, 'probe without a token', 'probe with the token', 'save',
+  ]);
+  const json = await deploy([...DEPLOY, '-o', 'json'], opts);
+  assert.deepStrictEqual(eventsOf(json), [
+    FIRST_EVENT, ...installerEvents('created', 'gated'),
+    { type: 'context', action: 'token-dropped', name: 'alias' }, { type: 'enrollment-required', name: 'alias' },
+    result('created', 'gated', 'refused', 'checked'), VERIFY,
+    { type: 'context', action: 'added', name: 'box', webPort: 7901 },
+  ]);
+  for (const r of [text, json]) {
+    assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+    assert.deepStrictEqual(r.store(), { current: 'box', contexts: { alias: BARE, box: { ...BARE, token: TOKEN, sshPin: PIN } } });
+  }
+});
+
 test('enroll: the install call is the pin options, the deploy options without host key checking, the caller option, the destination, the script', async () => {
   const r = await deploy([...DEPLOY, '--ssh-opt=-4']);
   assert.strictEqual(r.installs.length, 1, 'ENTER: the installer ran once');

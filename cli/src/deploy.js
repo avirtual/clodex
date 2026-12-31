@@ -218,13 +218,17 @@ function savedEntry(store, ctxName, dest, port) {
   return saved;
 }
 
-function dropSavedToken(file, ctxName, dest, port) {
+function dropSavedToken(file, dest, port) {
   const store = contexts.loadOrEmpty(file, { readOnly: true });
-  const entry = savedEntry(store, ctxName, dest, port);
-  if (!entry || !Object.hasOwn(entry, 'token')) return false;
-  delete entry.token;
-  contexts.save(store, file);
-  return true;
+  const names = Object.keys(store.contexts).filter((name) => {
+    const entry = savedEntry(store, name, dest, port);
+    return !!entry && Object.hasOwn(entry, 'token');
+  });
+  if (!names.length) return { names, saved: true };
+  for (const name of names) delete store.contexts[name].token;
+  try { contexts.save(store, file); }
+  catch { return { names, saved: false }; }
+  return { names, saved: true };
 }
 
 function savedWireToken(store, ctxName, dest, port) {
@@ -469,15 +473,21 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
   let dropped = false;
   if (tokenMade) {
-    try {
-      dropped = dropSavedToken(io.contextsFile, ctxName, dest, port);
-    } catch {
-      throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
+    const { names, saved } = dropSavedToken(io.contextsFile, dest, port);
+    const others = names.filter((name) => name !== ctxName);
+    if (!saved && !others.length) throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
+    if (!saved) throw gateFailure(`the node made a new wire token, but the old one could not be removed from these contexts: ${names.map((name) => `"${name}"`).join(', ')}; remove it from each by hand, then read the new one with: clodexctl patch node <name> --read-wire-token`);
+    dropped = names.includes(ctxName);
+    if (dropped) {
+      if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
+      else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
     }
-  }
-  if (dropped) {
-    if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
-    else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
+    for (const name of others) {
+      if (json) {
+        emit({ type: 'context', action: 'token-dropped', name });
+        emit({ type: 'enrollment-required', name });
+      } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node ${name} --read-wire-token`);
+    }
   }
 
   if (res.timedOut) throw new CliError(EXIT.SERVER, `deploy timed out on ${dest} — re-run to resume (the script is idempotent)`);

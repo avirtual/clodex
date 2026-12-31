@@ -178,6 +178,8 @@ const NOWHERE_PORT = [
   '  clodexctl patch node <name> --read-wire-token',
 ];
 const NOWHERE_EVENT = { type: 'enrollment-required', name: null };
+const OTHER_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node other --read-wire-token';
+const OTHER_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'other' }, { type: 'enrollment-required', name: 'other' }];
 const DROPPED = { type: 'context', action: 'token-dropped', name: 'box' };
 const ENROLLMENT = { type: 'enrollment-required', name: 'box' };
 const ADDED = { type: 'context', action: 'added', name: 'box', webPort: 7901 };
@@ -207,15 +209,15 @@ const ROWS = [
   },
   {
     name: 'node-only: made and gated, a saved token and pin, --force', argv: [...NODE_ONLY, '--force'], contexts: { box: PINNED, other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
-    asked: [null], pin: PIN, code: EXIT.AUTH, human: [DROP_LINE, REFUSED_LINE, MADE_LINE, ...UPDATED_NO_TOKEN], error: ENROLL_FIRST,
-    events: [DROPPED, result('node-only', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT],
-    after: { current: 'box', contexts: { box: PINNED_BARE, other: HELD } },
+    asked: [null], pin: PIN, code: EXIT.AUTH, human: [DROP_LINE, OTHER_LINE, REFUSED_LINE, MADE_LINE, ...UPDATED_NO_TOKEN], error: ENROLL_FIRST,
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT],
+    after: { current: 'box', contexts: { box: PINNED_BARE, other: BARE } },
   },
   {
     name: 'node-only: made and gated, a saved token, no --force', argv: NODE_ONLY, contexts: { box: HELD, other: HELD }, current: 'other', words: ['created', 'gated'], answer: 'unauthorized',
-    asked: [null], code: EXIT.AUTH, human: [DROP_LINE, REFUSED_LINE, MADE_LINE, KEPT_NO_TOKEN], error: ENROLL_FIRST,
-    events: [DROPPED, result('node-only', 'created', 'gated', 'refused', 'not-checked'), SKIPPED, ENROLLMENT],
-    after: { current: 'other', contexts: { box: BARE, other: HELD } },
+    asked: [null], code: EXIT.AUTH, human: [DROP_LINE, OTHER_LINE, REFUSED_LINE, MADE_LINE, KEPT_NO_TOKEN], error: ENROLL_FIRST,
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'refused', 'not-checked'), SKIPPED, ENROLLMENT],
+    after: { current: 'other', contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and gated, --no-ctx', argv: [...NODE_ONLY, '--no-ctx'], words: ['created', 'gated'], answer: 'unauthorized',
@@ -334,9 +336,9 @@ const ROWS = [
   },
   {
     name: 'node-only: made and gated, a saved token and pin, --no-ctx', argv: [...NODE_ONLY, '--no-ctx'], contexts: { box: PINNED, other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
-    asked: [null], pin: PIN, code: EXIT.AUTH, human: [DROP_LINE, REFUSED_LINE, MADE_LINE, NO_CTX_NO_TOKEN], error: ENROLL_FIRST,
-    events: [DROPPED, result('node-only', 'created', 'gated', 'refused', 'not-checked'), NO_CTX, ENROLLMENT],
-    after: { current: null, contexts: { box: PINNED_BARE, other: HELD } },
+    asked: [null], pin: PIN, code: EXIT.AUTH, human: [DROP_LINE, OTHER_LINE, REFUSED_LINE, MADE_LINE, NO_CTX_NO_TOKEN], error: ENROLL_FIRST,
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'refused', 'not-checked'), NO_CTX, ENROLLMENT],
+    after: { current: null, contexts: { box: PINNED_BARE, other: BARE } },
   },
   {
     name: 'node-only: made and gated, a saved context without a token', argv: NODE_ONLY, contexts: { box: BARE }, words: ['created', 'gated'], answer: 'unauthorized',
@@ -374,6 +376,11 @@ const ROWS = [
     events: [result('node-only', 'kept', 'gated', 'refused', 'not-checked'), NO_CTX, ENROLLMENT],
   },
   {
+    name: 'no flag: kept and gated, a saved context without a token, --no-ctx', argv: ['--no-ctx'], contexts: { box: BARE }, words: ['kept', 'gated'], answer: 'unauthorized',
+    asked: [null], code: EXIT.AUTH, human: [REFUSED_LINE, KEPT_LINE, NO_CTX_NO_TOKEN], error: ENROLL_FIRST,
+    events: [result('default', 'kept', 'gated', 'refused', 'not-checked'), NO_CTX, ENROLLMENT],
+  },
+  {
     name: 'node-only: kept and gated, a saved token, no --force', argv: NODE_ONLY, contexts: { box: HELD }, words: ['kept', 'gated'],
     asked: [TOK], human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)', VERIFIED, KEPT_CTX],
     events: [result('node-only', 'kept', 'gated', 'not-checked', 'checked'), VERIFY, SKIPPED],
@@ -396,9 +403,9 @@ const ROWS = [
   },
   {
     name: 'no flag: made and gated, a saved token and pin, --force', argv: ['--force'], contexts: { box: PINNED, other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
-    asked: [null], pin: PIN, code: EXIT.AUTH, human: [DROP_LINE, REFUSED_LINE, MADE_LINE, ...UPDATED_NO_TOKEN], error: ENROLL_FIRST,
-    events: [DROPPED, result('default', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT],
-    after: { current: 'box', contexts: { box: PINNED_BARE, other: HELD } },
+    asked: [null], pin: PIN, code: EXIT.AUTH, human: [DROP_LINE, OTHER_LINE, REFUSED_LINE, MADE_LINE, ...UPDATED_NO_TOKEN], error: ENROLL_FIRST,
+    events: [DROPPED, ...OTHER_EVENTS, result('default', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT],
+    after: { current: 'box', contexts: { box: PINNED_BARE, other: BARE } },
   },
   {
     name: 'no flag: made and gated, --no-ctx', argv: ['--no-ctx'], words: ['created', 'gated'], answer: 'unauthorized',
@@ -421,6 +428,33 @@ const ROWS = [
     events: [result('default', 'created', 'gated', 'refused', 'not-checked'), NO_CTX],
   },
   {
+    name: 'no flag: made and gated, --no-ctx, a context under another name held a token', argv: ['--no-ctx'], contexts: { other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], human: [OTHER_LINE, REFUSED_LINE, MADE_LINE],
+    events: [...OTHER_EVENTS, result('default', 'created', 'gated', 'refused', 'not-checked'), NO_CTX],
+    after: { current: null, contexts: { other: BARE } },
+  },
+  {
+    name: 'no flag: made and gated, --force, contexts of another destination and of another port keep their tokens', argv: ['--force'],
+    contexts: { box: HELD, far: ELSEWHERE, port: OTHER_PORT, other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], code: EXIT.AUTH, human: [DROP_LINE, OTHER_LINE, REFUSED_LINE, MADE_LINE, ...UPDATED_NO_TOKEN], error: ENROLL_FIRST,
+    events: [DROPPED, ...OTHER_EVENTS, result('default', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT],
+    after: { current: 'box', contexts: { box: BARE, far: ELSEWHERE, port: OTHER_PORT, other: BARE } },
+  },
+  {
+    name: 'no flag: made and gated, --no-ctx, two contexts under other names, one with a pin', argv: ['--no-ctx'], contexts: { a: HELD, b: PINNED }, words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], human: [
+      'context "a" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node a --read-wire-token',
+      'context "b" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node b --read-wire-token',
+      REFUSED_LINE, MADE_LINE,
+    ],
+    events: [
+      { type: 'context', action: 'token-dropped', name: 'a' }, { type: 'enrollment-required', name: 'a' },
+      { type: 'context', action: 'token-dropped', name: 'b' }, { type: 'enrollment-required', name: 'b' },
+      result('default', 'created', 'gated', 'refused', 'not-checked'), NO_CTX,
+    ],
+    after: { current: null, contexts: { a: BARE, b: PINNED_BARE } },
+  },
+  {
     name: 'no flag: made and open', argv: ['--force'], contexts: { box: HELD }, words: ['created', 'open'],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE], error: NOT_GATED,
     events: [DROPPED, result('default', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
@@ -437,6 +471,11 @@ const ROWS = [
     after: { current: 'box', contexts: { box: PINNED } },
   },
   {
+    name: 'no flag: kept and gated, a saved token that works, a context under another name keeps its token', argv: ['--force'], contexts: { box: PINNED, other: HELD }, words: ['kept', 'gated'],
+    asked: [TOK], pin: PIN, human: [VERIFIED, ...UPDATED], events: [VERIFY, OVERWRITTEN],
+    after: { current: 'box', contexts: { box: PINNED, other: HELD } },
+  },
+  {
     name: 'no flag: kept and gated, no saved token', argv: [], words: ['kept', 'gated'], answer: 'unauthorized',
     asked: [null], human: [REFUSED_LINE, KEPT_LINE, ...SAVED_NO_TOKEN],
     events: [result('default', 'kept', 'gated', 'refused', 'not-checked'), ADDED, ENROLLMENT],
@@ -451,6 +490,12 @@ const ROWS = [
     name: 'no flag: kept and gated, a saved context without a token, --force', argv: ['--force'], contexts: { box: BARE }, words: ['kept', 'gated'], answer: 'unauthorized',
     asked: [null], code: EXIT.AUTH, human: [REFUSED_LINE, KEPT_LINE, ...UPDATED_NO_TOKEN], error: ENROLL_FIRST,
     events: [result('default', 'kept', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT],
+    after: { current: 'box', contexts: { box: BARE } },
+  },
+  {
+    name: 'no flag: no token word and gated, no saved token', argv: [], words: [null, 'gated'], answer: 'unauthorized',
+    asked: [null], human: [REFUSED_LINE, KEPT_LINE, ...SAVED_NO_TOKEN],
+    events: [result('default', null, 'gated', 'refused', 'not-checked'), ADDED, ENROLLMENT],
     after: { current: 'box', contexts: { box: BARE } },
   },
   {
@@ -534,19 +579,75 @@ test('upgrade: the host made a new token, so the saved one is dropped and the ru
   const rows = text.stdout.split('\n');
   const start = rows.indexOf('→ service …');
   assert.ok(start > 0, 'ENTER: the installer ran after the upgrade head');
-  assert.deepStrictEqual(rows.slice(start), ['→ service …', '  service ok', DROP_LINE, REFUSED_LINE, MADE_LINE, ...UPDATED_NO_TOKEN, '']);
+  assert.deepStrictEqual(rows.slice(start), ['→ service …', '  service ok', DROP_LINE, OTHER_LINE, REFUSED_LINE, MADE_LINE, ...UPDATED_NO_TOKEN, '']);
   const json = await cli([...UPGRADE, '-o', 'json'], opts);
   const events = json.stdout.trim().split('\n').map((l) => JSON.parse(l));
   const first = events.findIndex((e) => e.type === 'step');
   assert.ok(first >= 0, 'ENTER: the installer ran');
   assert.deepStrictEqual(events.slice(first), [
     { type: 'step', name: 'service' }, { type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'gated' }, { type: 'ok', name: 'service' }, { type: 'done' },
-    DROPPED, result('default', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT,
+    DROPPED, ...OTHER_EVENTS, result('default', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT,
   ]);
   for (const r of [text, json]) {
     assert.deepStrictEqual([r.code, r.stderr], [4, `clodexctl: ${ENROLL_FIRST}\n`]);
     assert.deepStrictEqual([r.probes, r.runs.length], [[{ dest: 'user@box', port: 7900, token: null, sshPin: PIN }], 1]);
-    assert.deepStrictEqual(r.store, { current: 'other', contexts: { box: PINNED_BARE, other: HELD } });
+    assert.deepStrictEqual(r.store, { current: 'other', contexts: { box: PINNED_BARE, other: BARE } });
+  }
+});
+
+test('upgrade: the host kept a token this client does not hold, so the run ends with the owner enrollment and no success', async () => {
+  const lines = ['::step service', '::wire-token kept', '::wire-gate gated', '::ok service', '::done'];
+  const opts = { contexts: { box: BARE }, current: 'box', lines, answer: 'unauthorized' };
+  const text = await cli(UPGRADE, opts);
+  const rows = text.stdout.split('\n');
+  const start = rows.indexOf('→ service …');
+  assert.ok(start > 0, 'ENTER: the installer ran after the upgrade head');
+  assert.deepStrictEqual(rows.slice(start), ['→ service …', '  service ok', REFUSED_LINE, KEPT_LINE, ...UPDATED_NO_TOKEN, '']);
+  const json = await cli([...UPGRADE, '-o', 'json'], opts);
+  const events = json.stdout.trim().split('\n').map((l) => JSON.parse(l));
+  const first = events.findIndex((e) => e.type === 'step');
+  assert.ok(first >= 0, 'ENTER: the installer ran');
+  assert.deepStrictEqual(events.slice(first), [
+    { type: 'step', name: 'service' }, { type: 'wire-token', state: 'kept' }, { type: 'wire-gate', state: 'gated' }, { type: 'ok', name: 'service' }, { type: 'done' },
+    result('default', 'kept', 'gated', 'refused', 'not-checked'), OVERWRITTEN, ENROLLMENT,
+  ]);
+  assert.deepStrictEqual(events.filter((e) => e.type === 'upgrade' && e.ok === true), []);
+  for (const r of [text, json]) {
+    assert.deepStrictEqual([r.code, r.stderr], [4, `clodexctl: ${ENROLL_FIRST}\n`]);
+    assert.deepStrictEqual([r.probes, r.runs.length], [[{ dest: 'user@box', port: 7900, token: null, sshPin: undefined }], 1]);
+    assert.deepStrictEqual(r.store, { current: 'box', contexts: { box: BARE } });
+  }
+});
+
+const UNREMOVED_ROWS = [
+  {
+    name: 'the name of the run and another', argv: [], contexts: { box: HELD, other: HELD }, asked: { box: BARE, other: BARE },
+    text: 'the node made a new wire token, but the old one could not be removed from these contexts: "box", "other"; remove it from each by hand, then read the new one with: clodexctl patch node <name> --read-wire-token',
+  },
+  {
+    name: 'another name only, --no-ctx', argv: ['--no-ctx'], contexts: { other: HELD }, asked: { other: BARE },
+    text: 'the node made a new wire token, but the old one could not be removed from these contexts: "other"; remove it from each by hand, then read the new one with: clodexctl patch node <name> --read-wire-token',
+  },
+];
+for (const row of UNREMOVED_ROWS) test(`no flag: a save that throws names every context that held the old token: ${row.name}`, async (t) => {
+  const asked = [];
+  t.mock.method(contextsModule, 'save', (store) => {
+    asked.push(JSON.parse(JSON.stringify(store.contexts)));
+    throw new Error("EACCES: permission denied, open '/made-up/contexts.json'");
+  });
+  const opts = { contexts: row.contexts, lines: ['::step service', '::wire-token created', '::wire-gate gated', '::ok service', '::done'] };
+  const text = await cli([...DEPLOY, ...row.argv], opts);
+  assert.deepStrictEqual(text.stdout.split('\n'), ['→ service …', '  service ok', '']);
+  const json = await cli([...DEPLOY, ...row.argv, '-o', 'json'], opts);
+  assert.deepStrictEqual(json.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
+    { type: 'step', name: 'service' }, { type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'gated' }, { type: 'ok', name: 'service' }, { type: 'done' },
+    failed(row.text),
+  ]);
+  assert.deepStrictEqual(asked, [row.asked, row.asked], 'each run asked for one save that covers every context');
+  for (const r of [text, json]) {
+    assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, `clodexctl: ${row.text}\n`]);
+    assert.deepStrictEqual([r.probes, r.unchanged, r.runs.length], [[], true, 1]);
+    assert.doesNotMatch(r.stdout + r.stderr, /EACCES|contexts\.json/);
   }
 });
 
@@ -571,7 +672,7 @@ for (const [mode, extra] of [['node-only', NODE_ONLY], ['no flag', []]]) test(`$
 });
 
 const OLD_AND_PIN = { box: PINNED, other: HELD };
-const WITHOUT_OLD = { current: null, contexts: { box: PINNED_BARE, other: HELD } };
+const WITHOUT_OLD = { current: null, contexts: { box: PINNED_BARE, other: BARE } };
 const STEP = ['::step service'];
 const FAILED_1 = 'deploy failed on user@box (exit 1)';
 const NO_SSH = "ssh could not connect to user@box over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which";
@@ -579,30 +680,30 @@ const NEEDS_ROOT = 'deploy needs root on user@box. Run these on the box, then ru
 const INSTALLER_ROWS = [
   {
     name: 'made, then no answer on the wire', lines: [...STEP, '::wire-token created', '::fail verify no-hello-on-7900-after-30s'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
-    human: ['  verify FAILED — no-hello-on-7900-after-30s', DROP_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, DROPPED, { type: 'error', reason: 'failed', code: 1 }],
+    human: ['  verify FAILED — no-hello-on-7900-after-30s', DROP_LINE, OTHER_LINE],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then the gate is not in effect', lines: [...STEP, '::wire-token created', '::wire-gate open', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
-    human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, { type: 'error', reason: 'failed', code: 1 }],
+    human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_LINE],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then ssh ends with 255', lines: [...STEP, '::wire-token created'], exit: 255, code: EXIT.CONNECT, error: NO_SSH,
-    human: [DROP_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED],
+    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then ssh ends without the last word', lines: [...STEP, '::wire-token created'], exit: 0, code: EXIT.SERVER, error: 'deploy failed on user@box (exit 0)',
-    human: [DROP_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, { type: 'error', reason: 'failed', code: 0 }],
+    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 0 }],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then root is needed', lines: [...STEP, '::wire-token created', '::sudo-cmd sudo made-up'], exit: 42, code: EXIT.SERVER, error: 'deploy incomplete — 1 sudo command(s) must be run on user@box first',
-    human: ['    sudo made-up', DROP_LINE, '', NEEDS_ROOT, '  sudo made-up'],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'sudo-cmd', command: 'sudo made-up' }, DROPPED, { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo made-up'] }],
+    human: ['    sudo made-up', DROP_LINE, OTHER_LINE, '', NEEDS_ROOT, '  sudo made-up'],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'sudo-cmd', command: 'sudo made-up' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo made-up'] }],
     after: WITHOUT_OLD,
   },
   {
