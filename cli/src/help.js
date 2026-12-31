@@ -390,7 +390,7 @@ const VERB_REGISTRY = [
       ['--host ssh://u@box', 'run docker on a remote box (sets DOCKER_HOST) [docker]'],
       ['--volume V', 'extra docker volume — repeatable; one mounted on or above a state folder replaces its default volume [docker]'],
       ['--ssh-opt X', 'extra ssh option — repeatable [ssh]'],
-      ['--web-page socket|port', 'where the node\'s web page listens on a Linux host: a socket file only the node\'s user can open, or a loopback port every account on the host can open (default: socket on a fresh install; an existing node keeps what it has) [ssh]'],
+      ['--web-page socket|port', 'where the node\'s web page listens on a Linux host: a socket file only the node\'s user can open, or a loopback port every account on the host can open (default: socket on a fresh install; an existing node keeps the kind its web.conf names; with no web.conf it gets the socket) [ssh]'],
       ['--namespace NS --kube-context C', 'target namespace (default clodex) / kube context (default: current) [helm]'],
       ['--chart PATH', 'chart to install (default: the packaged cli/deploy/helm/clodex) [helm]'],
       ['--set k=v / --values F', 'raw helm value passthrough (repeatable / a values file) [helm]'],
