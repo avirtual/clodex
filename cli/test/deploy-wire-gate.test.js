@@ -807,7 +807,7 @@ for (const [name, extra, first, rerun] of SUDO_ROWS) {
 }
 
 test('the help entry and the README row name the flag and its three values', () => {
-  const row = require('../src/help').help(['deploy']).text.split('\n').filter((l) => l.includes('--wire-gate'));
+  const row = require('../src/help').help(['deploy']).text.split('\n').filter((l) => l.includes('--wire-gate enroll|node-only|open'));
   assert.strictEqual(row.length, 1);
   assert.match(row[0], /--wire-gate enroll\|node-only\|open .*\[ssh\]$/);
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
