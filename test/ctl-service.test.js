@@ -1081,6 +1081,7 @@ test('helpIndex holds no patch node usage and keeps the patch session one', (t) 
   const usages = svc.helpIndex().verbs.flatMap((v) => [].concat(v.usage));
   assert.ok(usages.some((u) => String(u).startsWith('patch session ')), 'ENTER: the patch session usage is listed');
   assert.deepStrictEqual(usages.filter((u) => String(u).startsWith('patch node')), []);
+  assert.match(svc.helpIndex().deferred, /, patch node,/);
 });
 
 test('every node word runs in this tab, and only describe node opens a transport', async (t) => {
