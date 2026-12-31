@@ -6,12 +6,14 @@ const PIN_ALIAS = 'clodex-pin';
 const KEY_TYPES = ['ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521'];
 const CERT_SUFFIX = '-cert-v01@openssh.com';
 const HOST_KEY_PREFIX = 'debug1: Server host key: ';
+const HOST_CERT_PREFIX = 'debug1: Server host certificate: ';
 const PIN_PATH = /^\/[A-Za-z0-9._+/-]+$/;
 
 const refuse = (reason) => ({ ok: false, reason });
 const refused = (value) => !!value && value.ok === false;
 const fieldsOf = (value) => (value && typeof value === 'object' ? value : {});
 const isText = (value) => typeof value === 'string' && value !== '';
+const isSet = (value) => value != null && value !== 'none';
 const linesOf = (text) => (typeof text === 'string' ? text.split(/\r?\n/) : []);
 const isStringList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
 
@@ -44,6 +46,7 @@ function parseEffective(text) {
     proxyjump: one('proxyjump'),
     proxycommand: one('proxycommand'),
     revokedhostkeys: one('revokedhostkeys'),
+    controlpath: one('controlpath'),
   };
 }
 
@@ -51,7 +54,6 @@ function unsupportedReason(effective) {
   const settings = fieldsOf(effective);
   if (settings !== effective || refused(settings)) return 'settings-unreadable';
   const isOneOf = (value, words) => words.includes(String(value).toLowerCase());
-  const isSet = (value) => value != null && value !== 'none';
   if (isOneOf(settings.stricthostkeychecking, ['false', 'no', 'off'])) return 'checking-off';
   if (isSet(settings.knownhostscommand)) return 'known-hosts-command';
   if (isOneOf(settings.verifyhostkeydns, ['true', 'yes', 'ask'])) return 'dns-trust';
@@ -70,7 +72,9 @@ function lookupNameOf(effective) {
 function parseDiscovery(result) {
   const { code, stderr } = fieldsOf(result);
   if (code !== 0) return refuse('discovery-failed');
-  const found = linesOf(stderr).filter((line) => line.startsWith(HOST_KEY_PREFIX));
+  const lines = linesOf(stderr);
+  if (lines.some((line) => line.startsWith(HOST_CERT_PREFIX))) return refuse('host-certificate');
+  const found = lines.filter((line) => line.startsWith(HOST_KEY_PREFIX));
   if (found.length > 1) return refuse('several-host-key-lines');
   const match = /^(\S+) SHA256:([A-Za-z0-9+/]{43})$/.exec((found[0] || '').slice(HOST_KEY_PREFIX.length));
   if (!match) return refuse('no-host-key-line');
@@ -133,8 +137,12 @@ function patternMatches(pattern, name) {
   return at === glob.length;
 }
 
+function negatedFor(items, name) {
+  return items.some((item) => item.startsWith('!') && patternMatches(item.slice(1), name));
+}
+
 function plainLineNames(items, name) {
-  if (items.some((item) => item.startsWith('!') && patternMatches(item.slice(1), name))) return false;
+  if (negatedFor(items, name)) return false;
   return items.some((item) => !/^!|[*?]/.test(item) && itemNames(item, name));
 }
 
@@ -158,6 +166,7 @@ function findPinnedEntry(input) {
     && fingerprintOf(entry.blob) === fingerprint);
   if (candidate && revokedBlob({ texts, blob: candidate.blob })) return refuse('revoked');
   if (entries.some((entry) => entry.marker === '@cert-authority'
+    && !negatedFor(entry.items, name)
     && entry.items.some((item) => itemNames(item, name) || patternMatches(item, name)))) {
     return refuse('cert-authority');
   }
@@ -202,6 +211,41 @@ function startsWithPin(argv, pinFilePath) {
   const options = pinOptions(pinFilePath);
   if (refused(options) || !Array.isArray(argv)) return false;
   return options.every((item, i) => argv[i] === item);
+}
+
+function pinnedCallReason(effective, destination) {
+  const settings = fieldsOf(effective);
+  const { pinFilePath, host, user, sshPort } = fieldsOf(destination);
+  const isOnly = (list, file) => Array.isArray(list) && list.length === 1 && list[0] === file;
+  if (!isText(pinFilePath) || !isOnly(settings.userknownhostsfile, pinFilePath)) return 'pin-file';
+  if (!isOnly(settings.globalknownhostsfile, '/dev/null')) return 'global-file';
+  if (!['true', 'yes'].includes(settings.stricthostkeychecking)) return 'checking';
+  if (settings.hostkeyalias !== PIN_ALIAS) return 'alias';
+  if (isSet(settings.knownhostscommand)) return 'known-hosts-command';
+  if (!['false', 'no'].includes(settings.verifyhostkeydns)) return 'dns-trust';
+  if (isSet(settings.controlpath)) return 'control-path';
+  if (isSet(settings.proxyjump)) return 'jump-host';
+  if (isSet(settings.proxycommand)) return 'proxy-command';
+  if (!isText(host) || !isText(settings.hostname) || settings.hostname.toLowerCase() !== host.toLowerCase()
+    || !isText(user) || settings.user !== user
+    || !Number.isInteger(sshPort) || settings.port !== sshPort) return 'destination';
+  return null;
+}
+
+async function checkPinnedCall(input) {
+  const { run, pinFilePath, argv, destination } = fieldsOf(input);
+  if (!startsWithPin(argv, pinFilePath)) return refuse('not-pinned');
+  let settings;
+  try {
+    settings = fieldsOf(await run(['-G', ...argv]));
+  } catch {
+    return refuse('settings-unreadable');
+  }
+  if (settings.code !== 0) return refuse('settings-unreadable');
+  const effective = parseEffective(settings.stdout);
+  if (refused(effective)) return effective;
+  const reason = pinnedCallReason(effective, { ...fieldsOf(destination), pinFilePath });
+  return reason ? refuse(reason) : { ok: true };
 }
 
 function sameDestination(a, b) {
@@ -289,6 +333,8 @@ module.exports = {
   pinOptions,
   pinnedArgv,
   startsWithPin,
+  pinnedCallReason,
+  checkPinnedCall,
   sameDestination,
   settingsArgv,
   discoveryArgv,

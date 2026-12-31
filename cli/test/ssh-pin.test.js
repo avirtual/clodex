@@ -59,6 +59,7 @@ const DEFAULT_SETTINGS = {
   proxyjump: null,
   proxycommand: null,
   revokedhostkeys: 'none',
+  controlpath: null,
 };
 
 const SETTINGS_ROWS = [
@@ -85,8 +86,8 @@ test('the module requires crypto and nothing else', () => {
 test('the exported names are the fixed ones', () => {
   assert.strictEqual(P.PIN_ALIAS, 'clodex-pin');
   assert.deepStrictEqual(Object.keys(P).sort(), [
-    'PIN_ALIAS', 'capture', 'checkPin', 'discoveryArgv', 'findPinnedEntry', 'fingerprintOf', 'lookupNameOf',
-    'parseDiscovery', 'parseEffective', 'pinFileText', 'pinOptions', 'pinnedArgv', 'revokedBlob', 'sameDestination',
+    'PIN_ALIAS', 'capture', 'checkPin', 'checkPinnedCall', 'discoveryArgv', 'findPinnedEntry', 'fingerprintOf', 'lookupNameOf',
+    'parseDiscovery', 'parseEffective', 'pinFileText', 'pinOptions', 'pinnedArgv', 'pinnedCallReason', 'revokedBlob', 'sameDestination',
     'settingsArgv', 'startsWithPin', 'unsupportedReason',
   ]);
 });
@@ -465,4 +466,129 @@ test('capture: each refusal, with exactly the calls made before it', async () =>
   }
   assert.deepStrictEqual(await P.capture(undefined), no('settings-unreadable'));
   assert.deepStrictEqual(await P.capture(null), no('settings-unreadable'));
+});
+
+test('a certificate line refuses the discovery, with or without a key line', () => {
+  const certLine = 'debug1: Server host certificate: ssh-ed25519-cert-v01@openssh.com SHA256:DfUhQoTEIii6YJH/c2AUfLPRVZI6TFoKB7LBhfO59u0';
+  for (const lines of [[certLine], [certLine, KEY_LINE_A], [KEY_LINE_A, certLine]]) {
+    assert.deepStrictEqual(P.parseDiscovery({ code: 0, stderr: AROUND(...lines) }), no('host-certificate'), lines.join(' | '));
+  }
+});
+
+test('a negated item keeps a certificate authority line from naming the host', () => {
+  const texts = [lineFor('box.example', A) + lineFor('other.example', A) + lineFor('@cert-authority *.example,!box.example', B)];
+  const rows = [
+    ['box.example', { keyType: A.keyType, blob: A.blob }],
+    ['other.example', no('cert-authority')],
+  ];
+  for (const [lookupName, expected] of rows) {
+    assert.deepStrictEqual(P.findPinnedEntry({
+      texts, lookupName, keyType: A.keyType, fingerprint: A.fingerprint,
+    }), expected, lookupName);
+  }
+});
+
+const CALL_PIN = '/home/user/.clodex/cli/pins/box.pin';
+const CALL_DEST = { host: 'box.example', user: 'user', sshPort: 22 };
+const CALL_ROWS = [
+  ['GP-pinned.txt', 22, null],
+  ['GP-revoked-after.txt', 22, null],
+  ['GP-controlpath-after.txt', 22, null],
+  ['GP-alias-after.txt', 22, null],
+  ['GP-S-after.txt', 22, 'control-path'],
+  ['GP-S-joined.txt', 22, 'control-path'],
+  ['GP-S-clustered.txt', 22, 'control-path'],
+  ['GP-J-after.txt', 22, 'jump-host'],
+  ['GP-proxycommand-after.txt', 22, 'proxy-command'],
+  ['GP-p-after.txt', 22, 'destination'],
+  ['GP-l-after.txt', 22, 'destination'],
+  ['GP-hostname-after.txt', 22, 'destination'],
+  ['GP-checking-before.txt', 22, 'checking'],
+  ['GP-pinned-port.txt', 22, 'destination'],
+  ['GP-pinned-port.txt', 2222, null],
+];
+
+test('the pinned call reason for each real settings output', () => {
+  assert.strictEqual(CALL_ROWS.filter((row) => row[2] === null).length, 5, 'ENTER: null rows');
+  assert.strictEqual(CALL_ROWS.filter((row) => row[2] === 'control-path').length, 3, 'ENTER: control-path rows');
+  for (const [file, sshPort, reason] of CALL_ROWS) {
+    const effective = P.parseEffective(fixture(file));
+    assert.strictEqual(P.pinnedCallReason(effective, { ...CALL_DEST, sshPort, pinFilePath: CALL_PIN }), reason, `${file} ${sshPort}`);
+  }
+});
+
+const PINNED_SETTINGS = {
+  ...DEFAULT_SETTINGS,
+  hostkeyalias: 'clodex-pin',
+  stricthostkeychecking: 'true',
+  userknownhostsfile: [CALL_PIN],
+  globalknownhostsfile: ['/dev/null'],
+};
+
+test('the pinned call reason is the first failing key in the fixed order', () => {
+  const rows = [
+    [{}, null],
+    [{ hostname: 'Box.Example', stricthostkeychecking: 'yes', verifyhostkeydns: 'no' }, null],
+    [{ controlpath: 'none', knownhostscommand: 'none', proxyjump: 'none', proxycommand: 'none' }, null],
+    [{ userknownhostsfile: [CALL_PIN, '/x'], globalknownhostsfile: ['/x'], port: 1 }, 'pin-file'],
+    [{ globalknownhostsfile: ['/dev/null', '/x'], stricthostkeychecking: 'ask', port: 1 }, 'global-file'],
+    [{ stricthostkeychecking: 'accept-new', hostkeyalias: null, port: 1 }, 'checking'],
+    [{ hostkeyalias: 'other', knownhostscommand: '/x', port: 1 }, 'alias'],
+    [{ knownhostscommand: '/x', verifyhostkeydns: 'ask', port: 1 }, 'known-hosts-command'],
+    [{ verifyhostkeydns: 'ask', controlpath: '/x', port: 1 }, 'dns-trust'],
+    [{ controlpath: '/x', proxyjump: 'j', port: 1 }, 'control-path'],
+    [{ proxyjump: 'j', proxycommand: 'c', port: 1 }, 'jump-host'],
+    [{ proxycommand: 'c', port: 1 }, 'proxy-command'],
+    [{ user: 'User' }, 'destination'],
+  ];
+  for (const [i, [changed, reason]] of rows.entries()) {
+    assert.strictEqual(P.pinnedCallReason({ ...PINNED_SETTINGS, ...changed }, { ...CALL_DEST, pinFilePath: CALL_PIN }), reason, `row ${i}`);
+  }
+  assert.strictEqual(P.pinnedCallReason(undefined, undefined), 'pin-file');
+  assert.strictEqual(P.pinnedCallReason(PINNED_SETTINGS, { pinFilePath: CALL_PIN }), 'destination');
+});
+
+const CALL_ARGV = [
+  '-o', 'UserKnownHostsFile=/home/user/.clodex/cli/pins/box.pin',
+  '-o', 'GlobalKnownHostsFile=/dev/null',
+  '-o', 'StrictHostKeyChecking=yes',
+  '-o', 'HostKeyAlias=clodex-pin',
+  '-o', 'KnownHostsCommand=none',
+  '-o', 'VerifyHostKeyDNS=no',
+  '-o', 'ControlPath=none',
+  '-o', 'UpdateHostKeys=no',
+  'user@box.example', 'true',
+];
+
+async function checked(answer, over = {}) {
+  const calls = [];
+  const run = async (argv) => {
+    calls.push(argv);
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  const result = await P.checkPinnedCall({ run, pinFilePath: CALL_PIN, argv: CALL_ARGV, destination: CALL_DEST, ...over });
+  return { result, calls };
+}
+
+test('a pinned call is checked by one settings run on the exact argv', async () => {
+  assert.deepStrictEqual(await checked(settingsOf('GP-pinned.txt')), { result: { ok: true }, calls: [['-G', ...CALL_ARGV]] });
+});
+
+test('a pinned call check refuses with a fixed reason and runs nothing further', async () => {
+  const one = [['-G', ...CALL_ARGV]];
+  for (const argv of [['-4', ...CALL_ARGV], undefined]) {
+    assert.deepStrictEqual(await checked(settingsOf('GP-pinned.txt'), { argv }), { result: no('not-pinned'), calls: [] });
+  }
+  const rows = [
+    [{ code: 255, stdout: fixture('GP-pinned.txt') }, 'settings-unreadable'],
+    [{ code: 0, stdout: 'garbage' }, 'settings-unreadable'],
+    [undefined, 'settings-unreadable'],
+    [new Error('spawn /home/user/ssh failed'), 'settings-unreadable'],
+    [settingsOf('GP-S-after.txt'), 'control-path'],
+  ];
+  for (const [i, [answer, reason]] of rows.entries()) {
+    assert.deepStrictEqual(await checked(answer), { result: no(reason), calls: one }, `row ${i}`);
+  }
+  assert.deepStrictEqual(await P.checkPinnedCall(undefined), no('not-pinned'));
 });
