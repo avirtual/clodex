@@ -15,6 +15,7 @@ const VALID = { text: `${VALUE}\n` };
 const BY_FILE = '[Service]\nEnvironment=CLODEX_REMOTE_TOKEN_FILE=%h/.config/clodex/tokens/remote-token\n';
 const PLAIN = `[Service]\nEnvironment=CLODEX_REMOTE_TOKEN=${VALUE}\n`;
 const BOTH = `${BY_FILE}Environment=CLODEX_REMOTE_TOKEN=${VALUE}\n`;
+const OTHER_PATH = '[Service]\nEnvironment=CLODEX_REMOTE_TOKEN_FILE=/srv/other\n';
 const IN_SETTINGS = 'CLODEX_REMOTE_TOKEN=tok-made-up-2\n';
 const TOKEN = { CLODEX_WIRE_GATE: 'token' };
 const ROTATE = { CLODEX_WIRE_GATE: 'rotate' };
@@ -85,9 +86,15 @@ const PLAN_ROWS = [
   ['drop-in with neither line, input token', TOKEN, { dropin: '[Service]\n' }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
   ['drop-in with the line commented out', {}, { file: VALID, dropin: '[Service]\n#Environment=CLODEX_REMOTE_TOKEN_FILE=%h/.config/clodex/tokens/remote-token\n' }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
   ['drop-in with an empty plain value', {}, { dropin: '[Service]\nEnvironment=CLODEX_REMOTE_TOKEN= \n' }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
-  ['drop-in that names another file', {}, { file: VALID, dropin: '[Service]\nEnvironment=CLODEX_REMOTE_TOKEN_FILE=/srv/other\n' }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['drop-in that names another file', {}, { file: VALID, dropin: OTHER_PATH }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
   ['drop-in this user cannot read', {}, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['drop-in that names another file, input token', TOKEN, { file: VALID, dropin: OTHER_PATH }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['drop-in that names another file, input rotate', ROTATE, { file: VALID, dropin: OTHER_PATH }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['drop-in that names another file, input decline', DECLINE, { file: VALID, dropin: OTHER_PATH }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
+  ['drop-in that names another file and no token file, input decline', DECLINE, { dropin: OTHER_PATH }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['drop-in this user cannot read, input token', TOKEN, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
   ['drop-in this user cannot read, input rotate', ROTATE, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['drop-in this user cannot read, input decline', DECLINE, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, notRoot: true }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
 
   ['token in the settings file, no input', {}, { settings: IN_SETTINGS, unit: true }, 'other', 'other'],
   ['token in the settings file, fresh input', FRESH, { settings: IN_SETTINGS }, 'other', 'other'],
@@ -96,10 +103,11 @@ const PLAN_ROWS = [
   ['token in the settings file, input decline', DECLINE, { settings: IN_SETTINGS }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
   ['settings file this user cannot read, input decline', DECLINE, { settings: IN_SETTINGS, settingsMode: 0o000, notRoot: true }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
   ['token in the settings file beside file and drop-in', {}, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS }, 'keep', 'stop-token-file-unused'],
-  ['token in the settings file beside file and drop-in, input token', TOKEN, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS }, 'keep', 'adopt'],
-  ['token in the settings file beside file and drop-in, input rotate', ROTATE, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS }, 'rotate', 'rotate'],
+  ['token in the settings file beside file and drop-in, input token', TOKEN, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS }, 'keep', 'stop-token-file-unused'],
+  ['token in the settings file beside file and drop-in, input rotate', ROTATE, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS }, 'rotate', 'stop-token-file-unused'],
   ['token in the settings file beside file and drop-in, input decline', DECLINE, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
-  ['token in the settings file beside file and a drop-in with the full path, input rotate', ROTATE, { file: VALID, dropinPath: true, settings: IN_SETTINGS }, 'rotate', 'rotate'],
+  ['token in the settings file beside file and a drop-in with the full path, input token', TOKEN, { file: VALID, dropinPath: true, settings: IN_SETTINGS }, 'keep', 'stop-token-file-unused'],
+  ['token in the settings file beside file and a drop-in with the full path, input rotate', ROTATE, { file: VALID, dropinPath: true, settings: IN_SETTINGS }, 'rotate', 'stop-token-file-unused'],
   ['token in the settings file beside file and a drop-in with both lines, input token', TOKEN, { file: VALID, dropin: BOTH, settings: IN_SETTINGS }, 'keep', 'keep'],
   ['token in the settings file beside file and a drop-in with both lines, input rotate', ROTATE, { file: VALID, dropin: BOTH, settings: IN_SETTINGS }, 'rotate', 'rotate'],
   ['token in the settings file beside a stray file, no input', {}, { file: VALID, settings: IN_SETTINGS }, 'stop-token-file-unused', 'stop-token-file-unused'],
@@ -125,8 +133,21 @@ const PLAN_ROWS = [
   ['token in the settings file beside a plain drop-in, input rotate', ROTATE, { dropin: PLAIN, settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
   ['token in the settings file beside a file and a plain drop-in, input rotate', ROTATE, { file: VALID, dropin: PLAIN, settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
   ['token in the settings file beside a file and a drop-in with neither line, no input', {}, { file: VALID, dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
-  ['token in the settings file beside a file and a drop-in with neither line, input token', TOKEN, { file: VALID, dropin: '[Service]\n', settings: IN_SETTINGS }, 'other', 'other'],
-  ['token in the settings file beside a file and a drop-in with neither line, input rotate', ROTATE, { file: VALID, dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
+  ['token in the settings file beside a file and a drop-in with neither line, input token', TOKEN, { file: VALID, dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a file and a drop-in with neither line, input rotate', ROTATE, { file: VALID, dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a file and a drop-in with neither line, input decline', DECLINE, { file: VALID, dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
+  ['token in the settings file beside a drop-in that names another file, no input', {}, { file: VALID, dropin: OTHER_PATH, settings: IN_SETTINGS }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a drop-in that names another file, input token', TOKEN, { file: VALID, dropin: OTHER_PATH, settings: IN_SETTINGS }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a drop-in that names another file, input rotate', ROTATE, { file: VALID, dropin: OTHER_PATH, settings: IN_SETTINGS }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a drop-in that names another file, input decline', DECLINE, { file: VALID, dropin: OTHER_PATH, settings: IN_SETTINGS }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
+  ['token in the settings file beside a drop-in this user cannot read, no input', {}, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a drop-in this user cannot read, input token', TOKEN, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a drop-in this user cannot read, input rotate', ROTATE, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a drop-in this user cannot read, input decline', DECLINE, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
+  ['token in the settings file beside a file and a drop-in this user cannot read, no input', {}, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a file and a drop-in this user cannot read, input token', TOKEN, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a file and a drop-in this user cannot read, input rotate', ROTATE, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', 'stop-token-dropin-invalid'],
+  ['token in the settings file beside a file and a drop-in this user cannot read, input decline', DECLINE, { file: VALID, dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
   ['settings file this user cannot read, no input', {}, { settings: IN_SETTINGS, settingsMode: 0o000, notRoot: true }, 'other', 'other'],
   ['settings file this user cannot read beside a stray file, input token', TOKEN, { file: VALID, settings: IN_SETTINGS, settingsMode: 0o000, notRoot: true }, 'other', 'other'],
   ['settings file this user cannot read beside a stray file, input rotate', ROTATE, { file: VALID, settings: IN_SETTINGS, settingsMode: 0o000, notRoot: true }, 'stop-token-in-settings', 'stop-token-in-settings'],
@@ -237,8 +258,8 @@ function selection(vars, state) {
   const tokens = at('home', '.config', 'clodex', 'tokens');
   for (const d of [tokens, at('units', 'clodex.service.d'), at('conf'), at('src')]) fs.mkdirSync(d, { recursive: true });
   if (state.file) put(path.join(tokens, 'remote-token'), state.file.text, 0o600);
-  if (state.dropin) put(at('units', 'clodex.service.d', 'remote-token.conf'), state.dropin, 0o600);
-  if (state.settings) put(at('conf', 'remote.env'), state.settings, 0o600);
+  if (state.dropin) put(at('units', 'clodex.service.d', 'remote-token.conf'), state.dropin, state.dropinMode ?? 0o600);
+  if (state.settings) put(at('conf', 'remote.env'), state.settings, state.settingsMode ?? 0o600);
   if (state.unit) put(at('units', 'clodex.service'), '[Unit]\n', 0o644);
   if (!state.oldSource) put(at('src', 'node-secrets.js'), '', 0o644);
   const before = facts(tokens);
@@ -260,6 +281,10 @@ const OPEN_MISSING = 'the service is set to use a wire token file that is not th
 const OPEN_INVALID = 'the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token';
 const OPEN_STRAY = 'a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token';
 const SETTINGS_KEPT = 'this node has its wire token in its settings (remote.env, or a value in remote-token.conf) and the installer never replaces a token there; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first';
+const STRAY_INVALID = 'the node\'s wire token is in remote.env and a token file that is not usable lies beside it; move the file away, then run again';
+const DROPIN_BESIDE = 'remote-token.conf cannot be read or does not name the wire token file, while the node\'s token is in remote.env; repair or remove remote-token.conf, then run again';
+const NAMED_UNREAD = 'the node\'s wire token is in remote.env and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again';
+const OPEN_DROPIN = 'remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token';
 const ADVICE_ROWS = [
   ['settings token, named file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
   ['settings token, named file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
@@ -274,13 +299,32 @@ const ADVICE_ROWS = [
   ['no settings token, named file missing', {}, { dropin: BY_FILE }, 'stop-token-file-missing', OPEN_MISSING],
   ['no settings token, named file invalid', {}, { file: EMPTY, dropin: BY_FILE }, 'stop-token-file-invalid', OPEN_INVALID],
   ['no settings token, stray valid file', {}, { file: VALID }, 'stop-token-file-unused', OPEN_STRAY],
-  ['settings token, stray invalid file', {}, { file: EMPTY, settings: IN_SETTINGS }, 'stop-token-file-invalid', OPEN_INVALID],
-  ['settings token, named valid file, an older source', {}, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-unused', OPEN_STRAY],
+  ['settings token, stray invalid file, no input', {}, { file: EMPTY, settings: IN_SETTINGS }, 'stop-token-file-invalid', STRAY_INVALID],
+  ['settings token, stray invalid file, an older source, no input', {}, { file: EMPTY, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-invalid', STRAY_INVALID],
+  ['no settings token, stray invalid file, no input', {}, { file: EMPTY }, 'stop-token-file-invalid', OPEN_INVALID],
+  ['settings token, drop-in with neither line, no input', {}, { dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in with neither line, input token', TOKEN, { dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in with neither line, input rotate', ROTATE, { dropin: '[Service]\n', settings: IN_SETTINGS }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in names another file, no input', {}, { file: VALID, dropin: OTHER_PATH, settings: IN_SETTINGS }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in names another file, input token', TOKEN, { file: VALID, dropin: OTHER_PATH, settings: IN_SETTINGS }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in names another file, input rotate', ROTATE, { file: VALID, dropin: OTHER_PATH, settings: IN_SETTINGS }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in this user cannot read, no input', {}, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in this user cannot read, input token', TOKEN, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in this user cannot read, input rotate', ROTATE, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in names another file, an older source, input token', TOKEN, { dropin: OTHER_PATH, settings: IN_SETTINGS, oldSource: true }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['no settings token, drop-in names another file, no input', {}, { dropin: OTHER_PATH }, 'stop-token-dropin-invalid', OPEN_DROPIN],
+  ['no settings token, drop-in names another file, input rotate', ROTATE, { file: VALID, dropin: OTHER_PATH }, 'stop-token-dropin-invalid', OPEN_DROPIN],
+  ['settings token, named valid file, an older source, no input', {}, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-unused', NAMED_UNREAD],
+  ['settings token, named valid file, an older source, input token', TOKEN, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-unused', NAMED_UNREAD],
+  ['settings token, named valid file, an older source, input rotate', ROTATE, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-unused', NAMED_UNREAD],
+  ['no settings token, named valid file, an older source, no input', {}, { file: VALID, dropin: BY_FILE, oldSource: true }, 'stop-token-file-unused', OPEN_STRAY],
+  ['settings file this user cannot read, named file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS, settingsMode: 0o000, notRoot: true }, 'stop-token-file-missing', NAMED_MISSING],
+  ['settings token, named file missing, an older source, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-missing', NAMED_MISSING],
 ];
 for (const [name, vars, state, word, text] of ADVICE_ROWS) {
-  test(`installer advice: ${name}`, () => {
+  test(`installer advice: ${name}`, { skip: !!state.notRoot && root }, () => {
     const got = selection(vars, state);
-    if ([NAMED_MISSING, NAMED_INVALID, STRAY].includes(text)) assert.doesNotMatch(got.out, /rotate|CLODEX_WIRE_GATE|start open/);
+    if ([NAMED_MISSING, NAMED_INVALID, STRAY, STRAY_INVALID, DROPIN_BESIDE, NAMED_UNREAD].includes(text)) assert.doesNotMatch(got.out, /rotate|CLODEX_WIRE_GATE|start open/);
     assert.deepStrictEqual(got, { out: `::log ${text}\nplan ${word}\n`, added: [], kept: true });
   });
 }
@@ -461,13 +505,18 @@ const CALLER = [
   '  WIRE_DROPIN_THERE=0',
   '  [ -e "$WIRE_DROPIN" ] && WIRE_DROPIN_THERE=1',
   '  case "$WIRE_PLAN:$WIRE_DROPIN_THERE" in',
-  '    stop-token-file-missing:1|stop-token-file-invalid:1|stop-token-file-unused:0) WIRE_ADVICE="$WIRE_PLAN-settings" ;;',
+  '    stop-token-file-missing:1|stop-token-file-invalid:1|stop-token-file-unused:0|stop-token-dropin-invalid:*) WIRE_ADVICE="$WIRE_PLAN-settings" ;;',
+  '    stop-token-file-invalid:0) WIRE_ADVICE=stop-token-file-invalid-stray ;;',
+  '    stop-token-file-unused:1) WIRE_ADVICE=stop-token-file-unused-named ;;',
   '  esac',
   'fi',
   'case "$WIRE_ADVICE" in',
   `  stop-token-file-missing-settings) echo "::log ${NAMED_MISSING}" ;;`,
   `  stop-token-file-invalid-settings) echo "::log ${NAMED_INVALID}" ;;`,
   `  stop-token-file-unused-settings) echo "::log ${STRAY}" ;;`,
+  `  stop-token-dropin-invalid-settings) echo "::log ${DROPIN_BESIDE}" ;;`,
+  `  stop-token-file-invalid-stray) echo "::log ${STRAY_INVALID}" ;;`,
+  `  stop-token-file-unused-named) echo "::log ${NAMED_UNREAD}" ;;`,
   '  stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;',
   '  stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
