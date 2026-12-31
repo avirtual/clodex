@@ -20,6 +20,7 @@ const PINNED_BARE = { ...BARE, sshPin: PIN };
 
 function fakeSsh(runs, lines, exit) {
   return (cmd, args) => {
+    if (cmd !== 'ssh') throw new Error(`${cmd} may not run`);
     const one = { cmd, args, stdin: '' };
     runs.push(one);
     const child = new EventEmitter();
