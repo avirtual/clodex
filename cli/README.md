@@ -646,14 +646,16 @@ branch `master`, default port `7900`.
   flag that finds a node with a token this client does not hold checks only that a call
   without a token is refused, saves the context without a token and names the read command,
   so a first run that stopped after the token was made is finished by running the same
-  command again. Every other flavor refuses the flag. A run that stops to ask for the linger sudo command has not made
-  a wire token yet, so the run after it is the one that makes it.
-  When the node reports a new token, the older one held by the context `<name>`, when it is
-  for the same destination and port, is removed from it before any other call, also when the
-  install then fails. A context left without a token for a gated node is told how to read it,
-  and such a run exits 4 when the context was there before it and the run either made the
-  token or had no `--wire-gate`. When the node made a token, or has one this client does not
-  hold, and no context here reaches it, the run says how to make one first.
+  command again. Every other flavor refuses the flag. A run that stops to ask for the linger
+  sudo command has not made a wire token yet, so the run after it is the one that makes it.
+  When the node reports a new token, every context in the contexts file that is for the same
+  ssh destination and port loses the older token it held, whatever its name, before any other
+  call, also when the install then fails; a context under another name is named with its own
+  read command. A context left without a token for a gated node is told how to read it, and
+  such a run exits 4 when the context was there before it and the run either made the token
+  or had no `--wire-gate`. Except with `--wire-gate open`, when the node made a token, or has
+  one this client does not hold, and no context here reaches it, the run says how to make one
+  first.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
   host's ssh key, logs in once over that key without the `--ssh-opt` values before
