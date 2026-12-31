@@ -17,6 +17,7 @@ const { EventEmitter } = require('node:events');
 const U = require('../src/upgrade');
 const D = require('../src/deploy');
 const C = require('../src/contexts');
+const { startsWithPin } = require('../src/ssh-pin');
 const { CliError, EXIT } = require('../src/errors');
 const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
@@ -599,6 +600,39 @@ for (const [name, extra, record, sent, exit, want] of GATED_ROWS) {
     assert.ok(!(stdout + stderr).includes(WIRE_TOKEN), 'the token is in no output');
   });
 }
+
+test('ssh: an upgrade of a context with a pin installs over the pinned call, checked through the given ssh runner', async () => {
+  const record = {
+    ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN,
+    sshPin: {
+      keyType: 'ssh-ed25519', blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U',
+      host: 'box.example', user: 'user', port: 22,
+    },
+    deploy: { flavor: 'ssh', host: 'user@box' },
+  };
+  const contextsFile = tmpCtxFile({ box: record });
+  const pinDir = path.join(path.dirname(contextsFile), 'pins');
+  const pinPath = path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin');
+  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+  const runs = [];
+  const installs = [];
+  const { code, stderr } = await cli(['upgrade', 'node', 'box'], {
+    contextsFile, probeVersion: reports('4.5.0'),
+    spawnFn: (cmd, args) => { installs.push(args); return installerSsh(); },
+    sshRunFn: async (args) => {
+      runs.push(args);
+      return { code: 0, stderr: '', stdout: runs.length === 1
+        ? fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`)
+        : fixture('GP-pinned.txt').replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${pinPath}`) };
+    },
+    probeHello: async () => ({ app: 'clodex', host: 'box', version: '4.6.0' }),
+  });
+  assert.strictEqual(code, EXIT.OK, stderr);
+  assert.strictEqual(installs.length, 1, 'ENTER: the installer ran once');
+  assert.strictEqual(startsWithPin(installs[0], pinPath), true);
+  assert.deepStrictEqual(runs, [['-G', 'user@box'], ['-G', ...installs[0]]]);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts, { box: record });
+});
 
 test('ssm: the token ROTATION is warned about BEFORE anything runs', async () => {
   // `deploy ssm` mints a fresh wire token on EVERY run (deploy.js), unlike helm

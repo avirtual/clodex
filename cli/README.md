@@ -646,6 +646,8 @@ clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
 - **`--host ssh://user@box`** (bare `user@box` is accepted and prefixed) sets
   `DOCKER_HOST` for the spawned `docker` — docker handles its own ssh transport.
   A non-standard ssh port for the *verify tunnel* belongs in `~/.ssh/config`.
+  With `--host`, docker's own connection to that host is made by docker and is
+  not checked against the context's pin; clodexctl's own check of the node is.
 - **Secrets ride only `--env-file`.** clodexctl reads that file and never prints
   it. The node tokens in it go over stdin into the `clodexctl-<name>-tokens`
   volume, mounted read-only at `/run/clodex-tokens`, and the container gets the

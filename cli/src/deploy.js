@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 const { CliError, EXIT } = require('./errors');
-const { openTransport, register: registerReap } = require('./transport');
+const { openTransport, pinnedSshArgv, register: registerReap } = require('./transport');
 const { WireClient } = require('./client');
 const contexts = require('./contexts');
 const R = require('./resources');
@@ -45,6 +45,8 @@ const SSH_DEPLOY_ARGS = [
   '-o', 'ServerAliveInterval=15',
   '-o', 'ServerAliveCountMax=2',
 ];
+const isHostKeyChecking = (arg) => String(arg).startsWith('StrictHostKeyChecking=');
+const SSH_PINNED_HEAD = SSH_DEPLOY_ARGS.filter((arg, i, all) => !isHostKeyChecking(arg) && !isHostKeyChecking(all[i + 1]));
 const SSH_EXIT = 255;  // ssh's own connect/auth failure code
 
 const WIRE_GATE_INPUTS = ['token', 'rotate', 'decline'];
@@ -158,11 +160,11 @@ function sshDeployArgs(host, sshOpts = []) {
   return [...SSH_DEPLOY_ARGS, ...sshOpts, host, 'bash -s'];
 }
 
-function runDeploy({ host, sshOpts = [], stdin, spawnFn = spawn, onLine = null, onStderr = null, timeoutMs = DEPLOY_TIMEOUT_MS } = {}) {
+function runDeploy({ host, sshOpts = [], argv = null, stdin, spawnFn = spawn, onLine = null, onStderr = null, timeoutMs = DEPLOY_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawnFn('ssh', sshDeployArgs(host, sshOpts), { stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawnFn('ssh', argv || sshDeployArgs(host, sshOpts), { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { return reject(e); }
 
     let lineBuf = '';
@@ -220,6 +222,11 @@ function savedWireToken(store, ctxName, dest, port) {
 
 function savedSshPin(store, ctxName, dest, port) {
   return savedEntry(store, ctxName, dest, port)?.sshPin;
+}
+
+function pinnedOptions(sshPin, io) {
+  if (sshPin === undefined) return {};
+  return { sshRunFn: io.sshRunFn, pinDir: path.join(path.dirname(io.contextsFile || contexts.contextsPath()), 'pins') };
 }
 
 const DEST_RE = /^(?!-)[a-zA-Z0-9._@-]{1,128}$/;
@@ -306,7 +313,9 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     return;
   }
 
-  loadContextsFor(flags, io);
+  const atStart = loadContextsFor(flags, io) || contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
+  const sshPin = savedSshPin(atStart, ctxName, dest, port);
+  const pinOpts = pinnedOptions(sshPin, io);
   const sudoCmds = [];
   let sawDone = false;
   let webSocket = null;
@@ -349,9 +358,18 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   };
 
   if (wireGate === 'open' && !json) printer.line("--wire-gate open: this node's wire gets no token; every local account on that host can use it");
+  let argv = null;
+  if (sshPin !== undefined) {
+    try {
+      argv = await pinnedSshArgv({ ssh: dest, sshPin }, SSH_PINNED_HEAD, ['bash -s'], { sshOpts, ...pinOpts });
+    } catch (e) {
+      if (json) emit({ type: 'error', reason: 'ssh-pin', message: e.message });
+      throw e;
+    }
+  }
   let res;
   try {
-    res = await runDeploy({ host: dest, sshOpts, stdin, spawnFn: io.spawnFn, onLine, onStderr: (s) => writeErr(s) });
+    res = await runDeploy({ host: dest, sshOpts, argv, stdin, spawnFn: io.spawnFn, onLine, onStderr: (s) => writeErr(s) });
   } catch (e) {
     throw new CliError(EXIT.CONNECT, `deploy could not start ssh: ${e.message}`);
   }
@@ -403,11 +421,9 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const savedToken = savedWireToken(before, ctxName, dest, port);
   const refusalCheck = nodeOnly && wireGateState === 'gated' && (tokenMade || !savedToken);
   const token = refusalCheck ? null : savedToken;
-  const sshPin = savedSshPin(before, ctxName, dest, port);
-  const pinned = sshPin === undefined ? {} : { sshPin, sshRunFn: io.sshRunFn, pinDir: path.join(path.dirname(io.contextsFile || contexts.contextsPath()), 'pins') };
   try {
     const probe = io.probeHello || probeHello;
-    hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn, ...pinned });
+    hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn, ...(sshPin !== undefined ? { sshPin } : {}), ...pinOpts });
   } catch (e) {
     refused = e.status === 401 && !token;
     emitGateResult(refused ? 'refused' : 'not-checked', 'not-checked');
@@ -596,13 +612,13 @@ function runDocker({ args, env = null, spawnFn = spawn, onStderr = null, input =
   });
 }
 
-async function pollHello(ctx, { spawnFn, timeoutMs = DOCKER_VERIFY_TIMEOUT_MS, pollMs = DOCKER_VERIFY_POLL_MS } = {}) {
+async function pollHello(ctx, { spawnFn, sshRunFn, pinDir, timeoutMs = DOCKER_VERIFY_TIMEOUT_MS, pollMs = DOCKER_VERIFY_POLL_MS } = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastErr = null;
   for (;;) {
     let t = null;
     try {
-      t = await openTransport(ctx, { spawnFn });
+      t = await openTransport(ctx, { spawnFn, sshRunFn, pinDir });
       const client = new WireClient(t, null);   // no token — probe unauthenticated
       const hello = await client.get('/api/peer/hello', 'deploy docker (verify)');
       return { ok: true, hello };
@@ -745,14 +761,15 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const containerId = res.stdout ? res.stdout.split('\n').pop().trim() : '';
   if (!json) printer.line(`started container ${CONTAINER_PREFIX + name}${containerId ? ` (${containerId.slice(0, 12)})` : ''}`);
 
+  const sshPin = savedSshPin(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), name, sshDest, port);
   let ctx;
-  if (sshDest) ctx = { ssh: sshDest, remotePort: port };
+  if (sshDest) ctx = { ssh: sshDest, remotePort: port, ...(sshPin !== undefined ? { sshPin } : {}) };
   else ctx = { url: `http://127.0.0.1:${port}` };
 
   let probe;
   try {
     const poll = io.pollHello || pollHello;
-    probe = await poll(ctx, { spawnFn: io.spawnFn });
+    probe = await poll(ctx, { spawnFn: io.spawnFn, ...pinnedOptions(sshPin, io) });
   } catch (e) {
     const noToken = e.reason === 'no-wire-token';
     const hostArg = flags.host ? ` --host ${flags.host}` : '';
@@ -789,8 +806,9 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
     return;
   }
   const dep = { flavor: 'docker', container: CONTAINER_PREFIX + name, ...(dockerHost ? { dockerHost } : {}) };
+  const keptPin = savedSshPin(store, name, sshDest, port);
   const entry = sshDest
-    ? { ssh: sshDest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), deploy: dep }
+    ? { ssh: sshDest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: dep }
     : { url: `http://127.0.0.1:${port}`, deploy: dep };
   store.contexts[name] = entry;
   if (!store.current) store.current = name;

@@ -683,23 +683,46 @@ const PIN = { keyType: 'ssh-ed25519', blob: BLOB_A, host: 'box.example', user: '
 const PINNED = { ...HELD, sshPin: PIN };
 const PINNED_BARE = { ...BARE, sshPin: PIN };
 
-async function pinRun(argv, contexts) {
+const PIN_FILE = '622986cb107e864d873a9e5d782f1967.pin';
+
+function settingsRun(settings, pinDir, runs = []) {
+  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+  return async (args) => {
+    runs.push(args);
+    return {
+      code: 0, stderr: '',
+      stdout: args[2] && args[2].startsWith('UserKnownHostsFile=')
+        ? fixture(settings).replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${path.join(pinDir, PIN_FILE)}`)
+        : fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`),
+    };
+  };
+}
+
+async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = () => {} } = {}) {
   const contextsFile = tmpCtxFile();
-  fs.writeFileSync(contextsFile, JSON.stringify({ current: 'box', contexts }));
-  const spawnFn = fakeSsh({}, { lines: HAPPY });
-  const sshRunFn = async () => { throw new Error('not run behind a stub probe'); };
+  const before = JSON.stringify({ current: 'box', contexts });
+  fs.writeFileSync(contextsFile, before);
+  const pinDir = path.join(path.dirname(contextsFile), 'pins');
+  const installs = [];
+  const runs = [];
   const checks = [];
-  let stderr = '';
+  const installer = fakeSsh({}, { lines: HAPPY });
+  const spawnFn = (cmd, args) => { installs.push([cmd, ...args]); onInstall(contextsFile); return installer(cmd, args); };
+  const sshRunFn = settingsRun(settings, pinDir, runs);
+  let stdout = '', stderr = '';
   const code = await run(argv, {
-    stdout: () => {}, stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn,
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn,
     probeHello: async (dest, port, opts) => { checks.push(opts); return { app: 'clodex' }; },
   });
-  assert.strictEqual(code, 0, stderr);
-  assert.strictEqual(checks.length, 1, 'ENTER: the node was checked');
-  return {
-    check: checks[0], spawnFn, sshRunFn, pinDir: path.join(path.dirname(contextsFile), 'pins'),
-    text: fs.readFileSync(contextsFile, 'utf8'),
-  };
+  return { code, stdout, stderr, checks, installs, runs, spawnFn, sshRunFn, pinDir, before, text: fs.readFileSync(contextsFile, 'utf8') };
+}
+
+async function pinRun(argv, contexts, opts) {
+  const r = await pinRaw(argv, contexts, opts);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(r.checks.length, 1, 'ENTER: the node was checked');
+  assert.strictEqual(r.installs.length, 1, 'ENTER: the installer ran once');
+  return { ...r, check: r.checks[0] };
 }
 
 const savedContexts = (r) => JSON.parse(r.text).contexts;
@@ -747,17 +770,88 @@ test('redeploy of a context with a token and no pin: the check holds no pin key 
 `);
 });
 
+test('a kept record with a pin, without --force: the check gets the token and the pin and the file is unchanged', async () => {
+  const r = await pinRun(TO_BOX, { box: PINNED });
+  assert.deepStrictEqual(r.check, { token: TOK, sshOpts: [], spawnFn: r.spawnFn, sshPin: PIN, sshRunFn: r.sshRunFn, pinDir: r.pinDir });
+  assert.strictEqual(r.text, r.before);
+});
+
+test('the install call of a context with a pin: the pin options, the deploy options without host key checking, the caller option, the destination, the script', async () => {
+  const r = await pinRun([...TO_BOX, '--force', '--ssh-opt=-4'], { box: PINNED });
+  assert.deepStrictEqual(r.installs, [[
+    'ssh',
+    '-o', `UserKnownHostsFile=${path.join(r.pinDir, PIN_FILE)}`,
+    '-o', 'GlobalKnownHostsFile=/dev/null',
+    '-o', 'StrictHostKeyChecking=yes',
+    '-o', 'HostKeyAlias=clodex-pin',
+    '-o', 'KnownHostsCommand=none',
+    '-o', 'VerifyHostKeyDNS=no',
+    '-o', 'ControlPath=none',
+    '-o', 'UpdateHostKeys=no',
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=10',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=2',
+    '-4',
+    'user@box',
+    'bash -s',
+  ]]);
+  assert.deepStrictEqual(r.runs, [['-G', '-4', 'user@box'], ['-G', ...r.installs[0].slice(1)]]);
+});
+
+test('the install call of a context without a pin is the plain one, with no settings run', async () => {
+  const r = await pinRun([...TO_BOX, '--force', '--ssh-opt=-4'], { box: HELD });
+  assert.deepStrictEqual(r.installs, [[
+    'ssh',
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=10',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=2',
+    '-4',
+    'user@box',
+    'bash -s',
+  ]]);
+  assert.deepStrictEqual(r.runs, []);
+  assert.strictEqual(fs.existsSync(r.pinDir), false);
+});
+
+const PIN_REFUSED = 'the ssh host key pin of this context could not be used (destination), nothing was sent';
+for (const [mode, out, events] of [
+  ['text', [], []],
+  ['JSON', ['-o', 'json'], [{ type: 'error', reason: 'ssh-pin', message: PIN_REFUSED }]],
+]) {
+  test(`settings that name another host than the pin stop the deploy before the install call: ${mode} mode`, async () => {
+    const r = await pinRaw([...TO_BOX, '--force', ...out], { box: PINNED }, { settings: 'GP-hostname-after.txt' });
+    assert.strictEqual(r.code, 3);
+    assert.strictEqual(r.stderr, `clodexctl: ${PIN_REFUSED}\n`);
+    assert.strictEqual(r.runs.length, 2, 'ENTER: the settings of the pinned call were read');
+    assert.deepStrictEqual(r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)), events);
+    assert.deepStrictEqual([r.installs, r.checks], [[], []]);
+    assert.strictEqual(r.text, r.before);
+  });
+}
+
+test('a dry run of a context with a pin runs no ssh at all', async () => {
+  const r = await pinRaw([...TO_BOX, '--force', '--dry-run'], { box: PINNED });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^dry-run — would deploy to user@box:/);
+  assert.deepStrictEqual([r.runs, r.installs, r.checks], [[], [], []]);
+  assert.strictEqual(r.text, r.before);
+});
+
+test('the pin of a run is the one read before the install; the saved entry takes the one in the file at save time', async () => {
+  const onInstall = (file) => fs.writeFileSync(file, JSON.stringify({ current: 'box', contexts: { box: HELD } }));
+  const r = await pinRun([...TO_BOX, '--force'], { box: PINNED }, { onInstall });
+  assert.deepStrictEqual(r.check, { token: TOK, sshOpts: [], spawnFn: r.spawnFn, sshPin: PIN, sshRunFn: r.sshRunFn, pinDir: r.pinDir });
+  assert.deepStrictEqual(savedContexts(r), { box: HELD });
+});
+
 function pinWorld(settings) {
   const pinDir = path.join(mkTmpRoot('clodexctl-deploypin-'), 'pins');
-  const pinPath = path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin');
-  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+  const pinPath = path.join(pinDir, PIN_FILE);
   const spawned = [];
-  const sshRunFn = async (args) => ({
-    code: 0, stderr: '',
-    stdout: args[2] && args[2].startsWith('UserKnownHostsFile=')
-      ? fixture(settings).replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${pinPath}`)
-      : fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`),
-  });
+  const sshRunFn = settingsRun(settings, pinDir);
   const spawnFn = (cmd, args) => {
     spawned.push({ cmd, args });
     const child = new EventEmitter();
