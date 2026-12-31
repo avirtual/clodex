@@ -8,6 +8,12 @@ const CERT_SUFFIX = '-cert-v01@openssh.com';
 const HOST_KEY_PREFIX = 'debug1: Server host key: ';
 const HOST_CERT_PREFIX = 'debug1: Server host certificate: ';
 const PIN_PATH = /^\/[A-Za-z0-9._+/-]+$/;
+const SETTINGS_LINE = /^([^ \t\r]+)(?: ([^]*))?$/;
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+const READ_KEYS = [
+  'hostname', 'user', 'port', 'hostkeyalias', 'stricthostkeychecking', 'userknownhostsfile', 'globalknownhostsfile',
+  'knownhostscommand', 'verifyhostkeydns', 'proxyjump', 'proxycommand', 'revokedhostkeys', 'controlpath',
+];
 
 const refuse = (reason) => ({ ok: false, reason });
 const refused = (value) => !!value && value.ok === false;
@@ -16,6 +22,7 @@ const isText = (value) => typeof value === 'string' && value !== '';
 const isSet = (value) => value != null && value !== 'none';
 const linesOf = (text) => (typeof text === 'string' ? text.split(/\r?\n/) : []);
 const isStringList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+const isPlainArgument = (value) => typeof value === 'string' && !CONTROL_CHARACTER.test(value);
 
 function decodeBlob(blob) {
   if (!isText(blob)) return null;
@@ -25,12 +32,16 @@ function decodeBlob(blob) {
 
 function parseEffective(text) {
   const values = new Map();
-  for (const line of linesOf(text)) {
-    const match = /^(\S+)(?:\s+(.*\S))?\s*$/.exec(line);
-    if (match && !values.has(match[1].toLowerCase())) values.set(match[1].toLowerCase(), match[2] || '');
+  for (const line of typeof text === 'string' ? text.split('\n') : []) {
+    if (line === '') continue;
+    const match = SETTINGS_LINE.exec(line);
+    if (!match) return refuse('settings-unreadable');
+    const key = match[1].toLowerCase();
+    if (values.has(key) && READ_KEYS.includes(key)) return refuse('settings-unreadable');
+    values.set(key, match[2] || '');
   }
   const one = (key) => (values.has(key) ? values.get(key) : null);
-  const list = (key) => (values.has(key) ? values.get(key).split(/\s+/).filter(Boolean) : []);
+  const list = (key) => (values.has(key) ? values.get(key).split(/[ \t]+/).filter(Boolean) : []);
   const port = /^\d{1,5}$/.test(one('port') || '') ? Number(one('port')) : 0;
   if (!one('hostname') || !one('user') || port < 1 || port > 65535) return refuse('settings-unreadable');
   return {
@@ -235,6 +246,7 @@ function pinnedCallReason(effective, destination) {
 async function checkPinnedCall(input) {
   const { run, pinFilePath, argv, destination } = fieldsOf(input);
   if (!startsWithPin(argv, pinFilePath)) return refuse('not-pinned');
+  if (![...argv].every(isPlainArgument)) return refuse('argv-control');
   let settings;
   try {
     settings = fieldsOf(await run(['-G', ...argv]));
@@ -272,6 +284,7 @@ async function capture(input) {
   const { run, readFile, sshArgs, dest } = fieldsOf(input);
   if (typeof run !== 'function' || typeof readFile !== 'function') return refuse('settings-unreadable');
   if (!isStringList(sshArgs) || !isText(dest) || dest.startsWith('-')) return refuse('settings-unreadable');
+  if (![...sshArgs, dest].every(isPlainArgument)) return refuse('argv-control');
 
   let settings;
   try {

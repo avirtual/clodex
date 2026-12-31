@@ -12,6 +12,15 @@ The position of the options alone does not hold the pin; `checkPinnedCall`, whic
 
 Measured on OpenSSH 10.6 (`ssh -F /dev/null -G`): `-S ''` or `-S ' '` after the pin options prints `controlpath ` with a blank value, so the control path is no longer `none`.
 A key with a blank value counts as set; only an absent key or `none` passes.
+The text is split on `\n` only, and a line is a key, or a key, one space and the value byte for byte. Do not split with `linesOf`, trim, or skip an odd line: each turns a set value into `none` or an absent key.
+Measured on OpenSSH 10.6 (`ssh -F /dev/null -G`): `-S 'none '` prints `controlpath none ` and `-S ' none'` prints `controlpath  none`; both set a control path.
+A carriage return inside a value is printed inside the line. A CRLF text refuses, because a value that ends in a carriage return must not read as the value without it.
+Measured on OpenSSH 10.6: a newline in a free-text value prints a second line, so `-b $'192.0.2.7\ncontrolpath none' -S /tmp/made-up-master` prints a made-up `controlpath none` before the real one. A repeated read key therefore refuses; keeping the first or last would trust one of them.
+Keys the library does not read (`identityfile`, `sendenv`, the forwards) repeat in normal output, so the repeated-key rule must not cover them.
+
+## checkPinnedCall
+
+An argument with a control character refuses `argv-control` before `run`: a newline in one makes `ssh -G` print lines the caller chose. `capture` applies the same rule to the ssh options and the destination.
 
 ## parseDiscovery
 

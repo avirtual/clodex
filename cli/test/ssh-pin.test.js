@@ -113,7 +113,7 @@ test('settings output without a host name, a user or a usable port is refused', 
     [''], [undefined], [null], [{}],
   ];
   for (const [text] of rows) assert.deepStrictEqual(P.parseEffective(text), no('settings-unreadable'), String(text));
-  assert.strictEqual(P.parseEffective('hostname box.example\r\nuser user\r\nport 22\r\n').hostname, 'box.example');
+  assert.deepStrictEqual(P.parseEffective('hostname box.example\r\nuser user\r\nport 22\r\n'), no('settings-unreadable'));
 });
 
 test('the unsupported reason: every spelling, the none values and the order', () => {
@@ -593,9 +593,9 @@ test('a pinned call check refuses with a fixed reason and runs nothing further',
   assert.deepStrictEqual(await P.checkPinnedCall(undefined), no('not-pinned'));
 });
 
-test('a key printed with a blank value is kept, and the first line of a key wins', () => {
+test('a key printed with a blank value is kept', () => {
   const head = 'hostname box.example\nuser user\nport 22\n';
-  assert.strictEqual(P.parseEffective(`${head}controlpath \ncontrolpath none\n`).controlpath, '');
+  assert.deepStrictEqual(P.parseEffective(`${head}controlpath \ncontrolpath none\n`), no('settings-unreadable'));
   assert.strictEqual(P.parseEffective(`${head}controlpath\n`).controlpath, '');
   assert.deepStrictEqual(P.parseEffective(`${head}userknownhostsfile \n`).userknownhostsfile, []);
   assert.deepStrictEqual(P.parseEffective(`${head}globalknownhostsfile   \n`).globalknownhostsfile, []);
@@ -639,5 +639,81 @@ test('a pinned call check refuses a blank control path and a destination that di
   ];
   for (const [file, over, reason] of rows) {
     assert.deepStrictEqual((await checked(settingsOf(file), over)).result, no(reason), `${file} ${reason}`);
+  }
+});
+
+test('a settings value that only looks like none, or a second printed line, refuses the pinned call', async () => {
+  const rows = [
+    ['GP-S-none-blank.txt', 'control-path'],
+    ['GP-S-blank-none.txt', 'control-path'],
+    ['GP-S-cr.txt', 'control-path'],
+    ['GP-b-inject.txt', 'settings-unreadable'],
+  ];
+  for (const [file, reason] of rows) {
+    assert.deepStrictEqual((await checked(settingsOf(file))).result, no(reason), file);
+  }
+});
+
+function changedPinned(from, to) {
+  const text = fixture('GP-pinned.txt');
+  const changed = text.replace(from, to);
+  assert.notStrictEqual(changed, text, `ENTER: ${from}`);
+  return changed;
+}
+
+test('settings text outside the line grammar, or with a read key twice, is refused', async () => {
+  const rows = [
+    ['value ends in a carriage return', /^(?=port )/m, 'controlpath none\r\n', 'control-path'],
+    ['line starts with a blank', /^user /m, ' user ', 'settings-unreadable'],
+    ['tab after the key', /^user /m, 'user\t', 'settings-unreadable'],
+    ['hostname twice', /^hostname .*\n/m, '$&$&', 'settings-unreadable'],
+    ['userknownhostsfile twice', /^userknownhostsfile .*\n/m, '$&$&', 'settings-unreadable'],
+  ];
+  for (const [name, from, to, reason] of rows) {
+    const answer = { code: 0, stdout: changedPinned(from, to) };
+    assert.deepStrictEqual((await checked(answer)).result, no(reason), name);
+  }
+});
+
+test('a key the library does not read may repeat', () => {
+  const plain = P.parseEffective(fixture('GP-pinned.txt'));
+  assert.strictEqual(plain.hostname, 'box.example', 'ENTER: the unchanged text is read');
+  const rows = [
+    [/^identityfile .*\n/m, '$&$&'],
+    [/^(?=port )/m, 'sendenv LANG\nsendenv LANG\n'],
+  ];
+  for (const [from, to] of rows) assert.deepStrictEqual(P.parseEffective(changedPinned(from, to)), plain, String(from));
+});
+
+test('a pinned call with a control character or a non-string argument runs nothing', async () => {
+  const rows = [
+    ['line feed', 'a\nb'],
+    ['carriage return', 'a\rb'],
+    ['tab', 'a\tb'],
+    ['nul', 'a\u0000b'],
+    ['delete', 'a\u007fb'],
+    ['non-string', 7],
+  ];
+  for (const [name, item] of rows) {
+    const argv = [...CALL_ARGV, item];
+    assert.deepStrictEqual(await checked(settingsOf('GP-pinned.txt'), { argv }), { result: no('argv-control'), calls: [] }, name);
+  }
+  const plain = await checked(settingsOf('GP-pinned.txt'), { argv: [...CALL_ARGV, 'a b'] });
+  assert.deepStrictEqual(plain.result, { ok: true });
+  assert.strictEqual(plain.calls.length, 1);
+});
+
+test('capture with a control character in an option or the destination runs nothing', async () => {
+  const rows = [
+    ['line feed', { sshArgs: ['-b', 'a\nb'] }],
+    ['carriage return', { sshArgs: ['-b', 'a\rb'] }],
+    ['tab', { sshArgs: ['-b', 'a\tb'] }],
+    ['nul', { sshArgs: ['-b', 'a\u0000b'] }],
+    ['delete', { sshArgs: ['-b', 'a\u007fb'] }],
+    ['destination', { dest: 'user@box.example\n' }],
+  ];
+  for (const [name, changed] of rows) {
+    const seen = await captured({ settings: settingsOf('G-default.txt'), ...changed });
+    assert.deepStrictEqual(seen, { result: no('argv-control'), calls: [] }, name);
   }
 });
