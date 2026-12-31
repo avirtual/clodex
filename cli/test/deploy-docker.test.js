@@ -249,9 +249,10 @@ test('deploy docker --env-file: a blank wire token is refused before any docker 
     fs.writeFileSync(file, text, { mode: 0o600 });
     const calls = [];
     const ok = fakeDocker({});
+    const absent = fakeDocker({}, { exitCode: 1 });
     const { code, stderr } = await cli(['deploy', 'node', 'n', '--docker', '--no-ctx', '--env-file', file], {
       env,
-      spawnFn: (cmd, args, opts) => { calls.push(args); return ok(cmd, args, opts); },
+      spawnFn: (cmd, args, opts) => { calls.push(args); return (args[0] === 'inspect' ? absent : ok)(cmd, args, opts); },
       pollHello: async () => ({ ok: true, hello: {} }),
     });
     if (refused) {
