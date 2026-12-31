@@ -629,12 +629,13 @@ const CALLERS = [
   ['cli/src/deploy.js', 'deliverClaudeToken', 'entry, { spawnFn, execFn }', 'socket'],
   ['cli/src/deploy.js', 'helmVerifyHello', 'entry, { spawnFn, execFn }', 'socket'],
   ['cli/src/deploy.js', 'fargatePollHello', 'entry, { spawnFn, execFn }', 'socket'],
-  ['cli/src/main.js', 'dialNodeHello', 'ctx, { spawnFn: io.spawnFn }', 'socket'],
-  ['cli/src/main.js', 'nodeTest', 'ctx, { spawnFn: io.spawnFn }', 'socket'],
-  ['cli/src/main.js', 'withWire', 'ctx, { spawnFn: io.spawnFn }', 'socket'],
+  ['cli/src/main.js', 'dialNodeHello', 'ctx, { spawnFn: io.spawnFn, sshRunFn: io.sshRunFn, pinDir }', 'socket'],
+  ['cli/src/main.js', 'nodeTest', 'ctx, { spawnFn: io.spawnFn, sshRunFn: io.sshRunFn, pinDir }', 'socket'],
+  ['cli/src/main.js', 'withWire', 'ctx, { spawnFn: io.spawnFn, sshRunFn: io.sshRunFn, pinDir }', 'socket'],
   ['cli/src/port-forward.js', 'portForward', 'forwardCtx, { spawnFn: io.spawnFn, execFn: io.execFn, localPort: local }', 'tcp'],
   ['cli/src/upgrade.js', 'probeRunningVersion', 'entry, { spawnFn, execFn }', 'socket'],
   ['cli/src/upgrade.js', 'probeSuiteActivity', 'entry, { spawnFn, execFn }', 'socket'],
+  ['cli/src/wire-enroll.js', 'helloProbe', 'ctx, { spawnFn, sshRunFn, pinDir }', 'socket'],
   ['ctl-service.js', 'wireFor', 'ctx', 'socket'],
 ];
 
@@ -671,6 +672,6 @@ test('every caller of openTransport, and the local end an ssh context gets there
 test('no client in cli/src or the ctl tab is given a bare address', () => {
   const files = [...fs.readdirSync(SRC).filter((f) => f.endsWith('.js')).map((f) => path.join(SRC, f)), path.join(__dirname, '..', '..', 'ctl-service.js')];
   const calls = files.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/new (?:C\.)?WireClient\(([^,)]*)/g)].map((m) => m[1]));
-  assert.strictEqual(calls.length, 13, 'ENTER: the scan still finds the call sites');
+  assert.strictEqual(calls.length, 14, 'ENTER: the scan still finds the call sites');
   assert.deepStrictEqual([...new Set(calls)].sort(), ['t', 't2']);
 });

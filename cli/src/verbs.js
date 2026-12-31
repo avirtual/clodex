@@ -2,11 +2,14 @@
 
 const fs = require('fs');
 const readline = require('readline');
+const { isDeepStrictEqual } = require('util');
 const path = require('path');
 const { CliError, EXIT } = require('./errors');
 const out = require('./output');
 const imp = require('./import');
 const { validateEntry } = require('./contexts');
+const enroll = require('./wire-enroll');
+const { fingerprintOf } = require('./ssh-pin');
 const sseGuard = require('./sse-guard');
 const { parseDuration } = require('./args');
 const R = require('./resources');
@@ -1279,6 +1282,68 @@ async function nodeDelete({ store, saveStore, printer, flags, args: raw, prompt 
   else printer.line(`node "${name}" deleted`);
 }
 
+const NODE_PATCH_FLAGS = new Set(['_', 'json', 'output', 'read-wire-token']);
+const NOT_SSH_KINDS = ['url', 'tunnel', 'ssm', 'kubectl', 'gcloud', 'az'];
+const WIRE_CHECK_FAILURES = new Map([
+  ['anonymous-accepted', 'the node answered a call without a token, so its wire has no gate; the token was not saved and the context is unchanged'],
+  ['token-refused', 'the node refused the token read from its file (the running node uses another one); the context is unchanged'],
+]);
+
+async function nodePatch({ store, saveStore, reloadStore, printer, flags, args: raw, ssh }) {
+  const { rest: args } = takeResourceWord(raw, 'patch', ['node']);
+  if (flags['read-wire-token'] !== true || Object.keys(flags).some((f) => !NODE_PATCH_FLAGS.has(f))) {
+    throw new CliError(EXIT.USAGE, 'patch node takes --read-wire-token');
+  }
+  const name = requireName(args[0], 'patch node', 'node');
+  if (!Object.hasOwn(store.contexts, name)) throw new CliError(EXIT.USAGE, `no such node: ${name}`);
+  const entry = store.contexts[name];
+  if (!entry || entry.ssh == null || NOT_SSH_KINDS.some((k) => entry[k] != null)) {
+    throw new CliError(EXIT.USAGE, 'patch node --read-wire-token works on an ssh context');
+  }
+  validateEntry(entry);
+
+  const kept = entry.sshPin !== undefined;
+  const host = kept
+    ? { sshPin: entry.sshPin, fingerprint: fingerprintOf(entry.sshPin.blob), firstContact: null }
+    : await enroll.capturePin({ dest: entry.ssh, sshArgs: [], run: ssh.run, readFile: ssh.readFile });
+  if (host.ok === false) {
+    throw new CliError(EXIT.CONNECT, `the ssh host key of this context could not be pinned (${host.reason}); nothing was read and the context is unchanged`);
+  }
+  const { sshPin, fingerprint, firstContact } = host;
+  if (!flags.json) {
+    printer.line(kept
+      ? `using the ssh host key pin this context holds: ${sshPin.keyType} SHA256:${fingerprint}`
+      : enroll.hostKeyLine(host));
+  }
+
+  const ctx = { ...entry, sshPin };
+  const { run: sshRunFn, runBytes: runFn, spawnFn, open, pinDir } = ssh;
+  const read = await enroll.readBackToken(ctx, { sshRunFn, runFn, pinDir });
+  if (!read.ok) {
+    throw new CliError(EXIT.SERVER, `the node's wire token could not be read from ${enroll.TOKEN_FILE_TEXT} on that host (${read.reason}): the file is missing, is not a 48-character token the installer made, or the login shell printed other text; the context is unchanged`);
+  }
+  const { token } = read;
+  const checked = await enroll.bothWayCheck({ probe: enroll.helloProbe(ctx, { spawnFn, sshRunFn, pinDir, open }), token });
+  if (!checked.ok) {
+    throw new CliError(EXIT.SERVER, WIRE_CHECK_FAILURES.get(checked.reason)
+      || `the check of the node did not finish (${checked.reason}); the context is unchanged`);
+  }
+
+  const fresh = reloadStore();
+  if (!Object.hasOwn(fresh.contexts, name) || !isDeepStrictEqual(fresh.contexts[name], entry)) {
+    throw new CliError(EXIT.SERVER, 'the contexts file holds another entry for this node than when this run started; the token was not saved');
+  }
+  fresh.contexts[name] = { ...entry, sshPin, token };
+  saveStore(fresh);
+  const pin = kept ? 'kept' : 'enrolled';
+  if (flags.json) {
+    printer.json({ name, token: 'saved', pin, keyType: sshPin.keyType, fingerprint, firstContact });
+    return;
+  }
+  printer.line(`node "${name}": wire token read and saved; ssh host key pin ${pin}`);
+  printer.line('checked both ways: a call without a token is refused, a call with it is answered');
+}
+
 function nodeUse({ store, saveStore, printer, flags = {}, args: raw }) {
   const { rest: args } = takeResourceWord(raw, 'use', USABLE);
   const name = requireName(args[0], 'use node', 'node');
@@ -1367,7 +1432,7 @@ module.exports = {
   logs, query,
   create, createSession, dm, input, exec, execPty, sessionType,
   delete: del, deleteSession, restart, restartSession, restartNode, patch, patchSession,
-  nodeList, nodeCurrent, nodeDescribe, helloLines, nodeCreate, nodeDelete, nodeUse,
+  nodeList, nodeCurrent, nodeDescribe, helloLines, nodeCreate, nodeDelete, nodePatch, nodeUse,
   entryKind, entryTarget,
   requireName, parseIntOr, QUERY_KINDS, SESSION_SUBRESOURCES, takeResourceWord, checkResourceWord, RESOURCE_VERBS, DEPLOYABLE,
   KIND_FIELDS,

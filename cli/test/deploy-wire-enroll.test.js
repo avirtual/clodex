@@ -123,7 +123,7 @@ const unchanged = (r) => {
   assert.strictEqual(r.text, r.before);
 };
 
-const FIRST_LINE = `ssh host key of this host, trusted on first use (no entry for it before this run): ssh-ed25519 ${FINGERPRINT}`;
+const FIRST_LINE = `ssh host key of this host, trusted on first use (no entry for it before this run): ssh-ed25519 SHA256:${FINGERPRINT}`;
 const FIRST_EVENT = { type: 'ssh-host-key', keyType: 'ssh-ed25519', fingerprint: FINGERPRINT, firstContact: true };
 const HELD_LINE = `using the ssh host key pin this context holds: ssh-ed25519 SHA256:${FINGERPRINT}`;
 const HELD_EVENT = { type: 'ssh-host-key', keyType: 'ssh-ed25519', fingerprint: FINGERPRINT, held: true };
@@ -210,7 +210,7 @@ test('enroll: the install call is the pin options, the deploy options without ho
 test('enroll: a key the known hosts held before the run is told as known', async () => {
   const known = `box.example ssh-ed25519 ${BLOB}\n`;
   const text = await deploy(DEPLOY, { known });
-  assert.strictEqual(linesOf(text)[0], `ssh host key of this host, already in your known hosts: ssh-ed25519 ${FINGERPRINT}`);
+  assert.strictEqual(linesOf(text)[0], `ssh host key of this host, already in your known hosts: ssh-ed25519 SHA256:${FINGERPRINT}`);
   const json = await deploy([...DEPLOY, '-o', 'json'], { known });
   assert.deepStrictEqual(eventsOf(json)[0], { type: 'ssh-host-key', keyType: 'ssh-ed25519', fingerprint: FINGERPRINT, firstContact: false });
 });

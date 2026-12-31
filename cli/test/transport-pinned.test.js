@@ -241,7 +241,8 @@ test('a verb on a pinned context whose pin cannot be used sends nothing and prin
   fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: { box: CTX } }), { mode: 0o600 });
   let out = '';
   const say = (s) => { out += s; };
-  const code = await run(['info', '--ctx', 'box'], { stdout: say, stderr: say, env: {}, contextsFile, spawnFn: w.spawnFn });
+  fs.writeFileSync(w.pinDir, '');
+  const code = await run(['info', '--ctx', 'box'], { stdout: say, stderr: say, env: {}, contextsFile, spawnFn: w.spawnFn, sshRunFn: w.sshRunFn });
   assert.strictEqual(code, 3, out);
   assert.match(out, /the ssh host key pin of this context could not be used \(pin-folder\), nothing was sent/);
   for (const value of [BLOB_A, 'tok-made-up-1', 'box.example', w.root]) assert.strictEqual(out.includes(value), false);

@@ -284,6 +284,40 @@ replaced"), or **Online yet unreachable** ("suspect the box itself: service
 down, wrong port, or a wedged agent"). Best-effort — if the describe call
 itself fails, the original error stands alone.
 
+### `patch node <name> --read-wire-token` — the wire token of an ssh node
+
+A node that made its own wire token (`deploy node <name> --ssh user@host
+--wire-gate node-only`), or whose token was changed on the node, leaves the
+context here without the token it needs. This action reads it back:
+
+```
+clodexctl patch node work --read-wire-token
+```
+
+In order, it:
+
+1. pins the ssh host key and prints which key that is, or uses the pin the
+   context already holds;
+2. reads `~/.config/clodex/tokens/remote-token` on the host over that pinned
+   call;
+3. checks that the node refuses a call without the token and answers a call
+   with it;
+4. saves the token and the pin in the context. When any step fails, the
+   contexts file stays as it was.
+
+Afterwards every ssh call of that context goes to
+the same ssh host key and configured destination or is not made. The pin relies
+on your ssh program and its configuration on this machine, and processes of the
+node's own account can read the token file on the node.
+
+A context that holds a pin keeps it, and a changed host key stops the read. To
+accept a new key on purpose, `delete node`, `create node` again and run this
+action.
+
+ssh setups that cannot be pinned are refused with nothing read: a host
+certificate, a jump host or proxy command, `KnownHostsCommand`, DNS host keys,
+host key checking switched off.
+
 ### One-shot / CI
 
 No file needed: `clodexctl --url … --token … get sessions`. Env sits between file
@@ -506,6 +540,7 @@ Write:
 | `patch testjobs --exclusive honour\|ignore` | `GET /api/resources` → `POST /api/testjobs/exclusive` | operator token only; whether the node's test runner runs a job that asks to run alone by itself (`honour`, the default) or as an ordinary job (`ignore`); same refusals, output and local-only rule as `--slots`, and one of the two per call |
 | `patch testjobs --box-arg OPT… \| --no-box-args [--box-args-label NAME]` | `GET /api/resources` → `POST /api/testjobs/box-args` | operator token only; the extra `docker run` options for every test box on the node (box jobs only), one per `--box-arg` with the value attached, replacing the whole list; the runner refuses a bare word, `--` and the options Clodex sets itself, naming the element by position. Other machines see only the label and a fingerprint; same refusals, output and local-only rule as `--slots`, and one change per call |
 | `patch session <name> --subresource profile -f <file.yaml\|file.json> [--replace]` | `PATCH /api/sessions/:name/memory/profile?merge=1` | assistant seats; `.json` files go as JSON, anything else as `text/yaml`; `--replace` sends `merge=0` |
+| `patch node <name> --read-wire-token` | `GET /api/peer/hello` twice, after a pinned ssh read | ssh contexts only; reads the node's wire token back into the local nodes file, as the contexts chapter describes |
 | `delete session <name> --subresource profile` | `DELETE /api/sessions/:name/memory/profile` | deletes only the profile; no confirm |
 | `restart node [--force] [--wait \| --cut-jobs]` | `POST /api/restart` | relaunches the whole engine; refused (409 `runner-busy`) while the node runs suite jobs unless `--wait` (`{wait:true}`) or `--cut-jobs` (`{cutJobs:true}`) |
 

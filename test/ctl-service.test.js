@@ -1072,7 +1072,7 @@ test('helpIndex carries summaries and no credential material', (t) => {
   // It is derived from a static registry, never from the contexts store — so
   // there is no path by which a token reaches it. Pinned because the obvious
   // future edit ("show the current context in the popover") would change that.
-  assert.doesNotMatch(JSON.stringify(idx), /token/i);
+  assert.doesNotMatch(JSON.stringify(idx).replace('--read-wire-token', ''), /token/i);
 });
 
 test('every node word runs in this tab, and only describe node opens a transport', async (t) => {

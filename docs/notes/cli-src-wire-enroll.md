@@ -6,7 +6,7 @@ The token's path and its shape (48 lowercase hex characters and one newline) com
 
 ## readBackToken
 
-The whole stdout must be the token. A shell start file on the node that prints to stdout makes the read-back refuse; searching the output for a token would trust text the node did not mean as one.
+The whole stdout must be the token. A shell start file on the node that prints to stdout makes the read-back refuse; searching the output for a token would trust text the node did not mean as one. The installer also keeps a token file it did not make, and such a token reads back as `token-unreadable`.
 
 ## capturePin
 
