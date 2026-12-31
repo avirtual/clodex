@@ -340,3 +340,9 @@ test('the ctl tab and an agent there do not run it, and nothing is opened', asyn
   assert.deepStrictEqual([b.exitCode, b.output], [2, 'clodexctl: patch node is not supported (session|testjobs)\n']);
   assert.strictEqual(fs.readFileSync(w.contextsFile, 'utf8'), w.text);
 });
+
+test('the patch help shows an example of patch node', () => {
+  const { text } = require('../src/help').help(['patch']);
+  const examples = text.slice(text.search(/^examples:/im));
+  assert.ok(examples.split('\n').some((l) => l.trim() === 'clodexctl patch node work --read-wire-token'), text);
+});

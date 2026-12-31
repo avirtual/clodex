@@ -337,7 +337,7 @@ const VERB_REGISTRY = [
       ['--box-args-label NAME', 'testjobs form: the name other machines see for the box options (at most 32 of A-Z a-z 0-9 . _ -); empty clears it'],
       ['--read-wire-token', 'node form: read the wire token of an ssh node back into its saved context'],
     ],
-    examples: ['clodexctl patch session bob --arg --model --arg opus --restart', 'clodexctl patch session asst --subresource profile -f profile.yaml', 'clodexctl patch testjobs --slots 1'],
+    examples: ['clodexctl patch session bob --arg --model --arg opus --restart', 'clodexctl patch session asst --subresource profile -f profile.yaml', 'clodexctl patch testjobs --slots 1', 'clodexctl patch node work --read-wire-token'],
     notes: [
       'Needs at least one of --arg / --proxy / --restart / --idle-clear. Undefined keys are left untouched owner-side.',
       'patch testjobs changes only the runner\'s slot count, its exclusive setting or its box options (with their label), one per call; the box options stay on the node and other machines see only the label and a fingerprint; it is refused when the node has no runner or the runner is off. With jobs running it prints how many it waits for; the change applies when they finish. In the ctl tab and [agent:ctl] it runs only against the node\'s own engine.',
