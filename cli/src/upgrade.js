@@ -136,7 +136,7 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
   const log = (s) => { if (!json) printer.line(s); };
   const dryRun = !!flags['dry-run'];
   if (flags['wire-gate'] != null) {
-    throw new CliError(EXIT.USAGE, "upgrade takes no --wire-gate; it goes with deploy node --ssh. An upgrade leaves an existing installation's wire as it is");
+    throw new CliError(EXIT.USAGE, "upgrade takes no --wire-gate; it goes with deploy node --ssh. An upgrade over ssh leaves an existing installation's wire as it is");
   }
   D.refuseEmptyRef(flags.tag, '--tag needs a tag');
   D.refuseEmptyRef(flags.image, '--image needs an image reference');
