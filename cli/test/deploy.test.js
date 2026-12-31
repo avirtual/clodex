@@ -12,6 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const D = require('../src/deploy');
+const { startsWithPin } = require('../src/ssh-pin');
 const { CliError, EXIT } = require('../src/errors');
 const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
@@ -675,4 +676,111 @@ test('the check itself: the token is its credential and --ssh-opt is in its ssh 
   ]);
   assert.deepStrictEqual(install.args.slice(-4), ['-oProxyJump=jump', '-p2222', 'user@box', 'bash -s']);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts, { box: HELD });
+});
+
+const BLOB_A = 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U';
+const PIN = { keyType: 'ssh-ed25519', blob: BLOB_A, host: 'box.example', user: 'user', port: 22 };
+const PINNED = { ...HELD, sshPin: PIN };
+const PINNED_BARE = { ...BARE, sshPin: PIN };
+
+async function pinRun(argv, contexts) {
+  const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: 'box', contexts }));
+  const spawnFn = fakeSsh({}, { lines: HAPPY });
+  const sshRunFn = async () => { throw new Error('not run behind a stub probe'); };
+  const checks = [];
+  let stderr = '';
+  const code = await run(argv, {
+    stdout: () => {}, stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn,
+    probeHello: async (dest, port, opts) => { checks.push(opts); return { app: 'clodex' }; },
+  });
+  assert.strictEqual(code, 0, stderr);
+  assert.strictEqual(checks.length, 1, 'ENTER: the node was checked');
+  return {
+    check: checks[0], spawnFn, sshRunFn, pinDir: path.join(path.dirname(contextsFile), 'pins'),
+    text: fs.readFileSync(contextsFile, 'utf8'),
+  };
+}
+
+const savedContexts = (r) => JSON.parse(r.text).contexts;
+
+test('redeploy of a context with a token and a pin: the check gets both and the saved entry holds both', async () => {
+  const r = await pinRun([...TO_BOX, '--force'], { box: PINNED });
+  assert.deepStrictEqual(r.check, { token: TOK, sshOpts: [], spawnFn: r.spawnFn, sshPin: PIN, sshRunFn: r.sshRunFn, pinDir: r.pinDir });
+  assert.deepStrictEqual(savedContexts(r), { box: PINNED });
+});
+
+test('redeploy of a context with a pin and no token keeps the pin', async () => {
+  const r = await pinRun([...TO_BOX, '--force'], { box: PINNED_BARE });
+  assert.deepStrictEqual(r.check, { token: null, sshOpts: [], spawnFn: r.spawnFn, sshPin: PIN, sshRunFn: r.sshRunFn, pinDir: r.pinDir });
+  assert.deepStrictEqual(savedContexts(r), { box: PINNED_BARE });
+});
+
+for (const [name, argv, want] of [
+  ['another destination', ['deploy', 'node', 'box', '--ssh', 'user@other', '--force'], { ssh: 'user@other', webPort: 7901, deploy: { flavor: 'ssh', host: 'user@other' } }],
+  ['another port', [...TO_BOX, '--force', '--port', '8100'], BARE_PORT],
+]) {
+  test(`--force to ${name}: neither token nor pin goes to the check or into the saved entry`, async () => {
+    const r = await pinRun(argv, { box: PINNED });
+    assert.deepStrictEqual(r.check, { token: null, sshOpts: [], spawnFn: r.spawnFn });
+    assert.deepStrictEqual(savedContexts(r), { box: want });
+  });
+}
+
+test('redeploy of a context with a token and no pin: the check holds no pin key and the saved bytes are unchanged', async () => {
+  const r = await pinRun([...TO_BOX, '--force'], { box: HELD });
+  assert.deepStrictEqual(r.check, { token: TOK, sshOpts: [], spawnFn: r.spawnFn });
+  assert.strictEqual(r.text, `{
+  "current": "box",
+  "contexts": {
+    "box": {
+      "ssh": "user@box",
+      "webPort": 7901,
+      "token": "tok-made-up-1",
+      "deploy": {
+        "flavor": "ssh",
+        "host": "user@box"
+      }
+    }
+  }
+}
+`);
+});
+
+function pinWorld(settings) {
+  const pinDir = path.join(mkTmpRoot('clodexctl-deploypin-'), 'pins');
+  const pinPath = path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin');
+  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+  const spawned = [];
+  const sshRunFn = async (args) => ({
+    code: 0, stderr: '',
+    stdout: args[2] && args[2].startsWith('UserKnownHostsFile=')
+      ? fixture(settings).replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${pinPath}`)
+      : fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`),
+  });
+  const spawnFn = (cmd, args) => {
+    spawned.push({ cmd, args });
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stderr = new EventEmitter();
+    setImmediate(() => child.emit('exit', 255, null));
+    return child;
+  };
+  return { pinDir, pinPath, spawned, sshRunFn, spawnFn };
+}
+
+test('probeHello with a pin spawns a call that starts with the pin options', async () => {
+  const w = pinWorld('GP-pinned.txt');
+  await assert.rejects(D.probeHello('user@box.example', 7900, { token: TOK, spawnFn: w.spawnFn, sshRunFn: w.sshRunFn, pinDir: w.pinDir, sshPin: PIN }),
+    { message: /^tunnel command exited before the (?:port|socket) opened$/ });
+  assert.strictEqual(w.spawned.length, 1, 'ENTER: one call was spawned');
+  assert.strictEqual(w.spawned[0].cmd, 'ssh');
+  assert.strictEqual(startsWithPin(w.spawned[0].args, w.pinPath), true);
+});
+
+test('probeHello with a pin and a control path in the settings spawns nothing', async () => {
+  const w = pinWorld('GP-S-after.txt');
+  await assert.rejects(D.probeHello('user@box.example', 7900, { token: TOK, sshOpts: ['-S', '/tmp/other.sock'], spawnFn: w.spawnFn, sshRunFn: w.sshRunFn, pinDir: w.pinDir, sshPin: PIN }),
+    { exitCode: 3, message: 'the ssh host key pin of this context could not be used (control-path), nothing was sent' });
+  assert.deepStrictEqual(w.spawned, []);
 });

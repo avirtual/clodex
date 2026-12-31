@@ -51,6 +51,7 @@ const MARKER_ROWS = [
   ['::wire-gate', { type: 'log', text: '::wire-gate' }],
   ['::wire-token kept kept', { type: 'log', text: '::wire-token kept kept' }],
   ['::wire-gate open now', { type: 'log', text: '::wire-gate open now' }],
+  ['::wire-gate closed', { type: 'log', text: '::wire-gate closed' }],
 ];
 
 for (const [line, want] of MARKER_ROWS) {
@@ -114,6 +115,7 @@ test('deploy ssh -o json: the wire markers are emitted in line order', async () 
     { type: 'ok', name: 'service' },
     { type: 'done' },
   ]);
+  assert.match(r.preamble, /^export PORT=/);
   assert.doesNotMatch(r.preamble, /CLODEX_WIRE_GATE/);
 });
 
