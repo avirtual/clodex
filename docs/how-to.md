@@ -252,13 +252,17 @@ To require a token, give the node `CLODEX_WEB_TOKEN=<token>`, or
 `CLODEX_WEB_TOKEN_FILE` naming a file that holds it, mode `0600` (the node does
 not start when it cannot use that file). The compose file passes
 `CLODEX_WEB_TOKEN` through from the environment you run it in. The Docker flavor
-takes it from the `--env-file`. The Helm chart and the Fargate template have no
-setting for it.
+takes it from the `--env-file`; its port stays unpublished. On Helm, add
+`CLODEX_WEB_TOKEN` to the chart's `extraEnv`. The Fargate template has no setting
+for it. On a Linux host, put `CLODEX_WEB_TOKEN_FILE` in a systemd drop-in of your
+own under `clodex.service.d`, not in `web.conf`, which every deploy overwrites.
 
 What a token costs in use today:
 
 - it is a `?token=<token>` part of the page address, on every visit;
 - it is kept in no cookie and has no expiry;
+- `clodexctl web` opens the address without the token: add `&token=<token>` by
+  hand;
 - the desktop app's control for opening a peer node's page does not open a
   token-gated node: it shows the address for you to complete by hand.
 

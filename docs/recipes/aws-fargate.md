@@ -146,9 +146,9 @@ aws secretsmanager put-secret-value --secret-id clodex/node/oauth-token \
 
 Notes:
 - `CLODEX_WEB_HOST=127.0.0.1` keeps the web GUI on loopback inside the task;
-  from outside the task it is
-  reached through `clodexctl web`. Loopback is not a login: every process in the
-  task can open it too (see
+  from outside the task it is reached through
+  `clodexctl web`. Loopback is not a login: every process in the task can open it
+  too (see
   [who can reach the web page](../how-to.md#who-can-reach-the-web-page)).
 - The image already sets `CLODEX_REMOTE_ENABLE=1` / `CLODEX_REMOTE_HOST=0.0.0.0`
   — the wire is token-gated by `CLODEX_REMOTE_TOKEN`, so a non-loopback bind
