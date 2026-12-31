@@ -498,9 +498,11 @@ wire_token_plan() {
   if [ "$choice" = "decline" ] && { [ "$file" = "valid" ] || [ "$conf" = "plain" ] || [ "$settings" = "1" ]; }; then
     echo stop-decline-on-gated; return
   fi
+  if [ "$settings:$chosen:$conf" = "1:1:none" ]; then echo stop-token-file-unused; return; fi
   if [ "$settings" = "1" ] && [ "$chosen" = "0" ]; then
     case "$conf:$choice" in
       file:token|file:rotate) echo "stop-token-file-$file"; return ;;
+      invalid:*) ;;
       *:token) echo other; return ;;
       *:rotate) echo stop-token-in-settings; return ;;
     esac
@@ -579,13 +581,18 @@ if wire_settings_token "$CONFIG_DIR/remote.env"; then
   WIRE_DROPIN_THERE=0
   [ -e "$WIRE_DROPIN" ] && WIRE_DROPIN_THERE=1
   case "$WIRE_PLAN:$WIRE_DROPIN_THERE" in
-    stop-token-file-missing:1|stop-token-file-invalid:1|stop-token-file-unused:0) WIRE_ADVICE="$WIRE_PLAN-settings" ;;
+    stop-token-file-missing:1|stop-token-file-invalid:1|stop-token-file-unused:0|stop-token-dropin-invalid:*) WIRE_ADVICE="$WIRE_PLAN-settings" ;;
+    stop-token-file-invalid:0) WIRE_ADVICE=stop-token-file-invalid-stray ;;
+    stop-token-file-unused:1) WIRE_ADVICE=stop-token-file-unused-named ;;
   esac
 fi
 case "$WIRE_ADVICE" in
   stop-token-file-missing-settings) echo "::log the service is set to use a wire token file that is missing while the node's token is in remote.env; put the file back or remove remote-token.conf, then run again" ;;
   stop-token-file-invalid-settings) echo "::log the service is set to use a wire token file that is not usable (it must be a regular file of this user with mode 600 and one line) while the node's token is in remote.env; put a usable file back, or remove remote-token.conf and move the file away, then run again" ;;
   stop-token-file-unused-settings) echo "::log the node's wire token is in remote.env and the token file is not used; move the file away, then run again" ;;
+  stop-token-dropin-invalid-settings) echo "::log remote-token.conf cannot be read or does not name the wire token file, while the node's token is in remote.env; repair or remove remote-token.conf, then run again" ;;
+  stop-token-file-invalid-stray) echo "::log the node's wire token is in remote.env and a token file that is not usable lies beside it; move the file away, then run again" ;;
+  stop-token-file-unused-named) echo "::log the node's wire token is in remote.env and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again" ;;
   stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;
   stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
