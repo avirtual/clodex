@@ -182,6 +182,10 @@ test('sandbox-verify: a refusal text is named after what refused', () => {
   for (const [text, kind] of REFUSAL_TEXTS) assert.strictEqual(classify(text), kind, text);
 });
 
+const listed = (root, rel = '') => fs.readdirSync(path.join(root, rel), { withFileTypes: true }).flatMap((e) => {
+  const at = path.join(rel, e.name);
+  return [at, ...(e.isDirectory() ? listed(root, at) : [])];
+});
 const SWEEP_TAG = '4321-0a1b2c3d4e';
 const SWEEPS = [
   { name: 'two trees of empty folders', tag: SWEEP_TAG,
@@ -216,7 +220,7 @@ test('sandbox-verify: the sweep of the CLI temp folder removes matching empty fo
       else assert.throws(() => cliTempSweep({ base, tag }), { message: 'the tag has fewer than 12 characters' }, name);
       assert.strictEqual(rm.mock.callCount(), 0, name);
     } finally { rm.mock.restore(); }
-    assert.deepStrictEqual(fs.readdirSync(root, { recursive: true, withFileTypes: true }).map((e) => path.relative(root, path.join(e.parentPath, e.name))).sort(), after, name);
+    assert.deepStrictEqual(listed(root).sort(), after, name);
     for (const f of files) assert.strictEqual(fs.readFileSync(path.join(root, f), 'utf8'), 'kept\n', name);
   }
 });
