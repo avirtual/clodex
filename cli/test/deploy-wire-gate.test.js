@@ -827,9 +827,9 @@ test('the help entry and the README row name the flag and its three values', () 
   assert.ok(readme.includes('[--web-page socket\\|port] [--wire-gate enroll\\|node-only\\|open] [--force]'));
 });
 
-test('the deploy help and the README say which runs hold a wire token and when a run exits 4', () => {
+test('the deploy help and the README describe the wire token as it is now', () => {
   const help = require('../src/help').help(['deploy']).text;
-  assert.ok(help.includes('ssh: a first deploy without --wire-gate, or one with --wire-gate enroll, saves the node\'s wire token and the ssh host key pin in the context when the node makes a new token in that run; every other ssh run reads no token, and a context it rewrites for the same destination and port keeps the token and pin it held, except a token the node has replaced (see --wire-gate). ssm/helm store the wire token they minted.'));
+  assert.ok(help.includes('ssh: a first deploy without --wire-gate, or any deploy with --wire-gate enroll, reads the node\'s wire token when the install succeeds and made a new one in that run, and saves it with the ssh host key pin in the context once the check of it passes (without --force, a context of that name that appeared while the deploy ran is kept as it is); every other ssh run reads no token, and a context it rewrites for the same destination and port keeps the token and pin it held, except a token the node has replaced (see --wire-gate). ssm/helm store the wire token they minted.'));
   assert.ok(!help.includes('tokenless'));
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   assert.ok(readme.includes('In this flavor the installer gets no wire-gate input and makes no token itself,'));

@@ -9,7 +9,7 @@ const out = require('./output');
 const imp = require('./import');
 const { validateEntry } = require('./contexts');
 const enroll = require('./wire-enroll');
-const { fingerprintOf } = require('./ssh-pin');
+const { checkPin, fingerprintOf } = require('./ssh-pin');
 const sseGuard = require('./sse-guard');
 const { parseDuration } = require('./args');
 const R = require('./resources');
@@ -559,14 +559,14 @@ const USABLE = ['node'];
 
 const NAMELESS_RESOURCES = new Set(['restart node', 'patch testjobs']);
 
-function takeResourceWord(args, verb, supported) {
+function takeResourceWord(args, verb, supported, named = supported) {
   const word = args[0];
-  if (!word) throw new CliError(EXIT.USAGE, `${verb} needs a resource (${supported.join('|')})`);
+  if (!word) throw new CliError(EXIT.USAGE, `${verb} needs a resource (${named.join('|')})`);
   const entry = R.resolveResource(word);
   if (!entry) throw new CliError(EXIT.USAGE, R.didYouMean(verb, word, supported === PATCHABLE ? [...supported, 'node'] : supported));
   const singular = entry.singular;
   if (!supported.includes(singular)) {
-    throw new CliError(EXIT.USAGE, `${verb} ${word} is not supported (${supported.join('|')})`);
+    throw new CliError(EXIT.USAGE, `${verb} ${word} is not supported (${named.join('|')})`);
   }
   const rest = args.slice(1);
   const takes = NAMELESS_RESOURCES.has(`${verb} ${singular}`) ? 0 : 1;
@@ -578,9 +578,9 @@ function takeResourceWord(args, verb, supported) {
 
 const RESOURCE_VERBS = { create: CREATABLE, delete: DELETABLE, patch: PATCHABLE, restart: RESTARTABLE, deploy: DEPLOYABLE, undeploy: DEPLOYABLE, upgrade: DEPLOYABLE, use: USABLE };
 
-function checkResourceWord(verb, args) {
+function checkResourceWord(verb, args, { terminal = false } = {}) {
   const supported = RESOURCE_VERBS[verb];
-  if (supported) takeResourceWord(args, verb, supported);
+  if (supported) takeResourceWord(args, verb, supported, terminal && supported === PATCHABLE ? [...supported, 'node'] : supported);
 }
 
 async function create(bundle) {
@@ -1245,6 +1245,7 @@ async function nodeDescribe({ store, printer, flags, args, dialHello }) {
     `locator     ${r.locator}`,
     r.remotePort ? `remotePort  ${r.remotePort}` : null,
     `token       ${r.tokenSet ? '(set)' : '(none)'}`,
+    e.sshPin !== undefined ? `sshPin      ${checkPin(e.sshPin).ok ? `${e.sshPin.keyType} SHA256:${fingerprintOf(e.sshPin.blob)}` : '(not valid)'}` : null,
   ].filter(Boolean).join('\n'));
   printer.line(helloLines(await dialHello(name)).join('\n'));
 }
@@ -1319,6 +1320,9 @@ async function nodePatch({ store, saveStore, reloadStore, printer, flags, args: 
   const ctx = { ...entry, sshPin };
   const { run: sshRunFn, runBytes: runFn, spawnFn, open, pinDir } = ssh;
   const read = await enroll.readBackToken(ctx, { sshRunFn, runFn, pinDir });
+  if (read.reason === 'ssh-failed') {
+    throw new CliError(EXIT.CONNECT, 'the pinned ssh call that reads the node\'s wire token failed (ssh-failed). Possible causes: the login was refused, the host is down, the network is down, or the host key is not the pinned one; the context is unchanged');
+  }
   if (!read.ok) {
     throw new CliError(EXIT.SERVER, `the node's wire token could not be read from ${enroll.TOKEN_FILE_TEXT} on that host (${read.reason}): the file is missing, is not a 48-character token the installer made, or the login shell printed other text; the context is unchanged`);
   }

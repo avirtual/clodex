@@ -320,6 +320,11 @@ A context that holds a pin keeps it, and a changed host key stops the read. To
 accept a new key on purpose, `delete node`, `create node` again and run this
 action.
 
+When ssh itself fails in step 2, the message says `ssh-failed` and the exit code
+is 3: the login was refused, the host or the network is down, or the host key is
+not the pinned one. It says nothing about the token file. When ssh worked and the
+token could not be read, the message says `token-unreadable` and the exit code is 1.
+
 ssh setups that cannot be pinned are refused with nothing read: a host
 certificate, a jump host or proxy command, `KnownHostsCommand`, DNS host keys,
 host key checking switched off.
@@ -427,7 +432,7 @@ Read (all but `describe` — except `describe session` — support `-o json` —
 | `describe <singular> <name>` / `describe catalogs` | the same routes, `/:name` for a single object, rendered as a labeled block (no `-o json`) |
 | `get nodes [--current]` | none — the local nodes file; `--current` prints the current node name alone (exit `5` when none) |
 | `get nodes --versions` | the local nodes file, then `GET /api/peer/hello` on every node (4 at a time, 10 s each) for the VERSION column |
-| `describe node [name]` | the local nodes file (token redacted), then `GET /api/peer/hello` (10 s) for the `version` / `host` lines — `(unreachable: …)` when it fails, exit stays 0 |
+| `describe node [name]` | the local nodes file (token redacted; a held ssh host key pin as its key type and fingerprint), then `GET /api/peer/hello` (10 s) for the `version` / `host` lines — `(unreachable: …)` when it fails, exit stays 0 |
 | `describe node [name] --test` | opens the transport → `GET /api/peer/hello`; fails the command when the node cannot be reached |
 | `create node <name> <transport flag>` / `create node --import` | none — writes the local nodes file |
 | `delete node <name>` / `use node <name>` | none — writes the local nodes file |
@@ -680,9 +685,13 @@ branch `master`, default port `7900`.
     destination and port that holds a pin keeps it, and that pin is used.
   - It refuses a setup it cannot pin: a known-hosts command, DNS host key trust, a
     host certificate, a jump host or a proxy command. It also refuses `--ssh-opt`
-    values that lead to another host, user or port than the context would. It
-    then stops before anything is installed and names the other two values, or `node-only`
-    alone for the `--ssh-opt` case.
+    values that lead to another host, user or port than the context would, and a pin the
+    context already holds that cannot be used. Each time it stops before anything is
+    installed. When the key could not be pinned, the message names the other two values.
+    When the key was pinned or the context held a pin, and the one login over it did not
+    get through, it names `node-only` alone if you gave `--ssh-opt` values, and no other
+    value if you gave none. When that login got through but its command failed, it names no
+    other value.
   - It also stops before anything is installed when that one login fails, because a saved
     context is opened without the `--ssh-opt` values. What the login needs, for example an
     identity file, belongs in your ssh configuration.
@@ -696,7 +705,9 @@ branch `master`, default port `7900`.
     With no saved context of that name for the same destination and port, run the deploy
     again with the same flags, which saves the context without the token, then read the
     token with `clodexctl patch node <name> --read-wire-token`. If such a context exists
-    (with `--force`), that command alone reads the token into it.
+    (with `--force`), that command alone reads the token into it. One case is different:
+    when the node answered a call without a token (`anonymous-accepted`), its wire has no
+    gate, neither another deploy nor `patch node` helps, and the message names no command.
   - When a context of that name appears while the deploy runs, it is kept without the token
     this run read; the same command reads the token into it.
 - On success a context is saved under the positional `<name>` (on `--fargate`,

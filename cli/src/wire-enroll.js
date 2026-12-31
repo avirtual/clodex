@@ -9,6 +9,7 @@ const { openTransport, runSsh, pinnedSshRun } = require('./transport');
 const TOKEN_FILE_TEXT = '~/.config/clodex/tokens/remote-token';
 const READ_TOKEN_COMMAND = 'cat "$HOME/.config/clodex/tokens/remote-token"';
 const TOKEN_OUTPUT = /^([0-9a-f]{48})\n?$/;
+const SSH_EXIT = 255;
 
 const refuse = (reason) => ({ ok: false, reason });
 
@@ -45,6 +46,7 @@ function hostKeyLine({ sshPin, fingerprint, firstContact }) {
 
 async function readBackToken(ctx, { pinnedRun = pinnedSshRun, sshOpts, sshRunFn, pinDir, runFn } = {}) {
   const { code, stdout } = await pinnedRun(ctx, READ_TOKEN_COMMAND, { sshOpts, sshRunFn, pinDir, runFn });
+  if (code === SSH_EXIT) return refuse('ssh-failed');
   const match = code === 0 && Buffer.isBuffer(stdout) && TOKEN_OUTPUT.exec(stdout.toString('latin1'));
   return match ? { ok: true, token: match[1] } : refuse('token-unreadable');
 }

@@ -189,6 +189,7 @@ for (const [label, entry, text] of ENTRY_ROWS) {
 const notPinned = (reason) => `the ssh host key of this context could not be pinned (${reason}); nothing was read and the context is unchanged`;
 const pinRefused = (reason) => `the ssh host key pin of this context could not be used (${reason}), nothing was sent`;
 const UNREADABLE = "the node's wire token could not be read from ~/.config/clodex/tokens/remote-token on that host (token-unreadable): the file is missing, is not a 48-character token the installer made, or the login shell printed other text; the context is unchanged";
+const SSH_FAILED = "the pinned ssh call that reads the node's wire token failed (ssh-failed). Possible causes: the login was refused, the host is down, the network is down, or the host key is not the pinned one; the context is unchanged";
 const unfinished = (reason) => `the check of the node did not finish (${reason}); the context is unchanged`;
 const said = (stdout) => ({ read: { code: 0, stdout: Buffer.from(stdout) } });
 const RAN = [...CAPTURE, ...READ];
@@ -209,7 +210,8 @@ const FAILURE_ROWS = [
   ['the pinned key revoked', { entry: PINNED, onDisk: `@revoked box.example ssh-ed25519 ${BLOB}\n` }, 3, KEPT_LINE, pinRefused('revoked'), ['settings']],
   ['a read that throws', { read: new Error(`stdout was ${TOKEN}`) }, 3, FIRST_LINE, 'the pinned ssh call of this context did not finish (run-failed); the remote command may have run', RAN],
   ['no token file', { read: { code: 1, stdout: Buffer.from('') } }, 1, FIRST_LINE, UNREADABLE, RAN],
-  ['a changed host key under a kept pin', { entry: PINNED, read: { code: 255, stdout: Buffer.from('') } }, 1, KEPT_LINE, UNREADABLE, READ],
+  ['ssh fails in the read under a first pin', { read: { code: 255, stdout: Buffer.from('') } }, 3, FIRST_LINE, SSH_FAILED, RAN],
+  ['ssh fails in the read under a kept pin', { entry: PINNED, read: { code: 255, stdout: Buffer.from('') } }, 3, KEPT_LINE, SSH_FAILED, READ],
   ['a login shell that prints', said(`welcome\n${TOKEN}\n`), 1, FIRST_LINE, UNREADABLE, RAN],
   ['a token of another shape', said(`${OLD_TOKEN}\n`), 1, FIRST_LINE, UNREADABLE, RAN],
 
@@ -337,4 +339,10 @@ test('the ctl tab and an agent there do not run it, and nothing is opened', asyn
   const b = await svc.run('patch node box --read-wire-token');
   assert.deepStrictEqual([b.exitCode, b.output], [2, 'clodexctl: patch node is not supported (session|testjobs)\n']);
   assert.strictEqual(fs.readFileSync(w.contextsFile, 'utf8'), w.text);
+});
+
+test('the patch help shows an example of patch node', () => {
+  const { text } = require('../src/help').help(['patch']);
+  const examples = text.slice(text.indexOf('\nEXAMPLES\n'));
+  assert.ok(examples.split('\n').some((l) => l.trim() === 'clodexctl patch node work --read-wire-token'), text);
 });

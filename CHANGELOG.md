@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **clodexctl: `deploy node --ssh` messages name the right cause and the right context.** A failed login over the pinned ssh host key now names its possible causes, and mentions `--ssh-opt` only when such options were given. A context name that belongs to another ssh destination or port is no longer offered as the way to reach the node just deployed. When the check after the install finds that the node answered a call without a token, the message no longer advises a second run or a token read. A context name in the contexts file that is not a valid name prints as `<name>` inside a command to paste.
+- **clodexctl: a failed ssh call has its own message, and `describe node` shows a held ssh host key pin.** When ssh itself fails while `patch node <name> --read-wire-token` reads the token, the message now says so (`ssh-failed`), names the possible causes and exits 3, instead of calling the token file missing or malformed; `deploy node --ssh` prints the same reason. `describe node` prints the key type and the fingerprint of the pin a context holds. `clodexctl help patch` has an example of `patch node`, and in a terminal the messages for `patch` without a resource, or with one it does not support, list `node` too.
 
 ## 5.325.0 — 2027-01-01
 
