@@ -42,10 +42,10 @@ test('t925: a forwardable peer is marked NOT direct even while its tunnel is dow
   const { wiring, peerSynced } = makeWiring([{ id: 'p1', label: 'box', sshHost: 'box' }]);
   wiring.resolvePeerUrls();
   const [p] = peerSynced.at(-1);
-  assert.equal(p.url, 'http://127.0.0.1:1', 'the offline placeholder, as before');
+  assert.strictEqual(p.url, null, 'no tunnel, no address');
   assert.strictEqual(p.direct, false,
     'a down tunnel is still a tunnel — KIND, not reachability. This is the shape the renderer misread: if the '
-    + 'flag tracked reachability it would compose http://127.0.0.1:<webPort> from that sentinel url');
+    + 'flag tracked reachability it would look for a direct address where there is none');
 });
 
 test('t925: status() carries `direct` to the renderer, strictly', () => {

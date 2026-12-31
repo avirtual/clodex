@@ -72,14 +72,14 @@ test('a token edit restarts the connection like a url/label edit (Bearer is fixe
   }
 });
 
-test('a managed tunnel peer whose url moves A -> placeholder -> B is re-pointed, never removed', () => {
+test('a managed tunnel peer whose url moves A -> no address -> B is re-pointed, never removed', () => {
   const emits = [];
   const mgr = new PeerManager({ emit: (ch, ...a) => emits.push([ch, ...a]) });
   try {
     mgr.sync([{ id: 'p', label: 'P', url: 'http://127.0.0.1:3', managed: true }]);
     const conn = mgr._peers.get('p');
     emits.length = 0;
-    mgr.sync([{ id: 'p', label: 'P', url: 'http://127.0.0.1:1', managed: true }]);
+    mgr.sync([{ id: 'p', label: 'P', url: null, managed: true }]);
     mgr.sync([{ id: 'p', label: 'P', url: 'http://127.0.0.1:4', managed: true }]);
 
     assert.ok(emits.some(([ch]) => ch === 'peer-state'), 'ENTER: the re-point announced itself');
@@ -157,7 +157,7 @@ for (const [what, before, after] of [
   });
 }
 
-test('a tunnel respawn A -> placeholder -> B with an unchanged destination still re-points through resolvePeerUrls', () => {
+test('a tunnel respawn A -> no address -> B with an unchanged destination still re-points through resolvePeerUrls', () => {
   const store = { peers: [{ id: 'p', label: 'P', sshHost: 'box-a' }], peerAttached: {}, peerControlled: {}, peerVisible: {} };
   const { wiring, mgr, emits } = wiredManager(store, ['http://127.0.0.1:3', null, 'http://127.0.0.1:4']);
   try {

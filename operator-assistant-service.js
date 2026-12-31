@@ -437,7 +437,7 @@ function createService({
     if (!row) return refuse('invalid', 'no configured peer with that id');
     if (typeof token !== 'string' || !TOKEN_RE.test(token)) return refuse('invalid', 'not a client token (opc_ and 64 hex digits)');
     const base = baseOf(node);
-    if (!base) return refuse('unreachable', 'that machine has no address here');
+    if (!connOf(node)) return refuse('unreachable', 'that machine has no address here');
     let res = null;
     try { res = await opClient.forNode(node, base, { token }).hello(); } catch { res = null; }
     if (!res || !res.ok) {
@@ -856,9 +856,9 @@ function createService({
     const live = !!opClient && !disposed && !!config.enabled && locked && !!eventsQueue && !!ports && !!ports.peer;
     const v = members.view();
     const peers = configuredPeers();
-    const want = new Set(live ? peers.filter((r) => clientOf(r.id) && baseOf(r.id) && streamTeams(r.id, v).length).map((r) => r.id) : []);
+    const want = new Set(live ? peers.filter((r) => clientOf(r.id) && connOf(r.id) && streamTeams(r.id, v).length).map((r) => r.id) : []);
     for (const node of [...streams.keys()]) if (!want.has(node)) closeStream(node);
-    for (const node of want) if (!streams.has(node)) openStream(node);
+    for (const node of want) if (!streams.has(node) && baseOf(node)) openStream(node);
     if (opClient) dropCursors((node) => peers.some((r) => r.id === node && (clientOf(node) || !['old', 'refused'].includes(probedOf(node)))));
   }
 

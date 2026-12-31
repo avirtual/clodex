@@ -713,3 +713,22 @@ test('a remote team read keeps the app\'s note about a roster seat and drops one
   const { ports } = remoteOf({ inbox: { ok: true, value: { notes } } });
   assert.deepStrictEqual((await ports.inbox({ node: PEER, team: 'alpha' })).notes.map((n) => n.id), ['n1']);
 });
+
+test('a machine whose connection has no address: a connect to it is refused as unreachable, and no token is sent', async () => {
+  const w = world({ peer: true });
+  try {
+    w.conn.url = null;
+    assert.deepStrictEqual(await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true }), { ok: false, code: 'unreachable', detail: 'unreachable' });
+    assert.deepStrictEqual(w.http, []);
+    w.conn.url = 'http://m:7900';
+    assert.strictEqual((await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true })).ok, true);
+    await refreshed(w);
+    const sent = w.http.length;
+    w.conn.url = null;
+    await refreshed(w);
+    assert.deepStrictEqual((await w.opClient.forNode(PEER, 'http://m:7900').hello()).code, 'unreachable');
+    assert.strictEqual(w.http.length, sent);
+  } finally {
+    w.svc.dispose();
+  }
+});

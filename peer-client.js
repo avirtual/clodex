@@ -173,7 +173,7 @@ class PeerConnection {
     this._clock = typeof clock === 'function' ? clock : Date.now;
     this._failLog = new Map();
     this.label = label;
-    this.url = url.replace(/\/+$/, '');
+    this.url = url ? url.replace(/\/+$/, '') : null;
     // Operator auth token for a tokened remote wire.
     // Presented as `Authorization: Bearer <token>` on every request + SSE stream;
     // null = no header (loopback / untokened peer, unchanged). A token change is a
@@ -254,6 +254,18 @@ class PeerConnection {
     }
   }
 
+  _closeAgents() {
+    const gone = () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    const queued = [];
+    for (const agent of [this._reqAgent, this._sseAgent, this._suiteAgent, this._deskAgent, this._retryAgent]) {
+      agent.createConnection = (_opts, cb) => { cb(gone()); };
+      queued.push(...Object.values(agent.requests).flat());
+      agent.destroy();
+    }
+    for (const req of queued) req.destroy();
+    process.nextTick(() => { for (const req of queued) req.emit('error', gone()); });
+  }
+
   start() {
     this._stopped = false;
     this._helloLoop();
@@ -273,11 +285,7 @@ class PeerConnection {
     // Destroy both pools. The SSE agent's .destroy() also reaps any stream
     // whose request was still mid-open (req not yet captured for a per-req
     // destroy), keeping teardown airtight.
-    this._reqAgent.destroy();
-    this._sseAgent.destroy();
-    this._suiteAgent.destroy();
-    this._deskAgent.destroy();
-    this._retryAgent.destroy();
+    this._closeAgents();
     this._forgetProxies();
     if (this._suiteClaimer) this._suiteClaimer.stop();
     this._setOnline(false);
@@ -303,12 +311,8 @@ class PeerConnection {
       w.opening = false;
       if (w.req) { try { w.req.destroy(); } catch {} w.req = null; }
     }
-    this._reqAgent.destroy();
-    this._sseAgent.destroy();
-    this._suiteAgent.destroy();
-    this._deskAgent.destroy();
-    this._retryAgent.destroy();
-    this.url = url.replace(/\/+$/, '');
+    this._closeAgents();
+    this.url = url ? url.replace(/\/+$/, '') : null;
     this._secure = isSecureBase(this.url);
     this._forgetProxies();
     this._buildAgents();
@@ -1327,11 +1331,22 @@ class PeerConnection {
     this._log(`${this.label}: request failed: ${method} ${cls} ${why} reused=${reused} idle=${idle == null ? '-' : idle} after=${after} timeout=${timeout}${more}${tail}`);
   }
 
+  _refuseUnaddressed(method, path, timeout, cb) {
+    const agent = this._reqAgent;
+    process.nextTick(() => {
+      const e = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+      cb(e);
+      if (this._stopped || agent !== this._reqAgent) return;
+      try { this._logRequestFailure(method, path, e, { reused: false, idle: null, after: 0, timeout }); } catch {}
+    });
+  }
+
   _requestRetrySafe(method, path, payload, cb, retrySafe = true) {
     this._request(method, path, payload, cb, undefined, undefined, undefined, false, retrySafe);
   }
 
   _request(method, path, payload, cb, timeout = REQUEST_TIMEOUT_MS, maxBytes = REPLY_MAX_BYTES, agent = this._reqAgent, second = false, retrySafe = false) {
+    if (!this.url) return this._refuseUnaddressed(method, path, timeout, cb);
     let d;
     try { d = dialOptions(this.url, path); } catch (e) { return cb(e); }
     const body = payload ? JSON.stringify(payload) : null;
@@ -1370,6 +1385,7 @@ class PeerConnection {
   }
 
   _requestRaw(method, path, buffer, headers, cb, timeout = IMPORT_TIMEOUT_MS, agent = this._reqAgent) {
+    if (!this.url) return this._refuseUnaddressed(method, path, timeout, cb);
     let d;
     try { d = dialOptions(this.url, path); } catch (e) { return cb(e); }
     const body = Buffer.isBuffer(buffer) ? buffer : Buffer.alloc(0);
@@ -1408,6 +1424,7 @@ class PeerConnection {
   }
 
   _requestBytes(path, cb, timeout, maxBytes, agent = this._reqAgent) {
+    if (!this.url) return this._refuseUnaddressed('GET', path, timeout, cb);
     let d;
     try { d = dialOptions(this.url, path); } catch (e) { return cb(e); }
     const req = (d.secure ? https : http).request({
@@ -1456,6 +1473,7 @@ class PeerConnection {
   // a session that 404s now may exist on the next hello, so retrying is right
   // there.
   _sse(path, { onEvent, onOpen, onClose, onStable, onRefused }) {
+    if (!this.url) { process.nextTick(onClose); return; }
     let d;
     try { d = dialOptions(this.url, path); } catch { return onClose(); }
 // Fires onClose at most once: a watchdog destroy also raises a socket error,
@@ -1562,9 +1580,9 @@ class PeerManager {
   sync(peers) {
     const wanted = new Map();
     for (const p of Array.isArray(peers) ? peers : []) {
-      if (!p || !p.id || !p.url) continue;
+      if (!p || !p.id || (!p.url && p.managed !== true)) continue;
       wanted.set(String(p.id), {
-        id: String(p.id), label: shownLabel(String(p.label || p.id)), url: String(p.url),
+        id: String(p.id), label: shownLabel(String(p.label || p.id)), url: p.url ? String(p.url) : null,
         token: (typeof p.token === 'string' && p.token) ? p.token : null,
         claimInbox: p.inbox === 'claim',
         direct: p.direct === true,

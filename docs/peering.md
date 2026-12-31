@@ -407,9 +407,8 @@ control claims. Editing the target box changes `dest` and restarts.
 `TunnelManager` (peer-tunnel.js) holds one `SupervisedTunnel`
 (tunnel-supervisor.js) per ssh-configured peer — the supervisor carries the
 forward, the manager decides which forwards should exist. While a tunnel is
-down the peer keeps a dead-placeholder URL
-(`http://127.0.0.1:1`) so the connection object and sidebar presence stay
-alive-but-offline.
+down the peer has no address (`url: null`): nothing is sent for it, and the
+connection object and sidebar presence stay alive-but-offline.
 
 **Suite claims (the runner side of §2e).** peer-wiring.js gives every
 `PeerConnection` a `suite-claimer.js` claimer (`suiteClaimerFor`). It rings on
