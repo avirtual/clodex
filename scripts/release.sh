@@ -323,8 +323,8 @@ elif [ -n "$CHANGELOG_BODY" ]; then
   # Stamp the section and open a fresh empty one ABOVE it, so the next cycle has
   # somewhere to write. Done before the commit below, which picks the file up.
   STAMP="## $NEW_VERSION — $(date +%Y-%m-%d)${SUBTITLE:+ — $SUBTITLE}"
-  awk -v mark="$SANDBOX_LINE" -v stamp="$STAMP" '
-    !done && /^## +\[?Unreleased\]?/ { print "## Unreleased"; print ""; print stamp; done=1; if (mark != "") { print mark; gap=1 } next }
+  SANDBOX_LINE="$SANDBOX_LINE" awk -v stamp="$STAMP" '
+    !done && /^## +\[?Unreleased\]?/ { print "## Unreleased"; print ""; print stamp; done=1; if (ENVIRON["SANDBOX_LINE"] != "") { print ENVIRON["SANDBOX_LINE"]; gap=1 } next }
     gap { gap=0; if ($0 != "") print "" }
     { print }
   ' "$CHANGELOG" > "$CHANGELOG.tmp" && mv "$CHANGELOG.tmp" "$CHANGELOG"

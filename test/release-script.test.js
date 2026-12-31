@@ -1029,13 +1029,13 @@ for (const [what, env] of [['', {}], [' with CLODEX_RELEASE_UNMEASURED=1 set', O
     try {
       const res = await fx.run(env);
       assert.strictEqual(res.status, 0, res.stdout + res.stderr);
-      assert.deepStrictEqual(checksOf(res), ['sandbox-verify.js check']);
       assert.strictEqual(notesSeen(fx), '\n- the pending change\n' + FOOTER);
       assert.strictEqual(fs.readFileSync(fx.kept, 'utf-8'), '\n- the pending change\n' + FOOTER);
       assert.strictEqual(undated(readIn(fx, 'CHANGELOG.md')),
         '# Changelog\n\n## Unreleased\n\n## 1.0.1 — DATE — Theme\n\n- the pending change\n\n## 1.0.0 — 2026-01-01\n');
       assert.strictEqual(readIn(fx, RECORD_FILE), recordText(MEASURED));
       assert.strictEqual(fx.g('log', '-1', '--format=%B').trim(), 'v1.0.1');
+      assert.deepStrictEqual(checksOf(res), ['sandbox-verify.js check']);
     } finally { fx.cleanup(); }
   }));
 }
