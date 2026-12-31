@@ -16,6 +16,7 @@ const { IMPORT_CHUNK_MAX } = require('./seat-import');
 const { sanitizeWireOffers, wireOffers, OFFERS_WIRE_VERSION } = require('./box-offer');
 const { SUITE_DESK_V, DESK_LIMITS } = require('./suite-desk');
 const { isNewer } = require('./update-checker');
+const { validSocketPath } = require('./web-socket-path');
 
 const HELLO_INTERVAL_MS = 15000;      // offline poll cadence
 const RECONNECT_MIN_MS = 1000;        // attach/events stream backoff
@@ -87,7 +88,14 @@ function routeClass(path) {
 // live host must never compare equal, hence the explicit sentinel rather than
 // optional-chaining into undefined.
 function webHostKey(w) {
-  return w ? `${w.port}:${w.tokenGated ? 1 : 0}` : '';
+  return w ? `${w.socket || w.port}:${w.tokenGated ? 1 : 0}` : '';
+}
+
+function readWebHost(wh) {
+  if (!wh || typeof wh !== 'object') return null;
+  const tokenGated = wh.tokenGated === true;
+  if ('socket' in wh) return !('port' in wh) && validSocketPath(wh.socket) ? { socket: wh.socket, tokenGated } : null;
+  return Number.isInteger(wh.port) && wh.port > 0 && wh.port <= 65535 ? { port: wh.port, tokenGated } : null;
 }
 
 // Same sentinel rule for the box's wirescope (t443): a port that appeared,
@@ -338,10 +346,7 @@ class PeerConnection {
       if (!err && body && body.ok && body.app === 'clodex') {
         const wasOffline = !this.online;
         const prev = this.hello;
-        const wh = body.webHost;
-        const webHost = (wh && Number.isInteger(wh.port) && wh.port > 0 && wh.port <= 65535)
-          ? { port: wh.port, tokenGated: wh.tokenGated === true }
-          : null;
+        const webHost = readWebHost(body.webHost);
         // Validated exactly like webHost, and null on anything short of a
         // usable integer port — including a peer too old to send the field at
         // all. That degrades to "no wirescope forward"; it must never degrade

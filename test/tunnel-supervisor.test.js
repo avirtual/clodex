@@ -112,9 +112,9 @@ test('D1: a second start in the port-pick window cannot re-point the reported UR
 
   assert.strictEqual(calls.length, 1, 'sanity: one child, which _spawnOn`s own guard already ensures');
   const forwarded = calls[0].args[calls[0].args.indexOf('-L') + 1];
-  assert.ok(forwarded.startsWith(`${tun.localPort}:`),
+  assert.ok(forwarded.startsWith(`127.0.0.1:${tun.localPort}:`),
     `the supervisor reports port ${tun.localPort} but its child forwards ${forwarded} — the second pick overwrote localPort, so url() names a port nothing is bound to and the peer client would dial it`);
-  assert.strictEqual(tun.url(), `http://127.0.0.1:${forwarded.split(':')[0]}`);
+  assert.strictEqual(tun.url(), `http://127.0.0.1:${forwarded.split(':')[1]}`);
 });
 
 // ── D3: a stale child's exit must not act on a live one ──────────────────────
@@ -215,7 +215,7 @@ test('D5: a PINNED port survives a failed spawn — the tab keeps working', asyn
   assert.strictEqual(tun.localPort, pinned,
     'the pinned port was released on a failed spawn, so the retry bound a different one and the browser tab is stranded');
   const lIdx = calls[1].args.indexOf('-L');
-  assert.ok(calls[1].args[lIdx + 1].startsWith(`${pinned}:`),
+  assert.ok(calls[1].args[lIdx + 1].startsWith(`127.0.0.1:${pinned}:`),
     'and the retry`s argv must carry the SAME local end');
 });
 

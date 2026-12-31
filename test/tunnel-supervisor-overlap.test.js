@@ -298,7 +298,7 @@ test('D1: the reported port agrees with the child`s, with the port pick made dis
     assert.deepStrictEqual(handed, PORTS,
       'precondition: two picks really were in flight, and they returned DIFFERENT ports — otherwise the agreement below would hold for free');
     const forwarded = calls[0].args[calls[0].args.indexOf('-L') + 1];
-    assert.strictEqual(forwarded.split(':')[0], String(tun.localPort),
+    assert.strictEqual(forwarded.split(':')[1], String(tun.localPort),
       `the supervisor reports port ${tun.localPort} but its child forwards ${forwarded} — the second pick overwrote localPort, so url() names a port nothing is bound to and the peer client would dial it`);
     assert.strictEqual(tun.url(), `http://127.0.0.1:${PORTS[0]}`);
     tun.stop();

@@ -266,6 +266,7 @@ const SCANNED_MODULES = [
   // `cli/bin` (`cli/test` does require upward) — which `cli/package.json`'s
   // `files` array, and a real install, are what enforce.
   'cli/src/dial.js',
+  'cli/src/socket-path.js',
   // The shared SSE frame decoder (t47/L3), collapsing two copies of the
   // framing. Same honest caveat as dial.js above: a cli/ leaf never carved out
   // of main.js, so the forward scan only catches it accidentally. Listed

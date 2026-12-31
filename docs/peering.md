@@ -523,16 +523,33 @@ second failure are not retried, and a failed hello still marks the peer offline.
 
 Two hello fields advertise loopback services a consumer may FORWARD to, both
 validate-or-null and both refusing rather than guessing (t30a): `webHost`
-(`{port, tokenGated}` — the browser frontend; `tokenGated` says a token is
-required and never what it is) and `wirescope` (`{port}` — the box's own wire
+(`{port, tokenGated}`, or `{socket, tokenGated}` for a page that listens on a
+socket file — the browser frontend; `tokenGated` says a token is required and
+never what it is; a hello with both keys, or with a path `validSocketPath`
+refuses, counts as no web page) and `wirescope` (`{port}` — the box's own wire
 dashboard, gated on `WirescopeSupervisor.localReach()` so a box with the proxy
 off or `CLODEX_WIRESCOPE=off` advertises nothing). A peer too old to send
 either degrades to "no forward" — never to a default port.
 
 `openPeerWeb` (peer-wiring.js) raises **two** forwards through the same
-`web-tunnel.js` policy (pinned local port, TCP-accept probe, give-up cap):
-the web view, and a companion one to the box's wirescope. The web view opens
-in its own sandboxed Clodex window (`openRemoteWindow`, key `peer:<id>`), and
+`web-tunnel.js` policy (pinned local port, readiness probe, give-up cap):
+the web view, and a companion one to the box's wirescope. The web view's
+forward ends at the port or at the socket file the peer reported:
+`ssh -N -L 127.0.0.1:<local>:127.0.0.1:<port>` or
+`-L 127.0.0.1:<local>:<socket path>`. The local end is bound to 127.0.0.1 by
+name, so ssh's own defaults do not decide it. There is no fallback from a socket
+to a port, and a socket page of a peer without an ssh host is not opened: only
+ssh forwards to a socket file. The web view is `up` only after one request
+through the forward got an HTTP status line, whatever the status. ssh stays
+alive when nothing listens on the far end, so a live child proves nothing. An
+attempt with no answer in 20 seconds is ended and retried on the backoff
+schedule until the give-up cap. After `up` the forward is not asked again: when
+the node restarts, requests fail until its listener is back and then the same
+forward works. While the tunnel exists, every process on the desktop machine
+that can reach the forwarded port has the page, under any account, even when the
+node keeps its socket file for one user.
+
+The web view opens in its own sandboxed Clodex window (`openRemoteWindow`, key `peer:<id>`), and
 closing that window closes the tunnel. An open window is recorded in
 ui-settings `peerWebOpen` with its last bounds, and reopens once per boot on
 the peer's first online `peer-state`; a quit does not count as closing it.

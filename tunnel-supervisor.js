@@ -1,4 +1,4 @@
-// `state: 'up'` means only that the child is alive: `ssh -N` prints nothing on
+// Without `readiness.gatesUp`, 'up' means only a live child: `ssh -N` is silent on
 // success, so it is all the process can offer. A consumer that gets ONE shot at
 // the URL passes `readiness` instead — `kubectl port-forward` lives a few hundred
 // ms before it accepts, and a browser tab opened into that gap shows an error
@@ -68,7 +68,7 @@ function pickFreePort(cb) {
 
 class SupervisedTunnel {
   constructor({
-    id, sshHost, remotePort, spawnFn, onState,
+    id, sshHost, remotePort, remoteSocket = null, spawnFn, onState,
     backoffMinMs, backoffMaxMs, stableMs, giveUpMs = null,
     pinPort = false, readiness = null, log = null,
     ...opts
@@ -80,6 +80,7 @@ class SupervisedTunnel {
       if (opts[kind]) { this.cloud = { kind, block: { ...opts[kind] } }; break; }
     }
     this.remotePort = remotePort;
+    this.remoteSocket = remoteSocket;
     this._spawn = spawnFn || null;
     this._onState = onState || (() => {});
     this._logFn = typeof log === 'function' ? log : () => {};
@@ -150,7 +151,7 @@ class SupervisedTunnel {
     return {
       id: this.id, sshHost: this.sshHost,
       ...(this.cloud ? { [this.cloud.kind]: { ...this.cloud.block } } : {}),
-      remotePort: this.remotePort,
+      ...(this.remoteSocket ? { remoteSocket: this.remoteSocket } : { remotePort: this.remotePort }),
       state: this.state, localPort: this.localPort, error: this.lastError,
       url: this.url(),
     };
@@ -159,7 +160,7 @@ class SupervisedTunnel {
   url() { return this.state === 'up' && this.localPort ? `http://127.0.0.1:${this.localPort}` : null; }
 
   args(localPort) {
-    return sshTunnelArgv(this.sshHost, this.remotePort, localPort).slice(1);
+    return sshTunnelArgv(this.sshHost, this.remoteSocket ? { socket: this.remoteSocket } : this.remotePort, localPort).slice(1);
   }
 
   // The full argv INCLUDING the command word, per transport. SYNCHRONOUS by
@@ -312,10 +313,8 @@ class SupervisedTunnel {
       this.lastError = line || (code === 0 ? null : `${cmdName} exited (${code})`);
       // A spawn that lasted counts as a box that genuinely works: reset the
       // backoff, and retire the give-up clock so later blips are treated as
-      // outages rather than as evidence the box was never there. Retiring it on
-      // the first 'up' instead would retire it on essentially every tunnel —
-      // 'up' is only "the child is alive" — and the cap would never fire.
-      if (Date.now() - bornAt > this._stableMs) {
+      // outages rather than as evidence the box was never there.
+      if (this.state === 'up' && Date.now() - bornAt > this._stableMs) {
         this._backoff = this._backoffMinMs;
         this._deadline = 0;
         this._recovered();
@@ -323,19 +322,28 @@ class SupervisedTunnel {
       const delay = this._scheduleRestart();
       this._logFailure(`${cmdName} on local port ${port} exited (code ${code}, signal ${signal || null})`, delay);
     });
-    this._setState('up');
-    if (this._readiness && !this._announced) {
+    const gated = !!(this._readiness && this._readiness.gatesUp);
+    if (!gated) this._setState('up');
+    if (gated || (this._readiness && !this._announced)) {
       const rec = { wake: null, timer: null, done: null };
       this._probes.add(rec);
-      rec.done = this._probeThenAnnounce(child, port, rec)
+      const unanswered = () => {
+        unstable();
+        this._killChild();
+        this._releasePort();
+        this.lastError = 'nothing answered through the tunnel';
+        const delay = this._scheduleRestart();
+        this._logFailure(`${cmdName} on local port ${port}: nothing answered through the tunnel`, delay);
+      };
+      rec.done = this._probeThenAnnounce(child, port, rec, gated ? unanswered : null)
         .finally(() => { this._probes.delete(rec); });
     }
   }
 
-  async _probeThenAnnounce(child, port, rec) {
+  async _probeThenAnnounce(child, port, rec, unanswered) {
     const { probe, timeoutMs, pollMs } = this._readiness;
     const deadline = Date.now() + timeoutMs;
-    const mine = () => !this._stopped && this._child === child && this._announced === false;
+    const mine = () => !this._stopped && this._child === child && (!!unanswered || this._announced === false);
     for (;;) {
       if (!mine()) return;
       let ok = false;
@@ -343,6 +351,7 @@ class SupervisedTunnel {
       if (!mine()) return;
       if (ok) break;
       if (Date.now() >= deadline) {
+        if (unanswered) return unanswered();
         this._announced = true;
         try { this._onState(this.id, { ...this.status(), firstUp: true, ready: false }); } catch {}
         return;
@@ -356,8 +365,10 @@ class SupervisedTunnel {
       rec.wake = null;
     }
     if (!mine()) return;
-    this._announced = true;
     this._recovered();
+    if (unanswered) this._setState('up');
+    if (this._announced) return;
+    this._announced = true;
     try { this._onState(this.id, { ...this.status(), firstUp: true, ready: true }); } catch {}
   }
 

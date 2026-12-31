@@ -57613,12 +57613,14 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
           window.api.sandboxOpenWeb(id).catch(() => {
           });
         }
+        function peerWebAffordance(id) {
+          const status = peerStatuses.get(id);
+          const a = webViewAffordance({ status, tunnel: peerTunnels.get(id), webTunnel: peerWebTunnels.get(id) });
+          if (a.phase !== "closed" || !status || status.direct !== true || !status.webHost || !status.webHost.socket) return a;
+          return { ...a, enabled: true, action: "open", tip: `${peerDisplayHost(status)}'s web page is on a socket file` };
+        }
         async function togglePeerWeb(id, label) {
-          const a = webViewAffordance({
-            status: peerStatuses.get(id),
-            tunnel: peerTunnels.get(id),
-            webTunnel: peerWebTunnels.get(id)
-          });
+          const a = peerWebAffordance(id);
           if (a.action === "close") {
             await window.api.peerCloseWeb(id).catch(() => {
             });
@@ -57700,7 +57702,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
             const canCreate = peerSupportsCreate(st);
             const off = st.online ? "" : "disabled";
             const isBox = boxIds.has(id);
-            const webView = isBox ? { show: false } : webViewAffordance({ status: st, tunnel: tun, webTunnel: peerWebTunnels.get(id) });
+            const webView = isBox ? { show: false } : peerWebAffordance(id);
             header.innerHTML = `<span class="peer-caret">&#9662;</span><span class="peer-dot ${st.online ? "online" : ""}"></span>` + (isBox ? `<span class="peer-box-chip" data-tip="Managed sandbox" aria-label="Managed sandbox">&#9635;</span>` : "") + `<span class="peer-label${nameSev}">${esc(hostLabel)}</span>` + (showAddress ? `<span class="peer-origin">@${esc(address)}</span>` : "") + (!expanded && rows.length ? `<span class="peer-count">${rows.length}</span>` : "") + `<span class="peer-state">${esc(stateText)}</span><span class="peer-actions">` + (canCreate ? `<button class="peer-select peer-new" data-tip="New session on ${esc(hostLabel)}" aria-label="New session on ${esc(hostLabel)}" ${off}>&#65291;</button>` : "") + (isBox && !window.__CLODEX_WEB__ ? `<button class="peer-select peer-web" data-tip="Open ${esc(hostLabel)}\u2019s web UI" aria-label="Open ${esc(hostLabel)} web UI" ${off}>&#8599;</button>` : "") + (webView.show ? `<button class="peer-select peer-webview peer-webview-${webView.phase}" data-tip="${esc(webView.tip)}" aria-label="${esc(webView.tip)}" ${webView.enabled ? "" : "disabled"}>&#8599;</button>` : "") + `<button class="peer-select peer-restart" data-tip="Restart Clodex on ${esc(hostLabel)}" aria-label="Restart Clodex on ${esc(hostLabel)}" ${off}>&#8635;</button><button class="peer-select peer-eye" data-tip="Choose which sessions to show" aria-label="Choose which sessions to show">&#9678;</button>` + (st.online && st.version ? `<button class="peer-select peer-info peer-sev-${sev}" data-tip="Peer identity & version" aria-label="Peer identity">&#9432;</button>` : "") + `</span>`;
             header.querySelector(".peer-eye").addEventListener("click", (e) => {
               e.stopPropagation();

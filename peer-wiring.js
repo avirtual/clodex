@@ -21,6 +21,7 @@ const { setNotifying } = require('./offer-directory');
 const { createSuiteClaimer } = require('./suite-claimer');
 const { suiteDispatch } = require('./suite-dispatch');
 
+const SOCKET_NEEDS_SSH = '(web page is on a socket file: reachable only through an ssh peer, not opened)';
 const peerCaps = (conn) => (conn && conn.hello && Array.isArray(conn.hello.caps) ? conn.hello.caps : []);
 
 function engineUp(getSuiteEngine) {
@@ -382,10 +383,11 @@ function createPeerWiring(deps) {
   function ensureWirescopeTunnelManager() {
     if (wirescopeTunnelManager) return wirescopeTunnelManager;
     const { WebTunnelManager } = require('./web-tunnel');
-    // Same policy as the web forward, and for the same reason (web-tunnel.js
+    // Same pinning as the web forward, and for the same reason (web-tunnel.js
     // header, inversion 1): the consumer is a browser tab holding a dead string,
     // so the local port is pinned and never re-picked on respawn.
     wirescopeTunnelManager = new WebTunnelManager({
+      upOnSpawn: true,
       log: (m) => log.info('wirescope-tunnel', m),
       onState: (id, status) => {
         // Logged, never broadcast and never popped — see above. A give-up here
@@ -404,7 +406,7 @@ function createPeerWiring(deps) {
   // Called BEFORE the web forward on purpose. Both managers pick their pinned
   // port through the same one-shot `net.createServer().listen(0)`, so opening
   // this one first means its port is picked first; the web view's own pop is
-  // additionally behind a spawn and a TCP probe. The null branch is still real
+  // additionally behind a spawn and an HTTP probe. The null branch is still real
   // (a peer with no wirescope in its hello, a refused transport) and is what
   // makes this safe when the ordering ever stops holding.
   function openPeerWirescope(id, dest) {
@@ -513,18 +515,9 @@ function createPeerWiring(deps) {
         // window opens once and a respawn after a wifi blip does not pop a
         // second window (the pinned port means the existing window just works).
         // The pop lives here, not in the supervisor, which stays electron-free.
-        //
-        // Since t37 that emit waits for the local port to ACCEPT, not merely for
-        // the child to be alive — a browser opened into a `kubectl port-forward`
-        // that has not started listening shows an error page and self-refreshes.
-        // `ready: false` means the probe bound lapsed and the supervisor popped
-        // anyway; logged distinctly, because a fallback that reads exactly like
-        // the happy path is one nobody can debug from the log.
         if (status && status.firstUp && status.url) {
           if (webPopAllowed.has(String(id))) {
-            log.info('peer', status.ready === false
-              ? `web view up for ${id} → ${status.url} (port never confirmed — opening anyway)`
-              : `web view up for ${id} → ${status.url}`);
+            log.info('peer', `web view up for ${id} → ${status.url}`);
             // The page URL is the ONLY channel into a page the BOX served, so the
             // wirescope port rides it here — read at pop time, since the forward
             // was raised moments ago and may only just have picked its port.
@@ -580,8 +573,8 @@ function createPeerWiring(deps) {
     return { ok: true, direct: true, url, tokenGated, opened };
   }
 
-  // Open the web view for one peer. Refuses rather than guesses on three
-  // missing inputs: an unknown peer, no live webHost in the peer's hello (a
+  // Open the web view for one peer. Refuses rather than guesses on missing
+  // inputs: an unknown peer, no live webHost in the peer's hello (a
   // guessed port is exactly the lie t30a exists to prevent), and — in
   // openPeerWebDirect above — neither a dialable destination nor a readable
   // url, which is no route at all. See docs/notes/peer-wiring.md.
@@ -606,6 +599,11 @@ function createPeerWiring(deps) {
     // kind from. Required lazily, like the managers below.
     const { destinationOf } = require('./web-tunnel');
     const dest = destinationOf(rec);
+    if (webHost.socket && !(dest && dest.sshHost)) {
+      forgetPeerWebOpen(key);
+      log.info('peer', `web view for ${key}: ${SOCKET_NEEDS_SSH}`);
+      return { ok: false, opened: false, error: SOCKET_NEEDS_SSH };
+    }
     if (!dest) return openPeerWebDirect(key, rec, webHost, tokenGated, viewer);
     if (viewer && !viewer.onNode) {
       return { ok: false, opened: false, error: 'it is reachable only through a tunnel that ends on the node, and this browser is not on the node' };
@@ -624,7 +622,8 @@ function createPeerWiring(deps) {
     let res;
     try {
       res = ensureWebTunnelManager().open({
-        id: key, sshHost: dest.sshHost, remotePort: webHost.port,
+        id: key, sshHost: dest.sshHost,
+        ...(webHost.socket ? { remoteSocket: webHost.socket } : { remotePort: webHost.port }),
         ...(dest.cloud ? { [dest.cloud.kind]: dest.cloud.block } : {}),
       });
     } catch (e) {

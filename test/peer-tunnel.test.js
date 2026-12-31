@@ -69,7 +69,7 @@ test('tunnel spawns ssh with batch/forward-failure/keepalive flags and correct -
   assert.ok(args.includes('StrictHostKeyChecking=accept-new'));
   assert.equal(args[args.length - 1], 'user@laptop2');
   const lIdx = args.indexOf('-L');
-  assert.match(args[lIdx + 1], /^\d+:127\.0\.0\.1:7900$/);
+  assert.match(args[lIdx + 1], /^127\.0\.0\.1:\d+:127\.0\.0\.1:7900$/);
   assert.equal(tun.state, 'up');
   assert.match(tun.url(), /^http:\/\/127\.0\.0\.1:\d+$/);
 });
@@ -94,7 +94,7 @@ test('ssh exit -> down with stderr tail as error, then restart on a fresh port',
   // fresh pick each round — usually different, but the guarantee is only
   // that a port was re-picked and the args carry it
   const lIdx = calls[1].args.indexOf('-L');
-  assert.ok(calls[1].args[lIdx + 1].startsWith(`${tun.localPort}:`));
+  assert.ok(calls[1].args[lIdx + 1].startsWith(`127.0.0.1:${tun.localPort}:`));
   assert.ok(states.includes('down') && states.includes('up'));
   assert.ok(firstPort); // sanity
 });
