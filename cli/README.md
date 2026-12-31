@@ -642,14 +642,18 @@ branch `master`, default port `7900`.
   every local account on that host can use it; a node that has a token is not opened. A
   macOS host makes no token. Without the flag, a Linux host with no installation makes its
   wire token and this client reads none; an existing installation is left as it is. The
-  token is then read with `clodexctl patch node <name> --read-wire-token`. Every other
-  flavor refuses the flag. A run that stops to ask for the linger sudo command has not made
+  token is then read with `clodexctl patch node <name> --read-wire-token`. A run without the
+  flag that finds a node with a token this client does not hold checks only that a call
+  without a token is refused, saves the context without a token and names the read command,
+  so a first run that stopped after the token was made is finished by running the same
+  command again. Every other flavor refuses the flag. A run that stops to ask for the linger sudo command has not made
   a wire token yet, so the run after it is the one that makes it.
   When the node reports a new token, the older one held by the context `<name>`, when it is
   for the same destination and port, is removed from it before any other call, also when the
   install then fails. A context left without a token for a gated node is told how to read it,
-  and such a run exits 4 when it made the token and the context was there before it. When
-  the node made a token and no context here reaches it, the run says how to make one first.
+  and such a run exits 4 when the context was there before it and the run either made the
+  token or had no `--wire-gate`. When the node made a token, or has one this client does not
+  hold, and no context here reaches it, the run says how to make one first.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
   host's ssh key, logs in once over that key without the `--ssh-opt` values before
