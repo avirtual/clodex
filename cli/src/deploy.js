@@ -603,7 +603,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). ${needsToken && !enrolled ? `It ${noToken}` : `Use: clodexctl --ctx ${ctxName} get sessions`}`);
     if (needsToken && json) emit({ type: 'enrollment-required', name: ctxName });
     if (enrolled && savedEntry(store, ctxName, dest, port)) {
-      const text =`this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
+      const text = `this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
       if (json) emit({ type: 'warning', text });
       else printer.line(text);
     }
