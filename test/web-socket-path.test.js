@@ -209,12 +209,12 @@ test('prepareSocket: a connect that never settles is in-use at the time limit', 
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fake = fakeNet(null);
   let got = null;
-  const run = prepareSocket(sock, { net: fake, connectTimeoutMs: 50 }).then((r) => { got = r; });
+  prepareSocket(sock, { net: fake, connectTimeoutMs: 50 }).then((r) => { got = r; });
   t.mock.timers.tick(49);
   await new Promise((resolve) => setImmediate(resolve));
   assert.strictEqual(got, null);
   t.mock.timers.tick(1);
-  await run;
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepStrictEqual(got, { ok: false, reason: 'in-use' });
   assert.deepStrictEqual(fake.seen, { paths: [sock], destroyed: 1 });
   assert.ok(fs.lstatSync(sock).isSocket());
