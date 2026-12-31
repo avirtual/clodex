@@ -410,6 +410,19 @@ test('the WIRE verbs refuse a node word outright — no dial, no silent success'
     'ENTER: an unrelated resource still reaches the normal parse path');
 });
 
+test('a word patch does not know is refused naming every word patch takes', async () => {
+  const r = await cli(['patch', 'bogus', 'x'], tmpCtx());
+  assert.strictEqual(r.code, 2);
+  assert.match(r.stderr, /did you mean: patch <session\|testjobs\|node> bogus/);
+});
+
+test('patch node in the slash form is hinted with node once', async () => {
+  const r = await cli(['patch', 'node/box', '--read-wire-token'], tmpCtx());
+  assert.strictEqual(r.code, 2);
+  assert.match(r.stderr, /did you mean: patch node node\/box/);
+  assert.ok(!r.stderr.includes('node|node'));
+});
+
 test('`use` bare names the resource it needs; `use session` is a USAGE error', async () => {
   const f = tmpCtx();
   let r = await cli(['use'], f);

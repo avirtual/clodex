@@ -563,7 +563,7 @@ function takeResourceWord(args, verb, supported) {
   const word = args[0];
   if (!word) throw new CliError(EXIT.USAGE, `${verb} needs a resource (${supported.join('|')})`);
   const entry = R.resolveResource(word);
-  if (!entry) throw new CliError(EXIT.USAGE, R.didYouMean(verb, word, supported));
+  if (!entry) throw new CliError(EXIT.USAGE, R.didYouMean(verb, word, supported === PATCHABLE ? [...supported, 'node'] : supported));
   const singular = entry.singular;
   if (!supported.includes(singular)) {
     throw new CliError(EXIT.USAGE, `${verb} ${word} is not supported (${supported.join('|')})`);

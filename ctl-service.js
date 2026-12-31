@@ -93,7 +93,7 @@ const ALLOWED = Object.freeze({
   delete: ['node', 'nodes'],
   use: true,           // `use node` is the stateful payoff, and it runs locally
 });
-const DEFERRED_HINT = 'not available here: attach, delete session, restart node, deploy, undeploy, upgrade, port-forward, web';
+const DEFERRED_HINT = 'not available here: attach, delete session, restart node, patch node, deploy, undeploy, upgrade, port-forward, web';
 
 const LOCAL_ONLY = Object.freeze({ patch: ['testjobs'] });
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
@@ -560,7 +560,9 @@ function createCtlService({ contextsFile = null, env = process.env, openTranspor
         rows.push({
           verb,
           subs,
-          usage: entry ? entry.usage : null,
+          usage: entry && Array.isArray(entry.usage)
+            ? entry.usage.filter((u) => !u.startsWith('patch node '))
+            : (entry ? entry.usage : null),
           summary: entry ? entry.summary : '',
         });
       }
