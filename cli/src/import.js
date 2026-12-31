@@ -129,6 +129,35 @@ function localEngine(dataDir, ui = readJson(path.join(dataDir, 'ui-settings.json
   return { url: `http://127.0.0.1:${remotePort}`, token };
 }
 
+const NODE_TOKEN_FILE = ['.config', 'clodex', 'tokens', 'remote-token'];
+
+function tokenFileRefusal(st) {
+  if (st.isSymbolicLink()) return 'link';
+  if (!st.isFile()) return 'not-a-file';
+  if (process.getuid && st.uid !== process.getuid()) return 'owner';
+  if (st.mode & 0o077) return 'mode';
+  return null;
+}
+
+function readNodeTokenFile(home) {
+  const file = path.join(home, ...NODE_TOKEN_FILE);
+  let fd = null;
+  try {
+    const refused = tokenFileRefusal(fs.lstatSync(file));
+    if (refused) return { token: null, reason: refused };
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    const swapped = tokenFileRefusal(fs.fstatSync(fd));
+    if (swapped) return { token: null, reason: swapped };
+    const lines = fs.readFileSync(fd, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length !== 1) return { token: null, reason: lines.length ? 'lines' : 'empty' };
+    return { token: lines[0], reason: null };
+  } catch (e) {
+    return { token: null, reason: e.code === 'ENOENT' || e.code === 'ENOTDIR' ? 'missing' : 'unreadable' };
+  } finally {
+    if (fd != null) { try { fs.closeSync(fd); } catch {} }
+  }
+}
+
 // Build the candidate context list from a userData dir. Each candidate:
 //   { name, entry?, action:'add'|'skip', reason?, tokenState:'set'|'none' }
 // `entry` is present only for importable ones (url|ssh + optional token). This
@@ -326,6 +355,6 @@ function renderReport(results, meta) {
 
 module.exports = {
   DEFAULT_REMOTE_PORT, DEFAULT_SANDBOX_WIRE_PORT, SANDBOX_TOKEN_KEY,
-  parseEnvFile, publishedWirePort, platformDataDirs, resolveDataDir, localEngine, collectCandidates,
+  parseEnvFile, publishedWirePort, platformDataDirs, resolveDataDir, localEngine, readNodeTokenFile, collectCandidates,
   applyImport, renderReport, safeTransport, wrote,
 };

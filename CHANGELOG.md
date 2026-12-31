@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- clodexctl: in a node's own shell, with no context named, clodexctl now finds the node's wire token file by itself, so the user who owns that file can connect to their own node without passing a token. Inside a seat or a terminal tab of the app it does not read the file; there, use a context that holds the token.
 
 ## Unreleased
 

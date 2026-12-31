@@ -404,3 +404,145 @@ test('validateDeploy: an ssh-flavor and a docker-flavor context are DISTINGUISHA
   assert.strictEqual(dockerCtx.deploy.container, 'clodexctl-edge',
     'and the docker record carries the container name, which the ctx key alone does not give you');
 });
+
+const NODE_TOKEN = 'tok-made-up-2';
+const NODE_URL = 'http://127.0.0.1:7900';
+const asRoot = !!process.getuid && process.getuid() === 0;
+
+function nodeHome({ content = `${NODE_TOKEN}\n`, mode = 0o600, via = 'file', remoteEnv = null, port = 7900 } = {}) {
+  const home = mkTmpRoot('ctx-');
+  const data = path.join(home, '.config', 'clodex');
+  const tokens = path.join(data, 'tokens');
+  fs.mkdirSync(tokens, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(data, 'ui-settings.json'), JSON.stringify({ remotePort: port }));
+  if (remoteEnv) fs.writeFileSync(path.join(data, 'remote.env'), remoteEnv);
+  const file = path.join(tokens, 'remote-token');
+  if (via === 'dir') fs.mkdirSync(file);
+  if (via === 'link') fs.symlinkSync(path.join(tokens, 'elsewhere'), file);
+  if (via === 'file' || via === 'link') {
+    const real = via === 'link' ? path.join(tokens, 'elsewhere') : file;
+    fs.writeFileSync(real, content);
+    fs.chmodSync(real, mode);
+  }
+  return { home, data, file };
+}
+
+const implicit = { url: NODE_URL, name: '(local engine)' };
+const NODE_TOKEN_ROWS = [
+  { name: 'implicit in a shell', want: { ...implicit, token: 'tok-made-up-2' } },
+  { name: 'CLODEX_SEAT set', env: { CLODEX_SEAT: 'a' }, want: { ...implicit, tokenFileReason: 'seat' } },
+  { name: 'CLODEX_INTENT_SOCK set', env: { CLODEX_INTENT_SOCK: '/x/intent.sock' }, want: { ...implicit, tokenFileReason: 'seat' } },
+  { name: 'CLODEX_SEAT_WORK set', env: { CLODEX_SEAT_WORK: '/x/work' }, want: { ...implicit, tokenFileReason: 'seat' } },
+  { name: 'explicit url', flags: { url: 'http://127.0.0.1:7900' }, want: { url: NODE_URL, name: '(flags)' } },
+  { name: 'CLODEX_URL', env: { CLODEX_URL: 'http://127.0.0.1:7900' }, want: { url: NODE_URL, name: '(env)' } },
+  { name: 'explicit remote port', flags: { remotePort: '7900' }, want: implicit },
+  { name: 'explicit port', flags: { port: '7900' }, want: implicit },
+  { name: 'explicit host', flags: { host: '127.0.0.1' }, want: implicit },
+  { name: 'explicit transport', flags: { kubectl: 'svc/n' }, want: implicit },
+  { name: 'named context', ctxName: 'n', flags: { ctx: 'n' }, want: { url: NODE_URL, name: 'n' } },
+  { name: 'current context', current: 'n', want: { url: NODE_URL, name: 'n' } },
+  { name: 'current context that is gone', current: 'gone', want: implicit },
+  { name: 'no file', file: { via: 'none' }, want: { ...implicit, tokenFileReason: 'missing' } },
+  { name: 'a link', file: { via: 'link' }, want: { ...implicit, tokenFileReason: 'link' } },
+  { name: 'a folder', file: { via: 'dir' }, want: { ...implicit, tokenFileReason: 'not-a-file' } },
+  { name: 'mode 644', file: { mode: 0o644 }, modeRow: true, want: { ...implicit, tokenFileReason: 'mode' } },
+  { name: 'mode 640', file: { mode: 0o640 }, modeRow: true, want: { ...implicit, tokenFileReason: 'mode' } },
+  { name: 'empty', file: { content: '\n' }, want: { ...implicit, tokenFileReason: 'empty' } },
+  { name: 'two lines', file: { content: 'tok-made-up-2\ntok-made-up-3\n' }, want: { ...implicit, tokenFileReason: 'lines' } },
+  { name: 'CLODEX_REMOTE_TOKEN wins', env: { CLODEX_REMOTE_TOKEN: 'tok-made-up-env' }, unread: true, want: { ...implicit, token: 'tok-made-up-env' } },
+  { name: 'remote.env wins', file: { remoteEnv: 'CLODEX_REMOTE_TOKEN=tok-made-up-renv\n' }, unread: true, want: { ...implicit, token: 'tok-made-up-renv' } },
+];
+
+for (const row of NODE_TOKEN_ROWS) {
+  test(`node token file: ${row.name}`, { skip: row.modeRow && asRoot ? 'uid 0 ignores file modes' : false }, (t) => {
+    const { home, file } = nodeHome(row.file);
+    const looked = [];
+    const lstat = fs.lstatSync;
+    t.mock.method(fs, 'lstatSync', (p, ...rest) => { if (p === file) looked.push(p); return lstat(p, ...rest); });
+    const store = { current: row.current || null, contexts: { n: { url: NODE_URL } } };
+    const got = C.resolve(store, { ctxName: row.ctxName, env: row.env || {}, flags: row.flags || {}, home, platform: 'linux', nodeTokenFile: true });
+    assert.deepStrictEqual(got, row.want);
+    if (row.unread) assert.strictEqual(looked.length, 0, 'the file is not looked at');
+  });
+}
+
+test('node token file: a file of another user is not used', { skip: asRoot ? 'uid 0 owns the row file under any uid check' : !process.getuid }, (t) => {
+  const { home } = nodeHome();
+  const uid = process.getuid();
+  t.mock.method(process, 'getuid', () => uid + 1);
+  assert.deepStrictEqual(C.resolve(EMPTY(), { env: {}, home, platform: 'linux', nodeTokenFile: true }), { ...implicit, tokenFileReason: 'owner' });
+});
+
+test('node token file: used with no userData found, and read only for a caller that asks', () => {
+  const { home, data } = nodeHome();
+  assert.deepStrictEqual(C.resolve(EMPTY(), { env: {}, home, platform: 'linux' }), implicit);
+  fs.rmSync(path.join(data, 'ui-settings.json'));
+  assert.deepStrictEqual(C.resolve(EMPTY(), { env: {}, home, platform: 'linux', nodeTokenFile: true }), { ...implicit, token: 'tok-made-up-2' });
+  assert.throws(() => C.resolve(EMPTY(), { env: { CLODEX_SEAT: 'a' }, home, platform: 'linux', nodeTokenFile: true }), /no context selected/);
+});
+
+async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions'], home = true } = {}) {
+  const http = require('node:http');
+  const { run } = require('../src/main');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push(req.headers.authorization || null);
+    const ok = req.headers.authorization === `Bearer ${NODE_TOKEN}`;
+    res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' });
+    res.end(ok ? '{"ok":true,"sessions":[]}' : '{"ok":false,"error":"unauthorized"}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const node = nodeHome({ ...file, port: server.address().port });
+  let out = '';
+  const code = await run(argv, {
+    stdout: (s) => (out += s), stderr: (s) => (out += s),
+    env: { CLODEX_DATA_DIR: node.data, ...env }, ...(home ? { home: node.home } : {}),
+    contextsFile: path.join(node.home, 'contexts.json'),
+  });
+  assert.ok(!out.includes(NODE_TOKEN) && !out.includes(node.home), 'no token and no path in the output');
+  return { code, out, seen };
+}
+
+test('withWire: in a node shell the token file opens the gated local engine', async (t) => {
+  const { code, seen } = await runOnGatedNode(t);
+  assert.strictEqual(code, 0);
+  assert.deepStrictEqual([...new Set(seen)], ['Bearer tok-made-up-2']);
+});
+
+test('describe node --test: in a node shell the token file opens the gated local engine', async (t) => {
+  const { code, seen } = await runOnGatedNode(t, { argv: ['describe', 'node', '--test'] });
+  assert.strictEqual(code, 0);
+  assert.deepStrictEqual([...new Set(seen)], ['Bearer tok-made-up-2']);
+});
+
+const REFUSED_ROWS = [
+  { name: 'in a seat', env: { CLODEX_INTENT_SOCK: '/x/intent.sock' },
+    text: "clodexctl: get sessions failed: unauthorized — clodexctl inside a seat or a Clodex terminal tab does not read the node's wire token; use a context that holds one\n" },
+  { name: 'with an empty file', file: { content: '' },
+    text: "clodexctl: get sessions failed: unauthorized — the node's wire token file was not used (empty); pass a context that holds a token, or fix the file\n" },
+  { name: 'with an injected env and no home', home: false, wayOut: true },
+  { name: 'with an explicit port', argv: ['get', 'sessions', '--remote-port', '7900'], wayOut: true },
+];
+for (const { name, text, wayOut, ...opts } of REFUSED_ROWS) {
+  test(`withWire: a 401 ${name} sends no token and says why`, async (t) => {
+    const { code, out, seen } = await runOnGatedNode(t, opts);
+    assert.strictEqual(code, 4);
+    assert.deepStrictEqual([...new Set(seen)], [null]);
+    if (wayOut) assert.match(out, LOCAL_ENGINE_WAY_OUT);
+    else assert.strictEqual(out, text);
+  });
+}
+
+test('create node --import does not copy the node token file into a stored context', async (t) => {
+  const { run } = require('../src/main');
+  const { home, data } = nodeHome();
+  const saved = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { if (saved === undefined) delete process.env.HOME; else process.env.HOME = saved; });
+  assert.strictEqual(os.homedir(), home, 'ENTER: the import sees the temp home');
+  const contextsFile = path.join(home, 'contexts.json');
+  const code = await run(['create', 'node', '--import'], { stdout: () => {}, stderr: () => {}, env: { CLODEX_DATA_DIR: data }, home, contextsFile });
+  assert.strictEqual(code, 0);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts, { local: { url: NODE_URL } });
+});

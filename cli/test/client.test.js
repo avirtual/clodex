@@ -79,3 +79,25 @@ test('parseSseBlock: event + data, comments and dataless blocks skipped', () => 
   assert.strictEqual(parseSseBlock(': connected'), null);
   assert.strictEqual(parseSseBlock('event: x'), null);
 });
+
+test('a redirect to another origin never carries the token', async (t) => {
+  const http = require('node:http');
+  const listen = async (handler) => {
+    const server = http.createServer(handler);
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    t.after(() => server.close());
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  const elsewhere = [];
+  const other = await listen((req, res) => { elsewhere.push([req.method, req.headers.authorization || null]); res.end('{"ok":true}'); });
+  const first = [];
+  const base = await listen((req, res) => { first.push(req.headers.authorization); res.writeHead(307, { Location: `${other}/x` }); res.end(); });
+  const client = new WireClient(base, 'tok-made-up-2');
+  await client.get('/api/x', 'x');
+  await client.post('/api/x', 'x', {});
+  assert.deepStrictEqual(elsewhere, [['GET', null], ['POST', null]]);
+  const err = await new Promise((r) => client.openEventStream('/api/events', 'x', { onError: r }));
+  assert.strictEqual(err.status, 307);
+  assert.strictEqual(elsewhere.length, 2, 'the event stream does not follow');
+  assert.deepStrictEqual(first, ['Bearer tok-made-up-2', 'Bearer tok-made-up-2', 'Bearer tok-made-up-2']);
+});

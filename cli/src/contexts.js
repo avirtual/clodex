@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { CliError, EXIT } = require('./errors');
-const { resolveDataDir, localEngine, DEFAULT_REMOTE_PORT, SANDBOX_TOKEN_KEY } = require('./import');
+const { resolveDataDir, localEngine, readNodeTokenFile, DEFAULT_REMOTE_PORT, SANDBOX_TOKEN_KEY } = require('./import');
 
 function cliDir() { return path.join(os.homedir(), '.clodex', 'cli'); }
 function contextsPath() { return path.join(cliDir(), 'contexts.json'); }
@@ -162,7 +162,7 @@ function validateAz(az) {
   if (missing.length) throw new CliError(EXIT.USAGE, `az transport needs ${missing.map((k) => need[k]).join(', ')}`);
 }
 
-function resolve(store, { ctxName = null, env = process.env, flags = {}, platform = process.platform, home = os.homedir(), warn = () => {} } = {}) {
+function resolve(store, { ctxName = null, env = process.env, flags = {}, platform = process.platform, home = os.homedir(), nodeTokenFile = false, warn = () => {} } = {}) {
   let entry = null;
   let label = null;
 
@@ -204,7 +204,7 @@ function resolve(store, { ctxName = null, env = process.env, flags = {}, platfor
   }
 
   if (!entry) {
-    entry = localEngineEntry({ env, platform, home });
+    entry = localEngineEntry({ env, platform, home, nodeTokenFile: nodeTokenFile && !wanted && !namesTarget(flags) });
     if (entry) label = '(local engine)';
   }
   if (!entry) {
@@ -235,7 +235,16 @@ function targetsLocalEngine(url, engineUrl) {
   return target != null && engine != null && LOOPBACK_HOSTS.has(target.host) && target.port === engine.port;
 }
 
-function localEngineEntry({ env, platform, home }) {
+const TARGET_FLAGS = [
+  'ctx', 'url', 'host', 'port', 'remotePort', 'target', 'ssh', 'tunnel', 'ssm', 'ssm-ecs', 'kubectl',
+  'gcloud-iap', 'az-bastion', 'az-resource-group', 'az-target',
+];
+const namesTarget = (flags) => TARGET_FLAGS.some((f) => flags[f] != null);
+
+const SEAT_ENV = ['CLODEX_SEAT', 'CLODEX_INTENT_SOCK', 'CLODEX_SEAT_WORK'];
+const inSeat = (env) => SEAT_ENV.some((k) => env[k] !== undefined);
+
+function localEngineEntry({ env, platform, home, nodeTokenFile = false }) {
   let dataDir = null;
   try { dataDir = resolveDataDir({ env, platform, home }).dir; } catch (e) {
     if (!(e instanceof CliError) || e.exitCode !== EXIT.NOTFOUND) throw e;
@@ -244,7 +253,14 @@ function localEngineEntry({ env, platform, home }) {
   const envToken = env[SANDBOX_TOKEN_KEY] && String(env[SANDBOX_TOKEN_KEY]).trim();
   const token = envToken || found.token;
   if (token) return { url: found.url, token };
-  return dataDir && fs.existsSync(path.join(dataDir, 'ui-settings.json')) ? { url: found.url } : null;
+  let tokenFileReason = null;
+  if (nodeTokenFile) {
+    const read = inSeat(env) ? { token: null, reason: 'seat' } : readNodeTokenFile(home);
+    if (read.token) return { url: found.url, token: read.token };
+    tokenFileReason = read.reason;
+  }
+  if (!dataDir || !fs.existsSync(path.join(dataDir, 'ui-settings.json'))) return null;
+  return { url: found.url, ...(tokenFileReason ? { tokenFileReason } : {}) };
 }
 
 function defaultWarn(msg) { process.stderr.write(`clodexctl: warning: ${msg}\n`); }
