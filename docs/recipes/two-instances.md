@@ -16,8 +16,9 @@ edit, no build flag.
 | `CLODEX_HOME` | the registry root — teams, library, `run/<name>/`, memory, messages, projects, tickets, `clodex.log`. Read by `main.js`, `headless-main.js`, `sandbox.js` and the engine, and handed to every agent's `[agent:exec]` children | `~/.clodex` |
 | `CLODEX_DATA_DIR` | the persistence dir — `sessions.json` and the settings stores (peers, ports, workspaces). The desktop app moves `userData` here before taking its single-instance lock | platform userData: `~/Library/Application Support/clodex` (macOS), `$XDG_CONFIG_HOME`/`~/.config/clodex` (Linux), `%APPDATA%/clodex` (Windows) |
 | `CLODEX_LABEL` | the origin this instance announces to the peers it **dials** — the address their agents reach ours at, and the hello `host` field they display. Must match the outbox origin charset (`[A-Za-z0-9._-]`, 1–64, not `.`/`..`); a value that does not is ignored with a warning in `clodex.log` | see the wire label rule in [docs/peering.md](../peering.md) **Invariants** |
-| `CLODEX_WEB_PORT` | the browser frontend's port (headless only) | unset — no web host is started |
+| `CLODEX_WEB_PORT` | the browser frontend's port (headless only) | unset — no web host is started, unless `CLODEX_WEB_SOCKET` is set |
 | `CLODEX_WEB_HOST` | the interface the web host binds | unset — all interfaces |
+| `CLODEX_WEB_SOCKET` | an absolute path ending in `.sock` where the browser frontend listens INSTEAD of a port (headless only). At most 100 bytes of `[A-Za-z0-9._/-]`. Its folder must be the node user's own with mode exactly 0700; a missing one is made that way when its own parent exists. Processes of that user and root can connect, other accounts cannot enter the folder. `CLODEX_WEB_PORT` and `CLODEX_WEB_HOST` are then ignored, and a refused path means no web page, never a port. Give each node its own path: the second node on one path is refused while the first answers. Reach it with `ssh -N -L 127.0.0.1:<local port>:<socket path> <host>` | unset — the page listens on `CLODEX_WEB_PORT`, if that is set |
 | `CLODEX_WEB_TOKEN` | the web frontend's bearer token | unset — on a loopback bind every process on the machine, under any account, is treated as the owner ([who can reach the page](../how-to.md#who-can-reach-the-web-page)); limited to requests whose Host and Origin are loopback so a web page cannot drive it (`CLODEX_WEB_INSECURE=1` widens the Host rule to IP literals but keeps the Origin check); a browser Origin that differs from the Host is refused even with a token; a non-loopback bind refuses to serve (503) |
 | `CLODEX_WEB_INSECURE` | `1` serves a non-loopback bind with no `CLODEX_WEB_TOKEN` anyway, for a container whose published port decides which machines can connect (every process on the host can still open a loopback-published port); it lifts the token and the loopback-only Host rule, but the Host must be loopback or an IP literal, so DNS rebinding is refused and a LAN hostname needs a token; a browser Origin that differs from the Host is refused with or without a token | unset — fail closed |
 | `CLODEX_WORKSPACES` | comma-separated workspace ids to restore at boot, as the exact list (`default` alone: only the default workspace) | the default workspace, then every other workspace with a saved session to start |
@@ -93,14 +94,14 @@ exports `7901` and `7801` above. Each var wins over that instance's persisted
 `ui-settings.json`, so a launch without the var returns to whatever Settings
 holds — the pair of shells above is the whole configuration, nothing to click.
 
-`CLODEX_WEB_PORT` is what gives an instance a browser GUI, and an instance
-launched without it has none. That failure does not look like a failure: the
+`CLODEX_WEB_PORT` (or `CLODEX_WEB_SOCKET`) gives an instance a browser GUI, and one
+launched without either has none. That failure does not look like a failure: the
 instance still serves a page, because the peer wire brings up a second and
 different frontend. `remote.js` is the phone viewer, a deliberately simplified
 single page of some sixteen kilobytes, reachable on `CLODEX_REMOTE_PORT`.
 `web-host.js` is the real browser GUI, serving the two-megabyte
 `web-dist/index.html`, and `headless-main.js` constructs it only when
-`CLODEX_WEB_PORT` is set. So a launcher that omits the variable yields an
+`CLODEX_WEB_PORT` or `CLODEX_WEB_SOCKET` is set. So a launcher that omits both yields an
 instance that answers on a port and has no GUI at all — send an operator there
 and they land on the wrong frontend.
 

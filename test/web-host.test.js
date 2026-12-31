@@ -191,7 +191,7 @@ test('viewerOnHost: loopback peer addresses in every spelling the socket reports
 test('welcome viewerOnHost is the helper applied to the upgrade request socket address', () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'web-host.js'), 'utf8');
   assert.match(src, /wss\.on\('connection', \(ws, req\) =>/);
-  assert.match(src, /viewerOnHost: viewerOnHost\(req && req\.socket && req\.socket\.remoteAddress\)/);
+  assert.match(src, /viewerOnHost: socketMode \|\| viewerOnHost\(req && req\.socket && req\.socket\.remoteAddress\)/);
   assert.match(src, /t: 'welcome',[^\n]*viewerOnHost: conn\.viewerOnHost === true/);
 });
 

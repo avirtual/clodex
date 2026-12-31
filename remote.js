@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { relayVersionOk, isQualifiedSender, isDoneTaskEnvelope, isSandboxEnvelope } = require('./relay-protocol');
 const { isAgentType } = require('./cli-adapters');
 const { makeTokenGate, isLoopbackHost, originRefusal, originMismatch } = require('./auth-token');
+const { validSocketPath } = require('./web-socket-path');
 const { isClientToken, READ_VERBS: OP_READ_VERBS, ACT_VERBS: OP_ACT_VERBS } = require('./operator-clients');
 const { statusText: opStatusText, OP_RE, TEXT_MAX: OP_TEXT_MAX } = require('./operator-ops');
 const { FINGERPRINT_RE: HOLD_FINGERPRINT_RE } = require('./permission-holds');
@@ -950,6 +951,9 @@ class RemoteServer {
     if (!this._getWebInfo) return null;
     let info;
     try { info = this._getWebInfo(); } catch { return null; }
+    if (info && info.socket !== undefined) {
+      return validSocketPath(info.socket) ? { socket: info.socket, tokenGated: info.tokenGated === true } : null;
+    }
     if (!info || !Number.isInteger(info.port) || info.port <= 0 || info.port > 65535) return null;
     return { port: info.port, tokenGated: info.tokenGated === true };
   }

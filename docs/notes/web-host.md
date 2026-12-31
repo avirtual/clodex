@@ -13,6 +13,25 @@ every process on the host can open the page.
 The token compare goes through `makeTokenGate` and is constant-time; do not
 replace it with `===`.
 
+## socketMode
+
+Any `socket` value turns it on, a malformed one included: a listen without a
+`port` binds a random port on every interface. No path leads back to a port.
+A connection counts as loopback, and always as `proxied`: a browser cannot open
+a socket file, so a forward is in between.
+
+Who can connect: every process of the node's own user, seats included, and root.
+Two nodes of one user given the same path: the second is refused `in-use` while
+the first answers, or `listen EADDRINUSE` when both start at once.
+
+## socketListening
+
+Runs after the bind and before the event loop accepts a connection, so nothing
+is served, announced or told to a peer before `finishSocket` passed. Only the
+line that announces the page names the path; a refusal carries the reason key
+and the errno code, since an error's message can hold the path.
+`server.close()` removes the file.
+
 ## canWriteTerminals
 
 Every handler in the map, `pty-input` included, runs only past this check in

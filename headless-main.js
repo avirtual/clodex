@@ -284,7 +284,7 @@ const engine = createEngineOrRefuse({
     enableSandbox: !runningInSandboxBox(process.env),
     // This box's browser frontend, for peers that want to reach it (t30). A
     // closure over the `webHost` let below, which is assigned AFTER this call
-    // returns — so it reads live, and stays null when CLODEX_WEB_PORT is unset
+    // returns — so it reads live, and stays null when no web page is asked for
     // or the host failed to start. A consumer must see "no web host" rather
     // than a port nothing serves.
     webInfo: () => (webHost ? webHost.info : null),
@@ -352,26 +352,29 @@ const restoreDone = (async () => {
   }
 })();
 
-// ── Web host ── the browser frontend (web-frontend Phase 3). Opt-in via
-// CLODEX_WEB_PORT: a plain-Node HTTP+WS server that serves the renderer bundle
+// ── Web host ── the browser frontend (web-frontend Phase 3). Opt-in:
+// a plain-Node HTTP+WS server that serves the renderer bundle
 // and speaks the window.api contract over WS onto the same engine. Electron never
 // loads this — it's the headless host's job. Optional CLODEX_WEB_TOKEN gates every
 // route + the WS upgrade + the hello frame.
 let webHost = null;
 const webPort = parseInt(process.env.CLODEX_WEB_PORT || '', 10);
-if (Number.isInteger(webPort) && webPort > 0) {
+const webSocket = process.env.CLODEX_WEB_SOCKET || null;
+if (webSocket || (Number.isInteger(webPort) && webPort > 0)) {
   let webError = null;
+  const ignored = webSocket ? ['CLODEX_WEB_PORT', 'CLODEX_WEB_HOST'].filter((name) => (process.env[name] || '').trim()) : [];
+  if (ignored.length) log.warn('web', `CLODEX_WEB_SOCKET is set, so ${ignored.join(' and ')} ${ignored.length === 1 ? 'is' : 'are'} ignored`);
   try {
     const { createWebHost } = require('./web-host');
     const { fetchLatestUpdate, refreshReleases } = require('./update-checker');
     webHost = createWebHost({
-      engine, log, port: webPort,
+      engine, log,
       // CLODEX_WEB_HOST pins the bind interface (a deploy sets 127.0.0.1 so the
       // node's web GUI is loopback-only = tunnel-only). Unset OR empty/blank →
       // all-interfaces (the docker web path's port-map relies on it); trimmed so
       // a hand-edited `CLODEX_WEB_HOST=` reads as unset. A non-loopback bind with no
       // CLODEX_WEB_TOKEN refuses to serve (503) unless CLODEX_WEB_INSECURE=1.
-      host: (process.env.CLODEX_WEB_HOST || '').trim() || null,
+      ...(webSocket ? { socket: webSocket } : { port: webPort, host: (process.env.CLODEX_WEB_HOST || '').trim() || null }),
       token: nodeSecret('CLODEX_WEB_TOKEN'),
       insecure: process.env.CLODEX_WEB_INSECURE === '1',
       trustedTransport: process.env.CLODEX_WEB_TRUSTED_TRANSPORT === '1',
@@ -389,7 +392,7 @@ if (Number.isInteger(webPort) && webPort > 0) {
     webError = e;
     log.error('app', `web host failed to start: ${e && e.message}`);
   }
-  askedListeners.push(webAsked({ port: webPort, webHost, error: webError }));
+  askedListeners.push(webAsked({ port: webSocket ? 'a socket file' : webPort, webHost, error: webError }));
 }
 
 // ── Signals ── SIGTERM/SIGINT/SIGHUP → engine.shutdown() (kills PTYs, stops

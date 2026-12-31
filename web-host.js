@@ -1,7 +1,6 @@
 'use strict';
 // Plain Node (HTTP + `ws`), never electron: this file must stay out of the
-// electron-boundary ALLOWED set. Loaded only by headless-main.js when
-// CLODEX_WEB_PORT is set.
+// electron-boundary ALLOWED set. Loaded only by headless-main.js.
 
 const http = require('http');
 const path = require('path');
@@ -12,6 +11,7 @@ const https = require('https');
 const { AsyncLocalStorage } = require('async_hooks');
 const { WebSocketServer } = require('ws');
 const { makeTokenGate, isLoopbackHost, originAllowed, originMismatch } = require('./auth-token');
+const { validSocketPath, prepareSocket, finishSocket } = require('./web-socket-path');
 const { escapeSafeTail } = require('./session-manager');
 const { redactUrl } = require('./url-credentials');
 const { THEME_KEYS } = require('./catalogs');
@@ -84,7 +84,7 @@ function contentDisposition(base) {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(base).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`;
 }
 
-function createWebHost({ engine, log, port, host, token, insecure = false, trustedTransport = false, userDataPath, registerHandlers, updateCheck = null, restartWaiter } = {}) {
+function createWebHost({ engine, log, port, host, socket, token, insecure = false, trustedTransport = false, userDataPath, registerHandlers, updateCheck = null, restartWaiter } = {}) {
   const manager = engine.manager;
   const exportsDir = path.join(userDataPath || os.homedir(), 'exports');
   const webDist = path.join(__dirname, 'web-dist'); // P3b esbuild output (may not exist yet)
@@ -105,7 +105,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   const gate = makeTokenGate(token);
   const checkToken = (provided) => gate.check(provided);
   const tokenFromReq = (req) => gate.fromReq(req);
-  const refusing = !gate.configured && !isLoopbackHost(host) && !insecure;
+  const socketMode = socket !== undefined && socket !== null;
+  const refusing = !socketMode && !gate.configured && !isLoopbackHost(host) && !insecure;
   const canWriteTerminals = (conn) => !!conn && conn.authed === true;
   const foreignOrigin = (req) => (!gate.configured && !originAllowed(req, { ipHost: insecure })) || originMismatch(req) !== null;
 
@@ -674,8 +675,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 
   wss.on('connection', (ws, req) => {
     const conn = {
-      ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, shownSeq: 0, focusedSession: null, sized: new Set(), workspaceId: DEFAULT_WORKSPACE_ID,
-      proxied: proxiedRequest(req, server.address()?.port), pendingMenus: new Map(), pendingDialogs: new Map(),
+      ws, authed: false, viewerOnHost: socketMode || viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: socketMode || trustedTransport === true || secureTransport(req), visible: true, shownSeq: 0, focusedSession: null, sized: new Set(), workspaceId: DEFAULT_WORKSPACE_ID,
+      proxied: socketMode || proxiedRequest(req, server.address()?.port), pendingMenus: new Map(), pendingDialogs: new Map(),
       send: (frame) => { try { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame, frame.t === 'reply' ? keepUndefined : undefined)); } catch (err) { log.error('web', `send: ${err.message}`); } },
       pushEvent: (channel, args) => conn.send({ t: 'event', channel, args: args.map(encodeBuffers) }),
     };
@@ -714,15 +715,43 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 
   let settleListened;
   const listened = new Promise((resolve) => { settleListened = resolve; });
+  let closed = false;
+  let socketReady = false;
+  const reasonText = ({ reason, code }) => (typeof code === 'string' ? `${reason} ${code}` : reason);
+  function socketFailed(refusal) {
+    const reason = reasonText(refusal);
+    log.warn('web', `web page did not start on its socket file: ${reason}; the node runs on without it`);
+    settleListened({ listening: false, reason });
+  }
+  async function listenOnSocket() {
+    if (!validSocketPath(socket)) { socketFailed({ reason: 'bad-path' }); return; }
+    let prepared = await prepareSocket(socket);
+    if (!prepared.ok && prepared.reason === 'error' && prepared.code === 'ENOENT') prepared = await prepareSocket(socket);
+    if (closed) { settleListened({ listening: false, reason: 'closed' }); return; }
+    if (!prepared.ok) { socketFailed(prepared); return; }
+    server.listen(socket);
+  }
+  function socketListening() {
+    const finished = finishSocket(socket);
+    if (!finished.ok) { server.close(); socketFailed(finished); return; }
+    socketReady = true;
+    log.info('web', `web host listening on ${socket}${gate.configured ? ' (token required)' : " (no token, every process of the node's user can open it)"}`);
+    settleListened({ listening: true, socket, refusing });
+  }
   server.on('error', (err) => {
-    if (server.listening) { log.error('web', `web server: ${err.message}`); return; }
+    if (server.listening) { log.error('web', `web server: ${socketMode ? reasonText({ reason: 'error', code: err.code }) : err.message}`); return; }
+    if (socketMode) { socketFailed({ reason: 'listen', code: err.code }); return; }
     log.error('web', `web page did not start on port ${port}: ${err.message}; the node runs on without it`);
     settleListened({ listening: false, error: err });
   });
-  server.on('listening', () => settleListened({ listening: true, port: server.address().port, refusing }));
+  server.on('listening', () => {
+    if (socketMode) socketListening();
+    else settleListened({ listening: true, port: server.address().port, refusing });
+  });
 
   const listenArgs = host ? [port, host] : [port];
-  server.listen(...listenArgs, () => log.info('web', `web host listening on ${host || '*'}:${port}${token ? ' (token required)' : refusing ? ' (REFUSING: no token on a non-loopback bind)' : !isLoopbackHost(host) ? ' (INSECURE: no token on a non-loopback bind)' : ' (localhost-trust)'}`));
+  if (socketMode) listenOnSocket().catch((err) => socketFailed({ reason: 'error', code: err && err.code }));
+  else server.listen(...listenArgs, () => log.info('web', `web host listening on ${host || '*'}:${port}${token ? ' (token required)' : refusing ? ' (REFUSING: no token on a non-loopback bind)' : !isLoopbackHost(host) ? ' (INSECURE: no token on a non-loopback bind)' : ' (localhost-trust)'}`));
 
   return {
     listened,
@@ -736,6 +765,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
       }
     },
     close() {
+      closed = true;
       clearInterval(updateTimer);
       speechOwners.clear();
       for (const file of [...deliveredExports.keys()]) removeDelivered(file);
@@ -747,6 +777,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 // null until the listen callback fires. tokenGated says a token is required,
 // never what it is.
     get info() {
+      if (socketMode) return socketReady && server.listening ? { socket, tokenGated: gate.configured } : null;
       const addr = server.address();
       if (!addr || typeof addr.port !== 'number' || addr.port <= 0) return null;
       return { port: addr.port, tokenGated: gate.configured };
