@@ -175,13 +175,15 @@ function requiresOf(root) {
   const files = [path.join(root, 'sandbox-verify.js'), ...fs.readdirSync(folder).filter((f) => f.endsWith('.js')).map((f) => path.join(folder, f))];
   const out = { files: files.length, inside: 0, product: new Set(), bad: [] };
   for (const file of files) {
-    for (const m of fs.readFileSync(file, 'utf8').matchAll(/\brequire\s*\(((?:[^()]|\([^()]*\))*)\)/g)) {
-      const literal = /^'([^']+)'$/.exec(m[1]), product = /^path\.join\(repo, '([^']+)'\)$/.exec(m[1]);
+    const source = fs.readFileSync(file, 'utf8');
+    for (const m of source.matchAll(/\brequire\s*\(/g)) {
+      const after = source.slice(m.index + m[0].length);
+      const literal = /^'([^'\n]+)'\)/.exec(after), product = /^path\.join\(repo, '([^'\n]+)'\)\)/.exec(after);
       if (literal && builtinModules.includes(literal[1].replace(/^node:/, ''))) continue;
       const target = literal && literal[1].startsWith('./') && path.resolve(path.dirname(file), literal[1]);
       if (target && path.dirname(target) === folder && fs.existsSync(target)) { out.inside++; continue; }
       if (product && path.basename(file) === 'rig.js' && PRODUCT.includes(product[1])) { out.product.add(product[1]); continue; }
-      out.bad.push(`${path.basename(file)}: ${m[1]}`);
+      out.bad.push(`${path.basename(file)}: ${after.split('\n', 1)[0]}`);
     }
   }
   return out;
@@ -195,6 +197,7 @@ test('sandbox-verify bind: the harness loads node built-ins, its own folder and 
     ['sandbox-verify/plan.js', "'electron'"],
     ['sandbox-verify/plan.js', "'../../engine.js'"],
     ['sandbox-verify/plan.js', "path.join(repo, 'cli-hooks.js')"],
+    ['sandbox-verify/plan.js', "path.join(path.resolve(__dirname, '..', '..'), 'engine.js')"],
     ['sandbox-verify/rig.js', "path.join(repo, 'engine.js')"],
     ['sandbox-verify/rig.js', 'name'],
     ['sandbox-verify.js', "'./run-tests.js'"],
@@ -202,7 +205,7 @@ test('sandbox-verify bind: the harness loads node built-ins, its own folder and 
     const root = copyOfScripts();
     assert.deepStrictEqual(requiresOf(root).bad, [], 'ENTER: the copy is clean');
     fs.appendFileSync(path.join(root, file), `\nrequire(${text});\n`);
-    assert.deepStrictEqual(requiresOf(root).bad, [`${path.basename(file)}: ${text}`]);
+    assert.deepStrictEqual(requiresOf(root).bad, [`${path.basename(file)}: ${text});`]);
   }
 });
 
