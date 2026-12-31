@@ -205,6 +205,21 @@ test('the keepalive survives into the argv each builder actually produces', () =
 // rather than only as a property of a discovered set. The {port} placeholder is
 // part of the contract (the tunnel machinery substitutes it), so it is pinned
 // too — a keepalive edit that disturbed the -L element would break the tunnel.
+test('sshArgv builds the full expected template to a remote socket file', () => {
+  const { sshArgv } = require('../cli/src/transport');
+  assert.deepStrictEqual(sshArgv('user@box', { socket: '/run/user/1000/clodex-web/web.sock' }), [
+    'ssh', '-N',
+    '-o', 'BatchMode=yes',
+    '-o', 'ExitOnForwardFailure=yes',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=2',
+    '-o', 'ConnectTimeout=10',
+    '-L', '127.0.0.1:{port}:/run/user/1000/clodex-web/web.sock',
+    'user@box',
+  ]);
+});
+
 test('sshArgv (the t43 defect) builds the full expected template', () => {
   const { sshArgv } = require('../cli/src/transport');
   assert.deepStrictEqual(sshArgv('user@box', 7900), [
@@ -215,7 +230,7 @@ test('sshArgv (the t43 defect) builds the full expected template', () => {
     '-o', 'ServerAliveInterval=15',
     '-o', 'ServerAliveCountMax=2',
     '-o', 'ConnectTimeout=10',
-    '-L', '{port}:127.0.0.1:7900',
+    '-L', '127.0.0.1:{port}:127.0.0.1:7900',
     'user@box',
   ]);
 });

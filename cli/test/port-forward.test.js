@@ -5,6 +5,7 @@
 // seams so nothing touches the network.
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { run } = require('../src/main');
@@ -80,6 +81,66 @@ test('parseForwardSpec: rejects a non-numeric / out-of-range port', () => {
   assert.throws(() => parseForwardSpec('8080:notaport', {}), (e) => e.exitCode === 2);
   assert.throws(() => parseForwardSpec('0:7900', {}), (e) => e.exitCode === 2);
   assert.throws(() => parseForwardSpec('8080:70000', {}), (e) => e.exitCode === 2);
+});
+
+const SOCK = '/run/user/1000/clodex-web/web.sock';
+const BAD_WEB_SOCKET = 'this context has an invalid webSocket: it must be the absolute path of a .sock file';
+
+test('parseForwardSpec: web on a context with webSocket is a socket target, also beside a webPort', () => {
+  const want = { local: 8081, remote: { socket: SOCK }, remoteLabel: 'web(socket file)' };
+  assert.deepStrictEqual(parseForwardSpec('8081:web', { webSocket: SOCK }), want);
+  assert.deepStrictEqual(parseForwardSpec('8081:web', { webSocket: SOCK, webPort: 9000, remotePort: 7900 }), want);
+});
+
+test('parseForwardSpec: a numeric REMOTE ignores webSocket', () => {
+  assert.deepStrictEqual(parseForwardSpec('8081:7900', { webSocket: SOCK }), { local: 8081, remote: 7900, remoteLabel: '7900' });
+});
+
+test('parseForwardSpec: an invalid webSocket is a usage error by a fixed text, never a port', () => {
+  for (const webSocket of ['', null, 0, false, 7901, {}, 'web.sock', '/run/a:b.sock', '/run/../web.sock', '-oProxyCommand=x.sock']) {
+    assert.throws(() => parseForwardSpec('8081:web', { webSocket, webPort: 9000 }),
+      (e) => { assert.strictEqual(e.exitCode, 2); assert.strictEqual(e.message, BAD_WEB_SOCKET); return true; }, JSON.stringify(webSocket));
+  }
+});
+
+function storeWith(t, node) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodexctl-pf-sock-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'contexts.json');
+  fs.writeFileSync(file, JSON.stringify({ current: 'n', contexts: { n: node } }), { mode: 0o600 });
+  return file;
+}
+
+async function runStored(t, node, spec) {
+  const transport = fakeTransport();
+  let stdout = '', stderr = '';
+  const code = await run(['port-forward', spec], {
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile: storeWith(t, node),
+    openTransport: async (ctx, opts) => { transport.rec.openedWith = { ctx, opts }; transport.t.localPort = opts.localPort; return transport.t; },
+    onSignal: (cb) => { setTimeout(cb, 10); return () => {}; },
+  });
+  return { code, stdout, stderr, rec: transport.rec };
+}
+
+test('port-forward: <local>:web hands the stored socket to the transport and says it is a socket file', async (t) => {
+  const out = await runStored(t, { ssh: 'user@box', webSocket: SOCK }, '8081:web');
+  assert.strictEqual(out.code, 0);
+  assert.deepStrictEqual(out.rec.openedWith.ctx, { ssh: 'user@box', webSocket: SOCK, name: 'n', remoteSocket: SOCK });
+  assert.strictEqual(out.stdout, 'forwarding 127.0.0.1:8081 -> user@box:web(socket file) — Ctrl-C to stop\n');
+});
+
+test('port-forward: a numeric REMOTE never carries a socket target to the transport', async (t) => {
+  const out = await runStored(t, { ssh: 'user@box', webSocket: SOCK, remoteSocket: SOCK }, '8081:7900');
+  assert.strictEqual(out.code, 0);
+  assert.deepStrictEqual(out.rec.openedWith.ctx, { ssh: 'user@box', webSocket: SOCK, name: 'n', remotePort: 7900 });
+});
+
+test('port-forward: an invalid stored webSocket opens nothing and prints the fixed text only', async (t) => {
+  const out = await runStored(t, { ssh: 'user@box', webSocket: '/run/a:b.sock', webPort: 9000 }, '8081:web');
+  assert.strictEqual(out.code, 2);
+  assert.strictEqual(out.rec.openedWith, null);
+  assert.ok(out.stderr.includes(BAD_WEB_SOCKET));
+  assert.ok(!out.stderr.includes('/run/'));
 });
 
 // ── the verb end-to-end (seamed) ─────────────────────────────────────────────
