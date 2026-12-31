@@ -6,6 +6,7 @@
 // fully testable; bin/clodexctl.js is the thin process shim around it.
 'use strict';
 
+const path = require('path');
 const contexts = require('./contexts');
 const { WireClient } = require('./client');
 const { openTransport } = require('./transport');
@@ -24,7 +25,7 @@ const { parse } = require('./args');
 
 // Parser option spec shared by all verbs (a verb ignores flags it doesn't use).
 const PARSE_OPTS = {
-  booleans: ['force', 'cut-jobs', 'fresh', 'fork', 'restart', 'detail', 'verbose', 'dry-run', 'no-enter', 'raw', 'wait', 'pty', 'no-ctx', 'keep-ctx', 'keep-data', 'drop-unmounted', 'no-wirescope', 'use-bedrock', 'follow', 'read-only', 'no-open', 'probe-http', 'force-conflicts', 'all-workspaces', 'docker', 'helm', 'fargate', 'current', 'import', 'test', 'versions', 'help', 'version', 'timestamps', 'replace', 'stderr', 'no-box-args'],
+  booleans: ['force', 'cut-jobs', 'fresh', 'fork', 'restart', 'detail', 'verbose', 'dry-run', 'no-enter', 'raw', 'wait', 'pty', 'no-ctx', 'keep-ctx', 'keep-data', 'drop-unmounted', 'no-wirescope', 'use-bedrock', 'follow', 'read-only', 'no-open', 'probe-http', 'force-conflicts', 'all-workspaces', 'docker', 'helm', 'fargate', 'current', 'import', 'test', 'versions', 'help', 'version', 'timestamps', 'replace', 'stderr', 'no-box-args', 'read-wire-token'],
   multi: ['arg', 'ssh-opt', 'volume', 'env', 'set', 'values', 'param', 'box-arg'],
   greedy: ['tunnel'],
   aliases: { h: 'help', V: 'version', f: 'follow', o: 'output', n: 'workspace', A: 'all-workspaces', q: 'query', 'remote-port': 'remotePort' },
@@ -293,6 +294,7 @@ const NODE_VERBS = {
   describe: V.nodeDescribe,
   create: V.nodeCreate,
   delete: V.nodeDelete,
+  patch: V.nodePatch,
   use: V.nodeUse,
 };
 
@@ -314,10 +316,16 @@ async function dispatchNode(verb, args, flags, printer, io) {
   return await handler({
     store, saveStore, printer, flags, args,
     env: io.env || process.env, prompt: io.prompt, readStdin: io.readStdin,
+    reloadStore: () => contexts.load(io.contextsFile),
+    ssh: { run: io.sshRunFn, runBytes: io.sshBytesFn, readFile: io.sshReadFile, spawnFn: io.spawnFn, open: io.openTransport, pinDir: pinsDir(io) },
     dialHello: (name) => dialNodeHello(() => (verb === 'describe'
       ? describeCtx(store, name, flags, io)
       : contexts.resolve(store, { ctxName: name, env: {}, flags: {} })), io),
   }) ?? EXIT.OK;
+}
+
+function pinsDir(io) {
+  return path.join(path.dirname(io.contextsFile || contexts.contextsPath()), 'pins');
 }
 
 function stderrNote(io) {
@@ -351,6 +359,7 @@ async function dialNodeHello(resolveCtx, io) {
   } catch (e) {
     return { hello: null, error: oneLine(e && e.message) };
   }
+  const pinDir = pinsDir(io);
   const ms = io.dialTimeoutMs || NODE_DIAL_TIMEOUT_MS;
   const ac = new AbortController();
   let timer;
@@ -359,7 +368,7 @@ async function dialNodeHello(resolveCtx, io) {
     if (timer.unref) timer.unref();
   });
   expired.catch(() => {});
-  const opening = Promise.resolve().then(() => (io.openTransport ? io.openTransport(ctx) : openTransport(ctx, { spawnFn: io.spawnFn })));
+  const opening = Promise.resolve().then(() => (io.openTransport ? io.openTransport(ctx) : openTransport(ctx, { spawnFn: io.spawnFn, sshRunFn: io.sshRunFn, pinDir })));
   let t = null;
   try {
     t = await Promise.race([opening, expired]);
@@ -402,12 +411,13 @@ async function dispatchDeploy(rest, flags, printer, io) {
 async function nodeTest(store, args, flags, printer, io) {
   const target = R.parseTarget(args, 'describe');
   const ctx = describeCtx(store, target.name || flags.ctx || null, flags, io);
+  const pinDir = pinsDir(io);
   if (flags.verbose) {
     printer.line(`transport: ${V.entryKind(ctx)} ${V.entryTarget(ctx)}`);
   }
   let t;
   try {
-    t = io.openTransport ? await io.openTransport(ctx) : await openTransport(ctx, { spawnFn: io.spawnFn });
+    t = io.openTransport ? await io.openTransport(ctx) : await openTransport(ctx, { spawnFn: io.spawnFn, sshRunFn: io.sshRunFn, pinDir });
   } catch (e) {
     // openTransport already embeds the child's stderr in the message.
     printer.line(`FAIL — could not open transport`);
@@ -449,7 +459,8 @@ function tokenlessLocalEngineError(ctx, e) {
 async function withWire(flags, io, fn) {
   const store = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
   const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags, ...nodeShell(io), warn: stderrNote(io) });
-  const t = await openTransport(ctx, { spawnFn: io.spawnFn });
+  const pinDir = pinsDir(io);
+  const t = await openTransport(ctx, { spawnFn: io.spawnFn, sshRunFn: io.sshRunFn, pinDir });
   try {
     const client = new WireClient(t, ctx.token);
     await fn(client, ctx);

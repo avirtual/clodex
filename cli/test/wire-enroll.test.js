@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const W = require('../src/wire-enroll');
@@ -25,7 +26,7 @@ const holdsNoToken = (text, label) => {
 
 test('the exported names are the fixed ones, and the two texts are literal', () => {
   assert.deepStrictEqual(Object.keys(W).sort(), [
-    'READ_TOKEN_COMMAND', 'TOKEN_FILE_TEXT', 'bothWayCheck', 'capturePin', 'hostKeyEvent', 'hostKeyLine', 'readBackToken',
+    'READ_TOKEN_COMMAND', 'TOKEN_FILE_TEXT', 'bothWayCheck', 'capturePin', 'helloProbe', 'hostKeyEvent', 'hostKeyLine', 'readBackToken',
   ]);
   assert.strictEqual(W.TOKEN_FILE_TEXT, '~/.config/clodex/tokens/remote-token');
   assert.strictEqual(W.READ_TOKEN_COMMAND, 'cat "$HOME/.config/clodex/tokens/remote-token"');
@@ -123,8 +124,8 @@ test('capturePin reads utf8 files by default, and a missing one is no entry', as
 
 test('the host key event and line for a first contact and a known key', () => {
   const rows = [
-    [true, `ssh host key of this host, trusted on first use (no entry for it before this run): ssh-ed25519 ${FINGERPRINT}`],
-    [false, `ssh host key of this host, already in your known hosts: ssh-ed25519 ${FINGERPRINT}`],
+    [true, `ssh host key of this host, trusted on first use (no entry for it before this run): ssh-ed25519 SHA256:${FINGERPRINT}`],
+    [false, `ssh host key of this host, already in your known hosts: ssh-ed25519 SHA256:${FINGERPRINT}`],
   ];
   for (const [firstContact, line] of rows) {
     const input = { sshPin: PIN, fingerprint: FINGERPRINT, firstContact };
@@ -238,4 +239,34 @@ test('bothWayCheck needs the refusal without a token first, then the node with i
     assert.deepStrictEqual(calls, [null, TOKEN].slice(0, count), label);
     if (!expected.ok) holdsNoToken(JSON.stringify(result), label);
   }
+});
+
+test('helloProbe opens the context as it is, asks the hello route with the given token alone, and always closes', async (t) => {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push([req.method, req.url, req.headers.authorization]);
+    res.statusCode = req.headers.authorization === `Bearer ${TOKEN}` ? 200 : 401;
+    res.end(JSON.stringify(res.statusCode === 200 ? { app: 'clodex' } : { error: 'unauthorized' }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const ctx = { ...CTX, token: BAD_TOKEN };
+  const opened = [];
+  let closed = 0;
+  const open = async (...args) => {
+    opened.push(args);
+    return { baseUrl: `http://127.0.0.1:${server.address().port}`, close: () => { closed++; } };
+  };
+  const spawnFn = () => {}; const sshRunFn = () => {};
+  const probe = W.helloProbe(ctx, { spawnFn, sshRunFn, pinDir: '/made/up', open });
+  assert.deepStrictEqual(opened, []);
+  await assert.rejects(probe(null), (e) => {
+    assert.strictEqual(e.status, 401);
+    return true;
+  });
+  assert.strictEqual(closed, 1);
+  assert.deepStrictEqual(await probe(TOKEN), { app: 'clodex' });
+  assert.strictEqual(closed, 2);
+  assert.deepStrictEqual(seen, [['GET', '/api/peer/hello', undefined], ['GET', '/api/peer/hello', `Bearer ${TOKEN}`]]);
+  assert.deepStrictEqual(opened, [[ctx, { spawnFn, sshRunFn, pinDir: '/made/up' }], [ctx, { spawnFn, sshRunFn, pinDir: '/made/up' }]]);
 });

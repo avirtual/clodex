@@ -445,6 +445,7 @@ test('capture tells first contact from a known key by the files as they were bef
     ['another key under a hashed name', { [second]: lineFor(HASHED_BOX, B) }, no('known-host-other-key')],
     ['a revoked line and the entry', { [first]: plainA, [second]: lineFor('@revoked *', A) }, no('revoked')],
     ['a revoked line and no entry', { [second]: lineFor('@revoked *', A) }, no('revoked')],
+    ['only a wildcard line', { [first]: lineFor('*.example', B) }, found(true)],
     ['a certificate authority', { [first]: lineFor('@cert-authority *.example', B) }, no('cert-authority')],
   ];
   for (const [label, before, expected] of rows) {

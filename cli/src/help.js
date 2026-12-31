@@ -319,8 +319,9 @@ const VERB_REGISTRY = [
       'patch testjobs --slots N [-o json|yaml]',
       'patch testjobs --exclusive honour|ignore [-o json|yaml]',
       'patch testjobs [--box-arg OPT…|--no-box-args] [--box-args-label NAME] [-o json|yaml]',
+      'patch node <name> --read-wire-token [-o json|yaml]',
     ],
-    args: [['resource', 'session (singular or plural spelling), or testjobs'], ['name', 'session to patch (session form only)']],
+    args: [['resource', 'session (singular or plural spelling), testjobs or node'], ['name', 'session or node to patch (not in the testjobs form)']],
     flags: [
       ['--arg X', 'set extraArgs — repeatable (replaces the whole list)'],
       ['--proxy URL', 'set the session proxy'],
@@ -334,12 +335,14 @@ const VERB_REGISTRY = [
       ['--box-arg OPT', 'testjobs form: an extra docker run option for every test box on the node, value attached (--box-arg=--device=/dev/dri) — repeatable, replaces the whole list; box jobs only, never native ones'],
       ['--no-box-args', 'testjobs form: remove every extra box option'],
       ['--box-args-label NAME', 'testjobs form: the name other machines see for the box options (at most 32 of A-Z a-z 0-9 . _ -); empty clears it'],
+      ['--read-wire-token', 'node form: read the wire token of an ssh node back into its saved context'],
     ],
     examples: ['clodexctl patch session bob --arg --model --arg opus --restart', 'clodexctl patch session asst --subresource profile -f profile.yaml', 'clodexctl patch testjobs --slots 1'],
     notes: [
       'Needs at least one of --arg / --proxy / --restart / --idle-clear. Undefined keys are left untouched owner-side.',
       'patch testjobs changes only the runner\'s slot count, its exclusive setting or its box options (with their label), one per call; the box options stay on the node and other machines see only the label and a fingerprint; it is refused when the node has no runner or the runner is off. With jobs running it prints how many it waits for; the change applies when they finish. In the ctl tab and [agent:ctl] it runs only against the node\'s own engine.',
       'To READ the same args: clodexctl get session <name> --subresource args.',
+      'patch node reads the wire token a node keeps in its own file back into the ssh context saved here. It pins the ssh host key first, reads over that pinned call, checks that the node refuses a call without the token and answers one with it, and then saves both. A pin the context already holds is used as it is and never replaced.',
     ],
   },
   {

@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **clodexctl: `deploy node --ssh` takes `--wire-gate node-only|open`.** With `node-only` a fresh Linux node makes a wire token before its first start: a process of another OS account on that host is then refused by the node's wire, while processes of the node's own account can read the token file. This client reads and saves no token, checks only that a call without one is refused, and says where the token is on the node. `open` records your choice to run the node's wire without a token: every local account on that host can use it. A macOS host makes no token. Without the flag a deploy behaves as before.
+- **clodexctl: `patch node <name> --read-wire-token` reads an ssh node's wire token back into its context.** For a node that made its own token, or after the token was changed on the node. It first pins the ssh host key (the line it prints names the key), reads the token over that pinned call, checks that the node refuses a call without the token and answers one with it, and only then saves token and pin. From then on every ssh call of that context goes to the same ssh host key and configured destination, or is not made. A context that already holds a pin keeps it, and a changed host key stops the read. ssh setups that cannot be pinned (a host certificate, a jump host or proxy command, `KnownHostsCommand`, DNS host keys, host key checking switched off) are refused and nothing is read.
 
 ## 5.324.0 — 2026-12-31
 

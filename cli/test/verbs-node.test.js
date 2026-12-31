@@ -230,7 +230,7 @@ test('verbs.js exports the node family and no ctx spelling', () => {
     'apiResources', 'checkResourceWord', 'create', 'createSession',
     'delete', 'deleteSession', 'describe', 'dm', 'entryKind', 'entryTarget',
     'exec', 'execPty', 'filterWorkspace', 'get', 'helloLines', 'info', 'input', 'logs',
-    'nodeCreate', 'nodeCurrent', 'nodeDelete', 'nodeDescribe', 'nodeList', 'nodeUse',
+    'nodeCreate', 'nodeCurrent', 'nodeDelete', 'nodeDescribe', 'nodeList', 'nodePatch', 'nodeUse',
     'parseIntOr', 'patch', 'patchSession', 'query', 'requireName',
     'restart', 'restartNode', 'restartSession', 'sessionType',
     'takeResourceWord', 'version',

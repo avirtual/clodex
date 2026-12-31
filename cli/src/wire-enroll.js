@@ -3,7 +3,8 @@
 const fs = require('fs');
 const { capture } = require('./ssh-pin');
 const { validateEntry } = require('./contexts');
-const { runSsh, pinnedSshRun } = require('./transport');
+const { WireClient } = require('./client');
+const { openTransport, runSsh, pinnedSshRun } = require('./transport');
 
 const TOKEN_FILE_TEXT = '~/.config/clodex/tokens/remote-token';
 const READ_TOKEN_COMMAND = 'cat "$HOME/.config/clodex/tokens/remote-token"';
@@ -39,13 +40,25 @@ function hostKeyEvent({ sshPin, fingerprint, firstContact }) {
 
 function hostKeyLine({ sshPin, fingerprint, firstContact }) {
   const state = firstContact ? 'trusted on first use (no entry for it before this run)' : 'already in your known hosts';
-  return `ssh host key of this host, ${state}: ${sshPin.keyType} ${fingerprint}`;
+  return `ssh host key of this host, ${state}: ${sshPin.keyType} SHA256:${fingerprint}`;
 }
 
 async function readBackToken(ctx, { pinnedRun = pinnedSshRun, sshOpts, sshRunFn, pinDir, runFn } = {}) {
   const { code, stdout } = await pinnedRun(ctx, READ_TOKEN_COMMAND, { sshOpts, sshRunFn, pinDir, runFn });
   const match = code === 0 && Buffer.isBuffer(stdout) && TOKEN_OUTPUT.exec(stdout.toString('latin1'));
   return match ? { ok: true, token: match[1] } : refuse('token-unreadable');
+}
+
+function helloProbe(ctx, { spawnFn, sshRunFn, pinDir, open } = {}) {
+  return async (tokenOrNull) => {
+    const t = await (open || openTransport)(ctx, { spawnFn, sshRunFn, pinDir });
+    try {
+      const client = new WireClient(t, tokenOrNull);
+      return await client.get('/api/peer/hello', 'patch node (verify)');
+    } finally {
+      try { t.close(); } catch {}
+    }
+  };
 }
 
 async function probed(probe, token) {
@@ -73,5 +86,6 @@ module.exports = {
   hostKeyEvent,
   hostKeyLine,
   readBackToken,
+  helloProbe,
   bothWayCheck,
 };
