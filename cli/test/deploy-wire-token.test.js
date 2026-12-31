@@ -108,8 +108,9 @@ const PLAN_ROWS = [
   ['token in the settings file beside file and drop-in, input decline', DECLINE, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
   ['token in the settings file beside file and a drop-in with the full path, input token', TOKEN, { file: VALID, dropinPath: true, settings: IN_SETTINGS }, 'keep', 'stop-token-file-unused'],
   ['token in the settings file beside file and a drop-in with the full path, input rotate', ROTATE, { file: VALID, dropinPath: true, settings: IN_SETTINGS }, 'rotate', 'stop-token-file-unused'],
+  ['token in the settings file beside file and a drop-in with both lines, no input', {}, { file: VALID, dropin: BOTH, settings: IN_SETTINGS }, 'keep', 'keep'],
   ['token in the settings file beside file and a drop-in with both lines, input token', TOKEN, { file: VALID, dropin: BOTH, settings: IN_SETTINGS }, 'keep', 'keep'],
-  ['token in the settings file beside file and a drop-in with both lines, input rotate', ROTATE, { file: VALID, dropin: BOTH, settings: IN_SETTINGS }, 'rotate', 'rotate'],
+  ['token in the settings file beside file and a drop-in with both lines, input rotate', ROTATE, { file: VALID, dropin: BOTH, settings: IN_SETTINGS }, 'rotate', 'stop-token-in-settings'],
   ['token in the settings file beside a stray file, no input', {}, { file: VALID, settings: IN_SETTINGS }, 'stop-token-file-unused', 'stop-token-file-unused'],
   ['token in the settings file beside a stray file, input token', TOKEN, { file: VALID, settings: IN_SETTINGS }, 'other', 'other'],
   ['token in the settings file beside a stray file, input rotate', ROTATE, { file: VALID, settings: IN_SETTINGS }, 'stop-token-in-settings', 'stop-token-in-settings'],
@@ -259,6 +260,7 @@ function selection(vars, state) {
   for (const d of [tokens, at('units', 'clodex.service.d'), at('conf'), at('src')]) fs.mkdirSync(d, { recursive: true });
   if (state.file) put(path.join(tokens, 'remote-token'), state.file.text, 0o600);
   if (state.dropin) put(at('units', 'clodex.service.d', 'remote-token.conf'), state.dropin, state.dropinMode ?? 0o600);
+  if (state.dropinLink) fs.symlinkSync(at('no-dropin'), at('units', 'clodex.service.d', 'remote-token.conf'));
   if (state.settings) put(at('conf', 'remote.env'), state.settings, state.settingsMode ?? 0o600);
   if (state.unit) put(at('units', 'clodex.service'), '[Unit]\n', 0o644);
   if (!state.oldSource) put(at('src', 'node-secrets.js'), '', 0o644);
@@ -276,16 +278,16 @@ function selection(vars, state) {
 }
 
 const EMPTY = { text: '' };
-const NAMED_MISSING = 'the service is set to use a wire token file that is missing while the node\'s token is in remote.env; put the file back or remove remote-token.conf, then run again';
-const NAMED_INVALID = 'the service is set to use a wire token file that is not usable (it must be a regular file of this user with mode 600 and one line) while the node\'s token is in remote.env; put a usable file back, or remove remote-token.conf and move the file away, then run again';
-const STRAY = 'the node\'s wire token is in remote.env and the token file is not used; move the file away, then run again';
+const NAMED_MISSING = 'the service is set to use a wire token file that is missing and remote.env holds a wire token or cannot be read; put the file back or remove remote-token.conf, then run again';
+const NAMED_INVALID = 'the service is set to use a wire token file that is not usable (it must be a regular file of this user with mode 600 and one line) and remote.env holds a wire token or cannot be read; put a usable file back, or remove remote-token.conf and move the file away, then run again';
+const STRAY = 'remote.env holds a wire token or cannot be read, and the token file is not used; move the file away, then run again';
 const OPEN_MISSING = 'the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token';
 const OPEN_INVALID = 'the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token';
 const OPEN_STRAY = 'a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token';
 const SETTINGS_KEPT = 'this node has its wire token in its settings (remote.env, or a value in remote-token.conf) and the installer never replaces a token there; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first';
-const STRAY_INVALID = 'the node\'s wire token is in remote.env and a token file that is not usable lies beside it; move the file away, then run again';
-const DROPIN_BESIDE = 'remote-token.conf cannot be read or does not name the wire token file, while the node\'s token is in remote.env; repair or remove remote-token.conf, then run again';
-const NAMED_UNREAD = 'the node\'s wire token is in remote.env and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again';
+const STRAY_INVALID = 'remote.env holds a wire token or cannot be read, and a token file that is not usable lies beside it; move the file away, then run again';
+const DROPIN_BESIDE = 'remote-token.conf cannot be read or does not name the wire token file, and remote.env holds a wire token or cannot be read; if remote-token.conf names another file the node may be using that one, so removing it can change the node\'s token; repair or remove remote-token.conf, then run again';
+const NAMED_UNREAD = 'remote.env holds a wire token or cannot be read, and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again';
 const OPEN_DROPIN = 'remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token';
 const ADVICE_ROWS = [
   ['settings token, named file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
@@ -314,6 +316,7 @@ const ADVICE_ROWS = [
   ['settings token, drop-in this user cannot read, input token', TOKEN, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
   ['settings token, drop-in this user cannot read, input rotate', ROTATE, { dropin: BY_FILE, dropinMode: 0o000, settings: IN_SETTINGS, notRoot: true }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
   ['settings token, drop-in names another file, an older source, input token', TOKEN, { dropin: OTHER_PATH, settings: IN_SETTINGS, oldSource: true }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
+  ['settings token, drop-in is a dangling link, no input', {}, { dropinLink: true, settings: IN_SETTINGS }, 'stop-token-dropin-invalid', DROPIN_BESIDE],
   ['no settings token, drop-in names another file, no input', {}, { dropin: OTHER_PATH }, 'stop-token-dropin-invalid', OPEN_DROPIN],
   ['no settings token, drop-in names another file, input rotate', ROTATE, { file: VALID, dropin: OTHER_PATH }, 'stop-token-dropin-invalid', OPEN_DROPIN],
   ['settings token, named valid file, an older source, no input', {}, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-unused', NAMED_UNREAD],
