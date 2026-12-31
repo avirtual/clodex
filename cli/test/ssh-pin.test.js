@@ -689,7 +689,8 @@ test('a repeated line of any key the parser reads is refused', () => {
   const text = fixture('GP-pinned.txt');
   const keys = Object.keys(P.parseEffective(text));
   for (const key of keys) {
-    assert.deepStrictEqual(P.parseEffective(`${text}${key} x\n${key} x\n`), no('settings-unreadable'), key);
+    const line = `${key} ${key === 'port' ? '22' : 'x'}\n`;
+    assert.deepStrictEqual(P.parseEffective(`${text}${line}${line}`), no('settings-unreadable'), key);
   }
   assert.ok(keys.length > 10, `ENTER: ${keys.length} keys`);
 });

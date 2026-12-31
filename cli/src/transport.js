@@ -410,18 +410,22 @@ function runSshBytes(args, { timeoutMs, maxBytes }) {
   });
 }
 
-async function pinnedSshRun(ctx, command, { sshOpts = [], sshRunFn = runSsh, pinDir, runFn = runSshBytes } = {}) {
-  if (typeof ctx.ssh !== 'string' || !ctx.ssh || ctx.sshPin === undefined || OTHER_TRANSPORTS.some((k) => ctx[k] !== undefined)) throw pinRefusal('transport');
-  if (typeof command !== 'string' || !command) throw pinRefusal('command');
+async function pinnedSshArgv(ctx, head, tail, { sshOpts = [], sshRunFn = runSsh, pinDir } = {}) {
+  if (typeof ctx.ssh !== 'string' || !ctx.ssh || ctx.sshPin === undefined || OTHER_TRANSPORTS.some((k) => ctx[k] != null)) throw pinRefusal('transport');
+  const words = (list) => Array.isArray(list) && list.every((item) => typeof item === 'string' && item);
+  if (!words(head) || !words(tail) || !tail.length || tail.some((item) => item.startsWith('-'))) throw pinRefusal('command');
   const pinFilePath = await usablePinFile(ctx, { sshOpts, sshRunFn, pinDir });
-  const call = await checkedPinnedArgv(
-    ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ...sshOpts, ctx.ssh, command],
-    pinFilePath, ctx.sshPin, sshRunFn);
+  const call = await checkedPinnedArgv(['ssh', ...head, ...sshOpts, ctx.ssh, ...tail], pinFilePath, ctx.sshPin, sshRunFn);
+  return call.slice(1);
+}
+
+async function pinnedSshRun(ctx, command, { sshOpts = [], sshRunFn = runSsh, pinDir, runFn = runSshBytes } = {}) {
+  const call = await pinnedSshArgv(ctx, ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10'], [command], { sshOpts, sshRunFn, pinDir });
   try {
-    const { code, stdout } = await runFn(call.slice(1), { timeoutMs: PINNED_RUN_MS, maxBytes: PINNED_RUN_MAX_BYTES });
+    const { code, stdout } = await runFn(call, { timeoutMs: PINNED_RUN_MS, maxBytes: PINNED_RUN_MAX_BYTES });
     return { code, stdout };
   } catch {
-    throw pinRefusal('run-failed');
+    throw new CliError(EXIT.CONNECT, 'the pinned ssh call of this context did not finish (run-failed); the remote command may have run');
   }
 }
 
@@ -610,5 +614,5 @@ module.exports = {
   hasExited, sshArgv, ssmArgv, kubectlArgv, gcloudArgv, azArgv,
   parseEcsSpec, resolveEcsTarget, diagnoseSsmInstance,
   pickFreePort, portAccepts, substitutePort, waitForPort, waitForSocket, openTransport,
-  runSsh, runSshBytes, pinnedSshRun,
+  runSsh, runSshBytes, pinnedSshArgv, pinnedSshRun,
 };
