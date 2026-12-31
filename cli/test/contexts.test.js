@@ -82,7 +82,7 @@ test('loadOrEmpty: a missing file is empty, an unparseable one throws unless the
   const f = tmpFile();
   fs.writeFileSync(f, '{ not json');
   assert.throws(() => C.loadOrEmpty(f), /not valid JSON/);
-  assert.deepStrictEqual(C.loadOrEmpty(f, { readOnly: true }), { current: null, contexts: {}, unreadable: true });
+  assert.deepStrictEqual(C.loadOrEmpty(f, { readOnly: true }), { current: null, contexts: {}, unreadable: 'not-json' });
 });
 
 test('validateEntry: exactly one transport, {port} required for tunnel', () => {
@@ -466,6 +466,44 @@ for (const row of NODE_TOKEN_ROWS) {
   });
 }
 
+const STEERED_ROWS = [
+  { name: 'CLODEX_DATA_DIR', opts: ({ data }) => ({ env: { CLODEX_DATA_DIR: data } }) },
+  { name: '--data-dir', opts: ({ data }) => ({ flags: { 'data-dir': data } }) },
+  { name: 'XDG_CONFIG_HOME', opts: ({ other }) => ({ env: { XDG_CONFIG_HOME: other } }) },
+  { name: 'APPDATA', opts: ({ other }) => ({ platform: 'win32', env: { APPDATA: other } }) },
+];
+for (const row of STEERED_ROWS) {
+  test(`node token file: off under ${row.name}`, () => {
+    const { home, data } = nodeHome();
+    const other = path.join(home, 'other');
+    for (const dir of [path.join(other, 'clodex'), path.join(home, 'AppData', 'Roaming', 'clodex')]) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'ui-settings.json'), '{}');
+    }
+    const opts = { env: {}, home, platform: 'linux', nodeTokenFile: true, ...row.opts({ data, other }) };
+    assert.deepStrictEqual(C.resolve(EMPTY(), opts), implicit);
+  });
+}
+
+test('node token file: a variable naming the default folder steers nothing', () => {
+  const { home } = nodeHome();
+  const attached = { ...implicit, token: 'tok-made-up-2' };
+  const env = { XDG_CONFIG_HOME: path.join(home, '.config'), CLODEX_DATA_DIR: '' };
+  assert.deepStrictEqual(C.resolve(EMPTY(), { env, home, platform: 'linux', nodeTokenFile: true }), attached);
+  const appData = { APPDATA: path.join(home, 'AppData', 'Roaming') };
+  assert.deepStrictEqual(C.resolve(EMPTY(), { env: appData, home, platform: 'win32', nodeTokenFile: true }), attached);
+});
+
+test('node token file: with no userData a refused file is named on the no-context error', { skip: asRoot ? 'uid 0 ignores file modes' : false }, () => {
+  const { home, data, file } = nodeHome({ mode: 0o644 });
+  fs.rmSync(path.join(data, 'ui-settings.json'));
+  const ask = (env) => () => C.resolve(EMPTY(), { env, home, platform: 'linux', nodeTokenFile: true });
+  assert.throws(ask({}), /no context selected .*\(the node's wire token file was not used: mode\)$/);
+  assert.throws(ask({ CLODEX_SEAT: 'a' }), /the local engine is the default$/);
+  fs.rmSync(file);
+  assert.throws(ask({}), /the local engine is the default$/);
+});
+
 test('node token file: a file of another user is not used', { skip: asRoot ? 'uid 0 owns the row file under any uid check' : !process.getuid }, (t) => {
   const { home } = nodeHome();
   const uid = process.getuid();
@@ -496,9 +534,14 @@ async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions
   const node = nodeHome({ ...file, port: server.address().port });
   if (store) fs.writeFileSync(path.join(node.home, 'contexts.json'), store, { mode: 0o600 });
   let out = '';
+  if (home) {
+    const fixed = require('../src/import').platformDataDirs({}, process.platform, node.home)[0];
+    fs.mkdirSync(fixed, { recursive: true });
+    fs.copyFileSync(path.join(node.data, 'ui-settings.json'), path.join(fixed, 'ui-settings.json'));
+  }
   const code = await run(argv, {
     stdout: (s) => (out += s), stderr: (s) => (out += s),
-    env: { CLODEX_DATA_DIR: node.data, ...env }, ...(home ? { home: node.home } : {}),
+    env: { ...(home ? {} : { CLODEX_DATA_DIR: node.data }), ...env }, ...(home ? { home: node.home } : {}),
     contextsFile: path.join(node.home, 'contexts.json'),
   });
   assert.ok(!out.includes(NODE_TOKEN) && !out.includes(node.home), 'no token and no path in the output');
@@ -523,7 +566,8 @@ const REFUSED_ROWS = [
   { name: 'with an empty file', file: { content: '' },
     text: "clodexctl: get sessions failed: unauthorized — the node's wire token file was not used (empty); pass a context that holds a token, or fix the file\n" },
   { name: 'with an injected env and no home', home: false, wayOut: true },
-  { name: 'with a contexts store that does not parse', store: '{"current":"prod",}', wayOut: true },
+  { name: 'with a contexts store that does not parse', store: '{"current":"prod",}',
+    text: /^clodexctl: get sessions failed: unauthorized — the contexts file could not be used \(not-json\), so this call went to the local engine at http:\/\/127\.0\.0\.1:\d+ with no token; fix the file, or pass --token \(or CLODEX_TOKEN\)\n$/ },
   { name: 'on describe node --test in a seat', argv: ['describe', 'node', '--test'], env: { CLODEX_SEAT: 'a' },
     text: "clodexctl: describe node --test failed: unauthorized — clodexctl inside a seat or a Clodex terminal tab does not read the node's wire token; use a context that holds one\n" },
   { name: 'with an explicit port', argv: ['get', 'sessions', '--remote-port', '7900'], wayOut: true },
@@ -534,6 +578,7 @@ for (const { name, text, wayOut, ...opts } of REFUSED_ROWS) {
     assert.strictEqual(code, 4);
     assert.deepStrictEqual([...new Set(seen)], [null]);
     if (wayOut) assert.match(out, LOCAL_ENGINE_WAY_OUT);
+    else if (text instanceof RegExp) assert.match(out, text);
     else assert.strictEqual(out, text);
   });
 }
