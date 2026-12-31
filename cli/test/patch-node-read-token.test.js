@@ -124,9 +124,17 @@ function world(t, {
 
 test('a contexts file that warns says so once in a patch node run', async (t) => {
   const w = world(t, { arrange: (x) => fs.chmodSync(x.contextsFile, 0o644) });
+  let direct = '';
+  const real = process.stderr.write.bind(process.stderr);
+  const mocked = t.mock.method(process.stderr, 'write', (s, ...more) => {
+    if (!String(s).includes('group/world-readable')) return real(s, ...more);
+    direct += s;
+    return true;
+  });
   const r = await w.cli();
+  mocked.mock.restore();
   assert.strictEqual(r.code, 0, r.stderr);
-  const count = r.stderr.split('group/world-readable').length - 1;
+  const count = (r.stderr + direct).split('group/world-readable').length - 1;
   assert.ok(count >= 1, 'ENTER: the warning is printed');
   assert.strictEqual(count, 1);
 });
