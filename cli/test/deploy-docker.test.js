@@ -819,10 +819,9 @@ test('deploy docker -o json: a pin refusal keeps the verify-failed error object'
 
 const UNREADABLE_WARNING = 'the contexts file could not be used (not-json), so this run cannot tell whether a saved context holds an ssh host key pin for this destination; the check of the node after the start goes over an ssh call that is not pinned';
 
-async function warningDeploy(contextsText, argv) {
+async function warningDeploy(contextsText, argv, spawnFn = fakeDocker({})) {
   const contextsFile = tmpCtxFile();
   if (contextsText !== null) fs.writeFileSync(contextsFile, contextsText);
-  const spawnFn = fakeDocker({});
   const polls = [];
   const out = await cli(['deploy', 'node', 'edge', '--docker', '--no-ctx', ...argv], {
     spawnFn, contextsFile,
@@ -832,9 +831,9 @@ async function warningDeploy(contextsText, argv) {
 }
 
 test('deploy docker --host over a contexts file that cannot be parsed warns once and checks without a pin', async () => {
-  const { code, stdout, stderr, polls, spawnFn } = await warningDeploy('{ not json', ['--host', 'user@box']);
+  const { code, stdout, stderr, polls, spawnFn } = await warningDeploy('{ not json', ['--host', 'user@box'], fakeDocker({}, { stderr: 'pulling\n' }));
   assert.strictEqual(code, 0, stderr);
-  assert.strictEqual(stderr, `warning: ${UNREADABLE_WARNING}\n`);
+  assert.strictEqual(stderr, `warning: ${UNREADABLE_WARNING}\npulling\n`);
   assert.match(stdout, /^verified — /m);
   assert.deepStrictEqual(polls, [[{ ssh: 'user@box', remotePort: 7900 }, { spawnFn }]]);
 });
@@ -849,6 +848,7 @@ test('deploy docker -o json --host over a contexts file that cannot be parsed em
 
 for (const [name, contextsText, argv] of [
   ['no --host over a contexts file that cannot be parsed', '{ not json', []],
+  ['--host tcp over a contexts file that cannot be parsed', '{ not json', ['--host', 'tcp://box.example:2375']],
   ['--host with no contexts file', null, ['--host', 'user@box']],
   ['--host over a readable contexts file', JSON.stringify({ current: null, contexts: {} }), ['--host', 'user@box']],
 ]) {
