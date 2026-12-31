@@ -320,6 +320,11 @@ A context that holds a pin keeps it, and a changed host key stops the read. To
 accept a new key on purpose, `delete node`, `create node` again and run this
 action.
 
+When ssh itself fails in step 2, the message says `ssh-failed` and the exit code
+is 3: the login was refused, the host or the network is down, or the host key is
+not the pinned one. It says nothing about the token file. When ssh worked and the
+token could not be read, the message says `token-unreadable` and the exit code is 1.
+
 ssh setups that cannot be pinned are refused with nothing read: a host
 certificate, a jump host or proxy command, `KnownHostsCommand`, DNS host keys,
 host key checking switched off.

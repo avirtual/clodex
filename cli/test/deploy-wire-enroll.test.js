@@ -490,6 +490,7 @@ const AFTER_TOKEN = (what) => `the node made its wire token and keeps it in ~/.c
 const NO_GATE = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not confirm it (anonymous-accepted): the node answered a call without a token, so its wire has no gate; ';
 const FAILURE_ROWS = [
   ['the read gives no token', { readBack: async () => ({ code: 1, stdout: Buffer.from(`${TOKEN}\n`) }) }, 'could not read it over the pinned call (token-unreadable)', 'not-checked', 'not-checked', 0],
+  ['ssh fails in the read', { readBack: async () => ({ code: 255, stdout: Buffer.from('') }) }, 'could not read it over the pinned call (ssh-failed)', 'not-checked', 'not-checked', 0],
   ['the read does not finish', { readBack: async () => { throw new Error(`made-up ${TOKEN}`); } },
     'could not read it over the pinned call (call-failed): the pinned ssh call of this context did not finish (run-failed); the remote command may have run', 'not-checked', 'not-checked', 0],
   ['a call without a token is answered', { anonymous: hello }, null, 'answered', 'not-checked', 1],

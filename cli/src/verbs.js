@@ -1319,6 +1319,9 @@ async function nodePatch({ store, saveStore, reloadStore, printer, flags, args: 
   const ctx = { ...entry, sshPin };
   const { run: sshRunFn, runBytes: runFn, spawnFn, open, pinDir } = ssh;
   const read = await enroll.readBackToken(ctx, { sshRunFn, runFn, pinDir });
+  if (read.reason === 'ssh-failed') {
+    throw new CliError(EXIT.CONNECT, 'the pinned ssh call that reads the node\'s wire token failed (ssh-failed). Possible causes: the login was refused, the host is down, the network is down, or the host key is not the pinned one; the context is unchanged');
+  }
   if (!read.ok) {
     throw new CliError(EXIT.SERVER, `the node's wire token could not be read from ${enroll.TOKEN_FILE_TEXT} on that host (${read.reason}): the file is missing, is not a 48-character token the installer made, or the login shell printed other text; the context is unchanged`);
   }

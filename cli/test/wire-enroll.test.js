@@ -159,6 +159,8 @@ test('readBackToken takes the whole stdout as the token or refuses', async () =>
     ['nothing', 0, '', bad],
     ['an exit code', 1, `${TOKEN}\n`, bad],
     ['no exit code', null, `${TOKEN}\n`, bad],
+    ['the exit code of ssh itself', 255, '', no('ssh-failed')],
+    ['the exit code of ssh itself beside a token', 255, `${TOKEN}\n`, no('ssh-failed')],
   ];
   for (const [label, code, out, expected] of rows) {
     const calls = [];
