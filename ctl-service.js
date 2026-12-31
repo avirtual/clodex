@@ -365,11 +365,11 @@ function createCtlService({ contextsFile = null, env = process.env, openTranspor
     const { contexts, client: C, transport: T } = loadCli();
     const ctx = contexts.resolve(loadStore(), { ctxName: flags.ctx || null, env, flags });
     const key = ctxKey(ctx);
-    if (warm && warm.key === key) return warm;
+    if (warm && warm.key === key && (!warm.transport.alive || warm.transport.alive())) return warm;
     closeWarm();
     const t = await (openTransport || T.openTransport)(ctx);
     if (disposed) { try { t.close(); } catch {} throw new Error('ctl service disposed'); }
-    warm = { key, ctx, transport: t, client: new C.WireClient(t.baseUrl, ctx.token) };
+    warm = { key, ctx, transport: t, client: new C.WireClient(t, ctx.token) };
     return warm;
   }
 

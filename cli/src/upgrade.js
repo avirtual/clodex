@@ -86,7 +86,7 @@ function stackParams(json) {
 async function probeRunningVersion(entry, { spawnFn, execFn } = {}) {
   const t = await openTransport(entry, { spawnFn, execFn });
   try {
-    const client = new WireClient(t.baseUrl, entry.token || null);
+    const client = new WireClient(t, entry.token || null);
     const hello = await client.get('/api/peer/hello', 'upgrade (version probe)');
     return (hello && hello.version) ? String(hello.version) : null;
   } finally {
@@ -97,7 +97,7 @@ async function probeRunningVersion(entry, { spawnFn, execFn } = {}) {
 async function probeSuiteActivity(entry, { spawnFn, execFn } = {}) {
   const t = await openTransport(entry, { spawnFn, execFn });
   try {
-    const client = new WireClient(t.baseUrl, entry.token || null);
+    const client = new WireClient(t, entry.token || null);
     return await client.get('/api/testjobs', 'upgrade (activity probe)');
   } finally {
     try { t.close(); } catch {}

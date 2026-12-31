@@ -2,7 +2,7 @@
 //
 // The token travels ONLY as an Authorization: Bearer header, built here from
 // the resolved context. It is never placed in a URL, never logged, and this
-// module never returns it. Uses global fetch (Node >=20) — zero deps.
+// module never returns it. node:* and global fetch (Node >=20) only — zero deps.
 //
 // Every call maps a non-2xx onto a CliError with the contract exit code
 // (errors.js:exitForStatus), so verbs can let failures propagate and the
@@ -27,10 +27,67 @@ function scrub(str, token) {
   return String(str).split(token).join('***');
 }
 
+const ANSWER_IDLE_MS = 300000;
+const FREE_SOCKET_MS = 4000;
+const FORWARD_ENDED = 'the forward to the node has ended, nothing was sent';
+
+function requestOverSocket(options, { signal, body } = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) { reject(signal.reason); return; }
+    let timer = null;
+    let failBody = null;
+    const finish = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const fail = (e) => {
+      finish();
+      if (failBody) failBody(e);
+      else reject(e);
+      req.destroy();
+    };
+    const onAbort = () => fail(signal.reason);
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fail(new Error(`no data for ${ANSWER_IDLE_MS / 1000}s`)), ANSWER_IDLE_MS);
+    };
+    const req = http.request(options, (res) => {
+      arm();
+      const text = new Promise((done, failed) => {
+        failBody = failed;
+        const chunks = [];
+        res.on('data', (c) => { arm(); chunks.push(c); });
+        res.on('end', () => { finish(); done(new TextDecoder().decode(Buffer.concat(chunks))); });
+        res.on('error', fail);
+      });
+      text.catch(() => {});
+      resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: () => text });
+    });
+    req.on('error', fail);
+    if (signal) signal.addEventListener('abort', onAbort);
+    arm();
+    req.end(body);
+  });
+}
+
 class WireClient {
-  constructor(baseUrl, token) {
-    this._base = baseUrl.replace(/\/+$/, '');
+  constructor(target, token) {
+    const t = typeof target === 'string' ? { baseUrl: target } : target || {};
+    if (!t.socketPath && !t.baseUrl) throw new CliError(EXIT.CONNECT, 'no address to reach the engine at');
+    this._socketPath = t.socketPath || null;
+    this._base = this._socketPath ? 'http://127.0.0.1' : t.baseUrl.replace(/\/+$/, '');
+    this._agent = this._socketPath ? new http.Agent({ keepAlive: true, timeout: FREE_SOCKET_MS }) : null;
+    this._alive = typeof t.alive === 'function' ? t.alive : null;
     this._token = token || null;
+  }
+
+  alive() { return !this._alive || this._alive(); }
+
+  _reason(e) { return this._socketPath && e.syscall === 'connect' ? `connect ${e.code}` : e.message; }
+
+  _socketOptions(url, { method, headers }) {
+    const u = new URL(url);
+    return { socketPath: this._socketPath, agent: this._agent, host: u.hostname, path: u.pathname + u.search, method, headers };
   }
 
   _headers(extra) {
@@ -40,16 +97,17 @@ class WireClient {
   }
 
   async _fetch(pathAndQuery, init) {
+    if (!this.alive()) throw new CliError(EXIT.CONNECT, FORWARD_ENDED);
     const url = this._base + pathAndQuery;
     let res;
     try {
-      res = await fetch(url, init);
+      res = this._socketPath ? await requestOverSocket(this._socketOptions(url, init), init) : await fetch(url, init);
     } catch (e) {
       // A caller-signalled abort is not a network failure — rethrow untouched
       // so the caller can tell its own ceiling from a dead engine.
       if (e && e.name === 'AbortError') throw e;
       // Network-level failure: DNS, ECONNREFUSED, TLS, aborted tunnel.
-      throw new CliError(EXIT.CONNECT, scrub(`cannot reach the engine: ${e.message}`, this._token));
+      throw new CliError(EXIT.CONNECT, scrub(`cannot reach the engine: ${this._reason(e)}`, this._token));
     }
     return res;
   }
@@ -119,10 +177,15 @@ class WireClient {
     const mod = u.protocol === 'https:' ? https : http;
     let closed = false;
     const fail = (err) => { if (closed) return; closed = true; if (onError) onError(err); };
-    const req = mod.request(u, {
-      method: 'GET',
-      headers: this._headers({ Accept: 'text/event-stream' }),
-    }, (res) => {
+    if (!this.alive()) {
+      queueMicrotask(() => fail(new CliError(EXIT.CONNECT, FORWARD_ENDED)));
+      return { close() { closed = true; } };
+    }
+    const init = { method: 'GET', headers: this._headers({ Accept: 'text/event-stream' }) };
+    const open = (onResponse) => (this._socketPath
+      ? http.request(this._socketOptions(u, init), onResponse)
+      : mod.request(u, init, onResponse));
+    const req = open((res) => {
       if (res.statusCode !== 200) {
         // Drain the small error body so we can relay the server's message.
         let text = '';
@@ -174,7 +237,7 @@ class WireClient {
       res.on('end', () => fail(new CliError(EXIT.CONNECT, scrub('event stream closed by the engine', this._token))));
       res.on('error', (e) => fail(new CliError(EXIT.CONNECT, scrub(`event stream error: ${e.message}`, this._token))));
     });
-    req.on('error', (e) => fail(new CliError(EXIT.CONNECT, scrub(`cannot reach the engine: ${e.message}`, this._token))));
+    req.on('error', (e) => fail(new CliError(EXIT.CONNECT, scrub(`cannot reach the engine: ${this._reason(e)}`, this._token))));
     req.end();
     return { close() { if (closed) return; closed = true; try { req.destroy(); } catch {} } };
   }

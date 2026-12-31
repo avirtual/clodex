@@ -104,6 +104,9 @@ function openGuarded(client, pathAndQuery, verb, opts = {}) {
     // A definitive error (not a bare connect/transport death) won't heal by
     // retrying — surface it. Everything CONNECT-coded is treated as transient.
     if (err instanceof CliError && err.exitCode !== EXIT.CONNECT) return giveUp(err);
+    if (typeof client.alive === 'function' && !client.alive()) {
+      return giveUp(new CliError(EXIT.CONNECT, 'event stream lost — the forward to the node has ended'));
+    }
     if (err instanceof CliError && err.message.startsWith('cannot reach the engine')) unreached = err;
     attempt += 1;
     if (attempt > backoff.length) {
@@ -116,7 +119,7 @@ function openGuarded(client, pathAndQuery, verb, opts = {}) {
 
   function connect() {
     if (closed || settled) return;
-    watchdog = makeWatchdog(staleMs, () => handleDrop(new CliError(EXIT.CONNECT, 'event stream went silent (no data or heartbeat)')), timers);
+    watchdog =makeWatchdog(staleMs, () => handleDrop(new CliError(EXIT.CONNECT, 'event stream went silent (no data or heartbeat)')), timers);
     watchdog.pet();
     stream = client.openEventStream(pathAndQuery, verb, {
       onChunk: () => { if (watchdog) watchdog.pet(); },

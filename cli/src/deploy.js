@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 const { CliError, EXIT } = require('./errors');
-const { openTransport, sshArgv, register: registerReap } = require('./transport');
+const { openTransport, register: registerReap } = require('./transport');
 const { WireClient } = require('./client');
 const contexts = require('./contexts');
 const R = require('./resources');
@@ -180,11 +180,9 @@ function runDeploy({ host, sshOpts = [], stdin, spawnFn = spawn, onLine = null, 
 }
 
 async function probeHello(dest, port, { token = null, sshOpts = [], spawnFn } = {}) {
-  const argv = sshArgv(dest, port);
-  argv.splice(-1, 0, ...sshOpts);
-  const t = await openTransport({ tunnel: argv }, { spawnFn });
+  const t = await openTransport({ ssh: dest, remotePort: port }, { spawnFn, sshOpts });
   try {
-    const client = new WireClient(t.baseUrl, token);
+    const client = new WireClient(t, token);
     return await client.get('/api/peer/hello', 'deploy (verify)');
   } finally {
     try { t.close(); } catch {}
@@ -514,7 +512,7 @@ async function pollHello(ctx, { spawnFn, timeoutMs = DOCKER_VERIFY_TIMEOUT_MS, p
     let t = null;
     try {
       t = await openTransport(ctx, { spawnFn });
-      const client = new WireClient(t.baseUrl, null);   // no token — probe unauthenticated
+      const client = new WireClient(t, null);   // no token — probe unauthenticated
       const hello = await client.get('/api/peer/hello', 'deploy docker (verify)');
       return { ok: true, hello };
     } catch (e) {
@@ -1043,7 +1041,7 @@ function parseHelloMarker(stdout) {
 async function ssmVerifyHello(entry, token, { spawnFn, execFn } = {}) {
   const t = await openTransport(entry, { spawnFn, execFn });
   try {
-    const client = new WireClient(t.baseUrl, token);
+    const client = new WireClient(t, token);
     return await client.get('/api/peer/hello', 'deploy ssm (verify)');
   } finally {
     try { t.close(); } catch {}
@@ -1062,7 +1060,7 @@ async function deliverClaudeToken(entry, wireToken, oauthToken, { spawnFn, execF
   let engineDropped = false;
   let bootBefore = null;
   try {
-    const client = new WireClient(t.baseUrl, wireToken);
+    const client = new WireClient(t, wireToken);
     await R.requireResource(client, 'sessions', 'post', ctxName, 'control');
     const before = await client.get('/api/peer/hello', 'deploy ssm (token boot id)');
     bootBefore = before && typeof before.bootId === 'string' ? before.bootId : null;
@@ -1088,7 +1086,7 @@ async function deliverClaudeToken(entry, wireToken, oauthToken, { spawnFn, execF
     let t2 = null;
     try {
       t2 = await openTransport(entry, { spawnFn, execFn });
-      const client = new WireClient(t2.baseUrl, wireToken);
+      const client = new WireClient(t2, wireToken);
       const hello = await client.get('/api/peer/hello', 'deploy ssm (token verify)');
       const bootNow = bootBefore !== null && typeof hello.bootId === 'string' ? hello.bootId : null;
       if (bootNow === null || bootNow !== bootBefore) {
@@ -1485,7 +1483,7 @@ async function runVendor(execFn, argv, what, code = EXIT.CONNECT) {
 async function helmVerifyHello(entry, token, { spawnFn, execFn } = {}) {
   const t = await openTransport(entry, { spawnFn, execFn });
   try {
-    const client = new WireClient(t.baseUrl, token);
+    const client = new WireClient(t, token);
     return await client.get('/api/peer/hello', 'deploy helm (verify)');
   } finally {
     try { t.close(); } catch {}
@@ -1934,7 +1932,7 @@ async function fargatePollHello(entry, token, { spawnFn, execFn, timeoutMs = FAR
     let t = null;
     try {
       t = await openTransport(entry, { spawnFn, execFn });
-      const client = new WireClient(t.baseUrl, token);
+      const client = new WireClient(t, token);
       return await client.get('/api/peer/hello', 'deploy fargate (verify)');
     } catch (e) { lastErr = e; }
     finally { if (t) { try { t.close(); } catch {} } }
