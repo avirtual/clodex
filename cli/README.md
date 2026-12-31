@@ -91,21 +91,31 @@ not a fallback. Pick whichever fits your box:
 
 Inside a sandbox box (the `docker/web` image) `clodexctl` is already on PATH
 and, with no node configured, talks to the box's own engine (`(local engine)`:
-the wire token from the file `CLODEX_REMOTE_TOKEN_FILE` names, `CLODEX_REMOTE_TOKEN` or the
-engine's `remote.env`, on its remote port) — so `clodexctl get sessions` works as-is from a `docker exec` or
-`kubectl exec` shell. On a node the ssh
-installer set up, `clodexctl` is on PATH too, and in that node's own shell it works
-as-is: with no node selected and no target flag, and no token from the places
-above, it reads the wire token from `~/.config/clodex/tokens/remote-token`. The file is used only when
-it is a regular file (not a link) owned by you, with no group or other
-permissions, holding one non-empty line; otherwise a refused call names the reason (`missing`,
-`link`, `not-a-file`, `owner`, `mode`, `empty`, `lines`, `unreadable`). A call that names a
-url, host, port, node or transport never reads it, and `create node --import` does not
-copy it. Inside a seat, or a terminal tab of the app, clodexctl does not
-read that file, and neither inherits `CLODEX_REMOTE_TOKEN`: there, use a saved node that holds
-the token (`create node` / `use node`), or pass `--url` and `--token` (a token alone names no
-transport and is rejected). This prevents accidental use, not deliberate same-user access. A selected node, `CLODEX_URL`, and `--url` always
-override the local-engine default.
+the wire token from the file `CLODEX_REMOTE_TOKEN_FILE` names,
+`CLODEX_REMOTE_TOKEN` or the engine's `remote.env`, on its remote port) — so
+`clodexctl get sessions` works as-is from a `docker exec` or `kubectl exec`
+shell.
+
+On a node the ssh installer set up, `clodexctl` is on PATH too, and in that
+node's own shell it works as-is: with no node selected and no target flag, and
+no token from the places above, it reads the wire token from
+`~/.config/clodex/tokens/remote-token`. The file is used only when it is a
+regular file (not a link) owned by you, with no group or other permissions,
+holding one non-empty line; otherwise a refused call names the reason
+(`missing`, `link`, `not-a-file`, `owner`, `mode`, `empty`, `lines`,
+`unreadable`). A call that names a url, host, port, node or transport never
+reads it, nor does one made while the contexts file exists but cannot be read,
+and `create node --import` does not copy it. `CLODEX_DATA_DIR` does not count as
+naming one: it can change the local port, not which token file is read.
+
+Inside a seat, or a terminal tab of the app, clodexctl does not read that file,
+and neither inherits `CLODEX_REMOTE_TOKEN`: there, use a saved node that holds
+the token (`create node` / `use node`), or pass `--url` and `--token` (a token
+alone names no transport and is rejected). This prevents accidental use, not
+deliberate same-user access.
+
+A selected node, `CLODEX_URL`, and `--url` always override the local-engine
+default.
 
 `cli/` remains a standalone package — installable on a box that has never seen
 Clodex, requiring only `node:*` builtins and its own siblings, never an app

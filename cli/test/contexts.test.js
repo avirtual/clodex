@@ -82,7 +82,7 @@ test('loadOrEmpty: a missing file is empty, an unparseable one throws unless the
   const f = tmpFile();
   fs.writeFileSync(f, '{ not json');
   assert.throws(() => C.loadOrEmpty(f), /not valid JSON/);
-  assert.deepStrictEqual(C.loadOrEmpty(f, { readOnly: true }), { current: null, contexts: {} });
+  assert.deepStrictEqual(C.loadOrEmpty(f, { readOnly: true }), { current: null, contexts: {}, unreadable: true });
 });
 
 test('validateEntry: exactly one transport, {port} required for tunnel', () => {
@@ -481,7 +481,7 @@ test('node token file: used with no userData found, and read only for a caller t
   assert.throws(() => C.resolve(EMPTY(), { env: { CLODEX_SEAT: 'a' }, home, platform: 'linux', nodeTokenFile: true }), /no context selected/);
 });
 
-async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions'], home = true } = {}) {
+async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions'], home = true, store = null } = {}) {
   const http = require('node:http');
   const { run } = require('../src/main');
   const seen = [];
@@ -494,6 +494,7 @@ async function runOnGatedNode(t, { env = {}, file = {}, argv = ['get', 'sessions
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
   const node = nodeHome({ ...file, port: server.address().port });
+  if (store) fs.writeFileSync(path.join(node.home, 'contexts.json'), store, { mode: 0o600 });
   let out = '';
   const code = await run(argv, {
     stdout: (s) => (out += s), stderr: (s) => (out += s),
@@ -522,6 +523,9 @@ const REFUSED_ROWS = [
   { name: 'with an empty file', file: { content: '' },
     text: "clodexctl: get sessions failed: unauthorized — the node's wire token file was not used (empty); pass a context that holds a token, or fix the file\n" },
   { name: 'with an injected env and no home', home: false, wayOut: true },
+  { name: 'with a contexts store that does not parse', store: '{"current":"prod",}', wayOut: true },
+  { name: 'on describe node --test in a seat', argv: ['describe', 'node', '--test'], env: { CLODEX_SEAT: 'a' },
+    text: "clodexctl: describe node --test failed: unauthorized — clodexctl inside a seat or a Clodex terminal tab does not read the node's wire token; use a context that holds one\n" },
   { name: 'with an explicit port', argv: ['get', 'sessions', '--remote-port', '7900'], wayOut: true },
 ];
 for (const { name, text, wayOut, ...opts } of REFUSED_ROWS) {

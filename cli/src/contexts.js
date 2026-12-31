@@ -54,7 +54,7 @@ function save(store, file = contextsPath()) {
 function loadOrEmpty(file = contextsPath(), { warn = () => {}, readOnly = false } = {}) {
   try { return load(file, { warn }); }
   catch (e) {
-    if (readOnly) return { current: null, contexts: {} };
+    if (readOnly) return { current: null, contexts: {}, unreadable: true };
     throw e;
   }
 }
@@ -204,7 +204,7 @@ function resolve(store, { ctxName = null, env = process.env, flags = {}, platfor
   }
 
   if (!entry) {
-    entry = localEngineEntry({ env, platform, home, nodeTokenFile: nodeTokenFile && !wanted && !namesTarget(flags) });
+    entry = localEngineEntry({ env, platform, home, nodeTokenFile: nodeTokenFile && !store.unreadable && !wanted && !namesTarget(flags) });
     if (entry) label = '(local engine)';
   }
   if (!entry) {

@@ -417,6 +417,8 @@ async function nodeTest(store, args, flags, printer, io) {
     printer.line(`OK — ${hello.app || 'clodex'} host=${hello.host || '?'} version=${hello.version || '?'} caps=[${(hello.caps || []).join(' ')}]`);
     printer.line(V.helloLines({ hello, error: null }).join('\n'));
     return EXIT.OK;
+  } catch (e) {
+    throw tokenlessLocalEngineError(ctx, e);
   } finally {
     try { t.close(); } catch {}
   }
