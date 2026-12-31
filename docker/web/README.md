@@ -44,16 +44,16 @@ the things only the host can do.
 
 ## Auth (v1)
 
-The security boundary is **the publish address**. The compose file binds the
-port to loopback only:
+The compose file publishes the port on loopback only:
 
 ```yaml
 ports:
   - "127.0.0.1:7810:8080"
 ```
 
-So only your own machine can reach it, and no token is required — that's the
-localhost-trust stance. (The host side is 7810; the container side is always
+Loopback is not a login. With no web token set, every process and account on the
+machine that publishes the port, and containers on the same Docker network, can
+open the page and get a terminal into every seat. (The host side is 7810; the container side is always
 8080, the port the engine listens on internally. To move it, change only the
 left-hand side.)
 
@@ -69,7 +69,7 @@ and widen the publish (e.g. `"0.0.0.0:7810:8080"`). The browser then loads
 `http://<host>:7810/?token=<secret>`; the token gates every route and the
 WebSocket upgrade. **Never widen the publish without a token.** The engine binds all
 interfaces inside the container, so with no token it would refuse to serve (503); the
-compose file sets `CLODEX_WEB_INSECURE=1` because its loopback-only publish is the boundary.
+compose file sets `CLODEX_WEB_INSECURE=1`, which serves the page with no token.
 The flag lifts only the token and the loopback-only Host rule: the Host must still be loopback or
 an IP literal, so a DNS-rebound hostname is refused, and a LAN hostname (`clodex.lan`) needs
 `CLODEX_WEB_TOKEN`. A browser Origin that does not match the Host is refused with or without a
@@ -163,7 +163,8 @@ The **full dashboard** links (the "Open full dashboard →" jump-outs in the
 cost/bust popovers) open wirescope's own web UI, which runs on the container's
 port 7800 — a *different* service from the browser frontend, not gated by
 `CLODEX_WEB_TOKEN`. The compose file publishes it loopback-only on host **7811**
-(`127.0.0.1:7811:7800`, same localhost-trust stance as 7810) and points the web
+(`127.0.0.1:7811:7800`; every process and account on that machine, and containers
+on the same Docker network, can connect) and points the web
 client at it via `CLODEX_WIRESCOPE_PUBLIC_URL` (default `http://localhost:7811`),
 so those links resolve from your browser instead of the container's unreachable
 loopback address. If you remap 7811, change `CLODEX_WIRESCOPE_PUBLIC_URL` to
@@ -189,14 +190,16 @@ you peer this container over ssh instead; see `docs/peering.md` §2a.
 
 You can add this container to your desktop Clodex as a **peer** — see and drive
 its sessions from the desktop's peer tabs, exchange agent DMs. The container
-publishes the peer wire loopback-only on host **7820** (`127.0.0.1:7820:7900`,
-same trust stance as the rest) and brings it up automatically at first boot
+publishes the peer wire loopback-only on host **7820** (`127.0.0.1:7820:7900`;
+every process and account on that machine, and containers on the same Docker
+network, can connect) and brings it up automatically at first boot
 (`CLODEX_REMOTE_ENABLE=1` in the image — no in-app toggle to reach).
 
 In the desktop app: **Window ▸ Manage Peered Clodexes…**, add a peer with the
-destination `http://127.0.0.1:7820` as a **direct-URL** peer. No SSH — the
-loopback publish is the boundary, exactly like the browser port. Once it's up
-the container's sessions appear under that peer.
+destination `http://127.0.0.1:7820` as a **direct-URL** peer. No SSH. With no
+wire token (`CLODEX_REMOTE_TOKEN`; the compose file passes none) the wire inside
+the container answers 503. Once it serves, the container's sessions appear under
+that peer.
 
 The compose file pins `hostname: sandbox` — that name is the peer's label on
 your desktop and the origin suffix on agent DMs (`agent@sandbox`). It must be

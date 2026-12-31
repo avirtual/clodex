@@ -30,8 +30,8 @@ Environment=CLAUDE_CODE_OAUTH_TOKEN_FILE=/path/to/a/0600/file`), or use an insta
 `CLAUDE_CODE_USE_BEDROCK=1` for the no-secret-on-box variant (see the
 Fargate recipe §4 — identical here).
 
-No wire token needed in this flavor: the node binds loopback and the ssh
-tunnel is the auth boundary (same posture as the GUI's peers).
+No wire token in this flavor: the wire listens on loopback, so every account on
+the instance can use it. The ssh tunnel is how you reach it, not who may.
 
 ## Flavor B: no ssh allowed — SSM-managed instance
 

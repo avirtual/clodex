@@ -16,28 +16,30 @@ services:
     build:
       context: ../..                     # the repo root
       dockerfile: docker/web/Dockerfile
-    # The localhost publish IS auth v1's boundary (same trust stance as remote.js
-    # v1): only this machine can reach the port. Widening it — e.g.
+    # Published on loopback, which is not a login: with no web token, every process
+    # and account on this machine, and containers on the same Docker network, can
+    # open the page. Widening it — e.g.
     # "0.0.0.0:7810:8080" to expose on the LAN — means setting CLODEX_WEB_TOKEN
     # (below) to a strong secret first. Do not widen without it.
     # Host side is 7810 (Clodex's service neighborhood — wirescope sits on 7800,
     # peering on 7900); the container side stays 8080 (CLODEX_WEB_PORT).
     ports:
       - "127.0.0.1:7810:8080"
-      # Two neighbor publishes, loopback-only (SAME trust stance as 7810 — only
-      # this machine reaches them). The web TOKEN does NOT gate these: they are
-      # separate services (wirescope's own HTTP, the peer wire's own HTTP), not
-      # routed through web-host. Their boundary is the loopback publish alone.
+      # Two neighbor publishes, loopback-only: every process and account on this
+      # machine, and containers on the same Docker network, can connect. The web
+      # TOKEN does NOT gate these: they are separate services (wirescope's own
+      # HTTP, the peer wire's own HTTP), not routed through web-host. The wire
+      # answers 503 with no CLODEX_REMOTE_TOKEN, which this file does not pass.
       #   7811 → wirescope's full-dashboard HTTP (the "Open full dashboard" jump-outs)
       - "127.0.0.1:7811:7800"
       #   7820 → the peer wire (RemoteServer) so a desktop Clodex can peer THIS
       #          container as a direct-URL peer (http://127.0.0.1:7820) — see README.
       - "127.0.0.1:7820:7900"
     environment:
-      # Empty = localhost trust. Set a strong secret before widening the publish;
+      # Empty = no token: anyone who can connect gets in. Set a strong secret before widening the publish;
       # the browser then needs ?token=<secret> on the page URL.
       CLODEX_WEB_TOKEN: "${CLODEX_WEB_TOKEN:-}"
-      # The loopback-only port map above is the boundary; exposing on the LAN means setting the token (then this override is moot).
+      # 1 = serve the page with no token to whoever can connect; exposing on the LAN means setting the token (then this override is moot).
       CLODEX_WEB_INSECURE: "${CLODEX_WEB_INSECURE:-1}"
       # Empty = every workspace with saved sessions to start. A comma-separated
       # list of workspace ids is the exact list; `default` alone starts only that one.
