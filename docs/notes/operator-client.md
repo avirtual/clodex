@@ -19,6 +19,7 @@ half-open socket and the stream is reopened from the cursor.
 ## forNode
 
 A `token` option replaces the stored token for that handle, for the `hello` that must succeed before `setToken` stores it; an invalid one is treated as no token rather than falling back to the stored one.
+A handle on a stored or given token compares addresses, not connection objects, because `PeerManager.sync` replaces the object when only the wire token or label changes; without a `connection` dependency there is no current address and the given one stands.
 
 ## fingerprint
 A token is stored with the sha256 of `destOf(node)` (engine: the peer row's `peerDest`, not the dial url, which can move with a tunnel). A row whose destination changed, or a token stored without a fingerprint while `destOf` is wired, reads as no token, so the token is never sent to the new destination.

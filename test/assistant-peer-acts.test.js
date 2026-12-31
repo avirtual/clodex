@@ -323,6 +323,27 @@ test('a peer link removed or replaced between the claim and the dispatch ends re
   }
 });
 
+test('a stored client token whose peer address changed at the confirm step: the act ends refused with nothing sent', async () => {
+  const MOVED = ['the connection to murmur was removed or changed; nothing was sent', 'peer-gone'];
+  const AWAY = ['could not reach murmur; nothing was sent', 'peer-unreached'];
+  for (const [name, swap, [error, code]] of [
+    ['repointed', (links) => { links.p1.url = 'http://elsewhere:7900'; }, MOVED],
+    ['replaced', (links) => { links.p1 = { url: 'http://elsewhere:7900', _token: 'other-wire' }; }, MOVED],
+    ['no address', (links) => { links.p1.url = null; }, AWAY],
+    ['removed', (links) => { delete links.p1; }, AWAY],
+  ]) {
+    const node = fakeNode({ drop: false });
+    const links = { p1: { url: 'http://m:7900', _token: WIRE } };
+    const client = peerClient(node, links);
+    assert.strictEqual(client.setToken('p1', OPC).ok, true);
+    const verdicts = ['ok', 'ok'];
+    const { acts, journal } = rig({ client: client.forNode('p1', 'http://m:7900'), confirm: async () => { if (verdicts.length === 1) swap(links); return verdicts.shift(); } });
+    assert.deepStrictEqual(await acts.run(msg()), { ok: false, status: 'unreachable', error }, name);
+    assert.deepStrictEqual(node.log, [], name);
+    assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state, j[1].code]), [['append', 'pending', undefined], ['append', 'refused', code]], name);
+  }
+});
+
 test('a lost reply after the peer link changed is not looked up elsewhere and not sent again: the outcome is unknown', async () => {
   const links = { p1: { url: 'http://m:7900', _token: WIRE } };
   const node = fakeNode({ onDrop: () => { links.p1 = { url: 'http://elsewhere:7900', _token: 'other-wire' }; } });

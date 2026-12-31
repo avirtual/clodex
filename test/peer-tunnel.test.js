@@ -326,10 +326,9 @@ test('hasCloudTransport: every kind, and only with its required fields', () => {
   assert.equal(hasCloudTransport({ gcloud: { instance: 'vm' } }), true);
   assert.equal(hasCloudTransport({ az: { bastion: 'b', resourceGroup: 'rg', target: '/s/x' } }), true);
   // az needs all three: a partial block has nothing dialable, and answering
-  // true here would give the peer a placeholder URL and a tunnel that never
-  // opens — an eternally "offline" peer with no explanation.
+  // true here would give the peer a tunnel that never opens — an eternally "offline" peer with no explanation.
   assert.equal(hasCloudTransport({ az: { bastion: 'b' } }), false,
-    'a partial az block has nothing dialable — answering true gives the peer a placeholder URL and a tunnel that never opens');
+    'a partial az block has nothing dialable — answering true gives the peer a tunnel that never opens');
   assert.equal(hasCloudTransport({ gcloud: { zone: 'z' } }), false, 'a selector alone is not a destination');
   assert.equal(hasCloudTransport({ url: 'http://x' }), false);
   assert.equal(hasCloudTransport({ sshHost: 'box' }), false, 'ssh is not a CLOUD transport');

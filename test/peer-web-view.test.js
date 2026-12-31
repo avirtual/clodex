@@ -5,9 +5,8 @@
 // WHEN the button shows, what it says, and whether a URL may be shown lives
 // here, where it can be asserted.
 //
-// The rules it enforces: no TUNNEL url before there is a live one (t30) — the
-// dead-peer sentinel http://127.0.0.1:1 is not a web link; a token-gated box is
-// not a link (t30) — web-host answers a bare 401; and the route is TOLD, not
+// The rules it enforces: no TUNNEL url before there is a live one (t30); a
+// token-gated box is not a link (t30) — web-host answers a bare 401; and the route is TOLD, not
 // inferred (t925) — `status.direct` picks the arm, because the tunnel row it was
 // read from before is seeded only after the first repaint. Assert the TIP and
 // not just `url`: t925's wrong address rode the tip while `url` stayed null.
@@ -48,14 +47,11 @@ test('SECURITY-adjacent: no tunnel URL is ever produced unless the tunnel is UP 
   assert.equal(up.url, 'http://127.0.0.1:40001', 'only the supervisor`s own live URL');
 });
 
-test('SECURITY-adjacent: the dead-peer sentinel is never surfaced as a web link', () => {
-  // http://127.0.0.1:1 is TunnelManager's offline placeholder for the WIRE
-  // tunnel (resolvePeerUrls). It reaching a browser would be a tab at a closed
-  // port. It rides the `tunnel` argument, so the shape is genuinely reachable.
+test('SECURITY-adjacent: a url on the wire tunnel row is never surfaced as a web link', () => {
   const deadWire = { id: 'p1', sshHost: 'box', state: 'down', localPort: null, url: 'http://127.0.0.1:1' };
   for (const webTunnel of [undefined, { id: 'p1', state: 'down', url: null }, { id: 'p1', state: 'gave-up', url: null }]) {
     const a = webViewAffordance({ status: online(WEB), tunnel: deadWire, webTunnel });
-    assert.notStrictEqual(a.url, 'http://127.0.0.1:1', 'the wire placeholder is not a web URL');
+    assert.notStrictEqual(a.url, 'http://127.0.0.1:1', 'the wire tunnel url is not a web URL');
     assert.strictEqual(a.url, null);
   }
 });

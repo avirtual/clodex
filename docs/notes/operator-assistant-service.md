@@ -80,6 +80,7 @@ The ticket store's event `at` is the `at` the node streams for the same escalati
 
 ## streamClosed
 On `malformed` the stored cursor is dropped and the stream reopened at once only if the failed request carried a cursor, so a node that refuses even a cursorless open is retried by the next poll, not in a loop.
+On `gone` the stream reopens at once from the stored cursor: the new handle is made for the current address, so only another address change can close it as `gone` again.
 
 ## confirmPeer
 An act calls it at entry and again just before the node's act route, each time with a hello of its own (`helloNow` unshared), so the identity compared is never older than the act. Reads (`guardPeer`) and stream events share one in-flight hello per node. A hello that names no `teamId` for the team refuses nothing: the node's own grant decides. A failed hello refuses an act as unreachable and lets a read go on to the node.

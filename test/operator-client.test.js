@@ -594,3 +594,117 @@ test('an event stream that loses its address closes as unreachable instead of di
   assert.deepStrictEqual([closedWith, log.length], ['unreachable', 1]);
   h.close();
 });
+
+async function standIn(onRequest) {
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    seen.push([req.method, req.url, typeof req.headers.authorization === 'string']);
+    onRequest(req, res);
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  return { seen, base: `http://127.0.0.1:${srv.address().port}`, stop: () => new Promise((resolve) => { srv.close(resolve); srv.closeAllConnections(); }) };
+}
+
+const answerHello = (req, res) => { req.resume(); res.end(JSON.stringify({ ok: true, node: 'made-up' })); };
+const GONE_NOW = { ok: false, code: 'gone', error: 'the connection to that machine was removed or changed; nothing was sent' };
+const NO_ADDRESS_NOW = { ok: false, code: 'unreachable', error: 'that machine has no address right now; nothing was sent' };
+
+test('a handle with a stored or given client token sends only while the connection still has the address it was made for', async () => {
+  const a = await standIn(answerHello);
+  const b = await standIn(answerHello);
+  const act = { op: 'moved-op-0001', verb: 'message_lead', text: 'x' };
+  try {
+    for (const [how, opts] of [['stored', {}], ['given', { token: reader.token }]]) {
+      for (const [name, change, want] of [
+        ['repointed', (l) => { l.conn.url = b.base; }, GONE_NOW],
+        ['replaced by a connection elsewhere', (l) => { l.conn = { url: b.base, _token: 'tok-made-up-2' }; }, GONE_NOW],
+        ['no address', (l) => { l.conn.url = null; }, NO_ADDRESS_NOW],
+        ['row disabled or removed', (l) => { l.conn = null; l.dest = null; }, NO_ADDRESS_NOW],
+      ]) {
+        const l = { conn: { url: a.base, _token: 'tok-made-up-1' }, dest: 'made-up dest' };
+        const deps = { sleepFn: async () => {}, destOf: () => l.dest, connection: () => l.conn };
+        const { c } = mkClient(deps);
+        if (how === 'stored') c.setToken(NODE, reader.token);
+        const api = c.forNode(NODE, a.base, opts);
+        change(l);
+        const got = [await api.hello(), await api.get('teams/a/board'), await api.outcome('moved-op-0001'), await api.act('a', act)];
+        assert.deepStrictEqual(record(got), [want, want, want, want], `${how}, ${name}`);
+        const closed = [];
+        api.events({ onClose: (r) => closed.push(r) });
+        await waitFor(() => closed.length);
+        assert.deepStrictEqual([closed, a.seen, b.seen], [[want.code], [], []], `${how}, ${name}`);
+      }
+    }
+    const l = { conn: { url: a.base, _token: 'tok-made-up-1' } };
+    const { c } = mkClient({ sleepFn: async () => {}, connection: () => l.conn });
+    c.setToken(NODE, reader.token);
+    const api = c.forNode(NODE, `${a.base}/`);
+    assert.strictEqual(record(await api.hello()).ok, true);
+    l.conn = { url: a.base, _token: 'tok-made-up-2' };
+    assert.strictEqual(record(await api.hello()).ok, true, 'a new connection at the same address keeps the handle');
+    assert.deepStrictEqual([a.seen, b.seen], [[['GET', '/api/op/v1/hello', true], ['GET', '/api/op/v1/hello', true]], []]);
+  } finally {
+    await a.stop();
+    await b.stop();
+  }
+});
+
+test('an event stream on a stored token whose address moved closes as gone and the old address is not asked again', async () => {
+  const conn = { url: null };
+  const b = await standIn(answerHello);
+  const a = await standIn((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    conn.url = b.base;
+    res.end('id: b.1\nevent: ticket-opened\ndata: {"cursor":"b.1"}\n\n');
+  });
+  try {
+    conn.url = a.base;
+    const waits = [];
+    let h = null;
+    const { c } = mkClient({ sleepFn: async (ms) => { waits.push(ms); if (waits.length > 3) h.close(); }, connection: () => conn });
+    c.setToken(NODE, streamer.token);
+    const closed = [];
+    h = c.forNode(NODE, a.base).events({ onClose: (r) => closed.push(r) });
+    await waitFor(() => closed.length);
+    assert.deepStrictEqual([closed, waits, h.cursor()], [['gone'], [1000], 'b.1']);
+    assert.deepStrictEqual([a.seen, b.seen], [[['GET', '/api/op/v1/events', true]], []]);
+  } finally {
+    await a.stop();
+    await b.stop();
+  }
+});
+
+test('a lost act reply on a stored token is looked up only while the address stands: otherwise nothing more is sent and the outcome is unknown', async () => {
+  const POST = ['POST', '/api/op/v1/teams/a/acts', true];
+  const LOOKUP = ['GET', '/api/op/v1/ops/moved-op-0002', true];
+  const l = { conn: null };
+  let change = null;
+  const b = await standIn(answerHello);
+  const a = await standIn((req, res) => {
+    req.resume();
+    if (req.method === 'POST') return req.on('end', () => { change(); req.socket.destroy(); });
+    res.statusCode = 404;
+    res.end('{"ok":false,"error":"not found"}');
+  });
+  try {
+    for (const [name, fn, seen] of [
+      ['kept', () => {}, [POST, LOOKUP, LOOKUP, LOOKUP]],
+      ['repointed', () => { l.conn.url = b.base; }, [POST]],
+      ['replaced by a connection elsewhere', () => { l.conn = { url: b.base }; }, [POST]],
+      ['no address', () => { l.conn.url = null; }, [POST]],
+      ['row disabled or removed', () => { l.conn = null; }, [POST]],
+    ]) {
+      l.conn = { url: a.base };
+      change = fn;
+      a.seen.length = 0;
+      const { c } = mkClient({ sleepFn: async () => {}, connection: () => l.conn });
+      c.setToken(NODE, actor.token);
+      const out = record(await c.forNode(NODE, a.base).act('a', { op: 'moved-op-0002', verb: 'message_lead', text: 'x' }));
+      assert.deepStrictEqual(out, { ok: false, code: 'unreachable', error: 'the reply was lost and the outcome could not be read', op: 'moved-op-0002', sent: 'unknown' }, name);
+      assert.deepStrictEqual([a.seen, b.seen], [seen, []], name);
+    }
+  } finally {
+    await a.stop();
+    await b.stop();
+  }
+});

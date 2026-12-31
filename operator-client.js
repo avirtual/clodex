@@ -60,6 +60,7 @@ function queryString(query) {
 }
 
 const fail = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
+const bareUrl = (url) => String(url == null ? '' : url).replace(/\/+$/, '');
 const authOf = (token) => (token ? { Authorization: `Bearer ${token}` } : {});
 const LINK_GONE = 'the connection to that machine was removed or changed; nothing was sent';
 const NO_ADDRESS = 'that machine has no address right now; nothing was sent';
@@ -145,7 +146,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     return () => {
       const c = linkOf(node);
       if (!pin || c !== pin || c.url !== url) return null;
-      return { base: String(url).replace(/\/+$/, ''), token: typeof c._token === 'string' && c._token ? c._token : null };
+      return { base: bareUrl(url), token: typeof c._token === 'string' && c._token ? c._token : null };
     };
   }
 
@@ -293,8 +294,9 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
   }
 
   function forNode(node, baseUrl, { token: given = null } = {}) {
-    const fixed = String(baseUrl == null ? '' : baseUrl).replace(/\/+$/, '');
-    const viaPeer = given == null && typeof connection === 'function' && !stored(node);
+    const fixed = bareUrl(baseUrl);
+    const wired = typeof connection === 'function';
+    const viaPeer = given == null && wired && !stored(node);
     const cred = viaPeer ? peerCredential(node) : null;
     const link = viaPeer ? linkOf(node) : null;
     const answer = (x, token) => {
@@ -308,9 +310,12 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
         if (c) return { ok: true, token: c.token, base: c.base };
         return !link && unaddressed(node) ? fail('unreachable', NO_ADDRESS) : fail('gone', LINK_GONE);
       }
+      const c = wired ? linkOf(node) : null;
+      if (wired && !c) return fail('unreachable', NO_ADDRESS);
+      if (c && bareUrl(c.url) !== fixed) return fail('gone', LINK_GONE);
       const token = given == null ? tokenOf(node) : (typeof given === 'string' && TOKEN_RE.test(given) ? given : null);
       if (!token) return fail('no token', 'no client token is stored for this node');
-      return !fixed || unaddressed(node) ? fail('unreachable', NO_ADDRESS) : { ok: true, token, base: fixed };
+      return !fixed ? fail('unreachable', NO_ADDRESS) : { ok: true, token, base: fixed };
     };
     const withToken = (fn) => {
       const c = resolve();
@@ -353,7 +358,8 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
         if (i) await sleep(LOOKUP_GAP_MS);
         const r = await lookup(op);
         if (r.ok) return r;
-        if (r.code === 'unauthorized' || r.code === 'gone' || r.code === 'no token') return { ...r, op, sent: 'unknown' };
+        if (r.code === 'gone') break;
+        if (r.code === 'unauthorized' || r.code === 'no token') return { ...r, op, sent: 'unknown' };
       }
       return fail('unreachable', 'the reply was lost and the outcome could not be read', { op, sent: 'unknown' });
     });
