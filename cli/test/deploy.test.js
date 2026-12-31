@@ -637,6 +637,7 @@ test('the check itself: the token is its credential and --ssh-opt is in its ssh 
     res.end(ok ? '{"app":"clodex","host":"box"}' : 'unauthorized');
   });
   let argv = null;
+  let forwardChild = null;
   const spawnFn = (cmd, args, opts) => {
     if (args[args.length - 1] === 'bash -s') return installer(cmd, args, opts);
     argv = [cmd, ...args];
@@ -646,6 +647,7 @@ test('the check itself: the token is its credential and --ssh-opt is in its ssh 
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     child.kill = () => {};
+    forwardChild = child;
     return child;
   };
   try {
@@ -653,6 +655,7 @@ test('the check itself: the token is its credential and --ssh-opt is in its ssh 
     assert.strictEqual(r.code, 0, r.stderr);
     assert.ok(!(r.stdout + r.stderr).includes(TOK), 'the token is in no output');
   } finally {
+    if (forwardChild) forwardChild.emit('exit', 0, null);
     server.close();
   }
   assert.deepStrictEqual(requests, [{ url: '/api/peer/hello', authorization: `Bearer ${TOK}` }]);
