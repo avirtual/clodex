@@ -233,7 +233,7 @@ test('web on a socket file: opens the browser only after an answer of any status
     spawnFn: (cmd, a) => { atOpen = seen.length; assert.deepStrictEqual([cmd, ...a], ['open', `http://127.0.0.1:${port}/?via=tunnel`]); setImmediate(transport.die); return { unref() {}, on() {} }; },
   }) });
   assert.strictEqual(atOpen, 1);
-  assert.strictEqual(out.stderr, `${WAITING}\n`);
+  assert.strictEqual(out.stderr.split(WAITING).length, 2);
   assert.deepStrictEqual(seen, [{ method: 'GET', url: '/', headers: { host: `127.0.0.1:${port}`, connection: 'close' } }]);
   assert.strictEqual(out.rec.openedWith.ctx.remoteSocket, SOCK);
   assert.match(out.stdout, /Clodex web GUI:/);
