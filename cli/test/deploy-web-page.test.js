@@ -28,61 +28,101 @@ function linuxServiceStep() {
 const SOCKET_CONF = '[Service]\nEnvironment=CLODEX_WEB_SOCKET=/run/user/1000/clodex-web/web.sock\n';
 const PORT_CONF = '[Service]\nEnvironment=CLODEX_WEB_PORT=7901\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\n';
 
+const COMMENTED_CONF = '[Service]\n#Environment=CLODEX_WEB_SOCKET=/x.sock\n # Environment=CLODEX_WEB_PORT=1\n';
+const OTHER_CONF = '[Service]\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\n';
+const BOTH_CONF = '[Service]\nEnvironment=CLODEX_WEB_PORT=7901\nEnvironment=CLODEX_WEB_SOCKET=/run/user/1000/clodex-web/web.sock\n';
+const FRESH = { CLODEX_WEB_PAGE_FRESH: 'socket' };
+
 const MODE_ROWS = [
-  ['explicit socket over an existing port file', { CLODEX_WEB_PAGE: 'socket' }, PORT_CONF, 'socket'],
-  ['explicit socket with no file', { CLODEX_WEB_PAGE: 'socket' }, null, 'socket'],
-  ['explicit port over an existing socket file', { CLODEX_WEB_PAGE: 'port' }, SOCKET_CONF, 'port'],
-  ['explicit port over the fresh default', { CLODEX_WEB_PAGE: 'port', CLODEX_WEB_PAGE_FRESH: 'socket' }, null, 'port'],
-  ['existing socket file', {}, SOCKET_CONF, 'socket'],
-  ['existing port file with the fresh default', { CLODEX_WEB_PAGE_FRESH: 'socket' }, PORT_CONF, 'port'],
-  ['existing port file without the fresh default', {}, PORT_CONF, 'port'],
-  ['existing file that only mentions the variable mid-line', { CLODEX_WEB_PAGE_FRESH: 'socket' }, '[Service]\n#Environment=CLODEX_WEB_SOCKET=/x.sock\n', 'port'],
-  ['existing empty file with the fresh default', { CLODEX_WEB_PAGE_FRESH: 'socket' }, '', 'port'],
-  ['no file with the fresh default', { CLODEX_WEB_PAGE_FRESH: 'socket' }, null, 'socket'],
-  ['no file without the fresh default', {}, null, 'port'],
+  ['explicit socket over a port file', { CLODEX_WEB_PAGE: 'socket' }, PORT_CONF, 'socket', 'unsupported'],
+  ['explicit socket with no file', { CLODEX_WEB_PAGE: 'socket' }, null, 'socket', 'unsupported'],
+  ['explicit socket beside the fresh default', { CLODEX_WEB_PAGE: 'socket', CLODEX_WEB_PAGE_FRESH: 'socket' }, null, 'socket', 'unsupported'],
+  ['explicit port over a socket file', { CLODEX_WEB_PAGE: 'port' }, SOCKET_CONF, 'port', 'port'],
+  ['explicit port over the fresh default', { CLODEX_WEB_PAGE: 'port', CLODEX_WEB_PAGE_FRESH: 'socket' }, null, 'port', 'port'],
+  ['socket file without the fresh default', {}, SOCKET_CONF, 'socket', 'unsupported'],
+  ['socket file with the fresh default', FRESH, SOCKET_CONF, 'socket', 'unsupported'],
+  ['port file with the fresh default', FRESH, PORT_CONF, 'port', 'port'],
+  ['port file without the fresh default', {}, PORT_CONF, 'port', 'port'],
+  ['file with both lines, port first', {}, BOTH_CONF, 'socket', 'unsupported'],
+  ['file with both lines and the fresh default', FRESH, BOTH_CONF, 'socket', 'unsupported'],
+  ['file with neither line and the fresh default', FRESH, OTHER_CONF, 'socket', 'port-old-source'],
+  ['file with neither line, no fresh default', {}, OTHER_CONF, 'port', 'port'],
+  ['file with the lines commented out and the fresh default', FRESH, COMMENTED_CONF, 'socket', 'port-old-source'],
+  ['file with the lines commented out, no fresh default', {}, COMMENTED_CONF, 'port', 'port'],
+  ['empty file with the fresh default', FRESH, '', 'socket', 'port-old-source'],
+  ['empty file, no fresh default', {}, '', 'port', 'port'],
+  ['no file with the fresh default', FRESH, null, 'socket', 'port-old-source'],
+  ['no file, no fresh default', {}, null, 'port', 'port'],
 ];
 
-for (const [name, vars, conf, want] of MODE_ROWS) {
-  test(`installer web_page_mode: ${name} gives ${want}`, () => {
-    const fn = D.readScript().match(/^web_page_mode\(\) \{\n[\s\S]*?^\}$/m);
-    assert.ok(fn, 'ENTER: web_page_mode was found in the installer');
-    const dir = mkTmpRoot('clodexctl-webpage-');
-    const file = path.join(dir, 'web.conf');
-    if (conf != null) fs.writeFileSync(file, conf);
-    const out = execFileSync('bash', ['-c', `set -uo pipefail\n${fn[0]}\nweb_page_mode "$1"`, 'bash', file], {
-      env: { PATH: '/usr/bin:/bin', ...vars }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL',
-    });
-    assert.strictEqual(out, `${want}\n`);
-    assert.deepStrictEqual(fs.readdirSync(dir), conf == null ? [] : ['web.conf']);
-    if (conf != null) assert.strictEqual(fs.readFileSync(file, 'utf8'), conf);
+function webPageMode(file, source, vars) {
+  const fn = D.readScript().match(/^web_page_mode\(\) \{\n[\s\S]*?^\}$/m);
+  assert.ok(fn, 'ENTER: web_page_mode was found in the installer');
+  return execFileSync('bash', ['-c', `set -uo pipefail\n${fn[0]}\nweb_page_mode "$1" "$2"`, 'bash', file, source], {
+    env: { PATH: '/usr/bin:/bin', ...vars }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL',
   });
 }
+
+for (const [name, vars, conf, withSource, withOldSource] of MODE_ROWS) {
+  for (const [source, label, want] of [['1', 'this source', withSource], ['0', 'an older source', withOldSource]]) {
+    test(`installer web_page_mode: ${name}, ${label}, gives ${want}`, () => {
+      const dir = mkTmpRoot('clodexctl-webpage-');
+      const file = path.join(dir, 'web.conf');
+      if (conf != null) fs.writeFileSync(file, conf);
+      assert.strictEqual(webPageMode(file, source, vars), `${want}\n`);
+      assert.deepStrictEqual(fs.readdirSync(dir), conf == null ? [] : ['web.conf']);
+      if (conf != null) assert.strictEqual(fs.readFileSync(file, 'utf8'), conf);
+    });
+  }
+}
+
+test('installer web_page_mode: a leftover web.conf.tmp is not a choice', () => {
+  const dir = mkTmpRoot('clodexctl-webpage-');
+  const file = path.join(dir, 'web.conf');
+  fs.writeFileSync(`${file}.tmp`, PORT_CONF);
+  assert.strictEqual(webPageMode(file, '1', FRESH), 'socket\n');
+  fs.writeFileSync(`${file}.tmp`, SOCKET_CONF);
+  assert.strictEqual(webPageMode(file, '1', {}), 'port\n');
+});
 
 test('installer: an unknown web page choice fails the service step before the mode is read', () => {
   const { linux } = linuxServiceStep();
   const check = `case "\${CLODEX_WEB_PAGE:-}" in\n  ''|socket|port) ;;\n  *) fail service "web-page-choice-invalid" ;;\nesac\n`;
   const at = linux.indexOf(check);
-  const use = linux.indexOf('WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf")"\n');
+  const use = linux.indexOf('WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf" "$WEB_SOCKET_SOURCE")"\n');
   assert.ok(at > 0, 'the choice is checked');
   assert.ok(use > at, 'the check comes before the mode is read');
 });
 
-test('installer: the socket half and the port half write exactly these files and lines', () => {
+test('installer: the mode choice, the refusal of an older source, and exactly these files and lines per half', () => {
   const { linux } = linuxServiceStep();
   const want = [
+    'WEB_SOCKET_SOURCE=0',
+    '[ -e "$SRC_DIR/web-socket-path.js" ] && WEB_SOCKET_SOURCE=1',
+    'WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf" "$WEB_SOCKET_SOURCE")"',
+    'if [ "$WEB_PAGE" = "unsupported" ]; then',
+    '  echo "::log this source cannot serve the web page on a socket file; deploy with --web-page port, or a newer source"',
+    '  fail service "web-socket-unsupported-by-source"',
+    'fi',
     'if [ "$WEB_PAGE" = "socket" ]; then',
     '  WEB_SOCKET="$XDG_RUNTIME_DIR/clodex-web/web.sock"',
     '  web_socket_path_ok "$WEB_SOCKET" || fail service "web-socket-path-invalid"',
-    '  printf \'[Service]\\nEnvironment=CLODEX_WEB_SOCKET=%s\\n\' "$WEB_SOCKET" > "$WEB_DROPIN_DIR/web.conf" \\',
+    '  printf \'[Service]\\nEnvironment=CLODEX_WEB_SOCKET=%s\\n\' "$WEB_SOCKET" > "$WEB_DROPIN_DIR/web.conf.tmp" \\',
+    '    || fail service "web-dropin-write-failed"',
+    '  mv -f "$WEB_DROPIN_DIR/web.conf.tmp" "$WEB_DROPIN_DIR/web.conf" \\',
     '    || fail service "web-dropin-write-failed"',
     '  echo "::log web page on a socket file"',
     '  echo "::web-socket $WEB_SOCKET"',
     'else',
     '  WEB_PORT=$((PORT + 1))',
-    '  printf \'[Service]\\nEnvironment=CLODEX_WEB_PORT=%s\\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\\n\' "$WEB_PORT" > "$WEB_DROPIN_DIR/web.conf" \\',
+    '  printf \'[Service]\\nEnvironment=CLODEX_WEB_PORT=%s\\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\\n\' "$WEB_PORT" > "$WEB_DROPIN_DIR/web.conf.tmp" \\',
+    '    || fail service "web-dropin-write-failed"',
+    '  mv -f "$WEB_DROPIN_DIR/web.conf.tmp" "$WEB_DROPIN_DIR/web.conf" \\',
     '    || fail service "web-dropin-write-failed"',
     '  echo "::log web port $WEB_PORT"',
-    '  if [ -z "${CLODEX_WEB_PAGE:-}" ] && [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then',
+    '  if [ "$WEB_PAGE" = "port-old-source" ]; then',
+    '    echo "::log this source has no socket page: the web page is on a loopback port"',
+    '  elif [ -z "${CLODEX_WEB_PAGE:-}" ] && [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then',
     '    echo "::log web page stays on its port (existing install); deploy with --web-page socket to move it"',
     '  fi',
     'fi',
@@ -92,6 +132,7 @@ test('installer: the socket half and the port half write exactly these files and
   assert.ok(at > 0, 'the two halves are as written here');
   assert.ok(at < linux.indexOf('systemctl --user daemon-reload'), 'and run before the reload');
   assert.strictEqual(D.readScript().split('/web.conf" \\\n').length - 1, 2, 'nothing else writes web.conf');
+  assert.ok(!D.readScript().includes('> "$WEB_DROPIN_DIR/web.conf"'), 'web.conf is only ever replaced by a move');
   assert.strictEqual(D.readScript().split('::web-socket').length - 1, 1, 'nothing else prints the marker');
 });
 
@@ -267,6 +308,88 @@ test('-o json: the marker and the saved address; an invalid marker is a warning 
   assert.deepStrictEqual(bad.filter((e) => e.type === 'warning'), [{ type: 'warning', text: WARNING }]);
   assert.deepStrictEqual(bad.filter((e) => e.type === 'context'), [{ type: 'context', action: 'added', name: 'box' }]);
 });
+
+const STALE = 'the saved web page address of this context is out of date; re-run with --force to update it';
+const kept = (web) => ({ box: { ssh: 'user@box', ...web, deploy: DEP } });
+const KEPT_ROWS = [
+  ['a socket reported, a port kept', DEPLOY, GOOD, kept({ webPort: 7901 }), 1],
+  ['a socket reported, another socket kept', DEPLOY, GOOD, kept({ webSocket: '/run/user/1001/clodex-web/web.sock' }), 1],
+  ['a socket reported, no address kept', DEPLOY, GOOD, kept({}), 1],
+  ['no marker, a socket kept', DEPLOY, PLAIN, kept({ webSocket: SOCKET }), 1],
+  ['no marker, another port kept', DEPLOY, PLAIN, kept({ webPort: 8101 }), 1],
+  ['no marker on another wire port, no address kept', [...DEPLOY, '--port', '8100'], PLAIN, kept({}), 1],
+  ['the same socket', DEPLOY, GOOD, kept({ webSocket: SOCKET }), 0],
+  ['the same port', DEPLOY, PLAIN, kept({ webPort: 7901 }), 0],
+  ['no marker, no address kept, so the default port', DEPLOY, PLAIN, kept({}), 0],
+  ['no marker, no address kept, the same other wire port', [...DEPLOY, '--port', '8100'], PLAIN, kept({ remotePort: 8100 }), 0],
+  ['an invalid marker, which has its own warning', DEPLOY, transcript('::web-socket nope'), kept({ webSocket: SOCKET }), 0],
+];
+
+for (const [name, argv, lines, contexts, times] of KEPT_ROWS) {
+  test(`a kept record: ${name}: ${times ? 'one line says it is out of date' : 'nothing is said'}`, async () => {
+    const r = await cli(argv, { contexts, lines });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.ok(r.stdout.includes('context "box" already exists — kept it'), 'ENTER: the record was kept');
+    assert.deepStrictEqual(r.saved, contexts);
+    assert.strictEqual(r.stdout.split('\n').filter((l) => l === `  WARNING: ${STALE}`).length, times);
+    assert.strictEqual(r.stdout.split('out of date').length - 1, times);
+    const j = ndjson((await cli([...argv, '-o', 'json'], { contexts, lines })).stdout);
+    assert.deepStrictEqual(j.filter((e) => e.type === 'warning' && e.text !== WARNING), times ? [{ type: 'warning', text: STALE }] : []);
+  });
+}
+
+test('--force over a record that differs updates it and says nothing about an old address', async () => {
+  const r = await cli([...DEPLOY, '--force'], { contexts: portNode(), lines: GOOD });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(r.saved.box, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP });
+  assert.ok(!r.stdout.includes('out of date'));
+});
+
+const SSM_WARNING = "this node's web page is on a socket file, which an SSM session cannot forward; use an ssh context, or redeploy over ssh with --web-page port";
+const SSM_DEPLOY = ['deploy', 'node', 'box', '--ssm', 'i-1'];
+
+async function ssmCli(argv, installerLines) {
+  let stdout = '', stderr = '';
+  const contextsFile = ctxFile();
+  const trail = ['::step install', ...installerLines, '::ok install', '::step token', '::ok token', '::verify http=200', '::done'].join('\n') + '\n';
+  const code = await run(argv, {
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, sleepFn: async () => {}, contextsFile,
+    spawnFn: () => { throw new Error('spawn must not run'); },
+    probeSsm: async () => ({ app: 'clodex', host: 'box' }),
+    execFn: async (cmd, args) => {
+      if (args.includes('describe-instance-information')) return { stdout: '{"InstanceInformationList":[{"InstanceId":"i-1","PingStatus":"Online"}]}' };
+      if (args.includes('send-command')) return { stdout: 'cmd-1\n' };
+      if (args.includes('get-command-invocation')) return { stdout: JSON.stringify({ Status: 'Success', ResponseCode: 0, StandardOutputContent: trail, StandardErrorContent: '' }) };
+      throw new Error('unexpected aws call');
+    },
+  });
+  const { token, ...box } = JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.box;
+  assert.match(token, /^[0-9a-f]{48}$/);
+  return { code, stdout, stderr, box };
+}
+
+const SSM_DEP = { flavor: 'ssm', target: 'i-1' };
+const SSM_ROWS = [
+  ['a valid marker', [`::web-socket ${SOCKET}`], { ssm: { target: 'i-1' }, webSocket: SOCKET, deploy: SSM_DEP }, 1],
+  ['a valid marker twice', [`::web-socket ${SOCKET}`, `::web-socket ${SOCKET}`], { ssm: { target: 'i-1' }, webSocket: SOCKET, deploy: SSM_DEP }, 1],
+  ['no marker', ['::log web port 7901'], { ssm: { target: 'i-1' }, webPort: 7901, deploy: SSM_DEP }, 0],
+];
+
+for (const [name, lines, want, times] of SSM_ROWS) {
+  test(`an SSM deploy, ${name}: the record and ${times ? 'one warning' : 'no warning'}`, async () => {
+    const r = await ssmCli(SSM_DEPLOY, lines);
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(r.box, want);
+    assert.strictEqual(r.stdout.split(SSM_WARNING).length - 1, times);
+    assert.strictEqual(r.stdout.includes('see it in your browser'), times === 0);
+    const j = await ssmCli([...SSM_DEPLOY, '-o', 'json'], lines);
+    assert.deepStrictEqual(j.box, want);
+    const evs = ndjson(j.stdout);
+    assert.deepStrictEqual(evs.filter((e) => e.type === 'warning'), times ? [{ type: 'warning', text: SSM_WARNING }] : []);
+    const { ssm, deploy, ...web } = want;
+    assert.deepStrictEqual(evs.filter((e) => e.type === 'context'), [{ type: 'context', action: 'added', name: 'box', ...web }]);
+  });
+}
 
 const DRY_ROWS = [
   [[], '  web     socket on a fresh install; an existing node keeps what it has', null],

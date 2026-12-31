@@ -202,6 +202,14 @@ function parsePortOr(v) {
 const WEB_PAGE_MODES = ['socket', 'port'];
 const WEB_PAGE_SSH_ONLY = '--web-page applies to ssh host installs only';
 const WEB_SOCKET_WARNING = 'the installer reported a web page socket path that is not valid; no web page address is saved';
+const WEB_KEPT_STALE = 'the saved web page address of this context is out of date; re-run with --force to update it';
+const WEB_SOCKET_OVER_SSM = "this node's web page is on a socket file, which an SSM session cannot forward; use an ssh context, or redeploy over ssh with --web-page port";
+
+function keptWebMatches(kept, webSocket, port) {
+  if (webSocket) return kept.webSocket === webSocket;
+  if (kept.webSocket !== undefined) return false;
+  return (kept.webPort || (kept.remotePort || DEFAULT_PORT) + 1) === port + 1;
+}
 
 function readWebPage(flags, flavor) {
   const choice = flags['web-page'];
@@ -333,6 +341,10 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   if (exists && !flags.force) {
     if (json) emit({ type: 'context', action: 'skipped', name: ctxName, reason: 'exists — --force to overwrite' });
     else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). Use: clodexctl --ctx ${ctxName} get sessions`);
+    if (!badWebSocket && !keptWebMatches(store.contexts[ctxName] || {}, webSocket, port)) {
+      if (json) emit({ type: 'warning', text: WEB_KEPT_STALE });
+      else printer.line(`  WARNING: ${WEB_KEPT_STALE}`);
+    }
     return;
   }
   let web = { webPort: port + 1 };
@@ -1158,30 +1170,36 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
   if (json) emit({ type: 'command', commandId });
   else printer.line(`running remote install (SSM command ${commandId})…`);
 
+  let webSocket = null;
   let tokenSaved = false;
   const saveSsmContext = () => {
     if (tokenSaved || flags['no-ctx']) return;
-    const webPort = port + 1;
+    const web = webSocket ? { webSocket } : { webPort: port + 1 };
     let exists;
     try {
       const store = loadContextsFor(flags, io);
       exists = Object.prototype.hasOwnProperty.call(store.contexts, name);
-      store.contexts[name] = { ...entry, webPort, token, deploy: { flavor: 'ssm', target, ...(region ? { region } : {}), ...(profile ? { profile } : {}) } };
+      store.contexts[name] = { ...entry, ...web, token, deploy: { flavor: 'ssm', target, ...(region ? { region } : {}), ...(profile ? { profile } : {}) } };
       if (!store.current) store.current = name;
       contexts.save(store, io.contextsFile);
     } catch (e) {
       throw new CliError(e instanceof CliError ? e.exitCode : EXIT.SERVER, `${e.message} — the box is already on the new token, but context "${name}" was not saved; re-run with --force to rotate`);
     }
     tokenSaved = true;
-    if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name, webPort });
+    if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name, ...web });
     else {
       printer.line(`context "${name}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${name} get sessions`);
-      printer.line(`  see it in your browser: clodexctl web ${name}`);
+      if (!webSocket) printer.line(`  see it in your browser: clodexctl web ${name}`);
+    }
+    if (webSocket) {
+      if (json) emit({ type: 'warning', text: WEB_SOCKET_OVER_SSM });
+      else printer.line(`  WARNING: ${WEB_SOCKET_OVER_SSM}`);
     }
   };
   let tokenSeen = false;
   const onTokenMarker = (raw) => {
     const ev = parseMarker(raw);
+    if (ev.type === 'web-socket' && validSocketPath(ev.path)) webSocket = ev.path;
     if (ev.type === 'ok' && ev.name === 'token') { tokenSeen = true; saveSsmContext(); }
   };
 
