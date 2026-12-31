@@ -48,7 +48,7 @@ A maintainer command, run by hand on macOS. It covers `scripts/sandbox-verify.js
 - `{SEAT}`: the name the rig gives its seat.
 - `{CREATED}`: the creation time the rig hands to the product's writer. The writer puts it into hook scripts today, not into a settings file.
 
-## cliTempSweep
+## run: The sweep, cliTempSweep
 
 `cliTempSweep` in `clitemp.js`: each start without an outer profile leaves empty folders in the CLI's own temp folder, `/private/tmp/claude-<uid>/<working folder, renamed>/<session id>/{started,tasks}`, outside the scratch root.
 
