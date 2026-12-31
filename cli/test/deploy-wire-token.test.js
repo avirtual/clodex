@@ -236,7 +236,7 @@ for (const [name, vars, state, withSource, withOldSource] of PLAN_ROWS) {
 }
 
 test('installer wire_token_plan: a named token file that is missing or not usable stops every input while the settings hold a token', () => {
-  const rows = PLAN_ROWS.filter(([, vars, s]) => s.settings === IN_SETTINGS && s.settingsMode === undefined && s.dropin === BY_FILE
+  const rows = PLAN_ROWS.filter(([, vars, s]) => s.settings === IN_SETTINGS && s.settingsMode === undefined && s.dropinMode === undefined && s.dropin === BY_FILE
     && !vars.CLODEX_WIRE_GATE_FRESH && (!s.file || s.file.text === ''));
   assert.deepStrictEqual(rows.map(([, vars, s, a, b]) => [s.file ? 'invalid' : 'missing', vars.CLODEX_WIRE_GATE || 'none', a, b]).sort(), [
     ['invalid', 'decline', 'stop-decline-on-gated', 'stop-decline-on-gated'],
