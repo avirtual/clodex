@@ -158,7 +158,7 @@ function world({ grants = GRANTS, replies, memberCalls, rows: given = null, time
   const open = () => state.streams.filter((s) => !s.res.destroyed);
   const send = (name, data) => open()[0].res.write(`event: ${name}\nid: ${data.cursor}\ndata: ${JSON.stringify(data)}\n\n`);
   const fakeLog = () => { try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
-  return { home, svc, state, clock, rows, signals, logs, queued, cursors, open, send, fakeLog, opClient };
+  return { home, svc, conn, state, clock, rows, signals, logs, queued, cursors, open, send, fakeLog, opClient };
 }
 
 async function connected(w) {
@@ -698,6 +698,29 @@ test('the stream\'s open reads the peer\'s holds; a reopen numbers a hold raised
     w.send('hold_resolved', ev(8, 'hold_resolved', { seat: 'h1', incarnation: 3, id: 'r2', fingerprint: 'b'.repeat(64), outcome: 'allowed', by: 'lead' }));
     await until(() => handles()[1][2] === 'closed', 'the resolve');
     assert.deepStrictEqual(handles(), [[1, 'r1', 'closed', 'gone'], [2, 'r2', 'closed', 'allowed'], [3, 'r3', 'open', null]]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a refresh while the connection has no address leaves the open event stream as it was, and opens none in its place', async () => {
+  const w = world();
+  const asked = () => w.state.http.filter((h) => h.path.startsWith('/api/op/v1/events')).length;
+  try {
+    await connected(w);
+    assert.deepStrictEqual([w.open().length, asked()], [1, 1], 'ENTER: one stream');
+    w.conn.url = null;
+    await w.svc.membersRefresh();
+    await settle();
+    assert.deepStrictEqual([w.open().length, asked()], [1, 1]);
+    w.state.streamStatus = 400;
+    const boards = w.state.boardReads;
+    w.open()[0].res.end();
+    await until(() => asked() === 2, 'the stream to ask once more and be refused');
+    await settle();
+    await w.svc.membersRefresh();
+    await settle();
+    assert.deepStrictEqual([w.open().length, asked(), w.state.boardReads], [0, 2, boards]);
   } finally {
     w.svc.dispose();
   }

@@ -273,9 +273,8 @@ function createPeerWiring(deps) {
   }
 
   // Managed-tunnel peers ride their tunnel's current local port; while the
-  // tunnel is down they keep a dead placeholder URL so the connection object
-  // (and its sidebar presence) stays alive, just offline — calm, like a
-  // sleeping laptop.
+  // tunnel is down they resolve with no address, so nothing is sent, and the
+  // connection object (and its sidebar presence) stays alive, just offline.
   function resolvePeerUrls() {
     // Required lazily, like the managers below, so this factory keeps its
     // load-order freedom; peer-tunnel owns the kind list, so the question
@@ -296,17 +295,15 @@ function createPeerWiring(deps) {
       const direct = !destinationOf(p);
       // Keyed off "this peer is dialled through a MANAGED TUNNEL", not off
       // sshHost specifically — ssh and the typed cloud kinds (t32) both land on
-      // a local port TunnelManager owns, and both need the dead placeholder
-      // while that tunnel is down. Testing sshHost here would have left every
-      // cloud peer resolving to `undefined` url. Asking the tunnel manager
+      // a local port TunnelManager owns. Asking the tunnel manager
       // "do you have a tunnel for this peer?" is not enough: it answers null
-      // while the tunnel is merely DOWN, which is exactly when the placeholder
-      // has to keep the connection object alive.
+      // while the tunnel is merely DOWN, which is exactly when `managed` has to
+      // keep the connection object alive without an address.
       if (p.sshHost || hasCloudTransport(p)) {
         const url = getTunnelManager() ? getTunnelManager().urlFor(p.id) : null;
         const remotePort = Number.isInteger(p.remotePort) ? p.remotePort : DEFAULT_REMOTE_PORT;
         const dest = JSON.stringify({ ...destinationOf(p), remotePort });
-        resolved.push({ id: p.id, label: p.label, url: url || 'http://127.0.0.1:1', token, inbox: p.inbox, direct, managed: true, dest });
+        resolved.push({ id: p.id, label: p.label, url: url || null, token, inbox: p.inbox, direct, managed: true, dest });
       } else {
         resolved.push({ id: p.id, label: p.label, url: p.url, token, inbox: p.inbox, direct });
       }

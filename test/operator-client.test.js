@@ -533,3 +533,63 @@ test('onOpen fires on a 200 stream answer and never on a 401 or a 400', async ()
     assert.deepStrictEqual([status, opened, closedWith], [status, opens, closes]);
   }
 });
+
+test('a node whose connection has no address gets nothing: neither the stored token, a given one nor the wire token is sent', async () => {
+  const WIRE = 'tok-made-up-1';
+  const NO = { ok: false, code: 'unreachable', error: 'that machine has no address right now; nothing was sent' };
+  const GONE = { ok: false, code: 'gone', error: 'the connection to that machine was removed or changed; nothing was sent' };
+  const act = { op: 'none-op-0001', verb: 'message_lead', text: 'x' };
+  for (const [name, setup, opts, start, code] of [
+    ['stored token', (c) => c.setToken(NODE, reader.token), {}, null, NO],
+    ['stored token, address lost after the handle was made', (c) => c.setToken(NODE, reader.token), {}, base, NO],
+    ['given token', () => {}, { token: reader.token }, null, NO],
+    ['wire token', () => {}, {}, null, NO],
+    ['wire token, address lost after the handle was made', () => {}, {}, base, GONE],
+  ]) {
+    const log = [];
+    const conn = { url: start, _token: WIRE };
+    const { c } = mkClient({ request: trackedRequest(log), sleepFn: async () => {}, connection: () => conn });
+    setup(c);
+    const api = c.forNode(NODE, conn.url, opts);
+    conn.url = null;
+    assert.deepStrictEqual(record(await api.hello()), code, name);
+    assert.deepStrictEqual(record(await api.get('teams/a/board')), code, name);
+    assert.deepStrictEqual(record(await api.act('a', act)), code, name);
+    assert.deepStrictEqual(record(await api.outcome('none-op-0001')), code, name);
+    let closedWith = null;
+    api.events({ onClose: (r) => { closedWith = r; } });
+    await waitFor(() => closedWith != null);
+    assert.strictEqual(closedWith, code.code, name);
+    assert.deepStrictEqual(log, [], name);
+  }
+});
+
+test('a stored token is not sent to an empty address even where no connection is wired', async () => {
+  const log = [];
+  const { c } = mkClient({ request: trackedRequest(log) });
+  c.setToken(NODE, reader.token);
+  for (const none of [null, undefined, '']) assert.strictEqual(record(await c.forNode(NODE, none).hello()).code, 'unreachable');
+  assert.deepStrictEqual(log, []);
+});
+
+test('a probe of a node with no address reads unreachable without asking, and asks once the address is back', async () => {
+  const log = [];
+  const conn = { url: null, _token: OP };
+  const { c } = mkClient({ request: trackedRequest(log), connection: () => conn });
+  assert.deepStrictEqual([await c.probe(NODE), c.probed(NODE), log], [{ state: 'unreachable' }, null, []]);
+  conn.url = base;
+  assert.strictEqual((await c.probe(NODE)).state, 'unscoped');
+  assert.deepStrictEqual(log.map((l) => [l.path, l.headers.Authorization]), [['/api/op/v1/hello', `Bearer ${OP}`]]);
+});
+
+test('an event stream that loses its address closes as unreachable instead of dialling the old one', async () => {
+  const log = [];
+  const conn = { url: base, _token: OP };
+  const { c } = mkClient({ request: trackedRequest(log), sleepFn: async () => { conn.url = null; }, connection: () => conn });
+  c.setToken(NODE, streamer.token);
+  let closedWith = null;
+  const h = c.forNode(NODE, base).events({ onOpen: () => { for (const close of [...server._opStreams]) close(); }, onClose: (r) => { closedWith = r; } });
+  await waitFor(() => closedWith != null);
+  assert.deepStrictEqual([closedWith, log.length], ['unreachable', 1]);
+  h.close();
+});

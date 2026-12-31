@@ -62,6 +62,7 @@ function queryString(query) {
 const fail = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
 const authOf = (token) => (token ? { Authorization: `Bearer ${token}` } : {});
 const LINK_GONE = 'the connection to that machine was removed or changed; nothing was sent';
+const NO_ADDRESS = 'that machine has no address right now; nothing was sent';
 
 function createOperatorClient({ home, fs, request = null, now = Date.now, timers = null, sleepFn = null, timeoutMs = TIMEOUT_MS, idleMs = IDLE_MS, destOf = null, connection = null } = {}) {
   const file = path.join(home, FILE_NAME);
@@ -121,11 +122,21 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     return !r.ok || Object.prototype.hasOwnProperty.call(r.nodes, node);
   }
 
-  function linkOf(node) {
+  function connectionOf(node) {
     if (typeof connection !== 'function' || !validNode(node)) return null;
-    let c = null;
-    try { c = connection(node) || null; } catch { c = null; }
-    return c && typeof c.url === 'string' && c.url ? c : null;
+    try { return connection(node) || null; } catch { return null; }
+  }
+
+  const addressed = (c) => typeof c.url === 'string' && !!c.url;
+
+  function linkOf(node) {
+    const c = connectionOf(node);
+    return c && addressed(c) ? c : null;
+  }
+
+  function unaddressed(node) {
+    const c = connectionOf(node);
+    return !!c && !addressed(c);
   }
 
   function peerCredential(node) {
@@ -143,7 +154,8 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
 
   function probe(node) {
     const c = linkOf(node);
-    if (!c || stored(node)) return Promise.resolve({ state: 'none' });
+    if (stored(node)) return Promise.resolve({ state: 'none' });
+    if (!c) return Promise.resolve({ state: unaddressed(node) ? 'unreachable' : 'none' });
     const hit = probes.get(c);
     const same = !!hit && hit.url === c.url && hit.version === versionOf(c);
     if (same && !hit.again) return hit.run;
@@ -293,10 +305,12 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     const resolve = () => {
       if (cred) {
         const c = cred();
-        return c ? { ok: true, token: c.token, base: c.base } : fail('gone', LINK_GONE);
+        if (c) return { ok: true, token: c.token, base: c.base };
+        return !link && unaddressed(node) ? fail('unreachable', NO_ADDRESS) : fail('gone', LINK_GONE);
       }
       const token = given == null ? tokenOf(node) : (typeof given === 'string' && TOKEN_RE.test(given) ? given : null);
-      return token ? { ok: true, token, base: fixed } : fail('no token', 'no client token is stored for this node');
+      if (!token) return fail('no token', 'no client token is stored for this node');
+      return !fixed || unaddressed(node) ? fail('unreachable', NO_ADDRESS) : { ok: true, token, base: fixed };
     };
     const withToken = (fn) => {
       const c = resolve();
