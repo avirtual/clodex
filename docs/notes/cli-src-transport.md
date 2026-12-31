@@ -13,3 +13,15 @@ macOS takes at most 104 bytes for a socket path; `MAX_SOCKET_PATH` stays below t
 ## openTransport
 
 Measured with a TCP local end: a local process that took the picked port before ssh did received the first request and its wire token; ssh gave up about 400 ms later.
+
+## tmpRoot
+
+`ssh_config(5)`: `LocalForward` expands `%` tokens, and `${NAME}` in a socket path; `-L` splits its argument at `:`.
+
+## installSignalReaper
+
+The wait for ssh blocks the thread on purpose: back in the event loop, a verb whose request just failed runs on, and `upgrade` would start the installer after a Ctrl-C.
+
+## hasExited
+
+Before Node collects an ended child, a `kill(-pid, 0)` fails with EPERM on macOS (measured on Darwin 27.3) but succeeds on Linux, so Linux reads the state in `/proc`.

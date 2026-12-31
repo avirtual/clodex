@@ -34,9 +34,10 @@ const DEFAULT_REMOTE_PORT = 7900;
 const WAIT_PORT_MS = 10000;     // bounded wait for the tunnel's local port
 const WAIT_POLL_MS = 150;
 const REAP_WAIT_MS = 2000;
+const REAP_POLL_MS = 10;
 const LOCAL_SOCKET_DIR = 'cx-';
 const LOCAL_SOCKET_NAME = 'w.sock';
-const SOCKET_NEEDS_SSH ="this node's web page is on a socket file: reachable only through an ssh context";
+const SOCKET_NEEDS_SSH = "this node's web page is on a socket file: reachable only through an ssh context";
 
 // ssh argv template — the same key-auth, fail-loud, keepalive posture every
 // other ssh invocation in this repo uses (dial.js's SSH_BASE_ARGS, ssh-run.js's
@@ -306,6 +307,9 @@ function makePrivateSocket(tmpRoot) {
   if (length > MAX_SOCKET_PATH) {
     throw new CliError(EXIT.CONNECT, `the socket path for the ssh forward is ${length} bytes long, the limit is ${MAX_SOCKET_PATH}: set TMPDIR to a shorter folder`);
   }
+  if (/[:%]|\$\{/.test(tmpRoot)) {
+    throw new CliError(EXIT.CONNECT, 'the temp folder for the ssh forward has ":", "%" or "${" in its path, which ssh does not take as written: set TMPDIR to another folder');
+  }
   let dir;
   try { dir = fs.mkdtempSync(path.join(tmpRoot, LOCAL_SOCKET_DIR)); }
   catch (e) { throw new CliError(EXIT.CONNECT, `cannot make a private folder for the ssh forward (${e.code})`); }
@@ -375,6 +379,7 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   const local = viaSocket ? makePrivateSocket(tmpRoot) : null;
 
   let exited = false;
+  let closed = false;
   // Resolves when the tunnel child exits — port-forward's foreground hold races
   // it against a signal so a mid-session tunnel drop ends the hold honestly.
   let resolveExit;
@@ -395,6 +400,7 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   const onGone = () => {
     exited = true;
     if (local) local.remove();
+    if (closed) unregisterReap();
     resolveExit();
   };
   child.on('error', (e) => {
@@ -414,8 +420,15 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   // it was; cli/test/transport.test.js:39 relies on exactly this to keep its
   // in-process fake safe.
   const killGroup = () => dial.kill({ group: true, fallbackKill: false });
-  const unregisterReap = register('dial', () => { killGroup(); return local && !exited ? exitP : undefined; });
-  const close = () => { unregisterReap(); killGroup(); };
+  const unregisterReap = register('dial', () => {
+    killGroup();
+    return local && !exited && child.pid ? { pid: child.pid, remove: local.remove } : undefined;
+  });
+  const close = () => {
+    closed = true;
+    if (!local || exited) unregisterReap();
+    killGroup();
+  };
 
   const waitOpts = { deadlineMs, isDead: () => exited, stderr: () => dial.stderr().trim() };
   try {
@@ -447,26 +460,39 @@ function register(kind, cleanupFn) {
   return () => { reapers.delete(id); };
 }
 
-function reapAll() {
+function hasExited(pid, { platform = process.platform, readFile = fs.readFileSync } = {}) {
+  if (platform === 'linux') {
+    try { return /^[ZX]/.test(readFile(`/proc/${pid}/stat`, 'latin1').split(') ').pop()); }
+    catch (e) { return e.code === 'ENOENT' || e.code === 'ESRCH'; }
+  }
+  try { process.kill(-pid, 0); return false; } catch { return true; }
+}
+
+function sleepBlocking(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function reapAll({ exitedFn = hasExited, sleepFn = sleepBlocking } = {}) {
   const all = [...reapers.values()];
   reapers.clear();
-  const pending = [];
-  for (const r of all) { try { const p = r.fn(); if (p instanceof Promise) pending.push(p); } catch {} }
-  return pending;
+  const ending = [];
+  for (const r of all) { try { const e = r.fn(); if (e && e.remove) ending.push(e); } catch {} }
+  let left = REAP_WAIT_MS;
+  for (const { pid, remove } of ending) {
+    while (!exitedFn(pid) && left > 0) { sleepFn(REAP_POLL_MS); left -= REAP_POLL_MS; }
+    if (exitedFn(pid)) remove();
+  }
 }
 
 const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
 
-function installSignalReaper({ proc = process, exit = (code) => process.exit(code), waitMs = REAP_WAIT_MS } = {}) {
+function installSignalReaper({ proc = process, exit = (code) => process.exit(code), exitedFn, sleepFn } = {}) {
   const handlers = {};
   for (const sig of Object.keys(SIGNAL_EXIT)) {
     handlers[sig] = () => {
       if (proc.listenerCount(sig) > 1) return;
-      const pending = reapAll();
-      if (!pending.length) { exit(SIGNAL_EXIT[sig]); return; }
-      let timer = null;
-      const bound = new Promise((resolve) => { timer = setTimeout(resolve, waitMs); });
-      Promise.race([Promise.all(pending), bound]).then(() => { clearTimeout(timer); reapAll(); exit(SIGNAL_EXIT[sig]); });
+      reapAll({ exitedFn, sleepFn });
+      exit(SIGNAL_EXIT[sig]);
     };
     proc.on(sig, handlers[sig]);
   }
@@ -476,7 +502,7 @@ function installSignalReaper({ proc = process, exit = (code) => process.exit(cod
 module.exports = {
   register, reapAll, installSignalReaper, SIGNAL_EXIT,
   DEFAULT_REMOTE_PORT, WAIT_PORT_MS,
-  sshArgv, ssmArgv, kubectlArgv, gcloudArgv, azArgv,
+  hasExited, sshArgv, ssmArgv, kubectlArgv, gcloudArgv, azArgv,
   parseEcsSpec, resolveEcsTarget, diagnoseSsmInstance,
   pickFreePort, portAccepts, substitutePort, waitForPort, waitForSocket, openTransport,
 };

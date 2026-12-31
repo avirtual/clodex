@@ -255,37 +255,161 @@ test('a real child: killed by its process group, it leaves no socket file and no
   assert.deepStrictEqual(fs.readdirSync(root), []);
 });
 
+function signalled(t, exitedFn) {
+  const proc = new EventEmitter();
+  const s = { exits: [], slept: 0, onExit: () => null };
+  s.send = (sig) => proc.emit(sig);
+  t.after(T.installSignalReaper({ proc, exitedFn, sleepFn: (ms) => { s.slept += ms; }, exit: (c) => s.exits.push([c, s.onExit()]) }));
+  return s;
+}
+
 test('the signal reaper ends ssh and exits only after the socket file and folder are gone', async (t) => {
   const { root, ssh, tr } = await opened(t);
   ssh.exitOnKill = false;
-  const proc = new EventEmitter();
-  const exits = [];
-  const off = T.installSignalReaper({ proc, exit: (c) => exits.push([c, fs.readdirSync(root).length]) });
-  t.after(off);
-  proc.emit('SIGTERM');
-  await flush();
-  assert.strictEqual(ssh.kills, 1);
-  assert.deepStrictEqual(exits, []);
-  ssh.exit();
-  await flush();
-  assert.deepStrictEqual(exits, [[143, 0]]);
-  assert.strictEqual(tr.alive(), false);
+  const looks = [];
+  const s = signalled(t, (pid) => { looks.push([pid === ssh.child.pid, ssh.kills, fs.existsSync(tr.socketPath)]); return looks.length > 2; });
+  s.onExit = () => fs.readdirSync(root).length;
+  s.send('SIGTERM');
+  assert.deepStrictEqual(s.exits, [[143, 0]]);
+  assert.strictEqual(s.slept, 20);
+  assert.deepStrictEqual(looks.slice(0, 3), [[true, 1, true], [true, 1, true], [true, 1, true]]);
 });
 
 test('the signal reaper does not wait past its limit for an ssh that will not end', async (t) => {
-  const { ssh } = await opened(t);
+  const { ssh, tr } = await opened(t);
   ssh.exitOnKill = false;
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const proc = new EventEmitter();
-  const exits = [];
-  t.after(T.installSignalReaper({ proc, exit: (c) => exits.push(c) }));
-  proc.emit('SIGINT');
-  await flush();
-  assert.deepStrictEqual(exits, []);
-  t.mock.timers.tick(2000);
-  await flush();
-  assert.deepStrictEqual(exits, [130]);
+  const s = signalled(t, () => false);
+  s.send('SIGINT');
+  assert.deepStrictEqual(s.exits, [[130, null]]);
+  assert.strictEqual(s.slept, 2000);
+  assert.strictEqual(fs.existsSync(tr.socketPath), true);
 });
+
+test('a signal while a closed forward is still ending waits for its files too', async (t) => {
+  const { root, ssh, tr } = await opened(t);
+  ssh.exitOnKill = false;
+  tr.close();
+  let ended = false;
+  const s = signalled(t, () => { const was = ended; ended = true; return was; });
+  s.onExit = () => fs.readdirSync(root).length;
+  s.send('SIGINT');
+  assert.deepStrictEqual(s.exits, [[130, 0]]);
+  assert.strictEqual(s.slept, 10);
+});
+
+test('a forward that was closed and has ended is not signalled again', async (t) => {
+  const { ssh, tr } = await opened(t);
+  tr.close();
+  await tr.waitExit();
+  assert.strictEqual(ssh.kills, 1);
+  T.reapAll({ exitedFn: () => true });
+  assert.strictEqual(ssh.kills, 1);
+});
+
+test('a signal with a request in flight: the request has not settled when the process exits', async (t) => {
+  const { ssh, client } = await opened(t, { handler: () => {} });
+  ssh.exitOnKill = false;
+  let settled = 0;
+  const p = client.get('/slow', 'get').then(() => { settled++; }, () => { settled++; });
+  await until(() => ssh.requests.length === 1);
+  let looked = 0;
+  const s = signalled(t, () => { if (!looked++) { ssh.server.closeAllConnections(); setImmediate(() => setImmediate(ssh.exit)); } return looked > 1; });
+  s.onExit = () => settled;
+  s.send('SIGINT');
+  await p;
+  await until(() => s.exits.length === 1);
+  assert.strictEqual(settled, 1, 'ENTER: the lost connection does end the request');
+  assert.deepStrictEqual(s.exits, [[130, 0]]);
+});
+
+test('a signal while upgrade asks about suite jobs: no installer is started before the process exits', async (t) => {
+  const contextsFile = path.join(tmpRoot(t), 'contexts.json');
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: 'box', contexts: { box: { ssh: 'user@box', deploy: { flavor: 'ssh', host: 'user@box' } } } }));
+  const spawned = [];
+  const asked = [];
+  let last = null;
+  const spawnFn = (cmd, args) => {
+    const child = new EventEmitter();
+    child.pid = ++nextPid;
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    spawned.push(args[args.length - 1]);
+    if (!args.includes('-L')) { setImmediate(() => child.emit('exit', 1, null)); return child; }
+    child.server = http.createServer((req, res) => {
+      asked.push(req.url);
+      if (req.url === '/api/peer/hello') res.end('{"version":"0.0.1"}');
+    }).listen(args[args.indexOf('-L') + 1].split(':')[0]);
+    t.after(() => { child.emit('exit', 0, null); child.server.close(); child.server.closeAllConnections(); });
+    last = child;
+    return child;
+  };
+  t.mock.method(process, 'kill', () => { const c = last; c.server.closeAllConnections(); setImmediate(() => setImmediate(() => c.emit('exit', 255, null))); return true; });
+  const quiet = () => {};
+  const done = run(['upgrade', 'node', 'box', '--repo', 'r', '--branch', 'm'], { stdout: quiet, stderr: quiet, env: {}, contextsFile, spawnFn, sleepFn: async () => {} });
+  await until(() => asked.includes('/api/testjobs'));
+  assert.deepStrictEqual(spawned, ['user@box', 'user@box'], 'ENTER: only the two forwards so far');
+  const s = signalled(t, () => true);
+  s.onExit = () => spawned.slice(2);
+  s.send('SIGINT');
+  await done;
+  await until(() => s.exits.length === 1);
+  assert.deepStrictEqual(s.exits, [[130, []]]);
+  assert.deepStrictEqual(spawned.slice(2), ['bash -s'], 'ENTER: a verb that runs on does start the installer');
+});
+
+test('a real process and a real signal: nothing of the verb runs on, and no file is left', async (t) => {
+  const root = tmpRoot(t);
+  const { spawn } = require('node:child_process');
+  const far = 'require("http").createServer(()=>process.stderr.write("asked")).listen(process.argv[process.argv.indexOf("-L")+1].split(":")[0]);';
+  const near = `
+    const { spawn } = require('node:child_process');
+    const T = require(${JSON.stringify(path.join(SRC, 'transport.js'))});
+    const { WireClient } = require(${JSON.stringify(path.join(SRC, 'client.js'))});
+    T.installSignalReaper();
+    const spawnFn = (cmd, args, opts) => {
+      const child = spawn(process.execPath, ['-e', ${JSON.stringify(far)}, '--', ...args], opts);
+      child.stderr.on('data', () => process.stdout.write('asked;'));
+      return child;
+    };
+    T.openTransport({ ssh: 'user@box' }, { spawnFn, tmpRoot: ${JSON.stringify(root)} })
+      .then((tr) => new WireClient(tr, null).get('/slow', 'get'))
+      .finally(() => process.stdout.write('ran on;'));`;
+  const child = spawn(process.execPath, ['-e', near], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => child.kill('SIGKILL'));
+  let out = '';
+  child.stdout.on('data', (c) => { out += c; if (out === 'asked;') child.kill('SIGTERM'); });
+  const code = await new Promise((r) => child.on('close', r));
+  assert.deepStrictEqual([code, out, fs.readdirSync(root)], [143, 'asked;', []]);
+});
+
+for (const [label, stat, want] of [
+  ['running', '4242 (ssh) S 1 4242 4242 0', false],
+  ['ended, not collected', '4242 (ssh) Z 1 4242 4242 0', true],
+  ['a name with a bracket in it', '4242 (a) Z b) R 1 4242 4242 0', false],
+  ['collected', 'ENOENT', true],
+  ['unreadable', 'EACCES', false],
+]) {
+  test(`hasExited on Linux: ${label}`, () => {
+    const seen = [];
+    const readFile = (p) => { seen.push(p); if (stat.startsWith('E')) throw Object.assign(new Error(stat), { code: stat }); return stat; };
+    assert.strictEqual(T.hasExited(4242, { platform: 'linux', readFile }), want);
+    assert.deepStrictEqual(seen, ['/proc/4242/stat']);
+  });
+}
+
+for (const name of ['a:b', 'a%hb', 'a${b}']) {
+  test(`a temp folder ssh would not take as written is refused, nothing spawned or made (${name})`, async (t) => {
+    const root = path.join(tmpRoot(t), name);
+    fs.mkdirSync(root);
+    let spawned = 0;
+    await assert.rejects(
+      T.openTransport({ ssh: 'user@box' }, { spawnFn: () => { spawned++; }, tmpRoot: root }),
+      connectError(/^the temp folder for the ssh forward has ":", "%" or "\$\{" in its path, which ssh does not take as written: set TMPDIR to another folder$/),
+    );
+    assert.strictEqual(spawned, 0);
+    assert.deepStrictEqual(fs.readdirSync(root), []);
+  });
+}
 
 test('GET and POST through the socket: method, path, host, token and body arrive', async (t) => {
   const { ssh, client } = await opened(t, { handler: (req, res) => res.end(JSON.stringify({ was: req.method, text: 'é' })) });
