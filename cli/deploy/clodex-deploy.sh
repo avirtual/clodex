@@ -496,7 +496,7 @@ wire_token_plan() {
   fi
   case "$conf:$file" in
     invalid:*) echo stop-token-dropin-invalid ;;
-    file:valid|plain:valid|plain:missing)
+    file:valid|plain:*)
       if [ "$choice" = "rotate" ]; then echo rotate; else echo keep; fi ;;
     file:missing|*:invalid)
       case "$choice" in

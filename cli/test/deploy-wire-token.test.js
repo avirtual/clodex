@@ -49,6 +49,11 @@ const PLAN_ROWS = [
   ['plain drop-in and no file, input rotate', ROTATE, { dropin: PLAIN, unit: true }, 'rotate', 'rotate'],
   ['plain drop-in and no file, input decline', DECLINE, { dropin: PLAIN, unit: true }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
   ['plain drop-in and a file', {}, { file: VALID, dropin: PLAIN, unit: true }, 'keep', 'keep'],
+  ['plain drop-in and an empty file, no input', {}, { file: { text: '' }, dropin: PLAIN, unit: true }, 'keep', 'keep'],
+  ['plain drop-in and an empty file, input token', TOKEN, { file: { text: '' }, dropin: PLAIN, unit: true }, 'keep', 'keep'],
+  ['plain drop-in and an empty file, input rotate', ROTATE, { file: { text: '' }, dropin: PLAIN, unit: true }, 'rotate', 'rotate'],
+  ['plain drop-in and an empty file, input decline', DECLINE, { file: { text: '' }, dropin: PLAIN, unit: true }, 'stop-decline-on-gated', 'stop-decline-on-gated'],
+  ['drop-in with both lines and an empty file', {}, { file: { text: '' }, dropin: BOTH, unit: true }, 'stop-token-file-invalid', 'keep'],
 
   ['drop-in, file missing, no input', {}, { dropin: BY_FILE, unit: true }, 'stop-token-file-missing', 'stop-token-file-missing'],
   ['drop-in, file missing, fresh input', FRESH, { dropin: BY_FILE }, 'stop-token-file-missing', 'stop-token-file-missing'],
