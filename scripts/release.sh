@@ -95,18 +95,19 @@ A release now could ship an unverified $BRANCH. No setting goes past this check:
 refuse_merge_hold
 
 SANDBOX_RECORD="resources/sandbox-measurement.json"
-SANDBOX_CHECKED=0
+SANDBOX_HEAD=""
 SANDBOX_REASONS=""
 check_sandbox_measurement() {
+  SANDBOX_REASONS=""
   if git tag --points-at HEAD | grep -qx "v$(node -p "require('./package.json').version")"; then return 0; fi
   step "Sandbox measurement check"
   local line rc=0 keys='^[^(]*\(([a-z, -]+)\)'
+  SANDBOX_HEAD="$(git rev-parse HEAD)"
   line="$(node scripts/sandbox-verify.js check)" || rc=$?
   if [ -z "$line" ] || { [ "$rc" != 0 ] && [ "$rc" != 4 ]; }; then
     die "the sandbox measurement check itself failed (exit $rc)${line:+: $line}
 No setting goes past a check that could not run: clear its cause and re-run."
   fi
-  SANDBOX_CHECKED=1
   note "$line"
   if [ "$rc" = 0 ]; then return 0; fi
   [ "${CLODEX_RELEASE_UNMEASURED:-}" = 1 ] || die "$line
@@ -153,7 +154,7 @@ step "Host lock probe (folder ownership lock under Electron)"
 run node scripts/host-lock-probe.js || die "host lock probe failed on the dev tree; read the FAIL lines: the app cannot take, refuse or hand over the folder ownership lock (host-folder-lock.js), so fix that before releasing"
 
 refuse_merge_hold
-[ "$SANDBOX_CHECKED" = 1 ] || check_sandbox_measurement
+[ "$SANDBOX_HEAD" = "$(git rev-parse HEAD)" ] || check_sandbox_measurement
 
 CUR_VERSION="$(node -p "require('./package.json').version")"
 RESUME=""
@@ -271,15 +272,16 @@ sync_pin cli/deploy/clodex-fargate.yaml \
 case "${SANDBOX_REASONS:-}" in
   ''|no-record|bad-record) ;;
   *)
-    node -e '
+    MARKED="$(node -e '
       const fs = require("fs"), [file, version, reasons] = process.argv.slice(1);
       const record = JSON.parse(fs.readFileSync(file, "utf8"));
       if (!("unverifiedSince" in record)) {
         record.unverifiedSince = { version, reasons: reasons.split(", ") };
         fs.writeFileSync(file, JSON.stringify(record, null, 2) + "\n");
+        console.log("yes");
       }
-    ' "$SANDBOX_RECORD" "$NEW_VERSION" "$SANDBOX_REASONS" || die "could not mark $SANDBOX_RECORD as not verified"
-    note "  marked $SANDBOX_RECORD" ;;
+    ' "$SANDBOX_RECORD" "$NEW_VERSION" "$SANDBOX_REASONS")" || die "could not mark $SANDBOX_RECORD as not verified"
+    [ -z "$MARKED" ] || note "  marked $SANDBOX_RECORD" ;;
 esac
 
 # --- release notes (auto from commits, or the provided file) ---------------
