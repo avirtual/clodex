@@ -26,7 +26,7 @@ const holdsNoToken = (text, label) => {
 
 test('the exported names are the fixed ones, and the two texts are literal', () => {
   assert.deepStrictEqual(Object.keys(W).sort(), [
-    'READ_TOKEN_COMMAND', 'TOKEN_FILE_TEXT', 'bothWayCheck', 'capturePin', 'helloProbe', 'hostKeyEvent', 'hostKeyLine', 'readBackToken',
+    'READ_TOKEN_COMMAND', 'SSH_EXIT', 'TOKEN_FILE_TEXT', 'bothWayCheck', 'capturePin', 'helloProbe', 'hostKeyEvent', 'hostKeyLine', 'readBackToken',
   ]);
   assert.strictEqual(W.TOKEN_FILE_TEXT, '~/.config/clodex/tokens/remote-token');
   assert.strictEqual(W.READ_TOKEN_COMMAND, 'cat "$HOME/.config/clodex/tokens/remote-token"');
