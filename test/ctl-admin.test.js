@@ -85,7 +85,8 @@ test('A3: the deploy locator comes from the record, one row per shape', () => {
   const rows = [
     [{ ssh: 'u@h' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--force', '-o', 'json']],
     [{ ssh: 'u@h', remotePort: '7902' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7902', '--force', '-o', 'json']],
-    [{ ssh: 'old@h', deploy: { flavor: 'ssh', host: 'd@h' } }, ['deploy', 'node', 'ios', '--ssh', 'd@h', '--force', '-o', 'json']],
+    [{ ssh: 'd@h', deploy: { flavor: 'ssh', host: 'd@h' } }, ['deploy', 'node', 'ios', '--ssh', 'd@h', '--force', '-o', 'json']],
+    [{ ssh: 'u@h', deploy: { flavor: 'ssh' } }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--force', '-o', 'json']],
     [{ ssm: { target: 'i-1', region: 'eu-west-1', profile: 'p' } },
       ['deploy', 'node', 'ios', '--ssm', 'i-1', '--region', 'eu-west-1', '--profile', 'p', '--force', '-o', 'json']],
     [{ ssm: { target: 'i-2' } }, ['deploy', 'node', 'ios', '--ssm', 'i-2', '--force', '-o', 'json']],
@@ -106,6 +107,7 @@ test('A3: the deploy locator comes from the record, one row per shape', () => {
     [{ tunnel: ['a'] }, 'refused: context "ios" records no deploy flavor and its tunnel transport names no installer — the operator runs the first deploy'],
     [{ ssm: { ecs: 'c/f' } }, 'refused: context "ios" records no deploy flavor and its ssm-ecs transport names no installer — the operator runs the first deploy'],
     [{ deploy: { flavor: 'ssh' } }, 'refused: context "ios" records deploy flavor ssh but no host — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 'user@box', deploy: { flavor: 'ssh', host: 'user@other.example' } }, 'refused: context "ios" records deploy host and ssh destination that differ — the operator re-stamps it with a deploy from a terminal'],
     [{ deploy: { flavor: 'ssm' } }, 'refused: context "ios" records deploy flavor ssm but no target — the operator re-stamps it with a deploy from a terminal'],
     [{ ssh: 'u@h', deploy: { flavor: 'gcloud' } }, 'refused: context "ios" records deploy flavor "gcloud", which this tier does not deploy — the operator runs it from a terminal'],
     [{ kubectl: { target: 'svc/other' } }, 'refused: helm context "ios" records release "other" — deploy would save a context under the release name; use upgrade'],

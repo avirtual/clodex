@@ -25,7 +25,7 @@ Reconciles on lock present + pid dead + no final record; it never re-runs anythi
 `-o json` is forced on every verb: every CLI prompt site throws `EXIT.USAGE` under `flags.json` before prompting (pinned in test/ctl-admin.test.js), so no built argv can block on stdin. `deploy` gets `--force` so the record is re-stamped with `deploy.flavor`/`webPort` (a later `upgrade` routes on it) and because ssm refuses to deploy over an existing name without it.
 
 ## deployLocator
-A record with `ssh` and no `deploy.flavor` is inferred as an ssh-installer node; `docker` is only ever taken from `deploy.flavor`. Helm gets no `--port`: the carried values restore it. An agent `--docker` is refused even on a docker record: the flavor already comes from the record, so the flag would add nothing.
+A record with `ssh` and no `deploy.flavor` is inferred as an ssh-installer node; `docker` is only ever taken from `deploy.flavor`. Helm gets no `--port`: the carried values restore it. An agent `--docker` is refused even on a docker record: the flavor already comes from the record, so the flag would add nothing. An ssh record whose `deploy.host` differs from its `ssh` destination is refused, pinned or not: an agent path never installs to a host the context does not dial.
 
 ## allocSeq
 The `wx` create of `<seq>.json` is the allocator; `next` is only a hint, so concurrent launchers never share a seq.
