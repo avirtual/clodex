@@ -215,7 +215,7 @@ for (const [name, vars, state, withSource, withOldSource] of PLAN_ROWS) {
 }
 
 test('installer wire_token_plan: a named token file that is missing or not usable stops every input while the settings hold a token', () => {
-  const rows = PLAN_ROWS.filter(([, vars, s]) => s.settings === IN_SETTINGS && !s.settingsMode && s.dropin === BY_FILE
+  const rows = PLAN_ROWS.filter(([, vars, s]) => s.settings === IN_SETTINGS && s.settingsMode === undefined && s.dropin === BY_FILE
     && !vars.CLODEX_WIRE_GATE_FRESH && (!s.file || s.file.text === ''));
   assert.deepStrictEqual(rows.map(([, vars, s, a, b]) => [s.file ? 'invalid' : 'missing', vars.CLODEX_WIRE_GATE || 'none', a, b]).sort(), [
     ['invalid', 'decline', 'stop-decline-on-gated', 'stop-decline-on-gated'],
@@ -456,16 +456,27 @@ const CALLER = [
   'WIRE_UNIT_NEW=1',
   'if [ -e "$UNIT_DIR/clodex.service" ] || [ -L "$UNIT_DIR/clodex.service" ]; then WIRE_UNIT_NEW=0; fi',
   'WIRE_PLAN="$(wire_token_plan "$WIRE_FILE" "$WIRE_DROPIN" "$CONFIG_DIR/remote.env" "$UNIT_DIR/clodex.service" "$WIRE_SOURCE_READS_FILE")"',
-  'case "$WIRE_PLAN" in',
+  'WIRE_ADVICE="$WIRE_PLAN"',
+  'if wire_settings_token "$CONFIG_DIR/remote.env"; then',
+  '  WIRE_DROPIN_THERE=0',
+  '  [ -e "$WIRE_DROPIN" ] && WIRE_DROPIN_THERE=1',
+  '  case "$WIRE_PLAN:$WIRE_DROPIN_THERE" in',
+  '    stop-token-file-missing:1|stop-token-file-invalid:1|stop-token-file-unused:0) WIRE_ADVICE="$WIRE_PLAN-settings" ;;',
+  '  esac',
+  'fi',
+  'case "$WIRE_ADVICE" in',
+  `  stop-token-file-missing-settings) echo "::log ${NAMED_MISSING}" ;;`,
+  `  stop-token-file-invalid-settings) echo "::log ${NAMED_INVALID}" ;;`,
+  `  stop-token-file-unused-settings) echo "::log ${STRAY}" ;;`,
   '  stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;',
   '  stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-dropin-invalid) echo "::log remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token" ;;',
-  '  stop-token-in-settings) echo "::log this node has its wire token in remote.env; run again with CLODEX_WIRE_GATE=token to keep it, or remove it there first" ;;',
+  `  stop-token-in-settings) echo "::log ${SETTINGS_KEPT}" ;;`,
   '  stop-decline-on-gated) echo "::log this node has a wire token and the installer never opens such a node; run again without CLODEX_WIRE_GATE to keep the token" ;;',
   'esac',
-  'if [ "$WIRE_PLAN" = "create" ] && [ -z "${CLODEX_WIRE_GATE:-}" ]; then',
+  'if [ "$WIRE_PLAN" = "create" ] && [ "$WIRE_UNIT_NEW" = "1" ]; then',
   '  wire_marker_write "$WIRE_UNSEEN" || fail service "wire-gate-unseen-write-failed"',
   'fi',
   'case "$WIRE_PLAN" in',
@@ -543,6 +554,7 @@ const GATE = [
   '  esac',
   'fi',
   '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_UNSEEN"',
+  '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_DECLINED"',
   '',
 ].join('\n');
 const UNIT_INSTALL = 'sed "s#^WorkingDirectory=.*#WorkingDirectory=$SRC_DIR#" "$SRC_DIR/peering/clodex.service" > "$UNIT_DIR/clodex.service"';
@@ -592,6 +604,7 @@ test('installer: the unseen marker is written before the token and the unit, and
     'fail service "wire-gate-not-in-effect"',
     'fail service "wire-token-not-accepted"',
     '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_UNSEEN"',
+    '[ "$WIRE_GATE" = "gated" ] && wire_marker_drop "$WIRE_DECLINED"',
   ]);
 });
 
@@ -625,7 +638,12 @@ test('installer: the Linux half removes these paths and nothing else', () => {
     'rm -f "$TOKEN_DIR/claude-token"',
     'rm -f "$head"',
   ]);
-  assert.deepStrictEqual(linux.match(/wire_marker_drop "[^"]*"/g), ['wire_marker_drop "$WIRE_DECLINED"', 'wire_marker_drop "$WIRE_UNSEEN"']);
+  assert.deepStrictEqual(linux.match(/wire_marker_drop "[^"]*"/g), [
+    'wire_marker_drop "$WIRE_DECLINED"',
+    'wire_marker_drop "$WIRE_UNSEEN"',
+    'wire_marker_drop "$WIRE_DECLINED"',
+  ]);
+  assert.strictEqual(linux.split('CLODEX_REMOTE_TOKEN=.*[^[:space:]]').length - 1, 1, 'one place tests the settings for a token');
 });
 
 test('installer: on macOS the only trace is the none marker', () => {
