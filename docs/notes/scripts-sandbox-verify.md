@@ -44,3 +44,8 @@ How a row is read:
 - A row script logs its start first, so `layerOf` in `judge.js` can tell a refusal by the system (started, "not permitted") from one by the CLI (not started).
 - The CLI calls every write target it cannot look at a sensitive file. `classify` keeps that apart from a deny rule.
 - `ps` prints a newline of a process argument as `\012`; `profileIn` in `psprofile.js` turns it back.
+
+## run: What the measurement does not launch
+
+- `setupClaudeHook`'s settings path as the seat CLI's `--settings`: `test/session-manager.test.js`.
+- `seatWrapFor`'s argument list for a `runsSeatCode` command: `test/exec-seat-wrap.test.js`.
