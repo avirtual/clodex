@@ -546,6 +546,28 @@ for (const [name, extra, contexts, state, dropped] of OPEN_ROWS) {
     }
   });
 }
+const ALIAS_LINE = 'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node alias --read-wire-token';
+const ALIAS_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'alias' }, { type: 'enrollment-required', name: 'alias' }];
+const NAMED_READ = '; while the wire has no gate, the token read named above for the other contexts does not work';
+for (const [name, extra, contexts, opts, own, message, checks] of [
+  ['a node that answers without a token, a fresh name', [], { alias: STALE_BOX }, { anonymous: hello }, false, `${NO_GATE}the context was not saved${NAMED_READ}`, ['answered', 'not-checked']],
+  ['a node that answers without a token, a replaced name', ['--force'], { box: STALE_BOX, alias: STALE_BOX }, { anonymous: hello }, true, `${NO_GATE}context "box" no longer holds the old wire token${NAMED_READ}`, ['answered', 'not-checked']],
+  ['the read gives no token', [], { alias: STALE_BOX }, UNREADABLE, false, UNSAVED, ['not-checked', 'not-checked']],
+]) {
+  test(`enroll, a context under another name held the old token: its advice is printed once, and the error speaks of it only when the wire has no gate: ${name}`, async () => {
+    const text = await deploy([...DEPLOY, ...extra], { ...opts, contexts });
+    assert.deepStrictEqual(linesOf(text), [FIRST_LINE, ...INSTALLER_LINES, ...(own ? [DROP_LINE] : []), ALIAS_LINE]);
+    const json = await deploy([...DEPLOY, ...extra, '-o', 'json'], { ...opts, contexts });
+    assert.deepStrictEqual(eventsOf(json), [
+      FIRST_EVENT, ...installerEvents('created', 'gated'), ...(own ? [DROPPED] : []), ...ALIAS_EVENTS,
+      result('created', 'gated', ...checks), { type: 'error', reason: 'verify-failed', message },
+    ]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [1, `clodexctl: ${message}\n`]);
+      assert.deepStrictEqual(r.store(), { current: null, contexts: own ? { box: BARE, alias: BARE } : { alias: BARE } });
+    }
+  });
+}
 for (const [name, extra, contexts, message, after] of NEXT_ROWS) {
   test(`enroll, a failure after the token was made names the next command: ${name}`, async () => {
     const text = await deploy([...DEPLOY, ...extra], { ...UNREADABLE, contexts });

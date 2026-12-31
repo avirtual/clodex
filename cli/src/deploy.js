@@ -280,6 +280,7 @@ const WIRE_GATE_PLAN = {
 const WIRE_TOKEN_MADE = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host; this client did not read it';
 const WIRE_TOKEN_KEPT = 'the node kept the wire token it had; this client did not read it';
 const WIRE_GATE_ANSWERED = 'the node reported a gated wire but answered a call without a token';
+const UNREAD_WITHOUT_GATE = 'The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
 
 function readWireGate(flags, flavor) {
   if (flags['wire-gate'] == null) return null;
@@ -490,21 +491,24 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
   let refusalCheck = false;
   const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
   let dropped = false;
+  let othersNote = '';
   if (tokenMade) {
+    const noGate = wireGateState !== null && wireGateState !== 'gated';
     const { names, saved } = dropSavedToken(io.contextsFile, dest, port);
     const others = names.filter((name) => name !== ctxName);
     if (!saved && !others.length) throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
-    if (!saved) throw gateFailure(`the node made a new wire token, but the old one could not be removed from these contexts: ${names.map((name) => `"${name}"`).join(', ')}; remove it from each by hand, then read the new one with: clodexctl patch node <name> --read-wire-token`);
+    if (!saved) throw gateFailure(`the node made a new wire token, but the old one could not be removed from these contexts: ${names.map((name) => `"${name}"`).join(', ')}; remove it from each by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : ', then read the new one with: clodexctl patch node <name> --read-wire-token'}`);
     dropped = names.includes(ctxName);
     if (dropped) {
       if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
       else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
     }
+    if (others.length) othersNote = '; while the wire has no gate, the token read named above for the other contexts does not work';
     for (const name of others) {
       if (json) {
         emit({ type: 'context', action: 'token-dropped', name });
         emit({ type: 'enrollment-required', name });
-      } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node ${NAME_RE.test(name) ? name : '<name>'} --read-wire-token`);
+      } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. ${noGate ? UNREAD_WITHOUT_GATE : `Read the new one into it with: clodexctl patch node ${NAME_RE.test(name) ? name : '<name>'} --read-wire-token`}`);
     }
   }
 
@@ -565,7 +569,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
       const made = `the node made its wire token and keeps it in ${TOKEN_FILE_TEXT} on that host, but this client ${enrolled.what}`;
       if (enrolled.reason === 'anonymous-accepted') {
         const kept = savedEntry(atStart, ctxName, dest, port) ? `context "${ctxName}" was not changed` : 'the context was not saved';
-        throw gateFailure(`${made}: the node answered a call without a token, so its wire has no gate; ${dropped ? `context "${ctxName}" no longer holds the old wire token` : kept}`);
+        throw gateFailure(`${made}: the node answered a call without a token, so its wire has no gate; ${dropped ? `context "${ctxName}" no longer holds the old wire token` : kept}${othersNote}`);
       }
       const unread = savedEntry(atStart, ctxName, dest, port)
         ? `context "${ctxName}" was not changed. Read the token into it with: ${readToken}`
@@ -606,7 +610,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
       }
     }
     if (!refused) emitGateResult(token ? 'not-checked' : 'answered', token && wireGateState === 'gated' ? 'checked' : 'not-checked');
-    if (refusalCheck && !refused) throw gateFailure(WIRE_GATE_ANSWERED);
+    if (refusalCheck && !refused) throw gateFailure(`${WIRE_GATE_ANSWERED}${othersNote}`);
   }
   if (refusalCheck) {
     if (!json) {

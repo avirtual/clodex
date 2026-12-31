@@ -181,6 +181,8 @@ const NOWHERE_PORT = [
 ];
 const NOWHERE_EVENT = { type: 'enrollment-required', name: null };
 const OTHER_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node other --read-wire-token';
+const OTHER_NO_GATE_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
+const ANSWERED_OTHERS = 'the node reported a gated wire but answered a call without a token; while the wire has no gate, the token read named above for the other contexts does not work';
 const OTHER_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'other' }, { type: 'enrollment-required', name: 'other' }];
 const DROPPED = { type: 'context', action: 'token-dropped', name: 'box' };
 const ENROLLMENT = { type: 'enrollment-required', name: 'box' };
@@ -231,6 +233,36 @@ const ROWS = [
     asked: [null], code: EXIT.SERVER, human: [DROP_LINE], error: ANSWERED,
     events: [DROPPED, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED)],
     after: { current: null, contexts: { box: BARE } },
+  },
+  {
+    name: 'node-only: made and gated, a context under another name held a token, answered without a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'gated'],
+    asked: [null], code: EXIT.SERVER, human: [DROP_LINE, OTHER_LINE], error: ANSWERED_OTHERS,
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED_OTHERS)],
+    after: { current: null, contexts: { box: BARE, other: BARE } },
+  },
+  {
+    name: 'no flag: made and gated, --no-ctx, a context under another name held a token, answered without a token', argv: ['--no-ctx'], contexts: { other: HELD }, words: ['created', 'gated'],
+    asked: [null], code: EXIT.SERVER, human: [OTHER_LINE], error: ANSWERED_OTHERS,
+    events: [...OTHER_EVENTS, result('default', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED_OTHERS)],
+    after: { current: null, contexts: { other: BARE } },
+  },
+  {
+    name: 'node-only: made and gated, a context under another name held a token, the check fails another way', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'gated'], answer: 'dead',
+    asked: [null], code: EXIT.CONNECT, human: [DROP_LINE, OTHER_LINE, 'installed, but the wire did not answer through the tunnel: the tunnel ended'], error: 'the tunnel ended',
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended')],
+    after: { current: null, contexts: { box: BARE, other: BARE } },
+  },
+  {
+    name: 'node-only: made and open, a context under another name held a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'open'],
+    asked: [], code: EXIT.SERVER, human: [DROP_LINE, OTHER_NO_GATE_LINE], error: NOT_GATED,
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+    after: { current: null, contexts: { box: BARE, other: BARE } },
+  },
+  {
+    name: 'node-only: made and no gate word, a context under another name held a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', null],
+    asked: [], code: EXIT.SERVER, human: [DROP_LINE, OTHER_LINE], error: NO_GATE_WORD,
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', null, 'not-checked', 'not-checked'), failed(NO_GATE_WORD)],
+    after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and gated, the check fails another way', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'gated'], answer: 'dead',
@@ -598,6 +630,16 @@ test('upgrade: the host made a new token, so the saved one is dropped and the ru
   }
 });
 
+test('upgrade: the host made a new token and the node answers a call without one, so the read named for another context is said not to work', async () => {
+  const lines = ['::step service', '::wire-token created', '::wire-gate gated', '::ok service', '::done'];
+  const r = await cli(UPGRADE, { contexts: { box: HELD, other: HELD }, current: 'other', lines });
+  const rows = r.stdout.split('\n');
+  const start = rows.indexOf('→ service …');
+  assert.ok(start > 0, 'ENTER: the installer ran after the upgrade head');
+  assert.deepStrictEqual(rows.slice(start), ['→ service …', '  service ok', DROP_LINE, OTHER_LINE, '']);
+  assert.deepStrictEqual([r.code, r.stderr], [1, `clodexctl: ${ANSWERED_OTHERS}\n`]);
+});
+
 test('upgrade: the host kept a token this client does not hold, so the run ends with the owner enrollment and no success', async () => {
   const lines = ['::step service', '::wire-token kept', '::wire-gate gated', '::ok service', '::done'];
   const opts = { contexts: { box: BARE }, current: 'box', lines, answer: 'unauthorized' };
@@ -654,6 +696,13 @@ for (const row of UNREMOVED_ROWS) test(`no flag: a save that throws names every 
   }
 });
 
+test('no flag: a save that throws names no token read for the other contexts when the installer found no gate', async (t) => {
+  const text = 'the node made a new wire token, but the old one could not be removed from these contexts: "other"; remove it from each by hand. The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
+  t.mock.method(contextsModule, 'save', () => { throw new Error('EACCES'); });
+  const r = await cli([...DEPLOY, '--no-ctx'], { contexts: { other: HELD }, lines: ['::step service', '::wire-token created', '::wire-gate open', '::fail service wire-gate-not-in-effect'], exit: 1 });
+  assert.deepStrictEqual([r.code, r.stderr, r.unchanged, r.runs.length], [1, `clodexctl: ${text}\n`, true, 1]);
+});
+
 const UNREMOVED ='the node made a new wire token, but the old one could not be removed from context "box"; remove it by hand, then read the new one with: clodexctl patch node box --read-wire-token';
 
 for (const [mode, extra] of [['node-only', NODE_ONLY], ['no flag', []]]) test(`${mode}: a save that throws stops the run before the check, and names no path`, async (t) => {
@@ -689,8 +738,19 @@ const INSTALLER_ROWS = [
   },
   {
     name: 'made, then the gate is not in effect', lines: [...STEP, '::wire-token created', '::wire-gate open', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
-    human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_LINE],
+    human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_NO_GATE_LINE],
     events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    after: WITHOUT_OLD,
+  },
+  {
+    name: 'made, then the gate is not in effect and the node is stopped', lines: [...STEP, '::wire-token created', '::wire-gate stopped', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
+    human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_NO_GATE_LINE],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'stopped' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    after: WITHOUT_OLD,
+  },
+  {
+    name: 'made, then the gate is not in effect and the node could not be stopped', lines: [...STEP, '::wire-token created', '::wire-gate open-not-stopped'], exit: 255, code: EXIT.CONNECT, error: NO_SSH,
+    human: [DROP_LINE, OTHER_NO_GATE_LINE], events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open-not-stopped' }, DROPPED, ...OTHER_EVENTS],
     after: WITHOUT_OLD,
   },
   {
