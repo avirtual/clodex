@@ -437,7 +437,7 @@ test('deploy docker: verify timeout throws EXIT.SERVER, no ctx', async () => {
     contextsFile,
   });
   assert.strictEqual(code, 1);
-  assert.match(stdout + stderr, /did not answer/);
+  assert.ok(stdout.split('\n').includes('container started, but the wire did not answer: container is up but its wire did not answer within 60s'), stdout);
   assert.strictEqual(fs.existsSync(contextsFile), false);
 });
 
@@ -787,6 +787,34 @@ test('pollHello: a pin refusal ends the wait after one attempt and is thrown as 
   });
   assert.ok(Date.now() - started < pollMs, 'no sleep');
   assert.strictEqual(runs.length, 1);
+});
+
+const PIN_REFUSED = 'the ssh host key pin of this context could not be used (settings-unreadable), nothing was sent';
+
+async function pinRefusedDeploy(extra) {
+  const contextsFile = tmpCtxFile();
+  const before = JSON.stringify({ current: 'edge', contexts: { edge: EDGE_PINNED } });
+  fs.writeFileSync(contextsFile, before);
+  const runs = [];
+  const sshRunFn = async (args) => { runs.push(args); return { code: 255, stdout: '', stderr: '' }; };
+  const out = await cli(['deploy', 'node', 'edge', '--docker', '--force', '--host', 'user@box', ...extra], { spawnFn: fakeDocker({}), sshRunFn, contextsFile });
+  assert.strictEqual(runs.length, 1, 'ENTER: the pin was checked once');
+  assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), before);
+  return out;
+}
+
+test('deploy docker: a pin refusal says the wire was not checked and exits 3', async () => {
+  const { code, stdout, stderr } = await pinRefusedDeploy([]);
+  assert.strictEqual(code, 3, stderr);
+  assert.ok(stdout.split('\n').includes(`container started, but the wire was not checked: ${PIN_REFUSED}`), stdout);
+  assert.doesNotMatch(stdout + stderr, /did not answer/);
+});
+
+test('deploy docker -o json: a pin refusal keeps the verify-failed error object', async () => {
+  const { code, stdout, stderr } = await pinRefusedDeploy(['-o', 'json']);
+  assert.strictEqual(code, 3, stderr);
+  const objs = stdout.trim().split('\n').map((l) => JSON.parse(l)).filter((o) => o.type === 'error');
+  assert.deepStrictEqual(objs, [{ type: 'error', reason: 'verify-failed', message: PIN_REFUSED }]);
 });
 
 test('pollHello with a pin checks the call through the given ssh runner and spawns that call', async () => {

@@ -969,7 +969,7 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
         `  clodexctl undeploy node ${name} --docker${hostArg} --keep-data`,
         `  clodexctl deploy node ${name} --docker${hostArg} --env-file <file>`,
       ].join('\n'));
-    } else printer.line(`container started, but the wire did not answer: ${e.message}`);
+    } else printer.line(`container started, but the wire ${e.pinReason !== undefined ? 'was not checked' : 'did not answer'}: ${e.message}`);
     throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `verify failed: ${e.message}`);
   }
 
