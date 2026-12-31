@@ -574,6 +574,36 @@ This is Claude-seat credential hardening, not a laptop security boundary.
 Codex and bash seats are outside it. A seat with open network and readable
 project data can still exfiltrate what it reads.
 
+#### What was measured
+
+- Measured on macOS with Claude Code CLI 2.1.358, in December 2026.
+- In the CLI's default permission mode, with a subscription login: the seat's
+  shell (Bash tool), its Write and Edit tools, and a child under the exec
+  wrapper. Every write into the data folder was refused, and so was creating the
+  work root's hold name; reads and the work folder's own writes went through.
+- In the mode protected seats are launched in
+  (`--dangerously-skip-permissions`): the real CLI, driven by fixed local test
+  responses and a made-up key in place of a model and a login. Bash, Write, Edit
+  and Read gave the same result on every row as in default mode. So did writing
+  the seat's own `.claude/settings.json` and `.claude/settings.local.json` in its
+  checkout (refused), and a shell call that asks to run outside the sandbox
+  (still refused).
+- The shell profile of a running protected seat was read from the process list:
+  it has the same general rule and the same closing deny lines, in the same
+  order, as the measured ones. That was read, not tried.
+- Not measured: a real login in the seats' mode; what a project's own settings
+  file can change in a folder the CLI trusts; tools other than these four, and
+  calls made through a subagent; an interactive seat (the measurement used
+  `claude -p`); a Linux host.
+- Known limits. A hook that is installed in the project before a seat starts runs
+  outside these rules and can write the data folder: hooks and settings that are
+  present before launch are trusted code. The board viewer follows a link at
+  `projects/<key>/tasks/<id>` in the data folder when it reads a ticket's
+  verdict and merge files; a sandboxed seat cannot make that link, a writer
+  outside the sandbox can.
+- A newer CLI version is not covered until it is measured again. No test in this
+  repo repeats the measurement.
+
 ### Seat directory
 
 One seat's durable state has ONE home, `~/.clodex/sessions/<seat>/`

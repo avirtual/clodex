@@ -634,8 +634,8 @@ function refusalLine(r) {
 }
 
 function isAddressShaped(label) {
-  const parts = label.split('.');
-  return parts.length >= 2 && parts.every((part) => /^\d+$/.test(part));
+  const parts = label.replace(/\.$/, '').split('.');
+  return label.includes('.') && parts.every((part) => /^\d+$/.test(part));
 }
 
 function nodeName(env) {
