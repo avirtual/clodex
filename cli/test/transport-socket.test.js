@@ -286,6 +286,24 @@ test('the signal reaper does not wait past its limit for an ssh that will not en
   assert.strictEqual(fs.existsSync(tr.socketPath), true);
 });
 
+test('a signal before ssh has made the socket file: one kill, exit 130, no folder', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const root = tmpRoot(t);
+  const ssh = fakeSsh(t, { listen: false });
+  ssh.exitOnKill = false;
+  const failed = assert.rejects(T.openTransport({ ssh: 'user@box' }, { spawnFn: ssh.spawnFn, tmpRoot: root }), connectError(/^tunnel command exited before the socket opened$/));
+  await flush();
+  assert.strictEqual(ssh.spawned.length, 1, 'ENTER: ssh runs');
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(ssh.localEnd())), [], 'ENTER: the folder is there and the socket is not');
+  const s = signalled(t, () => true);
+  s.onExit = () => [ssh.kills, fs.readdirSync(root)];
+  s.send('SIGINT');
+  assert.deepStrictEqual(s.exits, [[130, [1, []]]]);
+  ssh.exit();
+  t.mock.timers.tick(150);
+  await failed;
+});
+
 test('a signal while a closed forward is still ending waits for its files too', async (t) => {
   const { root, ssh, tr } = await opened(t);
   ssh.exitOnKill = false;
@@ -406,14 +424,14 @@ test('hasExited probes nothing for a pid that is not positive', (t) => {
   assert.deepStrictEqual(kill.mock.calls.map((c) => c.arguments), [[-4242, 0]]);
 });
 
-for (const name of ['a:b', 'a%hb', 'a${b}']) {
+for (const name of ['a:b', 'a%hb', 'a${b}', 'a\\b']) {
   test(`a temp folder ssh would not take as written is refused, nothing spawned or made (${name})`, async (t) => {
     const root = path.join(tmpRoot(t), name);
     fs.mkdirSync(root);
     let spawned = 0;
     await assert.rejects(
       T.openTransport({ ssh: 'user@box' }, { spawnFn: () => { spawned++; }, tmpRoot: root }),
-      connectError(/^the temp folder for the ssh forward has ":", "%" or "\$\{" in its path, which ssh does not take as written: set TMPDIR to another folder$/),
+      connectError(/^the temp folder for the ssh forward has ":", "%", "\\" or "\$\{" in its path, which ssh does not take as written: set TMPDIR to another folder$/),
     );
     assert.strictEqual(spawned, 0);
     assert.deepStrictEqual(fs.readdirSync(root), []);

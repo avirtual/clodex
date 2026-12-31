@@ -27,6 +27,8 @@ const { CliError, EXIT } = require('./errors');
 // it is the part that genuinely differs between the CLI and the GUI.
 const { spawnDial } = require('./dial');
 const { validSocketPath, MAX_SOCKET_PATH } = require('./socket-path');
+const { pinFile } = require('./pin-file');
+const { settingsArgv, parseEffective, revokedBlob, pinnedArgv, checkPinnedCall } = require('./ssh-pin');
 
 const execFileP = promisify(execFile);
 
@@ -307,8 +309,8 @@ function makePrivateSocket(tmpRoot) {
   if (length > MAX_SOCKET_PATH) {
     throw new CliError(EXIT.CONNECT, `the socket path for the ssh forward is ${length} bytes long, the limit is ${MAX_SOCKET_PATH}: set TMPDIR to a shorter folder`);
   }
-  if (/[:%]|\$\{/.test(tmpRoot)) {
-    throw new CliError(EXIT.CONNECT, 'the temp folder for the ssh forward has ":", "%" or "${" in its path, which ssh does not take as written: set TMPDIR to another folder');
+  if (/[:%\\]|\$\{/.test(tmpRoot)) {
+    throw new CliError(EXIT.CONNECT, 'the temp folder for the ssh forward has ":", "%", "\\" or "${" in its path, which ssh does not take as written: set TMPDIR to another folder');
   }
   let dir;
   try { dir = fs.mkdtempSync(path.join(tmpRoot, LOCAL_SOCKET_DIR)); }
@@ -332,14 +334,62 @@ function isPrivateDir(dir) {
   } catch { return false; }
 }
 
+function pinRefusal(reason) {
+  return new CliError(EXIT.CONNECT, `the ssh host key pin of this context could not be used (${reason}), nothing was sent`);
+}
+
+function runSsh(args) {
+  return new Promise((resolve, reject) => {
+    execFile('ssh', args, { timeout: WAIT_PORT_MS }, (e, stdout, stderr) => {
+      if (e && typeof e.code !== 'number') reject(e);
+      else resolve({ code: e ? e.code : 0, stdout, stderr });
+    });
+  });
+}
+
+async function revokedReason({ ssh, sshPin }, { sshOpts, sshRunFn }) {
+  let settings;
+  try { settings = await sshRunFn(settingsArgv(sshOpts, ssh)); } catch { return 'settings-unreadable'; }
+  if (settings.code !== 0) return 'settings-unreadable';
+  const effective = parseEffective(settings.stdout);
+  if (effective.ok === false) return effective.reason;
+  const files = [...effective.userknownhostsfile, ...effective.globalknownhostsfile];
+  if (!files.every((file) => file.startsWith('/'))) return 'known-hosts-path';
+  const texts = [];
+  for (const file of files) {
+    try { texts.push(fs.readFileSync(file, 'utf8')); } catch (e) {
+      if (e.code !== 'ENOENT') return 'known-hosts-unreadable';
+    }
+  }
+  return revokedBlob({ texts, blob: sshPin.blob }) ? 'revoked' : null;
+}
+
+async function usablePinFile(ctx, { sshOpts, sshRunFn, pinDir }) {
+  const file = pinFile(ctx.sshPin, { dir: pinDir });
+  if (!file.ok) throw pinRefusal(file.reason);
+  const reason = await revokedReason(ctx, { sshOpts, sshRunFn });
+  if (reason) throw pinRefusal(reason);
+  return file.path;
+}
+
+async function checkedPinnedArgv([cmd, ...rest], pinFilePath, { host, user, port }, sshRunFn) {
+  const argv = pinnedArgv(pinFilePath, rest);
+  const checked = await checkPinnedCall({ run: sshRunFn, pinFilePath, argv, destination: { host, user, sshPort: port } });
+  if (!checked.ok) throw pinRefusal(checked.reason);
+  argv.unshift(cmd);
+  return argv;
+}
+
 // spawnFn is injectable for tests (defaults to child_process.spawn); a fake
 // child that listens on the local end exercises the whole path without real ssh.
 // `localPort` (optional) pins the local end instead of picking a free port —
 // port-forward needs a caller-chosen LOCAL. A busy pinned port is refused with
 // CONNECT before the child spawns: a foreign listener would pass waitForPort.
-async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlineMs = WAIT_PORT_MS, localPort = null, sshOpts = [], tmpRoot = os.tmpdir() } = {}) {
+async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlineMs = WAIT_PORT_MS, localPort = null, sshOpts = [], tmpRoot = os.tmpdir(), sshRunFn = runSsh, pinDir } = {}) {
   const toSocket = ctx.remoteSocket !== undefined;
   if (toSocket && (ctx.url || !ctx.ssh)) throw new CliError(EXIT.USAGE, SOCKET_NEEDS_SSH);
+  const pinned = ctx.sshPin !== undefined;
+  if (pinned && (ctx.url || !ctx.ssh)) throw pinRefusal('transport');
   if (ctx.url) {
     // No child → nothing ever exits; waitExit stays pending forever (callers that
     // race it, like port-forward, reject url ctx before opening).
@@ -373,6 +423,7 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
     throw new CliError(EXIT.USAGE, 'context has no url, ssh, tunnel, or cloud transport');
   }
 
+  const pinFilePath = pinned ? await usablePinFile(ctx, { sshOpts, sshRunFn, pinDir }) : null;
   let port = null;
   if (localPort != null) port = await assertPortFree(localPort | 0);
   else if (!viaSocket) port = await pickFreePort();
@@ -390,11 +441,19 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   // stderrLimit 0 keeps this side's UNBOUNDED buffer (drift D2). Both preserved
   // rather than reconciled — see tasks/l1-dial/journal.md.
   let dial;
+  const unregisterFolder = register('folder', () => { if (local) local.remove(); });
   try {
-    dial = spawnDial(local ? sshForward(local.socketPath) : substitutePort(argv, port), { spawnFn, detached: true, stderrLimit: 0 });
+    let call = local ? sshForward(local.socketPath) : substitutePort(argv, port);
+    if (pinned) {
+      call = await checkedPinnedArgv(call, pinFilePath, ctx.sshPin, sshRunFn);
+      if (port !== null) await assertPortFree(port);
+    }
+    dial = spawnDial(call, { spawnFn, detached: true, stderrLimit: 0 });
   } catch (e) {
     if (local) local.remove();
     throw e;
+  } finally {
+    unregisterFolder();
   }
   const { child } = dial;
   const onGone = () => {
