@@ -374,7 +374,7 @@ test('the settings and discovery argv keep each caller argument whole', () => {
   assert.deepStrictEqual(P.discoveryArgv(SSH_ARGS, DEST), DISCOVERY_ARGV);
 });
 
-async function captured({ settings, discovery, files = {}, ...over }) {
+async function captured({ settings, discovery, files = {}, before = files, ...over }) {
   const calls = [];
   const run = async (argv) => {
     calls.push(['run', argv]);
@@ -384,7 +384,8 @@ async function captured({ settings, discovery, files = {}, ...over }) {
   };
   const readFile = async (file) => {
     calls.push(['readFile', file]);
-    const text = file in files ? files[file] : null;
+    const now = calls.some(([kind, argv]) => kind === 'run' && argv[0] === '-v') ? files : before;
+    const text = file in now ? now[file] : null;
     if (text instanceof Error) throw text;
     return text;
   };
@@ -394,15 +395,19 @@ async function captured({ settings, discovery, files = {}, ...over }) {
 
 const settingsOf = (file) => ({ code: 0, stdout: fixture(file), stderr: '' });
 const discoveryOf = (line) => ({ code: 0, stdout: '', stderr: AROUND(line) });
-const RUN_BOTH = [['run', SETTINGS_ARGV], ['run', DISCOVERY_ARGV]];
+const readsOf = (count) => FOUR_FILES.slice(0, count).map((file) => ['readFile', file]);
+const RUN_BOTH = [['run', SETTINGS_ARGV], ...readsOf(4), ['run', DISCOVERY_ARGV]];
 
-test('capture runs settings, discovery and the known-hosts reads in order, and gives the pin', async () => {
+test('capture runs settings, the snapshot reads, discovery and the known-hosts reads in order, and gives the pin', async () => {
   const { result, calls } = await captured({
     settings: settingsOf('G-port.txt'),
     discovery: discoveryOf(KEY_LINE_A),
     files: { '/etc/ssh/ssh_known_hosts': fixture('known_hosts.hashed') },
   });
-  assert.deepStrictEqual(calls, [...RUN_BOTH, ...FOUR_FILES.map((file) => ['readFile', file])]);
+  assert.deepStrictEqual(calls, [
+    ['run', SETTINGS_ARGV], ...FOUR_FILES.map((file) => ['readFile', file]),
+    ['run', DISCOVERY_ARGV], ...FOUR_FILES.map((file) => ['readFile', file]),
+  ]);
   assert.deepStrictEqual(result, {
     ok: true,
     pin: {
@@ -413,7 +418,51 @@ test('capture runs settings, discovery and the known-hosts reads in order, and g
     },
     effective: { host: 'box.example', user: 'user', sshPort: 2222 },
     lookupName: '[box.example]:2222',
+    firstContact: false,
   });
+});
+
+test('capture tells first contact from a known key by the files as they were before the discovery run', async () => {
+  const [first, second, third, fourth] = FOUR_FILES;
+  const plainA = lineFor('box.example', A);
+  const plainB = lineFor('box.example', B);
+  const HASHED_BOX = '|1|9a1s55L3NGfMtizUZyhdACcDjHM=|deErdHfPPUjiGCNNLCSHa89Qlnk=';
+  const found = (firstContact) => ({
+    ok: true,
+    pin: { alias: 'clodex-pin', keyType: A.keyType, blob: A.blob, fingerprint: A.fingerprint },
+    effective: { host: 'box.example', user: 'user', sshPort: 22 },
+    lookupName: 'box.example',
+    firstContact,
+  });
+  const rows = [
+    ['the negotiated key', { [first]: plainA }, found(false)],
+    ['the negotiated key beside another one', { [first]: plainB, [third]: plainA }, found(false)],
+    ['no file', {}, found(true)],
+    ['only another host', { [first]: lineFor('nas.example', A) }, found(true)],
+    ['only a line that excludes the host', { [first]: lineFor('box.example,!box.*', B) }, found(true)],
+    ['another key', { [first]: plainB }, no('known-host-other-key')],
+    ['another key type, in the last file', { [fourth]: lineFor('nas.example,BOX.example', R) }, no('known-host-other-key')],
+    ['another key under a hashed name', { [second]: lineFor(HASHED_BOX, B) }, no('known-host-other-key')],
+    ['a revoked line and the entry', { [first]: plainA, [second]: lineFor('@revoked *', A) }, no('revoked')],
+    ['a revoked line and no entry', { [second]: lineFor('@revoked *', A) }, no('revoked')],
+    ['a certificate authority', { [first]: lineFor('@cert-authority *.example', B) }, no('cert-authority')],
+  ];
+  for (const [label, before, expected] of rows) {
+    const { result, calls } = await captured({
+      settings: settingsOf('G-default.txt'), discovery: discoveryOf(KEY_LINE_A), before, files: { [first]: plainB + plainA },
+    });
+    assert.deepStrictEqual(result, expected, label);
+    assert.strictEqual(calls.filter(([kind]) => kind === 'run').length, 2, label);
+  }
+});
+
+test('capture refuses a known-hosts path that is not absolute with no discovery run', async () => {
+  const stdout = fixture('G-default.txt').replace('/home/user/.ssh/known_hosts2', 'known_hosts2');
+  assert.ok(stdout.includes(' known_hosts2\n'), 'ENTER: a path that is not absolute');
+  const { result, calls } = await captured({ settings: { code: 0, stdout }, discovery: discoveryOf(KEY_LINE_A) });
+  assert.deepStrictEqual(result, no('known-hosts-path'));
+  assert.strictEqual(calls.length, 1);
+  assert.deepStrictEqual(calls, [['run', SETTINGS_ARGV]]);
 });
 
 test('capture: each refusal, with exactly the calls made before it', async () => {
@@ -426,7 +475,8 @@ test('capture: each refusal, with exactly the calls made before it', async () =>
   assert.strictEqual(control.result.ok, true, 'ENTER: the unchanged input is captured');
 
   const one = RUN_BOTH.slice(0, 1);
-  const reads = (count) => [...RUN_BOTH, ...FOUR_FILES.slice(0, count).map((file) => ['readFile', file])];
+  const snapshot = (count) => [...one, ...readsOf(count)];
+  const reads = (count) => [...RUN_BOTH, ...readsOf(count)];
   const relative = { code: 0, stdout: fixture('G-default.txt').replace('/etc/ssh/ssh_known_hosts2', 'known_hosts2') };
   assert.ok(relative.stdout.includes(' known_hosts2\n'), 'ENTER: a path that is not absolute');
   const denied = new Error('EACCES: /home/user/.ssh/known_hosts2');
@@ -452,9 +502,11 @@ test('capture: each refusal, with exactly the calls made before it', async () =>
     ['several-host-key-lines', { discovery: discoveryOf(`${KEY_LINE_A}\n${KEY_LINE_R}`) }, RUN_BOTH],
     ['host-certificate', { discovery: discoveryOf(KEY_LINE_A.replace('ssh-ed25519', 'ssh-ed25519-cert-v01@openssh.com')) }, RUN_BOTH],
     ['key-type', { discovery: discoveryOf(KEY_LINE_A.replace('ssh-ed25519', 'ssh-dss')) }, RUN_BOTH],
-    ['known-hosts-path', { settings: relative }, RUN_BOTH],
-    ['known-hosts-unreadable', { files: { ...good.files, [FOUR_FILES[1]]: denied } }, reads(2)],
-    ['known-hosts-unreadable', { files: { ...good.files, [FOUR_FILES[2]]: 7 } }, reads(3)],
+    ['known-hosts-path', { settings: relative }, one],
+    ['known-hosts-unreadable', { files: { ...good.files, [FOUR_FILES[1]]: denied } }, snapshot(2)],
+    ['known-hosts-unreadable', { files: { ...good.files, [FOUR_FILES[2]]: 7 } }, snapshot(3)],
+    ['known-hosts-unreadable', { before: good.files, files: { ...good.files, [FOUR_FILES[1]]: denied } }, reads(2)],
+    ['known-hosts-unreadable', { before: good.files, files: { ...good.files, [FOUR_FILES[2]]: 7 } }, reads(3)],
     ['no-known-hosts-entry', { files: {} }, reads(4)],
     ['cert-authority', { files: { [FOUR_FILES[3]]: fixture('known_hosts.markers') } }, reads(4)],
     ['revoked', { files: { ...good.files, [FOUR_FILES[3]]: lineFor('@revoked *', A) } }, reads(4)],
