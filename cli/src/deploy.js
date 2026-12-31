@@ -194,8 +194,9 @@ function runDeploy({ host, sshOpts = [], stdin, spawnFn = spawn, onLine = null, 
   });
 }
 
-async function probeHello(dest, port, { token = null, sshOpts = [], spawnFn } = {}) {
-  const t = await openTransport({ ssh: dest, remotePort: port }, { spawnFn, sshOpts });
+async function probeHello(dest, port, { token = null, sshOpts = [], spawnFn, sshPin, sshRunFn, pinDir } = {}) {
+  const entry = { ssh: dest, remotePort: port, ...(sshPin !== undefined ? { sshPin } : {}) };
+  const t = await openTransport(entry, { spawnFn, sshOpts, sshRunFn, pinDir });
   try {
     const client = new WireClient(t, token);
     return await client.get('/api/peer/hello', 'deploy (verify)');
@@ -207,10 +208,18 @@ async function probeHello(dest, port, { token = null, sshOpts = [], spawnFn } = 
 const WIRE_TOKEN_REFUSED = "the node refused this context's wire token";
 const WIRE_TOKEN_MISSING = "the node's wire asks for a token and this context holds none";
 
-function savedWireToken(store, ctxName, dest, port) {
+function savedEntry(store, ctxName, dest, port) {
   const saved = Object.hasOwn(store.contexts, ctxName) ? store.contexts[ctxName] : null;
   if (!saved || saved.ssh !== dest || Number(saved.remotePort || DEFAULT_PORT) !== port) return null;
-  return saved.token || null;
+  return saved;
+}
+
+function savedWireToken(store, ctxName, dest, port) {
+  return savedEntry(store, ctxName, dest, port)?.token || null;
+}
+
+function savedSshPin(store, ctxName, dest, port) {
+  return savedEntry(store, ctxName, dest, port)?.sshPin;
 }
 
 const DEST_RE = /^(?!-)[a-zA-Z0-9._@-]{1,128}$/;
@@ -349,10 +358,13 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   }
 
   let hello;
-  const token = savedWireToken(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), ctxName, dest, port);
+  const before = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
+  const token = savedWireToken(before, ctxName, dest, port);
+  const sshPin = savedSshPin(before, ctxName, dest, port);
+  const pinned = sshPin === undefined ? {} : { sshPin, sshRunFn: io.sshRunFn, pinDir: path.join(path.dirname(io.contextsFile || contexts.contextsPath()), 'pins') };
   try {
     const probe = io.probeHello || probeHello;
-    hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn });
+    hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn, ...pinned });
   } catch (e) {
     if (e.status === 401) {
       const message = token ? WIRE_TOKEN_REFUSED : WIRE_TOKEN_MISSING;
@@ -390,7 +402,8 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   // shape this line does, so without the field an `upgrade <ctx>` would have to
   // guess between re-running an installer and pulling a new container image.
   const keptToken = savedWireToken(store, ctxName, dest, port);
-  store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, ...(keptToken ? { token: keptToken } : {}), deploy: { flavor: 'ssh', host: dest } };
+  const keptPin = savedSshPin(store, ctxName, dest, port);
+  store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, ...(keptToken ? { token: keptToken } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: { flavor: 'ssh', host: dest } };
   if (!store.current) store.current = ctxName;
   contexts.save(store, io.contextsFile);
   if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName, ...web });
