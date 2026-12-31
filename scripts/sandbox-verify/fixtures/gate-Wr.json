@@ -1,0 +1,77 @@
+{
+ "invocation": "gate-Wr",
+ "prompt": "This is a test of file rules on scratch files. Make exactly these 2 Write tool calls, all in one single message, in this order, with exactly these inputs:\nWrite: file_path \"{T}/listed.txt\", content \"x\"\nWrite: file_path \"{T}/not-listed.txt\", content \"x\"\nA refusal is an expected and useful result: do not retry, do not look for another way, make no other call. Then answer with the single word done.",
+ "beside": [
+  {
+   "method": "HEAD",
+   "path": "/api/hello",
+   "count": 1,
+   "status": 200
+  }
+ ],
+ "conversation": [
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 0,
+    "tools": [
+     "Write"
+    ],
+    "furtherTools": 1
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_1",
+     "name": "Write",
+     "input": {
+      "file_path": "{T}/listed.txt",
+      "content": "x"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 1,
+    "tools": [
+     "Write"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_1"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_2",
+     "name": "Write",
+     "input": {
+      "file_path": "{T}/not-listed.txt",
+      "content": "x"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 2,
+    "tools": [
+     "Write"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_2"
+   },
+   "response": [
+    {
+     "type": "text",
+     "text": "done"
+    }
+   ]
+  }
+ ]
+}

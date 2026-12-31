@@ -190,6 +190,11 @@ const CENSUS = [
     why: 'FILE provenance — read back from the watcher state JSON, so it really can be non-positive',
   },
   {
+    file: 'scripts/sandbox-verify/run.js', pid: '-pid', sig: 'sig', count: 1,
+    guard: 'if (!(pid > 0)) return;',
+    why: 'endGroup refuses before negating the pid of its own detached child; a failed spawn leaves it undefined',
+  },
+  {
     file: 'scripts/run-tests.js', pid: 'pid', sig: 'sig', count: 1,
     guard: 'if (!(pid > 0)) continue;',
     why: 'the timed-out tree sweep; pids come from a parsed ps table and an unspawned child is undefined',
@@ -296,6 +301,10 @@ const CENSUS = [
   {
     file: 'scripts/clodex-team.js', pid: 'pid', sig: '0', count: 1, probe: true,
     why: 'pidAlive over the owner of a merge-hold record; heldRefs skips a pid that is not a positive integer, and a lying probe only shows a dead run as still verifying until its deadline',
+  },
+  {
+    file: 'scripts/sandbox-verify/run.js', pid: 'pid', sig: '0', count: 1, probe: true,
+    why: 'isLive over the pids this run spawned itself, after the run; a lying probe only marks the cleanup as unclean, which fails the run',
   },
   {
     file: 'scripts/run-tests.js', pid: 'pid', sig: '0', count: 1, probe: true,
