@@ -664,8 +664,8 @@ function changedPinned(from, to) {
 test('settings text outside the line grammar, or with a read key twice, is refused', async () => {
   const rows = [
     ['value ends in a carriage return', /^(?=port )/m, 'controlpath none\r\n', 'control-path'],
-    ['line starts with a blank', /^user /m, ' user ', 'settings-unreadable'],
-    ['tab after the key', /^user /m, 'user\t', 'settings-unreadable'],
+    ['line starts with a blank', /^(?=port )/m, ' controlpath /tmp/x\n', 'settings-unreadable'],
+    ['tab after the key', /^(?=port )/m, 'controlpath\t/tmp/x\n', 'settings-unreadable'],
     ['hostname twice', /^hostname .*\n/m, '$&$&', 'settings-unreadable'],
     ['userknownhostsfile twice', /^userknownhostsfile .*\n/m, '$&$&', 'settings-unreadable'],
   ];
