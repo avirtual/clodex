@@ -373,7 +373,7 @@ test('--force over a record that differs updates it and says nothing about an ol
 const SSM_WARNING = "this node's web page is on a socket file, which an SSM session cannot forward; use an ssh context, or redeploy over ssh with --web-page port";
 const SSM_DEPLOY = ['deploy', 'node', 'box', '--ssm', 'i-1'];
 
-async function ssmCli(argv, installerLines) {
+async function ssmCli(argv, installerLines, status = 'Success') {
   let stdout = '', stderr = '';
   const contextsFile = ctxFile();
   const trail = ['::step install', ...installerLines, '::ok install', '::step token', '::ok token', '::verify http=200', '::done'].join('\n') + '\n';
@@ -384,7 +384,7 @@ async function ssmCli(argv, installerLines) {
     execFn: async (cmd, args) => {
       if (args.includes('describe-instance-information')) return { stdout: '{"InstanceInformationList":[{"InstanceId":"i-1","PingStatus":"Online"}]}' };
       if (args.includes('send-command')) return { stdout: 'cmd-1\n' };
-      if (args.includes('get-command-invocation')) return { stdout: JSON.stringify({ Status: 'Success', ResponseCode: 0, StandardOutputContent: trail, StandardErrorContent: '' }) };
+      if (args.includes('get-command-invocation')) return { stdout: JSON.stringify({ Status: status, ResponseCode: status === 'Success' ? 0 : 1, StandardOutputContent: trail, StandardErrorContent: '' }) };
       throw new Error('unexpected aws call');
     },
   });
@@ -436,6 +436,18 @@ for (const [name, lines] of SSM_BAD) {
     assert.ok(!j.stdout.includes('marker-junk'));
   });
 }
+
+test('an SSM deploy that fails, -o json: the relayed output drops an invalid marker and keeps the rest', async () => {
+  const lines = ['::web-socket marker-junk/web.sock', `::web-socket ${SOCKET}`, '::fail service restart-failed'];
+  const r = await ssmCli([...SSM_DEPLOY, '-o', 'json'], lines, 'Failed');
+  assert.notStrictEqual(r.code, 0);
+  assert.ok(!r.stdout.includes('marker-junk'));
+  const evs = ndjson(r.stdout);
+  assert.deepStrictEqual(evs.filter((e) => e.type === 'warning' && e.text === WARNING), [{ type: 'warning', text: WARNING }]);
+  const [{ output }] = evs.filter((e) => e.type === 'error');
+  assert.ok(output.includes('::fail service restart-failed\n'));
+  assert.ok(output.includes(`::web-socket ${SOCKET}\n`));
+});
 
 const DRY_ROWS = [
   [[], '  web     socket on a fresh install; an existing node keeps the kind its web.conf names', null],

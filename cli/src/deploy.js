@@ -1231,7 +1231,9 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
       : result.status === 'Cancelled'
         ? `remote install was cancelled on ${target} (SSM command ${commandId})${tokenSaved ? tokenHint : ''}`
         : `remote install failed on ${target} (SSM command ${commandId})${tokenSaved ? tokenHint : ''}`;
-    const tail = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+    const tail = [result.stdout, result.stderr].filter(Boolean).join('\n')
+      .split('\n').filter((l) => { const ev = parseMarker(l); return ev.type !== 'web-socket' || validSocketPath(ev.path); })
+      .join('\n').trim();
     if (json) emit({ type: 'error', reason: 'command-failed', status: result.status, responseCode: result.responseCode, output: tail, tokenSaved });
     else if (tail) printer.line(tail.replace(/^/gm, '  '));
     throw new CliError(EXIT.SERVER, why);
