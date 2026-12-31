@@ -115,8 +115,7 @@ test('deploy ssh -o json: the wire markers are emitted in line order', async () 
     { type: 'ok', name: 'service' },
     { type: 'done' },
   ]);
-  assert.match(r.preamble, /^export PORT=/);
-  assert.doesNotMatch(r.preamble, /CLODEX_WIRE_GATE/);
+  assert.strictEqual(r.preamble, `${BASE} CLODEX_WEB_PAGE_FRESH='socket' CLODEX_WIRE_GATE_FRESH='token'`);
 });
 
 test('deploy ssh: human output has no line for the wire markers', async () => {
@@ -126,7 +125,7 @@ test('deploy ssh: human output has no line for the wire markers', async () => {
   assert.match(r.stdout, /service ok/);
   assert.doesNotMatch(r.stdout, /::wire-/);
   assert.strictEqual(r.stdout, without.stdout);
-  assert.doesNotMatch(r.preamble, /CLODEX_WIRE_GATE/);
+  assert.strictEqual(r.preamble, `${BASE} CLODEX_WEB_PAGE_FRESH='socket' CLODEX_WIRE_GATE_FRESH='token'`);
 });
 
 function fakeAws(status, stdout) {

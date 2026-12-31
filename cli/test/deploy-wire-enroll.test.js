@@ -534,6 +534,28 @@ test('enroll: a context another run wrote during the install is kept without --f
   }
 });
 
+test('enroll: a context for another destination that took the name during the install is kept, and no command names it as the place for the token', async () => {
+  const written = JSON.stringify({ current: 'box', contexts: { box: OTHER } });
+  const opts = { onInstall: (file) => fs.writeFileSync(file, written) };
+  const text = await deploy(DEPLOY, opts);
+  assert.deepStrictEqual(linesOf(text).slice(-5), [
+    'checked both ways: a call without a token is refused, a call with it is answered',
+    VERIFIED, 'context "box" already exists — kept it (--force to overwrite). Use: clodexctl --ctx box get sessions',
+    'no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh user@box',
+    '  clodexctl patch node <name> --read-wire-token',
+  ]);
+  const json = await deploy([...DEPLOY, '-o', 'json'], opts);
+  assert.deepStrictEqual(eventsOf(json).slice(-3), [
+    VERIFY, { type: 'context', action: 'skipped', name: 'box', reason: 'exists — --force to overwrite' }, { type: 'enrollment-required', name: null },
+  ]);
+  for (const r of [text, json]) {
+    assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+    assert.strictEqual(readBacks(r).length, 1, 'ENTER: the token was read');
+    assert.doesNotMatch(r.stdout, /patch node box/);
+    assert.strictEqual(r.text, written);
+  }
+});
+
 test('enroll: a context that appeared is kept without the token sentence when this run read no token', async () => {
   const r = await deploy(DEPLOY, { words: ['kept', 'gated'], onInstall: (file) => fs.writeFileSync(file, JSON.stringify({ current: null, contexts: { box: BARE } })) });
   assert.strictEqual(r.code, 0, r.stderr);

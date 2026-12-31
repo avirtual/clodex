@@ -373,7 +373,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const claudeToken = flags['claude-token-file'] ? readClaudeToken(String(flags['claude-token-file'])) : null;
   const noWirescope = !!flags['no-wirescope'];
   const script = readScript();
-  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope, ...(webPage ? { webPage } : { webPageFresh: 'socket' }), ...(wireGate ? WIRE_GATE_PLAN[wireGate].input : {}) });
+  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope, ...(webPage ? { webPage } : { webPageFresh: 'socket' }), ...(wireGate ? WIRE_GATE_PLAN[wireGate].input : { wireGateFresh: 'token' }) });
   const stdin = preamble + script;
   const json = !!flags.json;
   const emit = (obj) => printer.json(obj);
@@ -384,7 +384,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
       `dry-run — would deploy to ${dest}:`,
       `  port    ${port}`,
       webPage ? `  web     ${webPage} (--web-page)` : '  web     socket on a fresh install; an existing node keeps the kind its web.conf names',
-      wireGate ? `  wire gate  ${WIRE_GATE_PLAN[wireGate].line}` : null,
+      `  wire gate  ${wireGate ? WIRE_GATE_PLAN[wireGate].line : 'default — a host with no installation makes its wire token; this client reads and saves none'}`,
       `  repo    ${repo}`,
       `  branch  ${branch}`,
       src ? `  src     ${src}` : null,
@@ -464,8 +464,8 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     if (json) emit({ type: 'error', reason: 'verify-failed', message });
     return new CliError(EXIT.SERVER, message);
   };
-  const asksToken = enroll || wireGate === 'node-only';
-  const tokenMade = asksToken && wireTokenState === 'created';
+  const tokenMade = wireGate !== 'open' && wireTokenState === 'created';
+  const asksToken = enroll || wireGate === 'node-only' || tokenMade;
   const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
   let dropped = false;
   if (tokenMade) {
@@ -501,7 +501,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   }
 
   const emitGateResult = (anonymous, authenticated) => {
-    if (json && wireGate) emit({ type: 'wire-gate-result', mode: wireGate, token: wireTokenState, gate: wireGateState, anonymous, authenticated });
+    if (json && (wireGate || tokenMade)) emit({ type: 'wire-gate-result', mode: wireGate || 'default', token: wireTokenState, gate: wireGateState, anonymous, authenticated });
   };
   const openConfirmed = wireGate === 'open' && wireGateState === 'open' && ['declined', 'none'].includes(wireTokenState);
   const gateWord = wireGateState || 'not reported';
@@ -517,6 +517,13 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   };
   const lacksToken = (entry) => wireGateState === 'gated' && !!entry && !entry.token;
   const noToken = `holds no wire token for this node; read it with: ${readToken}`;
+  const reachedBy = (contextStore) => Object.keys(contextStore.contexts).some((name) => savedEntry(contextStore, name, dest, port));
+  const tellNoContext = (contextStore) => {
+    if (!tokenMade || reachedBy(contextStore)) return;
+    if (json) { emit({ type: 'enrollment-required', name: null }); return; }
+    printer.line(`no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh ${dest}${port !== DEFAULT_PORT ? ` --remote-port ${port}` : ''}`);
+    printer.line('  clodexctl patch node <name> --read-wire-token');
+  };
   const finish = (needsToken) => {
     closingLine();
     if (needsToken && tokenMade && savedEntry(atStart, ctxName, dest, port)) throw new CliError(EXIT.AUTH, `installed; owner enrollment required: ${readToken}`);
@@ -577,12 +584,14 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   else printer.line(`verified — ${hello.app || 'clodex'} host=${hello.host || '?'} version=${hello.version || '?'} on ${dest}:${port}`);
 
   if (flags['no-ctx']) {
-    const needsToken = lacksToken(savedEntry(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), ctxName, dest, port));
+    const atEnd = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
+    const needsToken = lacksToken(savedEntry(atEnd, ctxName, dest, port));
     if (json) emit({ type: 'context', action: 'skipped', reason: '--no-ctx' });
     if (needsToken) {
       if (json) emit({ type: 'enrollment-required', name: ctxName });
       else printer.line(`context "${ctxName}" ${noToken}`);
     }
+    tellNoContext(atEnd);
     finish(needsToken);
     return;
   }
@@ -593,8 +602,8 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     if (json) emit({ type: 'context', action: 'skipped', name: ctxName, reason: 'exists — --force to overwrite' });
     else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). ${needsToken && !enrolled ? `It ${noToken}` : `Use: clodexctl --ctx ${ctxName} get sessions`}`);
     if (needsToken && json) emit({ type: 'enrollment-required', name: ctxName });
-    if (enrolled) {
-      const text = `this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
+    if (enrolled && savedEntry(store, ctxName, dest, port)) {
+      const text =`this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
       if (json) emit({ type: 'warning', text });
       else printer.line(text);
     }
@@ -602,6 +611,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
       if (json) emit({ type: 'warning', text: WEB_KEPT_STALE });
       else printer.line(`  WARNING: ${WEB_KEPT_STALE}`);
     }
+    tellNoContext(store);
     finish(needsToken);
     return;
   }

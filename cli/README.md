@@ -286,9 +286,10 @@ itself fails, the original error stands alone.
 
 ### `patch node <name> --read-wire-token` — the wire token of an ssh node
 
-A node that made its own wire token (`deploy node <name> --ssh user@host
---wire-gate node-only`), or whose token was changed on the node, leaves the
-context here without the token it needs. This action reads it back:
+A node that made its own wire token (`deploy node <name> --ssh user@host`,
+without `--wire-gate` or with `--wire-gate node-only`), or whose token was
+changed on the node, leaves the context here without the token it needs. This
+action reads it back:
 
 ```
 clodexctl patch node work --read-wire-token
@@ -639,13 +640,16 @@ branch `master`, default port `7900`.
   authenticated connection. An existing node without a token stays as it is.
   `open`: records your choice to run the wire without a token, so
   every local account on that host can use it; a node that has a token is not opened. A
-  macOS host makes no token. Without the flag a deploy behaves as before. Every other
+  macOS host makes no token. Without the flag, a Linux host with no installation makes its
+  wire token and this client reads none; an existing installation is left as it is. The
+  token is then read with `clodexctl patch node <name> --read-wire-token`. Every other
   flavor refuses the flag. A run that stops to ask for the linger sudo command has not made
   a wire token yet, so the run after it is the one that makes it.
   When the node reports a new token, the older one held by the context `<name>`, when it is
   for the same destination and port, is removed from it before any other call, also when the
   install then fails. A context left without a token for a gated node is told how to read it,
-  and such a run exits 4 when it made the token and the context was there before it.
+  and such a run exits 4 when it made the token and the context was there before it. When
+  the node made a token and no context here reaches it, the run says how to make one first.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
   host's ssh key, logs in once over that key without the `--ssh-opt` values before
