@@ -263,7 +263,9 @@ function selection(vars, state) {
   if (state.unit) put(at('units', 'clodex.service'), '[Unit]\n', 0o644);
   if (!state.oldSource) put(at('src', 'node-secrets.js'), '', 0o644);
   const before = facts(tokens);
-  const text = between('\nelse\nmkdir -p "$UNIT_DIR"\n', 'case "$WIRE_PLAN" in\n  stop-*)');
+  const whole = between('\nelse\nmkdir -p "$UNIT_DIR"\n', 'case "$WIRE_PLAN" in\n  stop-*)');
+  const text = whole.replace(/\n# enable-linger so the --user service runs[\s\S]*?(?=\nWIRE_FILE=)/, '');
+  assert.notStrictEqual(text, whole, 'ENTER: the linger block was taken out of the selection');
   assert.ok(text.includes('WIRE_PLAN="$(wire_token_plan ') && text.includes('wire_marker_write "$WIRE_UNSEEN"'), 'ENTER: the selection holds the plan, the advice and the marker write');
   assert.doesNotMatch(text, /^(?:wire_token_make|wire_dropin_write)\b(?!\(\))|systemctl|loginctl|curl|sudo/m, 'the selection makes no token and starts nothing');
   const out = execFileSync('bash', ['-c', `set -uo pipefail\nfail() { echo "::fail $*"; exit 1; }\n${text}printf 'plan %s\\n' "$WIRE_PLAN"`], {
@@ -491,6 +493,18 @@ const CALLER = [
   '  case "$1" in inactive|failed) ;; *) echo open-not-stopped; return ;; esac',
   '  case "$2" in disabled|not-found) echo stopped ;; *) echo open-not-stopped ;; esac',
   '}',
+  '# enable-linger so the --user service runs without an active login session.',
+  'if ! loginctl show-user "$USER" 2>/dev/null | grep -q \'Linger=yes\'; then',
+  '  loginctl enable-linger 2>/dev/null',
+  'fi',
+  'if ! loginctl show-user "$USER" 2>/dev/null | grep -q \'Linger=yes\'; then',
+  '  if can_sudo; then',
+  '    $SUDO loginctl enable-linger "$USER" || fail service "enable-linger-failed"',
+  '  else',
+  '    need_sudo "enable systemd linger (run the service with no active login)" \\',
+  '      "sudo loginctl enable-linger $USER"',
+  '  fi',
+  'fi',
   'WIRE_FILE="$HOME/.config/clodex/tokens/remote-token"',
   'WIRE_DECLINED="$HOME/.config/clodex/tokens/wire-declined"',
   'WIRE_UNSEEN="$HOME/.config/clodex/tokens/wire-gate-unseen"',
