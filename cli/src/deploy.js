@@ -646,7 +646,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
       if (json) emit({ type: 'warning', text });
       else printer.line(text);
     }
-    if (!badWebSocket && !keptWebMatches(store.contexts[ctxName] || {}, webSocket, port)) {
+    if (sameNode && !badWebSocket && !keptWebMatches(sameNode, webSocket, port)) {
       if (json) emit({ type: 'warning', text: WEB_KEPT_STALE });
       else printer.line(`  WARNING: ${WEB_KEPT_STALE}`);
     }

@@ -366,6 +366,24 @@ for (const [name, argv, lines, contexts, times] of KEPT_ROWS) {
   });
 }
 
+const FOREIGN_ROWS = [
+  ['another destination, a port kept, a socket reported', { box: { ssh: 'user@other', webPort: 7901, deploy: { flavor: 'ssh', host: 'user@other' } } }, GOOD],
+  ['another destination, a socket kept, no marker', { box: { ssh: 'user@other', webSocket: SOCKET, deploy: { flavor: 'ssh', host: 'user@other' } } }, PLAIN],
+  ['another port of the same destination, no marker', { box: { ssh: 'user@box', remotePort: 8100, webPort: 8101, deploy: DEP } }, PLAIN],
+];
+for (const [name, contexts, lines] of FOREIGN_ROWS) {
+  test(`a kept record of another node: ${name}: nothing is said about its web page address`, async () => {
+    const r = await cli(DEPLOY, { contexts, lines });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.ok(r.stdout.split('\n').includes('context "box" already exists — kept it (--force to overwrite). It is not a context for this ssh destination and port'), 'ENTER: the record was kept');
+    assert.doesNotMatch(r.stdout, /out of date|WARNING/);
+    assert.deepStrictEqual(r.saved, contexts);
+    const events = ndjson((await cli([...DEPLOY, '-o', 'json'], { contexts, lines })).stdout);
+    assert.deepStrictEqual(events.filter((e) => e.type === 'context'), [{ type: 'context', action: 'skipped', name: 'box', reason: 'exists — --force to overwrite' }]);
+    assert.deepStrictEqual(events.filter((e) => e.type === 'warning'), []);
+  });
+}
+
 test('--force over a record that differs updates it and says nothing about an old address', async () => {
   const r = await cli([...DEPLOY, '--force'], { contexts: portNode(), lines: GOOD });
   assert.strictEqual(r.code, 0, r.stderr);
