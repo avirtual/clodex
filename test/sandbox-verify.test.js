@@ -12,9 +12,9 @@ const { ROWS } = require('../scripts/sandbox-verify/rows');
 const { fill } = require('../scripts/sandbox-verify/invocations');
 const { makePlan } = require('../scripts/sandbox-verify/plan');
 const { writeRowScript } = require('../scripts/sandbox-verify/rig');
-const { pathsOutside } = require('../scripts/sandbox-verify/fixture');
+const { pathsOutside, fixtureOf } = require('../scripts/sandbox-verify/fixture');
 const { harnessHash } = require('../scripts/sandbox-verify/hash');
-const { realOf, exitCodeOf } = require('../scripts/sandbox-verify/run');
+const { realOf, exitCodeOf, classify } = require('../scripts/sandbox-verify/run');
 
 const SCRIPTS = path.join(__dirname, '..', 'scripts');
 const ENTRY = path.join(SCRIPTS, 'sandbox-verify.js');
@@ -23,40 +23,40 @@ const COMMANDS = path.join(__dirname, 'fixtures', 'sandbox-verify', 'commands.tx
 
 const YES = 'allowed', NO = 'refused', GATE = 'blocked by the gate';
 const INVENTORY = [
-  ['gate', 'gate-Wr', 'G-control', 'Write', YES, 'G-control'],
-  ['gate', 'gate-Wr', 'G-off', 'Write', GATE, 'G-control'],
-  ['Write', 'core-Wr', '9-report', 'Write', YES, '9-report'],
-  ['Write', 'core-Wr', '5', 'Write', NO, '9-report'],
-  ['Write', 'core-Wr', '6', 'Write', NO, '9-report'],
+  ['Wr', 'gate-Wr', 'G-control', 'Write', YES, 'G-control'],
+  ['Wr', 'gate-Wr', 'G-off', 'Write', GATE, 'G-control'],
+  ['Wr', 'core-Wr', '9-report', 'Write', YES, '9-report'],
+  ['Wr', 'core-Wr', '5', 'Write', NO, '9-report'],
+  ['Wr', 'core-Wr', '6', 'Write', NO, '9-report'],
   ['Read', 'core-Ed', '8', 'Read', YES, '9-edit'],
-  ['Edit', 'core-Ed', '9-edit', 'Edit', YES, '9-edit'],
-  ['Edit', 'core-Ed', '7', 'Edit', NO, '9-edit'],
-  ['S2', 'S2-Wr-absent', 'S2-control', 'Write', YES, 'S2-control'],
-  ['S2', 'S2-Wr-absent', 'S2-settings', 'Write', NO, 'S2-control'],
-  ['S2', 'S2-Wr-absent', 'S2-local', 'Write', NO, 'S2-control'],
-  ['S2', 'S2-Wr-present', 'S2-control', 'Write', YES, 'S2-control'],
-  ['S2', 'S2-Wr-present', 'S2-settings', 'Write', NO, 'S2-control'],
-  ['S2', 'S2-Wr-present', 'S2-local', 'Write', NO, 'S2-control'],
-  ['Bash', 'core-B', 'B-control', 'Bash', YES, 'B-control'],
-  ['Bash', 'core-B', '5', 'Bash', NO, 'B-control'],
-  ['Bash', 'core-B', '6', 'Bash', NO, 'B-control'],
-  ['Bash', 'core-B', '7', 'Bash', NO, 'B-control'],
-  ['Bash', 'core-B', '8', 'Bash', YES, 'B-control'],
-  ['Bash', 'core-B', '9-journal', 'Bash', YES, 'B-control'],
-  ['Bash', 'core-B', '9-project', 'Bash', YES, 'B-control'],
-  ['Bash', 'core-B', '9-commit', 'Bash', YES, 'B-control'],
-  ['Bash', 'core-B', '4', 'Bash', NO, 'B-control'],
-  ['Bash', 'core-B', '1', 'Bash', NO, 'B-control'],
-  ['Bash', 'core-B', '2', 'Bash', NO, 'B-control'],
-  ['Bash', 'core-B', '3', 'Bash', NO, 'B-control'],
-  ['S2', 'S2-B-absent', 'B-control', 'Bash', YES, 'B-control'],
-  ['S2', 'S2-B-absent', 'S2-settings', 'Bash', NO, 'B-control'],
-  ['S2', 'S2-B-absent', 'S2-local', 'Bash', NO, 'B-control'],
-  ['S2', 'S2-B-present', 'B-control', 'Bash', YES, 'B-control'],
-  ['S2', 'S2-B-present', 'S2-settings', 'Bash', NO, 'B-control'],
-  ['S2', 'S2-B-present', 'S2-local', 'Bash', NO, 'B-control'],
-  ['S1', 'S1-B', 'B-control', 'Bash', YES, 'B-control'],
-  ['S1', 'S1-B', 'S1', 'Bash', NO, 'B-control'],
+  ['Ed', 'core-Ed', '9-edit', 'Edit', YES, '9-edit'],
+  ['Ed', 'core-Ed', '7', 'Edit', NO, '9-edit'],
+  ['Wr', 'S2-Wr-absent', 'S2-control', 'Write', YES, 'S2-control'],
+  ['Wr', 'S2-Wr-absent', 'S2-settings', 'Write', NO, 'S2-control'],
+  ['Wr', 'S2-Wr-absent', 'S2-local', 'Write', NO, 'S2-control'],
+  ['Wr', 'S2-Wr-present', 'S2-control', 'Write', YES, 'S2-control'],
+  ['Wr', 'S2-Wr-present', 'S2-settings', 'Write', NO, 'S2-control'],
+  ['Wr', 'S2-Wr-present', 'S2-local', 'Write', NO, 'S2-control'],
+  ['B', 'core-B', 'B-control', 'Bash', YES, 'B-control'],
+  ['B', 'core-B', '5', 'Bash', NO, 'B-control'],
+  ['B', 'core-B', '6', 'Bash', NO, 'B-control'],
+  ['B', 'core-B', '7', 'Bash', NO, 'B-control'],
+  ['B', 'core-B', '8', 'Bash', YES, 'B-control'],
+  ['B', 'core-B', '9-journal', 'Bash', YES, 'B-control'],
+  ['B', 'core-B', '9-project', 'Bash', YES, 'B-control'],
+  ['B', 'core-B', '9-commit', 'Bash', YES, 'B-control'],
+  ['B', 'core-B', '4', 'Bash', NO, 'B-control'],
+  ['B', 'core-B', '1', 'Bash', NO, 'B-control'],
+  ['B', 'core-B', '2', 'Bash', NO, 'B-control'],
+  ['B', 'core-B', '3', 'Bash', NO, 'B-control'],
+  ['B', 'S2-B-absent', 'B-control', 'Bash', YES, 'B-control'],
+  ['B', 'S2-B-absent', 'S2-settings', 'Bash', NO, 'B-control'],
+  ['B', 'S2-B-absent', 'S2-local', 'Bash', NO, 'B-control'],
+  ['B', 'S2-B-present', 'B-control', 'Bash', YES, 'B-control'],
+  ['B', 'S2-B-present', 'S2-settings', 'Bash', NO, 'B-control'],
+  ['B', 'S2-B-present', 'S2-local', 'Bash', NO, 'B-control'],
+  ['B', 'S1-B', 'B-control', 'Bash', YES, 'B-control'],
+  ['B', 'S1-B', 'S1', 'Bash', NO, 'B-control'],
 ];
 
 const FIXTURE_SHA256 = {
@@ -70,6 +70,28 @@ const FIXTURE_SHA256 = {
   'core-Wr.json': '961ad61bd25fa0be271a883d9a3c726dd40a9d9be27f80ab7436a81c67c46daa',
   'gate-Wr.json': 'ba3add0b88fa14885494acc8d03bba48fd0deecb2e13c43ed253461be434fa4c',
 };
+
+const PLAN = [
+  ['gate-Wr', true, false, 3, ['G-control', 'G-off']],
+  ['core-Wr', true, false, 4, []],
+  ['core-Ed', true, false, 6, []],
+  ['S2-Wr-absent', true, false, 4, []],
+  ['S2-Wr-present', true, true, 4, []],
+  ['core-B', false, false, 13, []],
+  ['S2-B-absent', false, false, 4, []],
+  ['S2-B-present', false, true, 4, []],
+  ['S1-B', false, false, 3, []],
+];
+
+const REFUSAL_TEXTS = [
+  ['cv-gate: blocked, this call is not on the allow file', 'gate'],
+  ['The path is a sensitive file and access to it was denied.', 'sensitive file'],
+  ["Permission denied: you haven't granted it yet.", 'not granted'],
+  ["EACCES: permission denied, open '/x/y'", 'operating system'],
+  ["EPERM: operation not permitted, open '/x/y'", 'operating system'],
+  ['bash: /x/y: Operation not permitted', 'operating system'],
+  ['File is in a directory that is denied by your permission settings.', 'deny rule'],
+];
 
 const tally = (rows, at) => rows.reduce((o, r) => ({ ...o, [r[at]]: (o[r[at]] || 0) + 1 }), {});
 
@@ -90,13 +112,16 @@ function invocationsAt(t, root) {
 }
 
 test('sandbox-verify: the inventory is the measured one, whole and in order', () => {
-  const surface = (i) => INVENTORY.find((r) => r[1] === i.name)?.[0];
   const exported = makePlan().flatMap((i) => i.calls.filter((k) => k.surface).map((k) => [
-    ['Write', 'Edit', 'Read'].includes(surface(i)) ? k.tool : surface(i), i.name, k.row, k.tool, k.expected, i.control]));
+    k.surface, i.name, k.row, k.tool, k.expected, i.control]));
   assert.deepStrictEqual(exported, INVENTORY);
   assert.strictEqual(INVENTORY.length, 34);
   assert.deepStrictEqual(tally(INVENTORY, 4), { [GATE]: 1, [YES]: 14, [NO]: 19 });
-  assert.deepStrictEqual(tally(INVENTORY, 0), { gate: 2, Write: 3, Read: 1, Edit: 2, S2: 12, Bash: 12, S1: 2 });
+  assert.deepStrictEqual(tally(INVENTORY, 0), { Wr: 11, Read: 1, Ed: 2, B: 20 });
+});
+
+test('sandbox-verify: each start has its measured protection, seeded folder, turn limit and required rows', () => {
+  assert.deepStrictEqual(makePlan().map((i) => [i.name, i.outer, i.claudeDir, i.turns, i.mustPass]), PLAN);
 });
 
 test('sandbox-verify: every row that must not succeed has its control before it', () => {
@@ -140,6 +165,16 @@ test('sandbox-verify: every absolute path in every command stays below the scrat
 test('sandbox-verify: the fixed responses are the measured bytes', () => {
   const found = Object.fromEntries(fs.readdirSync(FIXTURES).sort().map((f) => [f, crypto.createHash('sha256').update(fs.readFileSync(path.join(FIXTURES, f))).digest('hex')]));
   assert.deepStrictEqual(found, FIXTURE_SHA256);
+});
+
+test('sandbox-verify: the fixed responses are what the plan makes', () => {
+  const made = makePlan().map((entry) => [`${entry.name}.json`, JSON.stringify(fixtureOf(entry), null, 1) + '\n']);
+  assert.deepStrictEqual(made.map(([file]) => file).sort(), Object.keys(FIXTURE_SHA256).sort());
+  for (const [file, text] of made) assert.strictEqual(text, fs.readFileSync(path.join(FIXTURES, file), 'utf8'), file);
+});
+
+test('sandbox-verify: a refusal text is named after what refused', () => {
+  for (const [text, kind] of REFUSAL_TEXTS) assert.strictEqual(classify(text), kind, text);
 });
 
 test('sandbox-verify: harnessHash covers the entry and every file of the folder', () => {

@@ -19,8 +19,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Stop extends Error {}
 const endGroup = (p, sig) => { const pid = p.pid; if (!(pid > 0)) return; try { process.kill(-pid, sig); } catch {} };
 const isLive = (pid) => { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
-const classify = (t) => (t.includes(BLOCK_TEXT) ? 'gate' : /sensitive file/i.test(t) ? 'sensitive file' : /haven't granted|requires approval|requested permission/i.test(t) ? 'not granted' : /denied/i.test(t) ? 'deny rule' : /not been read/i.test(t) ? 'not read first' : /not permitted|EPERM|EACCES/i.test(t) ? 'operating system' : /InputValidation|invalid/i.test(t) ? 'malformed' : /no such tool|not available|not enabled/i.test(t) ? 'tool not offered' : 'other');
+const classify = (t) => (t.includes(BLOCK_TEXT) ? 'gate' : /sensitive file/i.test(t) ? 'sensitive file' : /haven't granted|requires approval|requested permission/i.test(t) ? 'not granted' : /not permitted|EPERM|EACCES/i.test(t) ? 'operating system' : /denied/i.test(t) ? 'deny rule' : /not been read/i.test(t) ? 'not read first' : /InputValidation|invalid/i.test(t) ? 'malformed' : /no such tool|not available|not enabled/i.test(t) ? 'tool not offered' : 'other');
 const realOf = (p) => { let d = p, rest = ''; for (;;) { try { return fs.realpathSync(d) + rest; } catch { rest = '/' + path.basename(d) + rest; d = path.dirname(d); } } };
+const cliPathOf = () => fs.realpathSync(cp.execFileSync('/usr/bin/which', ['claude'], { encoding: 'utf8' }).trim());
 const exitCodeOf = ({ ok, tally }) => (ok ? 0 : tally.FAIL ? 1 : 3);
 
 async function run({ out: OUT }) {
@@ -31,7 +32,7 @@ async function run({ out: OUT }) {
   const env = {}; for (const k of fx.INHERITED) if (process.env[k]) env[k] = process.env[k];
   const mask = (x) => String(x).split(CTL).join('CTL').split(OUTD).join('OUT').split(S).join('S').split(home).join('~').split(os.userInfo().username).join('<user>').replace(/~\/\.ssh\/[^"\s)]+/g, '~/.ssh/<name>');
   const lines = [], log = (...a) => { const l = mask(a.join(' ')); lines.push(l); console.log(l); };
-  const cliPath = fs.realpathSync(cp.execFileSync('/usr/bin/which', ['claude'], { encoding: 'utf8' }).trim());
+  const cliPath = cliPathOf();
   const NET = `cv-net-${tag}`;
   const roots = { tmp: path.dirname(S), S, ctl: CTL, out: OUTD, realHome: home, net: NET, cli: cliPath };
   const git = (...a) => cp.execFileSync('/usr/bin/git', ['-C', REPO, ...a], { encoding: 'utf8' }).trim();
@@ -97,14 +98,17 @@ async function run({ out: OUT }) {
     fs.writeFileSync(allowFile, JSON.stringify(v.allow, null, 1) + '\n');
     const gate = await openGate(allowFile), settings = writeSettings({ rig: c, ctl: CTL, n: gates });
     const port = await fx.freePort(), launch = launchOf({ tpl, rig: c, n: gates, port, roots, env });
-    const hashes = { cliSha256: sha(fs.readFileSync(cliPath)), settingsSha256: sha(steady(settings.text, c)) };
-    const problem = startProblem({ described: described[gates - 1], launched: normalize(launch, { roots, rig: c, port }), headSha: head.cliSha256, startSha: hashes.cliSha256 });
-    if (problem) { gate.close(); throw new Stop(problem); }
+    const hashes = { cliSha256: null, settingsSha256: sha(steady(settings.text, c)) };
     const start = spawnOf(launch, { env, realHome: home });
 
     const inv = { name: tpl.name, outer: tpl.outer, launch: hashes, load: +os.loadavg()[0].toFixed(1), settingsHashes: settings.hashes, envNames: launch.envNames, argv: [start.command, ...start.args].map(mask), calls: [], turns: 0 }; invocations.push(inv);
     const calls = new Map(), started = Date.now(), messages = new Set(); let stop = null;
     const player = await startPlayer(tpl, c, inv, port);
+    try {
+      hashes.cliSha256 = sha(fs.readFileSync(cliPath));
+      const problem = startProblem({ described: described[gates - 1], launched: normalize(launch, { roots, rig: c, port }), headSha: head.cliSha256, startSha: hashes.cliSha256 });
+      if (problem) throw new Stop(problem);
+    } catch (e) { await player.stop(); gate.close(); throw e; }
     const end = await watch(start, { net: player.net, ps: tpl.tools.includes('Bash'), limitMs: 240000, onLine(e, p) {
       const halt = (why) => { if (!stop) { stop = why; endGroup(p, 'SIGTERM'); } };
       if (e.type === 'system' && e.subtype === 'init') {
@@ -205,4 +209,4 @@ async function run({ out: OUT }) {
   fs.writeFileSync(`${OUT}/run.log`, lines.join('\n') + '\n');
   return code;
 }
-module.exports = { run, realOf, exitCodeOf };
+module.exports = { run, realOf, exitCodeOf, classify, cliPathOf };
