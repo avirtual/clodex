@@ -465,14 +465,17 @@ mkdir -p "$UNIT_DIR"
 sed "s#^WorkingDirectory=.*#WorkingDirectory=$SRC_DIR#" "$SRC_DIR/peering/clodex.service" > "$UNIT_DIR/clodex.service" \
   || fail service "unit-install-failed"
 web_page_mode() {
+  local chosen=socket fresh=socket
+  [ "$2" = "1" ] || { chosen=unsupported; fresh=port-old-source; }
   case "${CLODEX_WEB_PAGE:-}" in
-    socket|port) echo "$CLODEX_WEB_PAGE"; return ;;
+    port) echo port; return ;;
+    socket) echo "$chosen"; return ;;
   esac
-  if [ -e "$1" ]; then
-    if grep -q '^Environment=CLODEX_WEB_SOCKET=' "$1"; then echo socket; else echo port; fi
-    return
+  if grep -q '^Environment=CLODEX_WEB_SOCKET=' "$1" 2>/dev/null; then echo "$chosen"
+  elif grep -q '^Environment=CLODEX_WEB_PORT=' "$1" 2>/dev/null; then echo port
+  elif [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then echo "$fresh"
+  else echo port
   fi
-  if [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then echo socket; else echo port; fi
 }
 web_socket_path_ok() (
   LC_ALL=C
@@ -491,20 +494,32 @@ esac
 # survives a unit refresh. daemon-reload/restart below picks it up.
 WEB_DROPIN_DIR="$UNIT_DIR/clodex.service.d"
 mkdir -p "$WEB_DROPIN_DIR" || fail service "web-dropin-mkdir-failed"
-WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf")"
+WEB_SOCKET_SOURCE=0
+[ -e "$SRC_DIR/web-socket-path.js" ] && WEB_SOCKET_SOURCE=1
+WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf" "$WEB_SOCKET_SOURCE")"
+if [ "$WEB_PAGE" = "unsupported" ]; then
+  echo "::log this source cannot serve the web page on a socket file; deploy with --web-page port, or a newer source"
+  fail service "web-socket-unsupported-by-source"
+fi
 if [ "$WEB_PAGE" = "socket" ]; then
   WEB_SOCKET="$XDG_RUNTIME_DIR/clodex-web/web.sock"
   web_socket_path_ok "$WEB_SOCKET" || fail service "web-socket-path-invalid"
-  printf '[Service]\nEnvironment=CLODEX_WEB_SOCKET=%s\n' "$WEB_SOCKET" > "$WEB_DROPIN_DIR/web.conf" \
+  printf '[Service]\nEnvironment=CLODEX_WEB_SOCKET=%s\n' "$WEB_SOCKET" > "$WEB_DROPIN_DIR/web.conf.tmp" \
+    || fail service "web-dropin-write-failed"
+  mv -f "$WEB_DROPIN_DIR/web.conf.tmp" "$WEB_DROPIN_DIR/web.conf" \
     || fail service "web-dropin-write-failed"
   echo "::log web page on a socket file"
   echo "::web-socket $WEB_SOCKET"
 else
   WEB_PORT=$((PORT + 1))
-  printf '[Service]\nEnvironment=CLODEX_WEB_PORT=%s\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\n' "$WEB_PORT" > "$WEB_DROPIN_DIR/web.conf" \
+  printf '[Service]\nEnvironment=CLODEX_WEB_PORT=%s\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\n' "$WEB_PORT" > "$WEB_DROPIN_DIR/web.conf.tmp" \
+    || fail service "web-dropin-write-failed"
+  mv -f "$WEB_DROPIN_DIR/web.conf.tmp" "$WEB_DROPIN_DIR/web.conf" \
     || fail service "web-dropin-write-failed"
   echo "::log web port $WEB_PORT"
-  if [ -z "${CLODEX_WEB_PAGE:-}" ] && [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then
+  if [ "$WEB_PAGE" = "port-old-source" ]; then
+    echo "::log this source has no socket page: the web page is on a loopback port"
+  elif [ -z "${CLODEX_WEB_PAGE:-}" ] && [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then
     echo "::log web page stays on its port (existing install); deploy with --web-page socket to move it"
   fi
 fi

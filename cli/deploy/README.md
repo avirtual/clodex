@@ -59,13 +59,22 @@ first match decides:
 
 1. `CLODEX_WEB_PAGE=socket` or `port`, which `clodexctl deploy node <name> --ssh …
    --web-page socket|port` and `clodexctl upgrade node <name> --web-page …` send.
-2. An existing `clodex.service.d/web.conf`: the page stays where that file puts it.
-3. `CLODEX_WEB_PAGE_FRESH=socket`, which `clodexctl deploy --ssh` sends when no
-   `--web-page` is given: a fresh install gets the socket file.
+2. An existing `clodex.service.d/web.conf`: the page keeps the kind (socket or port)
+   that file names. The script rewrites the file with the standard path or port, so
+   a path or port edited by hand does not survive a run. A file that names neither
+   kind counts as no file.
+3. `CLODEX_WEB_PAGE_FRESH=socket`, which `clodexctl deploy --ssh` and `clodexctl
+   upgrade` of an ssh node send when no `--web-page` is given: a fresh install gets
+   the socket file, and an upgraded node with no `web.conf` at all moves to it.
 4. The port. The SSM flavor and the desktop app send neither variable.
 
-The script does not fall back from the socket file to the port: when the socket path
-is not usable the `service` step fails.
+An older source, one without `web-socket-path.js`, cannot serve the page on a socket
+file. When rule 1 or 2 asks for the socket, the `service` step fails with
+`web-socket-unsupported-by-source`: deploy with `--web-page port`, or a newer source.
+When only rule 3 asks for it, the page goes to the loopback port and the run logs that.
+
+Apart from that last case the script does not fall back from the socket file to the
+port: when the socket path is not usable the `service` step fails.
 
 Files do not hide a token from seats: on a containerised node every agent can read
 the node's tokens, and the container is the trust boundary (see the trust model in
