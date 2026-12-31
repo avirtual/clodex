@@ -355,12 +355,15 @@ function fakeAws(rec = {}) {
   };
 }
 
+const noSsh = async () => { throw new Error('no ssh in this test'); };
+
 async function cli(argv, io = {}) {
   let stdout = '', stderr = '';
   const code = await run(argv, {
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s),
     env: {},
     sleepFn: noSleep,   // no-op the 2s pre-poll + retry backoff in tests
+    sshRunFn: noSsh, sshReadFile: noSsh,
     contextsFile: io.contextsFile || tmpCtxFile(),
     ...io,
   });
@@ -859,7 +862,10 @@ test('a node literally NAMED ssm still routes on the flag, not the name', async 
   // 'ssm' is the node name here; --ssh picks the flavor, so the ssh verb runs —
   // stub spawnFn so no real ssh runs; a spawn error surfaces as CONNECT, proving
   // it reached the ssh flavor rather than the ssm one.
+  const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: { ssm: { ssh: 'user@box' } } }));
   const { code } = await cli(['deploy', 'node', 'ssm', '--ssh', 'user@box'], {
+    contextsFile,
     spawnFn: () => { const e = new Error('spawn ssh ENOENT'); e.code = 'ENOENT'; throw e; },
   });
   assert.strictEqual(code, EXIT.CONNECT);   // ssh flavor's "could not start ssh"

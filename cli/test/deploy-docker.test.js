@@ -91,12 +91,15 @@ function fakeDocker(rec, { id = 'deadbeefcafe0000', exitCode = 0, stderr = '' } 
   };
 }
 
+const noSsh = async () => { throw new Error('no ssh in this test'); };
+
 async function cli(argv, io = {}) {
   let stdout = '', stderr = '';
   const code = await run(argv, {
     stdout: (s) => (stdout += s),
     stderr: (s) => (stderr += s),
     env: {},
+    sshRunFn: noSsh, sshReadFile: noSsh,
     contextsFile: io.contextsFile || path.join(os.tmpdir(), 'nonexistent-clodexctl', 'contexts.json'),
     ...io,
   });
@@ -442,7 +445,7 @@ test('deploy docker: verify timeout throws EXIT.SERVER, no ctx', async () => {
 
 test('deploy node <name> --ssh routes to the ssh flavor', async () => {
   // A bad ssh dest reaches the ssh verb's validator (proves routing), not docker.
-  const { code, stderr } = await cli(['deploy', 'node', 'n', '--ssh', 'host:7900'], { spawnFn: () => { throw new Error('x'); } });
+  const { code, stderr } = await cli(['deploy', 'node', 'n', '--ssh', 'host:7900', '--no-ctx'], { spawnFn: () => { throw new Error('x'); } });
   assert.strictEqual(code, 2);
   assert.match(stderr, /bad ssh destination/);
 });
@@ -579,8 +582,9 @@ test('t54: an ssh-flavor and a docker-flavor deploy of the SAME host are disting
   // see. The premise is asserted, not assumed: if the transports ever stopped
   // colliding the field would be less load-bearing and this test should say so.
   const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: { viassh: { ssh: 'user@box' } } }));
   const sshRec = {};
-  const { code: sshCode } = await cli(['deploy', 'node', 'viassh', '--ssh', 'user@box'], {
+  const { code: sshCode } = await cli(['deploy', 'node', 'viassh', '--ssh', 'user@box', '--force'], {
     spawnFn: fakeSsh(sshRec),
     probeHello: async () => ({ app: 'clodex', host: 'box', version: '9.9.9' }),
     contextsFile,

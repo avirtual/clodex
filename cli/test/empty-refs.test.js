@@ -14,9 +14,11 @@ const CONTEXTS = {
   s: { ssh: 'u@b', webPort: 7901, token: 't', deploy: { flavor: 'ssh', host: 'u@b' } },
 };
 
-async function cli(argv, { execFn, version = '1.0.0', current = null } = {}) {
+const noSsh = async () => { throw new Error('no ssh in this test'); };
+
+async function cli(argv, { execFn, version = '1.0.0', current = null, contexts = CONTEXTS } = {}) {
   const contextsFile = path.join(mkTmpRoot('clodexctl-empty-ref-'), 'contexts.json');
-  fs.writeFileSync(contextsFile, JSON.stringify({ current, contexts: CONTEXTS }));
+  fs.writeFileSync(contextsFile, JSON.stringify({ current, contexts }));
   const calls = [];
   let probes = 0;
   let stderr = '';
@@ -34,6 +36,7 @@ async function cli(argv, { execFn, version = '1.0.0', current = null } = {}) {
       setImmediate(() => child.emit('exit', 0, null));
       return child;
     },
+    sshRunFn: noSsh, sshReadFile: noSsh,
     pollHello: probe, probeHello: probe, probeHelm: probe, probeFargate: probe,
     probeVersion: async () => { probes += 1; return '1.0.0'; },
     probeActivity: async () => { probes += 1; return { ok: true, enabled: false, snapshot: null }; },
@@ -45,6 +48,7 @@ const DOCKER = ['deploy', 'node', 'x', '--docker'];
 const FARGATE = ['deploy', 'node', 'x', '--fargate', '--region', 'us-west-2', '--use-bedrock'];
 const up = (ctx) => ['upgrade', 'node', ctx];
 const SSH = ['deploy', 'node', 'x', '--ssh', 'u@b'];
+const X_HELD = { ...CONTEXTS, x: { ssh: 'u@b', webPort: 7901, deploy: { flavor: 'ssh', host: 'u@b' } } };
 const SSM = ['deploy', 'node', 'x', '--ssm', 'i-0abc', '--region', 'us-west-2'];
 const HELM = ['deploy', 'node', 'x', '--helm'];
 
@@ -138,7 +142,7 @@ const ROWS = [
 
 for (const [base, extra, message] of ROWS) {
   test(`${[...base, ...extra].map((a) => JSON.stringify(a)).join(' ')} is refused before any vendor call or probe`, async () => {
-    const r = await cli([...base, ...extra]);
+    const r = await cli([...base, ...extra], { contexts: base === SSH ? X_HELD : CONTEXTS });
     assert.deepStrictEqual(r.calls, []);
     assert.strictEqual(r.probes, 0);
     assert.ok(r.stderr.includes(message), r.stderr);

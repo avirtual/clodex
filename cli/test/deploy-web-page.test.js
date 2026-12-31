@@ -234,6 +234,8 @@ function ctxFile(contexts = {}) {
   return f;
 }
 
+const noSsh = async () => { throw new Error('no ssh in this test'); };
+
 async function cli(argv, { lines = PLAIN, contexts } = {}) {
   let stdout = '', stderr = '';
   const rec = {};
@@ -243,6 +245,7 @@ async function cli(argv, { lines = PLAIN, contexts } = {}) {
   const code = await run(argv, {
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
     spawnFn: fakeSsh(rec, lines), execFn: refuse('exec'), sleepFn: async () => {},
+    sshRunFn: noSsh, sshReadFile: noSsh,
     probeHello: async () => ({ app: 'clodex', host: 'box' }),
     probeVersion: async () => { calls.push('version'); return '1.0.0'; },
     probeActivity: async () => ({ ok: true, enabled: false, snapshot: null }),
@@ -272,16 +275,16 @@ const SENT_ROWS = [
 
 for (const [name, argv, tail] of SENT_ROWS) {
   test(`what is sent: ${name}`, async () => {
-    const r = await cli(argv, { contexts: argv[0] === 'upgrade' ? portNode() : {} });
+    const r = await cli(argv, { contexts: portNode() });
     assert.strictEqual(r.code, 0, r.stderr);
     assert.strictEqual(r.preamble, `${BASE}${tail}`);
   });
 }
 
 const RECORD_ROWS = [
-  ['deploy, marker', DEPLOY, {}, GOOD, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP }],
-  ['deploy, no marker', DEPLOY, {}, PLAIN, { ssh: 'user@box', webPort: 7901, deploy: DEP }],
-  ['deploy on another wire port, marker', [...DEPLOY, '--port', '8100'], {}, GOOD, { ssh: 'user@box', remotePort: 8100, webSocket: SOCKET, deploy: DEP }],
+  ['deploy, marker', [...DEPLOY, '--force'], portNode(), GOOD, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP }],
+  ['deploy, no marker', [...DEPLOY, '--force'], socketNode(), PLAIN, { ssh: 'user@box', webPort: 7901, deploy: DEP }],
+  ['deploy on another wire port, marker', [...DEPLOY, '--port', '8100', '--force'], { box: { ssh: 'user@box', remotePort: 8100, webPort: 8101, deploy: DEP } }, GOOD, { ssh: 'user@box', remotePort: 8100, webSocket: SOCKET, deploy: DEP }],
   ['upgrade of a port node, marker', [...UPGRADE, '--web-page', 'socket'], portNode(), GOOD, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP }],
   ['upgrade of a port node, no marker', UPGRADE, portNode(), PLAIN, { ssh: 'user@box', webPort: 7901, deploy: DEP }],
   ['upgrade of a socket node, marker', UPGRADE, socketNode(), GOOD, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP }],
@@ -307,7 +310,7 @@ const BAD_MARKERS = [
 
 for (const [name, bad] of BAD_MARKERS) {
   test(`an invalid marker (${name}): neither key, one fixed warning`, async () => {
-    const r = await cli(DEPLOY, { lines: transcript(`::web-socket ${bad}`, `::web-socket ${bad}`) });
+    const r = await cli([...DEPLOY, '--force'], { contexts: portNode(), lines: transcript(`::web-socket ${bad}`, `::web-socket ${bad}`) });
     assert.strictEqual(r.code, 0, r.stderr);
     assert.deepStrictEqual(r.saved.box, { ssh: 'user@box', deploy: DEP });
     assert.strictEqual(r.stdout.split(WARNING).length - 1, 1);
@@ -317,7 +320,7 @@ for (const [name, bad] of BAD_MARKERS) {
 }
 
 test('an invalid marker beside a valid one still saves neither key', async () => {
-  const r = await cli(DEPLOY, { lines: transcript('::web-socket nope', `::web-socket ${SOCKET}`) });
+  const r = await cli([...DEPLOY, '--force'], { contexts: portNode(), lines: transcript('::web-socket nope', `::web-socket ${SOCKET}`) });
   assert.strictEqual(r.code, 0, r.stderr);
   assert.deepStrictEqual(r.saved.box, { ssh: 'user@box', deploy: DEP });
 });
@@ -325,13 +328,13 @@ test('an invalid marker beside a valid one still saves neither key', async () =>
 const ndjson = (s) => s.trim().split('\n').map((l) => JSON.parse(l));
 
 test('-o json: the marker and the saved address; an invalid marker is a warning only', async () => {
-  const good = ndjson((await cli([...DEPLOY, '-o', 'json'], { lines: GOOD })).stdout);
+  const good = ndjson((await cli([...DEPLOY, '--force', '-o', 'json'], { contexts: portNode(), lines: GOOD })).stdout);
   assert.deepStrictEqual(good.filter((e) => e.type === 'web-socket'), [{ type: 'web-socket', path: SOCKET }]);
-  assert.deepStrictEqual(good.filter((e) => e.type === 'context'), [{ type: 'context', action: 'added', name: 'box', webSocket: SOCKET }]);
-  const bad = ndjson((await cli([...DEPLOY, '-o', 'json'], { lines: transcript('::web-socket nope') })).stdout);
+  assert.deepStrictEqual(good.filter((e) => e.type === 'context'), [{ type: 'context', action: 'overwritten', name: 'box', webSocket: SOCKET }]);
+  const bad = ndjson((await cli([...DEPLOY, '--force', '-o', 'json'], { contexts: portNode(), lines: transcript('::web-socket nope') })).stdout);
   assert.deepStrictEqual(bad.filter((e) => e.type === 'web-socket'), []);
   assert.deepStrictEqual(bad.filter((e) => e.type === 'warning'), [{ type: 'warning', text: WARNING }]);
-  assert.deepStrictEqual(bad.filter((e) => e.type === 'context'), [{ type: 'context', action: 'added', name: 'box' }]);
+  assert.deepStrictEqual(bad.filter((e) => e.type === 'context'), [{ type: 'context', action: 'overwritten', name: 'box' }]);
 });
 
 const STALE = 'the saved web page address of this context is out of date; re-run with --force to update it';
@@ -457,10 +460,10 @@ const DRY_ROWS = [
 
 for (const [extra, line, mode] of DRY_ROWS) {
   test(`dry run names the web page mode: ${extra.join(' ') || 'no flag'}`, async () => {
-    const text = await cli([...DEPLOY, ...extra, '--dry-run']);
+    const text = await cli([...DEPLOY, ...extra, '--dry-run'], { contexts: portNode() });
     assert.strictEqual(text.code, 0, text.stderr);
     assert.ok(text.stdout.split('\n').includes(line), text.stdout);
-    const [ev] = ndjson((await cli([...DEPLOY, ...extra, '--dry-run', '-o', 'json'])).stdout);
+    const [ev] = ndjson((await cli([...DEPLOY, ...extra, '--dry-run', '-o', 'json'], { contexts: portNode() })).stdout);
     assert.strictEqual(ev.webPage, mode);
     assert.deepStrictEqual(text.runs, []);
   });
