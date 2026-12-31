@@ -104,10 +104,11 @@ test('a managed row resolves with no address while its tunnel is down and with t
     { id: 'k', label: 'K', kubectl: { target: 'svc/a' }, token: TOKEN },
     { id: 'd', label: 'D', url: 'http://127.0.0.1:9', token: TOKEN },
   ], (id) => (up ? up[id] : null));
-  const SSH = '{"kind":"ssh","sshHost":"box-a","remotePort":7900}';
+  const SSH = '{"sshHost":"box-a","cloud":null,"remotePort":7900}';
+  const K8S = '{"sshHost":null,"cloud":{"kind":"kubectl","block":{"target":"svc/a"}},"remotePort":7900}';
   const rows = (s, k) => [
     { id: 's', label: 'S', url: s, token: TOKEN, inbox: undefined, direct: false, managed: true, dest: SSH },
-    { id: 'k', label: 'K', url: k, token: TOKEN, inbox: undefined, direct: false, managed: true, dest: synced[0][1].dest },
+    { id: 'k', label: 'K', url: k, token: TOKEN, inbox: undefined, direct: false, managed: true, dest: K8S },
     { id: 'd', label: 'D', url: 'http://127.0.0.1:9', token: TOKEN, inbox: undefined, direct: true },
   ];
   wiring.resolvePeerUrls();
@@ -115,7 +116,6 @@ test('a managed row resolves with no address while its tunnel is down and with t
   wiring.resolvePeerUrls();
   up = null;
   wiring.resolvePeerUrls();
-  assert.match(synced[0][1].dest, /svc\/a/);
   assert.deepStrictEqual(synced, [rows(null, null), rows('http://127.0.0.1:3', 'http://127.0.0.1:4'), rows(null, null)]);
 });
 
