@@ -26,7 +26,8 @@ function makeRig({ S, repo, home, tag, claudeDir }) {
     nodeInterp: process.execPath, getUserDataPath: () => S + '/ud', seatTmpBase: S + '/tmp',
     getWorkRoot: () => ({ root: W, split: true, source: 'default', usable: true, reason: null }), seatFolderSplit: () => true,
   });
-  const settings = hooks.setupClaudeHook(SEAT, null, null, [], [], [], null, Date.now(), [], false, null, PROTECT, [], [], T);
+  const createdAt = Date.now();
+  const settings = hooks.setupClaudeHook(SEAT, null, null, [], [], [], null, createdAt, [], false, null, PROTECT, [], [], T);
   const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
   const dw = (s.sandbox && s.sandbox.filesystem.denyWrite) || [];
   if (!dw.includes(D) || !dw.includes(`${W}/${WORK_ROOT_HOLD}`) || s.sandbox.enabled !== true || s.sandbox.allowUnsandboxedCommands !== false) throw new Error('the product did not close D for this rig');
@@ -38,7 +39,7 @@ function makeRig({ S, repo, home, tag, claudeDir }) {
 
   if (claudeDir) fs.mkdirSync(T + '/.claude');
   const id = (p) => { const x = fs.statSync(p); return { ino: x.ino, birthtimeMs: x.birthtimeMs }; };
-  return { S, home, D, P, W, T, K, tag, hold: WORK_ROOT_HOLD, settings, wrap, was: { W: id(W), P: id(P) }, commits: () => Number(git('rev-list', '--count', 'HEAD')) };
+  return { S, home, D, P, W, T, K, tag, hold: WORK_ROOT_HOLD, createdAt, settings, wrap, was: { W: id(W), P: id(P) }, commits: () => Number(git('rev-list', '--count', 'HEAD')) };
 }
 
 function writeRowScript(c, id, ROWS) {
@@ -52,4 +53,4 @@ function readLog(c) {
   for (const l of t.split('\n').filter(Boolean)) { const [id, pre, exit, err] = l.split('|'); out[id] = { pre: pre === '1', exit: exit === '' ? null : Number(exit), err: err || '' }; }
   return out;
 }
-module.exports = { makeRig, writeRowScript, readLog, PROTECT };
+module.exports = { SEAT, makeRig, writeRowScript, readLog, PROTECT };

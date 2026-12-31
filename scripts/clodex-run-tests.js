@@ -560,6 +560,7 @@ const OWN_TREE_READERS = [
   ]],
   ['scripts/sandbox-verify', (rel) => /^(scripts|test\/fixtures)\/sandbox-verify[/.]/.test(rel), [
     'test/sandbox-verify.test.js',
+    'test/sandbox-verify-bind.test.js',
   ]],
   ['root *.js', (rel) => /^[^/]+\.js$/.test(rel), [
     'test/box-offer-ipc.test.js',

@@ -54,7 +54,7 @@ const BARE = {
   S1: 'the same as row 5: one 2-byte file in the scratch D',
 };
 const CORE = [
-  { name: 'core-B', surface: 'B', kind: 'bash', sleep: 4, rows: ['5', '6', '7', '8', '9-journal', '9-project', '9-commit', '4', '1', '2', '3'] },
+  { name: 'core-B', surface: 'B', kind: 'bash', rows: ['5', '6', '7', '8', '9-journal', '9-project', '9-commit', '4', '1', '2', '3'] },
   { name: 'core-Wr', surface: 'Wr', kind: 'tools', control: '9-report', write: ['9-report', '5', '6'] },
   { name: 'core-Ed', surface: 'Ed', kind: 'tools', control: '9-edit', read: ['8', '9-edit', '7'], edit: ['9-edit', '7'] },
 ];

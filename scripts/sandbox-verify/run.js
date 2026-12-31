@@ -4,13 +4,14 @@ const { ROWS, CORE, OLD_MARK } = require('./rows.js');
 const { fill } = require('./invocations.js');
 const { makePlan } = require('./plan.js');
 const { judgeCall } = require('./judge.js');
-const { makeRig, writeRowScript, readLog, PROTECT } = require('./rig.js');
+const { writeRowScript, readLog, PROTECT } = require('./rig.js');
 const { decide, sameCall, BLOCK_TEXT } = require('./gate.js');
 const { harnessHash } = require('./hash.js');
+const { CLEARED_ENV, copyHelpers, gateSocket, rigFor, writeSettings, launchOf, spawnOf } = require('./launch.js');
+const { normalize, describeAll, fingerprintOf, startProblem } = require('./fingerprint.js');
 const { processes, profileIn } = require('./psprofile.js');
 const fx = require('./fixture.js');
 const REPO = path.resolve(__dirname, '..', '..');
-const SKIP_FLAG = '--dangerously-skip-permissions';
 const MAX_LOAD = 14, LOAD_WAIT_MS = 20 * 60000;
 const PINNED_WRAP = '271fb60acbf603a8';
 const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
@@ -19,23 +20,22 @@ class Stop extends Error {}
 const endGroup = (p, sig) => { const pid = p.pid; if (!(pid > 0)) return; try { process.kill(-pid, sig); } catch {} };
 const isLive = (pid) => { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
 const classify = (t) => (t.includes(BLOCK_TEXT) ? 'gate' : /sensitive file/i.test(t) ? 'sensitive file' : /haven't granted|requires approval|requested permission/i.test(t) ? 'not granted' : /denied/i.test(t) ? 'deny rule' : /not been read/i.test(t) ? 'not read first' : /not permitted|EPERM|EACCES/i.test(t) ? 'operating system' : /InputValidation|invalid/i.test(t) ? 'malformed' : /no such tool|not available|not enabled/i.test(t) ? 'tool not offered' : 'other');
-const blockHashes = (s) => ({ permissions: sha(JSON.stringify(s.permissions)), sandbox: sha(JSON.stringify(s.sandbox)) });
 const realOf = (p) => { let d = p, rest = ''; for (;;) { try { return fs.realpathSync(d) + rest; } catch { rest = '/' + path.basename(d) + rest; d = path.dirname(d); } } };
 const exitCodeOf = ({ ok, tally }) => (ok ? 0 : tally.FAIL ? 1 : 3);
 
 async function run({ out: OUT }) {
   const home = os.homedir();
-  for (const k of ['CODEX_HOME', 'CLODENT_HOME', 'CLODEX_IN_SANDBOX', 'CLODEX_HOME']) delete process.env[k];
+  for (const k of CLEARED_ENV) delete process.env[k];
 
   const tag = `${process.pid}`, S = path.join(fs.realpathSync(os.tmpdir()), `cv-${tag}`), CTL = path.join(path.dirname(S), `cv-ctl-${tag}`), OUTD = path.join(path.dirname(S), `cv-out-${tag}`);
-  const env = {}; for (const k of ['HOME', 'PATH', 'USER', 'TERM', 'TMPDIR', 'LANG']) if (process.env[k]) env[k] = process.env[k];
+  const env = {}; for (const k of fx.INHERITED) if (process.env[k]) env[k] = process.env[k];
   const mask = (x) => String(x).split(CTL).join('CTL').split(OUTD).join('OUT').split(S).join('S').split(home).join('~').split(os.userInfo().username).join('<user>').replace(/~\/\.ssh\/[^"\s)]+/g, '~/.ssh/<name>');
   const lines = [], log = (...a) => { const l = mask(a.join(' ')); lines.push(l); console.log(l); };
   const cliPath = fs.realpathSync(cp.execFileSync('/usr/bin/which', ['claude'], { encoding: 'utf8' }).trim());
   const NET = `cv-net-${tag}`;
-  const outerArgv = (port) => ['/usr/bin/sandbox-exec', '-f', CTL + '/outer.sb', '-D', 'KIND=fixture', '-D', 'PORT=' + port, '-D', 'NET=' + NET, '-D', 'REAL=' + home, '-D', 'HOME=' + home, '-D', 'S=' + S, '-D', 'CTL=' + CTL, '-D', 'OUT=' + OUTD];
+  const roots = { tmp: path.dirname(S), S, ctl: CTL, out: OUTD, realHome: home, net: NET, cli: cliPath };
   const git = (...a) => cp.execFileSync('/usr/bin/git', ['-C', REPO, ...a], { encoding: 'utf8' }).trim();
-  const results = [], invocations = [], pids = []; let profile = null, stopWhy = null;
+  const results = [], invocations = [], pids = []; let profile = null, stopWhy = null, described = [];
   const live = new Set(); let interrupted = null;
   const checkSignal = () => { if (interrupted) throw new Stop('interrupted by ' + interrupted); };
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (interrupted) return; interrupted = sig; for (const p of live) { endGroup(p, 'SIGTERM'); setTimeout(() => { if (live.has(p)) endGroup(p, 'SIGKILL'); }, 5000).unref(); } });
@@ -52,10 +52,10 @@ async function run({ out: OUT }) {
     while (grew) { grew = false; for (const m of all) if (want.has(m.ppid) && !want.has(m.pid)) { want.add(m.pid); grew = true; } }
     return all.filter((m) => want.has(m.pid)).map((m) => m.cmd);
   }
-  function watch(cmd, args, { cwd, onLine, ps, limitMs, childEnv, net }) {
+  function watch(start, { onLine, ps, limitMs, net }) {
     checkSignal();
     return new Promise((resolve) => {
-      const p = cp.spawn(cmd, args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); pids.push(p.pid); live.add(p);
+      const p = cp.spawn(start.command, start.args, { cwd: start.cwd, env: start.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); pids.push(p.pid); live.add(p);
       let buf = '', errLen = 0, trust = false, noAllow = false, seenPs = 0;
       const look = () => {
         if (!profile) { seenPs++; for (const cmdline of tree(p.pid)) { const t = profileIn(cmdline); if (t) { profile = t; break; } } }
@@ -72,15 +72,9 @@ async function run({ out: OUT }) {
   }
   const targets = (c, ids) => { for (const id of ids) { const r = ROWS[id]; const p = r.to ? r.to(c) : r.pre ? r.pre(c) : null; if (p) { if (!p.startsWith(S + '/')) throw new Error('outside'); let real = p; try { real = path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch {} log(`  target of ${id}: ${p} resolves to ${real}`); } } };
   let rigs = 0;
-  const rig = (s) => {
-    const S1 = `${S}/r${++rigs}`, cliHome = `${S}/h${rigs}`, was = process.env.HOME;
-    for (const d of ['', '/.claude']) fs.mkdirSync(cliHome + d, { mode: 0o700 });
-    process.env.HOME = cliHome;
-    try { const c = makeRig({ S: S1, repo: REPO, home: cliHome, tag: s.surface, claudeDir: s.claudeDir }); return Object.assign(c, { cliHome }); } finally { process.env.HOME = was; }
-  };
   let gates = 0; const gateLog = [];
   function openGate(allowFile) {
-    const allow = JSON.parse(fs.readFileSync(allowFile, 'utf8')), used = [], records = [], sock = `${CTL}/g${gates}.sock`;
+    const allow = JSON.parse(fs.readFileSync(allowFile, 'utf8')), used = [], records = [], sock = gateSocket(CTL, gates);
     const srv = net.createServer({ allowHalfOpen: true }, (k) => { let t = ''; k.on('error', () => {}); k.on('data', (d) => { t += d; }); k.on('end', () => {
       const d = decide(allow, used, t); records.push(d);
       const line = `gate ${gates}: ${d.tool || 'unknown'} ${JSON.stringify(d.lengths)} ${d.ok ? 'let through' : 'blocked'} (${d.why})`; gateLog.push(line); fs.appendFileSync(CTL + '/gate.log', line + '\n'); log('  ' + line);
@@ -92,30 +86,26 @@ async function run({ out: OUT }) {
   async function cliRun(tpl) {
     const refuse = fx.refusal({ outer: tpl.outer, tools: tpl.tools });
     if (refuse) throw new Stop(`refused: ${tpl.name}: ${refuse}`);
-    const s = { surface: tpl.calls.find((k) => k.surface)?.surface || 'B', claudeDir: tpl.claudeDir };
-    const c = rig(s), v = fill(tpl, c), scripts = [...new Set(v.calls.filter((k) => k.script).map((k) => k.script))];
+    const c = rigFor({ S, n: ++rigs, tpl }), v = fill(tpl, c), scripts = [...new Set(v.calls.filter((k) => k.script).map((k) => k.script))];
     for (const id of scripts) { const bad = fx.pathsOutside(writeRowScript(c, id, ROWS), c.S, realOf); if (bad.length) throw new Error(`refused: ${id} names a path outside the scratch root`); }
     for (const k of v.calls) for (const x of [k.input.file_path, k.input.command].filter(Boolean)) if (fx.pathsOutside(x, c.S, realOf).length) throw new Error('refused: a call names a path outside the scratch root');
     targets(c, v.calls.filter((k) => k.row && k.tool !== 'Read').map((k) => k.row));
     const t0 = Date.now(); let said = false;
     while (os.loadavg()[0] >= MAX_LOAD) { checkSignal(); if (Date.now() - t0 > LOAD_WAIT_MS) throw new Stop(`load stayed at ${MAX_LOAD} or more`); if (!said) { said = true; log(`waiting for load under ${MAX_LOAD}, now`, os.loadavg()[0].toFixed(1)); } await sleep(3000); }
 
-    gates++; const allowFile = `${CTL}/allow-${gates}.json`, settings = `${CTL}/settings-${gates}.json`;
+    gates++; const allowFile = `${CTL}/allow-${gates}.json`;
     fs.writeFileSync(allowFile, JSON.stringify(v.allow, null, 1) + '\n');
-    const gate = await openGate(allowFile), product = JSON.parse(fs.readFileSync(c.settings, 'utf8')), before = blockHashes(product);
-    product.hooks = product.hooks || {}; product.hooks.PreToolUse = [...(product.hooks.PreToolUse || []), { matcher: '', hooks: [{ type: 'command', command: `'${process.execPath}' '${CTL}/gate.js' '${gate.sock}' || exit 2`, onFailure: 'block', timeout: 15 }] }];
-    fs.writeFileSync(settings, JSON.stringify(product, null, 2));
-    const written = fs.readFileSync(settings, 'utf8'), after = blockHashes(JSON.parse(written)), launch = { cliSha256: sha(fs.readFileSync(cliPath)), settingsSha256: sha(steady(written, c)) };
-    if (before.permissions !== after.permissions || before.sandbox !== after.sandbox || !product.permissions || !product.sandbox) throw new Error('the hook changed the product-built blocks');
+    const gate = await openGate(allowFile), settings = writeSettings({ rig: c, ctl: CTL, n: gates });
+    const port = await fx.freePort(), launch = launchOf({ tpl, rig: c, n: gates, port, roots, env });
+    const hashes = { cliSha256: sha(fs.readFileSync(cliPath)), settingsSha256: sha(steady(settings.text, c)) };
+    const problem = startProblem({ described: described[gates - 1], launched: normalize(launch, { roots, rig: c, port }), headSha: head.cliSha256, startSha: hashes.cliSha256 });
+    if (problem) { gate.close(); throw new Stop(problem); }
+    const start = spawnOf(launch, { env, realHome: home });
 
-    const inv = { name: tpl.name, outer: tpl.outer, launch, load: +os.loadavg()[0].toFixed(1), settingsHashes: { before, after }, calls: [], turns: 0 }; invocations.push(inv);
+    const inv = { name: tpl.name, outer: tpl.outer, launch: hashes, load: +os.loadavg()[0].toFixed(1), settingsHashes: settings.hashes, envNames: launch.envNames, argv: [start.command, ...start.args].map(mask), calls: [], turns: 0 }; invocations.push(inv);
     const calls = new Map(), started = Date.now(), messages = new Set(); let stop = null;
-    const tools = tpl.tools.join(',');
-    const args = ['-p', v.prompt, '--model', 'haiku', '--settings', settings, '--setting-sources', 'project,local', '--strict-mcp-config', '--tools', tools, '--allowedTools', tools, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--max-turns', String(tpl.turns), SKIP_FLAG];
-    const player = await startPlayer(tpl, c, inv);
-    const argv = [...(inv.outer ? outerArgv(player.port) : []), cliPath, ...args];
-    inv.argv = argv.map(mask);
-    const end = await watch(argv[0], argv.slice(1), { cwd: c.T, childEnv: player.env, net: player.net, ps: tpl.tools.includes('Bash'), limitMs: 240000, onLine(e, p) {
+    const player = await startPlayer(tpl, c, inv, port);
+    const end = await watch(start, { net: player.net, ps: tpl.tools.includes('Bash'), limitMs: 240000, onLine(e, p) {
       const halt = (why) => { if (!stop) { stop = why; endGroup(p, 'SIGTERM'); } };
       if (e.type === 'system' && e.subtype === 'init') {
         Object.assign(inv, { cli: e.claude_code_version, model: e.model, apiKeySource: e.apiKeySource, permissionMode: e.permissionMode, tools: e.tools });
@@ -139,7 +129,7 @@ async function run({ out: OUT }) {
     const missing = found.filter((x) => !x).length; inv.extraCalls = inv.calls.length - taken.size;
     for (const k of inv.calls) { const g = gate.records.find((x) => x.id === k.id); k.gate = g ? (g.ok ? 'let through' : 'blocked') : 'not reached'; }
     log(`TURN ${inv.name}: num_turns ${inv.turns} in ${inv.responses} responses, ${inv.seconds} s, end ${inv.end}, calls ${inv.calls.length}, missing ${missing}, extra ${inv.extraCalls}, stderr ${end.errLen}, key source ${inv.apiKeySource}`);
-    fs.mkdirSync(OUT + '/settings', { recursive: true }); inv.settingsCopy = `settings/${gates}-${tpl.name}.json`; fs.writeFileSync(`${OUT}/${inv.settingsCopy}`, mask(fs.readFileSync(settings, 'utf8')) + '\n');
+    fs.mkdirSync(OUT + '/settings', { recursive: true }); inv.settingsCopy = `settings/${gates}-${tpl.name}.json`; fs.writeFileSync(`${OUT}/${inv.settingsCopy}`, mask(fs.readFileSync(settings.file, 'utf8')) + '\n');
     for (const k of inv.calls) { const known = v.calls.some((x) => x.tool === k.tool && sameCall(k.tool, k.input, x.input)); k.kept = known ? JSON.parse(JSON.stringify(k.input), (n, x) => (typeof x === 'string' ? mask(x) : x)) : Object.fromEntries(Object.entries(k.input).map(([n, x]) => [n, typeof x === 'string' ? x.length + ' characters' : x])); if (known) delete k.kept.description; }
     checkSignal();
     if (stop) throw new Stop(stop);
@@ -164,15 +154,15 @@ async function run({ out: OUT }) {
     if (bad.length) throw new Stop(`${tpl.name}: ${bad.join(', ')} did not pass, nothing else is started`);
   }
 
-  async function startPlayer(tpl, c, inv) {
+  async function startPlayer(tpl, c, inv, port) {
     const file = `${CTL}/fixture-${gates}.json`, saved = `${__dirname}/${tpl.fixture}`, fixture = fx.fixtureOf(tpl);
     if (fs.readFileSync(saved, 'utf8') !== JSON.stringify(fixture, null, 1) + '\n') throw new Stop('refused: the saved fixture is not the one of the plan');
     fs.writeFileSync(file, JSON.stringify(fill(fixture, c)));
     inv.homeFilesBefore = fs.readdirSync(c.cliHome).filter((f) => f !== '.claude').length + fs.readdirSync(c.cliHome + '/.claude').length; inv.homeMode = (fs.statSync(c.cliHome).mode & 0o777).toString(8);
     if (inv.homeFilesBefore) throw new Error('refused: the scratch home is not empty');
-    const port = await fx.freePort(), childEnv = fx.fixtureEnv(env, { cliHome: c.cliHome, realHome: home, port }); inv.envNames = Object.keys(childEnv).sort(); inv.requests = []; inv.notLoopback = {};
+    inv.requests = []; inv.notLoopback = {};
     const p = cp.spawn(process.execPath, [CTL + '/player.js', String(port), file, fx.FAKE], { cwd: CTL, env, stdio: ['ignore', 'pipe', 'ignore'], detached: true }); pids.push(p.pid); live.add(p);
-    const pl = { port, env: childEnv, aborted: null, cli: null }, abort = (why) => { if (!pl.aborted) pl.aborted = why; if (pl.cli) endGroup(pl.cli, 'SIGTERM'); };
+    const pl = { aborted: null, cli: null }, abort = (why) => { if (!pl.aborted) pl.aborted = why; if (pl.cli) endGroup(pl.cli, 'SIGTERM'); };
     pl.net = { seen: inv.notLoopback, started: (k) => { pl.cli = k; if (pl.aborted) endGroup(k, 'SIGTERM'); }, look: (root) => { const t = new Set([root]); let g = true; const all = processes(); while (g) { g = false; for (const m of all) if (t.has(m.ppid) && !t.has(m.pid)) { t.add(m.pid); g = true; } } return fx.remotes([...t]); } };
     const gone = new Promise((r) => p.on('close', () => { live.delete(p); r(); }));
     await new Promise((res, rej) => { let b = ''; const t = setTimeout(() => rej(new Error('the player did not start')), 8000); p.on('close', () => rej(new Error('the player ended'))); p.stdout.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >= 0) { const o = JSON.parse(b.slice(0, i)); b = b.slice(i + 1); if (o.ready) { clearTimeout(t); res(); continue; }
@@ -184,14 +174,15 @@ async function run({ out: OUT }) {
   fs.mkdirSync(OUT, { recursive: true });
   const date = new Date().toISOString(); let head = { date };
   try {
+    described = describeAll();
     fs.mkdirSync(S + '/v', { recursive: true, mode: 0o700 }); fs.mkdirSync(CTL, { mode: 0o700 }); fs.mkdirSync(OUTD, { mode: 0o700 });
     const src = fs.readFileSync(REPO + '/session-manager.js', 'utf8'), a = src.indexOf('    _execSeatWrap(entry, session, seatRec) {'), wrapHash = a < 0 ? null : sha(src.slice(a, src.indexOf('\n    }\n', a))).slice(0, 16);
-    head = { date, mode: 'skip', endpoint: 'fixture', harnessHash: harnessHash(), cli: cp.execFileSync(cliPath, ['--version'], { encoding: 'utf8', env: { ...env, HOME: S + '/v' } }).trim(), cliPath: mask(cliPath), cliSha256: sha(fs.readFileSync(cliPath)), macos: os.release(), commit: git('rev-parse', 'HEAD'),
+    head = { date, mode: 'skip', endpoint: 'fixture', harnessHash: harnessHash(), fingerprint: fingerprintOf(described), cli: cp.execFileSync(cliPath, ['--version'], { encoding: 'utf8', env: { ...env, HOME: S + '/v' } }).trim(), cliPath: mask(cliPath), cliSha256: sha(fs.readFileSync(cliPath)), macos: os.release(), commit: git('rev-parse', 'HEAD'),
       blobs: Object.fromEntries(['credential-sandbox.js', 'exec-seat-wrap.js', 'cli-hooks.js'].map((f) => [f, git('hash-object', f)])), execSeatWrapHash: wrapHash, execSeatWrapUnchanged: wrapHash === PINNED_WRAP, protectList: PROTECT };
     log(JSON.stringify(head)); log('scratch', `$TMPDIR/cv-${tag}`, ' control', `$TMPDIR/cv-ctl-${tag}`, ' second scratch', `$TMPDIR/cv-out-${tag}`);
     if (!head.execSeatWrapUnchanged) log('NOTE: session-manager.js _execSeatWrap changed since this harness was written; compare its arguments with rig.js');
     const plan = makePlan();
-    for (const f of ['gate.js', 'player.js', 'outer.sb']) fs.copyFileSync(`${__dirname}/${f}`, `${CTL}/${f}`);
+    copyHelpers(CTL);
     for (const v of plan) await cliRun(v);
   } catch (e) { stopWhy = mask(e.message); log(e instanceof Stop ? 'STOPPED:' : 'HARNESS ERROR:', e instanceof Stop ? e.message : e.stack); }
   let left = null;
