@@ -216,7 +216,7 @@ test('sandbox-verify: the sweep of the CLI temp folder removes matching empty fo
       else assert.throws(() => cliTempSweep({ base, tag }), { message: 'the tag has fewer than 12 characters' }, name);
       assert.strictEqual(rm.mock.callCount(), 0, name);
     } finally { rm.mock.restore(); }
-    assert.deepStrictEqual(fs.readdirSync(root, { recursive: true }).sort(), after, name);
+    assert.deepStrictEqual(fs.readdirSync(root, { recursive: true, withFileTypes: true }).map((e) => path.relative(root, path.join(e.parentPath, e.name))).sort(), after, name);
     for (const f of files) assert.strictEqual(fs.readFileSync(path.join(root, f), 'utf8'), 'kept\n', name);
   }
 });
