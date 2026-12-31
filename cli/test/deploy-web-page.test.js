@@ -322,7 +322,7 @@ const KEPT_ROWS = [
   ['the same port', DEPLOY, PLAIN, kept({ webPort: 7901 }), 0],
   ['no marker, no address kept, so the default port', DEPLOY, PLAIN, kept({}), 0],
   ['no marker, no address kept, the same other wire port', [...DEPLOY, '--port', '8100'], PLAIN, kept({ remotePort: 8100 }), 0],
-  ['an invalid marker, which has its own warning', DEPLOY, transcript('::web-socket nope'), kept({ webPort: 7901 }), 0],
+  ['an invalid marker, which has its own warning', DEPLOY, transcript('::web-socket nope'), kept({ webSocket: SOCKET }), 0],
 ];
 
 for (const [name, argv, lines, contexts, times] of KEPT_ROWS) {
