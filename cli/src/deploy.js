@@ -460,14 +460,18 @@ const NO_TOKEN_FILES_EXIT = 3;
 function splitDockerEnvFile(text, env = process.env) {
   const tokens = new Map();
   const rest = [];
+  let blankWireToken = false;
+  let wireTokenFile = false;
   for (const line of String(text).split('\n')) {
     const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)(=(.*?))?\r?$/.exec(line);
+    if (m && m[1] === 'CLODEX_REMOTE_TOKEN_FILE') wireTokenFile = true;
     if (!m || !Object.hasOwn(DOCKER_TOKEN_FILES, m[1])) { rest.push(line); continue; }
     const value = String((m[2] ? m[3] : env[m[1]]) || '').trim();
+    if (m[1] === 'CLODEX_REMOTE_TOKEN' && (m[2] || env[m[1]] !== undefined)) blankWireToken = !value;
     if (value) tokens.set(m[1], value);
     else tokens.delete(m[1]);
   }
-  return { tokens, rest: rest.some((l) => l.trim() && !l.trim().startsWith('#')) ? rest.join('\n') : null };
+  return { tokens, rest: rest.some((l) => l.trim() && !l.trim().startsWith('#')) ? rest.join('\n') : null, blankWireToken: blankWireToken && !wireTokenFile };
 }
 
 function dockerTokenSeedArgs({ name, image } = {}) {
@@ -572,6 +576,9 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
     let text = null;
     try { text = fs.readFileSync(envFile, 'utf8'); } catch {}
     if (text != null) split = splitDockerEnvFile(text, io.env || process.env);
+    if (split && split.blankWireToken) {
+      throw new CliError(EXIT.USAGE, 'the env-file sets CLODEX_REMOTE_TOKEN to an empty value, and a node started with it does not serve its peer wire — give it a value or remove the line');
+    }
     if (split && !split.tokens.size) split = null;
   }
   const tokenNames = split ? [...split.tokens.keys()] : [];

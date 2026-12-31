@@ -233,6 +233,37 @@ test('deploy docker --env-file: an unreadable file is left for docker to report'
   assert.ok(rec.args.includes('--env-file') && rec.args.includes('/nope/does/not/exist.env'));
 });
 
+test('deploy docker --env-file: a blank wire token is refused before any docker command, unless a _FILE line is there', async (t) => {
+  const dir = mkTmpRoot('dockerblank-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rows = [
+    ['CLODEX_REMOTE_TOKEN=\n', {}, true],
+    ['CLODEX_REMOTE_TOKEN=   \r\n', {}, true],
+    ['CLODEX_REMOTE_TOKEN\n', { CLODEX_REMOTE_TOKEN: ' ' }, true],
+    ['CLODEX_REMOTE_TOKEN=\nCLODEX_REMOTE_TOKEN_FILE=/run/t\n', {}, false],
+    ['CLODEX_REMOTE_TOKEN=tok-made-up-1\n', {}, false],
+    ['CLODEX_REMOTE_TOKEN\n', {}, false],
+  ];
+  for (const [i, [text, env, refused]] of rows.entries()) {
+    const file = path.join(dir, `${i}.env`);
+    fs.writeFileSync(file, text, { mode: 0o600 });
+    const calls = [];
+    const ok = fakeDocker({});
+    const { code, stderr } = await cli(['deploy', 'node', 'n', '--docker', '--no-ctx', '--env-file', file], {
+      env,
+      spawnFn: (cmd, args, opts) => { calls.push(args); return ok(cmd, args, opts); },
+      pollHello: async () => ({ ok: true, hello: {} }),
+    });
+    if (refused) {
+      assert.strictEqual(code, 2, `row ${i}`);
+      assert.match(stderr, /sets CLODEX_REMOTE_TOKEN to an empty value, and a node started with it does not serve its peer wire — give it a value or remove the line/);
+      assert.deepStrictEqual(calls, [], `row ${i}`);
+    } else {
+      assert.strictEqual(calls.filter((a) => a[0] === 'run' && a.includes('-d')).length, 1, `row ${i}: ENTER: the node was run`);
+    }
+  }
+});
+
 test('deploy docker: 401 during verify → success-with-note, ctx still saved', async () => {
   const rec = {};
   const contextsFile = tmpCtxFile();

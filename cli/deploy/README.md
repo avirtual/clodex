@@ -38,7 +38,8 @@ refused):
 For the peer wire only, `CLODEX_REMOTE_TOKEN` or `CLODEX_REMOTE_TOKEN_FILE` that is
 set but empty or only spaces, with no token from any other source (including
 `remote.env`), leaves the node running with the wire not serving, and one start-up
-warning names the variable. The desktop app applies the same to both variables,
+warning names the variable. In the container image a plain `CLODEX_REMOTE_TOKEN` of
+only spaces stops the node, as an empty token file does. The desktop app applies the same to both variables,
 though it does not read a token file named by `_FILE`.
 
 - **Helm:** an init container copies the Secret into a memory-backed volume with
