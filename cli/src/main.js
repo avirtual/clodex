@@ -36,6 +36,7 @@ const NONBLANK_FLAGS = [
 ];
 
 const PATCH_PARSE_OPTS = { ...PARSE_OPTS, aliases: { ...PARSE_OPTS.aliases, f: 'filename' } };
+const DEPLOY_PARSE_OPTS = { ...PARSE_OPTS, multi: [...PARSE_OPTS.multi, 'wire-gate'] };
 
 // Wire verbs and their handler.
 const WIRE_VERBS = {
@@ -186,6 +187,7 @@ async function run(argv, io = {}) {
   try {
     flags = parse(argv, PARSE_OPTS);
     if (flags._[0] === 'patch') flags = parse(argv, PATCH_PARSE_OPTS);
+    if (flags._[0] === 'deploy') flags = parse(argv, DEPLOY_PARSE_OPTS);
     refuseBlankFlags(flags);
   } catch (e) {
     writeErr(`clodexctl: ${e.message}\n`);
@@ -392,7 +394,8 @@ async function dispatchDeploy(rest, flags, printer, io) {
   if (chosen.length === 0) throw new CliError(EXIT.USAGE, `deploy node ${name} needs exactly one flavor (${DEPLOY_FLAVOR_USAGE})`);
   if (chosen.length > 1) throw new CliError(EXIT.USAGE, `deploy node ${name}: ${chosen.map((f) => `--${f.flag}`).join(' and ')} are mutually exclusive — pass exactly one (${DEPLOY_FLAVOR_USAGE})`);
   D.readWebPage(flags, chosen[0].flag);
-  await chosen[0].verb(D)({ printer, flags, args: [name], io });
+  const wireGate = D.readWireGate(flags, chosen[0].flag);
+  await chosen[0].verb(D)({ printer, flags, args: [name], io, wireGate });
   return EXIT.OK;
 }
 

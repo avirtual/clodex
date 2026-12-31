@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **clodexctl: `deploy node --ssh` takes `--wire-gate node-only|open`.** With `node-only` a fresh Linux node makes a wire token before its first start: a process of another OS account on that host is then refused by the node's wire, while processes of the node's own account can read the token file. This client reads and saves no token, checks only that a call without one is refused, and says where the token is on the node. `open` records your choice to run the node's wire without a token: every local account on that host can use it. A macOS host makes no token. Without the flag a deploy behaves as before.
+
 ## 5.324.0 — 2026-12-31
 
 - clodexctl: the ssh forward to a node's wire now ends in a private socket file on this machine instead of a local port. Before, another process on this machine that took the port first received the request, and with it the node's wire token. A request is no longer sent once the forward's ssh has ended. Cloud contexts (ssm, kubectl, gcloud, az) still use a local port.

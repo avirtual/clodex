@@ -1,0 +1,382 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const D = require('../src/deploy');
+const { CliError, EXIT } = require('../src/errors');
+const { run } = require('../src/main');
+const { mkTmpRoot } = require('../../test/lib/tmp-roots');
+
+const TOK = 'tok-made-up-1';
+const DEP = { flavor: 'ssh', host: 'user@box' };
+const BARE = { ssh: 'user@box', webPort: 7901, deploy: DEP };
+const HELD = { ssh: 'user@box', webPort: 7901, token: TOK, deploy: DEP };
+const PIN = { keyType: 'ssh-ed25519', blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U', host: 'box.example', user: 'user', port: 22 };
+const PINNED = { ...HELD, sshPin: PIN };
+const PINNED_BARE = { ...BARE, sshPin: PIN };
+
+function fakeSsh(runs, lines, exit) {
+  return (cmd, args) => {
+    if (cmd !== 'ssh') throw new Error(`${cmd} may not run`);
+    const one = { cmd, args, stdin: '' };
+    runs.push(one);
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdin = {
+      on: () => {},
+      write: (s) => { one.stdin += s; },
+      end: () => setImmediate(() => {
+        for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
+        child.emit('exit', exit, null);
+      }),
+    };
+    child.kill = () => {};
+    return child;
+  };
+}
+
+const ANSWERS = {
+  hello: async () => ({ app: 'clodex', host: 'box', version: '1.0.0', caps: ['a'] }),
+  unauthorized: async () => { throw Object.assign(new CliError(EXIT.AUTH, 'deploy (verify) failed: unauthorized'), { status: 401 }); },
+  dead: async () => { throw new CliError(EXIT.CONNECT, 'the tunnel ended'); },
+};
+
+const PLAIN = ['::step service', '::ok service', '::done'];
+
+async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hello' } = {}) {
+  let stdout = '', stderr = '';
+  const runs = [];
+  const probes = [];
+  const contextsFile = path.join(mkTmpRoot('clodexctl-wiregate-'), 'contexts.json');
+  const before = JSON.stringify({ current: null, contexts });
+  fs.writeFileSync(contextsFile, before);
+  const code = await run(argv, {
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
+    spawnFn: fakeSsh(runs, lines, exit), sleepFn: async () => { throw new Error('no wait may run'); },
+    execFn: async () => { throw new Error('no vendor command may run'); },
+    sshRunFn: async () => { throw new Error('no other ssh call may run'); },
+    probeHello: async (dest, port, opts) => { probes.push({ dest, port, token: opts.token, sshPin: opts.sshPin }); return ANSWERS[answer](); },
+    probeVersion: async () => '1.0.0',
+    probeActivity: async () => ({ ok: true, enabled: false, snapshot: null }),
+    contextsFile,
+  });
+  assert.ok(!(stdout + stderr).includes(TOK), 'the token is in no output');
+  const text = fs.readFileSync(contextsFile, 'utf8');
+  return { code, stdout, stderr, runs, probes, unchanged: text === before, store: JSON.parse(text) };
+}
+
+const DEPLOY = ['deploy', 'node', 'box', '--ssh', 'user@box', '--repo', 'r', '--branch', 'm'];
+const WITH_SSH = 'clodexctl: --wire-gate goes with --ssh\n';
+const VALUES = 'clodexctl: --wire-gate takes node-only or open\n';
+
+const REFUSED_ROWS = [
+  ['the value enroll', [...DEPLOY, '--wire-gate', 'enroll'], VALUES],
+  ['another value', [...DEPLOY, '--wire-gate', 'Open'], VALUES],
+  ['a name every object has', [...DEPLOY, '--wire-gate', 'constructor'], VALUES],
+  ['an empty value', [...DEPLOY, '--wire-gate='], VALUES],
+  ['the flag twice, two values', [...DEPLOY, '--wire-gate', 'node-only', '--wire-gate', 'open'], VALUES],
+  ['the flag twice, one value', [...DEPLOY, '--wire-gate=open', '--wire-gate=open'], VALUES],
+  ['no value', [...DEPLOY, '--wire-gate', '--dry-run'], 'clodexctl: flag --wire-gate needs a value\n'],
+  ['--ssm', ['deploy', 'node', 'box', '--ssm', 'i-1', '--wire-gate', 'node-only'], WITH_SSH],
+  ['--docker', ['deploy', 'node', 'box', '--docker', '--wire-gate', 'open'], WITH_SSH],
+  ['--helm', ['deploy', 'node', 'box', '--helm', '--wire-gate', 'open'], WITH_SSH],
+  ['--fargate', ['deploy', 'node', 'box', '--fargate', '--wire-gate', 'node-only'], WITH_SSH],
+];
+
+for (const [name, argv, want] of REFUSED_ROWS) {
+  test(`--wire-gate is refused before anything runs: ${name}`, async () => {
+    const r = await cli(argv);
+    assert.deepStrictEqual([r.code, r.stdout, r.stderr], [EXIT.USAGE, '', want]);
+    assert.deepStrictEqual([r.runs, r.probes, r.unchanged], [[], [], true]);
+  });
+}
+
+const BASE = "export PORT='7900' REPO_URL='r' BRANCH='m' CLODEX_WEB_PAGE_FRESH='socket'";
+const UPGRADE = ['upgrade', 'node', 'box', '--repo', 'r', '--branch', 'm'];
+const PREAMBLE_ROWS = [
+  ['deploy without the flag', DEPLOY, `${BASE}\n`],
+  ['deploy --wire-gate node-only', [...DEPLOY, '--wire-gate', 'node-only'], `${BASE} CLODEX_WIRE_GATE_FRESH='token'\n`],
+  ['deploy --wire-gate open', [...DEPLOY, '--wire-gate', 'open'], `${BASE} CLODEX_WIRE_GATE='decline'\n`],
+  ['upgrade without the flag', UPGRADE, `${BASE}\n`],
+  ['upgrade --wire-gate open', [...UPGRADE, '--wire-gate', 'open'], `${BASE}\n`],
+  ['upgrade --wire-gate node-only', [...UPGRADE, '--wire-gate', 'node-only'], `${BASE}\n`],
+];
+
+for (const [name, argv, want] of PREAMBLE_ROWS) {
+  test(`the bytes sent to the host: ${name}`, async () => {
+    const r = await cli(argv, { contexts: { box: BARE } });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.strictEqual(r.runs.length, 1, 'ENTER: the verb made one ssh call');
+    assert.deepStrictEqual(r.runs[0].args.slice(-2), ['user@box', 'bash -s']);
+    assert.strictEqual(r.runs[0].stdin, want + D.readScript());
+  });
+}
+
+const DRY_ROWS = [
+  ['no flag', [], null, null],
+  ['node-only', ['--wire-gate', 'node-only'], '  wire gate  node-only — a fresh node makes its wire token; this client reads and saves none', 'node-only'],
+  ['open', ['--wire-gate', 'open'], "  wire gate  open — no wire token: every local account on that host can use this node's wire", 'open'],
+];
+
+for (const [name, extra, line, mode] of DRY_ROWS) {
+  test(`dry run: ${name}`, async () => {
+    const plain = await cli([...DEPLOY, '--dry-run']);
+    const r = await cli([...DEPLOY, ...extra, '--dry-run']);
+    assert.strictEqual(r.code, 0, r.stderr);
+    const rows = r.stdout.split('\n');
+    assert.deepStrictEqual(rows.filter((l) => l.includes('wire gate')), line ? [line] : []);
+    assert.strictEqual(rows.filter((l) => l !== line).join('\n'), plain.stdout);
+    const j = await cli([...DEPLOY, ...extra, '--dry-run', '-o', 'json']);
+    assert.deepStrictEqual(j.stdout.trim().split('\n').map((l) => JSON.parse(l)), [{
+      type: 'dry-run', host: 'user@box', port: 7900, repo: 'r', branch: 'm', src: null, scriptBytes: D.readScript().length,
+      claudeToken: false, noWirescope: false, webPage: null, wireGate: mode, ctxName: 'box',
+    }]);
+    assert.deepStrictEqual([r.runs, r.probes, r.unchanged, j.runs, j.probes, j.unchanged], [[], [], true, [], [], true]);
+  });
+}
+
+const REFUSED_LINE = 'installed; anonymous access is refused; an authenticated connection was not checked';
+const MADE_LINE = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host; this client did not read it';
+const KEPT_LINE = 'the node kept the wire token it had; this client did not read it';
+const VERIFIED = 'verified — clodex host=box version=1.0.0 on user@box:7900';
+const VERIFY = { type: 'verify', ok: true, host: 'box', version: '1.0.0', caps: ['a'] };
+const SAVED = ['context "box" saved — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
+const UPDATED = ['context "box" updated — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
+const KEPT_CTX = 'context "box" already exists — kept it (--force to overwrite). Use: clodexctl --ctx box get sessions';
+const ADDED = { type: 'context', action: 'added', name: 'box', webPort: 7901 };
+const OVERWRITTEN = { type: 'context', action: 'overwritten', name: 'box', webPort: 7901 };
+const SKIPPED = { type: 'context', action: 'skipped', name: 'box', reason: 'exists — --force to overwrite' };
+const NO_CTX = { type: 'context', action: 'skipped', reason: '--no-ctx' };
+const OPEN_FIRST = "--wire-gate open: this node's wire gets no token; every local account on that host can use it";
+const OPEN_LAST = "this node's wire has no token (--wire-gate open): every local account on that host can use it";
+const ANSWERED = 'the node reported a gated wire but answered a call without a token';
+const NOT_GATED = 'the node made a wire token but did not report a gated wire (wire-gate: open)';
+const NO_GATE_WORD = 'the node made a wire token but did not report a gated wire (wire-gate: not reported)';
+const HOLDS_NONE = "the node's wire asks for a token and this context holds none";
+const NODE_REFUSED = "the node refused this context's wire token";
+
+const failed = (message) => ({ type: 'error', reason: 'verify-failed', message });
+const result = (mode, token, gate, anonymous, authenticated) => ({ type: 'wire-gate-result', mode, token, gate, anonymous, authenticated });
+
+const NODE_ONLY = ['--wire-gate', 'node-only'];
+const OPEN = ['--wire-gate', 'open'];
+
+const ROWS = [
+  {
+    name: 'node-only: made and gated, a fresh context', argv: NODE_ONLY, words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], human: [REFUSED_LINE, MADE_LINE, ...SAVED],
+    events: [result('node-only', 'created', 'gated', 'refused', 'not-checked'), ADDED],
+    after: { current: 'box', contexts: { box: { ssh: 'user@box', webPort: 7901, deploy: { flavor: 'ssh', host: 'user@box' } } } },
+  },
+  {
+    name: 'node-only: made and gated, a saved token and pin, --force', argv: [...NODE_ONLY, '--force'], contexts: { box: PINNED, other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], pin: PIN, human: [REFUSED_LINE, MADE_LINE, ...UPDATED],
+    events: [result('node-only', 'created', 'gated', 'refused', 'not-checked'), OVERWRITTEN],
+    after: { current: 'box', contexts: { box: PINNED_BARE, other: HELD } },
+  },
+  {
+    name: 'node-only: made and gated, a saved token, no --force', argv: NODE_ONLY, contexts: { box: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], human: [REFUSED_LINE, MADE_LINE, KEPT_CTX],
+    events: [result('node-only', 'created', 'gated', 'refused', 'not-checked'), SKIPPED],
+  },
+  {
+    name: 'node-only: made and gated, --no-ctx', argv: [...NODE_ONLY, '--no-ctx'], words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], human: [REFUSED_LINE, MADE_LINE],
+    events: [result('node-only', 'created', 'gated', 'refused', 'not-checked'), NO_CTX],
+  },
+  {
+    name: 'node-only: made and gated, answered without a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'gated'],
+    asked: [null], code: EXIT.SERVER, human: [], error: ANSWERED,
+    events: [result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED)],
+  },
+  {
+    name: 'node-only: made and gated, the check fails another way', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'gated'], answer: 'dead',
+    asked: [null], code: EXIT.CONNECT, human: ['installed, but the wire did not answer through the tunnel: the tunnel ended'], error: 'the tunnel ended',
+    events: [result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended')],
+  },
+  {
+    name: 'node-only: made and open', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'open'],
+    asked: [], code: EXIT.SERVER, human: [], error: NOT_GATED,
+    events: [result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+  },
+  {
+    name: 'node-only: made and no gate word', argv: NODE_ONLY, words: ['created', null],
+    asked: [], code: EXIT.SERVER, human: [], error: NO_GATE_WORD,
+    events: [result('node-only', 'created', null, 'not-checked', 'not-checked'), failed(NO_GATE_WORD)],
+  },
+  {
+    name: 'node-only: kept and gated, no saved token', argv: NODE_ONLY, words: ['kept', 'gated'], answer: 'unauthorized',
+    asked: [null], human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)', REFUSED_LINE, KEPT_LINE, ...SAVED],
+    events: [result('node-only', 'kept', 'gated', 'refused', 'not-checked'), ADDED],
+    after: { current: 'box', contexts: { box: BARE } },
+  },
+  {
+    name: 'node-only: no token word and gated, no saved token', argv: [...NODE_ONLY, '--no-ctx'], words: [null, 'gated'], answer: 'unauthorized',
+    asked: [null], human: ['the node made no new wire token (wire-token: not reported, wire-gate: gated)', REFUSED_LINE, KEPT_LINE],
+    events: [result('node-only', null, 'gated', 'refused', 'not-checked'), NO_CTX],
+  },
+  {
+    name: 'node-only: kept and gated, no saved token, answered', argv: [...NODE_ONLY, '--force'], contexts: { box: BARE }, words: ['kept', 'gated'],
+    asked: [null], code: EXIT.SERVER, human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)'], error: ANSWERED,
+    events: [result('node-only', 'kept', 'gated', 'answered', 'not-checked'), failed(ANSWERED)],
+  },
+  {
+    name: 'node-only: kept and gated, a saved token that works', argv: [...NODE_ONLY, '--force'], contexts: { box: PINNED }, words: ['kept', 'gated'],
+    asked: [TOK], pin: PIN, human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)', VERIFIED, ...UPDATED],
+    events: [result('node-only', 'kept', 'gated', 'not-checked', 'checked'), VERIFY, OVERWRITTEN],
+    after: { current: 'box', contexts: { box: PINNED } },
+  },
+  {
+    name: 'node-only: kept and gated, a saved token the node refuses', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['kept', 'gated'], answer: 'unauthorized',
+    asked: [TOK], code: EXIT.AUTH, human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)', `installed, but ${NODE_REFUSED}`], error: NODE_REFUSED,
+    events: [result('node-only', 'kept', 'gated', 'not-checked', 'not-checked'), failed(NODE_REFUSED)],
+  },
+  {
+    name: 'node-only: neither word', argv: NODE_ONLY, words: [null, null],
+    asked: [null], human: ['the node made no new wire token (wire-token: not reported, wire-gate: not reported)', VERIFIED, ...SAVED],
+    events: [result('node-only', null, null, 'answered', 'not-checked'), VERIFY, ADDED],
+    after: { current: 'box', contexts: { box: BARE } },
+  },
+  {
+    name: 'node-only: none and open, a saved token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['none', 'open'],
+    asked: [TOK], human: ['the node made no new wire token (wire-token: none, wire-gate: open)', VERIFIED, ...UPDATED],
+    events: [result('node-only', 'none', 'open', 'not-checked', 'not-checked'), VERIFY, OVERWRITTEN],
+    after: { current: 'box', contexts: { box: HELD } },
+  },
+  {
+    name: 'node-only: none and open, but a call without a token is refused', argv: NODE_ONLY, words: ['none', 'open'], answer: 'unauthorized',
+    asked: [null], code: EXIT.AUTH, human: ['the node made no new wire token (wire-token: none, wire-gate: open)', `installed, but ${HOLDS_NONE}`], error: HOLDS_NONE,
+    events: [result('node-only', 'none', 'open', 'refused', 'not-checked'), failed(HOLDS_NONE)],
+  },
+  {
+    name: 'open: declined and open, a fresh context', argv: OPEN, words: ['declined', 'open'],
+    asked: [null], before: [OPEN_FIRST], human: [VERIFIED, ...SAVED, OPEN_LAST],
+    events: [result('open', 'declined', 'open', 'answered', 'not-checked'), VERIFY, ADDED],
+    after: { current: 'box', contexts: { box: BARE } },
+  },
+  {
+    name: 'open: none and open, a context that is kept', argv: OPEN, contexts: { box: BARE }, words: ['none', 'open'],
+    asked: [null], before: [OPEN_FIRST], human: [VERIFIED, KEPT_CTX, OPEN_LAST],
+    events: [result('open', 'none', 'open', 'answered', 'not-checked'), VERIFY, SKIPPED],
+  },
+  {
+    name: 'open: declined and open, a saved token, --force', argv: [...OPEN, '--force'], contexts: { box: HELD }, words: ['declined', 'open'],
+    asked: [TOK], before: [OPEN_FIRST], human: [VERIFIED, ...UPDATED, OPEN_LAST],
+    events: [result('open', 'declined', 'open', 'not-checked', 'not-checked'), VERIFY, OVERWRITTEN],
+    after: { current: 'box', contexts: { box: HELD } },
+  },
+  {
+    name: 'open: declined and open, --no-ctx', argv: [...OPEN, '--no-ctx'], words: ['declined', 'open'],
+    asked: [null], before: [OPEN_FIRST], human: [VERIFIED, OPEN_LAST],
+    events: [result('open', 'declined', 'open', 'answered', 'not-checked'), VERIFY, NO_CTX],
+  },
+  {
+    name: 'open: declined and open, the check fails', argv: OPEN, words: ['declined', 'open'], answer: 'dead',
+    asked: [null], code: EXIT.CONNECT, before: [OPEN_FIRST], human: ['installed, but the wire did not answer through the tunnel: the tunnel ended'], error: 'the tunnel ended',
+    events: [result('open', 'declined', 'open', 'not-checked', 'not-checked'), failed('the tunnel ended')],
+  },
+  {
+    name: 'open: neither word', argv: OPEN, words: [null, null],
+    asked: [null], before: [OPEN_FIRST], human: ['the node did not confirm the choice (wire-token: not reported, wire-gate: not reported)', VERIFIED, ...SAVED],
+    events: [result('open', null, null, 'answered', 'not-checked'), VERIFY, ADDED],
+    after: { current: 'box', contexts: { box: BARE } },
+  },
+  {
+    name: 'open: declined and gated, no saved token', argv: OPEN, words: ['declined', 'gated'], answer: 'unauthorized',
+    asked: [null], code: EXIT.AUTH, before: [OPEN_FIRST], human: ['the node did not confirm the choice (wire-token: declined, wire-gate: gated)', `installed, but ${HOLDS_NONE}`], error: HOLDS_NONE,
+    events: [result('open', 'declined', 'gated', 'refused', 'not-checked'), failed(HOLDS_NONE)],
+  },
+  {
+    name: 'open: other and open', argv: [...OPEN, '--no-ctx'], words: ['other', 'open'],
+    asked: [null], before: [OPEN_FIRST], human: ['the node did not confirm the choice (wire-token: other, wire-gate: open)', VERIFIED],
+    events: [result('open', 'other', 'open', 'answered', 'not-checked'), VERIFY, NO_CTX],
+  },
+  {
+    name: 'no flag: made and gated runs as before', argv: ['--force'], contexts: { box: HELD }, words: ['created', 'gated'],
+    asked: [TOK], human: [VERIFIED, ...UPDATED], events: [VERIFY, OVERWRITTEN],
+    after: { current: 'box', contexts: { box: HELD } },
+  },
+];
+
+for (const row of ROWS) {
+  const [token, gate] = row.words;
+  const lines = ['::step service', ...(token ? [`::wire-token ${token}`] : []), ...(gate ? [`::wire-gate ${gate}`] : []), '::ok service', '::done'];
+  const installer = [
+    { type: 'step', name: 'service' }, ...(token ? [{ type: 'wire-token', state: token }] : []), ...(gate ? [{ type: 'wire-gate', state: gate }] : []),
+    { type: 'ok', name: 'service' }, { type: 'done' },
+  ];
+  const common = (r) => {
+    assert.deepStrictEqual([r.code, r.stderr], [row.code || 0, row.error ? `clodexctl: ${row.error}\n` : '']);
+    assert.deepStrictEqual(r.probes, row.asked.map((t) => ({ dest: 'user@box', port: 7900, token: t, sshPin: row.pin })));
+    assert.strictEqual(r.runs.length, 1, 'the verb made one ssh call');
+    if (row.after) assert.deepStrictEqual(r.store, row.after);
+    else assert.strictEqual(r.unchanged, true, 'the contexts file has the bytes it had');
+  };
+  test(`after the install, ${row.name}`, async () => {
+    const r = await cli([...DEPLOY, ...row.argv], { ...row, lines });
+    common(r);
+    assert.deepStrictEqual(r.stdout.split('\n'), [...(row.before || []), '→ service …', '  service ok', ...row.human, '']);
+  });
+  test(`after the install, -o json, ${row.name}`, async () => {
+    const r = await cli([...DEPLOY, ...row.argv, '-o', 'json'], { ...row, lines });
+    common(r);
+    assert.deepStrictEqual(r.stdout.trim().split('\n').map((l) => JSON.parse(l)), [...installer, ...row.events]);
+    if (row.events.some((e) => e.anonymous === 'refused')) assert.doesNotMatch(r.stdout, /verified/);
+  });
+}
+
+test('open: the installer stops, and the run fails as an installer failure does', async () => {
+  const lines = ['::step service', '::fail service stop-decline-on-gated'];
+  const opts = { contexts: { box: HELD }, lines, exit: 1 };
+  const text = await cli([...DEPLOY, ...OPEN, '--force'], opts);
+  assert.deepStrictEqual(text.stdout.split('\n'), [OPEN_FIRST, '→ service …', '  service FAILED — stop-decline-on-gated', '']);
+  const json = await cli([...DEPLOY, ...OPEN, '--force', '-o', 'json'], opts);
+  assert.deepStrictEqual(json.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
+    { type: 'step', name: 'service' }, { type: 'fail', name: 'service', reason: 'stop-decline-on-gated' }, { type: 'error', reason: 'failed', code: 1 },
+  ]);
+  for (const r of [text, json]) {
+    assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, 'clodexctl: deploy failed on user@box (exit 1)\n']);
+    assert.deepStrictEqual([r.probes, r.unchanged, r.runs.length], [[], true, 1]);
+  }
+});
+
+const SUDO_ROWS = [
+  ['no flag', [], [], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box`:'],
+  ['node-only', NODE_ONLY, [], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box --wire-gate node-only`:'],
+  ['open', OPEN, [OPEN_FIRST], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box --wire-gate open`:'],
+];
+
+for (const [name, extra, first, rerun] of SUDO_ROWS) {
+  test(`the installer needs sudo, and the command to run again keeps the choice: ${name}`, async () => {
+    const lines = ['::step sys-deps', '::need-sudo apt packages', '::sudo-cmd sudo apt-get update', '::sudo-cmd sudo apt-get install -y make'];
+    const opts = { contexts: { box: HELD }, lines, exit: 42 };
+    const text = await cli([...DEPLOY, ...extra, '--force'], opts);
+    assert.deepStrictEqual(text.stdout.split('\n'), [
+      ...first, '→ sys-deps …', '  needs sudo: apt packages', '    sudo apt-get update', '    sudo apt-get install -y make',
+      '', rerun, '  sudo apt-get update', '  sudo apt-get install -y make', '',
+    ]);
+    const json = await cli([...DEPLOY, ...extra, '--force', '-o', 'json'], opts);
+    assert.deepStrictEqual(json.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
+      { type: 'step', name: 'sys-deps' }, { type: 'need-sudo', what: 'apt packages' },
+      { type: 'sudo-cmd', command: 'sudo apt-get update' }, { type: 'sudo-cmd', command: 'sudo apt-get install -y make' },
+      { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo apt-get update', 'sudo apt-get install -y make'] },
+    ]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, 'clodexctl: deploy incomplete — 2 sudo command(s) must be run on user@box first\n']);
+      assert.deepStrictEqual([r.probes, r.unchanged, r.runs.length], [[], true, 1]);
+    }
+  });
+}
+
+test('the help entry and the README row name the flag and its two values', () => {
+  const row = require('../src/help').help(['deploy']).text.split('\n').filter((l) => l.includes('--wire-gate'));
+  assert.strictEqual(row.length, 1);
+  assert.match(row[0], /--wire-gate node-only\|open .*\[ssh\]$/);
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  assert.ok(readme.includes('[--web-page socket\\|port] [--wire-gate node-only\\|open] [--force]'));
+});
