@@ -260,8 +260,8 @@ is no migration, and anything that needs the flavor says what it cannot
 determine rather than guessing.
 
 `upgrade` takes no `--wire-gate`: it leaves an existing installation's wire as it
-is, and a host that has no installation makes its wire token as a deploy without
-the flag does.
+is, and a host that has no installation makes its wire token, which this client
+does not read.
 
 **`--ssm-ecs` resolves at connect time.** Fargate task ids are ephemeral — a
 stored `ecs:…` target goes stale on every redeploy — so a `--ssm-ecs
@@ -290,10 +290,10 @@ itself fails, the original error stands alone.
 
 ### `patch node <name> --read-wire-token` — the wire token of an ssh node
 
-A node that made its own wire token (`deploy node <name> --ssh user@host`,
-without `--wire-gate` or with `--wire-gate node-only`), or whose token was
-changed on the node, leaves the context here without the token it needs. This
-action reads it back:
+A node that made its own wire token in a `deploy node <name> --ssh user@host`
+that did not read it (`--wire-gate node-only`, or no `--wire-gate` and not a
+first deploy), or whose token was changed on the node, leaves the context here
+without the token it needs. This action reads it back:
 
 ```
 clodexctl patch node work --read-wire-token
@@ -644,13 +644,19 @@ branch `master`, default port `7900`.
   authenticated connection. An existing node without a token stays as it is.
   `open`: records your choice to run the wire without a token, so
   every local account on that host can use it; a node that has a token is not opened. A
-  macOS host makes no token. Without the flag, a Linux host with no installation makes its
-  wire token and this client reads none; an existing installation is left as it is. The
-  token is then read with `clodexctl patch node <name> --read-wire-token`. A run without the
-  flag that finds a node with a token this client does not hold checks only that a call
-  without a token is refused, saves the context without a token and names the read command,
-  so a first run that stopped after the token was made is finished by running the same
-  command again. Every other flavor refuses the flag. A run that stops to ask for the linger
+  macOS host makes no token. Without the flag, a first deploy works as `enroll`
+  (below): the context name is new in the contexts file, or `--force` replaces a context
+  that is for another ssh destination or port. It stops before the install when the key
+  cannot be pinned (a jump host, a proxy command, a host certificate);
+  `--wire-gate node-only` and `--wire-gate open` are then the two ways to go on. Every
+  other run without the flag reads no token: with `--no-ctx`, or onto a context for the
+  same destination and port, a Linux host with no installation makes its wire token and an
+  existing installation is left as it is. The token is then read with
+  `clodexctl patch node <name> --read-wire-token`. A run without the flag that finds a
+  node with a token this client does not hold checks only that a call without a token is
+  refused, saves the context without a token and names the read command, so a first run
+  that stopped after the token was made is finished by running the same command again.
+  Every other flavor refuses the flag. A run that stops to ask for the linger
   sudo command has not made a wire token yet, so the run after it is the one that makes it.
   When the node reports a new token, every context in the contexts file that is for the same
   ssh destination and port loses the older token it held, whatever its name, before any other
@@ -679,8 +685,8 @@ branch `master`, default port `7900`.
   - It also stops before anything is installed when that one login fails, because a saved
     context is opened without the `--ssh-opt` values. What the login needs, for example an
     identity file, belongs in your ssh configuration.
-  - It needs a context it may write: `--no-ctx`, and an existing name without `--force`,
-    are refused.
+  - `--wire-gate enroll` needs a context it may write: `--no-ctx`, and an existing name
+    without `--force`, are refused.
   - A node that made no new token in this run (an existing installation, a macOS host) gets
     no token read: the run goes on as with `node-only`, and a key pinned in this run is not
     saved and not used for the check after the install.

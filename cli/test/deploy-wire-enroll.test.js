@@ -595,6 +595,213 @@ test('enroll --force: a context another run wrote during the install gets the pi
   assert.deepStrictEqual(forced.store(), { current: 'other', contexts: { box: { ...BARE, token: TOKEN, sshPin: PIN }, other: OTHER } });
 });
 
+const DEFAULT = DEPLOY.slice(0, -2);
+const FRESH_CALLS = [
+  `-G ${ACCEPT_NEW} user@box`,
+  `-v -o ControlPath=none -o BatchMode=yes ${ACCEPT_NEW} user@box true`,
+  '-G user@box',
+  `-G PIN ${LOGIN}`,
+  `run PIN ${LOGIN}`,
+  '-G user@box',
+  `-G PIN ${HEAD} user@box bash -s`,
+  `spawn ssh PIN ${HEAD} user@box bash -s`,
+];
+const READ_CALLS = ['-G user@box', `-G PIN ${READ}`, `run PIN ${READ}`];
+const CHECK_CALLS = ['probe without a token', 'probe with the token'];
+
+test('a first deploy without the flag: a new name, the same calls, lines and saved entry as with enroll', async (t) => {
+  assert.deepStrictEqual(DEFAULT, ['deploy', 'node', 'box', '--ssh', 'user@box', '--repo', 'r', '--branch', 'm']);
+  const r = await deploy([...DEFAULT, '--ssh-opt=-4'], {}, t);
+  assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+  assert.deepStrictEqual(r.calls, [
+    `-G ${ACCEPT_NEW} -4 user@box`,
+    `-v -o ControlPath=none -o BatchMode=yes ${ACCEPT_NEW} -4 user@box true`,
+    '-G user@box',
+    `-G PIN ${LOGIN}`,
+    `run PIN ${LOGIN}`,
+    '-G -4 user@box',
+    `-G PIN ${HEAD} -4 user@box bash -s`,
+    `spawn ssh PIN ${HEAD} -4 user@box bash -s`,
+    '-G user@box',
+    `-G PIN ${READ}`,
+    `run PIN ${READ}`,
+    'probe without a token',
+    'probe with the token',
+    'save',
+  ]);
+  assert.deepStrictEqual(linesOf(r), [FIRST_LINE, ...INSTALLER_LINES, READ_LINE, CHECKED_LINE, VERIFIED, ...SAVED]);
+  assert.deepStrictEqual(r.probes, [null, TOKEN].map((token) => (
+    { dest: 'user@box', port: 7900, token, sshOpts: [], spawnFn: r.spawnFn, sshPin: PIN, sshRunFn: r.sshRunFn, pinDir: r.pinDir })));
+  assert.deepStrictEqual(r.store(), {
+    current: 'box',
+    contexts: {
+      other: OTHER,
+      box: {
+        ssh: 'user@box', webPort: 7901, token: '0123456789abcdef0123456789abcdef0123456789abcdef',
+        sshPin: { keyType: 'ssh-ed25519', blob: BLOB, host: 'box.example', user: 'user', port: 22 },
+        deploy: { flavor: 'ssh', host: 'user@box' },
+      },
+    },
+  });
+  assert.strictEqual(r.installs[0].stdin, `export PORT='7900' REPO_URL='r' BRANCH='m' CLODEX_WEB_PAGE_FRESH='socket' CLODEX_WIRE_GATE_FRESH='token'\n${D.readScript()}`);
+});
+
+test('a first deploy without the flag, -o json: the events and their order', async () => {
+  const r = await deploy([...DEFAULT, '-o', 'json']);
+  assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+  assert.deepStrictEqual(eventsOf(r), [
+    FIRST_EVENT, ...installerEvents('created', 'gated'),
+    { type: 'wire-gate-result', mode: 'enroll', token: 'created', gate: 'gated', anonymous: 'refused', authenticated: 'checked' }, VERIFY,
+    { type: 'context', action: 'added', name: 'box', webPort: 7901 },
+  ]);
+});
+
+test('a first deploy without the flag, --force onto a context for another destination: the context is replaced only after both checks', async (t) => {
+  const contexts = { box: { ...OTHER, token: STALE } };
+  const seen = [];
+  let file = null;
+  const look = (when) => seen.push([when, fs.readFileSync(file, 'utf8')]);
+  const r = await deploy([...DEFAULT, '--force'], {
+    contexts, onInstall: (contextsFile) => { file = contextsFile; },
+    readBack: async () => { look('read'); return { code: 0, stdout: Buffer.from(`${TOKEN}\n`) }; },
+    anonymous: async () => { look('without'); return refused401(); },
+    authenticated: async () => { look('with'); return hello(); },
+  }, t);
+  assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+  assert.deepStrictEqual(r.calls, [...FRESH_CALLS, ...READ_CALLS, ...CHECK_CALLS, 'save']);
+  assert.deepStrictEqual(linesOf(r), [FIRST_LINE, ...INSTALLER_LINES, READ_LINE, CHECKED_LINE, VERIFIED, ...UPDATED]);
+  assert.deepStrictEqual(seen, [['read', r.before], ['without', r.before], ['with', r.before]]);
+  assert.deepStrictEqual(r.store(), { current: 'box', contexts: { box: { ...BARE, token: TOKEN, sshPin: PIN } } });
+});
+
+test('a first deploy without the flag, --force and another port onto a context for the same destination', async (t) => {
+  const r = await deploy([...DEFAULT, '--force', '--port', '8100'], { contexts: { box: STALE_BOX } }, t);
+  assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+  assert.deepStrictEqual(r.calls, [...FRESH_CALLS, ...READ_CALLS, ...CHECK_CALLS, 'save']);
+  assert.deepStrictEqual(r.probes.map((p) => [p.port, p.token, p.sshPin]), [[8100, null, PIN], [8100, TOKEN, PIN]]);
+  assert.deepStrictEqual(linesOf(r), [FIRST_LINE, ...INSTALLER_LINES, READ_LINE, CHECKED_LINE, 'verified — clodex host=box version=1.0.0 on user@box:8100', ...UPDATED]);
+  assert.deepStrictEqual(r.store(), { current: 'box', contexts: { box: { ssh: 'user@box', remotePort: 8100, webPort: 8101, token: TOKEN, sshPin: PIN, deploy: DEP } } });
+});
+
+for (const [name, extra, opts, message, human, events] of PIN_ROWS) {
+  test(`a first deploy without the flag stops before the install: ${name}`, async () => {
+    const text = await deploy([...DEFAULT, ...extra], opts);
+    assert.deepStrictEqual(linesOf(text), human);
+    const json = await deploy([...DEFAULT, ...extra, '-o', 'json'], opts);
+    assert.deepStrictEqual(eventsOf(json), [...events, { type: 'error', reason: 'ssh-pin', message }]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.CONNECT, `clodexctl: ${message}\n`]);
+      assert.strictEqual(discoveries(r).length, 1, 'ENTER: the host key was asked for');
+      assert.deepStrictEqual([r.installs, r.probes, r.runs], [[], [], []]);
+      unchanged(r);
+    }
+  });
+}
+
+test('a first deploy without the flag installs nothing when the login run returns 255', async () => {
+  const text = await deploy([...DEFAULT, '--ssh-opt=-4'], loginExit(255));
+  assert.deepStrictEqual(linesOf(text), [FIRST_LINE]);
+  const json = await deploy([...DEFAULT, '--ssh-opt=-4', '-o', 'json'], loginExit(255));
+  assert.deepStrictEqual(eventsOf(json), [FIRST_EVENT, { type: 'error', reason: 'ssh-pin', message: NO_LOGIN_255 }]);
+  for (const r of [text, json]) {
+    assert.deepStrictEqual([r.code, r.stderr], [EXIT.CONNECT, `clodexctl: ${NO_LOGIN_255}\n`]);
+    assert.deepStrictEqual([logins(r).length, r.installs, r.probes], [1, [], []]);
+    unchanged(r);
+  }
+});
+
+for (const row of [
+  {
+    name: 'kept and gated', words: ['kept', 'gated'], anonymous: refused401,
+    human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)', REFUSED_LINE, KEPT_LINE, ...SAVED_NO_TOKEN],
+    events: [result('kept', 'gated', 'refused', 'not-checked'), { type: 'context', action: 'added', name: 'box', webPort: 7901 }, ENROLLMENT],
+  },
+  {
+    name: 'none and open', words: ['none', 'open'], anonymous: hello,
+    human: ['the node made no new wire token (wire-token: none, wire-gate: open)', VERIFIED, ...SAVED],
+    events: [result('none', 'open', 'answered', 'not-checked'), VERIFY, { type: 'context', action: 'added', name: 'box', webPort: 7901 }],
+  },
+]) {
+  test(`a first deploy without the flag on a node that made no token reads none and saves no pin: ${row.name}`, async (t) => {
+    const text = await deploy(DEFAULT, row, t);
+    assert.deepStrictEqual(linesOf(text), [FIRST_LINE, ...INSTALLER_LINES, ...row.human]);
+    assert.deepStrictEqual(text.calls, [...FRESH_CALLS, 'probe without a token', 'save']);
+    const json = await deploy([...DEFAULT, '-o', 'json'], row);
+    assert.deepStrictEqual(eventsOf(json), [FIRST_EVENT, ...installerEvents(...row.words), ...row.events]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+      assert.deepStrictEqual([discoveries(r).length, readBacks(r)], [1, []]);
+      assert.deepStrictEqual(r.probes, [{ dest: 'user@box', port: 7900, token: null, sshOpts: [], spawnFn: r.spawnFn }]);
+      assert.deepStrictEqual(r.store(), { current: 'box', contexts: { other: OTHER, box: BARE } });
+    }
+  });
+}
+
+test('a first deploy without the flag whose read-back gives no token is finished by the same command', async () => {
+  const first = await deploy(DEFAULT, UNREADABLE);
+  assert.deepStrictEqual([first.code, first.stderr], [EXIT.SERVER, `clodexctl: ${UNSAVED}\n`]);
+  assert.match(UNSAVED, /Run this deploy again with the same flags/);
+  assert.deepStrictEqual(linesOf(first), [FIRST_LINE, ...INSTALLER_LINES]);
+  assert.strictEqual(readBacks(first).length, 1, 'ENTER: the token was asked for');
+  unchanged(first);
+  const second = await deploy(DEFAULT, { contexts: first.store().contexts, words: ['kept', 'gated'] });
+  assert.strictEqual(second.before, first.text);
+  assert.deepStrictEqual([second.code, second.stderr], [0, '']);
+  assert.deepStrictEqual(linesOf(second), [
+    FIRST_LINE, ...INSTALLER_LINES, 'the node made no new wire token (wire-token: kept, wire-gate: gated)', REFUSED_LINE, KEPT_LINE, ...SAVED_NO_TOKEN,
+  ]);
+  assert.deepStrictEqual(readBacks(second), []);
+  assert.deepStrictEqual(second.store(), { current: 'box', contexts: { other: OTHER, box: BARE } });
+});
+
+const NOT_READ = 'installed; owner enrollment required: clodexctl patch node box --read-wire-token';
+const NOT_FIRST_ROWS = [
+  ['--no-ctx', ['--no-ctx'], { other: OTHER }, 0, ''],
+  ['--no-ctx and --force, the name is for another destination', ['--no-ctx', '--force'], { box: OTHER }, 0, ''],
+  ['the name is for the same destination', [], { box: BARE }, EXIT.AUTH, `clodexctl: ${NOT_READ}\n`],
+  ['the name is for the same destination, --force', ['--force'], { box: BARE }, EXIT.AUTH, `clodexctl: ${NOT_READ}\n`],
+  ['the name is for another destination', [], { box: OTHER }, 0, ''],
+];
+for (const [name, extra, contexts, exit, error] of NOT_FIRST_ROWS) {
+  test(`without the flag this is no first deploy, and no key is captured and no token read: ${name}`, async () => {
+    const text = await deploy([...DEFAULT, ...extra], { contexts });
+    const json = await deploy([...DEFAULT, ...extra, '-o', 'json'], { contexts });
+    assert.deepStrictEqual(eventsOf(json).filter((e) => e.type === 'wire-gate-result').map((e) => e.mode), ['default']);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [exit, error]);
+      assert.deepStrictEqual([discoveries(r), logins(r), readBacks(r)], [[], [], []]);
+      assert.deepStrictEqual(r.calls, [`spawn ssh ${ACCEPT_NEW} user@box bash -s`, 'probe without a token']);
+      for (const entry of Object.values(r.store().contexts)) assert.deepStrictEqual([entry.token, entry.sshPin], [undefined, undefined]);
+    }
+  });
+}
+
+test('a dry run without the flag tells a first deploy from another run, and nothing is run', async () => {
+  for (const [contexts, extra, line, mode] of [
+    [{ other: OTHER }, [], '  wire gate  enroll — a fresh node makes its wire token; this client pins the ssh host key first, then reads and saves the token (no --wire-gate: a first deploy works as enroll)', 'enroll'],
+    [{ box: OTHER }, ['--force'], '  wire gate  enroll — a fresh node makes its wire token; this client pins the ssh host key first, then reads and saves the token (no --wire-gate: a first deploy works as enroll)', 'enroll'],
+    [{ box: BARE }, [], '  wire gate  default — a host with no installation makes its wire token; this client reads and saves none', null],
+  ]) {
+    const text = await deploy([...DEFAULT, ...extra, '--dry-run'], { contexts });
+    assert.deepStrictEqual(linesOf(text), [
+      'dry-run — would deploy to user@box:',
+      '  port    7900',
+      '  web     socket on a fresh install; an existing node keeps the kind its web.conf names',
+      line,
+      '  repo    r',
+      '  branch  m',
+      `  script  ${D.readScript().length} bytes (${D.scriptPath()})`,
+      '  context box',
+    ]);
+    const json = await deploy([...DEFAULT, ...extra, '--dry-run', '-o', 'json'], { contexts });
+    assert.deepStrictEqual(eventsOf(json).map((e) => [e.type, e.wireGate]), [['dry-run', mode]]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.calls], [0, []]);
+      unchanged(r);
+    }
+  }
+});
+
 test('the token is read back at one place of each module that names the read', () => {
   const src = path.join(__dirname, '..', 'src');
   const files = fs.readdirSync(src).filter((f) => f.endsWith('.js')).sort();
