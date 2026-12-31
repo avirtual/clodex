@@ -385,18 +385,26 @@ async function checkedPinnedArgv([cmd, ...rest], pinFilePath, { host, user, port
 
 function runSshBytes(args, { timeoutMs, maxBytes }) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: timeoutMs, killSignal: 'SIGKILL' });
+    let timer;
+    const child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
     const chunks = [];
     let size = 0;
-    child.stdout.on('data', (chunk) => {
-      size += chunk.length;
-      if (size <= maxBytes) return void chunks.push(chunk);
+    const stop = () => {
+      clearTimeout(timer);
       child.kill('SIGKILL');
       child.stdout.destroy();
+      reject(new Error('ssh did not finish'));
+    };
+    child.stdout.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) stop();
+      else chunks.push(chunk);
     });
-    child.on('error', reject);
+    timer = setTimeout(stop, timeoutMs);
     child.on('close', (code) => {
-      if (code === null || size > maxBytes) reject(new Error('ssh did not finish'));
+      clearTimeout(timer);
+      if (code === null) reject(new Error('ssh did not finish'));
       else resolve({ code, stdout: Buffer.concat(chunks) });
     });
   });
@@ -602,5 +610,5 @@ module.exports = {
   hasExited, sshArgv, ssmArgv, kubectlArgv, gcloudArgv, azArgv,
   parseEcsSpec, resolveEcsTarget, diagnoseSsmInstance,
   pickFreePort, portAccepts, substitutePort, waitForPort, waitForSocket, openTransport,
-  runSsh, pinnedSshRun,
+  runSsh, runSshBytes, pinnedSshRun,
 };

@@ -24,6 +24,10 @@ The local port is looked at again after the check, which runs ssh twice and give
 In this order, and a refusal at any step runs nothing: the entry and the command; the pin file and the revoked search (`usablePinFile`); the argv and `checkPinnedCall` on it (`checkedPinnedArgv`); the run of that same argv. Nothing falls back to an unpinned call.
 The remote stdout is a secret for the caller: it, the command and the argv reach no log line, thrown message or refusal.
 
+## runSshBytes
+
+The limit is its own timer because `spawn`'s `timeout` signals only the direct child, is cleared at that child's exit and leaves the pipe open: a process left holding stdout would hang the call.
+
 ## tmpRoot
 
 `ssh_config(5)`: `LocalForward` expands `%` tokens, and `${NAME}` in a socket path; `-L` splits its argument at `:`.

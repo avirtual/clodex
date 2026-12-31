@@ -403,3 +403,25 @@ test('runSsh is exported and ends at the time limit it is given', async (t) => {
   fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nexec /bin/sleep 5\n');
   await assert.rejects(T.runSsh(['x'], { timeoutMs: 1 }), (e) => e.killed === true);
 });
+
+for (const [label, body] of [
+  ['a child of ssh holds stdout while ssh waits', '/bin/sleep 5 &\necho $! > "$0.pid"\nwait'],
+  ['ssh ends at once and a child it left holds stdout', '/bin/sleep 5 &\necho $! > "$0.pid"\nexit 0'],
+]) {
+  test(`the time limit of the pinned run holds: ${label}`, async (t) => {
+    const w = world(t);
+    const bin = w.file('bin');
+    fs.mkdirSync(bin);
+    const PATH = process.env.PATH;
+    const pidFile = path.join(bin, 'ssh.pid');
+    t.after(() => {
+      process.env.PATH = PATH;
+      try { process.kill(Number(fs.readFileSync(pidFile, 'utf8'))); } catch {}
+    });
+    process.env.PATH = bin;
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const start = Date.now();
+    await assert.rejects(T.runSshBytes(['x'], { timeoutMs: 1000, maxBytes: 16 }), /^Error: ssh did not finish$/);
+    assert.ok(Date.now() - start < 4000, 'ended before the sleeper');
+  });
+}
