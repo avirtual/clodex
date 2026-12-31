@@ -56,7 +56,7 @@ async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hel
   fs.writeFileSync(contextsFile, before);
   const code = await run(argv, {
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
-    spawnFn: fakeSsh(runs, lines, exit), sleepFn: async () => {},
+    spawnFn: fakeSsh(runs, lines, exit), sleepFn: async () => { throw new Error('no wait may run'); },
     execFn: async () => { throw new Error('no vendor command may run'); },
     sshRunFn: async () => { throw new Error('no other ssh call may run'); },
     probeHello: async (dest, port, opts) => { probes.push({ dest, port, token: opts.token, sshPin: opts.sshPin }); return ANSWERS[answer](); },
