@@ -20,12 +20,13 @@
 // is a behaviour-preserving refactor, so reconciling a drift is a separate
 // decision with its own evidence, not something to slip in under a move.
 //
-// Leaf by construction: node:* only, never requires an app file. The direction
+// Leaf by construction: it never requires an app file. The direction
 // is app → cli/, the same one peer-tunnel.js:35, web-tunnel.js:73 and
 // peer-client.js already take; cli/ ships in the DMG (build.files).
 'use strict';
 
 const { spawn } = require('child_process');
+const { validSocketPath } = require('./socket-path');
 
 // How much child stderr the GUI supervisors keep. They keep a TAIL rather than
 // the whole stream because a tunnel child is long-lived and respawns forever —
@@ -57,11 +58,14 @@ const SSH_BASE_ARGS = [
 ];
 
 // The supervised `ssh -N -L` forward, argv INCLUDING the command word. Pure
-// string assembly over DATA — a host and two ports — which is the whole point of
+// string assembly over DATA — a host and two ends — which is the whole point of
 // building argv at spawn time: no executable string is ever persisted, so a
 // settings file can never carry a command line the app later runs.
-function sshTunnelArgv(sshHost, remotePort, localPort) {
-  return ['ssh', ...SSH_BASE_ARGS, '-L', `${localPort}:127.0.0.1:${remotePort}`, sshHost];
+function sshTunnelArgv(sshHost, remote, localPort) {
+  const toSocket = remote !== null && typeof remote === 'object';
+  if (toSocket && !validSocketPath(remote.socket)) throw new Error('invalid remote socket path');
+  const end = toSocket ? remote.socket : `127.0.0.1:${remote}`;
+  return ['ssh', ...SSH_BASE_ARGS, '-L', `127.0.0.1:${localPort}:${end}`, sshHost];
 }
 
 // Classify a child_process 'error' event into the structured failure t42 asked

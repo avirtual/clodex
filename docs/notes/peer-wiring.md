@@ -53,9 +53,19 @@ The `webHost` check runs ahead of the `destinationOf` check (t923), so a url pee
 whose hello reports no web frontend is told that, rather than being told
 something about transports.
 
+A peer whose web page is on a socket file goes through its ssh forward or not at
+all: the check on `webHost.socket` runs before both other branches, because only
+ssh can forward to a socket and a direct address would need a port.
+
+## ensureWirescopeTunnelManager
+
+`upOnSpawn: true` keeps this forward out of the web tunnel's answer rule. Its tab
+holds a pinned port that must start working whenever the box's wirescope does; under
+the answer rule the forward would give up two minutes after a box whose wirescope is
+not running yet was opened.
+
 ## webAnnounced
 
 The url already announced by `firstUp`, which fires once per tunnel, after its
-readiness probe. A page that asks later is served from this. The supervisor does
-not probe a respawned forward again, so a page that asked during the respawn is
-served on the next `up` and its tab may load before the port accepts.
+readiness probe. A page that asks later is served from this; one that asks while
+the forward respawns is served on the next `up`, which again waits for an answer.

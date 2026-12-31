@@ -129,16 +129,16 @@ test('the local port is pinned: a respawn re-binds the SAME port', async (t) => 
   await waitFor(() => calls.length === 1, 'first spawn');
   const pinned = tun.localPort;
   assert.ok(Number.isInteger(pinned) && pinned > 0, 'a port was picked');
-  assert.equal(forwardSpec(calls[0]), `${pinned}:127.0.0.1:8080`);
+  assert.equal(forwardSpec(calls[0]), `127.0.0.1:${pinned}:127.0.0.1:8080`);
 
   children[0].emit('exit', 255);            // the wifi blip
   await waitFor(() => calls.length === 2, 'respawn');
   assert.equal(tun.localPort, pinned, 'the pin survives the respawn');
-  assert.equal(forwardSpec(calls[1]), `${pinned}:127.0.0.1:8080`, 'ssh re-binds the same local port');
+  assert.equal(forwardSpec(calls[1]), `127.0.0.1:${pinned}:127.0.0.1:8080`, 'ssh re-binds the same local port');
 
   children[1].emit('exit', 255);
   await waitFor(() => calls.length === 3, 'second respawn');
-  assert.equal(forwardSpec(calls[2]), `${pinned}:127.0.0.1:8080`, 'and again');
+  assert.equal(forwardSpec(calls[2]), `127.0.0.1:${pinned}:127.0.0.1:8080`, 'and again');
 });
 
 test('the pinned port survives a respawn even while the tunnel is DOWN', async (t) => {
@@ -361,11 +361,11 @@ test('url() is null in every state except up — there is no dead placeholder', 
   // object stays alive. A web view has no such need and a dead URL in a browser
   // is a broken page, so this side simply has no placeholder to leak.
   const { calls, children, spawnFn } = makeSpawnRecorder();
-  const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, onState: () => {}, giveUpMs: 400 });
+  const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, probeFn: okProbe, onState: () => {}, giveUpMs: 400 });
   assert.strictEqual(tun.url(), null, 'before start');
   assert.strictEqual(tun.status().url, null, 'and the status agrees');
   tun.start();
-  await waitFor(() => calls.length === 1, 'spawn');
+  await waitFor(() => tun.state === 'up', 'up');
   assert.match(tun.url(), /^http:\/\/127\.0\.0\.1:\d+$/, 'up → a real URL');
   assert.equal(tun.status().url, tun.url(), 'status carries the same one');
   children[0].emit('exit', 255);
@@ -384,12 +384,12 @@ test('SECURITY-adjacent: 127.0.0.1:1 never appears — the dead-peer sentinel is
   // operator would get a browser tab at a closed port. Written so it fails if
   // anyone introduces a placeholder here.
   const { calls, children, spawnFn } = makeSpawnRecorder();
-  const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, onState: () => {}, giveUpMs: 400 });
+  const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, probeFn: okProbe, onState: () => {}, giveUpMs: 400 });
   const seen = [];
   const record = () => { seen.push(tun.url(), tun.status().url); };
   record();
   tun.start();
-  await waitFor(() => calls.length === 1, 'spawn');
+  await waitFor(() => tun.state === 'up', 'up');
   record();
   children[0].emit('exit', 1);
   record();
@@ -405,14 +405,10 @@ test('SECURITY-adjacent: 127.0.0.1:1 never appears — the dead-peer sentinel is
   }
 });
 
-// ── Inversion 4 (t37): the pop waits for the PORT, not for the process ───────
+// ── Inversion 4 (t37): 'up' waits for an ANSWER, not for the process ─────────
 //
 // Reported from live use against a kubectl peer: the browser opened before the
 // forward accepted, showed an error page for ~half a second, then self-refreshed.
-// `kubectl port-forward` is alive well before it listens; `ssh -N` is not. What
-// these tests pin is that ONLY the pop moved — supervision keeps its old timing,
-// because re-timing the give-up clock or the UI phase to fix a cosmetic bug
-// would trade half a second of ugliness for a class of changes nobody asked for.
 
 // A probe that refuses `n` times and then accepts — the cloud gap, in miniature.
 function probeAfter(n) {
@@ -422,7 +418,7 @@ function probeAfter(n) {
   return fn;
 }
 
-test('t37: the pop waits until the port ACCEPTS — a live child is not a live forward', async (t) => {
+test('t37: up and the pop wait until the page ANSWERS — a live child is not a live forward', async (t) => {
   const { calls, spawnFn } = makeSpawnRecorder();
   const emits = [];
   const probeFn = probeAfter(3);
@@ -433,15 +429,12 @@ test('t37: the pop waits until the port ACCEPTS — a live child is not a live f
   t.after(() => tun.stop());
   tun.start();
   await waitFor(() => calls.length === 1, 'spawn');
-  // The supervision emit is immediate — the UI phase must NOT wait for the port,
-  // or the button would feel laggier than it does today.
-  await waitFor(() => emits.some((e) => e.state === 'up'), 'the up emit');
-  assert.equal(emits.filter((e) => e.firstUp === true).length, 0,
-    'but nothing has popped: the port is not accepting yet');
+  await waitFor(() => probeFn.count() >= 3, 'three refusals');
+  assert.deepEqual(emits, [], 'nothing is up and nothing has popped: the page has not answered yet');
 
   await waitFor(() => emits.some((e) => e.firstUp === true), 'the pop, once the port accepts');
   const pop = emits.find((e) => e.firstUp === true);
-  assert.strictEqual(pop.ready, true, 'and it is flagged as a CONFIRMED port, not a fallback');
+  assert.strictEqual(pop.ready, true, 'and it is flagged as confirmed');
   assert.match(pop.url, /^http:\/\/127\.0\.0\.1:\d+$/, 'carrying the live URL');
   assert.ok(probeFn.count() >= 4, 'the probe actually retried rather than succeeding by luck');
 });
@@ -502,26 +495,20 @@ test('t37: a child that dies mid-probe does NOT pop, and the respawn still owes 
   assert.strictEqual(emits.find((e) => e.firstUp === true).ready, true);
 });
 
-test('t37: the probe is BOUNDED — a port that never accepts pops anyway, flagged unconfirmed', async (t) => {
-  // The bound must lapse rather than hang. Popping anyway is the deliberate
-  // choice: the operator asked for a browser, and after the full bound giving
-  // them the tab they clicked (worst case: the old behaviour, a page they
-  // reload) beats silently swallowing the request. `ready: false` is what makes
-  // the fallback distinguishable in the log from the happy path.
-  const { calls, spawnFn } = makeSpawnRecorder();
+test('t37: the probe is BOUNDED — a page that never answers fails the attempt and never pops', async (t) => {
+  const { calls, children, spawnFn } = makeSpawnRecorder();
   const emits = [];
-  const probeFn = probeAfter(Infinity);                 // never accepts
+  const probeFn = probeAfter(Infinity);
   const tun = new WebTunnel({
     id: 'p1', kubectl: { target: 'svc/x' }, remotePort: 8080, spawnFn, probeFn,
-    probeMs: 250, onState: (_id, st) => emits.push(st),
+    probeMs: 300, onState: (_id, st) => emits.push(st),
   });
   t.after(() => tun.stop());
   tun.start();
-  await waitFor(() => calls.length === 1, 'spawn');
-  await waitFor(() => emits.some((e) => e.firstUp === true), 'the bounded fallback pop', 4000);
-  const pop = emits.find((e) => e.firstUp === true);
-  assert.strictEqual(pop.ready, false, 'flagged UNCONFIRMED — a fallback the log can tell apart');
-  assert.match(pop.url, /^http:\/\/127\.0\.0\.1:\d+$/, 'still a real URL, not a placeholder');
+  await waitFor(() => calls.length === 2, 'the respawn after the lapse', 4000);
+  assert.ok(children[0].killed, 'the unanswered child was killed');
+  assert.deepEqual(emits, [], 'it was never up');
+  assert.match(tun.status().error, /nothing answered/, 'and the row says why');
   assert.ok(probeFn.count() > 1, 'and it genuinely retried before giving in');
 });
 
@@ -579,7 +566,7 @@ test('firstUp rides exactly one emit, and never a later status() read', async (t
   tun.start();
   await waitFor(() => emits.some((e) => e.firstUp === true), 'the pop emit');
   assert.equal(emits.filter((e) => e.state === 'up').length, 2,
-    'two up-state emits: the supervision one, then the pop once the port accepts');
+    'two up-state emits: the transition, then the pop');
   assert.equal(emits.filter((e) => e.firstUp === true).length, 1, 'but only ONE carries firstUp');
   assert.strictEqual(tun.status().firstUp, undefined, 'and the stored status does NOT carry it');
 
@@ -634,10 +621,10 @@ test('a tunnel that DID come up is never capped — a blip is not a failure', as
   // tab, a wifi drop must keep retrying, or looking away for two minutes would
   // kill a working view.
   const { calls, children, spawnFn } = makeSpawnRecorder();
-  const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, giveUpMs: 400, onState: () => {} });
+  const tun = new WebTunnel({ id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, probeFn: okProbe, giveUpMs: 400, onState: () => {} });
   t.after(() => tun.stop());
   tun.start();
-  await waitFor(() => calls.length === 1, 'first spawn (this one comes UP)');
+  await waitFor(() => tun.state === 'up', 'first spawn (this one comes UP)');
   await new Promise((r) => setTimeout(r, 80));   // longer than giveUpMs
   children[0].emit('exit', 255);
   await waitFor(() => calls.length === 2, 'respawn after the cap window would have expired');

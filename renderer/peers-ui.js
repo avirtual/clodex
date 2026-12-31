@@ -121,10 +121,15 @@ function initPeersUi({
     window.api.sandboxOpenWeb(id).catch(() => {});
   }
 
+  function peerWebAffordance(id) {
+    const status = peerStatuses.get(id);
+    const a = webViewAffordance({ status, tunnel: peerTunnels.get(id), webTunnel: peerWebTunnels.get(id) });
+    if (a.phase !== 'closed' || !status || status.direct !== true || !status.webHost || !status.webHost.socket) return a;
+    return { ...a, enabled: true, action: 'open', tip: `${peerDisplayHost(status)}'s web page is on a socket file` };
+  }
+
   async function togglePeerWeb(id, label) {
-    const a = webViewAffordance({
-      status: peerStatuses.get(id), tunnel: peerTunnels.get(id), webTunnel: peerWebTunnels.get(id),
-    });
+    const a = peerWebAffordance(id);
     if (a.action === 'close') {
       await window.api.peerCloseWeb(id).catch(() => {});
       peerWebTunnels.delete(id);
@@ -212,7 +217,7 @@ function initPeersUi({
       const isBox = boxIds.has(id);
       const webView = isBox
         ? { show: false }
-        : webViewAffordance({ status: st, tunnel: tun, webTunnel: peerWebTunnels.get(id) });
+        : peerWebAffordance(id);
       header.innerHTML = `<span class="peer-caret">&#9662;</span>` +
         `<span class="peer-dot ${st.online ? 'online' : ''}"></span>` +
         (isBox ? `<span class="peer-box-chip" data-tip="Managed sandbox" aria-label="Managed sandbox">&#9635;</span>` : '') +

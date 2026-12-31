@@ -28,22 +28,15 @@
 //      to a remote machine. After GIVE_UP_MS without ever coming up the
 //      supervisor stops and reports 'gave-up', which is the only close that needs
 //      nobody to do anything.
-//   4. THE POP WAITS FOR THE PORT, not for the process (t37) — because our
-//      consumer gets ONE SHOT and no loop of its own. `state: 'up'` means "the
-//      child is alive", which is all `ssh -N` can offer and is right for
-//      supervision; the peer client can live with it because its 15s hello loop
-//      re-derives the truth. A browser cannot: `kubectl port-forward` lives for
-//      a few hundred ms before it accepts, and a tab opened into that gap shows
-//      an error page and self-refreshes — reported from live use. So the ONE
-//      emit a browser rides, `firstUp`, waits until 127.0.0.1:<localPort>
-//      actually accepts a TCP connection. Only that emit: `state: 'up'`, the
-//      give-up clock, the stable check and sync() all keep their existing
-//      timing, because re-timing them would change supervision to fix a cosmetic
-//      bug. A TCP probe rather than the CLI's own "Forwarding from …" line,
-//      because a per-kind success-pattern table is vendor knowledge this layer
-//      does not want and would need its own fallback for when the pattern never
-//      matches. The probe is INJECTED into the supervisor, which is what keeps
-//      that knowledge out of the shared layer too.
+//   4. 'UP' WAITS FOR AN ANSWER, not for the process — because our consumer gets
+//      ONE SHOT and no loop of its own. The peer client can live with an `up`
+//      that means "the child is alive" because its 15s hello loop re-derives the
+//      truth; a browser opened into a forward that serves nothing shows an error
+//      page. So `up` waits until one HTTP request through the forward got a
+//      status line, on every spawn. A request rather than the CLI's own
+//      "Forwarding from …" line, because a per-kind success-pattern table is
+//      vendor knowledge this layer does not want. The probe is INJECTED into the
+//      supervisor, which is what keeps that knowledge out of the shared layer too.
 //
 // TRANSPORTS: ssh AND the typed cloud kinds (t36). This module was ssh-only at
 // t30 on the ruling that "no Clodex peer record can express SSM/kubectl/gcloud/az
@@ -60,7 +53,7 @@
 // That refusal stays, and says so.
 //
 // spawnFn and probeFn are injectable for tests; production uses
-// child_process.spawn and cli/src/transport's portAccepts.
+// child_process.spawn and httpAnswers below.
 
 'use strict';
 
@@ -70,10 +63,9 @@
 // that had drifted in three places; the four inversions above are all POLICY, so
 // each is now a constructor argument.
 const { SupervisedTunnel, sameCloud, destinationOf } = require('./tunnel-supervisor');
-// portAccepts: a one-shot TCP connect to 127.0.0.1:<port>. Imported rather than
-// rewritten — the CLI has asked this exact question since day one, and
-// WAIT_PORT_MS is the bound it already settled on for it.
-const { portAccepts, WAIT_PORT_MS } = require('./cli/src/transport');
+const net = require('net');
+const { portAccepts } = require('./cli/src/transport');
+const { validSocketPath } = require('./web-socket-path');
 
 const BACKOFF_MIN_MS = 1000;
 const BACKOFF_MAX_MS = 30000;
@@ -81,20 +73,39 @@ const BACKOFF_MAX_MS = 30000;
 // start(), not from the last attempt, so a box that flaps without ever serving
 // still terminates.
 const GIVE_UP_MS = 120000;
-// A spawn that survived this long counts as having genuinely WORKED, and retires
-// the give-up clock. The distinction matters because 'up' means only "the child
-// is alive" — ssh -N prints nothing on success, so a forward to an unreachable
-// box still reports up for the moment before it dies. Retiring the clock on the
-// first 'up' would therefore retire it on essentially every tunnel and the cap
-// would never fire. Same threshold and same reasoning as peer-tunnel.js's
-// STABLE_MS, used for a different decision.
+// A spawn that was up and survived this long counts as having genuinely WORKED,
+// and retires the give-up clock. Same threshold as peer-tunnel.js's STABLE_MS,
+// used for a different decision.
 const STABLE_MS = 30000;
-// How long to keep asking "does the local port accept yet?" before popping the
-// browser anyway (inversion 4). Same bound the CLI uses for the same question.
-const PROBE_MS = WAIT_PORT_MS;
-// Gap between probe attempts. The first attempt is immediate — an ssh forward
-// accepts straight away, so it must not pay a poll interval it doesn't need.
-const PROBE_POLL_MS = 100;
+const PROBE_MS = 20000;
+// Gap between probe attempts. The first attempt is immediate.
+const PROBE_POLL_MS = 250;
+const ANSWER_MS = 2000;
+const STATUS_LINE_MAX = 512;
+
+function httpAnswers(port, { timeoutMs = ANSWER_MS } = {}) {
+  return new Promise((resolve) => {
+    let head = '';
+    const sock = net.connect(port, '127.0.0.1');
+    let timer = null;
+    const finish = (ok) => { clearTimeout(timer); sock.destroy(); resolve(ok); };
+    timer = setTimeout(() => finish(false), timeoutMs);
+    sock.on('connect', () => sock.write(`HEAD / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`));
+    sock.on('data', (chunk) => {
+      head += chunk.toString('latin1', 0, STATUS_LINE_MAX - head.length);
+      const end = head.indexOf('\n');
+      if (end >= 0) finish(/^HTTP\/1\.[01] \d{3}(?: .*)?\r?$/.test(head.slice(0, end)));
+      else if (head.length >= STATUS_LINE_MAX) finish(false);
+    });
+    sock.on('error', () => finish(false));
+    sock.on('close', () => finish(false));
+  });
+}
+
+function validTarget(remotePort, remoteSocket) {
+  if (remoteSocket != null) return remotePort == null && validSocketPath(remoteSocket);
+  return Number.isInteger(remotePort) && remotePort > 0 && remotePort <= 65535;
+}
 
 // The web-view tunnel: the shared supervisor with the four inversions as
 // arguments. Everything this class does NOT say is the supervisor's and is
@@ -103,7 +114,7 @@ class WebTunnel extends SupervisedTunnel {
   // A cloud transport arrives under its OWN kind key (`kubectl: {…}`) — the same
   // shape the peer record and the wire supervisor use, so a settings entry needs
   // no translation step to get wrong.
-  constructor({ giveUpMs, probeFn, probeMs, ...opts }) {
+  constructor({ giveUpMs, probeFn, probeMs, upOnSpawn = false, ...opts }) {
     super({
       ...opts,
       backoffMinMs: BACKOFF_MIN_MS,
@@ -114,7 +125,8 @@ class WebTunnel extends SupervisedTunnel {
       giveUpMs: Number.isInteger(giveUpMs) ? giveUpMs : GIVE_UP_MS,
       pinPort: true,
       readiness: {
-        probe: probeFn || portAccepts,
+        gatesUp: !upOnSpawn,
+        probe: probeFn || (upOnSpawn ? portAccepts : httpAnswers),
         timeoutMs: Number.isInteger(probeMs) ? probeMs : PROBE_MS,
         pollMs: PROBE_POLL_MS,
       },
@@ -126,11 +138,12 @@ class WebTunnel extends SupervisedTunnel {
 // merely exists. open()/close() are the toggle; sync() prunes tunnels whose peer
 // went away or was disabled; stopAll() is app shutdown.
 class WebTunnelManager {
-  constructor({ spawnFn, onState, giveUpMs, probeFn, probeMs, log } = {}) {
+  constructor({ spawnFn, onState, giveUpMs, probeFn, probeMs, upOnSpawn, log } = {}) {
     this._spawnFn = spawnFn || null;
     this._log = log || null;
     this._probeFn = probeFn || null;
     this._probeMs = probeMs;
+    this._upOnSpawn = !!upOnSpawn;
     this._onState = onState || (() => {});
     this._giveUpMs = giveUpMs;
     this._tunnels = new Map();       // peerId -> WebTunnel
@@ -138,21 +151,20 @@ class WebTunnelManager {
 
   // Open (or re-open) the web tunnel for one peer. The transport rides in under
   // its own key — `sshHost`, or a cloud block like `kubectl: {…}` — the same
-  // shape the peer record uses. remotePort comes from the peer's hello
-  // (webHost.port): a caller with no live webHost has nothing to forward to and
+  // shape the peer record uses. The target, remotePort or remoteSocket, comes
+  // from the peer's hello (webHost): a caller with no live webHost has nothing to forward to and
   // gets a refusal rather than a guessed port. (The wire tunnel defaults its
   // remote port instead, because 7900 is a constant of the protocol; a web
   // frontend's port is not, so guessing one is the lie t30a exists to prevent.)
-  open({ id, remotePort, ...rec }) {
+  open({ id, remotePort, remoteSocket, ...rec }) {
     const key = String(id);
     const dest = destinationOf(rec);
     // A url-only peer is the one genuinely unforwardable case left: Clodex
     // reaches it over a path it does not own, so there is no local end to bind.
     // Said out loud rather than hidden — see the module header.
     if (!dest) return { ok: false, error: 'no forwardable transport: this peer is reached by URL, so there is nothing to tunnel over' };
-    if (!Number.isInteger(remotePort) || remotePort <= 0 || remotePort > 65535) {
-      return { ok: false, error: 'peer reports no web frontend' };
-    }
+    if (!validTarget(remotePort, remoteSocket)) return { ok: false, error: 'peer reports no web frontend' };
+    if (remoteSocket && !dest.sshHost) return { ok: false, error: 'a socket file is reachable only through ssh' };
     const existing = this._tunnels.get(key);
     // A live tunnel to the same place is already the answer. A tunnel to a
     // DIFFERENT place (the box moved its web port, or the peer was re-pointed at
@@ -161,14 +173,14 @@ class WebTunnelManager {
     // supervisor's sameCloud — a changed namespace or region is a different box.
     if (existing) {
       if (existing.sshHost === dest.sshHost && sameCloud(dest.cloud, existing.cloud)
-          && existing.remotePort === remotePort && existing.state !== 'gave-up') {
+          && existing.remotePort === remotePort && existing.remoteSocket === (remoteSocket || null) && existing.state !== 'gave-up') {
         return { ok: true, status: existing.status(), url: existing.url() };
       }
       existing.stop();
       this._tunnels.delete(key);
     }
     const tun = new WebTunnel({
-      id: key, sshHost: dest.sshHost, remotePort,
+      id: key, sshHost: dest.sshHost, remotePort, remoteSocket: remoteSocket || null, upOnSpawn: this._upOnSpawn,
       ...(dest.cloud ? { [dest.cloud.kind]: dest.cloud.block } : {}),
       spawnFn: this._spawnFn, onState: this._onState, giveUpMs: this._giveUpMs,
       probeFn: this._probeFn, probeMs: this._probeMs, log: this._log,
@@ -234,4 +246,4 @@ class WebTunnelManager {
 // destinationOf moved to tunnel-supervisor.js (t49) — both managers ask the same
 // question of the same rule now — and is re-exported unchanged because it was
 // part of this module's surface: peer-wiring.js reads it from here.
-module.exports = { WebTunnelManager, WebTunnel, destinationOf, GIVE_UP_MS };
+module.exports = { WebTunnelManager, WebTunnel, destinationOf, httpAnswers, GIVE_UP_MS };

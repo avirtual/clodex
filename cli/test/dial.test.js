@@ -255,7 +255,7 @@ test('sshTunnelArgv is the supervised forward, keepalive included', () => {
     '-o', 'ServerAliveInterval=15',
     '-o', 'ServerAliveCountMax=2',
     '-o', 'ConnectTimeout=10',
-    '-L', '51234:127.0.0.1:7900',
+    '-L', '127.0.0.1:51234:127.0.0.1:7900',
     'box.example',
   ]);
 });
@@ -270,8 +270,8 @@ test('the supervised forward probes a dead far end (the keepalive drift D4 names
 // builds an executable argv at spawn time — nothing here is ever persisted, and
 // the local/remote ends must not be transposed (a swap forwards the wrong way
 // and is silent until nothing answers).
-test('the -L mapping is local:127.0.0.1:remote, in that order', () => {
+test('the -L mapping is 127.0.0.1:local:127.0.0.1:remote, in that order', () => {
   const argv = sshTunnelArgv('h', 7900, 51234);
-  assert.strictEqual(argv[argv.indexOf('-L') + 1], '51234:127.0.0.1:7900');
+  assert.strictEqual(argv[argv.indexOf('-L') + 1], '127.0.0.1:51234:127.0.0.1:7900');
   assert.strictEqual(argv[argv.length - 1], 'h', 'the host is last, as ssh expects');
 });
