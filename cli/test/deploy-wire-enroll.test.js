@@ -783,7 +783,16 @@ test('a dry run without the flag tells a first deploy from another run, and noth
     [{ box: BARE }, [], '  wire gate  default — a host with no installation makes its wire token; this client reads and saves none', null],
   ]) {
     const text = await deploy([...DEFAULT, ...extra, '--dry-run'], { contexts });
-    assert.deepStrictEqual(linesOf(text).filter((l) => l.includes('wire gate')), [line]);
+    assert.deepStrictEqual(linesOf(text), [
+      'dry-run — would deploy to user@box:',
+      '  port    7900',
+      '  web     socket on a fresh install; an existing node keeps the kind its web.conf names',
+      line,
+      '  repo    r',
+      '  branch  m',
+      `  script  ${D.readScript().length} bytes (${D.scriptPath()})`,
+      '  context box',
+    ]);
     const json = await deploy([...DEFAULT, ...extra, '--dry-run', '-o', 'json'], { contexts });
     assert.deepStrictEqual(eventsOf(json).map((e) => [e.type, e.wireGate]), [['dry-run', mode]]);
     for (const r of [text, json]) {

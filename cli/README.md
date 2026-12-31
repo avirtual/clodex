@@ -260,8 +260,8 @@ is no migration, and anything that needs the flavor says what it cannot
 determine rather than guessing.
 
 `upgrade` takes no `--wire-gate`: it leaves an existing installation's wire as it
-is, and a host that has no installation makes its wire token as a deploy without
-the flag does.
+is, and a host that has no installation makes its wire token, which this client
+does not read.
 
 **`--ssm-ecs` resolves at connect time.** Fargate task ids are ephemeral — a
 stored `ecs:…` target goes stale on every redeploy — so a `--ssm-ecs
@@ -290,10 +290,10 @@ itself fails, the original error stands alone.
 
 ### `patch node <name> --read-wire-token` — the wire token of an ssh node
 
-A node that made its own wire token in a `deploy node <name> --ssh user@host` that
-did not read it (`--wire-gate node-only`, or no `--wire-gate` and not a first deploy), or whose token was
-changed on the node, leaves the context here without the token it needs. This
-action reads it back:
+A node that made its own wire token in a `deploy node <name> --ssh user@host`
+that did not read it (`--wire-gate node-only`, or no `--wire-gate` and not a
+first deploy), or whose token was changed on the node, leaves the context here
+without the token it needs. This action reads it back:
 
 ```
 clodexctl patch node work --read-wire-token
@@ -652,10 +652,11 @@ branch `master`, default port `7900`.
   other run without the flag reads no token: with `--no-ctx`, or onto a context for the
   same destination and port, a Linux host with no installation makes its wire token and an
   existing installation is left as it is. The token is then read with
-  `clodexctl patch node <name> --read-wire-token`. A run without the flag that finds a node with a token this client does not hold checks only that a call
-  without a token is refused, saves the context without a token and names the read command,
-  so a first run that stopped after the token was made is finished by running the same
-  command again. Every other flavor refuses the flag. A run that stops to ask for the linger
+  `clodexctl patch node <name> --read-wire-token`. A run without the flag that finds a
+  node with a token this client does not hold checks only that a call without a token is
+  refused, saves the context without a token and names the read command, so a first run
+  that stopped after the token was made is finished by running the same command again.
+  Every other flavor refuses the flag. A run that stops to ask for the linger
   sudo command has not made a wire token yet, so the run after it is the one that makes it.
   When the node reports a new token, every context in the contexts file that is for the same
   ssh destination and port loses the older token it held, whatever its name, before any other
