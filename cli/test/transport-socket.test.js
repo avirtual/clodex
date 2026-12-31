@@ -344,11 +344,13 @@ test('no data for five minutes ends the request, before the answer and inside it
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const [i, url, re] of [[1, '/head', /^cannot reach the engine: no data for 300s$/], [2, '/body', /^connection lost reading the response: no data for 300s$/]]) {
     const p = client.get(url, 'get');
-    p.catch(() => {});
+    let settled = false;
+    p.catch(() => { settled = true; });
     await until(() => ssh.requests.length === i);
     await flush(50);
     t.mock.timers.tick(299999);
     await flush();
+    assert.strictEqual(settled, false);
     t.mock.timers.tick(1);
     await assert.rejects(p, connectError(re));
   }
