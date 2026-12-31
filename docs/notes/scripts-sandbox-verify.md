@@ -50,9 +50,9 @@ A maintainer command, run by hand on macOS. It covers `scripts/sandbox-verify.js
 
 ## cliTempSweep
 
-`cliTempSweep` in `clitemp.js`: each start without an outer profile leaves empty folders in the CLI's own temp folder, `/private/tmp/claude-<uid>/<working folder, renamed>/<session id>/{started,tasks}`, outside the scratch root (measured with 2.1.358).
+`cliTempSweep` in `clitemp.js`: each start without an outer profile leaves empty folders in the CLI's own temp folder, `/private/tmp/claude-<uid>/<working folder, renamed>/<session id>/{started,tasks}`, outside the scratch root.
 
-- The CLI renames a working folder by replacing characters. The tag of a run holds only letters, digits and `-`, so it stays readable in the new name whatever the rule is.
+- The CLI renames a working folder by replacing characters. The tag of a run holds only letters, digits and `-`, so the new name still contains it.
 - Live sessions keep their files in the same folder. Only `rmdir` is used, so a wrong match can remove nothing but empty folders.
 - `clean` in `run` needs one match for each such start: with a changed folder name in a later CLI, zero matches would otherwise read as nothing left.
 - The tag is 16 characters at most. The gate's socket is below the control folder, and macOS allows 103 characters for a socket path.
