@@ -638,18 +638,30 @@ const MADE_UP_PIN = {
   keyType: 'ssh-ed25519', blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U',
   host: 'box.example', user: 'user', port: 22,
 };
+const HOST_REFUSAL = 'context "box" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Run `clodexctl deploy node box --ssh <host> --force` from a terminal with the host you mean: that deploy upgrades in place and stamps the record';
+const PORT_REFUSAL = 'context "box" holds an ssh host key pin, and --port names another port than the context records; upgrade would install there without the pin. Leave --port out, or deploy that port under its own context name';
 const DESTINATION_ROWS = [
   ['pinned, same host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@box' } },
     EXIT.OK, ['user@box'], true],
   ['pinned, another host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@other.example' } },
-    EXIT.USAGE, null, false],
+    EXIT.USAGE, null, false, [], HOST_REFUSAL],
   ['unpinned, another host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@other.example' } },
     EXIT.OK, ['user@other.example'], false],
   ['pinned, no deploy host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh' } },
     EXIT.OK, ['user@box'], true],
+  ['pinned, --port other than the recorded port', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.USAGE, null, false, ['--port', '8200'], PORT_REFUSAL],
+  ['pinned, no recorded port, --port other than the default', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.USAGE, null, false, ['--port', '8200'], PORT_REFUSAL],
+  ['pinned, --port other than the recorded port, --dry-run', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.USAGE, null, false, ['--port', '8200', '--dry-run'], PORT_REFUSAL],
+  ['pinned, --port equal to the recorded port', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.OK, ['user@box'], true, ['--port', '8100']],
+  ['unpinned, --port other than the recorded port', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.OK, ['user@box'], false, ['--port', '8200']],
 ];
 
-for (const [name, record, exit, destinations, pinned] of DESTINATION_ROWS) {
+for (const [name, record, exit, destinations, pinned, extra = [], refusal] of DESTINATION_ROWS) {
   test(`ssh: upgrade destination, ${name}`, async () => {
     const contextsFile = tmpCtxFile({ box: record });
     const before = fs.readFileSync(contextsFile);
@@ -659,7 +671,7 @@ for (const [name, record, exit, destinations, pinned] of DESTINATION_ROWS) {
     const probes = [];
     const runs = [];
     const installs = [];
-    const { code, stderr } = await cli(['upgrade', 'node', 'box'], {
+    const { code, stderr } = await cli(['upgrade', 'node', 'box', ...extra], {
       contextsFile,
       probeVersion: async () => { probes.push(1); return '4.5.0'; },
       spawnFn: (cmd, args) => { installs.push(args); return installerSsh(); },
@@ -677,7 +689,7 @@ for (const [name, record, exit, destinations, pinned] of DESTINATION_ROWS) {
       assert.deepStrictEqual(installs[0].filter((a) => a.startsWith('user@')), destinations);
       assert.strictEqual(startsWithPin(installs[0], pinPath), pinned);
     } else {
-      assert.ok(stderr.includes('context "box" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Fix the context (delete node, then create node or deploy node from a terminal) and run upgrade again'), stderr);
+      assert.ok(stderr.includes(refusal), stderr);
       assert.ok(!stderr.includes('other.example'));
       assert.deepStrictEqual([probes.length, installs.length, runs.length], [0, 0, 0]);
       assert.deepStrictEqual(fs.readFileSync(contextsFile), before);

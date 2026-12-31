@@ -439,7 +439,10 @@ async function planInstaller({ flavor, ctxName, entry, dep, flags, io, printer, 
   }
   if (flavor === 'ssh' && entry.sshPin && typeof dep.host === 'string' && dep.host
       && typeof entry.ssh === 'string' && entry.ssh && dep.host !== entry.ssh) {
-    throw new CliError(EXIT.USAGE, `context "${ctxName}" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Fix the context (delete node, then create node or deploy node from a terminal) and run upgrade again`);
+    throw new CliError(EXIT.USAGE, `context "${ctxName}" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Run \`clodexctl deploy node ${ctxName} --ssh <host> --force\` from a terminal with the host you mean: that deploy upgrades in place and stamps the record`);
+  }
+  if (flavor === 'ssh' && Object.hasOwn(entry, 'sshPin') && flags.port != null && Number(flags.port) !== (port || D.DEFAULT_PORT)) {
+    throw new CliError(EXIT.USAGE, `context "${ctxName}" holds an ssh host key pin, and --port names another port than the context records; upgrade would install there without the pin. Leave --port out, or deploy that port under its own context name`);
   }
 
   const warnings = [];
