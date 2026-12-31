@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { CliError, EXIT } = require('./errors');
 const { resolveDataDir, localEngine, readNodeTokenFile, platformDataDirs, DEFAULT_REMOTE_PORT, SANDBOX_TOKEN_KEY } = require('./import');
+const { checkPin } = require('./ssh-pin');
 
 function cliDir() { return path.join(os.homedir(), '.clodex', 'cli'); }
 function contextsPath() { return path.join(cliDir(), 'contexts.json'); }
@@ -113,6 +114,22 @@ function validateDeploy(dep) {
   return dep;
 }
 
+const SSH_PIN_FIELDS = ['keyType', 'blob', 'host', 'user', 'port'];
+function validateSshPin(entry) {
+  const pin = entry.sshPin;
+  const bad = (text) => { throw new CliError(EXIT.USAGE, `context ${text}`); };
+  if (entry.ssh == null) bad('"sshPin" goes only with the ssh transport');
+  if (!pin || typeof pin !== 'object' || Array.isArray(pin)) bad(`"sshPin" must be an object with ${SSH_PIN_FIELDS.join(', ')}`);
+  if (Object.keys(pin).some((k) => !SSH_PIN_FIELDS.includes(k))) bad(`"sshPin" holds a field that is not one of ${SSH_PIN_FIELDS.join(', ')}`);
+  const checked = checkPin(pin);
+  if (!checked.ok && checked.reason === 'key-type') bad('"sshPin.keyType" must be an ssh host key type this build knows');
+  if (!checked.ok) bad('"sshPin.blob" must be the public host key of that type, in base64');
+  for (const k of ['host', 'user']) {
+    if (typeof pin[k] !== 'string' || !/^[^\s-]\S*$/.test(pin[k])) bad(`"sshPin.${k}" must be a non-empty string with no blank that does not start with "-"`);
+  }
+  if (!Number.isInteger(pin.port) || pin.port < 1 || pin.port > 65535) bad('"sshPin.port" must be an integer from 1 to 65535');
+}
+
 function validateEntry(entry) {
   if (!entry || typeof entry !== 'object') throw new CliError(EXIT.USAGE, 'context entry must be an object');
   const kinds = TRANSPORT_KINDS.filter((k) => entry[k] != null);
@@ -129,6 +146,7 @@ function validateEntry(entry) {
   if (entry.gcloud != null) validateObjKind(entry.gcloud, 'gcloud', 'instance', '--gcloud-iap');
   if (entry.az != null) validateAz(entry.az);
   if (entry.deploy != null) validateDeploy(entry.deploy);
+  if (entry.sshPin !== undefined) validateSshPin(entry);
   return entry;
 }
 

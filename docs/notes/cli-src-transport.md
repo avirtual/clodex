@@ -13,6 +13,10 @@ macOS takes at most 104 bytes for a socket path; `MAX_SOCKET_PATH` stays below t
 ## openTransport
 
 Measured with a TCP local end: a local process that took the picked port before ssh did received the first request and its wire token; ssh gave up about 400 ms later.
+For a context with `sshPin`, in this order: the pin file (`pinFile`); the user's and the global known-hosts files searched for a revoked line of the pinned key (`revokedReason`); the argv with the pin options directly after `ssh`; `checkPinnedCall` on it; the spawn of that same argv. A refusal at any step ends the open, and nothing falls back to an unpinned call.
+The check is on the exact argv because options after the pin options still change the call (`pinOptions` in `docs/notes/cli-src-ssh-pin.md`).
+The revoked search is needed because the pin options replace the known-hosts files, so ssh itself no longer sees a `@revoked` line in them. A known-hosts name that is not an absolute path is refused (`known-hosts-path`): it would read as missing.
+The local port is looked at again after the check, which runs ssh twice and gives another process time to take the port.
 
 ## tmpRoot
 

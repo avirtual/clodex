@@ -94,6 +94,70 @@ test('validateEntry: exactly one transport, {port} required for tunnel', () => {
   C.validateEntry({ tunnel: ['x', '{port}:7900'] });
 });
 
+const SSH_PIN = {
+  keyType: 'ssh-ed25519',
+  blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U',
+  host: 'box.example',
+  user: 'user',
+  port: 22,
+};
+
+test('validateEntry: a whole ssh host key pin beside the ssh transport is accepted, and is optional', () => {
+  const entry = { ssh: 'user@box.example', sshPin: SSH_PIN };
+  assert.strictEqual(C.validateEntry(entry), entry);
+  for (const port of [1, 2222, 65535]) C.validateEntry({ ssh: 'user@box.example', sshPin: { ...SSH_PIN, port } });
+});
+
+const PIN_SHAPE = 'context "sshPin" must be an object with keyType, blob, host, user, port';
+const PIN_KEY_TYPE = 'context "sshPin.keyType" must be an ssh host key type this build knows';
+const PIN_BLOB = 'context "sshPin.blob" must be the public host key of that type, in base64';
+const PIN_HOST = 'context "sshPin.host" must be a non-empty string with no blank that does not start with "-"';
+const PIN_USER = 'context "sshPin.user" must be a non-empty string with no blank that does not start with "-"';
+const PIN_PORT = 'context "sshPin.port" must be an integer from 1 to 65535';
+const PIN_TRANSPORT = 'context "sshPin" goes only with the ssh transport';
+const without = (key) => { const pin = { ...SSH_PIN }; delete pin[key]; return pin; };
+for (const [label, pin, text, transport] of [
+  ['null', null, PIN_SHAPE],
+  ['false', false, PIN_SHAPE],
+  ['a string', 'pin', PIN_SHAPE],
+  ['a list', [SSH_PIN], PIN_SHAPE],
+  ['an empty object', {}, PIN_KEY_TYPE],
+  ['no keyType', without('keyType'), PIN_KEY_TYPE],
+  ['no blob', without('blob'), PIN_BLOB],
+  ['no host', without('host'), PIN_HOST],
+  ['no user', without('user'), PIN_USER],
+  ['no port', without('port'), PIN_PORT],
+  ['keyType a number', { ...SSH_PIN, keyType: 7 }, PIN_KEY_TYPE],
+  ['keyType a certificate', { ...SSH_PIN, keyType: 'ssh-ed25519-cert-v01@openssh.com' }, PIN_KEY_TYPE],
+  ['blob a number', { ...SSH_PIN, blob: 7 }, PIN_BLOB],
+  ['blob of another type', { ...SSH_PIN, keyType: 'ssh-rsa' }, PIN_BLOB],
+  ['host a number', { ...SSH_PIN, host: 7 }, PIN_HOST],
+  ['host empty', { ...SSH_PIN, host: '' }, PIN_HOST],
+  ['host with a dash first', { ...SSH_PIN, host: '-box.example' }, PIN_HOST],
+  ['host with a blank', { ...SSH_PIN, host: 'box .example' }, PIN_HOST],
+  ['host with a line end', { ...SSH_PIN, host: 'box.example\n' }, PIN_HOST],
+  ['user a number', { ...SSH_PIN, user: 7 }, PIN_USER],
+  ['user empty', { ...SSH_PIN, user: '' }, PIN_USER],
+  ['user with a dash first', { ...SSH_PIN, user: '-user' }, PIN_USER],
+  ['user with a blank', { ...SSH_PIN, user: ' user' }, PIN_USER],
+  ['port a string', { ...SSH_PIN, port: '22' }, PIN_PORT],
+  ['port 0', { ...SSH_PIN, port: 0 }, PIN_PORT],
+  ['port 65536', { ...SSH_PIN, port: 65536 }, PIN_PORT],
+  ['port 22.5', { ...SSH_PIN, port: 22.5 }, PIN_PORT],
+  ['an extra key', { ...SSH_PIN, fingerprint: 'x' }, 'context "sshPin" holds a field that is not one of keyType, blob, host, user, port'],
+  ['beside a url', SSH_PIN, PIN_TRANSPORT, { url: 'http://127.0.0.1:7900' }],
+  ['beside a tunnel', SSH_PIN, PIN_TRANSPORT, { tunnel: ['x', '{port}:7900'] }],
+  ['beside a cloud kind', SSH_PIN, PIN_TRANSPORT, { kubectl: { target: 'pod/x' } }],
+  ['null beside a url', null, PIN_TRANSPORT, { url: 'http://127.0.0.1:7900' }],
+]) {
+  test(`validateEntry: a malformed ssh host key pin refuses the entry (${label})`, () => {
+    assert.throws(() => C.validateEntry({ ...(transport || { ssh: 'user@box.example' }), sshPin: pin }), (e) => {
+      assert.deepStrictEqual([e.name, e.exitCode, e.message], ['CliError', 2, text]);
+      return true;
+    });
+  });
+}
+
 const STORE = { current: 'home', contexts: {
   home: { url: 'http://127.0.0.1:7900', token: 'homeTok' },
   work: { ssh: 'user@box', remotePort: 7900, token: 'workTok' },
