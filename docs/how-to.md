@@ -254,9 +254,11 @@ To require a token, give the node `CLODEX_WEB_TOKEN=<token>`, or
 not start when it cannot use that file). The compose file passes
 `CLODEX_WEB_TOKEN` through from the environment you run it in. The Docker flavor
 takes it from the `--env-file`; its port stays unpublished. On Helm, add
-`CLODEX_WEB_TOKEN` to the chart's `extraEnv`. The Fargate template has no setting
+`CLODEX_WEB_TOKEN` to the chart's `extraEnv`, from a Secret with `valueFrom` if
+you do not want it in the values. The Fargate template has no setting
 for it. On a Linux host, put `CLODEX_WEB_TOKEN_FILE` in a systemd drop-in of your
-own under `clodex.service.d`, not in `web.conf`, which every deploy overwrites.
+own under `clodex.service.d`, not in `web.conf`, which every deploy overwrites,
+then run `systemctl --user daemon-reload` and restart the service.
 
 What a token costs in use today:
 

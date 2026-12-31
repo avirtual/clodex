@@ -435,7 +435,9 @@ The browser-through-SSM recipe: `clodexctl deploy node mybox --ssm i-…`, then
 `clodexctl web mybox` — the GUI for a node with **no ssh and no published ports**
 opens in your browser, the tunnel riding the same SSM session the wire uses. The
 node's web host binds `127.0.0.1` only (`CLODEX_WEB_HOST=127.0.0.1` in the unit
-drop-in), so it is reachable *exclusively* through this authenticated tunnel.
+drop-in). The tunnel is how you reach it, not a check of who may: with no web
+token, every process on the node, under any account, can open the port. A page on
+a socket file is reachable by the node's own user and root only.
 The address it opens ends in `/?via=tunnel`, which tells the page it is reached
 through a tunnel, so links to the node's own loopback (the wirescope dashboard)
 are refused with a reason instead of opening a tab that cannot load. After

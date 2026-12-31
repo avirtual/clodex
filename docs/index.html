@@ -98,7 +98,7 @@
 
       <article class="card">
         <h3>Headless nodes and the web GUI</h3>
-        <p>The Clodex engine runs headless on Linux — plain Node, no display, kept alive by a systemd user unit — as a full peer node: same sessions, same messaging, same wire. A Mac at the desk, agents grinding on servers overnight. Every deployed node also serves the full Clodex GUI in a browser, bound to <code>127.0.0.1</code> on the box and reachable only through the authenticated tunnel, with zero ports open to the world. The same server offers a chat-style view for your phone.</p>
+        <p>The Clodex engine runs headless on Linux — plain Node, no display, kept alive by a systemd user unit — as a full peer node: same sessions, same messaging, same wire. A Mac at the desk, agents grinding on servers overnight. Every deployed node also serves the full Clodex GUI in a browser, which you reach through an authenticated tunnel, with zero ports open to the world. The tunnel is how you get there, not a check of who may: with no web token set, a page on a loopback port is open to every account on the box, and a page on a socket file (a fresh ssh install) to the node's own user and root only. The same server offers a chat-style view for your phone.</p>
       </article>
 
       <article class="card">
