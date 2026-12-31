@@ -250,7 +250,23 @@ function readWebPage(flags, flavor) {
   return choice;
 }
 
-async function deployVerb({ printer, flags, args, io = {} }) {
+const WIRE_GATE_PLAN = {
+  'node-only': { input: { wireGateFresh: 'token' }, line: 'node-only — a fresh node makes its wire token; this client reads and saves none' },
+  open: { input: { wireGate: 'decline' }, line: "open — no wire token: every local account on that host can use this node's wire" },
+};
+const WIRE_TOKEN_MADE = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host; this client did not read it';
+const WIRE_TOKEN_KEPT = 'the node kept the wire token it had; this client did not read it';
+const WIRE_GATE_ANSWERED = 'the node reported a gated wire but answered a call without a token';
+
+function readWireGate(flags, flavor) {
+  if (flags['wire-gate'] == null) return null;
+  if (flavor !== 'ssh') throw new CliError(EXIT.USAGE, '--wire-gate goes with --ssh');
+  const given = [].concat(flags['wire-gate']);
+  if (given.length !== 1 || !Object.hasOwn(WIRE_GATE_PLAN, given[0])) throw new CliError(EXIT.USAGE, '--wire-gate takes node-only or open');
+  return given[0];
+}
+
+async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const ctxName = args[0];
   if (!NAME_RE.test(String(ctxName || ''))) throw new CliError(EXIT.USAGE, `bad node name "${ctxName}" — use ${NAME_RE.source}`);
   refuseEmptySource(flags);
@@ -267,17 +283,18 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   const claudeToken = flags['claude-token-file'] ? readClaudeToken(String(flags['claude-token-file'])) : null;
   const noWirescope = !!flags['no-wirescope'];
   const script = readScript();
-  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope, ...(webPage ? { webPage } : { webPageFresh: 'socket' }) });
+  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope, ...(webPage ? { webPage } : { webPageFresh: 'socket' }), ...(wireGate ? WIRE_GATE_PLAN[wireGate].input : {}) });
   const stdin = preamble + script;
   const json = !!flags.json;
   const emit = (obj) => printer.json(obj);
 
   if (flags['dry-run']) {
-    if (json) { emit({ type: 'dry-run', host: dest, port, repo, branch, src: src || null, scriptBytes: script.length, claudeToken: !!claudeToken, noWirescope, webPage, ctxName: flags['no-ctx'] ? null : ctxName }); return; }
+    if (json) { emit({ type: 'dry-run', host: dest, port, repo, branch, src: src || null, scriptBytes: script.length, claudeToken: !!claudeToken, noWirescope, webPage, wireGate, ctxName: flags['no-ctx'] ? null : ctxName }); return; }
     printer.line([
       `dry-run — would deploy to ${dest}:`,
       `  port    ${port}`,
       webPage ? `  web     ${webPage} (--web-page)` : '  web     socket on a fresh install; an existing node keeps the kind its web.conf names',
+      wireGate ? `  wire gate  ${WIRE_GATE_PLAN[wireGate].line}` : null,
       `  repo    ${repo}`,
       `  branch  ${branch}`,
       src ? `  src     ${src}` : null,
@@ -331,6 +348,7 @@ async function deployVerb({ printer, flags, args, io = {} }) {
     if (ev.type === 'wire-gate') wireGateState = ev.state;
   };
 
+  if (wireGate === 'open' && !json) printer.line("--wire-gate open: this node's wire gets no token; every local account on that host can use it");
   let res;
   try {
     res = await runDeploy({ host: dest, sshOpts, stdin, spawnFn: io.spawnFn, onLine, onStderr: (s) => writeErr(s) });
@@ -357,30 +375,67 @@ async function deployVerb({ printer, flags, args, io = {} }) {
     throw new CliError(EXIT.SERVER, `deploy failed on ${dest} (exit ${res.code == null ? '?' : res.code})`);
   }
 
+  const emitGateResult = (anonymous, authenticated) => {
+    if (json && wireGate) emit({ type: 'wire-gate-result', mode: wireGate, token: wireTokenState, gate: wireGateState, anonymous, authenticated });
+  };
+  const gateFailure = (message) => {
+    if (json) emit({ type: 'error', reason: 'verify-failed', message });
+    return new CliError(EXIT.SERVER, message);
+  };
+  const nodeOnly = wireGate === 'node-only';
+  const tokenMade = nodeOnly && wireTokenState === 'created';
+  const openConfirmed = wireGate === 'open' && wireGateState === 'open' && ['declined', 'none'].includes(wireTokenState);
+  const gateWord = wireGateState || 'not reported';
+  const words = `(wire-token: ${wireTokenState || 'not reported'}, wire-gate: ${gateWord})`;
+  if (tokenMade && wireGateState !== 'gated') {
+    emitGateResult('not-checked', 'not-checked');
+    throw gateFailure(`the node made a wire token but did not report a gated wire (wire-gate: ${gateWord})`);
+  }
+  if (nodeOnly && !tokenMade && !json) printer.line(`the node made no new wire token ${words}`);
+  if (wireGate === 'open' && !openConfirmed && !json) printer.line(`the node did not confirm the choice ${words}`);
+  const closingLine = () => {
+    if (openConfirmed && !json) printer.line("this node's wire has no token (--wire-gate open): every local account on that host can use it");
+  };
+
   let hello;
+  let refused = false;
   const before = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
-  const token = savedWireToken(before, ctxName, dest, port);
+  const savedToken = savedWireToken(before, ctxName, dest, port);
+  const refusalCheck = nodeOnly && wireGateState === 'gated' && (tokenMade || !savedToken);
+  const token = refusalCheck ? null : savedToken;
   const sshPin = savedSshPin(before, ctxName, dest, port);
   const pinned = sshPin === undefined ? {} : { sshPin, sshRunFn: io.sshRunFn, pinDir: path.join(path.dirname(io.contextsFile || contexts.contextsPath()), 'pins') };
   try {
     const probe = io.probeHello || probeHello;
     hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn, ...pinned });
   } catch (e) {
-    if (e.status === 401) {
+    refused = e.status === 401 && !token;
+    emitGateResult(refused ? 'refused' : 'not-checked', 'not-checked');
+    if (e.status === 401 && !refusalCheck) {
       const message = token ? WIRE_TOKEN_REFUSED : WIRE_TOKEN_MISSING;
       if (json) emit({ type: 'error', reason: 'verify-failed', message });
       else printer.line(`installed, but ${message}`);
       throw new CliError(e instanceof CliError ? e.exitCode : EXIT.SERVER, message);
     }
-    if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
-    else printer.line(`installed, but the wire did not answer through the tunnel: ${e.message}`);
-    throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `deploy verify failed: ${e.message}`);
+    if (!refused) {
+      if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
+      else printer.line(`installed, but the wire did not answer through the tunnel: ${e.message}`);
+      throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `deploy verify failed: ${e.message}`);
+    }
   }
-  if (json) emit({ type: 'verify', ok: true, host: hello.host || null, version: hello.version || null, caps: hello.caps || [] });
+  if (!refused) emitGateResult(token ? 'not-checked' : 'answered', token && wireGateState === 'gated' ? 'checked' : 'not-checked');
+  if (refusalCheck && !refused) throw gateFailure(WIRE_GATE_ANSWERED);
+  if (refusalCheck) {
+    if (!json) {
+      printer.line('installed; anonymous access is refused; an authenticated connection was not checked');
+      printer.line(tokenMade ? WIRE_TOKEN_MADE : WIRE_TOKEN_KEPT);
+    }
+  } else if (json) emit({ type: 'verify', ok: true, host: hello.host || null, version: hello.version || null, caps: hello.caps || [] });
   else printer.line(`verified — ${hello.app || 'clodex'} host=${hello.host || '?'} version=${hello.version || '?'} on ${dest}:${port}`);
 
   if (flags['no-ctx']) {
     if (json) emit({ type: 'context', action: 'skipped', reason: '--no-ctx' });
+    closingLine();
     return;
   }
   const store = loadContextsFor(flags, io);
@@ -392,6 +447,7 @@ async function deployVerb({ printer, flags, args, io = {} }) {
       if (json) emit({ type: 'warning', text: WEB_KEPT_STALE });
       else printer.line(`  WARNING: ${WEB_KEPT_STALE}`);
     }
+    closingLine();
     return;
   }
   let web = { webPort: port + 1 };
@@ -401,7 +457,7 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   // transport — a remote `deploy docker` saves the same `{ssh: user@host}`
   // shape this line does, so without the field an `upgrade <ctx>` would have to
   // guess between re-running an installer and pulling a new container image.
-  const keptToken = savedWireToken(store, ctxName, dest, port);
+  const keptToken = tokenMade ? null : savedWireToken(store, ctxName, dest, port);
   const keptPin = savedSshPin(store, ctxName, dest, port);
   store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, ...(keptToken ? { token: keptToken } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: { flavor: 'ssh', host: dest } };
   if (!store.current) store.current = ctxName;
@@ -411,6 +467,7 @@ async function deployVerb({ printer, flags, args, io = {} }) {
     printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${ctxName} get sessions`);
     if (!badWebSocket) printer.line(`  see it in your browser: clodexctl web ${ctxName}`);
   }
+  closingLine();
 }
 
 function loadContextsFor(flags, io) {
@@ -2195,7 +2252,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
 module.exports = {
   DEFAULT_REPO, DEFAULT_BRANCH, DEFAULT_PORT, DEPLOY_TIMEOUT_MS, SSH_DEPLOY_ARGS, SSH_EXIT, NAME_RE, DEST_RE, REF_RE,
   shSingleQuote, scriptPath, readScript, buildPreamble, readClaudeToken, buildTokenDropinScript, parseMarker, sshDeployArgs,
-  runDeploy, probeHello, readWebPage, deployVerb, deliverClaudeToken,
+  runDeploy, probeHello, readWebPage, readWireGate, deployVerb, deliverClaudeToken,
   refuseEmptyRef, refuseEmptyParamImage, refuseEmptySource, refuseEmptySetRepository,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
