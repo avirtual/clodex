@@ -400,7 +400,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
       `  port    ${port}`,
       webPage ? `  web     ${webPage} (--web-page)` : '  web     socket on a fresh install; an existing node keeps the kind its web.conf names',
       `  wire gate  ${wireGate ? WIRE_GATE_PLAN[wireGate].line : 'default — a host with no installation makes its wire token; this client reads and saves none'}${firstDeploy ? ' (no --wire-gate: a first deploy works as enroll)' : ''}`,
-      `  repo   ${repo}`,
+      `  repo    ${repo}`,
       `  branch  ${branch}`,
       src ? `  src     ${src}` : null,
       `  script  ${script.length} bytes (${scriptPath()})`,
