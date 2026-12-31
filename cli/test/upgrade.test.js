@@ -638,13 +638,19 @@ const MADE_UP_PIN = {
   keyType: 'ssh-ed25519', blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U',
   host: 'box.example', user: 'user', port: 22,
 };
-const HOST_REFUSAL = 'context "box" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Run `clodexctl deploy node box --ssh <host> --force` from a terminal with the host you mean: that deploy upgrades in place and stamps the record';
+const HOST_TAIL = ' --force` from a terminal with the host you mean. With the context\'s own ssh destination that deploy runs over the pin, upgrades in place and stamps the record; with another host it installs there without the pin, and the context is then for that host and holds neither the token nor the pin';
+const HOST_HEAD = 'context "box" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Run `clodexctl deploy node box --ssh <host>';
+const HOST_REFUSAL = `${HOST_HEAD}${HOST_TAIL}`;
+const HOST_REFUSAL_8100 = `${HOST_HEAD} --port 8100${HOST_TAIL}`;
+const WIRE_GATE_REFUSAL = 'upgrade takes no --wire-gate; it goes with deploy node --ssh. An upgrade leaves an existing installation\'s wire as it is';
 const PORT_REFUSAL = 'context "box" holds an ssh host key pin, and --port names another port than the context records; upgrade would install there without the pin. Leave --port out, or deploy that port under its own context name';
 const DESTINATION_ROWS = [
   ['pinned, same host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@box' } },
     EXIT.OK, ['user@box'], true],
   ['pinned, another host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@other.example' } },
     EXIT.USAGE, null, false, [], HOST_REFUSAL],
+  ['pinned, another host, another recorded port', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@other.example' } },
+    EXIT.USAGE, null, false, [], HOST_REFUSAL_8100],
   ['unpinned, another host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@other.example' } },
     EXIT.OK, ['user@other.example'], false],
   ['pinned, no deploy host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh' } },
@@ -655,6 +661,12 @@ const DESTINATION_ROWS = [
     EXIT.USAGE, null, false, ['--port', '8200'], PORT_REFUSAL],
   ['pinned, --port other than the recorded port, --dry-run', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
     EXIT.USAGE, null, false, ['--port', '8200', '--dry-run'], PORT_REFUSAL],
+  ['pinned, --port 81e2 against a recorded 8100', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.USAGE, null, false, ['--port', '81e2'], PORT_REFUSAL],
+  ['pinned, --port 8.1e3 against a recorded 8100', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.USAGE, null, false, ['--port', '8.1e3'], PORT_REFUSAL],
+  ['pinned, no recorded port, --port equal to the default', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.OK, ['user@box'], true, ['--port', '7900']],
   ['pinned, --port equal to the recorded port', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
     EXIT.OK, ['user@box'], true, ['--port', '8100']],
   ['unpinned, --port other than the recorded port', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, remotePort: 8100, deploy: { flavor: 'ssh', host: 'user@box' } },
@@ -694,6 +706,39 @@ for (const [name, record, exit, destinations, pinned, extra = [], refusal] of DE
       assert.deepStrictEqual([probes.length, installs.length, runs.length], [0, 0, 0]);
       assert.deepStrictEqual(fs.readFileSync(contextsFile), before);
     }
+  });
+}
+
+const HELM_REFUSED = { box: { kubectl: 'svc/box', deploy: { flavor: 'helm', release: 'box' } } };
+const WIRE_GATE_ROWS = [
+  ['ssh, open', SSH_CTX(), ['--wire-gate', 'open']],
+  ['ssh, node-only', SSH_CTX(), ['--wire-gate', 'node-only']],
+  ['ssh, enroll', SSH_CTX(), ['--wire-gate', 'enroll']],
+  ['ssh, open, --dry-run', SSH_CTX(), ['--wire-gate', 'open', '--dry-run']],
+  ['helm, open', HELM_REFUSED, ['--wire-gate', 'open']],
+];
+
+for (const [name, records, extra] of WIRE_GATE_ROWS) {
+  test(`upgrade refuses --wire-gate: ${name}`, async () => {
+    const contextsFile = tmpCtxFile(records);
+    const before = fs.readFileSync(contextsFile);
+    const calls = [];
+    const io = {
+      contextsFile,
+      probeVersion: async () => { calls.push('probe'); return '4.5.0'; },
+      spawnFn: () => { calls.push('spawn'); return installerSsh(); },
+      execFn: async () => { calls.push('exec'); throw new Error('no exec'); },
+      sshRunFn: async () => { calls.push('ssh'); throw new Error('no ssh'); },
+      probeHello: async () => ({ app: 'clodex', host: 'box', version: '4.6.0' }),
+    };
+    const { code, stderr } = await cli(['upgrade', 'node', 'box', ...extra], io);
+    assert.strictEqual(code, EXIT.USAGE, stderr);
+    assert.ok(stderr.includes(WIRE_GATE_REFUSAL), stderr);
+    assert.deepStrictEqual(calls, []);
+    assert.deepStrictEqual(fs.readFileSync(contextsFile), before);
+    const accepted = await cli(['upgrade', 'node', 'box'], { ...io, contextsFile: tmpCtxFile(SSH_CTX()) });
+    assert.strictEqual(accepted.code, EXIT.OK, accepted.stderr);
+    assert.deepStrictEqual(calls, ['probe', 'spawn'], 'ENTER: the same fakes record an accepted upgrade');
   });
 }
 

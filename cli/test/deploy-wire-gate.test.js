@@ -117,9 +117,6 @@ const PREAMBLE_ROWS = [
   ['deploy --wire-gate node-only', [...DEPLOY, '--wire-gate', 'node-only'], `${BASE} CLODEX_WIRE_GATE_FRESH='token'\n`],
   ['deploy --wire-gate open', [...DEPLOY, '--wire-gate', 'open'], `${BASE} CLODEX_WIRE_GATE='decline'\n`],
   ['upgrade without the flag', UPGRADE, `${BASE} CLODEX_WIRE_GATE_FRESH='token'\n`],
-  ['upgrade --wire-gate open', [...UPGRADE, '--wire-gate', 'open'], `${BASE} CLODEX_WIRE_GATE_FRESH='token'\n`],
-  ['upgrade --wire-gate node-only', [...UPGRADE, '--wire-gate', 'node-only'], `${BASE} CLODEX_WIRE_GATE_FRESH='token'\n`],
-  ['upgrade --wire-gate enroll', [...UPGRADE, '--wire-gate', 'enroll'], `${BASE} CLODEX_WIRE_GATE_FRESH='token'\n`],
 ];
 
 for (const [name, argv, want] of PREAMBLE_ROWS) {

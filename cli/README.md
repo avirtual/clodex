@@ -259,6 +259,10 @@ The field is **optional**: contexts written before it simply lack it, so there
 is no migration, and anything that needs the flavor says what it cannot
 determine rather than guessing.
 
+`upgrade` takes no `--wire-gate`: it leaves an existing installation's wire as it
+is, and a host that has no installation makes its wire token as a deploy without
+the flag does.
+
 **`--ssm-ecs` resolves at connect time.** Fargate task ids are ephemeral — a
 stored `ecs:…` target goes stale on every redeploy — so a `--ssm-ecs
 CLUSTER/FAMILY` context does two `aws ecs` reads when you open it (`list-tasks`
