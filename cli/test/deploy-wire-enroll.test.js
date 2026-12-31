@@ -475,7 +475,7 @@ test('upgrade with a held pin and options that name another port installs nothin
   }
 });
 
-const REFUSED_LINE = 'installed;anonymous access is refused; an authenticated connection was not checked';
+const REFUSED_LINE = 'installed; anonymous access is refused; an authenticated connection was not checked';
 const KEPT_LINE = 'the node kept the wire token it had; this client did not read it';
 const EXISTING_ROWS = [
   {
