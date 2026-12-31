@@ -17,3 +17,11 @@ A first deploy without `--wire-gate` runs as `enroll`, through the same path. A 
 `enrollPin` makes the contexts folder before the login run: the folder of the pin files needs a parent, and a client that never saved a context has none.
 
 A run without `--wire-gate` (`upgrade` too) passes the fresh input on every run, because a host with no installation must not start with an open wire. The installer decides whether it acts, not the client's memory: a saved context does not prove that the host still has the installation. When such a run is no first deploy and reports `created` it follows the `node-only` path from there on. With any other word it takes the same check without a token when the node reports `gated` and this client holds no token for it, because a first run that stopped after `created` leaves exactly that state, and it ends with exit 4 only when a context of this node was there at the start and is left without a token; otherwise it sends the saved token and prints what a run that asked for nothing prints.
+
+## deployDockerVerb
+
+The saved pin is read before docker starts: `docker run` can take minutes, and a contexts file rewritten or broken in that time must not leave the check without the pin.
+
+## pollHello
+
+A pin refusal (`pinReason`) is rethrown at once: it does not fix itself, and each retry can make two more `ssh -G` runs.
