@@ -10,8 +10,10 @@ window.
 
 A socket file outlives a killed listener, so one found at the path may be left
 over or may belong to another node that is running now. Only a refused connect
-tells them apart, and only a refused connect removes the file. A timeout, a
-permission error or any other answer counts as a live listener.
+removes the file; a timeout, a permission error or any other answer counts as a
+live listener. A refusal is not proof that the owner is dead: a socket that is
+bound but not yet listening refuses too, and by its source (not measured here)
+macOS also refuses when a live listener's accept queue is full.
 
 The connect is an ordinary one: a live listener sees a connection that closes
 at once without a byte.

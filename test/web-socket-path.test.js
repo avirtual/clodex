@@ -53,7 +53,7 @@ function privateBox(t, mode = 0o700) {
 const modeOf = (p) => fs.lstatSync(p).mode & 0o777;
 
 async function listen(t, sock) {
-  const server = net.createServer((c) => c.end('hello'));
+  const server = net.createServer((c) => { c.on('error', () => {}); c.end('hello'); });
   t.after(() => new Promise((resolve) => server.close(resolve)));
   server.listen(sock);
   await once(server, 'listening');
