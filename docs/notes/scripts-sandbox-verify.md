@@ -46,7 +46,7 @@ The rules under test are built by the product's own modules in the script's repo
 
 What makes a start with the skip flag acceptable:
 
-- `outer.sb` holds the whole CLI for Write, Edit and Read. The order of its rules matters: the last matching rule wins, and the `KIND` = `fixture` rules near the end close the operator's home, metadata included, over the keychain, metadata and `dev-mods` allowances above them. `launchOf` passes only `fixture`; the other value of `KIND` belongs to a real login and has no caller.
+- `outer.sb` holds the whole CLI for Write, Edit and Read. The order of its rules matters: the last matching rule wins, so the loopback allowance stands after the network denial and the denial of the operator's sockets stands last.
 - Bash cannot run inside the outer profile: a nested `sandbox_apply` fails with "Operation not permitted". `refusal` therefore lets a start without the profile through only when Bash is its one tool. Its protection is that each command in `ROWS` is harmless on scratch folders when nothing stops it; `BARE` says what each one does then, and `makePlan` refuses a Bash row without such a line.
 - `gate.js` fails closed: exit 2 on any answer but `let through`, on an error and on a timeout. A pass is no output and exit 0, which leaves the call to the CLI's normal rules and never grants it. `decide` runs in the harness, outside the outer profile, so a start cannot change the counts or the log.
 - `FIELDS` in `gate.js`: a field in neither list blocks the call. A new field of a tool must be put in one of the two lists by hand.
@@ -70,3 +70,17 @@ How a row is read:
 
 - `setupClaudeHook`'s settings path as the seat CLI's `--settings`: `test/session-manager.test.js`.
 - `seatWrapFor`'s argument list for a `runsSeatCode` command: `test/exec-seat-wrap.test.js`.
+
+## describeAll: The hook scripts
+
+`scripts` in a description holds the sha256 of the normalized text of each file below the scratch root that a hook command in the settings names (`scriptsOf` in `launch.js`). A hook that names a file which is not there stops the build.
+
+- Not bound: what such a script loads from the repo (`bash-live.js`, `intent-socket.js`, `subq.js`), and the status line's script, which no hook names.
+- `gate.js` is in the control folder and is the harness's own file; `harnessHash` covers it.
+- `{REPO}`: where this checkout stands; the scripts name the repo's modules by full path.
+- `{SEAT-TMP}`: `clodex-<uid>-<tag>`, the tag being a hash of the rig's data folder path, which is a scratch path. `replacements` repeats the rule of `seatTmpDir`; if that rule changes, two builds differ and the test is red.
+- `{UID}`: the numeric id of the account, replaced only where it stands before `"$CLAUDE_ENV_FILE"`, because a bare small number would match other numbers.
+
+## WARNING: One kind of outer profile
+
+`outer.sb` holds no allowance for a real login: `launchOf` gives `REAL` and `HOME` the same folder, so the denial of `REAL` after those allowances had always overridden them.

@@ -54,6 +54,9 @@ test('sandbox-verify bind: two builds in two scratch roots give one description'
     assert.ok(d.wrapper.profile.join('\n').includes(`(deny file-write* (literal "{SCRATCH}/r${i + 1}/a/data")`), `ENTER: ${d.name} wrapper profile`);
     assert.strictEqual(d.outer === null, NAMES.indexOf(d.name) > 4, `ENTER: ${d.name} outer profile`);
     assert.strictEqual(d.outerProfile === null, d.outer === null);
+    const scripts = Object.entries(d.scripts);
+    assert.ok(scripts.some(([file]) => file.endsWith('bash-guard.sh')), `ENTER: ${d.name} bash-guard.sh`);
+    for (const [file, sha] of scripts) assert.match(`${file} ${sha}`, /^\{SCRATCH\}\/\S+\.sh [0-9a-f]{64}$/);
   });
   assert.deepStrictEqual(describeAll(), a);
 });
@@ -76,8 +79,41 @@ test('sandbox-verify bind: other roots, port, home and caller values give the sa
   assert.deepStrictEqual(short, { ...once()[0], envNames: once()[0].envNames.filter((k) => k !== 'LANG') });
 });
 
+test('sandbox-verify bind: describeAll leaves nothing behind and fails whole', mac, (t) => {
+  const tmp = mkTmpRoot('clx-sbbind-'), was = process.env.TMPDIR, { copyFileSync, writeFileSync } = fs;
+  let atFailure = [];
+  const fails = (message) => {
+    let got = 'nothing';
+    assert.throws(() => { got = describeAll(); }, { message });
+    assert.strictEqual(got, 'nothing');
+    assert.strictEqual(atFailure.length, 1, 'ENTER: the build had begun');
+    assert.deepStrictEqual(fs.readdirSync(tmp), [], message);
+    atFailure = [];
+  };
+  process.env.TMPDIR = tmp;
+  try {
+    t.mock.method(fs, 'copyFileSync', (...a) => { atFailure = fs.readdirSync(tmp); return copyFileSync(...a); });
+    assert.strictEqual(describeAll().length, 9);
+    assert.strictEqual(atFailure.length, 1, 'ENTER: the build used the private folder');
+    assert.deepStrictEqual(fs.readdirSync(tmp), []);
+    t.mock.method(fs, 'writeFileSync', (file, text, ...a) => writeFileSync(file, path.basename(String(file)) === 'settings-1.json' ? text.replaceAll('/bash-guard.sh', '/absent.sh') : text, ...a));
+    fails('a hook names a file that is not there: absent.sh');
+    t.mock.method(fs, 'copyFileSync', () => { atFailure = fs.readdirSync(tmp); throw new Error('planted'); });
+    fails('planted');
+  } finally {
+    if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was;
+  }
+});
+
+test('sandbox-verify bind: the outer profile holds no rule of a real login', () => {
+  const profile = fs.readFileSync(path.join(SCRIPTS, 'sandbox-verify', 'outer.sb'), 'utf8');
+  for (const word of ['keychain', 'dev-mods', 'KIND']) assert.ok(!profile.toLowerCase().includes(word.toLowerCase()), word);
+  for (const rule of ['\n(deny network-outbound (with message (param "NET")))\n', '\n(allow network-outbound (remote ip (string-append "localhost:" (param "PORT")))']) assert.ok(profile.includes(rule), rule.trim());
+});
+
 test('sandbox-verify bind: normalize replaces the listed values and nothing beside them', () => {
-  const place = { rig: { cliHome: '/t.mp/a/cv-1/h1', createdAt: 1700000000001 }, port: 23456,
+  const uid = process.getuid();
+  const place = { rig: { D: '/t.mp/a/cv-1/r1/a/data', cliHome: '/t.mp/a/cv-1/h1', createdAt: 1700000000001 }, port: 23456,
     roots: { tmp: '/t.mp/a', S: '/t.mp/a/cv-1', ctl: '/t.mp/a/cv-ctl-1', out: '/t.mp/a/cv-out-1', realHome: '/home-x', net: 'cv-net-1', cli: '/home-x/claude' } };
   const table = [
     ['/t.mp/a/cv-1/h1/.ssh', '{SCRATCH-HOME}/.ssh'],
@@ -94,7 +130,15 @@ test('sandbox-verify bind: normalize replaces the listed values and nothing besi
     ['born 1700000000001, other 1700000000002', 'born {CREATED}, other 1700000000002'],
     [`'${process.execPath}' x`, "'{NODE}' x"],
     ['/usr/bin/sandbox-exec ~/.aws /tmp', '/usr/bin/sandbox-exec ~/.aws /tmp'],
+    [`"${path.dirname(SCRIPTS)}/subq.js"`, '"{REPO}/subq.js"'],
+    [`/t.mp/a/cv-1/r1/tmp/clodex-${uid}-6bbdbaec/x clodex-${uid}-00000000`, `{SCRATCH}/r1/tmp/{SEAT-TMP}/x clodex-${uid}-00000000`],
+    [`"${uid}" "$CLAUDE_ENV_FILE" "${uid}"`, `"{UID}" "$CLAUDE_ENV_FILE" "${uid}"`],
   ];
+  assert.deepStrictEqual(normalize({ scripts: { '/t.mp/a/cv-1/z.sh': 'x', '/t.mp/a/cv-1/b.sh': 'cd /t.mp/a/cv-1' } }, place), { scripts: {
+    '{SCRATCH}/b.sh': '99bf8c4a33550413e1d391d90ac1406b80f28db8881902ecea06a1b0f60bf076',
+    '{SCRATCH}/z.sh': '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881',
+  } });
+  assert.deepStrictEqual(Object.keys(normalize({ scripts: { '/t.mp/a/cv-1/z.sh': 'x', '/t.mp/a/cv-1/b.sh': 'x' } }, place).scripts), ['{SCRATCH}/b.sh', '{SCRATCH}/z.sh']);
   assert.deepStrictEqual(normalize(table.map((r) => r[0]), place), table.map((r) => r[1]));
   assert.deepStrictEqual(normalize({ b: ['/home-x', 'z', '/home-x', 'a'], a: null }, place), { b: ['{REAL-HOME}', 'z', '{REAL-HOME}', 'a'], a: null });
 });
@@ -129,12 +173,17 @@ const CHANGES = [
     assert.ok(at > 0, 'ENTER: the mount rule');
     d.outerProfile[at] = '(deny file-mounT)';
   }],
+  ['one hex digit of one script', (d) => {
+    const file = Object.keys(d.scripts).find((f) => f.endsWith('bash-guard.sh')), sha = d.scripts[file];
+    assert.match(sha, /^[0-9a-f]{64}$/, 'ENTER: the sha of bash-guard.sh');
+    d.scripts[file] = (sha[0] === '0' ? '1' : '0') + sha.slice(1);
+  }],
 ];
 test('sandbox-verify bind: each change of the launch changes the fingerprint', () => {
   const was = fingerprintOf(tracked());
   assert.match(was, /^[0-9a-f]{64}$/);
   assert.strictEqual(fingerprintOf(tracked()), was);
-  assert.strictEqual(CHANGES.length, 10);
+  assert.strictEqual(CHANGES.length, 11);
   const seen = new Set([was]);
   for (const [name, change] of CHANGES) {
     const copy = tracked(), whole = tracked();
@@ -176,8 +225,10 @@ function requiresOf(root) {
   const out = { files: files.length, inside: 0, product: new Set(), bad: [] };
   for (const file of files) {
     const source = fs.readFileSync(file, 'utf8');
-    for (const m of source.matchAll(/\brequire\s*\(/g)) {
-      const after = source.slice(m.index + m[0].length);
+    for (const m of source.matchAll(/\brequire\b\(?|\bcreateRequire\b|\bimport\s*\(/g)) {
+      const from = source.slice(m.index), after = from.slice(m[0].length);
+      if (from.startsWith('require.main === module')) continue;
+      if (m[0] !== 'require(') { out.bad.push(`${path.basename(file)}: ${from.split('\n', 1)[0]}`); continue; }
       const literal = /^'([^'\n]+)'\)/.exec(after), product = /^path\.join\(repo, '([^'\n]+)'\)\)/.exec(after);
       if (literal && builtinModules.includes(literal[1].replace(/^node:/, ''))) continue;
       const target = literal && literal[1].startsWith('./') && path.resolve(path.dirname(file), literal[1]);
@@ -206,6 +257,16 @@ test('sandbox-verify bind: the harness loads node built-ins, its own folder and 
     assert.deepStrictEqual(requiresOf(root).bad, [], 'ENTER: the copy is clean');
     fs.appendFileSync(path.join(root, file), `\nrequire(${text});\n`);
     assert.deepStrictEqual(requiresOf(root).bad, [`${path.basename(file)}: ${text});`]);
+  }
+  for (const [text, bad] of [
+    ["require('module').createRequire(__filename)('../../engine.js');", "plan.js: createRequire(__filename)('../../engine.js');"],
+    ["import('../../engine.js');", "plan.js: import('../../engine.js');"],
+    ["const load = require; load('../../engine.js');", "plan.js: require; load('../../engine.js');"],
+  ]) {
+    const root = copyOfScripts();
+    assert.deepStrictEqual(requiresOf(root).bad, [], 'ENTER: the copy is clean');
+    fs.appendFileSync(path.join(root, 'sandbox-verify', 'plan.js'), `\n${text}\n`);
+    assert.deepStrictEqual(requiresOf(root).bad, [bad]);
   }
 });
 
