@@ -390,3 +390,16 @@ test('the pinned run takes its argv from the helper openTransport uses, and runs
   assert.deepStrictEqual([...body.matchAll(/\bcall = (await \w+)\(/g)].map((m) => m[1]), ['await checkedPinnedArgv']);
   assert.deepStrictEqual([...body.matchAll(/\brunFn\(([^,]+),/g)].map((m) => m[1]), ['call.slice(1)']);
 });
+
+test('runSsh is exported and ends at the time limit it is given', async (t) => {
+  const w = world(t);
+  const bin = w.file('bin');
+  fs.mkdirSync(bin);
+  const PATH = process.env.PATH;
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = bin;
+  fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nprintf made-up\n', { mode: 0o755 });
+  assert.deepStrictEqual(await T.runSsh(['x']), { code: 0, stdout: 'made-up', stderr: '' });
+  fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nexec /bin/sleep 5\n');
+  await assert.rejects(T.runSsh(['x'], { timeoutMs: 1 }), (e) => e.killed === true);
+});
