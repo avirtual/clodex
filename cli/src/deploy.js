@@ -297,7 +297,7 @@ async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
     }
     return heldPin;
   }
-  const captured = await capturePin({ dest, sshArgs: [...SSH_DEPLOY_ARGS, ...sshOpts], run: io.sshRunFn, readFile: io.knownHostsReadFn });
+  const captured = await capturePin({ dest, sshArgs: [...SSH_DEPLOY_ARGS, ...sshOpts], run: io.sshRunFn, readFile: io.sshReadFile });
   if (!captured.ok) {
     throw refusal(`the ssh host key of this host could not be pinned (${captured.reason}); nothing was installed. With --wire-gate node-only the node makes its wire token and this client reads none; with --wire-gate open the node runs without a token`);
   }
@@ -324,7 +324,7 @@ async function enrollToken({ dest, port, sshPin, io }) {
   const unread = (why) => ({ ok: false, what: `could not read it over the pinned call ${why}`, words: ['not-checked', 'not-checked'] });
   let read;
   try {
-    read = await readBackToken({ ssh: dest, sshPin }, { ...overPin, runFn: io.pinnedRunFn });
+    read = await readBackToken({ ssh: dest, sshPin }, { ...overPin, runFn: io.sshBytesFn });
   } catch (e) {
     return unread(`(call-failed): ${e.message}`);
   }

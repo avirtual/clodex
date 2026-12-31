@@ -98,8 +98,8 @@ async function deploy(argv, {
   }
   const code = await run(argv, {
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn,
-    knownHostsReadFn: async () => (discovered ? `box.example ssh-ed25519 ${BLOB}\n[box.example]:2222 ssh-ed25519 ${BLOB}\n` : known),
-    pinnedRunFn: async (args) => { calls.push(`run ${shown(args)}`); return readBack(); },
+    sshReadFile: async () => (discovered ? `box.example ssh-ed25519 ${BLOB}\n[box.example]:2222 ssh-ed25519 ${BLOB}\n` : known),
+    sshBytesFn: async (args) => { calls.push(`run ${shown(args)}`); return readBack(); },
     probeHello: async (dest, port, opts) => {
       calls.push(opts.token ? 'probe with the token' : 'probe without a token');
       probes.push({ dest, port, ...opts });

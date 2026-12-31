@@ -625,7 +625,7 @@ branch `master`, default port `7900`.
     are refused.
   - A node that made no new token in this run (an existing installation, a macOS host) gets
     no token read: the run goes on as with `node-only`, and a key pinned in this run is not
-    saved.
+    saved and not used for the check after the install.
   - When the read or the check fails after the node made its token, the token stays on the
     node (`~/.config/clodex/tokens/remote-token`) and the contexts file is not changed.
     Another deploy saves the context without the token.
