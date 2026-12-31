@@ -17,9 +17,11 @@ clodexctl --ctx ec2-host create session worker --type claude --cwd /srv/work
 clodexctl --ctx ec2-host exec worker "…"
 ```
 
-Jump hosts, ProxyCommand, non-standard ports: all of it comes free because
-clodexctl shells out to *your* ssh — whatever `ssh ubuntu@ec2-host` does on
-your machine, deploy does. If the installer needs root for missing OS deps
+Your ssh configuration decides how the host is reached (aliases, non-standard
+ports), because clodexctl shells out to *your* ssh. A first deploy pins the
+host's ssh key first. That is not possible through a jump host, through a proxy
+command or with a host certificate: such a deploy stops before the install and
+names `--wire-gate node-only` and `--wire-gate open`. If the installer needs root for missing OS deps
 it stops and prints the exact sudo commands rather than guessing (exit 42).
 
 Credential seeding: pass `--claude-token-file FILE` to deploy and the
@@ -30,8 +32,13 @@ Environment=CLAUDE_CODE_OAUTH_TOKEN_FILE=/path/to/a/0600/file`), or use an insta
 `CLAUDE_CODE_USE_BEDROCK=1` for the no-secret-on-box variant (see the
 Fargate recipe §4 — identical here).
 
-No wire token in this flavor: the wire listens on loopback, so every account on
-the instance can use it. The ssh tunnel is how you reach it, not who may.
+The wire token: a fresh Linux install makes one, and an installation that already
+exists keeps what it had. After a first deploy of a fresh install this client
+holds the token and the ssh host key pin in the context, so the commands above
+work as they are. A process of another OS account on the instance is then refused
+by the node's wire; processes of the node's own account can read the token file.
+An existing installation without a token stays as it is: every account on the
+instance can use its wire. The ssh tunnel is how you reach it, not who may.
 
 ## Flavor B: no ssh allowed — SSM-managed instance
 
@@ -120,8 +127,14 @@ the git-clone installer, so you rarely need this — but if you want plain `depl
 it), bridge ssh through SSM: add to `~/.ssh/config` a
 `ProxyCommand sh -c "aws ssm start-session --target %h --document-name
 AWS-StartSSHSession --parameters portNumber=%p"` for the instance id as the
-host, then run `clodexctl deploy node <name> --ssh i-INSTANCE`. (SSM must permit
-`AWS-StartSSHSession` and the box must run sshd on loopback.)
+host, then run `clodexctl deploy node <name> --ssh i-INSTANCE --wire-gate node-only`,
+or the same with `--wire-gate open`: the ssh host key cannot be pinned through a proxy
+command, so a first deploy without the flag stops before the install. With `node-only`
+a fresh node makes its token and this client holds none: the context is saved without a
+token, and `patch node <name> --read-wire-token` cannot pin through a proxy command
+either. With `open` the wire has no token and every local account on the instance can
+use it. `deploy node --ssm` is the flavor in which this client holds the token. (SSM must
+permit `AWS-StartSSHSession` and the box must run sshd on loopback.)
 
 The instance role needs the standard `AmazonSSMManagedInstanceCore` policy;
 nothing is open inbound. All auditing lands in your own CloudTrail/SSM
