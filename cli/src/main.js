@@ -434,6 +434,10 @@ function tokenlessLocalEngineError(ctx, e) {
       : `the node's wire token file was not used (${ctx.tokenFileReason}); pass a context that holds a token, or fix the file`}`;
     return e;
   }
+  if (ctx.storeReason) {
+    e.message = `${e.message} — the contexts file could not be used (${ctx.storeReason}), so this call went to the local engine at ${ctx.url} with no token; fix the file, or pass --token (or CLODEX_TOKEN)`;
+    return e;
+  }
   e.message = `${e.message} — no context is selected, so this call went to the local engine at ${ctx.url} with no token; pass --token (or CLODEX_TOKEN), or add the node with \`clodexctl create node …\``;
   return e;
 }

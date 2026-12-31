@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { CliError, EXIT } = require('./errors');
-const { resolveDataDir, localEngine, readNodeTokenFile, DEFAULT_REMOTE_PORT, SANDBOX_TOKEN_KEY } = require('./import');
+const { resolveDataDir, localEngine, readNodeTokenFile, platformDataDirs, DEFAULT_REMOTE_PORT, SANDBOX_TOKEN_KEY } = require('./import');
 
 function cliDir() { return path.join(os.homedir(), '.clodex', 'cli'); }
 function contextsPath() { return path.join(cliDir(), 'contexts.json'); }
@@ -19,7 +19,7 @@ function load(file = contextsPath(), { warn = defaultWarn } = {}) {
   try { raw = fs.readFileSync(file, 'utf-8'); }
   catch (e) {
     if (e.code === 'ENOENT') return { current: null, contexts: {} };
-    throw new CliError(EXIT.USAGE, `cannot read contexts file: ${e.message}`);
+    throw Object.assign(new CliError(EXIT.USAGE, `cannot read contexts file: ${e.message}`), { reason: 'unreadable' });
   }
   // Chmod check: warn if group/world can read the token file.
   try {
@@ -28,8 +28,8 @@ function load(file = contextsPath(), { warn = defaultWarn } = {}) {
   } catch {}
   let obj;
   try { obj = JSON.parse(raw); }
-  catch (e) { throw new CliError(EXIT.USAGE, `contexts file is not valid JSON: ${e.message}`); }
-  if (!obj || typeof obj !== 'object') throw new CliError(EXIT.USAGE, 'contexts file must be a JSON object');
+  catch (e) { throw Object.assign(new CliError(EXIT.USAGE, `contexts file is not valid JSON: ${e.message}`), { reason: 'not-json' }); }
+  if (!obj || typeof obj !== 'object') throw Object.assign(new CliError(EXIT.USAGE, 'contexts file must be a JSON object'), { reason: 'not-an-object' });
   return { current: obj.current || null, contexts: obj.contexts && typeof obj.contexts === 'object' ? obj.contexts : {} };
 }
 
@@ -54,7 +54,7 @@ function save(store, file = contextsPath()) {
 function loadOrEmpty(file = contextsPath(), { warn = () => {}, readOnly = false } = {}) {
   try { return load(file, { warn }); }
   catch (e) {
-    if (readOnly) return { current: null, contexts: {}, unreadable: true };
+    if (readOnly) return { current: null, contexts: {}, unreadable: e.reason || 'unreadable' };
     throw e;
   }
 }
@@ -203,13 +203,20 @@ function resolve(store, { ctxName = null, env = process.env, flags = {}, platfor
     if (local && local.token && targetsLocalEngine(entry.url, local.url)) entry.token = local.token;
   }
 
+  let refused = null;
   if (!entry) {
-    entry = localEngineEntry({ env, platform, home, nodeTokenFile: nodeTokenFile && !store.unreadable && !wanted && !namesTarget(flags) });
-    if (entry) label = '(local engine)';
+    const lookup = nodeTokenFile && !store.unreadable && !wanted && !namesTarget(flags) && !engineSteered({ env, flags, platform, home });
+    entry = localEngineEntry({ env, platform, home, nodeTokenFile: lookup });
+    if (entry && !entry.url) { refused = entry.tokenFileReason; entry = null; }
+    if (entry) {
+      label = '(local engine)';
+      if (store.unreadable && !entry.token) entry.storeReason = store.unreadable;
+    }
   }
   if (!entry) {
     throw new CliError(EXIT.USAGE,
-      'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default');
+      'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default'
+      + (refused ? ` (the node's wire token file was not used: ${refused})` : ''));
   }
   validateEntry(entry);
   return { ...entry, name: label };
@@ -244,6 +251,12 @@ const namesTarget = (flags) => TARGET_FLAGS.some((f) => flags[f] != null);
 const SEAT_ENV = ['CLODEX_SEAT', 'CLODEX_INTENT_SOCK', 'CLODEX_SEAT_WORK'];
 const inSeat = (env) => SEAT_ENV.some((k) => env[k] !== undefined);
 
+function engineSteered({ env, flags, platform, home }) {
+  if (env.CLODEX_DATA_DIR || flags['data-dir'] != null) return true;
+  const fixed = platformDataDirs({}, platform, home);
+  return platformDataDirs(env, platform, home).some((dir, i) => path.resolve(dir) !== path.resolve(fixed[i]));
+}
+
 function localEngineEntry({ env, platform, home, nodeTokenFile = false }) {
   let dataDir = null;
   try { dataDir = resolveDataDir({ env, platform, home }).dir; } catch (e) {
@@ -259,7 +272,9 @@ function localEngineEntry({ env, platform, home, nodeTokenFile = false }) {
     if (read.token) return { url: found.url, token: read.token };
     tokenFileReason = read.reason;
   }
-  if (!dataDir || !fs.existsSync(path.join(dataDir, 'ui-settings.json'))) return null;
+  if (!dataDir || !fs.existsSync(path.join(dataDir, 'ui-settings.json'))) {
+    return tokenFileReason && !['missing', 'seat'].includes(tokenFileReason) ? { url: null, tokenFileReason } : null;
+  }
   return { url: found.url, ...(tokenFileReason ? { tokenFileReason } : {}) };
 }
 

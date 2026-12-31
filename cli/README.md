@@ -105,8 +105,9 @@ holding one non-empty line; otherwise a refused call names the reason
 (`missing`, `link`, `not-a-file`, `owner`, `mode`, `empty`, `lines`,
 `unreadable`). A call that names a url, host, port, node or transport never
 reads it, nor does one made while the contexts file exists but cannot be read,
-and `create node --import` does not copy it. `CLODEX_DATA_DIR` does not count as
-naming one: it can change the local port, not which token file is read.
+and `create node --import` does not copy it. Any variable or flag
+that points clodexctl at another data folder, host or port switches the lookup
+off.
 
 Inside a seat, or a terminal tab of the app, clodexctl does not read that file,
 and neither inherits `CLODEX_REMOTE_TOKEN`: there, use a saved node that holds
