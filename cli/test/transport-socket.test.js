@@ -49,7 +49,7 @@ function fakeSsh(t, { handler = (req, res) => res.end('{}'), listen = true } = {
   t.after(() => new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
   f.server = server;
   f.localEnd = () => f.spawned[0][f.spawned[0].indexOf('-L') + 1].split(':')[0];
-  f.listen = () => server.listen(f.localEnd());
+  f.listen = () => { assert.ok(path.isAbsolute(f.localEnd()), 'the local end is a socket path'); server.listen(f.localEnd()); };
   f.spawnFn = (cmd, args) => {
     f.spawned.push([cmd, ...args]);
     const child = new EventEmitter();
@@ -463,9 +463,9 @@ test('a stranger that takes any local port offered to ssh gets no request', asyn
   };
   let stderr = '';
   const code = await run(['info', '--ctx', 'box'], { stdout: () => {}, stderr: (s) => { stderr += s; }, env: {}, contextsFile, spawnFn });
-  await until(() => ends === 1);
   assert.deepStrictEqual(taken, []);
   assert.strictEqual(code, 3, stderr);
+  assert.strictEqual(ends, 1);
 });
 
 const CALLERS = [
