@@ -125,6 +125,8 @@ carry `runsSeatCode: true` itself or the command runs unwrapped. The team check
 (`teamPreflight`) warns about a team copy without the key when the library def of
 that name has it and the role's template carries `protectCredentials`; a
 `proposal` or `inProcess: "ctl"` copy is never wrapped and gets no warning.
+For such a role that runs the Claude CLI it also notes whether the installed CLI is
+the one the file sandbox was measured with (docs/sessions.md, "What was measured").
 The stock `clodex-monitor` and `clodex-run-tests` declare it; the deploy and ctl
 defs do not, since they run with the operator's credentials by design, and a def
 without the declaration is spawned with the argv and env it had before.

@@ -206,7 +206,8 @@ One rule covers all four kinds: a name written without a colon — a role's
 resolves against this directory first and the shared library second. A name
 *with* a colon is a plugin ref (`<plugin>:<stem>`) and never looks here. Team
 preflight (the roles popover) says which names resolved to the team's own
-copies. Create and role-add copy the role's stock template to
+copies, and for a role with a protect list that runs the Claude CLI whether the
+installed CLI is the one the seat sandbox was measured with. Create and role-add copy the role's stock template to
 `templates/<role>.json` in the team dir and point the role at it, so a team edits
 its own file; the library copy is what the NEXT team starts from. The role's
 stock system prompt is copied the same way, to `prompts/system/<role>.md`. Both

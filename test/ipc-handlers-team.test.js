@@ -407,7 +407,7 @@ test('the seat work folder apart: the check says so, the preflight reads the tea
       const projects = fs.readdirSync(path.join(d.home, 'projects'), { recursive: true });
       assert.ok(projects.some((p) => p.endsWith('tickets.json')), 'ENTER: the board is on disk');
       assert.strictEqual(d.check().seatFolderApart, apart ? true : undefined);
-      const { findings } = d.handlers.get('team:preflight')(null, 't');
+      const { findings } = await d.handlers.get('team:preflight')(null, 't');
       assert.deepStrictEqual(findings.map((f) => [f.level, f.ref]), apart ? [['note', 'lead'], ['warn', 'lead']] : [['note', 'lead']]);
       assert.deepStrictEqual(await d.del(), { ok: true });
       assert.ok(!d.exists());
@@ -1068,4 +1068,48 @@ test("team:activity's role last-landing and the landed list agree on the newest"
     assert.strictEqual(a.roles.hand.last.id, 't1');
     assert.strictEqual(a.tickets.landed[0].id, 't1');
   } finally { d.cleanup(); }
+});
+
+const MADE_VERDICT = { state: 'matches', reasons: [], line: 'sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03)' };
+const MISSING_APPEND = {
+  level: 'note', kind: 'append', role: 'hand', ref: 'made-append', resolvedFrom: null,
+  message: 'role "hand": template "made-seat" composes append prompt "made-append", which is not installed under library/prompts/append — write it, or drop it from the template',
+};
+const SANDBOX_NOTE = {
+  level: 'note', kind: 'sandbox', role: 'hand', ref: 'made-seat',
+  message: 'role "hand": sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03). The installed Claude CLI is the one this role\'s file sandbox was measured with.',
+};
+function preflightDoor(template, sandboxVerdict) {
+  const root = mkTmpRoot('ipc-preflight-');
+  const handlers = new Map();
+  registerIpcHandlers({
+    handle: (ch, fn) => handlers.set(ch, fn),
+    on: (ch, fn) => handlers.set(ch, fn),
+    log: { info() {}, error() {}, warn() {} },
+    fs, path,
+    loadManifest: () => ({ name: 'made-team', root, dir: root, roles: { hand: { template: 'made-seat' }, helper: { template: 'made-seat-2' } } }),
+    templates: { list: () => [{ name: 'made-seat', appendPromptFiles: ['made-append'], ...template }, { name: 'made-seat-2', ...template, type: 'codex' }] },
+    promptLibrary: { raw: () => null },
+    seatFolderApart: () => false,
+    ...(sandboxVerdict ? { sandboxVerdict } : {}),
+  });
+  return handlers.get('team:preflight')(null, 'made-team');
+}
+
+for (const [name, template, verdictOf, calls, findings] of [
+  ['a team without a protected Claude role never asks for the installed CLI', {}, () => MADE_VERDICT, 0, [MISSING_APPEND]],
+  ['a team with one asks once and gets the note', { protectCredentials: [] }, () => MADE_VERDICT, 1, [SANDBOX_NOTE, MISSING_APPEND]],
+  ['a verdict that throws leaves the other findings', { protectCredentials: [] }, () => { throw new Error('made-up'); }, 1, [MISSING_APPEND]],
+  ['a verdict that rejects leaves the other findings', { protectCredentials: [] }, () => Promise.reject(new Error('made-up')), 1, [MISSING_APPEND]],
+]) {
+  test(`team:preflight: ${name}`, async () => {
+    let asked = 0;
+    const res = await preflightDoor(template, () => { asked += 1; return verdictOf(); });
+    assert.deepStrictEqual(res, { ok: true, findings });
+    assert.strictEqual(asked, calls);
+  });
+}
+
+test('team:preflight: a host without the verdict returns the other findings', async () => {
+  assert.deepStrictEqual(await preflightDoor({ protectCredentials: [] }, null), { ok: true, findings: [MISSING_APPEND] });
 });

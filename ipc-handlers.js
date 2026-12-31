@@ -119,7 +119,7 @@ function registerIpcHandlers(deps) {
     rebuildAllStatusScripts, refreshAppMenu, refreshTrayMenu, rememberPeerControlled,
     createTeam, addRole, resolveTeam, teamsOfCwd, listTeams, loadManifest,
     setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamLeadExecGrants, gatherTeam, teamsDir,
-    teamDeleteCheck, teamDeleteGated, seatFolderApart,
+    teamDeleteCheck, teamDeleteGated, seatFolderApart, sandboxVerdict,
     resolveDeployFolder, restartSession, restoreSessionsForWorkspace,
     readSessionArgs, applySessionArgs, sessionMeta, sessionInfo,
     readSkillCatalog, applySessionSkills, setUiTheme, sshRun,
@@ -519,12 +519,12 @@ function registerIpcHandlers(deps) {
 
   // Probes are bound here so team-preflight stays a pure leaf; `exists` is deliberately unconfined
   // because it checks absolute paths built from the team root.
-  handle('team:preflight', (_e, name) => {
+  handle('team:preflight', async (_e, name) => {
     try {
       const team = loadManifest(name);
       let execDefs = null;
       let mcpNames = null;
-      const findings = teamPreflight(team, {
+      const probes = {
         exists: (abs) => { try { return fs.existsSync(abs); } catch { return false; } },
         listTemplates: () => (listAllTemplates ? listAllTemplates().filter((t) => !t.team) : templates.list()),
         // Use execLibrary.list(): it already parses both `argv` and `cwd`; a second read by name
@@ -560,7 +560,15 @@ function registerIpcHandlers(deps) {
         seatFolderApart,
         readTeamPrompt: (kind, stem) => fs.readFileSync(teamPromptFile({ fs, path }, team, kind, stem), 'utf8'),
         readMcpEntry: (n) => (mcpNames ||= new Set(mcpLibrary.list().map((r) => r.name))).has(n),
-      });
+      };
+      let protectedRole = false;
+      let findings = teamPreflight(team, { ...probes, sandboxVerdict: () => { protectedRole = true; return null; } });
+      if (protectedRole && typeof sandboxVerdict === 'function') {
+        try {
+          const verdict = await sandboxVerdict();
+          findings = teamPreflight(team, { ...probes, sandboxVerdict: () => verdict });
+        } catch {}
+      }
       return { ok: true, findings };
     } catch (err) { return { ok: false, error: err.message, findings: [] }; }
   });

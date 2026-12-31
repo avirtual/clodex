@@ -384,6 +384,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 |---|---|---|---|---|
 | `checkTools` | the cached CLI-tool presence report | `toolCache` | tool-doctor.createToolCache | unpinned |
 | `invalidateToolCache` | drops the tool cache so the next `checkTools` re-probes | `toolCache` | tool-doctor.createToolCache | api-contract.test.js |
+| `sandboxVerdict` | whether the installed Claude CLI is the one the seat sandbox was measured with, for the team check | the hash kept in `sandboxMeasurement` | sandbox-measurement.createSandboxMeasurement | ipc-handlers-team.test.js |
 | `getPluginHost` | the plugin host, null under `CLODEX_PLUGINS=0` or after a construction failure | `pluginHost` | plugin-host-engine.createPluginHostEngine | plugin-kill-switch.test.js app-menus-plugins.test.js |
 | `getPluginLoader` | the plugin loader, null under the same conditions | `pluginLoader` | plugin-loader.createPluginLoader | plugin-template-spawn.test.js |
 | `getPluginUpdates` | pending plugin updates from the update watch, or [] | `pluginUpdateWatch` | plugin-update-watch.createPluginUpdateWatch | plugin-host-engine.test.js |

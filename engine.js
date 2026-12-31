@@ -2635,6 +2635,8 @@ reapDrawerAfter('rename', (r, name) => {
   try { return !(persistence && persistence.get(name)); } catch { return false; }
 });
 
+const { createSandboxMeasurement } = require('./sandbox-measurement');
+const sandboxMeasurement = createSandboxMeasurement({ fs, path, whichBin });
 const { createToolCache } = require('./tool-doctor');
 const toolCache = createToolCache({ whichBin });
 
@@ -2939,6 +2941,7 @@ const toolCache = createToolCache({ whichBin });
     collectSystemDiagnostics, diagSummary, diagWarning,
     checkTools: () => toolCache.get(),
     invalidateToolCache: () => toolCache.invalidate(),
+    sandboxVerdict: () => sandboxMeasurement.verdict(),
     fetchProxyContext, fetchProxyReport, fetchProxyBust,
     fetchSessionFiles, fetchFilePeek, fetchFileDiff, writeFilePeek, resolveFilePath, isHiddenTemplate,
     getNodeLogFile,
