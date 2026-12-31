@@ -751,6 +751,44 @@ for (const [name, argv, saved, ctx, pinned, rewrite, want] of [
   });
 }
 
+test('deploy docker reads the pin before docker runs: a file rewritten during the run does not take the pin from the check', async () => {
+  const contextsFile = tmpCtxFile();
+  const write = (edge) => fs.writeFileSync(contextsFile, JSON.stringify({ current: 'edge', contexts: { edge } }));
+  write(EDGE_PINNED);
+  const docker = fakeDocker({});
+  let rewrites = 0;
+  const spawnFn = (cmd, args, opts) => {
+    if (args[0] === 'run') { rewrites++; write(EDGE); }
+    return docker(cmd, args, opts);
+  };
+  const sshRunFn = async () => { throw new Error('not run behind a stub poll'); };
+  const polls = [];
+  const { code, stderr } = await cli(['deploy', 'node', 'edge', '--docker', '--force', '--host', 'user@box'], {
+    spawnFn, sshRunFn, contextsFile,
+    pollHello: async (...args) => { polls.push(args); return { ok: true, hello: { app: 'clodex' } }; },
+  });
+  assert.strictEqual(code, 0, stderr);
+  assert.strictEqual(rewrites, 1, 'ENTER: the file was rewritten by the docker run step');
+  const pinDir = path.join(path.dirname(contextsFile), 'pins');
+  assert.deepStrictEqual(polls, [[{ ssh: 'user@box', remotePort: 7900, sshPin: PIN }, { spawnFn, sshRunFn, pinDir }]]);
+  assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), `${JSON.stringify({ current: 'edge', contexts: { edge: EDGE } }, null, 2)}\n`);
+});
+
+test('pollHello: a pin refusal ends the wait after one attempt and is thrown as it is', async () => {
+  const pinDir = path.join(mkTmpRoot('clodexctl-dockerpin-'), 'pins');
+  const runs = [];
+  const sshRunFn = async (args) => { runs.push(args); return { code: 255, stdout: '', stderr: '' }; };
+  const spawnFn = () => { throw new Error('nothing is spawned after a refusal'); };
+  const pollMs = 1500;
+  const started = Date.now();
+  await assert.rejects(D.pollHello({ ssh: 'user@box', remotePort: 7900, sshPin: PIN }, { spawnFn, sshRunFn, pinDir, timeoutMs: 3000, pollMs }), (e) => {
+    assert.deepStrictEqual([e.exitCode, e.message, e.pinReason], [3, 'the ssh host key pin of this context could not be used (settings-unreadable), nothing was sent', 'settings-unreadable']);
+    return true;
+  });
+  assert.ok(Date.now() - started < pollMs, 'no sleep');
+  assert.strictEqual(runs.length, 1);
+});
+
 test('pollHello with a pin checks the call through the given ssh runner and spawns that call', async () => {
   const pinDir = path.join(mkTmpRoot('clodexctl-dockerpin-'), 'pins');
   const pinPath = path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin');

@@ -338,7 +338,7 @@ function isPrivateDir(dir) {
 }
 
 function pinRefusal(reason) {
-  return new CliError(EXIT.CONNECT, `the ssh host key pin of this context could not be used (${reason}), nothing was sent`);
+  return Object.assign(new CliError(EXIT.CONNECT, `the ssh host key pin of this context could not be used (${reason}), nothing was sent`), { pinReason: reason });
 }
 
 function runSsh(args, { timeoutMs = WAIT_PORT_MS } = {}) {

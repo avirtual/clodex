@@ -13,3 +13,11 @@ The login run is made for a held pin too.
 When the install reports `created`, the order is: created, then `dropSavedToken`, then every other exit and call. The token the matching context held belongs to an installation that is gone: it is not only a login that fails, it is a secret that every later call would send to the replacement installation. So it leaves the file before the exits of an installer that did not finish (a failure, a lost ssh connection, a timeout, a sudo stop), and before the gate check, the read-back and the probes. The next run on that host reports `kept`, so no later run would drop it. The drop covers every entry of the destination and port, in one save, because a token of a replaced installation must not be sent, whatever the context is called.
 
 A run without `--wire-gate` (`upgrade` too) passes the fresh input on every run, because a host with no installation must not start with an open wire. The installer decides whether it acts, not the client's memory: a saved context does not prove that the host still has the installation. When such a run reports `created` it follows the `node-only` path from there on. With any other word it takes the same check without a token when the node reports `gated` and this client holds no token for it, because a first run that stopped after `created` leaves exactly that state, and it ends with exit 4 only when a context of this node was there at the start and is left without a token; otherwise it sends the saved token and prints what a run that asked for nothing prints.
+
+## deployDockerVerb
+
+The saved pin is read before docker starts: `docker run` can take minutes, and a contexts file rewritten or broken in that time must not leave the check without the pin.
+
+## pollHello
+
+A pin refusal (`pinReason`) is rethrown at once: it does not fix itself, and each retry can make two more `ssh -G` runs.
