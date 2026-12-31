@@ -640,7 +640,8 @@ branch `master`, default port `7900`.
   `open`: records your choice to run the wire without a token, so
   every local account on that host can use it; a node that has a token is not opened. A
   macOS host makes no token. Without the flag a deploy behaves as before. Every other
-  flavor refuses the flag.
+  flavor refuses the flag. A run that stops to ask for the linger sudo command has not made
+  a wire token yet, so the run after it is the one that makes it.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
   host's ssh key before anything is installed, runs the install, reads the node's wire

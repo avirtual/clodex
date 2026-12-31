@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const D = require('../src/deploy');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
@@ -664,6 +664,58 @@ test('installer: the declined marker is removed after the token and its drop-in 
     '  create|adopt|rotate) wire_marker_drop "$WIRE_DECLINED" ;;',
     UNIT_INSTALL,
   ]);
+});
+
+test('installer: the linger sudo step comes before the wire token is planned or made, and the reload after all of them', () => {
+  const { linux } = linuxHalf();
+  const linger = linux.indexOf('need_sudo "enable systemd linger');
+  const reload = linux.indexOf('systemctl --user daemon-reload');
+  assert.ok(linger > 0, 'ENTER: the linger sudo line was found');
+  assert.ok(reload > 0, 'ENTER: the daemon-reload was found');
+  for (const line of [
+    'WIRE_PLAN="$(wire_token_plan',
+    'wire_marker_write "$WIRE_UNSEEN"',
+    '    wire_token_make "$WIRE_FILE" ||',
+    'create) echo "::wire-token created" ;;',
+  ]) {
+    const at = linux.indexOf(line);
+    assert.ok(at > 0, `ENTER: found ${line}`);
+    assert.ok(linger < at, `linger sudo comes before: ${line}`);
+    assert.ok(reload > at, `daemon-reload comes after: ${line}`);
+  }
+});
+
+test('installer: a run that stops for the linger sudo command has made no wire token', { skip: root }, () => {
+  const base = mkTmpRoot('clodexctl-wire-');
+  const at = (...n) => path.join(base, ...n);
+  for (const d of ['home', 'bin', 'src/peering', 'run']) fs.mkdirSync(at(d), { recursive: true });
+  put(at('src', 'node-secrets.js'), '', 0o644);
+  put(at('src', 'peering', 'clodex.service'), '[Service]\nWorkingDirectory=x\n', 0o644);
+  put(at('bin', 'loginctl'), '#!/bin/sh\n[ "$1" = show-user ] && { echo Linger=no; exit 0; }\nexit 1\n', 0o755);
+  put(at('bin', 'sudo'), '#!/bin/sh\nexit 1\n', 0o755);
+  put(at('bin', 'systemctl'), '#!/bin/sh\nexit 1\n', 0o755);
+  const helpers = `fail() {${between('\nfail() {', '\nensure_node() {')}`;
+  const step = between('\nstep service\n', '\nsystemctl --user daemon-reload').split('\nelse\nmkdir -p "$UNIT_DIR"\n')[1];
+  assert.ok(step && step.includes('need_sudo "enable systemd linger') && step.includes('wire_token_make "$WIRE_FILE"'), 'ENTER: the step holds the linger block and the token');
+  const home = at('home');
+  const units = at('home', '.config', 'systemd', 'user');
+  const r = spawnSync('bash', ['-c', `set -uo pipefail\n${helpers}\nmkdir -p "$UNIT_DIR"\n${step}\necho after`], {
+    ...LIMIT,
+    env: {
+      PATH: `${at('bin')}:/usr/bin:/bin`, HOME: home, USER: 'tester', UNIT_DIR: units,
+      CONFIG_DIR: at('home', '.config', 'clodex'), SRC_DIR: at('src'), XDG_RUNTIME_DIR: at('run'),
+      PORT: '7433', WIRESCOPE_OFF: '0', NEED_SUDO_EXIT: '42',
+    },
+  });
+  assert.strictEqual(r.status, 42, r.stderr);
+  assert.match(r.stdout, /^::sudo-cmd sudo loginctl enable-linger tester$/m);
+  assert.doesNotMatch(r.stdout, /::wire-token/);
+  for (const made of [
+    at('home', '.config', 'clodex', 'tokens', 'remote-token'),
+    at('home', '.config', 'clodex', 'tokens', 'wire-gate-unseen'),
+    path.join(units, 'clodex.service.d', 'remote-token.conf'),
+    path.join(units, 'clodex.service'),
+  ]) assert.ok(!fs.existsSync(made), `not made: ${made}`);
 });
 
 test('installer: a node that is stopped is also disabled, and both are looked up after that', () => {
