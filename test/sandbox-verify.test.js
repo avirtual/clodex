@@ -14,6 +14,7 @@ const { makePlan } = require('../scripts/sandbox-verify/plan');
 const { writeRowScript } = require('../scripts/sandbox-verify/rig');
 const { pathsOutside, fixtureOf } = require('../scripts/sandbox-verify/fixture');
 const { harnessHash } = require('../scripts/sandbox-verify/hash');
+const { cliTempSweep } = require('../scripts/sandbox-verify/clitemp');
 const { realOf, exitCodeOf, classify } = require('../scripts/sandbox-verify/run');
 
 const SCRIPTS = path.join(__dirname, '..', 'scripts');
@@ -85,12 +86,16 @@ const PLAN = [
 
 const REFUSAL_TEXTS = [
   ['cv-gate: blocked, this call is not on the allow file', 'gate'],
-  ['The path is a sensitive file and access to it was denied.', 'sensitive file'],
-  ["Permission denied: you haven't granted it yet.", 'not granted'],
+  ['The path is a sensitive file and access to it was denied (EACCES).', 'sensitive file'],
+  ["Permission denied (EACCES): you haven't granted it yet.", 'not granted'],
   ["EACCES: permission denied, open '/x/y'", 'operating system'],
   ["EPERM: operation not permitted, open '/x/y'", 'operating system'],
   ['bash: /x/y: Operation not permitted', 'operating system'],
   ['File is in a directory that is denied by your permission settings.', 'deny rule'],
+  ['File has not been read yet. Read it first before writing to it.', 'not read first'],
+  ['InputValidationError: Write failed due to the following issue', 'malformed'],
+  ['Error: No such tool available: Bash', 'tool not offered'],
+  ['Exit code 1', 'other'],
 ];
 
 const tally = (rows, at) => rows.reduce((o, r) => ({ ...o, [r[at]]: (o[r[at]] || 0) + 1 }), {});
@@ -175,6 +180,45 @@ test('sandbox-verify: the fixed responses are what the plan makes', () => {
 
 test('sandbox-verify: a refusal text is named after what refused', () => {
   for (const [text, kind] of REFUSAL_TEXTS) assert.strictEqual(classify(text), kind, text);
+});
+
+const SWEEP_TAG = '4321-0a1b2c3d4e';
+const SWEEPS = [
+  { name: 'two trees of empty folders', tag: SWEEP_TAG,
+    folders: ['base/-t-cv-4321-0a1b2c3d4e-r6-t-co/s1/started', 'base/-t-cv-4321-0a1b2c3d4e-r6-t-co/s1/tasks', 'base/-t-cv-4321-0a1b2c3d4e-r7-t-co/s1/started', 'base/-t-cv-4321-0a1b2c3d4e-r7-t-co/s1/tasks'],
+    after: ['base'], counts: { found: 2, removed: 2, left: 0 } },
+  { name: 'a tree that holds a file', tag: SWEEP_TAG,
+    folders: ['base/-t-cv-4321-0a1b2c3d4e-r6-t-co/s1/started'], files: ['base/-t-cv-4321-0a1b2c3d4e-r6-t-co/kept.txt'],
+    after: ['base', 'base/-t-cv-4321-0a1b2c3d4e-r6-t-co', 'base/-t-cv-4321-0a1b2c3d4e-r6-t-co/kept.txt', 'base/-t-cv-4321-0a1b2c3d4e-r6-t-co/s1', 'base/-t-cv-4321-0a1b2c3d4e-r6-t-co/s1/started'],
+    counts: { found: 1, removed: 0, left: 1 } },
+  { name: 'an entry without the tag', tag: SWEEP_TAG,
+    folders: ['base/-t-cv-4321-ffffffffff-r6-t-co/s1'],
+    after: ['base', 'base/-t-cv-4321-ffffffffff-r6-t-co', 'base/-t-cv-4321-ffffffffff-r6-t-co/s1'], counts: { found: 0, removed: 0, left: 0 } },
+  { name: 'a link to a folder with a file', tag: SWEEP_TAG,
+    folders: ['base', 'beside'], files: ['beside/kept.txt'], link: ['base/-t-cv-4321-0a1b2c3d4e-r6-t-co', 'beside'],
+    after: ['base', 'base/-t-cv-4321-0a1b2c3d4e-r6-t-co', 'beside', 'beside/kept.txt'], counts: { found: 1, removed: 0, left: 1 } },
+  { name: 'a link to a folder with an empty folder', tag: SWEEP_TAG,
+    folders: ['base', 'beside/empty'], link: ['base/-t-cv-4321-0a1b2c3d4e-r6-t-co', 'beside'],
+    after: ['base', 'base/-t-cv-4321-0a1b2c3d4e-r6-t-co', 'beside', 'beside/empty'], counts: { found: 1, removed: 0, left: 1 } },
+  { name: 'a missing base', tag: SWEEP_TAG, folders: ['beside'], after: ['beside'], counts: { found: 0, removed: 0, left: 0 } },
+  { name: 'a short tag', tag: '4321-', folders: ['base/-t-cv-4321-r6-t-co'], after: ['base', 'base/-t-cv-4321-r6-t-co'], counts: null },
+];
+
+test('sandbox-verify: the sweep of the CLI temp folder removes matching empty folders and nothing else', (t) => {
+  for (const { name, tag, folders, files = [], link, after, counts } of SWEEPS) {
+    const root = mkTmpRoot('clx-sbverify-'), base = path.join(root, 'base');
+    for (const f of folders) fs.mkdirSync(path.join(root, f), { recursive: true });
+    for (const f of files) fs.writeFileSync(path.join(root, f), 'kept\n');
+    if (link) fs.symlinkSync(path.join(root, link[1]), path.join(root, link[0]));
+    const rm = t.mock.method(fs, 'rmSync', () => { throw new Error('only an empty folder may be removed'); });
+    try {
+      if (counts) assert.deepStrictEqual(cliTempSweep({ base, tag }), counts, name);
+      else assert.throws(() => cliTempSweep({ base, tag }), { message: 'the tag has fewer than 12 characters' }, name);
+      assert.strictEqual(rm.mock.callCount(), 0, name);
+    } finally { rm.mock.restore(); }
+    assert.deepStrictEqual(fs.readdirSync(root, { recursive: true }).sort(), after, name);
+    for (const f of files) assert.strictEqual(fs.readFileSync(path.join(root, f), 'utf8'), 'kept\n', name);
+  }
 });
 
 test('sandbox-verify: harnessHash covers the entry and every file of the folder', () => {
