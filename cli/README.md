@@ -643,10 +643,9 @@ branch `master`, default port `7900`.
   flavor refuses the flag. A run that stops to ask for the linger sudo command has not made
   a wire token yet, so the run after it is the one that makes it.
   When the node reports a new token, the older one held by the context `<name>`, when it is
-  for the same destination and port, is
-  removed from it before any other call, also when the install then fails. A context left without a token for a gated
-  node is told how to read it, and such a run exits 4 when it made the token and the context
-  was there before it.
+  for the same destination and port, is removed from it before any other call, also when the
+  install then fails. A context left without a token for a gated node is told how to read it,
+  and such a run exits 4 when it made the token and the context was there before it.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
   host's ssh key, logs in once over that key without the `--ssh-opt` values before
