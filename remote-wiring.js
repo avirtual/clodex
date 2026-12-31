@@ -28,7 +28,7 @@ const { isClaimEntry, isReservedSeatName, reservedSeatError, heldDir: pendingHel
 // server-side (drops invalid/denied/newline keys) before it reaches create().
 const { sanitizeFlat } = require('./env-scopes');
 const { isAsleepAssistant } = require('./session-restore');
-const { nodeSecret } = require('./node-secrets');
+const { nodeSecret, blankWireSetting } = require('./node-secrets');
 const { nodeSecretReadDeny, deniedRead } = require('./credential-sandbox');
 const { redactUrl, hasUrlCredentials } = require('./url-credentials');
 const { createSeatImport } = require('./seat-import');
@@ -895,6 +895,14 @@ function createRemoteWiring(deps) {
       const why = `not serving: ${(e && e.message) || e}`;
       setRemoteError(why);
       log.error('remote', why);
+      return;
+    }
+    const blank = !remoteToken && blankWireSetting();
+    if (blank) {
+      if (getRemoteServer()) { getRemoteServer().stop(); setRemoteServer(null); }
+      const why = `not serving: ${blank} is set but empty`;
+      setRemoteError(why);
+      log.warn('remote', why);
       return;
     }
     const { resolveRemoteBasePath } = require('./remote');

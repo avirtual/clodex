@@ -16,6 +16,16 @@ const SECRET_FILE_NAMES = Object.freeze({
 });
 
 const held = new Map();
+const WIRE_SECRET = 'CLODEX_REMOTE_TOKEN';
+const BLANK_WIRE = `blank:${WIRE_SECRET}`;
+
+function blankWireVar(env) {
+  return [WIRE_SECRET, `${WIRE_SECRET}${FILE_SUFFIX}`].find((v) => env[v] !== undefined && !String(env[v]).trim()) || null;
+}
+
+function usable(name, value) {
+  return value && !(name === WIRE_SECRET && !String(value).trim()) ? value : null;
+}
 
 function readSecretFile(file, { platform = process.platform } = {}) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
@@ -43,10 +53,12 @@ function takeNodeSecrets(env = process.env, { log, into = held, platform = proce
   const refused = [];
   const consumed = [];
   into.clear();
+  const blank = blankWireVar(env);
+  if (blank) into.set(BLANK_WIRE, blank);
   for (const name of NODE_SECRETS) {
     const fileVar = `${name}${FILE_SUFFIX}`;
     const file = String(env[fileVar] || '').trim();
-    const plain = env[name] || null;
+    const plain = usable(name, env[name]);
     delete env[name];
     delete env[fileVar];
     let value = plain;
@@ -76,8 +88,13 @@ function takeNodeSecrets(env = process.env, { log, into = held, platform = proce
 }
 
 function nodeSecret(name, env = process.env) {
-  if (env && env[name]) return env[name];
+  const set = env && usable(name, env[name]);
+  if (set) return set;
   return (env === process.env && held.get(name)) || null;
+}
+
+function blankWireSetting(env = process.env) {
+  return blankWireVar(env) || (env === process.env && held.get(BLANK_WIRE)) || null;
 }
 
 function withSeatLogin(env, from = held) {
@@ -86,4 +103,4 @@ function withSeatLogin(env, from = held) {
   return out;
 }
 
-module.exports = { GATE_SECRETS, LOGIN_SECRETS, NODE_SECRETS, SECRET_FILE_NAMES, readSecretFile, takeNodeSecrets, nodeSecret, withSeatLogin };
+module.exports = { GATE_SECRETS, LOGIN_SECRETS, NODE_SECRETS, SECRET_FILE_NAMES, readSecretFile, takeNodeSecrets, nodeSecret, blankWireSetting, withSeatLogin };

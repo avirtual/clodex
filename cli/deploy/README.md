@@ -35,6 +35,12 @@ refused):
 | `CLODEX_SUITE_TOKEN_FILE` | suite runner | the node does not start |
 | `CLAUDE_CODE_OAUTH_TOKEN_FILE` | Claude login for the seats | the node starts without it |
 
+For the peer wire only, `CLODEX_REMOTE_TOKEN` or `CLODEX_REMOTE_TOKEN_FILE` that is
+set but empty or only spaces, with no token from any other source (including
+`remote.env`), leaves the node running with the wire not serving, and one start-up
+warning names the variable. The desktop app applies the same to both variables,
+though it does not read a token file named by `_FILE`.
+
 - **Helm:** an init container copies the Secret into a memory-backed volume with
   mode `0600`; the pod's containers carry no token variable. The chart needs an
   image that knows the `_FILE` form: with an older `image.tag` the wire answers 503.
