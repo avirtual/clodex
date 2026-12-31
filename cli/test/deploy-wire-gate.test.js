@@ -345,6 +345,34 @@ test('open: the installer stops, and the run fails as an installer failure does'
   }
 });
 
+const SUDO_ROWS = [
+  ['no flag', [], [], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box`:'],
+  ['node-only', NODE_ONLY, [], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box --wire-gate node-only`:'],
+  ['open', OPEN, [OPEN_FIRST], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box --wire-gate open`:'],
+];
+
+for (const [name, extra, first, rerun] of SUDO_ROWS) {
+  test(`the installer needs sudo, and the command to run again keeps the choice: ${name}`, async () => {
+    const lines = ['::step sys-deps', '::need-sudo apt packages', '::sudo-cmd sudo apt-get update', '::sudo-cmd sudo apt-get install -y make'];
+    const opts = { contexts: { box: HELD }, lines, exit: 42 };
+    const text = await cli([...DEPLOY, ...extra, '--force'], opts);
+    assert.deepStrictEqual(text.stdout.split('\n'), [
+      ...first, '→ sys-deps …', '  needs sudo: apt packages', '    sudo apt-get update', '    sudo apt-get install -y make',
+      '', rerun, '  sudo apt-get update', '  sudo apt-get install -y make', '',
+    ]);
+    const json = await cli([...DEPLOY, ...extra, '--force', '-o', 'json'], opts);
+    assert.deepStrictEqual(json.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
+      { type: 'step', name: 'sys-deps' }, { type: 'need-sudo', what: 'apt packages' },
+      { type: 'sudo-cmd', command: 'sudo apt-get update' }, { type: 'sudo-cmd', command: 'sudo apt-get install -y make' },
+      { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo apt-get update', 'sudo apt-get install -y make'] },
+    ]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, 'clodexctl: deploy incomplete — 2 sudo command(s) must be run on user@box first\n']);
+      assert.deepStrictEqual([r.probes, r.unchanged, r.runs.length], [[], true, 1]);
+    }
+  });
+}
+
 test('the help entry and the README row name the flag and its two values', () => {
   const row = require('../src/help').help(['deploy']).text.split('\n').filter((l) => l.includes('--wire-gate'));
   assert.strictEqual(row.length, 1);

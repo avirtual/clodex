@@ -564,8 +564,7 @@ branch `master`, default port `7900`.
   `docs/recipes/aws-fargate.md` remains the reviewable alternative); k8s nodes
   get `--helm` below (the manual chart install in
   `docs/recipes/kubernetes.md` remains the reviewable alternative).
-- **No token is stored.** The node binds loopback and is reached over an ssh
-  tunnel; the tunnel is the auth boundary (same posture as the GUI's peers).
+- The node binds loopback and is reached over an ssh tunnel.
 - **The claude/codex CLIs are installed** (native installer → `~/.local/bin`,
   best-effort — a failed install never fails the deploy), and the unit's `PATH`
   carries `~/.local/bin` so a spawned agent session resolves them. A node that
@@ -599,7 +598,7 @@ branch `master`, default port `7900`.
   it). It has no effect on a Mac. Every other flavor refuses the flag.
 - **`--wire-gate node-only|open`** (`deploy --ssh` only) says who can connect to the
   node's wire on that host. `node-only`: a fresh Linux node makes a wire token before its
-  first start. A process of another OS account on that host is then refused by the node's
+  first start; an existing node without a token stays as it is. A process of another OS account on that host is then refused by the node's
   wire; processes of the node's own account can read the token file. This client reads and
   saves no token: it checks that a call without one is refused, and does not check an
   authenticated connection. `open`: records your choice to run the wire without a token, so

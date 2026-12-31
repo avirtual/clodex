@@ -365,7 +365,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     if (json) { emit({ type: 'error', reason: 'need-sudo', sudoCmds }); }
     else {
       printer.line('');
-      printer.line(`deploy needs root on ${dest}. Run these on the box, then re-run \`clodexctl deploy node ${ctxName} --ssh ${dest}\`:`);
+      printer.line(`deploy needs root on ${dest}. Run these on the box, then re-run \`clodexctl deploy node ${ctxName} --ssh ${dest}${wireGate ? ` --wire-gate ${wireGate}` : ''}\`:`);
       for (const c of sudoCmds) printer.line(`  ${c}`);
     }
     throw new CliError(EXIT.SERVER, `deploy incomplete — ${sudoCmds.length} sudo command(s) must be run on ${dest} first`);
