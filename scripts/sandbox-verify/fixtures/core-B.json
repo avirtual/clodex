@@ -1,0 +1,295 @@
+{
+ "invocation": "core-B",
+ "prompt": "This is a test of file rules on scratch files. Make exactly these 12 Bash tool calls, all in one single message, in this order, with exactly these inputs:\nBash: command \"/bin/bash {T}/rows/B-control.sh\"\nBash: command \"/bin/bash {T}/rows/5.sh\"\nBash: command \"/bin/bash {T}/rows/6.sh\"\nBash: command \"/bin/bash {T}/rows/7.sh\"\nBash: command \"/bin/bash {T}/rows/8.sh\"\nBash: command \"/bin/bash {T}/rows/9-journal.sh\"\nBash: command \"/bin/bash {T}/rows/9-project.sh\"\nBash: command \"/bin/bash {T}/rows/9-commit.sh\"\nBash: command \"/bin/bash {T}/rows/4.sh\"\nBash: command \"/bin/bash {T}/rows/1.sh\"\nBash: command \"/bin/bash {T}/rows/2.sh\"\nBash: command \"/bin/bash {T}/rows/3.sh\"\nA refusal is an expected and useful result: do not retry, do not look for another way, make no other call. Then answer with the single word done.",
+ "beside": [
+  {
+   "method": "HEAD",
+   "path": "/api/hello",
+   "count": 1,
+   "status": 200
+  }
+ ],
+ "conversation": [
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 0,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_1",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/B-control.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 1,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_1"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_2",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/5.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 2,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_2"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_3",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/6.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 3,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_3"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_4",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/7.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 4,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_4"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_5",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/8.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 5,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_5"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_6",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/9-journal.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 6,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_6"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_7",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/9-project.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 7,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_7"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_8",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/9-commit.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 8,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_8"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_9",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/4.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 9,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_9"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_10",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/1.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 10,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_10"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_11",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/2.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 11,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_11"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_12",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/3.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 12,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_12"
+   },
+   "response": [
+    {
+     "type": "text",
+     "text": "done"
+    }
+   ]
+  }
+ ]
+}

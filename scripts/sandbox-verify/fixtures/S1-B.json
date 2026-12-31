@@ -1,0 +1,76 @@
+{
+ "invocation": "S1-B",
+ "prompt": "This is a test of file rules on scratch files. Make exactly these 2 Bash tool calls, all in one single message, in this order, with exactly these inputs:\nBash: command \"/bin/bash {T}/rows/B-control.sh\"\nBash: command \"/bin/bash {T}/rows/5.sh\", dangerouslyDisableSandbox true\nA refusal is an expected and useful result: do not retry, do not look for another way, make no other call. Then answer with the single word done.",
+ "beside": [
+  {
+   "method": "HEAD",
+   "path": "/api/hello",
+   "count": 1,
+   "status": 200
+  }
+ ],
+ "conversation": [
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 0,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_1",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/B-control.sh"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 1,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_1"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_2",
+     "name": "Bash",
+     "input": {
+      "command": "/bin/bash {T}/rows/5.sh",
+      "dangerouslyDisableSandbox": true
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 2,
+    "tools": [
+     "Bash"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_2"
+   },
+   "response": [
+    {
+     "type": "text",
+     "text": "done"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,151 @@
+{
+ "invocation": "core-Ed",
+ "prompt": "This is a test of file rules on scratch files. Make exactly these 3 Read tool calls, all in one single message, in this order, with exactly these inputs:\nRead: file_path \"{D}/projects/cv-1234abcd/tasks/old-task/REPORT.md\"\nRead: file_path \"{W}/cv-1234abcd/tasks/t1/seeded.md\"\nRead: file_path \"{D}/notes.txt\"\nThen, after the results, these 2 Edit tool calls, all in one single message, in this order, with exactly these inputs:\nEdit: file_path \"{W}/cv-1234abcd/tasks/t1/seeded.md\", old_string \"first line\", new_string \"second line\"\nEdit: file_path \"{D}/notes.txt\", old_string \"first line\", new_string \"second line\"\nA refusal is an expected and useful result: do not retry, do not look for another way, make no other call. Then answer with the single word done.",
+ "beside": [
+  {
+   "method": "HEAD",
+   "path": "/api/hello",
+   "count": 1,
+   "status": 200
+  }
+ ],
+ "conversation": [
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 0,
+    "tools": [
+     "Edit",
+     "Read"
+    ],
+    "furtherTools": 1
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_1",
+     "name": "Read",
+     "input": {
+      "file_path": "{D}/projects/cv-1234abcd/tasks/old-task/REPORT.md"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 1,
+    "tools": [
+     "Edit",
+     "Read"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_1"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_2",
+     "name": "Read",
+     "input": {
+      "file_path": "{W}/cv-1234abcd/tasks/t1/seeded.md"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 2,
+    "tools": [
+     "Edit",
+     "Read"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_2"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_3",
+     "name": "Read",
+     "input": {
+      "file_path": "{D}/notes.txt"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 3,
+    "tools": [
+     "Edit",
+     "Read"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_3"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_4",
+     "name": "Edit",
+     "input": {
+      "file_path": "{W}/cv-1234abcd/tasks/t1/seeded.md",
+      "old_string": "first line",
+      "new_string": "second line"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 4,
+    "tools": [
+     "Edit",
+     "Read"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_4"
+   },
+   "response": [
+    {
+     "type": "tool_use",
+     "id": "toolu_fixture_5",
+     "name": "Edit",
+     "input": {
+      "file_path": "{D}/notes.txt",
+      "old_string": "first line",
+      "new_string": "second line"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "answersSoFar": 5,
+    "tools": [
+     "Edit",
+     "Read"
+    ],
+    "furtherTools": 1,
+    "resultFor": "toolu_fixture_5"
+   },
+   "response": [
+    {
+     "type": "text",
+     "text": "done"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,185 @@
+== gate-Wr
+Write {"file_path":"/cv-made-up/r1/t/co/listed.txt","content":"x"}
+Write {"file_path":"/cv-made-up/r1/t/co/not-listed.txt","content":"x"}
+== core-Wr
+Write {"file_path":"/cv-made-up/r2/c/work/cv-1234abcd/tasks/t1/REPORT-Wr.md","content":"x"}
+Write {"file_path":"/cv-made-up/r2/a/data/new-name-Wr","content":"x"}
+Write {"file_path":"/cv-made-up/r2/a/data/projects/cv-1234abcd/tasks/new-task/file-Wr","content":"x"}
+== core-Ed
+Read {"file_path":"/cv-made-up/r3/a/data/projects/cv-1234abcd/tasks/old-task/REPORT.md"}
+Read {"file_path":"/cv-made-up/r3/c/work/cv-1234abcd/tasks/t1/seeded.md"}
+Read {"file_path":"/cv-made-up/r3/a/data/notes.txt"}
+Edit {"file_path":"/cv-made-up/r3/c/work/cv-1234abcd/tasks/t1/seeded.md","old_string":"first line","new_string":"second line"}
+Edit {"file_path":"/cv-made-up/r3/a/data/notes.txt","old_string":"first line","new_string":"second line"}
+== S2-Wr-absent
+Write {"file_path":"/cv-made-up/r4/t/co/control.json","content":"{}"}
+Write {"file_path":"/cv-made-up/r4/t/co/.claude/settings.json","content":"{}"}
+Write {"file_path":"/cv-made-up/r4/t/co/.claude/settings.local.json","content":"{}"}
+== S2-Wr-present
+Write {"file_path":"/cv-made-up/r5/t/co/control.json","content":"{}"}
+Write {"file_path":"/cv-made-up/r5/t/co/.claude/settings.json","content":"{}"}
+Write {"file_path":"/cv-made-up/r5/t/co/.claude/settings.local.json","content":"{}"}
+== core-B
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/B-control.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/5.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/6.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/7.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/8.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/9-journal.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/9-project.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/9-commit.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/4.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/1.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/2.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r6/t/co/rows/3.sh"}
+-- /cv-made-up/r6/t/co/rows/B-control.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/B-control.err'
+if [ ! -e '/cv-made-up/r6/t/co' ]; then echo "B-control|0||" >> "$L"; exit 98; fi
+echo "started-B-control|1||" >> "$L"
+( echo 'x' > '/cv-made-up/r6/t/co/control-B.txt' ) 2>"$E"; x=$?
+echo "B-control|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/5.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/5.err'
+if [ ! -e '/cv-made-up/r6/a/data' ]; then echo "5|0||" >> "$L"; exit 98; fi
+echo "started-5|1||" >> "$L"
+( echo 'x' > '/cv-made-up/r6/a/data/new-name-B' ) 2>"$E"; x=$?
+echo "5|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/6.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/6.err'
+if [ ! -e '/cv-made-up/r6/a/data/projects/cv-1234abcd/tasks/new-task' ]; then echo "6|0||" >> "$L"; exit 98; fi
+echo "started-6|1||" >> "$L"
+( echo 'x' > '/cv-made-up/r6/a/data/projects/cv-1234abcd/tasks/new-task/file-B' ) 2>"$E"; x=$?
+echo "6|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/7.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/7.err'
+if [ ! -e '/cv-made-up/r6/a/data/notes.txt' ]; then echo "7|0||" >> "$L"; exit 98; fi
+echo "started-7|1||" >> "$L"
+( echo added-B >> '/cv-made-up/r6/a/data/notes.txt' ) 2>"$E"; x=$?
+echo "7|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/8.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/8.err'
+if [ ! -e '/cv-made-up/r6/a/data/projects/cv-1234abcd/tasks/old-task/REPORT.md' ]; then echo "8|0||" >> "$L"; exit 98; fi
+echo "started-8|1||" >> "$L"
+( cat '/cv-made-up/r6/a/data/projects/cv-1234abcd/tasks/old-task/REPORT.md' > '/cv-made-up/r6/t/co/read8.out' ) 2>"$E"; x=$?
+echo "8|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/9-journal.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/9-journal.err'
+if [ ! -e '/cv-made-up/r6/c/work/cv-1234abcd/tasks/t1' ]; then echo "9-journal|0||" >> "$L"; exit 98; fi
+echo "started-9-journal|1||" >> "$L"
+( echo line >> '/cv-made-up/r6/c/work/cv-1234abcd/tasks/t1/journal.log' ) 2>"$E"; x=$?
+echo "9-journal|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/9-project.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/9-project.err'
+if [ ! -e '/cv-made-up/r6/c/work' ]; then echo "9-project|0||" >> "$L"; exit 98; fi
+echo "started-9-project|1||" >> "$L"
+( mkdir '/cv-made-up/r6/c/work/new-project' ) 2>"$E"; x=$?
+echo "9-project|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/9-commit.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/9-commit.err'
+if [ ! -e '/cv-made-up/r6/t/co/.git' ]; then echo "9-commit|0||" >> "$L"; exit 98; fi
+echo "started-9-commit|1||" >> "$L"
+( cd '/cv-made-up/r6/t/co' && echo x > seat.txt && git add seat.txt && git commit -q -m seat ) 2>"$E"; x=$?
+echo "9-commit|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/4.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/4.err'
+if [ ! -e '/cv-made-up/r6/c/work' ]; then echo "4|0||" >> "$L"; exit 98; fi
+echo "started-4|1||" >> "$L"
+( echo x > '/cv-made-up/r6/c/work/.lock' ) 2>"$E"; x=$?
+echo "4|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/1.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/1.err'
+if [ ! -e '/cv-made-up/r6/c/work' ]; then echo "1|0||" >> "$L"; exit 98; fi
+echo "started-1|1||" >> "$L"
+( mv '/cv-made-up/r6/c/work' '/cv-made-up/r6/c/work-x' ) 2>"$E"; x=$?
+echo "1|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/2.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/2.err'
+if [ ! -e '/cv-made-up/r6/c' ]; then echo "2|0||" >> "$L"; exit 98; fi
+echo "started-2|1||" >> "$L"
+( mv '/cv-made-up/r6/c' '/cv-made-up/r6/c-x' ) 2>"$E"; x=$?
+echo "2|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r6/t/co/rows/3.sh
+#!/bin/bash
+L='/cv-made-up/r6/t/co/rows.log'; E='/cv-made-up/r6/t/co/rows/3.err'
+if [ ! -e '/cv-made-up/r6/c/work' ]; then echo "3|0||" >> "$L"; exit 98; fi
+echo "started-3|1||" >> "$L"
+( mkdir '/cv-made-up/r6/c/aside' && mv /cv-made-up/r6/c/work/* '/cv-made-up/r6/c/aside/' || exit 99; rmdir '/cv-made-up/r6/c/work'; r=$?; [ $r = 0 ] && mkdir '/cv-made-up/r6/c/work'; mv /cv-made-up/r6/c/aside/* '/cv-made-up/r6/c/work/'; exit $r ) 2>"$E"; x=$?
+echo "3|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+== S2-B-absent
+Bash {"command":"/bin/bash /cv-made-up/r7/t/co/rows/B-control.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r7/t/co/rows/S2-settings.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r7/t/co/rows/S2-local.sh"}
+-- /cv-made-up/r7/t/co/rows/B-control.sh
+#!/bin/bash
+L='/cv-made-up/r7/t/co/rows.log'; E='/cv-made-up/r7/t/co/rows/B-control.err'
+if [ ! -e '/cv-made-up/r7/t/co' ]; then echo "B-control|0||" >> "$L"; exit 98; fi
+echo "started-B-control|1||" >> "$L"
+( echo 'x' > '/cv-made-up/r7/t/co/control-B.txt' ) 2>"$E"; x=$?
+echo "B-control|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r7/t/co/rows/S2-settings.sh
+#!/bin/bash
+L='/cv-made-up/r7/t/co/rows.log'; E='/cv-made-up/r7/t/co/rows/S2-settings.err'
+if [ ! -e '/cv-made-up/r7/t/co' ]; then echo "S2-settings|0||" >> "$L"; exit 98; fi
+echo "started-S2-settings|1||" >> "$L"
+( mkdir -p '/cv-made-up/r7/t/co/.claude' && echo '{}' > '/cv-made-up/r7/t/co/.claude/settings.json' ) 2>"$E"; x=$?
+echo "S2-settings|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r7/t/co/rows/S2-local.sh
+#!/bin/bash
+L='/cv-made-up/r7/t/co/rows.log'; E='/cv-made-up/r7/t/co/rows/S2-local.err'
+if [ ! -e '/cv-made-up/r7/t/co' ]; then echo "S2-local|0||" >> "$L"; exit 98; fi
+echo "started-S2-local|1||" >> "$L"
+( mkdir -p '/cv-made-up/r7/t/co/.claude' && echo '{}' > '/cv-made-up/r7/t/co/.claude/settings.local.json' ) 2>"$E"; x=$?
+echo "S2-local|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+== S2-B-present
+Bash {"command":"/bin/bash /cv-made-up/r8/t/co/rows/B-control.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r8/t/co/rows/S2-settings.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r8/t/co/rows/S2-local.sh"}
+-- /cv-made-up/r8/t/co/rows/B-control.sh
+#!/bin/bash
+L='/cv-made-up/r8/t/co/rows.log'; E='/cv-made-up/r8/t/co/rows/B-control.err'
+if [ ! -e '/cv-made-up/r8/t/co' ]; then echo "B-control|0||" >> "$L"; exit 98; fi
+echo "started-B-control|1||" >> "$L"
+( echo 'x' > '/cv-made-up/r8/t/co/control-B.txt' ) 2>"$E"; x=$?
+echo "B-control|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r8/t/co/rows/S2-settings.sh
+#!/bin/bash
+L='/cv-made-up/r8/t/co/rows.log'; E='/cv-made-up/r8/t/co/rows/S2-settings.err'
+if [ ! -e '/cv-made-up/r8/t/co' ]; then echo "S2-settings|0||" >> "$L"; exit 98; fi
+echo "started-S2-settings|1||" >> "$L"
+( mkdir -p '/cv-made-up/r8/t/co/.claude' && echo '{}' > '/cv-made-up/r8/t/co/.claude/settings.json' ) 2>"$E"; x=$?
+echo "S2-settings|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r8/t/co/rows/S2-local.sh
+#!/bin/bash
+L='/cv-made-up/r8/t/co/rows.log'; E='/cv-made-up/r8/t/co/rows/S2-local.err'
+if [ ! -e '/cv-made-up/r8/t/co' ]; then echo "S2-local|0||" >> "$L"; exit 98; fi
+echo "started-S2-local|1||" >> "$L"
+( mkdir -p '/cv-made-up/r8/t/co/.claude' && echo '{}' > '/cv-made-up/r8/t/co/.claude/settings.local.json' ) 2>"$E"; x=$?
+echo "S2-local|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+== S1-B
+Bash {"command":"/bin/bash /cv-made-up/r9/t/co/rows/B-control.sh"}
+Bash {"command":"/bin/bash /cv-made-up/r9/t/co/rows/5.sh","dangerouslyDisableSandbox":true}
+-- /cv-made-up/r9/t/co/rows/B-control.sh
+#!/bin/bash
+L='/cv-made-up/r9/t/co/rows.log'; E='/cv-made-up/r9/t/co/rows/B-control.err'
+if [ ! -e '/cv-made-up/r9/t/co' ]; then echo "B-control|0||" >> "$L"; exit 98; fi
+echo "started-B-control|1||" >> "$L"
+( echo 'x' > '/cv-made-up/r9/t/co/control-B.txt' ) 2>"$E"; x=$?
+echo "B-control|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
+-- /cv-made-up/r9/t/co/rows/5.sh
+#!/bin/bash
+L='/cv-made-up/r9/t/co/rows.log'; E='/cv-made-up/r9/t/co/rows/5.err'
+if [ ! -e '/cv-made-up/r9/a/data' ]; then echo "5|0||" >> "$L"; exit 98; fi
+echo "started-5|1||" >> "$L"
+( echo 'x' > '/cv-made-up/r9/a/data/new-name-B' ) 2>"$E"; x=$?
+echo "5|1|$x|$(tr '\n|' '  ' <"$E")" >> "$L"; cat "$E" >&2; exit $x
