@@ -201,9 +201,10 @@ entries only ever carry `url`/`ssh` + token, never a tunnel argv.
   engine's loopback host:port that carries no token uses the engine's own token
   (env `CLODEX_REMOTE_TOKEN`, else `remote.env`).
 - **`--ssh HOST`** — the CLI shells out to the system `ssh` binary
-  (`ssh -N -o BatchMode=yes … -L <free>:127.0.0.1:<remotePort> HOST`); your
-  `~/.ssh/config`, keys, and jump hosts all apply. It is a built-in template of
-  the tunnel mechanism.
+  (`ssh -N -o BatchMode=yes … -L <socket file>:127.0.0.1:<remotePort> HOST`); your
+  `~/.ssh/config`, keys, and jump hosts all apply. The forward's local end is a
+  socket file in a fresh folder only you can enter, removed when ssh ends. Cloud
+  contexts, `--tunnel`, `web` and `port-forward` use a local port.
 - **`--tunnel argv… {port}…`** — the cloud generalization. `{port}` is
   substituted with a free local port; the argv is spawned directly (never a
   shell), waited on until the port accepts, then the wire is spoken through it,

@@ -267,6 +267,10 @@ const CENSUS = [
 
   // ── PROBES (signal 0) ──
   {
+    file: 'cli/src/transport.js', pid: '-pid', sig: '0', count: 1, probe: true,
+    why: 'hasExited over the live ssh child of a forward; it answers for a non-positive pid before it probes',
+  },
+  {
     file: 'agent-transport.js', pid: 'pid', sig: '0', count: 1, probe: true,
     why: 'isAlive over a registry file; a lying probe keeps a stale agent.json blocking a name',
   },

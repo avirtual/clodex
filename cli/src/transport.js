@@ -6,14 +6,17 @@
 //             the port to accept, hand back http://127.0.0.1:<port>, and on
 //             close kill the child's PROCESS GROUP (detached spawn + kill(-pid)
 //             — cloud CLIs fork helpers a plain child-kill would orphan).
-//   ssh     — sugar over `tunnel`: a built-in argv template around the system
-//             `ssh` binary. One code path, two entry shapes.
+//   ssh     — a built-in argv around the system `ssh` binary; its local end is
+//             a private socket file unless the caller pins a local port.
 //
 // Standalone by construction: node:* only, never require()s an app file.
 // peer-tunnel.js is the pattern reference, not a dependency.
 'use strict';
 
+const fs = require('fs');
 const net = require('net');
+const os = require('os');
+const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 const { CliError, EXIT } = require('./errors');
@@ -23,13 +26,17 @@ const { CliError, EXIT } = require('./errors');
 // the CONNECT errors, the SSM post-mortem) stays here: that is supervision, and
 // it is the part that genuinely differs between the CLI and the GUI.
 const { spawnDial } = require('./dial');
-const { validSocketPath } = require('./socket-path');
+const { validSocketPath, MAX_SOCKET_PATH } = require('./socket-path');
 
 const execFileP = promisify(execFile);
 
 const DEFAULT_REMOTE_PORT = 7900;
 const WAIT_PORT_MS = 10000;     // bounded wait for the tunnel's local port
 const WAIT_POLL_MS = 150;
+const REAP_WAIT_MS = 2000;
+const REAP_POLL_MS = 10;
+const LOCAL_SOCKET_DIR = 'cx-';
+const LOCAL_SOCKET_NAME = 'w.sock';
 const SOCKET_NEEDS_SSH = "this node's web page is on a socket file: reachable only through an ssh context";
 
 // ssh argv template — the same key-auth, fail-loud, keepalive posture every
@@ -52,7 +59,7 @@ const SOCKET_NEEDS_SSH = "this node's web page is on a socket file: reachable on
 // caller can see. These probes are ssh's own protocol-level keepalive, not TCP
 // SO_KEEPALIVE: they require a real response from the remote sshd, so they
 // cannot be satisfied by a link that merely still routes packets.
-function sshArgv(sshHost, remote) {
+function sshArgv(sshHost, remote, localSocket = null) {
   const toSocket = remote !== null && typeof remote === 'object';
   if (toSocket && !validSocketPath(remote.socket)) throw new CliError(EXIT.USAGE, 'invalid remote socket path');
   const end = toSocket ? remote.socket : `127.0.0.1:${remote}`;
@@ -64,7 +71,7 @@ function sshArgv(sshHost, remote) {
     '-o', 'ServerAliveInterval=15',
     '-o', 'ServerAliveCountMax=2',
     '-o', 'ConnectTimeout=10',
-    '-L', `127.0.0.1:{port}:${end}`,
+    '-L', `${localSocket === null ? '127.0.0.1:{port}' : localSocket}:${end}`,
     sshHost,
   ];
 }
@@ -261,21 +268,21 @@ function substitutePort(argv, port) {
   return argv.map((a) => String(a).replace(/\{port\}/g, String(port)));
 }
 
-// Wait until the port accepts or the deadline lapses. If the child dies first,
-// reject with its stderr so a misconfig is diagnosable (never silent-timeout).
-function waitForPort(port, { deadlineMs = WAIT_PORT_MS, isDead, stderr } = {}) {
+// If the child dies first, reject with its stderr so a misconfig is
+// diagnosable (never silent-timeout).
+function waitForLocal(what, ready, { deadlineMs = WAIT_PORT_MS, isDead, stderr } = {}) {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const tick = async () => {
       const dead = () => !!(isDead && isDead());
-      if (!dead() && await portAccepts(port) && !dead()) return resolve();
+      if (!dead() && await ready() && !dead()) return resolve();
       if (dead()) {
         return reject(new CliError(EXIT.CONNECT,
-          `tunnel command exited before the port opened${stderr && stderr() ? `:\n${stderr()}` : ''}`));
+          `tunnel command exited before the ${what} opened${stderr && stderr() ? `:\n${stderr()}` : ''}`));
       }
       if (Date.now() - start > deadlineMs) {
         return reject(new CliError(EXIT.CONNECT,
-          `tunnel did not open a local port within ${Math.round(deadlineMs / 1000)}s${stderr && stderr() ? `:\n${stderr()}` : ''}`));
+          `tunnel did not open a local ${what} within ${Math.round(deadlineMs / 1000)}s${stderr && stderr() ? `:\n${stderr()}` : ''}`));
       }
       setTimeout(tick, WAIT_POLL_MS);
     };
@@ -283,13 +290,54 @@ function waitForPort(port, { deadlineMs = WAIT_PORT_MS, isDead, stderr } = {}) {
   });
 }
 
-// An opened transport: { baseUrl, close() }. Direct has nothing to close.
+function waitForPort(port, opts) {
+  return waitForLocal('port', () => portAccepts(port), opts);
+}
+
+function waitForSocket(socketPath, opts) {
+  return waitForLocal('socket', () => isSocketFile(socketPath), opts);
+}
+
+function isSocketFile(p) {
+  try { return fs.lstatSync(p).isSocket(); } catch { return false; }
+}
+
+function makePrivateSocket(tmpRoot) {
+  const length = Buffer.byteLength(path.join(tmpRoot, `${LOCAL_SOCKET_DIR}XXXXXX`, LOCAL_SOCKET_NAME));
+  if (length > MAX_SOCKET_PATH) {
+    throw new CliError(EXIT.CONNECT, `the socket path for the ssh forward is ${length} bytes long, the limit is ${MAX_SOCKET_PATH}: set TMPDIR to a shorter folder`);
+  }
+  if (/[:%]|\$\{/.test(tmpRoot)) {
+    throw new CliError(EXIT.CONNECT, 'the temp folder for the ssh forward has ":", "%" or "${" in its path, which ssh does not take as written: set TMPDIR to another folder');
+  }
+  let dir;
+  try { dir = fs.mkdtempSync(path.join(tmpRoot, LOCAL_SOCKET_DIR)); }
+  catch (e) { throw new CliError(EXIT.CONNECT, `cannot make a private folder for the ssh forward (${e.code})`); }
+  const socketPath = path.join(dir, LOCAL_SOCKET_NAME);
+  const remove = () => {
+    try { if (isSocketFile(socketPath)) fs.unlinkSync(socketPath); } catch {}
+    try { fs.rmdirSync(dir); } catch {}
+  };
+  if (!isPrivateDir(dir)) {
+    remove();
+    throw new CliError(EXIT.CONNECT, 'the folder made for the ssh forward is not private to this user');
+  }
+  return { socketPath, remove };
+}
+
+function isPrivateDir(dir) {
+  try {
+    const st = fs.lstatSync(dir);
+    return st.isDirectory() && (st.mode & 0o777) === 0o700 && st.uid === process.getuid();
+  } catch { return false; }
+}
+
 // spawnFn is injectable for tests (defaults to child_process.spawn); a fake
-// child that listens on {port} exercises the whole path without real ssh.
+// child that listens on the local end exercises the whole path without real ssh.
 // `localPort` (optional) pins the local end instead of picking a free port —
 // port-forward needs a caller-chosen LOCAL. A busy pinned port is refused with
 // CONNECT before the child spawns: a foreign listener would pass waitForPort.
-async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlineMs = WAIT_PORT_MS, localPort = null } = {}) {
+async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlineMs = WAIT_PORT_MS, localPort = null, sshOpts = [], tmpRoot = os.tmpdir() } = {}) {
   const toSocket = ctx.remoteSocket !== undefined;
   if (toSocket && (ctx.url || !ctx.ssh)) throw new CliError(EXIT.USAGE, SOCKET_NEEDS_SSH);
   if (ctx.url) {
@@ -298,9 +346,15 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
     return { baseUrl: ctx.url.replace(/\/+$/, ''), close() {}, waitExit: () => new Promise(() => {}) };
   }
   const remotePort = ctx.remotePort || DEFAULT_REMOTE_PORT;
+  const viaSocket = !!ctx.ssh && localPort == null;
+  const sshForward = (localSocket) => {
+    const a = sshArgv(ctx.ssh, toSocket ? { socket: ctx.remoteSocket } : remotePort, localSocket);
+    a.splice(-1, 0, ...sshOpts);
+    return a;
+  };
   let argv;
   if (ctx.ssh) {
-    argv = sshArgv(ctx.ssh, toSocket ? { socket: ctx.remoteSocket } : remotePort);
+    argv = viaSocket ? null : sshForward(null);
   } else if (ctx.ssm) {
     // ecs: derive the concrete target at open time (ids are ephemeral); a plain
     // target goes straight to the builder.
@@ -319,9 +373,13 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
     throw new CliError(EXIT.USAGE, 'context has no url, ssh, tunnel, or cloud transport');
   }
 
-  const port = localPort != null ? await assertPortFree(localPort | 0) : await pickFreePort();
+  let port = null;
+  if (localPort != null) port = await assertPortFree(localPort | 0);
+  else if (!viaSocket) port = await pickFreePort();
+  const local = viaSocket ? makePrivateSocket(tmpRoot) : null;
 
   let exited = false;
+  let closed = false;
   // Resolves when the tunnel child exits — port-forward's foreground hold races
   // it against a signal so a mid-session tunnel drop ends the hold honestly.
   let resolveExit;
@@ -331,10 +389,21 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   // cloud kinds and keep ssh non-detached (drift D1, tested on both sides);
   // stderrLimit 0 keeps this side's UNBOUNDED buffer (drift D2). Both preserved
   // rather than reconciled — see tasks/l1-dial/journal.md.
-  const dial = spawnDial(substitutePort(argv, port), { spawnFn, detached: true, stderrLimit: 0 });
-  const { child, cmd } = dial;
-  child.on('error', (e) => {
+  let dial;
+  try {
+    dial = spawnDial(local ? sshForward(local.socketPath) : substitutePort(argv, port), { spawnFn, detached: true, stderrLimit: 0 });
+  } catch (e) {
+    if (local) local.remove();
+    throw e;
+  }
+  const { child } = dial;
+  const onGone = () => {
     exited = true;
+    if (local) local.remove();
+    if (closed) unregisterReap();
+    resolveExit();
+  };
+  child.on('error', (e) => {
     // A missing vendor binary (aws/kubectl/gcloud/az/ssh) is the common misconfig
     // — surface a pointed hint alongside the raw error (matches deploy.js's docker
     // ENOENT copy). Appended to stderr rather than replacing it, because the
@@ -342,20 +411,28 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
     // sentence in `lastError` instead. Same information, two renderings.
     const f = dial.failure(e);
     dial.appendStderr(`\n${f.diagnosis || f.message}`);
-    resolveExit();
+    onGone();
   });
-  child.on('exit', () => { exited = true; resolveExit(); });
+  child.on('exit', onGone);
 
   // Group-kill only: no plain-child fallback, so a child with no usable pid is
   // never signalled (drift D3 — the GUI supervisors DO fall back). Preserved as
   // it was; cli/test/transport.test.js:39 relies on exactly this to keep its
   // in-process fake safe.
   const killGroup = () => dial.kill({ group: true, fallbackKill: false });
-  const unregisterReap = register('dial', killGroup);
-  const close = () => { unregisterReap(); killGroup(); };
+  const unregisterReap = register('dial', () => {
+    killGroup();
+    return local && !exited ? { pid: child.pid, remove: local.remove } : undefined;
+  });
+  const close = () => {
+    closed = true;
+    if (!local || exited) unregisterReap();
+    killGroup();
+  };
 
+  const waitOpts = { deadlineMs, isDead: () => exited, stderr: () => dial.stderr().trim() };
   try {
-    await waitForPort(port, { deadlineMs, isDead: () => exited, stderr: () => dial.stderr().trim() });
+    await (local ? waitForSocket(local.socketPath, waitOpts) : waitForPort(port, waitOpts));
   } catch (e) {
     close();
     // SSM's control plane happily starts sessions to sick instances, so the
@@ -368,7 +445,10 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
     }
     throw e;
   }
-  return { baseUrl: `http://127.0.0.1:${port}`, localPort: port, close, stderr: () => dial.stderr().trim(), waitExit: () => exitP };
+  return {
+    ...(local ? { socketPath: local.socketPath } : { baseUrl: `http://127.0.0.1:${port}`, localPort: port }),
+    close, alive: () => !exited, stderr: () => dial.stderr().trim(), waitExit: () => exitP,
+  };
 }
 
 const reapers = new Map();
@@ -380,20 +460,39 @@ function register(kind, cleanupFn) {
   return () => { reapers.delete(id); };
 }
 
-function reapAll() {
+function hasExited(pid, { platform = process.platform, readFile = fs.readFileSync } = {}) {
+  if (!(pid > 0)) return true;
+  if (platform === 'linux') {
+    try { return /^[ZX]/.test(readFile(`/proc/${pid}/stat`, 'latin1').split(') ').pop()); }
+    catch (e) { return e.code === 'ENOENT' || e.code === 'ESRCH'; }
+  }
+  try { process.kill(-pid, 0); return false; } catch { return true; }
+}
+
+function sleepBlocking(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function reapAll({ exitedFn = hasExited, sleepFn = sleepBlocking } = {}) {
   const all = [...reapers.values()];
   reapers.clear();
-  for (const r of all) { try { r.fn(); } catch {} }
+  const ending = [];
+  for (const r of all) { try { const e = r.fn(); if (e && e.remove) ending.push(e); } catch {} }
+  let left = REAP_WAIT_MS;
+  for (const { pid, remove } of ending) {
+    while (!exitedFn(pid) && left > 0) { sleepFn(REAP_POLL_MS); left -= REAP_POLL_MS; }
+    if (exitedFn(pid)) remove();
+  }
 }
 
 const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
 
-function installSignalReaper({ proc = process, exit = (code) => process.exit(code) } = {}) {
+function installSignalReaper({ proc = process, exit = (code) => process.exit(code), exitedFn, sleepFn } = {}) {
   const handlers = {};
   for (const sig of Object.keys(SIGNAL_EXIT)) {
     handlers[sig] = () => {
       if (proc.listenerCount(sig) > 1) return;
-      reapAll();
+      reapAll({ exitedFn, sleepFn });
       exit(SIGNAL_EXIT[sig]);
     };
     proc.on(sig, handlers[sig]);
@@ -404,7 +503,7 @@ function installSignalReaper({ proc = process, exit = (code) => process.exit(cod
 module.exports = {
   register, reapAll, installSignalReaper, SIGNAL_EXIT,
   DEFAULT_REMOTE_PORT, WAIT_PORT_MS,
-  sshArgv, ssmArgv, kubectlArgv, gcloudArgv, azArgv,
+  hasExited, sshArgv, ssmArgv, kubectlArgv, gcloudArgv, azArgv,
   parseEcsSpec, resolveEcsTarget, diagnoseSsmInstance,
-  pickFreePort, portAccepts, substitutePort, waitForPort, openTransport,
+  pickFreePort, portAccepts, substitutePort, waitForPort, waitForSocket, openTransport,
 };

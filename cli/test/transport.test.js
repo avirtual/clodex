@@ -65,8 +65,13 @@ test('openTransport(tunnel): substitutes {port}, spawns detached (argv shape)', 
 test('openTransport(ssh): builds the ssh template argv', async () => {
   const rec = {};
   const ctx = { ssh: 'user@box', remotePort: 7900 };
+  const spawnFn = (...a) => {
+    const child = inspectSpawn(rec)(...a);
+    setImmediate(() => child.emit('exit', 255, null));
+    return child;
+  };
   await assert.rejects(
-    T.openTransport(ctx, { spawnFn: inspectSpawn(rec), deadlineMs: 250 }),
+    T.openTransport(ctx, { spawnFn, deadlineMs: 250 }),
     (e) => { assert.strictEqual(e.exitCode, 3); return true; },
   );
   assert.strictEqual(rec.cmd, 'ssh');

@@ -361,7 +361,7 @@ async function dialNodeHello(resolveCtx, io) {
   let t = null;
   try {
     t = await Promise.race([opening, expired]);
-    const client = new WireClient(t.baseUrl, ctx.token);
+    const client = new WireClient(t, ctx.token);
     const hello = await Promise.race([client.get('/api/peer/hello', 'describe node', { signal: ac.signal }), expired]);
     return { hello: hello || {}, error: null };
   } catch (e) {
@@ -411,8 +411,8 @@ async function nodeTest(store, args, flags, printer, io) {
     throw e;
   }
   try {
-    if (flags.verbose) printer.line(`base: ${t.baseUrl}`);
-    const client = new WireClient(t.baseUrl, ctx.token);
+    if (flags.verbose) printer.line(`base: ${t.baseUrl || 'a private socket file'}`);
+    const client = new WireClient(t, ctx.token);
     const hello = await client.get('/api/peer/hello', 'describe node --test');
     printer.line(`OK — ${hello.app || 'clodex'} host=${hello.host || '?'} version=${hello.version || '?'} caps=[${(hello.caps || []).join(' ')}]`);
     printer.line(V.helloLines({ hello, error: null }).join('\n'));
@@ -448,7 +448,7 @@ async function withWire(flags, io, fn) {
   const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags, ...nodeShell(io), warn: stderrNote(io) });
   const t = await openTransport(ctx, { spawnFn: io.spawnFn });
   try {
-    const client = new WireClient(t.baseUrl, ctx.token);
+    const client = new WireClient(t, ctx.token);
     await fn(client, ctx);
     return EXIT.OK;
   } catch (e) {

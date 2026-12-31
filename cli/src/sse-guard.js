@@ -104,6 +104,9 @@ function openGuarded(client, pathAndQuery, verb, opts = {}) {
     // A definitive error (not a bare connect/transport death) won't heal by
     // retrying — surface it. Everything CONNECT-coded is treated as transient.
     if (err instanceof CliError && err.exitCode !== EXIT.CONNECT) return giveUp(err);
+    if (typeof client.alive === 'function' && !client.alive()) {
+      return giveUp(new CliError(EXIT.CONNECT, 'event stream lost — the forward to the node has ended'));
+    }
     if (err instanceof CliError && err.message.startsWith('cannot reach the engine')) unreached = err;
     attempt += 1;
     if (attempt > backoff.length) {
