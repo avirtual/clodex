@@ -1,7 +1,7 @@
 // web.js — `clodexctl web [ctx]` — the headline verb for the node's browser GUI.
 // A dedicated, friendly wrapper over the SAME foreground-tunnel machinery
-// port-forward uses (T42): it opens a tunnel to the node's web-GUI port
-// (ctx.webPort saved by a part-2 deploy, else wire-port+1), binds a local port,
+// port-forward uses (T42): it opens a tunnel to the node's web-GUI port or
+// socket file (see parseForwardSpec), binds a local port,
 // prints http://127.0.0.1:PORT/?via=tunnel prominently, and best-effort pops your browser.
 //
 // It does NOT duplicate the tunnel/hold logic — it calls portForward() with a
@@ -15,6 +15,7 @@
 
 const net = require('net');
 const { spawn } = require('child_process');
+const { setTimeout: sleep } = require('timers/promises');
 const { CliError, EXIT } = require('./errors');
 const { portForward } = require('./port-forward');
 
@@ -23,6 +24,11 @@ const { portForward } = require('./port-forward');
 // busy (openTransport then surfaces the real EADDRINUSE).
 const LOCAL_RANGE_START = 8080;
 const LOCAL_RANGE_END = 8090;
+
+const ANSWER_TRY_MS = 2000;
+const ANSWER_TOTAL_MS = 20000;
+const ANSWER_PAUSE_MS = 500;
+const STATUS_LINE_MAX = 1024;
 
 // Probe a single 127.0.0.1:port for availability by trying to listen on it.
 function portFree(port, listenFn = defaultListen) {
@@ -42,6 +48,43 @@ async function pickLocalPort(io) {
     if (await portFree(p, listenFn)) return p;
   }
   return LOCAL_RANGE_START; // range busy — let openTransport report the conflict
+}
+
+function answersOnce(port, { timeoutMs, signal }) {
+  return new Promise((resolve) => {
+    let head = '';
+    const sock = net.connect(port, '127.0.0.1');
+    const finish = (ok) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      sock.destroy();
+      resolve(ok);
+    };
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    signal.addEventListener('abort', onAbort);
+    sock.on('connect', () => sock.write(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`));
+    sock.on('data', (chunk) => {
+      head += chunk.toString('latin1');
+      const eol = head.indexOf('\n');
+      if (eol >= 0) finish(/^HTTP\/1\.[01] \d{3}(?: .*)?\r?$/.test(head.slice(0, eol)));
+      else if (head.length > STATUS_LINE_MAX) finish(false);
+    });
+    sock.on('error', () => finish(false));
+    sock.on('close', () => finish(false));
+  });
+}
+
+async function waitForAnswer(port, { signal, tryMs = ANSWER_TRY_MS, totalMs = ANSWER_TOTAL_MS, pauseMs = ANSWER_PAUSE_MS }) {
+  const end = performance.now() + totalMs;
+  while (!signal.aborted) {
+    const left = end - performance.now();
+    if (left <= 0) return false;
+    if (await answersOnce(port, { timeoutMs: Math.min(tryMs, left), signal })) return true;
+    const rest = Math.max(0, Math.min(pauseMs, end - performance.now()));
+    await sleep(rest, null, { signal }).catch(() => {});
+  }
+  return false;
 }
 
 // Best-effort browser pop. darwin → `open`, linux → `xdg-open`; anything else is
@@ -83,7 +126,7 @@ async function web({ flags, args, printer, io = {} }) {
   const isTTY = io.isTTY != null ? io.isTTY : !!(process.stdout && process.stdout.isTTY);
   const wantOpen = !flags['no-open'] && isTTY;
 
-  const onBound = ({ bound }) => {
+  const announce = (bound) => {
     const url = `http://127.0.0.1:${bound}/?via=tunnel`;
     printer.line('');
     printer.line(`  Clodex web GUI:  ${url}`);
@@ -92,8 +135,16 @@ async function web({ flags, args, printer, io = {} }) {
     if (wantOpen) openBrowser(url, io);
   };
 
-  // Reuse portForward wholesale: the `web` sugar resolves REMOTE = ctx.webPort ||
-  // wire+1, and its foreground hold + signal handling are exactly what we want.
+  const announceAnswered = async (bound, signal) => {
+    if (!await waitForAnswer(bound, { signal, ...(io.answerOpts || {}) })) {
+      throw new CliError(EXIT.CONNECT, "the tunnel is up but the node's web page did not answer");
+    }
+    announce(bound);
+  };
+  const onBound = ({ bound, remote, signal }) => (typeof remote === 'object' ? announceAnswered(bound, signal) : announce(bound));
+
+  // Reuse portForward wholesale: the `web` sugar resolves REMOTE,
+  // and its foreground hold + signal handling are exactly what we want.
   // probe: the remote IS an HTTP GUI, so the silent-death keep-alive probe is
   // always on — a dead data channel ends the hold honestly instead of leaving a
   // browser tab pointed at a zombie tunnel. io.probe passes through for tests.
@@ -105,4 +156,4 @@ async function web({ flags, args, printer, io = {} }) {
   });
 }
 
-module.exports = { web, pickLocalPort, openBrowser, LOCAL_RANGE_START, LOCAL_RANGE_END };
+module.exports = { ANSWER_TRY_MS, ANSWER_TOTAL_MS, web, waitForAnswer, pickLocalPort, openBrowser, LOCAL_RANGE_START, LOCAL_RANGE_END };

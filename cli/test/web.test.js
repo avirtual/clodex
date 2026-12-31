@@ -6,10 +6,13 @@
 // a real browser.
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { run } = require('../src/main');
-const { pickLocalPort, openBrowser } = require('../src/web');
+const { pickLocalPort, openBrowser, waitForAnswer, ANSWER_TRY_MS, ANSWER_TOTAL_MS } = require('../src/web');
 
 const NOFILE = path.join(os.tmpdir(), 'nonexistent-clodexctl-web', 'contexts.json');
 
@@ -184,4 +187,136 @@ test('web: the keep-alive probe is armed BY DEFAULT — a dead node ends the hol
   });
   assert.strictEqual(out.code, 3); // EXIT.CONNECT
   assert.match(out.stderr, /stopped answering/);
+});
+
+const SOCK = '/run/user/1000/clodex-web/web.sock';
+const NO_ANSWER = "the tunnel is up but the node's web page did not answer";
+const FAST = { tryMs: 40, totalMs: 200, pauseMs: 5 };
+
+async function listening(t, srv) {
+  const conns = new Set();
+  srv.on('connection', (c) => { conns.add(c); c.on('error', () => {}); c.on('close', () => conns.delete(c)); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => { srv.close(() => r()); for (const c of conns) c.destroy(); }));
+  return srv.address().port;
+}
+
+async function runSocketWeb(t, port, { args = [], io = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodexctl-web-sock-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'contexts.json');
+  fs.writeFileSync(file, JSON.stringify({ current: 'n', contexts: { n: { ssh: 'user@box', token: 'fake-token', webSocket: SOCK } } }), { mode: 0o600 });
+  const transport = fakeTransport();
+  const events = [];
+  const out = { stdout: '', stderr: '', events, rec: transport.rec };
+  out.code = await run(['web', '--port', String(port), ...args], {
+    stdout: (s) => { out.stdout += s; }, stderr: (s) => { out.stderr += s; },
+    env: {}, contextsFile: file, isTTY: true, platform: 'darwin', probe: false, answerOpts: FAST,
+    openTransport: async (ctx, opts) => { transport.rec.openedWith = { ctx, opts }; transport.t.localPort = opts.localPort; return transport.t; },
+    onSignal: (cb) => { out.fire = cb; return () => {}; },
+    spawnFn: (cmd, a) => { events.push(['browser', cmd, ...a]); setImmediate(transport.die); return { unref() {}, on() {} }; },
+    ...(typeof io === 'function' ? io(transport, out) : io),
+  });
+  return out;
+}
+
+test('web on a socket file: opens the browser only after an answer of any status, asked without a token', async (t) => {
+  const seen = [];
+  const port = await listening(t, http.createServer((req, res) => {
+    seen.push({ method: req.method, url: req.url, headers: req.headers });
+    res.writeHead(500); res.end('x');
+  }));
+  let atOpen = null;
+  const out = await runSocketWeb(t, port, { io: (transport) => ({
+    spawnFn: (cmd, a) => { atOpen = seen.length; assert.deepStrictEqual([cmd, ...a], ['open', `http://127.0.0.1:${port}/?via=tunnel`]); setImmediate(transport.die); return { unref() {}, on() {} }; },
+  }) });
+  assert.strictEqual(atOpen, 1);
+  assert.deepStrictEqual(seen, [{ method: 'GET', url: '/', headers: { host: `127.0.0.1:${port}`, connection: 'close' } }]);
+  assert.strictEqual(out.rec.openedWith.ctx.remoteSocket, SOCK);
+  assert.match(out.stdout, /Clodex web GUI:/);
+});
+
+test('web on a socket file: a page that resets the first tries is asked again', async (t) => {
+  let n = 0;
+  const port = await listening(t, net.createServer((c) => {
+    if (++n < 3) return c.destroy();
+    c.once('data', () => c.write('HTTP/1.1 401 Unauthorized\r\n'));
+  }));
+  const out = await runSocketWeb(t, port, { io: { answerOpts: { ...FAST, tryMs: 1000, totalMs: 5000 } } });
+  assert.strictEqual(n, 3);
+  assert.strictEqual(out.events.length, 1);
+});
+
+for (const [label, onConn] of [
+  ['accepts and closes', (c) => c.end()],
+  ['accepts and says nothing', () => {}],
+  ['sends half a status line', (c) => c.write('HTTP/1.1 200')],
+  ['answers something that is not HTTP', (c) => c.write('SSH-2.0-x\r\n')],
+  ['sends a line without an end', (c) => c.write('H'.repeat(2000))],
+]) {
+  test(`web on a socket file: a far end that ${label} fails by the fixed text, closes the forward and opens nothing`, async (t) => {
+    let conns = 0;
+    const port = await listening(t, net.createServer((c) => { conns++; onConn(c); }));
+    const out = await runSocketWeb(t, port);
+    assert.strictEqual(out.code, 3);
+    assert.ok(out.stderr.includes(NO_ANSWER));
+    assert.ok(!out.stderr.includes(SOCK));
+    assert.strictEqual(out.stdout, '');
+    assert.deepStrictEqual(out.events, []);
+    assert.strictEqual(out.rec.closed, true);
+    assert.ok(conns > 1, `asked ${conns} times`);
+  });
+}
+
+test('web on a socket file: --no-open still needs the answer', async (t) => {
+  const port = await listening(t, net.createServer((c) => c.end()));
+  const out = await runSocketWeb(t, port, { args: ['--no-open'] });
+  assert.strictEqual(out.code, 3);
+  assert.ok(out.stderr.includes(NO_ANSWER));
+});
+
+for (const [label, end, code] of [
+  ['a signal', (transport, out) => out.fire(), 0],
+  ['the end of the tunnel', (transport) => transport.die(), 3],
+]) {
+  test(`web on a socket file: ${label} ends the wait for an answer at once`, async (t) => {
+    let fire;
+    let gone;
+    const closed = new Promise((r) => { gone = r; });
+    const port = await listening(t, net.createServer((c) => { c.on('close', gone); fire(); }));
+    const out = await runSocketWeb(t, port, { io: (transport, o) => {
+      fire = () => end(transport, o);
+      return { answerOpts: { tryMs: 60000, totalMs: 60000, pauseMs: 5 } };
+    } });
+    await closed;
+    assert.strictEqual(out.code, code);
+    assert.strictEqual(out.rec.closed, true);
+    assert.strictEqual(out.stdout, '');
+    assert.ok(!out.stderr.includes(NO_ANSWER));
+    assert.deepStrictEqual(out.events, []);
+  });
+}
+
+test('waitForAnswer: a try gets 2 s and the whole wait 20 s', async (t) => {
+  assert.deepStrictEqual([ANSWER_TRY_MS, ANSWER_TOTAL_MS], [2000, 20000]);
+  const port = await listening(t, net.createServer(() => {}));
+  let now = 0;
+  const asked = [];
+  const realTimeout = setTimeout;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => { asked.push(ms); now += ms; return realTimeout(fn, 5); });
+  assert.strictEqual(await waitForAnswer(port, { signal: new AbortController().signal, pauseMs: 0 }), false);
+  assert.deepStrictEqual(asked, Array(10).fill(2000));
+});
+
+test('web on a port: never asks before it opens the browser', async (t) => {
+  let conns = 0;
+  const port = await listening(t, net.createServer((c) => { conns++; c.end(); }));
+  const transport = fakeTransport();
+  const p = runWeb(['--port', String(port)], { transport, io: { probe: false } });
+  await new Promise((r) => setTimeout(r, 30));
+  transport.die();
+  const out = await p;
+  assert.strictEqual(out.browserSpawns.length, 1);
+  assert.strictEqual(conns, 0);
 });

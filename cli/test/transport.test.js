@@ -31,7 +31,7 @@ test('sshArgv is a {port} tunnel template around the system ssh', () => {
   assert.strictEqual(argv[0], 'ssh');
   assert.ok(argv.includes('-N'));
   assert.ok(argv.some((a) => a === 'BatchMode=yes'));
-  assert.ok(argv.includes('{port}:127.0.0.1:7900'));
+  assert.ok(argv.includes('127.0.0.1:{port}:127.0.0.1:7900'));
   assert.strictEqual(argv[argv.length - 1], 'user@box');
 });
 
@@ -72,6 +72,75 @@ test('openTransport(ssh): builds the ssh template argv', async () => {
   assert.strictEqual(rec.cmd, 'ssh');
   assert.ok(rec.args.includes('-N'));
 });
+
+const SOCK = '/run/user/1000/clodex-web/web.sock';
+const NEEDS_SSH = "this node's web page is on a socket file: reachable only through an ssh context";
+const SSH_OPTS = [
+  '-N',
+  '-o', 'BatchMode=yes',
+  '-o', 'ExitOnForwardFailure=yes',
+  '-o', 'StrictHostKeyChecking=accept-new',
+  '-o', 'ServerAliveInterval=15',
+  '-o', 'ServerAliveCountMax=2',
+  '-o', 'ConnectTimeout=10',
+];
+
+for (const [label, extra, end] of [
+  ['a port', { remotePort: 7901 }, '127.0.0.1:7901'],
+  ['a socket file', { remotePort: 7900, remoteSocket: SOCK }, SOCK],
+]) {
+  test(`openTransport(ssh): the whole spawned argv to ${label}`, async () => {
+    const rec = {};
+    const local = await T.pickFreePort();
+    await assert.rejects(
+      T.openTransport({ ssh: 'user@box', ...extra }, { spawnFn: inspectSpawn(rec), deadlineMs: 50, localPort: local }),
+      (e) => e.exitCode === 3,
+    );
+    assert.deepStrictEqual([rec.cmd, ...rec.args], ['ssh', ...SSH_OPTS, '-L', `127.0.0.1:${local}:${end}`, 'user@box']);
+  });
+}
+
+for (const [label, value] of [
+  ['an option', '-oProxyCommand=x.sock'],
+  ['a host and port', '127.0.0.1:7901'],
+  ['a colon inside', '/run/a:b.sock'],
+  ['a placeholder inside', '/run/{port}.sock'],
+  ['a dot-dot segment', '/run/../web.sock'],
+  ['null', null],
+  ['empty', ''],
+]) {
+  test(`an invalid remote socket (${label}) is refused by a fixed text and spawns nothing`, async () => {
+    const want = (e) => { assert.strictEqual(e.exitCode, 2); assert.strictEqual(e.message, 'invalid remote socket path'); return true; };
+    assert.throws(() => T.sshArgv('user@box', { socket: value }), want);
+    let spawned = 0;
+    await assert.rejects(
+      T.openTransport({ ssh: 'user@box', remotePort: 7900, remoteSocket: value }, { spawnFn: () => { spawned++; }, deadlineMs: 50 }), want);
+    assert.strictEqual(spawned, 0);
+  });
+}
+
+for (const [kind, ctx] of [
+  ['url', { url: 'http://127.0.0.1:1' }],
+  ['ssm', { ssm: { target: 'i-0123456789abcdef0' } }],
+  ['ssm-ecs', { ssm: { ecs: 'cluster/family' } }],
+  ['kubectl', { kubectl: { target: 'svc/clodex' } }],
+  ['gcloud', { gcloud: { instance: 'vm' } }],
+  ['az', { az: { bastion: 'b', resourceGroup: 'g', target: 't' } }],
+  ['tunnel', { tunnel: ['faketunnel', '{port}:7900'] }],
+]) {
+  test(`openTransport(${kind}): a socket target is refused before anything runs`, async () => {
+    const ran = [];
+    await assert.rejects(
+      T.openTransport({ ...ctx, remoteSocket: SOCK }, {
+        spawnFn: () => { ran.push('spawn'); throw new Error('spawned'); },
+        execFn: async () => { ran.push('exec'); throw new Error('ran'); },
+        deadlineMs: 50,
+      }),
+      (e) => { assert.strictEqual(e.name, 'CliError'); assert.strictEqual(e.exitCode, 2); assert.strictEqual(e.message, NEEDS_SSH); return true; },
+    );
+    assert.deepStrictEqual(ran, []);
+  });
+}
 
 // The genuine open→wait→teardown path with a REAL detached child that listens
 // on the substituted {port}. Exercises the actual process-group kill safely

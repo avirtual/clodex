@@ -20,6 +20,7 @@
 
 const { CliError, EXIT } = require('./errors');
 const { openTransport, DEFAULT_REMOTE_PORT } = require('./transport');
+const { validSocketPath } = require('./socket-path');
 const contexts = require('./contexts');
 const { entryTarget } = require('./verbs');
 
@@ -36,6 +37,12 @@ function parseForwardSpec(spec, ctx) {
   const remoteStr = s.slice(colon + 1);
   const local = toPort(localStr, 'LOCAL');
   let remote;
+  if (remoteStr === 'web' && ctx && ctx.webSocket !== undefined) {
+    if (!validSocketPath(ctx.webSocket)) {
+      throw new CliError(EXIT.USAGE, 'this context has an invalid webSocket: it must be the absolute path of a .sock file');
+    }
+    return { local, remote: { socket: ctx.webSocket }, remoteLabel: 'web(socket file)' };
+  }
   if (remoteStr === 'web') {
     // The node's web GUI: an explicit ctx.webPort if a part-2 deploy saved one,
     // else the documented default of wire-port + 1.
@@ -153,13 +160,18 @@ async function portForward({ flags, args, printer, io = {} }) {
   });
 
   // Forward `remote` instead of the wire's remotePort by handing openTransport a
-  // ctx whose remotePort IS the target; localPort pins the caller's LOCAL end.
-  const forwardCtx = { ...ctx, remotePort: remote };
+  // ctx that carries the target; localPort pins the caller's LOCAL end.
+  const toSocket = typeof remote === 'object';
+  const forwardCtx = { ...ctx };
+  delete forwardCtx.remoteSocket;
+  if (toSocket) forwardCtx.remoteSocket = remote.socket;
+  else forwardCtx.remotePort = remote;
   const open = io.openTransport || openTransport;
   const openP = open(forwardCtx, { spawnFn: io.spawnFn, execFn: io.execFn, localPort: local });
 
   let t = null;
   let probe = null;
+  const announceAbort = new AbortController();
   try {
     const raced = await Promise.race([openP.then((tr) => ({ t: tr })), stopped]);
     if (raced.reason === 'signal') {
@@ -172,11 +184,15 @@ async function portForward({ flags, args, printer, io = {} }) {
 
     const target = entryTarget(ctx) || (ctx.name || 'node');
     const bound = t.localPort || local;
+    const childGone = t.waitExit().then(() => ({ reason: 'exit' }));
+    let ended = null;
     // io.onBound is the reuse seam for the `web` verb: same tunnel machinery, a
     // different "it's up" announcement (a browser URL + a best-effort pop). Absent
     // (the port-forward path) → the plain forwarding line, behavior unchanged.
-    if (io.onBound) io.onBound({ bound, target, remote, remoteLabel, printer });
-    else printer.line(`forwarding 127.0.0.1:${bound} -> ${target}:${remoteLabel} — Ctrl-C to stop`);
+    if (io.onBound) {
+      const announced = io.onBound({ bound, target, remote, remoteLabel, printer, signal: announceAbort.signal });
+      if (toSocket) ended = await Promise.race([Promise.resolve(announced).then(() => null), stopped, childGone]);
+    } else printer.line(`forwarding 127.0.0.1:${bound} -> ${target}:${remoteLabel} — Ctrl-C to stop`);
 
     // Foreground hold: whichever fires first wins. A signal = clean stop (exit 0);
     // the tunnel child exiting = the node/tunnel dropped (exit CONNECT with
@@ -184,7 +200,7 @@ async function portForward({ flags, args, printer, io = {} }) {
     // channel (exit CONNECT, honest message) — see startProbe above.
     // Enablement (io.probe / --probe-http) is separate from the timing config
     // (io.probeOpts) so a test can shrink the intervals without arming it.
-    const wantProbe = io.probe || flags['probe-http'];
+    const wantProbe = !ended && (io.probe || flags['probe-http']);
     if (wantProbe) {
       probe = startProbe({
         url: `http://127.0.0.1:${bound}/`,
@@ -192,10 +208,9 @@ async function portForward({ flags, args, printer, io = {} }) {
         ...(io.probeOpts || {}),
       });
     }
-    const childGone = t.waitExit().then(() => ({ reason: 'exit' }));
     const racers = [stopped, childGone];
     if (probe) racers.push(probe.dead);
-    const outcome = await Promise.race(racers);
+    const outcome = ended || await Promise.race(racers);
     if (outcome.reason === 'exit') {
       const err = (t.stderr && t.stderr()) || '';
       throw new CliError(EXIT.CONNECT, `tunnel closed${err ? `:\n${err}` : ''}`);
@@ -206,6 +221,7 @@ async function portForward({ flags, args, printer, io = {} }) {
     }
     // signal: fall through to a clean exit
   } finally {
+    announceAbort.abort();
     try { if (probe) probe.stop(); } catch {}
     try { if (offSignal) offSignal(); } catch {}
     try { if (t) t.close(); } catch {}

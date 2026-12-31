@@ -23,12 +23,14 @@ const { CliError, EXIT } = require('./errors');
 // the CONNECT errors, the SSM post-mortem) stays here: that is supervision, and
 // it is the part that genuinely differs between the CLI and the GUI.
 const { spawnDial } = require('./dial');
+const { validSocketPath } = require('./socket-path');
 
 const execFileP = promisify(execFile);
 
 const DEFAULT_REMOTE_PORT = 7900;
 const WAIT_PORT_MS = 10000;     // bounded wait for the tunnel's local port
 const WAIT_POLL_MS = 150;
+const SOCKET_NEEDS_SSH = "this node's web page is on a socket file: reachable only through an ssh context";
 
 // ssh argv template — the same key-auth, fail-loud, keepalive posture every
 // other ssh invocation in this repo uses (dial.js's SSH_BASE_ARGS, ssh-run.js's
@@ -50,7 +52,10 @@ const WAIT_POLL_MS = 150;
 // caller can see. These probes are ssh's own protocol-level keepalive, not TCP
 // SO_KEEPALIVE: they require a real response from the remote sshd, so they
 // cannot be satisfied by a link that merely still routes packets.
-function sshArgv(host, remotePort) {
+function sshArgv(sshHost, remote) {
+  const toSocket = remote !== null && typeof remote === 'object';
+  if (toSocket && !validSocketPath(remote.socket)) throw new CliError(EXIT.USAGE, 'invalid remote socket path');
+  const end = toSocket ? remote.socket : `127.0.0.1:${remote}`;
   return [
     'ssh', '-N',
     '-o', 'BatchMode=yes',
@@ -59,8 +64,8 @@ function sshArgv(host, remotePort) {
     '-o', 'ServerAliveInterval=15',
     '-o', 'ServerAliveCountMax=2',
     '-o', 'ConnectTimeout=10',
-    '-L', `{port}:127.0.0.1:${remotePort}`,
-    host,
+    '-L', `127.0.0.1:{port}:${end}`,
+    sshHost,
   ];
 }
 
@@ -285,6 +290,8 @@ function waitForPort(port, { deadlineMs = WAIT_PORT_MS, isDead, stderr } = {}) {
 // port-forward needs a caller-chosen LOCAL. A busy pinned port is refused with
 // CONNECT before the child spawns: a foreign listener would pass waitForPort.
 async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlineMs = WAIT_PORT_MS, localPort = null } = {}) {
+  const toSocket = ctx.remoteSocket !== undefined;
+  if (toSocket && (ctx.url || !ctx.ssh)) throw new CliError(EXIT.USAGE, SOCKET_NEEDS_SSH);
   if (ctx.url) {
     // No child → nothing ever exits; waitExit stays pending forever (callers that
     // race it, like port-forward, reject url ctx before opening).
@@ -293,7 +300,7 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   const remotePort = ctx.remotePort || DEFAULT_REMOTE_PORT;
   let argv;
   if (ctx.ssh) {
-    argv = sshArgv(ctx.ssh, remotePort);
+    argv = sshArgv(ctx.ssh, toSocket ? { socket: ctx.remoteSocket } : remotePort);
   } else if (ctx.ssm) {
     // ecs: derive the concrete target at open time (ids are ephemeral); a plain
     // target goes straight to the builder.
