@@ -14,6 +14,8 @@ const { WireClient } = require('./client');
 const contexts = require('./contexts');
 const R = require('./resources');
 const { validSocketPath } = require('./socket-path');
+const { checkPin, fingerprintOf } = require('./ssh-pin');
+const { TOKEN_FILE_TEXT, capturePin, hostKeyEvent, hostKeyLine, readBackToken, bothWayCheck } = require('./wire-enroll');
 
 const execFileP = promisify(execFile);
 
@@ -258,6 +260,7 @@ function readWebPage(flags, flavor) {
 }
 
 const WIRE_GATE_PLAN = {
+  enroll: { input: { wireGateFresh: 'token' }, line: 'enroll — a fresh node makes its wire token; this client pins the ssh host key first, then reads and saves the token' },
   'node-only': { input: { wireGateFresh: 'token' }, line: 'node-only — a fresh node makes its wire token; this client reads and saves none' },
   open: { input: { wireGate: 'decline' }, line: "open — no wire token: every local account on that host can use this node's wire" },
 };
@@ -269,8 +272,68 @@ function readWireGate(flags, flavor) {
   if (flags['wire-gate'] == null) return null;
   if (flavor !== 'ssh') throw new CliError(EXIT.USAGE, '--wire-gate goes with --ssh');
   const given = [].concat(flags['wire-gate']);
-  if (given.length !== 1 || !Object.hasOwn(WIRE_GATE_PLAN, given[0])) throw new CliError(EXIT.USAGE, '--wire-gate takes node-only or open');
+  if (given.length !== 1 || !Object.hasOwn(WIRE_GATE_PLAN, given[0])) throw new CliError(EXIT.USAGE, '--wire-gate takes enroll, node-only or open');
   return given[0];
+}
+
+function refuseEnrollUse(ctxName, flags, io) {
+  if (flags['no-ctx']) throw new CliError(EXIT.USAGE, "--wire-gate enroll saves the node's wire token in a context; with --no-ctx use --wire-gate node-only");
+  if (!flags.force && Object.hasOwn(loadContextsFor(flags, io).contexts, ctxName)) {
+    throw new CliError(EXIT.USAGE, `--wire-gate enroll writes context "${ctxName}", which already exists; add --force to replace it or use --wire-gate node-only`);
+  }
+}
+
+async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
+  const tell = (event, line) => (json ? printer.json(event) : printer.line(line));
+  const refusal = (message) => {
+    if (json) printer.json({ type: 'error', reason: 'ssh-pin', message });
+    return new CliError(EXIT.CONNECT, message);
+  };
+  if (heldPin !== undefined) {
+    if (checkPin(heldPin).ok) {
+      const { keyType } = heldPin;
+      const fingerprint = fingerprintOf(heldPin.blob);
+      tell({ type: 'ssh-host-key', keyType, fingerprint, held: true }, `using the ssh host key pin this context holds: ${keyType} SHA256:${fingerprint}`);
+    }
+    return heldPin;
+  }
+  const captured = await capturePin({ dest, sshArgs: [...SSH_DEPLOY_ARGS, ...sshOpts], run: io.sshRunFn, readFile: io.sshReadFile });
+  if (!captured.ok) {
+    throw refusal(`the ssh host key of this host could not be pinned (${captured.reason}); nothing was installed. With --wire-gate node-only the node makes its wire token and this client reads none; with --wire-gate open the node runs without a token`);
+  }
+  tell(hostKeyEvent(captured), hostKeyLine(captured));
+  const { sshPin } = captured;
+  try {
+    await pinnedSshArgv({ ssh: dest, sshPin }, SSH_PINNED_HEAD, ['true'], { sshOpts: [], ...pinnedOptions(sshPin, io) });
+  } catch (e) {
+    throw refusal(`with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: ${e.message}`);
+  }
+  return sshPin;
+}
+
+const ENROLL_CHECK_WORDS = {
+  'anonymous-accepted': ['answered', 'not-checked'],
+  'anonymous-check-failed': ['not-checked', 'not-checked'],
+  'token-refused': ['refused', 'refused'],
+  'token-check-failed': ['refused', 'not-checked'],
+  'not-clodex': ['refused', 'not-checked'],
+};
+
+async function enrollToken({ dest, port, sshPin, io }) {
+  const overPin = { sshOpts: [], ...pinnedOptions(sshPin, io) };
+  const unread = (why) => ({ ok: false, what: `could not read it over the pinned call ${why}`, words: ['not-checked', 'not-checked'] });
+  let read;
+  try {
+    read = await readBackToken({ ssh: dest, sshPin }, { ...overPin, runFn: io.sshBytesFn });
+  } catch (e) {
+    return unread(`(call-failed): ${e.message}`);
+  }
+  if (!read.ok) return unread(`(${read.reason})`);
+  const { token } = read;
+  const probe = io.probeHello || probeHello;
+  const checked = await bothWayCheck({ probe: (sent) => probe(dest, port, { token: sent, spawnFn: io.spawnFn, sshPin, ...overPin }), token });
+  if (!checked.ok) return { ok: false, what: `could not confirm it (${checked.reason})`, words: ENROLL_CHECK_WORDS[checked.reason] };
+  return { ok: true, token, hello: checked.hello };
 }
 
 async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
@@ -281,6 +344,9 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const dest = flags.ssh ? String(flags.ssh) : null;
   if (!dest) throw new CliError(EXIT.USAGE, 'deploy node --ssh needs an ssh destination (e.g. --ssh user@host)');
   if (!DEST_RE.test(dest)) throw new CliError(EXIT.USAGE, `bad ssh destination "${dest}" — use user@host / host / IP (set a port in ~/.ssh/config, not host:port)`);
+
+  const enroll = wireGate === 'enroll';
+  if (enroll) refuseEnrollUse(ctxName, flags, io);
 
   const port = flags.port != null ? parsePortOr(flags.port) : DEFAULT_PORT;
   const repo = flags.repo ? String(flags.repo) : DEFAULT_REPO;
@@ -314,8 +380,11 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   }
 
   const atStart = loadContextsFor(flags, io) || contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
-  const sshPin = savedSshPin(atStart, ctxName, dest, port);
-  const pinOpts = pinnedOptions(sshPin, io);
+  if (atStart.unreadable && claudeToken) {
+    throw new CliError(EXIT.USAGE, `the contexts file could not be used (${atStart.unreadable}), so this deploy cannot tell whether the context holds an ssh host key pin; a Claude token is not sent over an unchecked call. Fix the file or run without --claude-token-file`);
+  }
+  const heldPin = savedSshPin(atStart, ctxName, dest, port);
+  const sshPin = enroll ? await enrollPin({ dest, sshOpts, heldPin, io, json, printer }) : heldPin;
   const sudoCmds = [];
   let sawDone = false;
   let webSocket = null;
@@ -361,7 +430,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   let argv = null;
   if (sshPin !== undefined) {
     try {
-      argv = await pinnedSshArgv({ ssh: dest, sshPin }, SSH_PINNED_HEAD, ['bash -s'], { sshOpts, ...pinOpts });
+      argv = await pinnedSshArgv({ ssh: dest, sshPin }, SSH_PINNED_HEAD, ['bash -s'], { sshOpts, ...pinnedOptions(sshPin, io) });
     } catch (e) {
       if (json) emit({ type: 'error', reason: 'ssh-pin', message: e.message });
       throw e;
@@ -375,6 +444,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   }
 
   if (res.timedOut) throw new CliError(EXIT.SERVER, `deploy timed out on ${dest} — re-run to resume (the script is idempotent)`);
+  if (res.code === SSH_EXIT && argv) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which`);
   if (res.code === SSH_EXIT) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} (auth/host/network) — check \`ssh ${dest}\` works`);
 
   // exit 42 = the script needs root it can't get non-interactively. Surface the
@@ -400,8 +470,8 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     if (json) emit({ type: 'error', reason: 'verify-failed', message });
     return new CliError(EXIT.SERVER, message);
   };
-  const nodeOnly = wireGate === 'node-only';
-  const tokenMade = nodeOnly && wireTokenState === 'created';
+  const asksToken = enroll || wireGate === 'node-only';
+  const tokenMade = asksToken && wireTokenState === 'created';
   const openConfirmed = wireGate === 'open' && wireGateState === 'open' && ['declined', 'none'].includes(wireTokenState);
   const gateWord = wireGateState || 'not reported';
   const words = `(wire-token: ${wireTokenState || 'not reported'}, wire-gate: ${gateWord})`;
@@ -409,38 +479,54 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     emitGateResult('not-checked', 'not-checked');
     throw gateFailure(`the node made a wire token but did not report a gated wire (wire-gate: ${gateWord})`);
   }
-  if (nodeOnly && !tokenMade && !json) printer.line(`the node made no new wire token ${words}`);
+  if (asksToken && !tokenMade && !json) printer.line(`the node made no new wire token ${words}`);
   if (wireGate === 'open' && !openConfirmed && !json) printer.line(`the node did not confirm the choice ${words}`);
   const closingLine = () => {
     if (openConfirmed && !json) printer.line("this node's wire has no token (--wire-gate open): every local account on that host can use it");
   };
 
-  let hello;
+  let enrolled = null;
+  if (enroll && tokenMade) {
+    enrolled = await enrollToken({ dest, port, sshPin, io });
+    if (!enrolled.ok) {
+      emitGateResult(...enrolled.words);
+      throw gateFailure(`the node made its wire token and keeps it in ${TOKEN_FILE_TEXT} on that host, but this client ${enrolled.what}; the context was not saved. Run this deploy again to save the context without the token`);
+    }
+    emitGateResult('refused', 'checked');
+    if (!json) {
+      printer.line('the node made its wire token; this client read it over the pinned call');
+      printer.line('checked both ways: a call without a token is refused, a call with it is answered');
+    }
+  }
+
+  let hello = enrolled && enrolled.hello;
   let refused = false;
   const before = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
   const savedToken = savedWireToken(before, ctxName, dest, port);
-  const refusalCheck = nodeOnly && wireGateState === 'gated' && (tokenMade || !savedToken);
+  const refusalCheck = !enrolled && asksToken && wireGateState === 'gated' && (tokenMade || !savedToken);
   const token = refusalCheck ? null : savedToken;
-  try {
-    const probe = io.probeHello || probeHello;
-    hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn, ...(sshPin !== undefined ? { sshPin } : {}), ...pinOpts });
-  } catch (e) {
-    refused = e.status === 401 && !token;
-    emitGateResult(refused ? 'refused' : 'not-checked', 'not-checked');
-    if (e.status === 401 && !refusalCheck) {
-      const message = token ? WIRE_TOKEN_REFUSED : WIRE_TOKEN_MISSING;
-      if (json) emit({ type: 'error', reason: 'verify-failed', message });
-      else printer.line(`installed, but ${message}`);
-      throw new CliError(e instanceof CliError ? e.exitCode : EXIT.SERVER, message);
+  if (!enrolled) {
+    try {
+      const probe = io.probeHello || probeHello;
+      hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn, ...(heldPin !== undefined ? { sshPin: heldPin } : {}), ...pinnedOptions(heldPin, io) });
+    } catch (e) {
+      refused = e.status === 401 && !token;
+      emitGateResult(refused ? 'refused' : 'not-checked', 'not-checked');
+      if (e.status === 401 && !refusalCheck) {
+        const message = token ? WIRE_TOKEN_REFUSED : WIRE_TOKEN_MISSING;
+        if (json) emit({ type: 'error', reason: 'verify-failed', message });
+        else printer.line(`installed, but ${message}`);
+        throw new CliError(e instanceof CliError ? e.exitCode : EXIT.SERVER, message);
+      }
+      if (!refused) {
+        if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
+        else printer.line(`installed, but the wire did not answer through the tunnel: ${e.message}`);
+        throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `deploy verify failed: ${e.message}`);
+      }
     }
-    if (!refused) {
-      if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
-      else printer.line(`installed, but the wire did not answer through the tunnel: ${e.message}`);
-      throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `deploy verify failed: ${e.message}`);
-    }
+    if (!refused) emitGateResult(token ? 'not-checked' : 'answered', token && wireGateState === 'gated' ? 'checked' : 'not-checked');
+    if (refusalCheck && !refused) throw gateFailure(WIRE_GATE_ANSWERED);
   }
-  if (!refused) emitGateResult(token ? 'not-checked' : 'answered', token && wireGateState === 'gated' ? 'checked' : 'not-checked');
-  if (refusalCheck && !refused) throw gateFailure(WIRE_GATE_ANSWERED);
   if (refusalCheck) {
     if (!json) {
       printer.line('installed; anonymous access is refused; an authenticated connection was not checked');
@@ -473,8 +559,8 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   // transport — a remote `deploy docker` saves the same `{ssh: user@host}`
   // shape this line does, so without the field an `upgrade <ctx>` would have to
   // guess between re-running an installer and pulling a new container image.
-  const keptToken = tokenMade ? null : savedWireToken(store, ctxName, dest, port);
-  const keptPin = savedSshPin(store, ctxName, dest, port);
+  const keptToken = tokenMade ? enrolled && enrolled.token : savedWireToken(store, ctxName, dest, port);
+  const keptPin = enrolled ? sshPin : savedSshPin(store, ctxName, dest, port);
   store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, ...(keptToken ? { token: keptToken } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: { flavor: 'ssh', host: dest } };
   if (!store.current) store.current = ctxName;
   contexts.save(store, io.contextsFile);

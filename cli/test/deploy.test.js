@@ -602,6 +602,22 @@ test('deploy --no-ctx: a contexts file that cannot be read sends no token and do
   assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), 'not json');
 });
 
+test('deploy --no-ctx: a contexts file that cannot be used stops a deploy that sends a Claude token, before the install', async () => {
+  const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, 'not json');
+  const tokenFile = path.join(mkTmpRoot('clodexctl-tok-'), 'tok');
+  fs.writeFileSync(tokenFile, 'sk-made-up-42\n');
+  const calls = [];
+  const r = await cli([...TO_BOX, '--no-ctx', '--claude-token-file', tokenFile], {
+    contextsFile,
+    spawnFn: () => { calls.push('spawn'); throw new Error('no spawn'); },
+    probeHello: async () => { calls.push('probe'); return { app: 'clodex' }; },
+  });
+  assert.deepStrictEqual([r.code, r.stdout, r.stderr], [EXIT.USAGE, '', 'clodexctl: the contexts file could not be used (not-json), so this deploy cannot tell whether the context holds an ssh host key pin; a Claude token is not sent over an unchecked call. Fix the file or run without --claude-token-file\n']);
+  assert.deepStrictEqual(calls, []);
+  assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), 'not json');
+});
+
 const REFUSED_CHECK_ROWS = [
   ['a token was sent', { box: HELD }, NODE_REFUSED],
   ['the record is for another destination', { box: HELD_OTHER }, CONTEXT_HOLDS_NONE],
@@ -698,7 +714,7 @@ function settingsRun(settings, pinDir, runs = []) {
   };
 }
 
-async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = () => {} } = {}) {
+async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = () => {}, exitCode = 0 } = {}) {
   const contextsFile = tmpCtxFile();
   const before = JSON.stringify({ current: 'box', contexts });
   fs.writeFileSync(contextsFile, before);
@@ -706,7 +722,7 @@ async function pinRaw(argv, contexts, { settings = 'GP-pinned.txt', onInstall = 
   const installs = [];
   const runs = [];
   const checks = [];
-  const installer = fakeSsh({}, { lines: HAPPY });
+  const installer = fakeSsh({}, { lines: HAPPY, exitCode });
   const spawnFn = (cmd, args) => { installs.push([cmd, ...args]); onInstall(contextsFile); return installer(cmd, args); };
   const sshRunFn = settingsRun(settings, pinDir, runs);
   let stdout = '', stderr = '';
@@ -831,6 +847,18 @@ for (const [mode, out, events] of [
     assert.strictEqual(r.text, r.before);
   });
 }
+
+test('ssh exit 255 over a pin names the pin, and without one keeps the plain text', async () => {
+  for (const [held, message] of [
+    [PINNED, "ssh could not connect to user@box over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which"],
+    [HELD, 'ssh could not connect to user@box (auth/host/network) — check `ssh user@box` works'],
+  ]) {
+    const r = await pinRaw([...TO_BOX, '--force'], { box: held }, { exitCode: 255 });
+    assert.deepStrictEqual([r.code, r.stderr], [EXIT.CONNECT, `clodexctl: ${message}\n`]);
+    assert.deepStrictEqual([r.installs.length, r.checks.length], [1, 0]);
+    assert.strictEqual(r.text, r.before);
+  }
+});
 
 test('a dry run of a context with a pin runs no ssh at all', async () => {
   const r = await pinRaw([...TO_BOX, '--force', '--dry-run'], { box: PINNED });
