@@ -735,7 +735,7 @@ function createWebHost({ engine, log, port, host, socket, token, insecure = fals
     const finished = finishSocket(socket);
     if (!finished.ok) { server.close(); socketFailed(finished); return; }
     socketReady = true;
-    log.info('web', `web host listening on ${socket}${gate.configured ? ' (token required)' : " (no token: every process of the node's user can open it)"}`);
+    log.info('web', `web host listening on ${socket}${gate.configured ? ' (token required)' : " (no token, every process of the node's user can open it)"}`);
     settleListened({ listening: true, socket, refusing });
   }
   server.on('error', (err) => {

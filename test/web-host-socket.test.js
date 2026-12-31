@@ -122,7 +122,7 @@ test('socket mode: the page and the WebSocket answer over the socket file, nothi
   assert.deepStrictEqual(listens, [[sock]], 'one listen, on the path alone');
   assert.strictEqual(await tcpAnswer(port), 'ECONNREFUSED');
   assert.strictEqual(fs.lstatSync(sock).mode & 0o777, 0o600);
-  assert.deepStrictEqual(lines, [['info', `web host listening on ${sock} (no token: every process of the node's user can open it)`]]);
+  assert.deepStrictEqual(lines, [['info', `web host listening on ${sock} (no token, every process of the node's user can open it)`]]);
 
   const page = await get({ socketPath: sock });
   assert.strictEqual(page.status, 200);
@@ -360,7 +360,7 @@ test('a real headless node with the port and the host set too: page on the socke
   assert.deepStrictEqual({ code: host.out.code, file: kindOf(sock) }, { code: 0, file: 'ENOENT' }, host.dump());
   assert.deepStrictEqual(webLines(F), [
     'WARN  [web]  CLODEX_WEB_SOCKET is set, so CLODEX_WEB_PORT and CLODEX_WEB_HOST are ignored',
-    `INFO  [web]  web host listening on ${sock} (no token: every process of the node's user can open it)`,
+    `INFO  [web]  web host listening on ${sock} (no token, every process of the node's user can open it)`,
     `INFO  [startup]  startup complete — peer wire on ${wire}, web on a socket file, 0 sessions restored`,
   ]);
   assert.strictEqual(logLines(F).filter((l) => l.includes(sock)).length, 1);
