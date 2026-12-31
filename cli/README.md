@@ -616,9 +616,9 @@ branch `master`, default port `7900`.
   - A line names the key and says if it was already in your known hosts or is trusted on
     first use (`-o json`: an `ssh-host-key` event). A context saved for the same
     destination and port that holds a pin keeps it, and that pin is used.
-  - It refuses a setup it cannot pin: host key checking turned off, a known-hosts command,
-    DNS host key trust, a host certificate, a jump host or a proxy command. It also refuses
-    `--ssh-opt` values that lead to another host, user or port than the context would. It
+  - It refuses a setup it cannot pin: a known-hosts command, DNS host key trust, a
+    host certificate, a jump host or a proxy command. It also refuses `--ssh-opt`
+    values that lead to another host, user or port than the context would. It
     then stops before anything is installed and names the other two values, or `node-only`
     alone for the `--ssh-opt` case.
   - It needs a context it may write: `--no-ctx`, and an existing name without `--force`,
@@ -628,7 +628,8 @@ branch `master`, default port `7900`.
     saved and not used for the check after the install.
   - When the read or the check fails after the node made its token, the token stays on the
     node (`~/.config/clodex/tokens/remote-token`) and the contexts file is not changed.
-    Another deploy saves the context without the token.
+    Another deploy saves the context without the token; if the context you replace holds
+    an older token for that node, delete that context first.
 - On success a context is saved under the positional `<name>` (on `--fargate`,
   `--ctx NAME` overrides it); a name collision is **kept** unless `--force`.
   `--no-ctx` opts out. Deploy ends with `clodexctl --ctx <name> get sessions`,
