@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- clodexctl: `upgrade node` and `deploy node --ssh` now work with an ssh node whose wire has a token. Before, an upgrade of such a node ran the installer and then failed its own check, because the check sent no token; when the check did pass, the token was dropped from the saved context. Now the check sends the token of the saved context and the rewritten context keeps it, when that context has the same ssh destination and wire port as the run. For another destination or port no token is sent, and a rewrite drops it. When the node refuses the check, the message says whether it refused the saved token or the context holds none. The check now also uses the `--ssh-opt` values of the run.
+
 ## 5.323.0 — 2026-12-31
 
 - **Docs: who can reach a node's web page.** docs/how-to.md now has a table per install type. A page bound to loopback with no token is open to every process on that machine, under any account, and whoever opens it gets a terminal into every seat: loopback is not a login. Existing installs on a Linux host and the stock compose file are set up that way. The section also says how to set a token and what a token costs in use.
