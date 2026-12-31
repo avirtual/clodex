@@ -421,7 +421,8 @@ round-trip losslessly.
 **`web` — the node's GUI in your browser.** Every deployed node except a
 `--docker` one runs the web frontend on a loopback-only port (wire-port+1 on ssh
 and SSM, 8080 by default on helm and Fargate; `deploy` saves it as the ctx's
-`webPort`). `web` opens a foreground tunnel to that port over the SAME transport
+`webPort`) or, on a fresh `--ssh` install, on a socket file (saved as the ctx's
+`webSocket`). `web` opens a foreground tunnel to that address over the SAME transport
 the context already carries — no new credentials, no published ports on the box —
 prints the URL, and pops your browser. A `--docker` node publishes the wire port
 alone, so `web` does not reach it:
@@ -526,7 +527,7 @@ contract (task ids, completion events) is T38.
 
 | Verb | Transport | Notes |
 |---|---|---|
-| `deploy node <name> --ssh user@host [--port N] [--repo URL] [--branch B] [--src DIR] [--no-ctx] [--no-wirescope] [--force] [--ssh-opt X …] [--claude-token-file FILE] [--dry-run]` | system `ssh` → `bash -s` | drives `peering/clodex-deploy.sh` on the box (installs the claude/codex CLIs too), streams `::step`/`::ok` progress (`-o json` = NDJSON), verifies the wire through an ssh tunnel, then saves a `{ssh, remotePort}` context. `--claude-token-file` rides the ssh stdin into a `0600` unit drop-in |
+| `deploy node <name> --ssh user@host [--port N] [--repo URL] [--branch B] [--src DIR] [--no-ctx] [--no-wirescope] [--web-page socket\|port] [--force] [--ssh-opt X …] [--claude-token-file FILE] [--dry-run]` | system `ssh` → `bash -s` | drives `peering/clodex-deploy.sh` on the box (installs the claude/codex CLIs too), streams `::step`/`::ok` progress (`-o json` = NDJSON), verifies the wire through an ssh tunnel, then saves a `{ssh, remotePort}` context with the web page's address (`webSocket` or `webPort`). `--claude-token-file` rides the ssh stdin into a `0600` unit drop-in |
 | `deploy node <name> --docker [--port N] [--image I] [--tag T] --env-file F [--host ssh://u@box] [--volume V …] [--no-ctx] [--no-wirescope] [--force] [--dry-run]` | system `docker run` | births a container node from the published image, verifies hello, saves a context (`{url}` local / `{ssh, remotePort}` remote) |
 | `deploy node <name> --ssm i-INSTANCE [--region R] [--profile P] [--branch B] [--repo URL] [--port N] [--no-ctx] [--no-wirescope] [--force] [--claude-token-file FILE] [--dry-run]` | system `aws` → SSM RunCommand | installs an **OS-flavor** node (dedicated `clodex` host user + systemd --user service) on an SSM-managed instance with **no ssh and no open ports**: one root `AWS-RunShellScript` running the pinned installer, polled to completion, then verified through the real SSM port-forward. Saves a typed `{ssm, token}` context; `--force` is required to re-run onto an existing context. `--claude-token-file` is delivered over the encrypted wire post-verify (**never** via SSM params) |
 | `deploy node <name> --helm [--namespace NS] [--kube-context C] [--chart PATH] [--port N] [--set k=v …] [--values F] [--ctx NAME] [--no-ctx] [--force] [--force-conflicts] [--claude-token-file FILE] [--dry-run]` | system `helm` + `kubectl` | a **KUBERNETES** node from the packaged chart (`cli/deploy/helm/clodex`): mints a wire token, `helm upgrade --install … --set-file secrets.wireToken=<0600 tempfile> --wait`, saves a typed `{kubectl: svc/<name>, token}` context, then verifies hello **through the real `kubectl port-forward`** with the token. Re-run = `helm upgrade` in place, **reusing** the release's existing token |
@@ -566,6 +567,14 @@ branch `master`, default port `7900`.
   wirescope in the engine anyway). Same flag on `--ssm` (same drop-in) and
   `--docker` (`-e CLODEX_WIRESCOPE=off`); helm uses the chart value
   `--set wirescope.enabled=false`; Fargate the `DisableWirescope` stack parameter.
+- **`--web-page socket|port`** (`--ssh` only, on `deploy` and `upgrade`) says where
+  the node's web page listens on a Linux host. `socket`: a socket file in the node
+  user's runtime folder, which only processes of that user (and root) can open.
+  `port`: loopback on wire-port+1, which every account on the host can open. Without
+  the flag a fresh install gets the socket file and an existing node keeps what its
+  `clodex.service.d/web.conf` says, on `upgrade` too. When you move a node with
+  `deploy`, add `--force` so the saved context follows (`upgrade` always rewrites
+  it). It has no effect on a Mac. Every other flavor refuses the flag.
 - On success a context is saved under the positional `<name>` (on `--fargate`,
   `--ctx NAME` overrides it); a name collision is **kept** unless `--force`.
   `--no-ctx` opts out. Deploy ends with `clodexctl --ctx <name> get sessions`,

@@ -15,6 +15,7 @@ const { openTransport, register: registerReap } = require('./transport');
 const { WireClient } = require('./client');
 const contexts = require('./contexts');
 const R = require('./resources');
+const { validSocketPath } = require('./socket-path');
 
 const execFileP = promisify(execFile);
 
@@ -65,9 +66,11 @@ function readScript() {
 // it — that wrapper text lands in CloudTrail; deliver it post-verify over the
 // encrypted wire instead. CLODEX_SRC is omitted when unset so the script's own
 // default stays the single source of truth.
-function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, src = null, claudeToken = null, noWirescope = false } = {}) {
+function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, src = null, claudeToken = null, noWirescope = false, webPage = null, webPageFresh = null } = {}) {
   let line = `export PORT=${shSingleQuote(port)} REPO_URL=${shSingleQuote(repo)} BRANCH=${shSingleQuote(branch)}`;
   if (src) line += ` CLODEX_SRC=${shSingleQuote(src)}`;
+  if (webPage) line += ` CLODEX_WEB_PAGE=${shSingleQuote(webPage)}`;
+  if (webPageFresh) line += ` CLODEX_WEB_PAGE_FRESH=${shSingleQuote(webPageFresh)}`;
   if (noWirescope) line += ` CLODEX_NO_WIRESCOPE='1'`;
   if (claudeToken) line += `\nunset CLODEX_CLAUDE_TOKEN; CLODEX_CLAUDE_TOKEN=${shSingleQuote(claudeToken)}`;
   return line + '\n';
@@ -133,6 +136,7 @@ function parseMarker(rawLine) {
     case 'need-sudo': return { type: 'need-sudo', what: rest.trim() };
     case 'sudo-cmd': return { type: 'sudo-cmd', command: rest.trim() };
     case 'done': return { type: 'done' };
+    case 'web-socket': return { type: 'web-socket', path: rest.trim() };
     default: return { type: 'log', text: line };
   }
 }
@@ -195,10 +199,23 @@ function parsePortOr(v) {
   return n;
 }
 
+const WEB_PAGE_MODES = ['socket', 'port'];
+const WEB_PAGE_SSH_ONLY = '--web-page applies to ssh host installs only';
+const WEB_SOCKET_WARNING = 'the installer reported a web page socket path that is not valid; no web page address is saved';
+
+function readWebPage(flags, flavor) {
+  const choice = flags['web-page'];
+  if (choice == null) return null;
+  if (flavor !== 'ssh') throw new CliError(EXIT.USAGE, WEB_PAGE_SSH_ONLY);
+  if (!WEB_PAGE_MODES.includes(choice)) throw new CliError(EXIT.USAGE, '--web-page must be socket or port');
+  return choice;
+}
+
 async function deployVerb({ printer, flags, args, io = {} }) {
   const ctxName = args[0];
   if (!NAME_RE.test(String(ctxName || ''))) throw new CliError(EXIT.USAGE, `bad node name "${ctxName}" — use ${NAME_RE.source}`);
   refuseEmptySource(flags);
+  const webPage = readWebPage(flags, 'ssh');
   const dest = flags.ssh ? String(flags.ssh) : null;
   if (!dest) throw new CliError(EXIT.USAGE, 'deploy node --ssh needs an ssh destination (e.g. --ssh user@host)');
   if (!DEST_RE.test(dest)) throw new CliError(EXIT.USAGE, `bad ssh destination "${dest}" — use user@host / host / IP (set a port in ~/.ssh/config, not host:port)`);
@@ -211,16 +228,17 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   const claudeToken = flags['claude-token-file'] ? readClaudeToken(String(flags['claude-token-file'])) : null;
   const noWirescope = !!flags['no-wirescope'];
   const script = readScript();
-  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope });
+  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope, ...(webPage ? { webPage } : { webPageFresh: 'socket' }) });
   const stdin = preamble + script;
   const json = !!flags.json;
   const emit = (obj) => printer.json(obj);
 
   if (flags['dry-run']) {
-    if (json) { emit({ type: 'dry-run', host: dest, port, repo, branch, src: src || null, scriptBytes: script.length, claudeToken: !!claudeToken, noWirescope, ctxName: flags['no-ctx'] ? null : ctxName }); return; }
+    if (json) { emit({ type: 'dry-run', host: dest, port, repo, branch, src: src || null, scriptBytes: script.length, claudeToken: !!claudeToken, noWirescope, webPage, ctxName: flags['no-ctx'] ? null : ctxName }); return; }
     printer.line([
       `dry-run — would deploy to ${dest}:`,
       `  port    ${port}`,
+      webPage ? `  web     ${webPage} (--web-page)` : '  web     socket on a fresh install; an existing node keeps what it has',
       `  repo    ${repo}`,
       `  branch  ${branch}`,
       src ? `  src     ${src}` : null,
@@ -235,9 +253,22 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   loadContextsFor(flags, io);
   const sudoCmds = [];
   let sawDone = false;
+  let webSocket = null;
+  let badWebSocket = false;
   const writeErr = io.stderr || ((s) => process.stderr.write(s));
   const onLine = (raw) => {
     const ev = parseMarker(raw);
+    if (ev.type === 'web-socket') {
+      if (validSocketPath(ev.path)) webSocket = ev.path;
+      else {
+        if (!badWebSocket) {
+          if (json) emit({ type: 'warning', text: WEB_SOCKET_WARNING });
+          else printer.line(`  WARNING: ${WEB_SOCKET_WARNING}`);
+        }
+        badWebSocket = true;
+        return;
+      }
+    }
     if (json) { emit(ev); }
     else {
       switch (ev.type) {
@@ -247,6 +278,7 @@ async function deployVerb({ printer, flags, args, io = {} }) {
         case 'need-sudo': printer.line(`  needs sudo: ${ev.what}`); break;
         case 'sudo-cmd': printer.line(`    ${ev.command}`); break;
         case 'done': /* summarized below */ break;
+        case 'web-socket': printer.line(`  web page socket: ${ev.path}`); break;
         default: if (ev.text) printer.line(`  ${ev.text}`); break;
       }
     }
@@ -303,20 +335,20 @@ async function deployVerb({ printer, flags, args, io = {} }) {
     else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). Use: clodexctl --ctx ${ctxName} get sessions`);
     return;
   }
-  // webPort (T42): the installer enables the web GUI on wire-port+1 (loopback);
-  // save it so `clodexctl web <ctx>` tunnels to the right remote port.
-  const webPort = port + 1;
+  let web = { webPort: port + 1 };
+  if (badWebSocket) web = {};
+  else if (webSocket) web = { webSocket };
   // `deploy` (t54): which flavor made this node. NOT inferable from the
   // transport — a remote `deploy docker` saves the same `{ssh: user@host}`
   // shape this line does, so without the field an `upgrade <ctx>` would have to
   // guess between re-running an installer and pulling a new container image.
-  store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), webPort, deploy: { flavor: 'ssh', host: dest } };
+  store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, deploy: { flavor: 'ssh', host: dest } };
   if (!store.current) store.current = ctxName;
   contexts.save(store, io.contextsFile);
-  if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName, webPort });
+  if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName, ...web });
   else {
     printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${ctxName} get sessions`);
-    printer.line(`  see it in your browser: clodexctl web ${ctxName}`);
+    if (!badWebSocket) printer.line(`  see it in your browser: clodexctl web ${ctxName}`);
   }
 }
 
@@ -2075,7 +2107,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
 module.exports = {
   DEFAULT_REPO, DEFAULT_BRANCH, DEFAULT_PORT, DEPLOY_TIMEOUT_MS, SSH_DEPLOY_ARGS, SSH_EXIT, NAME_RE, DEST_RE, REF_RE,
   shSingleQuote, scriptPath, readScript, buildPreamble, readClaudeToken, buildTokenDropinScript, parseMarker, sshDeployArgs,
-  runDeploy, probeHello, deployVerb, deliverClaudeToken,
+  runDeploy, probeHello, readWebPage, deployVerb, deliverClaudeToken,
   refuseEmptyRef, refuseEmptyParamImage, refuseEmptySource, refuseEmptySetRepository,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,

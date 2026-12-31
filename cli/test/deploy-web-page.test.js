@@ -1,0 +1,323 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { execFileSync } = require('node:child_process');
+const D = require('../src/deploy');
+const { EXIT } = require('../src/errors');
+const { run } = require('../src/main');
+const { mkTmpRoot } = require('../../test/lib/tmp-roots');
+
+const SOCKET = '/run/user/1000/clodex-web/web.sock';
+const SSH_ONLY = 'clodexctl: --web-page applies to ssh host installs only\n';
+const BAD_VALUE = 'clodexctl: --web-page must be socket or port\n';
+const WARNING = 'the installer reported a web page socket path that is not valid; no web page address is saved';
+const BASE = "export PORT='7900' REPO_URL='r' BRANCH='m'";
+
+function linuxServiceStep() {
+  const s = D.readScript();
+  const step = s.slice(s.indexOf('\nstep service\n'), s.indexOf('\nstep verify\n'));
+  const cut = step.indexOf('\nelse\nmkdir -p "$UNIT_DIR"\n');
+  assert.ok(cut > 0, 'ENTER: the service step has a macOS half and a Linux half');
+  return { mac: step.slice(0, cut), linux: step.slice(cut) };
+}
+
+const SOCKET_CONF = '[Service]\nEnvironment=CLODEX_WEB_SOCKET=/run/user/1000/clodex-web/web.sock\n';
+const PORT_CONF = '[Service]\nEnvironment=CLODEX_WEB_PORT=7901\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\n';
+
+const MODE_ROWS = [
+  ['explicit socket over an existing port file', { CLODEX_WEB_PAGE: 'socket' }, PORT_CONF, 'socket'],
+  ['explicit socket with no file', { CLODEX_WEB_PAGE: 'socket' }, null, 'socket'],
+  ['explicit port over an existing socket file', { CLODEX_WEB_PAGE: 'port' }, SOCKET_CONF, 'port'],
+  ['explicit port over the fresh default', { CLODEX_WEB_PAGE: 'port', CLODEX_WEB_PAGE_FRESH: 'socket' }, null, 'port'],
+  ['existing socket file', {}, SOCKET_CONF, 'socket'],
+  ['existing port file with the fresh default', { CLODEX_WEB_PAGE_FRESH: 'socket' }, PORT_CONF, 'port'],
+  ['existing port file without the fresh default', {}, PORT_CONF, 'port'],
+  ['existing file that only mentions the variable mid-line', { CLODEX_WEB_PAGE_FRESH: 'socket' }, '[Service]\n#Environment=CLODEX_WEB_SOCKET=/x.sock\n', 'port'],
+  ['existing empty file with the fresh default', { CLODEX_WEB_PAGE_FRESH: 'socket' }, '', 'port'],
+  ['no file with the fresh default', { CLODEX_WEB_PAGE_FRESH: 'socket' }, null, 'socket'],
+  ['no file without the fresh default', {}, null, 'port'],
+];
+
+for (const [name, vars, conf, want] of MODE_ROWS) {
+  test(`installer web_page_mode: ${name} gives ${want}`, () => {
+    const fn = D.readScript().match(/^web_page_mode\(\) \{\n[\s\S]*?^\}$/m);
+    assert.ok(fn, 'ENTER: web_page_mode was found in the installer');
+    const dir = mkTmpRoot('clodexctl-webpage-');
+    const file = path.join(dir, 'web.conf');
+    if (conf != null) fs.writeFileSync(file, conf);
+    const out = execFileSync('bash', ['-c', `set -uo pipefail\n${fn[0]}\nweb_page_mode "$1"`, 'bash', file], {
+      env: { PATH: '/usr/bin:/bin', ...vars }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL',
+    });
+    assert.strictEqual(out, `${want}\n`);
+    assert.deepStrictEqual(fs.readdirSync(dir), conf == null ? [] : ['web.conf']);
+    if (conf != null) assert.strictEqual(fs.readFileSync(file, 'utf8'), conf);
+  });
+}
+
+test('installer: an unknown web page choice fails the service step before the mode is read', () => {
+  const { linux } = linuxServiceStep();
+  const check = `case "\${CLODEX_WEB_PAGE:-}" in\n  ''|socket|port) ;;\n  *) fail service "web-page-choice-invalid" ;;\nesac\n`;
+  const at = linux.indexOf(check);
+  const use = linux.indexOf('WEB_PAGE="$(web_page_mode "$WEB_DROPIN_DIR/web.conf")"\n');
+  assert.ok(at > 0, 'the choice is checked');
+  assert.ok(use > at, 'the check comes before the mode is read');
+});
+
+test('installer: the socket half and the port half write exactly these files and lines', () => {
+  const { linux } = linuxServiceStep();
+  const want = [
+    'if [ "$WEB_PAGE" = "socket" ]; then',
+    '  WEB_SOCKET="$XDG_RUNTIME_DIR/clodex-web/web.sock"',
+    '  web_socket_path_ok "$WEB_SOCKET" || fail service "web-socket-path-invalid"',
+    '  printf \'[Service]\\nEnvironment=CLODEX_WEB_SOCKET=%s\\n\' "$WEB_SOCKET" > "$WEB_DROPIN_DIR/web.conf" \\',
+    '    || fail service "web-dropin-write-failed"',
+    '  echo "::log web page on a socket file"',
+    '  echo "::web-socket $WEB_SOCKET"',
+    'else',
+    '  WEB_PORT=$((PORT + 1))',
+    '  printf \'[Service]\\nEnvironment=CLODEX_WEB_PORT=%s\\nEnvironment=CLODEX_WEB_HOST=127.0.0.1\\n\' "$WEB_PORT" > "$WEB_DROPIN_DIR/web.conf" \\',
+    '    || fail service "web-dropin-write-failed"',
+    '  echo "::log web port $WEB_PORT"',
+    '  if [ -z "${CLODEX_WEB_PAGE:-}" ] && [ "${CLODEX_WEB_PAGE_FRESH:-}" = "socket" ]; then',
+    '    echo "::log web page stays on its port (existing install); deploy with --web-page socket to move it"',
+    '  fi',
+    'fi',
+    '',
+  ].join('\n');
+  const at = linux.indexOf(want);
+  assert.ok(at > 0, 'the two halves are as written here');
+  assert.ok(at < linux.indexOf('systemctl --user daemon-reload'), 'and run before the reload');
+  assert.strictEqual(D.readScript().split('/web.conf" \\\n').length - 1, 2, 'nothing else writes web.conf');
+  assert.strictEqual(D.readScript().split('::web-socket').length - 1, 1, 'nothing else prints the marker');
+});
+
+test('installer: the socket path check', () => {
+  const { linux } = linuxServiceStep();
+  assert.ok(linux.includes([
+    'web_socket_path_ok() (',
+    '  LC_ALL=C',
+    '  [ "${#1}" -le 100 ] || exit 1',
+    '  case "$1" in',
+    '    *[!A-Za-z0-9._/-]*|*//*|*/./*|*/../*) exit 1 ;;',
+    '    /*) exit 0 ;;',
+    '  esac',
+    '  exit 1',
+    ')',
+    '',
+  ].join('\n')));
+});
+
+test('installer: on macOS a web page choice is one log line and no marker', () => {
+  const { mac } = linuxServiceStep();
+  assert.ok(mac.includes('  [ -n "${CLODEX_WEB_PAGE:-}" ] && echo "::log web page choice has no effect on macOS (no service is installed)"\n  ok service'));
+  assert.ok(!mac.includes('web-socket'));
+  assert.ok(!mac.includes('web.conf'));
+});
+
+test('installer: the packaged copy is byte-equal to the one the desktop app sends', () => {
+  const desktop = fs.readFileSync(path.join(__dirname, '..', '..', 'peering', 'clodex-deploy.sh'), 'utf8');
+  assert.ok(desktop.includes('web_page_mode() {'), 'ENTER: the desktop copy has the new step');
+  assert.strictEqual(D.readScript(), desktop);
+});
+
+test('buildPreamble: webPage and webPageFresh, whole strings', () => {
+  const b = { port: 7900, repo: 'r', branch: 'm' };
+  assert.strictEqual(D.buildPreamble(b), `${BASE}\n`);
+  assert.strictEqual(D.buildPreamble({ ...b, webPage: 'socket' }), `${BASE} CLODEX_WEB_PAGE='socket'\n`);
+  assert.strictEqual(D.buildPreamble({ ...b, webPage: 'port' }), `${BASE} CLODEX_WEB_PAGE='port'\n`);
+  assert.strictEqual(D.buildPreamble({ ...b, webPageFresh: 'socket' }), `${BASE} CLODEX_WEB_PAGE_FRESH='socket'\n`);
+});
+
+test('parseMarker: the web page socket marker', () => {
+  assert.deepStrictEqual(D.parseMarker(`::web-socket ${SOCKET}`), { type: 'web-socket', path: SOCKET });
+});
+
+function fakeSsh(rec, lines) {
+  rec.runs = [];
+  return (cmd, args) => {
+    const one = { cmd, args, stdin: '' };
+    rec.runs.push(one);
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdin = {
+      on: () => {},
+      write: (s) => { one.stdin += s; },
+      end: () => setImmediate(() => {
+        for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
+        child.emit('exit', 0, null);
+      }),
+    };
+    child.kill = () => {};
+    return child;
+  };
+}
+
+const transcript = (...extra) => ['::step service', ...extra, '::ok service', '::done'];
+const GOOD = transcript('::log web page on a socket file', `::web-socket ${SOCKET}`);
+const PLAIN = transcript('::log web port 7901');
+
+function ctxFile(contexts = {}) {
+  const f = path.join(mkTmpRoot('clodexctl-webpage-ctx-'), 'contexts.json');
+  fs.writeFileSync(f, JSON.stringify({ current: null, contexts }));
+  return f;
+}
+
+async function cli(argv, { lines = PLAIN, contexts } = {}) {
+  let stdout = '', stderr = '';
+  const rec = {};
+  const calls = [];
+  const contextsFile = ctxFile(contexts);
+  const refuse = (what) => async () => { calls.push(what); throw new Error(`${what} must not run`); };
+  const code = await run(argv, {
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
+    spawnFn: fakeSsh(rec, lines), execFn: refuse('exec'), sleepFn: async () => {},
+    probeHello: async () => ({ app: 'clodex', host: 'box' }),
+    probeVersion: async () => { calls.push('version'); return '1.0.0'; },
+    probeActivity: async () => ({ ok: true, enabled: false, snapshot: null }),
+    contextsFile,
+  });
+  return {
+    code, stdout, stderr, calls, runs: rec.runs,
+    preamble: rec.runs.length ? rec.runs[0].stdin.split('\n')[0] : null,
+    saved: JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts,
+  };
+}
+
+const DEPLOY = ['deploy', 'node', 'box', '--ssh', 'user@box', '--repo', 'r', '--branch', 'm'];
+const UPGRADE = ['upgrade', 'node', 'box', '--repo', 'r', '--branch', 'm'];
+const portNode = () => ({ box: { ssh: 'user@box', webPort: 7901, deploy: { flavor: 'ssh', host: 'user@box' } } });
+const socketNode = () => ({ box: { ssh: 'user@box', webSocket: SOCKET, deploy: { flavor: 'ssh', host: 'user@box' } } });
+const DEP = { flavor: 'ssh', host: 'user@box' };
+
+const SENT_ROWS = [
+  ['deploy without the flag', DEPLOY, " CLODEX_WEB_PAGE_FRESH='socket'"],
+  ['deploy --web-page socket', [...DEPLOY, '--web-page', 'socket'], " CLODEX_WEB_PAGE='socket'"],
+  ['deploy --web-page port', [...DEPLOY, '--web-page', 'port'], " CLODEX_WEB_PAGE='port'"],
+  ['upgrade without the flag', UPGRADE, " CLODEX_WEB_PAGE_FRESH='socket'"],
+  ['upgrade --web-page socket', [...UPGRADE, '--web-page', 'socket'], " CLODEX_WEB_PAGE='socket'"],
+  ['upgrade --web-page port', [...UPGRADE, '--web-page', 'port'], " CLODEX_WEB_PAGE='port'"],
+];
+
+for (const [name, argv, tail] of SENT_ROWS) {
+  test(`what is sent: ${name}`, async () => {
+    const r = await cli(argv, { contexts: argv[0] === 'upgrade' ? portNode() : {} });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.strictEqual(r.preamble, `${BASE}${tail}`);
+  });
+}
+
+const RECORD_ROWS = [
+  ['deploy, marker', DEPLOY, {}, GOOD, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP }],
+  ['deploy, no marker', DEPLOY, {}, PLAIN, { ssh: 'user@box', webPort: 7901, deploy: DEP }],
+  ['deploy on another wire port, marker', [...DEPLOY, '--port', '8100'], {}, GOOD, { ssh: 'user@box', remotePort: 8100, webSocket: SOCKET, deploy: DEP }],
+  ['upgrade of a port node, marker', [...UPGRADE, '--web-page', 'socket'], portNode(), GOOD, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP }],
+  ['upgrade of a port node, no marker', UPGRADE, portNode(), PLAIN, { ssh: 'user@box', webPort: 7901, deploy: DEP }],
+  ['upgrade of a socket node, marker', UPGRADE, socketNode(), GOOD, { ssh: 'user@box', webSocket: SOCKET, deploy: DEP }],
+  ['upgrade of a socket node, no marker', [...UPGRADE, '--web-page', 'port'], socketNode(), PLAIN, { ssh: 'user@box', webPort: 7901, deploy: DEP }],
+];
+
+for (const [name, argv, contexts, lines, want] of RECORD_ROWS) {
+  test(`the saved record: ${name}`, async () => {
+    const r = await cli(argv, { contexts, lines });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(r.saved.box, want);
+    assert.ok(r.stdout.includes('see it in your browser: clodexctl web box'));
+    assert.ok(!r.stdout.includes('WARNING: the installer'));
+  });
+}
+
+const BAD_MARKERS = [
+  ['relative', 'marker-junk/web.sock'],
+  ['no path', ''],
+  ['a parent segment', '/marker-junk/../web.sock'],
+  ['a shell character', '/marker-junk/$(x)/web.sock'],
+];
+
+for (const [name, bad] of BAD_MARKERS) {
+  test(`an invalid marker (${name}): neither key, one fixed warning`, async () => {
+    const r = await cli(DEPLOY, { lines: transcript(`::web-socket ${bad}`, `::web-socket ${bad}`) });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(r.saved.box, { ssh: 'user@box', deploy: DEP });
+    assert.strictEqual(r.stdout.split(WARNING).length - 1, 1);
+    assert.ok(!r.stdout.includes('marker-junk'));
+    assert.ok(!r.stdout.includes('clodexctl web box'));
+  });
+}
+
+test('an invalid marker beside a valid one still saves neither key', async () => {
+  const r = await cli(DEPLOY, { lines: transcript('::web-socket nope', `::web-socket ${SOCKET}`) });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(r.saved.box, { ssh: 'user@box', deploy: DEP });
+});
+
+const ndjson = (s) => s.trim().split('\n').map((l) => JSON.parse(l));
+
+test('-o json: the marker and the saved address; an invalid marker is a warning only', async () => {
+  const good = ndjson((await cli([...DEPLOY, '-o', 'json'], { lines: GOOD })).stdout);
+  assert.deepStrictEqual(good.filter((e) => e.type === 'web-socket'), [{ type: 'web-socket', path: SOCKET }]);
+  assert.deepStrictEqual(good.filter((e) => e.type === 'context'), [{ type: 'context', action: 'added', name: 'box', webSocket: SOCKET }]);
+  const bad = ndjson((await cli([...DEPLOY, '-o', 'json'], { lines: transcript('::web-socket nope') })).stdout);
+  assert.deepStrictEqual(bad.filter((e) => e.type === 'web-socket'), []);
+  assert.deepStrictEqual(bad.filter((e) => e.type === 'warning'), [{ type: 'warning', text: WARNING }]);
+  assert.deepStrictEqual(bad.filter((e) => e.type === 'context'), [{ type: 'context', action: 'added', name: 'box' }]);
+});
+
+const DRY_ROWS = [
+  [[], '  web     socket on a fresh install; an existing node keeps what it has', null],
+  [['--web-page', 'socket'], '  web     socket (--web-page)', 'socket'],
+  [['--web-page', 'port'], '  web     port (--web-page)', 'port'],
+];
+
+for (const [extra, line, mode] of DRY_ROWS) {
+  test(`dry run names the web page mode: ${extra.join(' ') || 'no flag'}`, async () => {
+    const text = await cli([...DEPLOY, ...extra, '--dry-run']);
+    assert.strictEqual(text.code, 0, text.stderr);
+    assert.ok(text.stdout.split('\n').includes(line), text.stdout);
+    const [ev] = ndjson((await cli([...DEPLOY, ...extra, '--dry-run', '-o', 'json'])).stdout);
+    assert.strictEqual(ev.webPage, mode);
+    assert.deepStrictEqual(text.runs, []);
+  });
+}
+
+const OTHER = {
+  ssm: { ssm: { target: 'i-1' }, token: 'fake', deploy: { flavor: 'ssm', target: 'i-1' } },
+  docker: { url: 'http://127.0.0.1:7900', deploy: { flavor: 'docker', container: 'clodexctl-box' } },
+  helm: { kubectl: { target: 'svc/box', namespace: 'clodex' }, deploy: { flavor: 'helm', release: 'box', namespace: 'clodex' } },
+  fargate: { ssm: { ecs: 'c/box-node' }, deploy: { flavor: 'fargate', stack: 'box' } },
+};
+const REFUSED_ROWS = [
+  ['deploy --ssm', ['deploy', 'node', 'box', '--ssm', 'i-1'], {}, 'socket', SSH_ONLY],
+  ['deploy --docker', ['deploy', 'node', 'box', '--docker'], {}, 'socket', SSH_ONLY],
+  ['deploy --helm', ['deploy', 'node', 'box', '--helm'], {}, 'port', SSH_ONLY],
+  ['deploy --fargate', ['deploy', 'node', 'box', '--fargate'], {}, 'port', SSH_ONLY],
+  ['upgrade of an ssm node', ['upgrade', 'node', 'box'], { box: OTHER.ssm }, 'socket', SSH_ONLY],
+  ['upgrade of a docker node', ['upgrade', 'node', 'box'], { box: OTHER.docker }, 'socket', SSH_ONLY],
+  ['upgrade of a helm node', ['upgrade', 'node', 'box'], { box: OTHER.helm }, 'port', SSH_ONLY],
+  ['upgrade of a fargate node', ['upgrade', 'node', 'box'], { box: OTHER.fargate }, 'port', SSH_ONLY],
+  ['deploy --ssh, another value', DEPLOY, {}, 'tcp', BAD_VALUE],
+  ['deploy --ssh, an empty value', DEPLOY, {}, '', BAD_VALUE],
+  ['upgrade of an ssh node, another value', UPGRADE, portNode(), 'Socket', BAD_VALUE],
+];
+
+for (const [name, argv, contexts, value, want] of REFUSED_ROWS) {
+  test(`--web-page is refused before anything runs: ${name}`, async () => {
+    const r = await cli([...argv, `--web-page=${value}`], { contexts });
+    assert.strictEqual(r.code, EXIT.USAGE);
+    assert.ok(r.stderr.endsWith(want), r.stderr);
+    assert.deepStrictEqual(r.runs, []);
+    assert.deepStrictEqual(r.calls, []);
+    assert.deepStrictEqual(r.saved, contexts);
+  });
+}
+
+test('the SSM wrapper sets neither variable', () => {
+  const s = D.buildSsmScript({ port: 7900, token: 'fake', repo: 'r', branch: 'm' });
+  assert.ok(s.includes(`${BASE}\n`), 'ENTER: the preamble is in the wrapper');
+  assert.doesNotMatch(s, /CLODEX_WEB_PAGE(_FRESH)?='/);
+});

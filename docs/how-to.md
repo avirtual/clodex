@@ -241,7 +241,8 @@ By install type, with nothing added to what the install sets:
 
 | Install | Where the page listens | Web token set by default | Who can reach it |
 |---|---|---|---|
-| Deploy script on a Linux host (`clodexctl` ssh and SSM flavors) | `127.0.0.1` on the host, on the wire port plus one (7901 by default) | no | every process on the host, under any account, and whoever can forward a port to the host over ssh or SSM |
+| Linux host, first installed with `clodexctl deploy node <name> --ssh`, or moved with `--web-page socket` | a socket file, `clodex-web/web.sock` in the node user's runtime folder (`/run/user/<uid>`); no port | no | processes that run as the node's own user or as root, and whoever can log in to the host over ssh as that user. Another account on the host cannot open it |
+| Linux host, every other install: the SSM flavor, a first install from the desktop app, an ssh install that has not been moved, or `--web-page port` | `127.0.0.1` on the host, on the wire port plus one (7901 by default) | no | every process on the host, under any account, and whoever can forward a port to the host over ssh or SSM |
 | Deploy script on a Mac | nowhere: the script sets no `CLODEX_WEB_PORT`, so there is no web page | no | nobody. If you set `CLODEX_WEB_PORT` yourself, `CLODEX_WEB_HOST=127.0.0.1` with no token opens it to every process on the Mac |
 | `clodexctl` Docker flavor | all interfaces inside the container, port 8080; the port is not published | no | nobody: with no token the page answers 503 to everything but its health check |
 | Helm | `127.0.0.1` inside the pod, port 8080 | no | every process in the pod, and whoever the cluster lets port-forward to the pod |

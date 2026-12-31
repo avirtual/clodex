@@ -386,6 +386,7 @@ async function dispatchDeploy(rest, flags, printer, io) {
   const chosen = DEPLOY_FLAVORS.filter((f) => flags[f.flag]);
   if (chosen.length === 0) throw new CliError(EXIT.USAGE, `deploy node ${name} needs exactly one flavor (${DEPLOY_FLAVOR_USAGE})`);
   if (chosen.length > 1) throw new CliError(EXIT.USAGE, `deploy node ${name}: ${chosen.map((f) => `--${f.flag}`).join(' and ')} are mutually exclusive — pass exactly one (${DEPLOY_FLAVOR_USAGE})`);
+  D.readWebPage(flags, chosen[0].flag);
   await chosen[0].verb(D)({ printer, flags, args: [name], io });
   return EXIT.OK;
 }

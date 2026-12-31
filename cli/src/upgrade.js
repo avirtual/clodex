@@ -168,6 +168,7 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
     else log(D.inferredFlavorLine(ctxName, dep));
   }
   const flavor = String(dep.flavor);
+  D.readWebPage(flags, flavor);
   if (KNOWN_UNSUPPORTED.includes(flavor)) {
     throw new CliError(EXIT.USAGE, refusalFor(flavor, ctxName, dep));
   }
