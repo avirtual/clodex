@@ -44,6 +44,7 @@ const MAIN_SCOPE = ['main.js', 'engine.js'];
 // remote-wiring, peer-wiring, app-menus).
 const SCANNED_MODULES = [
   'handoff-journal.js',
+  'web-socket-path.js',
   'team-delete-text.js',
   'dm-store.js',
   'operator-client.js',
