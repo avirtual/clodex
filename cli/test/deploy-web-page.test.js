@@ -262,12 +262,12 @@ const socketNode = () => ({ box: { ssh: 'user@box', webSocket: SOCKET, deploy: {
 const DEP = { flavor: 'ssh', host: 'user@box' };
 
 const SENT_ROWS = [
-  ['deploy without the flag', DEPLOY, " CLODEX_WEB_PAGE_FRESH='socket'"],
-  ['deploy --web-page socket', [...DEPLOY, '--web-page', 'socket'], " CLODEX_WEB_PAGE='socket'"],
-  ['deploy --web-page port', [...DEPLOY, '--web-page', 'port'], " CLODEX_WEB_PAGE='port'"],
-  ['upgrade without the flag', UPGRADE, " CLODEX_WEB_PAGE_FRESH='socket'"],
-  ['upgrade --web-page socket', [...UPGRADE, '--web-page', 'socket'], " CLODEX_WEB_PAGE='socket'"],
-  ['upgrade --web-page port', [...UPGRADE, '--web-page', 'port'], " CLODEX_WEB_PAGE='port'"],
+  ['deploy without the flag', DEPLOY, " CLODEX_WEB_PAGE_FRESH='socket' CLODEX_WIRE_GATE_FRESH='token'"],
+  ['deploy --web-page socket', [...DEPLOY, '--web-page', 'socket'], " CLODEX_WEB_PAGE='socket' CLODEX_WIRE_GATE_FRESH='token'"],
+  ['deploy --web-page port', [...DEPLOY, '--web-page', 'port'], " CLODEX_WEB_PAGE='port' CLODEX_WIRE_GATE_FRESH='token'"],
+  ['upgrade without the flag', UPGRADE, " CLODEX_WEB_PAGE_FRESH='socket' CLODEX_WIRE_GATE_FRESH='token'"],
+  ['upgrade --web-page socket', [...UPGRADE, '--web-page', 'socket'], " CLODEX_WEB_PAGE='socket' CLODEX_WIRE_GATE_FRESH='token'"],
+  ['upgrade --web-page port', [...UPGRADE, '--web-page', 'port'], " CLODEX_WEB_PAGE='port' CLODEX_WIRE_GATE_FRESH='token'"],
 ];
 
 for (const [name, argv, tail] of SENT_ROWS) {

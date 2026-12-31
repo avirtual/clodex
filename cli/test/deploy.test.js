@@ -258,7 +258,7 @@ test('deploy happy path: env delivered, script on stdin, hello verified, ctx sav
   assert.strictEqual(rec.args[rec.args.length - 1], 'bash -s');
   assert.strictEqual(rec.args[rec.args.length - 2], 'user@box');
   // preamble exports rode stdin; the real installer bytes followed
-  assert.match(rec.stdin, /^export PORT='7900' REPO_URL='https:\/\/h\/r' BRANCH='dev' CLODEX_WEB_PAGE_FRESH='socket'\n/);
+  assert.match(rec.stdin, /^export PORT='7900' REPO_URL='https:\/\/h\/r' BRANCH='dev' CLODEX_WEB_PAGE_FRESH='socket' CLODEX_WIRE_GATE_FRESH='token'\n/);
   assert.match(rec.stdin, /Clodex headless peer-node deploy/);
   // progress rendered + verified + ctx saved
   assert.match(stdout, /→ clone …/);
