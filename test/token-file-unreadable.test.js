@@ -11,6 +11,7 @@ const { readEnvFile } = require('../env-file');
 const { remoteEnvPath, readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken } = require('../remote-token');
 const { createRemoteWiring } = require('../remote-wiring');
 const { createSandbox } = require('../sandbox');
+const { NODE_SECRETS, takeNodeSecrets } = require('../node-secrets');
 
 const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 const FAKE_LINE = 'CLODEX_REMOTE_TOKEN=fake-token-for-test\n';
@@ -46,9 +47,10 @@ function wiring(userDataPath) {
   let srv = null;
   const errors = [];
   const logged = [];
+  const warned = [];
   const deps = {
     path, fs, os,
-    log: { info() {}, error: (tag, msg) => { logged.push(msg); } },
+    log: { info() {}, warn: (tag, msg) => { warned.push(msg); }, error: (tag, msg) => { logged.push(msg); } },
     DEFAULT_WORKSPACE_ID: 'default',
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
     REGISTRY_DIR: userDataPath, OUTBOX_DIR: path.join(userDataPath, 'outbox'), SELF_LABEL: 'testbox',
@@ -90,7 +92,7 @@ function wiring(userDataPath) {
   };
   return {
     wiring: createRemoteWiring(deps),
-    built, errors, logged,
+    built, errors, logged, warned,
     stops: () => stops,
     server: () => srv,
     restore() { remoteMod.RemoteServer = orig; },
@@ -137,6 +139,46 @@ test('syncRemoteServer: an absent remote.env keeps today\'s behaviour, a server 
     assert.strictEqual(f.errors[f.errors.length - 1], null);
   } finally { f.restore(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+const PLAIN_EMPTY = 'not serving: CLODEX_REMOTE_TOKEN is set but empty';
+const FILE_EMPTY = 'not serving: CLODEX_REMOTE_TOKEN_FILE is set but empty';
+const WIRE_ROWS = [
+  { row: 'absent', env: {}, built: [null], warned: [] },
+  { row: 'empty plain', env: { CLODEX_REMOTE_TOKEN: '' }, built: [], warned: [PLAIN_EMPTY] },
+  { row: 'spaces plain', env: { CLODEX_REMOTE_TOKEN: '   ' }, built: [], warned: [PLAIN_EMPTY] },
+  { row: 'empty file variable', env: { CLODEX_REMOTE_TOKEN_FILE: '' }, built: [], warned: [FILE_EMPTY] },
+  { row: 'blank file variable', env: { CLODEX_REMOTE_TOKEN_FILE: ' \t ' }, built: [], warned: [FILE_EMPTY] },
+  { row: 'blank plain, remote.env token', env: { CLODEX_REMOTE_TOKEN: '  ' }, stored: 'fake-stored', built: ['fake-stored'], warned: [] },
+  { row: 'blank file variable, good plain', env: { CLODEX_REMOTE_TOKEN_FILE: '', CLODEX_REMOTE_TOKEN: 'fake-plain' }, built: ['fake-plain'], warned: [] },
+  { row: 'good plain', env: { CLODEX_REMOTE_TOKEN: 'fake-good' }, built: ['fake-good'], warned: [] },
+];
+
+for (const host of ['headless', 'electron']) {
+  for (const r of WIRE_ROWS) {
+    test(`wire token setting, ${host} host: ${r.row}`, async () => {
+      const saved = new Map([...NODE_SECRETS, ...NODE_SECRETS.map((n) => `${n}_FILE`)].map((n) => [n, process.env[n]]));
+      for (const n of saved.keys()) delete process.env[n];
+      Object.assign(process.env, r.env);
+      const dir = mkTmpRoot('tokfile-blank-');
+      if (r.stored) writeRemoteEnvToken(dir, r.stored);
+      const f = wiring(dir);
+      try {
+        if (host === 'headless') takeNodeSecrets(process.env, { log: { info() {}, warn() {}, error() {} } });
+        f.wiring.syncRemoteServer();
+        await settle();
+        assert.deepStrictEqual(f.built, r.built);
+        assert.strictEqual(!!f.server(), r.built.length === 1);
+        assert.deepStrictEqual(f.warned, r.warned);
+        assert.strictEqual(f.errors[f.errors.length - 1], r.warned[0] || null);
+      } finally {
+        f.restore();
+        takeNodeSecrets({}, { log: {} });
+        for (const [n, v] of saved) { if (v === undefined) delete process.env[n]; else process.env[n] = v; }
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+}
 
 function okSpawn() {
   return () => {

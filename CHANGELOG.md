@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - clodexctl: `upgrade node` and `deploy node --ssh` now work with an ssh node whose wire has a token. Before, an upgrade of such a node ran the installer and then failed its own check, because the check sent no token; when the check did pass, the token was dropped from the saved context. Now the check sends the token of the saved context and the rewritten context keeps it, when that context has the same ssh destination and wire port as the run. For another destination or port no token is sent, and a rewrite drops it. When the node refuses the check, the message says whether it refused the saved token or the context holds none. The check now also uses the `--ssh-opt` values of the run.
+- A wire token setting that is present but empty now stops the peer wire from serving and says so at start; before, the wire ran with no token.
 
 ## 5.323.0 — 2026-12-31
 
