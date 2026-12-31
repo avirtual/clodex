@@ -394,7 +394,7 @@ const VERB_REGISTRY = [
       ['--volume V', 'extra docker volume — repeatable; one mounted on or above a state folder replaces its default volume [docker]'],
       ['--ssh-opt X', 'extra ssh option — repeatable [ssh]'],
       ['--web-page socket|port', 'where the node\'s web page listens on a Linux host: a socket file only the node\'s user can open, or a loopback port every account on the host can open (default: socket on a fresh install; an existing node keeps the kind its web.conf names; with no web.conf it gets the socket) [ssh]'],
-      ['--wire-gate node-only|open', 'who can use the node\'s wire: with node-only a fresh Linux node makes a wire token, so other accounts on that host are refused; open records your choice to run without a token, so every local account on that host can use it (no flag: a deploy behaves as before) [ssh]'],
+      ['--wire-gate enroll|node-only|open', 'who can use the node\'s wire: with node-only a fresh Linux node makes a wire token, so other accounts on that host are refused; open records your choice to run without a token, so every local account on that host can use it; with enroll the client first pins the host\'s ssh key, installs over it, then reads the token and saves it with the pin in the context (no flag: a deploy behaves as before) [ssh]'],
       ['--namespace NS --kube-context C', 'target namespace (default clodex) / kube context (default: current) [helm]'],
       ['--chart PATH', 'chart to install (default: the packaged cli/deploy/helm/clodex) [helm]'],
       ['--set k=v / --values F', 'raw helm value passthrough (repeatable / a values file) [helm]'],

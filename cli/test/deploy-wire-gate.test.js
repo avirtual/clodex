@@ -48,7 +48,17 @@ const ANSWERS = {
 
 const PLAIN = ['::step service', '::ok service', '::done'];
 
-async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hello' } = {}) {
+function settingsRun(pinDir) {
+  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+  return async (args) => ({
+    code: 0, stderr: '',
+    stdout: args[2] && args[2].startsWith('UserKnownHostsFile=')
+      ? fixture('GP-pinned.txt').replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin')}`)
+      : fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`),
+  });
+}
+
+async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hello', pin } = {}) {
   let stdout = '', stderr = '';
   const runs = [];
   const probes = [];
@@ -59,7 +69,7 @@ async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hel
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
     spawnFn: fakeSsh(runs, lines, exit), sleepFn: async () => { throw new Error('no wait may run'); },
     execFn: async () => { throw new Error('no vendor command may run'); },
-    sshRunFn: async () => { throw new Error('no other ssh call may run'); },
+    sshRunFn: pin ? settingsRun(path.join(path.dirname(contextsFile), 'pins')) : async () => { throw new Error('no other ssh call may run'); },
     probeHello: async (dest, port, opts) => { probes.push({ dest, port, token: opts.token, sshPin: opts.sshPin }); return ANSWERS[answer](); },
     probeVersion: async () => '1.0.0',
     probeActivity: async () => ({ ok: true, enabled: false, snapshot: null }),
@@ -72,16 +82,17 @@ async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hel
 
 const DEPLOY = ['deploy', 'node', 'box', '--ssh', 'user@box', '--repo', 'r', '--branch', 'm'];
 const WITH_SSH = 'clodexctl: --wire-gate goes with --ssh\n';
-const VALUES = 'clodexctl: --wire-gate takes node-only or open\n';
+const VALUES = 'clodexctl: --wire-gate takes enroll, node-only or open\n';
 
 const REFUSED_ROWS = [
-  ['the value enroll', [...DEPLOY, '--wire-gate', 'enroll'], VALUES],
+  ['a near spelling of enroll', [...DEPLOY, '--wire-gate', 'Enroll'], VALUES],
   ['another value', [...DEPLOY, '--wire-gate', 'Open'], VALUES],
   ['a name every object has', [...DEPLOY, '--wire-gate', 'constructor'], VALUES],
   ['an empty value', [...DEPLOY, '--wire-gate='], VALUES],
   ['the flag twice, two values', [...DEPLOY, '--wire-gate', 'node-only', '--wire-gate', 'open'], VALUES],
   ['the flag twice, one value', [...DEPLOY, '--wire-gate=open', '--wire-gate=open'], VALUES],
   ['no value', [...DEPLOY, '--wire-gate', '--dry-run'], 'clodexctl: flag --wire-gate needs a value\n'],
+  ['enroll with --docker', ['deploy', 'node', 'box', '--docker', '--wire-gate', 'enroll'], WITH_SSH],
   ['--ssm', ['deploy', 'node', 'box', '--ssm', 'i-1', '--wire-gate', 'node-only'], WITH_SSH],
   ['--docker', ['deploy', 'node', 'box', '--docker', '--wire-gate', 'open'], WITH_SSH],
   ['--helm', ['deploy', 'node', 'box', '--helm', '--wire-gate', 'open'], WITH_SSH],
@@ -105,6 +116,7 @@ const PREAMBLE_ROWS = [
   ['upgrade without the flag', UPGRADE, `${BASE}\n`],
   ['upgrade --wire-gate open', [...UPGRADE, '--wire-gate', 'open'], `${BASE}\n`],
   ['upgrade --wire-gate node-only', [...UPGRADE, '--wire-gate', 'node-only'], `${BASE}\n`],
+  ['upgrade --wire-gate enroll', [...UPGRADE, '--wire-gate', 'enroll'], `${BASE}\n`],
 ];
 
 for (const [name, argv, want] of PREAMBLE_ROWS) {
@@ -373,10 +385,10 @@ for (const [name, extra, first, rerun] of SUDO_ROWS) {
   });
 }
 
-test('the help entry and the README row name the flag and its two values', () => {
+test('the help entry and the README row name the flag and its three values', () => {
   const row = require('../src/help').help(['deploy']).text.split('\n').filter((l) => l.includes('--wire-gate'));
   assert.strictEqual(row.length, 1);
-  assert.match(row[0], /--wire-gate node-only\|open .*\[ssh\]$/);
+  assert.match(row[0], /--wire-gate enroll\|node-only\|open .*\[ssh\]$/);
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(readme.includes('[--web-page socket\\|port] [--wire-gate node-only\\|open] [--force]'));
+  assert.ok(readme.includes('[--web-page socket\\|port] [--wire-gate enroll\\|node-only\\|open] [--force]'));
 });

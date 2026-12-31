@@ -1,0 +1,412 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const D = require('../src/deploy');
+const contextsModule = require('../src/contexts');
+const { startsWithPin } = require('../src/ssh-pin');
+const { CliError, EXIT } = require('../src/errors');
+const { run } = require('../src/main');
+const { mkTmpRoot } = require('../../test/lib/tmp-roots');
+
+const TOKEN = '0123456789abcdef'.repeat(3);
+const STALE = 'tok-made-up-1';
+const BLOB = 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U';
+const FINGERPRINT = 'DfUhQoTEIii6YJH/c2AUfLPRVZI6TFoKB7LBhfO59u0';
+const PIN = { keyType: 'ssh-ed25519', blob: BLOB, host: 'box.example', user: 'user', port: 22 };
+const DEP = { flavor: 'ssh', host: 'user@box' };
+const BARE = { ssh: 'user@box', webPort: 7901, deploy: DEP };
+const STALE_BOX = { ssh: 'user@box', webPort: 7901, token: STALE, deploy: DEP };
+const PINNED = { ...STALE_BOX, sshPin: PIN };
+const OTHER = { ssh: 'user@other', webPort: 7901, deploy: { flavor: 'ssh', host: 'user@other' } };
+const PIN_FILE = '622986cb107e864d873a9e5d782f1967.pin';
+
+const DEPLOY = ['deploy', 'node', 'box', '--ssh', 'user@box', '--repo', 'r', '--branch', 'm', '--wire-gate', 'enroll'];
+const HEAD = '-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=2';
+const ACCEPT_NEW = '-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=2';
+const READ = '-o BatchMode=yes -o ConnectTimeout=10 user@box cat "$HOME/.config/clodex/tokens/remote-token"';
+
+const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+const refused401 = async () => { throw Object.assign(new CliError(EXIT.AUTH, `made-up refusal ${TOKEN}`), { status: 401 }); };
+const ended = async () => { throw new CliError(EXIT.CONNECT, `made-up tunnel end ${TOKEN}`); };
+const hello = async () => ({ app: 'clodex', host: 'box', version: '1.0.0', caps: ['a'] });
+
+function installerLines([token, gate]) {
+  return ['::step service', ...(token ? [`::wire-token ${token}`] : []), ...(gate ? [`::wire-gate ${gate}`] : []), '::ok service', '::done'];
+}
+
+async function deploy(argv, {
+  contexts = { other: OTHER }, words = ['created', 'gated'], exit = 0, anonymous = refused401, authenticated = hello,
+  settings = 'GP-pinned.txt', discovery = { code: 0, stdout: '', stderr: `debug1: Server host key: ssh-ed25519 SHA256:${FINGERPRINT}\r\n` },
+  known = null, readBack = async () => ({ code: 0, stdout: Buffer.from(`${TOKEN}\n`) }), onInstall = () => {},
+} = {}, t = null) {
+  let stdout = '', stderr = '';
+  const root = mkTmpRoot('clodexctl-enroll-');
+  const contextsFile = path.join(root, 'contexts.json');
+  const pinDir = path.join(root, 'pins');
+  const before = JSON.stringify({ current: null, contexts });
+  fs.writeFileSync(contextsFile, before);
+  const calls = [];
+  const sshCalls = [];
+  const probes = [];
+  const installs = [];
+  let discovered = false;
+  const shown = (args) => {
+    const at = args.findIndex((a) => a.startsWith('UserKnownHostsFile='));
+    if (at < 0) return args.join(' ');
+    assert.ok(startsWithPin(args.slice(at - 1), args[at].slice('UserKnownHostsFile='.length)), 'a pinned call starts with the whole pin');
+    return [...args.slice(0, at - 1), 'PIN', ...args.slice(at + 15)].join(' ');
+  };
+  const sshRunFn = async (args) => {
+    sshCalls.push(args);
+    calls.push(shown(args));
+    if (args[0] === '-v') { discovered = true; return discovery; }
+    assert.strictEqual(args[0], '-G');
+    const otherPort = args.includes('2222');
+    const pinned = args.find((a) => a.startsWith('UserKnownHostsFile='));
+    const stdoutText = pinned
+      ? fixture(otherPort ? 'GP-pinned-port.txt' : settings).replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${pinned.slice('UserKnownHostsFile='.length)}`)
+      : fixture(otherPort ? 'G-port.txt' : 'G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(root, 'absent')}`);
+    return { code: 0, stderr: '', stdout: stdoutText };
+  };
+  const spawnFn = (cmd, args) => {
+    calls.push(`spawn ${cmd} ${shown(args)}`);
+    const one = { cmd, args, stdin: '' };
+    installs.push(one);
+    onInstall(contextsFile);
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdin = {
+      on: () => {},
+      write: (s) => { one.stdin += s; },
+      end: () => setImmediate(() => {
+        for (const l of installerLines(words)) child.stdout.emit('data', Buffer.from(l + '\n'));
+        child.emit('exit', exit, null);
+      }),
+    };
+    child.kill = () => {};
+    return child;
+  };
+  if (t) {
+    const save = contextsModule.save;
+    t.mock.method(contextsModule, 'save', (...args) => { calls.push('save'); return save(...args); });
+  }
+  const code = await run(argv, {
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile, spawnFn, sshRunFn,
+    sshReadFile: async () => (discovered ? `box.example ssh-ed25519 ${BLOB}\n[box.example]:2222 ssh-ed25519 ${BLOB}\n` : known),
+    sshBytesFn: async (args) => { calls.push(`run ${shown(args)}`); return readBack(); },
+    probeHello: async (dest, port, opts) => {
+      calls.push(opts.token ? 'probe with the token' : 'probe without a token');
+      probes.push({ dest, port, ...opts });
+      return (opts.token ? authenticated : anonymous)();
+    },
+    sleepFn: async () => { throw new Error('no wait may run'); },
+    execFn: async () => { throw new Error('no vendor command may run'); },
+  });
+  const out = stdout + stderr;
+  for (const secret of [TOKEN, STALE]) assert.strictEqual(out.includes(secret), false, 'no token is in the output');
+  const text = fs.readFileSync(contextsFile, 'utf8');
+  return { code, stdout, stderr, calls, sshCalls, probes, installs, pinDir, spawnFn, sshRunFn, before, text, store: () => JSON.parse(text) };
+}
+
+const linesOf = (r) => r.stdout.split('\n').filter(Boolean);
+const eventsOf = (r) => linesOf(r).map((l) => JSON.parse(l));
+const readBacks = (r) => r.calls.filter((c) => c.startsWith('run '));
+const discoveries = (r) => r.calls.filter((c) => c.startsWith('-v '));
+const unchanged = (r) => {
+  assert.ok(r.before.length > 40, 'ENTER: the contexts file had content');
+  assert.strictEqual(r.text, r.before);
+};
+
+const FIRST_LINE = `ssh host key of this host, trusted on first use (no entry for it before this run): ssh-ed25519 SHA256:${FINGERPRINT}`;
+const FIRST_EVENT = { type: 'ssh-host-key', keyType: 'ssh-ed25519', fingerprint: FINGERPRINT, firstContact: true };
+const HELD_LINE = `using the ssh host key pin this context holds: ssh-ed25519 SHA256:${FINGERPRINT}`;
+const HELD_EVENT = { type: 'ssh-host-key', keyType: 'ssh-ed25519', fingerprint: FINGERPRINT, held: true };
+const INSTALLER_LINES = ['→ service …', '  service ok'];
+const installerEvents = (token, gate) => [
+  { type: 'step', name: 'service' }, ...(token ? [{ type: 'wire-token', state: token }] : []), ...(gate ? [{ type: 'wire-gate', state: gate }] : []),
+  { type: 'ok', name: 'service' }, { type: 'done' },
+];
+const result = (token, gate, anonymous, authenticated) => ({ type: 'wire-gate-result', mode: 'enroll', token, gate, anonymous, authenticated });
+const VERIFIED = 'verified — clodex host=box version=1.0.0 on user@box:7900';
+const VERIFY = { type: 'verify', ok: true, host: 'box', version: '1.0.0', caps: ['a'] };
+const READ_LINE = 'the node made its wire token; this client read it over the pinned call';
+const CHECKED_LINE = 'checked both ways: a call without a token is refused, a call with it is answered';
+const SAVED = ['context "box" saved — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
+const UPDATED = ['context "box" updated — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
+
+test('enroll, a fresh node: the key is pinned, the install, the read and both checks go over it, and the entry holds token and pin', async (t) => {
+  const r = await deploy([...DEPLOY, '--ssh-opt=-4'], {}, t);
+  assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+  assert.deepStrictEqual(r.calls, [
+    `-G ${ACCEPT_NEW} -4 user@box`,
+    `-v -o ControlPath=none -o BatchMode=yes ${ACCEPT_NEW} -4 user@box true`,
+    '-G user@box',
+    `-G PIN ${HEAD} user@box true`,
+    '-G -4 user@box',
+    `-G PIN ${HEAD} -4 user@box bash -s`,
+    `spawn ssh PIN ${HEAD} -4 user@box bash -s`,
+    '-G user@box',
+    `-G PIN ${READ}`,
+    `run PIN ${READ}`,
+    'probe without a token',
+    'probe with the token',
+    'save',
+  ]);
+  assert.deepStrictEqual(linesOf(r), [FIRST_LINE, ...INSTALLER_LINES, READ_LINE, CHECKED_LINE, VERIFIED, ...SAVED]);
+  assert.deepStrictEqual(r.probes, [null, TOKEN].map((token) => (
+    { dest: 'user@box', port: 7900, token, sshOpts: [], spawnFn: r.spawnFn, sshPin: PIN, sshRunFn: r.sshRunFn, pinDir: r.pinDir })));
+  assert.deepStrictEqual(r.store(), {
+    current: 'box',
+    contexts: {
+      other: OTHER,
+      box: {
+        ssh: 'user@box', webPort: 7901, token: '0123456789abcdef0123456789abcdef0123456789abcdef',
+        sshPin: { keyType: 'ssh-ed25519', blob: BLOB, host: 'box.example', user: 'user', port: 22 },
+        deploy: { flavor: 'ssh', host: 'user@box' },
+      },
+    },
+  });
+  assert.strictEqual(r.installs[0].stdin, `export PORT='7900' REPO_URL='r' BRANCH='m' CLODEX_WEB_PAGE_FRESH='socket' CLODEX_WIRE_GATE_FRESH='token'\n${D.readScript()}`);
+});
+
+test('enroll, a fresh node, -o json: the events and their order', async () => {
+  const r = await deploy([...DEPLOY, '-o', 'json']);
+  assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+  assert.deepStrictEqual(eventsOf(r), [
+    FIRST_EVENT, ...installerEvents('created', 'gated'), result('created', 'gated', 'refused', 'checked'), VERIFY,
+    { type: 'context', action: 'added', name: 'box', webPort: 7901 },
+  ]);
+});
+
+test('enroll: the install call is the pin options, the deploy options without host key checking, the caller option, the destination, the script', async () => {
+  const r = await deploy([...DEPLOY, '--ssh-opt=-4']);
+  assert.strictEqual(r.installs.length, 1, 'ENTER: the installer ran once');
+  assert.deepStrictEqual([r.installs[0].cmd, ...r.installs[0].args], [
+    'ssh',
+    '-o', `UserKnownHostsFile=${path.join(r.pinDir, PIN_FILE)}`,
+    '-o', 'GlobalKnownHostsFile=/dev/null',
+    '-o', 'StrictHostKeyChecking=yes',
+    '-o', 'HostKeyAlias=clodex-pin',
+    '-o', 'KnownHostsCommand=none',
+    '-o', 'VerifyHostKeyDNS=no',
+    '-o', 'ControlPath=none',
+    '-o', 'UpdateHostKeys=no',
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=10',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=2',
+    '-4',
+    'user@box',
+    'bash -s',
+  ]);
+});
+
+test('enroll: a key the known hosts held before the run is told as known', async () => {
+  const known = `box.example ssh-ed25519 ${BLOB}\n`;
+  const text = await deploy(DEPLOY, { known });
+  assert.strictEqual(linesOf(text)[0], `ssh host key of this host, already in your known hosts: ssh-ed25519 SHA256:${FINGERPRINT}`);
+  const json = await deploy([...DEPLOY, '-o', 'json'], { known });
+  assert.deepStrictEqual(eventsOf(json)[0], { type: 'ssh-host-key', keyType: 'ssh-ed25519', fingerprint: FINGERPRINT, firstContact: false });
+});
+
+const NO_CTX = "--wire-gate enroll saves the node's wire token in a context; with --no-ctx use --wire-gate node-only";
+const EXISTS = '--wire-gate enroll writes context "box", which already exists; add --force to replace it or use --wire-gate node-only';
+const USAGE_ROWS = [
+  ['--no-ctx', [...DEPLOY, '--no-ctx'], { other: OTHER }, NO_CTX],
+  ['--no-ctx and --force', [...DEPLOY, '--no-ctx', '--force'], { box: BARE }, NO_CTX],
+  ['an existing name without --force', DEPLOY, { box: BARE }, EXISTS],
+  ['an existing name for another destination without --force', DEPLOY, { box: OTHER }, EXISTS],
+];
+for (const [name, argv, contexts, message] of USAGE_ROWS) {
+  for (const dry of [[], ['--dry-run']]) {
+    test(`enroll is refused before any ssh call: ${[name, ...dry].join(', ')}`, async () => {
+      const r = await deploy([...argv, ...dry], { contexts });
+      assert.deepStrictEqual([r.code, r.stdout, r.stderr], [EXIT.USAGE, '', `clodexctl: ${message}\n`]);
+      assert.deepStrictEqual(r.calls, []);
+      unchanged(r);
+    });
+  }
+}
+
+test('enroll, a dry run: its line is printed and nothing is run', async () => {
+  for (const [argv, contexts] of [[DEPLOY, { other: OTHER }], [[...DEPLOY, '--force'], { box: PINNED }]]) {
+    const text = await deploy([...argv, '--dry-run'], { contexts });
+    assert.deepStrictEqual(linesOf(text).filter((l) => l.includes('wire gate')),
+      ['  wire gate  enroll — a fresh node makes its wire token; this client pins the ssh host key first, then reads and saves the token']);
+    const json = await deploy([...argv, '--dry-run', '-o', 'json'], { contexts });
+    assert.deepStrictEqual(eventsOf(json).map((e) => [e.type, e.wireGate]), [['dry-run', 'enroll']]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.calls], [0, []]);
+      unchanged(r);
+    }
+  }
+});
+
+const UNPINNED = (reason) => `the ssh host key of this host could not be pinned (${reason}); nothing was installed. With --wire-gate node-only the node makes its wire token and this client reads none; with --wire-gate open the node runs without a token`;
+const OTHER_DESTINATION = 'with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: the ssh host key pin of this context could not be used (destination), nothing was sent';
+const OTHER_BLOB = 'AAAAC3NzaC1lZDI1NTE5AAAAICGWduk7Bf7CKWtUF1mBPPox2CN7lwXbk1O0sPU9oqbl';
+const PIN_ROWS = [
+  ['the discovery call fails', [], { discovery: { code: 255, stdout: '', stderr: '' } }, UNPINNED('discovery-failed'), [], []],
+  ['the known hosts hold another key', [], { known: `box.example ssh-ed25519 ${OTHER_BLOB}\n` }, UNPINNED('known-host-other-key'), [], []],
+  ['a caller option names another port', ['--ssh-opt=-p', '--ssh-opt=2222'], {}, OTHER_DESTINATION, [FIRST_LINE], [FIRST_EVENT]],
+];
+for (const [name, extra, opts, message, human, events] of PIN_ROWS) {
+  test(`enroll stops before the install: ${name}`, async () => {
+    const text = await deploy([...DEPLOY, ...extra], opts);
+    assert.deepStrictEqual(linesOf(text), human);
+    const json = await deploy([...DEPLOY, ...extra, '-o', 'json'], opts);
+    assert.deepStrictEqual(eventsOf(json), [...events, { type: 'error', reason: 'ssh-pin', message }]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.CONNECT, `clodexctl: ${message}\n`]);
+      assert.strictEqual(discoveries(r).length, 1, 'ENTER: the host key was asked for');
+      assert.deepStrictEqual([r.installs, r.probes, readBacks(r)], [[], [], []]);
+      unchanged(r);
+    }
+  });
+}
+
+test('enroll with a held pin: no discovery, the held pin is told and kept, the token is the one read back', async () => {
+  const opts = { contexts: { box: PINNED } };
+  const text = await deploy([...DEPLOY, '--force'], opts);
+  assert.deepStrictEqual(linesOf(text), [HELD_LINE, ...INSTALLER_LINES, READ_LINE, CHECKED_LINE, VERIFIED, ...UPDATED]);
+  const json = await deploy([...DEPLOY, '--force', '-o', 'json'], opts);
+  assert.deepStrictEqual(eventsOf(json), [
+    HELD_EVENT, ...installerEvents('created', 'gated'), result('created', 'gated', 'refused', 'checked'), VERIFY,
+    { type: 'context', action: 'overwritten', name: 'box', webPort: 7901 },
+  ]);
+  for (const r of [text, json]) {
+    assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+    assert.deepStrictEqual(r.calls, [
+      '-G user@box', `-G PIN ${HEAD} user@box bash -s`, `spawn ssh PIN ${HEAD} user@box bash -s`,
+      '-G user@box', `-G PIN ${READ}`, `run PIN ${READ}`, 'probe without a token', 'probe with the token',
+    ]);
+    assert.deepStrictEqual(r.probes.map((p) => [p.token, p.sshPin]), [[null, PIN], [TOKEN, PIN]]);
+    assert.deepStrictEqual(r.store(), { current: 'box', contexts: { box: { ...BARE, token: TOKEN, sshPin: PIN } } });
+  }
+});
+
+const HELD_REFUSED = (reason) => `the ssh host key pin of this context could not be used (${reason}), nothing was sent`;
+for (const [name, sshPin, reason, human, events] of [
+  ['the settings name another host', PIN, 'destination', [HELD_LINE], [HELD_EVENT]],
+  ['the pin is not a key', null, 'key-type', [], []],
+]) {
+  test(`enroll with a held pin that is refused installs nothing and takes no other pin: ${name}`, async () => {
+    const opts = { contexts: { box: { ...STALE_BOX, sshPin } }, settings: 'GP-hostname-after.txt' };
+    const text = await deploy([...DEPLOY, '--force'], opts);
+    assert.deepStrictEqual(linesOf(text), human);
+    const json = await deploy([...DEPLOY, '--force', '-o', 'json'], opts);
+    assert.deepStrictEqual(eventsOf(json), [...events, { type: 'error', reason: 'ssh-pin', message: HELD_REFUSED(reason) }]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.CONNECT, `clodexctl: ${HELD_REFUSED(reason)}\n`]);
+      assert.deepStrictEqual([discoveries(r), r.installs, r.probes, readBacks(r)], [[], [], [], []]);
+      unchanged(r);
+    }
+  });
+}
+
+const REFUSED_LINE = 'installed; anonymous access is refused; an authenticated connection was not checked';
+const KEPT_LINE = 'the node kept the wire token it had; this client did not read it';
+const EXISTING_ROWS = [
+  {
+    name: 'kept and gated', words: ['kept', 'gated'], human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)', REFUSED_LINE, KEPT_LINE],
+    asked: { token: null }, events: [result('kept', 'gated', 'refused', 'not-checked')], after: BARE,
+  },
+  {
+    name: 'none and open', words: ['none', 'open'], anonymous: hello, human: ['the node made no new wire token (wire-token: none, wire-gate: open)', VERIFIED],
+    asked: { token: null }, events: [result('none', 'open', 'answered', 'not-checked'), VERIFY], after: BARE,
+  },
+  {
+    name: 'no words', words: [null, null], anonymous: hello, human: ['the node made no new wire token (wire-token: not reported, wire-gate: not reported)', VERIFIED],
+    asked: { token: null }, events: [result(null, null, 'answered', 'not-checked'), VERIFY], after: BARE,
+  },
+  {
+    name: 'kept and gated, a held pin and token', words: ['kept', 'gated'], held: true, human: ['the node made no new wire token (wire-token: kept, wire-gate: gated)', VERIFIED],
+    asked: { token: STALE, sshPin: PIN }, events: [result('kept', 'gated', 'not-checked', 'checked'), VERIFY], after: PINNED,
+  },
+];
+for (const row of EXISTING_ROWS) {
+  test(`enroll on a node that made no token reads none and saves no captured pin: ${row.name}`, async () => {
+    const argv = [...DEPLOY, ...(row.held ? ['--force'] : [])];
+    const opts = { ...row, ...(row.held ? { contexts: { box: PINNED } } : {}) };
+    const text = await deploy(argv, opts);
+    assert.deepStrictEqual(linesOf(text), [row.held ? HELD_LINE : FIRST_LINE, ...INSTALLER_LINES, ...row.human, ...(row.held ? UPDATED : SAVED)]);
+    const json = await deploy([...argv, '-o', 'json'], opts);
+    assert.deepStrictEqual(eventsOf(json), [
+      row.held ? HELD_EVENT : FIRST_EVENT, ...installerEvents(...row.words), ...row.events,
+      { type: 'context', action: row.held ? 'overwritten' : 'added', name: 'box', webPort: 7901 },
+    ]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+      assert.strictEqual(discoveries(r).length, row.held ? 0 : 1);
+      assert.strictEqual(r.installs.length, 1, 'ENTER: the installer ran');
+      assert.deepStrictEqual(readBacks(r), []);
+      assert.deepStrictEqual(r.probes, [{
+        dest: 'user@box', port: 7900, sshOpts: [], spawnFn: r.spawnFn, ...row.asked, ...(row.held ? { sshRunFn: r.sshRunFn, pinDir: r.pinDir } : {}),
+      }]);
+      assert.deepStrictEqual(r.store().contexts.box, row.after);
+    }
+  });
+}
+
+test('enroll: a made token without a gated wire fails as node-only does', async () => {
+  const message = 'the node made a wire token but did not report a gated wire (wire-gate: open)';
+  const r = await deploy([...DEPLOY, '-o', 'json'], { words: ['created', 'open'] });
+  assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, `clodexctl: ${message}\n`]);
+  assert.deepStrictEqual(eventsOf(r).slice(-2), [result('created', 'open', 'not-checked', 'not-checked'), { type: 'error', reason: 'verify-failed', message }]);
+  assert.deepStrictEqual([r.probes, readBacks(r)], [[], []]);
+  unchanged(r);
+});
+
+const AFTER_TOKEN = (what) => `the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client ${what}; the context was not saved. Run this deploy again to save the context without the token`;
+const FAILURE_ROWS = [
+  ['the read gives no token', { readBack: async () => ({ code: 1, stdout: Buffer.from(`${TOKEN}\n`) }) }, 'could not read it over the pinned call (token-unreadable)', 'not-checked', 'not-checked', 0],
+  ['the read does not finish', { readBack: async () => { throw new Error(`made-up ${TOKEN}`); } },
+    'could not read it over the pinned call (call-failed): the pinned ssh call of this context did not finish (run-failed); the remote command may have run', 'not-checked', 'not-checked', 0],
+  ['a call without a token is answered', { anonymous: hello }, 'could not confirm it (anonymous-accepted)', 'answered', 'not-checked', 1],
+  ['the call without a token ends another way', { anonymous: ended }, 'could not confirm it (anonymous-check-failed)', 'not-checked', 'not-checked', 1],
+  ['the token is refused', { authenticated: refused401 }, 'could not confirm it (token-refused)', 'refused', 'refused', 2],
+  ['the call with the token ends another way', { authenticated: ended }, 'could not confirm it (token-check-failed)', 'refused', 'not-checked', 2],
+  ['the answer is not from clodex', { authenticated: async () => ({ app: 'other' }) }, 'could not confirm it (not-clodex)', 'refused', 'not-checked', 2],
+];
+for (const [name, opts, what, anonymous, authenticated, asked] of FAILURE_ROWS) {
+  test(`enroll, a failure after the token was made saves nothing: ${name}`, async () => {
+    const message = AFTER_TOKEN(what);
+    const contexts = { box: STALE_BOX };
+    const text = await deploy([...DEPLOY, '--force'], { ...opts, contexts });
+    assert.deepStrictEqual(linesOf(text), [FIRST_LINE, ...INSTALLER_LINES]);
+    const json = await deploy([...DEPLOY, '--force', '-o', 'json'], { ...opts, contexts });
+    assert.deepStrictEqual(eventsOf(json), [
+      FIRST_EVENT, ...installerEvents('created', 'gated'), result('created', 'gated', anonymous, authenticated), { type: 'error', reason: 'verify-failed', message },
+    ]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, `clodexctl: ${message}\n`]);
+      assert.deepStrictEqual([readBacks(r).length, r.probes.length], [1, asked]);
+      assert.doesNotMatch(r.stdout + r.stderr, /verified/);
+      unchanged(r);
+    }
+  });
+}
+
+test('enroll: a context another run wrote during the install is kept without --force, and with it the entry gets the pin and the token of this run', async () => {
+  const written = (contexts) => JSON.stringify({ current: 'other', contexts });
+  const kept = await deploy(DEPLOY, { onInstall: (file) => fs.writeFileSync(file, written({ box: BARE })) });
+  assert.strictEqual(kept.code, 0, kept.stderr);
+  assert.strictEqual(kept.text, written({ box: BARE }));
+  assert.deepStrictEqual(linesOf(kept).slice(-1), ['context "box" already exists — kept it (--force to overwrite). Use: clodexctl --ctx box get sessions']);
+  const forced = await deploy([...DEPLOY, '--force'], {
+    contexts: { box: PINNED }, onInstall: (file) => fs.writeFileSync(file, written({ box: STALE_BOX, other: OTHER })),
+  });
+  assert.strictEqual(forced.code, 0, forced.stderr);
+  assert.deepStrictEqual(forced.store(), { current: 'other', contexts: { box: { ...BARE, token: TOKEN, sshPin: PIN }, other: OTHER } });
+});
+
+test('the token is read back at one place of the deploy module', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'deploy.js'), 'utf8');
+  assert.strictEqual(source.split('readBackToken(').length - 1, 1);
+});

@@ -623,7 +623,7 @@ test('a stranger that takes any local port offered to ssh gets no request', asyn
 
 const CALLERS = [
   ['cli/src/deploy.js', 'probeHello', 'entry, { spawnFn, sshOpts, sshRunFn, pinDir }', 'socket'],
-  ['cli/src/deploy.js', 'pollHello', 'ctx, { spawnFn }', 'socket'],
+  ['cli/src/deploy.js', 'pollHello', 'ctx, { spawnFn, sshRunFn, pinDir }', 'socket'],
   ['cli/src/deploy.js', 'ssmVerifyHello', 'entry, { spawnFn, execFn }', 'socket'],
   ['cli/src/deploy.js', 'deliverClaudeToken', 'entry, { spawnFn, execFn }', 'socket'],
   ['cli/src/deploy.js', 'deliverClaudeToken', 'entry, { spawnFn, execFn }', 'socket'],

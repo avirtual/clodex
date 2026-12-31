@@ -385,6 +385,7 @@ test('the pinned argv is the pin options, head, the caller options, the destinat
 
 for (const [label, make, ctx, head, tail, reason, runs] of [
   ['no pin', {}, { ssh: DEST }, HEAD, TAIL, 'transport', 0],
+  ['no pin and an empty tail', {}, { ssh: DEST }, HEAD, [], 'transport', 0],
   ['a pin beside a url', {}, { ...CTX, url: 'http://127.0.0.1:7900' }, HEAD, TAIL, 'transport', 0],
   ['a head that is not an array', {}, CTX, '-T', TAIL, 'command', 0],
   ['an empty head item', {}, CTX, [''], TAIL, 'command', 0],
@@ -403,6 +404,7 @@ for (const [label, make, ctx, head, tail, reason, runs] of [
     const w = world(t, make);
     await assert.rejects(T.pinnedSshArgv(ctx, head, tail, { sshRunFn: w.sshRunFn, pinDir: w.pinDir }), refusal(reason));
     assert.deepStrictEqual([w.count('run'), w.events.length], [runs, runs]);
+    if (reason === 'transport' || reason === 'command') assert.strictEqual(fs.existsSync(w.pinDir), false);
   });
 }
 
