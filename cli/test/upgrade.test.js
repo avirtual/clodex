@@ -13,10 +13,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { EventEmitter } = require('node:events');
 const U = require('../src/upgrade');
 const D = require('../src/deploy');
 const C = require('../src/contexts');
-const { EXIT } = require('../src/errors');
+const { CliError, EXIT } = require('../src/errors');
 const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
@@ -557,6 +558,47 @@ test('ssh: never no-ops, and SAYS which flags will revert', async () => {
     'the flags a context does not store REVERT on a re-run, and the operator must be told BEFORE it happens — silently changing their node is the failure this note exists to prevent');
   assert.ok(!ranWith, '--dry-run must touch nothing');
 });
+
+const WIRE_TOKEN = 'tok-made-up-1';
+const installerSsh = () => {
+  const child = new EventEmitter();
+  child.pid = null;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdin = { on: () => {}, write: () => {}, end: () => setImmediate(() => {
+    child.stdout.emit('data', Buffer.from('::step service\n::ok service\n::done\n'));
+    child.emit('exit', 0, null);
+  }) };
+  child.kill = () => {};
+  return child;
+};
+const GATED_ROWS = [
+  ['the record holds its token', [], { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@box' } }, WIRE_TOKEN, EXIT.OK,
+    { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@box' } }],
+  ['the record holds its token, on another wire port', [], { ssh: 'user@box', remotePort: 8100, webPort: 8101, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@box' } }, WIRE_TOKEN, EXIT.OK,
+    { ssh: 'user@box', remotePort: 8100, webPort: 8101, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@box' } }],
+  ['the run names another port', ['--port', '8100'], { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@box' } }, null, EXIT.AUTH,
+    { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@box' } }],
+];
+
+for (const [name, extra, record, sent, exit, want] of GATED_ROWS) {
+  test(`ssh: an upgrade of a node whose wire has a token, ${name}: ${exit === EXIT.OK ? 'passes and keeps the record' : 'sends none and fails'}`, async () => {
+    const contextsFile = tmpCtxFile({ box: record });
+    const tokens = [];
+    const { code, stdout, stderr } = await cli(['upgrade', 'node', 'box', ...extra], {
+      contextsFile, probeVersion: reports('4.5.0'), spawnFn: installerSsh,
+      probeHello: async (_dest, _port, { token }) => {
+        tokens.push(token);
+        if (token !== WIRE_TOKEN) throw Object.assign(new CliError(EXIT.AUTH, 'deploy (verify) failed: unauthorized'), { status: 401 });
+        return { app: 'clodex', host: 'box', version: '4.6.0' };
+      },
+    });
+    assert.strictEqual(code, exit, stderr);
+    assert.deepStrictEqual(tokens, [sent]);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts, { box: want });
+    assert.ok(!(stdout + stderr).includes(WIRE_TOKEN), 'the token is in no output');
+  });
+}
 
 test('ssm: the token ROTATION is warned about BEFORE anything runs', async () => {
   // `deploy ssm` mints a fresh wire token on EVERY run (deploy.js), unlike helm

@@ -7,10 +7,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const D = require('../src/deploy');
+const { CliError, EXIT } = require('../src/errors');
 const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
@@ -520,4 +522,154 @@ test('deploy: ssh connect failure (exit 255) → EXIT.CONNECT, no verify', async
   assert.strictEqual(code, 3);
   assert.match(stderr, /ssh could not connect to user@box/);
   assert.strictEqual(probed, false);
+});
+
+const TOK = 'tok-made-up-1';
+const DEP = { flavor: 'ssh', host: 'user@box' };
+const HELD = { ssh: 'user@box', webPort: 7901, token: TOK, deploy: DEP };
+const HELD_PORT = { ssh: 'user@box', remotePort: 8100, webPort: 8101, token: TOK, deploy: DEP };
+const HELD_OTHER = { ssh: 'user@other', webPort: 7901, token: TOK, deploy: { flavor: 'ssh', host: 'user@other' } };
+const BARE = { ssh: 'user@box', webPort: 7901, deploy: DEP };
+const BARE_PORT = { ssh: 'user@box', remotePort: 8100, webPort: 8101, deploy: DEP };
+const TO_BOX = ['deploy', 'node', 'box', '--ssh', 'user@box'];
+const NODE_REFUSED = "the node refused this context's wire token";
+const CONTEXT_HOLDS_NONE = "the node's wire asks for a token and this context holds none";
+
+function unauthorized() {
+  return Object.assign(new CliError(EXIT.AUTH, 'deploy (verify) failed: unauthorized'), { status: 401 });
+}
+
+async function tokenRun(argv, contexts, { answer = async () => ({ app: 'clodex', host: 'box' }) } = {}) {
+  const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts }));
+  const probes = [];
+  const r = await cli(argv, {
+    spawnFn: fakeSsh({}, { lines: HAPPY }), contextsFile,
+    probeHello: async (dest, port, { token, sshOpts }) => { probes.push({ dest, port, token, sshOpts }); return answer({ token, contextsFile }); },
+  });
+  assert.ok(!(r.stdout + r.stderr).includes(TOK), 'the token is in no output');
+  return { ...r, probes, saved: JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts };
+}
+
+const CARRY_ROWS = [
+  ['--force to the same destination and port', [...TO_BOX, '--force'], { box: HELD }, 7900, TOK, { box: HELD }],
+  ['--force to the same destination and another port than the default', [...TO_BOX, '--force', '--port', '8100'], { box: HELD_PORT }, 8100, TOK, { box: HELD_PORT }],
+  ['--force to another destination', [...TO_BOX, '--force'], { box: HELD_OTHER }, 7900, null, { box: BARE }],
+  ['--force to another port', [...TO_BOX, '--force', '--port', '8100'], { box: HELD }, 8100, null, { box: BARE_PORT }],
+  ['--force from another port to the default', [...TO_BOX, '--force'], { box: HELD_PORT }, 7900, null, { box: BARE }],
+  ['--force over a record without a token', [...TO_BOX, '--force'], { box: BARE }, 7900, null, { box: BARE }],
+  ['a new name beside a record with the same destination', TO_BOX, { box2: HELD }, 7900, null, { box2: HELD, box: BARE }],
+  ['a kept record of the same destination', TO_BOX, { box: HELD }, 7900, TOK, { box: HELD }],
+  ['a kept record of another destination', TO_BOX, { box: HELD_OTHER }, 7900, null, { box: HELD_OTHER }],
+  ['--no-ctx with a record of the same destination', [...TO_BOX, '--no-ctx'], { box: HELD }, 7900, TOK, { box: HELD }],
+];
+
+for (const [name, argv, contexts, port, sent, want] of CARRY_ROWS) {
+  test(`the wire token of a saved context: ${name}: ${sent ? 'sent' : 'not sent'}`, async () => {
+    const r = await tokenRun(argv, contexts);
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(r.probes, [{ dest: 'user@box', port, token: sent, sshOpts: [] }]);
+    assert.deepStrictEqual(r.saved, want);
+    const j = await tokenRun([...argv, '-o', 'json'], contexts);
+    assert.strictEqual(j.code, 0, j.stderr);
+    assert.deepStrictEqual(j.saved, want);
+  });
+}
+
+test('the wire token kept by a rewrite is the one in the contexts file at save time', async () => {
+  const later = 'tok-made-up-2';
+  const r = await tokenRun([...TO_BOX, '--force'], { box: HELD }, {
+    answer: async ({ contextsFile }) => {
+      fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: { box: { ...HELD, token: later } } }));
+      return { app: 'clodex' };
+    },
+  });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(r.saved, { box: { ssh: 'user@box', webPort: 7901, token: later, deploy: DEP } });
+});
+
+test('deploy --no-ctx: a contexts file that cannot be read sends no token and does not stop the check', async () => {
+  const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, 'not json');
+  const sent = [];
+  const r = await cli([...TO_BOX, '--no-ctx'], {
+    spawnFn: fakeSsh({}, { lines: HAPPY }), contextsFile,
+    probeHello: async (dest, port, { token }) => { sent.push(token); return { app: 'clodex' }; },
+  });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(sent, [null]);
+  assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), 'not json');
+});
+
+const REFUSED_CHECK_ROWS = [
+  ['a token was sent', { box: HELD }, NODE_REFUSED],
+  ['the record is for another destination', { box: HELD_OTHER }, CONTEXT_HOLDS_NONE],
+  ['the record has no token', { box: BARE }, CONTEXT_HOLDS_NONE],
+  ['there is no record', {}, CONTEXT_HOLDS_NONE],
+];
+
+for (const [name, contexts, text] of REFUSED_CHECK_ROWS) {
+  test(`a check answered 401 when ${name}: one fixed text, exit 4, the record untouched`, async () => {
+    const answer = async () => { throw unauthorized(); };
+    const r = await tokenRun([...TO_BOX, '--force'], contexts, { answer });
+    assert.strictEqual(r.code, 4);
+    assert.strictEqual(r.stderr, `clodexctl: ${text}\n`);
+    assert.strictEqual(r.stdout.trimEnd().split('\n').pop(), `installed, but ${text}`);
+    assert.deepStrictEqual(r.saved, contexts);
+    const j = await tokenRun([...TO_BOX, '--force', '-o', 'json'], contexts, { answer });
+    assert.strictEqual(j.code, 4);
+    assert.deepStrictEqual(j.stdout.trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'error'),
+      [{ type: 'error', reason: 'verify-failed', message: text }]);
+    assert.deepStrictEqual(j.saved, contexts);
+  });
+}
+
+test('the check itself: the token is its credential and --ssh-opt is in its ssh arguments, before the destination', async () => {
+  const contextsFile = tmpCtxFile();
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: { box: HELD } }));
+  const install = {};
+  const installer = fakeSsh(install, { lines: HAPPY });
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push({ url: req.url, authorization: req.headers.authorization });
+    const ok = req.headers.authorization === `Bearer ${TOK}`;
+    res.writeHead(ok ? 200 : 401, { Connection: 'close' });
+    res.end(ok ? '{"app":"clodex","host":"box"}' : 'unauthorized');
+  });
+  let argv = null;
+  const spawnFn = (cmd, args, opts) => {
+    if (args[args.length - 1] === 'bash -s') return installer(cmd, args, opts);
+    argv = [cmd, ...args];
+    server.listen(Number(args[args.indexOf('-L') + 1].split(':')[1]), '127.0.0.1');
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    return child;
+  };
+  try {
+    const r = await cli([...TO_BOX, '--force', '--ssh-opt=-oProxyJump=jump', '--ssh-opt=-p2222'], { spawnFn, contextsFile });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.ok(!(r.stdout + r.stderr).includes(TOK), 'the token is in no output');
+  } finally {
+    server.close();
+  }
+  assert.deepStrictEqual(requests, [{ url: '/api/peer/hello', authorization: `Bearer ${TOK}` }]);
+  const forward = argv[argv.indexOf('-L') + 1];
+  assert.match(forward, /^127\.0\.0\.1:\d+:127\.0\.0\.1:7900$/);
+  assert.deepStrictEqual(argv, [
+    'ssh', '-N',
+    '-o', 'BatchMode=yes',
+    '-o', 'ExitOnForwardFailure=yes',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=2',
+    '-o', 'ConnectTimeout=10',
+    '-L', forward,
+    '-oProxyJump=jump', '-p2222',
+    'user@box',
+  ]);
+  assert.deepStrictEqual(install.args.slice(-4), ['-oProxyJump=jump', '-p2222', 'user@box', 'bash -s']);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts, { box: HELD });
 });

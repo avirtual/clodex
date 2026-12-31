@@ -82,7 +82,7 @@ const UNREADABLE_ROWS = [
   ['explicit socket', { CLODEX_WEB_PAGE: 'socket' }, PORT_CONF, 'socket', 'unsupported'],
   ['explicit port', { CLODEX_WEB_PAGE: 'port' }, SOCKET_CONF, 'port', 'port'],
 ];
-const asRoot = process.getuid() === 0 && 'uid 0 can read a mode 000 file';
+const asRoot = !!process.getuid && process.getuid() === 0 && 'uid 0 can read a mode 000 file';
 
 for (const [name, vars, conf, withSource, withOldSource] of UNREADABLE_ROWS) {
   for (const [source, label, want] of [['1', 'this source', withSource], ['0', 'an older source', withOldSource]]) {
@@ -432,7 +432,7 @@ for (const [name, lines] of SSM_BAD) {
     const j = await ssmCli([...SSM_DEPLOY, '-o', 'json'], lines);
     assert.deepStrictEqual(j.box, { ssm: { target: 'i-1' }, deploy: SSM_DEP });
     const evs = ndjson(j.stdout);
-    assert.deepStrictEqual(evs.filter((e) => e.type === 'warning' && e.text === WARNING), [{ type: 'warning', text: WARNING }]);
+    assert.deepStrictEqual(evs.filter((e) => e.type === 'warning'), [{ type: 'warning', text: WARNING }]);
     assert.ok(!j.stdout.includes('marker-junk'));
   });
 }

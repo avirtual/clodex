@@ -1,7 +1,5 @@
 // STANDALONE by construction: node:* + this CLI's own sibling modules only,
 // never an app require() — the published package ships without the app.
-// NO TOKEN on the ssh deploy path: loopback bind + ssh tunnel is the auth
-// boundary; do not add one.
 'use strict';
 
 const fs = require('fs');
@@ -11,7 +9,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 const { CliError, EXIT } = require('./errors');
-const { openTransport, register: registerReap } = require('./transport');
+const { openTransport, sshArgv, register: registerReap } = require('./transport');
 const { WireClient } = require('./client');
 const contexts = require('./contexts');
 const R = require('./resources');
@@ -181,14 +179,25 @@ function runDeploy({ host, sshOpts = [], stdin, spawnFn = spawn, onLine = null, 
   });
 }
 
-async function probeHello(dest, port, { spawnFn } = {}) {
-  const t = await openTransport({ ssh: dest, remotePort: port }, { spawnFn });
+async function probeHello(dest, port, { token = null, sshOpts = [], spawnFn } = {}) {
+  const argv = sshArgv(dest, port);
+  argv.splice(-1, 0, ...sshOpts);
+  const t = await openTransport({ tunnel: argv }, { spawnFn });
   try {
-    const client = new WireClient(t.baseUrl, null);   // no token — tunnel is the boundary
+    const client = new WireClient(t.baseUrl, token);
     return await client.get('/api/peer/hello', 'deploy (verify)');
   } finally {
     try { t.close(); } catch {}
   }
+}
+
+const WIRE_TOKEN_REFUSED = "the node refused this context's wire token";
+const WIRE_TOKEN_MISSING = "the node's wire asks for a token and this context holds none";
+
+function savedWireToken(store, ctxName, dest, port) {
+  const saved = Object.hasOwn(store.contexts, ctxName) ? store.contexts[ctxName] : null;
+  if (!saved || saved.ssh !== dest || Number(saved.remotePort || DEFAULT_PORT) !== port) return null;
+  return saved.token || null;
 }
 
 const DEST_RE = /^(?!-)[a-zA-Z0-9._@-]{1,128}$/;
@@ -321,10 +330,17 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   }
 
   let hello;
+  const token = savedWireToken(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), ctxName, dest, port);
   try {
     const probe = io.probeHello || probeHello;
-    hello = await probe(dest, port, { spawnFn: io.spawnFn });
+    hello = await probe(dest, port, { token, sshOpts, spawnFn: io.spawnFn });
   } catch (e) {
+    if (e.status === 401) {
+      const message = token ? WIRE_TOKEN_REFUSED : WIRE_TOKEN_MISSING;
+      if (json) emit({ type: 'error', reason: 'verify-failed', message });
+      else printer.line(`installed, but ${message}`);
+      throw new CliError(e instanceof CliError ? e.exitCode : EXIT.SERVER, message);
+    }
     if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
     else printer.line(`installed, but the wire did not answer through the tunnel: ${e.message}`);
     throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `deploy verify failed: ${e.message}`);
@@ -354,7 +370,8 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   // transport — a remote `deploy docker` saves the same `{ssh: user@host}`
   // shape this line does, so without the field an `upgrade <ctx>` would have to
   // guess between re-running an installer and pulling a new container image.
-  store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, deploy: { flavor: 'ssh', host: dest } };
+  const keptToken = savedWireToken(store, ctxName, dest, port);
+  store.contexts[ctxName] = { ssh: dest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...web, ...(keptToken ? { token: keptToken } : {}), deploy: { flavor: 'ssh', host: dest } };
   if (!store.current) store.current = ctxName;
   contexts.save(store, io.contextsFile);
   if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName, ...web });
@@ -1202,7 +1219,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
       printer.line(`context "${name}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${name} get sessions`);
       if (!webSocket && !badWebSocket) printer.line(`  see it in your browser: clodexctl web ${name}`);
     }
-    if (webSocket) {
+    if (webSocket && !badWebSocket) {
       if (json) emit({ type: 'warning', text: WEB_SOCKET_OVER_SSM });
       else printer.line(`  WARNING: ${WEB_SOCKET_OVER_SSM}`);
     }
