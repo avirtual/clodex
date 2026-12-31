@@ -325,10 +325,17 @@ async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
   try {
     ({ code } = await pinnedSshRun({ ssh: dest, sshPin }, 'true', { sshOpts: [], ...pinnedOptions(sshPin, io), runFn: io.sshBytesFn }));
   } catch (e) {
+    if (!sshOpts.length) throw refusal(`${e.message}; nothing was installed`);
     throw refusal(`with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: ${e.message}`);
   }
   if (code !== 0) {
-    throw refusal(`this client could not log in over the pinned call without the --ssh-opt values (ssh exit ${code == null ? '?' : code}); nothing was installed. A saved context is opened without them: put what the login needs, for example an identity file, in your ssh configuration, or use --wire-gate node-only`);
+    const given = sshOpts.length > 0;
+    const without = given ? ' without the --ssh-opt values' : '';
+    if (code !== SSH_EXIT) {
+      throw refusal(`the login run ("true" on the host, over the pinned call${without}) ended with exit code ${code == null ? '?' : code} instead of 0; nothing was installed`);
+    }
+    const advice = given ? '. A saved context is opened without them: if the login needs one of them, for example an identity file, put it in your ssh configuration, or use --wire-gate node-only' : '';
+    throw refusal(`this client could not log in over the pinned call${without} (ssh exit ${code}); nothing was installed. Possible causes: the login was refused, the host is down, the network is down, or the host key is not the pinned one${advice}`);
   }
   return sshPin;
 }
@@ -354,7 +361,7 @@ async function enrollToken({ dest, port, sshPin, io }) {
   const { token } = read;
   const probe = io.probeHello || probeHello;
   const checked = await bothWayCheck({ probe: (sent) => probe(dest, port, { token: sent, spawnFn: io.spawnFn, sshPin, ...overPin }), token });
-  if (!checked.ok) return { ok: false, what: `could not confirm it (${checked.reason})`, words: ENROLL_CHECK_WORDS[checked.reason] };
+  if (!checked.ok) return { ok: false, reason: checked.reason, what: `could not confirm it (${checked.reason})`, words: ENROLL_CHECK_WORDS[checked.reason] };
   return { ok: true, token, hello: checked.hello };
 }
 
@@ -497,7 +504,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
       if (json) {
         emit({ type: 'context', action: 'token-dropped', name });
         emit({ type: 'enrollment-required', name });
-      } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node ${name} --read-wire-token`);
+      } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node ${NAME_RE.test(name) ? name : '<name>'} --read-wire-token`);
     }
   }
 
@@ -555,11 +562,16 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     enrolled = await enrollToken({ dest, port, sshPin, io });
     if (!enrolled.ok) {
       emitGateResult(...enrolled.words);
+      const made = `the node made its wire token and keeps it in ${TOKEN_FILE_TEXT} on that host, but this client ${enrolled.what}`;
+      if (enrolled.reason === 'anonymous-accepted') {
+        const kept = savedEntry(atStart, ctxName, dest, port) ? `context "${ctxName}" was not changed` : 'the context was not saved';
+        throw gateFailure(`${made}: the node answered a call without a token, so its wire has no gate; ${dropped ? `context "${ctxName}" no longer holds the old wire token` : kept}`);
+      }
       const unread = savedEntry(atStart, ctxName, dest, port)
         ? `context "${ctxName}" was not changed. Read the token into it with: ${readToken}`
         : `the context was not saved. Run this deploy again with the same flags to save the context without the token, then read the token with: ${readToken}`;
       const rest = dropped ? `context "${ctxName}" no longer holds the old wire token. Read the new one into it with: ${readToken}` : unread;
-      throw gateFailure(`the node made its wire token and keeps it in ${TOKEN_FILE_TEXT} on that host, but this client ${enrolled.what}; ${rest}`);
+      throw gateFailure(`${made}; ${rest}`);
     }
     emitGateResult('refused', 'checked');
     if (!json) {
@@ -619,11 +631,13 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
   const store = loadContextsFor(flags, io);
   const exists = Object.prototype.hasOwnProperty.call(store.contexts, ctxName);
   if (exists && !flags.force) {
-    const needsToken = lacksToken(savedEntry(store, ctxName, dest, port));
+    const sameNode = savedEntry(store, ctxName, dest, port);
+    const needsToken = lacksToken(sameNode);
+    const use = sameNode ? `Use: clodexctl --ctx ${ctxName} get sessions` : 'It is not a context for this ssh destination and port';
     if (json) emit({ type: 'context', action: 'skipped', name: ctxName, reason: 'exists — --force to overwrite' });
-    else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). ${needsToken && !enrolled ? `It ${noToken}` : `Use: clodexctl --ctx ${ctxName} get sessions`}`);
+    else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). ${needsToken && !enrolled ? `It ${noToken}` : use}`);
     if (needsToken && json) emit({ type: 'enrollment-required', name: ctxName });
-    if (enrolled && savedEntry(store, ctxName, dest, port)) {
+    if (enrolled && sameNode) {
       const text = `this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
       if (json) emit({ type: 'warning', text });
       else printer.line(text);

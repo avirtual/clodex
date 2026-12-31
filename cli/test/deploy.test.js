@@ -437,7 +437,7 @@ test('deploy: ctx collision kept unless --force', async () => {
   // no --force → kept
   const skip = await cli(['deploy', 'node', 'box', '--ssh', 'user@box'], { spawnFn: fakeSsh(rec, { lines: HAPPY }), probeHello: async () => ({ app: 'clodex' }), contextsFile });
   assert.strictEqual(skip.code, 0);
-  assert.match(skip.stdout, /already exists — kept it/);
+  assert.deepStrictEqual(skip.stdout.split('\n').filter((l) => l.startsWith('context ')), ['context "box" already exists — kept it (--force to overwrite). It is not a context for this ssh destination and port']);
   assert.strictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.box.ssh, 'old@box');
   // --force → overwritten
   const rec2 = {};
