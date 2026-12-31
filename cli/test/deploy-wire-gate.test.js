@@ -433,6 +433,68 @@ test('node-only: a save that throws stops the run before the check, and names no
   }
 });
 
+const OLD_AND_PIN = { box: PINNED, other: HELD };
+const WITHOUT_OLD = { current: null, contexts: { box: PINNED_BARE, other: HELD } };
+const STEP = ['::step service'];
+const FAILED_1 = 'deploy failed on user@box (exit 1)';
+const NO_SSH = "ssh could not connect to user@box over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which";
+const NEEDS_ROOT = 'deploy needs root on user@box. Run these on the box, then run the same deploy command again, with the same flags:';
+const INSTALLER_ROWS = [
+  {
+    name: 'made, then no answer on the wire', lines: [...STEP, '::wire-token created', '::fail verify no-hello-on-7900-after-30s'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
+    human: ['  verify FAILED — no-hello-on-7900-after-30s', DROP_LINE],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, DROPPED, { type: 'error', reason: 'failed', code: 1 }],
+    after: WITHOUT_OLD,
+  },
+  {
+    name: 'made, then the gate is not in effect', lines: [...STEP, '::wire-token created', '::wire-gate open', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
+    human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, { type: 'error', reason: 'failed', code: 1 }],
+    after: WITHOUT_OLD,
+  },
+  {
+    name: 'made, then ssh ends with 255', lines: [...STEP, '::wire-token created'], exit: 255, code: EXIT.CONNECT, error: NO_SSH,
+    human: [DROP_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED],
+    after: WITHOUT_OLD,
+  },
+  {
+    name: 'made, then ssh ends without the last word', lines: [...STEP, '::wire-token created'], exit: 0, code: EXIT.SERVER, error: 'deploy failed on user@box (exit 0)',
+    human: [DROP_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, { type: 'error', reason: 'failed', code: 0 }],
+    after: WITHOUT_OLD,
+  },
+  {
+    name: 'made, then root is needed', lines: [...STEP, '::wire-token created', '::sudo-cmd sudo made-up'], exit: 42, code: EXIT.SERVER, error: 'deploy incomplete — 1 sudo command(s) must be run on user@box first',
+    human: ['    sudo made-up', DROP_LINE, '', NEEDS_ROOT, '  sudo made-up'],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'sudo-cmd', command: 'sudo made-up' }, DROPPED, { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo made-up'] }],
+    after: WITHOUT_OLD,
+  },
+  {
+    name: 'kept, then no answer on the wire', lines: [...STEP, '::wire-token kept', '::fail verify no-hello-on-7900-after-30s'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
+    human: ['  verify FAILED — no-hello-on-7900-after-30s'],
+    events: [{ type: 'wire-token', state: 'kept' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, { type: 'error', reason: 'failed', code: 1 }],
+  },
+  {
+    name: 'no token word, then a failure', lines: [...STEP, '::fail service restart-failed'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
+    human: ['  service FAILED — restart-failed'],
+    events: [{ type: 'fail', name: 'service', reason: 'restart-failed' }, { type: 'error', reason: 'failed', code: 1 }],
+  },
+];
+for (const row of INSTALLER_ROWS) {
+  test(`node-only: the installer does not finish: ${row.name}`, async () => {
+    const opts = { contexts: OLD_AND_PIN, pin: PIN, lines: row.lines, exit: row.exit };
+    const text = await cli([...DEPLOY, ...NODE_ONLY], opts);
+    assert.deepStrictEqual(text.stdout.split('\n'), ['→ service …', ...row.human, '']);
+    const json = await cli([...DEPLOY, ...NODE_ONLY, '-o', 'json'], opts);
+    assert.deepStrictEqual(json.stdout.trim().split('\n').map((l) => JSON.parse(l)), [{ type: 'step', name: 'service' }, ...row.events]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [row.code, `clodexctl: ${row.error}\n`]);
+      assert.deepStrictEqual([r.probes, r.runs.length], [[], 1]);
+      if (row.after) assert.deepStrictEqual(r.store, row.after);
+      else assert.strictEqual(r.unchanged, true, 'the contexts file has the bytes it had');
+    }
+  });
+}
+
 test('open: the installer stops, and the run fails as an installer failure does', async () => {
   const lines = ['::step service', '::fail service stop-decline-on-gated'];
   const opts = { contexts: { box: HELD }, lines, exit: 1 };

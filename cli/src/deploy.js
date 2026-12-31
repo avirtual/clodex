@@ -460,6 +460,26 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     throw new CliError(EXIT.CONNECT, `deploy could not start ssh: ${e.message}`);
   }
 
+  const gateFailure = (message) => {
+    if (json) emit({ type: 'error', reason: 'verify-failed', message });
+    return new CliError(EXIT.SERVER, message);
+  };
+  const asksToken = enroll || wireGate === 'node-only';
+  const tokenMade = asksToken && wireTokenState === 'created';
+  const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
+  let dropped = false;
+  if (tokenMade) {
+    try {
+      dropped = dropSavedToken(io.contextsFile, ctxName, dest, port);
+    } catch {
+      throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
+    }
+  }
+  if (dropped) {
+    if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
+    else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
+  }
+
   if (res.timedOut) throw new CliError(EXIT.SERVER, `deploy timed out on ${dest} — re-run to resume (the script is idempotent)`);
   if (res.code === SSH_EXIT && argv) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which`);
   if (res.code === SSH_EXIT) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} (auth/host/network) — check \`ssh ${dest}\` works`);
@@ -483,25 +503,6 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const emitGateResult = (anonymous, authenticated) => {
     if (json && wireGate) emit({ type: 'wire-gate-result', mode: wireGate, token: wireTokenState, gate: wireGateState, anonymous, authenticated });
   };
-  const gateFailure = (message) => {
-    if (json) emit({ type: 'error', reason: 'verify-failed', message });
-    return new CliError(EXIT.SERVER, message);
-  };
-  const asksToken = enroll || wireGate === 'node-only';
-  const tokenMade = asksToken && wireTokenState === 'created';
-  const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
-  let dropped = false;
-  if (tokenMade) {
-    try {
-      dropped = dropSavedToken(io.contextsFile, ctxName, dest, port);
-    } catch {
-      throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
-    }
-  }
-  if (dropped) {
-    if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
-    else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
-  }
   const openConfirmed = wireGate === 'open' && wireGateState === 'open' && ['declined', 'none'].includes(wireTokenState);
   const gateWord = wireGateState || 'not reported';
   const words = `(wire-token: ${wireTokenState || 'not reported'}, wire-gate: ${gateWord})`;
