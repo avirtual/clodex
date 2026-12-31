@@ -659,8 +659,8 @@ test('every caller of openTransport, and the local end an ssh context gets there
     const ssh = fakeSsh(t, { listen: false });
     const spawnFn = (...a) => { const c = ssh.spawnFn(...a); setImmediate(ssh.exit); return c; };
     const io = { spawnFn, execFn };
-    const args = new Function('dest', 'port', 'sshOpts', 'execFn', 'ctx', 'entry', 'forwardCtx', 'spawnFn', 'io', 'local', `return [${literal}];`)(
-      dest, port, sshOpts, execFn, ctx, entry, forwardCtx, spawnFn, io, end === 'tcp' ? await T.pickFreePort() : null);
+    const args = new Function('dest', 'port', 'sshOpts', 'execFn', 'sshRunFn', 'pinDir', 'ctx', 'entry', 'forwardCtx', 'spawnFn', 'io', 'local', `return [${literal}];`)(
+      dest, port, sshOpts, execFn, undefined, undefined, ctx, entry, forwardCtx, spawnFn, io, end === 'tcp' ? await T.pickFreePort() : null);
     await assert.rejects(T.openTransport(args[0], { spawnFn, ...args[1] }), connectError(/^tunnel command exited/));
     seen.push([file, fn, ssh.localEnd() === '127.0.0.1' ? 'tcp' : path.basename(ssh.localEnd()) === 'w.sock' ? 'socket' : 'other']);
     process.kill.mock.restore();
