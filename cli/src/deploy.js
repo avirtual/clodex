@@ -896,6 +896,11 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const sshPin = savedSshPin(atStart, name, sshDest, port);
   const childEnv = dockerHost ? { ...(io.env || process.env), DOCKER_HOST: dockerHost } : null;
   const writeErr = io.stderr || ((s) => process.stderr.write(s));
+  if (atStart.unreadable && sshDest) {
+    const text = `the contexts file could not be used (${atStart.unreadable}), so this run cannot tell whether a saved context holds an ssh host key pin for this destination; the check of the node after the start goes over an ssh call that is not pinned`;
+    if (json) emit({ type: 'warning', text });
+    else writeErr(`warning: ${text}\n`);
+  }
   let res;
   let stderrTail = '';
   let tmpDir = null;
@@ -969,7 +974,7 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
         `  clodexctl undeploy node ${name} --docker${hostArg} --keep-data`,
         `  clodexctl deploy node ${name} --docker${hostArg} --env-file <file>`,
       ].join('\n'));
-    } else printer.line(`container started, but the wire did not answer: ${e.message}`);
+    } else printer.line(`container started, but the wire ${e.pinReason !== undefined ? 'was not checked' : 'did not answer'}: ${e.message}`);
     throw e instanceof CliError ? e : new CliError(EXIT.SERVER, `verify failed: ${e.message}`);
   }
 
