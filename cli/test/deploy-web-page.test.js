@@ -345,7 +345,8 @@ const KEPT_ROWS = [
   ['a socket reported, no address kept', DEPLOY, GOOD, kept({}), 1],
   ['no marker, a socket kept', DEPLOY, PLAIN, kept({ webSocket: SOCKET }), 1],
   ['no marker, another port kept', DEPLOY, PLAIN, kept({ webPort: 8101 }), 1],
-  ['no marker on another wire port, no address kept', [...DEPLOY, '--port', '8100'], PLAIN, kept({}), 1],
+  ['no marker, a context of another wire port, no address kept', [...DEPLOY, '--port', '8100'], PLAIN, kept({}), 0],
+  ['no marker, the same other wire port, another port kept', [...DEPLOY, '--port', '8100'], PLAIN, kept({ remotePort: 8100, webPort: 7901 }), 1],
   ['the same socket', DEPLOY, GOOD, kept({ webSocket: SOCKET }), 0],
   ['the same port', DEPLOY, PLAIN, kept({ webPort: 7901 }), 0],
   ['no marker, no address kept, so the default port', DEPLOY, PLAIN, kept({}), 0],
@@ -363,6 +364,24 @@ for (const [name, argv, lines, contexts, times] of KEPT_ROWS) {
     assert.strictEqual(r.stdout.split('out of date').length - 1, times);
     const j = ndjson((await cli([...argv, '-o', 'json'], { contexts, lines })).stdout);
     assert.deepStrictEqual(j.filter((e) => e.type === 'warning' && e.text !== WARNING), times ? [{ type: 'warning', text: STALE }] : []);
+  });
+}
+
+const FOREIGN_ROWS = [
+  ['another destination, a port kept, a socket reported', { box: { ssh: 'user@other', webPort: 7901, deploy: { flavor: 'ssh', host: 'user@other' } } }, GOOD],
+  ['another destination, a socket kept, no marker', { box: { ssh: 'user@other', webSocket: SOCKET, deploy: { flavor: 'ssh', host: 'user@other' } } }, PLAIN],
+  ['another port of the same destination, no marker', { box: { ssh: 'user@box', remotePort: 8100, webPort: 8101, deploy: DEP } }, PLAIN],
+];
+for (const [name, contexts, lines] of FOREIGN_ROWS) {
+  test(`a kept record of another node: ${name}: nothing is said about its web page address`, async () => {
+    const r = await cli(DEPLOY, { contexts, lines });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.ok(r.stdout.split('\n').includes('context "box" already exists — kept it (--force to overwrite). It is not a context for this ssh destination and port'), 'ENTER: the record was kept');
+    assert.doesNotMatch(r.stdout, /out of date|WARNING/);
+    assert.deepStrictEqual(r.saved, contexts);
+    const events = ndjson((await cli([...DEPLOY, '-o', 'json'], { contexts, lines })).stdout);
+    assert.deepStrictEqual(events.filter((e) => e.type === 'context'), [{ type: 'context', action: 'skipped', name: 'box', reason: 'exists — --force to overwrite' }]);
+    assert.deepStrictEqual(events.filter((e) => e.type === 'warning'), []);
   });
 }
 

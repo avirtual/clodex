@@ -108,6 +108,8 @@ async function deploy(argv, {
       probes.push({ dest, port, ...opts });
       return (opts.token ? authenticated : anonymous)();
     },
+    probeVersion: async () => '1.0.0',
+    probeActivity: async () => ({ ok: true, enabled: false, snapshot: null }),
     sleepFn: async () => { throw new Error('no wait may run'); },
     execFn: async () => { throw new Error('no vendor command may run'); },
   });
@@ -433,6 +435,46 @@ for (const [name, given, sshPin, message, human, events] of [
   });
 }
 
+const OTHER_PORT_OPTS = ['--ssh-opt=-p', '--ssh-opt=2222'];
+const ELSEWHERE = "the ssh host key pin of this context could not be used (destination), nothing was sent; nothing was installed. With the given --ssh-opt values this run reaches another host, user or port than the one this context's pin is held for. Give that destination its own name in your ssh configuration, and deploy to that name (deploy node --ssh) without those values";
+const NO_GATE_FLAG = DEPLOY.slice(0, DEPLOY.indexOf('--wire-gate'));
+for (const [name, argv, sshPin, settings, message, human, events, ran] of [
+  ['enroll, options that name another port', [...DEPLOY, '--force', ...OTHER_PORT_OPTS], PIN, 'GP-pinned.txt', ELSEWHERE, [HELD_LINE], [HELD_EVENT], 1],
+  ['no --wire-gate, options that name another port', [...NO_GATE_FLAG, ...OTHER_PORT_OPTS], PIN, 'GP-pinned.txt', ELSEWHERE, [], [], 0],
+  ['node-only, options that name another port', [...NO_GATE_FLAG, '--wire-gate', 'node-only', ...OTHER_PORT_OPTS], PIN, 'GP-pinned.txt', ELSEWHERE, [], [], 0],
+  ['no --wire-gate, no options, the settings name another host', NO_GATE_FLAG, PIN, 'GP-hostname-after.txt',
+    'the ssh host key pin of this context could not be used (destination), nothing was sent', [], [], 0],
+  ['no --wire-gate, options, the pin is not a key', [...NO_GATE_FLAG, ...OTHER_PORT_OPTS], null, 'GP-pinned.txt',
+    'the ssh host key pin of this context could not be used (key-type), nothing was sent', [], [], 0],
+]) {
+  test(`a held pin the install call cannot use installs nothing: ${name}`, async () => {
+    const opts = { contexts: { box: { ...STALE_BOX, sshPin } }, settings };
+    const text = await deploy(argv, opts);
+    assert.deepStrictEqual(linesOf(text), human);
+    const json = await deploy([...argv, '-o', 'json'], opts);
+    assert.deepStrictEqual(eventsOf(json), [...events, { type: 'error', reason: 'ssh-pin', message }]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [3, `clodexctl: ${message}\n`]);
+      assert.deepStrictEqual([logins(r).length, r.runs.length, r.installs, r.probes, discoveries(r)], [ran, ran, [], [], []]);
+      unchanged(r);
+    }
+  });
+}
+
+test('upgrade with a held pin and options that name another port installs nothing and names the cause', async () => {
+  const argv = ['upgrade', 'node', 'box', '--repo', 'r', '--branch', 'm', ...OTHER_PORT_OPTS];
+  const opts = { contexts: { box: PINNED } };
+  const text = await deploy(argv, opts);
+  const json = await deploy([...argv, '-o', 'json'], opts);
+  assert.deepStrictEqual(eventsOf(json).filter((e) => e.type === 'error'), [{ type: 'error', reason: 'ssh-pin', message: ELSEWHERE }]);
+  for (const r of [text, json]) {
+    assert.ok(r.stdout.length > 0, 'ENTER: the upgrade head was printed');
+    assert.deepStrictEqual([r.code, r.stderr], [3, `clodexctl: ${ELSEWHERE}\n`]);
+    assert.deepStrictEqual([r.installs, r.probes, r.runs], [[], [], []]);
+    unchanged(r);
+  }
+});
+
 const REFUSED_LINE = 'installed; anonymous access is refused; an authenticated connection was not checked';
 const KEPT_LINE = 'the node kept the wire token it had; this client did not read it';
 const EXISTING_ROWS = [
@@ -543,6 +585,28 @@ for (const [name, extra, contexts, state, dropped] of OPEN_ROWS) {
       if (shape.length) assert.deepStrictEqual(eventsOf(r).at(-1), { type: 'error', reason: 'verify-failed', message: `${NO_GATE}${state}` });
       if (dropped) assert.deepStrictEqual(r.store(), { current: null, contexts: { box: BARE } });
       else unchanged(r);
+    }
+  });
+}
+const ALIAS_LINE = 'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node alias --read-wire-token';
+const ALIAS_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'alias' }, { type: 'enrollment-required', name: 'alias' }];
+const NAMED_READ = '; while the wire has no gate, the token read named above for the other contexts does not work';
+for (const [name, extra, contexts, opts, own, message, checks] of [
+  ['a node that answers without a token, a fresh name', [], { alias: STALE_BOX }, { anonymous: hello }, false, `${NO_GATE}the context was not saved${NAMED_READ}`, ['answered', 'not-checked']],
+  ['a node that answers without a token, a replaced name', ['--force'], { box: STALE_BOX, alias: STALE_BOX }, { anonymous: hello }, true, `${NO_GATE}context "box" no longer holds the old wire token${NAMED_READ}`, ['answered', 'not-checked']],
+  ['the read gives no token', [], { alias: STALE_BOX }, UNREADABLE, false, UNSAVED, ['not-checked', 'not-checked']],
+]) {
+  test(`enroll, a context under another name held the old token: its advice is printed once, and the error speaks of it only when the wire has no gate: ${name}`, async () => {
+    const text = await deploy([...DEPLOY, ...extra], { ...opts, contexts });
+    assert.deepStrictEqual(linesOf(text), [FIRST_LINE, ...INSTALLER_LINES, ...(own ? [DROP_LINE] : []), ALIAS_LINE]);
+    const json = await deploy([...DEPLOY, ...extra, '-o', 'json'], { ...opts, contexts });
+    assert.deepStrictEqual(eventsOf(json), [
+      FIRST_EVENT, ...installerEvents('created', 'gated'), ...(own ? [DROPPED] : []), ...ALIAS_EVENTS,
+      result('created', 'gated', ...checks), { type: 'error', reason: 'verify-failed', message },
+    ]);
+    for (const r of [text, json]) {
+      assert.deepStrictEqual([r.code, r.stderr], [1, `clodexctl: ${message}\n`]);
+      assert.deepStrictEqual(r.store(), { current: null, contexts: own ? { box: BARE, alias: BARE } : { alias: BARE } });
     }
   });
 }
