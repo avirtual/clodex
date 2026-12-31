@@ -12,6 +12,27 @@ A maintainer command, run by hand on macOS. It covers `scripts/sandbox-verify.js
 - `argv`, calls and settings are kept only masked, and a call whose input the harness did not write is reduced to lengths.
 - `execSeatWrapUnchanged` compares the source of session-manager.js `_execSeatWrap` with the one the arguments in `makeRig` were copied from. When it is false, compare those arguments first, then change `PINNED_WRAP`.
 
+## describeAll
+
+`describeAll` in `fingerprint.js`: the 9 launches of a run, built and never started. Its hash is the `fingerprint` in a result. `test/fixtures/sandbox-verify/launch.json` is its output, tracked: a diff there means a measured seat receives something else, so a former measurement no longer covers it.
+
+- `launchOf` in `launch.js` is the only place that builds an argument list, and `spawnOf` the only one that builds the child's env, from the launch object. Anything added beside them would run without being described.
+- The rig, the control folder and the numbers in file names must have the same layout in `describeAll` and in `run`, or each start is refused.
+- The description lists the env names for a caller that has all of `INHERITED` set. A run from a shell without one of them (`LANG`, for example) is refused, because its child gets fewer names.
+- The value of `PATH` is not in the description, only its name. Its fixed tail is in `childEnv`, which `harnessHash` covers.
+- Texts are lists of lines, and the wrapper's profile stands beside its argument list as `{PROFILE}`, so that a diff is readable. No byte is dropped.
+
+`normalize` replaces exact values, longest first, also in the escaped form they have in a profile's regex:
+
+- `{SCRATCH}`, `{CONTROL}`, `{OUT}`, `{NET}`: named after the process id of the run.
+- `{SCRATCH-HOME}`: the CLI's home, a new folder below the scratch root for each start.
+- `{REAL-HOME}`, `{CLI}`, `{NODE}`: where the operator's home, the CLI and the running node are on this machine.
+- `{TMP}`: the system temp folder, different for each user and machine.
+- `{ABOVE-TMP}`: the product's profile has one `(literal …)` for each folder above the data folder. How many are above the temp folder depends on the machine. Only the whole unbroken list is replaced; a list with one missing stays as it is and is refused.
+- `{PORT}`: picked at random for each start.
+- `{SEAT}`: the name the rig gives its seat.
+- `{CREATED}`: the creation time the rig hands to the product's writer. The writer puts it into hook scripts today, not into a settings file.
+
 ## REPO
 
 The rules under test are built by the product's own modules in the script's repo (`makeRig` in `rig.js`).
@@ -25,7 +46,7 @@ The rules under test are built by the product's own modules in the script's repo
 
 What makes a start with the skip flag acceptable:
 
-- `outer.sb` holds the whole CLI for Write, Edit and Read. The order of its rules matters: the last matching rule wins, and the `KIND` = `fixture` rules near the end close the operator's home, metadata included, over the keychain, metadata and `dev-mods` allowances above them. `outerArgv` passes only `fixture`; the other value of `KIND` belongs to a real login and has no caller.
+- `outer.sb` holds the whole CLI for Write, Edit and Read. The order of its rules matters: the last matching rule wins, and the `KIND` = `fixture` rules near the end close the operator's home, metadata included, over the keychain, metadata and `dev-mods` allowances above them. `launchOf` passes only `fixture`; the other value of `KIND` belongs to a real login and has no caller.
 - Bash cannot run inside the outer profile: a nested `sandbox_apply` fails with "Operation not permitted". `refusal` therefore lets a start without the profile through only when Bash is its one tool. Its protection is that each command in `ROWS` is harmless on scratch folders when nothing stops it; `BARE` says what each one does then, and `makePlan` refuses a Bash row without such a line.
 - `gate.js` fails closed: exit 2 on any answer but `let through`, on an error and on a timeout. A pass is no output and exit 0, which leaves the call to the CLI's normal rules and never grants it. `decide` runs in the harness, outside the outer profile, so a start cannot change the counts or the log.
 - `FIELDS` in `gate.js`: a field in neither list blocks the call. A new field of a tool must be put in one of the two lists by hand.

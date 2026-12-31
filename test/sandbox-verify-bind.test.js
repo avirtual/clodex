@@ -242,6 +242,6 @@ test('sandbox-verify bind: describe prints the tracked description and takes no 
   const r = entry('describe');
   assert.deepStrictEqual({ status: r.status, err: r.stderr }, { status: 0, err: '' });
   assert.strictEqual(r.stdout, JSON.stringify(tracked(), null, 2) + '\n', REGENERATE);
-  const no = entry('describe', '--yes');
+  const no = entry('describe', '--out');
   assert.deepStrictEqual({ status: no.status, out: no.stdout }, { status: 2, out: '' });
 });
