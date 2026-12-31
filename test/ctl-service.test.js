@@ -1072,7 +1072,15 @@ test('helpIndex carries summaries and no credential material', (t) => {
   // It is derived from a static registry, never from the contexts store — so
   // there is no path by which a token reaches it. Pinned because the obvious
   // future edit ("show the current context in the popover") would change that.
-  assert.doesNotMatch(JSON.stringify(idx).replace('--read-wire-token', ''), /token/i);
+  assert.doesNotMatch(JSON.stringify(idx), /token/i);
+});
+
+test('helpIndex holds no patch node usage and keeps the patch session one', (t) => {
+  const { svc } = mkService();
+  t.after(() => svc.dispose());
+  const usages = svc.helpIndex().verbs.flatMap((v) => [].concat(v.usage));
+  assert.ok(usages.some((u) => String(u).startsWith('patch session ')), 'ENTER: the patch session usage is listed');
+  assert.deepStrictEqual(usages.filter((u) => String(u).startsWith('patch node')), []);
 });
 
 test('every node word runs in this tab, and only describe node opens a transport', async (t) => {

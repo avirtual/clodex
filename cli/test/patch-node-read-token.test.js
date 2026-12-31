@@ -122,6 +122,15 @@ function world(t, {
   return w;
 }
 
+test('a contexts file that warns says so once in a patch node run', async (t) => {
+  const w = world(t, { arrange: (x) => fs.chmodSync(x.contextsFile, 0o644) });
+  const r = await w.cli();
+  assert.strictEqual(r.code, 0, r.stderr);
+  const count = r.stderr.split('group/world-readable').length - 1;
+  assert.ok(count >= 1, 'ENTER: the warning is printed');
+  assert.strictEqual(count, 1);
+});
+
 const TAKES = 'patch node takes --read-wire-token';
 const NOT_SSH = 'patch node --read-wire-token works on an ssh context';
 
