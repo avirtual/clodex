@@ -378,14 +378,14 @@ test('team:preflight of a real engine: a team prompt copy that names the old fol
     fs.mkdirSync(path.join(dir, 'prompts', 'system'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'prompts', 'system', 'hand.md'), 'Write below ~/.clodex/projects/<leaf>/tasks.\n');
     fs.writeFileSync(path.join(dir, 'team.json'), JSON.stringify({ version: 3, name: 'shop', root: F.top, lead: 'shop-lead', roles: { lead: { brief: 'l' }, hand: { prompt: 'hand', brief: 'h' } } }));
-    await withEnv(box ? { CLODEX_IN_SANDBOX: '1' } : {}, () => {
+    await withEnv(box ? { CLODEX_IN_SANDBOX: '1' } : {}, async () => {
       const { engine } = start(F);
       const handlers = new Map();
       registerIpcHandlers({
         ...engine, ...engine.stores, handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
         fs, path, log: { info() {}, warn() {}, error() {} }, workspaceOfSender: () => 'default',
       });
-      const { ok, findings } = handlers.get('team:preflight')({}, 'shop');
+      const { ok, findings } = await handlers.get('team:preflight')({}, 'shop');
       assert.deepStrictEqual([ok, findings.some((f) => f.level === 'note' && f.ref === 'hand')], [true, true], 'ENTER: the team copy was read');
       warned.push(findings.filter((f) => f.level === 'warn' && f.message.includes('.clodex/projects')).map((f) => f.message));
     });

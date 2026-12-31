@@ -10,9 +10,10 @@ const { createSandboxMeasurement, compareInstalled, recordProblem, verdictLine }
 const { validRecord, checkRecord, lineOf } = require('../scripts/sandbox-verify/record');
 
 const TRACKED = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'resources', 'sandbox-measurement.json'), 'utf8'));
+const { unverifiedSince: _mark, ...UNMARKED } = TRACKED;
 const EXE = 'a1'.repeat(32);
 const madeRecord = (extra) => ({
-  ...TRACKED, measuredAt: '2031-02-03T04:05:06.789Z', platform: 'made-os', arch: 'made-arch', cli: { version: '9.8.7', sha256: EXE }, ...extra,
+  ...UNMARKED, measuredAt: '2031-02-03T04:05:06.789Z', platform: 'made-os', arch: 'made-arch', cli: { version: '9.8.7', sha256: EXE }, ...extra,
 });
 const madeNow = (extra) => ({ platform: 'made-os', arch: 'made-arch', exeSha256: EXE, ...extra });
 const MARK = { unverifiedSince: { version: '9.9.9', reasons: ['executable'] } };

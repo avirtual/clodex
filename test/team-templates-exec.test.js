@@ -638,7 +638,7 @@ function registerWith(overrides = {}) {
   return handlers;
 }
 
-test('t700: team:preflight reads the team\'s own template and exec def, end to end', () => {
+test('t700: team:preflight reads the team\'s own template and exec def, end to end', async () => {
   const { home, dir, repo } = mkHome('clx-t700-ipc-');
   const manifest = { name: 't', root: repo, dir, roles: { hand: { prompt: 'p', template: 'hand-seat' } } };
   writeTeamJson(dir, 'templates', 'hand-seat', { execCommands: ['digest'] });
@@ -657,7 +657,7 @@ test('t700: team:preflight reads the team\'s own template and exec def, end to e
     promptLibrary: { raw: () => 'body' },
   });
 
-  const res = handlers['team:preflight']({}, 't');
+  const res = await handlers['team:preflight']({}, 't');
   assert.strictEqual(res.ok, true, `handler succeeded (${res.error})`);
   assert.deepStrictEqual(res.findings, [
     {
@@ -678,7 +678,7 @@ test('t700: team:preflight reads the team\'s own template and exec def, end to e
     'neither shadowed library copy was consulted');
 });
 
-test('team:preflight compares runsSeatCode between the team exec copy and the library def', () => {
+test('team:preflight compares runsSeatCode between the team exec copy and the library def', async () => {
   const { dir, repo } = mkHome('clx-t3526-ipc-');
   const manifest = { name: 't', root: repo, dir, roles: { hand: { template: 'hand-seat' } } };
   writeTeamJson(dir, 'exec', 'bare', { argv: ['bash'] });
@@ -695,12 +695,12 @@ test('team:preflight compares runsSeatCode between the team exec copy and the li
     promptLibrary: { raw: () => 'body' },
   });
 
-  const res = handlers['team:preflight']({}, 't');
+  const res = await handlers['team:preflight']({}, 't');
   assert.deepStrictEqual(res.findings.map((f) => [f.ref, f.level]), [['bare', 'warn'], ['keyed', 'note'], ['local', 'note'], ['ctl', 'note']], res.error);
 });
 
-test('team:preflight passes a team proposal def with no argv, and still warns on a non-proposal one', () => {
-  const run = (def) => {
+test('team:preflight passes a team proposal def with no argv, and still warns on a non-proposal one', async () => {
+  const run = async (def) => {
     const { dir, repo } = mkHome('clx-proposal-ipc-');
     writeTeamJson(dir, 'templates', 'hand-seat', { execCommands: ['ask'] });
     writeTeamJson(dir, 'exec', 'ask', def);
@@ -711,15 +711,15 @@ test('team:preflight passes a team proposal def with no argv, and still warns on
       execLibrary: { list: () => [], raw: () => null },
       promptLibrary: { raw: () => 'body' },
     });
-    const res = handlers['team:preflight']({}, 't');
+    const res = await handlers['team:preflight']({}, 't');
     assert.strictEqual(res.ok, true, `handler succeeded (${res.error})`);
     return res.findings.filter((f) => f.level === 'warn').map((f) => f.message.includes('no argv to run'));
   };
-  assert.deepStrictEqual(run({ proposal: true }), []);
-  assert.deepStrictEqual(run({}), [true]);
+  assert.deepStrictEqual(await run({ proposal: true }), []);
+  assert.deepStrictEqual(await run({}), [true]);
 });
 
-test('t700 GUARD: team:preflight over a team with no own copies is unchanged', () => {
+test('t700 GUARD: team:preflight over a team with no own copies is unchanged', async () => {
   const { home, dir, repo } = mkHome('clx-t700-ipcguard-');
   assert.strictEqual(fs.existsSync(path.join(dir, 'templates')), false,
     'ENTER: the team directory must really carry no templates/');
@@ -744,14 +744,14 @@ test('t700 GUARD: team:preflight over a team with no own copies is unchanged', (
     promptLibrary: { raw: () => 'body' },
   });
 
-  assert.deepStrictEqual(withExisting['team:preflight']({}, 't'), { ok: true, findings: [] },
+  assert.deepStrictEqual(await withExisting['team:preflight']({}, 't'), { ok: true, findings: [] },
     'a team owning nothing produces the same empty findings it did before this ticket');
-  assert.deepStrictEqual(handlers['team:preflight']({}, 't').findings.map((f) => [f.level, f.resolvedFrom]),
+  assert.deepStrictEqual((await handlers['team:preflight']({}, 't')).findings.map((f) => [f.level, f.resolvedFrom]),
     [['warn', 'library']],
     'and its library def\'s missing path is still attributed to the LIBRARY');
 });
 
-test('team:preflight lists the MCP library once however many entries the templates name', () => {
+test('team:preflight lists the MCP library once however many entries the templates name', async () => {
   const { dir, repo } = mkHome('clx-mcp-once-');
   let lists = 0;
   const handlers = registerWith({
@@ -763,7 +763,7 @@ test('team:preflight lists the MCP library once however many entries the templat
     promptLibrary: { raw: () => 'body' },
     mcpLibrary: { list: () => { lists++; return [{ name: 'alpha' }]; } },
   });
-  const res = handlers['team:preflight']({}, 't');
+  const res = await handlers['team:preflight']({}, 't');
   assert.strictEqual(res.ok, true, `handler succeeded (${res.error})`);
   assert.deepStrictEqual(res.findings.map((f) => [f.kind, f.ref]), [['mcp', 'beta']]);
   assert.strictEqual(lists, 1);

@@ -405,7 +405,7 @@ test('team:addRole / team:removeRole pass the operator opt-in; team:join does NO
 // the REGISTERED handler with stubbed stores, for the same reason as everything
 // above it: a handler that reaches an undefined store returns {ok:false} with a
 // swallowed message, which is indistinguishable from a team that owes nothing.
-test('team:preflight binds the probes to the real stores and returns the leaf findings', () => {
+test('team:preflight binds the probes to the real stores and returns the leaf findings', async () => {
   const handlers = registerWith({
     loadManifest: (name) => {
       if (name !== 'shop') throw new Error(`no team manifest at ${name}`);
@@ -416,7 +416,7 @@ test('team:preflight binds the probes to the real stores and returns the leaf fi
     promptLibrary: { raw: () => null }, // nothing installed, either rail
     fs: { existsSync: () => false },
   });
-  const res = handlers['team:preflight']({}, 'shop');
+  const res = await handlers['team:preflight']({}, 'shop');
   assert.strictEqual(res.ok, true);
   // The WHOLE findings array. Each bound probe must have been reached for
   // this to be the answer: a probe left unbound returns undefined, the leaf takes
@@ -437,7 +437,7 @@ test('team:preflight binds the probes to the real stores and returns the leaf fi
   ]);
 });
 
-test('team:preflight resolves against the stores rather than reporting everything missing', () => {
+test('team:preflight resolves against the stores rather than reporting everything missing', async () => {
   // The other direction, and the one that catches a probe wired to a constant:
   // the SAME team with everything installed must come back clean.
   const handlers = registerWith({
@@ -447,16 +447,16 @@ test('team:preflight resolves against the stores rather than reporting everythin
     promptLibrary: { raw: () => 'body' },
     fs: { existsSync: (p) => p === '/repo/shop/scripts/t.sh' },
   });
-  assert.deepStrictEqual(handlers['team:preflight']({}, 'shop'), { ok: true, findings: [] });
+  assert.deepStrictEqual(await handlers['team:preflight']({}, 'shop'), { ok: true, findings: [] });
 });
 
-test('team:preflight reads an unparseable mcp library entry as missing', () => {
+test('team:preflight reads an unparseable mcp library entry as missing', async () => {
   const handlers = registerWith({
     loadManifest: () => ({ name: 'shop', root: '/repo/shop', roles: { hand: { template: 'hand-seat' } } }),
     templates: { list: () => [{ name: 'hand-seat', mcpServers: ['good', 'broken'] }] },
     mcpLibrary: { list: () => [{ name: 'good' }], raw: () => '{' },
   });
-  const res = handlers['team:preflight']({}, 'shop');
+  const res = await handlers['team:preflight']({}, 'shop');
   assert.strictEqual(res.ok, true);
   const mcp = res.findings.filter((x) => x.kind === 'mcp');
   assert.strictEqual(mcp.length, 1);
@@ -464,11 +464,11 @@ test('team:preflight reads an unparseable mcp library entry as missing', () => {
   assert.strictEqual(mcp[0].ref, 'broken');
 });
 
-test('team:preflight surfaces an unreadable manifest as an error with an EMPTY findings array', () => {
+test('team:preflight surfaces an unreadable manifest as an error with an EMPTY findings array', async () => {
   const handlers = registerWith({
     loadManifest: () => { throw new Error('no team manifest at ghost'); },
   });
-  const res = handlers['team:preflight']({}, 'ghost');
+  const res = await handlers['team:preflight']({}, 'ghost');
   assert.strictEqual(res.ok, false);
   assert.match(res.error, /no team manifest/);
   // `findings: []` rather than absent: the popover reads `res.findings` and an
@@ -496,7 +496,7 @@ test('createEngine returns the front-door writers on the seam ipc-handlers sprea
     assert.strictEqual(eng.notAFrontDoorWriter, undefined,
       'ENTER: an unknown name is absent, so the engine is not a proxy that answers every key');
     for (const k of ['createTeam', 'addRole', 'resolveTeam', 'listTeams', 'loadManifest',
-      'setRole', 'removeRole', 'renameRole', 'setTeamWatchdog', 'setLead']) {
+      'setRole', 'removeRole', 'renameRole', 'setTeamWatchdog', 'setLead', 'sandboxVerdict']) {
       assert.strictEqual(typeof eng[k], 'function',
         `createEngine must return ${k} on the ipc-handlers seam`);
     }
@@ -517,22 +517,45 @@ const osReal = require('os');
 const pathReal = require('path');
 const { initStores } = require('../stores');
 
+test('createEngine: sandboxVerdict looks at the claude on the host PATH', async () => {
+  const bin = mkTmpRoot('clodex-seam-bin-');
+  const home = mkTmpRoot('clodex-seam-home-');
+  const prev = { HOME: process.env.HOME, PATH: process.env.PATH };
+  process.env.HOME = home;
+  const { createEngine } = require('./lib/engine-isolation');
+  const eng = createEngine({
+    userDataPath: mkTmpRoot('clodex-seam-ud-'),
+    seams: { noSeed: true, registryDir: pathReal.join(home, '.clodex') },
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  });
+  try {
+    process.env.PATH = bin;
+    assert.strictEqual((await eng.sandboxVerdict()).reasons.at(-1), 'no-executable');
+    fsReal.writeFileSync(pathReal.join(bin, 'claude'), 'made-up claude\n', { mode: 0o755 });
+    assert.strictEqual((await eng.sandboxVerdict()).reasons.at(-1), 'executable');
+  } finally {
+    process.env.PATH = prev.PATH;
+    try { eng.shutdown(); } catch {}
+    if (prev.HOME === undefined) delete process.env.HOME; else process.env.HOME = prev.HOME;
+  }
+});
+
 // try/finally, not trailing rmSync: a failing assertion throws past the cleanup
 // and leaks two mkdtemp dirs per run.
-function withRegistry(fn) {
+async function withRegistry(fn) {
   const registryDir = mkTmpRoot('clodex-t416-');
   const userData = mkTmpRoot('clodex-t416-ud-');
   fsReal.mkdirSync(pathReal.join(registryDir, 'library', 'exec'), { recursive: true });
   try {
-    return fn({ registryDir, userData, stores: initStores(userData, { log: console, registryDir }) });
+    return await fn({ registryDir, userData, stores: initStores(userData, { log: console, registryDir }) });
   } finally {
     fsReal.rmSync(registryDir, { recursive: true, force: true });
     fsReal.rmSync(userData, { recursive: true, force: true });
   }
 }
 
-test('team:preflight: a def file that exists but does not decode reports REPAIR, end to end', () => {
-  withRegistry(({ registryDir, stores }) => {
+test('team:preflight: a def file that exists but does not decode reports REPAIR, end to end', async () => {
+  await withRegistry(async ({ registryDir, stores }) => {
     // Real bytes that real JSON.parse really rejects — not a stub pretending to
     // fail. This is the file list() silently `continue`s past.
     fsReal.writeFileSync(pathReal.join(registryDir, 'library', 'exec', 'garbled.json'),
@@ -553,7 +576,7 @@ test('team:preflight: a def file that exists but does not decode reports REPAIR,
       promptLibrary: { raw: () => 'body' },
       fs: fsReal,
     });
-    const res = handlers['team:preflight']({}, 'shop');
+    const res = await handlers['team:preflight']({}, 'shop');
     assert.strictEqual(res.ok, true);
     assert.deepStrictEqual(res.findings, [{
       level: 'warn', kind: 'exec', role: 'hand', ref: 'garbled', resolvedFrom: null,
@@ -570,8 +593,8 @@ test('team:preflight: a def file that exists but does not decode reports REPAIR,
 // The same arm, reached by the OTHER route stores.js:1050 drops a file through:
 // valid JSON that is not an object. "repair the JSON" would have been a wrong
 // instruction here — the JSON is fine, the shape is not.
-test('team:preflight: a def file holding valid non-object JSON takes the same REPAIR arm', () => {
-  withRegistry(({ registryDir, stores }) => {
+test('team:preflight: a def file holding valid non-object JSON takes the same REPAIR arm', async () => {
+  await withRegistry(async ({ registryDir, stores }) => {
     fsReal.writeFileSync(pathReal.join(registryDir, 'library', 'exec', 'scalar.json'), '42');
     assert.strictEqual(stores.execLibrary.list().some((d) => d.name === 'scalar'), false,
       'ENTER: list() must drop a non-object def — parses fine, still not a def');
@@ -583,19 +606,19 @@ test('team:preflight: a def file holding valid non-object JSON takes the same RE
       promptLibrary: { raw: () => 'body' },
       fs: fsReal,
     });
-    assert.deepStrictEqual(handlers['team:preflight']({}, 'shop').findings, [{
+    assert.deepStrictEqual((await handlers['team:preflight']({}, 'shop')).findings, [{
       level: 'warn', kind: 'exec', role: 'hand', ref: 'scalar', resolvedFrom: null,
       message: 'role "hand": exec command "scalar" has a def file under teams/shop/exec or library/exec that could not be read as a def object — the runner cannot read it, so every call fails; repair the file',
     }]);
   });
 });
 
-test('team:preflight: a command with NO def file still reports install, through the same probe', () => {
+test('team:preflight: a command with NO def file still reports install, through the same probe', async () => {
   // The other side of the split, driven through the same real store: with an
   // empty exec dir, raw() returns null and the probe must fall through to the
   // original message. A sentinel that leaked into this case would turn every
   // missing def into a phantom parse error.
-  withRegistry(({ registryDir, stores }) => {
+  await withRegistry(async ({ registryDir, stores }) => {
     const handlers = registerWith({
       loadManifest: () => ({ name: 'shop', root: registryDir, roles: { hand: { prompt: 'p', template: 'hand-seat' } } }),
       templates: { list: () => [{ name: 'hand-seat', execCommands: ['ghost'] }] },
@@ -603,7 +626,7 @@ test('team:preflight: a command with NO def file still reports install, through 
       promptLibrary: { raw: () => 'body' },
       fs: fsReal,
     });
-    assert.deepStrictEqual(handlers['team:preflight']({}, 'shop').findings, [{
+    assert.deepStrictEqual((await handlers['team:preflight']({}, 'shop')).findings, [{
       level: 'warn', kind: 'exec', role: 'hand', ref: 'ghost', resolvedFrom: null,
       message: 'role "hand": template "hand-seat" grants exec command "ghost", which has no def installed under teams/shop/exec or library/exec',
     }], 'the no-def message must survive byte for byte — nothing already asserted may move');
