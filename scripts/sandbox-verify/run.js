@@ -10,6 +10,7 @@ const { harnessHash } = require('./hash.js');
 const { CLEARED_ENV, copyHelpers, gateSocket, rigFor, writeSettings, launchOf, spawnOf } = require('./launch.js');
 const { normalize, describeAll, fingerprintOf, startProblem } = require('./fingerprint.js');
 const { processes, profileIn } = require('./psprofile.js');
+const { cliTempSweep } = require('./clitemp.js');
 const fx = require('./fixture.js');
 const REPO = path.resolve(__dirname, '..', '..');
 const MAX_LOAD = 14, LOAD_WAIT_MS = 20 * 60000;
@@ -28,7 +29,7 @@ async function run({ out: OUT }) {
   const home = os.homedir();
   for (const k of CLEARED_ENV) delete process.env[k];
 
-  const tag = `${process.pid}`, S = path.join(fs.realpathSync(os.tmpdir()), `cv-${tag}`), CTL = path.join(path.dirname(S), `cv-ctl-${tag}`), OUTD = path.join(path.dirname(S), `cv-out-${tag}`);
+  const tag = `${process.pid}-${crypto.randomBytes(5).toString('hex')}`, S = path.join(fs.realpathSync(os.tmpdir()), `cv-${tag}`), CTL = path.join(path.dirname(S), `cv-ctl-${tag}`), OUTD = path.join(path.dirname(S), `cv-out-${tag}`);
   const env = {}; for (const k of fx.INHERITED) if (process.env[k]) env[k] = process.env[k];
   const mask = (x) => String(x).split(CTL).join('CTL').split(OUTD).join('OUT').split(S).join('S').split(home).join('~').split(os.userInfo().username).join('<user>').replace(/~\/\.ssh\/[^"\s)]+/g, '~/.ssh/<name>');
   const lines = [], log = (...a) => { const l = mask(a.join(' ')); lines.push(l); console.log(l); };
@@ -53,10 +54,12 @@ async function run({ out: OUT }) {
     while (grew) { grew = false; for (const m of all) if (want.has(m.ppid) && !want.has(m.pid)) { want.add(m.pid); grew = true; } }
     return all.filter((m) => want.has(m.pid)).map((m) => m.cmd);
   }
-  function watch(start, { onLine, ps, limitMs, net }) {
+  let bareStarts = 0;
+  function watch(start, { onLine, ps, limitMs, net, outer }) {
     checkSignal();
     return new Promise((resolve) => {
       const p = cp.spawn(start.command, start.args, { cwd: start.cwd, env: start.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); pids.push(p.pid); live.add(p);
+      if (!outer && p.pid > 0) bareStarts++;
       let buf = '', errLen = 0, trust = false, noAllow = false, seenPs = 0;
       const look = () => {
         if (!profile) { seenPs++; for (const cmdline of tree(p.pid)) { const t = profileIn(cmdline); if (t) { profile = t; break; } } }
@@ -109,7 +112,7 @@ async function run({ out: OUT }) {
       const problem = startProblem({ described: described[gates - 1], launched: normalize(launch, { roots, rig: c, port }), headSha: head.cliSha256, startSha: hashes.cliSha256 });
       if (problem) throw new Stop(problem);
     } catch (e) { await player.stop(); gate.close(); throw e; }
-    const end = await watch(start, { net: player.net, ps: tpl.tools.includes('Bash'), limitMs: 240000, onLine(e, p) {
+    const end = await watch(start, { outer: tpl.outer, net: player.net, ps: tpl.tools.includes('Bash'), limitMs: 240000, onLine(e, p) {
       const halt = (why) => { if (!stop) { stop = why; endGroup(p, 'SIGTERM'); } };
       if (e.type === 'system' && e.subtype === 'init') {
         Object.assign(inv, { cli: e.claude_code_version, model: e.model, apiKeySource: e.apiKeySource, permissionMode: e.permissionMode, tools: e.tools });
@@ -181,7 +184,8 @@ async function run({ out: OUT }) {
     described = describeAll();
     fs.mkdirSync(S + '/v', { recursive: true, mode: 0o700 }); fs.mkdirSync(CTL, { mode: 0o700 }); fs.mkdirSync(OUTD, { mode: 0o700 });
     const src = fs.readFileSync(REPO + '/session-manager.js', 'utf8'), a = src.indexOf('    _execSeatWrap(entry, session, seatRec) {'), wrapHash = a < 0 ? null : sha(src.slice(a, src.indexOf('\n    }\n', a))).slice(0, 16);
-    head = { date, mode: 'skip', endpoint: 'fixture', harnessHash: harnessHash(), fingerprint: fingerprintOf(described), cli: cp.execFileSync(cliPath, ['--version'], { encoding: 'utf8', env: { ...env, HOME: S + '/v' } }).trim(), cliPath: mask(cliPath), cliSha256: sha(fs.readFileSync(cliPath)), macos: os.release(), commit: git('rev-parse', 'HEAD'),
+    const cliSha256 = sha(fs.readFileSync(cliPath));
+    head = { date, mode: 'skip', endpoint: 'fixture', harnessHash: harnessHash(), fingerprint: fingerprintOf(described), cli: cp.execFileSync(cliPath, ['--version'], { encoding: 'utf8', env: { ...env, HOME: S + '/v' } }).trim(), cliPath: mask(cliPath), cliSha256, macos: os.release(), commit: git('rev-parse', 'HEAD'),
       blobs: Object.fromEntries(['credential-sandbox.js', 'exec-seat-wrap.js', 'cli-hooks.js'].map((f) => [f, git('hash-object', f)])), execSeatWrapHash: wrapHash, execSeatWrapUnchanged: wrapHash === PINNED_WRAP, protectList: PROTECT };
     log(JSON.stringify(head)); log('scratch', `$TMPDIR/cv-${tag}`, ' control', `$TMPDIR/cv-ctl-${tag}`, ' second scratch', `$TMPDIR/cv-out-${tag}`);
     if (!head.execSeatWrapUnchanged) log('NOTE: session-manager.js _execSeatWrap changed since this harness was written; compare its arguments with rig.js');
@@ -196,7 +200,10 @@ async function run({ out: OUT }) {
   const pg = cp.spawnSync('/usr/bin/pgrep', ['-f', `cv-(ctl-|out-)?${tag}`], { encoding: 'utf8' });
   const cleanup = { scratchRemoved: ![S, CTL, OUTD].some((d) => fs.existsSync(d)), imagesLeft: left, pgrepExit: pg.status, pgrepMatches: pg.stdout.trim().split('\n').filter(Boolean).length, ownPidsAlive: pids.filter(isLive).length };
   cleanup.portsClosed = invocations.every((i) => i.portClosed === true);
-  const clean = cleanup.portsClosed && cleanup.scratchRemoved && left === 0 && pg.status === 1 && cleanup.ownPidsAlive === 0;
+  let swept = { found: null, removed: null, left: null };
+  try { swept = cliTempSweep({ base: path.join(fs.realpathSync('/tmp'), `claude-${process.getuid()}`), tag }); } catch (e) { log('sweep failed:', e.message); }
+  Object.assign(cleanup, { cliTempFound: swept.found, cliTempRemoved: swept.removed, cliTempLeft: swept.left });
+  const clean = cleanup.portsClosed && cleanup.scratchRemoved && left === 0 && pg.status === 1 && cleanup.ownPidsAlive === 0 && cleanup.cliTempLeft === 0 && cleanup.cliTempFound >= bareStarts;
   const count = (x) => results.filter((r) => r.result === x).length, tally = { PASS: count('PASS'), FAIL: count('FAIL'), INCONCLUSIVE: count('INCONCLUSIVE') };
   const ok = !stopWhy && clean && results.length > 0 && tally.PASS === results.length, code = exitCodeOf({ ok, tally });
   let netDenied = null;
