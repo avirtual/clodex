@@ -135,6 +135,8 @@ Its web page is at `http://127.0.0.1:<port>/`, where `<port>` is
 `http://<host>:<port>/?token=<token>`. The example above listens only on the node
 itself, so from another machine run `ssh -L <port>:127.0.0.1:<port> <host>` and open
 the `127.0.0.1` address there.
+Listening only on the node is not a login: see
+[Who can reach the web page](#who-can-reach-the-web-page).
 
 On that page the bottom panel's shells belong to the workspace: they keep running after its last page closes, a page that opens the workspace again shows the same shells, and deleting the workspace ends them.
 
@@ -227,6 +229,38 @@ As a service, the shape the installer writes is
 `ExecStart=/usr/bin/env node headless-main.js` with `CLODEX_SUPERVISED=1`
 (see [`peering/clodex.service`](../peering/clodex.service)); `clodexctl deploy`
 installs it for you.
+
+## Who can reach the web page
+
+Binding the page to loopback is not a login. With no web token set, every process
+on that machine that can open the port is treated as the node's owner, whatever
+account it runs under, and gets a terminal into every seat. Processes that run as
+the node's own user are trusted in every setup.
+
+By install type, with nothing added to what the install sets:
+
+| Install | Where the page listens | Web token set by default | Who can reach it |
+|---|---|---|---|
+| Deploy script on a Linux host (`clodexctl` ssh and SSM flavors) | `127.0.0.1` on the host, on the wire port plus one (7901 by default) | no | every process on the host, under any account, and whoever can forward a port to the host over ssh or SSM |
+| Deploy script on a Mac | nowhere: the script sets no `CLODEX_WEB_PORT`, so there is no web page | no | nobody. If you set `CLODEX_WEB_PORT` yourself, `CLODEX_WEB_HOST=127.0.0.1` with no token opens it to every process on the Mac |
+| `clodexctl` Docker flavor | all interfaces inside the container, port 8080; the port is not published | no | nobody: with no token the page answers 503 to everything but its health check |
+| Helm | `127.0.0.1` inside the pod, port 8080 | no | every process in the pod, and whoever the cluster lets port-forward to the pod |
+| Fargate | `127.0.0.1` inside the task, port 8080 | no | every process in the task, and whoever AWS lets open an SSM or ECS Exec session into the task |
+| Stock compose file in `docker/web/` | all interfaces inside the container; published on the host at `127.0.0.1:7810` | no (`CLODEX_WEB_INSECURE=1` serves the page without one) | every process on the host, under any account, and other containers on the same Docker network |
+
+To require a token, give the node `CLODEX_WEB_TOKEN=<token>`, or
+`CLODEX_WEB_TOKEN_FILE` naming a file that holds it, mode `0600` (the node does
+not start when it cannot use that file). The compose file passes
+`CLODEX_WEB_TOKEN` through from the environment you run it in. The Docker flavor
+takes it from the `--env-file`. The Helm chart and the Fargate template have no
+setting for it.
+
+What a token costs in use today:
+
+- it is a `?token=<token>` part of the page address, on every visit;
+- it is kept in no cookie and has no expiry;
+- the desktop app's control for opening a peer node's page does not open a
+  token-gated node: it shows the address for you to complete by hand.
 
 ## Run a node in Docker
 

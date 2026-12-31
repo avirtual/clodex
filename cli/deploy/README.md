@@ -48,6 +48,11 @@ refused):
 The plain variables keep working for an existing deployment; the node logs one
 warning per variable at start-up, naming the `_FILE` form.
 
+No asset here sets a web token by default. Binding the web page to loopback is
+not a login: with no token, every process that can open the port gets a terminal
+into every seat. See
+[who can reach the web page](../../docs/how-to.md#who-can-reach-the-web-page).
+
 Files do not hide a token from seats: on a containerised node every agent can read
 the node's tokens, and the container is the trust boundary (see the trust model in
 [`docs/peering.md`](../../docs/peering.md#1-trust-model-settled)).
