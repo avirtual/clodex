@@ -136,6 +136,7 @@ async function web({ flags, args, printer, io = {} }) {
   };
 
   const announceAnswered = async (bound, signal) => {
+    (io.stderr || ((s) => process.stderr.write(s)))('waiting for the web page to answer through the tunnel\n');
     if (!await waitForAnswer(bound, { signal, ...(io.answerOpts || {}) })) {
       throw new CliError(EXIT.CONNECT, "the tunnel is up but the node's web page did not answer");
     }

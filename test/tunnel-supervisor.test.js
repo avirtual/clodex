@@ -545,3 +545,22 @@ test('log: a tunnel whose min and max delay are equal logs its first attempt and
     `tunnel p1: ssh on local port ${port} exited (code 255, signal null); keeps failing, retried every 5000ms`,
   ]);
 });
+
+for (const [name, stderr, want] of [
+  ['gives the last stderr line with the fixed text', 'channel 2: open failed: administratively prohibited: open failed\n',
+    'nothing answered through the tunnel: channel 2: open failed: administratively prohibited: open failed'],
+  ['with an empty stderr gives the fixed text alone', '', 'nothing answered through the tunnel'],
+]) {
+  test(`unanswered: a gated probe that runs out ${name}`, async (t) => {
+    const { children, spawnFn } = makeSpawnRecorder();
+    const tun = new SupervisedTunnel(peerish({
+      spawnFn, backoffMinMs: 5_000, backoffMaxMs: 5_000,
+      readiness: { gatesUp: true, timeoutMs: 0, pollMs: 1, probe: async () => { children[0].stderr.emit('data', stderr); return false; } },
+    }));
+    t.after(() => tun.stop());
+    tun.start();
+    await waitFor(() => tun.lastError, 'the unanswered verdict');
+    assert.strictEqual(tun.lastError, want);
+    assert.strictEqual(children[0].killed, true);
+  });
+}

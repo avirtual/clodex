@@ -102,6 +102,7 @@ test('web: prints the browser URL prominently and holds until signal', async () 
   transport.die();
   const out = await p;
   assert.match(out.stdout, /Clodex web GUI:\s+http:\/\/127\.0\.0\.1:8080\/\?via=tunnel\n/);
+  assert.ok(!out.stderr.includes(WAITING), 'a port target waits for no answer');
 });
 
 test('web: opens the tunnel to the wire+1 fallback (ctx without webPort) with the picked LOCAL', async () => {
@@ -191,6 +192,7 @@ test('web: the keep-alive probe is armed BY DEFAULT — a dead node ends the hol
 
 const SOCK = '/run/user/1000/clodex-web/web.sock';
 const NO_ANSWER = "the tunnel is up but the node's web page did not answer";
+const WAITING = 'waiting for the web page to answer through the tunnel';
 const FAST = { tryMs: 40, totalMs: 200, pauseMs: 5 };
 
 async function listening(t, srv) {
@@ -231,6 +233,7 @@ test('web on a socket file: opens the browser only after an answer of any status
     spawnFn: (cmd, a) => { atOpen = seen.length; assert.deepStrictEqual([cmd, ...a], ['open', `http://127.0.0.1:${port}/?via=tunnel`]); setImmediate(transport.die); return { unref() {}, on() {} }; },
   }) });
   assert.strictEqual(atOpen, 1);
+  assert.strictEqual(out.stderr.split(WAITING).length, 2);
   assert.deepStrictEqual(seen, [{ method: 'GET', url: '/', headers: { host: `127.0.0.1:${port}`, connection: 'close' } }]);
   assert.strictEqual(out.rec.openedWith.ctx.remoteSocket, SOCK);
   assert.match(out.stdout, /Clodex web GUI:/);
@@ -248,10 +251,11 @@ test('web on a socket file: a page that resets the first tries is asked again', 
 });
 
 const PATIENT = { tryMs: 1000, totalMs: 200, pauseMs: 5 };
+const SILENT = { tryMs: 40, totalMs: 1000, pauseMs: 5 };
 for (const [label, onConn, answerOpts = FAST] of [
   ['accepts and closes', (c) => c.end(), PATIENT],
-  ['accepts and says nothing', () => {}],
-  ['sends half a status line', (c) => c.write('HTTP/1.1 200')],
+  ['accepts and says nothing', () => {}, SILENT],
+  ['sends half a status line', (c) => c.write('HTTP/1.1 200'), SILENT],
   ['answers something that is not HTTP', (c) => c.write('SSH-2.0-x\r\n'), PATIENT],
   ['sends a line without an end', (c) => c.write('H'.repeat(2000)), PATIENT],
 ]) {
@@ -293,6 +297,7 @@ for (const [label, end, code] of [
     assert.strictEqual(out.code, code);
     assert.strictEqual(out.rec.closed, true);
     assert.strictEqual(out.stdout, '');
+    assert.ok(out.stderr.includes(`${WAITING}\n`));
     assert.ok(!out.stderr.includes(NO_ANSWER));
     assert.deepStrictEqual(out.events, []);
   });

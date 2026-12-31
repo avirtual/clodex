@@ -25,7 +25,7 @@ const contexts = require('./contexts');
 const { entryTarget } = require('./verbs');
 
 // Parse `LOCAL:REMOTE`. LOCAL is a positive port int. REMOTE is a positive port
-// int OR the keyword `web` (sugar for the node's web-GUI port). Exactly one ':'.
+// int OR the keyword `web`. Exactly one ':'.
 function parseForwardSpec(spec, ctx) {
   const s = String(spec == null ? '' : spec).trim();
   if (!s) throw new CliError(EXIT.USAGE, 'port-forward needs LOCAL:REMOTE (e.g. 8080:7900 or 8080:web)');
