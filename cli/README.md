@@ -685,9 +685,13 @@ branch `master`, default port `7900`.
     destination and port that holds a pin keeps it, and that pin is used.
   - It refuses a setup it cannot pin: a known-hosts command, DNS host key trust, a
     host certificate, a jump host or a proxy command. It also refuses `--ssh-opt`
-    values that lead to another host, user or port than the context would. It
-    then stops before anything is installed and names the other two values, or `node-only`
-    alone for the `--ssh-opt` case.
+    values that lead to another host, user or port than the context would, and a pin the
+    context already holds that cannot be used. Each time it stops before anything is
+    installed. When the key could not be pinned, the message names the other two values.
+    When the key was pinned or the context held a pin, and the one login over it did not
+    get through, it names `node-only` alone if you gave `--ssh-opt` values, and no other
+    value if you gave none. When that login got through but its command failed, it names no
+    other value.
   - It also stops before anything is installed when that one login fails, because a saved
     context is opened without the `--ssh-opt` values. What the login needs, for example an
     identity file, belongs in your ssh configuration.
@@ -701,7 +705,9 @@ branch `master`, default port `7900`.
     With no saved context of that name for the same destination and port, run the deploy
     again with the same flags, which saves the context without the token, then read the
     token with `clodexctl patch node <name> --read-wire-token`. If such a context exists
-    (with `--force`), that command alone reads the token into it.
+    (with `--force`), that command alone reads the token into it. One case is different:
+    when the node answered a call without a token (`anonymous-accepted`), its wire has no
+    gate, neither another deploy nor `patch node` helps, and the message names no command.
   - When a context of that name appears while the deploy runs, it is kept without the token
     this run read; the same command reads the token into it.
 - On success a context is saved under the positional `<name>` (on `--fargate`,
