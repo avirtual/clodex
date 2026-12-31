@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.323.0 — 2026-12-31
+
 - **Docs: who can reach a node's web page.** docs/how-to.md now has a table per install type. A page bound to loopback with no token is open to every process on that machine, under any account, and whoever opens it gets a terminal into every seat: loopback is not a login. Existing installs on a Linux host and the stock compose file are set up that way. The section also says how to set a token and what a token costs in use.
 - **A node's web page can listen on a socket file instead of a port.** Start a headless node with `CLODEX_WEB_SOCKET` set to an absolute path that ends in `.sock`, and the page listens only there, in a folder that only the node's user can enter. Another account on the same machine can no longer open the page the way it can open a loopback port; processes of the node's own user still can. No port is opened in this mode, whatever goes wrong. `clodexctl deploy --ssh` sets a fresh Linux host install up this way. An existing node keeps its port until you deploy or upgrade it with `--web-page socket`; `--web-page port` goes back. The desktop's open control reaches such a page through its ssh tunnel with no token; by hand it is `ssh -N -L 127.0.0.1:<local port>:<socket path> <host>`. This covers the web page only: on an ssh install the node's peer wire still listens on a loopback port with no token, as before.
 
