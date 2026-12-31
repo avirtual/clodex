@@ -60,7 +60,7 @@ for (const [line, want] of MARKER_ROWS) {
   });
 }
 
-const WIRE_LINES = ['::wire-token created', '::wire-gate open', '::wire-token kept', '::wire-gate gated'];
+const WIRE_LINES = ['::wire-token created', '::wire-gate gated', '::wire-token kept', '::wire-gate open'];
 
 function fakeSsh(rec, lines) {
   return () => {
@@ -109,9 +109,9 @@ test('deploy ssh -o json: the wire markers are emitted in line order', async () 
   assert.deepStrictEqual(jsonRows(r.stdout).slice(0, 7), [
     { type: 'step', name: 'service' },
     { type: 'wire-token', state: 'created' },
-    { type: 'wire-gate', state: 'open' },
-    { type: 'wire-token', state: 'kept' },
     { type: 'wire-gate', state: 'gated' },
+    { type: 'wire-token', state: 'kept' },
+    { type: 'wire-gate', state: 'open' },
     { type: 'ok', name: 'service' },
     { type: 'done' },
   ]);

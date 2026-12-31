@@ -465,7 +465,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     return new CliError(EXIT.SERVER, message);
   };
   const tokenMade = wireGate !== 'open' && wireTokenState === 'created';
-  const asksToken = enroll || wireGate === 'node-only' || tokenMade;
+  let refusalCheck = false;
   const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
   let dropped = false;
   if (tokenMade) {
@@ -501,7 +501,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   }
 
   const emitGateResult = (anonymous, authenticated) => {
-    if (json && (wireGate || tokenMade)) emit({ type: 'wire-gate-result', mode: wireGate || 'default', token: wireTokenState, gate: wireGateState, anonymous, authenticated });
+    if (json && (wireGate || tokenMade || refusalCheck)) emit({ type: 'wire-gate-result', mode: wireGate || 'default', token: wireTokenState, gate: wireGateState, anonymous, authenticated });
   };
   const openConfirmed = wireGate === 'open' && wireGateState === 'open' && ['declined', 'none'].includes(wireTokenState);
   const gateWord = wireGateState || 'not reported';
@@ -510,7 +510,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     emitGateResult('not-checked', 'not-checked');
     throw gateFailure(`the node made a wire token but did not report a gated wire (wire-gate: ${gateWord})`);
   }
-  if (asksToken && !tokenMade && !json) printer.line(`the node made no new wire token ${words}`);
+  if ((enroll || wireGate === 'node-only') && !tokenMade && !json) printer.line(`the node made no new wire token ${words}`);
   if (wireGate === 'open' && !openConfirmed && !json) printer.line(`the node did not confirm the choice ${words}`);
   const closingLine = () => {
     if (openConfirmed && !json) printer.line("this node's wire has no token (--wire-gate open): every local account on that host can use it");
@@ -519,14 +519,14 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   const noToken = `holds no wire token for this node; read it with: ${readToken}`;
   const reachedBy = (contextStore) => Object.keys(contextStore.contexts).some((name) => savedEntry(contextStore, name, dest, port));
   const tellNoContext = (contextStore) => {
-    if (!tokenMade || reachedBy(contextStore)) return;
+    if (!(tokenMade || refusalCheck) || reachedBy(contextStore)) return;
     if (json) { emit({ type: 'enrollment-required', name: null }); return; }
     printer.line(`no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh ${dest}${port !== DEFAULT_PORT ? ` --remote-port ${port}` : ''}`);
     printer.line('  clodexctl patch node <name> --read-wire-token');
   };
   const finish = (needsToken) => {
     closingLine();
-    if (needsToken && tokenMade && savedEntry(atStart, ctxName, dest, port)) throw new CliError(EXIT.AUTH, `installed; owner enrollment required: ${readToken}`);
+    if (needsToken && (tokenMade || !wireGate) && savedEntry(atStart, ctxName, dest, port)) throw new CliError(EXIT.AUTH, `installed; owner enrollment required: ${readToken}`);
   };
 
   let enrolled = null;
@@ -551,7 +551,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   let refused = false;
   const before = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
   const savedToken = savedWireToken(before, ctxName, dest, port);
-  const refusalCheck = !enrolled && asksToken && wireGateState === 'gated' && (tokenMade || !savedToken);
+  refusalCheck = !enrolled && wireGate !== 'open' && wireGateState === 'gated' && (tokenMade || !savedToken);
   const token = refusalCheck ? null : savedToken;
   if (!enrolled) {
     try {
