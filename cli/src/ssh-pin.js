@@ -26,11 +26,11 @@ function decodeBlob(blob) {
 function parseEffective(text) {
   const values = new Map();
   for (const line of linesOf(text)) {
-    const match = /^(\S+)\s+(.*\S)\s*$/.exec(line);
-    if (match && !values.has(match[1].toLowerCase())) values.set(match[1].toLowerCase(), match[2]);
+    const match = /^(\S+)(?:\s+(.*\S))?\s*$/.exec(line);
+    if (match && !values.has(match[1].toLowerCase())) values.set(match[1].toLowerCase(), match[2] || '');
   }
   const one = (key) => (values.has(key) ? values.get(key) : null);
-  const list = (key) => (values.has(key) ? values.get(key).split(/\s+/) : []);
+  const list = (key) => (values.has(key) ? values.get(key).split(/\s+/).filter(Boolean) : []);
   const port = /^\d{1,5}$/.test(one('port') || '') ? Number(one('port')) : 0;
   if (!one('hostname') || !one('user') || port < 1 || port > 65535) return refuse('settings-unreadable');
   return {

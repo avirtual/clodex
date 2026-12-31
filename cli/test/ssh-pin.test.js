@@ -592,3 +592,52 @@ test('a pinned call check refuses with a fixed reason and runs nothing further',
   }
   assert.deepStrictEqual(await P.checkPinnedCall(undefined), no('not-pinned'));
 });
+
+test('a key printed with a blank value is kept, and the first line of a key wins', () => {
+  const head = 'hostname box.example\nuser user\nport 22\n';
+  assert.strictEqual(P.parseEffective(`${head}controlpath \ncontrolpath none\n`).controlpath, '');
+  assert.strictEqual(P.parseEffective(`${head}controlpath\n`).controlpath, '');
+  assert.deepStrictEqual(P.parseEffective(`${head}userknownhostsfile \n`).userknownhostsfile, []);
+  assert.deepStrictEqual(P.parseEffective(`${head}globalknownhostsfile   \n`).globalknownhostsfile, []);
+  for (const text of ['hostname \nuser user\nport 22\n', 'hostname box.example\nuser \nport 22\n', 'hostname box.example\nuser user\nport \n']) {
+    assert.deepStrictEqual(P.parseEffective(text), no('settings-unreadable'), JSON.stringify(text));
+  }
+  assert.deepStrictEqual(P.parseEffective(`hostname \n${head}`), no('settings-unreadable'));
+});
+
+test('a blank value refuses the pinned call with the reason of its key', () => {
+  const reasonOf = (text) => P.pinnedCallReason(P.parseEffective(text), { ...CALL_DEST, pinFilePath: CALL_PIN });
+  assert.strictEqual(reasonOf(fixture('GP-pinned.txt')), null);
+  assert.strictEqual(reasonOf(fixture('GP-S-empty.txt')), 'control-path');
+  assert.strictEqual(reasonOf(fixture('GP-S-blank.txt')), 'control-path');
+  const rows = [
+    ['knownhostscommand ', 'known-hosts-command'],
+    ['proxyjump ', 'jump-host'],
+    ['proxycommand ', 'proxy-command'],
+  ];
+  for (const [line, reason] of rows) {
+    assert.strictEqual(reasonOf(`${fixture('GP-pinned.txt')}\n${line}\n`), reason, line);
+  }
+});
+
+test('a blank value is refused on the capture side', () => {
+  const rows = [
+    ['knownhostscommand ', 'known-hosts-command'],
+    ['proxyjump ', 'jump-host'],
+    ['proxycommand ', 'proxy-command'],
+  ];
+  for (const [line, reason] of rows) {
+    assert.strictEqual(P.unsupportedReason(P.parseEffective(`${fixture('G-default.txt')}\n${line}\n`)), reason, line);
+  }
+});
+
+test('a pinned call check refuses a blank control path and a destination that differs or is missing', async () => {
+  const rows = [
+    ['GP-S-empty.txt', {}, 'control-path'],
+    ['GP-p-after.txt', {}, 'destination'],
+    ['GP-pinned.txt', { destination: undefined }, 'destination'],
+  ];
+  for (const [file, over, reason] of rows) {
+    assert.deepStrictEqual((await checked(settingsOf(file), over)).result, no(reason), `${file} ${reason}`);
+  }
+});
