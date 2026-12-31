@@ -718,18 +718,18 @@ test('installer: a run that stops for the linger sudo command has made no wire t
     env: {
       PATH: `${at('bin')}:/usr/bin:/bin`, HOME: home, USER: 'tester', UNIT_DIR: units,
       CONFIG_DIR: at('home', '.config', 'clodex'), SRC_DIR: at('src'), XDG_RUNTIME_DIR: at('run'),
-      PORT: '7433', WIRESCOPE_OFF: '0', NEED_SUDO_EXIT: '42',
+      PORT: '7433', WIRESCOPE_OFF: '0', NEED_SUDO_EXIT: '42', ...FRESH,
     },
   });
   assert.strictEqual(r.status, 42, r.stderr);
   assert.match(r.stdout, /^::sudo-cmd sudo loginctl enable-linger tester$/m);
-  assert.doesNotMatch(r.stdout, /::wire-token/);
   for (const made of [
     at('home', '.config', 'clodex', 'tokens', 'remote-token'),
     at('home', '.config', 'clodex', 'tokens', 'wire-gate-unseen'),
     path.join(units, 'clodex.service.d', 'remote-token.conf'),
     path.join(units, 'clodex.service'),
   ]) assert.ok(!fs.existsSync(made), `not made: ${made}`);
+  assert.doesNotMatch(r.stdout, /::wire-token/);
 });
 
 test('installer: a node that is stopped is also disabled, and both are looked up after that', () => {
