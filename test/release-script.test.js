@@ -16,6 +16,8 @@ const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { aheadTests, spawnText } = require('./lib/run-ahead');
 const { testMergeHold } = require('./lib/merge-hold-fixture');
+const { makePlan } = require('../scripts/sandbox-verify/plan');
+const { validRecord, checkRecord } = require('../scripts/sandbox-verify/record');
 
 const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'release.sh');
@@ -307,6 +309,7 @@ test('release: the DMG pty leak probe runs on the built DMG right after the pty 
 
 test('release: the host lock probe runs on the dev tree after the pty leak probe, and on the built DMG after the DMG pty leak probe, before anything is committed or tagged', () => {
   const src = fs.readFileSync(SCRIPT, 'utf-8');
+  const measured = src.indexOf('\ncheck_sandbox_measurement\n');
   const leak = src.indexOf('run node scripts/pty-leak-probe.js || die ');
   const dev = src.indexOf('run node scripts/host-lock-probe.js || die ');
   const dmgLeak = src.indexOf('run node scripts/pty-leak-probe.js --dmg "$DMG" || die ');
@@ -314,6 +317,7 @@ test('release: the host lock probe runs on the dev tree after the pty leak probe
   const child = src.indexOf('run bash scripts/dmg-child-probe.sh "$DMG" || die ');
   const commit = src.indexOf('git commit');
   const tag = src.search(/^\s*git tag "\$TAG"/m);
+  assert.ok(measured > 0 && measured < leak, 'the sandbox measurement check is gone or no longer precedes the dev-tree probes');
   assert.ok(leak > 0 && dev > leak, 'the dev-tree host lock probe is gone or no longer follows the pty leak probe');
   assert.ok(dmgLeak > 0 && dmg > dmgLeak && dmg < child, 'the DMG host lock probe is gone or misplaced — a build that cannot hold the folder lock ships unnoticed');
   assert.ok(src.includes('step "Host lock probe'), 'the dev-tree probe has no step header');
@@ -337,11 +341,15 @@ test('release: the DMG child probe runs right after the pty probe, before anythi
 
 test('release: the inspector probe runs in the preflight and again on the built DMG before the commit', () => {
   const src = fs.readFileSync(SCRIPT, 'utf-8');
+  const hold = src.indexOf('\nrefuse_merge_hold\n');
+  const measured = src.indexOf('\ncheck_sandbox_measurement\n');
+  const web = src.indexOf('\nnpm run build:web ');
   const dev = src.indexOf('run node scripts/inspector-probe.js || die ');
   const bump = src.indexOf('CUR_VERSION="$(node -p');
   const child = src.indexOf('run bash scripts/dmg-child-probe.sh "$DMG" || die ');
   const dmg = src.indexOf('run node scripts/inspector-probe.js "$DMG" || die ');
   const commit = src.indexOf('git commit');
+  assert.ok(hold > 0 && measured > hold && web > measured && dev > web, 'the sandbox measurement check left its place between the first merge hold check and the web bundle rebuild');
   assert.ok(dev > 0 && dev < bump, 'the dev inspector probe left the preflight');
   assert.ok(child > 0 && dmg > child, 'the DMG inspector probe is gone — nothing proves the packaged fuse');
   assert.ok(dmg < commit, 'the DMG inspector probe must run before the release commit');
@@ -390,9 +398,9 @@ test('publish-image: passes the version and the commit as build args, and the Do
 });
 
 const ROLLBACK_FILES = ['package.json', 'package-lock.json', 'CHANGELOG.md', 'cli/deploy/helm/clodex/values.yaml',
-  'cli/deploy/helm/clodex/Chart.yaml', 'cli/deploy/clodex-fargate.yaml'];
+  'cli/deploy/helm/clodex/Chart.yaml', 'cli/deploy/clodex-fargate.yaml', 'resources/sandbox-measurement.json'];
 
-test('release: an EXIT trap armed after PREV_TAG rolls back all six bumped files unless the commit landed', () => {
+test('release: an EXIT trap armed after PREV_TAG rolls back all seven edited files unless the commit landed', () => {
   const src = fs.readFileSync(SCRIPT, 'utf-8');
   const trapLine = src.split('\n').find((l) => /^trap 'release_cleanup [^']*' EXIT$/.test(l));
   assert.ok(trapLine, 'the rollback trap line is gone');
@@ -401,7 +409,7 @@ test('release: an EXIT trap armed after PREV_TAG rolls back all six bumped files
   const trap = src.indexOf(trapLine);
   assert.ok(prevTag > 0 && trap > prevTag && trap < src.indexOf('npm version "$BUMP"'), 'the trap must be armed before the bump');
   assert.strictEqual(src.match(/^trap /gm).length, 1, 'a second trap would replace the rollback');
-  assert.match(src, /\n  run git commit -am "\$TAG" \|\| die "commit failed"\nfi\nCOMMITTED=1\n/);
+  assert.match(src, /\n  run git commit -am "\$TAG" \$\{SANDBOX_LINE:\+-m "\$SANDBOX_LINE"\} \|\| die "commit failed"\nfi\nCOMMITTED=1\n/);
   assert.match(src, /if \[ "\$COMMITTED" = 1 \]; then return 0; fi/);
   assert.match(src, /release aborted: version bump and CHANGELOG stamp rolled back/);
 });
@@ -498,6 +506,28 @@ const layout = (base) => ({
 
 const gitIn = (repo) => (...a) => execFileSync(REAL_GIT, a, { timeout: 30000, killSignal: 'SIGKILL', cwd: repo, encoding: 'utf-8', stdio: 'pipe' });
 
+const MATCHES = 'sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03)';
+const SANDBOX_STUB = [
+  'require("fs").appendFileSync(process.env.FAKE_STATE + "/calls", "sandbox-verify.js " + process.argv.slice(2).join(" ") + "\\n");',
+  `const line = process.env.FAKE_SANDBOX_LINE ?? ${JSON.stringify(MATCHES)};`,
+  'if (line) console.log(line);',
+  'process.exitCode = Number(process.env.FAKE_SANDBOX_EXIT || 0);',
+  '',
+].join('\n');
+const RECORD_FILE = 'resources/sandbox-measurement.json';
+const MEASURED = {
+  schema: 1, measuredAt: '2031-02-03T04:05:06.789Z', platform: 'made-os', arch: 'made-arch',
+  cli: { version: '9.8.7', sha256: 'a1'.repeat(32) },
+  mode: '--dangerously-skip-permissions', endpoint: 'fixed local responses',
+  harnessHash: 'b2'.repeat(32), fingerprint: 'c3'.repeat(32), commit: 'd4'.repeat(20),
+  rows: makePlan().flatMap((s) => s.calls.filter((k) => k.surface).map((k) => (
+    { id: `${s.name}/${k.row}`, surface: 'made-surface', expected: 'made-expected', result: 'PASS', layer: 'made-layer' }))),
+  tally: { PASS: 34, FAIL: 0, INCONCLUSIVE: 0 },
+  starts: makePlan().map((s) => ({ name: s.name, outer: true, notLoopback: 0 })),
+  notMeasured: ['made-limit'],
+};
+const recordText = (record) => JSON.stringify(record, null, 2) + '\n';
+
 let released = null;
 function releasedBase() {
   if (released) return released;
@@ -513,6 +543,8 @@ function releasedBase() {
     'cli/deploy/helm/clodex/Chart.yaml': 'appVersion: "1.0.0"\n',
     'cli/deploy/clodex-fargate.yaml': "Parameters:\n    Default: 'ghcr.io/avirtual/clodex:1.0.0'\n",
     '.gitignore': 'dist/\n',
+    [RECORD_FILE]: recordText(MEASURED),
+    'scripts/sandbox-verify.js': SANDBOX_STUB,
     'scripts/electron-smoke.js': '',
     'scripts/renderer-smoke.js': '',
     'scripts/web-smoke.js': '',
@@ -564,7 +596,7 @@ function releaseFixture(from = releasedBase()) {
     const res = await spawnText('bash', ['scripts/release.sh', ...args], {
       cwd: repo,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, FAKE_STATE: state,
-        CI: '', RELEASE_RETRY_SLEEP: '0', ...env },
+        CI: '', RELEASE_RETRY_SLEEP: '0', CLODEX_RELEASE_UNMEASURED: undefined, ...env },
     });
     const callsFile = path.join(state, 'calls');
     res.calls = fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '';
@@ -964,6 +996,231 @@ test('release e2e: a resume of an already tagged HEAD does not ask about the mer
     assert.match(res.stdout, /resuming release v1\.0\.1 from the push step/);
     assert.match(res.calls, /^git push origin master$/m, res.stderr);
     assert.doesNotMatch(res.stdout + res.stderr, /merge hold/);
+  } finally { fx.cleanup(); }
+}));
+
+const FOOTER = '\n\n---\n\n**Apple Silicon (arm64) build.** Intel (x64) users can build from source (`npm install && npx electron-rebuild && npx electron-builder --mac dmg --x64`).\n\n'
+  + 'Unsigned (ad-hoc) build: first launch needs right-click → Open, or `xattr -cr /Applications/Clodex.app`.';
+const notVerified = (reasons) => ({
+  FAKE_SANDBOX_EXIT: '4',
+  FAKE_SANDBOX_LINE: `sandbox measurement: not verified (${reasons}); measured: Claude CLI 9.8.7 on 2031-02-03`,
+});
+const OVERRIDE = { CLODEX_RELEASE_UNMEASURED: '1' };
+const readIn = (fx, f) => fs.readFileSync(path.join(fx.repo, f), 'utf-8');
+const notesSeen = (fx) => fs.readFileSync(path.join(fx.state, 'notes-seen'), 'utf-8');
+const undated = (text) => text.replace(/^(## 1\.0\.1 — )\d{4}-\d\d-\d\d/m, '$1DATE');
+const checksOf = (res) => res.calls.match(/^sandbox-verify\.js.*$/gm) || [];
+const countOf = (text, part) => text.split(part).length - 1;
+const EXECUTABLE_LINE = 'Sandbox measurement: not verified for this release (executable). The seat sandbox was not measured with what this release ships and runs.';
+const HARNESS_LAUNCH_LINE = 'Sandbox measurement: not verified for this release (harness, launch). The seat sandbox was not measured with what this release ships and runs.';
+
+test('release: the measurement itself is only ever named in the refusal text, and the script runs nothing but its check', () => {
+  const src = fs.readFileSync(SCRIPT, 'utf-8');
+  const refusal = src.match(/\|\| die "\$line\nEither measure again \(node scripts\/sandbox-verify\.js run --yes --out <dir>, [^"]*"\n/);
+  assert.ok(refusal, 'ENTER: the refusal text names the measurement');
+  const rest = src.replace(refusal[0], '');
+  assert.deepStrictEqual(rest.split('\n').filter((l) => /sandbox-verify/.test(l)).map((l) => l.trim()),
+    ['line="$(node scripts/sandbox-verify.js check)" || rc=$?']);
+});
+
+for (const [what, env] of [['', {}], [' with CLODEX_RELEASE_UNMEASURED=1 set', OVERRIDE]]) {
+  test(`release e2e: a sandbox measurement that matches${what} leaves the notes, the CHANGELOG, the record and the commit message without a mark`, ahead(async () => {
+    const fx = releaseFixture();
+    try {
+      const res = await fx.run(env);
+      assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+      assert.strictEqual(notesSeen(fx), '\n- the pending change\n' + FOOTER);
+      assert.strictEqual(fs.readFileSync(fx.kept, 'utf-8'), '\n- the pending change\n' + FOOTER);
+      assert.strictEqual(undated(readIn(fx, 'CHANGELOG.md')),
+        '# Changelog\n\n## Unreleased\n\n## 1.0.1 — DATE — Theme\n\n- the pending change\n\n## 1.0.0 — 2026-01-01\n');
+      assert.strictEqual(readIn(fx, RECORD_FILE), recordText(MEASURED));
+      assert.strictEqual(fx.g('log', '-1', '--format=%B').trim(), 'v1.0.1');
+      assert.deepStrictEqual(checksOf(res), ['sandbox-verify.js check']);
+    } finally { fx.cleanup(); }
+  }));
+}
+
+async function refused(fx, env, told) {
+  const head = fx.g('rev-parse', 'HEAD');
+  const res = await fx.run(env);
+  const label = `${JSON.stringify(env)}\n${res.stdout}${res.stderr}`;
+  assert.strictEqual(res.status, 1, label);
+  assert.deepStrictEqual(checksOf(res), ['sandbox-verify.js check'], label);
+  assert.ok(res.stderr.includes(told), label);
+  assert.doesNotMatch(res.calls, /^npm /m, label);
+  assert.strictEqual(fx.g('rev-parse', 'HEAD'), head, label);
+  assert.strictEqual(fx.g('tag').trim(), 'v1.0.0', label);
+  assert.strictEqual(fx.g('status', '--porcelain'), '', label);
+  return res;
+}
+
+for (const [what, rows] of [
+  ['without the override, also in CI', [{}, { CI: '1' }]],
+  ['with an override value other than 1', [
+    { CLODEX_RELEASE_UNMEASURED: '0' }, { CLODEX_RELEASE_UNMEASURED: 'true' },
+    { CLODEX_RELEASE_UNMEASURED: 'yes' }, { CLODEX_RELEASE_UNMEASURED: '' },
+  ]],
+]) {
+  test(`release e2e: a sandbox measurement that does not match stops the preflight ${what}`, ahead(async () => {
+    const fx = releaseFixture();
+    try {
+      for (const env of rows) {
+        await refused(fx, { ...notVerified('executable'), RELEASE_LOG: path.join(fx.state, 'log'), ...env },
+          'release: sandbox measurement: not verified (executable); measured: Claude CLI 9.8.7 on 2031-02-03\n'
+          + 'Either measure again (node scripts/sandbox-verify.js run --yes --out <dir>, then commit the candidate through a ticket), '
+          + 'or set CLODEX_RELEASE_UNMEASURED=1 to release anyway with the published notes and resources/sandbox-measurement.json marked as not verified.');
+      }
+    } finally { fx.cleanup(); }
+  }));
+}
+
+for (const [what, env, told] of [
+  ['exit 3 with a line', { FAKE_SANDBOX_EXIT: '3', FAKE_SANDBOX_LINE: 'aborted (executable)' }, 'the sandbox measurement check itself failed (exit 3): aborted (executable)\n'],
+  ['exit 1 with a line', { FAKE_SANDBOX_EXIT: '1', FAKE_SANDBOX_LINE: MATCHES }, `the sandbox measurement check itself failed (exit 1): ${MATCHES}\n`],
+  ['exit 4 with no line', { FAKE_SANDBOX_EXIT: '4', FAKE_SANDBOX_LINE: '' }, 'the sandbox measurement check itself failed (exit 4)\n'],
+  ['exit 0 with no line', { FAKE_SANDBOX_EXIT: '0', FAKE_SANDBOX_LINE: '' }, 'the sandbox measurement check itself failed (exit 0)\n'],
+]) {
+  test(`release e2e: a sandbox measurement check that could not run (${what}) stops the preflight with and without the override`, ahead(async () => {
+    const fx = releaseFixture();
+    try {
+      for (const over of [{}, OVERRIDE]) await refused(fx, { ...env, ...over }, told);
+    } finally { fx.cleanup(); }
+  }));
+}
+
+test('release e2e: a not-verified line that names no reason is refused with the override set', ahead(async () => {
+  const fx = releaseFixture();
+  try {
+    await refused(fx, { FAKE_SANDBOX_EXIT: '4', FAKE_SANDBOX_LINE: 'not verified', ...OVERRIDE }, 'the sandbox measurement check named no reason: not verified');
+  } finally { fx.cleanup(); }
+}));
+
+for (const row of [
+  { source: 'the Unreleased section', reasons: 'executable', list: ['executable'], line: EXECUTABLE_LINE,
+    rest: '\n- the pending change\n',
+    changelog: `## 1.0.1 — DATE — Theme\n${EXECUTABLE_LINE}\n\n- the pending change\n\n## 1.0.0` },
+  { source: 'an Unreleased section with no blank line under its heading', reasons: 'executable', list: ['executable'], line: EXECUTABLE_LINE,
+    prepare: (fx) => {
+      fs.writeFileSync(path.join(fx.repo, 'CHANGELOG.md'), '# Changelog\n\n## Unreleased\n- tight change\n\n## 1.0.0 — 2026-01-01\n');
+      fx.g('commit', '-qam', 'a tight section');
+    },
+    rest: '\n- tight change\n',
+    changelog: `## 1.0.1 — DATE\n${EXECUTABLE_LINE}\n\n- tight change\n\n## 1.0.0` },
+  { source: 'the commit subjects', reasons: 'harness, launch', list: ['harness', 'launch'], line: HARNESS_LAUNCH_LINE,
+    prepare: (fx) => {
+      fs.writeFileSync(path.join(fx.repo, 'CHANGELOG.md'), '# Changelog\n\n## Unreleased\n\n## 1.0.0 — 2026-01-01\n');
+      fx.g('commit', '-qam', 'empty the section');
+    },
+    rest: "\n## What's changed\n\n- empty the section\n- work since v1.0.0\n" },
+  { source: 'a notes file', reasons: 'harness, launch', list: ['harness', 'launch'], line: HARNESS_LAUNCH_LINE,
+    notes: '# Hand-written\n\n- a hand-written note\n',
+    rest: '\n# Hand-written\n\n- a hand-written note\n' },
+]) {
+  test(`release e2e: CLODEX_RELEASE_UNMEASURED=1 marks notes taken from ${row.source}, and the record in the release commit`, ahead(async () => {
+    const fx = releaseFixture();
+    try {
+      if (row.prepare) row.prepare(fx);
+      const args = ['patch'];
+      if (row.notes) {
+        args.push(path.join(fx.home, 'notes.md'));
+        fs.writeFileSync(args[1], row.notes);
+      }
+      const before = readIn(fx, 'CHANGELOG.md');
+      const res = await fx.run({ ...notVerified(row.reasons), ...OVERRIDE }, args);
+      assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+      assert.deepStrictEqual(checksOf(res), ['sandbox-verify.js check']);
+      assert.strictEqual(notesSeen(fx), `${row.line}\n${row.rest}${FOOTER}`);
+      const changelog = undated(fx.g('show', 'v1.0.1:CHANGELOG.md'));
+      if (row.changelog) {
+        assert.ok(changelog.includes(row.changelog), changelog);
+        assert.strictEqual(countOf(changelog, 'Sandbox measurement:'), 1, changelog);
+      } else assert.strictEqual(changelog, before, 'a source that stamps no section leaves the CHANGELOG alone');
+      const text = fx.g('show', `v1.0.1:${RECORD_FILE}`);
+      assert.strictEqual(text, recordText({ ...MEASURED, unverifiedSince: { version: '1.0.1', reasons: row.list } }));
+      assert.deepStrictEqual(validRecord(JSON.parse(text)), []);
+      assert.ok(checkRecord(JSON.parse(text), {}).reasons.includes('marked-unverified'));
+      assert.strictEqual(fx.g('status', '--porcelain'), '');
+    } finally { fx.cleanup(); }
+  }));
+}
+
+for (const [what, text, reasons] of [
+  ['an already marked record', recordText({ ...MEASURED, unverifiedSince: { version: '0.9.0', reasons: ['launch'] } }), 'marked-unverified, executable'],
+  ['a missing record', null, 'no-record'],
+  ['an unreadable record', '{ not json\n', 'bad-record'],
+]) {
+  test(`release e2e: CLODEX_RELEASE_UNMEASURED=1 with ${what} marks the notes and leaves the record as it was`, ahead(async () => {
+    const fx = releaseFixture();
+    try {
+      const file = path.join(fx.repo, RECORD_FILE);
+      if (text === null) fs.rmSync(file); else fs.writeFileSync(file, text);
+      fx.g('commit', '-qam', 'another record');
+      const res = await fx.run({ ...notVerified(reasons), ...OVERRIDE });
+      assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+      assert.ok(notesSeen(fx).startsWith(`Sandbox measurement: not verified for this release (${reasons}). The seat sandbox was not measured with what this release ships and runs.\n\n- the pending change\n`), notesSeen(fx));
+      if (text === null) assert.strictEqual(fs.existsSync(file), false);
+      else assert.strictEqual(fx.g('show', `v1.0.1:${RECORD_FILE}`), text);
+      assert.strictEqual(fx.g('status', '--porcelain'), '');
+    } finally { fx.cleanup(); }
+  }));
+}
+
+test('release e2e: an unmeasured release that dies at the build rolls the record back', ahead(async () => {
+  const fx = releaseFixture();
+  try {
+    const res = await fx.run({ ...notVerified('executable'), ...OVERRIDE, FAKE_BUILD_FAIL: '1' });
+    assert.strictEqual(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stdout, /marked resources\/sandbox-measurement\.json/, 'ENTER: the record was marked before the build');
+    assert.strictEqual(readIn(fx, RECORD_FILE), recordText(MEASURED));
+    assert.strictEqual(fx.g('status', '--porcelain'), '');
+  } finally { fx.cleanup(); }
+}));
+
+const UNMEASURED_PUSH = { ...notVerified('executable'), ...OVERRIDE, FAKE_PUSH_FAIL: '1' };
+const diedUnmeasured = () => diedAt('push, unmeasured', (fx) => fx.run(UNMEASURED_PUSH));
+const diedUnmeasuredWithNotes = () => diedAt('push, unmeasured, notes file', (fx) => {
+  fs.writeFileSync(path.join(fx.home, 'notes.md'), '- a hand-written note\n');
+  return fx.run(UNMEASURED_PUSH, ['patch', path.join(fx.home, 'notes.md')]);
+});
+for (const [what, died, env, kept, body] of [
+  ['with the variable set', diedUnmeasured, OVERRIDE, true, '- the pending change\n'],
+  ['with the variable unset', diedUnmeasured, {}, true, '- the pending change\n'],
+  ['with the variable unset and no kept notes', diedUnmeasured, {}, false, '- the pending change\n\n'],
+  ['from a notes file, with the variable unset and no kept notes', diedUnmeasuredWithNotes, {}, false, '- a hand-written note\n'],
+]) {
+  test(`release e2e: a resumed unmeasured release publishes the mark once and marks nothing again, ${what}`, ahead(async () => {
+    const fx = await died();
+    try {
+      assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
+      assert.match(fx.first.calls, /^git push origin master$/m, 'ENTER: after its commit');
+      const head = fx.g('rev-parse', 'HEAD');
+      if (!kept) fs.rmSync(fx.kept);
+      const args = died === diedUnmeasuredWithNotes ? ['patch', path.join(fx.home, 'notes.md')] : ['patch'];
+      const res = await fx.run({ ...notVerified('marked-unverified, executable'), ...env }, args);
+      assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+      assert.match(res.stdout, /resuming release v1\.0\.1 from the push step/);
+      assert.deepStrictEqual(checksOf(res), []);
+      assert.strictEqual(notesSeen(fx), `${EXECUTABLE_LINE}\n\n${body}${FOOTER}`);
+      assert.strictEqual(fx.g('rev-parse', 'HEAD'), head);
+      assert.strictEqual(fx.g('status', '--porcelain'), '');
+      assert.strictEqual(readIn(fx, RECORD_FILE), recordText({ ...MEASURED, unverifiedSince: { version: '1.0.1', reasons: ['executable'] } }));
+    } finally { fx.cleanup(); }
+  }));
+}
+
+test('release e2e: a commit that lands on a tagged HEAD during the smoke tests is not released without the sandbox measurement check', ahead(async () => {
+  const fx = releaseFixture();
+  try {
+    fs.writeFileSync(path.join(fx.repo, 'scripts', 'inspector-probe.js'),
+      `require('child_process').execFileSync(${JSON.stringify(REAL_GIT)}, ['commit', '-q', '--allow-empty', '-m', 'landed'], { timeout: 30000 });\n`);
+    fx.g('commit', '-qam', 'a probe during which a commit lands');
+    fx.g('tag', '-f', 'v1.0.0');
+    const res = await fx.run(notVerified('harness'));
+    assert.match(res.calls, /^npm run build:web$/m, 'ENTER: the tagged HEAD passed the preflight as a resume');
+    assert.strictEqual(fx.g('log', '-1', '--format=%s').trim(), 'landed', 'ENTER: the commit landed');
+    assert.strictEqual(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /release: sandbox measurement: not verified \(harness\)/);
+    assert.doesNotMatch(res.calls, /^npm version /m);
   } finally { fx.cleanup(); }
 }));
 

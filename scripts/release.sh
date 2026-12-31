@@ -94,6 +94,29 @@ A release now could ship an unverified $BRANCH. No setting goes past this check:
 }
 refuse_merge_hold
 
+SANDBOX_RECORD="resources/sandbox-measurement.json"
+SANDBOX_CHECKED=0
+SANDBOX_REASONS=""
+check_sandbox_measurement() {
+  if git tag --points-at HEAD | grep -qx "v$(node -p "require('./package.json').version")"; then return 0; fi
+  step "Sandbox measurement check"
+  local line rc=0 keys='^[^(]*\(([a-z, -]+)\)'
+  line="$(node scripts/sandbox-verify.js check)" || rc=$?
+  if [ -z "$line" ] || { [ "$rc" != 0 ] && [ "$rc" != 4 ]; }; then
+    die "the sandbox measurement check itself failed (exit $rc)${line:+: $line}
+No setting goes past a check that could not run: clear its cause and re-run."
+  fi
+  SANDBOX_CHECKED=1
+  note "$line"
+  if [ "$rc" = 0 ]; then return 0; fi
+  [ "${CLODEX_RELEASE_UNMEASURED:-}" = 1 ] || die "$line
+Either measure again (node scripts/sandbox-verify.js run --yes --out <dir>, then commit the candidate through a ticket), or set CLODEX_RELEASE_UNMEASURED=1 to release anyway with the published notes and $SANDBOX_RECORD marked as not verified."
+  [[ "$line" =~ $keys ]] || die "the sandbox measurement check named no reason: $line"
+  SANDBOX_REASONS="${BASH_REMATCH[1]}"
+  say "CLODEX_RELEASE_UNMEASURED=1: this release will be marked as not verified ($SANDBOX_REASONS)"
+}
+check_sandbox_measurement
+
 # web-dist staleness guard (T42): the prebuilt browser bundle is TRACKED, so a
 # release must ship a bundle built from the current sources. Rebuild it here —
 # BEFORE the dirty-tree check below — so a stale web-dist/index.html dirties the
@@ -130,6 +153,7 @@ step "Host lock probe (folder ownership lock under Electron)"
 run node scripts/host-lock-probe.js || die "host lock probe failed on the dev tree; read the FAIL lines: the app cannot take, refuse or hand over the folder ownership lock (host-folder-lock.js), so fix that before releasing"
 
 refuse_merge_hold
+[ "$SANDBOX_CHECKED" = 1 ] || check_sandbox_measurement
 
 CUR_VERSION="$(node -p "require('./package.json').version")"
 RESUME=""
@@ -171,14 +195,20 @@ release_cleanup() {
   done
   printf 'release aborted: version bump and CHANGELOG stamp rolled back\n' >&2
 }
-trap 'release_cleanup package.json package-lock.json CHANGELOG.md cli/deploy/helm/clodex/values.yaml cli/deploy/helm/clodex/Chart.yaml cli/deploy/clodex-fargate.yaml' EXIT
+trap 'release_cleanup package.json package-lock.json CHANGELOG.md cli/deploy/helm/clodex/values.yaml cli/deploy/helm/clodex/Chart.yaml cli/deploy/clodex-fargate.yaml resources/sandbox-measurement.json' EXIT
 
 # --- compute the new version (writes package.json + lock, no commit/tag) ---
 step "Bumping version ($BUMP)"
+SANDBOX_MARK="Sandbox measurement: not verified for this release ("
+SANDBOX_LINE=""
 if [ -n "$RESUME" ]; then
   NEW_VERSION="$CUR_VERSION"
   COMMITTED=1
+  SANDBOX_LINE="$(git log -1 --format=%b | grep -m1 -F "$SANDBOX_MARK" || true)"
 else
+  if [ -n "${SANDBOX_REASONS:-}" ]; then
+    SANDBOX_LINE="$SANDBOX_MARK$SANDBOX_REASONS). The seat sandbox was not measured with what this release ships and runs."
+  fi
   NEW_VERSION="$(npm version "$BUMP" --no-git-tag-version | tail -1 | sed 's/^v//')"
 fi
 TAG="v$NEW_VERSION"
@@ -238,6 +268,20 @@ sync_pin cli/deploy/helm/clodex/Chart.yaml \
 sync_pin cli/deploy/clodex-fargate.yaml \
   "^    Default: 'ghcr\.io/avirtual/clodex:[^']+'\$" "    Default: 'ghcr.io/avirtual/clodex:$NEW_VERSION'"
 
+case "${SANDBOX_REASONS:-}" in
+  ''|no-record|bad-record) ;;
+  *)
+    node -e '
+      const fs = require("fs"), [file, version, reasons] = process.argv.slice(1);
+      const record = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (!("unverifiedSince" in record)) {
+        record.unverifiedSince = { version, reasons: reasons.split(", ") };
+        fs.writeFileSync(file, JSON.stringify(record, null, 2) + "\n");
+      }
+    ' "$SANDBOX_RECORD" "$NEW_VERSION" "$SANDBOX_REASONS" || die "could not mark $SANDBOX_RECORD as not verified"
+    note "  marked $SANDBOX_RECORD" ;;
+esac
+
 # --- release notes (auto from commits, or the provided file) ---------------
 step "Preparing release notes"
 NOTES="$(mktemp)"
@@ -279,8 +323,9 @@ elif [ -n "$CHANGELOG_BODY" ]; then
   # Stamp the section and open a fresh empty one ABOVE it, so the next cycle has
   # somewhere to write. Done before the commit below, which picks the file up.
   STAMP="## $NEW_VERSION — $(date +%Y-%m-%d)${SUBTITLE:+ — $SUBTITLE}"
-  awk -v stamp="$STAMP" '
-    !done && /^## +\[?Unreleased\]?/ { print "## Unreleased"; print ""; print stamp; done=1; next }
+  SANDBOX_LINE="$SANDBOX_LINE" awk -v stamp="$STAMP" '
+    !done && /^## +\[?Unreleased\]?/ { print "## Unreleased"; print ""; print stamp; done=1; if (ENVIRON["SANDBOX_LINE"] != "") { print ENVIRON["SANDBOX_LINE"]; gap=1 } next }
+    gap { gap=0; if ($0 != "") print "" }
     { print }
   ' "$CHANGELOG" > "$CHANGELOG.tmp" && mv "$CHANGELOG.tmp" "$CHANGELOG"
   grep -qF "$STAMP" "$CHANGELOG" || die "changelog stamp failed — $STAMP is not in $CHANGELOG"
@@ -298,6 +343,14 @@ else
       git log --no-merges --pretty='- %s' | head -20
     fi
   } > "$NOTES"
+fi
+if [ -n "$SANDBOX_LINE" ] && [ "$(head -n 1 "$NOTES")" != "$SANDBOX_LINE" ]; then
+  {
+    printf '%s\n' "$SANDBOX_LINE"
+    [ -z "$(head -n 1 "$NOTES")" ] || echo
+    cat "$NOTES"
+  } > "$NOTES.marked"
+  mv "$NOTES.marked" "$NOTES"
 fi
 printf '%s' "$FOOTER" >> "$NOTES"
 # The preview echoes a file the operator just wrote, so quiet mode reports its
@@ -359,7 +412,7 @@ fi
 # precisely when the two disagree.
 step "Commit + tag + push"
 if [ -z "$RESUME" ]; then
-  run git commit -am "$TAG" || die "commit failed"
+  run git commit -am "$TAG" ${SANDBOX_LINE:+-m "$SANDBOX_LINE"} || die "commit failed"
 fi
 COMMITTED=1
 if [ -z "$RESUME" ]; then
