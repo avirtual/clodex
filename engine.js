@@ -196,8 +196,9 @@ function readScutilName(key) {
 const HOST_MAC = { platform: process.platform, read: readScutilName };
 
 function isAddressShaped(label) {
-  const parts = String(label).split('.');
-  return parts.length >= 2 && parts.every((part) => /^\d+$/.test(part));
+  const text = String(label);
+  const parts = text.replace(/\.$/, '').split('.');
+  return text.includes('.') && parts.every((part) => /^\d+$/.test(part));
 }
 
 function hostSelfLabel(hostname, log, mac) {

@@ -123,6 +123,7 @@ const NODE_ROWS = [
   ['an address-shaped host name is not recorded', { CLODEX_LABEL: '' }, '192.0.2.7', 'node: unnamed'],
   ['an address-shaped CLODEX_LABEL is not recorded', { CLODEX_LABEL: '192.0.2.7' }, 'box.lan', 'node: unnamed'],
   ['an address-shaped handed label is not recorded', { CLODEX_NODE_LABEL: '192.0.2.7', CLODEX_LABEL: 'murmur' }, 'box.lan', 'node: unnamed'],
+  ['an address with a trailing dot handed as label is not recorded', { CLODEX_NODE_LABEL: '192.0.2.7.', CLODEX_LABEL: 'murmur' }, 'box.lan', 'node: unnamed'],
 ];
 
 for (const [title, over, hostname, line] of NODE_ROWS) {
@@ -138,9 +139,12 @@ const SHAPE_ROWS = [
   ['7', false],
   ['made-up.lan', false],
   ['box.7', false],
-  ['4.', false],
+  ['4.', true],
   ['4.2', true],
   ['192.0.2.7', true],
+  ['192.0.2.7.', true],
+  ['192.0.2.7..', false],
+  ['build-box.', false],
 ];
 
 for (const [name, shaped] of SHAPE_ROWS) {

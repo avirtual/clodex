@@ -9,7 +9,7 @@
 | `wireSafeHostname` | the hostname minus `.local` if `validOrigin` accepts it, else normalised by `boxLabel`; `clodex` plus one warn when `validOrigin` still rejects it | none (pure) | sandbox.boxLabel, peer-outbox.validOrigin | instance-label.test.js |
 | `resolveSelfLabel` | this box's peer wire label: a trimmed `CLODEX_LABEL` that `validOrigin` accepts, else `hostSelfLabel`; given `mac`, logs the source and warns on an address-shaped label | none (pure, `mac.read` injected) | hostSelfLabel, isAddressShaped, peer-outbox.validOrigin | instance-label.test.js |
 | `hostSelfLabel` | the label and its source when no usable `CLODEX_LABEL`: the macOS `LocalHostName` where `HostName` is unset, else `wireSafeHostname`, with a warn when a read failed or the local name is unusable | none (pure, `mac.read` injected) | wireSafeHostname, peer-outbox.validOrigin | instance-label.test.js |
-| `isAddressShaped` | two or more dot-separated parts, all digits | none (pure) | none | instance-label.test.js |
+| `isAddressShaped` | holds a dot, and every dot-separated part is digits once one trailing dot is dropped | none (pure) | none | instance-label.test.js |
 | `classifyScutil` | one `scutil --get` result as `{ value }`, `{ unset }` or `{ failed }` | none (pure) | none | instance-label.test.js |
 | `readScutilName` | runs `scutil --get <key>` and classifies the result | subprocess | child_process, classifyScutil | instance-label.test.js |
 | `thisHostLabel` | `resolveSelfLabel` for this host: its hostname and `HOST_MAC` | subprocess on macOS | resolveSelfLabel | instance-label.test.js |
