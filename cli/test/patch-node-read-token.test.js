@@ -343,6 +343,6 @@ test('the ctl tab and an agent there do not run it, and nothing is opened', asyn
 
 test('the patch help shows an example of patch node', () => {
   const { text } = require('../src/help').help(['patch']);
-  const examples = text.slice(text.search(/^examples:/im));
+  const examples = text.slice(text.indexOf('\nEXAMPLES\n'));
   assert.ok(examples.split('\n').some((l) => l.trim() === 'clodexctl patch node work --read-wire-token'), text);
 });
