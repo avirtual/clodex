@@ -338,7 +338,7 @@ test('the three files gained no call that removes, renames or re-modes a file', 
 });
 
 const logLines = (F) => fs.readFileSync(path.join(F.home, 'clodex.log'), 'utf8').split('\n').map((l) => l.replace(/^\S+ {2}/, ''));
-const webLines = (F) => logLines(F).filter((l) => /^\w+ +\[(?:web|startup)\]/.test(l));
+const webLines = (F) => logLines(F).filter((l) => /^\w+ +\[web\]|startup (?:in)?complete/.test(l));
 
 test('a real headless node with the port and the host set too: page on the socket only, peers are told the socket, SIGTERM removes the file', async (t) => {
   const { sock } = box(t);
@@ -353,7 +353,7 @@ test('a real headless node with the port and the host set too: page on the socke
   await host.waitFor(/startup (?:in)?complete/);
   assert.strictEqual((await get({ socketPath: sock })).status, 200);
   assert.strictEqual(await tcpAnswer(web), 'ECONNREFUSED');
-  const hello = JSON.parse((await get({ host: '127.0.0.1', port: wire }, {}, '/api/hello')).body);
+  const hello = JSON.parse((await get({ host: '127.0.0.1', port: wire }, {}, '/api/peer/hello')).body);
   assert.deepStrictEqual(hello.webHost, { socket: sock, tokenGated: false });
   host.proc.kill('SIGTERM');
   assert.ok(await until(() => host.out.closed, 60000));

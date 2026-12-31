@@ -13,6 +13,45 @@ every process on the host can open the page.
 The token compare goes through `makeTokenGate` and is constant-time; do not
 replace it with `===`.
 
+## socketMode
+
+Any `socket` value turns it on, an empty or malformed one included: `port` may be
+absent then, and a listen without one binds a random port on every interface.
+There is no way back to a port in this mode.
+
+A connection to the socket file has no remote address. It counts as a loopback
+connection for `viewerOnHost` and `secureTransport`, and always as `proxied`: a
+browser cannot open a socket file, so there is a forward in between, and the page
+is never taken for one on the node. The Host and Origin checks and the token
+gate do not look at the mode: a foreign web page that reaches the forward's
+local port is refused as it is on a port.
+
+Who can connect with no token: every process of the node's own user, every seat
+included, and root. Other accounts cannot enter the folder. Whoever can connect
+to the forward's port on the machine where `ssh -L` runs is let in too.
+
+## listenOnSocket
+
+`prepareSocket` answers `error ENOENT` when the entry vanished between the
+refused connect and the unlink; one more call then sees a free path. It is not
+repeated again.
+
+Two nodes of one user given the same path: the second is refused `in-use` while
+the first answers. When both start at the same moment the second one's listen
+fails with EADDRINUSE; libuv does not remove a file that its own bind did not
+make.
+
+A log line of a refusal carries the reason key and the errno code, never the
+path: an error's message can hold it. The line that announces the page is the
+one that names it.
+
+## socketListening
+
+Runs a tick after the bind, before the event loop accepts a connection, so no
+request is served on a socket that `finishSocket` has not passed. `info` and
+`listened` stay silent until then, so no peer is told of a page that is about to
+be closed. `server.close()` removes the socket file (libuv unlinks it).
+
 ## canWriteTerminals
 
 Every handler in the map, `pty-input` included, runs only past this check in
