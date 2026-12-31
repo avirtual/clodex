@@ -326,23 +326,35 @@ for (const [name, extra, opts, message, human, events] of PIN_ROWS) {
   });
 }
 
-const NO_LOGIN_255 = 'this client could not log in over the pinned call without the --ssh-opt values (ssh exit 255); nothing was installed. A saved context is opened without them: put what the login needs, for example an identity file, in your ssh configuration, or use --wire-gate node-only';
-const NO_LOGIN_1 = 'this client could not log in over the pinned call without the --ssh-opt values (ssh exit 1); nothing was installed. A saved context is opened without them: put what the login needs, for example an identity file, in your ssh configuration, or use --wire-gate node-only';
-const NO_LOGIN_UNKNOWN = 'this client could not log in over the pinned call without the --ssh-opt values (ssh exit ?); nothing was installed. A saved context is opened without them: put what the login needs, for example an identity file, in your ssh configuration, or use --wire-gate node-only';
+const NO_LOGIN_255 = 'this client could not log in over the pinned call without the --ssh-opt values (ssh exit 255); nothing was installed. Possible causes: the login was refused, the host is down, the network is down, or the host key is not the pinned one. A saved context is opened without them: if the login needs one of them, for example an identity file, put it in your ssh configuration, or use --wire-gate node-only';
+const NO_LOGIN_255_PLAIN = 'this client could not log in over the pinned call (ssh exit 255); nothing was installed. Possible causes: the login was refused, the host is down, the network is down, or the host key is not the pinned one';
+const NO_LOGIN_1 = 'the login run ("true" on the host, over the pinned call without the --ssh-opt values) ended with exit code 1 instead of 0; nothing was installed';
+const NO_LOGIN_1_PLAIN = 'the login run ("true" on the host, over the pinned call) ended with exit code 1 instead of 0; nothing was installed';
+const NO_LOGIN_UNKNOWN = 'the login run ("true" on the host, over the pinned call without the --ssh-opt values) ended with exit code ? instead of 0; nothing was installed';
+const NO_LOGIN_UNKNOWN_PLAIN = 'the login run ("true" on the host, over the pinned call) ended with exit code ? instead of 0; nothing was installed';
+const PIN_REFUSED_PLAIN = 'the ssh host key pin of this context could not be used (destination), nothing was sent; nothing was installed';
+const LOGIN_UNFINISHED_PLAIN = 'the pinned ssh call of this context did not finish (run-failed); the remote command may have run; nothing was installed';
 const LOGIN_UNFINISHED = 'with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: the pinned ssh call of this context did not finish (run-failed); the remote command may have run';
 const loginExit = (code) => ({ login: async () => ({ code, stdout: Buffer.from('made-up login text\n') }) });
+const GIVEN = ['--ssh-opt=-4'];
 const LOGIN_ROWS = [
-  ['a pin refusal', { settings: 'GP-hostname-after.txt' }, OTHER_DESTINATION, 0],
-  ['the run does not finish', { login: async () => { throw new Error('made-up login text'); } }, LOGIN_UNFINISHED, 1],
-  ['the run returns 255', loginExit(255), NO_LOGIN_255, 1],
-  ['the run returns 1', loginExit(1), NO_LOGIN_1, 1],
-  ['the run returns no code', loginExit(null), NO_LOGIN_UNKNOWN, 1],
-  ['a held pin, and the run returns 255', { ...loginExit(255), contexts: { box: PINNED } }, NO_LOGIN_255, 1],
+  ['a pin refusal', GIVEN, { settings: 'GP-hostname-after.txt' }, OTHER_DESTINATION, 0],
+  ['a pin refusal, no options', [], { settings: 'GP-hostname-after.txt' }, PIN_REFUSED_PLAIN, 0],
+  ['the run does not finish', GIVEN, { login: async () => { throw new Error('made-up login text'); } }, LOGIN_UNFINISHED, 1],
+  ['the run does not finish, no options', [], { login: async () => { throw new Error('made-up login text'); } }, LOGIN_UNFINISHED_PLAIN, 1],
+  ['the run returns 255', GIVEN, loginExit(255), NO_LOGIN_255, 1],
+  ['the run returns 255, no options', [], loginExit(255), NO_LOGIN_255_PLAIN, 1],
+  ['the run returns 1', GIVEN, loginExit(1), NO_LOGIN_1, 1],
+  ['the run returns 1, no options', [], loginExit(1), NO_LOGIN_1_PLAIN, 1],
+  ['the run returns no code', GIVEN, loginExit(null), NO_LOGIN_UNKNOWN, 1],
+  ['the run returns no code, no options', [], loginExit(null), NO_LOGIN_UNKNOWN_PLAIN, 1],
+  ['a held pin, and the run returns 255', GIVEN, { ...loginExit(255), contexts: { box: PINNED } }, NO_LOGIN_255, 1],
+  ['a held pin, and the run returns 255, no options', [], { ...loginExit(255), contexts: { box: PINNED } }, NO_LOGIN_255_PLAIN, 1],
 ];
-for (const [name, opts, message, ran] of LOGIN_ROWS) {
+for (const [name, given, opts, message, ran] of LOGIN_ROWS) {
   test(`enroll installs nothing when the login without the caller options fails: ${name}`, async () => {
     const held = !!opts.contexts;
-    const argv = [...DEPLOY, '--ssh-opt=-4', ...(held ? ['--force'] : [])];
+    const argv = [...DEPLOY, ...given, ...(held ? ['--force'] : [])];
     const text = await deploy(argv, opts);
     assert.deepStrictEqual(linesOf(text), [held ? HELD_LINE : FIRST_LINE]);
     const json = await deploy([...argv, '-o', 'json'], opts);
@@ -401,18 +413,20 @@ test('enroll --force: a made token without a gated wire fails, and the old token
 });
 
 const HELD_REFUSED = (reason) => `with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: the ssh host key pin of this context could not be used (${reason}), nothing was sent`;
-for (const [name, sshPin, reason, human, events] of [
-  ['the settings name another host', PIN, 'destination', [HELD_LINE], [HELD_EVENT]],
-  ['the pin is not a key', null, 'key-type', [], []],
+for (const [name, given, sshPin, message, human, events] of [
+  ['the settings name another host', GIVEN, PIN, HELD_REFUSED('destination'), [HELD_LINE], [HELD_EVENT]],
+  ['the pin is not a key', GIVEN, null, HELD_REFUSED('key-type'), [], []],
+  ['the settings name another host, no options', [], PIN, PIN_REFUSED_PLAIN, [HELD_LINE], [HELD_EVENT]],
+  ['the pin is not a key, no options', [], null, 'the ssh host key pin of this context could not be used (key-type), nothing was sent; nothing was installed', [], []],
 ]) {
   test(`enroll with a held pin that is refused installs nothing and takes no other pin: ${name}`, async () => {
     const opts = { contexts: { box: { ...STALE_BOX, sshPin } }, settings: 'GP-hostname-after.txt' };
-    const text = await deploy([...DEPLOY, '--force'], opts);
+    const text = await deploy([...DEPLOY, ...given, '--force'], opts);
     assert.deepStrictEqual(linesOf(text), human);
-    const json = await deploy([...DEPLOY, '--force', '-o', 'json'], opts);
-    assert.deepStrictEqual(eventsOf(json), [...events, { type: 'error', reason: 'ssh-pin', message: HELD_REFUSED(reason) }]);
+    const json = await deploy([...DEPLOY, ...given, '--force', '-o', 'json'], opts);
+    assert.deepStrictEqual(eventsOf(json), [...events, { type: 'error', reason: 'ssh-pin', message }]);
     for (const r of [text, json]) {
-      assert.deepStrictEqual([r.code, r.stderr], [EXIT.CONNECT, `clodexctl: ${HELD_REFUSED(reason)}\n`]);
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.CONNECT, `clodexctl: ${message}\n`]);
       assert.deepStrictEqual([discoveries(r), r.installs, r.probes, r.runs], [[], [], [], []]);
       unchanged(r);
     }
@@ -473,11 +487,12 @@ test('enroll: a made token without a gated wire fails as node-only does', async 
 });
 
 const AFTER_TOKEN = (what) => `the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client ${what}; context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node box --read-wire-token`;
+const NO_GATE = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not confirm it (anonymous-accepted): the node answered a call without a token, so its wire has no gate; ';
 const FAILURE_ROWS = [
   ['the read gives no token', { readBack: async () => ({ code: 1, stdout: Buffer.from(`${TOKEN}\n`) }) }, 'could not read it over the pinned call (token-unreadable)', 'not-checked', 'not-checked', 0],
   ['the read does not finish', { readBack: async () => { throw new Error(`made-up ${TOKEN}`); } },
     'could not read it over the pinned call (call-failed): the pinned ssh call of this context did not finish (run-failed); the remote command may have run', 'not-checked', 'not-checked', 0],
-  ['a call without a token is answered', { anonymous: hello }, 'could not confirm it (anonymous-accepted)', 'answered', 'not-checked', 1],
+  ['a call without a token is answered', { anonymous: hello }, null, 'answered', 'not-checked', 1],
   ['the call without a token ends another way', { anonymous: ended }, 'could not confirm it (anonymous-check-failed)', 'not-checked', 'not-checked', 1],
   ['the token is refused', { authenticated: refused401 }, 'could not confirm it (token-refused)', 'refused', 'refused', 2],
   ['the call with the token ends another way', { authenticated: ended }, 'could not confirm it (token-check-failed)', 'refused', 'not-checked', 2],
@@ -485,7 +500,7 @@ const FAILURE_ROWS = [
 ];
 for (const [name, opts, what, anonymous, authenticated, asked] of FAILURE_ROWS) {
   test(`enroll, a failure after the token was made only removes the old one from the context: ${name}`, async () => {
-    const message = AFTER_TOKEN(what);
+    const message = what ? AFTER_TOKEN(what) : `${NO_GATE}context "box" no longer holds the old wire token`;
     const contexts = { box: STALE_BOX };
     const text = await deploy([...DEPLOY, '--force'], { ...opts, contexts });
     assert.deepStrictEqual(linesOf(text), [FIRST_LINE, ...INSTALLER_LINES, DROP_LINE]);
@@ -512,6 +527,24 @@ const NEXT_ROWS = [
   ['a saved entry with an older token and a pin', ['--force'], { box: PINNED, other: OTHER },
     'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node box --read-wire-token', { box: { ...BARE, sshPin: PIN }, other: OTHER }],
 ];
+const OPEN_ROWS = [
+  ['no saved entry', [], { other: OTHER }, 'the context was not saved', false],
+  ['a saved entry for another destination', ['--force'], { box: { ...OTHER, token: STALE } }, 'the context was not saved', false],
+  ['a saved entry without a token', ['--force'], { box: BARE }, 'context "box" was not changed', false],
+  ['a saved entry with an older token', ['--force'], { box: STALE_BOX }, 'context "box" no longer holds the old wire token', true],
+];
+for (const [name, extra, contexts, state, dropped] of OPEN_ROWS) {
+  test(`enroll, a node that answers without a token: the message says so and names no command: ${name}`, async () => {
+    for (const shape of [[], ['-o', 'json']]) {
+      const r = await deploy([...DEPLOY, ...extra, ...shape], { anonymous: hello, contexts });
+      assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, `clodexctl: ${NO_GATE}${state}\n`]);
+      assert.deepStrictEqual([r.installs.length, r.probes.length], [1, 1], 'ENTER: the node was asked without a token');
+      if (shape.length) assert.deepStrictEqual(eventsOf(r).at(-1), { type: 'error', reason: 'verify-failed', message: `${NO_GATE}${state}` });
+      if (dropped) assert.deepStrictEqual(r.store(), { current: null, contexts: { box: BARE } });
+      else unchanged(r);
+    }
+  });
+}
 for (const [name, extra, contexts, message, after] of NEXT_ROWS) {
   test(`enroll, a failure after the token was made names the next command: ${name}`, async () => {
     const text = await deploy([...DEPLOY, ...extra], { ...UNREADABLE, contexts });
@@ -565,7 +598,7 @@ test('enroll: a context for another destination that took the name during the in
   const text = await deploy(DEPLOY, opts);
   assert.deepStrictEqual(linesOf(text).slice(-5), [
     'checked both ways: a call without a token is refused, a call with it is answered',
-    VERIFIED, 'context "box" already exists — kept it (--force to overwrite). Use: clodexctl --ctx box get sessions',
+    VERIFIED, 'context "box" already exists — kept it (--force to overwrite). It is not a context for this ssh destination and port',
     'no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh user@box',
     '  clodexctl patch node <name> --read-wire-token',
   ]);

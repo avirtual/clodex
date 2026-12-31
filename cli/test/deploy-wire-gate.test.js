@@ -164,6 +164,7 @@ const VERIFY = { type: 'verify', ok: true, host: 'box', version: '1.0.0', caps: 
 const SAVED = ['context "box" saved — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
 const UPDATED = ['context "box" updated — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
 const KEPT_CTX = 'context "box" already exists — kept it (--force to overwrite). Use: clodexctl --ctx box get sessions';
+const KEPT_ELSEWHERE = 'context "box" already exists — kept it (--force to overwrite). It is not a context for this ssh destination and port';
 const DROP_LINE = 'context "box" held the wire token of the installation this deploy replaced; it was removed from the context';
 const SAVED_NO_TOKEN = ['context "box" saved — it holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token', '  see it in your browser: clodexctl web box'];
 const UPDATED_NO_TOKEN = ['context "box" updated — it holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token', '  see it in your browser: clodexctl web box'];
@@ -348,12 +349,12 @@ const ROWS = [
   },
   {
     name: 'node-only: made and gated, the name is held for another destination', argv: NODE_ONLY, contexts: { box: ELSEWHERE }, words: ['created', 'gated'], answer: 'unauthorized',
-    asked: [null], human: [REFUSED_LINE, MADE_LINE, KEPT_CTX, ...NOWHERE],
+    asked: [null], human: [REFUSED_LINE, MADE_LINE, KEPT_ELSEWHERE, ...NOWHERE],
     events: [result('node-only', 'created', 'gated', 'refused', 'not-checked'), SKIPPED, NOWHERE_EVENT],
   },
   {
     name: 'node-only: made and gated, the name is held for another port', argv: NODE_ONLY, contexts: { box: OTHER_PORT }, words: ['created', 'gated'], answer: 'unauthorized',
-    asked: [null], human: [REFUSED_LINE, MADE_LINE, KEPT_CTX, ...NOWHERE],
+    asked: [null], human: [REFUSED_LINE, MADE_LINE, KEPT_ELSEWHERE, ...NOWHERE],
     events: [result('node-only', 'created', 'gated', 'refused', 'not-checked'), SKIPPED, NOWHERE_EVENT],
   },
   {
@@ -414,7 +415,7 @@ const ROWS = [
   },
   {
     name: 'no flag: made and gated, the name is held for another destination', argv: [], contexts: { box: ELSEWHERE }, words: ['created', 'gated'], answer: 'unauthorized',
-    asked: [null], human: [REFUSED_LINE, MADE_LINE, KEPT_CTX, ...NOWHERE],
+    asked: [null], human: [REFUSED_LINE, MADE_LINE, KEPT_ELSEWHERE, ...NOWHERE],
     events: [result('default', 'created', 'gated', 'refused', 'not-checked'), SKIPPED, NOWHERE_EVENT],
   },
   {
@@ -448,6 +449,18 @@ const ROWS = [
       result('default', 'created', 'gated', 'refused', 'not-checked'), NO_CTX,
     ],
     after: { current: null, contexts: { a: BARE, b: PINNED_BARE } },
+  },
+  {
+    name: 'no flag: made and gated, --no-ctx, a key of the file that is no valid name', argv: ['--no-ctx'], contexts: { 'a b;c': HELD, other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
+    asked: [null], human: [
+      'context "a b;c" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node <name> --read-wire-token',
+      OTHER_LINE, REFUSED_LINE, MADE_LINE,
+    ],
+    events: [
+      { type: 'context', action: 'token-dropped', name: 'a b;c' }, { type: 'enrollment-required', name: 'a b;c' }, ...OTHER_EVENTS,
+      result('default', 'created', 'gated', 'refused', 'not-checked'), NO_CTX,
+    ],
+    after: { current: null, contexts: { 'a b;c': BARE, other: BARE } },
   },
   {
     name: 'no flag: made and open', argv: ['--force'], contexts: { box: HELD }, words: ['created', 'open'],
@@ -508,7 +521,7 @@ const ROWS = [
   },
   {
     name: 'no flag: kept and gated, the name is held for another destination', argv: [], contexts: { box: ELSEWHERE }, words: ['kept', 'gated'], answer: 'unauthorized',
-    asked: [null], human: [REFUSED_LINE, KEPT_LINE, KEPT_CTX, ...NOWHERE],
+    asked: [null], human: [REFUSED_LINE, KEPT_LINE, KEPT_ELSEWHERE, ...NOWHERE],
     events: [result('default', 'kept', 'gated', 'refused', 'not-checked'), SKIPPED, NOWHERE_EVENT],
   },
   {
