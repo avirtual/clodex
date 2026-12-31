@@ -19,9 +19,13 @@ The check is on the exact argv because options after the pin options still chang
 The revoked search is needed because the pin options replace the known-hosts files, so ssh itself no longer sees a `@revoked` line in them. A known-hosts name that is not an absolute path is refused (`known-hosts-path`): it would read as missing.
 The local port is looked at again after the check, which runs ssh twice and gives another process time to take the port.
 
+## pinnedSshArgv
+
+For a caller that must spawn ssh itself. The list is valid only for the spawn that follows at once.
+
 ## pinnedSshRun
 
-In this order, and a refusal at any step runs nothing: the entry and the command; the pin file and the revoked search (`usablePinFile`); the argv and `checkPinnedCall` on it (`checkedPinnedArgv`); the run of that same argv. Nothing falls back to an unpinned call.
+In this order: the entry and the command, the pin file and the revoked search, the argv and `checkPinnedCall` on it (all in `pinnedSshArgv`); then the run of that same argv. A refusal before the run runs nothing; `run-failed` comes after it started or was tried, so the remote command may have run. Nothing falls back to an unpinned call.
 The remote stdout is a secret for the caller: it, the command and the argv reach no log line, thrown message or refusal.
 
 ## runSshBytes
