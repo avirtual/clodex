@@ -643,11 +643,12 @@ branch `master`, default port `7900`.
   flavor refuses the flag.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
-  host's ssh key before anything is installed, runs the install, reads the node's wire
-  token back, checks that a call without the token is refused and a call with it is
-  answered, and saves the token and the pin in the context. The install, the read of the
-  token and the check all go over that key. So they reached the same ssh host key and
-  configured destination; the pin relies on your `ssh` program and its configuration.
+  host's ssh key, logs in once over that key without the `--ssh-opt` values before
+  anything is installed, runs the install, reads the node's wire token back, checks that a
+  call without the token is refused and a call with it is answered, and saves the token and
+  the pin in the context. The install, the read of the token and the check all go over that
+  key. So they reached the same ssh host key and configured destination; the pin relies on
+  your `ssh` program and its configuration.
   - A line names the key and says if it was already in your known hosts or is trusted on
     first use (`-o json`: an `ssh-host-key` event). A context saved for the same
     destination and port that holds a pin keeps it, and that pin is used.
@@ -656,6 +657,9 @@ branch `master`, default port `7900`.
     values that lead to another host, user or port than the context would. It
     then stops before anything is installed and names the other two values, or `node-only`
     alone for the `--ssh-opt` case.
+  - It also stops before anything is installed when that one login fails, because a saved
+    context is opened without the `--ssh-opt` values. What the login needs, for example an
+    identity file, belongs in your ssh configuration.
   - It needs a context it may write: `--no-ctx`, and an existing name without `--force`,
     are refused.
   - A node that made no new token in this run (an existing installation, a macOS host) gets
@@ -663,8 +667,12 @@ branch `master`, default port `7900`.
     saved and not used for the check after the install.
   - When the read or the check fails after the node made its token, the token stays on the
     node (`~/.config/clodex/tokens/remote-token`) and the contexts file is not changed.
-    Another deploy saves the context without the token; if the context you replace holds
-    an older token for that node, delete that context first.
+    With no saved context of that name for the same destination and port, run the deploy
+    again with the same flags, which saves the context without the token, then read the
+    token with `clodexctl patch node <name> --read-wire-token`. If such a context exists
+    (with `--force`), that command alone reads the token into it.
+  - When a context of that name appears while the deploy runs, it is kept without the token
+    this run read; the same command reads the token into it.
 - On success a context is saved under the positional `<name>` (on `--fargate`,
   `--ctx NAME` overrides it); a name collision is **kept** unless `--force`.
   `--no-ctx` opts out. Deploy ends with `clodexctl --ctx <name> get sessions`,

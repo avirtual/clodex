@@ -358,13 +358,13 @@ test('open: the installer stops, and the run fails as an installer failure does'
 });
 
 const SUDO_ROWS = [
-  ['no flag', [], [], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box`:'],
-  ['node-only', NODE_ONLY, [], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box --wire-gate node-only`:'],
-  ['open', OPEN, [OPEN_FIRST], 'deploy needs root on user@box. Run these on the box, then re-run `clodexctl deploy node box --ssh user@box --wire-gate open`:'],
+  ['no flag', [], [], 'deploy needs root on user@box. Run these on the box, then run the same deploy command again, with the same flags:'],
+  ['node-only', NODE_ONLY, [], 'deploy needs root on user@box. Run these on the box, then run the same deploy command again, with the same flags:'],
+  ['open', OPEN, [OPEN_FIRST], 'deploy needs root on user@box. Run these on the box, then run the same deploy command again, with the same flags:'],
 ];
 
 for (const [name, extra, first, rerun] of SUDO_ROWS) {
-  test(`the installer needs sudo, and the command to run again keeps the choice: ${name}`, async () => {
+  test(`the installer needs sudo, and the line says to run the same command again: ${name}`, async () => {
     const lines = ['::step sys-deps', '::need-sudo apt packages', '::sudo-cmd sudo apt-get update', '::sudo-cmd sudo apt-get install -y make'];
     const opts = { contexts: { box: HELD }, lines, exit: 42 };
     const text = await cli([...DEPLOY, ...extra, '--force'], opts);

@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 const { CliError, EXIT } = require('./errors');
-const { openTransport, pinnedSshArgv, register: registerReap } = require('./transport');
+const { openTransport, pinnedSshArgv, pinnedSshRun, register: registerReap } = require('./transport');
 const { WireClient } = require('./client');
 const contexts = require('./contexts');
 const R = require('./resources');
@@ -283,12 +283,7 @@ function refuseEnrollUse(ctxName, flags, io) {
   }
 }
 
-async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
-  const tell = (event, line) => (json ? printer.json(event) : printer.line(line));
-  const refusal = (message) => {
-    if (json) printer.json({ type: 'error', reason: 'ssh-pin', message });
-    return new CliError(EXIT.CONNECT, message);
-  };
+async function knownPin({ dest, sshOpts, heldPin, io, tell, refusal }) {
   if (heldPin !== undefined) {
     if (checkPin(heldPin).ok) {
       const { keyType } = heldPin;
@@ -302,11 +297,24 @@ async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
     throw refusal(`the ssh host key of this host could not be pinned (${captured.reason}); nothing was installed. With --wire-gate node-only the node makes its wire token and this client reads none; with --wire-gate open the node runs without a token`);
   }
   tell(hostKeyEvent(captured), hostKeyLine(captured));
-  const { sshPin } = captured;
+  return captured.sshPin;
+}
+
+async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
+  const tell = (event, line) => (json ? printer.json(event) : printer.line(line));
+  const refusal = (message) => {
+    if (json) printer.json({ type: 'error', reason: 'ssh-pin', message });
+    return new CliError(EXIT.CONNECT, message);
+  };
+  const sshPin = await knownPin({ dest, sshOpts, heldPin, io, tell, refusal });
+  let code;
   try {
-    await pinnedSshArgv({ ssh: dest, sshPin }, SSH_PINNED_HEAD, ['true'], { sshOpts: [], ...pinnedOptions(sshPin, io) });
+    ({ code } = await pinnedSshRun({ ssh: dest, sshPin }, 'true', { sshOpts: [], ...pinnedOptions(sshPin, io), runFn: io.sshBytesFn }));
   } catch (e) {
     throw refusal(`with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: ${e.message}`);
+  }
+  if (code !== 0) {
+    throw refusal(`this client could not log in over the pinned call without the --ssh-opt values (ssh exit ${code == null ? '?' : code}); nothing was installed. A saved context is opened without them: put what the login needs, for example an identity file, in your ssh configuration, or use --wire-gate node-only`);
   }
   return sshPin;
 }
@@ -453,7 +461,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     if (json) { emit({ type: 'error', reason: 'need-sudo', sudoCmds }); }
     else {
       printer.line('');
-      printer.line(`deploy needs root on ${dest}. Run these on the box, then re-run \`clodexctl deploy node ${ctxName} --ssh ${dest}${wireGate ? ` --wire-gate ${wireGate}` : ''}\`:`);
+      printer.line(`deploy needs root on ${dest}. Run these on the box, then run the same deploy command again, with the same flags:`);
       for (const c of sudoCmds) printer.line(`  ${c}`);
     }
     throw new CliError(EXIT.SERVER, `deploy incomplete — ${sudoCmds.length} sudo command(s) must be run on ${dest} first`);
@@ -485,12 +493,16 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
     if (openConfirmed && !json) printer.line("this node's wire has no token (--wire-gate open): every local account on that host can use it");
   };
 
+  const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
   let enrolled = null;
   if (enroll && tokenMade) {
     enrolled = await enrollToken({ dest, port, sshPin, io });
     if (!enrolled.ok) {
       emitGateResult(...enrolled.words);
-      throw gateFailure(`the node made its wire token and keeps it in ${TOKEN_FILE_TEXT} on that host, but this client ${enrolled.what}; the context was not saved. Run this deploy again to save the context without the token`);
+      const rest = savedEntry(atStart, ctxName, dest, port)
+        ? `context "${ctxName}" was not changed. Read the token into it with: ${readToken}`
+        : `the context was not saved. Run this deploy again with the same flags to save the context without the token, then read the token with: ${readToken}`;
+      throw gateFailure(`the node made its wire token and keeps it in ${TOKEN_FILE_TEXT} on that host, but this client ${enrolled.what}; ${rest}`);
     }
     emitGateResult('refused', 'checked');
     if (!json) {
@@ -545,6 +557,11 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate = null }) {
   if (exists && !flags.force) {
     if (json) emit({ type: 'context', action: 'skipped', name: ctxName, reason: 'exists — --force to overwrite' });
     else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). Use: clodexctl --ctx ${ctxName} get sessions`);
+    if (enrolled) {
+      const text = `this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
+      if (json) emit({ type: 'warning', text });
+      else printer.line(text);
+    }
     if (!badWebSocket && !keptWebMatches(store.contexts[ctxName] || {}, webSocket, port)) {
       if (json) emit({ type: 'warning', text: WEB_KEPT_STALE });
       else printer.line(`  WARNING: ${WEB_KEPT_STALE}`);

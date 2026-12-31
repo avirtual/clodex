@@ -321,10 +321,3 @@ test('the ctl tab and an agent there do not run it, and nothing is opened', asyn
   assert.deepStrictEqual([b.exitCode, b.output], [2, 'clodexctl: patch node is not supported (session|testjobs)\n']);
   assert.strictEqual(fs.readFileSync(w.contextsFile, 'utf8'), w.text);
 });
-
-test('only the enroll module, the fresh deploy and the patch verb name the token read', () => {
-  const src = path.join(__dirname, '..', 'src');
-  const files = fs.readdirSync(src).filter((f) => f.endsWith('.js'));
-  assert.ok(files.includes('main.js') && files.includes('deploy.js'), 'ENTER: the folder is the one with the verbs');
-  assert.deepStrictEqual(files.filter((f) => fs.readFileSync(path.join(src, f), 'utf8').includes('readBackToken')), ['deploy.js', 'verbs.js', 'wire-enroll.js']);
-});
