@@ -353,6 +353,18 @@ test('deploy --port non-default: remotePort recorded in the saved context', asyn
   });
 });
 
+test('deploy: the first deploy of a client that never saved a context makes the folder the pin needs', async () => {
+  const contextsFile = path.join(mkTmpRoot('clodexctl-deploy-'), 'made-up', 'cli', 'contexts.json');
+  const capture = captureFakes();
+  const { code, stderr } = await cli(['deploy', 'node', 'box', '--ssh', 'user@box'], {
+    spawnFn: fakeSsh({}, { lines: HAPPY }), probeHello: async () => ({ app: 'clodex' }), contextsFile, capture,
+  });
+  assert.deepStrictEqual([code, stderr], [0, '']);
+  assert.deepStrictEqual(capture.calls, CAPTURE_CALLS);
+  assert.strictEqual(fs.statSync(path.dirname(contextsFile)).mode & 0o777, 0o700);
+  assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts), ['box']);
+});
+
 test('deploy: ::fail transcript, exit 1 → EXIT.SERVER, no verify, no ctx', async () => {
   const rec = {};
   let probed = false;

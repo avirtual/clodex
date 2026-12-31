@@ -601,6 +601,23 @@ for (const [name, extra, record, sent, exit, want] of GATED_ROWS) {
   });
 }
 
+for (const [name, extra] of [['its own port', []], ['another port than the context', ['--port', '8100']]]) {
+  test(`ssh: an upgrade of a context without a pin asks for no host key and makes no other ssh run: ${name}`, async () => {
+    const runs = [];
+    const installs = [];
+    const record = async (args) => { runs.push(args); throw new Error('no other ssh run'); };
+    const { code, stderr } = await cli(['upgrade', 'node', 'box', ...extra], {
+      contextsFile: tmpCtxFile(SSH_CTX()), probeVersion: reports('4.5.0'),
+      spawnFn: (cmd, args) => { installs.push(args); return installerSsh(); },
+      sshRunFn: record, sshReadFile: record, sshBytesFn: record,
+      probeHello: async () => ({ app: 'clodex', host: 'box', version: '4.6.0' }),
+    });
+    assert.strictEqual(code, EXIT.OK, stderr);
+    assert.strictEqual(installs.length, 1, 'ENTER: the installer ran once');
+    assert.deepStrictEqual(runs, []);
+  });
+}
+
 test('ssh: an upgrade of a context with a pin installs over the pinned call, checked through the given ssh runner', async () => {
   const record = {
     ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN,

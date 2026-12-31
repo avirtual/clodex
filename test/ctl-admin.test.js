@@ -115,6 +115,35 @@ test('A3: the deploy locator comes from the record, one row per shape', () => {
   for (const [rec, want] of refusals) assert.strictEqual(refusalFor('deploy', '', rec), want, JSON.stringify(rec));
 });
 
+test('A3: a deploy line for an ssh record is never a first deploy, so it captures no host key', async () => {
+  const { run } = require('../cli/src/main');
+  const records = [
+    { ssh: 'u@h' },
+    { ssh: 'u@h', remotePort: '7902' },
+    { ssh: 'd@h', deploy: { flavor: 'ssh', host: 'd@h' } },
+    { ssh: 'u@h', deploy: { flavor: 'ssh' } },
+  ];
+  const none = async () => { throw new Error('a dry run makes no call'); };
+  const dryRun = async (argv, contexts) => {
+    const contextsFile = path.join(mkTmpRoot('ctl-admin-deploy-'), 'contexts.json');
+    fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts }));
+    let stdout = '', stderr = '';
+    const code = await run(argv, {
+      stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile,
+      spawnFn: none, sshRunFn: none, sshReadFile: none, sshBytesFn: none, probeHello: none, execFn: none,
+    });
+    assert.deepStrictEqual([code, stderr], [0, '']);
+    return JSON.parse(stdout);
+  };
+  for (const rec of records) {
+    const argv = build('deploy', '--dry-run', rec);
+    assert.deepStrictEqual(argv.slice(0, 4), ['deploy', 'node', 'ios', '--ssh']);
+    const { type, wireGate } = await dryRun(argv, { ios: rec });
+    assert.deepStrictEqual([type, wireGate], ['dry-run', null], JSON.stringify(rec));
+  }
+  assert.strictEqual((await dryRun(build('deploy', '--dry-run'), {})).wireGate, 'enroll', 'the record is what makes it no first deploy');
+});
+
 test('A4: restart is restart node, forced', () => {
   assert.deepStrictEqual(build('restart', ''), ['--ctx', 'ios', 'restart', 'node', '--force', '-o', 'json']);
   assert.deepStrictEqual(build('restart', 'node'), ['--ctx', 'ios', 'restart', 'node', '--force', '-o', 'json']);
