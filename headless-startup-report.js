@@ -19,7 +19,7 @@ function listenFailure(err) {
 function peerWireAsked({ server, error, port }) {
   if (!server) {
     if (!error) return null;
-    return { name: 'peer wire', port, settled: Promise.resolve({ listening: false, reason: 'its token could not be read' }) };
+    return { name: 'peer wire', port, settled: Promise.resolve({ listening: false, reason: 'it has no usable token' }) };
   }
   const settled = server.start().then(() => (server.running
     ? { listening: true, port: server.port, refusing: server.refusing }

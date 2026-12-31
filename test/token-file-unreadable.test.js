@@ -151,6 +151,7 @@ const WIRE_ROWS = [
   { row: 'blank plain, remote.env token', env: { CLODEX_REMOTE_TOKEN: '  ' }, stored: 'fake-stored', built: ['fake-stored'], warned: [] },
   { row: 'blank file variable, good plain', env: { CLODEX_REMOTE_TOKEN_FILE: '', CLODEX_REMOTE_TOKEN: 'fake-plain' }, built: ['fake-plain'], warned: [] },
   { row: 'good plain', env: { CLODEX_REMOTE_TOKEN: 'fake-good' }, built: ['fake-good'], warned: [] },
+  { row: 'blank plain, good file', env: { CLODEX_REMOTE_TOKEN: '  ' }, tokenFile: 'tok-made-up-1', built: ['tok-made-up-1'], warned: [], electron: { built: [], warned: [PLAIN_EMPTY] } },
 ];
 
 for (const host of ['headless', 'electron']) {
@@ -160,16 +161,21 @@ for (const host of ['headless', 'electron']) {
       for (const n of saved.keys()) delete process.env[n];
       Object.assign(process.env, r.env);
       const dir = mkTmpRoot('tokfile-blank-');
+      if (r.tokenFile) {
+        process.env.CLODEX_REMOTE_TOKEN_FILE = path.join(dir, 'wire-token');
+        fs.writeFileSync(process.env.CLODEX_REMOTE_TOKEN_FILE, `${r.tokenFile}\n`, { mode: 0o600 });
+      }
+      const { built, warned } = (host === 'electron' && r.electron) || r;
       if (r.stored) writeRemoteEnvToken(dir, r.stored);
       const f = wiring(dir);
       try {
         if (host === 'headless') takeNodeSecrets(process.env, { log: { info() {}, warn() {}, error() {} } });
         f.wiring.syncRemoteServer();
         await settle();
-        assert.deepStrictEqual(f.built, r.built);
-        assert.strictEqual(!!f.server(), r.built.length === 1);
-        assert.deepStrictEqual(f.warned, r.warned);
-        assert.strictEqual(f.errors[f.errors.length - 1], r.warned[0] || null);
+        assert.deepStrictEqual(f.built, built);
+        assert.strictEqual(!!f.server(), built.length === 1);
+        assert.deepStrictEqual(f.warned, warned);
+        assert.strictEqual(f.errors[f.errors.length - 1], warned[0] || null);
       } finally {
         f.restore();
         takeNodeSecrets({}, { log: {} });

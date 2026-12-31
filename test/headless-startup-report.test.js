@@ -114,11 +114,11 @@ test('listenFailure: words for the known codes, never the error message', () => 
   }
 });
 
-test('peer wire: off is not asked for, an unreadable token is a reason, a stopped or failed start is not listening', async () => {
+test('peer wire: off is not asked for, no usable token is a reason, a stopped or failed start is not listening', async () => {
   assert.strictEqual(peerWireAsked({ server: null, error: null, port: 7900 }), null);
   const server = (start, running) => ({ port: 7900, running, refusing: false, start });
   const rows = [
-    [{ server: null, error: 'not serving: x', port: 7900 }, 'its token could not be read'],
+    [{ server: null, error: 'not serving: x', port: 7900 }, 'it has no usable token'],
     [{ server: server(() => Promise.resolve(), false), error: null, port: 7900 }, 'stopped before it was listening'],
     [{ server: server(() => Promise.reject(inUse), false), error: null, port: 7900 }, 'port already in use'],
   ];
