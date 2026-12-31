@@ -437,6 +437,10 @@ async function planInstaller({ flavor, ctxName, entry, dep, flags, io, printer, 
   if (flags.tag || flags.image) {
     throw new CliError(EXIT.USAGE, `--${flags.tag ? 'tag' : 'image'} does not apply to the ${flavor} flavor — it installs from source, not from a container image. The version knob is --branch (default ${D.DEFAULT_BRANCH}).`);
   }
+  if (flavor === 'ssh' && entry.sshPin && typeof dep.host === 'string' && dep.host
+      && typeof entry.ssh === 'string' && entry.ssh && dep.host !== entry.ssh) {
+    throw new CliError(EXIT.USAGE, `context "${ctxName}" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Fix the context (delete node, then create node or deploy node from a terminal) and run upgrade again`);
+  }
 
   const warnings = [];
   const from = await probeFrom({ entry, io, log, warnings });

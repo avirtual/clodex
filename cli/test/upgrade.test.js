@@ -634,6 +634,57 @@ test('ssh: an upgrade of a context with a pin installs over the pinned call, che
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts, { box: record });
 });
 
+const MADE_UP_PIN = {
+  keyType: 'ssh-ed25519', blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U',
+  host: 'box.example', user: 'user', port: 22,
+};
+const DESTINATION_ROWS = [
+  ['pinned, same host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@box' } },
+    EXIT.OK, ['user@box'], true],
+  ['pinned, another host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh', host: 'user@other.example' } },
+    EXIT.USAGE, null, false],
+  ['unpinned, another host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, deploy: { flavor: 'ssh', host: 'user@other.example' } },
+    EXIT.OK, ['user@other.example'], false],
+  ['pinned, no deploy host', { ssh: 'user@box', webPort: 7901, token: WIRE_TOKEN, sshPin: MADE_UP_PIN, deploy: { flavor: 'ssh' } },
+    EXIT.OK, ['user@box'], true],
+];
+
+for (const [name, record, exit, destinations, pinned] of DESTINATION_ROWS) {
+  test(`ssh: upgrade destination, ${name}`, async () => {
+    const contextsFile = tmpCtxFile({ box: record });
+    const before = fs.readFileSync(contextsFile);
+    const pinDir = path.join(path.dirname(contextsFile), 'pins');
+    const pinPath = path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin');
+    const fixture = (file) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', file), 'utf8');
+    const probes = [];
+    const runs = [];
+    const installs = [];
+    const { code, stderr } = await cli(['upgrade', 'node', 'box'], {
+      contextsFile,
+      probeVersion: async () => { probes.push(1); return '4.5.0'; },
+      spawnFn: (cmd, args) => { installs.push(args); return installerSsh(); },
+      sshRunFn: async (args) => {
+        runs.push(args);
+        return { code: 0, stderr: '', stdout: runs.length === 1
+          ? fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`)
+          : fixture('GP-pinned.txt').replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${pinPath}`) };
+      },
+      probeHello: async () => ({ app: 'clodex', host: 'box', version: '4.6.0' }),
+    });
+    assert.strictEqual(code, exit, stderr);
+    if (destinations) {
+      assert.strictEqual(installs.length, 1, 'ENTER: the installer ran once');
+      assert.deepStrictEqual(installs[0].filter((a) => a.startsWith('user@')), destinations);
+      assert.strictEqual(startsWithPin(installs[0], pinPath), pinned);
+    } else {
+      assert.ok(stderr.includes('context "box" holds an ssh host key pin for its ssh destination, but its deploy record names another host; upgrade would install there without the pin. Fix the context (delete node, then create node or deploy node from a terminal) and run upgrade again'), stderr);
+      assert.ok(!stderr.includes('other.example'));
+      assert.deepStrictEqual([probes.length, installs.length, runs.length], [0, 0, 0]);
+      assert.deepStrictEqual(fs.readFileSync(contextsFile), before);
+    }
+  });
+}
+
 test('ssm: the token ROTATION is warned about BEFORE anything runs', async () => {
   // `deploy ssm` mints a fresh wire token on EVERY run (deploy.js), unlike helm
   // (reuses the release's) and fargate (never rewrites the stack's). So an ssm

@@ -192,6 +192,9 @@ function deployLocator(ctx, rec) {
   const opt = (flag, v) => (typeof v === 'string' && v ? [flag, v] : []);
   const d = dep || {};
   if (flavor === 'ssh') {
+    if (typeof rec.ssh === 'string' && rec.ssh && typeof d.host === 'string' && d.host && rec.ssh !== d.host) {
+      refuse(`refused: context "${ctx}" records deploy host and ssh destination that differ — the operator re-stamps it with a deploy from a terminal`);
+    }
     const host = d.host ?? rec.ssh;
     if (typeof host !== 'string' || !host) refuse(`refused: context "${ctx}" records deploy flavor ssh but no host — the operator re-stamps it with a deploy from a terminal`);
     return { name: ctx, flags: ['--ssh', host, ...port] };
