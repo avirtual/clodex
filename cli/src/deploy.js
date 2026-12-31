@@ -15,7 +15,7 @@ const contexts = require('./contexts');
 const R = require('./resources');
 const { validSocketPath } = require('./socket-path');
 const { checkPin, fingerprintOf } = require('./ssh-pin');
-const { TOKEN_FILE_TEXT, capturePin, hostKeyEvent, hostKeyLine, readBackToken, bothWayCheck } = require('./wire-enroll');
+const { SSH_EXIT, TOKEN_FILE_TEXT, capturePin, hostKeyEvent, hostKeyLine, readBackToken, bothWayCheck } = require('./wire-enroll');
 
 const execFileP = promisify(execFile);
 
@@ -49,7 +49,6 @@ const SSH_DEPLOY_ARGS = [
 ];
 const isHostKeyChecking = (arg) => String(arg).startsWith('StrictHostKeyChecking=');
 const SSH_PINNED_HEAD = SSH_DEPLOY_ARGS.filter((arg, i, all) => !isHostKeyChecking(arg) && !isHostKeyChecking(all[i + 1]));
-const SSH_EXIT = 255;  // ssh's own connect/auth failure code
 
 const WIRE_GATE_INPUTS = ['token', 'rotate', 'decline'];
 const WIRE_MARKER_WORDS = {

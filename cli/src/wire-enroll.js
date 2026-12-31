@@ -82,6 +82,7 @@ async function bothWayCheck({ probe, token }) {
 }
 
 module.exports = {
+  SSH_EXIT,
   TOKEN_FILE_TEXT,
   READ_TOKEN_COMMAND,
   capturePin,
