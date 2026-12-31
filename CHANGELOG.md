@@ -12,6 +12,8 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+
+## 5.322.0 — 2026-12-31
 - **Team check: is the installed Claude CLI the measured one.** For a role whose template protects paths (`protectCredentials`) and runs Claude Code, the Roles popover's check now says whether the Claude CLI on this machine is the one the file sandbox was measured with: `sandbox measurement: matches (Claude CLI <version>, measured <date>)` or `not verified (<reasons>)`. "Not verified" does not switch the sandbox off. It says that what the sandbox denies is not known to hold for this machine's Claude CLI: the measurement was made on macOS with one CLI executable, and this machine's differs from it, could not be found, or the release went out without a matching measurement. A collapsed role row is marked only when the check reports something other than a match. The comparison covers the `claude` on the host's PATH.
 
 ## 5.321.0 — 2026-12-31
