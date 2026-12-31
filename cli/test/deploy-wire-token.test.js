@@ -102,7 +102,7 @@ function functionText(name, open, close) {
   const start = s.indexOf(`\n${name}() ${open}\n`);
   const end = s.indexOf(`\n${close}\n`, start);
   assert.ok(start > 0 && end > start, `ENTER: ${name} was found in the installer`);
-  return s.slice(start + 1, end + 2);
+  return s.slice(start + 1, end + 3);
 }
 
 function put(file, text, mode) {
