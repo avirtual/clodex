@@ -184,6 +184,6 @@ test('sandbox-verify: without --yes the entry only warns, and an unknown flag is
   };
   assert.deepStrictEqual(entry('run'), { status: 2, out: '', err: 'This starts the installed Claude CLI 9 times with --dangerously-skip-permissions against a local test server on 127.0.0.1, in scratch folders below the system temp folder. No model is called. Repeat with --yes.\n' });
   for (const flag of ['--no-gate', '--no-outer', '--endpoint']) {
-    assert.deepStrictEqual(entry('run', flag), { status: 2, out: '', err: 'usage: node scripts/sandbox-verify.js run --yes --out <dir>\n' }, flag);
+    assert.deepStrictEqual(entry('run', flag), { status: 2, out: '', err: 'usage: node scripts/sandbox-verify.js run --yes --out <dir>\n       node scripts/sandbox-verify.js describe\n' }, flag);
   }
 });
