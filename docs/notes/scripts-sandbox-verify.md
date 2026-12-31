@@ -15,7 +15,7 @@ A maintainer command, run by hand on macOS. It covers `scripts/sandbox-verify.js
 `checkRecord` in `record.js` compares a record with what is installed now. The `check` command needs no macOS and starts no CLI: elsewhere the launches cannot be built, and it says `launch-failed`.
 
 - A record file that is there but cannot be read is `bad-record`; only an absent file is `no-record`.
-- Any change below `scripts/sandbox-verify/` changes the harness hash, `record.js` included, so the record then says `harness`.
+- Any change to `scripts/sandbox-verify.js` or below `scripts/sandbox-verify/` changes the harness hash, `record.js` included, so the record then says `harness`.
 
 ## run
 
@@ -39,7 +39,7 @@ A maintainer command, run by hand on macOS. It covers `scripts/sandbox-verify.js
 
 `normalize` replaces exact values, longest first, also in the escaped form they have in a profile's regex:
 
-- `{SCRATCH}`, `{CONTROL}`, `{OUT}`, `{NET}`: named after the process id of the run.
+- `{SCRATCH}`, `{CONTROL}`, `{OUT}`, `{NET}`: named after the tag of the run.
 - `{SCRATCH-HOME}`: the CLI's home, a new folder below the scratch root for each start.
 - `{REAL-HOME}`, `{CLI}`, `{NODE}`: where the operator's home, the CLI and the running node are on this machine.
 - `{TMP}`: the system temp folder, different for each user and machine.

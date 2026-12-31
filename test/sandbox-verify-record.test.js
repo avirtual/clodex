@@ -221,3 +221,14 @@ test('sandbox-verify record: a whole result gives a candidate file, another one 
   assert.deepStrictEqual(said, ['candidate record written: it becomes the tracked record only through a reviewed change']);
   assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify(madeRecord({ platform: process.platform, arch: process.arch }), null, 2) + '\n');
 });
+
+test('sandbox-verify record: the tracked file is a whole, passed record that holds no path', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'resources', 'sandbox-measurement.json'), 'utf8');
+  const record = JSON.parse(text);
+  assert.deepStrictEqual(validRecord(record), []);
+  assert.strictEqual(record.rows.length, 34);
+  for (const row of record.rows) assert.strictEqual(row.result, 'PASS', row.id);
+  assert.deepStrictEqual(record.tally, { PASS: 34, FAIL: 0, INCONCLUSIVE: 0 });
+  assert.strictEqual(record.starts.length, 9);
+  for (const part of ['/Users/', '/private/', '/tmp/', '/var/', '/home/']) assert.ok(!text.includes(part), part);
+});
