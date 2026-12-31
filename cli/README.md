@@ -598,10 +598,11 @@ branch `master`, default port `7900`.
   it). It has no effect on a Mac. Every other flavor refuses the flag.
 - **`--wire-gate node-only|open`** (`deploy --ssh` only) says who can connect to the
   node's wire on that host. `node-only`: a fresh Linux node makes a wire token before its
-  first start; an existing node without a token stays as it is. A process of another OS account on that host is then refused by the node's
+  first start. A process of another OS account on that host is then refused by the node's
   wire; processes of the node's own account can read the token file. This client reads and
   saves no token: it checks that a call without one is refused, and does not check an
-  authenticated connection. `open`: records your choice to run the wire without a token, so
+  authenticated connection. An existing node without a token stays as it is.
+  `open`: records your choice to run the wire without a token, so
   every local account on that host can use it; a node that has a token is not opened. A
   macOS host makes no token. Without the flag a deploy behaves as before. Every other
   flavor refuses the flag.
