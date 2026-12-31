@@ -322,10 +322,15 @@ function stderrNote(io) {
   return (m) => (io.stderr || ((s) => process.stderr.write(s)))(`clodexctl: ${m}\n`);
 }
 
+function nodeShell(io) {
+  if (io.home) return { home: io.home, nodeTokenFile: true };
+  return { nodeTokenFile: !io.env };
+}
+
 function describeCtx(store, ctxName, flags, io) {
   const env = { ...(io.env || process.env) };
   if (!flags.ctx && (ctxName || store.current)) delete env.CLODEX_URL;
-  return contexts.resolve(store, { ctxName, env, flags, warn: stderrNote(io) });
+  return contexts.resolve(store, { ctxName, env, flags, ...nodeShell(io), warn: stderrNote(io) });
 }
 
 const NODE_DIAL_TIMEOUT_MS = 10000;
@@ -412,6 +417,8 @@ async function nodeTest(store, args, flags, printer, io) {
     printer.line(`OK — ${hello.app || 'clodex'} host=${hello.host || '?'} version=${hello.version || '?'} caps=[${(hello.caps || []).join(' ')}]`);
     printer.line(V.helloLines({ hello, error: null }).join('\n'));
     return EXIT.OK;
+  } catch (e) {
+    throw tokenlessLocalEngineError(ctx, e);
   } finally {
     try { t.close(); } catch {}
   }
@@ -421,6 +428,12 @@ function tokenlessLocalEngineError(ctx, e) {
   if (!(e instanceof CliError) || !ctx || ctx.name !== '(local engine)' || ctx.token) return e;
   const unreached = e.exitCode === EXIT.CONNECT && e.message.startsWith('cannot reach the engine');
   if (!unreached && !(e.exitCode === EXIT.AUTH && e.status === 401)) return e;
+  if (!unreached && ctx.tokenFileReason) {
+    e.message = `${e.message} — ${ctx.tokenFileReason === 'seat'
+      ? "clodexctl inside a seat or a Clodex terminal tab does not read the node's wire token; use a context that holds one"
+      : `the node's wire token file was not used (${ctx.tokenFileReason}); pass a context that holds a token, or fix the file`}`;
+    return e;
+  }
   e.message = `${e.message} — no context is selected, so this call went to the local engine at ${ctx.url} with no token; pass --token (or CLODEX_TOKEN), or add the node with \`clodexctl create node …\``;
   return e;
 }
@@ -428,7 +441,7 @@ function tokenlessLocalEngineError(ctx, e) {
 // Shared wire-verb wrapper: resolve → open transport → client → run → close.
 async function withWire(flags, io, fn) {
   const store = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
-  const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags, warn: stderrNote(io) });
+  const ctx = contexts.resolve(store, { ctxName: flags.ctx || null, env: io.env || process.env, flags, ...nodeShell(io), warn: stderrNote(io) });
   const t = await openTransport(ctx, { spawnFn: io.spawnFn });
   try {
     const client = new WireClient(t.baseUrl, ctx.token);
