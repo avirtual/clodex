@@ -390,6 +390,7 @@ const VERB_REGISTRY = [
       ['--host ssh://u@box', 'run docker on a remote box (sets DOCKER_HOST) [docker]'],
       ['--volume V', 'extra docker volume — repeatable; one mounted on or above a state folder replaces its default volume [docker]'],
       ['--ssh-opt X', 'extra ssh option — repeatable [ssh]'],
+      ['--web-page socket|port', 'where the node\'s web page listens on a Linux host: a socket file only the node\'s user can open, or a loopback port every account on the host can open (default: socket on a fresh install; an existing node keeps what it has) [ssh]'],
       ['--namespace NS --kube-context C', 'target namespace (default clodex) / kube context (default: current) [helm]'],
       ['--chart PATH', 'chart to install (default: the packaged cli/deploy/helm/clodex) [helm]'],
       ['--set k=v / --values F', 'raw helm value passthrough (repeatable / a values file) [helm]'],
@@ -463,7 +464,7 @@ const VERB_REGISTRY = [
   {
     name: 'upgrade', group: 'deploy',
     summary: 'move an EXISTING node to a new version (routes on how it was deployed)',
-    usage: 'upgrade node [ctx] [--tag T | --image URI] [--dry-run] [--force] [--cut-jobs] [-o json|yaml]',
+    usage: 'upgrade node [ctx] [--tag T | --image URI] [--dry-run] [--force] [--cut-jobs] [--web-page socket|port] [-o json|yaml]',
     args: [['ctx', 'context to upgrade (else the current/--ctx context)']],
     flags: [
       ['--cut-jobs', 'upgrade even while the node runs suite jobs (they are cut)'],
@@ -472,6 +473,7 @@ const VERB_REGISTRY = [
       ['--force', 're-run even when already at the target; run an implicit downgrade that is otherwise refused [helm/fargate]; also repairs a node that is not answering [ssh/ssm]'],
       ['--dry-run', 'print the plan and the flavor\'s own dry-run; touch nothing'],
       ['--branch B', 'the version knob for the source-installed flavors [ssh/ssm]'],
+      ['--web-page socket|port', 'move the node\'s web page to a socket file, or back to a loopback port (default: it stays where it is) [ssh]'],
       ['--force-conflicts', 'take ownership of fields another manager owns [helm] — see the conflict note below'],
     ],
     examples: [

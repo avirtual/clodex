@@ -53,6 +53,20 @@ not a login: with no token, every process that can open the port gets a terminal
 into every seat. See
 [who can reach the web page](../../docs/how-to.md#who-can-reach-the-web-page).
 
+On a Linux host `clodex-deploy.sh` puts the page either on that loopback port or on
+a socket file that only processes of the node's own user (and root) can open. The
+first match decides:
+
+1. `CLODEX_WEB_PAGE=socket` or `port`, which `clodexctl deploy node <name> --ssh …
+   --web-page socket|port` and `clodexctl upgrade node <name> --web-page …` send.
+2. An existing `clodex.service.d/web.conf`: the page stays where that file puts it.
+3. `CLODEX_WEB_PAGE_FRESH=socket`, which `clodexctl deploy --ssh` sends when no
+   `--web-page` is given: a fresh install gets the socket file.
+4. The port. The SSM flavor and the desktop app send neither variable.
+
+The script does not fall back from the socket file to the port: when the socket path
+is not usable the `service` step fails.
+
 Files do not hide a token from seats: on a containerised node every agent can read
 the node's tokens, and the container is the trust boundary (see the trust model in
 [`docs/peering.md`](../../docs/peering.md#1-trust-model-settled)).
