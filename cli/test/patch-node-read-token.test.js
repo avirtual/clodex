@@ -59,7 +59,7 @@ function world(t, {
       w.events.push('discovery');
       return discovery;
     }
-    const isPinned = args[2].startsWith('UserKnownHostsFile=');
+    const isPinned = String(args[2]).startsWith('UserKnownHostsFile=');
     w.events.push(isPinned ? 'pinned settings' : 'settings');
     const stdout = isPinned
       ? fixture(pinned).replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${path.join(w.pinDir, PIN_NAME)}`)
