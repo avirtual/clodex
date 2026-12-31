@@ -9,6 +9,7 @@ Measured on OpenSSH 10.6: a bind on a file that exists exits 255 under `ExitOnFo
 
 Measured on OpenSSH 10.6: ssh does not remove the socket file when it ends.
 macOS takes at most 104 bytes for a socket path; `MAX_SOCKET_PATH` stays below that.
+OpenSSH reads a backslash in a forward argument as an escape of the next character (not measured).
 
 ## openTransport
 
@@ -17,6 +18,15 @@ For a context with `sshPin`, in this order: the pin file (`pinFile`); the user's
 The check is on the exact argv because options after the pin options still change the call (`pinOptions` in `docs/notes/cli-src-ssh-pin.md`).
 The revoked search is needed because the pin options replace the known-hosts files, so ssh itself no longer sees a `@revoked` line in them. A known-hosts name that is not an absolute path is refused (`known-hosts-path`): it would read as missing.
 The local port is looked at again after the check, which runs ssh twice and gives another process time to take the port.
+
+## pinnedSshRun
+
+In this order, and a refusal at any step runs nothing: the entry and the command; the pin file and the revoked search (`usablePinFile`); the argv and `checkPinnedCall` on it (`checkedPinnedArgv`); the run of that same argv. Nothing falls back to an unpinned call.
+The remote stdout is a secret for the caller: it, the command and the argv reach no log line, thrown message or refusal.
+
+## runSshBytes
+
+The limit is its own timer because `spawn`'s `timeout` signals only the direct child, is cleared at that child's exit and leaves the pipe open: a process left holding stdout would hang the call.
 
 ## tmpRoot
 

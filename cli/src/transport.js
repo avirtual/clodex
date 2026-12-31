@@ -37,6 +37,9 @@ const WAIT_PORT_MS = 10000;     // bounded wait for the tunnel's local port
 const WAIT_POLL_MS = 150;
 const REAP_WAIT_MS = 2000;
 const REAP_POLL_MS = 10;
+const PINNED_RUN_MS = 30000;
+const PINNED_RUN_MAX_BYTES = 64 * 1024;
+const OTHER_TRANSPORTS = ['url', 'tunnel', 'ssm', 'kubectl', 'gcloud', 'az'];
 const LOCAL_SOCKET_DIR = 'cx-';
 const LOCAL_SOCKET_NAME = 'w.sock';
 const SOCKET_NEEDS_SSH = "this node's web page is on a socket file: reachable only through an ssh context";
@@ -338,9 +341,9 @@ function pinRefusal(reason) {
   return new CliError(EXIT.CONNECT, `the ssh host key pin of this context could not be used (${reason}), nothing was sent`);
 }
 
-function runSsh(args) {
+function runSsh(args, { timeoutMs = WAIT_PORT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    execFile('ssh', args, { timeout: WAIT_PORT_MS }, (e, stdout, stderr) => {
+    execFile('ssh', args, { timeout: timeoutMs }, (e, stdout, stderr) => {
       if (e && typeof e.code !== 'number') reject(e);
       else resolve({ code: e ? e.code : 0, stdout, stderr });
     });
@@ -378,6 +381,48 @@ async function checkedPinnedArgv([cmd, ...rest], pinFilePath, { host, user, port
   if (!checked.ok) throw pinRefusal(checked.reason);
   argv.unshift(cmd);
   return argv;
+}
+
+function runSshBytes(args, { timeoutMs, maxBytes }) {
+  return new Promise((resolve, reject) => {
+    let timer;
+    const child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    const chunks = [];
+    let size = 0;
+    const stop = () => {
+      clearTimeout(timer);
+      child.kill('SIGKILL');
+      child.stdout.destroy();
+      reject(new Error('ssh did not finish'));
+    };
+    child.stdout.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) stop();
+      else chunks.push(chunk);
+    });
+    timer = setTimeout(stop, timeoutMs);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === null) reject(new Error('ssh did not finish'));
+      else resolve({ code, stdout: Buffer.concat(chunks) });
+    });
+  });
+}
+
+async function pinnedSshRun(ctx, command, { sshOpts = [], sshRunFn = runSsh, pinDir, runFn = runSshBytes } = {}) {
+  if (typeof ctx.ssh !== 'string' || !ctx.ssh || ctx.sshPin === undefined || OTHER_TRANSPORTS.some((k) => ctx[k] !== undefined)) throw pinRefusal('transport');
+  if (typeof command !== 'string' || !command) throw pinRefusal('command');
+  const pinFilePath = await usablePinFile(ctx, { sshOpts, sshRunFn, pinDir });
+  const call = await checkedPinnedArgv(
+    ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ...sshOpts, ctx.ssh, command],
+    pinFilePath, ctx.sshPin, sshRunFn);
+  try {
+    const { code, stdout } = await runFn(call.slice(1), { timeoutMs: PINNED_RUN_MS, maxBytes: PINNED_RUN_MAX_BYTES });
+    return { code, stdout };
+  } catch {
+    throw pinRefusal('run-failed');
+  }
 }
 
 // spawnFn is injectable for tests (defaults to child_process.spawn); a fake
@@ -565,4 +610,5 @@ module.exports = {
   hasExited, sshArgv, ssmArgv, kubectlArgv, gcloudArgv, azArgv,
   parseEcsSpec, resolveEcsTarget, diagnoseSsmInstance,
   pickFreePort, portAccepts, substitutePort, waitForPort, waitForSocket, openTransport,
+  runSsh, runSshBytes, pinnedSshRun,
 };

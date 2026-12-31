@@ -262,3 +262,166 @@ test('inside openTransport there is one spawn, and a pinned context gives it the
   assert.deepStrictEqual(all(/\b(sshArgv)\(/g), ['sshArgv']);
   assert.deepStrictEqual([...src.matchAll(/\b(spawnDial)\(/g)].length, 1);
 });
+
+const COMMAND = 'cat made-up-file';
+const RUN_LIMITS = { timeoutMs: 30000, maxBytes: 65536 };
+
+const runCall = (w, sshOpts = []) => [
+  ...pinnedCall(w, '').slice(0, 16),
+  '-o', 'BatchMode=yes',
+  '-o', 'ConnectTimeout=10',
+  ...sshOpts,
+  'user@box.example',
+  COMMAND,
+];
+
+function runner(w, answer = () => ({ code: 0, stdout: Buffer.from('tok-made-up-1\n') })) {
+  const seen = [];
+  const runFn = async (args, limits) => {
+    w.events.push(['exec', ...args]);
+    seen.push({ args, limits });
+    return answer();
+  };
+  const go = (ctx = CTX, command = COMMAND, opts = {}) => T.pinnedSshRun(ctx, command, { sshRunFn: w.sshRunFn, pinDir: w.pinDir, runFn, ...opts });
+  return { seen, go };
+}
+
+test('a pinned run reads the settings, checks the exact argv, then runs that argv', async (t) => {
+  const w = world(t);
+  const r = runner(w);
+  const sshOpts = ['-o', 'Compression=yes'];
+  const result = await r.go(CTX, COMMAND, { sshOpts });
+  const call = runCall(w, sshOpts);
+  assert.deepStrictEqual(w.events, [
+    ['run', '-G', ...sshOpts, DEST],
+    ['run', '-G', ...call],
+    ['exec', ...call],
+  ]);
+  assert.deepStrictEqual(r.seen, [{ args: call, limits: RUN_LIMITS }]);
+  assert.deepStrictEqual(result, { code: 0, stdout: Buffer.from('tok-made-up-1\n') });
+});
+
+test('a pinned run returns the exit code and the stdout as they are, and no stderr', async (t) => {
+  const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x0a]);
+  const r = runner(world(t), () => ({ code: 7, stdout: bytes, stderr: 'x' }));
+  const result = await r.go();
+  assert.deepStrictEqual(result, { code: 7, stdout: bytes });
+});
+
+for (const [label, make, ctx, command, opts, reason] of [
+  ['no pin', {}, { ssh: DEST }, COMMAND, {}, 'transport'],
+  ['a pin beside a url', {}, { ...CTX, url: 'http://127.0.0.1:7900' }, COMMAND, {}, 'transport'],
+  ['a pin beside a tunnel command', {}, { ...CTX, tunnel: ['x'] }, COMMAND, {}, 'transport'],
+  ['a pin beside ssm', {}, { ...CTX, ssm: {} }, COMMAND, {}, 'transport'],
+  ['a pin beside kubectl', {}, { ...CTX, kubectl: {} }, COMMAND, {}, 'transport'],
+  ['a pin beside gcloud', {}, { ...CTX, gcloud: {} }, COMMAND, {}, 'transport'],
+  ['a pin beside az', {}, { ...CTX, az: {} }, COMMAND, {}, 'transport'],
+  ['a pin with no ssh', {}, { sshPin: PIN }, COMMAND, {}, 'transport'],
+  ['an empty command', {}, CTX, '', {}, 'command'],
+  ['a command that is not a string', {}, CTX, ['x'], {}, 'command'],
+  ['a command with a newline', {}, CTX, 'a\nb', {}, 'argv-control'],
+  ['a revoked line', { known: { 'user-2': revokedB } }, ctxB, COMMAND, {}, 'revoked'],
+  ['a control path', { settings: 'GP-S-after.txt' }, CTX, COMMAND, { sshOpts: ['-S', '/tmp/other.sock'] }, 'control-path'],
+  ['the settings run fails', { plainCode: 255 }, CTX, COMMAND, {}, 'settings-unreadable'],
+  ['the settings run of the call fails', { pinnedCode: 255 }, CTX, COMMAND, {}, 'settings-unreadable'],
+]) {
+  test(`a pinned run is refused and nothing is run: ${label}`, async (t) => {
+    const r = runner(world(t, make));
+    await assert.rejects(r.go(ctx, command, opts), refusal(reason));
+    assert.strictEqual(r.seen.length, 0);
+  });
+}
+
+test('a pinned run with a pin file of other bytes is refused before any ssh run', async (t) => {
+  const w = world(t);
+  fs.mkdirSync(w.pinDir, { mode: 0o700 });
+  fs.writeFileSync(w.pinPath, 'other\n');
+  const r = runner(w);
+  await assert.rejects(r.go(), refusal('pin-file-differs'));
+  assert.deepStrictEqual(w.events, []);
+});
+
+for (const [label, fields] of [
+  ['a time-out', { killed: true, code: null, signal: 'SIGTERM' }],
+  ['an output over the limit', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }],
+  ['a spawn failure', { code: 'ENOENT' }],
+]) {
+  test(`a pinned run that does not finish is refused with no value: ${label}`, async (t) => {
+    const r = runner(world(t), () => { throw Object.assign(new Error(`ssh ${COMMAND} tok-made-up-1`), fields); });
+    await assert.rejects(r.go(), refusal('run-failed'));
+    assert.strictEqual(r.seen.length, 1);
+  });
+}
+
+test('by default the pinned run is the ssh on PATH: exact bytes, the exit code, the output limit', async (t) => {
+  const w = world(t);
+  const bin = w.file('bin');
+  fs.mkdirSync(bin);
+  const PATH = process.env.PATH;
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = bin;
+  const go = () => T.pinnedSshRun(CTX, COMMAND, { sshRunFn: w.sshRunFn, pinDir: w.pinDir });
+  const fake = (body) => fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  fake(`printf '%s\\n' "$@" > '${w.file('log')}'\nprintf 'tok-made-up-1\\000\\377\\n'\nprintf noise >&2\nexit 4`);
+  assert.deepStrictEqual(await go(), { code: 4, stdout: Buffer.concat([Buffer.from('tok-made-up-1'), Buffer.from([0, 255, 10])]) });
+  assert.deepStrictEqual(fs.readFileSync(w.file('log'), 'utf8').trimEnd().split('\n'), runCall(w));
+  fake('/usr/bin/head -c 65536 /dev/zero');
+  assert.strictEqual((await go()).stdout.length, 65536);
+  fake('/usr/bin/head -c 65537 /dev/zero');
+  await assert.rejects(go(), refusal('run-failed'));
+  fake('kill -9 $$');
+  await assert.rejects(go(), refusal('run-failed'));
+  fs.unlinkSync(path.join(bin, 'ssh'));
+  await assert.rejects(go(), refusal('run-failed'));
+});
+
+test('the pinned run takes its argv from the helper openTransport uses, and runs the checked array', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'transport.js'), 'utf8');
+  const bodyOf = (name) => {
+    const start = src.indexOf(`async function ${name}(`);
+    assert.notStrictEqual(start, -1, `ENTER: ${name}`);
+    return src.slice(start, src.indexOf('\n}\n', start));
+  };
+  const body = bodyOf('pinnedSshRun');
+  for (const helper of ['usablePinFile', 'checkedPinnedArgv']) {
+    assert.match(body, new RegExp(`await ${helper}\\(`));
+    assert.match(bodyOf('openTransport'), new RegExp(`await ${helper}\\(`));
+  }
+  assert.deepStrictEqual([...body.matchAll(/\bcall = (await \w+)\(/g)].map((m) => m[1]), ['await checkedPinnedArgv']);
+  assert.deepStrictEqual([...body.matchAll(/\brunFn\(([^,]+),/g)].map((m) => m[1]), ['call.slice(1)']);
+});
+
+test('runSsh is exported and ends at the time limit it is given', async (t) => {
+  const w = world(t);
+  const bin = w.file('bin');
+  fs.mkdirSync(bin);
+  const PATH = process.env.PATH;
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = bin;
+  fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nprintf made-up\n', { mode: 0o755 });
+  assert.deepStrictEqual(await T.runSsh(['x']), { code: 0, stdout: 'made-up', stderr: '' });
+  fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nexec /bin/sleep 5\n');
+  await assert.rejects(T.runSsh(['x'], { timeoutMs: 1 }), (e) => e.killed === true);
+});
+
+for (const [label, body] of [
+  ['a child of ssh holds stdout while ssh waits', '/bin/sleep 5 &\necho $! > "$0.pid"\nwait'],
+  ['ssh ends at once and a child it left holds stdout', '/bin/sleep 5 &\necho $! > "$0.pid"\nexit 0'],
+]) {
+  test(`the time limit of the pinned run holds: ${label}`, async (t) => {
+    const w = world(t);
+    const bin = w.file('bin');
+    fs.mkdirSync(bin);
+    const PATH = process.env.PATH;
+    const pidFile = path.join(bin, 'ssh.pid');
+    t.after(() => {
+      process.env.PATH = PATH;
+      try { process.kill(Number(fs.readFileSync(pidFile, 'utf8'))); } catch {}
+    });
+    process.env.PATH = bin;
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const start = Date.now();
+    await assert.rejects(T.runSshBytes(['x'], { timeoutMs: 1000, maxBytes: 16 }), /^Error: ssh did not finish$/);
+    assert.ok(Date.now() - start < 4000, 'ended before the sleeper');
+  });
+}
