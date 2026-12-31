@@ -8,9 +8,9 @@
 // own channel. Building it warn-first is how the popover and the create flow end
 // up re-deriving the same checks a week later, in prose that disagrees.
 //
-// Pure leaf: no fs, no path, no electron. Its requires are leaves themselves,
-// so the plugin-ref test here IS the runner's function. Every disk touch arrives
-// as an injected probe: the findings table is assertable with no library on disk.
+// Pure leaf: no fs, no path, no electron. The plugin-ref test here IS the
+// runner's function. Every disk touch arrives as an injected probe: the findings
+// table is assertable with no library on disk.
 //
 // The level enum is warn|note with no 'ok' member, so a library hit carries
 // nothing and the surfaces render the ✓ from the manifest row. `verify` is stage
@@ -90,7 +90,7 @@ function sandboxSentence({ state, reasons }) {
   if (Array.isArray(reasons) && (reasons.includes('no-record') || reasons.includes('bad-record'))) {
     return 'This build carries no usable measurement of the file sandbox.';
   }
-  return 'Clodex still applies this role\'s file sandbox; what it denies was measured with a different Claude CLI executable, platform or architecture, and is not known for this one until a Clodex release measures it.';
+  return 'Clodex still applies this role\'s file sandbox; what it denies is not known to hold for this machine\'s Claude CLI until a Clodex release measures it.';
 }
 
 // A role's prompt/template/exec/append names, checked against what is installed.
@@ -217,7 +217,7 @@ function teamPreflight(team, probes) {
       try { verdict = sandboxVerdict(); } catch { verdict = null; }
       if (verdict && isNonEmptyString(verdict.line)) {
         findings.push({
-          level: 'note', kind: 'sandbox', role, ref: def.template,
+          level: 'note', kind: 'sandbox', state: verdict.state, role, ref: def.template,
           message: `role "${role}": ${verdict.line}. ${sandboxSentence(verdict)}`,
         });
       }

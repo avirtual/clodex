@@ -22,6 +22,7 @@ const path = require('path');
 const { teamPreflight } = require('../team-preflight');
 const { teamPromptFile } = require('../team-prompt-dir');
 const { preflightByRole } = require('../renderer/lib/team-roles');
+const { owedMark } = require('../renderer/popovers/team-roles-popover');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
 // A probe set where EVERYTHING resolves. Individual tests remove one thing, so
@@ -806,6 +807,39 @@ test('preflightByRole buckets by role and OMITS roles that owe nothing', () => {
   assert.deepStrictEqual([...preflightByRole([{ role: '', message: 'x' }, null, 'junk']).keys()], []);
 });
 
+for (const [name, findings, mark] of [
+  ['no findings', [], null],
+  ['only a matching sandbox measurement', [{ level: 'note', kind: 'sandbox', state: 'matches', role: 'hand' }], null],
+  ['a sandbox measurement that is not verified', [{ level: 'note', kind: 'sandbox', state: 'not-verified', role: 'hand' }], { count: 1, level: 'note' }],
+  ['a matching sandbox measurement and a warn', [
+    { level: 'note', kind: 'sandbox', state: 'matches', role: 'hand' }, { level: 'warn', kind: 'prompt', role: 'hand' },
+  ], { count: 1, level: 'warn' }],
+  ['a sandbox measurement that is not verified and an exec note', [
+    { level: 'note', kind: 'sandbox', state: 'not-verified', role: 'hand' }, { level: 'note', kind: 'exec', role: 'hand' },
+  ], { count: 2, level: 'note' }],
+]) {
+  test(`the mark of a collapsed role row: ${name}`, () => {
+    assert.deepStrictEqual(owedMark(findings), mark);
+  });
+}
+
+test('the collapsed role row draws its mark from owedMark, and the body still lists every finding', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'popovers', 'team-roles-popover.js'), 'utf8');
+  const from = src.indexOf('  function buildSummaryLine(');
+  const head = src.slice(from, src.indexOf('\n  }\n', from));
+  assert.ok(head.includes([
+    '    const counted = owedMark(owed || []);',
+    '    if (counted) {',
+    "      const mark = document.createElement('span');",
+    '      mark.className = `team-role-owed ${counted.level}`;',
+    "      mark.textContent = counted.level === 'warn' ? '!' : '·';",
+    '      mark.title = `${counted.count} finding(s) — expand for detail`;',
+    '      head.appendChild(mark);',
+  ].join('\n')));
+  assert.ok(src.includes('      if (owed.length) {\n'));
+  assert.ok(src.includes('        for (const f of owed) {\n'));
+});
+
 // --- the spawn-path half: _teamBlockFor stops swallowing --------------------
 
 const { createSessionManager } = require('../session-manager');
@@ -1057,23 +1091,27 @@ test('a team exec def with no library namesake stays a note', () => {
 
 const SANDBOX_VERDICTS = [
   ['matches', { state: 'matches', reasons: [], line: 'sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03)' },
-    'role "hand": sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03). The installed Claude CLI is the one this role\'s file sandbox was measured with.'],
+    'role "hand": sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03). The installed Claude CLI is the one this role\'s file sandbox was measured with.', 'matches'],
   ['another executable', { state: 'not-verified', reasons: ['executable'], line: 'sandbox measurement: not verified (executable); measured: Claude CLI 9.8.7 on 2031-02-03' },
-    'role "hand": sandbox measurement: not verified (executable); measured: Claude CLI 9.8.7 on 2031-02-03. Clodex still applies this role\'s file sandbox; what it denies was measured with a different Claude CLI executable, platform or architecture, and is not known for this one until a Clodex release measures it.'],
+    'role "hand": sandbox measurement: not verified (executable); measured: Claude CLI 9.8.7 on 2031-02-03. Clodex still applies this role\'s file sandbox; what it denies is not known to hold for this machine\'s Claude CLI until a Clodex release measures it.', 'not-verified'],
+  ['no executable found', { state: 'not-verified', reasons: ['no-executable'], line: 'sandbox measurement: not verified (no-executable); measured: Claude CLI 9.8.7 on 2031-02-03' },
+    'role "hand": sandbox measurement: not verified (no-executable); measured: Claude CLI 9.8.7 on 2031-02-03. Clodex still applies this role\'s file sandbox; what it denies is not known to hold for this machine\'s Claude CLI until a Clodex release measures it.', 'not-verified'],
+  ['a release that went out unmeasured', { state: 'not-verified', reasons: ['marked-unverified'], line: 'sandbox measurement: not verified (marked-unverified); measured: Claude CLI 9.8.7 on 2031-02-03' },
+    'role "hand": sandbox measurement: not verified (marked-unverified); measured: Claude CLI 9.8.7 on 2031-02-03. Clodex still applies this role\'s file sandbox; what it denies is not known to hold for this machine\'s Claude CLI until a Clodex release measures it.', 'not-verified'],
   ['no record', { state: 'not-verified', reasons: ['no-record'], line: 'sandbox measurement: not verified (no-record)' },
-    'role "hand": sandbox measurement: not verified (no-record). This build carries no usable measurement of the file sandbox.'],
+    'role "hand": sandbox measurement: not verified (no-record). This build carries no usable measurement of the file sandbox.', 'not-verified'],
   ['a bad record', { state: 'not-verified', reasons: ['bad-record'], line: 'sandbox measurement: not verified (bad-record)' },
-    'role "hand": sandbox measurement: not verified (bad-record). This build carries no usable measurement of the file sandbox.'],
+    'role "hand": sandbox measurement: not verified (bad-record). This build carries no usable measurement of the file sandbox.', 'not-verified'],
 ];
 const [, MATCHED, MATCHED_MESSAGE] = SANDBOX_VERDICTS[0];
-const sandboxNote = (message) => ({ level: 'note', kind: 'sandbox', role: 'hand', ref: 'hand-seat', message });
+const sandboxNote = (message, state = 'matches') => ({ level: 'note', kind: 'sandbox', state, role: 'hand', ref: 'hand-seat', message });
 const sandboxRun = (template, over = {}, roles = { hand: { template: 'hand-seat' } }) => teamPreflight({ name: 'shop', root: '/repo/shop', roles }, {
   ...probes({ templates: [{ name: 'hand-seat', ...template }], verdict: MATCHED }), ...over,
 });
 
-for (const [name, verdict, message] of SANDBOX_VERDICTS) {
+for (const [name, verdict, message, state] of SANDBOX_VERDICTS) {
   test(`a protected Claude role gets the sandbox verdict as one note: ${name}`, () => {
-    assert.deepStrictEqual(sandboxRun({ type: 'claude', protectCredentials: ['~/.made-up'] }, { sandboxVerdict: () => verdict }), [sandboxNote(message)]);
+    assert.deepStrictEqual(sandboxRun({ type: 'claude', protectCredentials: ['~/.made-up'] }, { sandboxVerdict: () => verdict }), [sandboxNote(message, state)]);
   });
 }
 
