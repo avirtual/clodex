@@ -47,6 +47,12 @@ const SSH_DEPLOY_ARGS = [
 ];
 const SSH_EXIT = 255;  // ssh's own connect/auth failure code
 
+const WIRE_GATE_INPUTS = ['token', 'rotate', 'decline'];
+const WIRE_MARKER_WORDS = {
+  'wire-token': ['created', 'rotated', 'kept', 'declined', 'other', 'none'],
+  'wire-gate': ['gated', 'open', 'stopped', 'open-not-stopped'],
+};
+
 function shSingleQuote(v) {
   return `'${String(v == null ? '' : v).replace(/'/g, `'\\''`)}'`;
 }
@@ -64,11 +70,15 @@ function readScript() {
 // it — that wrapper text lands in CloudTrail; deliver it post-verify over the
 // encrypted wire instead. CLODEX_SRC is omitted when unset so the script's own
 // default stays the single source of truth.
-function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, src = null, claudeToken = null, noWirescope = false, webPage = null, webPageFresh = null } = {}) {
+function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, src = null, claudeToken = null, noWirescope = false, webPage = null, webPageFresh = null, wireGate = null, wireGateFresh = null } = {}) {
+  if (wireGate !== null && !WIRE_GATE_INPUTS.includes(wireGate)) throw new CliError(EXIT.USAGE, 'wireGate must be token, rotate or decline');
+  if (wireGateFresh !== null && wireGateFresh !== 'token') throw new CliError(EXIT.USAGE, 'wireGateFresh must be token');
   let line = `export PORT=${shSingleQuote(port)} REPO_URL=${shSingleQuote(repo)} BRANCH=${shSingleQuote(branch)}`;
   if (src) line += ` CLODEX_SRC=${shSingleQuote(src)}`;
   if (webPage) line += ` CLODEX_WEB_PAGE=${shSingleQuote(webPage)}`;
   if (webPageFresh) line += ` CLODEX_WEB_PAGE_FRESH=${shSingleQuote(webPageFresh)}`;
+  if (wireGate) line += ` CLODEX_WIRE_GATE=${shSingleQuote(wireGate)}`;
+  if (wireGateFresh) line += ` CLODEX_WIRE_GATE_FRESH=${shSingleQuote(wireGateFresh)}`;
   if (noWirescope) line += ` CLODEX_NO_WIRESCOPE='1'`;
   if (claudeToken) line += `\nunset CLODEX_CLAUDE_TOKEN; CLODEX_CLAUDE_TOKEN=${shSingleQuote(claudeToken)}`;
   return line + '\n';
@@ -135,6 +145,11 @@ function parseMarker(rawLine) {
     case 'sudo-cmd': return { type: 'sudo-cmd', command: rest.trim() };
     case 'done': return { type: 'done' };
     case 'web-socket': return { type: 'web-socket', path: rest.trim() };
+    case 'wire-token':
+    case 'wire-gate': {
+      const state = rest.trim();
+      return WIRE_MARKER_WORDS[m[1]].includes(state) ? { type: m[1], state } : { type: 'log', text: line };
+    }
     default: return { type: 'log', text: line };
   }
 }
@@ -270,6 +285,8 @@ async function deployVerb({ printer, flags, args, io = {} }) {
   let sawDone = false;
   let webSocket = null;
   let badWebSocket = false;
+  let wireTokenState = null;
+  let wireGateState = null;
   const writeErr = io.stderr || ((s) => process.stderr.write(s));
   const onLine = (raw) => {
     const ev = parseMarker(raw);
@@ -294,11 +311,15 @@ async function deployVerb({ printer, flags, args, io = {} }) {
         case 'sudo-cmd': printer.line(`    ${ev.command}`); break;
         case 'done': /* summarized below */ break;
         case 'web-socket': printer.line(`  web page socket: ${ev.path}`); break;
+        case 'wire-token':
+        case 'wire-gate': break;
         default: if (ev.text) printer.line(`  ${ev.text}`); break;
       }
     }
     if (ev.type === 'sudo-cmd') sudoCmds.push(ev.command);
     if (ev.type === 'done') sawDone = true;
+    if (ev.type === 'wire-token') wireTokenState = ev.state;
+    if (ev.type === 'wire-gate') wireGateState = ev.state;
   };
 
   let res;
@@ -1145,7 +1166,8 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
 
   let badWebSocket = false;
   const renderMarker = (raw) => {
-    const ev = parseMarker(raw);
+    let ev = parseMarker(raw);
+    if (ev.type === 'wire-token' || ev.type === 'wire-gate') ev = { type: 'log', text: raw };
     if (ev.type === 'web-socket' && !validSocketPath(ev.path)) {
       if (!badWebSocket) {
         if (json) emit({ type: 'warning', text: WEB_SOCKET_WARNING });
