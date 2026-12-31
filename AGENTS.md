@@ -40,7 +40,7 @@ npm run dist:mac           # arm64 DMG only
 
 Release is one command: `scripts/release.sh <patch|minor|major|X.Y.Z> [notes.md]`.
 It preflights (clean tree, on master, in sync, no merge hold on master
-(`scripts/merge-hold-check.js`), gh authed, the Electron smoke test
+(`scripts/merge-hold-check.js`), gh authed, the sandbox measurement check (`node scripts/sandbox-verify.js check`; when it does not match, `CLODEX_RELEASE_UNMEASURED=1` releases anyway and marks the published notes and the record `resources/sandbox-measurement.json`), the Electron smoke test
 `scripts/electron-smoke.js`, the inspector probe `scripts/inspector-probe.js`, the pty leak probe `scripts/pty-leak-probe.js` and the host lock probe `scripts/host-lock-probe.js` (all three run again
 on the built DMG), and the renderer smoke test
 `scripts/renderer-smoke.js`, which loads the renderer in a hidden window, opens
