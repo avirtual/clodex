@@ -8,6 +8,7 @@ const path = require('node:path');
 const { builtinModules } = require('node:module');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { scratchNodeEnv } = require('./lib/node-env');
 const { makePlan } = require('../scripts/sandbox-verify/plan');
 const { FAKE } = require('../scripts/sandbox-verify/fixture');
 const { harnessHash } = require('../scripts/sandbox-verify/hash');
@@ -238,7 +239,7 @@ test('sandbox-verify bind: --out below scripts/ is refused, also through a link'
 });
 
 test('sandbox-verify bind: describe prints the tracked description and takes no flag', mac, () => {
-  const entry = (...args) => spawnSync(process.execPath, [ENTRY, ...args], { encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', maxBuffer: 1 << 25, env: { PATH: process.env.PATH, TMPDIR: os.tmpdir(), HOME: '/made-up-home', ELECTRON_RUN_AS_NODE: '1' } });
+  const entry = (...args) => spawnSync(process.execPath, [ENTRY, ...args], { encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', maxBuffer: 1 << 25, env: scratchNodeEnv({ PATH: process.env.PATH, TMPDIR: os.tmpdir(), HOME: '/made-up-home' }) });
   const r = entry('describe');
   assert.deepStrictEqual({ status: r.status, err: r.stderr }, { status: 0, err: '' });
   assert.strictEqual(r.stdout, JSON.stringify(tracked(), null, 2) + '\n', REGENERATE);
