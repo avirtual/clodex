@@ -951,7 +951,7 @@ not by size:
   to nothing?", as findings rather than as N scattered warns. One resolver, and
   every surface (roles popover, Create Team…, the spawn/dispatch replies) is a
   caller relaying the same findings on its own channel. Pure leaf over injected
-  probes — no fs, its one require being `plugin-prompt-refs` — which is what makes
+  probes — no fs, its requires being `plugin-prompt-refs` and `cli-adapters` — which is what makes
   the whole findings table assertable with no library installed. What it resolves
   per role: the role's `prompt`, its template, that template's `systemPromptFile`
   and `appendPromptFiles` stems, and every exec def the template grants (plus the
@@ -961,8 +961,11 @@ not by size:
   resolution FROM THE LIBRARY; the one resolution that carries a finding is a
   prompt, template or exec def served by the team's own directory, noted because
   the shadowing is the fact. A team's prompt copy that names `.clodex/projects`
-  also warns, only while `seatFolderApart` (engine.js) is true. Not a hot path (it stats files and parses template/exec JSON), so it
+  also warns, only while `seatFolderApart` (engine.js) is true. A role whose template has
+  a protect list and runs the Claude CLI gets one `sandbox` note, the verdict of
+  `sandbox-measurement.js`. Not a hot path (it stats files and parses template/exec JSON), so it
   belongs to a popover open or a team create, never to `resolveTeam`.
+- **sandbox-measurement.js** — compares the shipped `resources/sandbox-measurement.json` with this host's platform, architecture and `claude` executable (streamed sha256, kept in memory), for the team check (docs/sessions.md, "What was measured").
 - **team-prompt-dir.js** — the one place that knows a team directory carries
   `prompts/system`, `prompts/append`, `templates/` and `exec/` beside its
   `team.json`, on both the read and the write side.

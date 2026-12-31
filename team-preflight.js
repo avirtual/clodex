@@ -8,7 +8,7 @@
 // own channel. Building it warn-first is how the popover and the create flow end
 // up re-deriving the same checks a week later, in prose that disagrees.
 //
-// Pure leaf: no fs, no path, no electron. Its one require is plugin-prompt-refs,
+// Pure leaf: no fs, no path, no electron. Its requires are leaves themselves,
 // so the plugin-ref test here IS the runner's function. Every disk touch arrives
 // as an injected probe: the findings table is assertable with no library on disk.
 //
@@ -47,17 +47,18 @@
 'use strict';
 
 const { splitPluginPromptRef } = require('./plugin-prompt-refs');
+const { adapterFor, DEFAULT_TYPE } = require('./cli-adapters');
 
 // Severity is by CONSEQUENCE, not uniform, and the split is load-bearing rather
 // than cosmetic:
 //   warn — the seat's behaviour breaks. An unresolved role prompt boots it
 //          unbriefed; an unresolved template drops its whole shape.
-//   note — the team owes a file nobody has written yet, or owns a copy that
-//          shadows the library. The portable hand template deliberately names an
+//   note — the seat still works: a file nobody has written yet, a team copy that
+//          shadows the library, the sandbox verdict. The hand template names an
 //          append stem the operator supplies, so this reads as "here is the named
 //          thing to write". Promote it and every fresh team looks broken.
 const LEVELS = ['warn', 'note'];
-const KINDS = ['prompt', 'append', 'template', 'exec', 'verify', 'mcp'];
+const KINDS = ['prompt', 'append', 'template', 'exec', 'verify', 'mcp', 'sandbox'];
 
 // Only `${TEAM_ROOT}` is expandable from a manifest alone. The exec runner also
 // substitutes ${CLODEX_BIN} and ${CLODEX_HOME} (session-manager, _handleExecIntent),
@@ -75,9 +76,26 @@ function isPluginRef(stem) {
   return splitPluginPromptRef(stem) !== null;
 }
 
+function hasProtectList(tpl) {
+  return Array.isArray(tpl.protectCredentials);
+}
+
+function runsClaudeCli(tpl) {
+  const adapter = adapterFor(tpl.type || DEFAULT_TYPE);
+  return !!adapter && adapter.cmd === 'claude';
+}
+
+function sandboxSentence({ state, reasons }) {
+  if (state === 'matches') return 'The installed Claude CLI is the one this role\'s file sandbox was measured with.';
+  if (Array.isArray(reasons) && (reasons.includes('no-record') || reasons.includes('bad-record'))) {
+    return 'This build carries no usable measurement of the file sandbox.';
+  }
+  return 'Clodex still applies this role\'s file sandbox; what it denies was measured with a different Claude CLI executable, platform or architecture, and is not known for this one until a Clodex release measures it.';
+}
+
 // A role's prompt/template/exec/append names, checked against what is installed.
-// Order within a role is prompt → template → exec → mcp → append: severity-descending
-// and stable, so a surface can render findings in arrival order without sorting.
+// Order within a role is prompt → template → sandbox → exec → mcp → append,
+// stable, so a surface can render findings in arrival order without sorting.
 function teamPreflight(team, probes) {
   const findings = [];
   if (!team || typeof team !== 'object') return findings;
@@ -95,6 +113,7 @@ function teamPreflight(team, probes) {
   const readMcpEntry = typeof p.readMcpEntry === 'function' ? p.readMcpEntry : () => null;
   const seatFolderApart = typeof p.seatFolderApart === 'function' ? p.seatFolderApart : () => false;
   const readTeamPrompt = typeof p.readTeamPrompt === 'function' ? p.readTeamPrompt : () => null;
+  const sandboxVerdict = typeof p.sandboxVerdict === 'function' ? p.sandboxVerdict : () => null;
 
   const apart = seatFolderApart() === true;
   const oldTaskFolder = (role, kind, stem) => {
@@ -193,6 +212,17 @@ function teamPreflight(team, probes) {
       continue;
     }
 
+    if (hasProtectList(tpl) && runsClaudeCli(tpl)) {
+      let verdict = null;
+      try { verdict = sandboxVerdict(); } catch { verdict = null; }
+      if (verdict && isNonEmptyString(verdict.line)) {
+        findings.push({
+          level: 'note', kind: 'sandbox', role, ref: def.template,
+          message: `role "${role}": ${verdict.line}. ${sandboxSentence(verdict)}`,
+        });
+      }
+    }
+
     for (const raw of Array.isArray(tpl.execCommands) ? tpl.execCommands : []) {
       if (!isNonEmptyString(raw)) continue;
       let entry = null;
@@ -228,7 +258,7 @@ function teamPreflight(team, probes) {
       const from = entry.resolvedFrom === 'team' ? 'team' : 'library';
       if (from === 'team') {
         let lib = null;
-        if (Array.isArray(tpl.protectCredentials) && entry.runsSeatCode !== true
+        if (hasProtectList(tpl) && entry.runsSeatCode !== true
           && entry.proposal !== true && entry.inProcess !== 'ctl') {
           try { lib = readLibraryExecDef(raw); } catch { lib = null; }
         }

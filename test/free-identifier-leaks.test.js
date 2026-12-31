@@ -126,6 +126,7 @@ const SCANNED_MODULES = [
   // probe, which is the whole reason its findings table is assertable without a
   // library on disk — a reach for `fs` or `REGISTRY_DIR` would quietly undo that.
   'team-preflight.js',
+  'sandbox-measurement.js',
   'remind-schedule.js',
   'remind-scheduler.js',
   'argv-merge.js',

@@ -12,6 +12,7 @@ absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
 ## Unreleased
+- **Team check: is the installed Claude CLI the measured one.** For a role whose template protects paths (`protectCredentials`) and runs Claude Code, the Roles popover's check now says whether the Claude CLI on this machine is the one the file sandbox was measured with: `sandbox measurement: matches (Claude CLI <version>, measured <date>)` or `not verified (<reasons>)`. "Not verified" does not switch the sandbox off. It says that what the sandbox denies was measured on macOS with a different CLI executable, platform or architecture than this machine's, and is not known for this one. The comparison covers the `claude` on the host's PATH.
 
 ## 5.321.0 — 2026-12-31
 - clodexctl: a Docker node made with `clodexctl deploy node --docker` now keeps its teams, boards, messages, memory, logins and checkouts on named volumes, as the Helm chart does; before, only the settings folder was on a volume and the rest went with the container when it was replaced for an upgrade. `undeploy` deletes those volumes with the node unless `--keep-data` is given, and for a container deployed by an older version it names the folders that exist only inside the container and how to copy them out; with `--keep-data` it stops there unless `--drop-unmounted` is given.

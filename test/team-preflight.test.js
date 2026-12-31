@@ -27,13 +27,14 @@ const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 // A probe set where EVERYTHING resolves. Individual tests remove one thing, so
 // the finding under test is the only difference from a known-empty baseline —
 // which is what makes an emptiness assertion elsewhere mean something.
-function probes({ prompts = [], appends = [], templates = [], execs = {}, libExecs = {}, files = [], mcps = [] } = {}) {
+function probes({ prompts = [], appends = [], templates = [], execs = {}, libExecs = {}, files = [], mcps = [], verdict = null } = {}) {
   return {
     readLibraryExecDef: (id) => (id in libExecs ? libExecs[id] : null),
     readTeamTemplate: () => null,
     readMcpEntry: (n) => (mcps.includes(n) ? { name: n } : null),
     seatFolderApart: () => false,
     readTeamPrompt: () => null,
+    sandboxVerdict: () => verdict,
     exists: (abs) => files.includes(abs),
     listTemplates: () => templates,
     readExecDef: (id) => (id in execs ? execs[id] : null),
@@ -1021,7 +1022,7 @@ for (const [name, apart, want] of [
 
 test('the fixture probe set carries every probe teamPreflight reads', () => {
   assert.deepStrictEqual(Object.keys(probes()).sort(), [
-    'exists', 'listTemplates', 'readExecDef', 'readLibraryExecDef', 'readMcpEntry', 'readTeamPrompt', 'readTeamTemplate', 'resolvePrompt', 'seatFolderApart',
+    'exists', 'listTemplates', 'readExecDef', 'readLibraryExecDef', 'readMcpEntry', 'readTeamPrompt', 'readTeamTemplate', 'resolvePrompt', 'sandboxVerdict', 'seatFolderApart',
   ]);
 });
 
@@ -1052,4 +1053,70 @@ test('a template without protectCredentials leaves the team copy a note', () => 
 
 test('a team exec def with no library namesake stays a note', () => {
   assert.deepStrictEqual(shadowRun({ team: {}, lib: null, template: { protectCredentials: [] } }), [SHADOW_NOTE]);
+});
+
+const SANDBOX_VERDICTS = [
+  ['matches', { state: 'matches', reasons: [], line: 'sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03)' },
+    'role "hand": sandbox measurement: matches (Claude CLI 9.8.7, measured 2031-02-03). The installed Claude CLI is the one this role\'s file sandbox was measured with.'],
+  ['another executable', { state: 'not-verified', reasons: ['executable'], line: 'sandbox measurement: not verified (executable); measured: Claude CLI 9.8.7 on 2031-02-03' },
+    'role "hand": sandbox measurement: not verified (executable); measured: Claude CLI 9.8.7 on 2031-02-03. Clodex still applies this role\'s file sandbox; what it denies was measured with a different Claude CLI executable, platform or architecture, and is not known for this one until a Clodex release measures it.'],
+  ['no record', { state: 'not-verified', reasons: ['no-record'], line: 'sandbox measurement: not verified (no-record)' },
+    'role "hand": sandbox measurement: not verified (no-record). This build carries no usable measurement of the file sandbox.'],
+  ['a bad record', { state: 'not-verified', reasons: ['bad-record'], line: 'sandbox measurement: not verified (bad-record)' },
+    'role "hand": sandbox measurement: not verified (bad-record). This build carries no usable measurement of the file sandbox.'],
+];
+const [, MATCHED, MATCHED_MESSAGE] = SANDBOX_VERDICTS[0];
+const sandboxNote = (message) => ({ level: 'note', kind: 'sandbox', role: 'hand', ref: 'hand-seat', message });
+const sandboxRun = (template, over = {}, roles = { hand: { template: 'hand-seat' } }) => teamPreflight({ name: 'shop', root: '/repo/shop', roles }, {
+  ...probes({ templates: [{ name: 'hand-seat', ...template }], verdict: MATCHED }), ...over,
+});
+
+for (const [name, verdict, message] of SANDBOX_VERDICTS) {
+  test(`a protected Claude role gets the sandbox verdict as one note: ${name}`, () => {
+    assert.deepStrictEqual(sandboxRun({ type: 'claude', protectCredentials: ['~/.made-up'] }, { sandboxVerdict: () => verdict }), [sandboxNote(message)]);
+  });
+}
+
+test('an empty protect list and a template with no type still get the sandbox note', () => {
+  assert.deepStrictEqual(sandboxRun({ protectCredentials: [] }), [sandboxNote(MATCHED_MESSAGE)]);
+});
+
+for (const [name, template] of [
+  ['no protect list', { type: 'claude' }],
+  ['a protect list that is not a list', { type: 'claude', protectCredentials: '~/.made-up' }],
+  ['a protect list on a codex template', { type: 'codex', protectCredentials: ['~/.made-up'] }],
+  ['a protect list on a clodent template', { type: 'clodent', protectCredentials: ['~/.made-up'] }],
+  ['a protect list on an unknown type', { type: 'made-up', protectCredentials: ['~/.made-up'] }],
+]) {
+  test(`${name}: no sandbox note, and the verdict is not asked for`, () => {
+    let asked = 0;
+    assert.deepStrictEqual(sandboxRun(template, { sandboxVerdict: () => { asked += 1; return MATCHED; } }), []);
+    assert.strictEqual(asked, 0);
+  });
+}
+
+for (const [name, sandboxVerdict] of [
+  ['absent', undefined],
+  ['giving null', () => null],
+  ['giving no line', () => ({ state: 'matches', reasons: [] })],
+  ['throwing', () => { throw new Error('made-up'); }],
+]) {
+  test(`a sandbox probe ${name} adds no finding for a protected role`, () => {
+    assert.deepStrictEqual(sandboxRun({ protectCredentials: [] }, { sandboxVerdict }), []);
+  });
+}
+
+test('two protected roles get one sandbox note each', () => {
+  const roles = { hand: { template: 'hand-seat' }, helper: { template: 'hand-seat' } };
+  assert.deepStrictEqual(sandboxRun({ protectCredentials: [] }, {}, roles), [
+    sandboxNote(MATCHED_MESSAGE),
+    { ...sandboxNote(MATCHED_MESSAGE.replace('role "hand"', 'role "helper"')), role: 'helper' },
+  ]);
+});
+
+test('the sandbox note stands after the role\'s template findings and before its exec findings', () => {
+  const own = { name: 'hand-seat', protectCredentials: [], execCommands: ['digest'] };
+  assert.deepStrictEqual(sandboxRun({}, { readTeamTemplate: () => own }).map((f) => [f.level, f.kind]), [
+    ['note', 'template'], ['note', 'sandbox'], ['warn', 'exec'],
+  ]);
 });
