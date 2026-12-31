@@ -621,8 +621,8 @@ function extractLingerBlock() {
   const lines = fs.readFileSync(SCRIPT, 'utf8').split('\n');
   const a = lines.findIndex((l) => /^# enable-linger so the --user service runs/.test(l));
   assert.ok(a >= 0, 'ENTER: the linger block start was found');
-  const b = lines.findIndex((l, i) => i > a && /^systemctl --user daemon-reload/.test(l));
-  assert.ok(b > a, 'ENTER: the daemon-reload after it was found');
+  const b = lines.findIndex((l, i) => i > a && /^WIRE_FILE=/.test(l));
+  assert.ok(b > a, 'ENTER: the wire token section after it was found');
   const block = lines.slice(a, b).join('\n');
   assert.match(block, /loginctl enable-linger 2>\/dev\/null/, 'ENTER: the self-linger attempt is inside the block');
   assert.match(block, /need_sudo /, 'ENTER: the sudo arm is inside the block');

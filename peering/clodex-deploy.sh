@@ -567,6 +567,18 @@ wire_stopped_word() {
   case "$1" in inactive|failed) ;; *) echo open-not-stopped; return ;; esac
   case "$2" in disabled|not-found) echo stopped ;; *) echo open-not-stopped ;; esac
 }
+# enable-linger so the --user service runs without an active login session.
+if ! loginctl show-user "$USER" 2>/dev/null | grep -q 'Linger=yes'; then
+  loginctl enable-linger 2>/dev/null
+fi
+if ! loginctl show-user "$USER" 2>/dev/null | grep -q 'Linger=yes'; then
+  if can_sudo; then
+    $SUDO loginctl enable-linger "$USER" || fail service "enable-linger-failed"
+  else
+    need_sudo "enable systemd linger (run the service with no active login)" \
+      "sudo loginctl enable-linger $USER"
+  fi
+fi
 WIRE_FILE="$HOME/.config/clodex/tokens/remote-token"
 WIRE_DECLINED="$HOME/.config/clodex/tokens/wire-declined"
 WIRE_UNSEEN="$HOME/.config/clodex/tokens/wire-gate-unseen"
@@ -729,18 +741,6 @@ if [ -n "${CLODEX_CLAUDE_TOKEN:-}" ]; then
   chmod 600 "$DROPIN_DIR/claude-token.conf" 2>/dev/null || true
   unset CLODEX_CLAUDE_TOKEN
   log "claude token drop-in written"
-fi
-# enable-linger so the --user service runs without an active login session.
-if ! loginctl show-user "$USER" 2>/dev/null | grep -q 'Linger=yes'; then
-  loginctl enable-linger 2>/dev/null
-fi
-if ! loginctl show-user "$USER" 2>/dev/null | grep -q 'Linger=yes'; then
-  if can_sudo; then
-    $SUDO loginctl enable-linger "$USER" || fail service "enable-linger-failed"
-  else
-    need_sudo "enable systemd linger (run the service with no active login)" \
-      "sudo loginctl enable-linger $USER"
-  fi
 fi
 systemctl --user daemon-reload            || fail service "daemon-reload-failed"
 systemctl --user enable clodex.service >&2 || fail service "enable-failed"
