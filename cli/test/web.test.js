@@ -214,7 +214,7 @@ async function runSocketWeb(t, port, { args = [], io = {} } = {}) {
     env: {}, contextsFile: file, isTTY: true, platform: 'darwin', probe: false, answerOpts: FAST,
     openTransport: async (ctx, opts) => { transport.rec.openedWith = { ctx, opts }; transport.t.localPort = opts.localPort; return transport.t; },
     onSignal: (cb) => { out.fire = cb; return () => {}; },
-    spawnFn: (cmd, a) => { events.push(['browser', cmd, ...a]); setImmediate(transport.die); return { unref() {}, on() {} }; },
+    spawnFn: (cmd, a) => { events.push([cmd, ...a]); setImmediate(transport.die); return { unref() {}, on() {} }; },
     ...(typeof io === 'function' ? io(transport, out) : io),
   });
   return out;
@@ -247,17 +247,18 @@ test('web on a socket file: a page that resets the first tries is asked again', 
   assert.strictEqual(out.events.length, 1);
 });
 
-for (const [label, onConn] of [
-  ['accepts and closes', (c) => c.end()],
+const PATIENT = { tryMs: 1000, totalMs: 200, pauseMs: 5 };
+for (const [label, onConn, answerOpts = FAST] of [
+  ['accepts and closes', (c) => c.end(), PATIENT],
   ['accepts and says nothing', () => {}],
   ['sends half a status line', (c) => c.write('HTTP/1.1 200')],
-  ['answers something that is not HTTP', (c) => c.write('SSH-2.0-x\r\n')],
-  ['sends a line without an end', (c) => c.write('H'.repeat(2000))],
+  ['answers something that is not HTTP', (c) => c.write('SSH-2.0-x\r\n'), PATIENT],
+  ['sends a line without an end', (c) => c.write('H'.repeat(2000)), PATIENT],
 ]) {
   test(`web on a socket file: a far end that ${label} fails by the fixed text, closes the forward and opens nothing`, async (t) => {
     let conns = 0;
     const port = await listening(t, net.createServer((c) => { conns++; onConn(c); }));
-    const out = await runSocketWeb(t, port);
+    const out = await runSocketWeb(t, port, { io: { answerOpts } });
     assert.strictEqual(out.code, 3);
     assert.ok(out.stderr.includes(NO_ANSWER));
     assert.ok(!out.stderr.includes(SOCK));
@@ -286,9 +287,9 @@ for (const [label, end, code] of [
     const port = await listening(t, net.createServer((c) => { c.on('close', gone); fire(); }));
     const out = await runSocketWeb(t, port, { io: (transport, o) => {
       fire = () => end(transport, o);
-      return { answerOpts: { tryMs: 60000, totalMs: 60000, pauseMs: 5 } };
+      return { answerOpts: { tryMs: 3000, totalMs: 3000, pauseMs: 5 } };
     } });
-    await closed;
+    assert.strictEqual(await Promise.race([closed.then(() => 'closed'), new Promise((r) => setTimeout(() => r('left open'), 1000))]), 'closed');
     assert.strictEqual(out.code, code);
     assert.strictEqual(out.rec.closed, true);
     assert.strictEqual(out.stdout, '');
