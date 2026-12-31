@@ -1,0 +1,523 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const T = require('../src/transport');
+const { WireClient } = require('../src/client');
+const { openGuarded } = require('../src/sse-guard');
+const { CliError } = require('../src/errors');
+const { run } = require('../src/main');
+
+const TOKEN = 'tok-made-up-1';
+const SRC = path.join(__dirname, '..', 'src');
+const flush = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+const connectError = (re) => (e) => {
+  assert.ok(e instanceof CliError, String(e && e.stack));
+  assert.strictEqual(e.exitCode, 3);
+  assert.match(e.message, re);
+  return true;
+};
+const until = async (pred) => {
+  for (let i = 0; i < 5000 && !pred(); i++) await new Promise((r) => setImmediate(r));
+  assert.ok(pred(), 'ENTER: the awaited condition was reached');
+};
+
+function tmpRoot(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+let nextPid = 700000;
+
+function fakeSsh(t, { handler = (req, res) => res.end('{}'), listen = true } = {}) {
+  const f = { spawned: [], conns: 0, requests: [], kills: 0, exitOnKill: true };
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      f.requests.push({ method: req.method, url: req.url, host: req.headers.host, authorization: req.headers.authorization, body });
+      handler(req, res);
+    });
+  });
+  server.on('connection', () => { f.conns++; });
+  t.after(() => new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
+  f.server = server;
+  f.localEnd = () => f.spawned[0][f.spawned[0].indexOf('-L') + 1].split(':')[0];
+  f.listen = () => server.listen(f.localEnd());
+  f.spawnFn = (cmd, args) => {
+    f.spawned.push([cmd, ...args]);
+    const child = new EventEmitter();
+    child.pid = ++nextPid;
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    f.child = child;
+    if (listen) f.listen();
+    return child;
+  };
+  f.exit = () => { f.child.emit('exit', 255, null); };
+  t.after(() => { if (f.child) f.exit(); });
+  t.mock.method(process, 'kill', (pid) => {
+    assert.strictEqual(pid, -f.child.pid);
+    f.kills++;
+    if (f.exitOnKill) setImmediate(f.exit);
+    return true;
+  });
+  return f;
+}
+
+async function opened(t, opts = {}) {
+  const root = tmpRoot(t);
+  const ssh = fakeSsh(t, opts);
+  const tr = await T.openTransport({ ssh: 'user@box' }, { spawnFn: ssh.spawnFn, tmpRoot: root });
+  return { root, ssh, tr, client: new WireClient(tr, TOKEN) };
+}
+
+test('an ssh context: the whole argv to a private socket file, the folder mode and the object it returns', async (t) => {
+  const { root, ssh, tr } = await opened(t);
+  assert.deepStrictEqual(ssh.spawned, [[
+    'ssh', '-N',
+    '-o', 'BatchMode=yes',
+    '-o', 'ExitOnForwardFailure=yes',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=2',
+    '-o', 'ConnectTimeout=10',
+    '-L', `${tr.socketPath}:127.0.0.1:7900`,
+    'user@box',
+  ]]);
+  const st = fs.lstatSync(path.dirname(tr.socketPath));
+  assert.strictEqual(st.mode & 0o777, 0o700);
+  assert.strictEqual(st.uid, process.getuid());
+  assert.strictEqual(path.dirname(path.dirname(tr.socketPath)), root);
+  assert.strictEqual(path.basename(tr.socketPath), 'w.sock');
+  assert.deepStrictEqual(Object.keys(tr).sort(), ['alive', 'close', 'socketPath', 'stderr', 'waitExit']);
+  assert.strictEqual(tr.alive(), true);
+  assert.strictEqual(ssh.conns, 0, 'the open itself connects to nothing');
+});
+
+test('ssh options go after the base options and before the host', async (t) => {
+  const ssh = fakeSsh(t);
+  const tr = await T.openTransport({ ssh: 'user@box' }, { spawnFn: ssh.spawnFn, tmpRoot: tmpRoot(t), sshOpts: ['-oProxyJump=jump', '-p2222'] });
+  assert.deepStrictEqual(ssh.spawned[0].slice(-6), ['ConnectTimeout=10', '-L', `${tr.socketPath}:127.0.0.1:7900`, '-oProxyJump=jump', '-p2222', 'user@box']);
+});
+
+test('two opens never share a folder', async (t) => {
+  const a = await opened(t);
+  a.tr.close();
+  await a.tr.waitExit();
+  const b = await opened(t);
+  assert.notStrictEqual(path.dirname(a.tr.socketPath), path.dirname(b.tr.socketPath));
+});
+
+test('a socket path over the limit is refused with its length, and nothing is spawned, picked or made', async (t) => {
+  const root = path.join(tmpRoot(t), 'x'.repeat(120));
+  fs.mkdirSync(root);
+  const length = Buffer.byteLength(root) + 17;
+  let spawned = 0;
+  const listens = t.mock.method(net.Server.prototype, 'listen');
+  await assert.rejects(
+    T.openTransport({ ssh: 'user@box' }, { spawnFn: () => { spawned++; }, tmpRoot: root }),
+    connectError(new RegExp(`^the socket path for the ssh forward is ${length} bytes long, the limit is 100: `)),
+  );
+  assert.strictEqual(spawned, 0);
+  assert.strictEqual(listens.mock.callCount(), 0);
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+for (const [label, patch] of [
+  ['another mode', { mode: 0o40755 }],
+  ['another owner', { uid: -7 }],
+  ['no folder', { isDirectory: () => false }],
+]) {
+  test(`a folder that is not private is refused before anything is spawned (${label})`, async (t) => {
+    const root = tmpRoot(t);
+    const real = fs.lstatSync;
+    let looked = 0;
+    t.mock.method(fs, 'lstatSync', (p, ...rest) => {
+      const st = real(p, ...rest);
+      if (path.basename(p).startsWith('cx-')) { looked++; Object.assign(st, patch); }
+      return st;
+    });
+    let spawned = 0;
+    await assert.rejects(
+      T.openTransport({ ssh: 'user@box' }, { spawnFn: () => { spawned++; }, tmpRoot: root }),
+      connectError(/^the folder made for the ssh forward is not private to this user$/),
+    );
+    assert.strictEqual(looked, 1, 'ENTER: the check saw the altered folder');
+    assert.strictEqual(spawned, 0);
+    assert.deepStrictEqual(fs.readdirSync(root), []);
+  });
+}
+
+test('nothing connects before ssh has made the socket', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const ssh = fakeSsh(t, { listen: false });
+  let made = false;
+  let trDone = null;
+  const answer = T.openTransport({ ssh: 'user@box' }, { spawnFn: ssh.spawnFn, tmpRoot: tmpRoot(t) }).then((tr) => {
+    trDone = made;
+    return new WireClient(tr, TOKEN).get('/api/peer/hello', 'hello');
+  });
+  for (let i = 0; i < 4; i++) { await flush(); t.mock.timers.tick(150); }
+  await flush();
+  assert.strictEqual(ssh.spawned.length, 1, 'ENTER: ssh runs');
+  assert.strictEqual(trDone, null);
+  assert.strictEqual(ssh.conns, 0);
+  made = true;
+  ssh.listen();
+  t.mock.timers.tick(150);
+  assert.deepStrictEqual(await answer, {});
+  assert.strictEqual(trDone, true);
+  assert.strictEqual(ssh.conns, 1);
+});
+
+test('a plain file at the socket path is not taken for the socket', async (t) => {
+  const root = tmpRoot(t);
+  const ssh = fakeSsh(t, { listen: false });
+  const spawnFn = (...a) => { const c = ssh.spawnFn(...a); fs.writeFileSync(ssh.localEnd(), ''); return c; };
+  await assert.rejects(
+    T.openTransport({ ssh: 'user@box' }, { spawnFn, tmpRoot: root, deadlineMs: 0 }),
+    connectError(/^tunnel did not open a local socket within 0s$/),
+  );
+  await flush();
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(ssh.localEnd())), ['w.sock'], 'and cleanup unlinks only a socket');
+});
+
+test('an ssh that ends without making the socket: its stderr, no request, no folder', async (t) => {
+  const root = tmpRoot(t);
+  const ssh = fakeSsh(t, { listen: false });
+  const spawnFn = (...a) => {
+    const c = ssh.spawnFn(...a);
+    setImmediate(() => { c.stderr.emit('data', Buffer.from('Permission denied (publickey).')); ssh.exit(); });
+    return c;
+  };
+  await assert.rejects(
+    T.openTransport({ ssh: 'user@box' }, { spawnFn, tmpRoot: root }),
+    connectError(/^tunnel command exited before the socket opened:\nPermission denied \(publickey\)\.$/),
+  );
+  assert.strictEqual(ssh.conns, 0);
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+test('a failed open past the deadline ends ssh and then leaves no folder', async (t) => {
+  const root = tmpRoot(t);
+  const ssh = fakeSsh(t, { listen: false });
+  await assert.rejects(T.openTransport({ ssh: 'user@box' }, { spawnFn: ssh.spawnFn, tmpRoot: root, deadlineMs: 0 }), connectError(/did not open a local socket/));
+  assert.strictEqual(ssh.kills, 1);
+  await flush();
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+test('a spawn that throws leaves no folder', async (t) => {
+  const root = tmpRoot(t);
+  await assert.rejects(T.openTransport({ ssh: 'user@box' }, { spawnFn: () => { throw new Error('spawn refused'); }, tmpRoot: root }), /^Error: spawn refused$/);
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+test('close() ends ssh, and the socket file and folder go once it has exited', async (t) => {
+  const { root, ssh, tr } = await opened(t);
+  ssh.exitOnKill = false;
+  tr.close();
+  await flush();
+  assert.strictEqual(ssh.kills, 1);
+  assert.strictEqual(fs.lstatSync(tr.socketPath).isSocket(), true, 'ENTER: ssh does not remove the file itself');
+  assert.strictEqual(tr.alive(), true);
+  ssh.exit();
+  await tr.waitExit();
+  assert.strictEqual(tr.alive(), false);
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+test('cleanup removes nothing else: a folder with another file in it stays', async (t) => {
+  const { root, ssh, tr } = await opened(t);
+  const other = path.join(path.dirname(tr.socketPath), 'other');
+  fs.writeFileSync(other, 'kept');
+  ssh.exit();
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(tr.socketPath)), ['other']);
+  assert.strictEqual(fs.readdirSync(root).length, 1);
+});
+
+test('a real child: killed by its process group, it leaves no socket file and no folder', async (t) => {
+  const root = tmpRoot(t);
+  const { spawn } = require('node:child_process');
+  const script = 'require("net").createServer((s)=>s.end()).listen(process.argv[process.argv.indexOf("-L")+1].split(":")[0]);';
+  const spawnFn = (cmd, args, opts) => spawn(process.execPath, ['-e', script, '--', ...args], opts);
+  const tr = await T.openTransport({ ssh: 'user@box' }, { spawnFn, tmpRoot: root });
+  assert.strictEqual(fs.lstatSync(tr.socketPath).isSocket(), true);
+  tr.close();
+  await tr.waitExit();
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+test('the signal reaper ends ssh and exits only after the socket file and folder are gone', async (t) => {
+  const { root, ssh, tr } = await opened(t);
+  ssh.exitOnKill = false;
+  const proc = new EventEmitter();
+  const exits = [];
+  const off = T.installSignalReaper({ proc, exit: (c) => exits.push([c, fs.readdirSync(root).length]) });
+  t.after(off);
+  proc.emit('SIGTERM');
+  await flush();
+  assert.strictEqual(ssh.kills, 1);
+  assert.deepStrictEqual(exits, []);
+  ssh.exit();
+  await flush();
+  assert.deepStrictEqual(exits, [[143, 0]]);
+  assert.strictEqual(tr.alive(), false);
+});
+
+test('the signal reaper does not wait past its limit for an ssh that will not end', async (t) => {
+  const { ssh } = await opened(t);
+  ssh.exitOnKill = false;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const proc = new EventEmitter();
+  const exits = [];
+  t.after(T.installSignalReaper({ proc, exit: (c) => exits.push(c) }));
+  proc.emit('SIGINT');
+  await flush();
+  assert.deepStrictEqual(exits, []);
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.deepStrictEqual(exits, [130]);
+});
+
+test('GET and POST through the socket: method, path, host, token and body arrive', async (t) => {
+  const { ssh, client } = await opened(t, { handler: (req, res) => res.end(JSON.stringify({ was: req.method, text: 'é' })) });
+  assert.deepStrictEqual(await client.get('/api/sessions?a=b c', 'get'), { was: 'GET', text: 'é' });
+  assert.deepStrictEqual(await client.post('/api/x', 'post', { a: 'é' }), { was: 'POST', text: 'é' });
+  assert.deepStrictEqual(ssh.requests, [
+    { method: 'GET', url: '/api/sessions?a=b%20c', host: '127.0.0.1', authorization: 'Bearer tok-made-up-1', body: '' },
+    { method: 'POST', url: '/api/x', host: '127.0.0.1', authorization: 'Bearer tok-made-up-1', body: '{"a":"é"}' },
+  ]);
+});
+
+test('the socket answer has exactly the members the client reads', async (t) => {
+  const { client } = await opened(t, { handler: (req, res) => { res.writeHead(204); res.end(); } });
+  const res = await client._fetch('/x', { method: 'GET', headers: {} });
+  assert.deepStrictEqual(Object.keys(res).sort(), ['ok', 'status', 'text']);
+  assert.deepStrictEqual([res.ok, res.status, await res.text()], [true, 204, '']);
+});
+
+test('a 401 through the socket maps to the AUTH exit code', async (t) => {
+  const { client } = await opened(t, { handler: (req, res) => { res.writeHead(401); res.end('{"error":"unauthorized"}'); } });
+  await assert.rejects(client.get('/api/x', 'get'), (e) => {
+    assert.deepStrictEqual([e.name, e.exitCode, e.status, e.message], ['CliError', 4, 401, 'get failed: unauthorized']);
+    return true;
+  });
+});
+
+test('an abort ends the request, before the answer and inside its body', async (t) => {
+  let closed = 0;
+  const { ssh, client } = await opened(t, { handler: (req, res) => {
+    res.on('close', () => { closed++; });
+    if (req.url === '/body') { res.writeHead(200); res.write('{"half":'); }
+  } });
+  for (const [i, url] of ['/head', '/body'].entries()) {
+    const ac = new AbortController();
+    const p = client.get(url, 'get', { signal: ac.signal });
+    p.catch(() => {});
+    await until(() => ssh.requests.length === i + 1);
+    await flush(20);
+    ac.abort();
+    await assert.rejects(p, (e) => { assert.strictEqual(e.name, 'AbortError'); return true; });
+    await until(() => closed === i + 1);
+  }
+  const before = ssh.conns;
+  await assert.rejects(client.get('/never', 'get', { signal: AbortSignal.abort() }), (e) => e.name === 'AbortError');
+  await flush();
+  assert.strictEqual(ssh.conns, before);
+});
+
+test('an answer cut short is a CONNECT error', async (t) => {
+  const { client } = await opened(t, { handler: (req, res) => { res.writeHead(200, { 'Content-Length': '50' }); res.write('{'); setImmediate(() => res.destroy()); } });
+  await assert.rejects(client.get('/x', 'get'), connectError(/^connection lost reading the response: /));
+});
+
+test('no data for five minutes ends the request, before the answer and inside its body', async (t) => {
+  const { ssh, client } = await opened(t, { handler: (req, res) => { if (req.url === '/body') { res.writeHead(200); res.write('{'); } } });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [i, url, re] of [[1, '/head', /^cannot reach the engine: no data for 300s$/], [2, '/body', /^connection lost reading the response: no data for 300s$/]]) {
+    const p = client.get(url, 'get');
+    p.catch(() => {});
+    await until(() => ssh.requests.length === i);
+    await flush(50);
+    t.mock.timers.tick(299999);
+    await flush();
+    t.mock.timers.tick(1);
+    await assert.rejects(p, connectError(re));
+  }
+});
+
+test('a socket nobody answers on is a CONNECT error that names no path', async (t) => {
+  const root = tmpRoot(t);
+  const missing = path.join(root, 'none.sock');
+  const client = new WireClient({ socketPath: missing }, TOKEN);
+  await assert.rejects(client.get('/x', 'get'), connectError(/^cannot reach the engine: connect ENOENT$/));
+  const err = await new Promise((r) => client.openEventStream('/e', 'e', { onError: r }));
+  assert.strictEqual(err.message, 'cannot reach the engine: connect ENOENT');
+});
+
+test('a client with no address refuses before it is built', () => {
+  for (const target of [undefined, null, '', {}, { baseUrl: undefined }, { alive: () => true }]) {
+    assert.throws(() => new WireClient(target, TOKEN), connectError(/^no address to reach the engine at$/));
+  }
+});
+
+const stream = (req, res) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write('event: a\ndata: {"n":1}\n\n'); };
+
+test('an event stream through the socket; after ssh ends no request and no reconnect leaves', async (t) => {
+  const { ssh, client } = await opened(t, { handler: stream });
+  const events = [];
+  const notices = [];
+  let ended = null;
+  const g = openGuarded(client, '/api/events', 'logs', {
+    onEvent: (name, data) => events.push([name, data]),
+    onNotice: (n) => notices.push(n),
+    onGiveUp: (e) => { ended = e; },
+    wait: async () => {},
+  });
+  t.after(() => g.close());
+  await until(() => events.length === 1);
+  assert.deepStrictEqual(events, [['a', { n: 1 }]]);
+  assert.strictEqual(ssh.requests[0].authorization, 'Bearer tok-made-up-1');
+  const before = ssh.conns;
+  ssh.exit();
+  ssh.server.closeAllConnections();
+  await until(() => ended);
+  connectError(/^event stream lost — the forward to the node has ended$/)(ended);
+  assert.deepStrictEqual(notices, []);
+  await assert.rejects(client.get('/x', 'get'), connectError(/^the forward to the node has ended, nothing was sent$/));
+  const refused = await new Promise((r) => client.openEventStream('/e', 'e', { onError: r }));
+  connectError(/^the forward to the node has ended, nothing was sent$/)(refused);
+  await flush();
+  assert.strictEqual(ssh.conns, before);
+});
+
+test('ssh seen to end only during the reconnect pause: that reconnect sends nothing and is the last', async (t) => {
+  const { ssh, client } = await opened(t, { handler: stream });
+  const notices = [];
+  let live = false;
+  let ended = null;
+  const g = openGuarded(client, '/api/events', 'logs', {
+    onEvent: () => { live = true; },
+    onNotice: (n) => notices.push(n),
+    onGiveUp: (e) => { ended = e; },
+    wait: async () => { ssh.exit(); },
+  });
+  t.after(() => g.close());
+  await until(() => live);
+  const before = ssh.conns;
+  ssh.server.closeAllConnections();
+  await until(() => ended);
+  connectError(/^event stream lost — the forward to the node has ended$/)(ended);
+  assert.deepStrictEqual(notices, [1]);
+  await flush();
+  assert.strictEqual(ssh.conns, before);
+});
+
+test('a TCP forward whose child has ended: the request is refused and not sent', async (t) => {
+  let conns = 0;
+  const server = http.createServer((req, res) => res.end('{}'));
+  server.on('connection', () => { conns++; });
+  t.after(() => new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
+  const child = new EventEmitter();
+  child.pid = null;
+  child.stderr = new EventEmitter();
+  const spawnFn = (cmd, args) => { server.listen(Number(args[0].split(':')[0]), '127.0.0.1'); return child; };
+  const tr = await T.openTransport({ tunnel: ['faketunnel', '{port}:7900'] }, { spawnFn });
+  assert.deepStrictEqual(Object.keys(tr).sort(), ['alive', 'baseUrl', 'close', 'localPort', 'stderr', 'waitExit']);
+  const client = new WireClient(tr, TOKEN);
+  assert.deepStrictEqual(await client.get('/x', 'get'), {});
+  const before = conns;
+  child.emit('exit', 1, null);
+  assert.strictEqual(tr.alive(), false);
+  await assert.rejects(client.get('/x', 'get'), connectError(/^the forward to the node has ended, nothing was sent$/));
+  const refused = await new Promise((r) => client.openEventStream('/e', 'e', { onError: r }));
+  connectError(/nothing was sent$/)(refused);
+  assert.strictEqual(conns, before);
+});
+
+test('a stranger that takes any local port offered to ssh gets no request', async (t) => {
+  const root = tmpRoot(t);
+  const contextsFile = path.join(root, 'contexts.json');
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: { box: { ssh: 'user@box', token: TOKEN } } }));
+  const taken = [];
+  const stranger = http.createServer((req, res) => { taken.push(req.headers.authorization); res.end('{}'); });
+  t.after(() => new Promise((r) => { stranger.close(() => r()); stranger.closeAllConnections(); }));
+  let ends = 0;
+  const spawnFn = (cmd, args) => {
+    const local = args[args.indexOf('-L') + 1].split(':');
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stderr = new EventEmitter();
+    const end = () => { ends++; child.emit('exit', 255, null); };
+    if (local[0] === '127.0.0.1') stranger.listen(Number(local[1]), '127.0.0.1', () => setTimeout(end, 400));
+    else setImmediate(end);
+    return child;
+  };
+  let stderr = '';
+  const code = await run(['info', '--ctx', 'box'], { stdout: () => {}, stderr: (s) => { stderr += s; }, env: {}, contextsFile, spawnFn });
+  await until(() => ends === 1);
+  assert.deepStrictEqual(taken, []);
+  assert.strictEqual(code, 3, stderr);
+});
+
+const CALLERS = [
+  ['cli/src/deploy.js', 'probeHello', '{ ssh: dest, remotePort: port }, { spawnFn, sshOpts }', 'socket'],
+  ['cli/src/deploy.js', 'pollHello', 'ctx, { spawnFn }', 'socket'],
+  ['cli/src/deploy.js', 'ssmVerifyHello', 'entry, { spawnFn, execFn }', 'socket'],
+  ['cli/src/deploy.js', 'deliverClaudeToken', 'entry, { spawnFn, execFn }', 'socket'],
+  ['cli/src/deploy.js', 'deliverClaudeToken', 'entry, { spawnFn, execFn }', 'socket'],
+  ['cli/src/deploy.js', 'helmVerifyHello', 'entry, { spawnFn, execFn }', 'socket'],
+  ['cli/src/deploy.js', 'fargatePollHello', 'entry, { spawnFn, execFn }', 'socket'],
+  ['cli/src/main.js', 'dialNodeHello', 'ctx, { spawnFn: io.spawnFn }', 'socket'],
+  ['cli/src/main.js', 'nodeTest', 'ctx, { spawnFn: io.spawnFn }', 'socket'],
+  ['cli/src/main.js', 'withWire', 'ctx, { spawnFn: io.spawnFn }', 'socket'],
+  ['cli/src/port-forward.js', 'portForward', 'forwardCtx, { spawnFn: io.spawnFn, execFn: io.execFn, localPort: local }', 'tcp'],
+  ['cli/src/upgrade.js', 'probeRunningVersion', 'entry, { spawnFn, execFn }', 'socket'],
+  ['cli/src/upgrade.js', 'probeSuiteActivity', 'entry, { spawnFn, execFn }', 'socket'],
+  ['ctl-service.js', 'wireFor', 'ctx', 'socket'],
+];
+
+test('every caller of openTransport, and the local end an ssh context gets there', async (t) => {
+  const root = path.join(__dirname, '..', '..');
+  const files = [...fs.readdirSync(SRC).filter((f) => f.endsWith('.js') && f !== 'transport.js').map((f) => `cli/src/${f}`), 'ctl-service.js'];
+  const found = [];
+  for (const file of files.sort()) {
+    let fn = null;
+    for (const line of fs.readFileSync(path.join(root, file), 'utf8').split('\n')) {
+      const head = line.match(/^ *(?:async )?function (\w+)\(/);
+      if (head) fn = head[1];
+      const call = line.match(/(?:[^.\w]|T\.)openTransport\)?\((.+?)\)+;/) || (file.endsWith('port-forward.js') && line.match(/= open\((.+)\);/));
+      if (call && !/^\s*\/\//.test(line)) found.push([file, fn, call[1]]);
+    }
+  }
+  assert.deepStrictEqual(found, CALLERS.map((r) => r.slice(0, 3)));
+  const dest = 'user@box'; const port = 7900; const sshOpts = []; const execFn = undefined;
+  const ctx = { ssh: dest }; const entry = ctx; const forwardCtx = ctx;
+  const seen = [];
+  for (const [file, fn, literal, end] of CALLERS) {
+    const ssh = fakeSsh(t, { listen: false });
+    const spawnFn = (...a) => { const c = ssh.spawnFn(...a); setImmediate(ssh.exit); return c; };
+    const io = { spawnFn, execFn };
+    const args = new Function('dest', 'port', 'sshOpts', 'execFn', 'ctx', 'entry', 'forwardCtx', 'spawnFn', 'io', 'local', `return [${literal}];`)(
+      dest, port, sshOpts, execFn, ctx, entry, forwardCtx, spawnFn, io, end === 'tcp' ? await T.pickFreePort() : null);
+    await assert.rejects(T.openTransport(args[0], { spawnFn, ...args[1] }), connectError(/^tunnel command exited/));
+    seen.push([file, fn, ssh.localEnd() === '127.0.0.1' ? 'tcp' : path.basename(ssh.localEnd()) === 'w.sock' ? 'socket' : 'other']);
+    process.kill.mock.restore();
+  }
+  assert.deepStrictEqual(seen, CALLERS.map((r) => [r[0], r[1], r[3]]));
+});
+
+test('no client in cli/src or the ctl tab is given a bare address', () => {
+  const files = [...fs.readdirSync(SRC).filter((f) => f.endsWith('.js')).map((f) => path.join(SRC, f)), path.join(__dirname, '..', '..', 'ctl-service.js')];
+  const calls = files.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/new (?:C\.)?WireClient\(([^,)]*)/g)].map((m) => m[1]));
+  assert.strictEqual(calls.length, 13, 'ENTER: the scan still finds the call sites');
+  assert.deepStrictEqual([...new Set(calls)].sort(), ['t', 't2']);
+});

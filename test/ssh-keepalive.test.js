@@ -220,6 +220,21 @@ test('sshArgv (the t43 defect) builds the full expected template', () => {
   ]);
 });
 
+test('sshArgv builds the full expected argv from a local socket file', () => {
+  const { sshArgv } = require('../cli/src/transport');
+  assert.deepStrictEqual(sshArgv('user@box', 7900, '/tmp/cx-abc123/w.sock'), [
+    'ssh', '-N',
+    '-o', 'BatchMode=yes',
+    '-o', 'ExitOnForwardFailure=yes',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=2',
+    '-o', 'ConnectTimeout=10',
+    '-L', '/tmp/cx-abc123/w.sock:127.0.0.1:7900',
+    'user@box',
+  ]);
+});
+
 test('sshArgv builds the full expected template to a remote socket file', () => {
   const { sshArgv } = require('../cli/src/transport');
   assert.deepStrictEqual(sshArgv('user@box', { socket: '/run/user/1000/clodex-web/web.sock' }), [

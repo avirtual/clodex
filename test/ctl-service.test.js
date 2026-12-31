@@ -503,6 +503,40 @@ test('MF3: a different token re-dials instead of reusing the warm client', async
   }
 });
 
+test('a warm connection whose forward has ended is replaced, a live one is reused', async (t) => {
+  const { server, base } = await sessionsServer();
+  let conns = 0;
+  server.on('connection', () => { conns++; });
+  t.after(() => new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
+  const opened = [];
+  const closed = [];
+  const used = [];
+  const svc = createCtlService({ contextsFile: tmpCtxFile(), env: {}, openTransport: async () => {
+    const tr = { live: true, get baseUrl() { return base; }, alive() { used.push(tr); return tr.live; }, close() { closed.push(tr); } };
+    opened.push(tr);
+    return tr;
+  } });
+  t.after(() => svc.dispose());
+  await svc.run('create node box --ssh user@box');
+  const first = await svc.run('get sessions');
+  assert.strictEqual(first.exitCode, 0, first.output);
+  used.length = 0;
+  assert.strictEqual((await svc.run('get sessions')).exitCode, 0);
+  assert.strictEqual(opened.length, 1);
+  assert.ok(used.length >= 1 && used.every((tr) => tr === opened[0]), 'the live one served the second line');
+  assert.deepStrictEqual(closed, []);
+
+  opened[0].live = false;
+  used.length = 0;
+  const third = await svc.run('get sessions');
+  assert.strictEqual(third.exitCode, 0, third.output);
+  assert.strictEqual(opened.length, 2);
+  assert.ok(closed.length === 1 && closed[0] === opened[0], 'the ended one was closed');
+  assert.strictEqual(used[0], opened[0]);
+  assert.ok(used.length > 1 && used.slice(1).every((tr) => tr === opened[1]), 'the new one served the third line');
+  assert.ok(conns >= 1, 'ENTER: the lines reached a server');
+});
+
 test('an empty verb is refused, not passed to a handler lookup', async (t) => {
   // `"" sessions` tokenizes to ['', 'sessions']. A `!verb` guard reads that as
   // an empty line and lets it through to a map lookup that finds nothing,
