@@ -286,7 +286,7 @@ class SupervisedTunnel {
     clearTimeout(this._stableTimer);
     this._stableTimer = setTimeout(() => {
       this._stableTimer = null;
-      if (mine() && this.state === 'up') this._recovered();
+      if (mine()) this._recovered();
     }, this._stableMs);
     if (typeof this._stableTimer.unref === 'function') this._stableTimer.unref();
     const unstable = () => {

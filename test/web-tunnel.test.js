@@ -754,14 +754,14 @@ test('re-opening a GAVE-UP tunnel tries again (the retry affordance is real)', a
 });
 
 test('statuses/urlFor are per-peer and empty for a peer nobody opened', async (t) => {
-  const { calls, spawnFn } = makeSpawnRecorder();
-  const mgr = new WebTunnelManager({ spawnFn, onState: () => {} });
+  const { spawnFn } = makeSpawnRecorder();
+  const mgr = new WebTunnelManager({ spawnFn, probeFn: okProbe, onState: () => {} });
   t.after(() => mgr.stopAll());
   assert.deepEqual(mgr.statuses(), []);
   assert.strictEqual(mgr.urlFor('p1'), null, 'no tunnel → no URL, not a guess');
   assert.strictEqual(mgr.statusFor('p1'), null);
   mgr.open({ id: 'p1', sshHost: 'box', remotePort: 8080 });
-  await waitFor(() => calls.length === 1, 'spawn');
+  await waitFor(() => mgr.statusFor('p1').state === 'up', 'up');
   assert.match(mgr.urlFor('p1'), /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.strictEqual(mgr.urlFor('p2'), null, 'and still nothing for an unopened peer');
 });
