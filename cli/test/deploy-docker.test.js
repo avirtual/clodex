@@ -10,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const D = require('../src/deploy');
+const { startsWithPin } = require('../src/ssh-pin');
 const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
@@ -698,4 +699,77 @@ test('the image makes every state path and gives it to the node\'s user', () => 
   const made = mkdir.split(/\s+/);
   for (const [, statePath] of STATE_PATHS) assert.ok(made.includes(statePath), statePath);
   for (const [, statePath] of D.STATE_VOLUMES) assert.ok(made.includes(statePath), statePath);
+});
+
+const PIN = {
+  keyType: 'ssh-ed25519', blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U',
+  host: 'box.example', user: 'user', port: 22,
+};
+const EDGE_DEP = { flavor: 'docker', container: 'clodexctl-edge', dockerHost: 'ssh://user@box' };
+const EDGE = { ssh: 'user@box', deploy: EDGE_DEP };
+const EDGE_PORT = { ssh: 'user@box', remotePort: 8100, deploy: EDGE_DEP };
+const EDGE_PINNED = { ssh: 'user@box', sshPin: PIN, deploy: EDGE_DEP };
+const EDGE_PORT_PINNED = { ssh: 'user@box', remotePort: 8100, sshPin: PIN, deploy: EDGE_DEP };
+const EDGE_LOCAL = { url: 'http://127.0.0.1:7900', deploy: { flavor: 'docker', container: 'clodexctl-edge' } };
+const PORT_8100 = ['--port', '8100'];
+
+for (const [name, argv, saved, ctx, pinned, rewrite, want] of [
+  ['the same destination and port', ['--host', 'user@box'], EDGE_PINNED,
+    { ssh: 'user@box', remotePort: 7900, sshPin: PIN }, true, null, EDGE_PINNED],
+  ['the same destination as a url, on another port than the default', ['--host', 'ssh://user@box', ...PORT_8100], EDGE_PORT_PINNED,
+    { ssh: 'user@box', remotePort: 8100, sshPin: PIN }, true, null, EDGE_PORT_PINNED],
+  ['the pin gone from the file at save time', ['--host', 'user@box'], EDGE_PINNED,
+    { ssh: 'user@box', remotePort: 7900, sshPin: PIN }, true, EDGE, EDGE],
+  ['another destination', ['--host', 'user@box'], { ...EDGE_PINNED, ssh: 'user@other' },
+    { ssh: 'user@box', remotePort: 7900 }, false, null, EDGE],
+  ['another port', ['--host', 'user@box', ...PORT_8100], EDGE_PINNED,
+    { ssh: 'user@box', remotePort: 8100 }, false, null, EDGE_PORT],
+  ['no --host', [], EDGE_PINNED,
+    { url: 'http://127.0.0.1:7900' }, false, null, EDGE_LOCAL],
+  ['a saved entry with no pin', ['--host', 'user@box'], { ...EDGE, token: 'tok-made-up-1' },
+    { ssh: 'user@box', remotePort: 7900 }, false, null, EDGE],
+]) {
+  test(`deploy docker over a saved context, ${name}: the check ${pinned ? 'gets the pin' : 'gets no pin'}`, async () => {
+    const contextsFile = tmpCtxFile();
+    const write = (edge) => fs.writeFileSync(contextsFile, JSON.stringify({ current: 'edge', contexts: { edge } }));
+    write(saved);
+    const spawnFn = fakeDocker({});
+    const sshRunFn = async () => { throw new Error('not run behind a stub poll'); };
+    const polls = [];
+    const { code, stderr } = await cli(['deploy', 'node', 'edge', '--docker', '--force', ...argv], {
+      spawnFn, sshRunFn, contextsFile,
+      pollHello: async (...args) => { polls.push(args); if (rewrite) write(rewrite); return { ok: true, hello: { app: 'clodex' } }; },
+    });
+    assert.strictEqual(code, 0, stderr);
+    const pinDir = path.join(path.dirname(contextsFile), 'pins');
+    assert.deepStrictEqual(polls, [[ctx, pinned ? { spawnFn, sshRunFn, pinDir } : { spawnFn }]]);
+    assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), `${JSON.stringify({ current: 'edge', contexts: { edge: want } }, null, 2)}\n`);
+  });
+}
+
+test('pollHello with a pin checks the call through the given ssh runner and spawns that call', async () => {
+  const pinDir = path.join(mkTmpRoot('clodexctl-dockerpin-'), 'pins');
+  const pinPath = path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin');
+  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+  const runs = [];
+  const spawned = [];
+  const sshRunFn = async (args) => {
+    runs.push(args);
+    return { code: 0, stderr: '', stdout: runs.length === 1
+      ? fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`)
+      : fixture('GP-pinned.txt').replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${pinPath}`) };
+  };
+  const spawnFn = (cmd, args) => {
+    spawned.push(args);
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stderr = new EventEmitter();
+    setImmediate(() => child.emit('exit', 255, null));
+    return child;
+  };
+  await assert.rejects(D.pollHello({ ssh: 'user@box', remotePort: 7900, sshPin: PIN }, { spawnFn, sshRunFn, pinDir, timeoutMs: 0, pollMs: 0 }),
+    { exitCode: 1, message: /^container is up but its wire did not answer within 0s: tunnel command exited before the (?:port|socket) opened$/ });
+  assert.strictEqual(spawned.length, 1, 'ENTER: one call was spawned');
+  assert.strictEqual(startsWithPin(spawned[0], pinPath), true);
+  assert.deepStrictEqual(runs, [['-G', 'user@box'], ['-G', ...spawned[0]]]);
 });

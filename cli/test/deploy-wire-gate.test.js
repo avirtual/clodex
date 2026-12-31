@@ -48,7 +48,17 @@ const ANSWERS = {
 
 const PLAIN = ['::step service', '::ok service', '::done'];
 
-async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hello' } = {}) {
+function settingsRun(pinDir) {
+  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'ssh-pin', name), 'utf8');
+  return async (args) => ({
+    code: 0, stderr: '',
+    stdout: args[2] && args[2].startsWith('UserKnownHostsFile=')
+      ? fixture('GP-pinned.txt').replace(/^userknownhostsfile .*$/m, `userknownhostsfile ${path.join(pinDir, '622986cb107e864d873a9e5d782f1967.pin')}`)
+      : fixture('G-default.txt').replace(/^(userknownhostsfile|globalknownhostsfile) .*$/gm, `$1 ${path.join(pinDir, 'absent')}`),
+  });
+}
+
+async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hello', pin } = {}) {
   let stdout = '', stderr = '';
   const runs = [];
   const probes = [];
@@ -59,7 +69,7 @@ async function cli(argv, { contexts = {}, lines = PLAIN, exit = 0, answer = 'hel
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
     spawnFn: fakeSsh(runs, lines, exit), sleepFn: async () => { throw new Error('no wait may run'); },
     execFn: async () => { throw new Error('no vendor command may run'); },
-    sshRunFn: async () => { throw new Error('no other ssh call may run'); },
+    sshRunFn: pin ? settingsRun(path.join(path.dirname(contextsFile), 'pins')) : async () => { throw new Error('no other ssh call may run'); },
     probeHello: async (dest, port, opts) => { probes.push({ dest, port, token: opts.token, sshPin: opts.sshPin }); return ANSWERS[answer](); },
     probeVersion: async () => '1.0.0',
     probeActivity: async () => ({ ok: true, enabled: false, snapshot: null }),
