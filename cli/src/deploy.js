@@ -2411,6 +2411,11 @@ function stackParams(json) {
   return out;
 }
 
+function stackStatus(json) {
+  try { return JSON.parse(json || '{}').Stacks[0].StackStatus; }
+  catch { return undefined; }
+}
+
 const FARGATE_CARRIED = [
   ['ClusterName', 'cluster'],
   ['Persistent', 'persistent'],
@@ -2436,9 +2441,10 @@ async function carryStackParams({ stackName, region, profile, flags, execFn, pri
     try {
       raw = await runAws(execFn, stackDescribeArgs({ stackName, region, profile }), 'cloudformation describe-stacks', EXIT.SERVER);
     } catch (e) {
-      if (/does not exist/i.test(e.message)) return { values, kept: [], stackFound: false };
+      if (e.message.includes(`Stack with id ${stackName} does not exist`)) return { values, kept: [], stackFound: false };
       throw new CliError(e.exitCode, `could not read the stack "${stackName}" — nothing was changed: ${e.message}`);
     }
+    if (stackStatus(raw) === 'REVIEW_IN_PROGRESS') return { values, kept: [], stackFound: false };
     live = stackParams(raw);
   }
 
@@ -2549,7 +2555,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   const ctxName = flags.ctx ? String(flags.ctx) : stackName;
   const templateFile = fargateTemplatePath();
 
-  const { values: carried, kept, stackFound } = await carryStackParams({ stackName, region, profile, flags, execFn });
+  const { values: carried, kept: carriedKept, stackFound } = await carryStackParams({ stackName, region, profile, flags, execFn });
   const cluster = carried.ClusterName || stackName;
   const persistent = carried.Persistent == null || parseBoolFlag(carried.Persistent, 'persistent');
   let subnets = carried.SubnetIds || null;
@@ -2559,6 +2565,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   const needSubnets = !subnets;
   const needSg = !securityGroup;
   const autoDetected = { subnets: needSubnets, securityGroup: needSg };
+  const kept = carriedKept.filter((name) => !params.some((p) => p.startsWith(`${name}=`)));
   const networkLines = kept.map((param) => `stack: ${param} ${carried[param]} [kept from the stack]`);
   if (stackFound) networkLines.push('note: if this update replaces the task, the node starts without its sessions and local state, because the stack has no volume');
   let netVpcId = null;
