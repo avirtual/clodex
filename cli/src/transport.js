@@ -19,7 +19,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
-const { CliError, EXIT } = require('./errors');
+const { CliError, EXIT, refuseHyphenValue } = require('./errors');
 // The shared dial (t42/L1) — the spawn, the stderr accumulator, the ENOENT
 // sentence and the process-group kill this file, peer-tunnel.js and web-tunnel.js
 // each carried their own copy of. Everything ABOVE the dial (the bounded wait,
@@ -461,8 +461,10 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
     if (ctx.ssm.ecs) target = await resolveEcsTarget(ctx.ssm.ecs, { region: ctx.ssm.region, profile: ctx.ssm.profile, execFn });
     argv = ssmArgv({ target, region: ctx.ssm.region, profile: ctx.ssm.profile }, remotePort);
   } else if (ctx.kubectl) {
+    refuseHyphenValue('kubectl', 'target', '--kubectl', ctx.kubectl.target);
     argv = kubectlArgv(ctx.kubectl, remotePort);
   } else if (ctx.gcloud) {
+    refuseHyphenValue('gcloud', 'instance', '--gcloud-iap', ctx.gcloud.instance);
     argv = gcloudArgv(ctx.gcloud, remotePort);
   } else if (ctx.az) {
     argv = azArgv(ctx.az, remotePort);
