@@ -389,6 +389,38 @@ test('deploy ssm --no-wirescope: the sent wrapper embeds CLODEX_NO_WIRESCOPE=1; 
   assert.doesNotMatch(rec2.sentScript, /CLODEX_NO_WIRESCOPE='1'/);
 });
 
+test('buildSsmScript: wirescopeOn rides the embedded preamble as CLODEX_NO_WIRESCOPE=0; neither adds no export', () => {
+  const base = { port: 7900, token: 't', repo: 'https://x/y', branch: 'm' };
+  const exportLine = (script) => script.split('\n').filter((l) => l.startsWith("export PORT='7900'"));
+  assert.deepStrictEqual(exportLine(D.buildSsmScript({ ...base, wirescopeOn: true })),
+    ["export PORT='7900' REPO_URL='https://x/y' BRANCH='m' CLODEX_NO_WIRESCOPE='0'"]);
+  assert.deepStrictEqual(exportLine(D.buildSsmScript(base)),
+    ["export PORT='7900' REPO_URL='https://x/y' BRANCH='m'"]);
+});
+
+test('deploy ssm --wirescope: the sent wrapper embeds CLODEX_NO_WIRESCOPE=0, and the dry run names it', async () => {
+  const rec = {};
+  const { code, stderr } = await cli(['deploy', 'node', 'mybox', '--ssm', 'i-1', '--wirescope', '--no-ctx'], {
+    execFn: fakeAws(rec),
+    probeSsm: async () => ({ app: 'clodex', host: 'mybox' }),
+  });
+  assert.strictEqual(code, 0, stderr);
+  assert.match(rec.sentScript, /^export PORT=.* CLODEX_NO_WIRESCOPE='0'$/m);
+  const plan = await cli(['deploy', 'node', 'mybox', '--ssm', 'i-1', '--wirescope', '--no-ctx', '--dry-run']);
+  assert.match(plan.stdout, /^ {2}wirescope {2}asked for with --wirescope \(CLODEX_NO_WIRESCOPE=0 to the installer\)$/m);
+});
+
+test('deploy ssm --wirescope --no-wirescope: refused with exit 2 naming both flags, and nothing is sent', async () => {
+  const rec = { calls: [] };
+  const io = { execFn: fakeAws(rec), probeSsm: async () => ({ app: 'clodex', host: 'mybox' }) };
+  const both = await cli(['deploy', 'node', 'mybox', '--ssm', 'i-1', '--wirescope', '--no-wirescope', '--no-ctx'], io);
+  assert.deepStrictEqual([both.code, rec.calls], [2, []]);
+  assert.ok(both.stderr.includes('--wirescope and --no-wirescope are opposites; give one of them'), both.stderr);
+  const one = await cli(['deploy', 'node', 'mybox', '--ssm', 'i-1', '--no-wirescope', '--no-ctx'], io);
+  assert.strictEqual(one.code, 0);
+  assert.ok(rec.calls.some((argv) => argv.includes('send-command')), 'control: the recorder sees the run without the conflict');
+});
+
 test('deploy ssm happy path: preflight→send→poll→verify→ctx (ssm kind + token) saved', async () => {
   const rec = {};
   const contextsFile = tmpCtxFile();

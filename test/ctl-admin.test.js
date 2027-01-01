@@ -100,7 +100,7 @@ test('A2: a flag for the image, the branch, the tag, the network or the environm
     ['--tag v1,image.repository=x/y', 'tag'], ['--branch refs/pull/1/head:refs/remotes/origin/v1', 'branch'],
     ['--image x/y:1', 'image'], ['--subnets a', 'subnets'], ['--security-group sg-1', 'security-group'],
     ['--assign-public-ip ENABLED', 'assign-public-ip'], ['--persistent false', 'persistent'],
-    ['--use-bedrock', 'use-bedrock'], ['--no-wirescope', 'no-wirescope'],
+    ['--use-bedrock', 'use-bedrock'], ['--no-wirescope', 'no-wirescope'], ['--wirescope', 'wirescope'],
   ];
   for (const [args, name] of rows) {
     refusesRow('deploy', args, `refused: --${name} is not accepted by deploy here (${DEPLOY_ALLOWED})`);
