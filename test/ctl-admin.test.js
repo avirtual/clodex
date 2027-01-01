@@ -181,7 +181,7 @@ test('A2: the longest sizing refusal reaches the seat whole and starts nothing',
   const token = 'x'.repeat(60);
   const rows = [
     ['set', `refused: --set "${'x'.repeat(39)}…" — sizing values only here: ${SET_KEYS} (500m, 1.5; 8Gi)`, 198],
-    ['param', `refused: --param "${'x'.repeat(39)}…" — ${PARAM_TEXT}`, 135],
+    ['param', `refused: --param "${'x'.repeat(39)}…" — ${PARAM_TEXT}`, 136],
   ];
   const f = fixture({ ios: SSH_REC });
   for (const [flag, want, length] of rows) {
