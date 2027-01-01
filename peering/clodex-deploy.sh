@@ -226,13 +226,14 @@ wirescope_mode() {
 
 wirescope_env_word() {
   local entry="" word=unread
-  [ -f "$1" ] && [ -r "$1" ] && while IFS= read -r -d '' entry || [ -n "$entry" ]; do
+  [ -f "$1" ] && [ -r "$1" ] && while IFS= read -r -d '' entry; do
     word=unset
     case "$entry" in
       CLODEX_WIRESCOPE=off) word=off; break ;;
       CLODEX_WIRESCOPE=*) word=other; break ;;
     esac
   done 2>/dev/null < "$1"
+  [ "$word" = unset ] && [ -n "$entry" ] && word=unread
   echo "$word"
 }
 

@@ -308,6 +308,24 @@ test('installer wirescope_env_word: a file this user cannot read gives unread an
   assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, 'unread\n', '']);
 });
 
+const TOKEN_ENTRY = `CLODEX_REMOTE_TOKEN=${MADE_UP}\0`;
+const CUT_ROWS = [
+  ['the off switch with no NUL after it', `${TOKEN_ENTRY}CLODEX_WIRESCOPE=off`, 'unread\n'],
+  ['a part of the off switch with no NUL after it', `${TOKEN_ENTRY}CLODEX_WIRESCOPE=of`, 'unread\n'],
+  ['a complete off switch before a cut entry', `${TOKEN_ENTRY}CLODEX_WIRESCOPE=off\0PATH=/usr/b`, 'off\n'],
+  ['only a piece with no NUL', `CLODEX_REMOTE_TOKEN=${MADE_UP}`, 'unread\n'],
+];
+
+for (const [name, content, want] of CUT_ROWS) {
+  test(`installer wirescope_env_word: ${name} gives ${want.trim()} and nothing else`, () => {
+    const file = path.join(mkTmpRoot('clodexctl-wirescope-'), 'environ');
+    fs.writeFileSync(file, Buffer.from(content, 'latin1'));
+    const r = bash(`${cutFn('wirescope_env_word')}\nwirescope_env_word "$1"`, [file], {});
+    assert.ok(!`${r.stdout}${r.stderr}`.includes(MADE_UP), 'no value of the file is in a stream');
+    assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, want, '']);
+  });
+}
+
 const AS_CHOSEN_OFF = "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off, as chosen\n";
 const AS_CHOSEN_UNSET = "::log wirescope off switch after the restart: the node's process was started without CLODEX_WIRESCOPE, as chosen\n";
 const SET_ELSEWHERE = "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off although this run left no off switch of the installer; something else sets it, such as another unit file or the user manager's environment\n";
