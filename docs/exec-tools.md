@@ -444,8 +444,8 @@ Runs live under `~/.clodex/ctl-runs/`: `<seq>.log` (redacted stream) and
 `hostRun`, the `CLODEX_CTL_RUN_ID` UUID the launcher was given (else null;
 clodexctl does not get the name), and, only after clodexctl reports
 `enrollment-required` for this context on stdout, `enrollmentAt`. The result of
-such a run, whatever its exit, signal or outcome, adds the line `installed; owner
-enrollment required. …`: the saved context held no wire token, another run here
+such a run, whatever its exit, signal or outcome, adds the line `owner enrollment
+required. …`: the saved context held no wire token, another run here
 cannot read it, and the owner reads it from a terminal. One run per context at a
 time; a second submit is refused naming the live seq. Progress dms from
 `ctl-admin` are passive and at most one per 30 s; the result dm (exit, last
@@ -462,8 +462,8 @@ is gone, after `ps -p <pid>` shows it is still clodexctl: the sweep's liveness
 check counts EPERM as alive, so a reused pid keeps the lock too. `[agent:exec status]` does not list these runs; the launcher
 exits too fast to be tracked.
 
-**What the operator gets.** When an ssh `deploy` or `upgrade` of this tier left a
-node with a gated wire installed while the saved context holds no wire token (the
+**What the operator gets.** When at the end of an ssh `deploy` or `upgrade` of
+this tier, also one that failed, the saved context held no wire token (the
 record has `enrollmentAt`), the host writes one `enrollment` note to the inbox
 and asks for one OS notification (a headless host only logs it). The note gives
 the run number, the seat that asked, the context name and the command to run

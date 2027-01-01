@@ -38,7 +38,8 @@ function isSshEntry(ctx, entry) {
 }
 
 function noteBody(n, { seat, ctx }) {
-  return `Admin run ${n}, requested by seat ${seat}, installed node "${ctx}" but could not confirm authenticated access. `
+  return `At the end of admin run ${n}, requested by seat ${seat}, the saved context "${ctx}" held no wire token, so access with a token was not confirmed. `
+    + `The run may have failed; its result says how it ended. `
     + `Check that "${ctx}" still names the SSH destination you intend. `
     + `If it does, enroll it from your terminal: clodexctl patch node --read-wire-token -- ${ctx}`;
 }
