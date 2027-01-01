@@ -197,6 +197,10 @@ function deployLocator(ctx, rec) {
     }
     const host = d.host ?? rec.ssh;
     if (typeof host !== 'string' || !host) refuse(`refused: context "${ctx}" records deploy flavor ssh but no host — the operator re-stamps it with a deploy from a terminal`);
+    if (rec.ssh !== host) refuse(`refused: context "${ctx}" records a deploy host but no ssh destination beside it — the operator re-stamps it with a deploy from a terminal`);
+    if (rec.remotePort && !/^\d+$/.test(String(rec.remotePort))) {
+      refuse(`refused: context "${ctx}" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal`);
+    }
     return { name: ctx, flags: ['--ssh', host, ...port] };
   }
   if (flavor === 'ssm') {
