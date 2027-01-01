@@ -1353,7 +1353,7 @@ for (const row of STOP_ROWS) {
   });
 
   for (const held of TRANSPORT_ROWS) {
-    test(`${row.flavor} refused saved token: a context on a url transport is not sent the node's token (${held.label})`, async () => {
+    test(`${row.flavor} refused saved token: a context not solely on its own transport is not sent the node's token (${held.label})`, async () => {
       assert.ok(TRANSPORT_ROWS.some((t) => t.keepTransport && t.transport.url), 'ENTER: the own-plus-url row');
       const r = await refusedTokenUpgrade(row, ['--dry-run'], { transport: held.transport, keepTransport: held.keepTransport });
       assert.strictEqual(r.code, EXIT.OK, r.stderr);
@@ -1401,6 +1401,27 @@ for (const row of STOP_ROWS) {
     assert.deepStrictEqual(r.rec.calls, row.calls);
   });
 }
+
+test('fargate refused saved token: a dry run over a stack that reports no subnets warns of both', async () => {
+  const { SubnetIds, SecurityGroupId, ...params } = PRIOR_PARAMS;
+  const exec = (rec, opts) => {
+    const aws = fakeAws(rec, opts);
+    return async (cmd, args) => {
+      const j = args.join(' ');
+      if (j.includes('ec2 describe-vpcs')) return { stdout: 'vpc-made-up\n' };
+      if (j.includes('ec2 describe-subnets')) return { stdout: 'subnet-made-up\n' };
+      if (j.includes('ec2 describe-security-groups')) return { stdout: JSON.stringify({ SecurityGroups: [{ GroupId: 'sg-made-up', IpPermissions: [] }] }) };
+      return aws(cmd, args);
+    };
+  };
+  const r = await refusedTokenUpgrade({ ...STOP_ROWS[1], exec, opts: { params } }, ['--dry-run']);
+  assert.strictEqual(r.secretReads, 1, 'ENTER: the secret was read');
+  assert.strictEqual(r.code, EXIT.OK, r.stderr);
+  assert.deepStrictEqual(r.warnings, [
+    NOTE,
+    'the live stack does not report SubnetIds/SecurityGroupId, so this re-deploy will auto-detect them from the default VPC — if the node runs in a custom VPC, pass --subnets and --security-group explicitly to keep it there',
+  ]);
+});
 
 test('upgrade refused saved token: no output of the rows above holds a token', () => {
   const all = heldOutput.join('');

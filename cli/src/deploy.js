@@ -1057,8 +1057,10 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const keptPin = savedSshPin(store, name, sshDest, port);
   const held = exists ? store.contexts[name] : null;
   const localUrl = `http://127.0.0.1:${port}`;
+  const supplied = split ? split.tokens.get('CLODEX_REMOTE_TOKEN') : undefined;
   const keptToken = dockerEntryIsContainer(held, { container: CONTAINER_PREFIX + name, dockerHost })
     && (sshDest ? savedEntry(store, name, sshDest, port) && ownTransport(held, 'ssh') : held.url === localUrl && ownTransport(held, 'url'))
+    && (supplied === undefined || supplied === held.token)
     && typeof held.token === 'string' && held.token.length > 0 ? held.token : undefined;
   const entry = sshDest
     ? { ssh: sshDest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...(keptToken !== undefined ? { token: keptToken } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: dep }
