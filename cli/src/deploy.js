@@ -279,7 +279,7 @@ const WIRE_GATE_PLAN = {
 const WIRE_TOKEN_MADE = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host; this client did not read it';
 const WIRE_TOKEN_KEPT = 'the node kept the wire token it had; this client did not read it';
 const WIRE_GATE_ANSWERED = 'the node reported a gated wire but answered a call without a token';
-const SSH_OPTS_ELSEWHERE = "With the given --ssh-opt values this run reaches another host, user or port than the one this context's pin is held for. Give that destination its own name in your ssh configuration, and deploy to that name (deploy node --ssh) without those values";
+const SSH_OPTS_ELSEWHERE = "With this run's ssh settings, the given --ssh-opt values included, ssh would use another host, user or port than the one this context's pin is held for. If the given values are what names that other host, user or port, give that destination its own name in your ssh configuration, and deploy to that name (deploy node --ssh) without those values";
 const UNREAD_WITHOUT_GATE = 'The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
 
 function readWireGate(flags, flavor) {

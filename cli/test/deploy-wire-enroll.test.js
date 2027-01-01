@@ -353,6 +353,7 @@ const LOGIN_ROWS = [
   ['the run returns no code, no options', [], loginExit(null), NO_LOGIN_UNKNOWN_PLAIN, 1],
   ['a held pin, and the run returns 255', GIVEN, { ...loginExit(255), contexts: { box: PINNED } }, NO_LOGIN_255, 1],
   ['a held pin, and the run returns 255, no options', [], { ...loginExit(255), contexts: { box: PINNED } }, NO_LOGIN_255_PLAIN, 1],
+  ['a held pin, and the run does not finish', GIVEN, { login: async () => { throw new Error('made-up login text'); }, contexts: { box: PINNED } }, LOGIN_UNFINISHED_PLAIN, 1],
 ];
 for (const [name, given, opts, message, ran] of LOGIN_ROWS) {
   test(`enroll installs nothing when the login without the caller options fails: ${name}`, async () => {
@@ -436,7 +437,7 @@ for (const [name, given, sshPin, message, human, events] of [
 }
 
 const OTHER_PORT_OPTS = ['--ssh-opt=-p', '--ssh-opt=2222'];
-const ELSEWHERE = "the ssh host key pin of this context could not be used (destination), nothing was sent; nothing was installed. With the given --ssh-opt values this run reaches another host, user or port than the one this context's pin is held for. Give that destination its own name in your ssh configuration, and deploy to that name (deploy node --ssh) without those values";
+const ELSEWHERE = "the ssh host key pin of this context could not be used (destination), nothing was sent; nothing was installed. With this run's ssh settings, the given --ssh-opt values included, ssh would use another host, user or port than the one this context's pin is held for. If the given values are what names that other host, user or port, give that destination its own name in your ssh configuration, and deploy to that name (deploy node --ssh) without those values";
 const NO_GATE_FLAG = DEPLOY.slice(0, DEPLOY.indexOf('--wire-gate'));
 for (const [name, argv, sshPin, settings, message, human, events, ran] of [
   ['enroll, options that name another port', [...DEPLOY, '--force', ...OTHER_PORT_OPTS], PIN, 'GP-pinned.txt', ELSEWHERE, [HELD_LINE], [HELD_EVENT], 1],
