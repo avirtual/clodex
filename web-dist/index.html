@@ -11831,7 +11831,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               <option value="1">Level 1 — remove earlier thinking</option>
               <option value="2">Level 2 — + rewrite earlier tool results</option>
             </select>
-            <span class="hint-text">A new session starts with Off. Level 1 removes thinking from each request: that of completed turns, and all but the latest in the running turn. Level 2 also rewrites earlier tool results (a failed call becomes a short stub, an edit acknowledgement is collapsed); on models that check thinking against the history, the API can then leave out the thinking after a rewrite. On models that read their earlier thinking, what is removed is input the model would use. Needs a wirescope proxy. Best set here at creation — the cache is cold, so it costs nothing; changing it mid-session forces a one-time full-window re-write. Your local transcript is untouched.</span>
+            <span class="hint-text">A new session starts with Off. Level 1 removes thinking from each request: that of completed turns, and in the running turn all but what the last assistant message holds. Level 2 also rewrites earlier tool results (a failed call becomes a short stub, an edit acknowledgement is collapsed); on models that check thinking against the history, the API can then leave out the thinking after a rewrite. On models that read their earlier thinking, what is removed is input the model would use. Needs a wirescope proxy. Best set here at creation — the cache is cold, so it costs nothing; changing it mid-session forces a one-time full-window re-write. Your local transcript is untouched.</span>
           </label>
           <label id="auto-compact-row">Auto-compact context
             <label style="display: flex; align-items: center; gap: 6px; margin-top: 4px; font-weight: normal;">
@@ -29451,7 +29451,7 @@ ${LOOP_TIPS[state]}`;
       };
       var STRIP_LEVELS = [
         { lvl: 0, name: "Off", desc: "No stripping" },
-        { lvl: 1, name: "Level 1 \u2014 thinking", desc: "Removes earlier thinking from each request, all but the latest in the running turn; models that read it back lose that input" },
+        { lvl: 1, name: "Level 1 \u2014 thinking", desc: "Removes earlier thinking from each request; in the running turn only the last assistant message keeps any; models that read it back lose that input" },
         { lvl: 2, name: "Level 2 \u2014 + edit-acks & failed calls", desc: "Also stubs failed calls and collapses edit acks; on models that check thinking against history, the API can drop thinking after a rewrite" }
       ];
       var SEV_LINE = {
@@ -56180,7 +56180,7 @@ You can add it back from this popover.` : "";
             verdict = `On, but this turn skipped: low thinking density (ratio ${ratio} > ${max})`;
             cls = "skip";
           } else {
-            verdict = `Off \u2014 turn on \u{1F9E0} strip to reclaim ~${fmtTokens(tok)}/turn${usdTxt}`;
+            verdict = `Off \u2014 level 1 would remove up to an estimated ~${fmtTokens(tok)}/turn of earlier thinking${usdTxt}`;
             cls = "off";
           }
           return `<div class="ctx-strip ctx-strip-${cls}"><div class="ctx-strip-head">\u{1F9E0} prior thinking: <b>${fmtTokens(tok)}</b>${pctTxt}</div><div class="ctx-strip-verdict">${esc(verdict)}</div></div>`;
@@ -64946,7 +64946,7 @@ ${detail}` });
         if (stripCap && stripCap.available) {
           const lvl = typeof p.stripLevel === "number" ? p.stripLevel : 0;
           const label = lvl === 0 ? "\u{1F9E0} strip" : `\u{1F9E0} strip L${lvl}`;
-          const tip = !actionable ? `Wire stripping${lvl > 0 ? ` \u2014 level ${lvl} saved` : ""}. Waiting for a live proxy session to change it.` : lvl === 0 ? "Wire stripping is off. Level 1 removes earlier thinking from each request; level 2 also rewrites earlier tool results. Click to choose a level." : `Strip level ${lvl} active${lvl >= 2 ? " (thinking + edit-acks + failed-call stubs)" : " (prior-turn thinking)"}. Click to change.`;
+          const tip = !actionable ? `Wire stripping${lvl > 0 ? ` \u2014 level ${lvl} saved` : ""}. Waiting for a live proxy session to change it.` : lvl === 0 ? "Wire stripping is off. Level 1 removes earlier thinking from each request; level 2 also rewrites earlier tool results. Click to choose a level." : `Strip level ${lvl} active${lvl >= 2 ? " (thinking + edit-acks + failed-call stubs)" : " (earlier thinking)"}. Click to change.`;
           stripHtml = `<button class="px-action px-strip${lvl > 0 ? " is-on" : ""}"${actionable ? "" : " disabled"} data-act="strip-menu" data-level="${lvl}" data-tip="${esc(tip)}">${label}</button>`;
         }
         return stripHtml + holdHtml;

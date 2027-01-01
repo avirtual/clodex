@@ -137,7 +137,7 @@ function initSessionMenus({ getActiveSession, proxyState, restartOrFailRow }) {
 
   // --- Strip-level dropdown ------------------------------------------------
   // The 🧠 strip button opens this. A cumulative ladder (each level a superset):
-  // 0 off · 1 prior-turn thinking · 2 + edit-acks/failed-call stubs. Level 2 is
+  // 0 off · 1 earlier thinking · 2 + edit-acks/failed-call stubs. Level 2 is
   // gated on the proxy advertising strip_thinking.max_level>=2 — shown disabled
   // until the L2 build is live, then it lights up automatically. Mirrors keep-warm.
   let stripMenu = null;
