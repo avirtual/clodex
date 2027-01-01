@@ -1043,6 +1043,41 @@ for (const [name, argv, saved, during, want] of [
   });
 }
 
+for (const [name, envText, env, want] of [
+  ['D1 another token in the env-file', 'CLODEX_REMOTE_TOKEN=tok-made-up-2\n', {}, { ssh: 'user@box', deploy: EDGE_DEP }],
+  ['D2 the same token in the env-file', 'CLODEX_REMOTE_TOKEN=tok-made-up-1\n', {}, { ssh: 'user@box', token: 'tok-made-up-1', deploy: EDGE_DEP }],
+  ['D3 another token in the environment, named by a bare env-file line', 'CLODEX_REMOTE_TOKEN\n', { CLODEX_REMOTE_TOKEN: 'tok-made-up-2' }, { ssh: 'user@box', deploy: EDGE_DEP }],
+  ['D4 no token line in the env-file', 'FOO=bar\n', {}, { ssh: 'user@box', token: 'tok-made-up-1', deploy: EDGE_DEP }],
+]) {
+  test(`deploy docker --force --env-file over a held token: ${name}`, async () => {
+    const contextsFile = tmpCtxFile();
+    fs.writeFileSync(contextsFile, JSON.stringify({ current: 'edge', contexts: { edge: { ssh: 'user@box', token: 'tok-made-up-1', deploy: EDGE_DEP } } }));
+    const envFile = path.join(path.dirname(contextsFile), 'node.env');
+    fs.writeFileSync(envFile, envText, { mode: 0o600 });
+    const { code, stdout, stderr } = await cli(['deploy', 'node', 'edge', '--docker', '--force', '--host', 'user@box', '--env-file', envFile], {
+      env, contextsFile, spawnFn: fakeDocker({}), pollHello: async () => ({ ok: true, hello: { app: 'clodex' } }),
+    });
+    assert.strictEqual(code, 0, stderr);
+    assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), wholeFile(want));
+    for (const token of ['tok-made-up-1', 'tok-made-up-2']) assert.ok(!(stdout + stderr).includes(token));
+  });
+}
+
+const TCP = ['--host', 'tcp://box.example:2375'];
+const TCP_DEP = { flavor: 'docker', container: 'clodexctl-edge', dockerHost: 'tcp://box.example:2375' };
+
+for (const [name, saved, want] of [
+  ['T1 the same tcp docker host keeps a held token', { url: 'http://127.0.0.1:7900', token: 'tok-made-up-1', deploy: TCP_DEP },
+    { url: 'http://127.0.0.1:7900', token: 'tok-made-up-1', deploy: TCP_DEP }],
+  ['T2 a held token of the local daemon is not kept for a tcp docker host', { url: 'http://127.0.0.1:7900', token: 'tok-made-up-1', deploy: LOCAL_DEP },
+    { url: 'http://127.0.0.1:7900', deploy: TCP_DEP }],
+]) {
+  test(`deploy docker --force over tcp: ${name}`, async () => {
+    const { file } = await forcedDeploy(saved, TCP, {});
+    assert.strictEqual(file, wholeFile(want));
+  });
+}
+
 const GATED = { ok: true, tokenGated: true };
 const GATED_CONTEXT = { type: 'context', action: 'overwritten', name: 'edge', tokenGated: true };
 const contextEvent = (stdout) => stdout.trim().split('\n').map((l) => JSON.parse(l)).find((o) => o.type === 'context');

@@ -802,19 +802,21 @@ clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
   `CLODEX_REMOTE_TOKEN` (gates the wire). A node in a container needs
   `CLODEX_REMOTE_TOKEN`: with none, the verb starts the container, stops as soon
   as the node refuses to serve its wire, and prints the two commands that fix it.
-- **Verify + context.** After `run`, hello is polled until healthy (~60s;
-  the pull already happened inside `run`). A saved `CLODEX_REMOTE_TOKEN` means
-  the probe gets a **401 — that counts as success**: the node is up and
-  token-gated, so the context is saved and you add your token
-  with `clodexctl create node`/edit. The deploy makes no token and copies none
-  from the env-file into the context; the saved context holds the transport and
-  the deploy record. With
-  `--force` over the saved context of the same container (same container name
-  and docker host, and the same ssh destination and port or the same local
-  address, and no other transport named), the token that context held is kept;
-  over any other context it is not. Nothing in the run checks that the node accepts a kept token.
-  Local → `{url}`; remote → `{ssh, remotePort}`. Collision kept unless `--force`;
-  `--no-ctx` opts out. A **version-pinned `--tag`** is the reproducible choice.
+- **Verify + context.** After `run`, hello is polled until healthy (~60s; the
+  pull already happened inside `run`). A saved `CLODEX_REMOTE_TOKEN` means the
+  probe gets a **401 — that counts as success**: the node is up and token-gated,
+  so the context is saved, and you add your token with `clodexctl create
+  node`/edit unless the context kept one (see below). The deploy makes no token
+  and copies none from the env-file into the context; the saved context holds
+  the transport and the deploy record. With `--force` over the saved context of
+  the same container (same container name and docker host, and the same ssh
+  destination and port or the same local address, and no other transport named),
+  the token that context held is kept; over any other context it is not, and it
+  is not kept when this run's env-file supplies a different
+  `CLODEX_REMOTE_TOKEN`. Nothing in the run checks that the node accepts a kept
+  token. Local → `{url}`; remote → `{ssh, remotePort}`. Collision kept unless
+  `--force`; `--no-ctx` opts out. A **version-pinned `--tag`** is the
+  reproducible choice.
 - **Lifecycle is the operator's docker.** Stop/remove with
   `docker stop clodexctl-<name>` / `docker rm clodexctl-<name>`; the node's state
   volumes (next item) survive `rm`.
