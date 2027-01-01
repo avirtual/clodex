@@ -145,6 +145,16 @@ async function assertRoutes(ctx, expectCmd, portRe, extra = {}) {
   return rec;
 }
 
+async function assertRefusedBeforeSpawn(refused, accepted, message) {
+  let spawned = 0;
+  const inner = inspectSpawn({});
+  const spawnFn = (...a) => { spawned += 1; return inner(...a); };
+  await assert.rejects(T.openTransport(refused, { spawnFn, deadlineMs: 1 }), { exitCode: 2, message });
+  assert.strictEqual(spawned, 0);
+  await assert.rejects(T.openTransport(accepted, { spawnFn, deadlineMs: 1 }), { exitCode: 3 });
+  assert.strictEqual(spawned, 1);
+}
+
 test('openTransport(ssm target): routes to aws, {port} substituted in parameters', async () => {
   // execFn injected: the ssm failure path now runs the instance post-mortem,
   // which must never reach a real aws CLI from a test.
@@ -210,8 +220,18 @@ test('openTransport(kubectl): routes to kubectl, {port}:7900 substituted', async
   await assertRoutes({ kubectl: { target: 'pod/x' } }, 'kubectl', /^\d+:7900$/);
 });
 
+test('openTransport(kubectl): a target beginning with a hyphen is refused before any spawn', async () => {
+  await assertRefusedBeforeSpawn({ kubectl: { target: '-x' } }, { kubectl: { target: 'svc/-box' } },
+    'kubectl refuses --kubectl — the target begins with a hyphen and would be read as an option');
+});
+
 test('openTransport(gcloud): routes to gcloud, {port} in local-host-port', async () => {
   await assertRoutes({ gcloud: { instance: 'n' } }, 'gcloud', /^--local-host-port=localhost:\d+$/);
+});
+
+test('openTransport(gcloud): an instance beginning with a hyphen is refused before any spawn', async () => {
+  await assertRefusedBeforeSpawn({ gcloud: { instance: '-x' } }, { gcloud: { instance: 'x-' } },
+    'gcloud refuses --gcloud-iap — the instance begins with a hyphen and would be read as an option');
 });
 
 test('openTransport(az): routes to az, --port <substituted>', async () => {
@@ -282,6 +302,17 @@ test('validateEntry: kubectl/gcloud require their core field', () => {
   assert.throws(() => C.validateEntry({ gcloud: {} }), /--gcloud-iap/);
 });
 
+test('validateEntry: a kubectl target or gcloud instance beginning with a hyphen is refused', () => {
+  const kube = 'kubectl refuses --kubectl — the target begins with a hyphen and would be read as an option';
+  const gcp = 'gcloud refuses --gcloud-iap — the instance begins with a hyphen and would be read as an option';
+  assert.throws(() => C.validateEntry({ kubectl: { target: '-x' } }), { exitCode: 2, message: kube });
+  assert.throws(() => C.validateEntry({ kubectl: { target: '--kubeconfig=/made/up' } }), { exitCode: 2, message: kube });
+  assert.throws(() => C.validateEntry({ gcloud: { instance: '-x' } }), { exitCode: 2, message: gcp });
+  C.validateEntry({ kubectl: { target: 'x-' } });
+  C.validateEntry({ kubectl: { target: 'svc/-box' } });
+  C.validateEntry({ gcloud: { instance: 'x-' } });
+});
+
 test('validateEntry: unknown sibling fields inside a kind are ignored (forward compat)', () => {
   C.validateEntry({ kubectl: { target: 'pod/x', futureField: 'ok' } });
   C.validateEntry({ ssm: { target: 'i', somethingNew: 1 } });
@@ -327,6 +358,24 @@ test('create node --kubectl: stored shape with namespace + kube-context', async 
   await cli(['create', 'node', 'k8s', '--kubectl', 'pod/clodex-node-0', '--namespace', 'cust', '--kube-context', 'engagement'], f);
   const saved = JSON.parse(fs.readFileSync(f, 'utf8'));
   assert.deepStrictEqual(saved.contexts.k8s, { kubectl: { target: 'pod/clodex-node-0', namespace: 'cust', context: 'engagement' } });
+});
+
+test('create node: a --kubectl or --gcloud-iap value beginning with a hyphen is refused and nothing is saved', async () => {
+  const rows = [
+    [['create', 'node', 'k8s', '--kubectl', '-x'], 'clodexctl: kubectl refuses --kubectl — the target begins with a hyphen and would be read as an option\n'],
+    [['create', 'node', 'k8s', '--kubectl=--x'], 'clodexctl: kubectl refuses --kubectl — the target begins with a hyphen and would be read as an option\n'],
+    [['create', 'node', 'k8s', '--gcloud-iap', '-x'], 'clodexctl: gcloud refuses --gcloud-iap — the instance begins with a hyphen and would be read as an option\n'],
+  ];
+  for (const [argv, stderr] of rows) {
+    const f = tmpCtxFile();
+    const r = await cli(argv, f);
+    assert.strictEqual(r.code, 2, argv.join(' '));
+    assert.strictEqual(r.stderr, stderr, argv.join(' '));
+    assert.strictEqual(fs.existsSync(f), false, argv.join(' '));
+    const ok = await cli(['create', 'node', 'k8s', '--kubectl', 'svc/x'], f);
+    assert.strictEqual(ok.code, 0, ok.stderr);
+    assert.ok(Object.hasOwn(JSON.parse(fs.readFileSync(f, 'utf8')).contexts, 'k8s'));
+  }
 });
 
 test('create node --gcloud-iap: stored shape', async () => {

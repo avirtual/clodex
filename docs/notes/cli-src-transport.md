@@ -18,6 +18,7 @@ For a context with `sshPin`, in this order: the pin file (`pinFile`); the user's
 The check is on the exact argv because options after the pin options still change the call (`pinOptions` in `docs/notes/cli-src-ssh-pin.md`).
 The revoked search is needed because the pin options replace the known-hosts files, so ssh itself no longer sees a `@revoked` line in them. A known-hosts name that is not an absolute path is refused (`known-hosts-path`): it would read as missing.
 The local port is looked at again after the check, which runs ssh twice and gives another process time to take the port.
+The kubectl target and the gcloud instance are refused for a leading hyphen by `refuseHyphenValue`, called here and by the entry validator, not inside `kubectlArgv` or `gcloudArgv`: the host's tunnel code imports those, and a throw there would land in its tunnel spawn.
 
 ## pinnedSshArgv
 

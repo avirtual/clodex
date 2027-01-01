@@ -7,7 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { CliError, EXIT } = require('./errors');
+const { CliError, EXIT, refuseHyphenValue } = require('./errors');
 const { resolveDataDir, localEngine, readNodeTokenFile, platformDataDirs, DEFAULT_REMOTE_PORT, SANDBOX_TOKEN_KEY } = require('./import');
 const { checkPin } = require('./ssh-pin');
 
@@ -170,6 +170,7 @@ function validateSsm(ssm) {
 function validateObjKind(obj, kind, field, flag) {
   if (!obj || typeof obj !== 'object') throw new CliError(EXIT.USAGE, `${kind} transport must be an object`);
   if (obj[field] == null || String(obj[field]) === '') throw new CliError(EXIT.USAGE, `${kind} needs ${flag} — a non-empty ${field}`);
+  refuseHyphenValue(kind, field, flag, obj[field]);
 }
 
 // az: all three of bastion / resourceGroup / target required; name each missing.

@@ -37,4 +37,10 @@ function exitForStatus(status) {
   return EXIT.SERVER; // an unexpected non-2xx we didn't special-case
 }
 
-module.exports = { EXIT, CliError, exitForStatus };
+function refuseHyphenValue(kind, field, flag, value) {
+  if (String(value).startsWith('-')) {
+    throw new CliError(EXIT.USAGE, `${kind} refuses ${flag} — the ${field} begins with a hyphen and would be read as an option`);
+  }
+}
+
+module.exports = { EXIT, CliError, exitForStatus, refuseHyphenValue };

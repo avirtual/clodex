@@ -3590,6 +3590,21 @@ test('uiSettings: kubectl and gcloud blocks round-trip every field (whitelist pi
   } finally { cleanup(); }
 });
 
+test('uiSettings: a kubectl or gcloud block with a leading-hyphen value is not kept', () => {
+  const { stores, cleanup } = freshStores();
+  try {
+    stores.uiSettings.set({
+      peers: [
+        { id: 'bad-k', kubectl: { target: '-x' } },
+        { id: 'ok-k', kubectl: { target: 'svc/x' } },
+        { id: 'bad-g', gcloud: { instance: '-x' } },
+        { id: 'ok-g', gcloud: { instance: 'n' } },
+      ],
+    });
+    assert.deepStrictEqual(stores.uiSettings.get().peers.map((p) => p.id), ['ok-k', 'ok-g']);
+  } finally { cleanup(); }
+});
+
 test('uiSettings: an az block round-trips — reachable ONLY here (no dest syntax)', () => {
   const { stores, cleanup } = freshStores();
   try {
