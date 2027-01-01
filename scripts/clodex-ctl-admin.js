@@ -59,6 +59,12 @@ const LOCATOR_FLAGS = ['ssh', 'ssm', 'host', 'url', 'ctx', 'remote-port', 'remot
 const CREDENTIAL_FLAGS = ['token', 'src', 'repo', 'claude-token-file', 'env-file', 'ssh-opt', 'import', 'token-file'];
 
 const MILESTONE_JSON_TYPES = new Set(['dry-run', 'preflight', 'command', 'inferred-flavor', 'need-sudo', 'sudo-cmd', 'status']);
+const WIRESCOPE_OFF_LINES = new Map([
+  ['kept', 'wirescope off switch: this host already holds it and no flag was given, so it stays; --wirescope, the owner\'s flag from a terminal, removes it'],
+  ['asked', 'wirescope off switch: asked for with --no-wirescope, to be written in the service step; --wirescope, the owner\'s flag from a terminal, removes it'],
+  ['removal-asked', 'wirescope off switch: its removal was asked for with --wirescope, the owner\'s flag from a terminal; a file this host holds is to be removed in the service step'],
+  ['none', 'wirescope off switch: this host holds none and no flag was given, so none is added'],
+]);
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -328,6 +334,7 @@ function renderMilestone(ev) {
     case 'upgrade': return 'upgrade ok';
     case 'warning': return `WARNING: ${s(ev.text ?? ev.message)}`;
     case 'reverts': return ev.text ? `note: ${s(ev.text)}` : null;
+    case 'wirescope-off': return WIRESCOPE_OFF_LINES.get(ev.state) ?? null;
     default:
       if (MILESTONE_JSON_TYPES.has(ev.type)) return `${ev.type}: ${clip(JSON.stringify(ev), 300)}`;
       return null;

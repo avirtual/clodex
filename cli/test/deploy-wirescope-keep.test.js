@@ -237,19 +237,20 @@ function decide(content, request, mac, absent) {
   });
   assert.strictEqual(r.stderr, '');
   if (absent !== undefined) assert.ok(!fs.existsSync(folder), 'the drop-in folder was not made');
+  if (absent === 'unit-dir') assert.ok(!fs.existsSync(units), 'the unit folder was not made');
   return r.stdout;
 }
 
 const LOG = '::log wirescope off switch (clodex.service.d/wirescope.conf): ';
 const DECISION_ROWS = [
   ['the recognized file and no variable', RECOGNIZED, undefined, false,
-    `${LOG}this host already holds it and no flag was given, so it stays; --wirescope removes it\noff-kept 1\n`],
+    `${LOG}this host already holds it and no flag was given, so it stays; --wirescope removes it\n::wirescope-off kept\noff-kept 1\n`],
   ['no file and the variable 1', null, '1', false,
-    `${LOG}asked for with --no-wirescope, to be written in the service step; --wirescope removes it\noff-asked 1\n`],
+    `${LOG}asked for with --no-wirescope, to be written in the service step; --wirescope removes it\n::wirescope-off asked\noff-asked 1\n`],
   ['the recognized file and the variable 0', RECOGNIZED, '0', false,
-    `${LOG}its removal was asked for with --wirescope; a file this host holds is to be removed in the service step\non-asked 0\n`],
+    `${LOG}its removal was asked for with --wirescope; a file this host holds is to be removed in the service step\n::wirescope-off removal-asked\non-asked 0\n`],
   ['no file and no variable', null, undefined, false,
-    `${LOG}this host holds none and no flag was given, so none is added\non-default 0\n`],
+    `${LOG}this host holds none and no flag was given, so none is added\n::wirescope-off none\non-default 0\n`],
   ['no file and the variable maybe', null, 'maybe', false, '::fail preflight wirescope-choice-invalid\n'],
   ['another file and no variable', '# made up\n', undefined, false,
     '::log clodex.service.d/wirescope.conf is not the file this installer writes, or this user cannot open it or its folder; give this user access to both, or move the file away, or restore its two lines ([Service] and Environment=CLODEX_WIRESCOPE=off), then run again\n::fail preflight wirescope-dropin-unrecognized\n'],
@@ -259,13 +260,13 @@ const DECISION_ROWS = [
   ['macOS and the variable 0', null, '0', true, 'on-asked 0\n'],
   ['macOS and the variable maybe', null, 'maybe', true, '::fail preflight wirescope-choice-invalid\n'],
   ['no folder and no variable', null, undefined, false,
-    `${LOG}this host holds none and no flag was given, so none is added\non-default 0\n`, 'folder'],
+    `${LOG}this host holds none and no flag was given, so none is added\n::wirescope-off none\non-default 0\n`, 'folder'],
   ['no folder and the variable 1', null, '1', false,
-    `${LOG}asked for with --no-wirescope, to be written in the service step; --wirescope removes it\noff-asked 1\n`, 'folder'],
+    `${LOG}asked for with --no-wirescope, to be written in the service step; --wirescope removes it\n::wirescope-off asked\noff-asked 1\n`, 'folder'],
   ['no folder and the variable 0', null, '0', false,
-    `${LOG}its removal was asked for with --wirescope; a file this host holds is to be removed in the service step\non-asked 0\n`, 'folder'],
+    `${LOG}its removal was asked for with --wirescope; a file this host holds is to be removed in the service step\n::wirescope-off removal-asked\non-asked 0\n`, 'folder'],
   ['a unit folder that does not exist and no variable', null, undefined, false,
-    `${LOG}this host holds none and no flag was given, so none is added\non-default 0\n`, 'unit-dir'],
+    `${LOG}this host holds none and no flag was given, so none is added\n::wirescope-off none\non-default 0\n`, 'unit-dir'],
 ];
 
 for (const [name, content, request, mac, want, absent] of DECISION_ROWS) {

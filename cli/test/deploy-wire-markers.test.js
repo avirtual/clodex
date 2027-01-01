@@ -52,6 +52,13 @@ const MARKER_ROWS = [
   ['::wire-token kept kept', { type: 'log', text: '::wire-token kept kept' }],
   ['::wire-gate open now', { type: 'log', text: '::wire-gate open now' }],
   ['::wire-gate closed', { type: 'log', text: '::wire-gate closed' }],
+  ['::wirescope-off kept', { type: 'wirescope-off', state: 'kept' }],
+  ['::wirescope-off asked', { type: 'wirescope-off', state: 'asked' }],
+  ['::wirescope-off removal-asked', { type: 'wirescope-off', state: 'removal-asked' }],
+  ['::wirescope-off none', { type: 'wirescope-off', state: 'none' }],
+  ['::wirescope-off off-kept', { type: 'log', text: '::wirescope-off off-kept' }],
+  ['::wirescope-off', { type: 'log', text: '::wirescope-off' }],
+  ['::wirescope-off kept kept', { type: 'log', text: '::wirescope-off kept kept' }],
 ];
 
 for (const [line, want] of MARKER_ROWS) {
@@ -172,4 +179,61 @@ test('deploy ssm -o json: the failure tail keeps the wire lines', async () => {
   const r = await ssmDeploy('Failed', ['-o', 'json']);
   assert.strictEqual(r.code, EXIT.SERVER);
   assert.strictEqual(jsonRows(r.stdout).find((e) => e.type === 'error').output, SSM_TRAIL.trim());
+});
+
+const CHOICE_LOG = 'wirescope off switch (clodex.service.d/wirescope.conf): made-up choice line';
+const CHOICE_LINES = ['::step preflight', `::log ${CHOICE_LOG}`, '::wirescope-off kept', '::ok preflight', '::ok token', '::done'];
+const WITHOUT_CHOICE = ['::step preflight', `::log ${CHOICE_LOG}`, '::ok preflight', '::ok token', '::done'];
+const CHOICE_EVENTS = [
+  { type: 'step', name: 'preflight' },
+  { type: 'log', text: `::log ${CHOICE_LOG}` },
+  { type: 'wirescope-off', state: 'kept' },
+  { type: 'ok', name: 'preflight' },
+];
+const ssmChoice = (status, lines, extra = []) => cli(['deploy', 'node', 'box', '--ssm', 'i-1', ...extra], {
+  execFn: fakeAws(status, `${lines.join('\n')}\n`), probeSsm: async () => ({ app: 'clodex', host: 'box' }),
+});
+const around = (stdout) => {
+  const rows = jsonRows(stdout);
+  const from = rows.findIndex((e) => e.type === 'step' && e.name === 'preflight');
+  assert.ok(from >= 0, 'ENTER: the preflight step was emitted');
+  return rows.slice(from, from + 4);
+};
+
+test('deploy ssh -o json: the wirescope choice is emitted between its neighbours', async () => {
+  const r = await sshDeploy(CHOICE_LINES, ['-o', 'json']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(around(r.stdout), CHOICE_EVENTS);
+});
+
+test('deploy ssh: human output prints the log line and has no line for the wirescope choice', async () => {
+  const r = await sshDeploy(CHOICE_LINES);
+  const without = await sshDeploy(WITHOUT_CHOICE);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(CHOICE_LOG), r.stdout);
+  assert.doesNotMatch(r.stdout, /wirescope-off/);
+  assert.strictEqual(r.stdout, without.stdout);
+});
+
+test('deploy ssm -o json: the wirescope choice is emitted typed between its neighbours', async () => {
+  const r = await ssmChoice('Success', CHOICE_LINES, ['-o', 'json']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(around(r.stdout), CHOICE_EVENTS);
+});
+
+for (const [status, code] of [['Success', 0], ['Failed', EXIT.SERVER]]) {
+  test(`deploy ssm: human output of a ${status} run prints the log line and has no line for the wirescope choice`, async () => {
+    const r = await ssmChoice(status, CHOICE_LINES);
+    const without = await ssmChoice(status, WITHOUT_CHOICE);
+    assert.strictEqual(r.code, code, r.stderr);
+    assert.ok(r.stdout.includes(CHOICE_LOG), r.stdout);
+    assert.doesNotMatch(r.stdout, /wirescope-off/);
+    assert.strictEqual(r.stdout, without.stdout);
+  });
+}
+
+test('deploy ssm -o json: the failure tail keeps the wirescope choice line', async () => {
+  const r = await ssmChoice('Failed', CHOICE_LINES, ['-o', 'json']);
+  assert.strictEqual(r.code, EXIT.SERVER);
+  assert.strictEqual(jsonRows(r.stdout).find((e) => e.type === 'error').output, CHOICE_LINES.join('\n'));
 });

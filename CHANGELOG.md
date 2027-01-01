@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- On a `--ssh` or `--ssm` deploy or upgrade of a Linux host the installer, once it has made its choice about the wirescope off switch, now also prints that choice as a marker, and `clodexctl deploy node` and `upgrade node` with `-o json` emit it as a `wirescope-off` event whose `state` is `kept`, `asked`, `removal-asked` or `none`. The `clodex-ctl-admin` exec command shows that event as one progress line, so a seat that upgrades a node sees when a host keeps the off switch. Human output is unchanged, and a macOS host prints no such marker.
+
 ## 5.328.10 — 2027-01-01
 
 - An `upgrade` run through the `clodex-ctl-admin` exec command now shows in its progress the `note:` lines that `clodexctl upgrade node` prints in a terminal. On an ssh context that is the list of deploy flags a context does not store and that go back to their defaults on a re-run. Before, the command left those lines out. The upgrade itself is not changed.

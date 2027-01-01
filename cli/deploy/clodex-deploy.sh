@@ -241,10 +241,10 @@ case "$WIRESCOPE_MODE" in
   *) fail preflight "wirescope-choice-invalid" ;;
 esac
 [ "$IS_MAC" = "1" ] || case "$WIRESCOPE_MODE" in
-  off-kept) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): this host already holds it and no flag was given, so it stays; --wirescope removes it" ;;
-  off-asked) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): asked for with --no-wirescope, to be written in the service step; --wirescope removes it" ;;
-  on-asked) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): its removal was asked for with --wirescope; a file this host holds is to be removed in the service step" ;;
-  on-default) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): this host holds none and no flag was given, so none is added" ;;
+  off-kept) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): this host already holds it and no flag was given, so it stays; --wirescope removes it"; echo "::wirescope-off kept" ;;
+  off-asked) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): asked for with --no-wirescope, to be written in the service step; --wirescope removes it"; echo "::wirescope-off asked" ;;
+  on-asked) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): its removal was asked for with --wirescope; a file this host holds is to be removed in the service step"; echo "::wirescope-off removal-asked" ;;
+  on-default) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): this host holds none and no flag was given, so none is added"; echo "::wirescope-off none" ;;
 esac
 ensure_node
 command -v npm  >/dev/null 2>&1 || fail preflight "npm-not-found"

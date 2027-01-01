@@ -667,9 +667,17 @@ branch `master`, default port `7900`.
   that is not a plain file with exactly the two lines the installer writes, or that
   the node's user may not open, stops the run in `preflight` with
   `wirescope-dropin-unrecognized`, with or without a flag. Once the choice is made,
-  `clodexctl` prints one line that names it: during the run on `--ssh`, after the
-  installer ends on `--ssm`. On a macOS host there is no service and no drop-in:
-  nothing is written, kept or removed, and that line is not printed.
+  `clodexctl` prints a line that names it: during the run on `--ssh`, after the
+  installer ends on `--ssm`. With `-o json` on `--ssh` and `--ssm` the choice is also
+  one event of type `wirescope-off`, and its `state` is one of four words. `kept`: the
+  host holds the drop-in and no flag was given, so it stays. `asked`: the drop-in was
+  asked for with `--no-wirescope` and is to be written in the `service` step.
+  `removal-asked`: its removal was asked for with `--wirescope`, and a drop-in the host
+  holds is to be removed in the `service` step. `none`: the host holds none and no flag
+  was given, so none is added. The event is the choice about the off switch and says
+  nothing about whether the proxy runs.
+  On a macOS host there is no service and no drop-in: nothing is written, kept or
+  removed, and neither the line nor the event is printed.
   Keeping the drop-in is a rule of the installer script, and each `clodexctl` and
   each desktop app sends the copy packaged with it: one from before this rule still
   removes the drop-in on a run without `--no-wirescope`.
