@@ -289,7 +289,7 @@ replaced"), or **Online yet unreachable** ("suspect the box itself: service
 down, wrong port, or a wedged agent"). Best-effort — if the describe call
 itself fails, the original error stands alone.
 
-### `patch node <name> --read-wire-token` — the wire token of an ssh node
+### `patch node <name> --read-wire-token` — the wire token of an ssh, helm or fargate node
 
 A node that made its own wire token in a `deploy node <name> --ssh user@host`
 that did not read it (`--wire-gate node-only`, or no `--wire-gate` and not a
@@ -302,7 +302,7 @@ clodexctl patch node work --read-wire-token
 
 A name that begins with `-` is given after `--`, as in `clodexctl patch node --read-wire-token -- <name>`.
 
-In order, it:
+For an ssh context it does, in order:
 
 1. pins the ssh host key and prints which key that is, or uses the pin the
    context already holds;
@@ -330,6 +330,29 @@ token could not be read, the message says `token-unreadable` and the exit code i
 ssh setups that cannot be pinned are refused with nothing read: a host
 certificate, a jump host or proxy command, `KnownHostsCommand`, DNS host keys,
 host key checking switched off.
+
+For a helm context and a fargate context the action reads the wire token the
+deployment already holds, for example after the context lost its token or holds an
+old one. In order, it:
+
+1. reads the token: with `kubectl` from the secret of the helm release, or with
+   `aws` from the secret `<stack>/wire-token` of the stack;
+2. checks, once, that the node refuses a call without the token and answers a call
+   with it, over the transport the context holds;
+3. saves the token in the context and changes no other field of it. When any step
+   fails, the contexts file stays as it was.
+
+It makes no token and changes nothing in the cluster, the stack or the node. The
+token value is never printed. With `-o json` or `-o yaml` it prints `name`, `token`
+and `flavor`.
+
+Helm is the recorded deploy flavor `helm`, or a kubectl context that records no
+flavor: the release and the namespace are then taken from its transport, as
+`upgrade node` does, and the text output says so. Fargate is the recorded flavor `fargate`
+with its stack name. A helm release that was installed with its own secret
+(`secrets.existingSecret`) is read only when that secret has the name
+`<release>-secrets`. A context that is not ssh, helm or fargate is refused before
+anything is run.
 
 ### One-shot / CI
 
@@ -554,7 +577,7 @@ Write:
 | `patch testjobs --exclusive honour\|ignore` | `GET /api/resources` → `POST /api/testjobs/exclusive` | operator token only; whether the node's test runner runs a job that asks to run alone by itself (`honour`, the default) or as an ordinary job (`ignore`); same refusals, output and local-only rule as `--slots`, and one of the two per call |
 | `patch testjobs --box-arg OPT… \| --no-box-args [--box-args-label NAME]` | `GET /api/resources` → `POST /api/testjobs/box-args` | operator token only; the extra `docker run` options for every test box on the node (box jobs only), one per `--box-arg` with the value attached, replacing the whole list; the runner refuses a bare word, `--` and the options Clodex sets itself, naming the element by position. Other machines see only the label and a fingerprint; same refusals, output and local-only rule as `--slots`, and one change per call |
 | `patch session <name> --subresource profile -f <file.yaml\|file.json> [--replace]` | `PATCH /api/sessions/:name/memory/profile?merge=1` | assistant seats; `.json` files go as JSON, anything else as `text/yaml`; `--replace` sends `merge=0` |
-| `patch node <name> --read-wire-token` | `GET /api/peer/hello` twice, after a pinned ssh read | ssh contexts only; reads the node's wire token back into the local nodes file, as the contexts chapter describes |
+| `patch node <name> --read-wire-token` | `GET /api/peer/hello` twice, after a pinned ssh read, a `kubectl` read or an `aws` read | ssh, helm and fargate contexts; reads the node's wire token back into the local nodes file, as the contexts chapter describes |
 | `delete session <name> --subresource profile` | `DELETE /api/sessions/:name/memory/profile` | deletes only the profile; no confirm |
 | `restart node [--force] [--wait \| --cut-jobs]` | `POST /api/restart` | relaunches the whole engine; refused (409 `runner-busy`) while the node runs suite jobs unless `--wait` (`{wait:true}`) or `--cut-jobs` (`{cutJobs:true}`) |
 

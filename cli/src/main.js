@@ -316,7 +316,7 @@ async function dispatchNode(verb, args, flags, printer, io) {
   return await handler({
     store, saveStore, printer, flags, args,
     env: io.env || process.env, prompt: io.prompt, readStdin: io.readStdin,
-    reloadStore: () => contexts.load(io.contextsFile, { warn: () => {} }),
+    reloadStore: () => contexts.load(io.contextsFile, { warn: () => {} }), execFn: io.execFn,
     ssh: { run: io.sshRunFn, runBytes: io.sshBytesFn, readFile: io.sshReadFile, spawnFn: io.spawnFn, open: io.openTransport, pinDir: pinsDir(io) },
     dialHello: (name) => dialNodeHello(() => (verb === 'describe'
       ? describeCtx(store, name, flags, io)

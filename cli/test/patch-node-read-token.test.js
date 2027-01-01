@@ -9,7 +9,8 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { run, PARSE_OPTS } = require('../src/main');
 const { parse } = require('../src/args');
-const { readTokenCommand } = require('../src/deploy');
+const D = require('../src/deploy');
+const { readTokenCommand } = D;
 const { createCtlService } = require('../../ctl-service');
 
 const TOKEN = '0123456789abcdef'.repeat(3);
@@ -39,17 +40,23 @@ const READ = ['settings', 'pinned settings', 'read'];
 const ASK = ['settings', 'pinned settings', 'open'];
 const WHOLE = [...READ, ...ASK, 'hello without a token', ...ASK, 'hello with the token'];
 
+const localPort = (args) => {
+  if (args.includes('-L')) return args[args.indexOf('-L') + 1].split(':')[0];
+  if (args.includes('port-forward')) return Number(args.at(-1).split(':')[0]);
+  return Number(JSON.parse(args[args.indexOf('--parameters') + 1]).localPortNumber[0]);
+};
+
 function world(t, {
   entry = PLAIN, settings = 'G-default.txt', pinned = 'GP-pinned.txt', discovery = { code: 0, stdout: '', stderr: HOST_KEY },
   before = null, after = KNOWN, onDisk = null, read = { code: 0, stdout: Buffer.from(`${TOKEN}\n`) },
-  anonymous = [401, { error: 'unauthorized' }], withToken = [200, HELLO], open = true, arrange = () => {}, onHello = () => {},
+  anonymous = [401, { error: 'unauthorized' }], withToken = [200, HELLO], open = true, arrange = () => {}, onHello = () => {}, secret = null,
 } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rt-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   fs.mkdirSync(path.join(home, '.clodex', 'cli'), { recursive: true });
   t.mock.method(os, 'homedir', () => home);
-  const w = { root, home, events: [], reads: [], opens: [], contextsFile: path.join(root, 'contexts.json'), pinDir: path.join(root, 'pins') };
+  const w = { root, home, events: [], reads: [], opens: [], execs: [], contextsFile: path.join(root, 'contexts.json'), pinDir: path.join(root, 'pins') };
   const known = path.join(root, 'known');
   if (onDisk) fs.writeFileSync(known, onDisk);
   w.text = `${JSON.stringify({ current: 'nas', contexts: { nas: NAS, box: entry } })}\n`;
@@ -74,6 +81,13 @@ function world(t, {
     w.reads.push(args);
     if (read instanceof Error) throw read;
     return read;
+  };
+  const execFn = async (cmd, args) => {
+    w.execs.push([cmd, ...args]);
+    if (secret === null) throw new Error('nothing may run here');
+    if (args.includes('ecs')) return { stdout: args.includes('list-tasks') ? 'arn:aws:ecs:made-up:1:task/stack-1/task1\n' : 'task1-77\n' };
+    if (secret instanceof Error) throw secret;
+    return { stdout: secret };
   };
 
   const children = new Map();
@@ -105,7 +119,7 @@ function world(t, {
     });
     if (open) {
       children.set(child.pid, child);
-      child.server.listen(args[args.indexOf('-L') + 1].split(':')[0]);
+      child.server.listen(localPort(args));
     } else setImmediate(() => child.emit('exit', 255, null));
     return child;
   };
@@ -114,10 +128,10 @@ function world(t, {
     let stdout = '', stderr = '';
     const code = await run(argv, {
       stdout: (s) => { stdout += s; }, stderr: (s) => { stderr += s; }, env: {}, contextsFile: w.contextsFile,
-      sshRunFn, sshReadFile, sshBytesFn, spawnFn,
+      sshRunFn, sshReadFile, sshBytesFn, spawnFn, execFn,
     });
     for (const secret of [TOKEN, OLD_TOKEN, NAS.token]) assert.strictEqual((stdout + stderr).includes(secret), false, 'no token in the output');
-    assert.strictEqual(w.opens.flat().concat(w.reads.flat()).some((word) => word.includes(TOKEN)), false, 'no token in a command');
+    assert.strictEqual(w.opens.flat().concat(w.reads.flat(), w.execs.flat()).some((word) => word.includes(TOKEN)), false, 'no token in a command');
     const text = fs.readFileSync(w.contextsFile, 'utf8');
     return { code, stdout, stderr, unchanged: text === w.text, store: JSON.parse(text) };
   };
@@ -159,7 +173,7 @@ test('a contexts file that warns says so once in a patch node run', async (t) =>
 });
 
 const TAKES = 'patch node takes --read-wire-token';
-const NOT_SSH = 'patch node --read-wire-token works on an ssh context';
+const NOT_SSH = 'patch node --read-wire-token works on an ssh, helm or fargate context';
 
 const USAGE_ROWS = [
   ['no flag', ['patch', 'node', 'box'], TAKES],
@@ -189,9 +203,15 @@ for (const [label, argv, text] of USAGE_ROWS) {
 
 const ENTRY_ROWS = [
   ['a tunnel', { tunnel: ['faketunnel', '{port}:7900'] }, NOT_SSH],
-  ['a pod', { kubectl: { target: 'pod/box' } }, NOT_SSH],
+  ['a docker flavor', { url: 'http://127.0.0.1:7900', deploy: { flavor: 'docker', container: 'clodex-box' } }, NOT_SSH],
+  ['an ssm flavor', { ssm: { target: 'i-madeup1' }, deploy: { flavor: 'ssm', target: 'i-madeup1' } }, NOT_SSH],
+  ['a fargate block without a stack', { ssm: { ecs: 'stack-1/stack-1-node' }, deploy: { flavor: 'fargate' } }, NOT_SSH],
+  ['a fargate block with a stack name that is none', { ssm: { ecs: 'stack-1/stack-1-node' }, deploy: { flavor: 'fargate', stack: '-stack' } }, NOT_SSH],
+  ['a pod with a block of another flavor', { kubectl: { target: 'pod/box' }, deploy: { flavor: 'other' } }, NOT_SSH],
+  ['a release name that reads as a flag', { kubectl: { target: 'svc/box' }, deploy: { flavor: 'helm', release: '-box' } }, 'helm accepts no release "-box" in a namespace "clodex", and this context names them; nothing was run'],
   ['ssh beside a url', { ssh: 'user@box', url: 'http://box.example:7900' }, NOT_SSH],
   ['ssh beside a tunnel', { ssh: 'user@box', tunnel: ['faketunnel', '{port}:7900'] }, NOT_SSH],
+  ['ssh beside a pod with a helm block', { ssh: 'user@box', kubectl: { target: 'svc/rel-1' }, deploy: { flavor: 'helm', release: 'rel-1', namespace: 'ns-1' } }, NOT_SSH],
   ['no object', null, NOT_SSH],
   ['a pin that is null', { ssh: 'user@box', sshPin: null }, 'context "sshPin" must be an object with keyType, blob, host, user, port'],
   ['a pin with no key', { ssh: 'user@box', sshPin: { ...PIN, blob: '' } }, 'context "sshPin.blob" must be the public host key of that type, in base64'],
@@ -201,7 +221,7 @@ for (const [label, entry, text] of ENTRY_ROWS) {
   test(`patch node is refused before any ssh run for a context that holds ${label}`, async (t) => {
     const w = world(t, { entry });
     const r = await w.cli();
-    assert.deepStrictEqual([r.code, r.stdout, r.stderr, r.unchanged, w.events], [2, '', `clodexctl: ${text}\n`, true, []]);
+    assert.deepStrictEqual([r.code, r.stdout, r.stderr, r.unchanged, w.events, w.execs], [2, '', `clodexctl: ${text}\n`, true, [], []]);
   });
 }
 
@@ -334,6 +354,92 @@ test('a write of another run in the meantime: another node stays, this node chan
   }
 });
 
+const b64 = (value) => Buffer.from(value).toString('base64');
+const HELM = { kubectl: { target: 'svc/rel-1', namespace: 'ns-1', context: 'kube-1' }, webPort: 7901, token: OLD_TOKEN, deploy: { flavor: 'helm', release: 'rel-1', namespace: 'ns-1', kubeContext: 'kube-1' } };
+const FARGATE = { ssm: { ecs: 'stack-1/stack-1-node', region: 'xx-west-1', profile: 'prof-1' }, webPort: 7901, token: OLD_TOKEN, deploy: { flavor: 'fargate', stack: 'stack-1', region: 'xx-west-1', profile: 'prof-1' } };
+const CLOUD_ASKED = ['open', 'hello without a token'];
+const CLOUD_WHOLE = [...CLOUD_ASKED, 'open', 'hello with the token'];
+
+const CLOUD_ROWS = [
+  ['a helm context with a deploy block', HELM, b64(TOKEN), 0, 'helm', '', 'helm release "rel-1"',
+    ['kubectl', '--context', 'kube-1', '-n', 'ns-1', 'get', 'secret', 'rel-1-secrets', '-o', 'jsonpath={.data.wire-token}']],
+  ['a service with no deploy block', { kubectl: { target: 'svc/rel-2', namespace: 'ns-2', context: 'kube-2' } }, b64(TOKEN), 0, 'helm',
+    'context "box" records no deploy flavor — inferred helm from its kubectl transport (release "rel-2", namespace "ns-2", kube context "kube-2"): the kubectl transport is written by the helm flavor alone\n', 'helm release "rel-2"',
+    ['kubectl', '--context', 'kube-2', '-n', 'ns-2', 'get', 'secret', 'rel-2-secrets', '-o', 'jsonpath={.data.wire-token}']],
+  ['a pod with no deploy block', { kubectl: { target: 'pod/box' } }, b64(TOKEN), 0, 'helm',
+    'context "box" records no deploy flavor — inferred helm from its kubectl transport (release "box", namespace "clodex"): the kubectl transport is written by the helm flavor alone\n', 'helm release "box"',
+    ['kubectl', '-n', 'clodex', 'get', 'secret', 'box-secrets', '-o', 'jsonpath={.data.wire-token}']],
+  ['a fargate context', FARGATE, `${TOKEN}\n`, 4, 'fargate', '', 'stack "stack-1"',
+    ['aws', '--profile', 'prof-1', '--region', 'xx-west-1', 'secretsmanager', 'get-secret-value', '--secret-id', 'stack-1/wire-token', '--query', 'SecretString', '--output', 'text']],
+];
+
+for (const [label, entry, secret, ecsReads, flavor, line, where, argv] of CLOUD_ROWS) {
+  const saved = (w, r) => {
+    const { token, ...rest } = r.store.contexts.box;
+    const { token: _old, ...was } = entry;
+    assert.strictEqual(token, '0123456789abcdef0123456789abcdef0123456789abcdef');
+    assert.deepStrictEqual(rest, was);
+    assert.deepStrictEqual([r.store.current, Object.keys(r.store.contexts)], ['nas', ['nas', 'box']]);
+    assert.strictEqual(JSON.stringify(r.store.contexts.nas), JSON.stringify(NAS));
+    assert.deepStrictEqual(w.execs[0], argv);
+    assert.deepStrictEqual(w.execs.slice(1).map((a) => a.includes('ecs')), Array(ecsReads).fill(true));
+    assert.deepStrictEqual(w.events, CLOUD_WHOLE);
+  };
+  test(`patch node --read-wire-token saves the token alone: ${label}`, async (t) => {
+    const w = world(t, { entry, secret });
+    const r = await w.cli();
+    assert.deepStrictEqual([r.code, r.stdout, r.stderr], [0, `${line}node "box": wire token read from the secret of ${where} and saved\n${CHECKED_LINE}`, '']);
+    saved(w, r);
+  });
+  test(`-o json and -o yaml print three keys: ${label}`, async (t) => {
+    const w = world(t, { entry, secret });
+    const r = await w.cli([...ARGV, '-o', 'json']);
+    assert.deepStrictEqual([r.code, r.stderr, JSON.parse(r.stdout)], [0, '', { name: 'box', token: 'saved', flavor }]);
+    saved(w, r);
+    const y = await world(t, { entry, secret }).cli([...ARGV, '-o', 'yaml']);
+    assert.deepStrictEqual([y.code, y.stderr, y.stdout.trim().split('\n').map((l) => l.split(':')[0])], [0, '', ['name', 'token', 'flavor']]);
+  });
+}
+
+const SPACED = 'tok-made-up 7';
+const childFails = () => Object.assign(new Error(`stdout was ${TOKEN}`), { code: 1, stdout: TOKEN, stderr: 'made-up refusal\n' });
+const noChild = () => Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
+const CLOUD_KINDS = [
+  ['helm', HELM, b64, 'the secret of helm release "rel-1"', 'kubectl get secret rel-1-secrets failed: made-up refusal', 'kubectl: command not found — is kubectl installed and on PATH?'],
+  ['fargate', FARGATE, (v) => v, 'the secret of stack "stack-1"', 'aws secretsmanager get-secret-value (wire-token) failed: made-up refusal', 'aws CLI not found — is it installed and on PATH?'],
+];
+
+for (const [flavor, entry, encode, where, failed, absent] of CLOUD_KINDS) {
+  const good = encode(TOKEN);
+  const bad = `the wire token in ${where} is missing, is empty, or holds whitespace or control characters; the context is unchanged`;
+  for (const [label, made, code, text, events] of [
+    ['the reading command fails', { secret: childFails() }, 1, `the wire token could not be read from ${where} (${failed}); the context is unchanged`, []],
+    ['the reading command is not installed', { secret: noChild() }, 3, `the wire token could not be read from ${where} (${absent}); the context is unchanged`, []],
+    ['the value is empty', { secret: '\n' }, 1, bad, []],
+    ['the value holds whitespace', { secret: encode(SPACED) }, 1, bad, []],
+    ['a wire with no gate', { secret: good, anonymous: [200, HELLO] }, 1, 'the node answered a call without a token, so its wire has no gate; the token was not saved and the context is unchanged', CLOUD_ASKED],
+    ['a refused token', { secret: good, withToken: [401, { error: `not ${TOKEN}` }] }, 1, `the node refused the token read from ${where}; the context is unchanged`, CLOUD_WHOLE],
+    ['an error without a token', { secret: good, anonymous: [500, { error: 'broken' }] }, 1, unfinished('anonymous-check-failed'), CLOUD_ASKED],
+    ['a forward that ends', { secret: good, open: false }, 1, unfinished('anonymous-check-failed'), ['open']],
+    ['another service', { secret: good, withToken: [200, { app: 'other', echo: TOKEN }] }, 1, unfinished('not-clodex'), CLOUD_WHOLE],
+  ]) {
+    test(`a ${flavor} context stays as it was: ${label}`, async (t) => {
+      for (const more of [[], ['-o', 'json']]) {
+        const w = world(t, { entry, ...made });
+        const r = await w.cli([...ARGV, ...more]);
+        assert.deepStrictEqual([r.code, r.stdout, r.stderr, r.unchanged, w.events], [code, '', `clodexctl: ${text}\n`, true, events]);
+        assert.strictEqual(r.stderr.includes(SPACED), false);
+      }
+    });
+  }
+}
+
+test('a helm context changed by another run before the save is not saved', async (t) => {
+  const r = await world(t, { entry: HELM, secret: b64(TOKEN), onHello: writes((s) => { s.contexts.box.kubectl.namespace = 'ns-9'; }) }).cli();
+  assert.deepStrictEqual([r.code, r.stdout, r.stderr, r.unchanged], [1, '', 'clodexctl: the contexts file holds another entry for this node than when this run started; the token was not saved\n', true]);
+  assert.deepStrictEqual([r.store.contexts.box.kubectl.namespace, r.store.contexts.box.token], ['ns-9', OLD_TOKEN]);
+});
+
 for (const argv of [['info', '--ctx', 'box'], ['describe', 'node', 'box'], ['describe', 'node', 'box', '--test']]) {
   test(`the pins folder of an ordinary call is beside the contexts file of the run: ${argv.join(' ')}`, async (t) => {
     const w = world(t, { entry: PINNED, anonymous: [500, {}] });
@@ -359,6 +465,20 @@ test('the ctl tab and an agent there do not run it, and nothing is opened', asyn
   assert.deepStrictEqual([b.exitCode, b.output], [2, 'clodexctl: patch node is not supported (session|testjobs)\n']);
   assert.strictEqual(fs.readFileSync(w.contextsFile, 'utf8'), w.text);
 });
+
+for (const [label, entry] of [['helm', HELM], ['fargate', FARGATE]]) {
+  test(`the ctl tab and an agent there do not run it for a ${label} context, and nothing is opened`, async (t) => {
+    const w = world(t, { entry });
+    const ran = [];
+    for (const name of ['readReleaseToken', 'readStackToken', 'helmVerifyHello']) t.mock.method(D, name, () => { ran.push(name); throw new Error('ran'); });
+    const execFn = () => { ran.push('exec'); throw new Error('ran'); };
+    const svc = createCtlService({ contextsFile: w.contextsFile, env: {}, execFn, openTransport: () => { throw new Error('opened'); } });
+    t.after(() => svc.dispose());
+    const b = await svc.run('patch node box --read-wire-token');
+    assert.deepStrictEqual([b.exitCode, b.output, ran], [2, 'clodexctl: patch node is not supported (session|testjobs)\n', []]);
+    assert.strictEqual(fs.readFileSync(w.contextsFile, 'utf8'), w.text);
+  });
+}
 
 test('the patch help shows an example of patch node', () => {
   const { text } = require('../src/help').help(['patch']);

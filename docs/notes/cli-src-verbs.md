@@ -20,3 +20,7 @@ the list. A doc page is not in its list at all — the list carries name/title/
 section, never content — so pointing at `describe doc` would be a redirect with
 no information behind it, and `get doc <name> -o json` is how an agent pulls a
 page it can pipe. `describe doc <name>` still works and prints the same block.
+
+## cloudTokenSource
+
+The flavor decides, never the transport key: a context of `deploy node --ssm` and one of `deploy node --fargate` both hold an `ssm` key.
