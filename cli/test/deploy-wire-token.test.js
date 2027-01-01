@@ -826,7 +826,8 @@ test('installer: the Linux half removes these paths and nothing else', () => {
     'rm -f "$tmp"',
     'rm -f "$WIRE_DROPIN.tmp"',
     'rm -f "$1"',
-    'rm -f "$WEB_DROPIN_DIR/wirescope.conf" 2>/dev/null',
+    'rm -f "$2.tmp"',
+    'rm -f "$2"',
     'rm -f "$TOKEN_DIR/claude-token"',
     'rm -f "$head"',
   ]);
