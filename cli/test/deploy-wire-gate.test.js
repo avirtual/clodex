@@ -182,7 +182,7 @@ const NOWHERE_PORT = [
 const NOWHERE_EVENT = { type: 'enrollment-required', name: null };
 const OTHER_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node other --read-wire-token';
 const OTHER_NO_GATE_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
-const ANSWERED_OTHERS = 'the node reported a gated wire but answered a call without a token; while the wire has no gate, the token read named above for the other contexts does not work';
+const ANSWERED_OTHERS = "the node reported a gated wire but answered a call without a token; while the wire has no gate, the node's new wire token cannot be read into any context";
 const OTHER_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'other' }, { type: 'enrollment-required', name: 'other' }];
 const DROPPED = { type: 'context', action: 'token-dropped', name: 'box' };
 const ENROLLMENT = { type: 'enrollment-required', name: 'box' };
@@ -704,6 +704,13 @@ test('no flag: a save that throws names no token read for the other contexts whe
 });
 
 const UNREMOVED ='the node made a new wire token, but the old one could not be removed from context "box"; remove it by hand, then read the new one with: clodexctl patch node box --read-wire-token';
+
+test('no flag: a save that throws names no token read for the run\'s own context when the installer found no gate', async (t) => {
+  const text = 'the node made a new wire token, but the old one could not be removed from context "box"; remove it by hand. The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
+  t.mock.method(contextsModule, 'save', () => { throw new Error('EACCES'); });
+  const r = await cli(DEPLOY, { contexts: { box: HELD }, lines: ['::step service', '::wire-token created', '::wire-gate open', '::fail service wire-gate-not-in-effect'], exit: 1 });
+  assert.deepStrictEqual([r.code, r.stderr, r.unchanged, r.runs.length], [1, `clodexctl: ${text}\n`, true, 1]);
+});
 
 for (const [mode, extra] of [['node-only', NODE_ONLY], ['no flag', []]]) test(`${mode}: a save that throws stops the run before the check, and names no path`, async (t) => {
   const refused = t.mock.method(contextsModule, 'save', () => { throw new Error("EACCES: permission denied, open '/made-up/contexts.json'"); });

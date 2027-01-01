@@ -667,12 +667,12 @@ branch `master`, default port `7900`.
   When the node reports a new token, every context in the contexts file that is for the same
   ssh destination and port loses the older token it held, whatever its name, before any other
   call, also when the install then fails; a context under another name is named with its own
-  read command. When the run finds that the node answers a call without a token, it says that
-  this read does not work while the wire has no gate. A context left without a token for a gated node is told how to read it, and
-  such a run exits 4 when the context was there before it and the run either made the token
-  or had no `--wire-gate`. Except with `--wire-gate open`, when the node made a token, or has
-  one this client does not hold, and no context here reaches it, the run says how to make one
-  first.
+  read command. When the run finds that the node answers a call without a token, it says
+  that this read does not work while the wire has no gate. A context left without a token
+  for a gated node is told how to read it, and such a run exits 4 when the context was
+  there before it and the run either made the token or had no `--wire-gate`. Except with
+  `--wire-gate open`, when the node made a token, or has one this client does not hold,
+  and no context here reaches it, the run says how to make one first.
 
   `enroll`: like `node-only`, and this client also gets the token. In order: it pins the
   host's ssh key, logs in once over that key without the `--ssh-opt` values before
@@ -689,10 +689,12 @@ branch `master`, default port `7900`.
     values that lead to another host, user or port than the context would, and a pin the
     context already holds that cannot be used. Each time it stops before anything is
     installed. When the key could not be pinned, the message names the other two values.
-    When the key was pinned or the context held a pin, and the one login over it did not
-    get through, it names `node-only` alone if you gave `--ssh-opt` values, and no other
-    value if you gave none. When that login got through but its command failed, it names no
-    other value. When the context held a pin, that login went through, and your `--ssh-opt`
+    When the key was pinned in this run and the one login over it did not get through, it
+    names `node-only` alone if you gave `--ssh-opt` values, and no other value if you gave
+    none. When the context held a pin and that login did not get through, it names
+    `node-only` only if you gave `--ssh-opt` values and ssh ended with exit code 255, and
+    no other value in every other case. When that login got through but its command failed,
+    it names no other value. When the context held a pin, that login went through, and your `--ssh-opt`
     values lead to another host, user or port, the message names no other value either: no
     `--wire-gate` value helps while the context holds the pin. Give that destination its own
     name in your ssh configuration, and deploy to that name without those values.

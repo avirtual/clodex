@@ -280,7 +280,7 @@ const WIRE_TOKEN_MADE = 'the node made its wire token and keeps it in ~/.config/
 const WIRE_TOKEN_KEPT = 'the node kept the wire token it had; this client did not read it';
 const WIRE_GATE_ANSWERED = 'the node reported a gated wire but answered a call without a token';
 const SSH_OPTS_ELSEWHERE = "With the given --ssh-opt values this run reaches another host, user or port than the one this context's pin is held for. Give that destination its own name in your ssh configuration, and deploy to that name (deploy node --ssh) without those values";
-const UNREAD_WITHOUT_GATE ='The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
+const UNREAD_WITHOUT_GATE = 'The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
 
 function readWireGate(flags, flavor) {
   if (flags['wire-gate'] == null) return null;
@@ -326,7 +326,7 @@ async function enrollPin({ dest, sshOpts, heldPin, io, json, printer }) {
   try {
     ({ code } = await pinnedSshRun({ ssh: dest, sshPin }, 'true', { sshOpts: [], ...pinnedOptions(sshPin, io), runFn: io.sshBytesFn }));
   } catch (e) {
-    if (!sshOpts.length) throw refusal(`${e.message}; nothing was installed`);
+    if (!sshOpts.length || heldPin !== undefined) throw refusal(`${e.message}; nothing was installed`);
     throw refusal(`with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: ${e.message}`);
   }
   if (code !== 0) {
@@ -497,14 +497,14 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     const noGate = wireGateState !== null && wireGateState !== 'gated';
     const { names, saved } = dropSavedToken(io.contextsFile, dest, port);
     const others = names.filter((name) => name !== ctxName);
-    if (!saved && !others.length) throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
+    if (!saved && !others.length) throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : `, then read the new one with: ${readToken}`}`);
     if (!saved) throw gateFailure(`the node made a new wire token, but the old one could not be removed from these contexts: ${names.map((name) => `"${name}"`).join(', ')}; remove it from each by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : ', then read the new one with: clodexctl patch node <name> --read-wire-token'}`);
     dropped = names.includes(ctxName);
     if (dropped) {
       if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
       else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
     }
-    if (others.length) othersNote = '; while the wire has no gate, the token read named above for the other contexts does not work';
+    if (others.length) othersNote = '; while the wire has no gate, the node\'s new wire token cannot be read into any context';
     for (const name of others) {
       if (json) {
         emit({ type: 'context', action: 'token-dropped', name });
