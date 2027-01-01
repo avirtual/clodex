@@ -237,13 +237,13 @@ const ROWS = [
   {
     name: 'node-only: made and gated, answered without a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'gated'],
     asked: [null], code: EXIT.SERVER, human: [DROP_LINE], error: ANSWERED,
-    events: [DROPPED, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED)],
+    events: [DROPPED, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
     name: 'node-only: made and gated, a context under another name held a token, answered without a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'gated'],
     asked: [null], code: EXIT.SERVER, human: [DROP_LINE, OTHER_LINE], error: ANSWERED_OTHERS,
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED_OTHERS)],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED_OTHERS), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
@@ -255,31 +255,31 @@ const ROWS = [
   {
     name: 'node-only: made and gated, a context under another name held a token, the check fails another way', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'gated'], answer: 'dead',
     asked: [null], code: EXIT.CONNECT, human: [DROP_LINE, OTHER_LINE, 'installed, but the wire did not answer through the tunnel: the tunnel ended'], error: 'the tunnel ended',
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended')],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended'), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and open, a context under another name held a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'open'],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE, OTHER_NO_GATE_LINE], error: NOT_GATED,
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and no gate word, a context under another name held a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', null],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE, OTHER_LINE], error: NO_GATE_WORD,
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', null, 'not-checked', 'not-checked'), failed(NO_GATE_WORD)],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', null, 'not-checked', 'not-checked'), failed(NO_GATE_WORD), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and gated, the check fails another way', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'gated'], answer: 'dead',
     asked: [null], code: EXIT.CONNECT, human: [DROP_LINE, 'installed, but the wire did not answer through the tunnel: the tunnel ended'], error: 'the tunnel ended',
-    events: [DROPPED, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended')],
+    events: [DROPPED, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended'), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
     name: 'node-only: made and open', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'open'],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE], error: NOT_GATED,
-    events: [DROPPED, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+    events: [DROPPED, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
@@ -503,13 +503,13 @@ const ROWS = [
   {
     name: 'no flag: made and open', argv: ['--force'], contexts: { box: HELD }, words: ['created', 'open'],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE], error: NOT_GATED,
-    events: [DROPPED, result('default', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+    events: [DROPPED, result('default', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
     name: 'no flag: made and gated, a saved context without a token, answered without a token', argv: [], contexts: { box: BARE }, words: ['created', 'gated'],
     asked: [null], code: EXIT.SERVER, human: [], error: ANSWERED,
-    events: [result('default', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED)],
+    events: [result('default', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED), ENROLLMENT],
   },
   {
     name: 'no flag: kept and gated, a saved token that works', argv: ['--force'], contexts: { box: PINNED }, words: ['kept', 'gated'],
@@ -746,40 +746,40 @@ const INSTALLER_ROWS = [
   {
     name: 'made, then no answer on the wire', lines: [...STEP, '::wire-token created', '::fail verify no-hello-on-7900-after-30s'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
     human: ['  verify FAILED — no-hello-on-7900-after-30s', DROP_LINE, OTHER_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then the gate is not in effect', lines: [...STEP, '::wire-token created', '::wire-gate open', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
     human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_NO_GATE_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then the gate is not in effect and the node is stopped', lines: [...STEP, '::wire-token created', '::wire-gate stopped', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
     human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_NO_GATE_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'stopped' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'stopped' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then the gate is not in effect and the node could not be stopped', lines: [...STEP, '::wire-token created', '::wire-gate open-not-stopped'], exit: 255, code: EXIT.CONNECT, error: NO_SSH,
-    human: [DROP_LINE, OTHER_NO_GATE_LINE], events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open-not-stopped' }, DROPPED, ...OTHER_EVENTS],
+    human: [DROP_LINE, OTHER_NO_GATE_LINE], events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open-not-stopped' }, DROPPED, ...OTHER_EVENTS, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then ssh ends with 255', lines: [...STEP, '::wire-token created'], exit: 255, code: EXIT.CONNECT, error: NO_SSH,
-    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS],
+    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then ssh ends without the last word', lines: [...STEP, '::wire-token created'], exit: 0, code: EXIT.SERVER, error: 'deploy failed on user@box (exit 0)',
-    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 0 }],
+    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 0 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then root is needed', lines: [...STEP, '::wire-token created', '::sudo-cmd sudo made-up'], exit: 42, code: EXIT.SERVER, error: 'deploy incomplete — 1 sudo command(s) must be run on user@box first',
     human: ['    sudo made-up', DROP_LINE, OTHER_LINE, '', NEEDS_ROOT, '  sudo made-up'],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'sudo-cmd', command: 'sudo made-up' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo made-up'] }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'sudo-cmd', command: 'sudo made-up' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo made-up'] }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
