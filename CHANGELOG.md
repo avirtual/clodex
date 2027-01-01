@@ -10,11 +10,11 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Fixed: `upgrade node` on a helm context now stops before any helm command when the context's release or namespace is one helm does not accept, for instance one that begins with a hyphen. `upgrade node --tag` now refuses a value that is not an image tag, on helm and fargate; before, a comma in it reached helm as a second setting. `--image` on the helm flavor now refuses a comma, a backslash, a brace or white space.
 
 ## Unreleased
 
 - Fixed: `upgrade node` and `patch node --read-wire-token`, on a helm context whose record of the deployment lacks the release, the namespace or the kube context, filled a missing field with the context's name as the release, the namespace `clodex` or no kube context (for `upgrade`, its `--namespace` and `--kube-context` flags came first); they now take it from the context's own kubectl transport, and a flag fills only what the record and the transport both lack. `undeploy node` had the same fault, asking for a release named like the context in the namespace `clodex` and removing contexts by the same reading; it now takes a missing field from the context's own kubectl transport, its `--namespace` and `--kube-context` flags still come first, and a context with such a short record that points at the removed release is now removed with it.
+- Fixed: `upgrade node` on a helm context now stops before any helm command when the context's release or namespace is one helm does not accept, for instance one that begins with a hyphen. `upgrade node --tag` now refuses a value that is not an image tag, on helm and fargate; before, a comma in it reached helm as a second setting. `--image` on the helm flavor now refuses a comma, a backslash, a brace or white space.
 
 ## 5.328.1 — 2027-01-01
 
