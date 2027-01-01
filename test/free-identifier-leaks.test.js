@@ -75,6 +75,7 @@ const SCANNED_MODULES = [
   'idle-pause.js',
   'loop-stall.js',
   'host-memory-watch.js',
+  'ctl-admin-notes.js',
   'jsonl-scan.js',
   'proc-memory.js',
   'mcp-plan.js',
