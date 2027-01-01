@@ -21,7 +21,7 @@
 # from a real failure's 1) — that exit is where the wizard offers the agent
 # fallback. Params via env: REPO_URL, BRANCH, PORT, CLODEX_SRC, CLODEX_NODE_DIST_URL,
 # CLODEX_NODE_VERSION, CLODEX_SERVICE_PATH, CLODEX_WEB_PAGE, CLODEX_WEB_PAGE_FRESH, CLODEX_WIRE_GATE, CLODEX_WIRE_GATE_FRESH,
-# CLODEX_NO_WIRESCOPE (=1 → skip wirescope python deps + pin CLODEX_WIRESCOPE=off).
+# CLODEX_NO_WIRESCOPE (1 = write the wirescope off switch, 0 = remove it, unset = keep what the host holds).
 
 set -uo pipefail
 
@@ -50,16 +50,6 @@ IS_MAC=0
 # set -u + a non-login ssh that doesn't export USER would otherwise kill the
 # script at the linger check (which needs the username).
 USER="${USER:-$(id -un)}"
-
-# Wirescope opt-out (T49): CLODEX_NO_WIRESCOPE=1 rides the deploy preamble when
-# `deploy --no-wirescope` is passed (Bedrock nodes: the tee never sees a byte).
-# Effects: (a) the wirescope-only python sys-deps (venv/pip) are skipped —
-# node-gyp still needs python3 itself; (b) a systemd drop-in pins
-# CLODEX_WIRESCOPE=off in the service env, which the engine honors over the
-# proxyEnabled pref. Flag absent on a re-run removes the drop-in, so a redeploy
-# converges the node to the flag's state.
-WIRESCOPE_OFF=0
-case "${CLODEX_NO_WIRESCOPE:-}" in 1|true|yes|on) WIRESCOPE_OFF=1;; esac
 
 NEED_SUDO_EXIT=42
 
@@ -215,10 +205,47 @@ py_present() {
   return 1
 }
 
+wirescope_mode() {
+  local asked="" body="" folder="${1%/*}"
+  case "${CLODEX_NO_WIRESCOPE:-}" in
+    '') ;;
+    1|true|yes|on) asked=off-asked ;;
+    0|false|no|off) asked=on-asked ;;
+    *) echo invalid; return ;;
+  esac
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    if [ -L "$1" ] || [ ! -f "$1" ] || [ ! -r "$1" ] || IFS= read -r -d '' body < "$1" \
+      || [ "$body" != $'[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n' ]; then
+      echo unrecognized; return
+    fi
+    echo "${asked:-off-kept}"
+  elif [ -d "$folder" ] && [ ! -x "$folder" ]; then echo unrecognized
+  else echo "${asked:-on-default}"
+  fi
+}
+
 # --- preflight: the tools the rest of the script assumes -------------------
 step preflight
 command -v git  >/dev/null 2>&1 || fail preflight "git-not-found"
 command -v curl >/dev/null 2>&1 || fail preflight "curl-not-found"
+# Decided before ensure_node and sys-deps, applied only in the service step: a run that stops in between leaves the host's drop-in as it was.
+WIRESCOPE_CONF="$UNIT_DIR/clodex.service.d/wirescope.conf"
+[ "$IS_MAC" = "1" ] && WIRESCOPE_CONF=""
+WIRESCOPE_MODE="$(wirescope_mode "$WIRESCOPE_CONF")"
+case "$WIRESCOPE_MODE" in
+  off-asked|off-kept) WIRESCOPE_OFF=1 ;;
+  on-asked|on-default) WIRESCOPE_OFF=0 ;;
+  unrecognized)
+    echo "::log clodex.service.d/wirescope.conf is not the file this installer writes, or this user cannot read it; move it away, or restore its two lines ([Service] and Environment=CLODEX_WIRESCOPE=off), then run again"
+    fail preflight "wirescope-dropin-unrecognized" ;;
+  *) fail preflight "wirescope-choice-invalid" ;;
+esac
+[ "$IS_MAC" = "1" ] || case "$WIRESCOPE_MODE" in
+  off-kept) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): this host already holds it and no flag was given, so it stays; --wirescope removes it" ;;
+  off-asked) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): asked for with --no-wirescope, to be written in the service step; --wirescope removes it" ;;
+  on-asked) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): its removal was asked for with --wirescope; a file this host holds is to be removed in the service step" ;;
+  on-default) echo "::log wirescope off switch (clodex.service.d/wirescope.conf): this host holds none and no flag was given, so none is added" ;;
+esac
 ensure_node
 command -v npm  >/dev/null 2>&1 || fail preflight "npm-not-found"
 # systemctl gates the Linux service step only; a mac never installs a unit.
@@ -724,17 +751,20 @@ else
 fi
 printf '[Service]\nEnvironment=TBH_CREDENTIAL_BACKEND=file\n' > "$WEB_DROPIN_DIR/muse.conf" \
   || fail service "muse-dropin-write-failed"
-# Wirescope opt-out (T49): a drop-in pins CLODEX_WIRESCOPE=off in the service
-# env — the engine's autoStartWanted() honors it over the proxyEnabled pref.
-# Same mechanism as the web/token drop-ins. Symmetric on re-run: flag absent →
-# drop-in removed, so a redeploy without --no-wirescope re-enables wirescope.
-if [ "$WIRESCOPE_OFF" = "1" ]; then
-  printf '[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n' > "$WEB_DROPIN_DIR/wirescope.conf" \
-    || fail service "wirescope-dropin-write-failed"
-  echo "::log wirescope disabled (CLODEX_WIRESCOPE=off drop-in)"
-else
-  rm -f "$WEB_DROPIN_DIR/wirescope.conf" 2>/dev/null || true
-fi
+wirescope_apply() {
+  case "$1" in
+    off-asked)
+      rm -f "$2.tmp" && printf '[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n' > "$2.tmp" \
+        && mv -f "$2.tmp" "$2" || return 1 ;;
+    on-asked) rm -f "$2" || return 2 ;;
+  esac
+}
+wirescope_apply "$WIRESCOPE_MODE" "$WEB_DROPIN_DIR/wirescope.conf"
+case $? in
+  0) ;;
+  2) fail service "wirescope-dropin-remove-failed" ;;
+  *) fail service "wirescope-dropin-write-failed" ;;
+esac
 # Claude auth (ssh flavor): if a token rode the ssh stdin (CLODEX_CLAUDE_TOKEN,
 # set by the deploy preamble — never argv, never ps), write it into a file a unit
 # drop-in names so the engine spawns `claude` already authenticated. printf is a shell
