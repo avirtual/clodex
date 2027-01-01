@@ -448,14 +448,17 @@ ignores the pair: `--set` takes
 `resources.requests.memory` or `resources.limits.memory` (`512Mi`, `8Gi`);
 `--param` takes `Cpu` or `Memory` with 3 to 6 digits. A sizing pair alone changes
 nothing on a helm or fargate node already at the target version: `upgrade` ends
-`no-op: already at target` with exit 0, so add `--force`. The CLI's own messages
-reach the seat as written and may name flags this tier refuses (`--tag`,
+`no-op: already at target` with exit 0, so add `--force`. `--force` also passes
+the `downgrade-refused` stop: a node newer than the version `upgrade` would
+install is downgraded. The CLI's own messages
+reach the seat and may name flags this tier refuses (`--tag`,
 `--subnets`, `--security-group`), which are the owner's, from a terminal. No flag of this tier names
 an image, a branch, a tag, a network or an environment variable: the owner sets
 those with `clodexctl` from a terminal. What a run installs is decided per flavor:
 ssh takes branch `master`; a docker `deploy` takes the `latest` tag of the CLI's
 own image repository; a helm `deploy` takes the packaged chart's image under the
-release's earlier values, so an image the owner set there stays, while a helm
+release's earlier values, so an image the owner set there stays, as does a tag an
+earlier `upgrade` set, while a helm
 `upgrade` takes the packaged chart's tag and keeps only an image repository set
 there; a fargate `upgrade` takes the image the packaged template names. `--dry-run` is
 the agent's own evidence step before a real run.
