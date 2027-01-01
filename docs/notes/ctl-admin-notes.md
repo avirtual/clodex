@@ -47,3 +47,17 @@ the default and no port are one destination.
 A record that does not parse may be the one looked for, so "no record" is a
 finding only when all of them parsed. Records are read newest number first,
 because the run of an open row is a recent one.
+
+## decide
+
+`undetermined` ends a row whose record could not be looked for: a run file that
+does not parse, or a folder that cannot be listed. Without it one empty run file
+keeps each later row without a record open, and at `MAX_ROWS` such rows `open`
+answers null from then on. It needs both the age and the timer passes, as
+`expired` does, because a file that parses later can still hold the match.
+
+## isRow
+
+A `startedAt` that is no number gives an age of NaN, which passes no limit, so
+the row could stay for ever. Any value that is not a finite number is dropped on
+read.

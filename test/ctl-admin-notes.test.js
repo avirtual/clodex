@@ -310,6 +310,45 @@ test('ctl-admin-notes N7: the same running row with the fact is checked at once'
   assert.deepStrictEqual([r.words(), r.notifications.list().length], [['noted'], 1]);
 });
 
+const UNDETERMINED = [
+  { name: 'a record that does not parse', spoil: (r) => fs.writeFileSync(path.join(r.runsDir, '9.json'), '') },
+  { name: 'a folder that cannot be listed', spoil: (r) => { fs.rmdirSync(r.runsDir); fs.writeFileSync(r.runsDir, 'a file'); } },
+];
+const undeterminedRig = (spoil, minutes) => {
+  const r = rig();
+  r.open();
+  r.notes.launcherEnded(ID1);
+  spoil(r);
+  r.clock = T0 + minutes * MIN;
+  return r;
+};
+for (const { name, spoil } of UNDETERMINED) {
+  test(`ctl-admin-notes N7: with ${name}, a row without a record stays at 49 minutes after 100 timer passes`, () => {
+    const r = undeterminedRig(spoil, 49);
+    ticks(r, 100);
+    assert.deepStrictEqual([r.rows().length, r.lines], [1, []]);
+  });
+
+  test(`ctl-admin-notes N7: with ${name}, a row without a record stays at 51 minutes after 99 timer passes and closes on the 100th`, () => {
+    const r = undeterminedRig(spoil, 51);
+    for (let i = 0; i < 200; i++) r.notes.pass();
+    ticks(r, 99);
+    assert.deepStrictEqual([r.rows().length, r.lines], [1, []]);
+    ticks(r, 1);
+    assert.deepStrictEqual([r.rows(), r.lines, r.notifications.list(), r.osNotes], [[], ['info ctl-admin run on "box" by seat hand-1: undetermined'], [], []]);
+  });
+}
+
+test('ctl-admin-notes N7: a row with a record is not ended as undetermined by another record that does not parse', () => {
+  for (const [rec, word] of [[{}, 'expired'], [ENDED, 'noted'], [{ outcome: 'failed' }, 'no-event']]) {
+    const r = undeterminedRig(UNDETERMINED[0].spoil, 51);
+    ticks(r, 99);
+    r.record(7, rec);
+    ticks(r, 1);
+    assert.deepStrictEqual([r.rows(), r.words()], [[], [word]]);
+  }
+});
+
 const LONG = 'a'.repeat(65);
 const SSH_ENTRY = { ssh: DEST, remotePort: 7911 };
 const REFUSALS = [
@@ -472,6 +511,16 @@ test('ctl-admin-notes N11: an entry without one of the eight keys is dropped on 
   const { salt, ...lacking } = seedRow(1);
   assert.strictEqual(salt, 'aa');
   fs.writeFileSync(r.rowsFile, JSON.stringify([null, 'x', lacking, seedRow(2)]));
+  r.open();
+  assert.deepStrictEqual(r.rows().map((x) => x.id), ['seed-2', ID1]);
+});
+
+test('ctl-admin-notes N11: a row whose start time is not a finite number is dropped on read', () => {
+  const r = rig();
+  const literal = '{"id":"seed-1","seat":"hand-1","ctx":"box","verb":"deploy","startedAt":"1800000000000","salt":"aa","destKey":"bb","launcherEnded":false}';
+  const overflow = literal.replace('seed-1', 'seed-3').replace('"1800000000000"', '1e999');
+  const none = literal.replace('seed-1', 'seed-4').replace('"1800000000000"', 'null');
+  fs.writeFileSync(r.rowsFile, `[${literal},${overflow},${none},${JSON.stringify(seedRow(2))}]`);
   r.open();
   assert.deepStrictEqual(r.rows().map((x) => x.id), ['seed-2', ID1]);
 });
