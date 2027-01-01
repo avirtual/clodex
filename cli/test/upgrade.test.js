@@ -135,7 +135,7 @@ test('docker is refused with its REASON, and the two-step path that keeps the da
 // A scripted helm/kubectl execFn, shaped like deploy-helm.test.js's fakeK8s
 // (this suite needs the same calls plus `helm status` answering for a release
 // that exists). Records the upgrade argv so the image pin can be asserted.
-function fakeK8s(rec, { releaseExists = true, statusFail = null, priorValues = null, secretFails = 0 } = {}) {
+function fakeK8s(rec, { releaseExists = true, statusFail = null, priorValues = null, secretFails = 0, secretEmpty = false } = {}) {
   rec.calls = [];
   const token = Buffer.from('a'.repeat(48)).toString('base64');
   return async (cmd, args) => {
@@ -155,7 +155,7 @@ function fakeK8s(rec, { releaseExists = true, statusFail = null, priorValues = n
     if (cmd === 'kubectl' && args.includes('secret')) {
       if (j.includes('oauth-token')) return { stdout: '' };
       if (secretFails-- > 0) throw Object.assign(new Error('kubectl failed'), { stderr: 'forbidden' });
-      return { stdout: token };
+      return { stdout: secretEmpty ? '' : token };
     }
     if (cmd === 'helm' && args[0] === 'upgrade') { rec.helmArgs = args.slice(); return { stdout: 'upgraded' }; }
     throw new Error('unexpected call: ' + j);
@@ -465,7 +465,7 @@ test('a STORED flavor always beats the transport: a kubectl node recorded as "no
 
 // ── fargate: the silent-success defect ───────────────────────────────────────
 
-function fakeAws(rec, { exists = true, params = {}, secretFails = 0 } = {}) {
+function fakeAws(rec, { exists = true, params = {}, secretFails = 0, secretEmpty = false } = {}) {
   rec.calls = [];
   return async (cmd, args) => {
     rec.calls.push([cmd, ...args]);
@@ -479,7 +479,7 @@ function fakeAws(rec, { exists = true, params = {}, secretFails = 0 } = {}) {
     if (j.includes('cloudformation deploy')) { rec.deployArgs = args.slice(); return { stdout: 'ok' }; }
     if (j.includes('get-secret-value')) {
       if (secretFails-- > 0) throw Object.assign(new Error('aws failed'), { stderr: 'AccessDenied' });
-      return { stdout: 'b'.repeat(48) };
+      return { stdout: secretEmpty ? '' : 'b'.repeat(48) };
     }
     if (j.includes('configure get region')) return { stdout: 'us-west-2' };
     throw new Error('unexpected call: ' + j);
@@ -1250,31 +1250,38 @@ const NOTE = "the saved context holds no wire token that the node accepts; the c
 const FIRST_WARNING = 'could not read the running version (upgrade (version probe) failed: unauthorized) — proceeding without a FROM/TO comparison';
 const ONE_JOB = { running: [{ id: 'j1', team: 'other' }], waiting: [], recent: [] };
 const heldOutput = [];
+const TRANSPORT_ROWS = [
+  { label: 'url', transport: { url: 'http://box.example:7900' } },
+  { label: 'tunnel', transport: { tunnel: ['made-up', '{port}'] } },
+  { label: 'ssh', transport: { ssh: 'user@box' } },
+  { label: 'own transport plus url', transport: { url: 'http://box.example:7900' }, keepTransport: true },
+];
 
-async function refusedTokenUpgrade(row, flags, { version = '1.0.0', nodeToken = NODE_TOKEN[row.flavor], snapshot = null, env = {}, secretFails = 0, transport = null } = {}) {
+async function refusedTokenUpgrade(row, flags, { version = '1.0.0', nodeToken = NODE_TOKEN[row.flavor], snapshot = null, env = {}, secretFails = 0, secretEmpty = false, nodeTokenError = null, transport = null, keepTransport = false, json = true } = {}) {
   const rec = {};
   const sent = [];
   const asked = [];
   const contexts = withHeld(row.contexts());
   if (transport) {
     const { kubectl, ssm, ...rest } = contexts[row.ctx];
-    contexts[row.ctx] = { ...rest, ...transport };
+    contexts[row.ctx] = { ...(keepTransport ? contexts[row.ctx] : rest), ...transport };
   }
   const contextsFile = tmpCtxFile(contexts);
   const before = fs.readFileSync(contextsFile, 'utf8');
-  const answerBy = (list, reply) => async (entry) => {
+  const answerBy = (list, reply, failure = null) => async (entry) => {
     list.push(entry.token);
+    if (failure && entry.token === nodeToken) throw failure;
     if (entry.token !== nodeToken) return refused();
     return reply;
   };
   const answer = async () => ({ app: 'clodex', version: U.helmPinnedTag() });
-  const r = await cli(['upgrade', 'node', row.ctx, ...flags, '-o', 'json'], {
-    env, contextsFile, execFn: row.exec(rec, { ...row.opts, secretFails }), probeHelm: answer, probeFargate: answer,
-    probeVersion: answerBy(sent, version),
+  const r = await cli(['upgrade', 'node', row.ctx, ...flags, ...(json ? ['-o', 'json'] : [])], {
+    env, contextsFile, execFn: row.exec(rec, { ...row.opts, secretFails, secretEmpty }), probeHelm: answer, probeFargate: answer,
+    probeVersion: answerBy(sent, version, nodeTokenError),
     probeActivity: answerBy(asked, { ok: true, enabled: snapshot !== null, snapshot }),
   });
   heldOutput.push(r.stdout, r.stderr);
-  const events = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+  const events = json ? r.stdout.trim().split('\n').map((l) => JSON.parse(l)) : [];
   const warnings = events.filter((e) => e.type === 'warning').map((e) => e.text);
   const secretReads = rec.calls.filter((c) => c.includes(SECRET_CALL[row.flavor])).length;
   return { ...r, rec, sent, asked, before, after: fs.readFileSync(contextsFile, 'utf8'), events, warnings, secretReads };
@@ -1315,6 +1322,7 @@ for (const row of STOP_ROWS) {
     assert.deepStrictEqual(r.events.filter((e) => e.type === 'no-op'), [{ type: 'no-op', reason: 'already at target', version: U.helmPinnedTag() }]);
     noChange(r);
     assert.deepStrictEqual(r.warnings, [NOTE]);
+    assert.strictEqual(r.warnings.filter((w) => w === NOTE).length, 1);
   });
 
   test(`${row.flavor} refused saved token: an older idle node is upgraded and the token read is saved`, async () => {
@@ -1344,13 +1352,46 @@ for (const row of STOP_ROWS) {
     assert.deepStrictEqual(r.sent, ['tok-made-up-held', NODE_TOKEN[row.flavor]]);
   });
 
-  test(`${row.flavor} refused saved token: a context on a url transport is not sent the node's token`, async () => {
-    const r = await refusedTokenUpgrade(row, ['--dry-run'], { transport: { url: 'http://box.example:7900' } });
+  for (const held of TRANSPORT_ROWS) {
+    test(`${row.flavor} refused saved token: a context on a url transport is not sent the node's token (${held.label})`, async () => {
+      assert.ok(TRANSPORT_ROWS.some((t) => t.keepTransport && t.transport.url), 'ENTER: the own-plus-url row');
+      const r = await refusedTokenUpgrade(row, ['--dry-run'], { transport: held.transport, keepTransport: held.keepTransport });
+      assert.strictEqual(r.code, EXIT.OK, r.stderr);
+      assert.deepStrictEqual(r.sent, ['tok-made-up-held']);
+      assert.strictEqual(r.secretReads, 0);
+      assert.ok(r.warnings.includes(FIRST_WARNING), r.stdout);
+      assert.ok(!r.warnings.includes(NOTE), r.stdout);
+    });
+  }
+
+  test(`${row.flavor} refused saved token: an empty secret is no token and no second probe`, async () => {
+    const r = await refusedTokenUpgrade(row, ['--dry-run'], { secretEmpty: true });
+    assert.strictEqual(r.secretReads, 1, 'ENTER: the secret was read');
     assert.strictEqual(r.code, EXIT.OK, r.stderr);
     assert.deepStrictEqual(r.sent, ['tok-made-up-held']);
-    assert.strictEqual(r.secretReads, 0);
     assert.ok(r.warnings.includes(FIRST_WARNING), r.stdout);
     assert.ok(!r.warnings.includes(NOTE), r.stdout);
+  });
+
+  test(`${row.flavor} refused saved token: a second probe with no answer leaves the run as before`, async () => {
+    const r = await refusedTokenUpgrade(row, [], { nodeTokenError: new Error('connection refused') });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.ok(r.rec.helmArgs || r.rec.deployArgs, 'ENTER: the deploy ran');
+    assert.ok(r.warnings.includes(FIRST_WARNING), r.stdout);
+    assert.ok(!r.warnings.includes(NOTE), r.stdout);
+    assert.deepStrictEqual(r.sent, ['tok-made-up-held', NODE_TOKEN[row.flavor]]);
+  });
+
+  test(`${row.flavor} refused saved token: text mode prints the note once and an unread version as unknown`, async () => {
+    const read = await refusedTokenUpgrade(row, [], { version: U.helmPinnedTag(), json: false });
+    assert.strictEqual(read.code, EXIT.OK, read.stderr);
+    const lines = read.stdout.split('\n');
+    assert.strictEqual(lines.filter((l) => l === `  WARNING: ${NOTE}`).length, 1, read.stdout);
+    assert.ok(lines.includes(`already running ${U.helmPinnedTag()} — nothing to do (--force re-runs anyway)`), read.stdout);
+    const unread = await refusedTokenUpgrade(row, ['--dry-run'], { nodeToken: 'tok-made-up-other', json: false });
+    assert.strictEqual(unread.code, EXIT.OK, unread.stderr);
+    assert.ok(unread.stdout.split('\n').includes('running: (unknown)'), unread.stdout);
+    assert.ok(!(unread.stdout + unread.stderr).includes('did not answer'), unread.stdout);
   });
 
   test(`${row.flavor} refused saved token without enrollment: one version probe and no secret read`, async () => {
