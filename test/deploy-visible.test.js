@@ -92,6 +92,23 @@ test('peer:deploy never logs the script body, the preamble or stderr', async () 
   assert.ok(!logged.includes('#!/'), `the script body leaked into the log:\n${logged}`);
 });
 
+test('peer:deploy sends port, repository and branch, and no wirescope choice', async () => {
+  const { log } = mkLog();
+  let sentBody = '';
+  const sshRun = async (host, body) => {
+    sentBody = body;
+    return { code: 0, timedOut: false, stderr: '' };
+  };
+  const handlers = mkDeployHandlers({ sshRun, log });
+  await handlers.get('peer:deploy')(SENDER, 'user@box', { port: 7911 });
+
+  assert.ok(sentBody.includes('#!/'), 'ENTER: the script rode the ssh body');
+  const [preamble] = sentBody.split('\n');
+  assert.strictEqual(preamble, "export PORT='7911' REPO_URL='https://github.com/avirtual/clodex' BRANCH='master'");
+  const script = fs.readFileSync(path.join(REPO, 'peering', 'clodex-deploy.sh'), 'utf8');
+  assert.ok(sentBody.slice(preamble.length + 1) === script, 'the installer and nothing else follows the preamble line');
+});
+
 test('peer:deploy logs "timed out after 900s" and "last marker none" when nothing marked', async () => {
   const { lines, log } = mkLog();
   const sshRun = async () => ({ code: null, timedOut: true, stderr: '' });

@@ -474,7 +474,7 @@ async function planInstaller({ flavor, ctxName, entry, dep, flags, io, printer, 
   }
 
   const reverts = [
-    `flags that are not stored in a context REVERT on a re-run — --no-wirescope, --repo, --branch${flavor === 'ssh' ? ', --src, --ssh-opt' : ''} and --claude-token-file. If you set any of them at deploy time, pass them again here; otherwise the node returns to the defaults.`,
+    `flags that are not stored in a context REVERT on a re-run — --repo, --branch${flavor === 'ssh' ? ', --src, --ssh-opt' : ''} and --claude-token-file. If you set any of them at deploy time, pass them again here; otherwise the node returns to the defaults.`,
   ];
   if (flavor === 'ssm') {
     warnings.push('the `--ssm` deploy MINTS A FRESH WIRE TOKEN on every run, so this upgrade will ROTATE it. This context is rewritten with the new token, but any OTHER holder of the old one — a second machine\'s context, a GUI peer row, a script — stops being able to reach the node until you re-share it.');

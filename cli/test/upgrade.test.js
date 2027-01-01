@@ -616,8 +616,11 @@ test('ssh: never no-ops, and SAYS which flags will revert', async () => {
   assert.strictEqual(code, EXIT.OK);
   assert.match(stdout, /the ssh installer tracks a branch and deploys no pinned artifact/,
     'an upgrade with no knowable target must SAY there is none rather than invent one');
-  assert.match(stdout, /--no-wirescope, --repo, --branch, --src, --ssh-opt and --claude-token-file/,
-    'the flags a context does not store REVERT on a re-run, and the operator must be told BEFORE it happens — silently changing their node is the failure this note exists to prevent');
+  assert.ok(stdout.includes('REVERT on a re-run — --repo, --branch, --src, --ssh-opt and --claude-token-file.'),
+    `the flags a context does not store REVERT on a re-run, and the operator must be told BEFORE it happens — silently changing their node is the failure this note exists to prevent; got ${stdout}`);
+  const note = stdout.split('\n').find((l) => l.includes('REVERT'));
+  assert.ok(note, 'ENTER: a line holding REVERT was printed');
+  assert.ok(!note.includes('wirescope'), note);
   assert.ok(!ranWith, '--dry-run must touch nothing');
 });
 
@@ -844,6 +847,10 @@ test('ssm: the token ROTATION is warned about BEFORE anything runs', async () =>
   const planAt = stdout.indexOf('dry-run — the ssm deploy path would run');
   assert.ok(planAt > warnAt,
     'the warning must come BEFORE the plan — a consequence announced after the operator has stopped reading is not a warning');
+  assert.ok(stdout.includes('REVERT on a re-run — --repo, --branch and --claude-token-file.'), stdout);
+  const note = stdout.split('\n').find((l) => l.includes('REVERT'));
+  assert.ok(note, 'ENTER: a line holding REVERT was printed');
+  assert.ok(!note.includes('wirescope'), note);
 });
 
 test('ssm: --tag is refused rather than silently ignored', async () => {

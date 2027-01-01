@@ -653,22 +653,35 @@ branch `master`, default port `7900`.
   (`clodex.service.d/claude-token.conf`). The token never appears in argv, `ps`,
   `-o json`, or the deploy trail. Without it, `claude` installs but is
   unauthenticated (it prompts/fails at first use — honest).
-- **`--no-wirescope`** disables the wirescope traffic-optimization proxy on the
-  node: the installer writes a `CLODEX_WIRESCOPE=off` systemd drop-in
-  (`clodex.service.d/wirescope.conf`) — the engine-level kill-switch, honored
-  over the GUI's proxy pref — and skips the wirescope-only python venv/pip
-  system packages. Symmetric: re-running deploy **without** the flag removes the
-  drop-in. Use it for nodes on Bedrock/Vertex (their traffic bypasses the proxy
+- **`--no-wirescope`** writes the off switch of the wirescope traffic-optimization
+  proxy. On a Linux host (`--ssh` and `--ssm`) that is a `CLODEX_WIRESCOPE=off`
+  systemd drop-in (`clodex.service.d/wirescope.conf`) — the engine-level
+  kill-switch, honored over the GUI's proxy pref. **`--wirescope`** is its typed
+  opposite and removes the drop-in; the two together are refused. With neither
+  flag, on `deploy` and on `upgrade`, a host that holds the drop-in keeps it and a
+  host that holds none gets none. A run that writes or keeps the drop-in skips the
+  wirescope-only python venv/pip system packages.
+  The installer makes this choice in its `preflight` step, before it installs
+  anything, and changes the file only in its `service` step: a run that stops in
+  between, for a sudo command say, leaves the file as it was. A `wirescope.conf`
+  that is not a plain file with exactly the two lines the installer writes, or that
+  the node's user may not open, stops the run in `preflight` with
+  `wirescope-dropin-unrecognized`, with or without a flag. Once the choice is made,
+  `clodexctl` prints one line that names it: during the run on `--ssh`, after the
+  installer ends on `--ssm`. On a macOS host there is no service and no drop-in:
+  nothing is written, kept or removed, and that line is not printed.
+  Keeping the drop-in is a rule of the installer script, and each `clodexctl` and
+  each desktop app sends the copy packaged with it: one from before this rule still
+  removes the drop-in on a run without `--no-wirescope`.
+  Use `--no-wirescope` for nodes on Bedrock/Vertex (their traffic bypasses the proxy
   — though a node-level `CLAUDE_CODE_USE_BEDROCK`/`VERTEX` env auto-disables
-  wirescope in the engine anyway). Same flag on `--ssm` (same drop-in) and
-  `--docker` (`-e CLODEX_WIRESCOPE=off`); helm uses the chart value
-  `--set wirescope.enabled=false`; Fargate the `DisableWirescope` stack parameter.
-  **`--wirescope`** is its typed opposite, and the two together are refused. On
-  `--ssh` and `--ssm` it sends `CLODEX_NO_WIRESCOPE=0` to the installer, which today
-  acts exactly as it does with no flag: on a host that holds the off drop-in, that
-  run removes the drop-in, with or without `--wirescope`. On `--fargate` it sends
-  the stack parameter `DisableWirescope=false`. `--docker` refuses it; `--helm`
-  ignores it and names the chart value `--set wirescope.enabled=true`.
+  wirescope in the engine anyway). On `--docker` it adds `-e CLODEX_WIRESCOPE=off`;
+  `--docker` refuses `--wirescope`, and each deploy starts a new container that
+  keeps no choice from an earlier one. `--helm` ignores both flags and names the
+  chart value, `--set wirescope.enabled=false` or `--set wirescope.enabled=true`.
+  `--fargate` sends the stack parameter `DisableWirescope=true` for
+  `--no-wirescope` and `DisableWirescope=false` for `--wirescope`, and adds none
+  when neither is given.
 - **`--web-page socket|port`** (`--ssh` only, on `deploy` and `upgrade`) says where
   the node's web page listens on a Linux host. `socket`: a socket file in the node
   user's runtime folder, which only processes of that user (and root) can open.

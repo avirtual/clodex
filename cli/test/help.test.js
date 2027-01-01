@@ -193,3 +193,16 @@ test('P7 no usage entry hides a second form inside a newline-joined string', () 
     }
   }
 });
+
+test('`help upgrade` lists both wirescope flags, and its REVERT note names neither', async () => {
+  const { code, stdout } = await cli(['help', 'upgrade']);
+  assert.strictEqual(code, 0);
+  const lines = stdout.split('\n');
+  const note = lines.find((l) => l.includes('REVERT'));
+  assert.ok(note, 'ENTER: a line holding REVERT was printed');
+  const rest = lines.filter((l) => l !== note).join('\n');
+  assert.ok(rest.includes('--wirescope'), rest);
+  assert.ok(rest.includes('--no-wirescope'), rest);
+  assert.ok(note.includes('--repo'), note);
+  assert.ok(!note.includes('wirescope'), note);
+});
