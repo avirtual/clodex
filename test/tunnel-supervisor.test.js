@@ -512,6 +512,99 @@ test('a tunnel to a hyphen-leading ssh host never spawns and reads down with the
   assert.strictEqual(accepted.calls[0].args[accepted.calls[0].args.length - 1], 'x-');
 });
 
+const REFUSAL = 'the ssh destination begins with a hyphen and would be read as an option';
+
+function downRow(over) {
+  return { id: 'p1', sshHost: 'box', remotePort: 7900, state: 'down', localPort: 41000, error: null, url: null, ...over };
+}
+
+function recordedTunnel(t, over) {
+  const handed = [];
+  const tun = new SupervisedTunnel(peerish({
+    backoffMinMs: 5_000, backoffMaxMs: 5_000, pinPort: true, onState: (_id, st) => handed.push(st), ...over,
+  }));
+  tun.localPort = 41000;
+  t.after(() => tun.stop());
+  return { tun, handed };
+}
+
+test('onState: a refused destination is handed over once, not once per retry', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { tun, handed } = recordedTunnel(t, { sshHost: '-x', spawnFn: () => assert.fail('a refused destination spawns nothing') });
+  const argv = t.mock.method(tun, 'argv');
+  tun.start();
+  assert.strictEqual(handed.length, 1);
+  assert.deepStrictEqual(handed[0], downRow({ sshHost: '-x', error: REFUSAL }));
+  for (let i = 0; i < 3; i++) t.mock.timers.tick(5_000);
+  assert.strictEqual(argv.mock.callCount(), 4, 'ENTER: three retries really ran');
+  assert.strictEqual(handed.length, 1);
+  const accepted = makeSpawnRecorder();
+  const twin = recordedTunnel(t, { sshHost: 'x-', spawnFn: accepted.spawnFn });
+  twin.tun.start();
+  assert.strictEqual(twin.handed.length, 1);
+  assert.deepStrictEqual(twin.handed[0], downRow({ sshHost: 'x-', state: 'up', url: 'http://127.0.0.1:41000' }));
+});
+
+test('onState: an error that changes while down is handed over once more', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let attempts = 0;
+  const { tun, handed } = recordedTunnel(t, {
+    spawnFn: () => { attempts += 1; throw new Error(attempts === 1 ? 'first made-up reason' : 'second made-up reason'); },
+  });
+  tun.start();
+  t.mock.timers.tick(5_000);
+  t.mock.timers.tick(5_000);
+  assert.strictEqual(attempts, 3, 'ENTER: the second reason came twice');
+  assert.strictEqual(handed.length, 2);
+  assert.deepStrictEqual(handed, [downRow({ error: 'first made-up reason' }), downRow({ error: 'second made-up reason' })]);
+});
+
+test('onState: no free local port is handed over', async (t) => {
+  const net = require('net');
+  const realCreateServer = net.createServer;
+  net.createServer = () => ({
+    on(ev, h) { if (ev === 'error') setImmediate(h); },
+    listen() {},
+    address() { return null; },
+    close(cb) { if (cb) cb(); },
+  });
+  t.after(() => { net.createServer = realCreateServer; });
+  const { tun, handed } = recordedTunnel(t, { pinPort: false, spawnFn: () => assert.fail('no spawn without a port') });
+  tun.localPort = null;
+  tun.start();
+  await waitFor(() => tun.lastError === 'no free local port', 'the failed pick');
+  assert.strictEqual(handed.length, 1);
+  assert.deepStrictEqual(handed[0], downRow({ localPort: null, error: 'no free local port' }));
+});
+
+test('onState: a gated tunnel whose child exits before the probe answers hands over the exit error', async (t) => {
+  const { children, spawnFn } = makeSpawnRecorder();
+  const handed = [];
+  const tun = new WebTunnel({
+    id: 'p1', sshHost: 'box', remotePort: 8080, spawnFn, onState: (_id, st) => handed.push(st),
+    probeFn: async () => false, probeMs: 10_000,
+  });
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => children.length === 1, 'the spawn');
+  assert.strictEqual(handed.length, 0);
+  children[0].emit('exit', 255, null);
+  assert.strictEqual(handed.length, 1);
+  assert.deepStrictEqual(handed[0], downRow({ remotePort: 8080, localPort: tun.localPort, error: 'ssh exited (255)' }));
+});
+
+test('onState: a stopped tunnel that was already down is handed nothing more', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { tun, handed } = recordedTunnel(t, { sshHost: '-x', spawnFn: () => assert.fail('a refused destination spawns nothing') });
+  tun.start();
+  assert.strictEqual(tun.lastError, REFUSAL, 'ENTER: the first attempt failed');
+  const before = handed.length;
+  tun.stop();
+  t.mock.timers.tick(5_000);
+  t.mock.timers.tick(5_000);
+  assert.strictEqual(handed.length, before);
+});
+
 test('log: a spawn error logs one line with its code', async (t) => {
   const { children, spawnFn } = makeSpawnRecorder();
   const lines = [];

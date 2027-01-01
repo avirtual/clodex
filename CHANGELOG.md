@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Clodex no longer starts ssh with a peer destination that begins with a hyphen. A test or deploy request for one gets that reason back (the Peers dialog already refused a typed one), and a saved peer with such a destination shows its tunnel as down with that reason. Takes effect when the app is restarted.
+- A peer whose tunnel fails before its command starts (no local port is free, or Clodex refuses its destination) now shows its tunnel as down with the reason in its row at once. Before, the row showed that only after the window was reloaded. Takes effect when the app is restarted.
 
 ## 5.328.3 — 2027-01-01
 

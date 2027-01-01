@@ -346,3 +346,19 @@ test('sync: a saved peer with a hyphen-leading host spawns nothing, its neighbou
   assert.strictEqual(calls[0].args[calls[0].args.length - 1], 'user@box');
   assert.strictEqual(bad().error, 'the ssh destination begins with a hyphen and would be read as an option');
 });
+
+test('manager: a refused destination hands the manager`s onState one down status with the reason', async (t) => {
+  const handed = [];
+  const mgr = new TunnelManager({
+    spawnFn: () => assert.fail('a refused destination spawns nothing'),
+    onState: (...a) => handed.push(a),
+  });
+  t.after(() => mgr.stopAll());
+  mgr.sync([{ id: 'bad', sshHost: '-x' }]);
+  await waitFor(() => mgr.statuses()[0].error, 'the refused attempt');
+  assert.strictEqual(handed.length, 1);
+  assert.deepStrictEqual(handed[0], ['bad', {
+    id: 'bad', sshHost: '-x', remotePort: 7900, state: 'down', localPort: null,
+    error: 'the ssh destination begins with a hyphen and would be read as an option', url: null,
+  }]);
+});

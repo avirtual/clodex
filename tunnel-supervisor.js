@@ -94,6 +94,7 @@ class SupervisedTunnel {
     this.localPort = null;
     this.state = 'down';             // 'up' | 'down' | 'gave-up'
     this.lastError = null;
+    this._handedError = null;
     this._child = null;
     this._timer = null;
     this._backoff = backoffMinMs;
@@ -224,8 +225,9 @@ class SupervisedTunnel {
   }
 
   _setState(state) {
-    if (this.state === state) return;
+    if (this.state === state && this.lastError === this._handedError) return;
     this.state = state;
+    this._handedError = this.lastError;
     try { this._onState(this.id, this.status()); } catch {}
   }
 

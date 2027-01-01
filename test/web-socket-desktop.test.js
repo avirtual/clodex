@@ -324,11 +324,13 @@ test('no answer: the forward is retried on the backoff schedule and given up at 
   await pass(1000);
   assert.strictEqual(calls.length, 2);
   assert.strictEqual(forwardOf(calls[1]), forwardOf(calls[0]), 'on the same local port');
-  assert.deepStrictEqual(emits, [], 'nothing was announced');
+  assert.deepStrictEqual(emits.map((e) => ({ state: e.state, error: e.error, url: e.url, firstUp: e.firstUp })),
+    [{ state: 'down', error: 'nothing answered through the tunnel', url: null, firstUp: undefined }], 'nothing was announced');
   await pass(140000);
   assert.strictEqual(mgr.statusFor('p1').state, 'gave-up');
   assert.strictEqual(mgr.statusFor('p1').error, 'nothing answered through the tunnel');
-  assert.deepStrictEqual(emits.map((e) => e.state), ['gave-up']);
+  assert.deepStrictEqual(emits.map((e) => e.state), ['down', 'gave-up']);
+  assert.deepStrictEqual(emits.map((e) => [e.url, e.firstUp]), [[null, undefined], [null, undefined]]);
   assert.ok(children.every((c) => c.killed), 'no forward is left behind');
   const spawns = calls.length;
   await pass(60000);
