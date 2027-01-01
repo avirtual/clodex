@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **clodexctl: `patch node <name> --read-wire-token` now also works for a helm context and a fargate context.** It reads the wire token that the release's secret or the stack's secret holds, checks the node without it and with it, and saves it in the context only when both checks pass. Before, only `upgrade node` put a lost token back for these two.
+
 ## 5.327.0 — 2027-01-01
 
 - **The admin exec command now refuses `deploy` and `upgrade` for a context whose deploy flavor is ssm.** An ssm deploy makes a new wire token for the node on every run, so this command does not run one. `restart` still works, and `clodexctl deploy node … --ssm` and `clodexctl upgrade node` from a terminal are unchanged.
