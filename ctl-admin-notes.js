@@ -25,7 +25,7 @@ const TAG = 'ctl-admin';
 
 const isName = (v) => typeof v === 'string' && NAME_RE.test(v);
 const isCtx = (v) => isName(v) && !RESERVED_CTX.has(v) && !v.startsWith('-');
-const isRow = (r) => !!r && typeof r === 'object' && ROW_KEYS.every((k) => Object.hasOwn(r, k));
+const isRow = (r) => !!r && typeof r === 'object' && ROW_KEYS.every((k) => Object.hasOwn(r, k)) && Number.isFinite(r.startedAt);
 
 function destKeyOf(salt, entry) {
   const port = String(Number(entry.remotePort || 7900));
@@ -213,8 +213,10 @@ function createCtlAdminNotes(deps) {
   function decide(row, find) {
     const { known, n, record } = find(row);
     const age = now() - row.startedAt;
+    const watchedOut = (watched.get(row.id) || 0) >= LIMITS.WATCHED_PASSES;
     if (!record) {
-      if (known && (row.launcherEnded || age >= LIMITS.NO_RECORD_MS)) close(row, 'no-record');
+      if (known) { if (row.launcherEnded || age >= LIMITS.NO_RECORD_MS) close(row, 'no-record'); return; }
+      if (age >= LIMITS.RUNNING_MS && watchedOut) close(row, 'undetermined');
       return;
     }
     if (record.outcome !== 'running') {
@@ -224,7 +226,7 @@ function createCtlAdminNotes(deps) {
     }
     if (age < LIMITS.RUNNING_MS) return;
     if (record.enrollmentAt) check(row, n);
-    else if ((watched.get(row.id) || 0) >= LIMITS.WATCHED_PASSES) close(row, 'expired', n);
+    else if (watchedOut) close(row, 'expired', n);
   }
 
   function pass({ timer: byTimer = false } = {}) {

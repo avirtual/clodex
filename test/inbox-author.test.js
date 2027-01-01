@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { mk } = require('./lib/session-fixtures');
 const { initStores } = require('../stores');
@@ -10,6 +12,7 @@ const { annotate, partitionNotes } = require('../open-requests');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { watchRig } = require('./lib/host-memory-fixtures');
 const { createHostMemoryWatch } = require('../host-memory-watch');
+const { createCtlAdminNotes } = require('../ctl-admin-notes');
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 
@@ -59,6 +62,22 @@ async function memoryNote(r) {
   await w.tick();
 }
 
+function enrollmentNote(r) {
+  const root = mkTmpRoot('clodex-inbox-author-ctl-');
+  const notes = createCtlAdminNotes({
+    rowsFile: path.join(root, 'rows.json'),
+    runsDir: root,
+    loadContexts: () => ({ contexts: { box: { ssh: 'user@box' } } }),
+    notifications: r.notifications,
+    notifyOS: () => {},
+    log: quiet,
+  });
+  const hostRun = notes.open({ seat: 'hand-9', ctx: 'box', verb: 'deploy' });
+  fs.writeFileSync(path.join(root, '7.json'), JSON.stringify({ hostRun, ctx: 'box', outcome: 'ok', enrollmentAt: '2027-01-15T08:01:00.000Z' }));
+  notes.pass();
+  notes.stop();
+}
+
 const WRITERS = [
   { writer: 'quota crossing', author: 'host', from: 'Clodex (app)', run: (r) => r.m._noteQuotaCrossings([{ account: 'default', window: '5h', threshold: 80, used_pct: 81, reset: null }]) },
   { writer: 'messages dir refusal', author: 'host', from: 'Clodex (app)', run: (r) => r.m._seatMessagesDirTrusted('hand-9', null) },
@@ -69,6 +88,7 @@ const WRITERS = [
   { writer: 'peer claim', author: 'peer', from: 'lead@hub', run: (r) => r.m._deliverClaimedInbox('p1', [{ id: 'n1', from: 'lead', body: 'hi', author: 'host' }]) },
   { writer: 'plugin', author: 'plugin', from: 'plugin:demo', run: (r) => r.plugin().notify.user({ body: 'hi', author: 'host' }) },
   { writer: 'memory watch', author: 'host', from: 'Clodex (app)', run: memoryNote },
+  { writer: 'admin run awaiting enrollment', author: 'host', from: 'Clodex (app)', run: enrollmentNote },
 ];
 
 for (const row of WRITERS) {

@@ -574,6 +574,7 @@ function hostEnv(REGISTRY_DIR, team, clientToken = '') {
     CLODEX_SUITE_TEST_ROOTS: '',
     CLODEX_CLIENT_TOKEN: clientToken,
     CLODEX_AGENT_CRED: '',
+    CLODEX_CTL_RUN_ID: '',
   };
 }
 
