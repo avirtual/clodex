@@ -167,21 +167,21 @@ const UPDATED = ['context "box" updated — you can now: clodexctl --ctx box get
 const KEPT_CTX = 'context "box" already exists — kept it (--force to overwrite). Use: clodexctl --ctx box get sessions';
 const KEPT_ELSEWHERE = 'context "box" already exists — kept it (--force to overwrite). It is not a context for this ssh destination and port';
 const DROP_LINE = 'context "box" held the wire token of the installation this deploy replaced; it was removed from the context';
-const SAVED_NO_TOKEN = ['context "box" saved — it holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token', '  see it in your browser: clodexctl web box'];
-const UPDATED_NO_TOKEN = ['context "box" updated — it holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token', '  see it in your browser: clodexctl web box'];
-const KEPT_NO_TOKEN = 'context "box" already exists — kept it (--force to overwrite). It holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token';
-const NO_CTX_NO_TOKEN = 'context "box" holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token';
-const ENROLL_FIRST = 'installed; owner enrollment required: clodexctl patch node box --read-wire-token';
+const SAVED_NO_TOKEN = ['context "box" saved — it holds no wire token for this node; read it with: clodexctl patch node --read-wire-token -- box', '  see it in your browser: clodexctl web box'];
+const UPDATED_NO_TOKEN = ['context "box" updated — it holds no wire token for this node; read it with: clodexctl patch node --read-wire-token -- box', '  see it in your browser: clodexctl web box'];
+const KEPT_NO_TOKEN = 'context "box" already exists — kept it (--force to overwrite). It holds no wire token for this node; read it with: clodexctl patch node --read-wire-token -- box';
+const NO_CTX_NO_TOKEN = 'context "box" holds no wire token for this node; read it with: clodexctl patch node --read-wire-token -- box';
+const ENROLL_FIRST = 'installed; owner enrollment required: clodexctl patch node --read-wire-token -- box';
 const NOWHERE = [
   'no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh user@box',
-  '  clodexctl patch node <name> --read-wire-token',
+  '  clodexctl patch node --read-wire-token -- <name>',
 ];
 const NOWHERE_PORT = [
   'no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh user@box --remote-port 8100',
-  '  clodexctl patch node <name> --read-wire-token',
+  '  clodexctl patch node --read-wire-token -- <name>',
 ];
 const NOWHERE_EVENT = { type: 'enrollment-required', name: null };
-const OTHER_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node other --read-wire-token';
+const OTHER_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node --read-wire-token -- other';
 const OTHER_NO_GATE_LINE = 'context "other" held the wire token of the installation this deploy replaced; it was removed from the context. The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
 const ANSWERED_OTHERS = "the node reported a gated wire but answered a call without a token; while the wire has no gate, the node's new wire token cannot be read into any context";
 const OTHER_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'other' }, { type: 'enrollment-required', name: 'other' }];
@@ -472,8 +472,8 @@ const ROWS = [
   {
     name: 'no flag: made and gated, --no-ctx, two contexts under other names, one with a pin', argv: ['--no-ctx'], contexts: { a: HELD, b: PINNED }, words: ['created', 'gated'], answer: 'unauthorized',
     asked: [null], human: [
-      'context "a" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node a --read-wire-token',
-      'context "b" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node b --read-wire-token',
+      'context "a" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node --read-wire-token -- a',
+      'context "b" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node --read-wire-token -- b',
       REFUSED_LINE, MADE_LINE,
     ],
     events: [
@@ -486,7 +486,7 @@ const ROWS = [
   {
     name: 'no flag: made and gated, --no-ctx, a key of the file that is no valid name', argv: ['--no-ctx'], contexts: { 'a b;c': HELD, other: HELD }, words: ['created', 'gated'], answer: 'unauthorized',
     asked: [null], human: [
-      'context "a b;c" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node <name> --read-wire-token',
+      'context "a b;c" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node --read-wire-token -- <name>',
       OTHER_LINE, REFUSED_LINE, MADE_LINE,
     ],
     events: [
@@ -668,11 +668,11 @@ test('upgrade: the host kept a token this client does not hold, so the run ends 
 const UNREMOVED_ROWS = [
   {
     name: 'the name of the run and another', argv: [], contexts: { box: HELD, other: HELD }, asked: { box: BARE, other: BARE },
-    text: 'the node made a new wire token, but the old one could not be removed from these contexts: "box", "other"; remove it from each by hand, then read the new one with: clodexctl patch node <name> --read-wire-token',
+    text: 'the node made a new wire token, but the old one could not be removed from these contexts: "box", "other"; remove it from each by hand, then read the new one with: clodexctl patch node --read-wire-token -- <name>',
   },
   {
     name: 'another name only, --no-ctx', argv: ['--no-ctx'], contexts: { other: HELD }, asked: { other: BARE },
-    text: 'the node made a new wire token, but the old one could not be removed from these contexts: "other"; remove it from each by hand, then read the new one with: clodexctl patch node <name> --read-wire-token',
+    text: 'the node made a new wire token, but the old one could not be removed from these contexts: "other"; remove it from each by hand, then read the new one with: clodexctl patch node --read-wire-token -- <name>',
   },
 ];
 for (const row of UNREMOVED_ROWS) test(`no flag: a save that throws names every context that held the old token: ${row.name}`, async (t) => {
@@ -704,7 +704,7 @@ test('no flag: a save that throws names no token read for the other contexts whe
   assert.deepStrictEqual([r.code, r.stderr, r.unchanged, r.runs.length], [1, `clodexctl: ${text}\n`, true, 1]);
 });
 
-const UNREMOVED ='the node made a new wire token, but the old one could not be removed from context "box"; remove it by hand, then read the new one with: clodexctl patch node box --read-wire-token';
+const UNREMOVED ='the node made a new wire token, but the old one could not be removed from context "box"; remove it by hand, then read the new one with: clodexctl patch node --read-wire-token -- box';
 
 test('no flag: a save that throws names no token read for the run\'s own context when the installer found no gate', async (t) => {
   const text = 'the node made a new wire token, but the old one could not be removed from context "box"; remove it by hand. The node answered a call without a token, so the new one cannot be read into a context while the wire has no gate';
