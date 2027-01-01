@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.328.0 — 2027-01-01
+
 - **clodexctl: `patch node <name> --read-wire-token` now also works for a helm context and a fargate context.** It reads the wire token that the release's secret or the stack's secret holds, checks the node without it and with it, and saves it in the context only when both checks pass. Before, only `upgrade node` put a lost token back for these two.
 - **Through the admin exec command (`clodex-ctl-admin`), a helm `deploy` or `upgrade` and a fargate `upgrade` no longer write a wire token into the saved context.** Before, each such run saved the deployment's token there, also into a context that held none. The context now keeps the token it held for that deployment, or none. A run on a context whose token the node does not accept ends with "owner enrollment required", and an `upgrade` whose first call to the node is refused that way stops before any change. The owner then runs `clodexctl patch node <name> --read-wire-token` from a terminal. Runs typed in a terminal are unchanged. After a run through this command that ends with "owner enrollment required" (a helm `deploy` or `upgrade`, a fargate `upgrade`) the host writes one note with that command to the operator's inbox, as it already did for ssh, and asks for an OS notification in the desktop app; a headless host only logs it. The line the seat gets no longer says that the context held no token when it holds one the node refused.
 
