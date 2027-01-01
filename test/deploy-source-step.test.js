@@ -1,14 +1,12 @@
 const test = require('node:test');
-const { after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SCRIPT = fs.readFileSync(path.join(__dirname, '..', 'peering', 'clodex-deploy.sh'), 'utf8');
-const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-source-')));
-after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+const ROOT = fs.realpathSync(mkTmpRoot('deploy-source-'));
 
 const ENV = {
   PATH: process.env.PATH,
