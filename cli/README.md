@@ -347,9 +347,12 @@ token value is never printed. With `-o json` or `-o yaml` it prints `name`, `tok
 and `flavor`.
 
 Helm is the recorded deploy flavor `helm`, or a kubectl context that records no
-flavor: the release and the namespace are then taken from its transport, as
-`upgrade node` does, and the text output says so. Fargate is the recorded flavor `fargate`
-with its stack name. A helm release that was installed with its own secret
+flavor: the release is then the name after `svc/` in its target, or the context's
+own name for any other target, and the namespace is the transport's, or `clodex` when
+it has none, as `upgrade node` does, and the text output says so. Fargate is the recorded
+flavor `fargate`; a record with no stack name is for the stack of the context's own name.
+Both are read only over the flavor's own transport and no other: `kubectl` for helm,
+`ssm` with `ecs` for fargate. A helm release that was installed with its own secret
 (`secrets.existingSecret`) is read only when that secret has the name
 `<release>-secrets`. A context that is not ssh, helm or fargate is refused before
 anything is run.
@@ -994,7 +997,7 @@ clodexctl deploy node mynode --helm --set persistence.enabled=false --dry-run
 | 1 | server error (5xx, or an `ok:false` the server chose) |
 | 2 | usage error — unknown verb, bad/missing args or flags |
 | 3 | connect failure — couldn't reach the wire (DNS / refused / dead tunnel) |
-| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `installed; owner enrollment required` from an ssh deploy or `upgrade` (see `--wire-gate`) |
+| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `owner enrollment required`: after `installed` from an ssh deploy or `upgrade` (see `--wire-gate`), and through the admin exec command after `release installed` or `release upgraded` from a helm `deploy` or `upgrade`, `stack deployed` from a fargate `upgrade`, or `nothing was changed` from a helm or fargate `upgrade` |
 | 5 | not found — 404 (unknown session/route) |
 
 An empty or blank value for `--ctx`, `--namespace`, `--kube-context`, `--chart`, `--src`, `--region`, `--profile`, `--cluster`, `--host`, `--env-file`, `--claude-token-file`, `--token-file`, `--subnets`, `--security-group`, `--assign-public-ip` or `--target` is a usage error, raised before the command runs.

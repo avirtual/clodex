@@ -205,10 +205,15 @@ const ENTRY_ROWS = [
   ['a tunnel', { tunnel: ['faketunnel', '{port}:7900'] }, NOT_SSH],
   ['a docker flavor', { url: 'http://127.0.0.1:7900', deploy: { flavor: 'docker', container: 'clodex-box' } }, NOT_SSH],
   ['an ssm flavor', { ssm: { target: 'i-madeup1' }, deploy: { flavor: 'ssm', target: 'i-madeup1' } }, NOT_SSH],
-  ['a fargate block without a stack', { ssm: { ecs: 'stack-1/stack-1-node' }, deploy: { flavor: 'fargate' } }, NOT_SSH],
   ['a fargate block with a stack name that is none', { ssm: { ecs: 'stack-1/stack-1-node' }, deploy: { flavor: 'fargate', stack: '-stack' } }, NOT_SSH],
   ['a pod with a block of another flavor', { kubectl: { target: 'pod/box' }, deploy: { flavor: 'other' } }, NOT_SSH],
-  ['a release name that reads as a flag', { kubectl: { target: 'svc/box' }, deploy: { flavor: 'helm', release: '-box' } }, 'helm accepts no release "-box" in a namespace "clodex", and this context names them; nothing was run'],
+  ['a release name that reads as a flag', { kubectl: { target: 'svc/box' }, deploy: { flavor: 'helm', release: '-box' } }, 'helm accepts no release "-box"; nothing was run'],
+  ['a namespace that reads as a flag', { kubectl: { target: 'svc/box', namespace: '-ns' } }, 'helm accepts no namespace "-ns"; nothing was run'],
+  ['a release and a namespace that read as flags', { kubectl: { target: 'svc/box' }, deploy: { flavor: 'helm', release: '-box', namespace: '-ns' } }, 'helm accepts no release "-box" and no namespace "-ns"; nothing was run'],
+  ['a url with a helm block', { url: 'http://box.example:7900', deploy: { flavor: 'helm', release: 'rel-1', namespace: 'ns-1' } }, NOT_SSH],
+  ['a tunnel with a fargate block and a valid stack', { tunnel: ['faketunnel', '{port}:7900'], deploy: { flavor: 'fargate', stack: 'stack-1' } }, NOT_SSH],
+  ['a helm block with no transport', { deploy: { flavor: 'helm', release: 'rel-1', namespace: 'ns-1' } }, NOT_SSH],
+  ['a fargate block whose ssm has no ecs', { ssm: { target: 'i-madeup1' }, deploy: { flavor: 'fargate', stack: 'stack-1' } }, NOT_SSH],
   ['ssh beside a url', { ssh: 'user@box', url: 'http://box.example:7900' }, NOT_SSH],
   ['ssh beside a tunnel', { ssh: 'user@box', tunnel: ['faketunnel', '{port}:7900'] }, NOT_SSH],
   ['ssh beside a pod with a helm block', { ssh: 'user@box', kubectl: { target: 'svc/rel-1' }, deploy: { flavor: 'helm', release: 'rel-1', namespace: 'ns-1' } }, NOT_SSH],
@@ -371,7 +376,18 @@ const CLOUD_ROWS = [
     ['kubectl', '-n', 'clodex', 'get', 'secret', 'box-secrets', '-o', 'jsonpath={.data.wire-token}']],
   ['a fargate context', FARGATE, `${TOKEN}\n`, 4, 'fargate', '', 'stack "stack-1"',
     ['aws', '--profile', 'prof-1', '--region', 'xx-west-1', 'secretsmanager', 'get-secret-value', '--secret-id', 'stack-1/wire-token', '--query', 'SecretString', '--output', 'text']],
+  ['a fargate block without a stack', { ...FARGATE, deploy: { flavor: 'fargate', region: 'xx-west-1', profile: 'prof-1' } }, `${TOKEN}\n`, 4, 'fargate', '', 'stack "box"',
+    ['aws', '--profile', 'prof-1', '--region', 'xx-west-1', 'secretsmanager', 'get-secret-value', '--secret-id', 'box/wire-token', '--query', 'SecretString', '--output', 'text']],
 ];
+
+test('patch node is refused before any run for a fargate block without a stack in a context whose name is no stack name', async (t) => {
+  const w = world(t, { arrange: (made) => {
+    made.text = `${JSON.stringify({ current: 'nas', contexts: { nas: NAS, 'my.node': { ssm: { ecs: 'stack-1/stack-1-node' }, deploy: { flavor: 'fargate' } } } })}\n`;
+    fs.writeFileSync(made.contextsFile, made.text, { mode: 0o600 });
+  } });
+  const r = await w.cli(['patch', 'node', 'my.node', '--read-wire-token']);
+  assert.deepStrictEqual([r.code, r.stdout, r.stderr, r.unchanged, w.events, w.execs], [2, '', `clodexctl: ${NOT_SSH}\n`, true, [], []]);
+});
 
 for (const [label, entry, secret, ecsReads, flavor, line, where, argv] of CLOUD_ROWS) {
   const saved = (w, r) => {
@@ -471,8 +487,7 @@ for (const [label, entry] of [['helm', HELM], ['fargate', FARGATE]]) {
     const w = world(t, { entry });
     const ran = [];
     for (const name of ['readReleaseToken', 'readStackToken', 'helmVerifyHello']) t.mock.method(D, name, () => { ran.push(name); throw new Error('ran'); });
-    const execFn = () => { ran.push('exec'); throw new Error('ran'); };
-    const svc = createCtlService({ contextsFile: w.contextsFile, env: {}, execFn, openTransport: () => { throw new Error('opened'); } });
+    const svc = createCtlService({ contextsFile: w.contextsFile, env: {}, openTransport: () => { throw new Error('opened'); } });
     t.after(() => svc.dispose());
     const b = await svc.run('patch node box --read-wire-token');
     assert.deepStrictEqual([b.exitCode, b.output, ran], [2, 'clodexctl: patch node is not supported (session|testjobs)\n', []]);
