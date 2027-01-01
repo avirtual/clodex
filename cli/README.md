@@ -894,6 +894,11 @@ clodexctl deploy node mybox --ssm i-… --branch dev --dry-run   # print the arg
   token, **re-run the `--ssm` deploy with `--force`** (or `clodexctl upgrade node
   <ctx>`; it mints a new one, rewrites the drop-in and
   restarts the service, then updates the context).
+  The local `aws` process is handed those parameters as a file path: a file of
+  mode 0600 in a new temporary folder, removed when the send step ends or when
+  the CLI is interrupted (SIGINT, SIGTERM, SIGHUP). The token is still in the
+  account's SSM command history, and on the instance the install script passes
+  it to `curl` as an argument.
 - **`--claude-token-file FILE` never rides SSM.** The Claude OAuth token is
   **not ours to rotate** (unlike the wire token), so it must **not** land in
   CloudTrail. It is delivered **after the verify** over the **encrypted wire**

@@ -12,7 +12,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const D = require('../src/deploy');
-const { EXIT } = require('../src/errors');
+const { CliError, EXIT } = require('../src/errors');
+const { reapAll } = require('../src/transport');
 const { run } = require('../src/main');
 const { RESOURCES_DOC } = require('./fixtures/resources-doc');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
@@ -166,15 +167,15 @@ test('buildSsmScript: port/token/repo/branch substitution flows into the preambl
 
 // ── pure: argv builders (unchanged from v1) ──────────────────────────────────
 
-test('ssmSendCommandArgs: RunShellScript, instance-ids, parameters JSON, query', () => {
-  const argv = D.ssmSendCommandArgs({ target: 'i-123', region: 'us-west-2', profile: 'p', script: 'echo hi' });
+test('ssmSendCommandArgs: RunShellScript, instance-ids, parameters file, query', () => {
+  const argv = D.ssmSendCommandArgs({ target: 'i-123', region: 'us-west-2', profile: 'p', parametersFile: '/made/up/p.json' });
   assert.strictEqual(argv[0], 'aws');
   // profile before region (mirrors resolveEcsTarget base order).
   assert.ok(argv.indexOf('--profile') < argv.indexOf('--region'));
   assert.deepStrictEqual(argv.slice(argv.indexOf('ssm'), argv.indexOf('ssm') + 6),
     ['ssm', 'send-command', '--document-name', 'AWS-RunShellScript', '--instance-ids', 'i-123']);
-  const pj = JSON.parse(argv[argv.indexOf('--parameters') + 1]);
-  assert.deepStrictEqual(pj, { commands: ['echo hi'], executionTimeout: ['600'] });
+  assert.strictEqual(argv[argv.indexOf('--parameters') + 1], 'file:///made/up/p.json');
+  assert.deepStrictEqual(JSON.parse(D.ssmSendParametersText('echo hi')), { commands: ['echo hi'], executionTimeout: ['600'] });
   assert.deepStrictEqual(argv.slice(-4), ['--query', 'Command.CommandId', '--output', 'text']);
 });
 
@@ -345,7 +346,8 @@ function fakeAws(rec = {}) {
       return { stdout: JSON.stringify({ InstanceInformationList: [{ InstanceId: 'i-1', PingStatus: 'Online', PlatformName: 'Amazon Linux' }] }) };
     }
     if (j.includes('send-command')) {
-      rec.sentScript = JSON.parse(argv[argv.indexOf('--parameters') + 1]).commands[0];
+      rec.parametersFile = argv[argv.indexOf('--parameters') + 1].replace(/^file:\/\//, '');
+      rec.sentScript = JSON.parse(fs.readFileSync(rec.parametersFile, 'utf8')).commands[0];
       return { stdout: 'cmd-abc123\n' };
     }
     if (j.includes('get-command-invocation')) {
@@ -1023,4 +1025,145 @@ test('deploy ssm: a TimedOut poll before the ::ok token marker saves nothing and
   const err = r.stdout.trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.type === 'error');
   assert.strictEqual(err.tokenSaved, false);
   assert.strictEqual(fs.existsSync(contextsFile), false);
+});
+
+async function withTmpdir(dir, fn) {
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = dir;
+  try { return await fn(dir); } finally {
+    if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before;
+  }
+}
+const sendDirs = (dir) => fs.readdirSync(dir).filter((n) => n.startsWith('clodexctl-sendcmd-'));
+const namedFile = (argv) => argv[argv.indexOf('--parameters') + 1].replace(/^file:\/\//, '');
+const notReady = () => { const e = new Error('boom'); e.stderr = 'An error occurred (InvalidInstanceId) when calling the SendCommand operation'; return e; };
+const SEND = { target: 'i-1', script: 'echo tok-made-up-1' };
+
+test('ssmSendParametersText: ASCII only, and parses back to the same script', () => {
+  const script = 'a \u2014 b \u2192 c \u2026 d \u{1F600} "q" back\\slash\nend';
+  const text = D.ssmSendParametersText(script);
+  assert.match(text, /^[\x20-\x7e]*$/);
+  assert.strictEqual(JSON.parse(text).commands[0], script);
+});
+
+test('ssmSendCommand: the parameters travel as a private file that is removed afterwards', async () => {
+  await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async (tmp) => {
+    let seen = null;
+    const execFn = async (cmd, argv) => {
+      const file = namedFile(argv);
+      seen = {
+        file, argv,
+        dirMode: fs.statSync(path.dirname(file)).mode & 0o777,
+        fileMode: fs.statSync(file).mode & 0o777,
+        body: JSON.parse(fs.readFileSync(file, 'utf8')),
+      };
+      return { stdout: 'cmd-1\n' };
+    };
+    assert.strictEqual(await D.ssmSendCommand(SEND, { execFn, sleepFn: noSleep }), 'cmd-1');
+    assert.strictEqual(path.dirname(path.dirname(seen.file)), tmp);
+    assert.ok(path.basename(path.dirname(seen.file)).startsWith('clodexctl-sendcmd-'));
+    assert.strictEqual(seen.dirMode, 0o700);
+    assert.strictEqual(seen.fileMode, 0o600);
+    assert.deepStrictEqual(seen.body, { commands: ['echo tok-made-up-1'], executionTimeout: ['600'] });
+    assert.ok(!seen.argv.some((a) => a.includes('tok-made-up-1')));
+    assert.ok(!fs.existsSync(seen.file));
+    assert.deepStrictEqual(sendDirs(tmp), []);
+  });
+});
+
+test('ssmSendCommand: every retry names the one file, removed at the end', async () => {
+  await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async () => {
+    const seen = [];
+    const execFn = async (cmd, argv) => {
+      const file = namedFile(argv);
+      seen.push({ file, text: fs.readFileSync(file, 'utf8') });
+      if (seen.length < 3) throw notReady();
+      return { stdout: 'cmd-1\n' };
+    };
+    await D.ssmSendCommand(SEND, { execFn, sleepFn: noSleep });
+    assert.strictEqual(seen.length, 3);
+    assert.strictEqual(new Set(seen.map((s) => s.file)).size, 1);
+    assert.strictEqual(new Set(seen.map((s) => s.text)).size, 1);
+    assert.ok(!fs.existsSync(seen[0].file));
+  });
+});
+
+const SEND_FAILURES = [
+  ['a non-transient error', {}, () => { const e = new Error('nope'); e.stderr = 'AccessDeniedException'; throw e; }],
+  ['retries used up', { retries: 1 }, () => { throw notReady(); }],
+  ['an empty stdout', {}, () => ({ stdout: '' })],
+];
+for (const [label, opts, outcome] of SEND_FAILURES) {
+  test(`ssmSendCommand: the parameters file is removed after ${label}`, async () => {
+    await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async () => {
+      let file = null;
+      let existed = false;
+      const execFn = async (cmd, argv) => { file = namedFile(argv); existed = fs.existsSync(file); return outcome(); };
+      await assert.rejects(D.ssmSendCommand(SEND, { execFn, sleepFn: noSleep, ...opts }), (e) => {
+        assert.ok(!e.message.includes('clodexctl-sendcmd-'));
+        assert.ok(!e.message.includes('tok-made-up-1'));
+        return true;
+      });
+      assert.ok(existed);
+      assert.ok(!fs.existsSync(file));
+    });
+  });
+}
+
+test('ssmSendCommand: a parameters file that cannot be written stops before aws', async () => {
+  const missing = path.join(mkTmpRoot('clodexctl-ssm-'), 'not-there');
+  await withTmpdir(missing, async () => {
+    let calls = 0;
+    const execFn = async () => { calls++; return { stdout: 'cmd-1\n' }; };
+    await assert.rejects(D.ssmSendCommand(SEND, { execFn, sleepFn: noSleep }), (e) => {
+      assert.ok(e instanceof CliError);
+      assert.strictEqual(e.exitCode, EXIT.SERVER);
+      assert.ok(!e.message.includes(missing));
+      return true;
+    });
+    assert.strictEqual(calls, 0);
+  });
+});
+
+test('ssmSendCommand: the reaper removes the parameters folder while aws runs', async () => {
+  await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async () => {
+    const seen = [];
+    const execFn = async (cmd, argv) => {
+      const dir = path.dirname(namedFile(argv));
+      seen.push(fs.existsSync(dir));
+      reapAll({ exitedFn: () => true, sleepFn: () => {} });
+      seen.push(fs.existsSync(dir));
+      return { stdout: 'cmd-1\n' };
+    };
+    assert.strictEqual(await D.ssmSendCommand(SEND, { execFn, sleepFn: noSleep }), 'cmd-1');
+    assert.deepStrictEqual(seen, [true, false]);
+  });
+});
+
+test('deploy ssm: the wire token rides the parameters file, never an argv', async () => {
+  const contextsFile = tmpCtxFile();
+  const rec = {};
+  await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async () => {
+    const r = await cli(['deploy', 'node', 'n', '--ssm', 'i-1'], { execFn: fakeAws(rec), probeSsm: async () => ({ app: 'clodex' }), contextsFile });
+    const { token } = JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.n;
+    assert.ok(token && rec.sentScript.includes(token));
+    assert.ok(!rec.calls.some((argv) => argv.some((a) => a.includes(token))));
+    assert.ok(!fs.existsSync(rec.parametersFile));
+    assert.ok(!(r.stdout + r.stderr).includes('clodexctl-sendcmd-'));
+  });
+});
+
+test('deploy ssm --dry-run: a placeholder parameters file, and nothing written', async () => {
+  const contextsFile = tmpCtxFile();
+  await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async (tmp) => {
+    const argv = ['deploy', 'node', 'n', '--ssm', 'i-1', '--dry-run'];
+    const j = await cli([...argv, '-o', 'json'], { contextsFile });
+    const ev = j.stdout.trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.type === 'dry-run');
+    assert.strictEqual(ev.sendArgv[ev.sendArgv.indexOf('--parameters') + 1], 'file://<parameters-file>');
+    assert.ok(ev.script.includes('<minted-token>'));
+    assert.deepStrictEqual(sendDirs(tmp), []);
+    const t = await cli(argv, { contextsFile });
+    assert.match(t.stdout, /send-command  aws .*--parameters file:\/\/<parameters-file> --query Command\.CommandId --output text/);
+    assert.deepStrictEqual(sendDirs(tmp), []);
+  });
 });

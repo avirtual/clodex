@@ -1261,12 +1261,16 @@ function ssmDescribeArgs({ target, region, profile } = {}) {
     '--filters', `Key=InstanceIds,Values=${target}`,
     '--output', 'json'];
 }
-function ssmSendCommandArgs({ target, region, profile, script } = {}) {
+function ssmSendParametersText(script) {
+  return JSON.stringify({ commands: [script], executionTimeout: [String(Math.ceil(SSM_DEPLOY_TIMEOUT_MS / 1000))] })
+    .replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+function ssmSendCommandArgs({ target, region, profile, parametersFile } = {}) {
   return ['aws', ...awsBase({ region, profile }),
     'ssm', 'send-command',
     '--document-name', 'AWS-RunShellScript',
     '--instance-ids', target,
-    '--parameters', JSON.stringify({ commands: [script], executionTimeout: [String(Math.ceil(SSM_DEPLOY_TIMEOUT_MS / 1000))] }),
+    '--parameters', `file://${parametersFile}`,
     '--query', 'Command.CommandId', '--output', 'text'];
 }
 function ssmGetInvocationArgs({ commandId, target, region, profile } = {}) {
@@ -1321,20 +1325,36 @@ async function ssmPreflight({ target, region, profile }, { execFn = execFileP } 
 // right after the SSM agent registers (preflight saw it Online, but send-command
 // can still 400 for a beat) — retry a bounded few times with a short backoff.
 async function ssmSendCommand({ target, region, profile, script }, { execFn = execFileP, retries = SSM_SEND_RETRIES, retryMs = SSM_SEND_RETRY_MS, sleepFn = defaultSleep } = {}) {
-  let attempt = 0;
-  for (;;) {
+  let dir = null;
+  let unregisterTmp = () => {};
+  try {
+    let parametersFile;
     try {
-      const id = await runAws(execFn, ssmSendCommandArgs({ target, region, profile, script }), 'send-command', EXIT.SERVER);
-      const commandId = id.split('\n').pop().trim();
-      if (!commandId) throw new CliError(EXIT.SERVER, 'send-command returned no CommandId');
-      return commandId;
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodexctl-sendcmd-'));
+      unregisterTmp = registerReap('tmpdir', () => fs.rmSync(dir, { recursive: true, force: true }));
+      parametersFile = path.join(dir, 'parameters.json');
+      fs.writeFileSync(parametersFile, ssmSendParametersText(script), { mode: 0o600 });
     } catch (e) {
-      if (attempt++ < retries && e instanceof CliError && /InvalidInstanceId/.test(e.message || '')) {
-        await sleepFn(retryMs);
-        continue;
-      }
-      throw e;
+      throw new CliError(EXIT.SERVER, `could not write the send-command parameters file${e && e.code ? ` (${e.code})` : ''}`);
     }
+    let attempt = 0;
+    for (;;) {
+      try {
+        const id = await runAws(execFn, ssmSendCommandArgs({ target, region, profile, parametersFile }), 'send-command', EXIT.SERVER);
+        const commandId = id.split('\n').pop().trim();
+        if (!commandId) throw new CliError(EXIT.SERVER, 'send-command returned no CommandId');
+        return commandId;
+      } catch (e) {
+        if (attempt++ < retries && e instanceof CliError && /InvalidInstanceId/.test(e.message || '')) {
+          await sleepFn(retryMs);
+          continue;
+        }
+        throw e;
+      }
+    }
+  } finally {
+    if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }
+    unregisterTmp();
   }
 }
 
@@ -1532,7 +1552,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
 
   if (flags['dry-run']) {
     const script = buildSsmScript({ port, token: '<minted-token>', repo, branch, noWirescope });
-    const sendArgv = ssmSendCommandArgs({ target, region, profile, script });
+    const sendArgv = ssmSendCommandArgs({ target, region, profile, parametersFile: '<parameters-file>' });
     if (json) { emit({ type: 'dry-run', name, target, region, profile, port, repo, branch, claudeToken: !!claudeToken, noWirescope, sendArgv, script, ctxName: flags['no-ctx'] ? null : name }); return; }
     printer.line([
       `dry-run — would deploy "${name}" to ${target} over SSM (OS flavor):`,
@@ -2620,7 +2640,7 @@ module.exports = {
   normalizeDockerHost, dockerHostToSshDest, dockerEntryIsContainer, ownTransport, dockerRunArgs, runDocker, pollHello, deployDockerVerb,
   DOCKER_TOKEN_FILES, splitDockerEnvFile, dockerTokenSeedArgs,
   SSM_DEPLOY_TIMEOUT_MS, SSM_POLL_MS, SSM_PREPOLL_MS, SSM_SEND_RETRIES, SSM_SEND_RETRY_MS,
-  buildSsmScript, awsBase, ssmDescribeArgs, ssmSendCommandArgs, ssmGetInvocationArgs,
+  buildSsmScript, awsBase, ssmDescribeArgs, ssmSendParametersText, ssmSendCommandArgs, ssmGetInvocationArgs,
   runAws, ssmPreflight, ssmSendCommand, ssmPoll, ssmMarkerLines, parseHelloMarker, ssmVerifyHello, deploySsmVerb,
   HELM_TIMEOUT, DEFAULT_HELM_NAMESPACE, HELM_RELEASE_RE, K8S_NS_RE, helmRejected,
   helmChartPath, helmArgv, helmStatusArgs, releaseSecretArgs, runVendor, readReleaseToken, readStackToken, helmVerifyHello, deployHelmVerb,

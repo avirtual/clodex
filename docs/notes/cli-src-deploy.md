@@ -39,3 +39,9 @@ With `CLODEX_DEPLOY_NO_ENROLL` set, `deployHelmVerb` and `deployFargateVerb` sav
 ## pollHello
 
 A pin refusal (`pinReason`) is rethrown at once: it does not fix itself, and each retry can make two more `ssh -G` runs.
+
+## ssmSendCommand
+
+The parameters file text is ASCII only: the `aws` CLI decodes a `file://` value by the process locale (measured, CLI 2.33.16).
+Its path comes from `os.tmpdir()` and fixed names only: the CLI expands `$NAME` in a `file://` path (measured).
+One file serves every retry; the `finally` removes it, and so does the reaper.
