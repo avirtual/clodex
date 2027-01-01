@@ -323,7 +323,7 @@ async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }
   }
   if (setDigest) toVersion = null;
 
-  const from = await probeFrom({ entry, io, log, warnings: [] });
+  const from = await probeFrom({ entry, io, log, warnings: [], onRefused: refusedStop({ ctxName, flags, io, printer }) });
   const sets = pin ? [...userSets, ...pin] : userSets;
   const digestFile = pin && pin.includes('image.digest=')
     ? [].concat(flags.values || []).map(String).filter((f) => setsDigest(f, io)).pop()
@@ -395,7 +395,7 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
   const toVersion = refVersion(toRef);
 
   const warnings = [];
-  const from = await probeFrom({ entry, io, log, warnings });
+  const from = await probeFrom({ entry, io, log, warnings, onRefused: refusedStop({ ctxName, flags, io, printer }) });
 
   // CloudFormation reuses a prior parameter value for anything not overridden, but
   // the fargate param builder ALWAYS emits ClusterName and Persistent and
@@ -491,14 +491,21 @@ async function planInstaller({ flavor, ctxName, entry, dep, flags, io, printer, 
   };
 }
 
-// A probe failure must never be fatal here: refusing to upgrade an unreachable
-// node would block the very upgrade that repairs it. The caller decides.
-async function probeFrom({ entry, io, log, warnings }) {
+function refusedStop({ ctxName, flags, io, printer }) {
+  if (!D.noEnroll(io)) return null;
+  return () => {
+    if (flags.json) printer.json({ type: 'enrollment-required', name: ctxName });
+    return D.enrollmentRequired('nothing was changed', ctxName);
+  };
+}
+
+async function probeFrom({ entry, io, log, warnings, onRefused = null }) {
   try {
     const probe = io.probeVersion || probeRunningVersion;
     const version = await probe(entry, { spawnFn: io.spawnFn, execFn: io.execFn });
     return { version, warnings, error: null };
   } catch (e) {
+    if (onRefused && D.nodeRefused(e)) throw onRefused();
     warnings.push(`could not read the running version (${e.message}) — proceeding without a FROM/TO comparison`);
     return { version: null, warnings, error: e.message };
   }

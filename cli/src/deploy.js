@@ -385,6 +385,21 @@ function isFirstDeploy({ ctxName, flags, dest, port, io }) {
 
 const readTokenCommand = (name) => `clodexctl patch node --read-wire-token -- ${name}`;
 
+const noEnroll = (io) => !!(io.env || process.env).CLODEX_DEPLOY_NO_ENROLL;
+const nodeRefused = (e) => !!e && e.status === 401;
+
+function enrollmentRequired(done, ctxName) {
+  return new CliError(EXIT.AUTH, `${done}; owner enrollment required: the saved context "${ctxName}" holds no wire token that the node accepts. The owner runs this from a terminal: ${readTokenCommand(NAME_RE.test(ctxName) ? ctxName : '<name>')}`);
+}
+
+function enrollmentAfterDeploy({ done, ctxName, contextIsForNode, noCtx }) {
+  if (contextIsForNode) return enrollmentRequired(done, ctxName);
+  const unsaved = noCtx
+    ? 'this run saved no context (--no-ctx). Run the deploy again without --no-ctx'
+    : `this run saved no context for it (name "${ctxName}" exists). Run the deploy again with --force to overwrite that one`;
+  return new CliError(EXIT.AUTH, `${done}; owner enrollment required: the node refused a call without a wire token, and ${unsaved}`);
+}
+
 async function deployVerb(options) {
   const atExit = { run: null };
   try { return await deploySsh(options, atExit); }
@@ -1677,6 +1692,26 @@ function inferDeployFromTransport(ctxName, entry) {
   };
 }
 
+function startEntry(store, ctxName) {
+  return store && Object.hasOwn(store.contexts, ctxName) ? store.contexts[ctxName] : null;
+}
+
+function isForRelease(entry, ctxName, { name, namespace, kubeContext, kubeContextGiven }) {
+  if (!entry) return false;
+  const wire = inferDeployFromTransport(ctxName, { kubectl: entry.kubectl }) || {};
+  const dep = entry.deploy && entry.deploy.flavor ? entry.deploy : wire;
+  if (dep.flavor !== 'helm') return false;
+  const savedContext = dep.kubeContext || wire.kubeContext;
+  return String(dep.release || wire.release || ctxName) === name
+    && String(dep.namespace || wire.namespace || DEFAULT_HELM_NAMESPACE) === namespace
+    && (savedContext ? String(savedContext) === kubeContext : !kubeContextGiven);
+}
+
+function isForStack(entry, ctxName, stackName) {
+  const dep = entry && entry.deploy;
+  return !!dep && dep.flavor === 'fargate' && String(dep.stack || ctxName) === stackName;
+}
+
 function inferredFlavorLine(ctxName, dep) {
   return `context "${ctxName}" records no deploy flavor — inferred helm from its kubectl transport (release "${dep.release}", namespace "${dep.namespace}"${dep.kubeContext ? `, kube context "${dep.kubeContext}"` : ''}): the kubectl transport is written by the helm flavor alone`;
 }
@@ -1901,13 +1936,15 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
   const okm = (n) => { if (json) emit({ type: 'ok', name: n }); else printer.line(`  ${n} ok`); };
   const log = (t) => { if (json) emit({ type: 'log', text: t }); else printer.line(`  ${t}`); };
 
+  const keepOnlyHeld = noEnroll(io);
+
   if (flags['no-wirescope']) {
     log('--no-wirescope is ignored by the helm flavor — use --set wirescope.enabled=false (the chart value)');
   }
 
   if (flags['dry-run']) {
     const argvPreview = helmArgv({ name, chart, namespace, kubeContext: flags['kube-context'] ? String(flags['kube-context']) : null, port, wireTokenFile: '<wire-token-tempfile>', oauthTokenFile: claudeToken ? '<oauth-token-tempfile>' : null, sets, valuesFiles, forceConflicts: !!flags['force-conflicts'] });
-    const ctxEntry = { kubectl: { target: `svc/${name}`, namespace, ...(flags['kube-context'] ? { context: String(flags['kube-context']) } : {}) }, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...(webEnabled ? { webPort } : {}), token: '<minted-or-reused>', deploy: { flavor: 'helm', release: name, namespace, kubeContext: flags['kube-context'] ? String(flags['kube-context']) : null } };
+    const ctxEntry = { kubectl: { target: `svc/${name}`, namespace, ...(flags['kube-context'] ? { context: String(flags['kube-context']) } : {}) }, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...(webEnabled ? { webPort } : {}), token: keepOnlyHeld ? '<only-one-the-context-holds>' : '<minted-or-reused>', deploy: { flavor: 'helm', release: name, namespace, kubeContext: flags['kube-context'] ? String(flags['kube-context']) : null } };
     if (json) { emit({ type: 'dry-run', name, namespace, kubeContext: flags['kube-context'] || null, chart, port, claudeToken: !!claudeToken, helmArgv: argvPreview, ctxName: flags['no-ctx'] ? null : ctxName, ctxEntry }); return; }
     printer.line([
       `dry-run — would deploy release "${name}" from the helm chart:`,
@@ -1917,14 +1954,14 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
       `  port       ${port} (wire, in-cluster; reached via kubectl port-forward)`,
       claudeToken ? '  claude     token from --claude-token-file (rides a 0600 tempfile into --set-file, redacted)' : null,
       `  helm       ${argvPreview.join(' ')}`,
-      flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${ctxName} (kubectl svc/${name} -n ${namespace}, token from the release Secret)`,
+      flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${ctxName} (kubectl svc/${name} -n ${namespace}, ${keepOnlyHeld ? 'no wire token is read into it' : 'token from the release Secret'})`,
       '  (an existing release would be UPGRADED in place, reusing its wire token; its claude oauth token is carried forward unless --claude-token-file replaces it)',
       '  (its prior --set/--values overrides are also carried forward and re-applied — a flag on this run beats a carried value; the cluster is not touched on --dry-run, so they cannot be listed here)',
     ].filter(Boolean).join('\n'));
     return;
   }
 
-  loadContextsFor(flags, io);
+  const atStart = startEntry(loadContextsFor(flags, io), ctxName);
   step('preflight');
   await runVendor(execFn, ['helm', 'version', '--short'], 'version');
   await runVendor(execFn, ['kubectl', 'version', '--client', '--output=yaml'], 'version --client');
@@ -2074,6 +2111,8 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
     if (webPortFlag == null && installed.web && typeof installed.web === 'object' && Number.isInteger(installed.web.port)) webPort = installed.web.port;
   }
 
+  const wasForRelease = isForRelease(atStart, ctxName, { name, namespace, kubeContext, kubeContextGiven: !!flags['kube-context'] });
+  const ctxToken = keepOnlyHeld ? (wasForRelease && atStart.token) || null : token;
   const entry = {
     kubectl: { target: `svc/${name}`, namespace, context: kubeContext },
     ...(port !== DEFAULT_PORT ? { remotePort: port } : {}),
@@ -2081,7 +2120,7 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
     // the read-back). Without it `clodexctl web <ctx>` falls back to wire+1,
     // which the Service never exposes.
     ...(webEnabled ? { webPort } : {}),
-    token,
+    ...(ctxToken ? { token: ctxToken } : {}),
     deploy: { flavor: 'helm', release: name, namespace, kubeContext },
   };
   let ctxSaved = false;   // the verify-failure hint must not claim a save that was skipped
@@ -2099,7 +2138,7 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
       contexts.save(store, io.contextsFile);
       ctxSaved = true;
       if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName });
-      else printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${ctxName} get sessions`);
+      else printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'}${keepOnlyHeld ? '' : ` — you can now: clodexctl --ctx ${ctxName} get sessions`}`);
     }
   }
 
@@ -2107,8 +2146,12 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
   let hello;
   try {
     const probe = io.probeHelm || helmVerifyHello;
-    hello = await probe(entry, token, { spawnFn: io.spawnFn, execFn });
+    hello = await probe(entry, ctxToken, { spawnFn: io.spawnFn, execFn });
   } catch (e) {
+    if (keepOnlyHeld && nodeRefused(e)) {
+      if (json) emit({ type: 'enrollment-required', name: ctxName });
+      throw enrollmentAfterDeploy({ done: releaseExists ? 'release upgraded' : 'release installed', ctxName, contextIsForNode: ctxSaved || wasForRelease, noCtx: !!flags['no-ctx'] });
+    }
     if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
     else printer.line(`release "${name}" is live (helm --wait passed), but the wire did not answer through kubectl port-forward: ${e.message}`);
     const hint = flags['no-ctx'] ? ''
@@ -2276,7 +2319,7 @@ async function fargateDetectNetwork({ region, profile, needSubnets, needSg, exec
 // to a generous deadline — Fargate cold start (image pull + boot) plus the
 // window before a task is RUNNING (resolveEcsTarget 404s until then). io.probe
 // Fargate overrides for unit tests.
-async function fargatePollHello(entry, token, { spawnFn, execFn, timeoutMs = FARGATE_VERIFY_TIMEOUT_MS, pollMs = FARGATE_VERIFY_POLL_MS, sleepFn = defaultSleep } = {}) {
+async function fargatePollHello(entry, token, { spawnFn, execFn, timeoutMs = FARGATE_VERIFY_TIMEOUT_MS, pollMs = FARGATE_VERIFY_POLL_MS, sleepFn = defaultSleep, stopOnRefusal = false } = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastErr = null;
   for (;;) {
@@ -2285,7 +2328,10 @@ async function fargatePollHello(entry, token, { spawnFn, execFn, timeoutMs = FAR
       t = await openTransport(entry, { spawnFn, execFn });
       const client = new WireClient(t, token);
       return await client.get('/api/peer/hello', 'deploy fargate (verify)');
-    } catch (e) { lastErr = e; }
+    } catch (e) {
+      if (stopOnRefusal && nodeRefused(e)) throw e;
+      lastErr = e;
+    }
     finally { if (t) { try { t.close(); } catch {} } }
     if (Date.now() >= deadline) {
       throw lastErr instanceof CliError ? lastErr : new CliError(EXIT.SERVER, lastErr ? lastErr.message : 'wire did not answer');
@@ -2394,9 +2440,11 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   const okm = (n) => { if (json) emit({ type: 'ok', name: n }); else printer.line(`  ${n} ok`); };
   const log = (t) => { if (json) emit({ type: 'log', text: t }); else printer.line(`  ${t}`); };
 
+  const keepOnlyHeld = noEnroll(io);
+
   if (flags['dry-run']) {
     const putArgv = (!useBedrock && oauthTokenFile) ? fargatePutOauthArgs({ stackName, region, profile, tokenFile: '<oauth-token-file>' }) : null;
-    const getArgv = fargateGetWireTokenArgs({ stackName, region, profile });
+    const getArgv = keepOnlyHeld ? null : fargateGetWireTokenArgs({ stackName, region, profile });
     const networkPlan = {
       vpcId: netVpcId, subnets: subnets ? subnets.split(',') : [],
       securityGroup: securityGroup || null, assignPublicIp: assignPublicIp || null, autoDetected,
@@ -2414,13 +2462,14 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
           : '  model      claude oauth (NO token file — the secret keeps its REPLACE-ME placeholder)'),
       `  deploy     aws ${deployArgv.slice(1).join(' ')}`,
       putArgv ? `  oauth      aws ${putArgv.slice(1).join(' ')}` : null,
-      `  wire-token aws ${getArgv.slice(1).join(' ')} (read into the ctx entry only, never printed)`,
-      flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${ctxName} (ssm-ecs ${cluster}/${stackName}-node, token from the stack's wire-token secret)`,
+      getArgv ? `  wire-token aws ${getArgv.slice(1).join(' ')} (read into the ctx entry only, never printed)` : null,
+      flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${ctxName} (ssm-ecs ${cluster}/${stackName}-node, ${keepOnlyHeld ? 'no wire token is read into it' : "token from the stack's wire-token secret"})`,
     ].filter((l) => l != null).join('\n'));
     return;
   }
 
-  loadContextsFor(flags, io);
+  const atStart = startEntry(loadContextsFor(flags, io), ctxName);
+  const wasForStack = isForStack(atStart, ctxName, stackName);
   step('preflight');
   const idOut = await runAws(execFn, callerIdentityArgs({ region, profile }), 'sts get-caller-identity');
   let account = null; let arn = null;
@@ -2449,18 +2498,22 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
     }
   }
 
-  step('wire-token');
-  const token = await readStackToken({ stackName, region, profile }, execFn);
-  if (token === null) {
-    throw new CliError(EXIT.SERVER, `the stack's wire token (secret ${stackName}/wire-token) is empty or malformed — the stack may still be settling; re-run once it completes`);
+  let ctxToken;
+  if (keepOnlyHeld) ctxToken = (wasForStack && atStart.token) || null;
+  else {
+    step('wire-token');
+    ctxToken = await readStackToken({ stackName, region, profile }, execFn);
+    if (ctxToken === null) {
+      throw new CliError(EXIT.SERVER, `the stack's wire token (secret ${stackName}/wire-token) is empty or malformed — the stack may still be settling; re-run once it completes`);
+    }
+    okm('wire-token');
   }
-  okm('wire-token');
 
   const family = `${stackName}-node`;
   const entry = {
     ssm: { ecs: `${cluster}/${family}`, ...(effectiveRegion ? { region: effectiveRegion } : {}), ...(profile ? { profile } : {}) },
     webPort: CONTAINER_WEB_PORT,
-    token,
+    ...(ctxToken ? { token: ctxToken } : {}),
     deploy: { flavor: 'fargate', stack: stackName, ...(effectiveRegion ? { region: effectiveRegion } : {}), ...(profile ? { profile } : {}) },
   };
   let ctxSaved = false;
@@ -2478,7 +2531,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
       contexts.save(store, io.contextsFile);
       ctxSaved = true;
       if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName });
-      else printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'} — you can now: clodexctl --ctx ${ctxName} get sessions`);
+      else printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'}${keepOnlyHeld ? '' : ` — you can now: clodexctl --ctx ${ctxName} get sessions`}`);
     }
   }
 
@@ -2494,8 +2547,12 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   let hello;
   try {
     const probe = io.probeFargate || fargatePollHello;
-    hello = await probe(entry, token, { spawnFn: io.spawnFn, execFn, sleepFn: io.sleepFn });
+    hello = await probe(entry, ctxToken, { spawnFn: io.spawnFn, execFn, sleepFn: io.sleepFn, ...(keepOnlyHeld ? { stopOnRefusal: true } : {}) });
   } catch (e) {
+    if (keepOnlyHeld && nodeRefused(e)) {
+      if (json) emit({ type: 'enrollment-required', name: ctxName });
+      throw enrollmentAfterDeploy({ done: 'stack deployed', ctxName, contextIsForNode: ctxSaved || wasForStack, noCtx: !!flags['no-ctx'] });
+    }
     if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
     else printer.line(`stack "${stackName}" deployed, but the node did not answer over the SSM tunnel within ${Math.round(FARGATE_VERIFY_TIMEOUT_MS / 60000)}min: ${e.message}`);
     const hint = flags['no-ctx'] ? ''
@@ -2511,7 +2568,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
 module.exports = {
   DEFAULT_REPO, DEFAULT_BRANCH, DEFAULT_PORT, DEPLOY_TIMEOUT_MS, SSH_DEPLOY_ARGS, SSH_EXIT, NAME_RE, DEST_RE, REF_RE,
   shSingleQuote, scriptPath, readScript, buildPreamble, readClaudeToken, buildTokenDropinScript, parseMarker, sshDeployArgs,
-  runDeploy, probeHello, readTokenCommand, readWebPage, readWireGate, deployVerb, deliverClaudeToken,
+  runDeploy, probeHello, readTokenCommand, noEnroll, nodeRefused, enrollmentRequired, readWebPage, readWireGate, deployVerb, deliverClaudeToken,
   refuseEmptyRef, refuseEmptyParamImage, refuseEmptySource, refuseEmptySetRepository,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
