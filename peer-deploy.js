@@ -189,6 +189,9 @@ function classifyPeerDest(raw) {
     // ECS/Fargate is a CLUSTER/FAMILY spec resolved to a task at CONNECT time
     // (two aws reads). The tunnel supervisor is synchronous today, so say that
     // plainly instead of accepting a destination that would never dial.
+    if (target.startsWith('-')) {
+      return { kind: 'error', error: 'This SSM target begins with a hyphen. Example: ssm:i-0abc123def456789' };
+    }
     if (target.includes('/')) {
       return { kind: 'error', error: 'ECS/Fargate targets (CLUSTER/FAMILY) are not supported for peers yet — use a plain instance id, or the clodexctl CLI, which resolves ECS at connect time.' };
     }
@@ -204,6 +207,9 @@ function classifyPeerDest(raw) {
   if (/^k8s:/i.test(s)) {
     const target = s.slice(4).trim();
     if (!target) return { kind: 'error', error: 'k8s: needs a pod or service — e.g. k8s:svc/clodex or k8s:pod/clodex-0.' };
+    if (target.startsWith('-')) {
+      return { kind: 'error', error: 'This kubectl target begins with a hyphen. Example: k8s:svc/clodex' };
+    }
     if (!/^[a-zA-Z0-9._\/-]{1,253}$/.test(target)) {
       return { kind: 'error', error: "That doesn't look like a kubectl target. Example: k8s:svc/clodex" };
     }
@@ -223,6 +229,9 @@ function classifyPeerDest(raw) {
   }
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) {
     return { kind: 'error', error: 'Only http:// and https:// URLs are supported for a direct peer.' };
+  }
+  if (s.startsWith('-')) {
+    return { kind: 'error', error: 'This destination begins with a hyphen. Example: user@laptop2' };
   }
   if (/^[a-zA-Z0-9._@-]{1,128}$/.test(s)) return { kind: 'ssh', sshHost: s };
   if (/\s/.test(s) || /^ssh\s/i.test(s)) {

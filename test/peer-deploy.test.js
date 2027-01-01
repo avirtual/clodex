@@ -283,6 +283,15 @@ test('classifyPeerDest: ssh forms — user@host, bare IP, and ssh-config alias',
   assert.deepStrictEqual(classifyPeerDest('  box  '), { kind: 'ssh', sshHost: 'box' });
 });
 
+test('classifyPeerDest: a bare destination that begins with a hyphen is refused', () => {
+  for (const dest of ['-x', '-oProxyCommand=x']) {
+    const r = classifyPeerDest(dest);
+    assert.strictEqual(r.kind, 'error');
+    assert.strictEqual(r.error, 'This destination begins with a hyphen. Example: user@laptop2');
+  }
+  assert.deepStrictEqual(classifyPeerDest('x-'), { kind: 'ssh', sshHost: 'x-' });
+});
+
 test('classifyPeerDest: http(s):// URLs pass through as url', () => {
   assert.deepStrictEqual(classifyPeerDest('http://host:7900'), { kind: 'url', url: 'http://host:7900' });
   assert.deepStrictEqual(classifyPeerDest('https://box.example.com:8080/x'),
@@ -299,6 +308,15 @@ test('classifyPeerDest: ssm:TARGET is the typed AWS destination (t32)', () => {
   // A managed-instance id (mi-…) and a colon-bearing ECS target id are both
   // legitimate SSM targets, so the charset allows them.
   assert.strictEqual(classifyPeerDest('ssm:mi-0abc').kind, 'ssm');
+});
+
+test('classifyPeerDest: an ssm target that begins with a hyphen is refused', () => {
+  for (const dest of ['ssm:-x', 'ssm: -x']) {
+    const r = classifyPeerDest(dest);
+    assert.strictEqual(r.kind, 'error');
+    assert.strictEqual(r.error, 'This SSM target begins with a hyphen. Example: ssm:i-0abc123def456789');
+  }
+  assert.deepStrictEqual(classifyPeerDest('ssm:mi-0abc'), { kind: 'ssm', ssm: { target: 'mi-0abc' } });
 });
 
 test('classifyPeerDest: a bare instance id is NOT sniffed as ssm', () => {
@@ -336,6 +354,15 @@ test('classifyPeerDest: k8s:TARGET keeps kubectl`s own slash spelling', () => {
   // pinned so a future "tidy up the slash handling" has to argue with it.
   assert.strictEqual(classifyPeerDest('ssm:cluster/family').kind, 'error');
   assert.strictEqual(classifyPeerDest('k8s:svc/clodex').kind, 'kubectl');
+});
+
+test('classifyPeerDest: a k8s target that begins with a hyphen is refused', () => {
+  for (const dest of ['k8s:-x', 'K8S:--kubeconfig=x']) {
+    const r = classifyPeerDest(dest);
+    assert.strictEqual(r.kind, 'error');
+    assert.strictEqual(r.error, 'This kubectl target begins with a hyphen. Example: k8s:svc/clodex');
+  }
+  assert.deepStrictEqual(classifyPeerDest('k8s:svc/-box'), { kind: 'kubectl', kubectl: { target: 'svc/-box' } });
 });
 
 test('classifyPeerDest: gcp:INSTANCE takes a bare Compute instance name', () => {

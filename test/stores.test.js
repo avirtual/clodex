@@ -16,6 +16,7 @@ const { shellCapGranted } = require('../peer-shell');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { migrateSeatLayout } = require('../seat-layout');
 const { voiceModeOf } = require('../voice-settings');
+const { classifyPeerDest } = require('../peer-deploy');
 
 const filesHolding = (dir, needle) => fs.readdirSync(dir)
   .filter((n) => { try { return fs.readFileSync(path.join(dir, n), 'utf-8').includes(needle); } catch { return false; } });
@@ -3602,6 +3603,35 @@ test('uiSettings: a kubectl or gcloud block with a leading-hyphen value is not k
       ],
     });
     assert.deepStrictEqual(stores.uiSettings.get().peers.map((p) => p.id), ['ok-k', 'ok-g']);
+  } finally { cleanup(); }
+});
+
+test('uiSettings: every destination the Peers dialog accepts is a peer the store keeps', () => {
+  const table = [
+    ['user@box', 'ssh'],
+    ['x-', 'ssh'],
+    ['ssm:mi-0abc', 'ssm'],
+    ['k8s:svc/-box', 'kubectl'],
+    ['k8s:pod/x', 'kubectl'],
+    ['gcp:clodex-box', 'gcloud'],
+    ['k8s:-x', 'error'],
+    ['ssm:-x', 'error'],
+    ['-x', 'error'],
+  ];
+  assert.ok(table.some(([dest]) => dest === 'k8s:-x'), 'ENTER: the row the store drops is in the table');
+  const peers = [];
+  for (const [dest, expected] of table) {
+    const cls = classifyPeerDest(dest);
+    assert.strictEqual(cls.kind, expected, dest);
+    if (expected === 'error') continue;
+    const transport = cls.kind === 'ssh' ? { sshHost: cls.sshHost } : { [cls.kind]: cls[cls.kind] };
+    peers.push({ id: dest, label: dest, ...transport, remotePort: 7900 });
+  }
+  const { stores, cleanup } = freshStores();
+  try {
+    stores.uiSettings.set({ peers });
+    assert.deepStrictEqual(stores.uiSettings.get().peers.map((p) => p.id),
+      ['user@box', 'x-', 'ssm:mi-0abc', 'k8s:svc/-box', 'k8s:pod/x', 'gcp:clodex-box']);
   } finally { cleanup(); }
 });
 
