@@ -23,4 +23,4 @@ page it can pipe. `describe doc <name>` still works and prints the same block.
 
 ## cloudTokenSource
 
-The flavor picks the source, never the transport key: a context of `deploy node --ssm` and one of `deploy node --fargate` both hold an `ssm` key. The transport only gates it: a value read from a release or a stack travels over that flavor's own transport alone.
+The flavor picks the source, never the transport key: a context of `deploy node --ssm` and one of `deploy node --fargate` both hold an `ssm` key. A value read from a release or a stack is used only when the context's one transport is that deployment's own.

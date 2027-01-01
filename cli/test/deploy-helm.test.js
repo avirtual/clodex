@@ -1210,6 +1210,16 @@ const HELM_ROWS = [
     contexts: { n: { kubectl: { target: 'svc/n', namespace: 'clodex' }, token: 'tok-made-up-release' } },
     saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
   },
+  {
+    title: 'a deploy record with only a flavor beside a kubectl transport in another namespace loses its token',
+    contexts: { n: { kubectl: { target: 'svc/n', namespace: 'agents', context: 'docker-desktop' }, token: 'tok-made-up-release', deploy: { flavor: 'helm' } } },
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
+  },
+  {
+    title: 'a deploy record with only a flavor beside the matching kubectl transport keeps its token',
+    contexts: { n: { kubectl: { target: 'svc/n', namespace: 'clodex', context: 'docker-desktop' }, token: 'tok-made-up-release', deploy: { flavor: 'helm' } } },
+    saved: { ...TOKENLESS, token: 'tok-made-up-release' }, sent: ['tok-made-up-release'], code: 0, enrollment: [], stderr: '',
+  },
 ];
 for (const row of HELM_ROWS) {
   test(`deploy helm without enrollment: ${row.title}`, async () => {
@@ -1254,7 +1264,16 @@ test('deploy helm without enrollment: a run that saved no context says so and na
   for (const r of [kept, noCtx]) {
     assert.strictEqual(r.code, 4);
     assert.deepStrictEqual(r.sent, [null]);
+    assert.deepStrictEqual(r.enrollment, [{ type: 'enrollment-required', name: null }]);
   }
+});
+
+test('deploy helm without enrollment: a kept context of this release is named in the event', async () => {
+  const held = { ...TOKENLESS, token: 'tok-made-up-held' };
+  const r = await tierRun({ contexts: { n: held }, argv: TIER_ARGV.filter((a) => a !== '--force') });
+  assert.ok(r.events.some((e) => e.type === 'context' && e.action === 'skipped'), 'ENTER: the context was kept');
+  assert.deepStrictEqual(r.enrollment, [{ type: 'enrollment-required', name: 'n' }]);
+  assert.deepStrictEqual([r.stderr, r.code, r.saved], [`clodexctl: release upgraded${ENROLL_TAIL}`, 4, held]);
 });
 
 test('deploy helm without enrollment: the text output and the dry run claim no token', async () => {

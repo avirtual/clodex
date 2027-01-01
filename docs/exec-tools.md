@@ -469,8 +469,9 @@ Runs live under `~/.clodex/ctl-runs/`: `<seq>.log` (redacted stream) and
 clodexctl does not get the name), and, only after clodexctl reports
 `enrollment-required` for this context on stdout, `enrollmentAt`. The result of
 such a run, whatever its exit, signal or outcome, adds the line `owner enrollment
-required. …`: the saved context held no wire token, another run here
-cannot read it, and the owner reads it from a terminal. One run per context at a
+required. …`: the saved context held no wire token, or (helm, fargate) one the
+node refused, another run here cannot read the token, and the owner reads it
+from a terminal. One run per context at a
 time; a second submit is refused naming the live seq. Progress dms from
 `ctl-admin` are passive and at most one per 30 s; the result dm (exit, last
 lines, log path) wakes the seat. A run's "still running" heartbeats carry one supersede key (`heartbeatKey`: run seq and start), so a seat not taking turns holds only the newest undelivered one, and the result dm drops it; milestone batches are never collapsed.
@@ -487,8 +488,9 @@ check counts EPERM as alive, so a reused pid keeps the lock too. `[agent:exec st
 exits too fast to be tracked.
 
 **What the operator gets.** When clodexctl reports `enrollment-required` for the
-context of an ssh `deploy` or `upgrade` of this tier, also one that failed (at
-the end of the run the saved context held no wire token; the record has
+context of an ssh or helm `deploy` or `upgrade`, or of a fargate `upgrade`, of this
+tier, also one that failed (at the end of the run the saved context held no wire
+token, or, on helm and fargate, one the node refused; the record has
 `enrollmentAt`), the host writes one `enrollment` note to the inbox and asks for
 one OS notification (a headless host only logs it). The note gives
 the run number, the seat that asked, the context name and the command to run
@@ -500,13 +502,16 @@ start, every 30 s while a row is open, and when the boot sweep ends, so the note
 comes after the run has ended, or 50 minutes after its start when its record still
 says `running`, also when the app restarted in between.
 
-Nothing is written when, by the time of the note, the context was removed, names
-another destination, or holds a token; when the run recorded no `enrollmentAt`;
-or when no row was opened: another verb, a context that is not an ssh one, a
-contexts file that cannot be read, 50 rows already open. A row whose record
+Nothing is written when, by the time of the note, the context was removed, or names
+another destination, release or stack; when an ssh context holds a token, or a helm
+or fargate one holds a token and held none when the row was opened (one that held a
+token then still gets the note); when the run recorded no `enrollmentAt`;
+or when no row was opened: another verb, a context that is not an ssh, helm or
+fargate one, a contexts file that cannot be read, 50 rows already open. A row whose record
 cannot be looked for (a run file that does not parse) is given up, 50
 minutes after its start at the earliest. A reader of the rows file can test a
-guess of a destination, no more.
+guess of a destination, a release or a stack, and sees the flavor of a helm or
+fargate context and whether it held a token, no more.
 Limits: docs/notes/ctl-admin-notes.md.
 
 The worker runs outside every seat sandbox: the launcher is a child of the

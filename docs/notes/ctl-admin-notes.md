@@ -38,9 +38,29 @@ parser.
 ## destKeyOf
 
 A reader of the rows file can test a guess of a destination, no more.
+`cloudKeysOf` hashes a release or a stack the same way.
 The port goes into the hash as the text of `Number(remotePort || 7900)`, the
 rule clodexctl uses to match a saved context to a node, so a port written out as
 the default and no port are one destination.
+
+## cloudKeysOf
+
+The first key is the one `open` stores. A helm run writes the kube context it
+used, and a fargate run the region, into a record that named none. The second
+key, with that one field empty, therefore matches a row opened on such a record;
+`isForRelease` in `cli/src/deploy.js` allows the same for a kube context. A record
+that did name one is matched only by that one. The gap: a record that named none
+and that the owner has since pointed at another cluster or region still matches.
+
+## check
+
+An ssh run never saves a token, so a token on an ssh context means the owner
+enrolled. A helm or fargate context may hold a token from before the run that the
+node refuses, so there only "none at open, one now" means enrolled. A token at
+both times cannot be told from the refused one without storing something derived
+from it, which this module does not do. The accepted gap: after a long host
+downtime an owner who enrolled in the meantime, on a context that held a token
+before, gets one note he does not need.
 
 ## createRecordLookup
 
@@ -60,13 +80,18 @@ answers null from then on. It needs both the age and the timer passes, as
 
 A `startedAt` that is no number gives an age of NaN, which passes no limit, so
 the row could stay for ever. Any value that is not a finite number is dropped on
-read.
+read. A seat or a context name that `open` would refuse is dropped too, because
+both go into the note. `flavor` and `hadToken` come together or not at all: a row
+without them is an ssh row, as v5.327.0 wrote every row.
 
 ## open
 
 The host calls it before the spawn: the run id goes into the launcher's env, and
 a host that stops after the spawn must already have the row. The caller gives the
 launcher the empty string when the answer is null.
+
+The launcher's `recordFlavor` decides helm and fargate. A row opened for a run the
+launcher then refuses (each fargate `deploy`, for one) closes as `no-record`.
 
 ## start
 

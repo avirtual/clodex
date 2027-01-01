@@ -804,7 +804,7 @@ test('A13: CLODEX_CLIENT_TOKEN carries the seat\'s client-token file, trimmed, a
 });
 
 const ENROLL = (name) => JSON.stringify({ type: 'enrollment-required', name });
-const WORDS = 'owner enrollment required. At the end of this run the saved context of this name held no wire token, so access with a token was not confirmed. Another run through this command cannot read the token; the owner reads it from a terminal.';
+const WORDS = 'owner enrollment required. At the end of this run the saved context of this name held no wire token, or one the node refused, so access with a token was not confirmed. Another run through this command cannot read the token; the owner reads it from a terminal.';
 const ISO_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
 const ENDED_REC = { seq: 1, ctx: 'ios', verb: 'deploy', startedAt: '2026-01-02T03:04:05.000Z', endedAt: '2026-01-02T03:04:06.000Z', signal: null, reason: null };
@@ -826,6 +826,14 @@ test('a result with enrollmentAt says enrollment is required and claims no insta
   const plain = A.resultBody({ ...ENDED_REC, outcome: 'failed', exitCode: 3 }, '/made-up/runs', []);
   assert.ok(plain.startsWith('[run 1 deploy ios] exit 3 (failed) after '), 'ENTER: no enrollmentAt');
   assert.ok(!plain.includes('owner enrollment required'));
+});
+
+test('the result of a finished helm run with enrollmentAt holds the whole line', () => {
+  const rec = {
+    ...ENDED_REC, verb: 'upgrade', argv: ['upgrade', 'node', 'ios', '-o', 'json'], outcome: 'failed', exitCode: 4, enrollmentAt: '2026-01-02T03:04:05.500Z',
+  };
+  const last = '{"type":"enrollment-required","name":"ios"}';
+  assert.deepStrictEqual(A.resultBody(rec, '/made-up/runs', [last]).split('\n').slice(1), [WORDS, last]);
 });
 
 test('a swept record with enrollmentAt says enrollment is required and claims no install', async () => {
