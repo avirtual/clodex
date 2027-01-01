@@ -26,17 +26,16 @@ const RUN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a
 const ENROLLMENT_NOTE = 'owner enrollment required. At the end of this run the saved context of this name held no wire token, so access with a token was not confirmed. '
   + 'Another run through this command cannot read the token; the owner reads it from a terminal.';
 
-const V = 'value';
 const B = 'bool';
 const M = 'multi';
 const VERB_TABLE = {
   deploy: {
     ceilingMs: 40 * MIN,
-    flags: { branch: V, tag: V, set: M, param: M, 'force-conflicts': B, 'dry-run': B },
+    flags: { set: M, param: M, 'force-conflicts': B, 'dry-run': B },
   },
   upgrade: {
     ceilingMs: 40 * MIN,
-    flags: { tag: V, branch: V, set: M, force: B, 'dry-run': B, 'force-conflicts': B, 'cut-jobs': B },
+    flags: { set: M, force: B, 'dry-run': B, 'force-conflicts': B, 'cut-jobs': B },
   },
   restart: { ceilingMs: 3 * MIN, flags: { wait: B, 'cut-jobs': B } },
   undeploy: { ceilingMs: 20 * MIN, flags: { 'keep-data': B, 'dry-run': B, wait: B } },

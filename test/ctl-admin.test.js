@@ -49,12 +49,11 @@ test('A1: every record flag is refused by name on deploy, in both groups and bot
 test('A2: the per-verb allowlist builds the exact argv and refuses the rest', () => {
   const rec = { ssh: 'u@h', remotePort: 7901 };
   const accepted = [
-    ['--branch dev --dry-run', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--branch', 'dev', '--dry-run', '--force', '-o', 'json']],
+    ['--set resources.limits.cpu=2 --dry-run', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--set', 'resources.limits.cpu=2', '--dry-run', '--force', '-o', 'json']],
     ['--set resources.limits.cpu=1 --set resources.limits.memory=2Gi', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--set', 'resources.limits.cpu=1', '--set', 'resources.limits.memory=2Gi', '--force', '-o', 'json']],
-    ['--tag=v1 --branch "dev"', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--tag', 'v1', '--branch', 'dev', '--force', '-o', 'json']],
   ];
   for (const [args, want] of accepted) assert.deepStrictEqual(build('deploy', args, rec), want, args);
-  const DEPLOY_LIST = 'branch tag set param force-conflicts dry-run';
+  const DEPLOY_LIST = 'set param force-conflicts dry-run';
   const refused = [
     ['--volume x', `refused: --volume is not accepted by deploy here (allowed: ${DEPLOY_LIST})`],
     ['--port 1', `refused: --port is not accepted by deploy here (allowed: ${DEPLOY_LIST})`],
@@ -62,29 +61,29 @@ test('A2: the per-verb allowlist builds the exact argv and refuses the rest', ()
     ['--docker', `refused: --docker is not accepted by deploy here (allowed: ${DEPLOY_LIST})`],
     ['-o json', 'refused: "-o" — short flags and bare -- are not accepted; spell the long form'],
     ['--', 'refused: "--" — short flags and bare -- are not accepted; spell the long form'],
-    ['--branch', 'refused: --branch needs a value, got ""'],
-    ['--branch --ssh', 'refused: --branch needs a value, got "--ssh"'],
+    ['--set', 'refused: --set needs a value, got ""'],
+    ['--set --ssh', 'refused: --set needs a value, got "--ssh"'],
     ['--dry-run=1', 'refused: --dry-run takes no value'],
-    ['--tag a --tag b', 'refused: --tag given twice'],
+    ['--force-conflicts --force-conflicts', 'refused: --force-conflicts given twice'],
     ['node ios', 'refused: deploy takes flags only — the node name and its locator come from the context record "ios"'],
-    ['--branch "dev', 'refused: args: unbalanced double quote'],
+    ['--set "resources', 'refused: args: unbalanced double quote'],
   ];
   for (const [args, want] of refused) assert.strictEqual(refusalOf(() => build('deploy', args, rec)), want, args);
-  assert.deepStrictEqual(build('upgrade', '--tag v2 --force'), ['upgrade', 'node', 'ios', '--tag', 'v2', '--force', '-o', 'json']);
+  assert.deepStrictEqual(build('upgrade', '--dry-run --force'), ['upgrade', 'node', 'ios', '--dry-run', '--force', '-o', 'json']);
   assert.strictEqual(refusalFor('upgrade', '--param a'),
-    'refused: --param is not accepted by upgrade here (allowed: tag branch set force dry-run force-conflicts cut-jobs)');
+    'refused: --param is not accepted by upgrade here (allowed: set force dry-run force-conflicts cut-jobs)');
   assert.deepStrictEqual(build('upgrade', '--cut-jobs'), ['upgrade', 'node', 'ios', '--cut-jobs', '-o', 'json']);
 });
 
 test('A2: deploy takes no --wire-gate here, and an ordinary deploy line holds none', () => {
-  const want = 'refused: --wire-gate is not accepted by deploy here (allowed: branch tag set param force-conflicts dry-run)';
+  const want = 'refused: --wire-gate is not accepted by deploy here (allowed: set param force-conflicts dry-run)';
   for (const args of ['--wire-gate enroll', '--wire-gate=open']) assert.strictEqual(refusalFor('deploy', args), want, args);
-  assert.deepStrictEqual(build('deploy', '--branch dev'), ['deploy', 'node', 'ios', '--ssh', 'u@h', '--branch', 'dev', '--force', '-o', 'json']);
+  assert.deepStrictEqual(build('deploy', '--dry-run'), ['deploy', 'node', 'ios', '--ssh', 'u@h', '--dry-run', '--force', '-o', 'json']);
 });
 
 const SIZING_LINE = ['deploy', 'node', 'ios', '--ssh', 'u@h'];
-const DEPLOY_ALLOWED = 'allowed: branch tag set param force-conflicts dry-run';
-const UPGRADE_ALLOWED = 'allowed: tag branch set force dry-run force-conflicts cut-jobs';
+const DEPLOY_ALLOWED = 'allowed: set param force-conflicts dry-run';
+const UPGRADE_ALLOWED = 'allowed: set force dry-run force-conflicts cut-jobs';
 const SET_KEYS = 'resources.requests.cpu, resources.requests.memory, resources.limits.cpu, resources.limits.memory';
 const PARAM_TEXT = 'sizing values only here: Cpu, Memory (3 to 6 digits; one pair per --param)';
 
@@ -95,8 +94,10 @@ const refusesRow = (verb, args, want) => {
   assert.ok(want.length <= 200, `${verb} ${args}: ${want.length}`);
 };
 
-test('A2: a flag for the image, the network or the environment is refused by name on both verbs', () => {
+test('A2: a flag for the image, the branch, the tag, the network or the environment is refused by name on both verbs', () => {
   const rows = [
+    ['--image "img:with space"', 'image'], ['--branch x', 'branch'], ['--tag v1', 'tag'], ['--tag=v1', 'tag'],
+    ['--tag v1,image.repository=x/y', 'tag'], ['--branch refs/pull/1/head:refs/remotes/origin/v1', 'branch'],
     ['--image x/y:1', 'image'], ['--subnets a', 'subnets'], ['--security-group sg-1', 'security-group'],
     ['--assign-public-ip ENABLED', 'assign-public-ip'], ['--persistent false', 'persistent'],
     ['--use-bedrock', 'use-bedrock'], ['--no-wirescope', 'no-wirescope'],
@@ -657,7 +658,7 @@ test('A11: help relays clodexctl help locally, takes no lock and writes no recor
   const r = await launch(f.env, { ctx: 'ios', verb: 'help', args: 'deploy' });
   assert.strictEqual(r.code, 0, r.err);
   assert.ok(r.err.includes('HELP ["help","deploy"]'), r.err);
-  assert.ok(r.err.endsWith('[clodex-ctl-admin] on this tier deploy takes: --branch --tag --set --param --force-conflicts --dry-run; the node and its locator come from the context record'), r.err);
+  assert.ok(r.err.endsWith('[clodex-ctl-admin] on this tier deploy takes: --set --param --force-conflicts --dry-run; the node and its locator come from the context record'), r.err);
   assert.ok(!fs.existsSync(f.runs));
   const bad = await launch(f.env, { ctx: 'ios', verb: 'help', args: '--ssh' });
   assert.deepStrictEqual(bad, { code: 1, err: 'refused: help takes up to three verb words ([a-z-]+), e.g. args "deploy"' });
