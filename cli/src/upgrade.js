@@ -132,6 +132,8 @@ function runnerBusyLine(ctxName, n) {
   return `upgrade refused: the node behind context "${ctxName}" is running ${suiteJobsPhrase(n)}, and the upgrade would cut them. Re-run when they finish (\`clodexctl get testjobs\`), or pass --cut-jobs to upgrade now.`;
 }
 
+const NODE_TOKEN_NOTE = "the saved context holds no wire token that the node accepts; the checks of this run used the node's token, read with the cluster or cloud login, and left the saved context as it was";
+
 async function upgradeVerb({ printer, flags, args, io = {} }) {
   const json = !!flags.json;
   const emit = (o) => printer.json(o);
@@ -204,11 +206,13 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
 
   const from = plan.from;
   const to = plan.toVersion;
+  const warn = (text) => { if (json) emit({ type: 'warning', text }); else printer.line(`  WARNING: ${text}`); };
   if (json) emit({ type: 'version', from: from || null, to: to || null, target: plan.toRef || null, comparable: !!(from && to) });
   else {
-    log(`running: ${from || '(unknown — the node did not answer)'}`);
+    log(`running: ${from || '(unknown)'}`);
     log(`target:  ${plan.targetLine}`);
   }
+  if (plan.checkEntry) plan.warnings.splice(0, 1).forEach(warn);
   if (from && to && from === to && !flags.force) {
     if (json) emit({ type: 'no-op', reason: 'already at target', version: from });
     else printer.line(`already running ${from} — nothing to do (--force re-runs anyway)`);
@@ -223,15 +227,13 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
     const text = `this downgrades the node from ${from} to ${to}`;
     if (json) emit({ type: 'warning', text }); else printer.line(`  WARNING: ${text}`);
   }
-  for (const w of plan.warnings) {
-    if (json) emit({ type: 'warning', text: w }); else printer.line(`  WARNING: ${w}`);
-  }
+  plan.warnings.forEach(warn);
   for (const r of plan.reverts) {
     if (json) emit({ type: 'reverts', text: r }); else printer.line(`  note: ${r}`);
   }
 
   if (!dryRun) {
-    const act = await readSuiteJobs(entry, io);
+    const act = await readSuiteJobs(plan.checkEntry || entry, io);
     if (act.jobs == null) {
       const text = `could not read the node's suite activity (${act.error}) — upgrading without checking for suite jobs it is running`;
       if (json) emit({ type: 'warning', text }); else printer.line(`  WARNING: ${text}`);
@@ -333,7 +335,10 @@ async function planHelm({ ctxName, entry, flags, io, printer, execFn, log }) {
   }
   if (setDigest) toVersion = null;
 
-  const from = await probeFrom({ entry, io, log, warnings: [], onRefused: refusedStop({ ctxName, flags, io, printer }) });
+  const from = await probeFrom({
+    entry, io, log, warnings: [], onRefused: refusedStop({ ctxName, flags, io, printer }),
+    readNodeToken: ownTransport(entry, 'kubectl') ? () => D.readReleaseToken({ name: release, namespace, kubeContext }, execFn) : null,
+  });
   const sets = pin ? [...userSets, ...pin] : userSets;
   const digestFile = pin && pin.includes('image.digest=')
     ? [].concat(flags.values || []).map(String).filter((f) => setsDigest(f, io)).pop()
@@ -343,7 +348,7 @@ async function planHelm({ ctxName, entry, flags, io, printer, execFn, log }) {
     : [];
 
   return {
-    from: from.version, toVersion, toRef, targetLine,
+    from: from.version, checkEntry: from.checkEntry, toVersion, toRef, targetLine,
     named: !!(flags.image || flags.tag || setTag),
     warnings: [...from.warnings, ...fileDigestNote],
     // Nothing reverts: t54's carry-forward re-applies every prior override, and
@@ -405,7 +410,10 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
   const toVersion = refVersion(toRef);
 
   const warnings = [];
-  const from = await probeFrom({ entry, io, log, warnings, onRefused: refusedStop({ ctxName, flags, io, printer }) });
+  const from = await probeFrom({
+    entry, io, log, warnings, onRefused: refusedStop({ ctxName, flags, io, printer }),
+    readNodeToken: ownTransport(entry, 'ssm') ? () => D.readStackToken({ stackName, region, profile }, execFn) : null,
+  });
 
   // CloudFormation reuses a prior parameter value for anything not overridden, but
   // the fargate param builder ALWAYS emits ClusterName and Persistent and
@@ -423,7 +431,7 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
   }
 
   return {
-    from: from.version, toVersion, toRef, targetLine, warnings,
+    from: from.version, checkEntry: from.checkEntry, toVersion, toRef, targetLine, warnings,
     named: !!(paramImage || flags.image || flags.tag),
     reverts: [`carrying the live stack's networking and Persistent settings forward (cluster ${cluster}${subnets ? `, subnets ${subnets}` : ''}${securityGroup ? `, sg ${securityGroup}` : ''}) — everything else CloudFormation keeps by itself`],
     run: () => D.deployFargateVerb({
@@ -509,13 +517,27 @@ function refusedStop({ ctxName, flags, io, printer }) {
   };
 }
 
-async function probeFrom({ entry, io, log, warnings, onRefused = null }) {
+const ownTransport = (entry, own) => D.TRANSPORT_KINDS.every((k) => (k === own) === (entry[k] != null));
+
+async function probeFrom({ entry, io, log, warnings, onRefused = null, readNodeToken = null }) {
+  const probe = io.probeVersion || probeRunningVersion;
+  const ask = (target) => probe(target, { spawnFn: io.spawnFn, execFn: io.execFn });
   try {
-    const probe = io.probeVersion || probeRunningVersion;
-    const version = await probe(entry, { spawnFn: io.spawnFn, execFn: io.execFn });
+    const version = await ask(entry);
     return { version, warnings, error: null };
   } catch (e) {
     if (onRefused && D.nodeRefused(e)) throw onRefused();
+    if (readNodeToken && D.nodeRefused(e)) {
+      try {
+        const token = await readNodeToken();
+        if (token !== null) {
+          const checkEntry = { ...entry, token };
+          const version = await ask(checkEntry);
+          warnings.push(NODE_TOKEN_NOTE);
+          return { version, warnings, error: null, checkEntry };
+        }
+      } catch {}
+    }
     warnings.push(`could not read the running version (${e.message}) — proceeding without a FROM/TO comparison`);
     return { version: null, warnings, error: e.message };
   }

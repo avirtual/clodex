@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - `clodexctl undeploy node` for a docker node now refuses a docker host whose ssh destination begins with a hyphen, whether it was typed as `--host` or comes from the context's record, and runs no docker command; the context is left as it is. Before, that value was handed to docker as `DOCKER_HOST`.
+- `clodexctl upgrade node` on a helm context over kubectl, or a fargate context over ssm, whose saved token the node refuses now reads the node's token with the cluster or cloud login before its checks, so it reports a no-op, refuses an implicit downgrade and stops for running suite jobs as it does with a working token. Before, it skipped those checks and upgraded. A run that stops at a check leaves the saved context as it was.
 
 ## 5.328.4 — 2027-01-01
 
