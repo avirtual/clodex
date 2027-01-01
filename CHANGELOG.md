@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.328.6 — 2027-01-01
+
 - `clodexctl deploy node --ssm`, and `clodexctl upgrade node` on an ssm context, no longer pass the install script, which holds the node's new wire token, to the local `aws` process as an argument: it goes in a file of mode 0600 in a new temporary folder, removed when the send step ends. The token is still in the account's SSM command history, as before. `--dry-run` shows `file://<parameters-file>` in its send-command line.
 
 ## 5.328.5 — 2027-01-01
