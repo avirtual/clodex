@@ -167,9 +167,8 @@ test('headless-main declares webInfo as a closure over a `let` assigned LATER', 
   const src = fs.readFileSync(path.join(__dirname, '..', 'headless-main.js'), 'utf8');
   const seam = /webInfo:\s*\(\)\s*=>\s*\(?webHost\s*\?\s*webHost\.info\s*:\s*null\)?/.exec(src);
   assert.ok(seam, 'webInfo is a getter closing over webHost, null-guarded');
-  // And `webHost` is a reassignable binding assigned AFTER the seam — the
-  // ordering that makes the getter necessary. Its declaration comes first in
-  // the file, so a notification from the engine's start pass can read it.
+  // `webHost` is assigned AFTER the seam, which makes the getter necessary, and
+  // declared first in the file, so the engine's start pass can notify.
   const declIdx = src.indexOf('let webHost = null;');
   assert.ok(declIdx > 0, 'webHost is a `let`, not a const captured at init');
   const assignIdx = src.indexOf('webHost = createWebHost(');
