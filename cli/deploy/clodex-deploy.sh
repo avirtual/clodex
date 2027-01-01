@@ -301,6 +301,7 @@ fi
 # --- source: clone or fast-forward to origin/<BRANCH> ----------------------
 step source
 if [ -d "$SRC_DIR/.git" ]; then
+  case "$BRANCH" in *\**) fail source "git-fetch-failed" ;; esac
   git -C "$SRC_DIR" fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"           || fail source "git-fetch-failed"
   git -C "$SRC_DIR" checkout --quiet "$BRANCH" 2>/dev/null   || git -C "$SRC_DIR" checkout --quiet -b "$BRANCH" "origin/$BRANCH" || fail source "git-checkout-failed"
   git -C "$SRC_DIR" reset --hard --quiet "origin/$BRANCH"    || fail source "git-reset-failed"

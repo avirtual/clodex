@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- **Installer `--branch` takes a branch name only over an existing source folder:** this concerns a run with `--branch` over a host that already holds the Clodex source folder: `clodexctl deploy node --ssh` or `--ssm` run again, and `clodexctl upgrade node` on an ssh or ssm context. The installer now asks the repository for a branch of that name only. A value that names something else (a pull request ref, a tag, a commit id, `HEAD`, or a source:destination pair) stops the run at the source step with the reason `git-fetch-failed`, and the source folder and its refs stay as they were. Before, such a run failed as well, except `HEAD`, which passed without updating the folder; but it could first create or move a ref in the source folder, or leave the folder at a tag or a commit. A value that starts with a hyphen is no longer read by `git fetch` as an option. A first install on a host is not changed.
+- A run with `--branch` over a host that already holds the Clodex source folder (`clodexctl deploy node --ssh` or `--ssm` run again, and `clodexctl upgrade node` on an ssh or ssm context) now asks the repository for a branch of that name only. A value that names something else (a pull request ref, a tag, a commit id, `HEAD`, or a source:destination pair) stops the run at the source step with the reason `git-fetch-failed`, and the source folder and its refs stay as they were. Before, such a run failed as well, except `HEAD`, which passed without updating the folder; but it could first create or move a ref in the source folder, or leave the folder at a tag or a commit. A value that starts with a hyphen is no longer read by `git fetch` as an option. A first install on a host is not changed.
 
 ## 5.328.8 — 2027-01-01
 
