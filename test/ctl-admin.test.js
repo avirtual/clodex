@@ -398,7 +398,7 @@ test('A6: undeploy keeps the context and refuses flavor and record overrides', (
 });
 
 test('A7: verbs outside the table are refused as interactive', () => {
-  for (const verb of ['attach', 'logs', 'exec', 'input', 'create', 'use', 'port-forward', 'web', 'get']) {
+  for (const verb of ['attach', 'logs', 'exec', 'input', 'create', 'patch', 'use', 'port-forward', 'web', 'get']) {
     assert.strictEqual(refusalOf(() => A.buildArgv(verb, 'ios', SSH_REC, [])),
       `refused: ${verb} has no non-interactive spelling on this tier (verbs: help deploy upgrade restart; undeploy, delete by operator enum edit)`, verb);
   }

@@ -1097,6 +1097,22 @@ for (const [line, text] of [
   });
 }
 
+for (const [label, entry] of [
+  ['helm', { kubectl: { target: 'svc/rel-1' }, token: 'tok-made-up-1', deploy: { flavor: 'helm', release: 'rel-1', namespace: 'ns-1' } }],
+  ['fargate', { ssm: { ecs: 'stack-1/stack-1-node' }, token: 'tok-made-up-1', deploy: { flavor: 'fargate', stack: 'stack-1' } }],
+]) {
+  test(`patch node --read-wire-token is refused in this tab for a ${label} context`, async (t) => {
+    const file = tmpCtxFile();
+    const text = JSON.stringify({ current: 'box', contexts: { box: entry } });
+    fs.writeFileSync(file, text, { mode: 0o600 });
+    const svc = createCtlService({ contextsFile: file, env: {}, openTransport: async () => { throw new Error('DIALED'); } });
+    t.after(() => svc.dispose());
+    const b = await svc.run('patch node box --read-wire-token');
+    assert.deepStrictEqual([b.exitCode, b.output], [2, 'clodexctl: patch node is not supported (session|testjobs)\n']);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), text);
+  });
+}
+
 test('every node word runs in this tab, and only describe node opens a transport', async (t) => {
   const opened = [];
   const svc = createCtlService({
