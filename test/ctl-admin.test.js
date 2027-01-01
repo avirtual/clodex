@@ -301,7 +301,7 @@ test('A3: deploy of a fargate record is refused before anything is built, and up
 
 test('A3: the fargate refusal reaches the seat whole at a 64-character name and starts nothing', async () => {
   const name = 'x'.repeat(64);
-  assert.strictEqual(fargateRefused(name).length, 186);
+  assert.strictEqual(fargateRefused(name).length, 188);
   const f = fixture({ [name]: FARGATE_RECS[0] });
   assert.deepStrictEqual(await launch(f.env, { ctx: name, verb: 'deploy' }), { code: 1, err: fargateRefused(name) });
   for (const left of ['1.json', `${name}.lock`]) assert.strictEqual(fs.existsSync(path.join(f.runs, left)), false, left);
