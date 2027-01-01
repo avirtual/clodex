@@ -983,11 +983,17 @@ test('runDeploy: a line read after exit reaches onLine before the promise resolv
   assert.deepStrictEqual(seen, ['::late marker', 'resolved']);
 });
 
+function within(pending) {
+  let guard;
+  const late = new Promise((r) => { guard = setTimeout(() => r('still pending'), 1000); });
+  return Promise.race([pending, late]).finally(() => clearTimeout(guard));
+}
+
 test('runDeploy: exit with no close resolves after the grace and flushes the partial line', async () => {
   const { child, seen, pending } = startDeploy({ closeGraceMs: 20 });
   child.stdout.emit('data', Buffer.from('::partial'));
   child.emit('exit', 7, null);
-  assert.deepStrictEqual(await pending, { code: 7, timedOut: false });
+  assert.deepStrictEqual(await within(pending), { code: 7, timedOut: false });
   assert.deepStrictEqual(seen, ['::partial', 'resolved']);
 });
 
@@ -1003,4 +1009,63 @@ test('runDeploy: close with no exit before it resolves with its code', async () 
   const { child, pending } = startDeploy();
   child.emit('close', 5, null);
   assert.deepStrictEqual(await pending, { code: 5, timedOut: false });
+});
+
+test('runDeploy: output that arrives after the grace resolved reaches neither onLine nor onStderr', async () => {
+  const errs = [];
+  const { child, seen, pending } = startDeploy({ closeGraceMs: 20, onStderr: (s) => errs.push(s) });
+  child.stdout.emit('data', Buffer.from('::partial'));
+  child.stderr.emit('data', Buffer.from('early err'));
+  child.emit('exit', 0, null);
+  await pending;
+  child.stdout.emit('data', Buffer.from(' more\n'));
+  child.stderr.emit('data', Buffer.from('late err'));
+  assert.deepStrictEqual(seen, ['::partial', 'resolved']);
+  assert.deepStrictEqual(errs, ['early err']);
+});
+
+test('runDeploy: output that arrives after an error rejected reaches neither onLine nor onStderr', async () => {
+  const errs = [];
+  const { child, seen, pending } = startDeploy({ onStderr: (s) => errs.push(s) });
+  child.emit('error', new Error('made-up failure'));
+  await assert.rejects(pending, /made-up failure/);
+  child.stdout.emit('data', Buffer.from('::late\n'));
+  child.stderr.emit('data', Buffer.from('late err'));
+  assert.deepStrictEqual(seen, []);
+  assert.deepStrictEqual(errs, []);
+});
+
+test('runDeploy: a run killed by the timeout resolves with no code and timedOut', async () => {
+  const { child, pending } = startDeploy({ timeoutMs: 5 });
+  child.kill = () => { child.emit('exit', null, 'SIGKILL'); child.emit('close', null, 'SIGKILL'); };
+  assert.deepStrictEqual(await pending, { code: null, timedOut: true });
+});
+
+test('runDeploy: a run that timed out reports no code even when the child exits with one', async () => {
+  const { child, pending } = startDeploy({ timeoutMs: 5 });
+  child.kill = () => { child.emit('exit', 0, null); child.emit('close', 0, null); };
+  assert.deepStrictEqual(await pending, { code: null, timedOut: true });
+});
+
+test('runDeploy: the code is the one exit reported, not the one close reports', async () => {
+  const { child, pending } = startDeploy();
+  child.emit('exit', 0, null);
+  child.emit('close', 9, null);
+  assert.deepStrictEqual(await pending, { code: 0, timedOut: false });
+});
+
+test('runDeploy: an error before exit rejects, and a later exit starts no grace timer', async (t) => {
+  const timers = t.mock.method(global, 'setTimeout');
+  const delays = () => timers.mock.calls.map((c) => c.arguments[1]);
+  const failed = startDeploy({ closeGraceMs: 20 });
+  failed.child.emit('error', new Error('made-up failure'));
+  failed.child.emit('exit', 0, null);
+  failed.child.emit('close', 0, null);
+  await assert.rejects(failed.pending, /made-up failure/);
+  assert.strictEqual(delays().filter((d) => d === 20).length, 0);
+  const exited = startDeploy({ closeGraceMs: 20 });
+  exited.child.emit('exit', 0, null);
+  assert.strictEqual(delays().filter((d) => d === 20).length, 1);
+  exited.child.emit('close', 0, null);
+  await exited.pending;
 });
