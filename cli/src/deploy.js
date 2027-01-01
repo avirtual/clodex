@@ -1329,8 +1329,12 @@ async function ssmSendCommand({ target, region, profile, script }, { execFn = ex
   let unregisterTmp = () => {};
   try {
     let parametersFile;
+    const tmpRoot = os.tmpdir();
+    if (tmpRoot.includes('$')) {
+      throw new CliError(EXIT.SERVER, 'the temp folder has "$" in its path, and the aws CLI expands variables in the path of a parameters file: set TMPDIR to another folder');
+    }
     try {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodexctl-sendcmd-'));
+      dir = fs.mkdtempSync(path.join(tmpRoot, 'clodexctl-sendcmd-'));
       unregisterTmp = registerReap('tmpdir', () => fs.rmSync(dir, { recursive: true, force: true }));
       parametersFile = path.join(dir, 'parameters.json');
       fs.writeFileSync(parametersFile, ssmSendParametersText(script), { mode: 0o600 });

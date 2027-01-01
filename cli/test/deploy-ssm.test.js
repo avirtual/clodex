@@ -1145,6 +1145,7 @@ test('deploy ssm: the wire token rides the parameters file, never an argv', asyn
   const rec = {};
   await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async () => {
     const r = await cli(['deploy', 'node', 'n', '--ssm', 'i-1'], { execFn: fakeAws(rec), probeSsm: async () => ({ app: 'clodex' }), contextsFile });
+    assert.strictEqual(r.code, 0, r.stderr);
     const { token } = JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.n;
     assert.ok(token && rec.sentScript.includes(token));
     assert.ok(!rec.calls.some((argv) => argv.some((a) => a.includes(token))));
@@ -1165,5 +1166,76 @@ test('deploy ssm --dry-run: a placeholder parameters file, and nothing written',
     const t = await cli(argv, { contextsFile });
     assert.match(t.stdout, /send-command  aws .*--parameters file:\/\/<parameters-file> --query Command\.CommandId --output text/);
     assert.deepStrictEqual(sendDirs(tmp), []);
+  });
+});
+
+const DOLLAR_TEMP_REFUSAL = 'the temp folder has "$" in its path, and the aws CLI expands variables in the path of a parameters file: set TMPDIR to another folder';
+function madeFolder(name) {
+  const root = path.join(mkTmpRoot('clodexctl-ssm-'), name);
+  fs.mkdirSync(root);
+  return root;
+}
+
+for (const name of ['a$b', '$HOME', 'a${b}', 'end$']) {
+  test(`ssmSendCommand: a temp folder with a dollar sign is refused, nothing made or run (${name})`, async () => {
+    const root = madeFolder(name);
+    await withTmpdir(root, async () => {
+      let calls = 0;
+      const execFn = async () => { calls++; return { stdout: 'cmd-1\n' }; };
+      await assert.rejects(() => D.ssmSendCommand(SEND, { execFn, sleepFn: noSleep }), (e) => {
+        assert.ok(e instanceof CliError);
+        assert.strictEqual(e.exitCode, EXIT.SERVER);
+        assert.strictEqual(e.message, DOLLAR_TEMP_REFUSAL);
+        assert.ok(!e.message.includes(root));
+        return true;
+      });
+      assert.strictEqual(calls, 0);
+      assert.deepStrictEqual(fs.readdirSync(root), []);
+    });
+  });
+}
+
+test('deploy ssm: a temp folder with a dollar sign stops after the instance check, before send-command', async () => {
+  const root = madeFolder('a$b');
+  const contextsFile = tmpCtxFile();
+  const rec = {};
+  await withTmpdir(root, async () => {
+    const r = await cli(['deploy', 'node', 'n', '--ssm', 'i-1'], { execFn: fakeAws(rec), probeSsm: async () => ({ app: 'clodex' }), contextsFile });
+    assert.strictEqual(r.code, EXIT.SERVER, r.stderr);
+    assert.ok(r.stderr.includes(DOLLAR_TEMP_REFUSAL), r.stderr);
+    assert.strictEqual(rec.calls.length, 1);
+    assert.ok(rec.calls[0].join(' ').includes('describe-instance-information'));
+    assert.ok(!rec.calls.some((argv) => argv.join(' ').includes('send-command')));
+    assert.deepStrictEqual(fs.readdirSync(root), []);
+    assert.ok(!fs.existsSync(contextsFile));
+  });
+});
+
+test('ssmSendCommand: a failed write of the parameters file removes the folder and runs nothing', async () => {
+  await withTmpdir(mkTmpRoot('clodexctl-ssm-'), async (tmp) => {
+    const original = fs.writeFileSync;
+    const hits = [];
+    let calls = 0;
+    let failure = null;
+    fs.writeFileSync = (file, ...rest) => {
+      const folder = path.dirname(String(file));
+      if (!path.basename(folder).startsWith('clodexctl-sendcmd-')) return original(file, ...rest);
+      hits.push(fs.existsSync(folder));
+      throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+    };
+    try {
+      const execFn = async () => { calls++; return { stdout: 'cmd-1\n' }; };
+      await D.ssmSendCommand(SEND, { execFn, sleepFn: noSleep });
+    } catch (e) {
+      failure = e;
+    } finally {
+      fs.writeFileSync = original;
+    }
+    assert.deepStrictEqual(hits, [true]);
+    assert.ok(failure instanceof CliError);
+    assert.strictEqual(failure.exitCode, EXIT.SERVER);
+    assert.strictEqual(failure.message, 'could not write the send-command parameters file (ENOSPC)');
+    assert.deepStrictEqual(sendDirs(tmp), []);
+    assert.strictEqual(calls, 0);
   });
 });
