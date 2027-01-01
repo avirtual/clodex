@@ -216,6 +216,38 @@ test('ctl-admin-wire W8: the engine builds the module beside the inbox file, sta
   assert.deepStrictEqual(calls, [['start'], ['pass'], ['stop']]);
 });
 
+test('ctl-admin-wire W8: a seat of the engine\'s own manager opens its row in the module the engine built', async (t) => {
+  const userDataPath = mkTmpRoot('clodex-ctl-wire-ud-');
+  const registryDir = mkTmpRoot('clodex-ctl-wire-reg-');
+  const execDir = path.join(registryDir, 'library', 'exec');
+  fs.mkdirSync(execDir, { recursive: true });
+  const schema = structuredClone(SHIPPED.schema);
+  schema.properties.ctx = { type: 'string', enum: ['box'] };
+  fs.writeFileSync(path.join(execDir, 'ship-it.json'), JSON.stringify({ ...SHIPPED, schema, argv: ['/usr/bin/env', 'node', '${CLODEX_BIN}/clodex-ctl-admin.js'] }));
+  const engine = createEngine({ userDataPath, seams: { registryDir, noSeed: true, notifyOS: () => {} }, log: quiet });
+  assert.strictEqual(os.homedir(), ISOLATED_ENV.HOME, 'ENTER: the contexts default path is in the throwaway home');
+  contextsFileLib.save({ current: null, contexts: { box: { ssh: DEST } } });
+  engine.stores.persistence.upsert({ name: 'hand-1', type: 'claude', cwd: registryDir, execCommands: ['ship-it'] });
+
+  const spawned = [];
+  const child = Object.assign(new EventEmitter(), { stdin: { write() {}, end() {}, on() {} }, stderr: new EventEmitter(), kill: () => true });
+  const refuse = () => { throw new Error('made-up: no real process in this test'); };
+  for (const name of ['exec', 'execFile', 'execFileSync', 'execSync', 'fork', 'spawnSync']) t.mock.method(childProcess, name, refuse);
+  t.mock.method(engine.pty, 'spawn', refuse);
+  t.mock.method(childProcess, 'spawn', (cmd, args) => {
+    if (cmd !== '/usr/bin/env' || args[1] !== path.join(registryDir, 'bin', 'clodex-ctl-admin.js')) return refuse();
+    spawned.push(args);
+    return child;
+  });
+  calls.length = 0;
+  await engine.manager._handleExecIntent({ name: 'hand-1', agentType: 'claude', workspaceId: 'ws-made-up', cwd: registryDir }, 'ship-it', JSON.stringify({ verb: 'deploy', ctx: 'box' }));
+  await turn();
+  assert.strictEqual(spawned.length, 1, 'ENTER: the run reached the stubbed spawn');
+  assert.deepStrictEqual(calls.filter(([name]) => name === 'open'), [['open', { seat: 'hand-1', ctx: 'box', verb: 'deploy' }]]);
+  child.emit('exit', 0, null);
+  child.emit('close', 0, null);
+});
+
 test('ctl-admin-wire W9: an admin run, its record and one pass give exactly one note, and the row is gone', async (t) => {
   const userData = mkTmpRoot('clodex-ctl-wire-store-');
   const { notifications } = initStores(userData, { log: quiet, registryDir: mkTmpRoot('clodex-ctl-wire-seed-') });

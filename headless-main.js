@@ -225,6 +225,7 @@ try {
 initLog();
 log.info('app', `startup — Clodex headless (pid ${process.pid}, dataDir ${userDataPath})`);
 
+let webHost = null;
 function restartNow() {
   let cut = [];
   try { cut = engine.suiteRestartJobs(); } catch {}
@@ -283,7 +284,7 @@ const engine = createEngineOrRefuse({
     // Not "am I headless" but "am I inside a box": in-box has no docker (t903).
     enableSandbox: !runningInSandboxBox(process.env),
     // This box's browser frontend, for peers that want to reach it (t30). A
-    // closure over the `webHost` let below, which is assigned AFTER this call
+    // closure over the `webHost` let, which is assigned AFTER this call
     // returns — so it reads live, and stays null when no web page is asked for
     // or the host failed to start. A consumer must see "no web host" rather
     // than a port nothing serves.
@@ -357,7 +358,6 @@ const restoreDone = (async () => {
 // and speaks the window.api contract over WS onto the same engine. Electron never
 // loads this — it's the headless host's job. Optional CLODEX_WEB_TOKEN gates every
 // route + the WS upgrade + the hello frame.
-let webHost = null;
 const webPort = parseInt(process.env.CLODEX_WEB_PORT || '', 10);
 const webSocket = process.env.CLODEX_WEB_SOCKET || null;
 if (webSocket || (Number.isInteger(webPort) && webPort > 0)) {
