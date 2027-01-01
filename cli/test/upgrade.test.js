@@ -1128,3 +1128,73 @@ test('help upgrade: describes the refusal, the warning and the post-run failure'
   const node = (await cli(['help', 'upgrade', 'node'])).stdout.replace(/\s+/g, ' ');
   assert.ok(node.includes('on helm it needs a tag or a digest'), node);
 });
+
+// ── the switch CLODEX_DEPLOY_NO_ENROLL ──
+
+const NO_ENROLL = { CLODEX_DEPLOY_NO_ENROLL: '1' };
+const refused = async () => { throw Object.assign(new CliError(EXIT.AUTH, 'upgrade (version probe) failed: unauthorized'), { status: 401 }); };
+const collected = [];
+const withHeld = (contexts) => { for (const c of Object.values(contexts)) c.token = 'tok-made-up-held'; return contexts; };
+const STOP_ROWS = [
+  {
+    flavor: 'helm', ctx: 'mynode', contexts: HELM_CTX, exec: fakeK8s, opts: {},
+    calls: [['helm', 'status', 'mynode', '--namespace', 'clodex', '--kube-context', 'docker-desktop']],
+  },
+  {
+    flavor: 'fargate', ctx: 'clodex-node', contexts: FARGATE_CTX, exec: fakeAws, opts: { params: PRIOR_PARAMS },
+    calls: [['aws', '--region', 'us-west-2', 'cloudformation', 'describe-stacks', '--stack-name', 'clodex-node', '--output', 'json']],
+  },
+];
+
+async function tierUpgrade(row, flags, { env = NO_ENROLL, probeVersion = refused } = {}) {
+  const rec = {};
+  const sent = [];
+  let activity = 0;
+  const contextsFile = tmpCtxFile(withHeld(row.contexts()));
+  const before = fs.readFileSync(contextsFile, 'utf8');
+  const answer = async (entry, token) => { sent.push(token); return { app: 'clodex', version: U.helmPinnedTag() }; };
+  const r = await cli(['upgrade', 'node', row.ctx, ...flags, '-o', 'json'], {
+    env, contextsFile, execFn: row.exec(rec, row.opts), probeVersion, probeHelm: answer, probeFargate: answer,
+    probeActivity: async () => { activity += 1; return { ok: true, enabled: false, snapshot: null }; },
+  });
+  collected.push(r.stdout, r.stderr);
+  const events = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+  return { ...r, rec, sent, activity, before, after: fs.readFileSync(contextsFile, 'utf8'), events };
+}
+
+for (const row of STOP_ROWS) {
+  for (const flags of [[], ['--force'], ['--dry-run']]) {
+    test(`${row.flavor} without enrollment: a version probe that ends 401 stops the upgrade before any change (${flags[0] || 'no flag'})`, async () => {
+      const r = await tierUpgrade(row, flags);
+      assert.deepStrictEqual(r.rec.calls, row.calls);
+      assert.strictEqual(r.activity, 0);
+      assert.deepStrictEqual(r.sent, []);
+      assert.deepStrictEqual(r.events, [{ type: 'enrollment-required', name: row.ctx }]);
+      assert.strictEqual(r.stderr, `clodexctl: nothing was changed; owner enrollment required: the saved context "${row.ctx}" holds no wire token that the node accepts. The owner runs this from a terminal: clodexctl patch node --read-wire-token -- ${row.ctx}\n`);
+      assert.strictEqual(r.code, 4);
+      assert.strictEqual(r.after, r.before);
+    });
+  }
+
+  test(`${row.flavor} without enrollment: a version probe that fails another way goes on, and the context keeps the token it held`, async () => {
+    const r = await tierUpgrade(row, [], { probeVersion: silent });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.ok(r.rec.helmArgs || r.rec.deployArgs, 'ENTER: the deploy ran');
+    assert.deepStrictEqual(r.events.filter((e) => e.type === 'enrollment-required'), []);
+    assert.deepStrictEqual(r.sent, ['tok-made-up-held']);
+    assert.strictEqual(JSON.parse(r.after).contexts[row.ctx].token, 'tok-made-up-held');
+  });
+
+  test(`${row.flavor} with the switch unset: a version probe that ends 401 goes on and the token read is saved, as before`, async () => {
+    const r = await tierUpgrade(row, [], { env: {} });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.ok(r.rec.helmArgs || r.rec.deployArgs, 'ENTER: the deploy ran');
+    assert.strictEqual(JSON.parse(r.after).contexts[row.ctx].token, { helm: 'a'.repeat(48), fargate: 'b'.repeat(48) }[row.flavor]);
+  });
+}
+
+test('upgrade without enrollment: no output of the rows above holds a token', () => {
+  const all = collected.join('');
+  assert.ok(all.includes('"enrollment-required"') && all.includes('owner enrollment required'), 'ENTER: the rows ran');
+  for (const token of ['tok-made-up-held', 'a'.repeat(48), 'b'.repeat(48)]) assert.ok(!all.includes(token));
+});

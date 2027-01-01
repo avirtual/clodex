@@ -1023,3 +1023,144 @@ test('deploy fargate: the manual oauth hint carries --profile when the deploy us
     assert.match(stdout, /put-secret-value[^\n]*--profile p/);
   }
 });
+
+// ── the switch CLODEX_DEPLOY_NO_ENROLL ──
+
+const NO_ENROLL = { CLODEX_DEPLOY_NO_ENROLL: '1' };
+const UPGRADE_ARGV = ['deploy', 'node', 's', '--fargate', '--force', '--image', 'ghcr.io/avirtual/clodex:9.9.9', '--cluster', 's', '--persistent', 'true',
+  '--subnets', 'subnet-a', '--security-group', 'sg-1', '--region', 'us-east-1', '--ctx', 's', '-o', 'json'];
+const STACK_TOKEN = 'tok-made-up-stack';
+const TOKENLESS = { ssm: { ecs: 's/s-node', region: 'us-east-1' }, webPort: 8080, deploy: { flavor: 'fargate', stack: 's', region: 'us-east-1' } };
+const ENROLLMENT = [{ type: 'enrollment-required', name: 's' }];
+const ENROLL_TEXT = 'clodexctl: stack deployed; owner enrollment required: the saved context "s" holds no wire token that the node accepts. The owner runs this from a terminal: clodexctl patch node --read-wire-token -- s\n';
+const collected = [];
+
+async function tierRun({ contexts, env = NO_ENROLL, argv = UPGRADE_ARGV, probe }) {
+  const rec = {};
+  const sent = [];
+  const slept = [];
+  const contextsFile = tmpCtxFile();
+  if (contexts) fs.writeFileSync(contextsFile, JSON.stringify({ current: 's', contexts }));
+  const aws = fakeAws(rec, { wire: STACK_TOKEN });
+  const r = await cli(argv, {
+    env, contextsFile, sleepFn: async (ms) => { slept.push(ms); },
+    execFn: async (cmd, args) => {
+      if (env.CLODEX_DEPLOY_NO_ENROLL && args.includes('get-secret-value')) { rec.calls.push([cmd, ...args]); throw new Error('this case reads no secret'); }
+      return aws(cmd, args);
+    },
+    probeFargate: async (entry, token, opts) => {
+      sent.push(token);
+      if (probe) return probe(entry, token, opts);
+      if (token === STACK_TOKEN) return { app: 'clodex', host: 'h', version: '9.9.9', caps: [] };
+      throw Object.assign(new CliError(EXIT.AUTH, 'deploy fargate (verify) failed: unauthorized'), { status: 401 });
+    },
+  });
+  collected.push(r.stdout, r.stderr);
+  const events = argv.includes('json') ? r.stdout.trim().split('\n').map((l) => JSON.parse(l)) : [];
+  const saved = fs.existsSync(contextsFile) ? JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.s : undefined;
+  const secretReads = rec.calls.filter((c) => c.includes('get-secret-value')).length;
+  return { ...r, rec, sent, slept, events, saved, secretReads, enrollment: events.filter((e) => e.type === 'enrollment-required'), failed: events.filter((e) => e.type === 'error') };
+}
+
+const FARGATE_ROWS = [
+  {
+    title: 'a context that holds the working token keeps it and the run ends 0',
+    held: { ...TOKENLESS, token: 'tok-made-up-stack' },
+    saved: { ...TOKENLESS, token: 'tok-made-up-stack' }, sent: ['tok-made-up-stack'], code: 0, enrollment: [], stderr: '',
+  },
+  {
+    title: 'a context that holds no token gets none',
+    held: TOKENLESS,
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: ENROLL_TEXT,
+  },
+  {
+    title: 'a context that holds another value keeps that value',
+    held: { ...TOKENLESS, token: 'tok-made-up-held' },
+    saved: { ...TOKENLESS, token: 'tok-made-up-held' }, sent: ['tok-made-up-held'], code: 4, enrollment: ENROLLMENT, stderr: ENROLL_TEXT,
+  },
+  {
+    title: 'a context of another stack gets no token',
+    held: { ...TOKENLESS, token: 'tok-made-up-stack', deploy: { ...TOKENLESS.deploy, stack: 'other' } },
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: ENROLL_TEXT,
+  },
+  {
+    title: 'a record that names no stack is for the stack of its own name, as upgrade reads it',
+    held: { ...TOKENLESS, token: 'tok-made-up-stack', deploy: { flavor: 'fargate', region: 'us-east-1' } },
+    saved: { ...TOKENLESS, token: 'tok-made-up-stack' }, sent: ['tok-made-up-stack'], code: 0, enrollment: [], stderr: '',
+  },
+];
+for (const row of FARGATE_ROWS) {
+  test(`deploy fargate without enrollment: ${row.title}`, async () => {
+    const r = await tierRun({ contexts: { s: row.held } });
+    assert.ok(deployHasParam(r.rec, 'ClusterName=s'), 'ENTER: the stack deploy ran');
+    assert.strictEqual(r.secretReads, 0);
+    assert.strictEqual(r.stderr, row.stderr);
+    assert.strictEqual(r.code, row.code);
+    assert.deepStrictEqual(r.saved, row.saved);
+    assert.deepStrictEqual(r.sent, row.sent);
+    assert.deepStrictEqual(r.enrollment, row.enrollment);
+    assert.deepStrictEqual(r.failed, []);
+  });
+}
+
+test('deploy fargate without enrollment: a first deploy saves the context without a token', async () => {
+  const r = await tierRun({ contexts: null });
+  assert.strictEqual(r.secretReads, 0);
+  assert.strictEqual(r.code, 4);
+  assert.deepStrictEqual(r.saved, TOKENLESS);
+  assert.deepStrictEqual(r.enrollment, ENROLLMENT);
+});
+
+const WAIT_ROWS = [
+  { title: 'without enrollment: a 401 ends the wait after one try', env: NO_ENROLL, statuses: [401, 200], hits: 1, slept: [], code: 4, enrollment: ENROLLMENT },
+  { title: 'without enrollment: an error that is no 401 is still retried', env: NO_ENROLL, statuses: [503, 503, 200], hits: 3, slept: [5000, 5000], code: 0, enrollment: [] },
+  { title: 'without enrollment: a 403 is no 401 and is retried', env: NO_ENROLL, statuses: [403, 200], hits: 2, slept: [5000], code: 0, enrollment: [] },
+  { title: 'with the switch unset: a 401 is retried, as before', env: {}, statuses: [401, 200], hits: 2, slept: [5000], code: 0, enrollment: [] },
+];
+for (const row of WAIT_ROWS) {
+  test(`deploy fargate ${row.title}`, async () => {
+    const srv = await helloServer(row.statuses);
+    try {
+      const r = await tierRun({ contexts: { s: TOKENLESS }, env: row.env, probe: (entry, token, opts) => D.fargatePollHello({ url: srv.url }, token, opts) });
+      assert.strictEqual(srv.hits.length, row.hits);
+      assert.deepStrictEqual(r.slept, row.slept);
+      assert.strictEqual(r.code, row.code);
+      assert.deepStrictEqual(r.enrollment, row.enrollment);
+    } finally {
+      await srv.close();
+    }
+  });
+}
+
+test('deploy fargate without enrollment: a failure that is no 401 ends as verify-failed', async () => {
+  const r = await tierRun({ contexts: { s: TOKENLESS }, probe: async () => { throw new CliError(EXIT.CONNECT, 'no running task'); } });
+  assert.strictEqual(r.code, EXIT.CONNECT);
+  assert.deepStrictEqual(r.enrollment, []);
+  assert.deepStrictEqual(r.failed, [{ type: 'error', reason: 'verify-failed', message: 'no running task' }]);
+});
+
+test('deploy fargate without enrollment: the text output and the dry run claim no token', async () => {
+  const text = await tierRun({ contexts: { s: TOKENLESS }, argv: UPGRADE_ARGV.slice(0, -2) });
+  assert.ok(text.stdout.split('\n').includes('context "s" updated'), text.stdout);
+  assert.doesNotMatch(text.stdout, /wire-token/);
+  const dry = await tierRun({ contexts: null, argv: [...UPGRADE_ARGV, '--dry-run'] });
+  assert.strictEqual(dry.events[0].type, 'dry-run');
+  assert.strictEqual(dry.events[0].getWireTokenArgv, null);
+  const dryText = await tierRun({ contexts: null, argv: [...UPGRADE_ARGV.slice(0, -2), '--dry-run'] });
+  assert.ok(dryText.stdout.split('\n').includes('  context s (ssm-ecs s/s-node, no wire token is read into it)'), dryText.stdout);
+  assert.doesNotMatch(dryText.stdout, /get-secret-value|wire-token/);
+});
+
+test('deploy fargate with the switch unset: the token of the stack is saved over another value, as before', async () => {
+  const r = await tierRun({ env: {}, contexts: { s: { ...TOKENLESS, token: 'tok-made-up-held' } } });
+  assert.strictEqual(r.code, 0);
+  assert.strictEqual(r.secretReads, 1);
+  assert.deepStrictEqual(r.saved, { ...TOKENLESS, token: 'tok-made-up-stack' });
+  assert.deepStrictEqual(r.sent, ['tok-made-up-stack']);
+});
+
+test('deploy fargate without enrollment: no output of the rows above holds a token', () => {
+  const all = collected.join('');
+  assert.ok(all.includes('"enrollment-required"') && all.includes('owner enrollment required'), 'ENTER: the rows ran');
+  for (const token of ['tok-made-up-stack', 'tok-made-up-held']) assert.ok(!all.includes(token));
+});
