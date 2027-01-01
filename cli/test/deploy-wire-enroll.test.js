@@ -554,7 +554,7 @@ for (const [name, opts, what, anonymous, authenticated, asked] of FAILURE_ROWS) 
     assert.deepStrictEqual(linesOf(text), [FIRST_LINE, ...INSTALLER_LINES, DROP_LINE]);
     const json = await deploy([...DEPLOY, '--force', '-o', 'json'], { ...opts, contexts });
     assert.deepStrictEqual(eventsOf(json), [
-      FIRST_EVENT, ...installerEvents('created', 'gated'), DROPPED, result('created', 'gated', anonymous, authenticated), { type: 'error', reason: 'verify-failed', message },
+      FIRST_EVENT, ...installerEvents('created', 'gated'), DROPPED, result('created', 'gated', anonymous, authenticated), { type: 'error', reason: 'verify-failed', message }, ENROLLMENT,
     ]);
     for (const r of [text, json]) {
       assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, `clodexctl: ${message}\n`]);
@@ -568,26 +568,26 @@ for (const [name, opts, what, anonymous, authenticated, asked] of FAILURE_ROWS) 
 const UNREADABLE = { readBack: async () => ({ code: 1, stdout: Buffer.from('') }) };
 const UNSAVED = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); the context was not saved. Run this deploy again with the same flags to save the context without the token, then read the token with: clodexctl patch node --read-wire-token -- box';
 const NEXT_ROWS = [
-  ['no saved entry', [], { other: OTHER }, UNSAVED],
-  ['a saved entry for another destination', ['--force'], { box: { ...OTHER, token: STALE } }, UNSAVED],
+  ['no saved entry', [], { other: OTHER }, UNSAVED, undefined, []],
+  ['a saved entry for another destination', ['--force'], { box: { ...OTHER, token: STALE } }, UNSAVED, undefined, []],
   ['a saved entry without a token', ['--force'], { box: BARE },
-    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" was not changed. Read the token into it with: clodexctl patch node --read-wire-token -- box'],
+    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" was not changed. Read the token into it with: clodexctl patch node --read-wire-token -- box', undefined, [ENROLLMENT]],
   ['a saved entry with an older token and a pin', ['--force'], { box: PINNED, other: OTHER },
-    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node --read-wire-token -- box', { box: { ...BARE, sshPin: PIN }, other: OTHER }],
+    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node --read-wire-token -- box', { box: { ...BARE, sshPin: PIN }, other: OTHER }, [ENROLLMENT]],
 ];
 const OPEN_ROWS = [
-  ['no saved entry', [], { other: OTHER }, 'the context was not saved', false],
-  ['a saved entry for another destination', ['--force'], { box: { ...OTHER, token: STALE } }, 'the context was not saved', false],
-  ['a saved entry without a token', ['--force'], { box: BARE }, 'context "box" was not changed', false],
-  ['a saved entry with an older token', ['--force'], { box: STALE_BOX }, 'context "box" no longer holds the old wire token', true],
+  ['no saved entry', [], { other: OTHER }, 'the context was not saved', false, []],
+  ['a saved entry for another destination', ['--force'], { box: { ...OTHER, token: STALE } }, 'the context was not saved', false, []],
+  ['a saved entry without a token', ['--force'], { box: BARE }, 'context "box" was not changed', false, [ENROLLMENT]],
+  ['a saved entry with an older token', ['--force'], { box: STALE_BOX }, 'context "box" no longer holds the old wire token', true, [ENROLLMENT]],
 ];
-for (const [name, extra, contexts, state, dropped] of OPEN_ROWS) {
+for (const [name, extra, contexts, state, dropped, owed] of OPEN_ROWS) {
   test(`enroll, a node that answers without a token: the message says so and names no command: ${name}`, async () => {
     for (const shape of [[], ['-o', 'json']]) {
       const r = await deploy([...DEPLOY, ...extra, ...shape], { anonymous: hello, contexts });
       assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, `clodexctl: ${NO_GATE}${state}\n`]);
       assert.deepStrictEqual([r.installs.length, r.probes.length], [1, 1], 'ENTER: the node was asked without a token');
-      if (shape.length) assert.deepStrictEqual(eventsOf(r).at(-1), { type: 'error', reason: 'verify-failed', message: `${NO_GATE}${state}` });
+      if (shape.length) assert.deepStrictEqual(eventsOf(r).slice(-1 - owed.length), [{ type: 'error', reason: 'verify-failed', message: `${NO_GATE}${state}` }, ...owed]);
       if (dropped) assert.deepStrictEqual(r.store(), { current: null, contexts: { box: BARE } });
       else unchanged(r);
     }
@@ -607,7 +607,7 @@ for (const [name, extra, contexts, opts, own, message, checks] of [
     const json = await deploy([...DEPLOY, ...extra, '-o', 'json'], { ...opts, contexts });
     assert.deepStrictEqual(eventsOf(json), [
       FIRST_EVENT, ...installerEvents('created', 'gated'), ...(own ? [DROPPED] : []), ...ALIAS_EVENTS,
-      result('created', 'gated', ...checks), { type: 'error', reason: 'verify-failed', message },
+      result('created', 'gated', ...checks), { type: 'error', reason: 'verify-failed', message }, ...(own ? [ENROLLMENT] : []),
     ]);
     for (const r of [text, json]) {
       assert.deepStrictEqual([r.code, r.stderr], [1, `clodexctl: ${message}\n`]);
@@ -615,12 +615,12 @@ for (const [name, extra, contexts, opts, own, message, checks] of [
     }
   });
 }
-for (const [name, extra, contexts, message, after] of NEXT_ROWS) {
+for (const [name, extra, contexts, message, after, owed] of NEXT_ROWS) {
   test(`enroll, a failure after the token was made names the next command: ${name}`, async () => {
     const text = await deploy([...DEPLOY, ...extra], { ...UNREADABLE, contexts });
     assert.deepStrictEqual(linesOf(text), [contexts.box?.sshPin ? HELD_LINE : FIRST_LINE, ...INSTALLER_LINES, ...(after ? [DROP_LINE] : [])]);
     const json = await deploy([...DEPLOY, ...extra, '-o', 'json'], { ...UNREADABLE, contexts });
-    assert.deepStrictEqual(eventsOf(json).at(-1), { type: 'error', reason: 'verify-failed', message });
+    assert.deepStrictEqual(eventsOf(json).slice(-1 - owed.length), [{ type: 'error', reason: 'verify-failed', message }, ...owed]);
     assert.deepStrictEqual(eventsOf(json).filter((e) => e.type === 'context'), after ? [DROPPED] : []);
     for (const r of [text, json]) {
       assert.deepStrictEqual([r.code, r.stderr], [EXIT.SERVER, `clodexctl: ${message}\n`]);
@@ -935,3 +935,19 @@ test('the no-enroll env takes enrollment away from a deploy and never adds it', 
     assert.deepStrictEqual([got, out.stderr, eventsOf(out).map((e) => e.wireGate)], [code, stderr, gates], JSON.stringify([env, extra]));
   }
 });
+
+const OWN_EVENT_ROWS = [
+  ['a run that enrolls and succeeds', [], { other: OTHER }, {}, 0, 0, VERIFY],
+  ['the enrollment fails and the saved entry of that name holds no token', ['--force'], { box: BARE }, UNREADABLE, EXIT.SERVER, 1, result('created', 'gated', 'not-checked', 'not-checked')],
+  ['the enrollment fails and no entry of that name is saved', [], { other: OTHER }, UNREADABLE, EXIT.SERVER, 0, result('created', 'gated', 'not-checked', 'not-checked')],
+];
+for (const [name, extra, contexts, opts, code, count, present] of OWN_EVENT_ROWS) {
+  test(`enroll, -o json, the enrollment event of the run's own context: ${name}`, async () => {
+    const r = await deploy([...DEPLOY, ...extra, '-o', 'json'], { ...opts, contexts });
+    const events = eventsOf(r);
+    assert.deepStrictEqual(events.find((e) => e.type === present.type), present, 'ENTER: the run got that far');
+    assert.strictEqual(events.filter((e) => e.type === 'enrollment-required' && e.name === 'box').length, count);
+    for (const e of events) if (e.type === 'enrollment-required') assert.deepStrictEqual(e, ENROLLMENT);
+    assert.strictEqual(r.code, code, r.stderr);
+  });
+}

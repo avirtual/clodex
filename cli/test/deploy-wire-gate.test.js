@@ -22,7 +22,7 @@ const PINNED_BARE = { ...BARE, sshPin: PIN };
 const ELSEWHERE = { ssh: 'user@other', webPort: 7901, token: TOK, deploy: { flavor: 'ssh', host: 'user@other' } };
 const OTHER_PORT = { ssh: 'user@box', remotePort: 7950, webPort: 7901, token: TOK, deploy: DEP };
 
-function fakeSsh(runs, lines, exit) {
+function fakeSsh(runs, lines, exit, hang) {
   return (cmd, args) => {
     if (cmd !== 'ssh') throw new Error(`${cmd} may not run`);
     const one = { cmd, args, stdin: '' };
@@ -36,11 +36,16 @@ function fakeSsh(runs, lines, exit) {
       write: (s) => { one.stdin += s; },
       end: () => setImmediate(() => {
         for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
+        if (hang) { hang(); return; }
         child.emit('exit', exit, null);
         child.emit('close', exit, null);
       }),
     };
-    child.kill = () => {};
+    child.kill = () => {
+      if (!hang) return;
+      child.emit('exit', null, 'SIGKILL');
+      child.emit('close', null, 'SIGKILL');
+    };
     return child;
   };
 }
@@ -65,7 +70,7 @@ function settingsRun(pinDir) {
 
 const noSsh = async () => { throw new Error('no other ssh call may run'); };
 
-async function cli(argv, { contexts = {}, current = null, raw, lines = PLAIN, exit = 0, answer = 'hello', pin, capture = {}, contextsFile: sameFile } = {}) {
+async function cli(argv, { contexts = {}, current = null, raw, lines = PLAIN, exit = 0, answer = 'hello', pin, capture = {}, contextsFile: sameFile, hang } = {}) {
   let stdout = '', stderr = '';
   const runs = [];
   const probes = [];
@@ -74,7 +79,7 @@ async function cli(argv, { contexts = {}, current = null, raw, lines = PLAIN, ex
   const before = fs.readFileSync(contextsFile, 'utf8');
   const code = await run(argv, {
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
-    spawnFn: fakeSsh(runs, lines, exit), sleepFn: async () => { throw new Error('no wait may run'); },
+    spawnFn: fakeSsh(runs, lines, exit, hang), sleepFn: async () => { throw new Error('no wait may run'); },
     execFn: async () => { throw new Error('no vendor command may run'); },
     sshRunFn: pin ? settingsRun(path.join(path.dirname(contextsFile), 'pins')) : capture.sshRunFn || noSsh,
     sshReadFile: capture.sshReadFile || noSsh, sshBytesFn: capture.sshBytesFn || noSsh,
@@ -232,13 +237,13 @@ const ROWS = [
   {
     name: 'node-only: made and gated, answered without a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'gated'],
     asked: [null], code: EXIT.SERVER, human: [DROP_LINE], error: ANSWERED,
-    events: [DROPPED, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED)],
+    events: [DROPPED, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
     name: 'node-only: made and gated, a context under another name held a token, answered without a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'gated'],
     asked: [null], code: EXIT.SERVER, human: [DROP_LINE, OTHER_LINE], error: ANSWERED_OTHERS,
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED_OTHERS)],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED_OTHERS), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
@@ -250,31 +255,31 @@ const ROWS = [
   {
     name: 'node-only: made and gated, a context under another name held a token, the check fails another way', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'gated'], answer: 'dead',
     asked: [null], code: EXIT.CONNECT, human: [DROP_LINE, OTHER_LINE, 'installed, but the wire did not answer through the tunnel: the tunnel ended'], error: 'the tunnel ended',
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended')],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended'), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and open, a context under another name held a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', 'open'],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE, OTHER_NO_GATE_LINE], error: NOT_GATED,
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and no gate word, a context under another name held a token', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD, other: HELD }, words: ['created', null],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE, OTHER_LINE], error: NO_GATE_WORD,
-    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', null, 'not-checked', 'not-checked'), failed(NO_GATE_WORD)],
+    events: [DROPPED, ...OTHER_EVENTS, result('node-only', 'created', null, 'not-checked', 'not-checked'), failed(NO_GATE_WORD), ENROLLMENT],
     after: { current: null, contexts: { box: BARE, other: BARE } },
   },
   {
     name: 'node-only: made and gated, the check fails another way', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'gated'], answer: 'dead',
     asked: [null], code: EXIT.CONNECT, human: [DROP_LINE, 'installed, but the wire did not answer through the tunnel: the tunnel ended'], error: 'the tunnel ended',
-    events: [DROPPED, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended')],
+    events: [DROPPED, result('node-only', 'created', 'gated', 'not-checked', 'not-checked'), failed('the tunnel ended'), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
     name: 'node-only: made and open', argv: [...NODE_ONLY, '--force'], contexts: { box: HELD }, words: ['created', 'open'],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE], error: NOT_GATED,
-    events: [DROPPED, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+    events: [DROPPED, result('node-only', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
@@ -498,13 +503,13 @@ const ROWS = [
   {
     name: 'no flag: made and open', argv: ['--force'], contexts: { box: HELD }, words: ['created', 'open'],
     asked: [], code: EXIT.SERVER, human: [DROP_LINE], error: NOT_GATED,
-    events: [DROPPED, result('default', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED)],
+    events: [DROPPED, result('default', 'created', 'open', 'not-checked', 'not-checked'), failed(NOT_GATED), ENROLLMENT],
     after: { current: null, contexts: { box: BARE } },
   },
   {
     name: 'no flag: made and gated, a saved context without a token, answered without a token', argv: [], contexts: { box: BARE }, words: ['created', 'gated'],
     asked: [null], code: EXIT.SERVER, human: [], error: ANSWERED,
-    events: [result('default', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED)],
+    events: [result('default', 'created', 'gated', 'answered', 'not-checked'), failed(ANSWERED), ENROLLMENT],
   },
   {
     name: 'no flag: kept and gated, a saved token that works', argv: ['--force'], contexts: { box: PINNED }, words: ['kept', 'gated'],
@@ -741,40 +746,40 @@ const INSTALLER_ROWS = [
   {
     name: 'made, then no answer on the wire', lines: [...STEP, '::wire-token created', '::fail verify no-hello-on-7900-after-30s'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
     human: ['  verify FAILED — no-hello-on-7900-after-30s', DROP_LINE, OTHER_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'fail', name: 'verify', reason: 'no-hello-on-7900-after-30s' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then the gate is not in effect', lines: [...STEP, '::wire-token created', '::wire-gate open', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
     human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_NO_GATE_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then the gate is not in effect and the node is stopped', lines: [...STEP, '::wire-token created', '::wire-gate stopped', '::fail service wire-gate-not-in-effect'], exit: 1, code: EXIT.SERVER, error: FAILED_1,
     human: ['  service FAILED — wire-gate-not-in-effect', DROP_LINE, OTHER_NO_GATE_LINE],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'stopped' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'stopped' }, { type: 'fail', name: 'service', reason: 'wire-gate-not-in-effect' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 1 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then the gate is not in effect and the node could not be stopped', lines: [...STEP, '::wire-token created', '::wire-gate open-not-stopped'], exit: 255, code: EXIT.CONNECT, error: NO_SSH,
-    human: [DROP_LINE, OTHER_NO_GATE_LINE], events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open-not-stopped' }, DROPPED, ...OTHER_EVENTS],
+    human: [DROP_LINE, OTHER_NO_GATE_LINE], events: [{ type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'open-not-stopped' }, DROPPED, ...OTHER_EVENTS, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then ssh ends with 255', lines: [...STEP, '::wire-token created'], exit: 255, code: EXIT.CONNECT, error: NO_SSH,
-    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS],
+    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then ssh ends without the last word', lines: [...STEP, '::wire-token created'], exit: 0, code: EXIT.SERVER, error: 'deploy failed on user@box (exit 0)',
-    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 0 }],
+    human: [DROP_LINE, OTHER_LINE], events: [{ type: 'wire-token', state: 'created' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'failed', code: 0 }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
     name: 'made, then root is needed', lines: [...STEP, '::wire-token created', '::sudo-cmd sudo made-up'], exit: 42, code: EXIT.SERVER, error: 'deploy incomplete — 1 sudo command(s) must be run on user@box first',
     human: ['    sudo made-up', DROP_LINE, OTHER_LINE, '', NEEDS_ROOT, '  sudo made-up'],
-    events: [{ type: 'wire-token', state: 'created' }, { type: 'sudo-cmd', command: 'sudo made-up' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo made-up'] }],
+    events: [{ type: 'wire-token', state: 'created' }, { type: 'sudo-cmd', command: 'sudo made-up' }, DROPPED, ...OTHER_EVENTS, { type: 'error', reason: 'need-sudo', sudoCmds: ['sudo made-up'] }, ENROLLMENT],
     after: WITHOUT_OLD,
   },
   {
@@ -904,3 +909,39 @@ test('the deploy help and the README describe the wire token as it is now', () =
   assert.ok(readme.includes('| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `installed; owner enrollment required` from an ssh deploy or `upgrade` (see `--wire-gate`) |'));
   assert.ok(!readme.includes('The installer itself is'));
 });
+
+const MADE_LINES = ['::step service', '::wire-token created', '::wire-gate gated', '::ok service', '::done'];
+const OWN_EVENT_ROWS = [
+  {
+    name: 'the verify fails with an error that is not a 401', opts: { answer: 'dead' }, code: EXIT.CONNECT, count: 1,
+    present: [DROPPED, { type: 'error', reason: 'verify-failed', message: 'the tunnel ended' }],
+  },
+  {
+    name: 'the verify is refused with a 401', opts: { answer: 'unauthorized' }, code: EXIT.AUTH, count: 1,
+    present: [DROPPED, OVERWRITTEN],
+  },
+  {
+    name: 'the install times out after it reported the new token', opts: {}, timeout: true, code: EXIT.SERVER, count: 1,
+    present: [{ type: 'wire-token', state: 'created' }, DROPPED],
+  },
+  {
+    name: 'the install kept the token and the verify fails with an error that is not a 401',
+    opts: { answer: 'dead', lines: ['::step service', '::wire-token kept', '::wire-gate gated', '::ok service', '::done'] }, code: EXIT.CONNECT, count: 0,
+    present: [{ type: 'wire-token', state: 'kept' }, { type: 'error', reason: 'verify-failed', message: 'the tunnel ended' }],
+  },
+];
+for (const row of OWN_EVENT_ROWS) {
+  test(`-o json, the enrollment event of the run's own context: ${row.name}`, async (t) => {
+    let hang;
+    if (row.timeout) {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      hang = () => t.mock.timers.tick(D.DEPLOY_TIMEOUT_MS);
+    }
+    const r = await cli([...DEPLOY, '--force', '-o', 'json'], { contexts: { box: HELD }, lines: MADE_LINES, ...row.opts, hang });
+    const events = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+    for (const wanted of row.present) assert.ok(events.some((e) => JSON.stringify(e) === JSON.stringify(wanted)), `ENTER: ${wanted.type}`);
+    assert.strictEqual(events.filter((e) => e.type === 'enrollment-required' && e.name === 'box').length, row.count);
+    for (const e of events) if (e.type === 'enrollment-required') assert.deepStrictEqual(e, ENROLLMENT);
+    assert.strictEqual(r.code, row.code);
+  });
+}
