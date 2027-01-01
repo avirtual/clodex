@@ -338,6 +338,71 @@ test('undeploy node <ctx>: the docker DOCKER_HOST comes from the record', async 
   assert.ok(rec.calls.every((c) => c.env && c.env.DOCKER_HOST === 'ssh://user@box'), 'DOCKER_HOST set on every call from the record alone');
 });
 
+const hyphenRecord = (dockerHost) => ({ current: 'edge', contexts: { edge: {
+  ssh: 'user@box', deploy: { flavor: 'docker', container: 'clodexctl-edge', dockerHost },
+} } });
+
+test('undeploy node <ctx>: a recorded docker host with a hyphen-leading ssh destination is refused before docker', async () => {
+  const table = ['ssh://-oProxyCommand=x', '-Jjump', 'SSH://-x'];
+  assert.ok(table.includes('-Jjump'), 'ENTER: the bare stored row');
+  for (const stored of table) {
+    const rec = {};
+    const contextsFile = tmpCtxFile(hyphenRecord(stored));
+    const before = fs.readFileSync(contextsFile, 'utf8');
+    const r = await cli(['undeploy', 'node', 'edge', '--force'], { runDocker: fakeRunDocker(rec, { volumes: ['clodexctl-edge-data'] }), contextsFile });
+    assert.strictEqual(r.code, 2, stored);
+    assert.deepStrictEqual(rec.calls, [], stored);
+    assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), before, stored);
+    assert.strictEqual(r.stdout, '', stored);
+    assert.match(r.stderr, /docker was not run: the docker host recorded in context "edge" has an ssh destination that begins with a hyphen/, stored);
+    for (const leak of [stored, 'ProxyCommand', 'Jjump']) assert.ok(!r.stderr.includes(leak), stored);
+  }
+});
+
+test('undeploy docker --host: a hyphen-leading ssh destination is refused before docker', async () => {
+  for (const flag of ['--host=-Jjump', '--host=ssh://-Jjump']) {
+    const rec = {};
+    const r = await cli(['undeploy', 'node', 'mybox', '--docker', '--force', flag], { runDocker: fakeRunDocker(rec) });
+    assert.strictEqual(r.code, 2, flag);
+    assert.deepStrictEqual(rec.calls, [], flag);
+    assert.strictEqual(r.stdout, '', flag);
+    assert.match(r.stderr, /docker was not run: the docker host given as --host has an ssh destination that begins with a hyphen/, flag);
+    assert.ok(!r.stderr.includes('Jjump'), flag);
+  }
+});
+
+test('undeploy node <ctx>: a hyphen-leading typed --host is refused over a good record', async () => {
+  const rec = {};
+  const contextsFile = tmpCtxFile(hyphenRecord('ssh://user@box'));
+  const before = fs.readFileSync(contextsFile, 'utf8');
+  const r = await cli(['undeploy', 'node', 'edge', '--force', '--host=-Jjump'], { runDocker: fakeRunDocker(rec, { volumes: ['clodexctl-edge-data'] }), contextsFile });
+  assert.strictEqual(r.code, 2);
+  assert.deepStrictEqual(rec.calls, []);
+  assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), before);
+  assert.match(r.stderr, /the docker host given as --host/);
+  assert.ok(!r.stderr.includes('Jjump'));
+});
+
+test('undeploy node <ctx>: a good typed --host is used over a hyphen-leading record', async () => {
+  const rec = {};
+  const contextsFile = tmpCtxFile(hyphenRecord('-Jjump'));
+  const r = await cli(['undeploy', 'node', 'edge', '--force', '--host=ssh://user@box'], { runDocker: fakeRunDocker(rec, { volumes: ['clodexctl-edge-data'] }), contextsFile });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(rec.calls[0].env.DOCKER_HOST, 'ssh://user@box');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')), hyphenRecord('-Jjump'));
+});
+
+test('undeploy node <ctx>: a hyphen inside an ssh destination and a tcp host still run docker', async () => {
+  for (const stored of ['ssh://x-user@box-2', 'tcp://box.example:2375']) {
+    const rec = {};
+    const contextsFile = tmpCtxFile(hyphenRecord(stored));
+    const r = await cli(['undeploy', 'node', 'edge', '--force'], { runDocker: fakeRunDocker(rec, { volumes: ['clodexctl-edge-data'] }), contextsFile });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.ok(rec.calls.length > 0, stored);
+    assert.ok(rec.calls.every((c) => c.env.DOCKER_HOST === stored), stored);
+  }
+});
+
 test('undeploy node: a context that does NOT EXIST is told so, not that its record is old', async () => {
   const contextsFile = tmpCtxFile({ current: null, contexts: {} });
   const r = await cli(['undeploy', 'node', 'typo'], { contextsFile });
