@@ -26,27 +26,33 @@ const RUN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a
 const ENROLLMENT_NOTE = 'owner enrollment required. At the end of this run the saved context of this name held no wire token, so access with a token was not confirmed. '
   + 'Another run through this command cannot read the token; the owner reads it from a terminal.';
 
-const V = 'value';
 const B = 'bool';
 const M = 'multi';
 const VERB_TABLE = {
   deploy: {
     ceilingMs: 40 * MIN,
-    flags: {
-      branch: V, tag: V, image: V, set: M, param: M, subnets: V, 'security-group': V,
-      'assign-public-ip': V, persistent: V, 'use-bedrock': B, 'no-wirescope': B, 'force-conflicts': B, 'dry-run': B,
-    },
+    flags: { set: M, param: M, 'force-conflicts': B, 'dry-run': B },
   },
   upgrade: {
     ceilingMs: 40 * MIN,
-    flags: {
-      tag: V, image: V, branch: V, set: M, subnets: V, 'security-group': V, 'assign-public-ip': V,
-      persistent: V, force: B, 'dry-run': B, 'force-conflicts': B, 'cut-jobs': B,
-    },
+    flags: { set: M, force: B, 'dry-run': B, 'force-conflicts': B, 'cut-jobs': B },
   },
   restart: { ceilingMs: 3 * MIN, flags: { wait: B, 'cut-jobs': B } },
   undeploy: { ceilingMs: 20 * MIN, flags: { 'keep-data': B, 'dry-run': B, wait: B } },
   delete: { ceilingMs: 3 * MIN, flags: {} },
+};
+
+const SIZING_KEYS = {
+  set: 'resources.requests.cpu, resources.requests.memory, resources.limits.cpu, resources.limits.memory',
+  param: 'Cpu, Memory',
+};
+const SIZING_HINT = { set: '500m, 1.5; 8Gi', param: '3 to 6 digits; one pair per --param' };
+const SIZING_RES = {
+  set: [
+    /^(resources\.(?:requests|limits)\.cpu)=(?:\d+m?|\d+\.\d+)$/,
+    /^(resources\.(?:requests|limits)\.memory)=\d+(?:Mi|Gi)$/,
+  ],
+  param: [/^(Cpu|Memory)=\d{3,6}$/],
 };
 
 const LOCATOR_FLAGS = ['ssh', 'ssm', 'host', 'url', 'ctx', 'remote-port', 'remotePort', 'tunnel', 'region', 'profile', 'target'];
@@ -130,11 +136,19 @@ function allowedList(verb, dashes = true) {
   return names.map((n) => (dashes ? `--${n}` : n)).join(' ');
 }
 
+function checkSizing(name, value, seenKeys) {
+  const match = SIZING_RES[name].map((re) => re.exec(value)).find(Boolean);
+  if (!match) refuse(`refused: --${name} "${short(value)}" — sizing values only here: ${SIZING_KEYS[name]} (${SIZING_HINT[name]})`);
+  if (seenKeys.has(match[1])) refuse(`refused: --${name} "${short(value)}" repeats its key — sizing values only here: ${SIZING_KEYS[name]}`);
+  seenKeys.add(match[1]);
+}
+
 function gate(verb, tokens) {
   const spec = VERB_TABLE[verb].flags;
   const flags = [];
   const positionals = [];
   const seen = new Set();
+  const sizingKeys = new Set();
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (!tok.startsWith('-')) { positionals.push(tok); continue; }
@@ -160,6 +174,7 @@ function gate(verb, tokens) {
     if (eq !== -1) value = tok.slice(eq + 1);
     else value = i + 1 < tokens.length ? tokens[++i] : '';
     if (value === '' || value.startsWith('-')) refuse(`refused: --${name} needs a value, got "${short(value)}"`);
+    if (Object.hasOwn(SIZING_RES, name)) checkSizing(name, value, sizingKeys);
     flags.push(`--${name}`, value);
   }
   return { flags, positionals };
@@ -196,7 +211,7 @@ function isSsmRecord(rec) {
 }
 
 function refuseSsm(ctx, rec) {
-  if (isSsmRecord(rec)) refuse(`refused: context "${ctx}" is ssm: deploy/upgrade makes or replaces its wire token, not here; owner runs it in a terminal; restart works here`);
+  if (isSsmRecord(rec)) refuse(`refused: context "${ctx}" is ssm: deploy/upgrade makes or replaces its wire token, so not here; owner runs it in a terminal; restart runs here`);
 }
 
 function deployLocator(ctx, rec) {

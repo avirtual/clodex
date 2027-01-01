@@ -16,6 +16,8 @@ blocks a release.
 - **The admin exec command now refuses `deploy` and `upgrade` for a context whose deploy flavor is ssm.** An ssm deploy makes a new wire token for the node on every run, so this command does not run one. `restart` still works, and `clodexctl deploy node … --ssm` and `clodexctl upgrade node` from a terminal are unchanged.
 - A row of the inbox file that is not an object (for example `null`) is now skipped when the file is read. Before, one such row made every new inbox note fail and broke the unread count.
 
+- **The admin exec command (`clodex-ctl-admin`) no longer takes flags that choose what a node runs or how it is set up.** On `deploy` and `upgrade` it refuses `--image`, `--branch`, `--tag`, `--subnets`, `--security-group`, `--assign-public-ip`, `--persistent`, `--use-bedrock` and `--no-wirescope`. `--set` accepts only `resources.requests.cpu`, `resources.requests.memory`, `resources.limits.cpu` and `resources.limits.memory`, and `--param` only `Cpu` and `Memory`, one pair per flag. An ssh run installs branch `master`; a docker `deploy`, and a helm or fargate `upgrade`, install the tag or image clodexctl selects by itself; a helm or fargate `deploy` installs the image the release or the stack already names, if there is one. A helm `upgrade` keeps an image repository set earlier. `clodexctl` from a terminal is unchanged.
+
 ## 5.326.1 — 2027-01-01
 
 - **clodexctl: the command `deploy node <name> --ssh` and an `upgrade` over ssh print for reading a node's wire token now works for a context name that begins with `-`.** It is printed as `clodexctl patch node --read-wire-token -- <name>`. The old form put the name first, so `-h` showed help, `-o` was refused as an unknown output format and `--force` was refused by `patch node`.
