@@ -184,7 +184,7 @@ test('deploy docker --wirescope: refused with exit 2 before any docker process s
   };
   const { code, stdout, stderr } = await cli(['deploy', 'node', 'n', '--docker', '--wirescope', '--no-ctx'], io);
   assert.deepStrictEqual([code, stdout, spawns], [2, '', []]);
-  assert.ok(stderr.includes('--wirescope does not apply to --docker: every docker deploy starts a new container and keeps no wirescope choice from an earlier one, and without --no-wirescope this CLI adds no wirescope variable; for no off switch from this CLI, leave --no-wirescope out'), stderr);
+  assert.ok(stderr.includes('--wirescope does not apply to --docker: every docker deploy starts a new container and keeps no wirescope choice from an earlier one, and without --no-wirescope this CLI adds no wirescope variable; to deploy without this CLI\'s off switch, leave out --no-wirescope'), stderr);
   assert.doesNotMatch(stderr, /\bon\b/i);
   const plain = await cli(['deploy', 'node', 'n', '--docker', '--no-ctx'], io);
   assert.strictEqual(plain.code, 0, plain.stderr);
