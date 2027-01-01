@@ -11,3 +11,7 @@ ssh lives and nothing listens. Without it (the wire tunnel, the wirescope compan
 ## args
 
 A hyphen-leading ssh destination is refused here, where the host builds the argv, and in `sshRun`; not in `sshTunnelArgv`, whose whole argv is pinned, and not in the peer store, which keeps the row so the dialog can show it.
+
+## _setState
+
+A status is handed over when the state or the error differs from the one last handed over, not once per attempt: each call can make the host re-resolve its peers and send to every window.
