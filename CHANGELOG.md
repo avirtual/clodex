@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.328.10 — 2027-01-01
+
 - An `upgrade` run through the `clodex-ctl-admin` exec command now shows in its progress the `note:` lines that `clodexctl upgrade node` prints in a terminal. On an ssh context that is the list of deploy flags a context does not store and that go back to their defaults on a re-run. Before, the command left those lines out. The upgrade itself is not changed.
 - `clodexctl deploy node` and `upgrade node` take `--wirescope`, the typed opposite of `--no-wirescope`. Giving both flags is refused. On a Linux host (ssh or ssm), with this version's installer, a run with neither flag keeps the wirescope off switch the host holds (`clodex.service.d/wirescope.conf`). Before, such a run removed it; the desktop app's deploy dialog and an upgrade through the `clodex-ctl-admin` exec command are such runs. There `--wirescope` removes the switch, `--no-wirescope` writes it, and a `clodexctl` run that completes the installer's `preflight` step names the choice in one line of its output. A `wirescope.conf` that is not the file the installer writes stops the run before the installer's first install step. `upgrade`'s note about flags that go back to their defaults no longer lists `--no-wirescope`. On fargate `--wirescope` sends the stack parameter `DisableWirescope=false`, which before needed `--param`. A docker deploy refuses it, and a helm deploy ignores it and points at the chart value `wirescope.enabled`.
 
