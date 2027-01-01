@@ -805,8 +805,14 @@ clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
 - **Verify + context.** After `run`, hello is polled until healthy (~60s;
   the pull already happened inside `run`). A saved `CLODEX_REMOTE_TOKEN` means
   the probe gets a **401 — that counts as success**: the node is up and
-  token-gated, so the context is saved (transport only) and you add your token
-  with `clodexctl create node`/edit. No token is ever stored (we never saw it).
+  token-gated, so the context is saved and you add your token
+  with `clodexctl create node`/edit. The deploy makes no token and copies none
+  from the env-file into the context; the saved context holds the transport and
+  the deploy record. With
+  `--force` over the saved context of the same container (same container name
+  and docker host, and the same ssh destination and port or the same local
+  address, and no other transport named), the token that context held is kept;
+  over any other context it is not. Nothing in the run checks that the node accepts a kept token.
   Local → `{url}`; remote → `{ssh, remotePort}`. Collision kept unless `--force`;
   `--no-ctx` opts out. A **version-pinned `--tag`** is the reproducible choice.
 - **Lifecycle is the operator's docker.** Stop/remove with

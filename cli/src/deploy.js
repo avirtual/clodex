@@ -1055,14 +1055,20 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   }
   const dep = { flavor: 'docker', container: CONTAINER_PREFIX + name, ...(dockerHost ? { dockerHost } : {}) };
   const keptPin = savedSshPin(store, name, sshDest, port);
+  const held = exists ? store.contexts[name] : null;
+  const localUrl = `http://127.0.0.1:${port}`;
+  const keptToken = dockerEntryIsContainer(held, { container: CONTAINER_PREFIX + name, dockerHost })
+    && (sshDest ? savedEntry(store, name, sshDest, port) && ownTransport(held, 'ssh') : held.url === localUrl && ownTransport(held, 'url'))
+    && typeof held.token === 'string' && held.token.length > 0 ? held.token : undefined;
   const entry = sshDest
-    ? { ssh: sshDest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: dep }
-    : { url: `http://127.0.0.1:${port}`, deploy: dep };
+    ? { ssh: sshDest, ...(port !== DEFAULT_PORT ? { remotePort: port } : {}), ...(keptToken !== undefined ? { token: keptToken } : {}), ...(keptPin !== undefined ? { sshPin: keptPin } : {}), deploy: dep }
+    : { url: localUrl, ...(keptToken !== undefined ? { token: keptToken } : {}), deploy: dep };
   store.contexts[name] = entry;
   if (!store.current) store.current = name;
   contexts.save(store, io.contextsFile);
-  const hint = probe.tokenGated ? ' (token-gated — add your token: clodexctl create node …)' : '';
-  if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name, tokenGated: !!probe.tokenGated });
+  let hint = probe.tokenGated ? ' (token-gated — add your token: clodexctl create node …)' : '';
+  if (keptToken !== undefined) hint = ' (the context kept the token it held)';
+  if (json) emit({ type: 'context', action: exists ? 'overwritten' : 'added', name, tokenGated: !!probe.tokenGated, ...(keptToken !== undefined ? { tokenKept: true } : {}) });
   else printer.line(`context "${name}" ${exists ? 'updated' : 'saved'}${hint} — you can now: clodexctl --ctx ${name} get sessions`);
 }
 
@@ -1682,6 +1688,14 @@ function transportKind(entry) {
   if (!entry || typeof entry !== 'object') return null;
   return TRANSPORT_KINDS.find((k) => entry[k] != null) || null;
 }
+
+function dockerEntryIsContainer(entry, { container, dockerHost }) {
+  const d = entry && entry.deploy;
+  if (!d || typeof d !== 'object' || String(d.flavor) !== 'docker') return false;
+  return String(d.container) === container && normalizeDockerHost(d.dockerHost) === dockerHost;
+}
+
+const ownTransport = (entry, own) => TRANSPORT_KINDS.every((k) => (k === own) === (entry[k] != null));
 
 function inferDeployFromTransport(ctxName, entry) {
   if (!entry || typeof entry !== 'object') return null;
@@ -2601,7 +2615,7 @@ module.exports = {
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
   STATE_VOLUMES, mountHolds,
-  normalizeDockerHost, dockerHostToSshDest, dockerRunArgs, runDocker, pollHello, deployDockerVerb,
+  normalizeDockerHost, dockerHostToSshDest, dockerEntryIsContainer, ownTransport, dockerRunArgs, runDocker, pollHello, deployDockerVerb,
   DOCKER_TOKEN_FILES, splitDockerEnvFile, dockerTokenSeedArgs,
   SSM_DEPLOY_TIMEOUT_MS, SSM_POLL_MS, SSM_PREPOLL_MS, SSM_SEND_RETRIES, SSM_SEND_RETRY_MS,
   buildSsmScript, awsBase, ssmDescribeArgs, ssmSendCommandArgs, ssmGetInvocationArgs,

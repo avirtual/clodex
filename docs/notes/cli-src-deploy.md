@@ -26,6 +26,8 @@ The saved pin is read before docker starts: `docker run` can take minutes, and a
 
 The image is a positional in the argv of both `dockerRunArgs` and `dockerTokenSeedArgs`, and it is checked for a leading hyphen once, here, before either is built.
 
+The held wire token is kept only for the same container over the same and only transport, because the new entry's transport is where that token is sent: matching on destination and port alone would pass an ssh-installed node's token to the container's context, and a second transport in the held entry is where a later command could send it. The token is read at save time, as the pin is.
+
 ## noEnroll
 
 With `CLODEX_DEPLOY_NO_ENROLL` set, `deployHelmVerb` and `deployFargateVerb` save and send only the token the context held for the same deployment when the run started. The chart still gets the release's own value: passing the held one would rotate the token of a live release.
