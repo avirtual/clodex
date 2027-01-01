@@ -45,7 +45,7 @@ test('sshRun rejects a destination that begins with a hyphen and starts no ssh',
   let spawned = 0;
   let captured;
   const child = fakeChild();
-  const spawnFn = (cmd, args) => { spawned += 1; captured = args; return child; };
+  const spawnFn = (cmd, args) => { spawned += 1; captured = args; process.nextTick(() => child.emit('exit', 0, null)); return child; };
   for (const host of ['-x', '-oProxyCommand=x']) {
     const p = sshRun(host, 's', { spawnFn });
     await assert.rejects(p, { name: 'Error', message: 'the ssh destination begins with a hyphen and would be read as an option' });
@@ -54,7 +54,6 @@ test('sshRun rejects a destination that begins with a hyphen and starts no ssh',
   const ok = sshRun('x-', 's', { spawnFn });
   assert.equal(spawned, 1);
   assert.equal(captured[captured.length - 2], 'x-');
-  child.emit('exit', 0, null);
   await ok;
 });
 
