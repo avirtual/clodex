@@ -7,7 +7,9 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { run } = require('../src/main');
+const { run, PARSE_OPTS } = require('../src/main');
+const { parse } = require('../src/args');
+const { readTokenCommand } = require('../src/deploy');
 const { createCtlService } = require('../../ctl-service');
 
 const TOKEN = '0123456789abcdef'.repeat(3);
@@ -120,6 +122,23 @@ function world(t, {
     return { code, stdout, stderr, unchanged: text === w.text, store: JSON.parse(text) };
   };
   return w;
+}
+
+for (const name of ['-h', '-o', '--force']) {
+  test(`the printed read-token command reads back context ${name}`, async (t) => {
+    const w = world(t, { arrange: (x) => {
+      x.text = `${JSON.stringify({ current: 'nas', contexts: { nas: NAS, [name]: PLAIN } })}\n`;
+      fs.writeFileSync(x.contextsFile, x.text, { mode: 0o600 });
+    } });
+    const [program, ...argv] = readTokenCommand(name).split(' ');
+    assert.strictEqual(program, 'clodexctl');
+    assert.deepStrictEqual(parse(argv, PARSE_OPTS), { _: ['patch', 'node', name], 'read-wire-token': true });
+    const r = await w.cli(argv);
+    assert.deepStrictEqual([r.code, w.events], [0, [...CAPTURE, ...WHOLE]], r.stderr);
+    assert.deepStrictEqual(Object.keys(r.store.contexts), ['nas', name]);
+    assert.strictEqual(r.store.contexts[name].token, TOKEN);
+    assert.deepStrictEqual(r.store.contexts.nas, NAS);
+  });
 }
 
 test('a contexts file that warns says so once in a patch node run', async (t) => {

@@ -300,6 +300,8 @@ without the token it needs. This action reads it back:
 clodexctl patch node work --read-wire-token
 ```
 
+A name that begins with `-` is given after `--`, as in `clodexctl patch node --read-wire-token -- <name>`.
+
 In order, it:
 
 1. pins the ssh host key and prints which key that is, or uses the pin the

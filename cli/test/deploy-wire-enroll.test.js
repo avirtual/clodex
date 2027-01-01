@@ -146,7 +146,7 @@ const READ_LINE = 'the node made its wire token; this client read it over the pi
 const CHECKED_LINE = 'checked both ways: a call without a token is refused, a call with it is answered';
 const SAVED = ['context "box" saved — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
 const UPDATED = ['context "box" updated — you can now: clodexctl --ctx box get sessions', '  see it in your browser: clodexctl web box'];
-const SAVED_NO_TOKEN = ['context "box" saved — it holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token', '  see it in your browser: clodexctl web box'];
+const SAVED_NO_TOKEN = ['context "box" saved — it holds no wire token for this node; read it with: clodexctl patch node --read-wire-token -- box', '  see it in your browser: clodexctl web box'];
 const DROP_LINE = 'context "box" held the wire token of the installation this deploy replaced; it was removed from the context';
 const DROPPED = { type: 'context', action: 'token-dropped', name: 'box' };
 const ENROLLMENT = { type: 'enrollment-required', name: 'box' };
@@ -201,7 +201,7 @@ test('enroll, a fresh name: a context under another name of that node loses its 
   const text = await deploy(DEPLOY, opts, t);
   assert.deepStrictEqual(linesOf(text), [
     FIRST_LINE, ...INSTALLER_LINES,
-    'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node alias --read-wire-token',
+    'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node --read-wire-token -- alias',
     READ_LINE, CHECKED_LINE, VERIFIED, ...SAVED,
   ]);
   assert.deepStrictEqual(text.calls.slice(text.calls.findIndex((c) => c.startsWith('spawn '))), [
@@ -533,7 +533,7 @@ test('enroll: a made token without a gated wire fails as node-only does', async 
   unchanged(r);
 });
 
-const AFTER_TOKEN = (what) => `the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client ${what}; context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node box --read-wire-token`;
+const AFTER_TOKEN = (what) => `the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client ${what}; context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node --read-wire-token -- box`;
 const NO_GATE = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not confirm it (anonymous-accepted): the node answered a call without a token, so its wire has no gate; ';
 const FAILURE_ROWS = [
   ['the read gives no token', { readBack: async () => ({ code: 1, stdout: Buffer.from(`${TOKEN}\n`) }) }, 'could not read it over the pinned call (token-unreadable)', 'not-checked', 'not-checked', 0],
@@ -566,14 +566,14 @@ for (const [name, opts, what, anonymous, authenticated, asked] of FAILURE_ROWS) 
 }
 
 const UNREADABLE = { readBack: async () => ({ code: 1, stdout: Buffer.from('') }) };
-const UNSAVED = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); the context was not saved. Run this deploy again with the same flags to save the context without the token, then read the token with: clodexctl patch node box --read-wire-token';
+const UNSAVED = 'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); the context was not saved. Run this deploy again with the same flags to save the context without the token, then read the token with: clodexctl patch node --read-wire-token -- box';
 const NEXT_ROWS = [
   ['no saved entry', [], { other: OTHER }, UNSAVED],
   ['a saved entry for another destination', ['--force'], { box: { ...OTHER, token: STALE } }, UNSAVED],
   ['a saved entry without a token', ['--force'], { box: BARE },
-    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" was not changed. Read the token into it with: clodexctl patch node box --read-wire-token'],
+    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" was not changed. Read the token into it with: clodexctl patch node --read-wire-token -- box'],
   ['a saved entry with an older token and a pin', ['--force'], { box: PINNED, other: OTHER },
-    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node box --read-wire-token', { box: { ...BARE, sshPin: PIN }, other: OTHER }],
+    'the node made its wire token and keeps it in ~/.config/clodex/tokens/remote-token on that host, but this client could not read it over the pinned call (token-unreadable); context "box" no longer holds the old wire token. Read the new one into it with: clodexctl patch node --read-wire-token -- box', { box: { ...BARE, sshPin: PIN }, other: OTHER }],
 ];
 const OPEN_ROWS = [
   ['no saved entry', [], { other: OTHER }, 'the context was not saved', false],
@@ -593,7 +593,7 @@ for (const [name, extra, contexts, state, dropped] of OPEN_ROWS) {
     }
   });
 }
-const ALIAS_LINE = 'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node alias --read-wire-token';
+const ALIAS_LINE = 'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node --read-wire-token -- alias';
 const ALIAS_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'alias' }, { type: 'enrollment-required', name: 'alias' }];
 const NAMED_READ = "; while the wire has no gate, the node's new wire token cannot be read into any context";
 for (const [name, extra, contexts, opts, own, message, checks] of [
@@ -646,7 +646,7 @@ test('enroll --force: the installer needs sudo, and the line says to run the sam
 test('enroll: a context another run wrote during the install is kept without --force, and the command that reads the token into it is named', async () => {
   const written = JSON.stringify({ current: 'other', contexts: { box: BARE } });
   const opts = { onInstall: (file) => fs.writeFileSync(file, written) };
-  const sentence = "this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: clodexctl patch node box --read-wire-token";
+  const sentence = "this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: clodexctl patch node --read-wire-token -- box";
   const text = await deploy(DEPLOY, opts);
   assert.deepStrictEqual(linesOf(text).slice(-3), [
     VERIFIED, 'context "box" already exists — kept it (--force to overwrite). Use: clodexctl --ctx box get sessions', sentence,
@@ -670,7 +670,7 @@ test('enroll: a context for another destination that took the name during the in
     'checked both ways: a call without a token is refused, a call with it is answered',
     VERIFIED, 'context "box" already exists — kept it (--force to overwrite). It is not a context for this ssh destination and port',
     'no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh user@box',
-    '  clodexctl patch node <name> --read-wire-token',
+    '  clodexctl patch node --read-wire-token -- <name>',
   ]);
   const json = await deploy([...DEPLOY, '-o', 'json'], opts);
   assert.deepStrictEqual(eventsOf(json).slice(-3), [
@@ -679,7 +679,7 @@ test('enroll: a context for another destination that took the name during the in
   for (const r of [text, json]) {
     assert.deepStrictEqual([r.code, r.stderr], [0, '']);
     assert.strictEqual(readBacks(r).length, 1, 'ENTER: the token was read');
-    assert.doesNotMatch(r.stdout, /patch node box/);
+    assert.doesNotMatch(r.stdout, /patch node --read-wire-token -- box/);
     assert.strictEqual(r.text, written);
   }
 });
@@ -687,7 +687,7 @@ test('enroll: a context for another destination that took the name during the in
 test('enroll: a context that appeared is kept without the token sentence when this run read no token', async () => {
   const r = await deploy(DEPLOY, { words: ['kept', 'gated'], onInstall: (file) => fs.writeFileSync(file, JSON.stringify({ current: null, contexts: { box: BARE } })) });
   assert.strictEqual(r.code, 0, r.stderr);
-  assert.deepStrictEqual(linesOf(r).slice(-1), ['context "box" already exists — kept it (--force to overwrite). It holds no wire token for this node; read it with: clodexctl patch node box --read-wire-token']);
+  assert.deepStrictEqual(linesOf(r).slice(-1), ['context "box" already exists — kept it (--force to overwrite). It holds no wire token for this node; read it with: clodexctl patch node --read-wire-token -- box']);
 });
 
 test('enroll --force: a context another run wrote during the install gets the pin and the token of this run', async () => {
@@ -857,7 +857,7 @@ test('a first deploy without the flag whose read-back gives no token is finished
   assert.deepStrictEqual(second.store(), { current: 'box', contexts: { other: OTHER, box: BARE } });
 });
 
-const NOT_READ = 'installed; owner enrollment required: clodexctl patch node box --read-wire-token';
+const NOT_READ = 'installed; owner enrollment required: clodexctl patch node --read-wire-token -- box';
 const NOT_FIRST_ROWS = [
   ['--no-ctx', ['--no-ctx'], { other: OTHER }, 0, ''],
   ['--no-ctx and --force, the name is for another destination', ['--no-ctx', '--force'], { box: OTHER }, 0, ''],

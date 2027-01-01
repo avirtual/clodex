@@ -383,6 +383,8 @@ function isFirstDeploy({ ctxName, flags, dest, port, io }) {
   return !!flags.force && !savedEntry(store, ctxName, dest, port);
 }
 
+const readTokenCommand = (name) => `clodexctl patch node --read-wire-token -- ${name}`;
+
 async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate = null, enrollFirst = false }) {
   const ctxName = args[0];
   if (!NAME_RE.test(String(ctxName || ''))) throw new CliError(EXIT.USAGE, `bad node name "${ctxName}" — use ${NAME_RE.source}`);
@@ -499,7 +501,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
   };
   const tokenMade = wireGate !== 'open' && wireTokenState === 'created';
   let refusalCheck = false;
-  const readToken = `clodexctl patch node ${ctxName} --read-wire-token`;
+  const readToken = readTokenCommand(ctxName);
   let dropped = false;
   let othersNote = '';
   if (tokenMade) {
@@ -507,7 +509,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     const { names, saved } = dropSavedToken(io.contextsFile, dest, port);
     const others = names.filter((name) => name !== ctxName);
     if (!saved && !others.length) throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : `, then read the new one with: ${readToken}`}`);
-    if (!saved) throw gateFailure(`the node made a new wire token, but the old one could not be removed from these contexts: ${names.map((name) => `"${name}"`).join(', ')}; remove it from each by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : ', then read the new one with: clodexctl patch node <name> --read-wire-token'}`);
+    if (!saved) throw gateFailure(`the node made a new wire token, but the old one could not be removed from these contexts: ${names.map((name) => `"${name}"`).join(', ')}; remove it from each by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : `, then read the new one with: ${readTokenCommand('<name>')}`}`);
     dropped = names.includes(ctxName);
     if (dropped) {
       if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
@@ -518,7 +520,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
       if (json) {
         emit({ type: 'context', action: 'token-dropped', name });
         emit({ type: 'enrollment-required', name });
-      } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. ${noGate ? UNREAD_WITHOUT_GATE : `Read the new one into it with: clodexctl patch node ${NAME_RE.test(name) ? name : '<name>'} --read-wire-token`}`);
+      } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. ${noGate ? UNREAD_WITHOUT_GATE : `Read the new one into it with: ${readTokenCommand(NAME_RE.test(name) ? name : '<name>')}`}`);
     }
   }
 
@@ -564,7 +566,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     if (!(tokenMade || refusalCheck) || reachedBy(contextStore)) return;
     if (json) { emit({ type: 'enrollment-required', name: null }); return; }
     printer.line(`no context here reaches this node. Make one, then read the token into it: clodexctl create node <name> --ssh ${dest}${port !== DEFAULT_PORT ? ` --remote-port ${port}` : ''}`);
-    printer.line('  clodexctl patch node <name> --read-wire-token');
+    printer.line(`  ${readTokenCommand('<name>')}`);
   };
   const finish = (needsToken) => {
     closingLine();
@@ -2484,7 +2486,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
 module.exports = {
   DEFAULT_REPO, DEFAULT_BRANCH, DEFAULT_PORT, DEPLOY_TIMEOUT_MS, SSH_DEPLOY_ARGS, SSH_EXIT, NAME_RE, DEST_RE, REF_RE,
   shSingleQuote, scriptPath, readScript, buildPreamble, readClaudeToken, buildTokenDropinScript, parseMarker, sshDeployArgs,
-  runDeploy, probeHello, readWebPage, readWireGate, deployVerb, deliverClaudeToken,
+  runDeploy, probeHello, readTokenCommand, readWebPage, readWireGate, deployVerb, deliverClaudeToken,
   refuseEmptyRef, refuseEmptyParamImage, refuseEmptySource, refuseEmptySetRepository,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
