@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **The admin exec command now refuses `deploy` and `upgrade` for a context whose deploy flavor is ssm.** An ssm deploy makes a new wire token for the node on every run, so this command does not run one. `restart` still works, and `clodexctl deploy node … --ssm` and `clodexctl upgrade node` from a terminal are unchanged.
+- A row of the inbox file that is not an object (for example `null`) is now skipped when the file is read. Before, one such row made every new inbox note fail and broke the unread count.
 
 ## 5.326.1 — 2027-01-01
 

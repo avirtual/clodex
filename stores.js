@@ -2042,7 +2042,7 @@ function initStores(userDataPath, {
     _load() {
       const r = readStoreJson(NOTIFICATIONS_FILE, Array.isArray);
       this._unreadable = r.state === 'unreadable';
-      return (r.state === 'ok' && Array.isArray(r.value)) ? r.value : [];
+      return (r.state === 'ok' && Array.isArray(r.value)) ? r.value.filter(isPlainObject) : [];
     },
     _save(entries) {
       if (this._unreadable) refuseUnreadable(NOTIFICATIONS_FILE);
