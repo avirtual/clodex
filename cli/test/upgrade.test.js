@@ -1410,7 +1410,7 @@ test('fargate refused saved token: a dry run over a stack that reports no subnet
       const j = args.join(' ');
       if (j.includes('ec2 describe-vpcs')) return { stdout: 'vpc-made-up\n' };
       if (j.includes('ec2 describe-subnets')) return { stdout: 'subnet-made-up\n' };
-      if (j.includes('ec2 describe-security-groups')) return { stdout: JSON.stringify({ SecurityGroups: [] }) };
+      if (j.includes('ec2 describe-security-groups')) return { stdout: JSON.stringify({ SecurityGroups: [{ GroupId: 'sg-made-up', IpPermissions: [] }] }) };
       return aws(cmd, args);
     };
   };
