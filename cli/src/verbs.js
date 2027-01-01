@@ -1311,10 +1311,7 @@ function cloudTokenSource(name, entry) {
   if (NOT_SSH_KINDS.some((k) => (k === own) !== (entry[k] != null))) return null;
   if (dep.flavor === 'helm') {
     const { release, namespace, kubeContext } = D.releaseOf(entry, name);
-    const rejected = [
-      !D.HELM_RELEASE_RE.test(release) && `no release "${release}"`,
-      !D.K8S_NS_RE.test(namespace) && `no namespace "${namespace}"`,
-    ].filter(Boolean);
+    const rejected = D.helmRejected(release, namespace);
     if (rejected.length) throw new CliError(EXIT.USAGE, `helm accepts ${rejected.join(' and ')}; nothing was run`);
     return {
       flavor: 'helm', where: `the secret of helm release "${release}"`, line: inferred && D.inferredFlavorLine(name, inferred),

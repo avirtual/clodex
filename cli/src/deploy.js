@@ -1668,6 +1668,13 @@ const DEFAULT_HELM_NAMESPACE = 'clodex';
 const HELM_RELEASE_RE = /^[a-z0-9]([a-z0-9-]{0,51}[a-z0-9])?$/;
 const K8S_NS_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
+function helmRejected(release, namespace) {
+  return [
+    !HELM_RELEASE_RE.test(release) && `no release "${release}"`,
+    !K8S_NS_RE.test(namespace) && `no namespace "${namespace}"`,
+  ].filter(Boolean);
+}
+
 const TRANSPORT_KINDS = ['url', 'ssh', 'tunnel', 'ssm', 'kubectl', 'gcloud', 'az'];
 
 function transportKind(entry) {
@@ -2598,7 +2605,7 @@ module.exports = {
   SSM_DEPLOY_TIMEOUT_MS, SSM_POLL_MS, SSM_PREPOLL_MS, SSM_SEND_RETRIES, SSM_SEND_RETRY_MS,
   buildSsmScript, awsBase, ssmDescribeArgs, ssmSendCommandArgs, ssmGetInvocationArgs,
   runAws, ssmPreflight, ssmSendCommand, ssmPoll, ssmMarkerLines, parseHelloMarker, ssmVerifyHello, deploySsmVerb,
-  HELM_TIMEOUT, DEFAULT_HELM_NAMESPACE, HELM_RELEASE_RE, K8S_NS_RE,
+  HELM_TIMEOUT, DEFAULT_HELM_NAMESPACE, HELM_RELEASE_RE, K8S_NS_RE, helmRejected,
   helmChartPath, helmArgv, helmStatusArgs, releaseSecretArgs, runVendor, readReleaseToken, readStackToken, helmVerifyHello, deployHelmVerb,
   TRANSPORT_KINDS, transportKind, inferDeployFromTransport, inferredFlavorLine, releaseOf, stackOf,
   ssaConflictHint,

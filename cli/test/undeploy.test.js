@@ -1163,3 +1163,17 @@ for (const [label, shortBlock, fullBlock, extra, calls, kept] of HELM_TWIN_ROWS)
     if (extra.includes('--helm')) assert.match(r.stdout, /--helm forces the target: tearing down "n" \(the name you typed\), NOT the helm "rel-a" that context "n" records/);
   });
 }
+
+test('undeploy node: another context\'s short block is resolved under that context\'s own name', async () => {
+  const bare = { url: 'http://127.0.0.1:7900', token: 'tok-made-up-2', deploy: { flavor: 'helm' } };
+  const contextsFile = tmpCtxFile({ current: 'n', contexts: {
+    n: { kubectl: { target: 'svc/n', namespace: 'clodex' }, token: 'tok-made-up-1', deploy: { flavor: 'helm', release: 'n', namespace: 'clodex', kubeContext: null } },
+    bare,
+  } });
+  const rec = {};
+  const r = await cli(['undeploy', 'node', 'n', '--force'], { execFn: fakeHelm(rec), contextsFile });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.ok(rec.calls.some((c) => c[0] === 'helm' && c[1] === 'uninstall' && c[2] === 'n'), 'ENTER: release n was torn down');
+  const saved = JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts;
+  assert.deepStrictEqual(saved, { bare: { url: 'http://127.0.0.1:7900', token: 'tok-made-up-2', deploy: { flavor: 'helm' } } });
+});
