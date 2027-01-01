@@ -306,6 +306,10 @@ function selection(vars, state) {
   const at = (...n) => path.join(base, ...n);
   const tokens = at('home', '.config', 'clodex', 'tokens');
   for (const d of [tokens, at('units', 'clodex.service.d'), at('conf'), at('src')]) fs.mkdirSync(d, { recursive: true });
+  if (state.dropinDirFile) {
+    fs.rmdirSync(at('units', 'clodex.service.d'));
+    put(at('units', 'clodex.service.d'), '', 0o644);
+  }
   if (state.file) put(path.join(tokens, 'remote-token'), state.file.text, 0o600);
   if (state.dropin) put(at('units', 'clodex.service.d', 'remote-token.conf'), state.dropin, state.dropinMode ?? 0o600);
   if (state.dropinLink) fs.symlinkSync(at('no-dropin'), at('units', 'clodex.service.d', 'remote-token.conf'));
@@ -337,7 +341,7 @@ const STRAY_INVALID = 'remote.env holds a wire token or cannot be read, and a to
 const DROPIN_BESIDE = 'remote-token.conf cannot be read or does not name the wire token file, and remote.env holds a wire token or cannot be read; if remote-token.conf names another file the node may be using that one, so removing it can change the node\'s token; repair or remove remote-token.conf, then run again';
 const NAMED_UNREAD = 'remote.env holds a wire token or cannot be read, and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again';
 const OPEN_DROPIN = 'remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token';
-const UNIT_SHUT = 'the service\'s unit folder (~/.config/systemd/user) or its drop-in folder (clodex.service.d) cannot be looked into, so the installer cannot tell whether a service is installed there or how it is set up; no wire token was made and the service was not changed; make sure it is a folder this user can search, then run again';
+const UNIT_SHUT = 'the service\'s unit folder (~/.config/systemd/user) is missing, is not a folder or cannot be searched, or something at its drop-in folder (clodex.service.d) is not a folder this user can search; no wire token was made, and no service was installed or restarted; make the unit folder a folder this user can search, repair or move away anything at clodex.service.d that is not one, then run again';
 const ADVICE_ROWS = [
   ['settings token, named file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
   ['settings token, named file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
@@ -376,6 +380,7 @@ const ADVICE_ROWS = [
   ['settings token, named file missing, an older source, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-missing', NAMED_MISSING],
   ['settings token, unit folder of mode 000', {}, { settings: IN_SETTINGS, unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
   ['no settings token, unit folder of mode 000', {}, { unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
+  ['settings token, drop-in folder a regular file', {}, { settings: IN_SETTINGS, dropinDirFile: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
   ['settings token beside a drop-in with both lines, an older source, input rotate', ROTATE, { file: VALID, dropin: BOTH, settings: IN_SETTINGS, oldSource: true }, 'stop-token-in-settings', SETTINGS_KEPT],
 ];
 for (const [name, vars, state, word, text] of ADVICE_ROWS) {
