@@ -91,9 +91,13 @@ function world(t, {
   };
 
   const children = new Map();
+  const servers = [];
   let pid = 800000;
   const end = (child) => { child.server.close(); child.server.closeAllConnections(); child.emit('exit', 255, null); };
-  t.after(() => { for (const child of children.values()) end(child); });
+  t.after(() => {
+    for (const child of children.values()) end(child);
+    for (const server of servers) { server.close(); server.closeAllConnections(); }
+  });
   t.mock.method(process, 'kill', (group) => {
     const child = children.get(-group);
     assert.ok(child, 'only a group of this test is signalled');
@@ -119,7 +123,8 @@ function world(t, {
     });
     if (open) {
       children.set(child.pid, child);
-      child.server.listen(localPort(args));
+      servers.push(child.server);
+      child.server.listen(localPort(args), '127.0.0.1');
     } else setImmediate(() => child.emit('exit', 255, null));
     return child;
   };
