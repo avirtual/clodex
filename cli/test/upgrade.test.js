@@ -345,7 +345,7 @@ for (const [label, deploy, statusArgv, savedBlock] of SHORT_BLOCK_ROWS) {
       n: { kubectl: { target: 'svc/rel-a', namespace: 'agents', context: 'kube-made-up-1' }, token: 'tok-made-up-1', deploy },
     });
     const { code, stderr } = await cli(['upgrade', 'node', 'n'], {
-      contextsFile, execFn: fakeK8s(rec), probeVersion: reports('1.0.0'),
+      contextsFile, execFn: fakeK8s(rec), probeVersion: reports('1.0.0'), env: { CLODEX_DEPLOY_NO_ENROLL: '1' },
       probeHelm: async () => ({ app: 'clodex', version: U.helmPinnedTag() }),
     });
     assert.strictEqual(code, EXIT.OK, stderr);
