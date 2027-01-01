@@ -44,7 +44,7 @@ function scriptText() {
 }
 
 function git(cwd, ...args) {
-  const r = spawnSync('git', args, { cwd, env: ENV, encoding: 'utf8' });
+  const r = spawnSync('git', args, { cwd, env: ENV, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' });
   assert.strictEqual(r.status, 0, `fixture git ${args[0]} failed`);
   return r.stdout.trim();
 }
@@ -81,7 +81,7 @@ function refsOf(src) {
 }
 
 function headOf(src) {
-  const r = spawnSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: src, env: ENV, encoding: 'utf8' });
+  const r = spawnSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: src, env: ENV, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' });
   return { sha: git(src, 'rev-parse', 'HEAD'), branch: r.status === 0 ? r.stdout.trim() : null };
 }
 
@@ -93,6 +93,8 @@ function runStep(fx, branch) {
     cwd: fx.dir,
     env: { ...ENV, SRC_DIR: fx.src, BRANCH: branch, REPO_URL: fx.remote },
     encoding: 'utf8',
+    timeout: 30000,
+    killSignal: 'SIGKILL',
   });
   return { status: r.status, lines: r.stdout.split('\n') };
 }
