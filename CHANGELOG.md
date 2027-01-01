@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.328.7 — 2027-01-01
+
 - `clodexctl deploy node --ssm`, and `clodexctl upgrade node` on an ssm context, now stop with an error before the install command is sent if the temporary folder's path contains a `$`. The `aws` CLI expands variables in the path of the parameters file; the message tells you to set `TMPDIR` to another folder.
 
 ## 5.328.6 — 2027-01-01
