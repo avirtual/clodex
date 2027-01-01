@@ -1696,15 +1696,15 @@ function startEntry(store, ctxName) {
   return store && Object.hasOwn(store.contexts, ctxName) ? store.contexts[ctxName] : null;
 }
 
-function releaseOf(entry, ctxName) {
+function releaseOf(entry, ctxName, flagged = {}) {
   if (!entry) return null;
   const wire = inferDeployFromTransport(ctxName, { kubectl: entry.kubectl }) || {};
   const dep = entry.deploy && entry.deploy.flavor ? entry.deploy : wire;
   if (dep.flavor !== 'helm') return null;
-  const kubeContext = dep.kubeContext || wire.kubeContext;
+  const kubeContext = dep.kubeContext || wire.kubeContext || flagged.kubeContext;
   return {
     release: String(dep.release || wire.release || ctxName),
-    namespace: String(dep.namespace || wire.namespace || DEFAULT_HELM_NAMESPACE),
+    namespace: String(dep.namespace || (wire.release && entry.kubectl.namespace) || flagged.namespace || DEFAULT_HELM_NAMESPACE),
     kubeContext: kubeContext ? String(kubeContext) : null,
   };
 }

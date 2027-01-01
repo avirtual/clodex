@@ -417,6 +417,29 @@ for (const [label, entry, secret, ecsReads, flavor, line, where, argv] of CLOUD_
   });
 }
 
+const FLAVOR_ONLY = { kubectl: { target: 'svc/rel-a', namespace: 'agents', context: 'kube-made-up-1' }, token: OLD_TOKEN, deploy: { flavor: 'helm' } };
+const FLAVOR_ONLY_ARGV = ['kubectl', '--context', 'kube-made-up-1', '-n', 'agents', 'get', 'secret', 'rel-a-secrets', '-o', 'jsonpath={.data.wire-token}'];
+const withContexts = (contexts) => (x) => {
+  x.text = `${JSON.stringify({ current: 'nas', contexts: { nas: NAS, ...contexts } })}\n`;
+  fs.writeFileSync(x.contextsFile, x.text, { mode: 0o600 });
+};
+
+test('patch node --read-wire-token on a helm block with only the flavor reads the transport\'s release', async (t) => {
+  const w = world(t, { secret: b64(TOKEN), arrange: withContexts({ n: FLAVOR_ONLY }) });
+  const r = await w.cli(['patch', 'node', 'n', '--read-wire-token']);
+  assert.deepStrictEqual([r.code, r.stdout, r.stderr], [0, `node "n": wire token read from the secret of helm release "rel-a" and saved\n${CHECKED_LINE}`, '']);
+  assert.deepStrictEqual(w.execs[0], FLAVOR_ONLY_ARGV);
+});
+
+test('patch node is refused before any run when the transport of a flavor-only helm block names no release helm accepts', async (t) => {
+  const bad = { ...FLAVOR_ONLY, kubectl: { target: 'svc/Bad_Name' } };
+  const w = world(t, { secret: b64(TOKEN), arrange: withContexts({ bad, n: FLAVOR_ONLY }) });
+  const r = await w.cli(['patch', 'node', 'bad', '--read-wire-token']);
+  assert.deepStrictEqual([r.code, r.stderr, r.unchanged, w.execs], [2, 'clodexctl: helm accepts no release "Bad_Name"; nothing was run\n', true, []]);
+  await w.cli(['patch', 'node', 'n', '--read-wire-token']);
+  assert.deepStrictEqual(w.execs, [FLAVOR_ONLY_ARGV]);
+});
+
 const SPACED = 'tok-made-up 7';
 const childFails = () => Object.assign(new Error(`stdout was ${TOKEN}`), { code: 1, stdout: TOKEN, stderr: 'made-up refusal\n' });
 const noChild = () => Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
