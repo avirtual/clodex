@@ -212,7 +212,7 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
     log(`running: ${from || '(unknown)'}`);
     log(`target:  ${plan.targetLine}`);
   }
-  if (plan.checkEntry) plan.warnings.splice(0, 1).forEach(warn);
+  if (plan.checkEntry) warn(NODE_TOKEN_NOTE);
   if (from && to && from === to && !flags.force) {
     if (json) emit({ type: 'no-op', reason: 'already at target', version: from });
     else printer.line(`already running ${from} — nothing to do (--force re-runs anyway)`);
@@ -533,7 +533,6 @@ async function probeFrom({ entry, io, log, warnings, onRefused = null, readNodeT
         if (token !== null) {
           const checkEntry = { ...entry, token };
           const version = await ask(checkEntry);
-          warnings.push(NODE_TOKEN_NOTE);
           return { version, warnings, error: null, checkEntry };
         }
       } catch {}
