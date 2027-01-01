@@ -462,10 +462,11 @@ is gone, after `ps -p <pid>` shows it is still clodexctl: the sweep's liveness
 check counts EPERM as alive, so a reused pid keeps the lock too. `[agent:exec status]` does not list these runs; the launcher
 exits too fast to be tracked.
 
-**What the operator gets.** When at the end of an ssh `deploy` or `upgrade` of
-this tier, also one that failed, the saved context held no wire token (the
-record has `enrollmentAt`), the host writes one `enrollment` note to the inbox
-and asks for one OS notification (a headless host only logs it). The note gives
+**What the operator gets.** When clodexctl reports `enrollment-required` for the
+context of an ssh `deploy` or `upgrade` of this tier, also one that failed (at
+the end of the run the saved context held no wire token; the record has
+`enrollmentAt`), the host writes one `enrollment` note to the inbox and asks for
+one OS notification (a headless host only logs it). The note gives
 the run number, the seat that asked, the context name and the command to run
 from a terminal: `clodexctl patch node --read-wire-token -- <ctx>`. The host
 opens a row in `ctl-admin-runs.json`, beside `notifications.json`, before it
