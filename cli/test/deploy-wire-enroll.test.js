@@ -90,6 +90,7 @@ async function deploy(argv, {
       end: () => setImmediate(() => {
         for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
         child.emit('exit', exit, null);
+        child.emit('close', exit, null);
       }),
     };
     child.kill = () => {};

@@ -199,6 +199,7 @@ function fakeSsh(rec, { lines = [], exitCode = 0, stderr = '' } = {}) {
         if (stderr) child.stderr.emit('data', Buffer.from(stderr));
         for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
         child.emit('exit', exitCode, null);
+        child.emit('close', exitCode, null);
       });
     } };
     child.kill = () => { rec.killed = true; };
@@ -527,6 +528,7 @@ test('deploy: ssh exiting before the installer is delivered (stdin EPIPE) report
         child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
         child.stderr.emit('data', Buffer.from('Permission denied (publickey).'));
         child.emit('exit', 255, null);
+        child.emit('close', 255, null);
       });
       return false;
     };
@@ -948,4 +950,57 @@ test('probeHello with a pin and a control path in the settings spawns nothing', 
   await assert.rejects(D.probeHello('user@box.example', 7900, { token: TOK, sshOpts: ['-S', '/tmp/other.sock'], spawnFn: w.spawnFn, sshRunFn: w.sshRunFn, pinDir: w.pinDir, sshPin: PIN }),
     { exitCode: 3, message: 'the ssh host key pin of this context could not be used (control-path), nothing was sent' });
   assert.deepStrictEqual(w.spawned, []);
+});
+
+function handChild() {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdin = new EventEmitter();
+  child.stdin.write = () => {};
+  child.stdin.end = () => {};
+  child.kill = () => {};
+  return child;
+}
+
+function startDeploy(opts = {}) {
+  const child = handChild();
+  const seen = [];
+  const pending = D.runDeploy({ host: 'user@box', stdin: '', spawnFn: () => child, onLine: (l) => seen.push(l), ...opts })
+    .then((r) => { seen.push('resolved'); return r; });
+  return { child, seen, pending };
+}
+
+test('runDeploy: a line read after exit reaches onLine before the promise resolves on close', async () => {
+  const { child, seen, pending } = startDeploy();
+  child.emit('exit', 1, null);
+  await new Promise((r) => setImmediate(r));
+  child.stdout.emit('data', Buffer.from('::late marker\n'));
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(seen, ['::late marker']);
+  child.emit('close', 1, null);
+  assert.deepStrictEqual(await pending, { code: 1, timedOut: false });
+  assert.deepStrictEqual(seen, ['::late marker', 'resolved']);
+});
+
+test('runDeploy: exit with no close resolves after the grace and flushes the partial line', async () => {
+  const { child, seen, pending } = startDeploy({ closeGraceMs: 20 });
+  child.stdout.emit('data', Buffer.from('::partial'));
+  child.emit('exit', 7, null);
+  assert.deepStrictEqual(await pending, { code: 7, timedOut: false });
+  assert.deepStrictEqual(seen, ['::partial', 'resolved']);
+});
+
+test('runDeploy: an error event after exit is ignored', async () => {
+  const { child, pending } = startDeploy();
+  child.emit('exit', 0, null);
+  child.emit('error', new Error('late'));
+  child.emit('close', 0, null);
+  assert.deepStrictEqual(await pending, { code: 0, timedOut: false });
+});
+
+test('runDeploy: close with no exit before it resolves with its code', async () => {
+  const { child, pending } = startDeploy();
+  child.emit('close', 5, null);
+  assert.deepStrictEqual(await pending, { code: 5, timedOut: false });
 });

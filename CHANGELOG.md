@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **clodexctl: `deploy node` and `upgrade` now read the installer's output to its end before they decide.** Before, the last lines of that output could be missed when ssh ended, for example the line that reports a new wire token, and the run then decided without them.
+
 ## 5.325.1 — 2027-01-01
 
 - **clodexctl: `deploy node --ssh` messages name the right cause and the right context.** A failed login over the pinned ssh host key now names its possible causes, and mentions `--ssh-opt` only when such options were given. A context name that belongs to another ssh destination or port is no longer offered as the way to reach the node just deployed. When the check after the install finds that the node answered a call without a token, the message no longer advises a second run or a token read. A context name in the contexts file that is not a valid name prints as `<name>` inside a command to paste.
