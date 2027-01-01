@@ -465,7 +465,7 @@ wire_settings_token() {
   if [ -e "$1" ] && [ ! -r "$1" ]; then return 0; fi
   grep -q '^[[:space:]]*CLODEX_REMOTE_TOKEN=.*[^[:space:]]' "$1" 2>/dev/null
 }
-wire_token_plan() {
+wire_token_choice() {
   local choice="${CLODEX_WIRE_GATE:-}" file=missing conf=none settings=0 chosen=0 named="" plain="" line=""
   case "$choice" in
     ''|token|rotate|decline) ;;
@@ -534,6 +534,16 @@ wire_token_plan() {
       else echo none
       fi ;;
   esac
+}
+wire_token_plan() {
+  local word="" folder="${2%/*}"
+  word="$(wire_token_choice "$@")"
+  case "$word" in
+    create|rotate|adopt)
+      [ -d "$folder" ] || folder="${4%/*}"
+      [ -w "$folder" ] || word=stop-wire-dropin-unwritable ;;
+  esac
+  echo "$word"
 }
 wire_token_make() (
   umask 077
@@ -611,6 +621,7 @@ case "$WIRE_ADVICE" in
   stop-token-file-unused-named) echo "::log remote.env holds a wire token or cannot be read, and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again" ;;
   stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;
   stop-unit-folder-unusable) echo "::log the service's unit folder (~/.config/systemd/user) is missing, is not a folder or cannot be searched, or something at its drop-in folder (clodex.service.d) is not a folder this user can search; no wire token was made, and no service was installed or restarted; make the unit folder a folder this user can search, repair or move away anything at clodex.service.d that is not one, then run again" ;;
+  stop-wire-dropin-unwritable) echo "::log the installer writes the file that makes the service use the wire token into the drop-in folder (clodex.service.d) under the service's unit folder (~/.config/systemd/user), and this user cannot write there (that drop-in folder is not writable, or it is not there and the unit folder is not writable); no wire token was made or replaced, and no service was installed or restarted; make the drop-in folder, or the unit folder when there is no drop-in folder, writable by this user, then run again" ;;
   stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;
