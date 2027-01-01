@@ -3597,7 +3597,7 @@ function applyModeFields(mode, { catalogsFresh = false } = {}) {
     if (caps.plugins) refreshNewSessionPlugins().then(() => refreshNewSessionIntents());
   }
   if (caps.agents) formRendered.denyBuiltins = renderBuiltinChecklist(inputBuiltinsList, persistedOr('denyBuiltins', optimized ? new Set(getDefaultBuiltinDenyCache()) : new Set()));
-  if (caps.strip && inputStripLevel) inputStripLevel.value = '2';
+  if (caps.strip && inputStripLevel) inputStripLevel.value = '0';
   if (caps.autoCompact && inputAutoCompact) inputAutoCompact.checked = true;
   if (caps.noWire && inputNoWire) inputNoWire.checked = false;
   if (newSessionIsAgent()) setProxyControls(inputProxyMode, inputProxyUrl, null, inputProxyUrl.value);
@@ -3956,7 +3956,7 @@ async function openDialog(prefill = null) {
   dialogTeamName = null;
   lastTeamAutoName = null;
   refreshCwdSuggestions();
-  if (inputStripLevel) inputStripLevel.value = '2';
+  if (inputStripLevel) inputStripLevel.value = '0';
   if (inputAutoCompact) inputAutoCompact.checked = true; // default ON (opt-out unchecked)
   if (inputNoWire) inputNoWire.checked = false; // default wired each open
   if (inputStreamIo) inputStreamIo.checked = false;
@@ -5364,7 +5364,7 @@ function buildProxyExtras(p) {
     const tip = !actionable
       ? `Wire stripping${lvl > 0 ? ` — level ${lvl} saved` : ''}. Waiting for a live proxy session to change it.`
       : (lvl === 0
-        ? 'Strip wasted re-read carriage from the wire to reclaim cost. Click to choose a level.'
+        ? 'Wire stripping is off. Level 1 removes earlier thinking from each request; level 2 also rewrites earlier tool results. Click to choose a level.'
         : `Strip level ${lvl} active${lvl >= 2 ? ' (thinking + edit-acks + failed-call stubs)' : ' (prior-turn thinking)'}. Click to change.`);
     stripHtml = `<button class="px-action px-strip${lvl > 0 ? ' is-on' : ''}"${actionable ? '' : ' disabled'} data-act="strip-menu" data-level="${lvl}" data-tip="${esc(tip)}">${label}</button>`;
   }

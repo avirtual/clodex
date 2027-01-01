@@ -154,14 +154,14 @@ test('the default kit\'s page-scout template is the flat library page scout unde
   assert.deepStrictEqual(readTpl('default', 'page-scout'), { ...flat, name: 'page-scout' });
 });
 
-test('ticket hands ship with wire stripping off, leads keep level 2', () => {
+test('ticket hands and leads ship with no stripLevel key', () => {
   const rows = [
     ['templates/clodex-team-hand.json', false, undefined],
     ['kits/clodex/templates/clodex-team-hand.json', false, undefined],
     ['kits/default/templates/hand.json', false, undefined],
-    ['templates/clodex-team-lead.json', true, 2],
-    ['kits/clodex/templates/clodex-team-lead.json', true, 2],
-    ['kits/default/templates/lead.json', true, 2],
+    ['templates/clodex-team-lead.json', false, undefined],
+    ['kits/clodex/templates/clodex-team-lead.json', false, undefined],
+    ['kits/default/templates/lead.json', false, undefined],
   ];
   for (const [rel, hasKey, level] of rows) {
     const tpl = JSON.parse(fs.readFileSync(path.join(LIB, rel), 'utf-8'));
