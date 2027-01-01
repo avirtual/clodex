@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Fixed: `upgrade node` on a helm context now stops before any helm command when the context's release or namespace is one helm does not accept, for instance one that begins with a hyphen. `upgrade node --tag` now refuses a value that is not an image tag, on helm and fargate; before, a comma in it reached helm as a second setting. `--image` on the helm flavor now refuses a comma, a backslash, a brace or white space.
 
 ## Unreleased
 

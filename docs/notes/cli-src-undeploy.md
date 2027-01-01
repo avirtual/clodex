@@ -9,5 +9,5 @@ That run was made before the put-back block gained its `export DOCKER_HOST` line
 
 ## storedDeploy
 
-A stored helm block is resolved through `releaseOf`, the resolver upgrade uses, before any reader sees it; undeploy's `--namespace` and `--kube-context` flags still come first.
+A stored helm block is resolved through `releaseOf`, the resolver upgrade uses; undeploy's `--namespace` and `--kube-context` flags still come first.
 A second copy of the per-field order would send a teardown to another release.

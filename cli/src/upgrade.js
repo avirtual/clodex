@@ -46,6 +46,8 @@ function refVersion(ref) {
   return colon > slash ? s.slice(colon + 1) : null;
 }
 
+const IMAGE_TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+
 function withTag(ref, tag) {
   const s = String(ref || '');
   const at = s.indexOf('@');
@@ -139,6 +141,9 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
     throw new CliError(EXIT.USAGE, "upgrade takes no --wire-gate; it goes with deploy node --ssh. An upgrade over ssh leaves an existing installation's wire as it is");
   }
   D.refuseEmptyRef(flags.tag, '--tag needs a tag');
+  if (flags.tag != null && !IMAGE_TAG_RE.test(String(flags.tag))) {
+    throw new CliError(EXIT.USAGE, `--tag "${flags.tag}" is not an image tag: at most 128 characters, first a letter, digit or underscore, then letters, digits, underscores, dots and hyphens`);
+  }
   D.refuseEmptyRef(flags.image, '--image needs an image reference');
   D.refuseEmptyParamImage(flags.param);
   D.refuseEmptySource(flags);
@@ -277,6 +282,13 @@ async function planHelm({ ctxName, entry, flags, io, printer, execFn, log }) {
   }
   if (flags.image != null && /^\s*[:@]/.test(String(flags.image))) {
     throw new CliError(EXIT.USAGE, `--image is missing its repository on the helm flavor (repo:tag or repo@sha256:…) — "${flags.image}" names no repository`);
+  }
+  if (flags.image != null && /[,\\{}\s]/.test(String(flags.image))) {
+    throw new CliError(EXIT.USAGE, `--image holds a comma, a backslash, a brace or white space, and an image reference has none of them — "${flags.image}"`);
+  }
+  const rejected = D.helmRejected(release, namespace);
+  if (rejected.length) {
+    throw new CliError(EXIT.USAGE, `helm accepts ${rejected.join(' and ')} (taken from the context's name, deploy record or transport, or from --namespace); no helm command was run`);
   }
 
   try {

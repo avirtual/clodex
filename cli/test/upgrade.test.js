@@ -1239,3 +1239,118 @@ test('upgrade without enrollment: no output of the rows above holds a token', ()
   assert.ok(all.includes('"enrollment-required"') && all.includes('owner enrollment required'), 'ENTER: the rows ran');
   for (const token of ['tok-made-up-held', 'a'.repeat(48), 'b'.repeat(48)]) assert.ok(!all.includes(token));
 });
+
+const HELM_BLOCK_ONLY = { flavor: 'helm' };
+const HELM_NAME_ROWS = [
+  ['a release in a full block that begins with a hyphen',
+    { target: 'svc/mynode', namespace: 'clodex' }, { flavor: 'helm', release: '-box', namespace: 'clodex', kubeContext: 'docker-desktop' },
+    'clodexctl: helm accepts no release "-box" (taken from the context\'s name, deploy record or transport, or from --namespace); no helm command was run\n'],
+  ['a transport namespace that begins with a hyphen',
+    { target: 'svc/mynode', namespace: '-ns' }, HELM_BLOCK_ONLY,
+    'clodexctl: helm accepts no namespace "-ns" (taken from the context\'s name, deploy record or transport, or from --namespace); no helm command was run\n'],
+  ['a release and a namespace at once',
+    { target: 'svc/-box', namespace: '-ns' }, HELM_BLOCK_ONLY,
+    'clodexctl: helm accepts no release "-box" and no namespace "-ns" (taken from the context\'s name, deploy record or transport, or from --namespace); no helm command was run\n'],
+  ['a transport target that names a release helm does not accept',
+    { target: 'svc/Bad_Name', namespace: 'clodex' }, HELM_BLOCK_ONLY,
+    'clodexctl: helm accepts no release "Bad_Name" (taken from the context\'s name, deploy record or transport, or from --namespace); no helm command was run\n'],
+];
+
+async function refusedAfterAccepted({ fake, accepted, refused, argv, refusedArgv = argv }) {
+  const rec = {};
+  const execFn = fake(rec);
+  const io = { execFn, probeVersion: reports('5.285.0'), probeHelm: shipped, probeFargate: shipped, sleepFn: async () => {} };
+  const ok = await cli(argv, { ...io, contextsFile: tmpCtxFile(accepted) });
+  assert.strictEqual(ok.code, EXIT.OK, ok.stderr);
+  assert.ok(rec.calls.length > 0, 'ENTER: the fake writes to this list');
+  rec.calls.length = 0;
+  const contextsFile = tmpCtxFile(refused);
+  const before = fs.readFileSync(contextsFile, 'utf8');
+  const r = await cli(refusedArgv, { ...io, contextsFile });
+  return { got: { code: r.code, stderr: r.stderr, file: fs.readFileSync(contextsFile, 'utf8'), calls: rec.calls }, before };
+}
+
+for (const [label, kubectl, deploy, stderr] of HELM_NAME_ROWS) {
+  test(`helm names: ${label} is refused before helm`, async () => {
+    const { got, before } = await refusedAfterAccepted({
+      fake: fakeK8s, argv: ['upgrade', 'node', 'mynode', '--dry-run'],
+      accepted: HELM_CTX(), refused: { mynode: { kubectl, token: 'tok-made-up-1', deploy } },
+    });
+    assert.deepStrictEqual(got, { code: EXIT.USAGE, stderr, file: before, calls: [] });
+  });
+}
+
+const TAG_129 = 'a'.repeat(129);
+const BAD_TAG_ROWS = [
+  ['a comma', '1.2.3,wirePort=1',
+    'clodexctl: --tag "1.2.3,wirePort=1" is not an image tag: at most 128 characters, first a letter, digit or underscore, then letters, digits, underscores, dots and hyphens\n'],
+  ['a leading hyphen', '-x',
+    'clodexctl: --tag "-x" is not an image tag: at most 128 characters, first a letter, digit or underscore, then letters, digits, underscores, dots and hyphens\n'],
+  ['a space', 'a b',
+    'clodexctl: --tag "a b" is not an image tag: at most 128 characters, first a letter, digit or underscore, then letters, digits, underscores, dots and hyphens\n'],
+  ['129 characters', TAG_129,
+    `clodexctl: --tag "${TAG_129}" is not an image tag: at most 128 characters, first a letter, digit or underscore, then letters, digits, underscores, dots and hyphens\n`],
+];
+
+for (const [label, tag, stderr] of BAD_TAG_ROWS) {
+  test(`helm --tag: a value with ${label} is refused before helm`, async () => {
+    const { got, before } = await refusedAfterAccepted({
+      fake: fakeK8s, argv: ['upgrade', 'node', 'mynode', '--dry-run'],
+      refusedArgv: ['upgrade', 'node', 'mynode', '--tag', tag], accepted: HELM_CTX(), refused: HELM_CTX(),
+    });
+    assert.deepStrictEqual(got, { code: EXIT.USAGE, stderr, file: before, calls: [] });
+  });
+}
+
+test('fargate --tag: a value with a comma is refused before aws', async () => {
+  const { got, before } = await refusedAfterAccepted({
+    fake: (rec) => fakeAws(rec, { params: PRIOR_PARAMS }), argv: ['upgrade', 'node', 'clodex-node', '--dry-run'],
+    refusedArgv: ['upgrade', 'node', 'clodex-node', '--tag', '1.2.3,x'], accepted: FARGATE_CTX(), refused: FARGATE_CTX(),
+  });
+  assert.deepStrictEqual(got, {
+    code: EXIT.USAGE, file: before, calls: [],
+    stderr: 'clodexctl: --tag "1.2.3,x" is not an image tag: at most 128 characters, first a letter, digit or underscore, then letters, digits, underscores, dots and hyphens\n',
+  });
+});
+
+for (const [label, tag] of [['a leading v', 'v5.328.1'], ['latest', 'latest'], ['a leading underscore', '_x'], ['128 characters', 'a'.repeat(128)]]) {
+  test(`helm --tag: ${label} is accepted`, async () => {
+    const r = await helmRun(['--tag', tag], { running: '5.285.0' });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.deepStrictEqual(r.sets, [`image.tag=${tag}`, 'image.digest=']);
+    if (tag !== 'v5.328.1') return;
+    assert.deepStrictEqual(r.rec.helmArgs.map((a) => a.replace(/^(secrets\.wireToken=).+$/, '$1FILE')), [
+      'upgrade', '--install', 'mynode', D.helmChartPath(),
+      '--namespace', 'clodex', '--kube-context', 'docker-desktop',
+      '--set-file', 'secrets.wireToken=FILE',
+      '--set', 'image.tag=v5.328.1', '--set', 'image.digest=',
+      '--wait', '--timeout', D.HELM_TIMEOUT,
+    ]);
+  });
+}
+
+const BAD_IMAGE_ROWS = [
+  ['a comma', 'repo/img:1.2.3,wirePort=1',
+    'clodexctl: --image holds a comma, a backslash, a brace or white space, and an image reference has none of them — "repo/img:1.2.3,wirePort=1"\n'],
+  ['a backslash', 'repo/img:1.2.3\\x',
+    'clodexctl: --image holds a comma, a backslash, a brace or white space, and an image reference has none of them — "repo/img:1.2.3\\x"\n'],
+  ['braces', '{repo/img:1.2.3}',
+    'clodexctl: --image holds a comma, a backslash, a brace or white space, and an image reference has none of them — "{repo/img:1.2.3}"\n'],
+];
+
+for (const [label, image, stderr] of BAD_IMAGE_ROWS) {
+  test(`helm --image: a reference with ${label} is refused before helm`, async () => {
+    const { got, before } = await refusedAfterAccepted({
+      fake: fakeK8s, argv: ['upgrade', 'node', 'mynode', '--dry-run'],
+      refusedArgv: ['upgrade', 'node', 'mynode', '--image', image], accepted: HELM_CTX(), refused: HELM_CTX(),
+    });
+    assert.deepStrictEqual(got, { code: EXIT.USAGE, stderr, file: before, calls: [] });
+  });
+}
+
+test('helm --image: a tagged and a digest reference are joined into the same --set pairs', async () => {
+  const tagged = await helmRun(['--image', 'my.ecr/clodex:5.287.0'], { running: '5.285.0', after: '5.287.0' });
+  assert.deepStrictEqual(tagged.sets, ['image.repository=my.ecr/clodex', 'image.tag=5.287.0', 'image.digest=']);
+  const digest = await helmRun(['--image', 'my.ecr/clodex@sha256:aa11'], { running: '5.285.0' });
+  assert.deepStrictEqual(digest.sets, ['image.repository=my.ecr/clodex', 'image.digest=sha256:aa11', 'image.tag=']);
+});
