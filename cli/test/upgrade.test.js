@@ -527,6 +527,20 @@ test('fargate: the live stack\'s networking is carried forward, not silently re-
     'and the default-VPC auto-detect must not even run — if it did, the prior values were being ignored and only coincidentally reproduced');
 });
 
+test('fargate: a sizing pair reaches CloudFormation beside the carried subnets and security group', async () => {
+  const rec = {};
+  const { code } = await cli(['upgrade', 'node', 'clodex-node', '--param', 'Cpu=2048', '--param', 'Memory=8192'], {
+    contextsFile: tmpCtxFile(FARGATE_CTX()),
+    execFn: fakeAws(rec, { params: { ...PRIOR_PARAMS, SubnetIds: 'subnet-made-up-1', SecurityGroupId: 'sg-made-up-1' } }),
+    probeVersion: reports('1.0.0'), probeFargate: async () => ({ app: 'clodex', version: U.refVersion(U.fargatePinnedImage()) }), sleepFn: async () => {},
+  });
+  assert.strictEqual(code, EXIT.OK);
+  const overrides = rec.deployArgs.slice(rec.deployArgs.indexOf('--parameter-overrides') + 1);
+  for (const want of ['Cpu=2048', 'Memory=8192', 'SubnetIds=subnet-made-up-1', 'SecurityGroupId=sg-made-up-1']) {
+    assert.ok(overrides.includes(want), want);
+  }
+});
+
 // ── ssh / ssm: the source-installed flavors ──────────────────────────────────
 
 const SSH_CTX = () => ({ box: { ssh: 'user@box', webPort: 7901, deploy: { flavor: 'ssh', host: 'user@box' } } });

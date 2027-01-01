@@ -425,29 +425,39 @@ the container — let one terminal deploy stamp `deploy.flavor` first, or do not
 list that context. This tier refuses `deploy` and `upgrade` of an ssm context:
 an ssm deploy makes a new wire token for the node on every run, so this tier
 does not run one. `restart` of an ssm context stays.
+It also refuses `deploy` of a fargate context: none of the network flags is
+accepted here, so a `deploy` would set the network again from the default VPC.
+`upgrade` runs, and carries the cluster, `Persistent`, subnets, security group
+and public-IP setting that the live stack reports. When the stack reports no
+subnets or no security group, it warns and detects the missing ones from the
+default VPC.
 
 Every run is forced non-interactive: `deploy` gets `--force -o json` plus the
 record's locator, `upgrade` `-o json`, `restart node` `--ctx <ctx> [--wait|--cut-jobs] --force -o json`,
 `undeploy` `--force --keep-ctx -o json`. Agent flags are a per-verb allowlist —
-deploy: `--set --param --force-conflicts --dry-run`; upgrade: `--set --force
+deploy: `--set --force-conflicts --dry-run`; upgrade: `--set --param --force
 --dry-run --force-conflicts --cut-jobs`; restart:
 `--wait --cut-jobs`; undeploy: `--keep-data --dry-run --wait` (not `--drop-unmounted`:
 when undeploy stops because state folders exist only inside a Docker container, the
 operator decides). Locator and credential flags
 (`--ssh --ssm --host --url --token --ctx --tunnel --region --profile --target
---src --repo --env-file --import` …) are refused by name. `--set` and `--param`
-take sizing values only, one pair per flag and each key once: `--set` takes
+--src --repo --env-file --import` …) are refused by name. `--set` (helm) and `--param` (fargate)
+take sizing values only, one pair per flag and each key once, and another flavor
+ignores the pair: `--set` takes
 `resources.requests.cpu`, `resources.limits.cpu` (`500m`, `2`, `1.5`),
 `resources.requests.memory` or `resources.limits.memory` (`512Mi`, `8Gi`);
-`--param` takes `Cpu` or `Memory` with 3 to 6 digits. No flag of this tier names
+`--param` takes `Cpu` or `Memory` with 3 to 6 digits. A sizing pair alone changes
+nothing on a helm or fargate node already at the target version: `upgrade` ends
+`no-op: already at target` with exit 0, so add `--force`. The CLI's own messages
+reach the seat as written and may name flags this tier refuses (`--tag`,
+`--subnets`, `--security-group`), which are the owner's, from a terminal. No flag of this tier names
 an image, a branch, a tag, a network or an environment variable: the owner sets
 those with `clodexctl` from a terminal. What a run installs is decided per flavor:
 ssh takes branch `master`; a docker `deploy` takes the `latest` tag of the CLI's
 own image repository; a helm `deploy` takes the packaged chart's image under the
 release's earlier values, so an image the owner set there stays, while a helm
 `upgrade` takes the packaged chart's tag and keeps only an image repository set
-there; a fargate `deploy` names no image, so the stack's stays, and a fargate
-`upgrade` takes the image the packaged template names. `--dry-run` is
+there; a fargate `upgrade` takes the image the packaged template names. `--dry-run` is
 the agent's own evidence step before a real run.
 
 Runs live under `~/.clodex/ctl-runs/`: `<seq>.log` (redacted stream) and
@@ -503,7 +513,7 @@ holds none of them. The seat CAN read `~/.clodex/ctl-runs/`, so every log line,
 dm, recorded argv and reply is redacted: every context token of 8+ chars, any
 48-hex string, `token=` / `"token":` / `CLODEX_REMOTE_TOKEN=` values and
 `Authorization: Bearer` headers become `***`. `CLODEX_CLAUDE_TOKEN_FILE` in the
-app's own environment is honoured by a fargate deploy.
+app's own environment is honoured by a fargate `upgrade`.
 
 The dial: the shipped verb enum is help, deploy, upgrade, restart. To allow
 `undeploy` or `delete session <name>`, the operator adds `"undeploy"` / `"delete"`

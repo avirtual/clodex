@@ -31,11 +31,11 @@ const M = 'multi';
 const VERB_TABLE = {
   deploy: {
     ceilingMs: 40 * MIN,
-    flags: { set: M, param: M, 'force-conflicts': B, 'dry-run': B },
+    flags: { set: M, 'force-conflicts': B, 'dry-run': B },
   },
   upgrade: {
     ceilingMs: 40 * MIN,
-    flags: { set: M, force: B, 'dry-run': B, 'force-conflicts': B, 'cut-jobs': B },
+    flags: { set: M, param: M, force: B, 'dry-run': B, 'force-conflicts': B, 'cut-jobs': B },
   },
   restart: { ceilingMs: 3 * MIN, flags: { wait: B, 'cut-jobs': B } },
   undeploy: { ceilingMs: 20 * MIN, flags: { 'keep-data': B, 'dry-run': B, wait: B } },
@@ -174,7 +174,8 @@ function gate(verb, tokens) {
     if (eq !== -1) value = tok.slice(eq + 1);
     else value = i + 1 < tokens.length ? tokens[++i] : '';
     if (value === '' || value.startsWith('-')) refuse(`refused: --${name} needs a value, got "${short(value)}"`);
-    if (Object.hasOwn(SIZING_RES, name)) checkSizing(name, value, sizingKeys);
+    if (!Object.hasOwn(SIZING_RES, name)) refuse(`refused: --${clip(name, 20)} has no sizing rule on this tier, so it takes no value here`);
+    checkSizing(name, value, sizingKeys);
     flags.push(`--${name}`, value);
   }
   return { flags, positionals };
@@ -190,11 +191,6 @@ function transportLabel(rec) {
 
 function svcName(target) {
   return typeof target === 'string' && target.startsWith('svc/') && target.length > 4 ? target.slice(4) : null;
-}
-
-function clusterFromEcs(rec) {
-  const ecs = rec && rec.ssm && rec.ssm.ecs;
-  return typeof ecs === 'string' && ecs.includes('/') ? ecs.split('/')[0] : null;
 }
 
 function recordFlavor(rec) {
@@ -217,7 +213,6 @@ function refuseSsm(ctx, rec) {
 function deployLocator(ctx, rec) {
   refuseSsm(ctx, rec);
   const dep = rec.deploy && typeof rec.deploy === 'object' && typeof rec.deploy.flavor === 'string' ? rec.deploy : null;
-  const ssm = rec.ssm && typeof rec.ssm === 'object' ? rec.ssm : {};
   const kubectl = rec.kubectl && typeof rec.kubectl === 'object' ? rec.kubectl : {};
   const flavor = recordFlavor(rec);
   const port = /^\d+$/.test(String(rec.remotePort ?? '')) ? ['--port', String(rec.remotePort)] : [];
@@ -233,30 +228,18 @@ function deployLocator(ctx, rec) {
     if (rec.remotePort && !/^\d+$/.test(String(rec.remotePort))) {
       refuse(`refused: context "${ctx}" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal`);
     }
-    return { name: ctx, flags: ['--ssh', host, ...port] };
+    return { flags: ['--ssh', host, ...port] };
   }
   if (flavor === 'docker') {
-    return { name: ctx, flags: ['--docker', ...opt('--host', d.dockerHost), ...port] };
+    return { flags: ['--docker', ...opt('--host', d.dockerHost), ...port] };
   }
   if (flavor === 'helm') {
     const release = d.release ?? svcName(kubectl.target) ?? ctx;
     if (release !== ctx) refuse(`refused: helm context "${ctx}" records release "${short(release)}" — deploy would save a context under the release name; use upgrade`);
     const ns = d.namespace ?? kubectl.namespace ?? 'clodex';
-    return { name: ctx, flags: ['--helm', '--namespace', ns, ...opt('--kube-context', d.kubeContext ?? kubectl.context)] };
+    return { flags: ['--helm', '--namespace', ns, ...opt('--kube-context', d.kubeContext ?? kubectl.context)] };
   }
-  if (flavor === 'fargate') {
-    const stack = d.stack ?? ctx;
-    return {
-      name: stack,
-      flags: [
-        '--fargate',
-        ...(stack !== ctx ? ['--ctx', ctx] : []),
-        ...opt('--region', d.region ?? ssm.region),
-        ...opt('--profile', d.profile ?? ssm.profile),
-        ...opt('--cluster', clusterFromEcs(rec)),
-      ],
-    };
-  }
+  if (flavor === 'fargate') refuse(`refused: context "${ctx}" is fargate: a deploy here would set its network again from the default VPC; use upgrade, which runs here`);
   if (dep) refuse(`refused: context "${ctx}" records deploy flavor "${short(dep.flavor)}", which this tier does not deploy — the operator runs it from a terminal`);
   return refuse(`refused: context "${ctx}" records no deploy flavor and its ${transportLabel(rec)} transport names no installer — the operator runs the first deploy`);
 }
@@ -270,7 +253,7 @@ function buildArgv(verb, ctx, record, tokens) {
   if (verb === 'deploy') {
     flagsOnly();
     const L = deployLocator(ctx, record);
-    return ['deploy', 'node', L.name, ...L.flags, ...flags, '--force', '-o', 'json'];
+    return ['deploy', 'node', ctx, ...L.flags, ...flags, '--force', '-o', 'json'];
   }
   if (verb === 'upgrade') {
     flagsOnly();
