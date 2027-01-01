@@ -23,7 +23,7 @@ The clodexctl child is spawned `detached` so the ceiling kill reaches the instal
 Reconciles on lock present + pid dead + no final record; it never re-runs anything. A record whose `workerPid` is still alive is skipped when re-sending undelivered results, so a worker mid-retry is not doubled.
 
 ## buildArgv
-`-o json` is forced on every verb: every CLI prompt site throws `EXIT.USAGE` under `flags.json` before prompting (pinned in test/ctl-admin.test.js), so no built argv can block on stdin. `deploy` gets `--force` so the record is re-stamped with `deploy.flavor`/`webPort` (a later `upgrade` routes on it) and because ssm refuses to deploy over an existing name without it.
+`-o json` is forced on every verb: every CLI prompt site throws `EXIT.USAGE` under `flags.json` before prompting (pinned in test/ctl-admin.test.js), so no built argv can block on stdin. `deploy` gets `--force` so the record is re-stamped with `deploy.flavor`/`webPort` (a later `upgrade` routes on it).
 
 ## deployLocator
 A record with `ssh` and no `deploy.flavor` is inferred as an ssh-installer node; `docker` is only ever taken from `deploy.flavor`. Helm gets no `--port`: the carried values restore it. An agent `--docker` is refused even on a docker record: the flavor already comes from the record, so the flag would add nothing. An ssh record is refused, pinned or not, unless its `ssh` is the very string the line passes to `--ssh` and a truthy `remotePort` is all digits: a line that does not match its record is a first deploy for the verb, and a first deploy enrolls.

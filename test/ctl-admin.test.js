@@ -14,6 +14,7 @@ const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'clodex-ctl-admin.js');
 const HEX48 = 'ab12'.repeat(12);
 const SSH_REC = { ssh: 'u@h' };
+const SSM_REFUSED = 'refused: context "ios" is an ssm node. An ssm deploy that runs makes a new wire token for the node, replacing the old one on an existing node, and an ssm upgrade that goes ahead runs that same deploy. This command never makes or replaces a wire token, so the owner runs the deploy or upgrade from a terminal; restart still works here.';
 
 const refusalOf = (fn) => {
   try { fn(); } catch (e) {
@@ -109,9 +110,6 @@ test('A3: the deploy locator comes from the record, one row per shape', () => {
     [{ ssh: 'u@h', remotePort: 7902 }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7902', '--force', '-o', 'json']],
     [{ ssh: 'u@h', remotePort: '07902' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '07902', '--force', '-o', 'json']],
     [{ ssh: 'u@h', remotePort: '' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--force', '-o', 'json']],
-    [{ ssm: { target: 'i-1', region: 'eu-west-1', profile: 'p' } },
-      ['deploy', 'node', 'ios', '--ssm', 'i-1', '--region', 'eu-west-1', '--profile', 'p', '--force', '-o', 'json']],
-    [{ ssm: { target: 'i-2' } }, ['deploy', 'node', 'ios', '--ssm', 'i-2', '--force', '-o', 'json']],
     [{ ssh: 'u@h', deploy: { flavor: 'docker' } }, ['deploy', 'node', 'ios', '--docker', '--force', '-o', 'json']],
     [{ ssh: 'u@h', remotePort: 7903, deploy: { flavor: 'docker', dockerHost: 'ssh://u@h' } },
       ['deploy', 'node', 'ios', '--docker', '--host', 'ssh://u@h', '--port', '7903', '--force', '-o', 'json']],
@@ -139,11 +137,43 @@ test('A3: the deploy locator comes from the record, one row per shape', () => {
     [{ ssh: 'user@box', remotePort: 7900.5 }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
     [{ ssh: 'user@box', remotePort: -1 }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
     [{ ssh: 'user@box', remotePort: '7900.0' }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
-    [{ deploy: { flavor: 'ssm' } }, 'refused: context "ios" records deploy flavor ssm but no target — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssm: { target: 'i-made-up-1', region: 'eu-west-1', profile: 'p' } }, SSM_REFUSED],
+    [{ ssm: { target: 'i-made-up-2' } }, SSM_REFUSED],
+    [{ deploy: { flavor: 'ssm' } }, SSM_REFUSED],
     [{ ssh: 'u@h', deploy: { flavor: 'gcloud' } }, 'refused: context "ios" records deploy flavor "gcloud", which this tier does not deploy — the operator runs it from a terminal'],
     [{ kubectl: { target: 'svc/other' } }, 'refused: helm context "ios" records release "other" — deploy would save a context under the release name; use upgrade'],
   ];
   for (const [rec, want] of refusals) assert.strictEqual(refusalFor('deploy', '', rec), want, JSON.stringify(rec));
+});
+
+test('A3: deploy and upgrade of an ssm record are refused before anything is built', () => {
+  const records = [
+    { deploy: { flavor: 'ssm', target: 'i-made-up-1' } },
+    { ssm: { target: 'i-made-up-1' } },
+    { ssm: { target: 'i-made-up-1' }, kubectl: { target: 'svc/ios' } },
+    { ssh: 'user@box', deploy: { flavor: ['ssm'], target: 'i-made-up-1' } },
+    { deploy: { flavor: ['ssm'] } },
+  ];
+  for (const rec of records) {
+    for (const verb of ['deploy', 'upgrade']) {
+      let argv;
+      assert.strictEqual(refusalOf(() => { argv = build(verb, '', rec); }), SSM_REFUSED, `${verb} ${JSON.stringify(rec)}`);
+      assert.strictEqual(argv, undefined, `${verb} ${JSON.stringify(rec)}`);
+    }
+  }
+});
+
+test('A3: upgrade still builds its line for ssh, helm and fargate records, and restart for an ssm record', () => {
+  const upgradable = [
+    { ssh: 'user@box', deploy: { flavor: 'ssh', host: 'user@box' } },
+    { kubectl: { target: 'svc/ios' }, deploy: { flavor: 'helm' } },
+    { ssm: { ecs: 'clu/fam' }, deploy: { flavor: 'fargate' } },
+  ];
+  for (const rec of upgradable) {
+    assert.deepStrictEqual(build('upgrade', '', rec), ['upgrade', 'node', 'ios', '-o', 'json'], JSON.stringify(rec));
+  }
+  assert.deepStrictEqual(build('restart', '', { ssm: { target: 'i-made-up-1' }, deploy: { flavor: 'ssm' } }),
+    ['--ctx', 'ios', 'restart', 'node', '--force', '-o', 'json']);
 });
 
 test('A3: a deploy line for an ssh record is never a first deploy, so it captures no host key', async () => {
