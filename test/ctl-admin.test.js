@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'clodex-ctl-admin.js');
 const HEX48 = 'ab12'.repeat(12);
 const SSH_REC = { ssh: 'u@h' };
-const SSM_REFUSED = 'refused: context "ios" is ssm: deploy/upgrade makes or replaces its wire token, not here; owner runs it in a terminal; restart works here';
+const SSM_REFUSED = 'refused: context "ios" is ssm: deploy/upgrade makes or replaces its wire token, so not here; owner runs it in a terminal; restart runs here';
 
 const refusalOf = (fn) => {
   try { fn(); } catch (e) {
@@ -50,11 +50,11 @@ test('A2: the per-verb allowlist builds the exact argv and refuses the rest', ()
   const rec = { ssh: 'u@h', remotePort: 7901 };
   const accepted = [
     ['--branch dev --dry-run', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--branch', 'dev', '--dry-run', '--force', '-o', 'json']],
-    ['--set a=1 --set b=2', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--set', 'a=1', '--set', 'b=2', '--force', '-o', 'json']],
-    ['--tag=v1 --image "img:with space"', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--tag', 'v1', '--image', 'img:with space', '--force', '-o', 'json']],
+    ['--set resources.limits.cpu=1 --set resources.limits.memory=2Gi', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--set', 'resources.limits.cpu=1', '--set', 'resources.limits.memory=2Gi', '--force', '-o', 'json']],
+    ['--tag=v1 --branch "dev"', ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7901', '--tag', 'v1', '--branch', 'dev', '--force', '-o', 'json']],
   ];
   for (const [args, want] of accepted) assert.deepStrictEqual(build('deploy', args, rec), want, args);
-  const DEPLOY_LIST = 'branch tag image set param subnets security-group assign-public-ip persistent use-bedrock no-wirescope force-conflicts dry-run';
+  const DEPLOY_LIST = 'branch tag set param force-conflicts dry-run';
   const refused = [
     ['--volume x', `refused: --volume is not accepted by deploy here (allowed: ${DEPLOY_LIST})`],
     ['--port 1', `refused: --port is not accepted by deploy here (allowed: ${DEPLOY_LIST})`],
@@ -72,14 +72,126 @@ test('A2: the per-verb allowlist builds the exact argv and refuses the rest', ()
   for (const [args, want] of refused) assert.strictEqual(refusalOf(() => build('deploy', args, rec)), want, args);
   assert.deepStrictEqual(build('upgrade', '--tag v2 --force'), ['upgrade', 'node', 'ios', '--tag', 'v2', '--force', '-o', 'json']);
   assert.strictEqual(refusalFor('upgrade', '--param a'),
-    'refused: --param is not accepted by upgrade here (allowed: tag image branch set subnets security-group assign-public-ip persistent force dry-run force-conflicts cut-jobs)');
+    'refused: --param is not accepted by upgrade here (allowed: tag branch set force dry-run force-conflicts cut-jobs)');
   assert.deepStrictEqual(build('upgrade', '--cut-jobs'), ['upgrade', 'node', 'ios', '--cut-jobs', '-o', 'json']);
 });
 
 test('A2: deploy takes no --wire-gate here, and an ordinary deploy line holds none', () => {
-  const want = 'refused: --wire-gate is not accepted by deploy here (allowed: branch tag image set param subnets security-group assign-public-ip persistent use-bedrock no-wirescope force-conflicts dry-run)';
+  const want = 'refused: --wire-gate is not accepted by deploy here (allowed: branch tag set param force-conflicts dry-run)';
   for (const args of ['--wire-gate enroll', '--wire-gate=open']) assert.strictEqual(refusalFor('deploy', args), want, args);
   assert.deepStrictEqual(build('deploy', '--branch dev'), ['deploy', 'node', 'ios', '--ssh', 'u@h', '--branch', 'dev', '--force', '-o', 'json']);
+});
+
+const SIZING_LINE = ['deploy', 'node', 'ios', '--ssh', 'u@h'];
+const DEPLOY_ALLOWED = 'allowed: branch tag set param force-conflicts dry-run';
+const UPGRADE_ALLOWED = 'allowed: tag branch set force dry-run force-conflicts cut-jobs';
+const SET_KEYS = 'resources.requests.cpu, resources.requests.memory, resources.limits.cpu, resources.limits.memory';
+const PARAM_TEXT = 'sizing values only here: Cpu, Memory (3 to 6 digits; one pair per --param)';
+
+const refusesRow = (verb, args, want) => {
+  let argv = null;
+  const text = refusalOf(() => { argv = build(verb, args); });
+  assert.deepStrictEqual([text, argv], [want, null], `${verb} ${args}`);
+  assert.ok(want.length <= 200, `${verb} ${args}: ${want.length}`);
+};
+
+test('A2: a flag for the image, the network or the environment is refused by name on both verbs', () => {
+  const rows = [
+    ['--image x/y:1', 'image'], ['--subnets a', 'subnets'], ['--security-group sg-1', 'security-group'],
+    ['--assign-public-ip ENABLED', 'assign-public-ip'], ['--persistent false', 'persistent'],
+    ['--use-bedrock', 'use-bedrock'], ['--no-wirescope', 'no-wirescope'],
+  ];
+  for (const [args, name] of rows) {
+    refusesRow('deploy', args, `refused: --${name} is not accepted by deploy here (${DEPLOY_ALLOWED})`);
+    refusesRow('upgrade', args, `refused: --${name} is not accepted by upgrade here (${UPGRADE_ALLOWED})`);
+  }
+});
+
+test('A2: --set takes the four resource keys with a plain quantity', () => {
+  const rows = [
+    ['--set resources.limits.memory=8Gi', ['--set', 'resources.limits.memory=8Gi']],
+    ['--set resources.requests.cpu=500m', ['--set', 'resources.requests.cpu=500m']],
+    ['--set resources.limits.cpu=1.5', ['--set', 'resources.limits.cpu=1.5']],
+    ['--set=resources.requests.memory=512Mi', ['--set', 'resources.requests.memory=512Mi']],
+    ['--set resources.limits.cpu=2 --set resources.limits.memory=8Gi', ['--set', 'resources.limits.cpu=2', '--set', 'resources.limits.memory=8Gi']],
+  ];
+  for (const [args, want] of rows) {
+    assert.deepStrictEqual(build('deploy', args), [...SIZING_LINE, ...want, '--force', '-o', 'json'], args);
+    assert.deepStrictEqual(build('upgrade', args), ['upgrade', 'node', 'ios', ...want, '-o', 'json'], args);
+  }
+});
+
+test('A2: --param takes Cpu and Memory with digits', () => {
+  const rows = [
+    ['--param Cpu=2048', ['--param', 'Cpu=2048']],
+    ['--param Memory=8192', ['--param', 'Memory=8192']],
+    ['--param Cpu=2048 --param Memory=8192', ['--param', 'Cpu=2048', '--param', 'Memory=8192']],
+  ];
+  for (const [args, want] of rows) assert.deepStrictEqual(build('deploy', args), [...SIZING_LINE, ...want, '--force', '-o', 'json'], args);
+});
+
+test('A2: any other --set value is refused on both verbs', () => {
+  const rows = [
+    ['image.repository=x/y', 'image.repository=x/y'],
+    ['image.tag=v1', 'image.tag=v1'],
+    ['extraEnv[0].name=A', 'extraEnv[0].name=A'],
+    ['secrets.wireToken=x', 'secrets.wireToken=x'],
+    ['serviceAccount.create=true', 'serviceAccount.create=true'],
+    ['networkPolicy.enabled=false', 'networkPolicy.enabled=false'],
+    ['web.enabled=true', 'web.enabled=true'],
+    ['persistence.size=100Gi', 'persistence.size=100Gi'],
+    ['wirescope.enabled=false', 'wirescope.enabled=false'],
+    ['resources.limits.memory=8Gi,extraEnv[0].name=A', 'resources.limits.memory=8Gi,extraEnv[0]…'],
+    ['resources.limits.memory=8Gi\\,x', 'resources.limits.memory=8Gi\\,x'],
+    ['resources.limits={memory: 1Gi}', 'resources.limits={memory: 1Gi}'],
+    ['resources.limits.memory=null', 'resources.limits.memory=null'],
+    ['resources.limits.memory=', 'resources.limits.memory='],
+    ['resources.limits.memory=8Gi ', 'resources.limits.memory=8Gi '],
+    ['resources.limits.memory="8Gi"', 'resources.limits.memory="8Gi"'],
+    ['resources.limits.memory=8Gi=1', 'resources.limits.memory=8Gi=1'],
+    ['RESOURCES.limits.memory=8Gi', 'RESOURCES.limits.memory=8Gi'],
+    ['xresources.limits.memory=8Gi', 'xresources.limits.memory=8Gi'],
+    ['resourcesXlimits.memory=8Gi', 'resourcesXlimits.memory=8Gi'],
+    ['resources.limits.memory=8', 'resources.limits.memory=8'],
+    ['resources.requests.cpu=8Gi', 'resources.requests.cpu=8Gi'],
+  ];
+  for (const [token, shown] of rows) {
+    const want = `refused: --set "${shown}" — sizing values only here: ${SET_KEYS} (500m, 1.5; 8Gi)`;
+    for (const verb of ['deploy', 'upgrade']) refusesRow(verb, `--set '${token}'`, want);
+  }
+});
+
+test('A2: any other --param value is refused', () => {
+  const rows = [
+    'ImageUri=x/y:1', 'ClusterName=other', 'SubnetIds=a', 'SecurityGroupId=sg-1', 'AssignPublicIp=ENABLED', 'UseBedrock=true',
+    'DisableWirescope=true', 'Persistent=false', 'cpu=2048', 'Cpu=2048,Memory=8192', 'Cpu=', 'Cpu=20', 'Cpu=2048000', 'xCpu=2048',
+  ];
+  for (const token of rows) refusesRow('deploy', `--param ${token}`, `refused: --param "${token}" — ${PARAM_TEXT}`);
+});
+
+test('A2: a sizing key given twice is refused', () => {
+  for (const verb of ['deploy', 'upgrade']) {
+    refusesRow(verb, '--set resources.limits.memory=8Gi --set resources.limits.memory=4Gi',
+      `refused: --set "resources.limits.memory=4Gi" repeats its key — sizing values only here: ${SET_KEYS}`);
+  }
+  refusesRow('deploy', '--param Cpu=2048 --param Cpu=2048', 'refused: --param "Cpu=2048" repeats its key — sizing values only here: Cpu, Memory');
+});
+
+test('A2: the longest sizing refusal reaches the seat whole and starts nothing', async () => {
+  const token = 'x'.repeat(60);
+  const rows = [
+    ['set', `refused: --set "${'x'.repeat(39)}…" — sizing values only here: ${SET_KEYS} (500m, 1.5; 8Gi)`, 198],
+    ['param', `refused: --param "${'x'.repeat(39)}…" — ${PARAM_TEXT}`, 135],
+  ];
+  const f = fixture({ ios: SSH_REC });
+  for (const [flag, want, length] of rows) {
+    assert.strictEqual(want.length, length, flag);
+    assert.deepStrictEqual(await launch(f.env, { ctx: 'ios', verb: 'deploy', args: `--${flag} ${token}` }), { code: 1, err: want }, flag);
+  }
+  const digits = '1'.repeat(40);
+  refusesRow('deploy', `--set resources.requests.memory=${digits}Gi --set resources.requests.memory=${digits}Gi`,
+    `refused: --set "resources.requests.memory=1111111111111…" repeats its key — sizing values only here: ${SET_KEYS}`);
+  assert.ok(!fs.existsSync(path.join(f.runs, '1.json')));
 });
 
 test('childEnv: the child may not enroll, runs as node and carries none of the wire names', () => {
@@ -545,7 +657,7 @@ test('A11: help relays clodexctl help locally, takes no lock and writes no recor
   const r = await launch(f.env, { ctx: 'ios', verb: 'help', args: 'deploy' });
   assert.strictEqual(r.code, 0, r.err);
   assert.ok(r.err.includes('HELP ["help","deploy"]'), r.err);
-  assert.ok(r.err.endsWith('[clodex-ctl-admin] on this tier deploy takes: --branch --tag --image --set --param --subnets --security-group --assign-public-ip --persistent --use-bedrock --no-wirescope --force-conflicts --dry-run; the node and its locator come from the context record'), r.err);
+  assert.ok(r.err.endsWith('[clodex-ctl-admin] on this tier deploy takes: --branch --tag --set --param --force-conflicts --dry-run; the node and its locator come from the context record'), r.err);
   assert.ok(!fs.existsSync(f.runs));
   const bad = await launch(f.env, { ctx: 'ios', verb: 'help', args: '--ssh' });
   assert.deepStrictEqual(bad, { code: 1, err: 'refused: help takes up to three verb words ([a-z-]+), e.g. args "deploy"' });
