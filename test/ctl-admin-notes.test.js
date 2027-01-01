@@ -219,11 +219,17 @@ test('ctl-admin-notes N5: a store that throws keeps the row, and the next pass w
   assert.deepStrictEqual([r.rows().length, r.osNotes.length, r.notifications.list().map((n) => n.body)], [0, 1, [BODY_7]]);
 });
 
-test('ctl-admin-notes: the note names the run, the seat, the context and the command, and claims no install', () => {
+test('ctl-admin-notes: the note for a failed run names the run, the seat, the context and the command, and claims no install', () => {
+  const r = rig();
+  assert.strictEqual(r.open(), ID1);
+  r.record(7, { outcome: 'failed', exitCode: 3, enrollmentAt: AT });
+  r.notes.pass();
+  const bodies = r.notifications.list().map((n) => n.body);
+  assert.strictEqual(bodies.length, 1, 'ENTER: one note');
   for (const part of ['admin run 7', 'seat hand-1', '"box"', 'clodexctl patch node --read-wire-token -- box']) {
-    assert.ok(BODY_7.includes(part), part);
+    assert.ok(bodies[0].includes(part), part);
   }
-  assert.doesNotMatch(BODY_7, /installed/);
+  assert.doesNotMatch(bodies[0], /installed/);
 });
 
 test('ctl-admin-notes N6: a missing runs folder is no record', () => {
