@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: `upgrade node` and `patch node --read-wire-token`, on a helm context whose record of the deployment lacks the release, the namespace or the kube context, acted on a release named like the context in the namespace `clodex`; they now take the missing values from the context's own kubectl transport.
+
 ## 5.328.1 — 2027-01-01
 
 - **A session made in the New Session dialog now starts at wire stripping level 1**, in both modes, in the desktop app and the node's web page (since 5.326.0 it started Off). Level 1 removes from each forwarded request the thinking of completed turns; inside the running turn it keeps only the thinking the last assistant message holds, and none when that message has no thinking block. The local transcript is not changed. Off and level 2 can still be chosen in the dialog and per session. A session that exists keeps its level, a session made from a template takes the template's level (the shipped templates set none), and the dialog still starts Off when adopting a session is what opens it; a session picked with Find… inside an open dialog keeps the level shown there. Why: on one installation's traffic over 7 days, the kept thinking blocks were still accepted by the API, and cost per request at level 1 was lower on long Fable 5.2 sessions and higher on Opus 5.6 sessions; the effect on answer quality was not measured. This start level is a trial and may change again.

@@ -263,17 +263,15 @@ function refusalFor(flavor, ctxName, dep) {
 }
 
 async function buildPlan({ flavor, ctxName, entry, dep, flags, io, printer, execFn, log }) {
-  if (flavor === 'helm') return planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log });
+  if (flavor === 'helm') return planHelm({ ctxName, entry, flags, io, printer, execFn, log });
   if (flavor === 'fargate') return planFargate({ ctxName, entry, dep, flags, io, printer, execFn, log });
   return planInstaller({ flavor, ctxName, entry, dep, flags, io, printer, log });
 }
 
 // helm applies every --set after every -f values file regardless of argv order,
 // and among --set the last wins — hence the pin is appended last.
-async function planHelm({ ctxName, entry, dep, flags, io, printer, execFn, log }) {
-  const release = String(dep.release || ctxName);
-  const namespace = String(dep.namespace || flags.namespace || D.DEFAULT_HELM_NAMESPACE);
-  const kubeContext = dep.kubeContext ? String(dep.kubeContext) : (flags['kube-context'] ? String(flags['kube-context']) : null);
+async function planHelm({ ctxName, entry, flags, io, printer, execFn, log }) {
+  const { release, namespace, kubeContext } = D.releaseOf(entry, ctxName, { namespace: flags.namespace, kubeContext: flags['kube-context'] });
   if (flags.image != null && !/@./.test(String(flags.image)) && !refVersion(flags.image)) {
     throw new CliError(EXIT.USAGE, `--image needs a tag or a digest on the helm flavor (repo:tag or repo@sha256:…) — "${flags.image}" has neither`);
   }

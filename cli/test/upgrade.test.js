@@ -323,6 +323,39 @@ test('helm: a recordless KUBECTL node upgrades — the helm plan runs against th
   assert.ok(rec.helmArgs, 'and the upgrade itself reached helm');
 });
 
+const SHORT_BLOCK_ROWS = [
+  ['a block with only the flavor takes all three from the kubectl transport',
+    { flavor: 'helm' },
+    ['helm', 'status', 'rel-a', '--namespace', 'agents', '--kube-context', 'kube-made-up-1'],
+    { flavor: 'helm', release: 'rel-a', namespace: 'agents', kubeContext: 'kube-made-up-1' }],
+  ['a block with a namespace keeps it and takes the other two from the transport',
+    { flavor: 'helm', namespace: 'other-ns' },
+    ['helm', 'status', 'rel-a', '--namespace', 'other-ns', '--kube-context', 'kube-made-up-1'],
+    { flavor: 'helm', release: 'rel-a', namespace: 'other-ns', kubeContext: 'kube-made-up-1' }],
+  ['a full block wins over the transport in all three',
+    { flavor: 'helm', release: 'rel-b', namespace: 'ns-b', kubeContext: 'kube-made-up-2' },
+    ['helm', 'status', 'rel-b', '--namespace', 'ns-b', '--kube-context', 'kube-made-up-2'],
+    { flavor: 'helm', release: 'rel-b', namespace: 'ns-b', kubeContext: 'kube-made-up-2' }],
+];
+
+for (const [label, deploy, statusArgv, savedBlock] of SHORT_BLOCK_ROWS) {
+  test(`helm upgrade: ${label}`, async () => {
+    const rec = {};
+    const contextsFile = tmpCtxFile({
+      n: { kubectl: { target: 'svc/rel-a', namespace: 'agents', context: 'kube-made-up-1' }, token: 'tok-made-up-1', deploy },
+    });
+    const { code, stderr } = await cli(['upgrade', 'node', 'n'], {
+      contextsFile, execFn: fakeK8s(rec), probeVersion: reports('1.0.0'),
+      probeHelm: async () => ({ app: 'clodex', version: U.helmPinnedTag() }),
+    });
+    assert.strictEqual(code, EXIT.OK, stderr);
+    assert.deepStrictEqual(rec.calls.filter((c) => c[0] === 'helm' && c[1] === 'status')[0], statusArgv);
+    const saved = JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.n;
+    assert.strictEqual(saved.token, 'tok-made-up-1');
+    assert.deepStrictEqual(saved.deploy, savedBlock);
+  });
+}
+
 test('inferDeployFromTransport: what it returns, and the three shapes it REFUSES to guess from', () => {
   assert.deepStrictEqual(
     D.inferDeployFromTransport('ctxname', { kubectl: { target: 'svc/mynode', namespace: 'agents', context: 'prod' } }),

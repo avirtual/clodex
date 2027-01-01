@@ -1310,9 +1310,7 @@ function cloudTokenSource(name, entry) {
   const own = dep.flavor === 'helm' ? 'kubectl' : 'ssm';
   if (NOT_SSH_KINDS.some((k) => (k === own) !== (entry[k] != null))) return null;
   if (dep.flavor === 'helm') {
-    const release = String(dep.release || name);
-    const namespace = String(dep.namespace || D.DEFAULT_HELM_NAMESPACE);
-    const kubeContext = dep.kubeContext ? String(dep.kubeContext) : null;
+    const { release, namespace, kubeContext } = D.releaseOf(entry, name);
     const rejected = [
       !D.HELM_RELEASE_RE.test(release) && `no release "${release}"`,
       !D.K8S_NS_RE.test(namespace) && `no namespace "${namespace}"`,
