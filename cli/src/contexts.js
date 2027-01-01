@@ -141,6 +141,7 @@ function validateEntry(entry) {
   if (entry.tunnel != null && !entry.tunnel.some((a) => String(a).includes('{port}'))) {
     throw new CliError(EXIT.USAGE, 'tunnel argv must contain a {port} placeholder');
   }
+  if (entry.ssh != null) refuseHyphenValue('ssh', 'destination', '--ssh', entry.ssh);
   if (entry.ssm != null) validateSsm(entry.ssm);
   if (entry.kubectl != null) validateObjKind(entry.kubectl, 'kubectl', 'target', '--kubectl');
   if (entry.gcloud != null) validateObjKind(entry.gcloud, 'gcloud', 'instance', '--gcloud-iap');

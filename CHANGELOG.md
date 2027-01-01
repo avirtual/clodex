@@ -15,6 +15,7 @@ blocks a release.
 
 - `clodexctl create node` now refuses a `--kubectl` or `--gcloud-iap` value that begins with a hyphen and saves nothing. A context that already holds such a value is refused the same way when clodexctl connects through it and no kubectl or gcloud process is started with it (before, that tool read the value as one of its own options). The desktop app no longer keeps such a kubectl or gcloud block when it saves its peers. `deploy node --docker` now refuses an `--image` that begins with a hyphen before it runs any docker command.
 - The Peers dialog, in the desktop app and on the web page, now refuses a destination that begins with a hyphen, whether bare or after `k8s:` or `ssm:`, and says so in the row. Before, a `k8s:` one was accepted and the row was left out when the peers were saved, with no message.
+- `clodexctl create node --ssh` now refuses a destination that begins with a hyphen and saves nothing. A context that already holds one is refused when clodexctl connects through it, and no ssh process is started with that value (before, ssh read it as one of its own options). `deploy node --ssh` refused it already.
 
 ## 5.328.2 — 2027-01-01
 
