@@ -24,6 +24,8 @@ A run without `--wire-gate` (`upgrade` too) passes the fresh input on every run,
 
 The saved pin is read before docker starts: `docker run` can take minutes, and a contexts file rewritten or broken in that time must not leave the check without the pin.
 
+The image is a positional in the argv of both `dockerRunArgs` and `dockerTokenSeedArgs`, and it is checked for a leading hyphen once, here, before either is built.
+
 ## noEnroll
 
 With `CLODEX_DEPLOY_NO_ENROLL` set, `deployHelmVerb` and `deployFargateVerb` save and send only the token the context held for the same deployment when the run started. The chart still gets the release's own value: passing the held one would rotate the token of a live release.

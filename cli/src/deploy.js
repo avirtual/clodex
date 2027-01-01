@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
-const { CliError, EXIT } = require('./errors');
+const { CliError, EXIT, refuseHyphenValue } = require('./errors');
 const { openTransport, pinnedSshArgv, pinnedSshRun, register: registerReap } = require('./transport');
 const { WireClient } = require('./client');
 const contexts = require('./contexts');
@@ -905,6 +905,7 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   if (!NAME_RE.test(name)) throw new CliError(EXIT.USAGE, `bad node name "${name}" — use ${NAME_RE.source}`);
   refuseEmptyRef(flags.tag, '--tag needs a tag');
   refuseEmptyRef(flags.image, '--image needs an image reference');
+  refuseHyphenValue('docker', 'image reference', '--image', flags.image);
 
   const port = flags.port != null ? parsePortOr(flags.port) : DEFAULT_PORT;
   const tag = flags.tag ? String(flags.tag) : DOCKER_DEFAULT_TAG;

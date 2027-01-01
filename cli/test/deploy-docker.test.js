@@ -204,6 +204,28 @@ test('deploy docker --image overrides repo+tag entirely', async () => {
   assert.strictEqual(rec.args[rec.args.length - 1], 'my.reg/clodex:pinned');
 });
 
+test('deploy docker refuses an --image that begins with a hyphen before docker runs or a context is saved', async () => {
+  const contextsFile = tmpCtxFile();
+  const reached = [];
+  const rec = {};
+  const inner = fakeDocker(rec);
+  const io = {
+    spawnFn: (...a) => { const child = inner(...a); reached.push(rec.args[rec.args.length - 1]); return child; },
+    pollHello: async () => ({ ok: true, hello: {} }),
+    contextsFile,
+  };
+  const refused = await cli(['deploy', 'node', 'n', '--docker', '--image', '-x'], io);
+  assert.strictEqual(refused.code, 2);
+  assert.strictEqual(refused.stderr, 'clodexctl: docker refuses --image — the image reference begins with a hyphen and would be read as an option\n');
+  assert.deepStrictEqual(reached, []);
+  assert.strictEqual(fs.existsSync(contextsFile), false);
+  for (const image of ['x-', 'repo/-x:1']) {
+    const { code, stderr } = await cli(['deploy', 'node', 'n', '--docker', '--image', image, '--no-ctx'], io);
+    assert.strictEqual(code, 0, stderr);
+  }
+  assert.deepStrictEqual(reached, ['x-', 'repo/-x:1']);
+});
+
 test('deploy docker --host: DOCKER_HOST in child env, remote ssh ctx saved', async () => {
   const rec = {};
   const pollCalls = [];
