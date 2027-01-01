@@ -789,3 +789,24 @@ test('T7: hostRun keeps only a lower-case UUID from CLODEX_CTL_RUN_ID', async ()
     await f.close();
   }
 });
+
+test('T8: a context name that begins with "-" is refused before any record or lock', async () => {
+  const f = fixture({ '-x': { ssh: 'u@h' }, '--force': { ssh: 'u@h' }, '-': { ssh: 'u@h' }, 'a-b': { ssh: 'u@h' }, '.hidden': { ssh: 'u@h' } });
+  await f.listen();
+  try {
+    for (const ctx of ['-x', '--force', '-']) {
+      assert.deepStrictEqual(await launch(f.env, { ctx, verb: 'upgrade' }),
+        { code: 1, err: 'refused: ctx must not begin with "-" (clodexctl would read it as a flag)' }, ctx);
+    }
+    assert.ok(!fs.existsSync(f.runs), 'no run record or lock');
+    let seq = 0;
+    for (const ctx of ['a-b', '.hidden']) {
+      seq++;
+      const r = await launch(f.env, { ctx, verb: 'deploy' });
+      assert.strictEqual(r.code, 0, r.err);
+      await until(() => (readRec(f.runs, seq) || {}).notified === true, `${ctx} notified`);
+    }
+  } finally {
+    await f.close();
+  }
+});

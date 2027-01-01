@@ -588,6 +588,7 @@ async function runLauncher() {
   if (!p || typeof p !== 'object' || Array.isArray(p)) refuse('refused: payload is not valid JSON');
   const ctx = p.ctx;
   if (typeof ctx !== 'string' || !CTX_RE.test(ctx)) refuse('refused: ctx must be a plain context name ([A-Za-z0-9._-]{1,64})');
+  if (ctx.startsWith('-')) refuse('refused: ctx must not begin with "-" (clodexctl would read it as a flag)');
   const verb = typeof p.verb === 'string' ? p.verb : String(p.verb);
   if (verb !== 'help' && !Object.hasOwn(VERB_TABLE, verb)) refuse(r4(verb));
   const args = p.args === undefined ? '' : p.args;
