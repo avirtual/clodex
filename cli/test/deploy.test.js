@@ -199,6 +199,7 @@ function fakeSsh(rec, { lines = [], exitCode = 0, stderr = '' } = {}) {
         if (stderr) child.stderr.emit('data', Buffer.from(stderr));
         for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
         child.emit('exit', exitCode, null);
+        child.emit('close', exitCode, null);
       });
     } };
     child.kill = () => { rec.killed = true; };
@@ -527,6 +528,7 @@ test('deploy: ssh exiting before the installer is delivered (stdin EPIPE) report
         child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
         child.stderr.emit('data', Buffer.from('Permission denied (publickey).'));
         child.emit('exit', 255, null);
+        child.emit('close', 255, null);
       });
       return false;
     };

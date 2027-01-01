@@ -85,6 +85,7 @@ function fakeDocker(rec, { id = 'deadbeefcafe0000', exitCode = 0, stderr = '' } 
       if (stderr) child.stderr.emit('data', Buffer.from(stderr));
       if (exitCode === 0 && id) child.stdout.emit('data', Buffer.from(id + '\n'));
       child.emit('exit', exitCode, null);
+      child.emit('close', exitCode, null);
     });
     child.kill = () => { rec.killed = true; };
     return child;
@@ -569,6 +570,7 @@ function fakeSsh(rec) {
       setImmediate(() => {
         for (const l of ['::step clone', '::ok clone', '::done']) child.stdout.emit('data', Buffer.from(l + '\n'));
         child.emit('exit', 0, null);
+        child.emit('close', 0, null);
       });
     } };
     child.kill = () => {};

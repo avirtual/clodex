@@ -146,7 +146,7 @@ function fakeDocker(codes) {
     child.stderr = new EventEmitter();
     child.stdin = { on() {}, end(text) { call.input = text; } };
     const code = codes[argv.includes('--rm') ? 'seed' : argv[0]];
-    queueMicrotask(() => child.emit('exit', code));
+    queueMicrotask(() => { child.emit('exit', code); child.emit('close', code); });
     return child;
   };
   return { calls, spawnFn };

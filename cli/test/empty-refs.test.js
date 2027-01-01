@@ -33,7 +33,7 @@ async function cli(argv, { execFn, version = '1.0.0', current = null, contexts =
       child.stdout = new EventEmitter();
       child.stderr = new EventEmitter();
       child.kill = () => {};
-      setImmediate(() => child.emit('exit', 0, null));
+      setImmediate(() => { child.emit('exit', 0, null); child.emit('close', 0, null); });
       return child;
     },
     sshRunFn: noSsh, sshReadFile: noSsh,

@@ -569,6 +569,7 @@ const installerSsh = () => {
   child.stdin = { on: () => {}, write: () => {}, end: () => setImmediate(() => {
     child.stdout.emit('data', Buffer.from('::step service\n::ok service\n::done\n'));
     child.emit('exit', 0, null);
+    child.emit('close', 0, null);
   }) };
   child.kill = () => {};
   return child;

@@ -74,6 +74,7 @@ function fakeSsh(rec, lines) {
       end: () => setImmediate(() => {
         for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
         child.emit('exit', 0, null);
+        child.emit('close', 0, null);
       }),
     };
     child.kill = () => {};
