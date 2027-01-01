@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- **`deploy node --ssh -o json`, and an `upgrade` over ssh with `-o json`, now emit `enrollment-required` for the run's own context when the install made a new wire token and the run then fails, too.** It is sent once when the saved context for this destination and port holds no token at the end of the run. A `deploy` or `upgrade` run through the admin exec command records it like that of a finished run, so the inbox note follows whatever the exit code.
 
 ## Unreleased
 
