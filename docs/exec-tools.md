@@ -429,16 +429,25 @@ does not run one. `restart` of an ssm context stays.
 Every run is forced non-interactive: `deploy` gets `--force -o json` plus the
 record's locator, `upgrade` `-o json`, `restart node` `--ctx <ctx> [--wait|--cut-jobs] --force -o json`,
 `undeploy` `--force --keep-ctx -o json`. Agent flags are a per-verb allowlist —
-deploy: `--branch --tag --image --set --param --subnets --security-group
---assign-public-ip --persistent --use-bedrock --no-wirescope --force-conflicts
---dry-run`; upgrade: `--tag --image --branch --set --subnets --security-group
---assign-public-ip --persistent --force --dry-run --force-conflicts --cut-jobs`; restart:
+deploy: `--set --param --force-conflicts --dry-run`; upgrade: `--set --force
+--dry-run --force-conflicts --cut-jobs`; restart:
 `--wait --cut-jobs`; undeploy: `--keep-data --dry-run --wait` (not `--drop-unmounted`:
 when undeploy stops because state folders exist only inside a Docker container, the
 operator decides). Locator and credential flags
 (`--ssh --ssm --host --url --token --ctx --tunnel --region --profile --target
---src --repo --env-file --import` …) are refused by name. `--image`, `--set` and
-`--param` are the widest knob: a granted seat chooses the image. `--dry-run` is
+--src --repo --env-file --import` …) are refused by name. `--set` and `--param`
+take sizing values only, one pair per flag and each key once: `--set` takes
+`resources.requests.cpu`, `resources.limits.cpu` (`500m`, `2`, `1.5`),
+`resources.requests.memory` or `resources.limits.memory` (`512Mi`, `8Gi`);
+`--param` takes `Cpu` or `Memory` with 3 to 6 digits. No flag of this tier names
+an image, a branch, a tag, a network or an environment variable: the owner sets
+those with `clodexctl` from a terminal. What a run installs is decided per flavor:
+ssh takes branch `master`; a docker `deploy` takes the `latest` tag of the CLI's
+own image repository; a helm `deploy` takes the packaged chart's image under the
+release's earlier values, so an image the owner set there stays, while a helm
+`upgrade` takes the packaged chart's tag and keeps only an image repository set
+there; a fargate `deploy` names no image, so the stack's stays, and a fargate
+`upgrade` takes the image the packaged template names. `--dry-run` is
 the agent's own evidence step before a real run.
 
 Runs live under `~/.clodex/ctl-runs/`: `<seq>.log` (redacted stream) and
