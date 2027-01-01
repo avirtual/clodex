@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'clodex-ctl-admin.js');
 const HEX48 = 'ab12'.repeat(12);
 const SSH_REC = { ssh: 'u@h' };
-const SSM_REFUSED = 'refused: context "ios" is an ssm node. An ssm deploy that runs makes a new wire token for the node, replacing the old one on an existing node, and an ssm upgrade that goes ahead runs that same deploy. This command never makes or replaces a wire token, so the owner runs the deploy or upgrade from a terminal; restart still works here.';
+const SSM_REFUSED = 'refused: context "ios" is ssm: deploy/upgrade makes or replaces its wire token, not here; owner runs it in a terminal; restart works here';
 
 const refusalOf = (fn) => {
   try { fn(); } catch (e) {
@@ -156,9 +156,20 @@ test('A3: deploy and upgrade of an ssm record are refused before anything is bui
   ];
   for (const rec of records) {
     for (const verb of ['deploy', 'upgrade']) {
-      let argv;
-      assert.strictEqual(refusalOf(() => { argv = build(verb, '', rec); }), SSM_REFUSED, `${verb} ${JSON.stringify(rec)}`);
-      assert.strictEqual(argv, undefined, `${verb} ${JSON.stringify(rec)}`);
+      assert.strictEqual(refusalFor(verb, '', rec), SSM_REFUSED, `${verb} ${JSON.stringify(rec)}`);
+    }
+  }
+});
+
+test('A3: the ssm refusal reaches the seat whole and starts nothing', async () => {
+  const name = 'x'.repeat(64);
+  assert.ok(SSM_REFUSED.length <= 200);
+  const f = fixture({ ios: { ssm: { target: 'i-made-up-1' } }, [name]: { ssm: { target: 'i-made-up-1' } } });
+  for (const verb of ['deploy', 'upgrade']) {
+    for (const ctx of ['ios', name]) {
+      const r = await launch(f.env, { ctx, verb });
+      assert.deepStrictEqual([r.code, r.err.trim()], [1, SSM_REFUSED.replace('"ios"', `"${ctx}"`)], `${verb} ${ctx}`);
+      for (const left of ['1.json', `${ctx}.lock`]) assert.strictEqual(fs.existsSync(path.join(f.runs, left)), false, left);
     }
   }
 });
@@ -168,6 +179,7 @@ test('A3: upgrade still builds its line for ssh, helm and fargate records, and r
     { ssh: 'user@box', deploy: { flavor: 'ssh', host: 'user@box' } },
     { kubectl: { target: 'svc/ios' }, deploy: { flavor: 'helm' } },
     { ssm: { ecs: 'clu/fam' }, deploy: { flavor: 'fargate' } },
+    { ssm: { ecs: 'clu/fam' } },
   ];
   for (const rec of upgradable) {
     assert.deepStrictEqual(build('upgrade', '', rec), ['upgrade', 'node', 'ios', '-o', 'json'], JSON.stringify(rec));

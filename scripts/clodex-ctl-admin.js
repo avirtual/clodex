@@ -196,7 +196,7 @@ function isSsmRecord(rec) {
 }
 
 function refuseSsm(ctx, rec) {
-  if (isSsmRecord(rec)) refuse(`refused: context "${ctx}" is an ssm node. An ssm deploy that runs makes a new wire token for the node, replacing the old one on an existing node, and an ssm upgrade that goes ahead runs that same deploy. This command never makes or replaces a wire token, so the owner runs the deploy or upgrade from a terminal; restart still works here.`);
+  if (isSsmRecord(rec)) refuse(`refused: context "${ctx}" is ssm: deploy/upgrade makes or replaces its wire token, not here; owner runs it in a terminal; restart works here`);
 }
 
 function deployLocator(ctx, rec) {
