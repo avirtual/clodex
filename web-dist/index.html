@@ -56814,10 +56814,16 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
         "-o",
         "ServerAliveCountMax=2"
       ];
+      function assertSshDestination(host) {
+        if (String(host).startsWith("-")) {
+          throw new Error("the ssh destination begins with a hyphen and would be read as an option");
+        }
+      }
       function sshRun(host, script, { timeoutMs = 12e4, onLine = null, spawnFn = spawn } = {}) {
         return new Promise((resolve, reject) => {
           let child;
           try {
+            assertSshDestination(host);
             child = spawnFn("ssh", [...SSH_ARGS, host, "bash -s"], { stdio: ["pipe", "pipe", "pipe"] });
           } catch (e) {
             return reject(e);
@@ -56883,7 +56889,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
           }
         });
       }
-      module.exports = { sshRun, SSH_ARGS, SSH_EXIT };
+      module.exports = { sshRun, assertSshDestination, SSH_ARGS, SSH_EXIT };
     }
   });
 

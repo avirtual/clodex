@@ -11,6 +11,7 @@
 const net = require('net');
 const { ssmArgv, kubectlArgv, gcloudArgv, azArgv, substitutePort } = require('./cli/src/transport');
 const { spawnDial, killDial, sshTunnelArgv, STDERR_TAIL_BYTES } = require('./cli/src/dial');
+const { assertSshDestination } = require('./ssh-run');
 
 const CLOUD_KINDS = {
   ssm:     { argv: ssmArgv,     fields: ['target', 'region', 'profile'],     required: ['target'] },
@@ -160,6 +161,7 @@ class SupervisedTunnel {
   url() { return this.state === 'up' && this.localPort ? `http://127.0.0.1:${this.localPort}` : null; }
 
   args(localPort) {
+    assertSshDestination(this.sshHost);
     return sshTunnelArgv(this.sshHost, this.remoteSocket ? { socket: this.remoteSocket } : this.remotePort, localPort).slice(1);
   }
 

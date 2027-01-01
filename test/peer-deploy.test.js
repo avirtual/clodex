@@ -75,6 +75,23 @@ test('buildProbeScript curls loopback + the given port at the hello endpoint', (
 // --- auth-gate probe: a token-protected Clodex must not read as an empty box --
 const curlLineOf = (s) => s.split('\n').find((l) => l.includes('curl')) || '';
 
+test('probePeer with a hyphen-leading host is ssh-fail through the real sshRun and starts no ssh', async () => {
+  let spawned = 0;
+  const spawnFn = () => {
+    spawned += 1;
+    const child = new (require('events').EventEmitter)();
+    process.nextTick(() => child.emit('exit', 255, null));
+    return child;
+  };
+  const run = (host, script, opts) => require('../ssh-run').sshRun(host, script, { ...opts, spawnFn });
+  assert.deepStrictEqual(await probePeer('-x', 7900, { sshRun: run }), {
+    kind: 'ssh-fail', stderr: 'the ssh destination begins with a hyphen and would be read as an option',
+  });
+  assert.strictEqual(spawned, 0);
+  await probePeer('x-', 7900, { sshRun: run });
+  assert.strictEqual(spawned, 1);
+});
+
 test('probePeer → auth-required (no token tried) on a 401 with nothing sent', async () => {
   const stdout = `${PROBE_BODY}unauthorized\n${PROBE_CODE}401\n`;
   const res = await probePeer('h', 7900, { sshRun: fakeRun({ code: 0, stdout, stderr: '', timedOut: false }) });
