@@ -32,6 +32,10 @@ The held wire token is kept only for the same container over the same and only t
 
 With `CLODEX_DEPLOY_NO_ENROLL` set, `deployHelmVerb` and `deployFargateVerb` save and send only the token the context held for the same deployment when the run started. The chart still gets the release's own value: passing the held one would rotate the token of a live release.
 
+## carryStackParams
+
+Over an existing stack, `ClusterName`, `Persistent`, `SubnetIds`, `SecurityGroupId` and `AssignPublicIp` come from the stack unless their flag is typed. Only a read whose failure says `does not exist` opens the defaults and the detection; any other failure, a bare `ValidationError` included, stops before a change. The values are sent again rather than left out for CloudFormation to reuse, because the verb needs the cluster for the context record and the persistence for the verify step.
+
 ## fargatePollHello
 
 `stopOnRefusal` is passed only under that switch. A task that is not up yet fails without an HTTP status, so a 401 there comes from a node that answers, and waiting does not change it.

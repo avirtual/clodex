@@ -1461,25 +1461,31 @@ for (const row of STOP_ROWS) {
   });
 }
 
-test('fargate refused saved token: a dry run over a stack that reports no subnets warns of both', async () => {
-  const { SubnetIds, SecurityGroupId, ...params } = PRIOR_PARAMS;
-  const exec = (rec, opts) => {
-    const aws = fakeAws(rec, opts);
-    return async (cmd, args) => {
-      const j = args.join(' ');
-      if (j.includes('ec2 describe-vpcs')) return { stdout: 'vpc-made-up\n' };
-      if (j.includes('ec2 describe-subnets')) return { stdout: 'subnet-made-up\n' };
-      if (j.includes('ec2 describe-security-groups')) return { stdout: JSON.stringify({ SecurityGroups: [{ GroupId: 'sg-made-up', IpPermissions: [] }] }) };
-      return aws(cmd, args);
-    };
-  };
-  const r = await refusedTokenUpgrade({ ...STOP_ROWS[1], exec, opts: { params } }, ['--dry-run']);
-  assert.strictEqual(r.secretReads, 1, 'ENTER: the secret was read');
+for (const [label, lacks, named] of [
+  ['no subnets and no group', ['SubnetIds', 'SecurityGroupId'], 'SubnetIds (--subnets), SecurityGroupId (--security-group)'],
+  ['no cluster name', ['ClusterName'], 'ClusterName (--cluster)'],
+]) {
+  test(`fargate refused saved token: a stack that reports ${label} stops the upgrade before the node or a secret is read`, async () => {
+    const params = Object.fromEntries(Object.entries(PRIOR_PARAMS).filter(([k]) => !lacks.includes(k)));
+    const r = await refusedTokenUpgrade({ ...STOP_ROWS[1], opts: { params } }, [], { json: false });
+    assert.deepStrictEqual(r.rec.calls, STOP_ROWS[1].calls);
+    assert.strictEqual(r.stderr, `clodexctl: the stack "clodex-node" exists but does not report ${named} — nothing was changed; pass each flag named here with the value the stack should have\n`);
+    assert.strictEqual(r.code, EXIT.USAGE);
+    assert.strictEqual(r.secretReads, 0);
+    assert.deepStrictEqual(r.sent, []);
+  });
+}
+
+test('fargate: an upgrade reads the stack parameters once and prints no kept line', async () => {
+  const rec = {};
+  const r = await cli(['upgrade', 'node', 'clodex-node'], {
+    contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params: PRIOR_PARAMS }),
+    probeVersion: reports('1.0.0'), probeFargate: answers(U.refVersion(U.fargatePinnedImage())), sleepFn: async () => {},
+  });
   assert.strictEqual(r.code, EXIT.OK, r.stderr);
-  assert.deepStrictEqual(r.warnings, [
-    NOTE,
-    'the live stack does not report SubnetIds/SecurityGroupId, so this re-deploy will auto-detect them from the default VPC — if the node runs in a custom VPC, pass --subnets and --security-group explicitly to keep it there',
-  ]);
+  assert.ok(rec.deployArgs.includes('AssignPublicIp=ENABLED'), 'ENTER: the deploy ran with the carried values');
+  assert.deepStrictEqual(rec.calls.filter((c) => c.includes('describe-stacks') && !c.includes('Stacks[0].Outputs')), STOP_ROWS[1].calls);
+  assert.doesNotMatch(r.stdout, /kept from the stack|no volume/);
 });
 
 test('upgrade refused saved token: no output of the rows above holds a token', () => {

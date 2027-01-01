@@ -2395,6 +2395,61 @@ function fargateSgInboundWarning(sgId, ipPermissions = []) {
   return `detected default SG ${sgId} has inbound rules: ${items.join(', ')} — the node needs NO inbound; consider a closed SG`;
 }
 
+function stackDescribeArgs({ stackName, region, profile } = {}) {
+  return ['aws', ...awsBase({ region, profile }), 'cloudformation', 'describe-stacks',
+    '--stack-name', stackName, '--output', 'json'];
+}
+
+function stackParams(json) {
+  let stack;
+  try { const o = JSON.parse(json || '{}'); stack = (Array.isArray(o.Stacks) ? o.Stacks : [])[0]; }
+  catch { return {}; }
+  const out = {};
+  for (const p of (stack && stack.Parameters) || []) {
+    if (p && p.ParameterKey != null) out[p.ParameterKey] = p.ParameterValue;
+  }
+  return out;
+}
+
+const FARGATE_CARRIED = [
+  ['ClusterName', 'cluster'],
+  ['Persistent', 'persistent'],
+  ['SubnetIds', 'subnets'],
+  ['SecurityGroupId', 'security-group'],
+  ['AssignPublicIp', 'assign-public-ip'],
+];
+
+function stackReports(param, value) {
+  if (value == null || !String(value).trim()) return false;
+  return param !== 'Persistent' || value === 'true' || value === 'false';
+}
+
+async function carryStackParams({ stackName, region, profile, flags, execFn, prior = null } = {}) {
+  const values = {};
+  for (const [param, flag] of FARGATE_CARRIED) if (flags[flag] != null) values[param] = String(flags[flag]);
+  const untyped = FARGATE_CARRIED.filter(([, flag]) => flags[flag] == null);
+  if (!untyped.length) return { values, kept: [], stackFound: false };
+
+  let live = prior;
+  if (!live) {
+    let raw;
+    try {
+      raw = await runAws(execFn, stackDescribeArgs({ stackName, region, profile }), 'cloudformation describe-stacks', EXIT.SERVER);
+    } catch (e) {
+      if (/does not exist/i.test(e.message)) return { values, kept: [], stackFound: false };
+      throw new CliError(e.exitCode, `could not read the stack "${stackName}" — nothing was changed: ${e.message}`);
+    }
+    live = stackParams(raw);
+  }
+
+  const unreported = untyped.filter(([param]) => !stackReports(param, live[param]));
+  if (unreported.length) {
+    throw new CliError(EXIT.USAGE, `the stack "${stackName}" exists but does not report ${unreported.map(([param, flag]) => `${param} (--${flag})`).join(', ')} — nothing was changed; pass each flag named here with the value the stack should have`);
+  }
+  for (const [param] of untyped) values[param] = String(live[param]);
+  return { values, kept: untyped.map(([param]) => param), stackFound: true };
+}
+
 async function fargateDetectNetwork({ region, profile, needSubnets, needSg, execFn } = {}) {
   const passBoth = 'pass --subnets and --security-group explicitly';
   const vpcOut = await runAws(execFn, fargateDescribeVpcsArgs({ region, profile }), 'ec2 describe-vpcs');
@@ -2459,7 +2514,6 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   refuseEmptyParamImage(flags.param);
   const region = flags.region ? String(flags.region) : null;
   const profile = flags.profile ? String(flags.profile) : null;
-  const cluster = flags.cluster ? String(flags.cluster) : stackName;
   const image = flags.image ? String(flags.image) : null;
   const useBedrock = !!flags['use-bedrock'];
   const wirescope = readWirescope(flags);
@@ -2470,9 +2524,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
     throw new CliError(EXIT.USAGE, `--assign-public-ip must be ENABLED or DISABLED, got "${assignPublicIp}"`);
   }
   const assignPublicIpGiven = assignPublicIp != null;   // an explicit flag always wins
-  let subnets = flags.subnets ? String(flags.subnets) : null;
-  let securityGroup = flags['security-group'] ? String(flags['security-group']) : null;
-  const persistent = flags.persistent != null ? parseBoolFlag(flags.persistent, 'persistent') : true;
+  if (flags.persistent != null) parseBoolFlag(flags.persistent, 'persistent');
   const params = Array.isArray(flags.param) ? flags.param.map(String) : (flags.param ? [String(flags.param)] : []);
   for (const p of params) {
     if (!FARGATE_PARAM_RE.test(p)) throw new CliError(EXIT.USAGE, `bad --param "${p}" — expected KEY=VALUE (KEY a CloudFormation parameter name)`);
@@ -2497,10 +2549,18 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   const ctxName = flags.ctx ? String(flags.ctx) : stackName;
   const templateFile = fargateTemplatePath();
 
+  const { values: carried, kept, stackFound } = await carryStackParams({ stackName, region, profile, flags, execFn });
+  const cluster = carried.ClusterName || stackName;
+  const persistent = carried.Persistent == null || parseBoolFlag(carried.Persistent, 'persistent');
+  let subnets = carried.SubnetIds || null;
+  let securityGroup = carried.SecurityGroupId || null;
+  assignPublicIp = carried.AssignPublicIp || null;
+
   const needSubnets = !subnets;
   const needSg = !securityGroup;
   const autoDetected = { subnets: needSubnets, securityGroup: needSg };
-  const networkLines = [];
+  const networkLines = kept.map((param) => `stack: ${param} ${carried[param]} [kept from the stack]`);
+  if (stackFound) networkLines.push('note: if this update replaces the task, the node starts without its sessions and local state, because the stack has no volume');
   let netVpcId = null;
   let sgInboundWarning = null;
   if (needSubnets || needSg) {
@@ -2561,7 +2621,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
       vpcId: netVpcId, subnets: subnets ? subnets.split(',') : [],
       securityGroup: securityGroup || null, assignPublicIp: assignPublicIp || null, autoDetected,
     };
-    if (json) { emit({ type: 'dry-run', stackName, cluster, templateFile, paramOverrides, useBedrock, persistent, deployArgv, putOauthArgv: putArgv, getWireTokenArgv: getArgv, ctxName: flags['no-ctx'] ? null : ctxName, network: networkPlan, region: effectiveRegion || null, regionResolvedFrom, regionResolvedFromProfile }); return; }
+    if (json) { emit({ type: 'dry-run', stackName, cluster, templateFile, paramOverrides, useBedrock, persistent, deployArgv, putOauthArgv: putArgv, getWireTokenArgv: getArgv, ctxName: flags['no-ctx'] ? null : ctxName, network: networkPlan, region: effectiveRegion || null, regionResolvedFrom, regionResolvedFromProfile, kept }); return; }
     printer.line([
       `dry-run — would deploy the Fargate stack "${stackName}":`,
       `  template   ${templateFile}`,
@@ -2700,4 +2760,5 @@ module.exports = {
   fargateTemplatePath, parseBoolFlag, fargateParamOverrides, fargateDeployArgs, callerIdentityArgs, fargateConfigureGetRegionArgs,
   fargatePutOauthArgs, fargateGetWireTokenArgs, fargateStackOutputsArgs, parseStackOutputs, fargatePollHello, deployFargateVerb,
   fargateDescribeVpcsArgs, fargateDescribeSubnetsArgs, fargateDescribeSgArgs, fargateSgInboundWarning, fargateDetectNetwork,
+  stackDescribeArgs, stackParams, carryStackParams,
 };
