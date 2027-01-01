@@ -494,6 +494,24 @@ test('log: a spawn whose argv or spawn call throws logs one failure line cut to 
   ]);
 });
 
+test('a tunnel to a hyphen-leading ssh host never spawns and reads down with the reason', async (t) => {
+  const refused = makeSpawnRecorder();
+  const tun = new SupervisedTunnel(peerish({ sshHost: '-x', spawnFn: refused.spawnFn, backoffMinMs: 5_000, backoffMaxMs: 5_000, pinPort: true }));
+  tun.localPort = 41000;
+  t.after(() => tun.stop());
+  tun.start();
+  assert.strictEqual(refused.calls.length, 0);
+  assert.strictEqual(tun.status().state, 'down');
+  assert.strictEqual(tun.status().error, 'the ssh destination begins with a hyphen and would be read as an option');
+  const accepted = makeSpawnRecorder();
+  const twin = new SupervisedTunnel(peerish({ sshHost: 'x-', spawnFn: accepted.spawnFn, pinPort: true }));
+  twin.localPort = 41001;
+  t.after(() => twin.stop());
+  twin.start();
+  assert.strictEqual(accepted.calls.length, 1);
+  assert.strictEqual(accepted.calls[0].args[accepted.calls[0].args.length - 1], 'x-');
+});
+
 test('log: a spawn error logs one line with its code', async (t) => {
   const { children, spawnFn } = makeSpawnRecorder();
   const lines = [];

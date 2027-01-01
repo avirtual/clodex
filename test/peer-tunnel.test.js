@@ -334,3 +334,15 @@ test('hasCloudTransport: every kind, and only with its required fields', () => {
   assert.equal(hasCloudTransport({ sshHost: 'box' }), false, 'ssh is not a CLOUD transport');
   assert.equal(hasCloudTransport(null), false);
 });
+
+test('sync: a saved peer with a hyphen-leading host spawns nothing, its neighbour does', async (t) => {
+  const { calls, spawnFn } = makeSpawnRecorder();
+  const mgr = new TunnelManager({ spawnFn });
+  t.after(() => mgr.sync([]));
+  mgr.sync([{ id: 'bad', sshHost: '-x' }, { id: 'good', sshHost: 'user@box' }]);
+  const bad = () => mgr.statuses().find((s) => s.id === 'bad');
+  await waitFor(() => calls.length >= 2 || (calls.length === 1 && bad().error), 'both attempts');
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].args[calls[0].args.length - 1], 'user@box');
+  assert.strictEqual(bad().error, 'the ssh destination begins with a hyphen and would be read as an option');
+});

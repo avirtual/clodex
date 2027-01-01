@@ -35,6 +35,12 @@ const SSH_ARGS = [
   '-o', 'ServerAliveCountMax=2',
 ];
 
+function assertSshDestination(host) {
+  if (String(host).startsWith('-')) {
+    throw new Error('the ssh destination begins with a hyphen and would be read as an option');
+  }
+}
+
 // Run `script` on `host` via `ssh … bash -s`. Options:
 //   timeoutMs  wall-clock cap on the whole run (default 120s); on expiry the
 //              child is SIGKILLed and the result carries timedOut:true, code:null.
@@ -46,6 +52,7 @@ function sshRun(host, script, { timeoutMs = 120000, onLine = null, spawnFn = spa
   return new Promise((resolve, reject) => {
     let child;
     try {
+      assertSshDestination(host);
       // 'bash -s' as a single argv element: ssh concatenates remote args with
       // spaces into one command string for the login shell, so this reaches the
       // box as `bash -s` reading our script from stdin.
@@ -106,4 +113,4 @@ function sshRun(host, script, { timeoutMs = 120000, onLine = null, spawnFn = spa
   });
 }
 
-module.exports = { sshRun, SSH_ARGS, SSH_EXIT };
+module.exports = { sshRun, assertSshDestination, SSH_ARGS, SSH_EXIT };
