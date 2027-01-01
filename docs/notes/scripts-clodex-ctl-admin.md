@@ -11,6 +11,7 @@ A copy of `tokenize` in ctl-service.js (same quoting and escapes, no shell). The
 
 ## childEnv
 Deletes `CLODEX_URL`/`CLODEX_TOKEN`: the CLI's `resolve` lets env override an explicit `--ctx`, so an app environment carrying them would re-target every wire verb. `ELECTRON_RUN_AS_NODE=1` lets `CLODEX_NODE` (the Electron binary under the desktop app) run `CLODEX_CTL`, which is an asar path in the DMG; plain node ignores it.
+It sets `CLODEX_DEPLOY_NO_ENROLL`: the refusal in `deployLocator` is the early, readable stop, and this env is what holds when the record changes after the check.
 
 ## redact
 `KEYED_TOKEN_RE` also accepts `=` before the key so a systemd `Environment=CLODEX_REMOTE_TOKEN=…` line is caught. The 48-hex pattern matches the `randomBytes(24)` wire token a deploy mints before it is saved. `redactionTokens` is re-read at child exit because a deploy saves a new token mid-run.

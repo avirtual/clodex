@@ -912,3 +912,26 @@ test('the token is read back at one place of each module that names the read', (
   const named = files.map((f) => [f, fs.readFileSync(path.join(src, f), 'utf8')]).filter(([, text]) => text.includes('readBackToken'));
   assert.deepStrictEqual(named.map(([f, text]) => [f, text.split('readBackToken(').length - 1]), [['deploy.js', 1], ['verbs.js', 1], ['wire-enroll.js', 1]]);
 });
+
+const NO_ENROLL_REFUSAL = "clodexctl: --wire-gate enroll is refused: CLODEX_DEPLOY_NO_ENROLL is set, so this run may not read a node's wire token into a context; nothing was run\n";
+
+test('the no-enroll env takes enrollment away from a deploy and never adds it', async () => {
+  const rows = [
+    [{}, [], 0, '', ['enroll']],
+    [{ CLODEX_DEPLOY_NO_ENROLL: '1' }, [], 0, '', [null]],
+    [{ CLODEX_DEPLOY_NO_ENROLL: '' }, [], 0, '', ['enroll']],
+    [{ CLODEX_DEPLOY_NO_ENROLL: '1' }, ['--wire-gate', 'enroll'], 2, NO_ENROLL_REFUSAL, []],
+    [{ CLODEX_DEPLOY_NO_ENROLL: '1' }, ['--wire-gate', 'node-only'], 0, '', ['node-only']],
+  ];
+  const none = async () => { throw new Error('a dry run makes no call'); };
+  for (const [env, extra, code, stderr, gates] of rows) {
+    const contextsFile = path.join(mkTmpRoot('clodexctl-no-enroll-'), 'contexts.json');
+    fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts: {} }));
+    const out = { stdout: '', stderr: '' };
+    const got = await run(['deploy', 'node', 'ios', '--ssh', 'user@box', '--force', '--dry-run', '-o', 'json', ...extra], {
+      stdout: (s) => (out.stdout += s), stderr: (s) => (out.stderr += s), env, contextsFile,
+      spawnFn: none, sshRunFn: none, sshReadFile: none, sshBytesFn: none, probeHello: none, execFn: none,
+    });
+    assert.deepStrictEqual([got, out.stderr, eventsOf(out).map((e) => e.wireGate)], [code, stderr, gates], JSON.stringify([env, extra]));
+  }
+});
