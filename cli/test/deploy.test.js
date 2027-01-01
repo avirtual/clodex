@@ -1004,3 +1004,27 @@ test('runDeploy: close with no exit before it resolves with its code', async () 
   child.emit('close', 5, null);
   assert.deepStrictEqual(await pending, { code: 5, timedOut: false });
 });
+
+test('runDeploy: output that arrives after the grace resolved reaches neither onLine nor onStderr', async () => {
+  const errs = [];
+  const { child, seen, pending } = startDeploy({ closeGraceMs: 20, onStderr: (s) => errs.push(s) });
+  child.stdout.emit('data', Buffer.from('::partial'));
+  child.stderr.emit('data', Buffer.from('early err'));
+  child.emit('exit', 0, null);
+  await pending;
+  child.stdout.emit('data', Buffer.from(' more\n'));
+  child.stderr.emit('data', Buffer.from('late err'));
+  assert.deepStrictEqual(seen, ['::partial', 'resolved']);
+  assert.deepStrictEqual(errs, ['early err']);
+});
+
+test('runDeploy: output that arrives after an error rejected reaches neither onLine nor onStderr', async () => {
+  const errs = [];
+  const { child, seen, pending } = startDeploy({ onStderr: (s) => errs.push(s) });
+  child.emit('error', new Error('made-up failure'));
+  await assert.rejects(pending, /made-up failure/);
+  child.stdout.emit('data', Buffer.from('::late\n'));
+  child.stderr.emit('data', Buffer.from('late err'));
+  assert.deepStrictEqual(seen, []);
+  assert.deepStrictEqual(errs, []);
+});

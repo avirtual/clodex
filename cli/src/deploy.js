@@ -177,6 +177,7 @@ function runDeploy({ host, sshOpts = [], argv = null, stdin, spawnFn = spawn, on
     const timer = setTimeout(() => { timedOut = true; try { child.kill('SIGKILL'); } catch {} }, timeoutMs);
 
     const emitLines = (chunk) => {
+      if (done) return;
       lineBuf += chunk;
       let idx;
       while ((idx = lineBuf.indexOf('\n')) >= 0) {
@@ -187,7 +188,7 @@ function runDeploy({ host, sshOpts = [], argv = null, stdin, spawnFn = spawn, on
     };
 
     if (child.stdout) child.stdout.on('data', (c) => emitLines(c.toString()));
-    if (child.stderr) child.stderr.on('data', (c) => { if (onStderr) { try { onStderr(c.toString()); } catch {} } });
+    if (child.stderr) child.stderr.on('data', (c) => { if (!done && onStderr) { try { onStderr(c.toString()); } catch {} } });
     const settle = (code) => {
       if (done) return; done = true; clearTimeout(timer); clearTimeout(grace);
       if (onLine && lineBuf.length) { try { onLine(lineBuf); } catch {} }   // flush trailing partial
@@ -808,7 +809,7 @@ function runDocker({ args, env = null, spawnFn = spawn, onStderr = null, input =
     let exited = null;
     let grace = null;
     if (child.stdout) child.stdout.on('data', (c) => { stdout += c.toString(); });
-    if (child.stderr) child.stderr.on('data', (c) => { if (onStderr) { try { onStderr(c.toString()); } catch {} } });
+    if (child.stderr) child.stderr.on('data', (c) => { if (!done && onStderr) { try { onStderr(c.toString()); } catch {} } });
     const settle = (code) => { if (done) return; done = true; clearTimeout(grace); resolve({ code, stdout: stdout.trim() }); };
     child.on('error', (e) => { if (done || exited) return; done = true; reject(e); });
     child.on('exit', (code) => {

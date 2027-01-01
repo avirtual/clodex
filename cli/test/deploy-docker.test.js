@@ -913,3 +913,22 @@ test('runDocker: exit with no close resolves after the grace', async () => {
   child.emit('exit', 3, null);
   assert.deepStrictEqual(await pending, { code: 3, stdout: 'early' });
 });
+
+test('runDocker: stderr that arrives after the grace resolved does not reach onStderr', async () => {
+  const errs = [];
+  const { child, pending } = handDocker({ closeGraceMs: 20, onStderr: (s) => errs.push(s) });
+  child.stderr.emit('data', Buffer.from('early err'));
+  child.emit('exit', 0, null);
+  await pending;
+  child.stderr.emit('data', Buffer.from('late err'));
+  assert.deepStrictEqual(errs, ['early err']);
+});
+
+test('runDocker: stderr that arrives after an error rejected does not reach onStderr', async () => {
+  const errs = [];
+  const { child, pending } = handDocker({ onStderr: (s) => errs.push(s) });
+  child.emit('error', new Error('made-up failure'));
+  await assert.rejects(pending, /made-up failure/);
+  child.stderr.emit('data', Buffer.from('late err'));
+  assert.deepStrictEqual(errs, []);
+});
