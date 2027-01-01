@@ -1,0 +1,259 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const D = require('../src/deploy');
+const { mkTmpRoot } = require('../../test/lib/tmp-roots');
+
+const RECOGNIZED = '[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n';
+const WEB = '[Service]\nEnvironment=MADE_UP_WEB=1\n';
+const WIRE = '[Service]\nEnvironment=MADE_UP_WIRE=1\n';
+const COPIES = [['cli', 'deploy', 'clodex-deploy.sh'], ['peering', 'clodex-deploy.sh']];
+const asRoot = !!process.getuid && process.getuid() === 0 && 'uid 0 ignores the modes this row sets';
+
+function cutFn(name) {
+  const fn = D.readScript().match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'm'));
+  assert.ok(fn, `ENTER: ${name} was found in the installer`);
+  return fn[0];
+}
+
+function bash(script, args, vars) {
+  return spawnSync('bash', ['-c', `set -uo pipefail\n${script}`, 'bash', ...args], {
+    env: { PATH: '/usr/bin:/bin', ...vars }, encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL',
+  });
+}
+
+function snapshot(dir) {
+  return fs.readdirSync(dir).sort().map((name) => {
+    const at = path.join(dir, name);
+    const st = fs.lstatSync(at);
+    const mode = (st.mode & 0o7777).toString(8);
+    if (st.isSymbolicLink()) return [name, 'link', fs.readlinkSync(at)];
+    if (st.isDirectory()) return [name, 'folder', mode, snapshot(at)];
+    if (!(st.mode & 0o400)) return [name, 'file', mode, st.size, st.mtimeMs];
+    return [name, 'file', mode, fs.readFileSync(at, 'latin1')];
+  });
+}
+
+function mode(file, request) {
+  const r = bash(`${cutFn('wirescope_mode')}\nwirescope_mode "$1"`, [file], request === undefined ? {} : { CLODEX_NO_WIRESCOPE: request });
+  assert.deepStrictEqual([r.status, r.stderr], [0, '']);
+  return r.stdout;
+}
+
+const MODE_ROWS = [
+  [undefined, null, 'on-default'],
+  [undefined, RECOGNIZED, 'off-kept'],
+  ['', null, 'on-default'],
+  ['', RECOGNIZED, 'off-kept'],
+  ['1', null, 'off-asked'],
+  ['1', RECOGNIZED, 'off-asked'],
+  ['true', null, 'off-asked'],
+  ['true', RECOGNIZED, 'off-asked'],
+  ['yes', null, 'off-asked'],
+  ['yes', RECOGNIZED, 'off-asked'],
+  ['on', null, 'off-asked'],
+  ['on', RECOGNIZED, 'off-asked'],
+  ['0', null, 'on-asked'],
+  ['0', RECOGNIZED, 'on-asked'],
+  ['false', null, 'on-asked'],
+  ['false', RECOGNIZED, 'on-asked'],
+  ['no', null, 'on-asked'],
+  ['no', RECOGNIZED, 'on-asked'],
+  ['off', null, 'on-asked'],
+  ['off', RECOGNIZED, 'on-asked'],
+  ['2', null, 'invalid'],
+  ['2', RECOGNIZED, 'invalid'],
+  ['ON', null, 'invalid'],
+  ['ON', RECOGNIZED, 'invalid'],
+  ['maybe', null, 'invalid'],
+  ['maybe', RECOGNIZED, 'invalid'],
+  ['maybe', '# made up\n', 'invalid'],
+];
+
+const said = (request) => (request === undefined ? 'no variable' : `the variable ${JSON.stringify(request)}`);
+
+for (const [request, content, want] of MODE_ROWS) {
+  const held = content === null ? 'no file' : content === RECOGNIZED ? 'the recognized file' : 'another file';
+  test(`installer wirescope_mode: ${said(request)} and ${held} gives ${want}, and writes nothing`, () => {
+    const dir = mkTmpRoot('clodexctl-wirescope-');
+    const file = path.join(dir, 'wirescope.conf');
+    if (content !== null) fs.writeFileSync(file, content, { mode: 0o644 });
+    assert.strictEqual(mode(file, request), `${want}\n`);
+    assert.deepStrictEqual(snapshot(dir), content === null ? [] : [['wirescope.conf', 'file', '644', content]]);
+  });
+}
+
+const write = (content) => (file) => fs.writeFileSync(file, content);
+const UNRECOGNIZED_ROWS = [
+  ['an empty file', write('')],
+  ['the two lines without the last newline', write('[Service]\nEnvironment=CLODEX_WIRESCOPE=off')],
+  ['the two lines and a blank line', write('[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n\n')],
+  ['CRLF line ends', write('[Service]\r\nEnvironment=CLODEX_WIRESCOPE=off\r\n')],
+  ['a third line', write('[Service]\nEnvironment=CLODEX_WIRESCOPE=off\nEnvironment=OTHER=1\n')],
+  ['a zero byte after the two lines', write('[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n\0')],
+  ['the value on', write('[Service]\nEnvironment=CLODEX_WIRESCOPE=on\n')],
+  ['a leading note line', write('# note\n[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n')],
+  ['a folder', (file) => fs.mkdirSync(file)],
+  ['a link to a recognized file', (file) => {
+    fs.writeFileSync(`${file}.real`, RECOGNIZED);
+    fs.symlinkSync(`${file}.real`, file);
+  }],
+  ['a link to nothing', (file) => fs.symlinkSync(`${file}.gone`, file)],
+  ['a file of mode 000', (file) => fs.writeFileSync(file, RECOGNIZED, { mode: 0o000 }), asRoot],
+];
+
+for (const [name, make, skip = false] of UNRECOGNIZED_ROWS) {
+  for (const request of [undefined, '1', '0']) {
+    test(`installer wirescope_mode: ${name}, with ${said(request)}, is unrecognized and left as it was`, { skip }, () => {
+      const dir = mkTmpRoot('clodexctl-wirescope-');
+      const file = path.join(dir, 'wirescope.conf');
+      make(file);
+      const before = snapshot(dir);
+      assert.ok(before.some(([n]) => n === 'wirescope.conf'), 'ENTER: something is at the path');
+      assert.strictEqual(mode(file, request), 'unrecognized\n');
+      assert.deepStrictEqual(snapshot(dir), before);
+      if (skip !== false) fs.chmodSync(file, 0o600);
+    });
+  }
+}
+
+test('installer wirescope_mode: a drop-in folder this user cannot search is unrecognized, not read as no file', { skip: asRoot }, () => {
+  const dir = path.join(mkTmpRoot('clodexctl-wirescope-'), 'clodex.service.d');
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'wirescope.conf');
+  fs.writeFileSync(file, RECOGNIZED);
+  fs.chmodSync(dir, 0o600);
+  try {
+    assert.strictEqual(mode(file, undefined), 'unrecognized\n');
+  } finally { fs.chmodSync(dir, 0o700); }
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), RECOGNIZED);
+});
+
+function applyIn(content, word, folderMode) {
+  const dir = mkTmpRoot('clodexctl-wirescope-');
+  const file = path.join(dir, 'wirescope.conf');
+  fs.writeFileSync(path.join(dir, 'web.conf'), WEB);
+  fs.writeFileSync(path.join(dir, 'wire.conf'), WIRE);
+  if (content !== null) fs.writeFileSync(file, content);
+  const fn = cutFn('wirescope_apply');
+  if (folderMode !== undefined) fs.chmodSync(dir, folderMode);
+  const r = bash(`${fn}\nwirescope_apply "$1" "$2"`, [word, file], {});
+  if (folderMode !== undefined) fs.chmodSync(dir, 0o700);
+  return { status: r.status, files: Object.fromEntries(fs.readdirSync(dir).sort().map((n) => [n, fs.readFileSync(path.join(dir, n), 'utf8')])) };
+}
+
+const APPLY_ROWS = [
+  ['off-asked', null, { 'web.conf': WEB, 'wire.conf': WIRE, 'wirescope.conf': '[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n' }],
+  ['off-asked', RECOGNIZED, { 'web.conf': WEB, 'wire.conf': WIRE, 'wirescope.conf': '[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n' }],
+  ['off-kept', RECOGNIZED, { 'web.conf': WEB, 'wire.conf': WIRE, 'wirescope.conf': '[Service]\nEnvironment=CLODEX_WIRESCOPE=off\n' }],
+  ['on-asked', RECOGNIZED, { 'web.conf': WEB, 'wire.conf': WIRE }],
+  ['on-asked', null, { 'web.conf': WEB, 'wire.conf': WIRE }],
+  ['on-default', null, { 'web.conf': WEB, 'wire.conf': WIRE }],
+];
+
+for (const [word, content, files] of APPLY_ROWS) {
+  test(`installer wirescope_apply: ${word} with ${content === null ? 'no file' : 'the recognized file'} leaves exactly these files`, () => {
+    assert.deepStrictEqual(applyIn(content, word), { status: 0, files });
+  });
+}
+
+test('installer wirescope_apply: off-asked in a folder this user cannot write gives status 1 and no file', { skip: asRoot }, () => {
+  assert.deepStrictEqual(applyIn(null, 'off-asked', 0o500), { status: 1, files: { 'web.conf': WEB, 'wire.conf': WIRE } });
+});
+
+test('installer wirescope_apply: on-asked in a folder this user cannot write gives status 2 and the file stays', { skip: asRoot }, () => {
+  assert.deepStrictEqual(applyIn(RECOGNIZED, 'on-asked', 0o500), { status: 2, files: { 'web.conf': WEB, 'wire.conf': WIRE, 'wirescope.conf': RECOGNIZED } });
+});
+
+for (const copy of COPIES) {
+  const readCopy = () => fs.readFileSync(path.join(__dirname, '..', '..', ...copy), 'utf8');
+
+  test(`installer ${copy[0]} copy: the choice is made before ensure_node, applied once in the service step, and sys-deps is unchanged`, () => {
+    const s = readCopy();
+    const only = (text) => {
+      assert.strictEqual(s.split(text).length - 1, 1, `ENTER: once in the script: ${text.trim()}`);
+      return s.indexOf(text);
+    };
+    const preflight = only('\nstep preflight\n');
+    const ensure = only('\nensure_node\n');
+    const service = only('\nstep service\n');
+    for (const line of [
+      '\nWIRESCOPE_MODE="$(wirescope_mode "$WIRESCOPE_CONF")"\n',
+      'fail preflight "wirescope-choice-invalid"',
+      'fail preflight "wirescope-dropin-unrecognized"',
+    ]) {
+      const at = only(line);
+      assert.ok(preflight < at && at < ensure, `between step preflight and ensure_node: ${line.trim()}`);
+    }
+    const apply = only('\nwirescope_apply "');
+    assert.ok(apply > only('need_sudo "enable systemd linger'), 'applied after the linger block');
+    assert.ok(apply < only('\nsystemctl --user daemon-reload'), 'applied before the reload');
+    const after = s.slice(ensure);
+    const named = [...after.matchAll(/^.*wirescope\.conf.*$/gm)];
+    assert.deepStrictEqual(named.map((m) => m[0]), ['wirescope_apply "$WIRESCOPE_MODE" "$WEB_DROPIN_DIR/wirescope.conf"']);
+    assert.ok(ensure + named[0].index > service, 'named only in the service step');
+    const sysDeps = s.slice(only('\nstep sys-deps\n') + 1, only('\nstep source\n') + 1);
+    assert.strictEqual(crypto.createHash('sha256').update(sysDeps).digest('hex'),
+      '6a864c0e374178d7bb6d5586c548746d1e6db244a691957f1ec170d8664256fc');
+  });
+}
+
+test('installer: a failed write and a failed removal of wirescope.conf each stop the service step with their own reason', () => {
+  const s = D.readScript();
+  const from = s.indexOf('\nwirescope_apply "') + 1;
+  assert.ok(from > 0, 'ENTER: the call was found');
+  const block = s.slice(from, s.indexOf('\nesac\n', from) + 6);
+  const run = (status) => bash(`fail() { echo "::fail $1 $2"; exit 1; }\nwirescope_apply() { return ${status}; }\nWIRESCOPE_MODE=x\nWEB_DROPIN_DIR=x\n${block}echo after`, [], {});
+  assert.deepStrictEqual([0, 1, 2].map((n) => run(n).stdout), [
+    'after\n',
+    '::fail service wirescope-dropin-write-failed\n',
+    '::fail service wirescope-dropin-remove-failed\n',
+  ]);
+});
+
+function decide(content, request, mac) {
+  const s = D.readScript();
+  const from = s.indexOf('\nWIRESCOPE_CONF="') + 1;
+  const to = s.indexOf('\nensure_node\n') + 1;
+  assert.ok(from > 0 && to > from, 'ENTER: the decision was found before ensure_node');
+  const units = mkTmpRoot('clodexctl-wirescope-');
+  const file = path.join(units, 'clodex.service.d', 'wirescope.conf');
+  fs.mkdirSync(path.dirname(file));
+  if (content !== null) fs.writeFileSync(file, content);
+  const r = bash(`fail() { echo "::fail $1 $2"; exit 1; }\n${cutFn('wirescope_mode')}\n${s.slice(from, to)}echo "$WIRESCOPE_MODE $WIRESCOPE_OFF"`, [], {
+    UNIT_DIR: units, IS_MAC: mac ? '1' : '0', ...(request === undefined ? {} : { CLODEX_NO_WIRESCOPE: request }),
+  });
+  assert.strictEqual(r.stderr, '');
+  return r.stdout;
+}
+
+const LOG = '::log wirescope off switch (clodex.service.d/wirescope.conf): ';
+const DECISION_ROWS = [
+  ['the recognized file and no variable', RECOGNIZED, undefined, false,
+    `${LOG}this host already holds it and no flag was given, so it stays; --wirescope removes it\noff-kept 1\n`],
+  ['no file and the variable 1', null, '1', false,
+    `${LOG}asked for with --no-wirescope, to be written in the service step; --wirescope removes it\noff-asked 1\n`],
+  ['the recognized file and the variable 0', RECOGNIZED, '0', false,
+    `${LOG}its removal was asked for with --wirescope; a file this host holds is to be removed in the service step\non-asked 0\n`],
+  ['no file and no variable', null, undefined, false,
+    `${LOG}this host holds none and no flag was given, so none is added\non-default 0\n`],
+  ['no file and the variable maybe', null, 'maybe', false, '::fail preflight wirescope-choice-invalid\n'],
+  ['another file and no variable', '# made up\n', undefined, false,
+    '::log clodex.service.d/wirescope.conf is not the file this installer writes, or this user cannot read it; move it away, or restore its two lines ([Service] and Environment=CLODEX_WIRESCOPE=off), then run again\n::fail preflight wirescope-dropin-unrecognized\n'],
+  ['macOS, another file and no variable', '# made up\n', undefined, true, 'on-default 0\n'],
+  ['macOS, the recognized file and no variable', RECOGNIZED, undefined, true, 'on-default 0\n'],
+  ['macOS and the variable 1', null, '1', true, 'off-asked 1\n'],
+  ['macOS and the variable 0', null, '0', true, 'on-asked 0\n'],
+  ['macOS and the variable maybe', null, 'maybe', true, '::fail preflight wirescope-choice-invalid\n'],
+];
+
+for (const [name, content, request, mac, want] of DECISION_ROWS) {
+  test(`installer wirescope decision: ${name}`, () => {
+    assert.strictEqual(decide(content, request, mac), want);
+  });
+}
