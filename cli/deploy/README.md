@@ -85,6 +85,19 @@ When only rule 3 asks for it, the page goes to the loopback port and the run log
 Apart from that last case the script does not fall back from the socket file to the
 port: when the socket path is not usable the `service` step fails.
 
+On a Linux host the same script owns `clodex.service.d/wirescope.conf`, the drop-in
+with the wirescope off switch. It decides in the `preflight` step, before it installs
+anything, from `CLODEX_NO_WIRESCOPE` (`1` writes the file, `0` removes it) and from
+what the host holds: with the variable unset or empty, a host that holds the file
+keeps it and a host that holds none gets none. The file changes only in the `service`
+step, so a run that stops in between leaves it as it was. `preflight` fails with
+`wirescope-choice-invalid` when the variable holds a value other than `1`, `true`,
+`yes`, `on`, `0`, `false`, `no` or `off`. It fails with
+`wirescope-dropin-unrecognized`, whether the variable is set or not, when
+`wirescope.conf` is not a plain file with exactly the script's two lines (`[Service]`
+and `Environment=CLODEX_WIRESCOPE=off`) or the node's user may not open it. `service` fails with `wirescope-dropin-write-failed` or
+`wirescope-dropin-remove-failed` when the change itself fails.
+
 Files do not hide a token from seats: on a containerised node every agent can read
 the node's tokens, and the container is the trust boundary (see the trust model in
 [`docs/peering.md`](../../docs/peering.md#1-trust-model-settled)).

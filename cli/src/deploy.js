@@ -282,7 +282,7 @@ function readWebPage(flags, flavor) {
 }
 
 const WIRESCOPE_BOTH = '--wirescope and --no-wirescope are opposites; give one of them';
-const WIRESCOPE_ON_DOCKER = '--wirescope does not apply to --docker: every docker deploy starts a new container and keeps no wirescope choice from an earlier one, and without --no-wirescope this CLI adds no wirescope variable; for no off switch from this CLI, leave --no-wirescope out';
+const WIRESCOPE_ON_DOCKER = '--wirescope does not apply to --docker: every docker deploy starts a new container and keeps no wirescope choice from an earlier one, and without --no-wirescope this CLI adds no wirescope variable; to deploy without this CLI\'s off switch, leave out --no-wirescope';
 
 function readWirescope(flags) {
   const off = !!flags['no-wirescope'];
