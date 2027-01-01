@@ -182,6 +182,7 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
   if (KNOWN_UNSUPPORTED.includes(flavor)) {
     throw new CliError(EXIT.USAGE, refusalFor(flavor, ctxName, dep));
   }
+  D.readWirescope(flags);
   if (!UPGRADABLE.includes(flavor)) {
     throw new CliError(EXIT.USAGE,
       `context "${ctxName}" records deploy flavor "${flavor}", which this clodexctl cannot upgrade — a newer clodexctl probably wrote it. Upgrade clodexctl, or re-run that flavor's own deploy command. (The context itself is fine and every other verb still works with it.)`);

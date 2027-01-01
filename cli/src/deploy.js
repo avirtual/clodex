@@ -74,7 +74,7 @@ function readScript() {
 // it — that wrapper text lands in CloudTrail; deliver it post-verify over the
 // encrypted wire instead. CLODEX_SRC is omitted when unset so the script's own
 // default stays the single source of truth.
-function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, src = null, claudeToken = null, noWirescope = false, webPage = null, webPageFresh = null, wireGate = null, wireGateFresh = null } = {}) {
+function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, src = null, claudeToken = null, noWirescope = false, wirescopeOn = false, webPage = null, webPageFresh = null, wireGate = null, wireGateFresh = null } = {}) {
   if (wireGate !== null && !WIRE_GATE_INPUTS.includes(wireGate)) throw new CliError(EXIT.USAGE, 'wireGate must be token, rotate or decline');
   if (wireGateFresh !== null && wireGateFresh !== 'token') throw new CliError(EXIT.USAGE, 'wireGateFresh must be token');
   let line = `export PORT=${shSingleQuote(port)} REPO_URL=${shSingleQuote(repo)} BRANCH=${shSingleQuote(branch)}`;
@@ -84,6 +84,7 @@ function buildPreamble({ port = DEFAULT_PORT, repo = DEFAULT_REPO, branch = DEFA
   if (wireGate) line += ` CLODEX_WIRE_GATE=${shSingleQuote(wireGate)}`;
   if (wireGateFresh) line += ` CLODEX_WIRE_GATE_FRESH=${shSingleQuote(wireGateFresh)}`;
   if (noWirescope) line += ` CLODEX_NO_WIRESCOPE='1'`;
+  else if (wirescopeOn) line += ` CLODEX_NO_WIRESCOPE='0'`;
   if (claudeToken) line += `\nunset CLODEX_CLAUDE_TOKEN; CLODEX_CLAUDE_TOKEN=${shSingleQuote(claudeToken)}`;
   return line + '\n';
 }
@@ -280,6 +281,17 @@ function readWebPage(flags, flavor) {
   return choice;
 }
 
+const WIRESCOPE_BOTH = '--wirescope and --no-wirescope are opposites; give one of them';
+const WIRESCOPE_ON_DOCKER = '--wirescope does not apply to --docker: every docker deploy starts a new container and keeps no wirescope choice from an earlier one, and without --no-wirescope this CLI adds no wirescope variable; for no off switch from this CLI, leave --no-wirescope out';
+
+function readWirescope(flags) {
+  const off = !!flags['no-wirescope'];
+  const on = !!flags.wirescope;
+  if (off && on) throw new CliError(EXIT.USAGE, WIRESCOPE_BOTH);
+  if (off) return 'off';
+  return on ? 'on' : null;
+}
+
 const WIRE_GATE_PLAN = {
   enroll: { input: { wireGateFresh: 'token' }, line: 'enroll — a fresh node makes its wire token; this client pins the ssh host key first, then reads and saves the token' },
   'node-only': { input: { wireGateFresh: 'token' }, line: 'node-only — a fresh node makes its wire token; this client reads and saves none' },
@@ -426,9 +438,11 @@ async function deploySsh({ printer, flags, args, io = {}, wireGate: askedGate = 
   const src = flags.src ? String(flags.src) : null;
   const sshOpts = Array.isArray(flags['ssh-opt']) ? flags['ssh-opt'] : (flags['ssh-opt'] ? [String(flags['ssh-opt'])] : []);
   const claudeToken = flags['claude-token-file'] ? readClaudeToken(String(flags['claude-token-file'])) : null;
-  const noWirescope = !!flags['no-wirescope'];
+  const wirescope = readWirescope(flags);
+  const noWirescope = wirescope === 'off';
+  const wirescopeOn = wirescope === 'on';
   const script = readScript();
-  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope, ...(webPage ? { webPage } : { webPageFresh: 'socket' }), ...(wireGate ? WIRE_GATE_PLAN[wireGate].input : { wireGateFresh: 'token' }) });
+  const preamble = buildPreamble({ port, repo, branch, src, claudeToken, noWirescope, wirescopeOn, ...(webPage ? { webPage } : { webPageFresh: 'socket' }), ...(wireGate ? WIRE_GATE_PLAN[wireGate].input : { wireGateFresh: 'token' }) });
   const stdin = preamble + script;
   const json = !!flags.json;
   const emit = (obj) => printer.json(obj);
@@ -446,6 +460,7 @@ async function deploySsh({ printer, flags, args, io = {}, wireGate: askedGate = 
       `  script  ${script.length} bytes (${scriptPath()})`,
       claudeToken ? '  claude  token from --claude-token-file (rides ssh stdin, redacted)' : null,
       noWirescope ? '  wirescope disabled (CLODEX_WIRESCOPE=off drop-in; python venv/pip deps skipped)' : null,
+      wirescopeOn ? '  wirescope asked for with --wirescope (CLODEX_NO_WIRESCOPE=0 to the installer)' : null,
       flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${ctxName}`,
     ].filter(Boolean).join('\n'));
     return;
@@ -915,7 +930,9 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const dockerHost = flags.host ? normalizeDockerHost(flags.host) : '';
   const sshDest = dockerHost ? dockerHostToSshDest(dockerHost) : '';
   if (sshDest && !DEST_RE.test(sshDest)) throw new CliError(EXIT.USAGE, `bad --host ssh destination "${sshDest}" — use ssh://user@host / host / IP (set a port in ~/.ssh/config)`);
-  const noWirescope = !!flags['no-wirescope'];
+  const wirescope = readWirescope(flags);
+  if (wirescope === 'on') throw new CliError(EXIT.USAGE, WIRESCOPE_ON_DOCKER);
+  const noWirescope = wirescope === 'off';
   const json = !!flags.json;
   const emit = (obj) => printer.json(obj);
 
@@ -1095,8 +1112,8 @@ const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // repo/branch are REF_RE-validated by the caller before interpolation, and the
 // heredoc delimiters carry a per-run random nonce, so no field can smuggle a
 // terminator line.
-function buildSsmScript({ port = DEFAULT_PORT, token, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, noWirescope = false } = {}) {
-  const embedded = buildPreamble({ port, repo, branch, noWirescope }) + readScript();
+function buildSsmScript({ port = DEFAULT_PORT, token, repo = DEFAULT_REPO, branch = DEFAULT_BRANCH, noWirescope = false, wirescopeOn = false } = {}) {
+  const embedded = buildPreamble({ port, repo, branch, noWirescope, wirescopeOn }) + readScript();
   const nonce = crypto.randomBytes(8).toString('hex');
   const INSTALL_EOF = `CLODEX_EOF_${nonce}`;
   const TOKEN_EOF = `CLODEX_TOKEN_EOF_${nonce}`;
@@ -1520,7 +1537,9 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
   if (!REF_RE.test(repo)) throw new CliError(EXIT.USAGE, `bad --repo "${repo}" — use a git URL/ref (${REF_RE.source})`);
   if (!REF_RE.test(branch)) throw new CliError(EXIT.USAGE, `bad --branch "${branch}" — use a git ref name (${REF_RE.source})`);
   const claudeToken = flags['claude-token-file'] ? readClaudeToken(String(flags['claude-token-file'])) : null;
-  const noWirescope = !!flags['no-wirescope'];
+  const wirescope = readWirescope(flags);
+  const noWirescope = wirescope === 'off';
+  const wirescopeOn = wirescope === 'on';
   const json = !!flags.json;
   const emit = (obj) => printer.json(obj);
   const execFn = io.execFn;   // undefined → runAws/ssm* default to execFileP
@@ -1555,7 +1574,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
   };
 
   if (flags['dry-run']) {
-    const script = buildSsmScript({ port, token: '<minted-token>', repo, branch, noWirescope });
+    const script = buildSsmScript({ port, token: '<minted-token>', repo, branch, noWirescope, wirescopeOn });
     const sendArgv = ssmSendCommandArgs({ target, region, profile, parametersFile: '<parameters-file>' });
     if (json) { emit({ type: 'dry-run', name, target, region, profile, port, repo, branch, claudeToken: !!claudeToken, noWirescope, sendArgv, script, ctxName: flags['no-ctx'] ? null : name }); return; }
     printer.line([
@@ -1568,6 +1587,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
       profile ? `  profile    ${profile}` : null,
       claudeToken ? '  claude     token from --claude-token-file (delivered over the wire post-verify, NOT via SSM params, redacted)' : null,
       noWirescope ? '  wirescope  disabled (CLODEX_WIRESCOPE=off drop-in; python venv/pip deps skipped)' : null,
+      wirescopeOn ? '  wirescope  asked for with --wirescope (CLODEX_NO_WIRESCOPE=0 to the installer)' : null,
       `  send-command  aws ${sendArgv.slice(1).join(' ')}`,
       flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${name} (ssm)`,
       '  --- wrapper ---',
@@ -1581,7 +1601,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
     throw new CliError(EXIT.USAGE, `context "${name}" already exists — an SSM deploy mints a new wire token, so keeping it would leave the node on a dead token; re-run with --force to overwrite it, or --no-ctx to leave it alone`);
   }
   const token = crypto.randomBytes(24).toString('hex');
-  const script = buildSsmScript({ port, token, repo, branch, noWirescope });
+  const script = buildSsmScript({ port, token, repo, branch, noWirescope, wirescopeOn });
 
   const info = await ssmPreflight(sd, { execFn });
   if (json) emit({ type: 'preflight', ok: true, target, pingStatus: info.PingStatus || null, platform: info.PlatformName || null });
@@ -2004,8 +2024,12 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
 
   const keepOnlyHeld = noEnroll(io);
 
-  if (flags['no-wirescope']) {
+  const wirescope = readWirescope(flags);
+  if (wirescope === 'off') {
     log('--no-wirescope is ignored by the helm flavor — use --set wirescope.enabled=false (the chart value)');
+  }
+  if (wirescope === 'on') {
+    log('--wirescope is ignored by the helm flavor — use --set wirescope.enabled=true (the chart value)');
   }
 
   if (flags['dry-run']) {
@@ -2251,13 +2275,13 @@ function parseBoolFlag(v, name) {
   throw new CliError(EXIT.USAGE, `--${name} must be true or false, got "${v}"`);
 }
 
-function fargateParamOverrides({ stackName, cluster, image, useBedrock, noWirescope, assignPublicIp, subnets, securityGroup, persistent, params = [] } = {}) {
+function fargateParamOverrides({ stackName, cluster, image, useBedrock, noWirescope, wirescopeOn, assignPublicIp, subnets, securityGroup, persistent, params = [] } = {}) {
   return [
     `ClusterName=${cluster || stackName}`,
     `Persistent=${persistent ? 'true' : 'false'}`,
     ...(image ? [`ImageUri=${image}`] : []),
     ...(useBedrock ? ['UseBedrock=true'] : []),
-    ...(noWirescope ? ['DisableWirescope=true'] : []),
+    ...(noWirescope ? ['DisableWirescope=true'] : wirescopeOn ? ['DisableWirescope=false'] : []),
     ...(assignPublicIp ? [`AssignPublicIp=${assignPublicIp}`] : []),
     ...(subnets ? [`SubnetIds=${subnets}`] : []),
     ...(securityGroup ? [`SecurityGroupId=${securityGroup}`] : []),
@@ -2420,7 +2444,9 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   const cluster = flags.cluster ? String(flags.cluster) : stackName;
   const image = flags.image ? String(flags.image) : null;
   const useBedrock = !!flags['use-bedrock'];
-  const noWirescope = !!flags['no-wirescope'];
+  const wirescope = readWirescope(flags);
+  const noWirescope = wirescope === 'off';
+  const wirescopeOn = wirescope === 'on';
   let assignPublicIp = flags['assign-public-ip'] ? String(flags['assign-public-ip']) : null;
   if (assignPublicIp && assignPublicIp !== 'ENABLED' && assignPublicIp !== 'DISABLED') {
     throw new CliError(EXIT.USAGE, `--assign-public-ip must be ENABLED or DISABLED, got "${assignPublicIp}"`);
@@ -2501,7 +2527,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
       : `region: ${effectiveRegion}`)
     : 'WARNING: no region resolved — the stack goes wherever AWS defaults; pass --region';
 
-  const paramOverrides = fargateParamOverrides({ stackName, cluster, image, useBedrock, noWirescope, assignPublicIp, subnets, securityGroup, persistent, params });
+  const paramOverrides = fargateParamOverrides({ stackName, cluster, image, useBedrock, noWirescope, wirescopeOn, assignPublicIp, subnets, securityGroup, persistent, params });
   const deployArgv = fargateDeployArgs({ stackName, templateFile, region, profile, paramOverrides });
 
   const step = (n) => { if (json) emit({ type: 'step', name: n }); else printer.line(`→ ${n} …`); };
@@ -2637,7 +2663,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
 module.exports = {
   DEFAULT_REPO, DEFAULT_BRANCH, DEFAULT_PORT, DEPLOY_TIMEOUT_MS, SSH_DEPLOY_ARGS, SSH_EXIT, NAME_RE, DEST_RE, REF_RE,
   shSingleQuote, scriptPath, readScript, buildPreamble, readClaudeToken, buildTokenDropinScript, parseMarker, sshDeployArgs,
-  runDeploy, probeHello, readTokenCommand, noEnroll, nodeRefused, enrollmentRequired, readWebPage, readWireGate, deployVerb, deliverClaudeToken,
+  runDeploy, probeHello, readTokenCommand, noEnroll, nodeRefused, enrollmentRequired, readWebPage, readWirescope, readWireGate, deployVerb, deliverClaudeToken,
   refuseEmptyRef, refuseEmptyParamImage, refuseEmptySource, refuseEmptySetRepository,
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
