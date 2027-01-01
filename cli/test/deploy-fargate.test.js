@@ -899,7 +899,7 @@ test('deploy fargate --dry-run over a stack: the stack is read, nothing is deplo
   assert.deepStrictEqual(text.rec.calls[0], READ);
   assert.ok(!text.rec.calls.some(isDeploy));
   assert.deepStrictEqual(stackLines(text.stdout), KEPT_LINES);
-  const r = await overStack(['--dry-run', '--json'], { stack: LIVE });
+  const r = await overStack(['--dry-run', '-o', 'json'], { stack: LIVE });
   assert.deepStrictEqual(r.rec.calls[0], READ);
   assert.ok(!r.rec.calls.some(isDeploy));
   const event = JSON.parse(r.stdout);
@@ -912,7 +912,7 @@ test('deploy fargate --dry-run over a stack: the stack is read, nothing is deplo
 });
 
 test('deploy fargate --dry-run with no stack: nothing is kept and the network is detected', async () => {
-  const r = await overStack(['--dry-run', '--json'], {});
+  const r = await overStack(['--dry-run', '-o', 'json'], {});
   assert.strictEqual(r.code, 0, r.stderr);
   assert.deepStrictEqual(r.rec.calls[0], READ);
   assert.strictEqual(ec2Calls(r.rec).length, 3);
