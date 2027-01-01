@@ -105,10 +105,14 @@ test('the wire stripping texts name no saving and promise no quality', () => {
   assert.ok(row && row[1].includes('input-strip-level') && row[1].includes('hint-text'), 'ENTER: the #strip-row label was found');
   assert.ok(tip && tip[1].includes('Click to choose a level'), 'ENTER: the level-0 tooltip was found');
   assert.strictEqual(C.STRIP_LEVELS.length, 3, 'ENTER: the levels were found');
-  const texts = [...C.STRIP_LEVELS.flatMap((l) => [l.name, l.desc]), row[1], tip[1]];
+  const activeTip = read('renderer/renderer.js').match(/: `(Strip level (?:[^`\\\n]|\\.)*)`\)/);
+  const offLine = read('renderer/popovers/context-popover.js').match(/verdict = `(Off — [^`\n]*)`/);
+  assert.ok(activeTip && activeTip[1].includes('Click to change'), 'ENTER: the active-level tooltip was found');
+  assert.ok(offLine && offLine[1].includes('/turn'), 'ENTER: the level-0 popover line was found');
+  const texts = [...C.STRIP_LEVELS.flatMap((l) => [l.name, l.desc]), row[1], tip[1], activeTip[1], offLine[1]];
   for (const text of texts) {
     assert.ok(text.trim().length > 0, 'ENTER: the text is not empty');
-    for (const word of [/wasted/i, /no visible degradation/i, /~30%/, /\bharmless/i, /\bsafe/i, /\bfree\b/i, /\brecommended\b/i]) {
+    for (const word of [/wasted/i, /no visible degradation/i, /~30%/, /\bharmless/i, /\bsafe/i, /\bfree\b/i, /\brecommended\b/i, /turn on/i, /all but the latest in the running turn/i, /prior-turn thinking\)/i]) {
       assert.doesNotMatch(text, word);
     }
   }

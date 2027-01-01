@@ -5365,7 +5365,7 @@ function buildProxyExtras(p) {
       ? `Wire stripping${lvl > 0 ? ` — level ${lvl} saved` : ''}. Waiting for a live proxy session to change it.`
       : (lvl === 0
         ? 'Wire stripping is off. Level 1 removes earlier thinking from each request; level 2 also rewrites earlier tool results. Click to choose a level.'
-        : `Strip level ${lvl} active${lvl >= 2 ? ' (thinking + edit-acks + failed-call stubs)' : ' (prior-turn thinking)'}. Click to change.`);
+        : `Strip level ${lvl} active${lvl >= 2 ? ' (thinking + edit-acks + failed-call stubs)' : ' (earlier thinking)'}. Click to change.`);
     stripHtml = `<button class="px-action px-strip${lvl > 0 ? ' is-on' : ''}"${actionable ? '' : ' disabled'} data-act="strip-menu" data-level="${lvl}" data-tip="${esc(tip)}">${label}</button>`;
   }
 

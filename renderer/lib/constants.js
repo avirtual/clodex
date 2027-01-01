@@ -72,7 +72,7 @@ const THEMES = {
 
 const STRIP_LEVELS = [
   { lvl: 0, name: 'Off', desc: 'No stripping' },
-  { lvl: 1, name: 'Level 1 — thinking', desc: 'Removes earlier thinking from each request, all but the latest in the running turn; models that read it back lose that input' },
+  { lvl: 1, name: 'Level 1 — thinking', desc: 'Removes earlier thinking from each request; of the running turn, only the last assistant message keeps any; models that read it back lose that input' },
   { lvl: 2, name: 'Level 2 — + edit-acks & failed calls', desc: 'Also stubs failed calls and collapses edit acks; on models that check thinking against history, the API can drop thinking after a rewrite' },
 ];
 
