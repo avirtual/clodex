@@ -56180,7 +56180,7 @@ You can add it back from this popover.` : "";
             verdict = `On, but this turn skipped: low thinking density (ratio ${ratio} > ${max})`;
             cls = "skip";
           } else {
-            verdict = `Off \u2014 level 1 would remove up to an estimated ~${fmtTokens(tok)}/turn of earlier thinking${usdTxt}`;
+            verdict = `Off \u2014 level 1 can remove earlier thinking, an estimated ~${fmtTokens(tok)}/turn from completed turns${usdTxt}`;
             cls = "off";
           }
           return `<div class="ctx-strip ctx-strip-${cls}"><div class="ctx-strip-head">\u{1F9E0} prior thinking: <b>${fmtTokens(tok)}</b>${pctTxt}</div><div class="ctx-strip-verdict">${esc(verdict)}</div></div>`;

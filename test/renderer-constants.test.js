@@ -108,7 +108,7 @@ test('the wire stripping texts name no saving and promise no quality', () => {
   const activeTip = read('renderer/renderer.js').match(/: `(Strip level (?:[^`\\\n]|\\.)*)`\)/);
   const offLine = read('renderer/popovers/context-popover.js').match(/verdict = `(Off — [^`\n]*)`/);
   assert.ok(activeTip && activeTip[1].includes('Click to change'), 'ENTER: the active-level tooltip was found');
-  assert.ok(offLine && offLine[1].includes('level 1'), 'ENTER: the level-0 popover line was found');
+  assert.ok(offLine && offLine[1].includes('/turn'), 'ENTER: the level-0 popover line was found');
   const texts = [...C.STRIP_LEVELS.flatMap((l) => [l.name, l.desc]), row[1], tip[1], activeTip[1], offLine[1]];
   for (const text of texts) {
     assert.ok(text.trim().length > 0, 'ENTER: the text is not empty');

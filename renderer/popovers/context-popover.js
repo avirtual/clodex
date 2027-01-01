@@ -85,7 +85,7 @@ function initContextPopover({ popoverApi, ctxCatLabel, openReportPanel, openTool
       verdict = `On, but this turn skipped: low thinking density (ratio ${ratio} > ${max})`;
       cls = 'skip';
     } else {
-      verdict = `Off — level 1 would remove up to an estimated ~${fmtTokens(tok)}/turn of earlier thinking${usdTxt}`;
+      verdict = `Off — level 1 can remove earlier thinking, an estimated ~${fmtTokens(tok)}/turn from completed turns${usdTxt}`;
       cls = 'off';
     }
     return `<div class="ctx-strip ctx-strip-${cls}">` +
