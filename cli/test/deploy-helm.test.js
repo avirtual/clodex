@@ -1125,8 +1125,6 @@ test('deploy helm: a signal reap during helm removes the token tempdir (t2041)',
   assert.strictEqual(goneAfterReap, true);
 });
 
-// ── the switch CLODEX_DEPLOY_NO_ENROLL ──
-
 const { CliError: WireError } = require('../src/errors');
 const NO_ENROLL = { CLODEX_DEPLOY_NO_ENROLL: '1' };
 const TIER_ARGV = ['deploy', 'node', 'n', '--helm', '--namespace', 'clodex', '--kube-context', 'docker-desktop', '--force', '-o', 'json'];

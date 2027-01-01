@@ -1129,8 +1129,6 @@ test('help upgrade: describes the refusal, the warning and the post-run failure'
   assert.ok(node.includes('on helm it needs a tag or a digest'), node);
 });
 
-// ── the switch CLODEX_DEPLOY_NO_ENROLL ──
-
 const NO_ENROLL = { CLODEX_DEPLOY_NO_ENROLL: '1' };
 const refused = async () => { throw Object.assign(new CliError(EXIT.AUTH, 'upgrade (version probe) failed: unauthorized'), { status: 401 }); };
 const collected = [];

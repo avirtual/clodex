@@ -1024,8 +1024,6 @@ test('deploy fargate: the manual oauth hint carries --profile when the deploy us
   }
 });
 
-// ── the switch CLODEX_DEPLOY_NO_ENROLL ──
-
 const NO_ENROLL = { CLODEX_DEPLOY_NO_ENROLL: '1' };
 const UPGRADE_ARGV = ['deploy', 'node', 's', '--fargate', '--force', '--image', 'ghcr.io/avirtual/clodex:9.9.9', '--cluster', 's', '--persistent', 'true',
   '--subnets', 'subnet-a', '--security-group', 'sg-1', '--region', 'us-east-1', '--ctx', 's', '-o', 'json'];
