@@ -19,7 +19,7 @@ const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
 const ACCT = '000000000000';   // placeholder account — never a real identifier
-const NO_STACK = 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id s does not exist';
+const noStack = (name) => `An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id ${name} does not exist`;
 const WIRE = 'W'.repeat(48);   // the stack's minted wire token (get-secret-value)
 
 // ── pure builders ────────────────────────────────────────────────────────────
@@ -128,7 +128,7 @@ function fakeAws(rec, {
   // that omit --region keep passing; configRegion:'' / configRegionFail model
   // an unset key (aws exits non-zero → runAws throws → unresolved + WARN).
   configRegion = 'us-east-1', configRegionFail = null,
-  stack = null, stackFail = NO_STACK,
+  stack = null, stackFail = null, stackStatus = 'CREATE_COMPLETE',
 } = {}) {
   rec.calls = [];
   const outs = outputs || [
@@ -165,8 +165,8 @@ function fakeAws(rec, {
     }
     if (j.includes('cloudformation describe-stacks')) {
       if (!j.includes('Stacks[0].Outputs')) {
-        if (!stack) throw Object.assign(new Error('describe failed'), { stderr: stackFail });
-        return { stdout: JSON.stringify({ Stacks: [{ StackStatus: 'CREATE_COMPLETE', Parameters: Object.entries(stack).map(([ParameterKey, ParameterValue]) => ({ ParameterKey, ParameterValue })) }] }) };
+        if (!stack) throw Object.assign(new Error('describe failed'), { stderr: stackFail || noStack(args[args.indexOf('--stack-name') + 1]) });
+        return { stdout: JSON.stringify({ Stacks: [{ StackStatus: stackStatus, Parameters: Object.entries(stack).map(([ParameterKey, ParameterValue]) => ({ ParameterKey, ParameterValue })) }] }) };
       }
       return { stdout: JSON.stringify(outs) };
     }
@@ -859,6 +859,8 @@ test('deploy fargate: with all five flags typed the stack is not read before the
 for (const [label, stackFail] of [
   ['AccessDenied', 'An error occurred (AccessDenied) when calling the DescribeStacks operation: not authorized'],
   ['a ValidationError that names no missing stack', 'An error occurred (ValidationError) when calling the DescribeStacks operation: made-up refusal'],
+  ['a login failure about a token that does not exist', 'Error loading SSO Token: Token for made-up-profile does not exist'],
+  ['a not-found answer about another stack', 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id other-made-up does not exist'],
 ]) {
   test(`deploy fargate: a stack read that fails with ${label} stops the run after that one call`, async () => {
     const r = await overStack([], { stackFail });
@@ -920,6 +922,44 @@ test('deploy fargate --dry-run with no stack: nothing is kept and the network is
   assert.deepStrictEqual(event.kept, []);
   assert.deepStrictEqual(event.paramOverrides, ['ClusterName=s', 'Persistent=true', 'UseBedrock=true', 'AssignPublicIp=ENABLED',
     'SubnetIds=subnet-a,subnet-b', 'SecurityGroupId=sg-default']);
+});
+
+test('deploy fargate: a stack in review with no parameters is no stack, so the defaults and the detection apply', async () => {
+  const r = await overStack([], { stack: {}, stackStatus: 'REVIEW_IN_PROGRESS' });
+  assert.ok(r.rec.calls.some((c) => c.includes('describe-vpcs')), `ENTER: the network was detected: ${r.stderr}`);
+  assert.ok(r.rec.calls.some(isDeploy), 'ENTER: the deploy ran');
+  assert.ok(deployHasParam(r.rec, 'ClusterName=s'), 'ENTER: the default cluster');
+  assert.ok(deployHasParam(r.rec, 'Persistent=true'), 'ENTER: the default persistence');
+  assert.ok(!r.stdout.includes('[kept from the stack]'), r.stdout);
+  assert.deepStrictEqual(stackLines(r.stdout).filter((l) => l.startsWith('  note: if this update')), []);
+  assert.strictEqual(r.code, 0, r.stderr);
+});
+
+test('deploy fargate: a created stack with no parameters stops the run and names the five flags', async () => {
+  const r = await overStack([], { stack: {}, stackStatus: 'CREATE_COMPLETE' });
+  assert.deepStrictEqual(r.rec.calls, [READ]);
+  assert.strictEqual(r.stderr, 'clodexctl: the stack "s" exists but does not report ClusterName (--cluster), Persistent (--persistent), SubnetIds (--subnets), SecurityGroupId (--security-group), AssignPublicIp (--assign-public-ip) — nothing was changed; pass each flag named here with the value the stack should have\n');
+  assert.strictEqual(r.code, EXIT.USAGE);
+});
+
+test('deploy fargate over a stack: a --param key is left out of the event kept list and its value follows the stack value', async () => {
+  const r = await overStack(['--param', 'SubnetIds=subnet-made-up-9', '--dry-run', '-o', 'json'], { stack: LIVE });
+  assert.strictEqual(r.code, 0, r.stderr);
+  const event = JSON.parse(r.stdout);
+  const carried = event.paramOverrides.indexOf('SubnetIds=subnet-made-up-1,subnet-made-up-2');
+  const typed = event.paramOverrides.indexOf('SubnetIds=subnet-made-up-9');
+  assert.ok(carried >= 0 && typed > carried, `ENTER: both are sent, the typed one later: ${event.paramOverrides}`);
+  assert.deepStrictEqual(event.kept, ['ClusterName', 'Persistent', 'SecurityGroupId', 'AssignPublicIp']);
+});
+
+test('deploy fargate over a stack: a --param key gets no kept line and the note line stays', async () => {
+  const r = await overStack(['--param', 'SubnetIds=subnet-made-up-9', '--dry-run'], { stack: LIVE });
+  assert.strictEqual(r.code, 0, r.stderr);
+  const lines = stackLines(r.stdout);
+  const kept = lines.filter((l) => l.includes('[kept from the stack]'));
+  assert.strictEqual(kept.length, 4, r.stdout);
+  assert.deepStrictEqual(kept.filter((l) => l.includes('SubnetIds')), []);
+  assert.ok(lines.includes(KEPT_LINES[5]), r.stdout);
 });
 
 // ── ctx entry completeness: webPort + resolved region (T55) ──────────────────
