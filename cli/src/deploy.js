@@ -23,6 +23,7 @@ const DEFAULT_REPO = 'https://github.com/avirtual/clodex';
 const DEFAULT_BRANCH = 'master';
 const DEFAULT_PORT = 7900;
 const DEPLOY_TIMEOUT_MS = 15 * 60 * 1000;   // a cold clone+install+rebuild is minutes
+const CLOSE_GRACE_MS = 2000;
 const NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 // A strict git-ref / repo-URL charset for values interpolated into the SSM
 // wrapper. Covers https + git@ URLs and normal branch/tag names; REJECTS
@@ -161,7 +162,7 @@ function sshDeployArgs(host, sshOpts = []) {
   return [...SSH_DEPLOY_ARGS, ...sshOpts, host, 'bash -s'];
 }
 
-function runDeploy({ host, sshOpts = [], argv = null, stdin, spawnFn = spawn, onLine = null, onStderr = null, timeoutMs = DEPLOY_TIMEOUT_MS } = {}) {
+function runDeploy({ host, sshOpts = [], argv = null, stdin, spawnFn = spawn, onLine = null, onStderr = null, timeoutMs = DEPLOY_TIMEOUT_MS, closeGraceMs = CLOSE_GRACE_MS } = {}) {
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -171,6 +172,8 @@ function runDeploy({ host, sshOpts = [], argv = null, stdin, spawnFn = spawn, on
     let lineBuf = '';
     let timedOut = false;
     let done = false;
+    let exited = null;
+    let grace = null;
     const timer = setTimeout(() => { timedOut = true; try { child.kill('SIGKILL'); } catch {} }, timeoutMs);
 
     const emitLines = (chunk) => {
@@ -185,12 +188,17 @@ function runDeploy({ host, sshOpts = [], argv = null, stdin, spawnFn = spawn, on
 
     if (child.stdout) child.stdout.on('data', (c) => emitLines(c.toString()));
     if (child.stderr) child.stderr.on('data', (c) => { if (onStderr) { try { onStderr(c.toString()); } catch {} } });
-    child.on('error', (e) => { if (done) return; done = true; clearTimeout(timer); reject(e); });
-    child.on('exit', (code) => {
-      if (done) return; done = true; clearTimeout(timer);
+    const settle = (code) => {
+      if (done) return; done = true; clearTimeout(timer); clearTimeout(grace);
       if (onLine && lineBuf.length) { try { onLine(lineBuf); } catch {} }   // flush trailing partial
       resolve({ code: timedOut ? null : code, timedOut });
+    };
+    child.on('error', (e) => { if (done || exited) return; done = true; clearTimeout(timer); reject(e); });
+    child.on('exit', (code) => {
+      if (done || exited) return; exited = { code }; clearTimeout(timer);
+      grace = setTimeout(() => settle(code), closeGraceMs);
     });
+    child.on('close', (code) => settle(exited ? exited.code : code));
 
     if (child.stdin) child.stdin.on('error', () => {});
     try { if (child.stdin) { child.stdin.write(stdin); child.stdin.end(); } } catch {}
@@ -785,7 +793,7 @@ function dockerTokenSeedArgs({ name, image } = {}) {
   return ['run', '--rm', '-i', '--user', '0', '--entrypoint', '/bin/sh', '-v', `${CONTAINER_PREFIX + name}-tokens:${dir}`, image, '-c', script];
 }
 
-function runDocker({ args, env = null, spawnFn = spawn, onStderr = null, input = null } = {}) {
+function runDocker({ args, env = null, spawnFn = spawn, onStderr = null, input = null, closeGraceMs = CLOSE_GRACE_MS } = {}) {
   return new Promise((resolve, reject) => {
     let child;
     const opts = { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] };
@@ -797,10 +805,17 @@ function runDocker({ args, env = null, spawnFn = spawn, onStderr = null, input =
 
     let stdout = '';
     let done = false;
+    let exited = null;
+    let grace = null;
     if (child.stdout) child.stdout.on('data', (c) => { stdout += c.toString(); });
     if (child.stderr) child.stderr.on('data', (c) => { if (onStderr) { try { onStderr(c.toString()); } catch {} } });
-    child.on('error', (e) => { if (done) return; done = true; reject(e); });
-    child.on('exit', (code) => { if (done) return; done = true; resolve({ code, stdout: stdout.trim() }); });
+    const settle = (code) => { if (done) return; done = true; clearTimeout(grace); resolve({ code, stdout: stdout.trim() }); };
+    child.on('error', (e) => { if (done || exited) return; done = true; reject(e); });
+    child.on('exit', (code) => {
+      if (done || exited) return; exited = { code };
+      grace = setTimeout(() => settle(code), closeGraceMs);
+    });
+    child.on('close', (code) => settle(exited ? exited.code : code));
   });
 }
 

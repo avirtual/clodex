@@ -887,3 +887,27 @@ test('pollHello with a pin checks the call through the given ssh runner and spaw
   assert.strictEqual(startsWithPin(spawned[0], pinPath), true);
   assert.deepStrictEqual(runs, [['-G', 'user@box'], ['-G', ...spawned[0]]]);
 });
+
+function handDocker(opts = {}) {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdin = new EventEmitter();
+  return { child, pending: D.runDocker({ args: ['ps'], spawnFn: () => child, ...opts }) };
+}
+
+test('runDocker: output read after exit is in stdout once close comes', async () => {
+  const { child, pending } = handDocker();
+  child.emit('exit', 0, null);
+  await new Promise((r) => setImmediate(r));
+  child.stdout.emit('data', Buffer.from('late-chunk\n'));
+  child.emit('close', 0, null);
+  assert.deepStrictEqual(await pending, { code: 0, stdout: 'late-chunk' });
+});
+
+test('runDocker: exit with no close resolves after the grace', async () => {
+  const { child, pending } = handDocker({ closeGraceMs: 20 });
+  child.stdout.emit('data', Buffer.from('early\n'));
+  child.emit('exit', 3, null);
+  assert.deepStrictEqual(await pending, { code: 3, stdout: 'early' });
+});
