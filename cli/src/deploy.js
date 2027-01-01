@@ -510,6 +510,16 @@ async function deploySsh({ printer, flags, args, io = {}, wireGate: askedGate = 
   const readToken = readTokenCommand(ctxName);
   let dropped = false;
   let othersNote = '';
+  let toldOwn = false;
+  const tellOwnEnrollment = () => {
+    if (toldOwn) return;
+    toldOwn = true;
+    emit({ type: 'enrollment-required', name: ctxName });
+  };
+  if (json && tokenMade) atExit.run = () => {
+    const entry = savedEntry(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), ctxName, dest, port);
+    if (entry && !entry.token) tellOwnEnrollment();
+  };
   if (tokenMade) {
     const noGate = wireGateState !== null && wireGateState !== 'gated';
     const { names, saved } = dropSavedToken(io.contextsFile, dest, port);
@@ -529,17 +539,6 @@ async function deploySsh({ printer, flags, args, io = {}, wireGate: askedGate = 
       } else printer.line(`context "${name}" held the wire token of the installation this deploy replaced; it was removed from the context. ${noGate ? UNREAD_WITHOUT_GATE : `Read the new one into it with: ${readTokenCommand(NAME_RE.test(name) ? name : '<name>')}`}`);
     }
   }
-
-  let toldOwn = false;
-  const tellOwnEnrollment = () => {
-    if (toldOwn) return;
-    toldOwn = true;
-    emit({ type: 'enrollment-required', name: ctxName });
-  };
-  if (json && tokenMade) atExit.run = () => {
-    const entry = savedEntry(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), ctxName, dest, port);
-    if (entry && !entry.token) tellOwnEnrollment();
-  };
 
   if (res.timedOut) throw new CliError(EXIT.SERVER, `deploy timed out on ${dest} — re-run to resume (the script is idempotent)`);
   if (res.code === SSH_EXIT && argv) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which`);

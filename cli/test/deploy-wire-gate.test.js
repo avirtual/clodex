@@ -672,11 +672,15 @@ test('upgrade: the host kept a token this client does not hold, so the run ends 
 
 const UNREMOVED_ROWS = [
   {
-    name: 'the name of the run and another', argv: [], contexts: { box: HELD, other: HELD }, asked: { box: BARE, other: BARE },
+    name: 'the name of the run and another', argv: [], contexts: { box: HELD, other: HELD }, asked: { box: BARE, other: BARE }, after: [],
     text: 'the node made a new wire token, but the old one could not be removed from these contexts: "box", "other"; remove it from each by hand, then read the new one with: clodexctl patch node --read-wire-token -- <name>',
   },
   {
-    name: 'another name only, --no-ctx', argv: ['--no-ctx'], contexts: { other: HELD }, asked: { other: BARE },
+    name: 'another name only, --no-ctx', argv: ['--no-ctx'], contexts: { other: HELD }, asked: { other: BARE }, after: [],
+    text: 'the node made a new wire token, but the old one could not be removed from these contexts: "other"; remove it from each by hand, then read the new one with: clodexctl patch node --read-wire-token -- <name>',
+  },
+  {
+    name: 'another name only, the name of the run holds no token', argv: [], contexts: { box: BARE, other: HELD }, asked: { box: BARE, other: BARE }, after: [ENROLLMENT],
     text: 'the node made a new wire token, but the old one could not be removed from these contexts: "other"; remove it from each by hand, then read the new one with: clodexctl patch node --read-wire-token -- <name>',
   },
 ];
@@ -692,7 +696,7 @@ for (const row of UNREMOVED_ROWS) test(`no flag: a save that throws names every 
   const json = await cli([...DEPLOY, ...row.argv, '-o', 'json'], opts);
   assert.deepStrictEqual(json.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
     { type: 'step', name: 'service' }, { type: 'wire-token', state: 'created' }, { type: 'wire-gate', state: 'gated' }, { type: 'ok', name: 'service' }, { type: 'done' },
-    failed(row.text),
+    failed(row.text), ...row.after,
   ]);
   assert.deepStrictEqual(asked, [row.asked, row.asked], 'each run asked for one save that covers every context');
   for (const r of [text, json]) {
@@ -923,6 +927,7 @@ const OWN_EVENT_ROWS = [
   {
     name: 'the install times out after it reported the new token', opts: {}, timeout: true, code: EXIT.SERVER, count: 1,
     present: [{ type: 'wire-token', state: 'created' }, DROPPED],
+    stderrStart: 'clodexctl: deploy timed out on user@box', probes: [],
   },
   {
     name: 'the install kept the token and the verify fails with an error that is not a 401',
@@ -943,5 +948,7 @@ for (const row of OWN_EVENT_ROWS) {
     assert.strictEqual(events.filter((e) => e.type === 'enrollment-required' && e.name === 'box').length, row.count);
     for (const e of events) if (e.type === 'enrollment-required') assert.deepStrictEqual(e, ENROLLMENT);
     assert.strictEqual(r.code, row.code);
+    if (row.stderrStart) assert.ok(r.stderr.startsWith(row.stderrStart), 'the timeout sentence');
+    if (row.probes) assert.deepStrictEqual(r.probes, row.probes);
   });
 }
