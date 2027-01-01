@@ -77,6 +77,21 @@ test('peer-import: an ssh host outside the peer charset is refused', () => {
   assert.match(bad.reason, /ssh host/i);
 });
 
+test('peer-import: an ssh entry that begins with a hyphen is refused with the ssh reason', () => {
+  const refused = { kind: null, reason: 'the ssh destination begins with a hyphen and would be read as an option' };
+  assert.deepStrictEqual(classifyEntry({ ssh: '-x' }), refused);
+  assert.deepStrictEqual(classifyEntry({ ssh: '-oProxyCommand=x' }), refused);
+  assert.strictEqual(classifyEntry({ ssh: 'x-' }).kind, 'ssh');
+  const cands = collectCandidates(storeOf({
+    good: { ssh: 'user@laptop2' },
+    bad: { ssh: '-x' },
+  }), [], { makeId: ids() });
+  assert.strictEqual(byName(cands, 'good').action, 'add');
+  const bad = byName(cands, 'bad');
+  assert.strictEqual(bad.action, 'skip');
+  assert.strictEqual(bad.reason, 'the ssh destination begins with a hyphen and would be read as an option');
+});
+
 test('peer-import: a url that is not http(s) is refused', () => {
   const c = byName(collectCandidates(storeOf({
     weird: { url: 'ftp://example.invalid/' },
@@ -225,6 +240,14 @@ test('peer-import: classifyEntry names the kind for each importable transport', 
   const none = classifyEntry({});
   assert.strictEqual(none.kind, null);
   assert.ok(none.reason);
+});
+
+test('peer-import: an upper-case url scheme imports as a url, as given', () => {
+  assert.deepStrictEqual(classifyEntry({ url: 'HTTPS://host:7900' }), { kind: 'url', transport: { url: 'HTTPS://host:7900' } });
+  const c = byName(collectCandidates(storeOf({ up: { url: 'HTTPS://host:7900' } }), [], { makeId: ids() }), 'up');
+  assert.strictEqual(c.action, 'add');
+  assert.deepStrictEqual(classifyEntry({ url: 'ftp://host' }),
+    { kind: null, reason: 'url must start with http:// or https:// — got "ftp://host"' });
 });
 
 test('peer-import: a cloud block missing a required field is refused, naming the field', () => {

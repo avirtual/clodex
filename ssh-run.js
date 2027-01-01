@@ -16,7 +16,7 @@
 // spawnFn is injectable for tests (same DI seam as peer-tunnel.js); production
 // uses child_process.spawn. Resolves { code, signal, stdout, stderr, timedOut }
 // — a non-zero exit or a timeout is a normal outcome the caller classifies, not
-// a throw; only a spawn failure (no ssh binary) rejects.
+// a throw.
 
 'use strict';
 

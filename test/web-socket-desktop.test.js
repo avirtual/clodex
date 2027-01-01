@@ -325,7 +325,7 @@ test('no answer: the forward is retried on the backoff schedule and given up at 
   assert.strictEqual(calls.length, 2);
   assert.strictEqual(forwardOf(calls[1]), forwardOf(calls[0]), 'on the same local port');
   assert.deepStrictEqual(emits.map((e) => ({ state: e.state, error: e.error, url: e.url, firstUp: e.firstUp })),
-    [{ state: 'down', error: 'nothing answered through the tunnel', url: null, firstUp: undefined }], 'nothing was announced');
+    [{ state: 'down', error: 'nothing answered through the tunnel', url: null, firstUp: undefined }], 'never up, nothing opened');
   await pass(140000);
   assert.strictEqual(mgr.statusFor('p1').state, 'gave-up');
   assert.strictEqual(mgr.statusFor('p1').error, 'nothing answered through the tunnel');
