@@ -890,6 +890,12 @@ test('pollHello with a pin checks the call through the given ssh runner and spaw
   assert.deepStrictEqual(runs, [['-G', 'user@box'], ['-G', ...spawned[0]]]);
 });
 
+function within(pending) {
+  let guard;
+  const late = new Promise((r) => { guard = setTimeout(() => r('still pending'), 1000); });
+  return Promise.race([pending, late]).finally(() => clearTimeout(guard));
+}
+
 function handDocker(opts = {}) {
   const child = new EventEmitter();
   child.stdout = new EventEmitter();
@@ -911,7 +917,7 @@ test('runDocker: exit with no close resolves after the grace', async () => {
   const { child, pending } = handDocker({ closeGraceMs: 20 });
   child.stdout.emit('data', Buffer.from('early\n'));
   child.emit('exit', 3, null);
-  assert.deepStrictEqual(await pending, { code: 3, stdout: 'early' });
+  assert.deepStrictEqual(await within(pending), { code: 3, stdout: 'early' });
 });
 
 test('runDocker: stderr that arrives after the grace resolved does not reach onStderr', async () => {
@@ -931,4 +937,27 @@ test('runDocker: stderr that arrives after an error rejected does not reach onSt
   await assert.rejects(pending, /made-up failure/);
   child.stderr.emit('data', Buffer.from('late err'));
   assert.deepStrictEqual(errs, []);
+});
+
+test('runDocker: the code is the one exit reported, not the one close reports', async () => {
+  const { child, pending } = handDocker();
+  child.emit('exit', 0, null);
+  child.emit('close', 9, null);
+  assert.deepStrictEqual(await pending, { code: 0, stdout: '' });
+});
+
+test('runDocker: an error before exit rejects, and a later exit starts no grace timer', async (t) => {
+  const timers = t.mock.method(global, 'setTimeout');
+  const delays = () => timers.mock.calls.map((c) => c.arguments[1]);
+  const failed = handDocker({ closeGraceMs: 20 });
+  failed.child.emit('error', new Error('made-up failure'));
+  failed.child.emit('exit', 0, null);
+  failed.child.emit('close', 0, null);
+  await assert.rejects(failed.pending, /made-up failure/);
+  assert.strictEqual(delays().filter((d) => d === 20).length, 0);
+  const exited = handDocker({ closeGraceMs: 20 });
+  exited.child.emit('exit', 0, null);
+  assert.strictEqual(delays().filter((d) => d === 20).length, 1);
+  exited.child.emit('close', 0, null);
+  await exited.pending;
 });
