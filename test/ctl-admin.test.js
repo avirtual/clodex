@@ -1091,6 +1091,11 @@ test('a wirescope-off event on the stdout of a run reaches the seat as a progres
     const lines = f.dms.filter((m) => m.delivery === 'passive').flatMap((m) => m.body.split('\n'));
     const from = lines.indexOf('→ preflight …');
     assert.ok(from >= 0, `ENTER: the step line arrived: ${lines.join(' | ')}`);
+    assert.deepStrictEqual(lines.slice(from, from + 3), [
+      '→ preflight …',
+      "wirescope off switch: this host already holds it and no flag was given, so it stays; --wirescope, the owner's flag from a terminal, removes it",
+      'preflight ok',
+    ]);
     assert.deepStrictEqual(lines.filter((l) => l.startsWith('wirescope off switch: ')), [
       "wirescope off switch: this host already holds it and no flag was given, so it stays; --wirescope, the owner's flag from a terminal, removes it",
     ]);
@@ -1106,11 +1111,47 @@ test('the installer, the CLI and this command hold the same four wirescope-off w
   const want = ['asked', 'kept', 'none', 'removal-asked'];
   const installer = read('cli', 'deploy', 'clodex-deploy.sh');
   const echoed = [...installer.matchAll(/echo "::wirescope-off ([^"]*)"/g)].map((m) => m[1]);
-  assert.strictEqual(installer.split('::wirescope-off').length - 1, 4);
+  assert.strictEqual(installer.split('::wirescope-off ').length - 1, 4);
   assert.deepStrictEqual(echoed.sort(), want);
   const words = (src) => [...new Set(src.match(/[a-z]+(?:-[a-z]+)*/g))];
   const accepted = words(read('cli', 'src', 'deploy.js')).filter((w) => parseMarker(`::wirescope-off ${w}`).type === 'wirescope-off');
   assert.deepStrictEqual(accepted.sort(), want);
   const rendered = words(read('scripts', 'clodex-ctl-admin.js')).filter((state) => A.renderMilestone({ type: 'wirescope-off', state }) !== null);
+  assert.deepStrictEqual(rendered.sort(), want);
+});
+
+const WIRESCOPE_OFF_ENV_ROWS = [
+  ['off', "wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off, as chosen"],
+  ['unset', "wirescope off switch after the restart: the node's process was started without CLODEX_WIRESCOPE, as chosen"],
+  ['off-unexpected', "WARNING: wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off although this run left no off switch of the installer; something else sets it, such as another unit file or the user manager's environment"],
+  ['unset-unexpected', "WARNING: wirescope off switch after the restart: the node's process was started without CLODEX_WIRESCOPE although the installer's off switch is in place; something else removes or overrides it"],
+  ['other', "WARNING: wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE set to a value that is not off, which the installer does not write; the node decides what that value means"],
+  ['unread', "wirescope off switch after the restart: the environment the node's process was started with could not be read, so nothing is known about it"],
+];
+
+for (const [state, want] of WIRESCOPE_OFF_ENV_ROWS) {
+  test(`a wirescope-off-env event with the state ${state} renders as its own line`, () => {
+    assert.strictEqual(A.renderMilestone({ type: 'wirescope-off-env', state }), want);
+  });
+}
+
+test('a wirescope-off-env event with a missing or unknown state renders nothing', () => {
+  assert.strictEqual(A.renderMilestone({ type: 'wirescope-off-env' }), null);
+  assert.strictEqual(A.renderMilestone({ type: 'wirescope-off-env', state: 'kept' }), null);
+  assert.strictEqual(A.renderMilestone({ type: 'wirescope-off-env', state: 'constructor' }), null);
+});
+
+test('the installer, the CLI and this command hold the same six wirescope-off-env words', () => {
+  const read = (...at) => fs.readFileSync(path.join(ROOT, ...at), 'utf8');
+  const { parseMarker } = require('../cli/src/deploy');
+  const want = ['off', 'off-unexpected', 'other', 'unread', 'unset', 'unset-unexpected'];
+  const installer = read('cli', 'deploy', 'clodex-deploy.sh');
+  const echoed = [...installer.matchAll(/echo "::wirescope-off-env ([^"]*)"/g)].map((m) => m[1]);
+  assert.strictEqual(installer.split('::wirescope-off-env').length - 1, 6);
+  assert.deepStrictEqual(echoed.sort(), want);
+  const words = (src) => [...new Set(src.match(/[a-z]+(?:-[a-z]+)*/g))];
+  const accepted = words(read('cli', 'src', 'deploy.js')).filter((w) => parseMarker(`::wirescope-off-env ${w}`).type === 'wirescope-off-env');
+  assert.deepStrictEqual(accepted.sort(), want);
+  const rendered = words(read('scripts', 'clodex-ctl-admin.js')).filter((state) => A.renderMilestone({ type: 'wirescope-off-env', state }) !== null);
   assert.deepStrictEqual(rendered.sort(), want);
 });

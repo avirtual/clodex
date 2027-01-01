@@ -455,10 +455,12 @@ reach the seat and may name flags this tier refuses (`--tag`,
 `--subnets`, `--security-group`, `--branch`, `--no-wirescope`, `--wirescope`,
 `--claude-token-file`), which are the owner's, from a terminal. When an ssh `deploy` or
 `upgrade` runs the installer on a Linux host, the progress dms show the installer's
-choice about the wirescope off switch, once it is made, as one line.
-No flag of this tier names
-an image, a branch, a tag, a network or an environment variable: the owner sets
-those with `clodexctl` from a terminal. What a run installs is decided per flavor:
+choice about the wirescope off switch, once it is made, as one line. After the
+restart, once the node answers, they also show as one line what the node's process
+was started with, as a `WARNING:` line when that differs from the choice.
+No flag of this tier names an image, a branch, a tag, a network or an environment
+variable: the owner sets those with `clodexctl` from a terminal. What a run
+installs is decided per flavor:
 ssh takes branch `master`; a docker `deploy` takes the `latest` tag of the CLI's
 own image repository; a helm `deploy` takes the packaged chart's image under the
 release's earlier values, so an image the owner set there stays, as does a tag an

@@ -65,6 +65,14 @@ const WIRESCOPE_OFF_LINES = new Map([
   ['removal-asked', 'wirescope off switch: its removal was asked for with --wirescope, the owner\'s flag from a terminal; a file this host holds is to be removed in the service step'],
   ['none', 'wirescope off switch: this host holds none and no flag was given, so none is added'],
 ]);
+const WIRESCOPE_OFF_ENV_LINES = new Map([
+  ['off', 'wirescope off switch after the restart: the node\'s process was started with CLODEX_WIRESCOPE=off, as chosen'],
+  ['unset', 'wirescope off switch after the restart: the node\'s process was started without CLODEX_WIRESCOPE, as chosen'],
+  ['off-unexpected', 'WARNING: wirescope off switch after the restart: the node\'s process was started with CLODEX_WIRESCOPE=off although this run left no off switch of the installer; something else sets it, such as another unit file or the user manager\'s environment'],
+  ['unset-unexpected', 'WARNING: wirescope off switch after the restart: the node\'s process was started without CLODEX_WIRESCOPE although the installer\'s off switch is in place; something else removes or overrides it'],
+  ['other', 'WARNING: wirescope off switch after the restart: the node\'s process was started with CLODEX_WIRESCOPE set to a value that is not off, which the installer does not write; the node decides what that value means'],
+  ['unread', 'wirescope off switch after the restart: the environment the node\'s process was started with could not be read, so nothing is known about it'],
+]);
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -335,6 +343,7 @@ function renderMilestone(ev) {
     case 'warning': return `WARNING: ${s(ev.text ?? ev.message)}`;
     case 'reverts': return ev.text ? `note: ${s(ev.text)}` : null;
     case 'wirescope-off': return WIRESCOPE_OFF_LINES.get(ev.state) ?? null;
+    case 'wirescope-off-env': return WIRESCOPE_OFF_ENV_LINES.get(ev.state) ?? null;
     default:
       if (MILESTONE_JSON_TYPES.has(ev.type)) return `${ev.type}: ${clip(JSON.stringify(ev), 300)}`;
       return null;

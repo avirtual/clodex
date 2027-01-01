@@ -274,3 +274,113 @@ for (const [name, content, request, mac, want, absent] of DECISION_ROWS) {
     assert.strictEqual(decide(content, request, mac, absent), want);
   });
 }
+
+const MADE_UP = 'tok-made-up-1';
+const UNREAD = "::log wirescope off switch after the restart: the environment the node's process was started with could not be read, so nothing is known about it\n::wirescope-off-env unread\n";
+const ENVIRON_ROWS = [
+  ['the off switch', ['CLODEX_WIRESCOPE=off'], 'off\n'],
+  ['the off switch and a later entry with another value', ['CLODEX_WIRESCOPE=off', 'CLODEX_WIRESCOPE=0'], 'off\n'],
+  ['a number as the value', ['CLODEX_WIRESCOPE=0'], 'other\n'],
+  ['an empty value', ['CLODEX_WIRESCOPE='], 'other\n'],
+  ['a longer word as the value', ['CLODEX_WIRESCOPE=offx'], 'other\n'],
+  ['only names and lines that look like it', ['XCLODEX_WIRESCOPE=off', 'CLODEX_WIRESCOPE_PORT=7801', 'NOTE=a\nCLODEX_WIRESCOPE=off'], 'unset\n'],
+  ['a missing file', null, 'unread\n'],
+  ['an empty file', [], 'unread\n'],
+];
+
+for (const [name, entries, want] of ENVIRON_ROWS) {
+  test(`installer wirescope_env_word: ${name} gives ${want.trim()} and nothing else`, () => {
+    const file = path.join(mkTmpRoot('clodexctl-wirescope-'), 'environ');
+    if (entries !== null) {
+      const all = entries.length ? ['PATH=/made/up', `CLODEX_REMOTE_TOKEN=${MADE_UP}`, ...entries, 'LAST=1'] : [];
+      fs.writeFileSync(file, Buffer.from(all.map((e) => `${e}\0`).join(''), 'latin1'));
+    }
+    const r = bash(`${cutFn('wirescope_env_word')}\nwirescope_env_word "$1"`, [file], {});
+    assert.ok(!`${r.stdout}${r.stderr}`.includes(MADE_UP), 'no value of the file is in a stream');
+    assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, want, '']);
+  });
+}
+
+test('installer wirescope_env_word: a file this user cannot read gives unread and nothing else', { skip: asRoot }, () => {
+  const file = path.join(mkTmpRoot('clodexctl-wirescope-'), 'environ');
+  fs.writeFileSync(file, 'CLODEX_WIRESCOPE=off\0', { mode: 0o000 });
+  const r = bash(`${cutFn('wirescope_env_word')}\nwirescope_env_word "$1"`, [file], {});
+  assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, 'unread\n', '']);
+});
+
+const AS_CHOSEN_OFF = "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off, as chosen\n";
+const AS_CHOSEN_UNSET = "::log wirescope off switch after the restart: the node's process was started without CLODEX_WIRESCOPE, as chosen\n";
+const SET_ELSEWHERE = "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off although this run left no off switch of the installer; something else sets it, such as another unit file or the user manager's environment\n";
+const REMOVED_ELSEWHERE = "::log wirescope off switch after the restart: the node's process was started without CLODEX_WIRESCOPE although the installer's off switch is in place; something else removes or overrides it\n";
+const ANOTHER_VALUE = "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE set to a value that is not off, which the installer does not write; the node decides what that value means\n";
+const REPORT_ROWS = [
+  ['off-kept', 'off', `${AS_CHOSEN_OFF}::wirescope-off-env off\n`],
+  ['off-asked', 'off', `${AS_CHOSEN_OFF}::wirescope-off-env off\n`],
+  ['on-asked', 'off', `${SET_ELSEWHERE}::wirescope-off-env off-unexpected\n`],
+  ['on-default', 'off', `${SET_ELSEWHERE}::wirescope-off-env off-unexpected\n`],
+  ['off-kept', 'unset', `${REMOVED_ELSEWHERE}::wirescope-off-env unset-unexpected\n`],
+  ['off-asked', 'unset', `${REMOVED_ELSEWHERE}::wirescope-off-env unset-unexpected\n`],
+  ['on-asked', 'unset', `${AS_CHOSEN_UNSET}::wirescope-off-env unset\n`],
+  ['on-default', 'unset', `${AS_CHOSEN_UNSET}::wirescope-off-env unset\n`],
+  ['off-kept', 'other', `${ANOTHER_VALUE}::wirescope-off-env other\n`],
+  ['off-asked', 'other', `${ANOTHER_VALUE}::wirescope-off-env other\n`],
+  ['on-asked', 'other', `${ANOTHER_VALUE}::wirescope-off-env other\n`],
+  ['on-default', 'other', `${ANOTHER_VALUE}::wirescope-off-env other\n`],
+  ['off-kept', 'unread', UNREAD],
+  ['off-asked', 'unread', UNREAD],
+  ['on-asked', 'unread', UNREAD],
+  ['on-default', 'unread', UNREAD],
+];
+
+const report = (chosen, found) => {
+  const r = bash(`${cutFn('wirescope_env_report')}\nwirescope_env_report "$1" "$2"`, [chosen, found], {});
+  assert.deepStrictEqual([r.status, r.stderr], [0, '']);
+  return r.stdout;
+};
+
+for (const [chosen, found, want] of REPORT_ROWS) {
+  test(`installer wirescope_env_report: ${chosen} and ${found}`, () => {
+    assert.strictEqual(report(chosen, found), want);
+  });
+}
+
+test('installer wirescope_env_report: an unknown mode or found word prints the unread pair', () => {
+  for (const [chosen, found] of [['invalid', 'off'], ['invalid', 'other'], ['off-kept', 'invalid'], ['', '']]) {
+    assert.strictEqual(report(chosen, found), UNREAD, `${chosen}:${found}`);
+  }
+});
+
+function callSite(systemctl, reader = cutFn('wirescope_env_word')) {
+  const s = D.readScript();
+  const wait = '  *) fail verify "no-hello-on-127.0.0.1:$PORT-after-30s" ;;\nesac\n';
+  const from = s.indexOf(wait) + wait.length;
+  const to = s.indexOf('wire_hello_with_token() (');
+  assert.ok(from > wait.length && to > from, 'ENTER: the call was found between the wait and the wire check');
+  const r = bash(`fail() { echo "::fail $1 $2"; exit 1; }\nsystemctl() { ${systemctl}; }\n${reader}\n${cutFn('wirescope_env_report')}\nWIRESCOPE_MODE=off-kept\n${s.slice(from, to)}echo "after"`, [], {});
+  assert.deepStrictEqual([r.status, r.stderr], [0, '']);
+  return r.stdout;
+}
+
+for (const [name, systemctl] of [
+  ['the pid 0', 'echo 0'],
+  ['nothing and status 1', 'return 1'],
+  ['the pid 12x', 'echo 12x'],
+]) {
+  test(`installer: the report after the restart, when systemctl answers ${name}, is unread and the script goes on`, () => {
+    assert.strictEqual(callSite(systemctl), `${UNREAD}after\n`);
+    assert.strictEqual(callSite(systemctl, 'wirescope_env_word() { echo off; }'), `${UNREAD}after\n`, 'the reader is not asked');
+  });
+}
+
+test('installer: the report after the restart hands the environ file of the main process to the reader and its word to the reporter', () => {
+  const out = callSite('[ "$*" = "--user show -p MainPID --value clodex.service" ] && echo 4242',
+    'wirescope_env_word() { [ "$1" = /proc/4242/environ ] && echo unset; }');
+  assert.strictEqual(out, `${REMOVED_ELSEWHERE}::wirescope-off-env unset-unexpected\nafter\n`);
+});
+
+test('installer: systemctl show is asked for the main pid and for nothing else', () => {
+  const s = D.readScript();
+  assert.deepStrictEqual(s.match(/systemctl --user show.*?clodex\.service/g), ['systemctl --user show -p MainPID --value clodex.service']);
+  assert.strictEqual(s.split('systemctl --user show').length - 1, 1);
+  assert.ok(!s.includes('-p Environment'));
+});

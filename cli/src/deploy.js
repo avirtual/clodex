@@ -57,6 +57,7 @@ const WIRE_MARKER_WORDS = {
   'wire-gate': ['gated', 'open', 'stopped', 'open-not-stopped'],
 };
 const WIRESCOPE_OFF_WORDS = ['kept', 'asked', 'removal-asked', 'none'];
+const WIRESCOPE_OFF_ENV_WORDS = ['off', 'unset', 'off-unexpected', 'unset-unexpected', 'other', 'unread'];
 
 function shSingleQuote(v) {
   return `'${String(v == null ? '' : v).replace(/'/g, `'\\''`)}'`;
@@ -159,6 +160,10 @@ function parseMarker(rawLine) {
     case 'wirescope-off': {
       const state = rest.trim();
       return WIRESCOPE_OFF_WORDS.includes(state) ? { type: 'wirescope-off', state } : { type: 'log', text: line };
+    }
+    case 'wirescope-off-env': {
+      const state = rest.trim();
+      return WIRESCOPE_OFF_ENV_WORDS.includes(state) ? { type: 'wirescope-off-env', state } : { type: 'log', text: line };
     }
     default: return { type: 'log', text: line };
   }
@@ -510,6 +515,7 @@ async function deploySsh({ printer, flags, args, io = {}, wireGate: askedGate = 
         case 'wire-token':
         case 'wire-gate': break;
         case 'wirescope-off': break;
+        case 'wirescope-off-env': break;
         default: if (ev.text) printer.line(`  ${ev.text}`); break;
       }
     }
@@ -1576,6 +1582,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
       case 'fail': printer.line(`  ${ev.name} FAILED${ev.reason ? ` — ${ev.reason}` : ''}`); break;
       case 'done': break;
       case 'wirescope-off': break;
+      case 'wirescope-off-env': break;
       default: if (ev.text) printer.line(`  ${ev.text}`); break;
     }
   };
@@ -1673,7 +1680,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
     const tail = [result.stdout, result.stderr].filter(Boolean).join('\n')
       .split('\n').filter((l) => {
         const ev = parseMarker(l);
-        if (ev.type === 'wirescope-off') return json;
+        if (ev.type === 'wirescope-off' || ev.type === 'wirescope-off-env') return json;
         return ev.type !== 'web-socket' || validSocketPath(ev.path);
       })
       .join('\n').trim();

@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- On a `--ssh` or `--ssm` deploy or upgrade of a Linux host the installer, once it has made its choice about the wirescope off switch, now also prints that choice as a marker, and `clodexctl deploy node` and `upgrade node` with `-o json` emit it as a `wirescope-off` event whose `state` is `kept`, `asked`, `removal-asked` or `none`. The `clodex-ctl-admin` exec command shows that event as one progress line, so a seat that upgrades a node sees when a host keeps the off switch. Human output is unchanged, and a macOS host prints no such marker.
+- On a `--ssh` or `--ssm` deploy or upgrade of a Linux host the installer, once it has made its choice about the wirescope off switch, now also prints that choice as a marker, and `clodexctl deploy node` and `upgrade node` with `-o json` emit it as a `wirescope-off` event whose `state` is `kept`, `asked`, `removal-asked` or `none`. The `clodex-ctl-admin` exec command shows that event as one progress line, so a seat that upgrades a node sees when a host keeps the off switch. This choice marker leaves human output unchanged. After the restart, once the node answers, the installer also reads the environment the node's main process was started with and reports whether it holds `CLODEX_WIRESCOPE=off`, holds the variable with another value, or does not hold it. Human output gains that one line, `-o json` emits it as a `wirescope-off-env` event, and `clodex-ctl-admin` shows it, as a `WARNING:` line when it differs from the choice. It is a report and the run goes on. A macOS host prints neither marker.
 
 ## 5.328.10 — 2027-01-01
 
