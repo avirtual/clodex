@@ -422,7 +422,9 @@ lists `X` in the entry's enum and grants the seat; the seat runs `deploy`.
 Hazard: a remote docker node saves the same `{ssh}` record as an ssh-installer
 node, so a `deploy` on an unstamped record would install a second Clodex beside
 the container — let one terminal deploy stamp `deploy.flavor` first, or do not
-list that context. An ssm re-deploy rotates the wire token.
+list that context. This tier refuses `deploy` and `upgrade` of an ssm context:
+an ssm deploy makes a new wire token for the node on every run, so this tier
+does not run one. `restart` of an ssm context stays.
 
 Every run is forced non-interactive: `deploy` gets `--force -o json` plus the
 record's locator, `upgrade` `-o json`, `restart node` `--ctx <ctx> [--wait|--cut-jobs] --force -o json`,

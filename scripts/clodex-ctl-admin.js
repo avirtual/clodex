@@ -182,15 +182,29 @@ function clusterFromEcs(rec) {
   return typeof ecs === 'string' && ecs.includes('/') ? ecs.split('/')[0] : null;
 }
 
+function recordFlavor(rec) {
+  if (rec.deploy && typeof rec.deploy === 'object' && typeof rec.deploy.flavor === 'string') return rec.deploy.flavor;
+  if (typeof rec.ssh === 'string') return 'ssh';
+  if (rec.ssm && typeof rec.ssm.target === 'string') return 'ssm';
+  if (rec.kubectl && typeof rec.kubectl.target === 'string') return 'helm';
+  return null;
+}
+
+function isSsmRecord(rec) {
+  const stored = rec.deploy && typeof rec.deploy === 'object' ? rec.deploy.flavor : null;
+  return recordFlavor(rec) === 'ssm' || (!!stored && String(stored) === 'ssm');
+}
+
+function refuseSsm(ctx, rec) {
+  if (isSsmRecord(rec)) refuse(`refused: context "${ctx}" is ssm: deploy/upgrade makes or replaces its wire token, not here; owner runs it in a terminal; restart works here`);
+}
+
 function deployLocator(ctx, rec) {
+  refuseSsm(ctx, rec);
   const dep = rec.deploy && typeof rec.deploy === 'object' && typeof rec.deploy.flavor === 'string' ? rec.deploy : null;
   const ssm = rec.ssm && typeof rec.ssm === 'object' ? rec.ssm : {};
   const kubectl = rec.kubectl && typeof rec.kubectl === 'object' ? rec.kubectl : {};
-  const flavor = dep ? dep.flavor
-    : typeof rec.ssh === 'string' ? 'ssh'
-      : typeof ssm.target === 'string' ? 'ssm'
-        : typeof kubectl.target === 'string' ? 'helm'
-          : null;
+  const flavor = recordFlavor(rec);
   const port = /^\d+$/.test(String(rec.remotePort ?? '')) ? ['--port', String(rec.remotePort)] : [];
   const opt = (flag, v) => (typeof v === 'string' && v ? [flag, v] : []);
   const d = dep || {};
@@ -205,14 +219,6 @@ function deployLocator(ctx, rec) {
       refuse(`refused: context "${ctx}" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal`);
     }
     return { name: ctx, flags: ['--ssh', host, ...port] };
-  }
-  if (flavor === 'ssm') {
-    const target = d.target ?? ssm.target;
-    if (typeof target !== 'string' || !target) refuse(`refused: context "${ctx}" records deploy flavor ssm but no target — the operator re-stamps it with a deploy from a terminal`);
-    return {
-      name: ctx,
-      flags: ['--ssm', target, ...opt('--region', d.region ?? ssm.region), ...opt('--profile', d.profile ?? ssm.profile), ...port],
-    };
   }
   if (flavor === 'docker') {
     return { name: ctx, flags: ['--docker', ...opt('--host', d.dockerHost), ...port] };
@@ -253,6 +259,7 @@ function buildArgv(verb, ctx, record, tokens) {
   }
   if (verb === 'upgrade') {
     flagsOnly();
+    refuseSsm(ctx, record);
     return ['upgrade', 'node', ctx, ...flags, '-o', 'json'];
   }
   if (verb === 'undeploy') {

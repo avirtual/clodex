@@ -358,7 +358,8 @@ pre-created and listed: the run happens in a detached worker outside the seat
 (the locator comes from the context record, the seat never holds ssh/aws
 credentials, progress and the result arrive as dms), and `undeploy` /
 `delete session` run only after the operator adds them to that entry's verb
-enum. Creating, deleting or re-pointing a context, attach, port-forward, web,
+enum. `deploy` and `upgrade` of an ssm context are refused there; `restart node`
+works. Creating, deleting or re-pointing a context, attach, port-forward, web,
 exec, input and logs --follow stay operator-only. See docs/exec-tools.md,
 "clodexctl through exec".
 

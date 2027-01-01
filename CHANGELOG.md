@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **The admin exec command now refuses `deploy` and `upgrade` for a context whose deploy flavor is ssm.** An ssm deploy makes a new wire token for the node on every run, so this command does not run one. `restart` still works, and `clodexctl deploy node … --ssm` and `clodexctl upgrade node` from a terminal are unchanged.
+
 ## 5.326.1 — 2027-01-01
 
 - **clodexctl: the command `deploy node <name> --ssh` and an `upgrade` over ssh print for reading a node's wire token now works for a context name that begins with `-`.** It is printed as `clodexctl patch node --read-wire-token -- <name>`. The old form put the name first, so `-h` showed help, `-o` was refused as an unknown output format and `--force` was refused by `patch node`.
