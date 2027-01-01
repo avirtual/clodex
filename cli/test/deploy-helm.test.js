@@ -1124,3 +1124,161 @@ test('deploy helm: a signal reap during helm removes the token tempdir (t2041)',
   assert.strictEqual(existedBefore, true);
   assert.strictEqual(goneAfterReap, true);
 });
+
+const { CliError: WireError } = require('../src/errors');
+const NO_ENROLL = { CLODEX_DEPLOY_NO_ENROLL: '1' };
+const TIER_ARGV = ['deploy', 'node', 'n', '--helm', '--namespace', 'clodex', '--kube-context', 'docker-desktop', '--force', '-o', 'json'];
+const RELEASE_TOKEN = 'tok-made-up-release';
+const HELD_TOKEN = 'tok-made-up-held';
+const TOKENLESS = {
+  kubectl: { target: 'svc/n', namespace: 'clodex', context: 'docker-desktop' }, webPort: 8080,
+  deploy: { flavor: 'helm', release: 'n', namespace: 'clodex', kubeContext: 'docker-desktop' },
+};
+const OF_OTHER_RELEASE = {
+  kubectl: { target: 'svc/other', namespace: 'clodex', context: 'docker-desktop' }, webPort: 8080, token: 'tok-made-up-release',
+  deploy: { flavor: 'helm', release: 'other', namespace: 'clodex', kubeContext: 'docker-desktop' },
+};
+const ENROLL_TAIL = '; owner enrollment required: the saved context "n" holds no wire token that the node accepts. The owner runs this from a terminal: clodexctl patch node --read-wire-token -- n\n';
+const collected = [];
+
+async function tierRun({ contexts, env = NO_ENROLL, argv = TIER_ARGV, releaseExists = true, accepts = RELEASE_TOKEN, refuse = null }) {
+  const rec = {};
+  const sent = [];
+  const contextsFile = tmpCtxFile();
+  if (contexts) fs.writeFileSync(contextsFile, JSON.stringify({ current: 'n', contexts }));
+  const r = await cli(argv, {
+    env, contextsFile,
+    execFn: fakeK8s(rec, { releaseExists, secretB64: releaseExists ? Buffer.from(RELEASE_TOKEN).toString('base64') : null }),
+    probeHelm: async (entry, token) => {
+      sent.push(token);
+      if (refuse) throw refuse;
+      if (token === accepts) return { app: 'clodex', host: 'h', version: '1.0.0', caps: [] };
+      throw Object.assign(new WireError(EXIT.AUTH, 'deploy helm (verify) failed: unauthorized'), { status: 401 });
+    },
+  });
+  collected.push(r.stdout, r.stderr);
+  const events = argv.includes('json') ? r.stdout.trim().split('\n').map((l) => JSON.parse(l)) : [];
+  const saved = fs.existsSync(contextsFile) ? JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts.n : undefined;
+  return { ...r, rec, sent, events, saved, enrollment: events.filter((e) => e.type === 'enrollment-required'), failed: events.filter((e) => e.type === 'error') };
+}
+
+const ENROLLMENT = [{ type: 'enrollment-required', name: 'n' }];
+const HELM_ROWS = [
+  {
+    title: 'a context that holds the working token keeps it and the run ends 0',
+    contexts: { n: { ...TOKENLESS, token: 'tok-made-up-release' } },
+    saved: { ...TOKENLESS, token: 'tok-made-up-release' }, sent: ['tok-made-up-release'], code: 0, enrollment: [], stderr: '',
+  },
+  {
+    title: 'a context that holds no token gets none',
+    contexts: { n: TOKENLESS },
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
+  },
+  {
+    title: 'a context that holds another value keeps that value, and the chart gets the value of the release',
+    contexts: { n: { ...TOKENLESS, token: 'tok-made-up-held' } },
+    saved: { ...TOKENLESS, token: 'tok-made-up-held' }, sent: ['tok-made-up-held'], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
+  },
+  {
+    title: 'a context of the same name that belongs to another release loses its token',
+    contexts: { n: OF_OTHER_RELEASE },
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
+  },
+  {
+    title: 'a context of the same release name in another namespace loses its token',
+    contexts: { n: { ...TOKENLESS, token: 'tok-made-up-release', deploy: { ...TOKENLESS.deploy, namespace: 'agents' } } },
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
+  },
+  {
+    title: 'a context of the same release name in another kube context loses its token',
+    contexts: { n: { ...TOKENLESS, token: 'tok-made-up-release', deploy: { ...TOKENLESS.deploy, kubeContext: 'prod' } } },
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
+  },
+  {
+    title: 'a context without a deploy record is matched by its kubectl transport',
+    contexts: { n: { kubectl: TOKENLESS.kubectl, token: 'tok-made-up-release' } },
+    saved: { ...TOKENLESS, token: 'tok-made-up-release' }, sent: ['tok-made-up-release'], code: 0, enrollment: [], stderr: '',
+  },
+  {
+    title: 'a context that names no kube context is matched by a run that names none',
+    contexts: { n: { kubectl: { target: 'svc/n', namespace: 'clodex' }, token: 'tok-made-up-release' } },
+    argv: ['deploy', 'node', 'n', '--helm', '--namespace', 'clodex', '--force', '-o', 'json'],
+    saved: { ...TOKENLESS, token: 'tok-made-up-release' }, sent: ['tok-made-up-release'], code: 0, enrollment: [], stderr: '',
+  },
+  {
+    title: 'a context that names no kube context is not matched by a run that names one',
+    contexts: { n: { kubectl: { target: 'svc/n', namespace: 'clodex' }, token: 'tok-made-up-release' } },
+    saved: TOKENLESS, sent: [null], code: 4, enrollment: ENROLLMENT, stderr: `clodexctl: release upgraded${ENROLL_TAIL}`,
+  },
+];
+for (const row of HELM_ROWS) {
+  test(`deploy helm without enrollment: ${row.title}`, async () => {
+    const r = await tierRun({ contexts: row.contexts, argv: row.argv });
+    assert.strictEqual(r.stderr, row.stderr);
+    assert.strictEqual(r.code, row.code);
+    assert.deepStrictEqual(r.saved, row.saved);
+    assert.deepStrictEqual(r.sent, row.sent);
+    assert.deepStrictEqual(r.enrollment, row.enrollment);
+    assert.deepStrictEqual(r.failed, []);
+    assert.deepStrictEqual(r.rec.setFiles, { 'secrets.wireToken': 'tok-made-up-release' });
+  });
+}
+
+test('deploy helm without enrollment: a first install saves the context without the token it made', async () => {
+  const r = await tierRun({ contexts: null, releaseExists: false });
+  const made = r.rec.setFiles['secrets.wireToken'];
+  assert.match(made, /^[0-9a-f]{48}$/);
+  assert.strictEqual(r.stderr, `clodexctl: release installed${ENROLL_TAIL}`);
+  assert.strictEqual(r.code, 4);
+  assert.deepStrictEqual(r.saved, TOKENLESS);
+  assert.deepStrictEqual(r.sent, [null]);
+  assert.deepStrictEqual(r.enrollment, ENROLLMENT);
+  assert.ok(!(r.stdout + r.stderr).includes(made));
+});
+
+test('deploy helm without enrollment: a failure that is no 401 ends as verify-failed', async () => {
+  const r = await tierRun({ contexts: { n: TOKENLESS }, refuse: new WireError(EXIT.CONNECT, 'cannot reach the engine: made up') });
+  assert.strictEqual(r.code, EXIT.CONNECT);
+  assert.deepStrictEqual(r.enrollment, []);
+  assert.deepStrictEqual(r.failed, [{ type: 'error', reason: 'verify-failed', message: 'cannot reach the engine: made up' }]);
+});
+
+test('deploy helm without enrollment: a run that saved no context says so and names no read command', async () => {
+  const head = 'clodexctl: release upgraded; owner enrollment required: the node refused a call without a wire token, and this run saved no context';
+  const kept = await tierRun({ contexts: { n: OF_OTHER_RELEASE }, argv: TIER_ARGV.filter((a) => a !== '--force') });
+  assert.strictEqual(kept.stderr, `${head} for it (name "n" exists). Run the deploy again with --force to overwrite that one\n`);
+  assert.deepStrictEqual(kept.saved, OF_OTHER_RELEASE);
+  const noCtx = await tierRun({ contexts: null, argv: [...TIER_ARGV, '--no-ctx'] });
+  assert.strictEqual(noCtx.stderr, `${head} (--no-ctx). Run the deploy again without --no-ctx\n`);
+  assert.strictEqual(noCtx.saved, undefined);
+  for (const r of [kept, noCtx]) {
+    assert.strictEqual(r.code, 4);
+    assert.deepStrictEqual(r.sent, [null]);
+  }
+});
+
+test('deploy helm without enrollment: the text output and the dry run claim no token', async () => {
+  const text = await tierRun({ contexts: { n: TOKENLESS }, argv: TIER_ARGV.slice(0, -2) });
+  assert.ok(text.stdout.split('\n').includes('context "n" updated'), text.stdout);
+  const dry = await tierRun({ contexts: null, argv: [...TIER_ARGV, '--dry-run'] });
+  assert.deepStrictEqual(dry.rec.calls, []);
+  assert.deepStrictEqual(dry.events[0].ctxEntry, { ...TOKENLESS, token: '<only-one-the-context-holds>' });
+  const dryText = await tierRun({ contexts: null, argv: [...TIER_ARGV.slice(0, -2), '--dry-run'] });
+  assert.ok(dryText.stdout.split('\n').includes('  context n (kubectl svc/n -n clodex, no wire token is read into it)'), dryText.stdout);
+});
+
+test('deploy helm with the switch unset or empty: the token of the release is saved over another value, as before', async () => {
+  for (const env of [{}, { CLODEX_DEPLOY_NO_ENROLL: '' }]) {
+    const r = await tierRun({ env, contexts: { n: { ...TOKENLESS, token: 'tok-made-up-held' } } });
+    assert.strictEqual(r.code, 0);
+    assert.deepStrictEqual(r.saved, { ...TOKENLESS, token: 'tok-made-up-release' });
+    assert.deepStrictEqual(r.sent, ['tok-made-up-release']);
+    assert.deepStrictEqual(r.enrollment, []);
+  }
+});
+
+test('deploy helm without enrollment: no output of the rows above holds a token', () => {
+  const all = collected.join('');
+  assert.ok(all.includes('"enrollment-required"') && all.includes('owner enrollment required'), 'ENTER: the rows ran');
+  for (const token of [RELEASE_TOKEN, HELD_TOKEN]) assert.ok(!all.includes(token));
+});
