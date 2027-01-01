@@ -335,6 +335,7 @@ const NO_LOGIN_1_PLAIN = 'the login run ("true" on the host, over the pinned cal
 const NO_LOGIN_UNKNOWN = 'the login run ("true" on the host, over the pinned call without the --ssh-opt values) ended with exit code ? instead of 0; nothing was installed';
 const NO_LOGIN_UNKNOWN_PLAIN = 'the login run ("true" on the host, over the pinned call) ended with exit code ? instead of 0; nothing was installed';
 const PIN_REFUSED_PLAIN = 'the ssh host key pin of this context could not be used (destination), nothing was sent; nothing was installed';
+const KEY_REFUSED_PLAIN = 'the ssh host key pin of this context could not be used (key-type), nothing was sent; nothing was installed';
 const LOGIN_UNFINISHED_PLAIN = 'the pinned ssh call of this context did not finish (run-failed); the remote command may have run; nothing was installed';
 const LOGIN_UNFINISHED = 'with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: the pinned ssh call of this context did not finish (run-failed); the remote command may have run';
 const loginExit = (code) => ({ login: async () => ({ code, stdout: Buffer.from('made-up login text\n') }) });
@@ -414,12 +415,11 @@ test('enroll --force: a made token without a gated wire fails, and the old token
   assert.deepStrictEqual(r.store(), { current: null, contexts: { box: BARE } });
 });
 
-const HELD_REFUSED = (reason) => `with the given --ssh-opt values this deploy reaches a destination a saved context could not reach over the pin; nothing was installed. Name the destination in your ssh configuration instead, or use --wire-gate node-only: the ssh host key pin of this context could not be used (${reason}), nothing was sent`;
 for (const [name, given, sshPin, message, human, events] of [
-  ['the settings name another host', GIVEN, PIN, HELD_REFUSED('destination'), [HELD_LINE], [HELD_EVENT]],
-  ['the pin is not a key', GIVEN, null, HELD_REFUSED('key-type'), [], []],
+  ['the settings name another host', GIVEN, PIN, PIN_REFUSED_PLAIN, [HELD_LINE], [HELD_EVENT]],
+  ['the pin is not a key', GIVEN, null, KEY_REFUSED_PLAIN, [], []],
   ['the settings name another host, no options', [], PIN, PIN_REFUSED_PLAIN, [HELD_LINE], [HELD_EVENT]],
-  ['the pin is not a key, no options', [], null, 'the ssh host key pin of this context could not be used (key-type), nothing was sent; nothing was installed', [], []],
+  ['the pin is not a key, no options', [], null, KEY_REFUSED_PLAIN, [], []],
 ]) {
   test(`enroll with a held pin that is refused installs nothing and takes no other pin: ${name}`, async () => {
     const opts = { contexts: { box: { ...STALE_BOX, sshPin } }, settings: 'GP-hostname-after.txt' };
@@ -445,6 +445,9 @@ for (const [name, argv, sshPin, settings, message, human, events, ran] of [
   ['no --wire-gate, no options, the settings name another host', NO_GATE_FLAG, PIN, 'GP-hostname-after.txt',
     'the ssh host key pin of this context could not be used (destination), nothing was sent', [], [], 0],
   ['no --wire-gate, options, the pin is not a key', [...NO_GATE_FLAG, ...OTHER_PORT_OPTS], null, 'GP-pinned.txt',
+    'the ssh host key pin of this context could not be used (key-type), nothing was sent', [], [], 0],
+  ['node-only, options, the settings name another host', [...NO_GATE_FLAG, '--wire-gate', 'node-only', ...GIVEN, '--force'], PIN, 'GP-hostname-after.txt', ELSEWHERE, [], [], 0],
+  ['node-only, options, the pin is not a key', [...NO_GATE_FLAG, '--wire-gate', 'node-only', ...GIVEN, '--force'], null, 'GP-hostname-after.txt',
     'the ssh host key pin of this context could not be used (key-type), nothing was sent', [], [], 0],
 ]) {
   test(`a held pin the install call cannot use installs nothing: ${name}`, async () => {
