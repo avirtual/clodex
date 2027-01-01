@@ -504,7 +504,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
       if (json) emit({ type: 'context', action: 'token-dropped', name: ctxName });
       else printer.line(`context "${ctxName}" held the wire token of the installation this deploy replaced; it was removed from the context`);
     }
-    if (others.length) othersNote = '; while the wire has no gate, the token read named above for the other contexts does not work';
+    if (others.length) othersNote = '; while the wire has no gate, the node\'s new wire token cannot be read into any context';
     for (const name of others) {
       if (json) {
         emit({ type: 'context', action: 'token-dropped', name });

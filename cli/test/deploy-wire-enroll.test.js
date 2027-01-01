@@ -590,7 +590,7 @@ for (const [name, extra, contexts, state, dropped] of OPEN_ROWS) {
 }
 const ALIAS_LINE = 'context "alias" held the wire token of the installation this deploy replaced; it was removed from the context. Read the new one into it with: clodexctl patch node alias --read-wire-token';
 const ALIAS_EVENTS = [{ type: 'context', action: 'token-dropped', name: 'alias' }, { type: 'enrollment-required', name: 'alias' }];
-const NAMED_READ = '; while the wire has no gate, the token read named above for the other contexts does not work';
+const NAMED_READ = "; while the wire has no gate, the node's new wire token cannot be read into any context";
 for (const [name, extra, contexts, opts, own, message, checks] of [
   ['a node that answers without a token, a fresh name', [], { alias: STALE_BOX }, { anonymous: hello }, false, `${NO_GATE}the context was not saved${NAMED_READ}`, ['answered', 'not-checked']],
   ['a node that answers without a token, a replaced name', ['--force'], { box: STALE_BOX, alias: STALE_BOX }, { anonymous: hello }, true, `${NO_GATE}context "box" no longer holds the old wire token${NAMED_READ}`, ['answered', 'not-checked']],
