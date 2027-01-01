@@ -162,6 +162,12 @@ const PLAN_ROWS = [
   ['unit folder of mode 000, fresh input', FRESH, { unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
   ['unit folder of mode 000 beside a token file and a settings token, input decline', DECLINE, { file: VALID, settings: IN_SETTINGS, unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
   ['drop-in folder of mode 000, fresh input', FRESH, { dropin: BY_FILE, dropinDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a link into a folder of mode 000, fresh input', FRESH, { dropinShape: 'link-shut', notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a dangling link, fresh input', FRESH, { dropinShape: 'link-dangling' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a regular file, fresh input', FRESH, { dropinShape: 'file' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a link to a searchable folder without a unit, fresh input', FRESH, { dropinShape: 'link-open' }, 'create', 'create'],
+  ['no unit folder, fresh input', FRESH, { unitShape: 'missing' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['unit folder a regular file, fresh input', FRESH, { unitShape: 'file' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
   ['unit folder of mode 300 without a unit, fresh input', FRESH, { unitDirMode: 0o300, notRoot: true }, 'create', 'create'],
   ['no drop-in folder, fresh input', FRESH, { unitDirMode: 0o700, notRoot: true }, 'create', 'create'],
   ['unit folder of mode 000, another input word', { CLODEX_WIRE_GATE: 'maybe' }, { unitDirMode: 0o000, notRoot: true }, 'stop-wire-choice-invalid', 'stop-wire-choice-invalid'],
@@ -231,11 +237,18 @@ function runFunction(names, line, args) {
 function plan(vars, state, source) {
   const dir = mkTmpRoot('clodexctl-wire-');
   const at = (n) => path.join(dir, n);
-  const split = state.unitDirMode !== undefined || state.dropinDirMode !== undefined;
+  const split = [state.unitDirMode, state.dropinDirMode, state.dropinShape, state.unitShape].some((v) => v !== undefined);
   const unitDir = split ? at('units') : dir;
   const dropinDir = split ? path.join(unitDir, 'clodex.service.d') : dir;
-  if (split) fs.mkdirSync(unitDir, { mode: 0o700 });
+  if (split && state.unitShape === undefined) fs.mkdirSync(unitDir, { mode: 0o700 });
+  if (state.unitShape === 'file') put(unitDir, '', 0o644);
   if (split && (state.dropin != null || state.dropinDirMode !== undefined)) fs.mkdirSync(dropinDir, { mode: 0o700 });
+  const outer = at('outer');
+  if (state.dropinShape === 'file') put(dropinDir, '', 0o644);
+  if (state.dropinShape?.startsWith('link-')) {
+    if (state.dropinShape !== 'link-dangling') fs.mkdirSync(path.join(outer, 'dropins'), { recursive: true, mode: 0o700 });
+    fs.symlinkSync(path.join(outer, 'dropins'), dropinDir);
+  }
   const [file, settings] = ['remote-token', 'remote.env'].map(at);
   const dropin = path.join(dropinDir, 'remote-token.conf');
   const unit = path.join(unitDir, 'clodex.service');
@@ -255,7 +268,8 @@ function plan(vars, state, source) {
     assert.deepStrictEqual([mode & 0o777, size, hash.length], [0o600, state.file.text.length, 64], 'ENTER: the token file is among the facts');
   }
   const text = `set -uo pipefail\n${state.otherUser ? 'id() { echo 4242; }\n' : ''}${planText()}wire_token_plan "$@"`;
-  const out = withFolderModes([[unitDir, state.unitDirMode], [dropinDir, state.dropinDirMode]], () => execFileSync('bash', ['-c', text, 'bash', file, dropin, settings, unit, source], {
+  const outerMode = state.dropinShape === 'link-shut' ? 0o000 : undefined;
+  const out = withFolderModes([[unitDir, state.unitDirMode], [dropinDir, state.dropinDirMode], [outer, outerMode]], () => execFileSync('bash', ['-c', text, 'bash', file, dropin, settings, unit, source], {
     ...LIMIT, env: { PATH: '/usr/bin:/bin', ...vars },
   }));
   assert.deepStrictEqual(facts(dir), before, 'the plan writes nothing');

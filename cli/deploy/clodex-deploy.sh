@@ -471,7 +471,7 @@ wire_token_plan() {
     ''|token|rotate|decline) ;;
     *) echo stop-wire-choice-invalid; return ;;
   esac
-  if ! [ -d "${4%/*}" ] || ! [ -x "${4%/*}" ] || { [ -d "${2%/*}" ] && ! [ -x "${2%/*}" ]; }; then
+  if ! [ -d "${4%/*}" ] || ! [ -x "${4%/*}" ] || { { [ -e "${2%/*}" ] || [ -L "${2%/*}" ]; } && ! { [ -d "${2%/*}" ] && [ -x "${2%/*}" ]; }; }; then
     echo stop-unit-folder-unusable; return
   fi
   if [ -e "$1" ] || [ -L "$1" ]; then
