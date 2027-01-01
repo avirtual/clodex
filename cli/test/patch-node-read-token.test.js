@@ -370,7 +370,7 @@ const CLOUD_ROWS = [
     'context "box" records no deploy flavor — inferred helm from its kubectl transport (release "box", namespace "clodex"): the kubectl transport is written by the helm flavor alone\n', 'helm release "box"',
     ['kubectl', '-n', 'clodex', 'get', 'secret', 'box-secrets', '-o', 'jsonpath={.data.wire-token}']],
   ['a fargate context', FARGATE, `${TOKEN}\n`, 4, 'fargate', '', 'stack "stack-1"',
-    ['aws', '--region', 'xx-west-1', '--profile', 'prof-1', 'secretsmanager', 'get-secret-value', '--secret-id', 'stack-1/wire-token', '--query', 'SecretString', '--output', 'text']],
+    ['aws', '--profile', 'prof-1', '--region', 'xx-west-1', 'secretsmanager', 'get-secret-value', '--secret-id', 'stack-1/wire-token', '--query', 'SecretString', '--output', 'text']],
 ];
 
 for (const [label, entry, secret, ecsReads, flavor, line, where, argv] of CLOUD_ROWS) {
