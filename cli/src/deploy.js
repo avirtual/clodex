@@ -385,7 +385,13 @@ function isFirstDeploy({ ctxName, flags, dest, port, io }) {
 
 const readTokenCommand = (name) => `clodexctl patch node --read-wire-token -- ${name}`;
 
-async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate = null, enrollFirst = false }) {
+async function deployVerb(options) {
+  const atExit = { run: null };
+  try { return await deploySsh(options, atExit); }
+  finally { if (atExit.run) atExit.run(); }
+}
+
+async function deploySsh({ printer, flags, args, io = {}, wireGate: askedGate = null, enrollFirst = false }, atExit) {
   const ctxName = args[0];
   if (!NAME_RE.test(String(ctxName || ''))) throw new CliError(EXIT.USAGE, `bad node name "${ctxName}" — use ${NAME_RE.source}`);
   refuseEmptySource(flags);
@@ -524,6 +530,17 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     }
   }
 
+  let toldOwn = false;
+  const tellOwnEnrollment = () => {
+    if (toldOwn) return;
+    toldOwn = true;
+    emit({ type: 'enrollment-required', name: ctxName });
+  };
+  if (json && tokenMade) atExit.run = () => {
+    const entry = savedEntry(contexts.loadOrEmpty(io.contextsFile, { readOnly: true }), ctxName, dest, port);
+    if (entry && !entry.token) tellOwnEnrollment();
+  };
+
   if (res.timedOut) throw new CliError(EXIT.SERVER, `deploy timed out on ${dest} — re-run to resume (the script is idempotent)`);
   if (res.code === SSH_EXIT && argv) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} over this context's ssh host key pin (auth, host, network, or a host key that is not the pinned one); ssh's own lines above say which`);
   if (res.code === SSH_EXIT) throw new CliError(EXIT.CONNECT, `ssh could not connect to ${dest} (auth/host/network) — check \`ssh ${dest}\` works`);
@@ -637,7 +654,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     const needsToken = lacksToken(savedEntry(atEnd, ctxName, dest, port));
     if (json) emit({ type: 'context', action: 'skipped', reason: '--no-ctx' });
     if (needsToken) {
-      if (json) emit({ type: 'enrollment-required', name: ctxName });
+      if (json) tellOwnEnrollment();
       else printer.line(`context "${ctxName}" ${noToken}`);
     }
     tellNoContext(atEnd);
@@ -652,7 +669,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     const use = sameNode ? `Use: clodexctl --ctx ${ctxName} get sessions` : 'It is not a context for this ssh destination and port';
     if (json) emit({ type: 'context', action: 'skipped', name: ctxName, reason: 'exists — --force to overwrite' });
     else printer.line(`context "${ctxName}" already exists — kept it (--force to overwrite). ${needsToken && !enrolled ? `It ${noToken}` : use}`);
-    if (needsToken && json) emit({ type: 'enrollment-required', name: ctxName });
+    if (needsToken && json) tellOwnEnrollment();
     if (enrolled && sameNode) {
       const text = `this run read the node's wire token and did not save it, because the context appeared while the deploy ran; read it into the context with: ${readToken}`;
       if (json) emit({ type: 'warning', text });
@@ -681,7 +698,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
   const needsToken = lacksToken(store.contexts[ctxName]);
   if (json) {
     emit({ type: 'context', action: exists ? 'overwritten' : 'added', name: ctxName, ...web });
-    if (needsToken) emit({ type: 'enrollment-required', name: ctxName });
+    if (needsToken) tellOwnEnrollment();
   } else {
     printer.line(`context "${ctxName}" ${exists ? 'updated' : 'saved'} — ${needsToken ? `it ${noToken}` : `you can now: clodexctl --ctx ${ctxName} get sessions`}`);
     if (!badWebSocket) printer.line(`  see it in your browser: clodexctl web ${ctxName}`);

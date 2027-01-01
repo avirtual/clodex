@@ -22,7 +22,7 @@ const PINNED_BARE = { ...BARE, sshPin: PIN };
 const ELSEWHERE = { ssh: 'user@other', webPort: 7901, token: TOK, deploy: { flavor: 'ssh', host: 'user@other' } };
 const OTHER_PORT = { ssh: 'user@box', remotePort: 7950, webPort: 7901, token: TOK, deploy: DEP };
 
-function fakeSsh(runs, lines, exit) {
+function fakeSsh(runs, lines, exit, hang) {
   return (cmd, args) => {
     if (cmd !== 'ssh') throw new Error(`${cmd} may not run`);
     const one = { cmd, args, stdin: '' };
@@ -36,11 +36,16 @@ function fakeSsh(runs, lines, exit) {
       write: (s) => { one.stdin += s; },
       end: () => setImmediate(() => {
         for (const l of lines) child.stdout.emit('data', Buffer.from(l + '\n'));
+        if (hang) { hang(); return; }
         child.emit('exit', exit, null);
         child.emit('close', exit, null);
       }),
     };
-    child.kill = () => {};
+    child.kill = () => {
+      if (!hang) return;
+      child.emit('exit', null, 'SIGKILL');
+      child.emit('close', null, 'SIGKILL');
+    };
     return child;
   };
 }
@@ -65,7 +70,7 @@ function settingsRun(pinDir) {
 
 const noSsh = async () => { throw new Error('no other ssh call may run'); };
 
-async function cli(argv, { contexts = {}, current = null, raw, lines = PLAIN, exit = 0, answer = 'hello', pin, capture = {}, contextsFile: sameFile } = {}) {
+async function cli(argv, { contexts = {}, current = null, raw, lines = PLAIN, exit = 0, answer = 'hello', pin, capture = {}, contextsFile: sameFile, hang } = {}) {
   let stdout = '', stderr = '';
   const runs = [];
   const probes = [];
@@ -74,7 +79,7 @@ async function cli(argv, { contexts = {}, current = null, raw, lines = PLAIN, ex
   const before = fs.readFileSync(contextsFile, 'utf8');
   const code = await run(argv, {
     stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {},
-    spawnFn: fakeSsh(runs, lines, exit), sleepFn: async () => { throw new Error('no wait may run'); },
+    spawnFn: fakeSsh(runs, lines, exit, hang), sleepFn: async () => { throw new Error('no wait may run'); },
     execFn: async () => { throw new Error('no vendor command may run'); },
     sshRunFn: pin ? settingsRun(path.join(path.dirname(contextsFile), 'pins')) : capture.sshRunFn || noSsh,
     sshReadFile: capture.sshReadFile || noSsh, sshBytesFn: capture.sshBytesFn || noSsh,
@@ -904,3 +909,39 @@ test('the deploy help and the README describe the wire token as it is now', () =
   assert.ok(readme.includes('| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `installed; owner enrollment required` from an ssh deploy or `upgrade` (see `--wire-gate`) |'));
   assert.ok(!readme.includes('The installer itself is'));
 });
+
+const MADE_LINES = ['::step service', '::wire-token created', '::wire-gate gated', '::ok service', '::done'];
+const OWN_EVENT_ROWS = [
+  {
+    name: 'the verify fails with an error that is not a 401', opts: { answer: 'dead' }, code: EXIT.CONNECT, count: 1,
+    present: [DROPPED, { type: 'error', reason: 'verify-failed', message: 'the tunnel ended' }],
+  },
+  {
+    name: 'the verify is refused with a 401', opts: { answer: 'unauthorized' }, code: EXIT.AUTH, count: 1,
+    present: [DROPPED, OVERWRITTEN],
+  },
+  {
+    name: 'the install times out after it reported the new token', opts: {}, timeout: true, code: EXIT.SERVER, count: 1,
+    present: [{ type: 'wire-token', state: 'created' }, DROPPED],
+  },
+  {
+    name: 'the install kept the token and the verify fails with an error that is not a 401',
+    opts: { answer: 'dead', lines: ['::step service', '::wire-token kept', '::wire-gate gated', '::ok service', '::done'] }, code: EXIT.CONNECT, count: 0,
+    present: [{ type: 'wire-token', state: 'kept' }, { type: 'error', reason: 'verify-failed', message: 'the tunnel ended' }],
+  },
+];
+for (const row of OWN_EVENT_ROWS) {
+  test(`-o json, the enrollment event of the run's own context: ${row.name}`, async (t) => {
+    let hang;
+    if (row.timeout) {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      hang = () => t.mock.timers.tick(D.DEPLOY_TIMEOUT_MS);
+    }
+    const r = await cli([...DEPLOY, '--force', '-o', 'json'], { contexts: { box: HELD }, lines: MADE_LINES, ...row.opts, hang });
+    const events = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+    for (const wanted of row.present) assert.ok(events.some((e) => JSON.stringify(e) === JSON.stringify(wanted)), `ENTER: ${wanted.type}`);
+    assert.strictEqual(events.filter((e) => e.type === 'enrollment-required' && e.name === 'box').length, row.count);
+    for (const e of events) if (e.type === 'enrollment-required') assert.deepStrictEqual(e, ENROLLMENT);
+    assert.strictEqual(r.code, row.code);
+  });
+}

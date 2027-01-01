@@ -935,3 +935,19 @@ test('the no-enroll env takes enrollment away from a deploy and never adds it', 
     assert.deepStrictEqual([got, out.stderr, eventsOf(out).map((e) => e.wireGate)], [code, stderr, gates], JSON.stringify([env, extra]));
   }
 });
+
+const OWN_EVENT_ROWS = [
+  ['a run that enrolls and succeeds', [], { other: OTHER }, {}, 0, 0, VERIFY],
+  ['the enrollment fails and the saved entry of that name holds no token', ['--force'], { box: BARE }, UNREADABLE, EXIT.SERVER, 1, result('created', 'gated', 'not-checked', 'not-checked')],
+  ['the enrollment fails and no entry of that name is saved', [], { other: OTHER }, UNREADABLE, EXIT.SERVER, 0, result('created', 'gated', 'not-checked', 'not-checked')],
+];
+for (const [name, extra, contexts, opts, code, count, present] of OWN_EVENT_ROWS) {
+  test(`enroll, -o json, the enrollment event of the run's own context: ${name}`, async () => {
+    const r = await deploy([...DEPLOY, ...extra, '-o', 'json'], { ...opts, contexts });
+    const events = eventsOf(r);
+    assert.deepStrictEqual(events.find((e) => e.type === present.type), present, 'ENTER: the run got that far');
+    assert.strictEqual(events.filter((e) => e.type === 'enrollment-required' && e.name === 'box').length, count);
+    for (const e of events) if (e.type === 'enrollment-required') assert.deepStrictEqual(e, ENROLLMENT);
+    assert.strictEqual(r.code, code, r.stderr);
+  });
+}
