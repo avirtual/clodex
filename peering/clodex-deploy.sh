@@ -471,7 +471,7 @@ wire_token_plan() {
     ''|token|rotate|decline) ;;
     *) echo stop-wire-choice-invalid; return ;;
   esac
-  if ! [ -d "${4%/*}" ] || ! [ -x "${4%/*}" ] || { [ -d "${2%/*}" ] && ! [ -x "${2%/*}" ]; }; then
+  if ! [ -d "${4%/*}" ] || ! [ -x "${4%/*}" ] || { { [ -e "${2%/*}" ] || [ -L "${2%/*}" ]; } && ! { [ -d "${2%/*}" ] && [ -x "${2%/*}" ]; }; }; then
     echo stop-unit-folder-unusable; return
   fi
   if [ -e "$1" ] || [ -L "$1" ]; then
@@ -610,7 +610,7 @@ case "$WIRE_ADVICE" in
   stop-token-file-invalid-stray) echo "::log remote.env holds a wire token or cannot be read, and a token file that is not usable lies beside it; move the file away, then run again" ;;
   stop-token-file-unused-named) echo "::log remote.env holds a wire token or cannot be read, and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again" ;;
   stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;
-  stop-unit-folder-unusable) echo "::log the service's unit folder (~/.config/systemd/user) or its drop-in folder (clodex.service.d) cannot be looked into, so the installer cannot tell whether a service is installed there or how it is set up; no wire token was made and the service was not changed; make sure it is a folder this user can search, then run again" ;;
+  stop-unit-folder-unusable) echo "::log the service's unit folder (~/.config/systemd/user) is missing, is not a folder or cannot be searched, or something at its drop-in folder (clodex.service.d) is not a folder this user can search; no wire token was made, and no service was installed or restarted; make the unit folder a folder this user can search, repair or move away anything at clodex.service.d that is not one, then run again" ;;
   stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;
   stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;

@@ -162,6 +162,12 @@ const PLAN_ROWS = [
   ['unit folder of mode 000, fresh input', FRESH, { unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
   ['unit folder of mode 000 beside a token file and a settings token, input decline', DECLINE, { file: VALID, settings: IN_SETTINGS, unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
   ['drop-in folder of mode 000, fresh input', FRESH, { dropin: BY_FILE, dropinDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a link into a folder of mode 000, fresh input', FRESH, { dropinShape: 'link-shut', notRoot: true }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a dangling link, fresh input', FRESH, { dropinShape: 'link-dangling' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a regular file, fresh input', FRESH, { dropinShape: 'file' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['drop-in folder a link to a searchable folder without a unit, fresh input', FRESH, { dropinShape: 'link-open' }, 'create', 'create'],
+  ['no unit folder, fresh input', FRESH, { unitShape: 'missing' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
+  ['unit folder a regular file, fresh input', FRESH, { unitShape: 'file' }, 'stop-unit-folder-unusable', 'stop-unit-folder-unusable'],
   ['unit folder of mode 300 without a unit, fresh input', FRESH, { unitDirMode: 0o300, notRoot: true }, 'create', 'create'],
   ['no drop-in folder, fresh input', FRESH, { unitDirMode: 0o700, notRoot: true }, 'create', 'create'],
   ['unit folder of mode 000, another input word', { CLODEX_WIRE_GATE: 'maybe' }, { unitDirMode: 0o000, notRoot: true }, 'stop-wire-choice-invalid', 'stop-wire-choice-invalid'],
@@ -210,15 +216,17 @@ function withFolderModes(folders, run) {
   const shut = folders.filter(([, mode]) => mode !== undefined);
   for (const [folder, mode] of [...shut].reverse()) fs.chmodSync(folder, mode);
   const left = [];
+  let out;
   try {
-    return run();
+    out = run();
   } finally {
     for (const [folder] of shut) {
       left.push(fs.statSync(folder).mode & 0o777);
       fs.chmodSync(folder, 0o700);
     }
-    assert.deepStrictEqual(left, shut.map(([, mode]) => mode), 'the folder modes are as set');
   }
+  assert.deepStrictEqual(left, shut.map(([, mode]) => mode), 'the folder modes are as set');
+  return out;
 }
 
 function runFunction(names, line, args) {
@@ -231,11 +239,18 @@ function runFunction(names, line, args) {
 function plan(vars, state, source) {
   const dir = mkTmpRoot('clodexctl-wire-');
   const at = (n) => path.join(dir, n);
-  const split = state.unitDirMode !== undefined || state.dropinDirMode !== undefined;
+  const split = [state.unitDirMode, state.dropinDirMode, state.dropinShape, state.unitShape].some((v) => v !== undefined);
   const unitDir = split ? at('units') : dir;
   const dropinDir = split ? path.join(unitDir, 'clodex.service.d') : dir;
-  if (split) fs.mkdirSync(unitDir, { mode: 0o700 });
+  if (split && state.unitShape === undefined) fs.mkdirSync(unitDir, { mode: 0o700 });
+  if (state.unitShape === 'file') put(unitDir, '', 0o644);
   if (split && (state.dropin != null || state.dropinDirMode !== undefined)) fs.mkdirSync(dropinDir, { mode: 0o700 });
+  const outer = at('outer');
+  if (state.dropinShape === 'file') put(dropinDir, '', 0o644);
+  if (state.dropinShape?.startsWith('link-')) {
+    if (state.dropinShape !== 'link-dangling') fs.mkdirSync(path.join(outer, 'dropins'), { recursive: true, mode: 0o700 });
+    fs.symlinkSync(path.join(outer, 'dropins'), dropinDir);
+  }
   const [file, settings] = ['remote-token', 'remote.env'].map(at);
   const dropin = path.join(dropinDir, 'remote-token.conf');
   const unit = path.join(unitDir, 'clodex.service');
@@ -255,7 +270,8 @@ function plan(vars, state, source) {
     assert.deepStrictEqual([mode & 0o777, size, hash.length], [0o600, state.file.text.length, 64], 'ENTER: the token file is among the facts');
   }
   const text = `set -uo pipefail\n${state.otherUser ? 'id() { echo 4242; }\n' : ''}${planText()}wire_token_plan "$@"`;
-  const out = withFolderModes([[unitDir, state.unitDirMode], [dropinDir, state.dropinDirMode]], () => execFileSync('bash', ['-c', text, 'bash', file, dropin, settings, unit, source], {
+  const outerMode = state.dropinShape === 'link-shut' ? 0o000 : undefined;
+  const out = withFolderModes([[unitDir, state.unitDirMode], [dropinDir, state.dropinDirMode], [outer, outerMode]], () => execFileSync('bash', ['-c', text, 'bash', file, dropin, settings, unit, source], {
     ...LIMIT, env: { PATH: '/usr/bin:/bin', ...vars },
   }));
   assert.deepStrictEqual(facts(dir), before, 'the plan writes nothing');
@@ -292,6 +308,10 @@ function selection(vars, state) {
   const at = (...n) => path.join(base, ...n);
   const tokens = at('home', '.config', 'clodex', 'tokens');
   for (const d of [tokens, at('units', 'clodex.service.d'), at('conf'), at('src')]) fs.mkdirSync(d, { recursive: true });
+  if (state.dropinDirFile) {
+    fs.rmdirSync(at('units', 'clodex.service.d'));
+    put(at('units', 'clodex.service.d'), '', 0o644);
+  }
   if (state.file) put(path.join(tokens, 'remote-token'), state.file.text, 0o600);
   if (state.dropin) put(at('units', 'clodex.service.d', 'remote-token.conf'), state.dropin, state.dropinMode ?? 0o600);
   if (state.dropinLink) fs.symlinkSync(at('no-dropin'), at('units', 'clodex.service.d', 'remote-token.conf'));
@@ -323,7 +343,7 @@ const STRAY_INVALID = 'remote.env holds a wire token or cannot be read, and a to
 const DROPIN_BESIDE = 'remote-token.conf cannot be read or does not name the wire token file, and remote.env holds a wire token or cannot be read; if remote-token.conf names another file the node may be using that one, so removing it can change the node\'s token; repair or remove remote-token.conf, then run again';
 const NAMED_UNREAD = 'remote.env holds a wire token or cannot be read, and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again';
 const OPEN_DROPIN = 'remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token';
-const UNIT_SHUT = 'the service\'s unit folder (~/.config/systemd/user) or its drop-in folder (clodex.service.d) cannot be looked into, so the installer cannot tell whether a service is installed there or how it is set up; no wire token was made and the service was not changed; make sure it is a folder this user can search, then run again';
+const UNIT_SHUT = 'the service\'s unit folder (~/.config/systemd/user) is missing, is not a folder or cannot be searched, or something at its drop-in folder (clodex.service.d) is not a folder this user can search; no wire token was made, and no service was installed or restarted; make the unit folder a folder this user can search, repair or move away anything at clodex.service.d that is not one, then run again';
 const ADVICE_ROWS = [
   ['settings token, named file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
   ['settings token, named file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
@@ -362,6 +382,7 @@ const ADVICE_ROWS = [
   ['settings token, named file missing, an older source, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS, oldSource: true }, 'stop-token-file-missing', NAMED_MISSING],
   ['settings token, unit folder of mode 000', {}, { settings: IN_SETTINGS, unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
   ['no settings token, unit folder of mode 000', {}, { unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
+  ['settings token, drop-in folder a regular file', {}, { settings: IN_SETTINGS, dropinDirFile: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
   ['settings token beside a drop-in with both lines, an older source, input rotate', ROTATE, { file: VALID, dropin: BOTH, settings: IN_SETTINGS, oldSource: true }, 'stop-token-in-settings', SETTINGS_KEPT],
 ];
 for (const [name, vars, state, word, text] of ADVICE_ROWS) {
