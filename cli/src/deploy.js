@@ -497,7 +497,7 @@ async function deployVerb({ printer, flags, args, io = {}, wireGate: askedGate =
     const noGate = wireGateState !== null && wireGateState !== 'gated';
     const { names, saved } = dropSavedToken(io.contextsFile, dest, port);
     const others = names.filter((name) => name !== ctxName);
-    if (!saved && !others.length) throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand, then read the new one with: ${readToken}`);
+    if (!saved && !others.length) throw gateFailure(`the node made a new wire token, but the old one could not be removed from context "${ctxName}"; remove it by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : `, then read the new one with: ${readToken}`}`);
     if (!saved) throw gateFailure(`the node made a new wire token, but the old one could not be removed from these contexts: ${names.map((name) => `"${name}"`).join(', ')}; remove it from each by hand${noGate ? `. ${UNREAD_WITHOUT_GATE}` : ', then read the new one with: clodexctl patch node <name> --read-wire-token'}`);
     dropped = names.includes(ctxName);
     if (dropped) {
