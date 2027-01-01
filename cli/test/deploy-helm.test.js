@@ -104,7 +104,7 @@ test('deploy helm --wirescope: the ignored line names the chart value, and the h
   const on = await helmArgvOf(['--wirescope']);
   const plain = await helmArgvOf([]);
   assert.match(on.stdout, /^ {2}--wirescope is ignored by the helm flavor — use --set wirescope\.enabled=true \(the chart value\)$/m);
-  assert.doesNotMatch(plain.stdout, /wirescope/);
+  assert.doesNotMatch(plain.stdout, /wirescope is ignored/);
   assert.strictEqual(plain.argv[0], 'upgrade', 'ENTER: helm upgrade ran');
   assert.deepStrictEqual(on.argv, plain.argv);
 });

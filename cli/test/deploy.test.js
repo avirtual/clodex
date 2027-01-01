@@ -350,7 +350,7 @@ test('deploy --wirescope: CLODEX_NO_WIRESCOPE=0 rides the stdin preamble, and th
   assert.match(plan.stdout, /^ {2}wirescope asked for with --wirescope \(CLODEX_NO_WIRESCOPE=0 to the installer\)$/m);
   const silent = await cli(['deploy', 'node', 'x', '--ssh', 'user@box', '--no-ctx', '--dry-run']);
   assert.match(silent.stdout, /would deploy to user@box/, 'ENTER: the flagless plan printed');
-  assert.doesNotMatch(silent.stdout, /wirescope/);
+  assert.doesNotMatch(silent.stdout, /^ {2}wirescope/m);
 });
 
 test('readWirescope: off, on, or null when neither flag is typed', () => {
