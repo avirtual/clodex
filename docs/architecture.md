@@ -405,6 +405,12 @@ bundle), whose packaged form is the Docker image under
   engine.js wires it for both hosts in `createHostMemory` and stops it in
   `shutdown`; the `memoryWatch` setting turns it off. It takes no action on any
   process or seat. Constants and calibration: docs/notes/host-memory-watch.md.
+- **ctl-admin-notes.js** — `createCtlAdminNotes`: one inbox note for the operator
+  per admin `deploy` or `upgrade` run (`scripts/clodex-ctl-admin.js`) that left a
+  node awaiting enrollment. `open` writes a row before the run; `pass` matches it
+  to the run record by `hostRun`, checks the saved context again and ends the row
+  with a note or a fixed log word. Its 30 s timer runs only while a row is open.
+  Not wired yet: no host file requires it. Limits: docs/notes/ctl-admin-notes.md.
 - **stream-seat.js** — the electron-free child-process owner behind a stream
   seat (`io: 'stream'`, `claude -p` over stream-json): spawns detached in its
   own process group, splits stdout into JSON lines with no length cap, writes
