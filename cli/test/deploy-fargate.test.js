@@ -886,7 +886,7 @@ test('deploy fargate over a stack: an empty value and a Persistent that is no bo
 
 test('deploy fargate: the stack read carries the typed region and profile, and no region when none is typed', async () => {
   const typed = await overStack(['--region', 'region-made-up', '--profile', 'profile-made-up'], { stack: LIVE });
-  assert.deepStrictEqual(typed.rec.calls[0], ['aws', '--region', 'region-made-up', '--profile', 'profile-made-up',
+  assert.deepStrictEqual(typed.rec.calls[0], ['aws', '--profile', 'profile-made-up', '--region', 'region-made-up',
     'cloudformation', 'describe-stacks', '--stack-name', 's', '--output', 'json']);
   const bare = await overStack([], { stack: LIVE, configRegion: 'region-made-up' });
   assert.ok(bare.stdout.includes('region: region-made-up [resolved from profile'), 'ENTER: the configured region was resolved');
