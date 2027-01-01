@@ -402,6 +402,44 @@ test('create node: a --kubectl or --gcloud-iap value beginning with a hyphen is 
   }
 });
 
+test('create node --ssh: a destination beginning with a hyphen is refused and nothing is saved', async () => {
+  const line = 'clodexctl: ssh refuses --ssh — the destination begins with a hyphen and would be read as an option\n';
+  for (const argv of [['create', 'node', 'box', '--ssh', '-x'], ['create', 'node', 'box', '--ssh=--x']]) {
+    const f = tmpCtxFile();
+    const r = await cli(argv, f);
+    assert.strictEqual(r.code, 2, argv.join(' '));
+    assert.strictEqual(r.stderr, line, argv.join(' '));
+    assert.strictEqual(fs.existsSync(f), false, argv.join(' '));
+    const ok = await cli(['create', 'node', 'box', '--ssh', 'user@box'], f);
+    assert.strictEqual(ok.code, 0, ok.stderr);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).contexts.box, { ssh: 'user@box' });
+  }
+});
+
+test('a stored ssh destination beginning with a hyphen is refused at connect time with no spawn', async () => {
+  let spawned = 0;
+  const spawnFn = () => {
+    spawned += 1;
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    setImmediate(() => { child.emit('exit', 1, null); child.emit('close', 1, null); });
+    return child;
+  };
+  const get = (ssh) => {
+    const f = tmpCtxFile();
+    fs.writeFileSync(f, JSON.stringify({ contexts: { box: { ssh } } }));
+    return cli(['get', 'sessions', '--ctx', 'box'], f, { spawnFn });
+  };
+  const refused = await get('-x');
+  assert.strictEqual(refused.code, 2);
+  assert.strictEqual(refused.stderr, 'clodexctl: ssh refuses --ssh — the destination begins with a hyphen and would be read as an option\n');
+  assert.strictEqual(spawned, 0);
+  await get('user@box');
+  assert.ok(spawned >= 1);
+});
+
 test('create node --gcloud-iap: stored shape', async () => {
   const f = tmpCtxFile();
   await cli(['create', 'node', 'gcp', '--gcloud-iap', 'clodex-node', '--zone', 'us-central1-a', '--project', 'cust-eng'], f);

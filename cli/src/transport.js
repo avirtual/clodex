@@ -453,6 +453,7 @@ async function openTransport(ctx, { spawnFn = spawn, execFn = execFileP, deadlin
   };
   let argv;
   if (ctx.ssh) {
+    refuseHyphenValue('ssh', 'destination', '--ssh', ctx.ssh);
     argv = viaSocket ? null : sshForward(null);
   } else if (ctx.ssm) {
     // ecs: derive the concrete target at open time (ids are ephemeral); a plain

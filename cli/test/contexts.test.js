@@ -102,6 +102,15 @@ const SSH_PIN = {
   port: 22,
 };
 
+test('validateEntry: an ssh destination beginning with a hyphen is refused', () => {
+  const message = 'ssh refuses --ssh — the destination begins with a hyphen and would be read as an option';
+  assert.throws(() => C.validateEntry({ ssh: '-x' }), { exitCode: 2, message });
+  assert.throws(() => C.validateEntry({ ssh: '-oProxyCommand=x' }), { exitCode: 2, message });
+  assert.deepStrictEqual(C.validateEntry({ ssh: 'x-' }), { ssh: 'x-' });
+  assert.deepStrictEqual(C.validateEntry({ ssh: 'user@box' }), { ssh: 'user@box' });
+  assert.throws(() => C.validateEntry({ url: 'http://h', ssh: '-x' }), /conflicting transports/);
+});
+
 test('validateEntry: a whole ssh host key pin beside the ssh transport is accepted, and is optional', () => {
   const entry = { ssh: 'user@box.example', sshPin: SSH_PIN };
   assert.strictEqual(C.validateEntry(entry), entry);

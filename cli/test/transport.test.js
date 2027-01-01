@@ -6,7 +6,9 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
 const T = require('../src/transport');
+const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
 test('substitutePort replaces every {port}', () => {
   assert.deepStrictEqual(
@@ -76,6 +78,37 @@ test('openTransport(ssh): builds the ssh template argv', async () => {
   );
   assert.strictEqual(rec.cmd, 'ssh');
   assert.ok(rec.args.includes('-N'));
+});
+
+test('openTransport(ssh): a destination beginning with a hyphen is refused before anything is made or started', async () => {
+  const message = 'ssh refuses --ssh — the destination begins with a hyphen and would be read as an option';
+  let spawned = 0;
+  let asked = 0;
+  const spawnFn = (...a) => {
+    spawned += 1;
+    const child = inspectSpawn({})(...a);
+    setImmediate(() => child.emit('exit', 255, null));
+    return child;
+  };
+  const sshRunFn = async () => { asked += 1; return { code: 255, stdout: '', stderr: '' }; };
+  const tmpRoot = mkTmpRoot('ctl-');
+  const pinDir = mkTmpRoot('ctl-');
+  const sshPin = {
+    keyType: 'ssh-ed25519',
+    blob: 'AAAAC3NzaC1lZDI1NTE5AAAAIF0LhpqnG69Zlfw7WtuFEqPePLLceXsN10Lf+wFoAz4U',
+    host: 'box.example',
+    user: 'user',
+    port: 22,
+  };
+  for (const [ctx, extra] of [[{ ssh: '-x' }, {}], [{ ssh: '-x' }, { localPort: 45999 }], [{ ssh: '-x', sshPin }, {}]]) {
+    await assert.rejects(T.openTransport(ctx, { spawnFn, sshRunFn, tmpRoot, pinDir, deadlineMs: 1, ...extra }), { exitCode: 2, message });
+  }
+  assert.strictEqual(spawned, 0);
+  assert.strictEqual(asked, 0);
+  assert.deepStrictEqual(fs.readdirSync(tmpRoot), []);
+  assert.deepStrictEqual(fs.readdirSync(pinDir), []);
+  await assert.rejects(T.openTransport({ ssh: 'user@box' }, { spawnFn, deadlineMs: 250 }), { exitCode: 3 });
+  assert.strictEqual(spawned, 1);
 });
 
 const SOCK = '/run/user/1000/clodex-web/web.sock';
