@@ -19,6 +19,7 @@ const { run } = require('../src/main');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
 const ACCT = '000000000000';   // placeholder account — never a real identifier
+const NO_STACK = 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id s does not exist';
 const WIRE = 'W'.repeat(48);   // the stack's minted wire token (get-secret-value)
 
 // ── pure builders ────────────────────────────────────────────────────────────
@@ -127,6 +128,7 @@ function fakeAws(rec, {
   // that omit --region keep passing; configRegion:'' / configRegionFail model
   // an unset key (aws exits non-zero → runAws throws → unresolved + WARN).
   configRegion = 'us-east-1', configRegionFail = null,
+  stack = null, stackFail = NO_STACK,
 } = {}) {
   rec.calls = [];
   const outs = outputs || [
@@ -162,6 +164,10 @@ function fakeAws(rec, {
       return { stdout: 'Successfully created/updated stack' };
     }
     if (j.includes('cloudformation describe-stacks')) {
+      if (!j.includes('Stacks[0].Outputs')) {
+        if (!stack) throw Object.assign(new Error('describe failed'), { stderr: stackFail });
+        return { stdout: JSON.stringify({ Stacks: [{ StackStatus: 'CREATE_COMPLETE', Parameters: Object.entries(stack).map(([ParameterKey, ParameterValue]) => ({ ParameterKey, ParameterValue })) }] }) };
+      }
       return { stdout: JSON.stringify(outs) };
     }
     if (j.includes('secretsmanager get-secret-value')) {
@@ -189,6 +195,7 @@ async function cli(argv, io = {}) {
   });
   return { code, stdout, stderr };
 }
+const ALL_FIVE = ['--cluster', 's', '--persistent', 'true', '--subnets', 'subnet-x', '--security-group', 'sg-x', '--assign-public-ip', 'ENABLED'];
 function tmpCtxFile() { return path.join(mkTmpRoot('clodexctl-fargate-t-'), 'contexts.json'); }
 function tokenFile(body = 'sk-oauth-secret\n') {
   const dir = mkTmpRoot('clodexctl-fargate-tok-');
@@ -408,7 +415,7 @@ test('deploy fargate --dry-run: plan only — deploy/put/get argv with a file://
   const contextsFile = tmpCtxFile();
   const tf = tokenFile();
   const { code, stdout } = await cli(['deploy', 'node', 's', '--fargate', '--region', 'eu-west-1', '--token-file', tf,
-    '--subnets', 'subnet-x', '--security-group', 'sg-x', '--dry-run'], {
+    ...ALL_FIVE, '--dry-run'], {
     execFn: async () => { ran = true; return { stdout: '' }; },
     probeFargate: async () => { throw new Error('should not verify'); },
     contextsFile,
@@ -427,7 +434,7 @@ test('deploy fargate --dry-run: plan only — deploy/put/get argv with a file://
 });
 
 test('deploy fargate: the wire token value never rides the dry-run (no fetch happens at all)', async () => {
-  const { code, stdout } = await cli(['deploy', 'node', 's', '--fargate', '--subnets', 'subnet-x', '--security-group', 'sg-x', '--dry-run'], {
+  const { code, stdout } = await cli(['deploy', 'node', 's', '--fargate', ...ALL_FIVE, '--dry-run'], {
     execFn: async () => { throw new Error('nothing runs on --dry-run'); },
     probeFargate: async () => ({}),
   });
@@ -770,6 +777,149 @@ test('deploy fargate --json --dry-run: the dry-run event carries network{vpcId,s
     vpcId: 'vpc-default', subnets: ['subnet-a', 'subnet-b'], securityGroup: 'sg-default',
     assignPublicIp: 'ENABLED', autoDetected: { subnets: true, securityGroup: true },
   });
+  assert.deepStrictEqual(obj.kept, []);
+});
+
+const LIVE = {
+  ClusterName: 'custom-made-up', Persistent: 'false', SubnetIds: 'subnet-made-up-1,subnet-made-up-2',
+  SecurityGroupId: 'sg-made-up-1', AssignPublicIp: 'DISABLED',
+};
+const OVER = ['deploy', 'node', 's', '--fargate', '--use-bedrock'];
+const READ = ['aws', 'cloudformation', 'describe-stacks', '--stack-name', 's', '--output', 'json'];
+const LIVE_OVERRIDES = ['ClusterName=custom-made-up', 'Persistent=false', 'UseBedrock=true', 'AssignPublicIp=DISABLED',
+  'SubnetIds=subnet-made-up-1,subnet-made-up-2', 'SecurityGroupId=sg-made-up-1'];
+const KEPT_LINES = [
+  '  stack: ClusterName custom-made-up [kept from the stack]',
+  '  stack: Persistent false [kept from the stack]',
+  '  stack: SubnetIds subnet-made-up-1,subnet-made-up-2 [kept from the stack]',
+  '  stack: SecurityGroupId sg-made-up-1 [kept from the stack]',
+  '  stack: AssignPublicIp DISABLED [kept from the stack]',
+  '  note: if this update replaces the task, the node starts without its sessions and local state, because the stack has no volume',
+];
+const isDeploy = (c) => c.join(' ').includes('cloudformation deploy');
+const ec2Calls = (rec) => rec.calls.filter((c) => c.includes('ec2'));
+const overridesOf = (rec) => { const c = rec.calls.find(isDeploy) || []; return c.slice(c.indexOf('--parameter-overrides') + 1); };
+const stackLines = (stdout) => stdout.split('\n').filter((l) => /^ {2}(stack|note|network):/.test(l));
+
+async function overStack(extra, opts, argv = OVER) {
+  const rec = {};
+  const contextsFile = tmpCtxFile();
+  let probes = 0;
+  const r = await cli([...argv, ...extra], {
+    execFn: fakeAws(rec, opts), probeFargate: async () => { probes += 1; return { app: 'clodex' }; }, contextsFile,
+  });
+  return { ...r, rec, probes, contextsFile };
+}
+
+test('deploy fargate over a stack: no flag typed sends the five values the stack reports and detects nothing', async () => {
+  const r = await overStack([], { stack: LIVE });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(overridesOf(r.rec), LIVE_OVERRIDES);
+  assert.deepStrictEqual(r.rec.calls[0], READ);
+  assert.deepStrictEqual(ec2Calls(r.rec), []);
+  assert.strictEqual(r.probes, 0);
+  assert.deepStrictEqual(stackLines(r.stdout), KEPT_LINES);
+  assert.strictEqual(JSON.parse(fs.readFileSync(r.contextsFile, 'utf8')).contexts.s.ssm.ecs, 'custom-made-up/s-node');
+});
+
+for (const [flag, value, overrides] of [
+  ['--cluster', 'typed-made-up', ['ClusterName=typed-made-up', 'Persistent=false', 'UseBedrock=true', 'AssignPublicIp=DISABLED', 'SubnetIds=subnet-made-up-1,subnet-made-up-2', 'SecurityGroupId=sg-made-up-1']],
+  ['--persistent', 'true', ['ClusterName=custom-made-up', 'Persistent=true', 'UseBedrock=true', 'AssignPublicIp=DISABLED', 'SubnetIds=subnet-made-up-1,subnet-made-up-2', 'SecurityGroupId=sg-made-up-1']],
+  ['--subnets', 'subnet-made-up-9', ['ClusterName=custom-made-up', 'Persistent=false', 'UseBedrock=true', 'AssignPublicIp=DISABLED', 'SubnetIds=subnet-made-up-9', 'SecurityGroupId=sg-made-up-1']],
+  ['--security-group', 'sg-made-up-9', ['ClusterName=custom-made-up', 'Persistent=false', 'UseBedrock=true', 'AssignPublicIp=DISABLED', 'SubnetIds=subnet-made-up-1,subnet-made-up-2', 'SecurityGroupId=sg-made-up-9']],
+  ['--assign-public-ip', 'ENABLED', ['ClusterName=custom-made-up', 'Persistent=false', 'UseBedrock=true', 'AssignPublicIp=ENABLED', 'SubnetIds=subnet-made-up-1,subnet-made-up-2', 'SecurityGroupId=sg-made-up-1']],
+]) {
+  test(`deploy fargate over a stack: a typed ${flag} wins and the other four are the stack's`, async () => {
+    const r = await overStack([flag, value], { stack: LIVE });
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(overridesOf(r.rec), overrides);
+    assert.strictEqual(stackLines(r.stdout).filter((l) => l.endsWith('[kept from the stack]')).length, 4);
+    assert.deepStrictEqual(ec2Calls(r.rec), []);
+  });
+}
+
+test('deploy fargate over a stack: --subnets alone keeps the public-address setting and implies nothing', async () => {
+  const r = await overStack(['--subnets', 'subnet-made-up-9'], { stack: LIVE });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.ok(deployHasParam(r.rec, 'AssignPublicIp=DISABLED'), 'ENTER: the deploy ran with the stack value');
+  assert.ok(r.stdout.includes('stack: AssignPublicIp DISABLED [kept from the stack]'), r.stdout);
+  assert.doesNotMatch(r.stdout, /implied/);
+});
+
+test('deploy fargate: with all five flags typed the stack is not read before the deploy', async () => {
+  const r = await overStack(ALL_FIVE, { stack: LIVE });
+  assert.strictEqual(r.code, 0, r.stderr);
+  const at = r.rec.calls.findIndex(isDeploy);
+  assert.ok(at >= 0, 'ENTER: the deploy ran');
+  assert.ok(r.rec.calls.slice(at).some((c) => c.includes('describe-stacks')), 'ENTER: the outputs read is recorded');
+  assert.deepStrictEqual(r.rec.calls.slice(0, at).filter((c) => c.includes('describe-stacks')), []);
+  assert.deepStrictEqual(stackLines(r.stdout), []);
+});
+
+for (const [label, stackFail] of [
+  ['AccessDenied', 'An error occurred (AccessDenied) when calling the DescribeStacks operation: not authorized'],
+  ['a ValidationError that names no missing stack', 'An error occurred (ValidationError) when calling the DescribeStacks operation: made-up refusal'],
+]) {
+  test(`deploy fargate: a stack read that fails with ${label} stops the run after that one call`, async () => {
+    const r = await overStack([], { stackFail });
+    assert.deepStrictEqual(r.rec.calls, [READ]);
+    assert.strictEqual(r.stderr, `clodexctl: could not read the stack "s" — nothing was changed: aws cloudformation describe-stacks failed: ${stackFail}\n`);
+    assert.strictEqual(r.code, EXIT.SERVER);
+  });
+}
+
+test('deploy fargate over a stack: values it does not report stop the run and name only their flags', async () => {
+  const { SubnetIds, AssignPublicIp, ...stack } = LIVE;
+  const r = await overStack([], { stack });
+  assert.deepStrictEqual(r.rec.calls, [READ]);
+  assert.strictEqual(r.stderr, 'clodexctl: the stack "s" exists but does not report SubnetIds (--subnets), AssignPublicIp (--assign-public-ip) — nothing was changed; pass each flag named here with the value the stack should have\n');
+  assert.doesNotMatch(r.stderr, /--cluster|--persistent|--security-group/);
+  assert.strictEqual(r.code, EXIT.USAGE);
+});
+
+test('deploy fargate over a stack: an empty value and a Persistent that is no boolean count as not reported', async () => {
+  const r = await overStack([], { stack: { ...LIVE, ClusterName: '', Persistent: 'maybe' } });
+  assert.deepStrictEqual(r.rec.calls, [READ]);
+  assert.match(r.stderr, /does not report ClusterName \(--cluster\), Persistent \(--persistent\) — nothing was changed/);
+  assert.strictEqual(r.code, EXIT.USAGE);
+});
+
+test('deploy fargate: the stack read carries the typed region and profile, and no region when none is typed', async () => {
+  const typed = await overStack(['--region', 'region-made-up', '--profile', 'profile-made-up'], { stack: LIVE });
+  assert.deepStrictEqual(typed.rec.calls[0], ['aws', '--profile', 'profile-made-up', '--region', 'region-made-up',
+    'cloudformation', 'describe-stacks', '--stack-name', 's', '--output', 'json']);
+  const bare = await overStack([], { stack: LIVE, configRegion: 'region-made-up' });
+  assert.ok(bare.stdout.includes('region: region-made-up [resolved from profile'), 'ENTER: the configured region was resolved');
+  assert.deepStrictEqual(bare.rec.calls[0], ['aws', 'cloudformation', 'describe-stacks', '--stack-name', 's', '--output', 'json']);
+});
+
+test('deploy fargate --dry-run over a stack: the stack is read, nothing is deployed, and the plan shows the kept values', async () => {
+  const text = await overStack(['--dry-run'], { stack: LIVE });
+  assert.strictEqual(text.code, 0, text.stderr);
+  assert.deepStrictEqual(text.rec.calls[0], READ);
+  assert.ok(!text.rec.calls.some(isDeploy));
+  assert.deepStrictEqual(stackLines(text.stdout), KEPT_LINES);
+  const r = await overStack(['--dry-run', '-o', 'json'], { stack: LIVE });
+  assert.deepStrictEqual(r.rec.calls[0], READ);
+  assert.ok(!r.rec.calls.some(isDeploy));
+  const event = JSON.parse(r.stdout);
+  assert.strictEqual(event.type, 'dry-run');
+  assert.deepStrictEqual(event.kept, ['ClusterName', 'Persistent', 'SubnetIds', 'SecurityGroupId', 'AssignPublicIp']);
+  assert.deepStrictEqual(event.network, {
+    vpcId: null, subnets: ['subnet-made-up-1', 'subnet-made-up-2'], securityGroup: 'sg-made-up-1',
+    assignPublicIp: 'DISABLED', autoDetected: { subnets: false, securityGroup: false },
+  });
+});
+
+test('deploy fargate --dry-run with no stack: nothing is kept and the network is detected', async () => {
+  const r = await overStack(['--dry-run', '-o', 'json'], {});
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(r.rec.calls[0], READ);
+  assert.strictEqual(ec2Calls(r.rec).length, 3);
+  const event = JSON.parse(r.stdout);
+  assert.deepStrictEqual(event.kept, []);
+  assert.deepStrictEqual(event.paramOverrides, ['ClusterName=s', 'Persistent=true', 'UseBedrock=true', 'AssignPublicIp=ENABLED',
+    'SubnetIds=subnet-a,subnet-b', 'SecurityGroupId=sg-default']);
 });
 
 // ── ctx entry completeness: webPort + resolved region (T55) ──────────────────

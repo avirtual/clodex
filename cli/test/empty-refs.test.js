@@ -152,12 +152,17 @@ for (const [base, extra, message] of ROWS) {
   });
 }
 
+const LIVE_PARAMS = [
+  ['ClusterName', 'custom-made-up'], ['Persistent', 'true'], ['SubnetIds', 'subnet-made-up-1'],
+  ['SecurityGroupId', 'sg-made-up-1'], ['AssignPublicIp', 'DISABLED'],
+].map(([ParameterKey, ParameterValue]) => ({ ParameterKey, ParameterValue }));
+
 function vendor(seen) {
   return async (cmd, args) => {
     const j = [cmd, ...args].join(' ');
     if (j.includes('upgrade --install')) { seen.sets = args.filter((a, i) => args[i - 1] === '--set'); return { stdout: 'ok' }; }
     if (j.includes('cloudformation deploy')) { seen.overrides = args.slice(args.indexOf('--parameter-overrides') + 1); return { stdout: 'ok' }; }
-    if (j.includes('describe-stacks')) return { stdout: JSON.stringify({ Stacks: [{ StackStatus: 'CREATE_COMPLETE', Parameters: [] }] }) };
+    if (j.includes('describe-stacks')) return { stdout: JSON.stringify({ Stacks: [{ StackStatus: 'CREATE_COMPLETE', Parameters: LIVE_PARAMS }] }) };
     if (j.includes('get-caller-identity')) return { stdout: '{}' };
     if (j.includes('get-secret-value')) return { stdout: 'b'.repeat(48) };
     if (j.includes('get secret')) return { stdout: Buffer.from('tok').toString('base64') };

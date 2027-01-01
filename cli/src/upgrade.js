@@ -69,22 +69,6 @@ function compareVersions(a, b) {
   return 0;
 }
 
-function stackDescribeArgs({ stackName, region, profile } = {}) {
-  return ['aws', ...D.awsBase({ region, profile }), 'cloudformation', 'describe-stacks',
-    '--stack-name', stackName, '--output', 'json'];
-}
-
-function stackParams(json) {
-  let stack;
-  try { const o = JSON.parse(json || '{}'); stack = (Array.isArray(o.Stacks) ? o.Stacks : [])[0]; }
-  catch { return {}; }
-  const out = {};
-  for (const p of (stack && stack.Parameters) || []) {
-    if (p && p.ParameterKey != null) out[p.ParameterKey] = p.ParameterValue;
-  }
-  return out;
-}
-
 async function probeRunningVersion(entry, { spawnFn, execFn } = {}) {
   const t = await openTransport(entry, { spawnFn, execFn });
   try {
@@ -392,14 +376,19 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
 
   let raw;
   try {
-    raw = await D.runAws(execFn, stackDescribeArgs({ stackName, region, profile }), 'cloudformation describe-stacks', EXIT.SERVER);
+    raw = await D.runAws(execFn, D.stackDescribeArgs({ stackName, region, profile }), 'cloudformation describe-stacks', EXIT.SERVER);
   } catch (e) {
     if (e instanceof CliError && /does not exist|ValidationError/i.test(e.message)) {
       throw new CliError(EXIT.USAGE, `stack "${stackName}" does not exist in ${region || 'the default region'} — upgrade moves an existing deployment, it does not create one. Create it with: clodexctl deploy node ${stackName} --fargate${region ? ` --region ${region}` : ''}`);
     }
     throw e;
   }
-  const prior = stackParams(raw);
+  const { values } = await D.carryStackParams({ stackName, flags, prior: D.stackParams(raw) });
+  const cluster = values.ClusterName;
+  const persistent = values.Persistent;
+  const subnets = values.SubnetIds;
+  const securityGroup = values.SecurityGroupId;
+  const assignPublicIp = values.AssignPublicIp;
 
   const pinned = fargatePinnedImage();
   let toRef; let targetLine;
@@ -416,21 +405,6 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
     readNodeToken: D.ownTransport(entry, 'ssm') ? () => D.readStackToken({ stackName, region, profile }, execFn) : null,
   });
 
-  // CloudFormation reuses a prior parameter value for anything not overridden, but
-  // the fargate param builder ALWAYS emits ClusterName and Persistent and
-  // auto-detects SubnetIds/SecurityGroupId, so a flagless re-deploy would overwrite
-  // all four — worst case moving the task onto default-VPC subnets.
-  const cluster = flags.cluster ? String(flags.cluster)
-    : (prior.ClusterName || clusterFromEcs(entry) || stackName);
-  const persistent = flags.persistent != null ? flags.persistent
-    : (prior.Persistent != null ? String(prior.Persistent) : 'true');
-  const subnets = flags.subnets ? String(flags.subnets) : (prior.SubnetIds || null);
-  const securityGroup = flags['security-group'] ? String(flags['security-group']) : (prior.SecurityGroupId || null);
-  const assignPublicIp = flags['assign-public-ip'] ? String(flags['assign-public-ip']) : (prior.AssignPublicIp || null);
-  if (!subnets || !securityGroup) {
-    warnings.push(`the live stack does not report SubnetIds/SecurityGroupId, so this re-deploy will auto-detect them from the default VPC — if the node runs in a custom VPC, pass --subnets and --security-group explicitly to keep it there`);
-  }
-
   return {
     from: from.version, checkEntry: from.checkEntry, toVersion, toRef, targetLine, warnings,
     named: !!(paramImage || flags.image || flags.tag),
@@ -439,19 +413,13 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
       printer,
       flags: {
         ...flags, force: true, image: toRef, cluster, persistent,
-        ...(subnets ? { subnets } : {}), ...(securityGroup ? { 'security-group': securityGroup } : {}),
-        ...(assignPublicIp ? { 'assign-public-ip': assignPublicIp } : {}),
+        subnets, 'security-group': securityGroup, 'assign-public-ip': assignPublicIp,
         ...(region ? { region } : {}), ...(profile ? { profile } : {}),
         ctx: ctxName,
       },
       args: [stackName], io,
     }),
   };
-}
-
-function clusterFromEcs(entry) {
-  const ecs = entry && entry.ssm && entry.ssm.ecs;
-  return (typeof ecs === 'string' && ecs.includes('/')) ? ecs.split('/')[0] : null;
 }
 
 async function planInstaller({ flavor, ctxName, entry, dep, flags, io, printer, log }) {
@@ -544,5 +512,5 @@ async function probeFrom({ entry, io, log, warnings, onRefused = null, readNodeT
 module.exports = {
   upgradeVerb, UPGRADABLE, KNOWN_UNSUPPORTED,
   helmPinnedTag, fargatePinnedImage, refVersion, withTag,
-  stackDescribeArgs, stackParams, clusterFromEcs, lastSetValue, probeRunningVersion,
+  lastSetValue, probeRunningVersion,
 };
