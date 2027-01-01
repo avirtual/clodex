@@ -492,7 +492,8 @@ test('t37: the probe is BOUNDED — a page that never answers fails the attempt 
   tun.start();
   await waitFor(() => calls.length === 2, 'the respawn after the lapse', 4000);
   assert.ok(children[0].killed, 'the unanswered child was killed');
-  assert.deepEqual(emits, [], 'it was never up');
+  assert.deepStrictEqual(emits.map((e) => ({ state: e.state, error: e.error, url: e.url, firstUp: e.firstUp })),
+    [{ state: 'down', error: 'nothing answered through the tunnel', url: null, firstUp: undefined }], 'it was never up');
   assert.match(tun.status().error, /nothing answered/, 'and the row says why');
   assert.ok(probeFn.count() > 1, 'and it genuinely retried before giving in');
 });
