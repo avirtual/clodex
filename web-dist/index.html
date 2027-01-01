@@ -29451,7 +29451,7 @@ ${LOOP_TIPS[state]}`;
       };
       var STRIP_LEVELS = [
         { lvl: 0, name: "Off", desc: "No stripping" },
-        { lvl: 1, name: "Level 1 \u2014 thinking", desc: "Removes earlier thinking from each request; in the running turn only the last assistant message keeps any; models that read it back lose that input" },
+        { lvl: 1, name: "Level 1 \u2014 thinking", desc: "Removes earlier thinking from each request; of the running turn, only the last assistant message keeps any; models that read it back lose that input" },
         { lvl: 2, name: "Level 2 \u2014 + edit-acks & failed calls", desc: "Also stubs failed calls and collapses edit acks; on models that check thinking against history, the API can drop thinking after a rewrite" }
       ];
       var SEV_LINE = {
