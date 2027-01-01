@@ -216,15 +216,17 @@ function withFolderModes(folders, run) {
   const shut = folders.filter(([, mode]) => mode !== undefined);
   for (const [folder, mode] of [...shut].reverse()) fs.chmodSync(folder, mode);
   const left = [];
+  let out;
   try {
-    return run();
+    out = run();
   } finally {
     for (const [folder] of shut) {
       left.push(fs.statSync(folder).mode & 0o777);
       fs.chmodSync(folder, 0o700);
     }
-    assert.deepStrictEqual(left, shut.map(([, mode]) => mode), 'the folder modes are as set');
   }
+  assert.deepStrictEqual(left, shut.map(([, mode]) => mode), 'the folder modes are as set');
+  return out;
 }
 
 function runFunction(names, line, args) {
