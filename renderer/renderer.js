@@ -3597,7 +3597,7 @@ function applyModeFields(mode, { catalogsFresh = false } = {}) {
     if (caps.plugins) refreshNewSessionPlugins().then(() => refreshNewSessionIntents());
   }
   if (caps.agents) formRendered.denyBuiltins = renderBuiltinChecklist(inputBuiltinsList, persistedOr('denyBuiltins', optimized ? new Set(getDefaultBuiltinDenyCache()) : new Set()));
-  if (caps.strip && inputStripLevel) inputStripLevel.value = '0';
+  if (caps.strip && inputStripLevel) inputStripLevel.value = '1';
   if (caps.autoCompact && inputAutoCompact) inputAutoCompact.checked = true;
   if (caps.noWire && inputNoWire) inputNoWire.checked = false;
   if (newSessionIsAgent()) setProxyControls(inputProxyMode, inputProxyUrl, null, inputProxyUrl.value);
