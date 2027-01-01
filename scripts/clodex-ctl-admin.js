@@ -297,7 +297,7 @@ function helpTrailer(words) {
 }
 
 function childEnv(base) {
-  const env = { ...base, ELECTRON_RUN_AS_NODE: '1' };
+  const env = { ...base, ELECTRON_RUN_AS_NODE: '1', CLODEX_DEPLOY_NO_ENROLL: '1' };
   delete env.CLODEX_URL;
   delete env.CLODEX_TOKEN;
   delete env.CLODEX_AGENT_CRED;

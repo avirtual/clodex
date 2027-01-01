@@ -81,14 +81,19 @@ test('A2: deploy takes no --wire-gate here, and an ordinary deploy line holds no
   assert.deepStrictEqual(build('deploy', '--branch dev'), ['deploy', 'node', 'ios', '--ssh', 'u@h', '--branch', 'dev', '--force', '-o', 'json']);
 });
 
+test('childEnv: the child may not enroll, runs as node and carries none of the wire names', () => {
+  const base = { HOME: '/made-up', CLODEX_URL: 'http://box:1', CLODEX_TOKEN: 'tok-made-up-1', CLODEX_AGENT_CRED: 'tok-made-up-2', CLODEX_DEPLOY_NO_ENROLL: '' };
+  assert.deepStrictEqual(A.childEnv(base), { HOME: '/made-up', ELECTRON_RUN_AS_NODE: '1', CLODEX_DEPLOY_NO_ENROLL: '1' });
+});
+
 const none = async () => { throw new Error('a dry run makes no call'); };
-const dryRun = async (argv, contexts) => {
+const dryRun = async (argv, contexts, env = {}) => {
   const { run } = require('../cli/src/main');
   const contextsFile = path.join(mkTmpRoot('ctl-admin-deploy-'), 'contexts.json');
   fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts }));
   let stdout = '', stderr = '';
   const code = await run(argv, {
-    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile,
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env, contextsFile,
     spawnFn: none, sshRunFn: none, sshReadFile: none, sshBytesFn: none, probeHello: none, execFn: none,
   });
   assert.deepStrictEqual([code, stderr], [0, '']);
@@ -158,6 +163,7 @@ test('A3: a deploy line for an ssh record is never a first deploy, so it capture
     assert.deepStrictEqual([type, wireGate], ['dry-run', null], JSON.stringify(rec));
   }
   assert.strictEqual((await dryRun(build('deploy', '--dry-run'), {})).wireGate, 'enroll', 'the record is what makes it no first deploy');
+  assert.strictEqual((await dryRun(build('deploy', '--dry-run'), {}, A.childEnv({}))).wireGate, null, 'the admin child does not enroll without the record either');
 });
 
 const neverFirst = async (rec) => {
