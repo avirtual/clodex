@@ -1032,3 +1032,22 @@ test('T8: a context name that begins with "-" is refused before any record or lo
     await f.close();
   }
 });
+
+test('a reverts event renders as a note line', () => {
+  assert.strictEqual(A.renderMilestone({ type: 'reverts', text: 'made-up note 1' }), 'note: made-up note 1');
+});
+
+test('a reverts event with no text renders nothing', () => {
+  assert.strictEqual(A.renderMilestone({ type: 'reverts' }), null);
+  assert.strictEqual(A.renderMilestone({ type: 'reverts', text: '' }), null);
+});
+
+test('an unknown event renders nothing and a warning event renders as a warning line', () => {
+  assert.strictEqual(A.renderMilestone({ type: 'made-up-type', text: 'x' }), null);
+  assert.strictEqual(A.renderMilestone({ type: 'warning', text: 'w' }), 'WARNING: w');
+});
+
+test('the CLI emits reverts under the type this command renders', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'cli', 'src', 'upgrade.js'), 'utf8');
+  assert.ok(src.includes("emit({ type: 'reverts', text: r })"));
+});
