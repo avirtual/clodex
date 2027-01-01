@@ -475,6 +475,18 @@ test('deploy: bad --ssh destination is a usage error, no spawn', async () => {
   assert.strictEqual(spawned, false);
 });
 
+test('deploy: an --ssh destination that begins with a hyphen is a usage error, no spawn', async () => {
+  const table = ['-x', '-oProxyCommand=x', '-Jjump'];
+  assert.ok(table.includes('-x'), 'ENTER: the row only the hyphen rule refuses');
+  for (const dest of [...table, 'user@box:7900']) {
+    let spawned = false;
+    const { code, stderr } = await cli(['deploy', 'node', 'box', '--ssh', dest, '--no-ctx'], { spawnFn: () => { spawned = true; throw new Error('x'); }, probeHello: async () => ({}) });
+    assert.strictEqual(code, 2, dest);
+    assert.match(stderr, /bad ssh destination/, dest);
+    assert.strictEqual(spawned, false, dest);
+  }
+});
+
 test('deploy: the positional is the ctx name, independent of the --ssh host', async () => {
   const rec = {};
   const contextsFile = ctxFileWith({ edge1: { ssh: 'deploy@box.example.com' } });

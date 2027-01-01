@@ -459,6 +459,11 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
   if (!D.NAME_RE.test(name)) throw new CliError(EXIT.USAGE, `bad node name "${name}" — ${D.NAME_RE.source}`);
   const container = D.CONTAINER_PREFIX + name;
   const dockerHost = flags.host ? D.normalizeDockerHost(flags.host) : (dep && dep.dockerHost ? D.normalizeDockerHost(dep.dockerHost) : '');
+  if (D.dockerHostToSshDest(dockerHost).startsWith('-')) {
+    const source = flags.host ? 'given as --host' : `recorded in context "${ctxName}"`;
+    const remedy = flags.host ? '' : ' (a --host you type is used instead of the recorded one)';
+    throw new CliError(EXIT.USAGE, `docker was not run: the docker host ${source} has an ssh destination that begins with a hyphen${remedy}`);
+  }
   const childEnv = dockerHost ? { ...(io.env || process.env), DOCKER_HOST: dockerHost } : null;
 
   const json = !!flags.json;

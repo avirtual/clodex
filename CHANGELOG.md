@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- `clodexctl undeploy node` for a docker node now refuses a docker host whose ssh destination begins with a hyphen, whether it was typed as `--host` or comes from the context's record, and runs no docker command; the context is left as it is. Before, that value was handed to docker as `DOCKER_HOST`.
+
 ## 5.328.4 — 2027-01-01
 
 - Clodex no longer starts ssh with a peer destination that begins with a hyphen. A test or deploy request for one gets that reason back (the Peers dialog already refused a typed one), and a saved peer with such a destination shows its tunnel as down with that reason. Takes effect when the app is restarted.
