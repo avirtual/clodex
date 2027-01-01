@@ -10,11 +10,11 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- **`deploy node --ssh -o json`, and an `upgrade` over ssh with `-o json`, now emit `enrollment-required` for the run's own context when the install made a new wire token and the run then fails, too.** It is sent once when the saved context for this destination and port holds no token at the end of the run. A `deploy` or `upgrade` run through the admin exec command records it like that of a finished run, so the inbox note follows whatever the exit code.
 
 ## Unreleased
 
 - **clodexctl: the command `deploy node <name> --ssh` and an `upgrade` over ssh print for reading a node's wire token now works for a context name that begins with `-`.** It is printed as `clodexctl patch node --read-wire-token -- <name>`. The old form put the name first, so `-h` showed help, `-o` was refused as an unknown output format and `--force` was refused by `patch node`.
+- **`deploy node --ssh -o json`, and an `upgrade` over ssh with `-o json`, now emit `enrollment-required` for the run's own context when the install made a new wire token and the run then fails, too.** It is sent once when the saved context for this destination and port holds no token at the end of the run. A `deploy` or `upgrade` run through the admin exec command records it like that of a finished run, so the inbox note follows whatever the exit code.
 
 ## 5.326.0 — 2027-01-01
 
