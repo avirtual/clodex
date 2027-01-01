@@ -170,7 +170,7 @@ function runApply(mode, { type = 'claude', catalogsFresh = false } = {}) {
   return { calls, inputStripLevel, inputAutoCompact, inputNoWire, inputProxyMode, inputProxyUrl };
 }
 
-test('standard writes the CLI-as-is fields: nothing denied, stripping off', () => {
+test('standard writes the CLI-as-is fields: nothing denied, stripping at level 1', () => {
   const r = runApply('standard');
   assert.strictEqual(r.calls.tools.length, 1, 'ENTER: the tool checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.tools[0]], [],
@@ -178,13 +178,13 @@ test('standard writes the CLI-as-is fields: nothing denied, stripping off', () =
   assert.strictEqual(r.calls.skills.length, 1, 'ENTER: the skill checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.skills[0]], [],
     'no skill is denied — the skill deny cache must NOT reach the checklist in standard');
-  assert.strictEqual(r.inputStripLevel.value, '0', 'a new seat starts Off in either mode');
+  assert.strictEqual(r.inputStripLevel.value, '1', 'a new seat starts at level 1 in either mode');
   assert.strictEqual(r.inputAutoCompact.checked, true);
   assert.strictEqual(r.inputNoWire.checked, false);
   assert.strictEqual(r.inputProxyMode.value, '', 'proxy back to the app default');
 });
 
-test('optimized writes the trimmed fields: the default deny set, stripping off', () => {
+test('optimized writes the trimmed fields: the default deny set, stripping at level 1', () => {
   const r = runApply('optimized');
   assert.strictEqual(r.calls.tools.length, 1, 'ENTER: the tool checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.tools[0]], DENY_CACHE,
@@ -192,7 +192,7 @@ test('optimized writes the trimmed fields: the default deny set, stripping off',
   assert.strictEqual(r.calls.skills.length, 1, 'ENTER: the skill checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.skills[0]], SKILL_DENY_CACHE,
     'the denied skills are getDefaultSkillDenyCache() — the same tri-state store the tools come from');
-  assert.strictEqual(r.inputStripLevel.value, '0', 'Off, the literal the mode promises');
+  assert.strictEqual(r.inputStripLevel.value, '1', 'level 1, the literal the mode promises');
   assert.strictEqual(r.inputAutoCompact.checked, true);
   assert.strictEqual(r.inputNoWire.checked, false);
   assert.strictEqual(r.inputProxyMode.value, '', 'proxy back to the app default');
@@ -228,7 +228,7 @@ test('catalogsFresh skips the two refreshes the caller has already run', () => {
   // The anti-degenerate half: the flag must skip ONLY the catalog redraws, so
   // name a field that must still be written.
   assert.deepStrictEqual(r.calls.skills, [], 'no second skill redraw');
-  assert.strictEqual(r.inputStripLevel.value, '0', 'the mode still writes its own fields');
+  assert.strictEqual(r.inputStripLevel.value, '1', 'the mode still writes its own fields');
   assert.deepStrictEqual([...r.calls.builtins[0]], BUILTIN_DENY_CACHE,
     'and still writes the built-in deny set — the flag skips only the catalog redraws');
 });

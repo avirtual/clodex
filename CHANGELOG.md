@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **A session made in the New Session dialog now starts at wire stripping level 1**, in both modes, in the desktop app and the node's web page (since 5.326.0 it started Off). Level 1 removes from each forwarded request the thinking of completed turns; inside the running turn it keeps only the thinking the last assistant message holds, and none when that message has no thinking block. The local transcript is not changed. Off and level 2 can still be chosen in the dialog and per session. A session that exists keeps its level, a session made from a template takes the template's level (the shipped templates set none), and adopting a session still starts Off. Why: on one installation's traffic over 7 days, the kept thinking blocks were still accepted by the API, and cost per request at level 1 was lower on long Fable 5.2 sessions and higher on Opus 5.6 sessions; the effect on answer quality was not measured. This start level is a trial and may change again.
+
 ## 5.328.0 — 2027-01-01
 
 - **clodexctl: `patch node <name> --read-wire-token` now also works for a helm context and a fargate context.** It reads the wire token that the release's secret or the stack's secret holds, checks the node without it and with it, and saves it in the context only when both checks pass. Before, only `upgrade node` put a lost token back for these two.

@@ -117,3 +117,18 @@ test('the wire stripping texts name no saving and promise no quality', () => {
     }
   }
 });
+
+test('the wire stripping hint names Level 1 as the start level, in the source and in the web bundle', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const rel of ['renderer/index.html', 'web-dist/index.html']) {
+    const page = fs.readFileSync(path.join(__dirname, '..', rel), 'utf-8');
+    assert.ok(page.length > 0, `ENTER: ${rel} was read`);
+    const row = page.match(/<label id="strip-row">([\s\S]*?)<\/label>/);
+    const hint = row && row[1].match(/<span class="hint-text">([\s\S]*?)<\/span>/);
+    assert.ok(hint && hint[1].trim().length > 0, `ENTER: the strip hint was found in ${rel}`);
+    assert.match(hint[1], /A session made in this dialog starts at Level 1/, rel);
+    assert.doesNotMatch(hint[1], /A new session starts with Off/, rel);
+    assert.ok(!page.includes('A new session starts with Off'), rel);
+  }
+});
