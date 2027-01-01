@@ -353,6 +353,7 @@ const LOGIN_ROWS = [
   ['the run returns no code, no options', [], loginExit(null), NO_LOGIN_UNKNOWN_PLAIN, 1],
   ['a held pin, and the run returns 255', GIVEN, { ...loginExit(255), contexts: { box: PINNED } }, NO_LOGIN_255, 1],
   ['a held pin, and the run returns 255, no options', [], { ...loginExit(255), contexts: { box: PINNED } }, NO_LOGIN_255_PLAIN, 1],
+  ['a held pin, and the run does not finish', GIVEN, { login: async () => { throw new Error('made-up login text'); }, contexts: { box: PINNED } }, LOGIN_UNFINISHED_PLAIN, 1],
 ];
 for (const [name, given, opts, message, ran] of LOGIN_ROWS) {
   test(`enroll installs nothing when the login without the caller options fails: ${name}`, async () => {
