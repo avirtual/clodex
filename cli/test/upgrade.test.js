@@ -1404,7 +1404,18 @@ for (const row of STOP_ROWS) {
 
 test('fargate refused saved token: a dry run over a stack that reports no subnets warns of both', async () => {
   const { SubnetIds, SecurityGroupId, ...params } = PRIOR_PARAMS;
-  const r = await refusedTokenUpgrade({ ...STOP_ROWS[1], opts: { params } }, ['--dry-run']);
+  const exec = (rec, opts) => {
+    const aws = fakeAws(rec, opts);
+    return async (cmd, args) => {
+      const j = args.join(' ');
+      if (j.includes('ec2 describe-vpcs')) return { stdout: 'vpc-made-up\n' };
+      if (j.includes('ec2 describe-subnets')) return { stdout: 'subnet-made-up\n' };
+      if (j.includes('ec2 describe-security-groups')) return { stdout: JSON.stringify({ SecurityGroups: [] }) };
+      return aws(cmd, args);
+    };
+  };
+  const r = await refusedTokenUpgrade({ ...STOP_ROWS[1], exec, opts: { params } }, ['--dry-run']);
+  assert.strictEqual(r.secretReads, 1, 'ENTER: the secret was read');
   assert.strictEqual(r.code, EXIT.OK, r.stderr);
   assert.deepStrictEqual(r.warnings, [
     NOTE,

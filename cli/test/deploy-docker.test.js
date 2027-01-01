@@ -74,7 +74,7 @@ test('dockerRunArgs: env-file + repeated volumes ride in order, image last', () 
 
 // A fake docker child (spawnFn shape): records cmd/argv/env, streams optional
 // stderr, prints a container id on stdout, exits with `exitCode`.
-function fakeDocker(rec, { id = 'deadbeefcafe0000', exitCode = 0, stderr = '' } = {}) {
+function fakeDocker(rec, { id = 'deadbeefcafe0000', exitCode = 0, stderr = '', noContainer = false } = {}) {
   return (cmd, args, opts) => {
     rec.cmd = cmd; rec.args = args; rec.env = (opts && opts.env) || null;
     const child = new EventEmitter();
@@ -84,8 +84,9 @@ function fakeDocker(rec, { id = 'deadbeefcafe0000', exitCode = 0, stderr = '' } 
     setImmediate(() => {
       if (stderr) child.stderr.emit('data', Buffer.from(stderr));
       if (exitCode === 0 && id) child.stdout.emit('data', Buffer.from(id + '\n'));
-      child.emit('exit', exitCode, null);
-      child.emit('close', exitCode, null);
+      const code = noContainer && args[0] === 'inspect' ? 1 : exitCode;
+      child.emit('exit', code, null);
+      child.emit('close', code, null);
     });
     child.kill = () => { rec.killed = true; };
     return child;
@@ -1055,7 +1056,7 @@ for (const [name, envText, env, want] of [
     const envFile = path.join(path.dirname(contextsFile), 'node.env');
     fs.writeFileSync(envFile, envText, { mode: 0o600 });
     const { code, stdout, stderr } = await cli(['deploy', 'node', 'edge', '--docker', '--force', '--host', 'user@box', '--env-file', envFile], {
-      env, contextsFile, spawnFn: fakeDocker({}), pollHello: async () => ({ ok: true, hello: { app: 'clodex' } }),
+      env, contextsFile, spawnFn: fakeDocker({}, { noContainer: true }), pollHello: async () => ({ ok: true, hello: { app: 'clodex' } }),
     });
     assert.strictEqual(code, 0, stderr);
     assert.strictEqual(fs.readFileSync(contextsFile, 'utf8'), wholeFile(want));
