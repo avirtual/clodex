@@ -81,12 +81,29 @@ test('A2: deploy takes no --wire-gate here, and an ordinary deploy line holds no
   assert.deepStrictEqual(build('deploy', '--branch dev'), ['deploy', 'node', 'ios', '--ssh', 'u@h', '--branch', 'dev', '--force', '-o', 'json']);
 });
 
+const none = async () => { throw new Error('a dry run makes no call'); };
+const dryRun = async (argv, contexts) => {
+  const { run } = require('../cli/src/main');
+  const contextsFile = path.join(mkTmpRoot('ctl-admin-deploy-'), 'contexts.json');
+  fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts }));
+  let stdout = '', stderr = '';
+  const code = await run(argv, {
+    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile,
+    spawnFn: none, sshRunFn: none, sshReadFile: none, sshBytesFn: none, probeHello: none, execFn: none,
+  });
+  assert.deepStrictEqual([code, stderr], [0, '']);
+  return JSON.parse(stdout);
+};
+
 test('A3: the deploy locator comes from the record, one row per shape', () => {
   const rows = [
     [{ ssh: 'u@h' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--force', '-o', 'json']],
     [{ ssh: 'u@h', remotePort: '7902' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7902', '--force', '-o', 'json']],
     [{ ssh: 'd@h', deploy: { flavor: 'ssh', host: 'd@h' } }, ['deploy', 'node', 'ios', '--ssh', 'd@h', '--force', '-o', 'json']],
     [{ ssh: 'u@h', deploy: { flavor: 'ssh' } }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--force', '-o', 'json']],
+    [{ ssh: 'u@h', remotePort: 7902 }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '7902', '--force', '-o', 'json']],
+    [{ ssh: 'u@h', remotePort: '07902' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--port', '07902', '--force', '-o', 'json']],
+    [{ ssh: 'u@h', remotePort: '' }, ['deploy', 'node', 'ios', '--ssh', 'u@h', '--force', '-o', 'json']],
     [{ ssm: { target: 'i-1', region: 'eu-west-1', profile: 'p' } },
       ['deploy', 'node', 'ios', '--ssm', 'i-1', '--region', 'eu-west-1', '--profile', 'p', '--force', '-o', 'json']],
     [{ ssm: { target: 'i-2' } }, ['deploy', 'node', 'ios', '--ssm', 'i-2', '--force', '-o', 'json']],
@@ -108,6 +125,15 @@ test('A3: the deploy locator comes from the record, one row per shape', () => {
     [{ ssm: { ecs: 'c/f' } }, 'refused: context "ios" records no deploy flavor and its ssm-ecs transport names no installer — the operator runs the first deploy'],
     [{ deploy: { flavor: 'ssh' } }, 'refused: context "ios" records deploy flavor ssh but no host — the operator re-stamps it with a deploy from a terminal'],
     [{ ssh: 'user@box', deploy: { flavor: 'ssh', host: 'user@other.example' } }, 'refused: context "ios" records deploy host and ssh destination that differ — the operator re-stamps it with a deploy from a terminal'],
+    [{ deploy: { flavor: 'ssh', host: 'user@box' } }, 'refused: context "ios" records a deploy host but no ssh destination beside it — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: '', deploy: { flavor: 'ssh', host: 'user@box' } }, 'refused: context "ios" records a deploy host but no ssh destination beside it — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 5, deploy: { flavor: 'ssh', host: 'user@box' } }, 'refused: context "ios" records a deploy host but no ssh destination beside it — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 'user@box', remotePort: '79x' }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 'user@box', remotePort: true }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 'user@box', remotePort: ' 7902' }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 'user@box', remotePort: 7900.5 }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 'user@box', remotePort: -1 }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
+    [{ ssh: 'user@box', remotePort: '7900.0' }, 'refused: context "ios" records a node port that is not written as digits only — the operator re-stamps it with a deploy from a terminal'],
     [{ deploy: { flavor: 'ssm' } }, 'refused: context "ios" records deploy flavor ssm but no target — the operator re-stamps it with a deploy from a terminal'],
     [{ ssh: 'u@h', deploy: { flavor: 'gcloud' } }, 'refused: context "ios" records deploy flavor "gcloud", which this tier does not deploy — the operator runs it from a terminal'],
     [{ kubectl: { target: 'svc/other' } }, 'refused: helm context "ios" records release "other" — deploy would save a context under the release name; use upgrade'],
@@ -116,25 +142,15 @@ test('A3: the deploy locator comes from the record, one row per shape', () => {
 });
 
 test('A3: a deploy line for an ssh record is never a first deploy, so it captures no host key', async () => {
-  const { run } = require('../cli/src/main');
   const records = [
     { ssh: 'u@h' },
     { ssh: 'u@h', remotePort: '7902' },
     { ssh: 'd@h', deploy: { flavor: 'ssh', host: 'd@h' } },
     { ssh: 'u@h', deploy: { flavor: 'ssh' } },
+    { ssh: 'u@h', remotePort: 7902 },
+    { ssh: 'u@h', remotePort: '07902' },
+    { ssh: 'u@h', remotePort: '' },
   ];
-  const none = async () => { throw new Error('a dry run makes no call'); };
-  const dryRun = async (argv, contexts) => {
-    const contextsFile = path.join(mkTmpRoot('ctl-admin-deploy-'), 'contexts.json');
-    fs.writeFileSync(contextsFile, JSON.stringify({ current: null, contexts }));
-    let stdout = '', stderr = '';
-    const code = await run(argv, {
-      stdout: (s) => (stdout += s), stderr: (s) => (stderr += s), env: {}, contextsFile,
-      spawnFn: none, sshRunFn: none, sshReadFile: none, sshBytesFn: none, probeHello: none, execFn: none,
-    });
-    assert.deepStrictEqual([code, stderr], [0, '']);
-    return JSON.parse(stdout);
-  };
   for (const rec of records) {
     const argv = build('deploy', '--dry-run', rec);
     assert.deepStrictEqual(argv.slice(0, 4), ['deploy', 'node', 'ios', '--ssh']);
@@ -143,6 +159,28 @@ test('A3: a deploy line for an ssh record is never a first deploy, so it capture
   }
   assert.strictEqual((await dryRun(build('deploy', '--dry-run'), {})).wireGate, 'enroll', 'the record is what makes it no first deploy');
 });
+
+const neverFirst = async (rec) => {
+  let argv;
+  if (refusalOf(() => { argv = build('deploy', '--dry-run', rec); }) !== null) return;
+  assert.strictEqual((await dryRun(argv, { ios: rec })).wireGate, null);
+};
+
+test('A3: an agent deploy of a record with a deploy host with no ssh destination is never a first deploy', () => neverFirst({ deploy: { flavor: 'ssh', host: 'user@box' } }));
+
+test('A3: an agent deploy of a record with a deploy host beside an empty ssh destination is never a first deploy', () => neverFirst({ ssh: '', deploy: { flavor: 'ssh', host: 'user@box' } }));
+
+test('A3: an agent deploy of a record with a deploy host beside an ssh destination that is no string is never a first deploy', () => neverFirst({ ssh: 5, deploy: { flavor: 'ssh', host: 'user@box' } }));
+
+test('A3: an agent deploy of a record with a port with a letter in it is never a first deploy', () => neverFirst({ ssh: 'user@box', remotePort: '79x' }));
+
+test('A3: an agent deploy of a record with a port that is a boolean is never a first deploy', () => neverFirst({ ssh: 'user@box', remotePort: true }));
+
+test('A3: an agent deploy of a record with a port with a leading space is never a first deploy', () => neverFirst({ ssh: 'user@box', remotePort: ' 7902' }));
+
+test('A3: an agent deploy of a record with a port with a fraction is never a first deploy', () => neverFirst({ ssh: 'user@box', remotePort: 7900.5 }));
+
+test('A3: an agent deploy of a record with a negative port is never a first deploy', () => neverFirst({ ssh: 'user@box', remotePort: -1 }));
 
 test('A4: restart is restart node, forced', () => {
   assert.deepStrictEqual(build('restart', ''), ['--ctx', 'ios', 'restart', 'node', '--force', '-o', 'json']);
