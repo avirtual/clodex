@@ -14,8 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **The admin exec command now refuses `deploy` and `upgrade` for a context whose deploy flavor is ssm.** An ssm deploy makes a new wire token for the node on every run, so this command does not run one. `restart` still works, and `clodexctl deploy node … --ssm` and `clodexctl upgrade node` from a terminal are unchanged.
-- A row of the inbox file that is not an object (for example `null`) is now skipped when the file is read. Before, one such row made every new inbox note fail and broke the unread count.
-
+- A row of the inbox, workspaces or reminders file that is not an object (for example `null`) is now skipped when the file is read. Before, a `null` row in the inbox file made every new inbox note fail and broke the unread count, one in the workspaces file stopped the desktop app from opening its window at startup, and one in the reminders file stopped Clodex from starting.
 - **The admin exec command (`clodex-ctl-admin`) no longer takes flags that choose what a node runs or how it is set up.** On `deploy` and `upgrade` it refuses `--image`, `--branch`, `--tag`, `--subnets`, `--security-group`, `--assign-public-ip`, `--persistent`, `--use-bedrock` and `--no-wirescope`. `--set` accepts only `resources.requests.cpu`, `resources.requests.memory`, `resources.limits.cpu` and `resources.limits.memory`, read by helm only. `--param` accepts only `Cpu` and `Memory`, on `upgrade`, read by fargate only. Both take one pair per flag. The command refuses `deploy` of a fargate node, because it would set the node's network again from the default VPC; `upgrade` runs. An ssh run installs branch `master`; a docker `deploy`, and a helm or fargate `upgrade`, install the tag or image clodexctl selects by itself; a helm `deploy` installs the packaged chart's image unless the release's own values set one. A helm `upgrade` keeps an image repository set earlier. `clodexctl` from a terminal is unchanged.
 
 ## 5.326.1 — 2027-01-01

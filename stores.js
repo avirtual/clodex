@@ -1398,7 +1398,7 @@ function initStores(userDataPath, {
       const r = readStoreJson(WORKSPACES_FILE, Array.isArray);
       this._unreadable = r.state === 'unreadable';
       if (this._unreadable) return [{ id: DEFAULT_WORKSPACE_ID, name: 'Workspace', bounds: null }];
-      return r.state === 'ok' && Array.isArray(r.value) ? r.value : [];
+      return r.state === 'ok' && Array.isArray(r.value) ? r.value.filter(isPlainObject) : [];
     },
     _save(entries) {
       if (this._unreadable) refuseUnreadable(WORKSPACES_FILE);
@@ -1866,7 +1866,7 @@ function initStores(userDataPath, {
     _load() {
       const r = readStoreJson(REMINDERS_FILE, Array.isArray);
       this._unreadable = r.state === 'unreadable';
-      return (r.state === 'ok' && Array.isArray(r.value)) ? r.value : [];
+      return (r.state === 'ok' && Array.isArray(r.value)) ? r.value.filter(isPlainObject) : [];
     },
     _save(entries) {
       if (this._unreadable) refuseUnreadable(REMINDERS_FILE);

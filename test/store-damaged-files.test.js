@@ -691,3 +691,56 @@ test('notifications.json: rows that are not objects are skipped, and a new note 
   assert.strictEqual(onDisk.length, 2);
   assert.deepStrictEqual(onDisk.map((n) => n.id), ['keep01', added.id]);
 });
+
+function rowsStore(t, prefix, name, rows) {
+  captureConsole(t);
+  const root = mkTmpRoot(prefix);
+  t.after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });
+  const dir = path.join(root, 'ud');
+  fs.mkdirSync(dir, { recursive: true });
+  const stores = freshStores(dir, path.join(root, 'reg'));
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, rows);
+  return { stores, file };
+}
+
+test('workspaces.json: rows that are not objects are skipped, and an upsert saves beside the valid row', (t) => {
+  const { stores, file } = rowsStore(t, 'clx-ws-rows-', 'workspaces.json',
+    '[null,7,"x",[],{"id":"w1","name":"made-up one","bounds":null}]');
+  const { workspaces } = stores;
+
+  const ids = workspaces.list().map((w) => w.id);
+  assert.ok(ids.includes('w1'), 'ENTER: the valid row is listed');
+  assert.deepStrictEqual(ids, ['w1']);
+  assert.strictEqual(workspaces.get('w1').name, 'made-up one');
+  workspaces.upsert({ id: 'w2', name: 'made-up two', bounds: null });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf-8')), [
+    { id: 'w1', name: 'made-up one', bounds: null },
+    { id: 'w2', name: 'made-up two', bounds: null },
+  ]);
+});
+
+test('reminders.json: rows that are not objects are skipped, and the valid row still works', (t) => {
+  const { stores, file } = rowsStore(t, 'clx-rem-rows-', 'reminders.json',
+    '[null,7,"x",[],{"id":"r1","agent":"a","kind":"in","spec":"in 1m","body":"made-up note","nextFireAt":5}]');
+  const { reminders } = stores;
+
+  const mine = reminders.listForAgent('a').map((r) => r.id);
+  assert.ok(mine.includes('r1'), 'ENTER: the valid row is listed');
+  assert.deepStrictEqual(mine, ['r1']);
+  const added = reminders.add({ agent: 'a', kind: 'in', spec: 'in 2m', body: 'made-up second' });
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  assert.strictEqual(onDisk.length, 2);
+  assert.deepStrictEqual(onDisk.map((r) => r.id), ['r1', added.id]);
+  assert.strictEqual(reminders.get('r1').body, 'made-up note');
+  assert.strictEqual(reminders.markFired('r1', 10, 20), true);
+  assert.strictEqual(reminders.get('r1').nextFireAt, 20);
+  assert.strictEqual(reminders.remove('r1'), true);
+  assert.deepStrictEqual(reminders.listForAgent('a').map((r) => r.id), [added.id]);
+});
+
+test('workspaces.json: only a null row answers the default row', (t) => {
+  const { stores } = rowsStore(t, 'clx-ws-null-', 'workspaces.json', '[null]');
+
+  assert.deepStrictEqual(stores.workspaces.list(), [{ id: 'default', name: 'Workspace', bounds: null }]);
+});
