@@ -119,6 +119,8 @@ const REFUSED = [
   { id: 'R6', branch: () => 'v1.0.0' },
   { id: 'R7', branch: (fx) => fx.c2 },
   { id: 'R8', branch: () => 'HEAD' },
+  { id: 'R9', branch: () => '*' },
+  { id: 'R10', branch: () => 'feat*' },
 ];
 
 for (const row of ACCEPTED) {
@@ -140,7 +142,6 @@ for (const row of REFUSED) {
     const run = runStep(fx, row.branch(fx));
     assert.deepStrictEqual({
       status: run.status,
-      failed: run.lines.includes('::fail source git-fetch-failed'),
       reasons: run.lines.filter((l) => l.startsWith('::fail ')),
       ok: run.lines.includes('::ok'),
       head: headOf(fx.src),
@@ -148,7 +149,6 @@ for (const row of REFUSED) {
       marker: fs.existsSync(MARKER),
     }, {
       status: 1,
-      failed: true,
       reasons: ['::fail source git-fetch-failed'],
       ok: false,
       head: { sha: fx.c1, branch: 'master' },
