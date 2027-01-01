@@ -135,7 +135,7 @@ test('docker is refused with its REASON, and the two-step path that keeps the da
 // A scripted helm/kubectl execFn, shaped like deploy-helm.test.js's fakeK8s
 // (this suite needs the same calls plus `helm status` answering for a release
 // that exists). Records the upgrade argv so the image pin can be asserted.
-function fakeK8s(rec, { releaseExists = true, statusFail = null, priorValues = null } = {}) {
+function fakeK8s(rec, { releaseExists = true, statusFail = null, priorValues = null, secretFails = 0 } = {}) {
   rec.calls = [];
   const token = Buffer.from('a'.repeat(48)).toString('base64');
   return async (cmd, args) => {
@@ -154,6 +154,7 @@ function fakeK8s(rec, { releaseExists = true, statusFail = null, priorValues = n
     if (cmd === 'kubectl' && args.includes('namespace')) return { stdout: 'ok' };
     if (cmd === 'kubectl' && args.includes('secret')) {
       if (j.includes('oauth-token')) return { stdout: '' };
+      if (secretFails-- > 0) throw Object.assign(new Error('kubectl failed'), { stderr: 'forbidden' });
       return { stdout: token };
     }
     if (cmd === 'helm' && args[0] === 'upgrade') { rec.helmArgs = args.slice(); return { stdout: 'upgraded' }; }
@@ -464,7 +465,7 @@ test('a STORED flavor always beats the transport: a kubectl node recorded as "no
 
 // ── fargate: the silent-success defect ───────────────────────────────────────
 
-function fakeAws(rec, { exists = true, params = {} } = {}) {
+function fakeAws(rec, { exists = true, params = {}, secretFails = 0 } = {}) {
   rec.calls = [];
   return async (cmd, args) => {
     rec.calls.push([cmd, ...args]);
@@ -476,7 +477,10 @@ function fakeAws(rec, { exists = true, params = {} } = {}) {
     }
     if (j.includes('get-caller-identity')) return { stdout: JSON.stringify({ Account: '1', Arn: 'arn:x' }) };
     if (j.includes('cloudformation deploy')) { rec.deployArgs = args.slice(); return { stdout: 'ok' }; }
-    if (j.includes('get-secret-value')) return { stdout: 'b'.repeat(48) };
+    if (j.includes('get-secret-value')) {
+      if (secretFails-- > 0) throw Object.assign(new Error('aws failed'), { stderr: 'AccessDenied' });
+      return { stdout: 'b'.repeat(48) };
+    }
     if (j.includes('configure get region')) return { stdout: 'us-west-2' };
     throw new Error('unexpected call: ' + j);
   };
@@ -1237,6 +1241,115 @@ for (const row of STOP_ROWS) {
 test('upgrade without enrollment: no output of the rows above holds a token', () => {
   const all = collected.join('');
   assert.ok(all.includes('"enrollment-required"') && all.includes('owner enrollment required'), 'ENTER: the rows ran');
+  for (const token of ['tok-made-up-held', 'a'.repeat(48), 'b'.repeat(48)]) assert.ok(!all.includes(token));
+});
+
+const NODE_TOKEN = { helm: 'a'.repeat(48), fargate: 'b'.repeat(48) };
+const SECRET_CALL = { helm: 'secret', fargate: 'get-secret-value' };
+const NOTE = "the saved context holds no wire token that the node accepts; the checks of this run used the node's token, read with the cluster or cloud login, and left the saved context as it was";
+const FIRST_WARNING = 'could not read the running version (upgrade (version probe) failed: unauthorized) — proceeding without a FROM/TO comparison';
+const ONE_JOB = { running: [{ id: 'j1', team: 'other' }], waiting: [], recent: [] };
+const heldOutput = [];
+
+async function refusedTokenUpgrade(row, flags, { version = '1.0.0', nodeToken = NODE_TOKEN[row.flavor], snapshot = null, env = {}, secretFails = 0 } = {}) {
+  const rec = {};
+  const sent = [];
+  const asked = [];
+  const contextsFile = tmpCtxFile(withHeld(row.contexts()));
+  const before = fs.readFileSync(contextsFile, 'utf8');
+  const answerBy = (list, reply) => async (entry) => {
+    list.push(entry.token);
+    if (entry.token !== nodeToken) return refused();
+    return reply;
+  };
+  const answer = async () => ({ app: 'clodex', version: U.helmPinnedTag() });
+  const r = await cli(['upgrade', 'node', row.ctx, ...flags, '-o', 'json'], {
+    env, contextsFile, execFn: row.exec(rec, { ...row.opts, secretFails }), probeHelm: answer, probeFargate: answer,
+    probeVersion: answerBy(sent, version),
+    probeActivity: answerBy(asked, { ok: true, enabled: snapshot !== null, snapshot }),
+  });
+  heldOutput.push(r.stdout, r.stderr);
+  const events = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+  const warnings = events.filter((e) => e.type === 'warning').map((e) => e.text);
+  const secretReads = rec.calls.filter((c) => c.includes(SECRET_CALL[row.flavor])).length;
+  return { ...r, rec, sent, asked, before, after: fs.readFileSync(contextsFile, 'utf8'), events, warnings, secretReads };
+}
+
+const noChange = (r) => {
+  assert.strictEqual(r.rec.helmArgs, undefined);
+  assert.strictEqual(r.rec.deployArgs, undefined);
+  assert.strictEqual(r.after, r.before);
+};
+
+for (const row of STOP_ROWS) {
+  for (const flags of [[], ['--dry-run']]) {
+    test(`${row.flavor} refused saved token: the node's token is read and an implicit downgrade is refused (${flags[0] || 'no flag'})`, async () => {
+      const r = await refusedTokenUpgrade(row, flags, { version: '99.0.0' });
+      assert.strictEqual(r.secretReads, 1, 'ENTER: the secret was read');
+      assert.strictEqual(r.code, EXIT.USAGE, r.stderr);
+      assert.strictEqual(r.stderr, `clodexctl: upgrade refused: the node behind context "${row.ctx}" runs 99.0.0, and this clodexctl ships ${U.helmPinnedTag()}, which would downgrade it. Upgrade clodexctl, or name the version with --tag.\n`);
+      noChange(r);
+      assert.deepStrictEqual(r.sent, ['tok-made-up-held', NODE_TOKEN[row.flavor]]);
+      assert.deepStrictEqual(r.asked, []);
+      assert.deepStrictEqual(r.warnings, [NOTE]);
+    });
+  }
+
+  test(`${row.flavor} refused saved token: a node running a suite job stops the upgrade`, async () => {
+    const r = await refusedTokenUpgrade(row, [], { snapshot: ONE_JOB });
+    assert.strictEqual(r.secretReads, 1, 'ENTER: the secret was read');
+    assert.strictEqual(r.code, EXIT.USAGE, r.stderr);
+    assert.strictEqual(r.stderr, `clodexctl: upgrade refused: the node behind context "${row.ctx}" is running 1 suite job, and the upgrade would cut them. Re-run when they finish (\`clodexctl get testjobs\`), or pass --cut-jobs to upgrade now.\n`);
+    noChange(r);
+    assert.deepStrictEqual(r.asked, [NODE_TOKEN[row.flavor]]);
+  });
+
+  test(`${row.flavor} refused saved token: a node already on the target is a no-op`, async () => {
+    const r = await refusedTokenUpgrade(row, [], { version: U.helmPinnedTag() });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.deepStrictEqual(r.events.filter((e) => e.type === 'no-op'), [{ type: 'no-op', reason: 'already at target', version: U.helmPinnedTag() }]);
+    noChange(r);
+    assert.deepStrictEqual(r.warnings, [NOTE]);
+  });
+
+  test(`${row.flavor} refused saved token: an older idle node is upgraded and the token read is saved`, async () => {
+    const r = await refusedTokenUpgrade(row, []);
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.ok(r.rec.helmArgs || r.rec.deployArgs, 'ENTER: the deploy ran');
+    assert.strictEqual(r.warnings.filter((w) => w === NOTE).length, 1);
+    assert.deepStrictEqual(r.asked, [NODE_TOKEN[row.flavor]]);
+    assert.strictEqual(JSON.parse(r.after).contexts[row.ctx].token, NODE_TOKEN[row.flavor]);
+  });
+
+  test(`${row.flavor} refused saved token: a secret that cannot be read leaves the run as before`, async () => {
+    const r = await refusedTokenUpgrade(row, [], { secretFails: 1 });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.ok(r.rec.helmArgs || r.rec.deployArgs, 'ENTER: the deploy ran');
+    assert.ok(r.warnings.includes(FIRST_WARNING), r.stdout);
+    assert.ok(!r.warnings.includes(NOTE), r.stdout);
+    assert.deepStrictEqual(r.sent, ['tok-made-up-held']);
+  });
+
+  test(`${row.flavor} refused saved token: a node that refuses the read token too leaves the run as before`, async () => {
+    const r = await refusedTokenUpgrade(row, [], { nodeToken: 'tok-made-up-other' });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.ok(r.rec.helmArgs || r.rec.deployArgs, 'ENTER: the deploy ran');
+    assert.ok(r.warnings.includes(FIRST_WARNING), r.stdout);
+    assert.ok(!r.warnings.includes(NOTE), r.stdout);
+    assert.deepStrictEqual(r.sent, ['tok-made-up-held', NODE_TOKEN[row.flavor]]);
+  });
+
+  test(`${row.flavor} refused saved token without enrollment: one version probe and no secret read`, async () => {
+    const r = await refusedTokenUpgrade(row, [], { env: NO_ENROLL });
+    assert.strictEqual(r.code, 4, r.stderr);
+    assert.deepStrictEqual(r.sent, ['tok-made-up-held']);
+    assert.deepStrictEqual(r.rec.calls, row.calls);
+  });
+}
+
+test('upgrade refused saved token: no output of the rows above holds a token', () => {
+  const all = heldOutput.join('');
+  assert.ok(all.includes(NOTE), 'ENTER: the rows ran');
   for (const token of ['tok-made-up-held', 'a'.repeat(48), 'b'.repeat(48)]) assert.ok(!all.includes(token));
 });
 
