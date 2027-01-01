@@ -330,6 +330,46 @@ test('deploy fargate: a missing --token-file fails fast (USAGE) before any AWS c
   assert.strictEqual(ran, false);
 });
 
+const DOLLAR_REFUSAL = 'the token file has "$" in its full path, and the aws CLI expands variables in a file:// path: use a file whose full path has no "$"';
+
+async function assertDollarRefused(literal, viaEnv) {
+  const root = mkTmpRoot('clodexctl-fargate-tok-');
+  const tf = path.join(root, literal);
+  fs.mkdirSync(path.dirname(tf), { recursive: true });
+  fs.writeFileSync(tf, 'tok-made-up-1\n');
+  let calls = 0;
+  const { code, stderr } = await cli(['deploy', 'node', 's', '--fargate', '--no-ctx', ...(viaEnv ? [] : ['--token-file', tf])], {
+    execFn: async () => { calls++; return { stdout: '' }; },
+    probeFargate: async () => ({}),
+    ...(viaEnv ? { env: { CLODEX_CLAUDE_TOKEN_FILE: tf } } : {}),
+  });
+  assert.strictEqual(code, EXIT.USAGE);
+  assert.ok(stderr.includes(DOLLAR_REFUSAL), stderr);
+  assert.ok(!stderr.includes(root), stderr);
+  assert.strictEqual(calls, 0);
+}
+
+for (const literal of ['a$b/tok', '$HOME/tok', 'a${b}/tok', 'end$/tok', 'plain/tok$1']) {
+  test(`deploy fargate: a --token-file at ${literal} is refused before any AWS call`, () => assertDollarRefused(literal, false));
+}
+
+test('deploy fargate: a CLODEX_CLAUDE_TOKEN_FILE at a$b/tok is refused before any AWS call', () => assertDollarRefused('a$b/tok', true));
+
+test('deploy fargate: a typed a$b/.. that resolves to a path without "$" is accepted', async () => {
+  const root = mkTmpRoot('clodexctl-fargate-tok-');
+  fs.mkdirSync(path.join(root, 'a$b'));
+  fs.writeFileSync(path.join(root, 'tok'), 'tok-made-up-1\n');
+  const typed = root + '/a$b/../tok';
+  assert.ok(typed.includes('$'));
+  const rec = {};
+  const { code, stderr } = await cli(['deploy', 'node', 's', '--fargate', '--no-ctx', '--token-file', typed], {
+    execFn: fakeAws(rec), probeFargate: async () => ({ app: 'clodex' }),
+  });
+  assert.strictEqual(code, 0, stderr);
+  const putCall = rec.calls.find((c) => c.join(' ').includes('put-secret-value'));
+  assert.ok(putCall.includes('file://' + path.join(root, 'tok')));
+});
+
 test('deploy fargate --persistent false: infra only — prints RunTaskCommand, SKIPS verify', async () => {
   const rec = {};
   const contextsFile = tmpCtxFile();
