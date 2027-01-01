@@ -59,6 +59,15 @@ const MARKER_ROWS = [
   ['::wirescope-off off-kept', { type: 'log', text: '::wirescope-off off-kept' }],
   ['::wirescope-off', { type: 'log', text: '::wirescope-off' }],
   ['::wirescope-off kept kept', { type: 'log', text: '::wirescope-off kept kept' }],
+  ['::wirescope-off-env off', { type: 'wirescope-off-env', state: 'off' }],
+  ['::wirescope-off-env unset', { type: 'wirescope-off-env', state: 'unset' }],
+  ['::wirescope-off-env off-unexpected', { type: 'wirescope-off-env', state: 'off-unexpected' }],
+  ['::wirescope-off-env unset-unexpected', { type: 'wirescope-off-env', state: 'unset-unexpected' }],
+  ['::wirescope-off-env other', { type: 'wirescope-off-env', state: 'other' }],
+  ['::wirescope-off-env unread', { type: 'wirescope-off-env', state: 'unread' }],
+  ['::wirescope-off-env off-kept', { type: 'log', text: '::wirescope-off-env off-kept' }],
+  ['::wirescope-off-env', { type: 'log', text: '::wirescope-off-env' }],
+  ['::wirescope-off-env off off', { type: 'log', text: '::wirescope-off-env off off' }],
 ];
 
 for (const [line, want] of MARKER_ROWS) {
@@ -236,4 +245,59 @@ test('deploy ssm -o json: the failure tail keeps the wirescope choice line', asy
   const r = await ssmChoice('Failed', CHOICE_LINES, ['-o', 'json']);
   assert.strictEqual(r.code, EXIT.SERVER);
   assert.strictEqual(jsonRows(r.stdout).find((e) => e.type === 'error').output, CHOICE_LINES.join('\n'));
+});
+
+const REPORT_LOG = 'wirescope off switch after the restart: made-up report line';
+const REPORT_LINES = ['::step verify', '::ok verify', `::log ${REPORT_LOG}`, '::wirescope-off-env off-unexpected', '::ok token', '::done'];
+const WITHOUT_REPORT = ['::step verify', '::ok verify', `::log ${REPORT_LOG}`, '::ok token', '::done'];
+const REPORT_EVENTS = [
+  { type: 'step', name: 'verify' },
+  { type: 'ok', name: 'verify' },
+  { type: 'log', text: `::log ${REPORT_LOG}` },
+  { type: 'wirescope-off-env', state: 'off-unexpected' },
+  { type: 'ok', name: 'token' },
+];
+const fromVerify = (stdout) => {
+  const rows = jsonRows(stdout);
+  const from = rows.findIndex((e) => e.type === 'step' && e.name === 'verify');
+  assert.ok(from >= 0, 'ENTER: the verify step was emitted');
+  return rows.slice(from, from + 5);
+};
+
+test('deploy ssh -o json: the wirescope report is emitted between its neighbours', async () => {
+  const r = await sshDeploy(REPORT_LINES, ['-o', 'json']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(fromVerify(r.stdout), REPORT_EVENTS);
+});
+
+test('deploy ssh: human output prints the log line and has no line for the wirescope report', async () => {
+  const r = await sshDeploy(REPORT_LINES);
+  const without = await sshDeploy(WITHOUT_REPORT);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(REPORT_LOG), r.stdout);
+  assert.doesNotMatch(r.stdout, /wirescope-off-env/);
+  assert.strictEqual(r.stdout, without.stdout);
+});
+
+test('deploy ssm -o json: the wirescope report is emitted typed between its neighbours', async () => {
+  const r = await ssmChoice('Success', REPORT_LINES, ['-o', 'json']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(fromVerify(r.stdout), REPORT_EVENTS);
+});
+
+for (const [status, code] of [['Success', 0], ['Failed', EXIT.SERVER]]) {
+  test(`deploy ssm: human output of a ${status} run prints the log line and has no line for the wirescope report`, async () => {
+    const r = await ssmChoice(status, REPORT_LINES);
+    const without = await ssmChoice(status, WITHOUT_REPORT);
+    assert.strictEqual(r.code, code, r.stderr);
+    assert.ok(r.stdout.includes(REPORT_LOG), r.stdout);
+    assert.doesNotMatch(r.stdout, /wirescope-off-env/);
+    assert.strictEqual(r.stdout, without.stdout);
+  });
+}
+
+test('deploy ssm -o json: the failure tail keeps the wirescope report line', async () => {
+  const r = await ssmChoice('Failed', REPORT_LINES, ['-o', 'json']);
+  assert.strictEqual(r.code, EXIT.SERVER);
+  assert.strictEqual(jsonRows(r.stdout).find((e) => e.type === 'error').output, REPORT_LINES.join('\n'));
 });

@@ -224,6 +224,41 @@ wirescope_mode() {
   fi
 }
 
+wirescope_env_word() {
+  local entry="" word=unread
+  [ -f "$1" ] && [ -r "$1" ] && while IFS= read -r -d '' entry || [ -n "$entry" ]; do
+    word=unset
+    case "$entry" in
+      CLODEX_WIRESCOPE=off) word=off; break ;;
+      CLODEX_WIRESCOPE=*) word=other; break ;;
+    esac
+  done 2>/dev/null < "$1"
+  echo "$word"
+}
+
+wirescope_env_report() {
+  case "$1:$2" in
+    off-kept:off|off-asked:off)
+      echo "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off, as chosen"
+      echo "::wirescope-off-env off" ;;
+    on-asked:unset|on-default:unset)
+      echo "::log wirescope off switch after the restart: the node's process was started without CLODEX_WIRESCOPE, as chosen"
+      echo "::wirescope-off-env unset" ;;
+    on-asked:off|on-default:off)
+      echo "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE=off although this run left no off switch of the installer; something else sets it, such as another unit file or the user manager's environment"
+      echo "::wirescope-off-env off-unexpected" ;;
+    off-kept:unset|off-asked:unset)
+      echo "::log wirescope off switch after the restart: the node's process was started without CLODEX_WIRESCOPE although the installer's off switch is in place; something else removes or overrides it"
+      echo "::wirescope-off-env unset-unexpected" ;;
+    off-kept:other|off-asked:other|on-asked:other|on-default:other)
+      echo "::log wirescope off switch after the restart: the node's process was started with CLODEX_WIRESCOPE set to a value that is not off, which the installer does not write; the node decides what that value means"
+      echo "::wirescope-off-env other" ;;
+    *)
+      echo "::log wirescope off switch after the restart: the environment the node's process was started with could not be read, so nothing is known about it"
+      echo "::wirescope-off-env unread" ;;
+  esac
+}
+
 # --- preflight: the tools the rest of the script assumes -------------------
 step preflight
 command -v git  >/dev/null 2>&1 || fail preflight "git-not-found"
@@ -838,6 +873,12 @@ case "$hello" in
   *'"app":"clodex"'*|*'HTTPCODE:401') ok verify ;;
   *) fail verify "no-hello-on-127.0.0.1:$PORT-after-30s" ;;
 esac
+NODE_PID="$(systemctl --user show -p MainPID --value clodex.service 2>/dev/null)"
+case "$NODE_PID" in
+  ''|0|*[!0-9]*) WIRESCOPE_FOUND=unread ;;
+  *) WIRESCOPE_FOUND="$(wirescope_env_word "/proc/$NODE_PID/environ")" ;;
+esac
+wirescope_env_report "$WIRESCOPE_MODE" "$WIRESCOPE_FOUND"
 wire_hello_with_token() (
   umask 077
   head="$(mktemp "${WIRE_FILE%/*}/.hello-header.XXXXXX")" || exit 1

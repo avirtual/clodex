@@ -49,3 +49,8 @@ One file serves every retry; the `finally` removes it, and so does the reaper.
 ## WIRESCOPE_OFF_WORDS
 
 The words speak of the off switch, not of the proxy, and differ from the installer's mode words on purpose: a word that starts with "on" would read as "the proxy is on", which the installer does not know.
+
+## WIRESCOPE_OFF_ENV_WORDS
+
+The installer's reader, `wirescope_env_word`, reads the environment the node's main process was started with, not the unit's `Environment` property: that property can print secret values, and it does not show `UnsetEnvironment=` or `EnvironmentFile=` (measured).
+A value other than `off` has its own word because the node treats every non-truthy value of `CLODEX_WIRESCOPE` as off (`wirescopeEnvGate` in `wirescope-supervisor.js`), so `other` does not say which way the node went.

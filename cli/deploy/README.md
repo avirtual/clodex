@@ -102,7 +102,16 @@ empty, so none is added). On macOS it prints neither. `preflight` fails with
 `wirescope.conf` is not a plain file with exactly the script's two lines (`[Service]`
 and `Environment=CLODEX_WIRESCOPE=off`) or the node's user may not open it. `service`
 fails with `wirescope-dropin-write-failed` or `wirescope-dropin-remove-failed` when
-the change itself fails.
+the change itself fails. After the restart, once the node answers, the script prints on
+a Linux host a second `::log` line and, after it, the marker
+`::wirescope-off-env <word>`: what the node's process was started with. `off` (started
+with `CLODEX_WIRESCOPE=off`) and `unset` (started without `CLODEX_WIRESCOPE`) are as
+chosen. `off-unexpected` and `unset-unexpected` are the same two findings where the
+choice was the opposite, `other` is the variable with a value that is not `off`, and
+`unread` is an environment the script could not read. The script reads the environment
+of the service's main process, not the unit's `Environment` property, because that
+property does not show `UnsetEnvironment=` or `EnvironmentFile=`. The marker is a
+report: no word of it stops the run, and none says whether the proxy runs.
 
 Files do not hide a token from seats: on a containerised node every agent can read
 the node's tokens, and the container is the trust boundary (see the trust model in

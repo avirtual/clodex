@@ -676,8 +676,22 @@ branch `master`, default port `7900`.
   holds is to be removed in the `service` step. `none`: the host holds none and no flag
   was given, so none is added. The event is the choice about the off switch and says
   nothing about whether the proxy runs.
+  After the restart, once the node answers, `clodexctl` prints a second line: what the
+  node's process was started with. With `-o json` on `--ssh` and `--ssm` it is also one
+  event of type `wirescope-off-env`, and its `state` is one of six words. `off`: the
+  process was started with `CLODEX_WIRESCOPE=off`, as chosen. `unset`: it was started
+  without `CLODEX_WIRESCOPE`, as chosen. `off-unexpected`: it was started with
+  `CLODEX_WIRESCOPE=off` although the run left no drop-in of the installer, so
+  something else sets it, such as another unit file or the user manager's environment.
+  `unset-unexpected`: it was started without `CLODEX_WIRESCOPE` although the drop-in is
+  in place, so something else removes or overrides it. `other`: it was started with
+  `CLODEX_WIRESCOPE` set to a value that is not `off`, which the installer does not
+  write; the node decides what that value means. `unread`: the process's environment
+  could not be read, so nothing is known about it. This is a report: the run goes on
+  whatever it says, and it says nothing about whether the proxy runs. A run that stops
+  before the node answers prints neither this line nor this event.
   On a macOS host there is no service and no drop-in: nothing is written, kept or
-  removed, and neither the line nor the event is printed.
+  removed, and neither of the two lines and neither of the two events is printed.
   Keeping the drop-in is a rule of the installer script, and each `clodexctl` and
   each desktop app sends the copy packaged with it: one from before this rule still
   removes the drop-in on a run without `--no-wirescope`.
