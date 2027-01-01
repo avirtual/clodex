@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- **clodexctl: the command `deploy node <name> --ssh` prints for reading a node's wire token now works for a context name that begins with `-`.** It is printed as `clodexctl patch node --read-wire-token -- <name>`. The old form put the name first, so `-h` showed help, `-o` was refused as an unknown output format and `--force` was refused by `patch node`.
+- **clodexctl: the command `deploy node <name> --ssh` and an `upgrade` over ssh print for reading a node's wire token now works for a context name that begins with `-`.** It is printed as `clodexctl patch node --read-wire-token -- <name>`. The old form put the name first, so `-h` showed help, `-o` was refused as an unknown output format and `--force` was refused by `patch node`.
 
 ## 5.326.0 — 2027-01-01
 

@@ -679,7 +679,7 @@ test('enroll: a context for another destination that took the name during the in
   for (const r of [text, json]) {
     assert.deepStrictEqual([r.code, r.stderr], [0, '']);
     assert.strictEqual(readBacks(r).length, 1, 'ENTER: the token was read');
-    assert.doesNotMatch(r.stdout, /patch node box/);
+    assert.doesNotMatch(r.stdout, /patch node --read-wire-token -- box/);
     assert.strictEqual(r.text, written);
   }
 });

@@ -591,7 +591,7 @@ for (const row of ROWS) {
     assert.deepStrictEqual([r.code, r.stderr], [row.code || 0, row.error ? `clodexctl: ${row.error}\n` : '']);
     assert.deepStrictEqual(r.probes, row.asked.map((t) => ({ dest: 'user@box', port: row.port || 7900, token: t, sshPin: row.pin })));
     assert.strictEqual(r.runs.length, 1, 'the verb made one ssh call');
-    if (row.events.includes(NOWHERE_EVENT)) assert.doesNotMatch(r.stdout + r.stderr, /patch node box/);
+    if (row.events.includes(NOWHERE_EVENT)) assert.doesNotMatch(r.stdout + r.stderr, /patch node --read-wire-token -- box/);
     if (row.after) assert.deepStrictEqual(r.store, row.after);
     else assert.strictEqual(r.unchanged, true, 'the contexts file has the bytes it had');
   };
