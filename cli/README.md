@@ -354,8 +354,8 @@ prints the inference. Fargate is the recorded
 flavor `fargate`; a record with no stack name is for the stack of the context's own name.
 The helm secret is read with `kubectl`, the fargate secret with `aws` from Secrets
 Manager. Neither is read unless the flavor's transport is the only one the context has:
-`kubectl` for helm, `ssm` with `ecs` for fargate. A helm release that was installed with its own secret
-(`secrets.existingSecret`) is read only when that secret has the name
+`kubectl` for helm, `ssm` with `ecs` for fargate. A helm release that was installed with
+its own secret (`secrets.existingSecret`) is read only when that secret has the name
 `<release>-secrets`. A context that is not ssh, helm or fargate is refused before
 anything is run.
 

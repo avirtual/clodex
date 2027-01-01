@@ -703,6 +703,11 @@ const CLOUD_CHECKS = [
   { name: 'helm, another kube context', before: HELM, after: withBlock(HELM, { kubeContext: 'kc-other' }), word: 'moved' },
   { name: 'helm, no kube context any more', before: HELM, after: { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up' } }, word: 'moved' },
   { name: 'helm, turned into ssh', before: HELM, after: AS_SSH, word: 'moved' },
+  {
+    name: 'helm without a block, an ssh destination beside the same kubectl transport',
+    before: { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up', context: 'kc-made-up' } },
+    after: { ssh: DEST, kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up', context: 'kc-made-up' } }, word: 'moved',
+  },
   { name: 'helm, turned into fargate', before: HELM, after: FARGATE, word: 'moved' },
   { name: 'helm, no token then and one now', before: HELM, after: { ...HELM, token: 'tok-made-up-1' }, word: 'enrolled' },
   { name: 'helm, no token then and none now', before: HELM, after: HELM, word: 'noted', bodies: [BODY_HELM] },
