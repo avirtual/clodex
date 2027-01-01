@@ -236,7 +236,7 @@ case "$WIRESCOPE_MODE" in
   off-asked|off-kept) WIRESCOPE_OFF=1 ;;
   on-asked|on-default) WIRESCOPE_OFF=0 ;;
   unrecognized)
-    echo "::log clodex.service.d/wirescope.conf is not the file this installer writes, or this user cannot read it; move it away, or restore its two lines ([Service] and Environment=CLODEX_WIRESCOPE=off), then run again"
+    echo "::log clodex.service.d/wirescope.conf is not the file this installer writes, or this user cannot open it or its folder; give this user access to both, or move the file away, or restore its two lines ([Service] and Environment=CLODEX_WIRESCOPE=off), then run again"
     fail preflight "wirescope-dropin-unrecognized" ;;
   *) fail preflight "wirescope-choice-invalid" ;;
 esac
