@@ -2442,6 +2442,7 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
     if (tf) {
       const abs = path.resolve(tf);
       if (!fs.existsSync(abs)) throw new CliError(EXIT.USAGE, `--token-file not found: ${tf}`);
+      if (abs.includes('$')) throw new CliError(EXIT.USAGE, 'the token file has "$" in its full path, and the aws CLI expands variables in a file:// path: use a file whose full path has no "$"');
       oauthTokenFile = abs;
     }
   }
