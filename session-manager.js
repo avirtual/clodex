@@ -365,6 +365,7 @@ const { resolveSubagent, nameOfSubagent, clearSubq, SUBQ_DM_SUFFIX, SUBQ_NAME_RE
 const { createChannelHost, HAND_RUN_MS, HAND_QUEUE_MS, BUILD_BUDGET_MS, handExecSlackMs, route: suiteRoute, laneOf: suiteLaneOf } = require('./suite-client');
 
 const AGENT_SOCK_WRITER_BINS = new Set(['clodex-team.js', 'clodex-monitor.js', 'clodex-ctl-admin.js']);
+const CTL_ADMIN_BINS = new Set(['clodex-ctl-admin.js']);
 const SUITE_CHANNEL_BINS = new Set(['clodex-run-tests.js']);
 const SUITE_TAIL_MAX = 1400;
 const EXEC_LINE_MAX = 200;
@@ -393,6 +394,10 @@ function execBinIn(argv, binDir, bins) {
 
 function agentSockWriterArgv(argv, binDir) {
   return execBinIn(argv, binDir, AGENT_SOCK_WRITER_BINS);
+}
+
+function ctlAdminArgv(argv, binDir) {
+  return execBinIn(argv, binDir, CTL_ADMIN_BINS);
 }
 
 function suiteChannelArgv(argv, binDir) {
@@ -9911,7 +9916,18 @@ function createSessionManager(deps) {
         fail(`seat sandbox could not be built (${(e && e.message) || e})`);
         return;
       }
+      const ctlAdmin = ctlAdminArgv(argv, CLODEX_BIN);
+      const ctlNotes = (call) => {
+        try {
+          const notes = typeof deps.getCtlAdminNotes === 'function' ? deps.getCtlAdminNotes() : null;
+          return notes ? call(notes) : null;
+        } catch {
+          log.warn('ctl-admin', 'notes-call-failed');
+          return null;
+        }
+      };
       setImmediate(() => {
+        const ctlRunId = (ctlAdmin && ctlNotes((notes) => notes.open({ seat: who, ctx: v.value.ctx, verb: v.value.verb }))) || '';
         let child;
         try {
           // Own process group: a group signal inside the command must not reach the host, and the timeout signals the group.
@@ -9933,13 +9949,19 @@ function createSessionManager(deps) {
               CLODEX_SUITE_TEST_ROOTS: suiteChannel && execTeam && Array.isArray(execTeam.testRoots) ? JSON.stringify(execTeam.testRoots) : '',
               CLODEX_CLIENT_TOKEN: clientToken,
               CLODEX_AGENT_CRED: agentSockWriterArgv(argv, CLODEX_BIN) ? (AGENT_SOCK_CRED || '') : '',
+              CLODEX_CTL_RUN_ID: ctlRunId,
               ...(seatWrap ? { CLODEX_SEAT_WRAP: JSON.stringify(seatWrap) } : {}),
             },
             stdio: suiteChannel ? ['pipe', 'ignore', 'pipe', 'ipc'] : ['pipe', 'ignore', 'pipe'],
           });
         } catch (e) {
+          if (ctlRunId) ctlNotes((notes) => notes.spawnFailed(ctlRunId));
           fail(`spawn failed (${(e && e.message) || e})`);
           return;
+        }
+        if (ctlRunId) {
+          child.on('exit', () => ctlNotes((notes) => notes.launcherEnded(ctlRunId)));
+          child.on('error', () => ctlNotes((notes) => notes.launcherEnded(ctlRunId)));
         }
         let suiteHost = null;
         let runnerCancel = null;

@@ -528,7 +528,7 @@ test('createEngine: the override is consumed, a seat and an exec child get the f
     assert.deepStrictEqual(execs.map((x) => x[0]), ['/usr/bin/true'], 'ENTER: the exec command reached spawn');
     assert.deepStrictEqual(execs[0][1], {
       ...process.env, CLODEX_HOME: F.data, CLODEX_SEAT_WORK: root, CLODEX_SEAT: 'e', CLODEX_NODE: process.execPath, CLODEX_NODE_LABEL: engine.SELF_LABEL,
-      CLODEX_CTL: path.join(__dirname, '..', 'cli', 'bin', 'clodexctl.js'), CLODEX_TEAM: '', CLODEX_TEAM_ROOT: '', CLODEX_SUITE_TEST_ROOTS: '', CLODEX_CLIENT_TOKEN: '', CLODEX_AGENT_CRED: '',
+      CLODEX_CTL: path.join(__dirname, '..', 'cli', 'bin', 'clodexctl.js'), CLODEX_TEAM: '', CLODEX_TEAM_ROOT: '', CLODEX_SUITE_TEST_ROOTS: '', CLODEX_CLIENT_TOKEN: '', CLODEX_AGENT_CRED: '', CLODEX_CTL_RUN_ID: '',
     });
 
     engine.restoreWorkRootEnv();

@@ -61,3 +61,15 @@ answers null from then on. It needs both the age and the timer passes, as
 A `startedAt` that is no number gives an age of NaN, which passes no limit, so
 the row could stay for ever. Any value that is not a finite number is dropped on
 read.
+
+## open
+
+The host calls it before the spawn: the run id goes into the launcher's env, and
+a host that stops after the spawn must already have the row. The caller gives the
+launcher the empty string when the answer is null.
+
+## start
+
+`engine.js` calls it inside `createEngine`, which is synchronous, so the first
+pass runs before a host can restore a seat. A note due at that moment calls
+`notifyOS` before the host's own start has finished.

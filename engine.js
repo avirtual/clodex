@@ -45,6 +45,8 @@ const { loadHelpCorpus } = require('./help-corpus');
 const { mcpLeaks, mcpServerOf } = require('./mcp-plan');
 const { createLoopStall } = require('./loop-stall');
 const { createHostMemoryWatch } = require('./host-memory-watch');
+const { createCtlAdminNotes } = require('./ctl-admin-notes');
+const { loadOrEmpty: loadCtlContexts } = require('./cli/src/contexts');
 const { HOST_NOTE_FROM } = require('./system-senders');
 const { createSessionMetaReader } = require('./jsonl-scan');
 // Module-level, not inside createEngine: sweepSpilledMessages is module-level and a
@@ -1484,6 +1486,7 @@ const SessionManager = createSessionManager({
     setTeamUnionPaths,
     setTeamRegenPaths,
     getSuiteClient: () => suiteClient,
+    getCtlAdminNotes: () => ctlAdminNotes,
     getSuiteDesk: () => suiteDesk,
     getDialers: () => dialers,
     setLead,
@@ -1914,6 +1917,7 @@ const readCtxFor = (name, agentType) => {
 };
 
 let ctlAdminSweepArmed = false;
+let ctlAdminNotes = null;
 async function runRestoreForWorkspace(workspaceId, { quiet }) {
   const restored = await restoreSessionsCore({
     workspaceId, persistence, manager, proxyPoller,
@@ -1929,7 +1933,7 @@ async function runRestoreForWorkspace(workspaceId, { quiet }) {
         spawn(process.execPath, [path.join(REGISTRY_DIR, 'bin', 'clodex-ctl-admin.js'), '--sweep'], {
           detached: true, stdio: 'ignore',
           env: { ...withoutHostCredentials(process.env), ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: REGISTRY_DIR, CLODEX_AGENT_CRED: AGENT_SOCK_CRED },
-        }).on('error', () => {}).unref();
+        }).on('exit', () => ctlAdminNotes.pass()).on('error', () => {}).unref();
       } catch {}
     }, 15000).unref();
   }
@@ -2722,6 +2726,15 @@ const toolCache = createToolCache({ whichBin });
   loopStall.start();
   const hostMemory = createHostMemory({ notifications, notifyOS, uiSettings, log, nodeName: () => SELF_LABEL });
   hostMemory.start();
+  ctlAdminNotes = createCtlAdminNotes({
+    rowsFile: path.join(userDataPath, 'ctl-admin-runs.json'),
+    runsDir: path.join(REGISTRY_DIR, 'ctl-runs'),
+    loadContexts: () => loadCtlContexts(undefined, { readOnly: true }),
+    notifications,
+    notifyOS,
+    log,
+  });
+  ctlAdminNotes.start();
   persistence.setRecoveryListener((event) => notifications.add(sessionListNote(event)));
   recheckWorkRoot();
 
@@ -2864,6 +2877,7 @@ const toolCache = createToolCache({ whichBin });
     try { clearTimeout(suiteRecoverTimer); } catch {}
     try { loopStall.stop(); } catch {}
     try { hostMemory.stop(); } catch {}
+    try { ctlAdminNotes.stop(); } catch {}
     if (pluginUpdateWatch) { try { pluginUpdateWatch.stop(); } catch {} }
     try { proxyPoller.stop(); } catch {}
     try { if (remindScheduler) remindScheduler.stop(); } catch {}

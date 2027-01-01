@@ -410,7 +410,12 @@ bundle), whose packaged form is the Docker image under
   node awaiting enrollment. `open` writes a row before the run; `pass` matches it
   to the run record by `hostRun`, checks the saved context again and ends the row
   with a note or a fixed log word. Its 30 s timer runs only while a row is open.
-  Not wired yet: no host file requires it. Limits: docs/notes/ctl-admin-notes.md.
+  engine.js builds and starts it for both hosts beside the memory watch, calls
+  `pass` when the boot sweep of `runRestoreForWorkspace` exits and stops it in
+  `shutdown`. `_handleExecIntent` in session-manager.js calls `open` before the
+  spawn of the admin script, then `launcherEnded` or `spawnFailed`. The note is
+  an `enrollment` host note plus one OS notification. Limits:
+  docs/notes/ctl-admin-notes.md.
 - **stream-seat.js** — the electron-free child-process owner behind a stream
   seat (`io: 'stream'`, `claude -p` over stream-json): spawns detached in its
   own process group, splits stdout into JSON lines with no length cap, writes

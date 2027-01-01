@@ -462,6 +462,28 @@ is gone, after `ps -p <pid>` shows it is still clodexctl: the sweep's liveness
 check counts EPERM as alive, so a reused pid keeps the lock too. `[agent:exec status]` does not list these runs; the launcher
 exits too fast to be tracked.
 
+**What the operator gets.** When an ssh `deploy` or `upgrade` of this tier left a
+node with a gated wire installed while the saved context holds no wire token (the
+record has `enrollmentAt`), the host writes one `enrollment` note to the inbox
+and asks for one OS notification (a headless host only logs it). The note gives
+the run number, the seat that asked, the context name and the command to run
+from a terminal: `clodexctl patch node --read-wire-token -- <ctx>`. The host
+opens a row in `ctl-admin-runs.json`, beside `notifications.json`, before it
+starts the launcher, and hands the launcher the row's id as `CLODEX_CTL_RUN_ID`
+(every other exec child gets the empty string). It matches rows to records at app
+start, every 30 s while a row is open, and when the boot sweep ends, so the note
+comes after the run has ended, or 50 minutes after its start when its record still
+says `running`, also when the app restarted in between.
+
+Nothing is written when, by the time of the note, the context was removed, names
+another destination, or holds a token; when the run recorded no `enrollmentAt`;
+or when no row was opened: another verb, a context that is not an ssh one, a
+contexts file that cannot be read, 50 rows already open. A row whose record
+cannot be looked for (a run file that does not parse) is given up, 50
+minutes after its start at the earliest. A reader of the rows file can test a
+guess of a destination, no more.
+Limits: docs/notes/ctl-admin-notes.md.
+
 The worker runs outside every seat sandbox: the launcher is a child of the
 Electron main process, not of the seat's CLI, so the worker reads
 `contexts.json`, `~/.ssh`, `~/.aws`, `~/.kube` and the app's PATH while the seat
