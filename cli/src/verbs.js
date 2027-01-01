@@ -9,6 +9,7 @@ const out = require('./output');
 const imp = require('./import');
 const { validateEntry } = require('./contexts');
 const enroll = require('./wire-enroll');
+const D = require('./deploy');
 const { checkPin, fingerprintOf } = require('./ssh-pin');
 const sseGuard = require('./sse-guard');
 const { parseDuration } = require('./args');
@@ -1290,7 +1291,73 @@ const WIRE_CHECK_FAILURES = new Map([
   ['token-refused', 'the node refused the token read from its file (the running node uses another one); the context is unchanged'],
 ]);
 
-async function nodePatch({ store, saveStore, reloadStore, printer, flags, args: raw, ssh }) {
+const WIRE_CHECKED_LINE = 'checked both ways: a call without a token is refused, a call with it is answered';
+
+function saveTokenFields({ reloadStore, saveStore, name, entry, fields }) {
+  const fresh = reloadStore();
+  if (!Object.hasOwn(fresh.contexts, name) || !isDeepStrictEqual(fresh.contexts[name], entry)) {
+    throw new CliError(EXIT.SERVER, 'the contexts file holds another entry for this node than when this run started; the token was not saved');
+  }
+  fresh.contexts[name] = { ...entry, ...fields };
+  saveStore(fresh);
+}
+
+function cloudTokenSource(name, entry) {
+  if (!entry || typeof entry !== 'object' || entry.ssh !== undefined) return null;
+  const inferred = D.inferDeployFromTransport(name, entry);
+  const dep = inferred || entry.deploy;
+  if (!dep) return null;
+  if (dep.flavor === 'helm') {
+    const release = String(dep.release || name);
+    const namespace = String(dep.namespace || D.DEFAULT_HELM_NAMESPACE);
+    const kubeContext = dep.kubeContext ? String(dep.kubeContext) : null;
+    if (!D.HELM_RELEASE_RE.test(release) || !D.K8S_NS_RE.test(namespace)) {
+      throw new CliError(EXIT.USAGE, `helm accepts no release "${release}" in a namespace "${namespace}", and this context names them; nothing was run`);
+    }
+    return {
+      flavor: 'helm', where: `the secret of helm release "${release}"`, line: inferred && D.inferredFlavorLine(name, inferred),
+      read: (execFn) => D.readReleaseToken({ name: release, namespace, kubeContext }, execFn),
+    };
+  }
+  if (dep.flavor === 'fargate' && typeof dep.stack === 'string' && D.FARGATE_STACK_RE.test(dep.stack)) {
+    const region = dep.region ? String(dep.region) : null;
+    const profile = dep.profile ? String(dep.profile) : null;
+    return {
+      flavor: 'fargate', where: `the secret of stack "${dep.stack}"`, line: null,
+      read: (execFn) => D.readStackToken({ stackName: dep.stack, region, profile }, execFn),
+    };
+  }
+  return null;
+}
+
+async function readCloudToken({ name, entry, source, reloadStore, saveStore, printer, flags, spawnFn, execFn }) {
+  const { flavor, where } = source;
+  if (source.line && !flags.json) printer.line(source.line);
+  let token;
+  try {
+    token = await source.read(execFn);
+  } catch (e) {
+    throw new CliError(e instanceof CliError ? e.exitCode : EXIT.SERVER, `the wire token could not be read from ${where} (${e.message}); the context is unchanged`);
+  }
+  if (token === null) {
+    throw new CliError(EXIT.SERVER, `the wire token in ${where} is missing, is empty, or holds whitespace or control characters; the context is unchanged`);
+  }
+  const checked = await enroll.bothWayCheck({ probe: (sent) => D.helmVerifyHello(entry, sent, { spawnFn, execFn }), token });
+  if (!checked.ok) {
+    throw new CliError(EXIT.SERVER, checked.reason === 'token-refused'
+      ? `the node refused the token read from ${where}; the context is unchanged`
+      : WIRE_CHECK_FAILURES.get(checked.reason) || `the check of the node did not finish (${checked.reason}); the context is unchanged`);
+  }
+  saveTokenFields({ reloadStore, saveStore, name, entry, fields: { token } });
+  if (flags.json) {
+    printer.json({ name, token: 'saved', flavor });
+    return;
+  }
+  printer.line(`node "${name}": wire token read from ${where} and saved`);
+  printer.line(WIRE_CHECKED_LINE);
+}
+
+async function nodePatch({ store, saveStore, reloadStore, printer, flags, args: raw, ssh, execFn }) {
   const { rest: args } = takeResourceWord(raw, 'patch', ['node']);
   if (flags['read-wire-token'] !== true || Object.keys(flags).some((f) => !NODE_PATCH_FLAGS.has(f))) {
     throw new CliError(EXIT.USAGE, 'patch node takes --read-wire-token');
@@ -1298,8 +1365,13 @@ async function nodePatch({ store, saveStore, reloadStore, printer, flags, args: 
   const name = requireName(args[0], 'patch node', 'node');
   if (!Object.hasOwn(store.contexts, name)) throw new CliError(EXIT.USAGE, `no such node: ${name}`);
   const entry = store.contexts[name];
+  const source = cloudTokenSource(name, entry);
+  if (source) {
+    validateEntry(entry);
+    return readCloudToken({ name, entry, source, reloadStore, saveStore, printer, flags, spawnFn: ssh.spawnFn, execFn });
+  }
   if (!entry || entry.ssh == null || NOT_SSH_KINDS.some((k) => entry[k] != null)) {
-    throw new CliError(EXIT.USAGE, 'patch node --read-wire-token works on an ssh context');
+    throw new CliError(EXIT.USAGE, 'patch node --read-wire-token works on an ssh, helm or fargate context');
   }
   validateEntry(entry);
 
@@ -1333,19 +1405,14 @@ async function nodePatch({ store, saveStore, reloadStore, printer, flags, args: 
       || `the check of the node did not finish (${checked.reason}); the context is unchanged`);
   }
 
-  const fresh = reloadStore();
-  if (!Object.hasOwn(fresh.contexts, name) || !isDeepStrictEqual(fresh.contexts[name], entry)) {
-    throw new CliError(EXIT.SERVER, 'the contexts file holds another entry for this node than when this run started; the token was not saved');
-  }
-  fresh.contexts[name] = { ...entry, sshPin, token };
-  saveStore(fresh);
+  saveTokenFields({ reloadStore, saveStore, name, entry, fields: { sshPin, token } });
   const pin = kept ? 'kept' : 'enrolled';
   if (flags.json) {
     printer.json({ name, token: 'saved', pin, keyType: sshPin.keyType, fingerprint, firstContact });
     return;
   }
   printer.line(`node "${name}": wire token read and saved; ssh host key pin ${pin}`);
-  printer.line('checked both ways: a call without a token is refused, a call with it is answered');
+  printer.line(WIRE_CHECKED_LINE);
 }
 
 function nodeUse({ store, saveStore, printer, flags = {}, args: raw }) {

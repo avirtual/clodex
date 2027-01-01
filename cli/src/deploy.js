@@ -1822,6 +1822,17 @@ async function runVendor(execFn, argv, what, code = EXIT.CONNECT) {
   }
 }
 
+const usableTokenOrNull = (token) => (!token || /[\s\x00-\x1f]/.test(token) ? null : token);
+
+async function readReleaseToken({ name, namespace, kubeContext }, execFn = execFileP) {
+  const b64 = await runVendor(execFn, releaseSecretArgs({ name, namespace, kubeContext }), `get secret ${name}-secrets`, EXIT.SERVER);
+  return usableTokenOrNull(Buffer.from(b64.trim(), 'base64').toString('utf8').trim());
+}
+
+async function readStackToken({ stackName, region, profile }, execFn) {
+  return usableTokenOrNull(await runAws(execFn, fargateGetWireTokenArgs({ stackName, region, profile }), 'secretsmanager get-secret-value (wire-token)', EXIT.SERVER));
+}
+
 async function helmVerifyHello(entry, token, { spawnFn, execFn } = {}) {
   const t = await openTransport(entry, { spawnFn, execFn });
   try {
@@ -1954,14 +1965,12 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
   }
   let reusedOauth = null;   // existing release's oauth token (preserved on flagless re-run)
   if (releaseExists) {
-    let b64;
     try {
-      b64 = await runVendor(execFn, releaseSecretArgs({ name, namespace, kubeContext }), `get secret ${name}-secrets`, EXIT.SERVER);
+      token = await readReleaseToken({ name, namespace, kubeContext }, execFn);
     } catch (e) {
       throw new CliError(EXIT.SERVER, `release "${name}" exists but its wire token could not be read from Secret "${name}-secrets" — it was likely installed with an operator-managed Secret (secrets.existingSecret); upgrade it with helm directly, or uninstall and re-run (${e.message})`);
     }
-    token = Buffer.from(b64.trim(), 'base64').toString('utf8').trim();
-    if (!token || /[\s\x00-\x1f]/.test(token)) {
+    if (token === null) {
       throw new CliError(EXIT.SERVER, `release "${name}" exists but Secret "${name}-secrets" holds no usable wire-token — uninstall and re-run, or fix the Secret`);
     }
     log('reusing existing release token (upgrade in place, no rotation)');
@@ -2441,8 +2450,8 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
   }
 
   step('wire-token');
-  const token = await runAws(execFn, fargateGetWireTokenArgs({ stackName, region, profile }), 'secretsmanager get-secret-value (wire-token)', EXIT.SERVER);
-  if (!token || /[\s\x00-\x1f]/.test(token)) {
+  const token = await readStackToken({ stackName, region, profile }, execFn);
+  if (token === null) {
     throw new CliError(EXIT.SERVER, `the stack's wire token (secret ${stackName}/wire-token) is empty or malformed — the stack may still be settling; re-run once it completes`);
   }
   okm('wire-token');
@@ -2513,7 +2522,7 @@ module.exports = {
   buildSsmScript, awsBase, ssmDescribeArgs, ssmSendCommandArgs, ssmGetInvocationArgs,
   runAws, ssmPreflight, ssmSendCommand, ssmPoll, ssmMarkerLines, parseHelloMarker, ssmVerifyHello, deploySsmVerb,
   HELM_TIMEOUT, DEFAULT_HELM_NAMESPACE, HELM_RELEASE_RE, K8S_NS_RE,
-  helmChartPath, helmArgv, helmStatusArgs, releaseSecretArgs, runVendor, helmVerifyHello, deployHelmVerb,
+  helmChartPath, helmArgv, helmStatusArgs, releaseSecretArgs, runVendor, readReleaseToken, readStackToken, helmVerifyHello, deployHelmVerb,
   TRANSPORT_KINDS, transportKind, inferDeployFromTransport, inferredFlavorLine,
   ssaConflictHint,
   helmGetValuesArgs, parseCarriedValues, HELM_NEVER_CARRY,
