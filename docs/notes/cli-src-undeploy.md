@@ -6,3 +6,8 @@ The put-back copy has no `-a`: into a container, `docker cp -a` looks the image'
 Without it the files arrive with another uid, so the `chown` must run before `docker start`.
 The printed copy-out and put-back lines were run unedited on that daemon (owner, modes, links and content held, the node started); `docker cp` leaves a unix socket out without a message.
 That run was made before the put-back block gained its `export DOCKER_HOST` line and the ` && \` join of the `chown` and `docker start` lines; those two were not run on a daemon.
+
+## storedDeploy
+
+A stored helm block is resolved through `releaseOf`, the resolver upgrade uses, before any reader sees it; undeploy's `--namespace` and `--kube-context` flags still come first.
+A second copy of the per-field order would send a teardown to another release.

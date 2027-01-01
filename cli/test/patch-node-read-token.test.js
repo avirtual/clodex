@@ -429,6 +429,7 @@ test('patch node --read-wire-token on a helm block with only the flavor reads th
   const r = await w.cli(['patch', 'node', 'n', '--read-wire-token']);
   assert.deepStrictEqual([r.code, r.stdout, r.stderr], [0, `node "n": wire token read from the secret of helm release "rel-a" and saved\n${CHECKED_LINE}`, '']);
   assert.deepStrictEqual(w.execs[0], FLAVOR_ONLY_ARGV);
+  assert.strictEqual(r.store.contexts.n.token, TOKEN);
 });
 
 test('patch node is refused before any run when the transport of a flavor-only helm block names no release helm accepts', async (t) => {

@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- Fixed: `upgrade node` and `patch node --read-wire-token`, on a helm context whose record of the deployment lacks the release, the namespace or the kube context, filled a missing field with the context's name as the release, the namespace `clodex` or no kube context (for `upgrade`, its `--namespace` and `--kube-context` flags came first); they now take it from the context's own kubectl transport, and a flag fills only what the record and the transport both lack.
+- Fixed: `upgrade node` and `patch node --read-wire-token`, on a helm context whose record of the deployment lacks the release, the namespace or the kube context, filled a missing field with the context's name as the release, the namespace `clodex` or no kube context (for `upgrade`, its `--namespace` and `--kube-context` flags came first); they now take it from the context's own kubectl transport, and a flag fills only what the record and the transport both lack. `undeploy node` had the same fault, asking for a release named like the context in the namespace `clodex` and removing contexts by the same reading; it now takes a missing field from the context's own kubectl transport, its `--namespace` and `--kube-context` flags still come first, and a context with such a short record that points at the removed release is now removed with it.
 
 ## 5.328.1 — 2027-01-01
 

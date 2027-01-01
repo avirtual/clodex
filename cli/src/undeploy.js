@@ -159,7 +159,10 @@ function storedDeploy(name, io) {
   const entry = Object.hasOwn(store.contexts, name) ? store.contexts[name] : undefined;
   if (!entry) return { known: false, stored: null, entry: null, inferred: null };
   const dep = entry.deploy;
-  if (dep && typeof dep === 'object' && dep.flavor) return { known: true, stored: dep, entry, inferred: null };
+  if (dep && typeof dep === 'object' && dep.flavor) {
+    const release = D.releaseOf(entry, name);
+    return { known: true, stored: release ? { flavor: 'helm', ...release } : dep, entry, inferred: null };
+  }
   return { known: true, stored: null, entry, inferred: D.inferDeployFromTransport(name, entry) };
 }
 
@@ -363,9 +366,9 @@ async function undeployHelm({ printer, flags, args, io, ctxName = null, dep = nu
   const name = args[0];
   if (!name) throw new CliError(EXIT.USAGE, 'undeploy node needs a release name (e.g. undeploy node mynode)');
   if (!D.HELM_RELEASE_RE.test(name)) throw new CliError(EXIT.USAGE, `bad release name "${name}" — ${D.HELM_RELEASE_RE.source}`);
-  const namespace = flags.namespace ? String(flags.namespace) : (dep && dep.namespace ? String(dep.namespace) : D.DEFAULT_HELM_NAMESPACE);
+  const namespace = flags.namespace ? String(flags.namespace) : (dep ? dep.namespace : D.DEFAULT_HELM_NAMESPACE);
   if (!D.K8S_NS_RE.test(namespace)) throw new CliError(EXIT.USAGE, `bad --namespace "${namespace}" — a DNS-1123 label`);
-  const kubeContext = flags['kube-context'] ? String(flags['kube-context']) : (dep && dep.kubeContext ? String(dep.kubeContext) : null);
+  const kubeContext = flags['kube-context'] ? String(flags['kube-context']) : (dep ? dep.kubeContext : null);
 
   const json = !!flags.json;
   const emit = (o) => printer.json(o);
@@ -419,27 +422,20 @@ async function undeployHelm({ printer, flags, args, io, ctxName = null, dep = nu
     else log(`deleted PVC(s) matching ${HELM_PVC_SELECTOR(name)}`);
   }
 
-  ctxCleanup({ flags, printer, io, matchFn: (n, entry) => (n === ctxName && !!dep && helmDepIsRelease(dep, { name, ctxName, namespace, kubeContext })) || helmEntryIsRelease(entry, { name, namespace, kubeContext }) });
+  ctxCleanup({ flags, printer, io, matchFn: (n, entry) => (n === ctxName && !!dep && helmDepIsRelease(dep, { name, namespace, kubeContext })) || helmEntryIsRelease(entry, n, { name, namespace, kubeContext }) });
   return EXIT.OK;
 }
 
-function helmDepIsRelease(dep, { name, ctxName, namespace, kubeContext }) {
-  return String(dep.release || ctxName) === name && String(dep.namespace || D.DEFAULT_HELM_NAMESPACE) === namespace && (dep.kubeContext ? String(dep.kubeContext) : null) === kubeContext;
+function helmDepIsRelease(dep, { name, namespace, kubeContext }) {
+  return dep.release === name && dep.namespace === namespace && dep.kubeContext === kubeContext;
 }
 
-function helmEntryIsRelease(entry, { name, namespace, kubeContext }) {
+function helmEntryIsRelease(entry, ctxName, { name, namespace, kubeContext }) {
   if (!entry || typeof entry !== 'object') return false;
   const d = entry.deploy;
-  let rel; let ns; let kc;
-  if (d && typeof d === 'object' && d.flavor) {
-    if (String(d.flavor) !== 'helm') return false;
-    rel = d.release; ns = d.namespace || D.DEFAULT_HELM_NAMESPACE; kc = d.kubeContext;
-  } else {
-    const k = entry.kubectl;
-    if (!k || typeof k !== 'object' || k.target !== `svc/${name}`) return false;
-    rel = name; ns = k.namespace || D.DEFAULT_HELM_NAMESPACE; kc = k.context;
-  }
-  return String(rel) === name && String(ns) === namespace && (kc ? String(kc) : null) === kubeContext;
+  if (!(d && typeof d === 'object' && d.flavor) && (!entry.kubectl || entry.kubectl.target !== `svc/${name}`)) return false;
+  const saved = D.releaseOf(entry, ctxName);
+  return !!saved && saved.release === name && saved.namespace === namespace && saved.kubeContext === kubeContext;
 }
 
 // helm get manifest → a stream of `---`-separated YAML docs. Pull Kind + name

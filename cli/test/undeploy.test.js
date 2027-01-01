@@ -1100,3 +1100,66 @@ test('undeploy docker ctx cleanup: a routed record naming another container keep
   assert.doesNotMatch(r.stdout, /removed context/);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(contextsFile, 'utf8')), { current: 'edge', contexts: { edge } });
 });
+
+const WIRE_A = { target: 'svc/rel-a', namespace: 'agents', context: 'kube-made-up-1' };
+const OTHER_N = { url: 'http://127.0.0.1:7900', token: 'tok-made-up-3', deploy: { flavor: 'helm', release: 'n', namespace: 'clodex', kubeContext: null } };
+const TWIN_CTX = { kubectl: WIRE_A, token: 'tok-made-up-2', deploy: { flavor: 'helm' } };
+const shortFile = (deploy) => ({ current: 'n', contexts: { n: { kubectl: WIRE_A, token: 'tok-made-up-1', deploy }, 'twin-ctx': TWIN_CTX, other: OTHER_N } });
+const teardownOf = (release, namespace, kubeContext) => [
+  ['helm', 'status', release, '--namespace', namespace, '--kube-context', kubeContext],
+  ['helm', 'get', 'manifest', release, '--namespace', namespace, '--kube-context', kubeContext],
+  ['helm', 'uninstall', release, '--namespace', namespace, '--kube-context', kubeContext],
+  ['kubectl', '--context', kubeContext, '-n', namespace, 'delete', 'pvc', '-l', `app.kubernetes.io/instance=${release},app.kubernetes.io/name=clodex`],
+];
+
+function withoutBlockOfN(file) {
+  const copy = structuredClone(file);
+  if (copy.contexts.n) delete copy.contexts.n.deploy;
+  return copy;
+}
+
+async function runTwins(shortBlock, fullBlock, extra) {
+  const runs = [];
+  for (const deploy of [shortBlock, fullBlock]) {
+    const rec = {};
+    const contextsFile = tmpCtxFile(shortFile(deploy));
+    const r = await cli(['undeploy', 'node', 'n', ...extra], { execFn: fakeHelm(rec), contextsFile });
+    assert.strictEqual(r.code, 0, r.stderr);
+    runs.push({ calls: rec.calls, stdout: r.stdout, saved: JSON.parse(fs.readFileSync(contextsFile, 'utf8')) });
+  }
+  const [short, twin] = runs;
+  assert.deepStrictEqual(short.calls, twin.calls);
+  assert.deepStrictEqual(withoutBlockOfN(short.saved), withoutBlockOfN(twin.saved));
+  assert.strictEqual(short.stdout, twin.stdout);
+  return { ...short, twin };
+}
+
+const HELM_TWIN_ROWS = [
+  ['a block with only the flavor tears down the transport\'s release and removes its contexts',
+    { flavor: 'helm' }, { flavor: 'helm', release: 'rel-a', namespace: 'agents', kubeContext: 'kube-made-up-1' },
+    ['--force'], teardownOf('rel-a', 'agents', 'kube-made-up-1'), ['other']],
+  ['a block with a namespace keeps it and takes the other two from the transport',
+    { flavor: 'helm', namespace: 'other-ns' }, { flavor: 'helm', release: 'rel-a', namespace: 'other-ns', kubeContext: 'kube-made-up-1' },
+    ['--force'], teardownOf('rel-a', 'other-ns', 'kube-made-up-1'), ['twin-ctx', 'other']],
+  ['a full block wins over the transport in all three',
+    { flavor: 'helm', release: 'rel-b', namespace: 'ns-b', kubeContext: 'kube-made-up-2' }, { flavor: 'helm', release: 'rel-b', namespace: 'ns-b', kubeContext: 'kube-made-up-2' },
+    ['--force'], teardownOf('rel-b', 'ns-b', 'kube-made-up-2'), ['twin-ctx', 'other']],
+  ['the namespace and kube context flags come ahead of the record',
+    { flavor: 'helm' }, { flavor: 'helm', release: 'rel-a', namespace: 'agents', kubeContext: 'kube-made-up-1' },
+    ['--namespace', 'flag-ns', '--kube-context', 'kube-made-up-3', '--force'], teardownOf('rel-a', 'flag-ns', 'kube-made-up-3'), ['n', 'twin-ctx', 'other']],
+  ['--helm forces the typed name and names the record\'s release',
+    { flavor: 'helm' }, { flavor: 'helm', release: 'rel-a', namespace: 'agents', kubeContext: 'kube-made-up-1' },
+    ['--helm', '--force'], teardownOf('n', 'agents', 'kube-made-up-1'), ['n', 'twin-ctx', 'other']],
+];
+
+for (const [label, shortBlock, fullBlock, extra, calls, kept] of HELM_TWIN_ROWS) {
+  test(`undeploy helm short block: ${label}`, async () => {
+    const r = await runTwins(shortBlock, fullBlock, extra);
+    assert.strictEqual(r.calls.length, 4);
+    assert.deepStrictEqual(r.calls, calls);
+    assert.deepStrictEqual(Object.keys(r.saved.contexts), kept);
+    assert.deepStrictEqual(r.saved.contexts.other, OTHER_N);
+    if (kept.includes('n')) assert.deepStrictEqual([r.saved.contexts.n.deploy, r.twin.saved.contexts.n.deploy], [shortBlock, fullBlock]);
+    if (extra.includes('--helm')) assert.match(r.stdout, /--helm forces the target: tearing down "n" \(the name you typed\), NOT the helm "rel-a" that context "n" records/);
+  });
+}
