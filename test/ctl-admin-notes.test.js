@@ -299,7 +299,7 @@ test('ctl-admin-notes N6: the number is the file name\'s, the seat is the row\'s
   r.open();
   r.record(31, { ...ENDED, seq: 99, n: 99, seat: 'someone-else' });
   r.notes.pass();
-  assert.strictEqual(r.notifications.list()[0].body, BODY_7.replace('Admin run 7,', 'Admin run 31,'));
+  assert.strictEqual(r.notifications.list()[0].body, BODY_7.replace('admin run 7,', 'admin run 31,'));
 });
 
 test('ctl-admin-notes N7: passes without the timer never expire a running row, the 100th timer pass does', () => {
