@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- **Installer `--branch` takes a branch name only over an existing source folder:** this concerns a run with `--branch` over a host that already holds the Clodex source folder: `clodexctl deploy node --ssh` or `--ssm` run again, and `clodexctl upgrade node` on an ssh or ssm context. The installer now asks the repository for a branch of that name only. A value that names something else (a pull request ref, a tag, a commit id, `HEAD`, or a source:destination pair) stops the run at the source step with the reason `git-fetch-failed`, and the source folder and its refs stay as they were. Before, such a run failed as well, except `HEAD`, which passed without updating the folder; but it could first create or move a ref in the source folder, or leave the folder at a tag or a commit. A value that starts with a hyphen is no longer read by `git fetch` as an option. A first install on a host is not changed.
+
 ## 5.328.8 — 2027-01-01
 
 - `clodexctl deploy node --fargate` now stops with an error, before it runs any `aws` command, when the full path of the Claude token file (`--token-file`, or the file `CLODEX_CLAUDE_TOKEN_FILE` names) holds a dollar sign. The token file is handed to the `aws` CLI as a `file://` path, and the `aws` CLI expands variables in such a path. The message says to use a file whose full path has no dollar sign. `clodexctl upgrade node` on a fargate context refuses such a file too.
